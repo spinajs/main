@@ -3,7 +3,7 @@ import { expect } from 'chai';
 import type { AuthorizationModel } from '@spinajs/authz';
 
 import { GLOBAL_OBJECT, IREvaluator, MemoryTupleSource, compileModels, mergeFragments, validateIR } from '../../src/index.js';
-import type { IRFragment } from '../../src/index.js';
+import type { IRFragment, RelationDef, Rewrite } from '../../src/index.js';
 
 const tuples = { kind: 'tuples', store: 't' } as const;
 const source = { origin: 'test' };
@@ -71,6 +71,39 @@ describe('mergeFragments', () => {
     expect(ir.types.org.permissions.can_x).to.deep.equal({ tupleToUserset: { tupleset: 'parent', computed: 'can_x' } });
     expect(ir.types.org.permissions.member).to.equal(undefined);
     expect(ir.types.doc.permissions.member).to.deep.equal({ computed: 'viewer' });
+  });
+
+  it('puts a default relation and a default permission of one name on a type together, and holds the role there', () => {
+    const stored: RelationDef = { allowed: ['user'], source: { kind: 'tuples', store: 'authz_assignment' } };
+    const reach: Rewrite = { union: [{ this: true }, { tupleToUserset: { tupleset: 'parent', computed: 'helper' } }] };
+    const chain: IRFragment = {
+      model: 'orm',
+      types: {
+        org: { relations: {}, permissions: {} },
+        doc: { relations: { parent: { allowed: ['org'], source: { kind: 'ancestor', via: 'adapter' } } }, permissions: {} },
+        team: { relations: {}, permissions: { helper: { priority: [] } } },
+      },
+    };
+    const held: IRFragment = {
+      model: 'rbac',
+      types: { $global: { relations: { helper: stored }, permissions: {} } },
+      defaults: { relations: { helper: stored }, permissions: { helper: reach } },
+      roles: { helper: [{ type: '$global', relation: 'helper' }] },
+    };
+    const { ir, conflicts } = mergeFragments([chain, held]);
+    expect(conflicts).to.deep.equal([]);
+    for (const type of ['org', 'doc']) {
+      expect(ir.types[type].relations.helper, type).to.deep.equal({ allowed: ['user'], source: { kind: 'tuples', store: 'authz_assignment' } });
+      expect(ir.types[type].permissions.helper, type).to.deep.equal(reach);
+    }
+    expect(ir.types.team.relations.helper).to.equal(undefined);
+    expect(ir.types.team.permissions.helper).to.deep.equal({ priority: [] });
+    expect(ir.types.$global.permissions.helper).to.equal(undefined);
+    expect(ir.principal.roles.helper).to.deep.equal([
+      { type: '$global', relation: 'helper' },
+      { type: 'doc', relation: 'helper' },
+      { type: 'org', relation: 'helper' },
+    ]);
   });
 
   it('evaluates a $global grant down the closed chain', async () => {

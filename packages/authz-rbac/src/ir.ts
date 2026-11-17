@@ -35,8 +35,8 @@ const union = (items: Rewrite[]): Rewrite => (items.length === 0 ? { priority: [
 const reach = (name: string): Rewrite => ({ tupleToUserset: { tupleset: 'parent', computed: name } });
 
 /**
- * Roles become stored relations of the types they can be assigned at (`$global` without `scopeTypes`, G21), backed by
- * the assignment table. Each permission `P` gets `can_P` on every type: the roles granting it plainly at that node,
+ * Roles become stored relations of the types they can be assigned at, backed by the assignment table: the listed
+ * `scopeTypes`, or every type for a role that lists none, which the engine lets be held at any node. Each permission `P` gets `can_P` on every type: the roles granting it plainly at that node,
  * or the parent's `can_P` (merge's `defaults` puts `parent->can_P` on the types this model does not know). Grants
  * with `relation` become `role ∩ relation` at the resource type; deny roles the deny side. What the IR cannot express
  * (`on`, `requiresTag`, `grantedAt`, implied roles, ladder resource types, rules) is an `opaque` term, so the answer
@@ -85,6 +85,12 @@ class Compiler {
     return [...(this.options.principalTypes ?? ['user']), ...sets];
   }
 
+  /** A role that lists no scope types may be held at any node (`assignmentProblem` refuses a type only for a role that lists some). */
+  private anywhere(role: string): boolean {
+    const r = this.graph.get(role)!;
+    return r.assignable && r.scopeTypes === undefined;
+  }
+
   /** The stored relation at each scope type, and the role's reach (`role` held here or above) everywhere else. */
   role(name: string): void {
     const at = this.at(name);
@@ -94,7 +100,12 @@ class Compiler {
       if (t !== GLOBAL_TYPE && at.includes(GLOBAL_TYPE)) this.type(t).permissions[name] = { union: [{ this: true }, reach(name)] };
     }
     if (!at.includes(GLOBAL_TYPE)) this.types[GLOBAL_TYPE].permissions[name] ??= { priority: [] };
-    this.defaults.permissions[name] = reach(name);
+    if (this.anywhere(name)) {
+      this.defaults.relations[name] = { allowed: this.subjects(), source: this.source };
+      this.defaults.permissions[name] = { union: [{ this: true }, reach(name)] };
+      // Its sets at a node would need `<type>#<role>` in every `allowed` list, for types this fragment does not know.
+      if (this.graph.get(name)!.def.subjectSet === true) this.opaqueTerm(`rbac subject set ${name} without scopeTypes`);
+    } else this.defaults.permissions[name] = reach(name);
     this.roles[name] = at.map((type) => ({ type, relation: name }));
   }
 
@@ -109,10 +120,10 @@ class Compiler {
     const resourceType = this.registry.get(p)?.types[0];
     if (resourceType === undefined) return undefined;
     const can = canRelation(p);
-    const { plain, local } = this.grantsOf(p);
-    for (const [t, terms] of plain) this.type(t).permissions[can] = t === GLOBAL_TYPE ? union(dedupe(terms)) : { union: [...dedupe(terms), reach(can)] };
+    const { plain, local, anywhere } = this.grantsOf(p);
+    for (const [t, terms] of plain) this.type(t).permissions[can] = t === GLOBAL_TYPE ? union(dedupe(terms)) : { union: [...dedupe([...terms, ...anywhere]), reach(can)] };
     this.types[GLOBAL_TYPE].permissions[can] ??= { priority: [] };
-    this.defaults.permissions[can] = reach(can);
+    this.defaults.permissions[can] = anywhere.length === 0 ? reach(can) : { union: [...dedupe(anywhere), reach(can)] };
     const out: Omit<FragmentBinding, 'source' | 'list'> = { type: resourceType };
     if (this.grants.granted(p)) out.permit = this.permitRelation(p, resourceType, can, local);
     const deny = this.denyTerms(p);
@@ -124,21 +135,26 @@ class Compiler {
     return out;
   }
 
-  /** Plain grants of `p` by the scope types they sit at, and the restricted terms at the resource type. */
-  private grantsOf(p: Permission): { plain: Map<ResourceType, Rewrite[]>; local: Rewrite[] } {
+  /** Plain grants of `p` by the scope types they sit at, those of roles held anywhere, and the restricted terms at the resource type. */
+  private grantsOf(p: Permission): { plain: Map<ResourceType, Rewrite[]>; local: Rewrite[]; anywhere: Rewrite[] } {
     const plain = new Map<ResourceType, Rewrite[]>();
     const local: Rewrite[] = [];
+    const anywhere: Rewrite[] = [];
     for (const role of this.graph.names) {
       const def = this.graph.get(role)!.def;
       if (def.deny === true) continue;
       for (const g of this.grants.grants(role, p)) {
         const term = this.grantTerm(role, g);
-        if (term === undefined) for (const t of this.at(role)) plain.set(t, [...(plain.get(t) ?? []), { computed: role }]);
-        else local.push(term);
+        if (term !== undefined) {
+          local.push(term);
+          continue;
+        }
+        for (const t of this.at(role)) plain.set(t, [...(plain.get(t) ?? []), { computed: role }]);
+        if (this.anywhere(role)) anywhere.push({ computed: role });
       }
       if (def.implies?.some((i) => this.grants.grants(i.role, p).length > 0)) local.push(this.opaqueTerm(`rbac implies of role ${role}`));
     }
-    return { plain, local };
+    return { plain, local, anywhere };
   }
 
   private permitRelation(p: Permission, resourceType: ResourceType, can: string, local: Rewrite[]): string {
