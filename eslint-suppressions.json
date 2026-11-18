@@ -7323,7 +7323,7 @@
       "count": 8
     }
   },
-  "packages/queue-amqp-transport/test/jobs-amqp-connection.test.ts": {
+  "packages/queue-amqp-transport/test/integration/jobs-amqp-connection.test.ts": {
     "promise/param-names": {
       "count": 1
     }

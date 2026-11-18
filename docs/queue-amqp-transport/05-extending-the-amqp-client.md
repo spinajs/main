@@ -52,7 +52,8 @@ sequenceDiagram
 | Reconnect | `ReconnectDelay` getter, `onConnectionLost()`, `scheduleReconnect()` | fixed delay, forever | | Override |
 | Topology | `isTopic()`, `TopicPrefix`, `assertQueue()`, `assertExchange()`, `assertSubscriptionQueue()`, `Prefetch`, `startConsumer()` | see [Channel topology](02-channel-topology.md) | | Override |
 | Publish | `buildEmitPipeline()`, `publishMessage()`, `publishToChannel()`, `publishWithConfirm()`, `warnOnUnsupportedScheduling()` | see [Publishing](03-publishing.md) | | Override |
-| Failure handling | `handleFailedMessage()`, `retryJob()`, `deadLetterRaw()`, `retryBackoff()`, `assertRetryQueue()` | see [Retry and dead-letter](04-retry-and-dead-letter.md) | | Override |
+| Failure handling | `handleFailedMessage(msg, message, descriptor, err, consumeChannel?)`, `executeDecision(msg, message, descriptor, decision, consumeChannel?)`, `retryJob(msg, message, descriptor, decision, consumeChannel?)`, `requeueMessage(channel, msg)`, `deadLetterRaw(msg, dlq, channel, headers, consumeChannel?)`, `assertRetryQueue(workQueue, delay, durable)`, `settleMessage()` | see [Retry and dead-letter](04-retry-and-dead-letter.md) | | Override. There is no `retryBackoff()`: set the route's `backoff` instead |
+| Event redelivery | `RedeliversFailedEvents` (public getter) | `true`: every subscription has a queue to retry into | | Override only with a failure path that cannot redeliver an event; `queue.deduplicateEvents` refuses a connection that answers `false` |
 | Public API | `emit()`, `subscribe()`, `unsubscribe()`, `dispose()`, `resolve()` | | | Override and call `super` |
 | Routing | `getChannelForMessage()`, `getDeadLetterChannelForMessage()` (from `QueueClient`) | `queue.routing` lookup | | Override |
 | Logger | `protected Log`, `@Logger('queue')` (from `QueueClient`) | the `queue` logger | | Configure `logger.rules` for `queue` |
@@ -166,11 +167,12 @@ DI.register(SlowReconnectAmqpQueueClient).as(AmqpQueueClient);
 - A subclass resolved by DI skips the [client factory](06-client-factory.md), so `ClientId` is `clientId` from config, else `name`, not `<app>-<env>-<name>`.
 - `buildEmitPipeline()` runs from a field initializer of `AmqpQueueClient`, before the subclass's own fields are set. Read only `this.Options` in it.
 - `ISubscriptionDescriptor`, the type of `Subscriptions` values and of the `startConsumer()` argument, is not exported. Use `Parameters<AmqpQueueClient['startConsumer']>[0]` to name it.
-- Overrides of the `assert*` methods must keep adding names to the `Asserted*` sets, or every publish declares again (one broker round trip each).
+- Overrides of the `assert*` methods must keep adding names to the `Asserted*` sets, or every publish declares again (one broker round trip each). The exception is `assertRetryQueue()` for a non-durable queue, which declares again on purpose to renew the queue's `x-expires`.
+- The failure hooks take the subscription descriptor, not the channel name: `descriptor.channel` is the subscribed channel and `descriptor.queue` the broker queue it consumes. `retryJob()` takes the retry decision of `decideDelivery()`, and `deadLetterRaw()` the full header map of the dead letter.
 
 ## Best practices
 
-- Override the narrowest hook: `retryBackoff()` rather than `handleFailedMessage()`, `assertQueue()` rather than `startConsumer()`.
+- Override the narrowest hook: the route's `backoff` rather than `retryJob()`, `executeDecision()` rather than `handleFailedMessage()`, `assertQueue()` rather than `startConsumer()`.
 - Call `super` and add to it, so fixes in `AmqpQueueClient` still reach your subclass.
 - Put custom keys under `options` only when amqplib does not know them as socket options; `this.Options.<key>` keeps them out of the socket call.
 - Test a subclass without a broker by overriding `createConnection()` to return a fake, as `test/amqp-transport.unit.test.ts` does.
