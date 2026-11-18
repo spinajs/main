@@ -76,7 +76,7 @@ export async function placeOrder(orderId: number, total: number) {
 `npm test` runs the unit tests in `test/*.test.ts`. They need no broker and make no DNS query: they fake the connection or open sockets only to listeners they start on `127.0.0.1` / `::1`. `test/amqp-transport.unit.test.ts` includes the shared delivery conformance cases of `@spinajs/queue/testing` on a fake broker that models TTL retry queues and fanout binds.
 
 `npm run test:integration` runs `test/integration/` against a running RabbitMQ broker with the `guest` user. It builds the package first, then connects to `localhost:5672`; set `AMQP_HOST` and `AMQP_PORT` to change that.
-- `conformance.amqp.test.ts` runs the conformance cases on the broker, except the crash case, which needs a dropped connection. It is pending when nothing listens on that port. One case waits for a retry queue to expire and takes about 65 s.
+- `conformance.amqp.test.ts` runs the conformance cases on the broker, except the crash case, which needs a dropped connection. It is pending, with a warning that gives the reason, when no broker there accepts the `guest` login within 2 s. One case waits for a retry queue to expire and takes about 65 s.
 - `jobs-amqp-connection.test.ts` runs jobs and events end to end.
 
 ```sh

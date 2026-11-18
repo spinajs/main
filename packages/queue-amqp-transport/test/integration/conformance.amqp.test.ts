@@ -1,6 +1,5 @@
 import 'mocha';
 import { randomUUID } from 'node:crypto';
-import { Socket } from 'node:net';
 import amqp from 'amqplib';
 import { expect } from 'chai';
 import { DateTime } from 'luxon';
@@ -19,17 +18,23 @@ const QUIET_MS = 750;
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-function brokerReachable(): Promise<boolean> {
-  return new Promise((resolve) => {
-    const socket = new Socket();
-    const done = (ok: boolean) => {
-      socket.destroy();
-      resolve(ok);
-    };
-    socket.setTimeout(2000, () => done(false));
-    socket.once('error', () => done(false));
-    socket.connect(PORT, HOST, () => done(true));
-  });
+// a login, not a TCP probe: a broker that listens but refuses guest/guest cannot run the cases either
+async function brokerReachable(): Promise<boolean> {
+  const connecting = amqp.connect(BROKER);
+  const timeout = new Promise<never>((_resolve, reject) => setTimeout(() => reject(new Error('no answer within 2 s')), 2000).unref());
+  try {
+    const connection = await Promise.race([connecting, timeout]);
+    await connection.close();
+    return true;
+  } catch (err) {
+    // a login that answers after the timeout must not stay open
+    connecting.then((late) => late.close()).catch(() => undefined);
+    // a refused connection is an AggregateError with an empty message; its code says what happened
+    const code: unknown = typeof err === 'object' && err !== null ? Reflect.get(err, 'code') : undefined;
+    const reason = [err instanceof Error ? err.message : String(err), typeof code === 'string' ? code : ''].filter((part) => part !== '').join(', ');
+    console.warn(`amqp on a real broker: skipped, ${BROKER} is not usable (${reason})`);
+    return false;
+  }
 }
 
 function conf(routing: Record<string, IMessageRoutingOption>) {

@@ -681,6 +681,15 @@ describe('amqp queue transport - unit', function () {
       expect(c.con.nacked.map((n) => n.requeue)).to.deep.equal([true, true]);
     });
 
+    it('decides a job consumed from a topic as an event: dropped, not retried', async () => {
+      const c = await connected({ retryDelay: 100 });
+      await c.subscribe('/topic/default', sinon.stub().rejects(new Error('boom')), 'sub-a');
+      deliver(c.con, 'sub-a', failingJob({ RetryCount: 3 }));
+      await tick();
+      expect(c.con.acked).to.have.length(1);
+      expect(c.pub.published.some((p) => p.routingKey.includes('.retry.'))).to.equal(false);
+    });
+
     it('declares RedeliversFailedEvents', async () => {
       expect((await connected()).RedeliversFailedEvents).to.equal(true);
     });

@@ -52,7 +52,7 @@ sequenceDiagram
 | Reconnect | `ReconnectDelay` getter, `onConnectionLost()`, `scheduleReconnect()` | fixed delay, forever | | Override |
 | Topology | `isTopic()`, `TopicPrefix`, `assertQueue()`, `assertExchange()`, `assertSubscriptionQueue()`, `Prefetch`, `startConsumer()` | see [Channel topology](02-channel-topology.md) | | Override |
 | Publish | `buildEmitPipeline()`, `publishMessage()`, `publishToChannel()`, `publishWithConfirm()`, `warnOnUnsupportedScheduling()` | see [Publishing](03-publishing.md) | | Override |
-| Failure handling | `handleFailedMessage(msg, message, descriptor, err, consumeChannel?)`, `executeDecision(msg, message, descriptor, decision, consumeChannel?)`, `retryJob(msg, message, descriptor, decision, consumeChannel?)`, `requeueMessage(channel, msg)`, `deadLetterRaw(msg, dlq, channel, headers, consumeChannel?)`, `assertRetryQueue(workQueue, delay, durable)`, `settleMessage()` | see [Retry and dead-letter](04-retry-and-dead-letter.md) | | Override. There is no `retryBackoff()`: set the route's `backoff` instead |
+| Failure handling | `handleFailedMessage(msg, message, descriptor, err, consumeChannel?)`, `executeDecision(msg, message, descriptor, decision, consumeChannel?)`, `retryJob(msg, message, descriptor, decision, consumeChannel?)`, `requeueMessage(channel, msg)`, `deadLetterRaw(msg, dlq, channel, headers, consumeChannel?)`, `assertRetryQueue(workQueue, delay, durable)`, `settleMessage()` | see [Retry and dead-letter](04-retry-and-dead-letter.md) | | Override. There is no `retryBackoff()`: set the route's `backoff`, or see [A retry schedule of your own](#a-retry-schedule-of-your-own) |
 | Event redelivery | `RedeliversFailedEvents` (public getter) | `true`: every subscription has a queue to retry into | | Override only with a failure path that cannot redeliver an event; `queue.deduplicateEvents` refuses a connection that answers `false` |
 | Public API | `emit()`, `subscribe()`, `unsubscribe()`, `dispose()`, `resolve()` | | | Override and call `super` |
 | Routing | `getChannelForMessage()`, `getDeadLetterChannelForMessage()` (from `QueueClient`) | `queue.routing` lookup | | Override |
@@ -139,6 +139,33 @@ export const config = {
 ```
 
 `QueueService.consume()` calls `subscribe()` with a message class and a raw caller with a channel string, so an override of `subscribe()` or `unsubscribe()` takes `string | Constructor<QueueMessage>`, as `AmqpQueueClient` does.
+
+### A retry schedule of your own
+
+`retryBackoff(attempt)` is gone. A subclass that still defines it compiles, unless it marks the method `override`, but nothing calls it: its schedule is silently replaced by the route's `backoff`. A `fixed` or `exponential` backoff, capped with `maxDelayMs`, covers most schedules in configuration. For any other schedule, override `retryJob()` and change the delay of a counted retry. Leave a forced one (`decision.forced`, a `RedeliverLater`) as it is: its delay is the one the queue asked for.
+
+```ts sample
+import { Injectable, NewInstance } from '@spinajs/di';
+import { DeliveryDecision, IQueueMessage, QueueClient } from '@spinajs/queue';
+import { AmqpQueueClient } from '@spinajs/queue-amqp-transport';
+import { Channel, ConsumeMessage } from 'amqplib';
+
+const RETRY_SCHEDULE_MS = [60_000, 5 * 60_000, 30 * 60_000, 2 * 60 * 60_000];
+
+type Subscription = Parameters<AmqpQueueClient['retryJob']>[2];
+type RetryDecision = Extract<DeliveryDecision, { action: 'retry' }>;
+
+@NewInstance()
+@Injectable(QueueClient)
+export class ScheduledRetryAmqpQueueClient extends AmqpQueueClient {
+  protected retryJob(msg: ConsumeMessage, message: IQueueMessage, descriptor: Subscription, decision: RetryDecision, consumeChannel?: Channel): Promise<void> {
+    const delayMs = decision.forced ? decision.delayMs : RETRY_SCHEDULE_MS[Math.min(decision.attempt, RETRY_SCHEDULE_MS.length) - 1];
+    return super.retryJob(msg, message, descriptor, { ...decision, delayMs }, consumeChannel);
+  }
+}
+```
+
+Each distinct delay creates one retry queue, so keep the schedule to a few values.
 
 ### Swap the class for every AMQP connection
 
