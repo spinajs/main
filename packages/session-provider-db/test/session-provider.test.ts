@@ -5,6 +5,9 @@ import { UserSession as Session, SessionExpirationProvider, encodeSessionData, d
 import { Injectable } from '@spinajs/di';
 import type { ISession } from '@spinajs/authn-session';
 import { DateTime, Settings } from 'luxon';
+import sinon from 'sinon';
+import { QueryContext } from '@spinajs/orm';
+import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
 import { runSessionProviderConformance, IConformanceExpiration, SessionProviderFactory } from '../../authn-session/test/conformance/session-provider-conformance.js';
 import type { DbSessionStore } from '../src/index.js';
 import { bootStore, disposeStore, sessionConnection } from './support.js';
@@ -369,6 +372,212 @@ describe('db session provider', function () {
 
       expect(await column('x-never')).to.be.null;
       expect(await store.restore('x-never')).to.not.be.null;
+    });
+  });
+
+  describe('touch renews the stored row: the view supplies only Data', () => {
+    const ABSOLUTE: IConformanceExpiration = { service: 'AbsoluteExpiration', ttl: 60 };
+    const SLIDING: IConformanceExpiration = { service: 'SlidingExpiration', ttl: 60 };
+
+    afterEach(() => sinon.restore());
+
+    async function sqlite(): Promise<SqliteOrmDriver> {
+      const conn = await sessionConnection();
+      if (!(conn instanceof SqliteOrmDriver)) throw new Error('the session connection is not SQLite');
+      return conn;
+    }
+
+    async function storedRow(sessionId: string): Promise<{ Expiration: number; Data: string; State: string } | undefined> {
+      const rows = (await (await sessionConnection()).select().from('user_sessions').where('SessionId', sessionId)) as Array<{ Expiration: unknown; Data: string; State: string }>;
+      return rows[0] && { Expiration: DateTime.fromISO(String(rows[0].Expiration)).toMillis(), Data: rows[0].Data, State: rows[0].State };
+    }
+
+    async function at<T>(instant: DateTime, run: () => Promise<T>): Promise<T> {
+      const realNow = Settings.now;
+      Settings.now = () => instant.toMillis();
+      try {
+        return await run();
+      } finally {
+        Settings.now = realNow;
+      }
+    }
+
+    async function saveActive(store: DbSessionStore, sessionId: string, t0: DateTime): Promise<ISession> {
+      await store.save(new Session({ SessionId: sessionId, Subject: user('u-r'), State: 'active', Creation: t0, Data: new Map() }));
+      return (await store.restore(sessionId))!;
+    }
+
+    async function expectEndsAt(store: DbSessionStore, sessionId: string, end: DateTime) {
+      expect((await storedRow(sessionId))!.Expiration, 'the column').to.equal(end.toMillis());
+      expect((await store.restore(sessionId))!.Expiration!.toMillis(), 'restore').to.equal(end.toMillis());
+      expect(await at(end.plus({ minutes: 1 }), () => store.restore(sessionId)), 'restore a minute after the end').to.be.null;
+    }
+
+    /** Runs `change` once, right after the first SELECT that follows, so between touch's read and its UPDATE. */
+    async function betweenReadAndUpdate(change: () => Promise<unknown>): Promise<{ ran: boolean }> {
+      const db = await sqlite();
+      const execute = db.executeOnDb.bind(db);
+      const state = { ran: false };
+      sinon.stub(db, 'executeOnDb').callsFake(async (stmt: string, params: unknown[], context: QueryContext) => {
+        const result = await execute(stmt, params, context);
+        if (!state.ran && context === QueryContext.Select) {
+          state.ran = true;
+          await change();
+        }
+        return result;
+      });
+      return state;
+    }
+
+    it('absolute: a view with a later Expiration does not extend the session', async () => {
+      const store = await makeProvider(ABSOLUTE);
+      await store.truncate();
+      const t0 = DateTime.now().startOf('second');
+      const restored = await saveActive(store, 'r-later', t0);
+
+      expect(await store.touch(new Session({ ...restored, Expiration: t0.plus({ minutes: 67 }) }))).to.equal(false);
+
+      await expectEndsAt(store, 'r-later', t0.plus({ minutes: 60 }));
+    });
+
+    it('absolute: a view with Creation and Expiration +2 h does not extend the session', async () => {
+      const store = await makeProvider(ABSOLUTE);
+      await store.truncate();
+      const t0 = DateTime.now().startOf('second');
+      const restored = await saveActive(store, 'r-moved', t0);
+
+      await store.touch(new Session({ ...restored, Creation: t0.plus({ hours: 2 }), Expiration: t0.plus({ minutes: 60, hours: 2 }) }));
+
+      await expectEndsAt(store, 'r-moved', t0.plus({ minutes: 60 }));
+    });
+
+    it('capped: a view with Creation +2 h does not move the cap', async () => {
+      const store = await makeProvider({ service: 'SlidingCappedExpiration', ttl: 30, maxLifetime: 60 });
+      await store.truncate();
+      const t0 = DateTime.now().startOf('second');
+      const restored = await saveActive(store, 'r-capped', t0);
+      const view = () => new Session({ ...restored, Creation: t0.plus({ hours: 2 }) });
+
+      await at(t0.plus({ minutes: 20 }), () => store.touch(view()));
+      await at(t0.plus({ minutes: 45 }), () => store.touch(view()));
+
+      await expectEndsAt(store, 'r-capped', t0.plus({ minutes: 60 }));
+    });
+
+    it('absolute: a view with an earlier Expiration does not shorten the session', async () => {
+      const store = await makeProvider(ABSOLUTE);
+      await store.truncate();
+      const t0 = DateTime.now().startOf('second');
+      const restored = await saveActive(store, 'r-earlier', t0);
+
+      expect(await store.touch(new Session({ ...restored, Expiration: t0.plus({ minutes: 10 }) }))).to.equal(false);
+
+      await expectEndsAt(store, 'r-earlier', t0.plus({ minutes: 60 }));
+    });
+
+    it('sliding still renews to now + ttl, returns true and hands the written instant back on the view', async () => {
+      const store = await makeProvider(SLIDING);
+      await store.truncate();
+      const t0 = DateTime.now().startOf('second');
+      const view = await saveActive(store, 'r-sliding', t0);
+
+      expect(await at(t0.plus({ minutes: 10 }), () => store.touch(view))).to.equal(true);
+
+      await expectEndsAt(store, 'r-sliding', t0.plus({ minutes: 70 }));
+      expect(view.Expiration!.toMillis()).to.equal(t0.plus({ minutes: 70 }).toMillis());
+    });
+
+    it('touch of a row whose stored Creation is not a valid instant returns false, writes nothing, and restore stays null', async () => {
+      const store = await makeProvider(SLIDING);
+      await store.truncate();
+      const view = await saveActive(store, 'r-creation', DateTime.now().startOf('second'));
+      const before = await storedRow('r-creation');
+      await (await sqlite()).executeOnDb('UPDATE user_sessions SET CreatedAt = ? WHERE SessionId = ?', ['not a date', 'r-creation'], QueryContext.Update);
+
+      expect(await store.touch(new Session({ ...view, Data: new Map([['Ip', '203.0.113.7']]) }))).to.equal(false);
+
+      expect(await storedRow('r-creation')).to.deep.equal(before);
+      expect(await store.restore('r-creation')).to.be.null;
+    });
+
+    it('touch of a row whose stored Data does not decode throws, as restore does, and writes nothing', async () => {
+      const store = await makeProvider(SLIDING);
+      await store.truncate();
+      const exp = DateTime.now().plus({ minutes: 10 });
+      await (await sessionConnection()).insert().into('user_sessions').values({ SessionId: 'r-corrupt', CreatedAt: DateTime.now(), Expiration: exp, Data: '{not json', Subject: 'user:u-r', State: 'active' });
+      const before = await storedRow('r-corrupt');
+
+      await expect(store.touch(new Session({ SessionId: 'r-corrupt', Subject: user('u-r'), State: 'active', Expiration: exp, Data: new Map() }))).to.be.rejected;
+
+      await expect(store.restore('r-corrupt')).to.be.rejected;
+      expect(await storedRow('r-corrupt')).to.deep.equal(before);
+    });
+
+    const RACES: Array<[string, (sessionId: string) => Promise<void>]> = [
+      [
+        'deleted',
+        async (sessionId) => {
+          await DbSession.destroy(sessionId);
+        },
+      ],
+      [
+        'expired',
+        async (sessionId) => {
+          await DbSession.update({ Expiration: DateTime.now().minus({ minutes: 1 }) }).where('SessionId', sessionId);
+        },
+      ],
+      [
+        'moved to another State',
+        async (sessionId) => {
+          await DbSession.update({ State: 'pending' }).where('SessionId', sessionId);
+        },
+      ],
+    ];
+
+    for (const [name, change] of RACES) {
+      it(`a row ${name} between the read and the UPDATE: touch returns false, writes nothing and leaves the view as passed`, async () => {
+        const store = await makeProvider(SLIDING);
+        await store.truncate();
+        const view = await saveActive(store, 'r-race', DateTime.now().startOf('second'));
+        const passed = view.Expiration;
+        view.Data.set('Ip', '203.0.113.7');
+        let after!: Awaited<ReturnType<typeof storedRow>>;
+        const between = await betweenReadAndUpdate(async () => {
+          await change('r-race');
+          after = await storedRow('r-race');
+        });
+
+        expect(await store.touch(view)).to.equal(false);
+
+        expect(between.ran, 'the change ran between the read and the UPDATE').to.equal(true);
+        expect(await storedRow('r-race')).to.deep.equal(after);
+        expect(view.Expiration).to.equal(passed);
+      });
+    }
+
+    it('inside a caller transaction the read and the UPDATE run in that transaction', async () => {
+      const store = await makeProvider(SLIDING);
+      await store.truncate();
+      const db = await sqlite();
+      const execute = db.executeOnDb.bind(db);
+      const outside: string[] = [];
+      sinon.stub(db, 'executeOnDb').callsFake(async (stmt: string, params: unknown[], context: QueryContext) => {
+        if (stmt.includes('user_sessions') && db.CurrentTransaction === undefined) {
+          outside.push(stmt);
+        }
+        return execute(stmt, params, context);
+      });
+
+      await expect(
+        db.transaction(async () => {
+          await store.save(new Session({ SessionId: 'r-trx', Subject: user('u-r'), State: 'active', Expiration: DateTime.now().plus({ minutes: 5 }), Data: new Map() }));
+          expect(await store.touch(new Session({ SessionId: 'r-trx', Subject: user('u-r'), State: 'active', Data: new Map() }))).to.equal(true);
+          throw new Error('roll back');
+        }),
+      ).to.be.rejectedWith('roll back');
+
+      expect(outside).to.be.empty;
+      expect(await store.restore('r-trx')).to.be.null;
     });
   });
 
