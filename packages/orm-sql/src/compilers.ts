@@ -557,6 +557,10 @@ export class SqlOnDuplicateQueryCompiler implements OnDuplicateQueryCompiler {
   }
 
   public compile() {
+    if (this._builder.getColumnsToUpdate().length === 0) {
+      return { bindings: [], expression: this.doNothing() };
+    }
+
     const columns = this._builder
       .getColumnsToUpdate()
       .map((c: string | RawQuery): string => {
@@ -583,6 +587,41 @@ export class SqlOnDuplicateQueryCompiler implements OnDuplicateQueryCompiler {
       bindings,
       expression: `ON DUPLICATE KEY UPDATE ${columns}`,
     };
+  }
+
+  /**
+   * An empty update list leaves a conflicting row as it is. MySQL has no ON DUPLICATE KEY form that does nothing, and
+   * INSERT IGNORE would also turn the row's other errors into warnings, so a column is set to itself.
+   */
+  protected doNothing(): string {
+    const column = this.noOpColumn();
+    if (column === undefined) {
+      throw new InvalidArgument('invalid column count');
+    }
+
+    const quoted = this.Quoter.quote(column);
+    return `ON DUPLICATE KEY UPDATE ${quoted} = ${quoted}`;
+  }
+
+  /** The conflict column, else the first column the insert writes. */
+  protected noOpColumn(): string | undefined {
+    const [conflict] = this._builder.getColumn();
+    if (conflict !== undefined) {
+      return conflict;
+    }
+
+    const parent = this._builder.getParent();
+    if (!(parent instanceof InsertQueryBuilder)) {
+      return undefined;
+    }
+
+    for (const statement of parent.getColumns()) {
+      if (statement instanceof ColumnStatement && typeof statement.Column === 'string') {
+        return statement.Column;
+      }
+    }
+
+    return undefined;
   }
 }
 
