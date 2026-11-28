@@ -145,36 +145,39 @@ export class RedisSessionStore extends SessionProvider {
   }
 
   /**
-   * Update-only: writes Expiration and Data of a row that still exists, is
-   * live and is stored in the caller's State (SR-07), through a
-   * compare-and-set on the value it read; a lost race reads again.
+   * Update-only: renews the STORED row of a session that still exists, is
+   * live and is stored in the caller's State (SR-07), and writes the view's
+   * Data, through a compare-and-set on the value it read; a lost race reads
+   * again. The view's Expiration and Creation are never read.
    */
   public async touch(session: ISession): Promise<boolean> {
-    const current = session.Expiration;
-    this.applyRenewedExpiration(session);
     const key = this.sessionKey(session.SessionId);
 
     for (let attempt = 0; attempt < TOUCH_ATTEMPTS; attempt++) {
       const raw = await this.Client.get(key);
       const row = raw ? this.toSession(session.SessionId, raw, true) : null;
       if (!raw || !row || row.State !== session.State || this.isExpired(row)) {
-        session.Expiration = current;
         return false;
       }
 
-      // The row keeps its own identity fields. A pending row also keeps its stored expiration whatever the view
-      // carries (A09); it comes from `raw`, the value the script compares, so a concurrent write cannot slip in.
+      // Renewed from `raw`, the value the script compares, so a concurrent write cannot slip in. The row keeps its
+      // own identity fields; a pending row also keeps its stored expiration verbatim (A09).
+      const renewed = new UserSession({ ...row, Data: session.Data });
+      this.applyRenewedExpiration(renewed);
       const pending = row.State === 'pending';
-      const expiration = pending ? row.Expiration : session.Expiration;
+      const expiration = pending ? row.Expiration : renewed.Expiration;
       const storedRow = JSON.parse(raw) as IStoredSession;
-      const next = JSON.stringify({ ...storedRow, Expiration: pending ? storedRow.Expiration : (session.Expiration?.toISO() ?? undefined), Data: encodeSessionData(session.Data) });
+      const next = JSON.stringify({ ...storedRow, Expiration: pending ? storedRow.Expiration : (renewed.Expiration?.toISO() ?? undefined), Data: encodeSessionData(renewed.Data) });
       const written = await this.Client.eval(TOUCH_SCRIPT, 1, key, raw, next, expiration ? String(expiration.toMillis()) : '');
       if (Number(written) === 1) {
-        return !pending && !this.expirationEquals(current, session.Expiration);
+        if (pending) {
+          return false;
+        }
+        session.Expiration = renewed.Expiration;
+        return !this.expirationEquals(row.Expiration, renewed.Expiration);
       }
     }
 
-    session.Expiration = current;
     throw new Error(`Session touch lost ${TOUCH_ATTEMPTS} races in a row`);
   }
 
