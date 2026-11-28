@@ -83,7 +83,10 @@ export class ConfiguratioDbSource extends ConfigurationSource {
 
     let dbOptions: IConfigurationEntry[];
     try {
-      dbOptions = await this.Connection.select<IConfigurationEntry[]>().from(this.Options.table);
+      // the database DbConfig's queries are qualified with, so the source reads the table the package writes
+      const query = this.Connection.select<IConfigurationEntry[]>().from(this.Options.table);
+      if (this.Connection.Options.Database) query.database(this.Connection.Options.Database);
+      dbOptions = await query;
     } catch (err) {
       InternalLogger.error({ error: err, table: this.Options.table }, 'Failed to read configuration entries from table ${table}', 'configuration-db-source');
       return {}  as IConfigLike;
@@ -115,7 +118,13 @@ export class ConfiguratioDbSource extends ConfigurationSource {
 
 
   protected async CheckTable() {
-    return await this.Connection.schema().tableExists(this.Options.table);
+    const database = this.Connection.Options.Database;
+    if (!database) {
+      return await this.Connection.schema().tableExists(this.Options.table);
+    }
+
+    // not tableExists(table, database): on postgres its second argument is a schema
+    return (await this.Connection.tableInfo(this.Options.table, database)) !== null;
   }
 
   protected async Connect() {
