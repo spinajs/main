@@ -56,7 +56,11 @@ export abstract class SessionProvider<T extends ISession = ISession> extends Asy
   /** Upsert. Persists `Expiration` verbatim; only a session without one gets the initial expiration. */
   public abstract save(session: ISession): Promise<void>;
 
-  /** Renews through applyRenewedExpiration, so a pending session is never extended; true when the expiration changed and was written. */
+  /**
+   * Renews the STORED row through applyRenewedExpiration: the caller's view supplies only `Data` (and the key and
+   * `State` it is matched on); its `Expiration` and `Creation` are never read. A pending session is never extended;
+   * true when the stored expiration changed.
+   */
   public abstract touch(session: ISession): Promise<boolean>;
 
   /** True only when this call removed the row: one atomic store operation, so parallel deletes of one key yield one true. */

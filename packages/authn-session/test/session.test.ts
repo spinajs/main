@@ -217,4 +217,104 @@ describe('Session provider tests', () => {
       expect((await store.restore('k-active-capped'))!.Expiration!.toMillis()).to.equal(now + 20 * 60_000);
     });
   });
+
+  describe('touch renews the stored row: the view supplies only Data', () => {
+    const minute = 60_000;
+    const realNow = Settings.now;
+    let t0: number;
+    let now: number;
+
+    beforeEach(() => {
+      t0 = Date.now();
+      now = t0;
+      Settings.now = () => now;
+    });
+
+    afterEach(() => {
+      Settings.now = realNow;
+    });
+
+    async function storeWith(expiration: Record<string, unknown>): Promise<MemorySessionStore> {
+      await withSessionConfig({ authn: { session: { service: 'MemorySessionStore', expiration } } });
+      const store = await DI.resolve(MemorySessionStore);
+      await store.truncate();
+      return store;
+    }
+
+    async function savedRow(store: MemorySessionStore, sessionId: string): Promise<ISession> {
+      await store.save(new UserSession({ SessionId: sessionId, Subject: alice, State: 'active' }));
+      return (await store.restore(sessionId))!;
+    }
+
+    const viewOf = (row: ISession, over: Partial<ISession>) => new UserSession({ ...row, ...over });
+
+    async function expectEndsAt(store: MemorySessionStore, sessionId: string, end: number): Promise<void> {
+      expect((await store.restore(sessionId))!.Expiration!.toMillis()).to.equal(end);
+      now = end + minute;
+      expect(await store.restore(sessionId), 'the session must end at its stored lifetime').to.equal(null);
+    }
+
+    it('absolute: a view with a later Expiration does not extend the session', async () => {
+      const store = await storeWith({ service: 'AbsoluteExpiration', ttl: 60 });
+      const row = await savedRow(store, 'k-abs-later');
+      expect(row.Expiration!.toMillis()).to.equal(t0 + 60 * minute);
+
+      const view = viewOf(row, { Expiration: row.Expiration!.plus({ minutes: 7 }) });
+      expect(await store.touch(view)).to.equal(false);
+
+      await expectEndsAt(store, 'k-abs-later', t0 + 60 * minute);
+      expect(view.Expiration!.toMillis(), 'the view carries the instant that was written').to.equal(t0 + 60 * minute);
+    });
+
+    it('absolute: a view with Creation and Expiration +2 h does not extend the session', async () => {
+      const store = await storeWith({ service: 'AbsoluteExpiration', ttl: 60 });
+      const row = await savedRow(store, 'k-abs-moved');
+
+      expect(await store.touch(viewOf(row, { Creation: row.Creation.plus({ hours: 2 }), Expiration: row.Expiration!.plus({ hours: 2 }) }))).to.equal(false);
+
+      await expectEndsAt(store, 'k-abs-moved', t0 + 60 * minute);
+    });
+
+    it('capped: a view with Creation +2 h does not move the cap', async () => {
+      const store = await storeWith({ service: 'SlidingCappedExpiration', ttl: 30, maxLifetime: 60 });
+      await savedRow(store, 'k-capped');
+
+      for (const at of [20, 45]) {
+        now = t0 + at * minute;
+        const row = (await store.restore('k-capped'))!;
+        expect(await store.touch(viewOf(row, { Creation: row.Creation.plus({ hours: 2 }) }))).to.equal(true);
+      }
+
+      await expectEndsAt(store, 'k-capped', t0 + 60 * minute);
+    });
+
+    it('absolute: a view with an earlier Expiration does not shorten the session', async () => {
+      const store = await storeWith({ service: 'AbsoluteExpiration', ttl: 60 });
+      const row = await savedRow(store, 'k-abs-earlier');
+
+      expect(await store.touch(viewOf(row, { Expiration: row.Expiration!.minus({ minutes: 10 }) }))).to.equal(false);
+
+      await expectEndsAt(store, 'k-abs-earlier', t0 + 60 * minute);
+    });
+
+    it('sliding still renews to now + ttl and returns true', async () => {
+      const store = await storeWith({ service: 'SlidingExpiration', ttl: 30 });
+      const row = await savedRow(store, 'k-sliding');
+      now = t0 + 10 * minute;
+
+      expect(await store.touch(viewOf(row, { Creation: row.Creation.plus({ hours: 2 }), Expiration: row.Expiration!.plus({ hours: 3 }) }))).to.equal(true);
+
+      await expectEndsAt(store, 'k-sliding', t0 + 40 * minute);
+    });
+
+    it('touch answers true when the stored expiration changed, even if the view already carried the new instant', async () => {
+      const store = await storeWith({ service: 'SlidingExpiration', ttl: 30 });
+      const row = await savedRow(store, 'k-sliding-return');
+      now = t0 + 10 * minute;
+
+      expect(await store.touch(viewOf(row, { Expiration: DateTime.fromMillis(t0 + 40 * minute) }))).to.equal(true);
+
+      await expectEndsAt(store, 'k-sliding-return', t0 + 40 * minute);
+    });
+  });
 });
