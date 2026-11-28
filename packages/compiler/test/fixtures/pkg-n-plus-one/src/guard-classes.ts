@@ -1,5 +1,5 @@
 import { BelongsTo, HasMany, Model, ModelBase, Primary, Relation as OrmRelation, SingleRelation } from '@spinajs/orm';
-import { Post, Tag } from './models.js';
+import { Post, Tag, type User } from './models.js';
 
 /** An application's own subclass that happens to be named like the orm class. */
 export abstract class Relation<R extends ModelBase<R>, O extends ModelBase<O>> extends OrmRelation<R, O> {
@@ -23,6 +23,11 @@ export async function guardDescriptors(): Promise<unknown[]> {
 export async function guardOptionalRelation(): Promise<void> {
   const albums = await Album.all();
   for (const a of albums) a.Cover?.detach();
+}
+
+export async function guardTypedAsPopulated(owner: User, relation: 'Owner'): Promise<void> {
+  const posts = await Post.all().populate(relation);
+  for (const p of posts) p.Owner.attach(owner);
 }
 
 export async function readSubclassMember(): Promise<Array<Tag | undefined>> {

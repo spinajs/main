@@ -23,7 +23,7 @@ describe('N+1: the guards are read from the orm classes of the relation', () => 
   checkNPlusOne(ctx, loaded.sourceFiles.find((f) => f.fileName.endsWith('guard-classes.ts'))!);
   const found = ctx.diagnostics.filter((d) => d.code === 'ORM101').map((d) => d.source?.line ?? 0).sort((a, b) => a - b);
 
-  it('takes no name list: TargetModelDescriptor is a guard, so is a member of an optional relation, and an application subclass named Relation adds none', () => {
+  it('takes no name list: TargetModelDescriptor is a guard, so is a member of an optional relation or of one typed as populated, and an application subclass named Relation adds none', () => {
     const marked = readFileSync(CLASSES, 'utf8').split('\n').flatMap((text, i) => (text.includes('// expect ORM101') ? [i + 1] : []));
     expect(marked).to.have.length(1);
     expect(found).to.deep.equal(marked);

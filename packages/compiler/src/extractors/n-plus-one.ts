@@ -81,7 +81,8 @@ function relationClassOf(checker: ts.TypeChecker, type: ts.Type): ts.ClassDeclar
  */
 function isRelationOwnMember(checker: ts.TypeChecker, relation: ts.Type, name: string): boolean {
   if (name === 'Value') return false;
-  const declaration = relationClassOf(checker, relation);
+  const part = relationOf(checker, relation);
+  const declaration = part && relationClassOf(checker, part);
   return !!declaration && declaration.members.some((m) => m.name !== undefined && ts.isIdentifier(m.name) && m.name.text === name);
 }
 
