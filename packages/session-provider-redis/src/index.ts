@@ -464,14 +464,6 @@ export class RedisSessionStore extends SessionProvider {
     });
   }
 
-  /**
-   * Without it touch has nothing to renew from (a capped cap would be written as no expiration). Judged on the
-   * stored text, so it holds whatever instant a read maps an unreadable Creation to.
-   */
-  protected hasReadableCreation(stored: IStoredSession): boolean {
-    return typeof stored.Creation === 'string' && DateTime.fromISO(stored.Creation).isValid;
-  }
-
   /** An Expiration that does not parse counts as already passed. */
   protected instant(iso: string): DateTime {
     const at = DateTime.fromISO(iso);
@@ -500,5 +492,13 @@ export class RedisSessionStore extends SessionProvider {
       return a === b;
     }
     return a.toMillis() === b.toMillis();
+  }
+
+  /**
+   * Without it touch has nothing to renew from (a capped cap would be written as no expiration). Judged on the
+   * stored text, so it holds whatever instant a read maps an unreadable Creation to.
+   */
+  protected hasReadableCreation(stored: IStoredSession): boolean {
+    return typeof stored.Creation === 'string' && DateTime.fromISO(stored.Creation).isValid;
   }
 }
