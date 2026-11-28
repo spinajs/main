@@ -9,7 +9,15 @@
 1. **Boot.** `DefaultSessionIssuer.Store` is injected by `@AutoinjectService('authn.session', SessionProvider)`. It picks the `SessionProvider` class whose name equals `authn.session.service`. DI awaits `DynamoDbSessionProvider.resolve()`, which builds the client, creates the table when it is missing and turns on its TTL when it is off (see [Client and table provisioning](02-client-and-table-provisioning.md)).
 2. **`save(session)`** sends one `PutItemCommand` (an upsert). A session with no `Expiration` first gets one from `applyInitialExpiration()`, which asks the configured `SessionExpirationProvider`. A `pending` session without `Expiration` throws `InvalidOperation('A pending session must carry its own expiration ...')`.
 3. **`restore(sessionId)`** sends a strongly consistent `GetItemCommand`. It returns `null` when the item is missing, has no readable `Subject`, or is expired (`Expiration <= now`). An item with no `Data`, or `Data` that does not decode, also gives `null` and logs a warning.
-4. **`touch(session)`** renews `Expiration` through `applyRenewedExpiration()` and sends one conditional `UpdateItemCommand` that writes `Expiration` and `Data` only. The condition: the item exists, its stored `State` equals the caller's `State`, and it is not expired. It returns `true` when the expiration changed and was written, `false` when the condition failed or the expiration did not change. For a `pending` session it writes `Data` only (`SET #data = :data`): the stored `Expiration`, the TTL attribute, stays whatever the caller's view carries (none, a later or an earlier instant), so a pending session is never extended and never loses its expiry (A09), and `touch` returns `false`. To end a pending session early, delete it (`SessionIssuer.revoke`).
+4. **`touch(session)`** renews the STORED item, never the caller's view. The caller's session supplies only `Data` (and the `SessionId` and `State` the item is matched on); its `Expiration` and `Creation` are never read.
+
+   1. It reads the item with a strongly consistent `GetItemCommand`, the same read as `restore`. That is one more read per `touch`: a strongly consistent read of one item by its key, which DynamoDB bills as one read capacity unit per 4 KB of item size, twice an eventually consistent read. The store does not use eventually consistent reads, so that a logout or revocation on one instance is seen by the next `touch` on any other. `touch` runs at most once per `authn.session.touchThresholdSeconds` per session from `refresh`, plus once per `SessionIssuer.set`.
+   2. It returns `false` and writes nothing when the item is missing, has no readable `Subject`, has `Data` that does not decode, has a `Creation` that is not an ISO instant, is expired, or is stored in another `State` than the caller's.
+   3. It builds the renewal from the stored item with the caller's `Data` and passes it to `applyRenewedExpiration()`. So an `AbsoluteExpiration` session keeps its stored end and the `SlidingCappedExpiration` cap stays `Creation + maxLifetime` of the stored item, whatever the caller's view carries.
+   4. It sends one conditional `UpdateItemCommand` that writes `Expiration` and `Data` only (`REMOVE` of `Expiration` when the strategy renews to no expiration). The condition: the item exists, its `State` equals the caller's `State`, it is not expired, and its `Creation` is still the one read. An item deleted, expired, turned `pending` or re-created between the read and the write is left as it is, and `touch` returns `false`.
+   5. It returns `true` when the written expiration differs from the stored one, and sets the caller's `session.Expiration` to the written value. On `false` the caller's session is left as it came in.
+
+   For a `pending` session it writes `Data` only (`SET #data = :data`): the stored `Expiration`, the TTL attribute, stays as stored, so a pending session is never extended and never loses its expiry (A09), and `touch` returns `false`. To set an expiration on purpose, `save` the session; to end a session early, delete it (`SessionIssuer.revoke`).
 5. **`delete(sessionId)`** sends one `DeleteItemCommand` with `ReturnValues: 'ALL_OLD'`. It returns `true` only when this call removed the item.
 6. **`deleteBySubject(subject, opts)`** and **`listBySubject(subject, opts)`** scan the table (see [Subject lookup](03-subject-lookup.md)). `deleteBySubject` returns how many live sessions it ended; `listBySubject` returns live sessions only.
 7. **`truncate()`** scans every `SessionId` and deletes the items one by one. It keeps the table.
@@ -30,8 +38,9 @@ sequenceDiagram
   Issuer->>Store: restore(sha256(rawId))
   Store->>DDB: GetItem (ConsistentRead)
   Issuer->>Store: touch(session)
-  Store->>Exp: renew(session)
-  Store->>DDB: UpdateItem IF exists AND State = :state AND not expired
+  Store->>DDB: GetItem (ConsistentRead)
+  Store->>Exp: renew(stored item + session.Data)
+  Store->>DDB: UpdateItem IF exists AND State = :state AND not expired AND Creation = :cr
 ```
 
 ## Configuration
@@ -132,7 +141,8 @@ export class AuditedDynamoSessionStore extends DynamoDbSessionProvider {
 - **Expiry is judged in Node, not by DynamoDB.** TTL deletion is eventual, so `restore`, `listBySubject` and `touch` treat `Expiration <= now` as gone even while the item still exists.
 - **`Expiration` is stored in epoch seconds,** the unit DynamoDB TTL reads, so TTL eventually removes expired items.
 - **An `Expiration` that is not a number counts as passed.** `instant()` maps it to epoch 0.
-- **`touch` never changes ownership or state.** It writes `Expiration` and `Data` only; `Subject`, `ImpersonatorId` and `State` stay as stored. A row that turned `pending`, was deleted, or expired between the caller's read and the write is not extended and not re-created.
+- **`touch` never changes ownership or state.** It writes `Expiration` and `Data` only; `Subject`, `ImpersonatorId` and `State` stay as stored. A row that turned `pending`, was deleted, expired or was re-created with another `Creation` between the store's read and its write is not extended and not re-created.
+- **`touch` never takes a lifetime from the caller.** The renewal is computed from the stored item; the caller's `Expiration` and `Creation` neither extend nor shorten the session.
 - **`touch` never writes an item without `State`.** The condition fails and `touch` returns `false`.
 - **`touch` on a never-expiring session** (no `Expiration`, strategy returns `undefined`) removes nothing, writes `Data` and returns `false`.
 - **`save` is an unconditional overwrite.** It does not check that the item exists or its state.
