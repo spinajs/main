@@ -15,3 +15,17 @@ describe('N+1: a member the relation classes declare needs no populate', () => {
     expect(found).to.deep.equal(marked);
   });
 });
+
+describe('N+1: the guards are read from the orm classes of the relation', () => {
+  const CLASSES = 'test/fixtures/pkg-n-plus-one/src/guard-classes.ts';
+  const loaded = createProgramFromTsconfig('test/fixtures/pkg-n-plus-one/tsconfig.json');
+  const ctx = createContext(loaded, 'pkg-n-plus-one', 'test/fixtures/pkg-n-plus-one');
+  checkNPlusOne(ctx, loaded.sourceFiles.find((f) => f.fileName.endsWith('guard-classes.ts'))!);
+  const found = ctx.diagnostics.filter((d) => d.code === 'ORM101').map((d) => d.source?.line ?? 0).sort((a, b) => a - b);
+
+  it('takes no name list: TargetModelDescriptor is a guard, so is a member of an optional relation, and an application subclass named Relation adds none', () => {
+    const marked = readFileSync(CLASSES, 'utf8').split('\n').flatMap((text, i) => (text.includes('// expect ORM101') ? [i + 1] : []));
+    expect(marked).to.have.length(1);
+    expect(found).to.deep.equal(marked);
+  });
+});
