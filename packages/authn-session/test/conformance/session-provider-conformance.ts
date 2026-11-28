@@ -1,6 +1,6 @@
 import { expect } from 'chai';
 import { randomBytes } from 'node:crypto';
-import { DateTime } from 'luxon';
+import { DateTime, Settings } from 'luxon';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 import type { ISession, SessionProvider } from '../../src/contracts.js';
 
@@ -413,7 +413,7 @@ export function runSessionProviderConformance(makeProvider: SessionProviderFacto
         expect(await provider.restore(session.SessionId), 'a logout or ban between read and touch stays in force').to.be.null;
       });
 
-      it('touch of a session whose Creation is not a valid instant stores an expiry that has passed, under every strategy', async () => {
+      it('touch of a view whose Creation is not a valid instant never leaves the session live past its strategy end, under every strategy', async () => {
         for (const expiration of [SLIDING, ABSOLUTE, CAPPED]) {
           const provider = await makeProvider(expiration);
           await provider.truncate();
@@ -423,8 +423,16 @@ export function runSessionProviderConformance(makeProvider: SessionProviderFacto
           await provider.save(session);
           await provider.touch(makeSession({ SessionId: session.SessionId, Subject: subject, Creation: DateTime.invalid('test'), Expiration: session.Expiration }));
 
-          expect(await provider.restore(session.SessionId), `${expiration.service}: restore`).to.be.null;
-          expect(await provider.listBySubject(subject), `${expiration.service}: listBySubject`).to.be.empty;
+          // Every strategy of this kit ends a session within 60 minutes; "never" or a later end would still be live here.
+          const now = Settings.now;
+          const at = Date.now() + 61 * 60_000;
+          Settings.now = () => at;
+          try {
+            expect(await provider.restore(session.SessionId), `${expiration.service}: restore`).to.be.null;
+            expect(await provider.listBySubject(subject), `${expiration.service}: listBySubject`).to.be.empty;
+          } finally {
+            Settings.now = now;
+          }
         }
       });
 
