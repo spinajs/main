@@ -188,6 +188,16 @@ describe('Session provider tests', () => {
       await expectStoredKept(store, 'k-pending-invalid', stored);
     });
 
+    it('a pending touch writes nothing onto the view either', async () => {
+      const { store } = await pendingRow('k-pending-view');
+
+      const later = DateTime.now().plus({ minutes: 7 });
+      const view = new UserSession({ SessionId: 'k-pending-view', Subject: alice, State: 'pending', Expiration: later });
+      expect(await store.touch(view)).to.equal(false);
+
+      expect(view.Expiration!.toMillis()).to.equal(later.toMillis());
+    });
+
     it('an active touch still renews through SlidingExpiration', async () => {
       await withSessionConfig({ authn: { session: { service: 'MemorySessionStore', expiration: { service: 'SlidingExpiration', ttl: 30 } } } });
       const store = await DI.resolve(MemorySessionStore);
