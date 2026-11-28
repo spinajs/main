@@ -22,6 +22,13 @@ async function refusal(input: unknown): Promise<unknown> {
   return undefined;
 }
 
+/** The hydrated value of an argument no manifest describes, which is never undefined. */
+async function hydrated(input: unknown): Promise<DateTime> {
+  const at = await new DateTimeHydrator().hydrate(input, AT);
+  if (at === undefined) throw new Error('expected a DateTime');
+  return at;
+}
+
 describe('DateTimeHydrator', () => {
   describe('a present value that is not a date', () => {
     const cases: [string, unknown][] = [
@@ -51,7 +58,7 @@ describe('DateTimeHydrator', () => {
 
   describe('a valid value', () => {
     it('reads ISO 8601 as the same instant in the local zone', async () => {
-      const at = await new DateTimeHydrator().hydrate('2022-06-28T22:59:55+02:00', AT);
+      const at = await hydrated('2022-06-28T22:59:55+02:00');
 
       expect(at.toMillis()).to.eq(Date.UTC(2022, 5, 28, 20, 59, 55));
       expect(at.zoneName).to.eq(DateTime.local().zoneName);
@@ -59,7 +66,7 @@ describe('DateTimeHydrator', () => {
 
     it('reads a number, as text or JSON, as Unix seconds in the local zone', async () => {
       for (const input of ['1656367511', 1656367511]) {
-        const at = await new DateTimeHydrator().hydrate(input, AT);
+        const at = await hydrated(input);
 
         expect(at.toMillis()).to.eq(1656367511000);
         expect(at.zoneName).to.eq(DateTime.local().zoneName);
@@ -67,7 +74,7 @@ describe('DateTimeHydrator', () => {
     });
 
     it('reads the Date: header form as an HTTP date', async () => {
-      const at = await new DateTimeHydrator().hydrate('Date: Wed, 21 Oct 2015 07:28:00 GMT', AT);
+      const at = await hydrated('Date: Wed, 21 Oct 2015 07:28:00 GMT');
 
       expect(at.toMillis()).to.eq(Date.UTC(2015, 9, 21, 7, 28, 0));
     });
@@ -75,7 +82,7 @@ describe('DateTimeHydrator', () => {
 
   describe('an absent value', () => {
     it('hands an absent argument on as before, without a refusal', async () => {
-      const at = await new DateTimeHydrator().hydrate(undefined, AT);
+      const at = await hydrated(undefined);
 
       expect(at.isValid).to.eq(false);
       expect(at.invalidReason).to.eq('no iso or unix timestamp');
@@ -83,7 +90,7 @@ describe('DateTimeHydrator', () => {
 
     it('reads null, an empty text and 0 as the epoch', async () => {
       for (const input of [null, '', 0, '0']) {
-        const at = await new DateTimeHydrator().hydrate(input, AT);
+        const at = await hydrated(input);
 
         expect(at.toMillis()).to.eq(0);
       }

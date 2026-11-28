@@ -15,7 +15,7 @@ export class DateTimeHydrator extends ArgHydrator {
 
     const result = parse(input);
 
-    // An absent optional argument keeps reaching the action as before; only a value the client sent is refused.
+    // Any other absent argument is handed on as the invalid DateTime; only a value the client sent is refused.
     if (!result.isValid && input !== undefined && input !== null) {
       throw new BadRequest(`Argument '${parameter.Name}' is not a valid date`);
     }
