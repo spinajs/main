@@ -2,7 +2,7 @@ import type { IContainer } from '@spinajs/di';
 import { effectiveManifestOf, type EffectiveManifest } from '@spinajs/configuration';
 import { InvalidOperation } from '@spinajs/exceptions';
 import type { Log } from '@spinajs/log';
-import { resolveTypeRef, type ParamEntry } from '@spinajs/manifest';
+import { resolveTypeRef, type ParamEntry, type RouteEntry } from '@spinajs/manifest';
 import { routeParamSchemaFor } from './decorators.js';
 import type { IRoute, IRouteParameter } from './interfaces.js';
 import { describes, routeEntryOf, type LineageClass } from './route-args/manifest-schema.js';
@@ -85,4 +85,29 @@ export async function routesWithRuntimeTypes(options: ManifestRuntimeTypesOption
     }
   }
   return typed;
+}
+
+function parametersWithRequired(route: IRoute, entry: RouteEntry | undefined): IRoute['Parameters'] {
+  const parameters: IRoute['Parameters'] = new Map();
+  for (const [index, param] of route.Parameters) {
+    const declared = entry?.params.find((p) => p.index === param.Index);
+    parameters.set(index, declared && describes(declared, param) ? { ...param, Required: declared.required } : param);
+  }
+  return parameters;
+}
+
+/**
+ * Copies the manifest's `required` onto each argument it describes ( `IRouteParameter.Required` ), on a copy of the route
+ * for the same reason as above. Without an effective manifest `Required` stays unknown and `routes` is returned as given.
+ */
+export function routesWithRequired(options: Pick<ManifestRuntimeTypesOptions, 'container' | 'lineage' | 'routes' | 'mountPath'>): Routes {
+  const manifest = effectiveManifestOf(options.container)?.manifest;
+  if (!manifest || options.routes.size === 0) return options.routes;
+
+  const mountPath = options.mountPath();
+  const marked: Routes = new Map();
+  for (const [member, route] of options.routes) {
+    marked.set(member, { ...route, Parameters: parametersWithRequired(route, routeEntryOf(manifest, options.lineage, route, mountPath)) });
+  }
+  return marked;
 }

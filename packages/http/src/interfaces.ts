@@ -788,6 +788,12 @@ export interface IRouteParameter<T = any> {
    * Name of parameter eg. `id`
    */
   Name: string;
+
+  /**
+   * Whether the manifest declares the argument required: `false` for `at?: T`, `T | undefined` or a default value.
+   * `undefined` when no manifest describes the argument. Set on the routes a controller serves, never on its class descriptor.
+   */
+  Required?: boolean;
 }
 
 /**
