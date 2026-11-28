@@ -492,9 +492,33 @@ describe('redis session provider', function () {
       const restored = await saved(store, 'v-sliding');
       clock(20);
 
-      expect(await store.touch(new Session({ ...restored, Expiration: restored.Expiration!.minus({ minutes: 30 }) }))).to.be.true;
+      const view = new Session({ ...restored, Expiration: restored.Expiration!.minus({ minutes: 30 }) });
+      expect(await store.touch(view)).to.be.true;
 
       await expectEnd(store, 'v-sliding', 80);
+      expect(view.Expiration!.toMillis(), 'the view carries the written instant').to.equal(t0 + 80 * MINUTE);
+    });
+
+    it('touch of a row whose stored Creation is not a valid instant returns false and writes nothing', async () => {
+      for (const expiration of [SLIDING, ABSOLUTE, CAPPED]) {
+        clock(0);
+        const store = await makeProvider(expiration);
+        const restored = await saved(store, 'v-bad-creation');
+        const raw = await stored('session:v-bad-creation');
+        raw.Creation = 'not a date';
+        await rawClient().set('session:v-bad-creation', JSON.stringify(raw));
+        await rawClient().pexpireat('session:v-bad-creation', restored.Expiration!.toMillis());
+        const before = await rawClient().get('session:v-bad-creation');
+
+        clock(20);
+        const view = new Session({ ...restored });
+        view.Data.set('ActiveRole', 'editor');
+        expect(await store.touch(view), `${expiration.service}: touch`).to.be.false;
+
+        expect(await rawClient().get('session:v-bad-creation'), `${expiration.service}: the stored value`).to.equal(before);
+        expect(await keyExpiresAt('session:v-bad-creation'), `${expiration.service}: the PEXPIREAT of the key`).to.be.closeTo(restored.Expiration!.toMillis(), 1000);
+        expect(view.Expiration!.toMillis(), `${expiration.service}: the view keeps its Expiration`).to.equal(restored.Expiration!.toMillis());
+      }
     });
 
     it('a retried touch renews from the row a concurrent save wrote, not from the one it first read', async () => {

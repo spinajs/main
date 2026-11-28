@@ -156,7 +156,8 @@ export class RedisSessionStore extends SessionProvider {
     for (let attempt = 0; attempt < TOUCH_ATTEMPTS; attempt++) {
       const raw = await this.Client.get(key);
       const row = raw ? this.toSession(session.SessionId, raw, true) : null;
-      if (!raw || !row || row.State !== session.State || this.isExpired(row)) {
+      // An unreadable Creation gives the renewal nothing to count from: a capped cap would be written as no expiration.
+      if (!raw || !row || row.State !== session.State || this.isExpired(row) || !row.Creation.isValid) {
         return false;
       }
 
