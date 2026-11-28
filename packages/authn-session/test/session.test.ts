@@ -273,7 +273,7 @@ describe('Session provider tests', () => {
       expect(await store.touch(view)).to.equal(false);
 
       await expectEndsAt(store, 'k-abs-later', t0 + 60 * minute);
-      expect(view.Expiration!.toMillis(), 'the view carries the instant that was written').to.equal(t0 + 60 * minute);
+      expect(view.Expiration!.toMillis(), 'a touch that answers false leaves the view as it came in').to.equal(t0 + 67 * minute);
     });
 
     it('absolute: a view with Creation and Expiration +2 h does not extend the session', async () => {
@@ -312,8 +312,10 @@ describe('Session provider tests', () => {
       const row = await savedRow(store, 'k-sliding');
       now = t0 + 10 * minute;
 
-      expect(await store.touch(viewOf(row, { Creation: row.Creation.plus({ hours: 2 }), Expiration: row.Expiration!.plus({ hours: 3 }) }))).to.equal(true);
+      const view = viewOf(row, { Creation: row.Creation.plus({ hours: 2 }), Expiration: row.Expiration!.plus({ hours: 3 }) });
+      expect(await store.touch(view)).to.equal(true);
 
+      expect(view.Expiration!.toMillis(), 'the view carries the instant that was written').to.equal(t0 + 40 * minute);
       await expectEndsAt(store, 'k-sliding', t0 + 40 * minute);
     });
 
