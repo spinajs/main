@@ -132,18 +132,27 @@ export class DbSessionStore extends SessionProvider {
     await s.insert(InsertBehaviour.InsertOrUpdate);
   }
 
-  /** Update-only: a row deleted since the read stays deleted, and a row stored in another State is left alone (SR-07). */
+  /**
+   * Renews the stored row; the view supplies only Data. Update-only: a row deleted since the read stays deleted, and a
+   * row stored in another State is left alone (SR-07).
+   */
   public async touch(session: ISession): Promise<boolean> {
-    const current = session.Expiration;
-    this.applyRenewedExpiration(session);
+    const row = await DbSession.where({ SessionId: session.SessionId }).first();
+    const stored = row ? this.toSession(row) : null;
+    if (!stored || stored.State !== session.State || this.isExpired(stored)) {
+      return false;
+    }
 
-    const written = this.persistable(session.Expiration);
+    const renewed = new UserSession({ ...stored, Data: session.Data });
+    this.applyRenewedExpiration(renewed);
+    const written = this.persistable(renewed.Expiration);
     const values: Partial<DbSession> = { Data: encodeSessionData(session.Data) };
     // A pending row keeps the expiration it was issued with (SR-07); writing a view's absent one would store NULL, "never".
-    if (session.State !== 'pending') {
+    if (renewed.State !== 'pending') {
       values.Expiration = written as DateTime;
     }
     const now = DateTime.now();
+    // The read is not locked: this WHERE makes a delete, a State change or an expiry since the read write nothing.
     const result = await DbSession.update(values)
       .where('SessionId', session.SessionId)
       .where('State', session.State)
@@ -152,11 +161,11 @@ export class DbSessionStore extends SessionProvider {
       });
 
     if (rowsAffected(result) === 0) {
-      session.Expiration = current;
       return false;
     }
 
-    return !this.expirationEquals(this.persistable(current), written);
+    session.Expiration = renewed.Expiration;
+    return !this.expirationEquals(this.persistable(stored.Expiration), written);
   }
 
   public async delete(sessionId: string): Promise<boolean> {
