@@ -8,15 +8,13 @@ import _ from 'lodash';
 @Injectable()
 export class DateTimeHydrator extends ArgHydrator {
   public async hydrate(input: unknown, parameter: IRouteParameter): Promise<DateTime | undefined> {
-    // Only the manifest tells `at?: DateTime` from `at: DateTime`; an action typed `DateTime` must not receive undefined.
-    if (input === undefined && parameter.Required === false) {
-      return undefined;
+    if (isAbsent(input)) {
+      // Only the manifest tells `at?: DateTime` from `at: DateTime`; an action typed `DateTime` must not receive undefined.
+      return parameter.Required === false ? undefined : DateTime.invalid('no iso or unix timestamp');
     }
 
-    const result = parse(input);
-
-    // Any other absent argument is handed on as the invalid DateTime; only a value the client sent is refused.
-    if (!result.isValid && input !== undefined && input !== null) {
+    const result = _.isString(input) || typeof input === 'number' ? parse(input) : undefined;
+    if (!result?.isValid) {
       throw new BadRequest(`Argument '${parameter.Name}' is not a valid date`);
     }
 
@@ -24,7 +22,12 @@ export class DateTimeHydrator extends ArgHydrator {
   }
 }
 
-function parse(input: unknown): DateTime {
+/** No value: a missing key or field, `null`, or an empty or blank text ( `?at=`, an empty form field ). */
+function isAbsent(input: unknown): boolean {
+  return input === undefined || input === null || (_.isString(input) && input.trim() === '');
+}
+
+function parse(input: string | number): DateTime {
   const secondsFromEpoch = Number(input);
   if (!Number.isNaN(secondsFromEpoch)) {
     return DateTime.fromSeconds(secondsFromEpoch);

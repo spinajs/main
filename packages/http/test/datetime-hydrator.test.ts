@@ -7,7 +7,7 @@ import { Intl } from '@spinajs/intl';
 import type { TestApp } from '@spinajs/testing';
 
 import { httpApp, req, TestConfiguration } from './common.js';
-import { BaseController, BasePath, Body, Controllers, DateTimeHydrator, Get, Header, HttpServer, Ok, Param, ParameterType, Post, Query } from '../src/index.js';
+import { BaseController, BasePath, Body, Controllers, DateTimeHydrator, FormField, Get, Header, HttpServer, Ok, Param, ParameterType, Post, Query } from '../src/index.js';
 import type { IRouteParameter } from '../src/index.js';
 
 const AT: IRouteParameter = { Index: 0, Type: ParameterType.FromQuery, RuntimeType: DateTime, Name: 'at' };
@@ -45,6 +45,11 @@ describe('DateTimeHydrator', () => {
       ['NaN as a number', NaN],
       ['a repeated query parameter', ['2022-06-28T20:59:55Z', 'x']],
       ['an object', { a: 1 }],
+      ['an empty object', {}],
+      ['true', true],
+      ['false', false],
+      ['an empty array', []],
+      ['a one-element array of seconds', ['1656367511']],
     ];
 
     for (const [name, input] of cases) {
@@ -81,15 +86,17 @@ describe('DateTimeHydrator', () => {
   });
 
   describe('an absent value', () => {
-    it('hands an absent argument on as before, without a refusal', async () => {
-      const at = await hydrated(undefined);
+    it('hands undefined, null, an empty and a blank text on as absent, without a refusal', async () => {
+      for (const input of [undefined, null, '', '  ']) {
+        const at = await hydrated(input);
 
-      expect(at.isValid).to.eq(false);
-      expect(at.invalidReason).to.eq('no iso or unix timestamp');
+        expect(at.isValid, String(input)).to.eq(false);
+        expect(at.invalidReason).to.eq('no iso or unix timestamp');
+      }
     });
 
-    it('reads null, an empty text and 0 as the epoch', async () => {
-      for (const input of [null, '', 0, '0']) {
+    it('reads 0 as the epoch', async () => {
+      for (const input of [0, '0']) {
         const at = await hydrated(input);
 
         expect(at.toMillis()).to.eq(0);
@@ -123,6 +130,11 @@ class DateTimeArgsController extends BaseController {
   @Post('only-body')
   public onlyBody(@Body() at: DateTime) {
     return new Ok({ millis: at.toMillis() });
+  }
+
+  @Post('form')
+  public form(@FormField() at: DateTime) {
+    return new Ok({ valid: at.isValid, millis: at.isValid ? at.toMillis() : null });
   }
 }
 
@@ -194,5 +206,48 @@ describe('DateTimeHydrator through a route', function () {
     const absent = await req().get('datetime-hydrator/query').set('Accept', 'application/json');
     expect(absent.status, absent.text).to.eq(200);
     expect(absent.body).to.deep.eq({ valid: false, millis: null });
+  });
+
+  it('answers 400 for a boolean, an array or an object, through the query, a body field and a form field', async () => {
+    const refused = [
+      req().get('datetime-hydrator/query?at=1656367511&at=1656367511'),
+      req().post('datetime-hydrator/body').send({ at: true, note: 'n' }),
+      req().post('datetime-hydrator/body').send({ at: false, note: 'n' }),
+      req().post('datetime-hydrator/body').send({ at: [], note: 'n' }),
+      req().post('datetime-hydrator/body').send({ at: ['1656367511'], note: 'n' }),
+      req().post('datetime-hydrator/body').send({ at: {}, note: 'n' }),
+      req().post('datetime-hydrator/form').field('at', '1656367511').field('at', '1656367511'),
+    ];
+
+    for (const pending of refused) {
+      const res = await pending.set('Accept', 'application/json');
+
+      expect(res.status, res.text).to.eq(400);
+      expect(res.body).to.have.property('detail', NOT_A_DATE);
+    }
+  });
+
+  it('hands an empty, a blank or a null value on as absent, not as the epoch', async () => {
+    for (const query of ['at=', 'at', 'at=%20%20']) {
+      const res = await req().get(`datetime-hydrator/query?${query}`).set('Accept', 'application/json');
+      expect(res.status, res.text).to.eq(200);
+      expect(res.body, query).to.deep.eq({ valid: false, millis: null });
+    }
+
+    for (const body of [{ at: '', note: 'n' }, { at: ' ', note: 'n' }, { at: null, note: 'n' }, { note: 'n' }]) {
+      const res = await req().post('datetime-hydrator/body').send(body).set('Accept', 'application/json');
+      expect(res.status, res.text).to.eq(200);
+      expect(res.body, JSON.stringify(body)).to.deep.eq({ millis: null, note: 'n' });
+    }
+
+    for (const value of ['', '  ']) {
+      const res = await req().post('datetime-hydrator/form').field('at', value).set('Accept', 'application/json');
+      expect(res.status, res.text).to.eq(200);
+      expect(res.body, JSON.stringify(value)).to.deep.eq({ valid: false, millis: null });
+    }
+
+    const form = await req().post('datetime-hydrator/form').field('at', '1656367511').set('Accept', 'application/json');
+    expect(form.status, form.text).to.eq(200);
+    expect(form.body).to.deep.eq({ valid: true, millis: 1656367511000 });
   });
 });

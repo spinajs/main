@@ -1,5 +1,5 @@
 import { DateTime } from 'luxon';
-import { BaseController, BasePath, Get, Header, Ok, Query } from '../../../src/index.js';
+import { BaseController, BasePath, Body, FormField, Get, Header, Ok, Post, Query } from '../../../src/index.js';
 
 function received(at: DateTime | undefined): { at: number | string } {
   if (at === undefined) return { at: 'undefined' };
@@ -25,6 +25,16 @@ export class OptionalDateTimeController extends BaseController {
 
   @Get()
   public required(@Query() at: DateTime) {
+    return new Ok(received(at));
+  }
+
+  @Post()
+  public bodyField(@Body() at?: DateTime, @Body() note?: string) {
+    return new Ok({ ...received(at), note: note ?? null });
+  }
+
+  @Post()
+  public form(@FormField() at?: DateTime) {
     return new Ok(received(at));
   }
 }
