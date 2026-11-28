@@ -156,8 +156,11 @@ export class RedisSessionStore extends SessionProvider {
     for (let attempt = 0; attempt < TOUCH_ATTEMPTS; attempt++) {
       const raw = await this.Client.get(key);
       const row = raw ? this.toSession(session.SessionId, raw, true) : null;
-      // An unreadable Creation gives the renewal nothing to count from: a capped cap would be written as no expiration.
-      if (!raw || !row || row.State !== session.State || this.isExpired(row) || !row.Creation.isValid) {
+      if (!raw || !row || row.State !== session.State || this.isExpired(row)) {
+        return false;
+      }
+      const storedRow = JSON.parse(raw) as IStoredSession;
+      if (!this.hasReadableCreation(storedRow)) {
         return false;
       }
 
@@ -167,7 +170,6 @@ export class RedisSessionStore extends SessionProvider {
       this.applyRenewedExpiration(renewed);
       const pending = row.State === 'pending';
       const expiration = pending ? row.Expiration : renewed.Expiration;
-      const storedRow = JSON.parse(raw) as IStoredSession;
       const next = JSON.stringify({ ...storedRow, Expiration: pending ? storedRow.Expiration : (renewed.Expiration?.toISO() ?? undefined), Data: encodeSessionData(renewed.Data) });
       const written = await this.Client.eval(TOUCH_SCRIPT, 1, key, raw, next, expiration ? String(expiration.toMillis()) : '');
       if (Number(written) === 1) {
@@ -460,6 +462,14 @@ export class RedisSessionStore extends SessionProvider {
       Data: data,
       ExternalKey: typeof stored.ExternalKey === 'string' ? stored.ExternalKey : undefined,
     });
+  }
+
+  /**
+   * Without it touch has nothing to renew from (a capped cap would be written as no expiration). Judged on the
+   * stored text, so it holds whatever instant a read maps an unreadable Creation to.
+   */
+  protected hasReadableCreation(stored: IStoredSession): boolean {
+    return typeof stored.Creation === 'string' && DateTime.fromISO(stored.Creation).isValid;
   }
 
   /** An Expiration that does not parse counts as already passed. */
