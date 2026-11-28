@@ -166,15 +166,17 @@ describe('smtp transport - a server that quotes the AUTH line gets no credential
   it('redacts a send error together with the secret values of the mail', async () => {
     server.Accepted = 1;
     const { sender } = await connect();
-    const thrown = await sender.send(mail(['Your invoice'])).then(
+    // a secret value of the mail that the server's reply happens to hold
+    const thrown = await sender.send(mail(['rejected'])).then(
       () => undefined,
       (error: unknown) => error,
     );
     sender.close();
 
-    expect(thrown).to.be.instanceOf(Error);
+    expect(thrown).to.have.property('message').that.includes('Invalid login: 535 [redacted]: ');
     expect(formsIn(printed(thrown))).to.deep.eq([]);
-    expect(printed(thrown)).to.not.include('Your invoice');
+    expect(show(thrown)).to.not.include('rejected');
+    expect(show(logs.find((call) => call.level === 'error')?.args[0])).to.not.include('rejected');
   });
 
   it('passes a verify error that holds no credential on unchanged, as nodemailer made it', async () => {
