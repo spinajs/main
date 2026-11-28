@@ -29,6 +29,10 @@ function isInOperator(lowerCaseOperator: string): boolean {
   return lowerCaseOperator === String(SqlOperator.IN) || lowerCaseOperator === String(SqlOperator.NOT_IN);
 }
 
+function columnName(column: string | Wrap): string {
+  return column instanceof Wrap ? column.Column : column;
+}
+
 /** A RawQuery bound would be bound as an object: the statement emits a plain `?` for each member. */
 function isRangePair(value: unknown): boolean {
   return Array.isArray(value) && value.length === 2 && value.every((x) => x !== null && x !== undefined && !Number.isNaN(x) && !(x instanceof RawQuery));
@@ -168,6 +172,10 @@ export class WhereBuilder<T> implements IWhereBuilder<T> {
 
   public where(column: string | boolean | WhereFunction<T> | Lazy<void> | RawQuery | Wrap | Partial<ModelDataWithRelationDataSearchable<Unbox<T>>> | PickRelations<T>, operator?: SqlOperator | any, value?: any): this {
     const self = this;
+    // The form is picked by how many arguments were passed: a three-argument call whose value is
+    // undefined (an unset variable) must not turn into `column = operator`.
+    const passed = arguments.length;
+    const forward = (builder: { where(c: string, o?: unknown, v?: unknown): unknown }, c: string) => (passed < 3 ? builder.where(c, operator) : builder.where(c, operator, value));
 
     if (_.isString(column)) {
       /**
@@ -177,7 +185,7 @@ export class WhereBuilder<T> implements IWhereBuilder<T> {
        */
       if (column.indexOf('.') !== -1) {
         (self as any as SelectQueryBuilder).populate(column.slice(0, column.lastIndexOf('.')), function () {
-          this.where(column.slice(column.lastIndexOf('.') + 1), operator, value);
+          forward(this, column.slice(column.lastIndexOf('.') + 1));
         });
         return this;
       }
@@ -190,7 +198,8 @@ export class WhereBuilder<T> implements IWhereBuilder<T> {
         const desc = (this._model as any).getModelDescriptor();
         const rel = desc.Relations.get(column);
         if (rel) {
-          return this.where(rel.ForeignKey, operator, value);
+          forward(this, rel.ForeignKey);
+          return this;
         }
       }
     }
@@ -228,7 +237,7 @@ export class WhereBuilder<T> implements IWhereBuilder<T> {
       return this.whereObject(column);
     }
 
-    if (typeof value === 'undefined') {
+    if (passed < 3) {
       return _handleForTwo(column, operator);
     }
 
@@ -275,6 +284,10 @@ export class WhereBuilder<T> implements IWhereBuilder<T> {
 
       if (!_.isString(c) && !(c instanceof Wrap)) {
         throw new InvalidArgument(`column is not of type string or wrapped.`);
+      }
+
+      if (sVal === undefined) {
+        throw new InvalidArgument(`operator ${o} cannot be used with undefined value for column ${columnName(c)}`);
       }
 
       if (Number.isNaN(sVal)) {
