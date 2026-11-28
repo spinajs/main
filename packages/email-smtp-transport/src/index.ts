@@ -1,7 +1,7 @@
 import { InvalidArgument, IOFail, UnexpectedServerError } from '@spinajs/exceptions';
 import { Autoinject, Injectable, NewInstance } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log';
-import { IEmail, EmailSender, EmailConnectionOptions, IEmailAttachement, attachmentFile, redactError } from '@spinajs/email';
+import { IEmail, EmailSender, EmailConnectionOptions, IEmailAttachement, attachmentFile, redactError, redactText } from '@spinajs/email';
 import { Templates } from '@spinajs/templates';
 import { BackoffType, ResiliencePipeline, ResiliencePipelineBuilder } from '@spinajs/util';
 import * as nodemailer from 'nodemailer';
@@ -41,6 +41,48 @@ function proxyOf(url: string | undefined, options: object): unknown {
   return url === undefined ? _.get(options, 'proxy') : (new URL(url).searchParams.get('proxy') ?? undefined);
 }
 
+/** What a server that quotes the client's AUTH line sends back: the password, and its base64 as AUTH LOGIN and AUTH PLAIN send it. */
+function credentialForms(user: unknown, pass: unknown): string[] {
+  if (typeof pass !== 'string' || pass === '') return [];
+  const name = typeof user === 'string' ? user : '';
+  return [pass, Buffer.from(pass).toString('base64'), Buffer.from(`\u0000${name}\u0000${pass}`).toString('base64')];
+}
+
+function decoded(text: string): string {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return text;
+  }
+}
+
+/** Every credential nodemailer may log in with: auth, and the userinfo of options.url and of a url in its query, which url.parse() hands over decoded. */
+function credentialFormsOf(url: string | undefined, options: object): string[] {
+  const urls = url === undefined ? [] : [url, new URL(url).searchParams.get('url')];
+  const fromUrls = urls.flatMap((text) => {
+    if (!text) return [];
+    const parsed = new URL(text);
+    return credentialForms(decoded(parsed.username), decoded(parsed.password));
+  });
+  return [...credentialForms(_.get(options, 'auth.user'), _.get(options, 'auth.pass')), ...fromUrls];
+}
+
+const KEPT_FIELDS = ['code', 'command', 'responseCode'];
+
+/** The error itself, unless its message or SMTP response holds a credential form: then a copy of the same name with the forms redacted, which keeps the fields the retry and callers read. */
+function withoutCredentials(err: unknown, forms: readonly string[]): unknown {
+  if (!(err instanceof Error)) return err;
+  const response: unknown = Reflect.get(err, 'response');
+  const message = redactText(err.message, forms);
+  const reply = typeof response === 'string' ? redactText(response, forms) : response;
+  if (message === err.message && reply === response) return err;
+  const copy = new Error(message);
+  copy.name = err.name;
+  for (const field of KEPT_FIELDS) if (field in err) Reflect.set(copy, field, Reflect.get(err, field));
+  if (reply !== undefined) Reflect.set(copy, 'response', reply);
+  return copy;
+}
+
 /** The server as logs and errors print it: scheme, host and port, never the credentials or the query of a url. */
 function loggableServer(url: string | undefined, host: unknown, port: unknown, secure: unknown): string {
   if (url !== undefined) return loggableEndpoint(url);
@@ -65,6 +107,9 @@ export class EmailSenderSmtp extends EmailSender {
    * In-process resilience pipeline guarding the SMTP send ( per-attempt timeout + retry ).
    */
   protected SendPipeline: ResiliencePipeline<nodemailer.SentMessageInfo>;
+
+  /** Redacted from an SMTP error before it is logged or rethrown: a server may quote the client's AUTH line in its reply. */
+  protected CredentialForms: string[] = [];
 
   constructor(public Options: EmailConnectionOptions) {
     super();
@@ -126,6 +171,7 @@ export class EmailSenderSmtp extends EmailSender {
       );
     }
     const server = loggableServer(url, host, options.port, options.secure);
+    this.CredentialForms = credentialFormsOf(url, options);
 
     this.Log.info({ user: options.auth?.user, host: server, secure: options.secure }, 'Creating connection to smtp: ${user} at ${host}, secure: ${secure}');
 
@@ -141,8 +187,9 @@ export class EmailSenderSmtp extends EmailSender {
       // we must catch exception
       await this.Transporter.verify();
     } catch (err) {
-      this.Log.error({ error: err, connection: this.Options.name, host: server }, 'Cannot verify smtp connection ${connection} (${host})');
-      throw new UnexpectedServerError(`Cannot verify smtp connection ${this.Options.name} (${server})`, err);
+      const failure = withoutCredentials(err, this.CredentialForms);
+      this.Log.error({ error: failure, connection: this.Options.name, host: server }, 'Cannot verify smtp connection ${connection} (${host})');
+      throw new UnexpectedServerError(`Cannot verify smtp connection ${this.Options.name} (${server})`, failure);
     }
 
     this.Log.success({ connection: this.Options.name, host: server }, 'Email smtp connection ${connection} on host ${host} established !');
@@ -210,7 +257,7 @@ export class EmailSenderSmtp extends EmailSender {
       message = await this.SendPipeline.execute(() => this.Transporter.sendMail(options));
     } catch (err) {
       // an SMTP response may quote the message back, secret values included
-      const failure = redactError(err, email.redact);
+      const failure = redactError(withoutCredentials(err, this.CredentialForms), email.redact);
       this.Log.error(
         { error: failure, connection: this.Options.name, subject: email.subject, recipients: email.to?.length ?? 0 },
         'Cannot send email for connection ${connection}, subject: ${subject}, recipients: ${recipients}',
