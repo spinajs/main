@@ -251,6 +251,15 @@ describe('mssql statements', function () {
     expect(many).to.deep.eq({ expression: 'INSERT INTO [users]  ([Email],[Name]) VALUES (?,?),(?,?); SELECT SCOPE_IDENTITY() as ID, @@ROWCOUNT as INSERTED;', bindings: ['a', 'A', 'b', 'B'] });
   });
 
+  it('compiles an upsert with an empty update list as a MERGE without a WHEN MATCHED branch', () => {
+    const out = sql(driver.insert().into('users').values({ Email: 'e', Name: 'n' }).onDuplicate('Email').update([]));
+
+    expect(out).to.deep.eq({
+      expression: 'MERGE INTO [users] WITH (HOLDLOCK) AS target USING (SELECT ? AS [Email]) AS source ON (target.[Email] = source.[Email]) WHEN NOT MATCHED THEN INSERT   ([Email],[Name]) VALUES (?,?); SELECT SCOPE_IDENTITY() as ID;',
+      bindings: ['e', 'e', 'n'],
+    });
+  });
+
   it('refuses insert or replace', () => {
     expect(() => driver.insert().into('users').values({ Name: 'n' }).orReplace().toDB()).to.throw(OrmException);
   });
