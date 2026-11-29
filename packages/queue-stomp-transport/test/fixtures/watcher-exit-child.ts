@@ -1,6 +1,8 @@
 // Run as a child process WITHOUT --exit: one lifecycle path, then the process must end on its own.
 // Prints one JSON line on exit: how long after dispose() resolved the process ended, and what was still open then.
+import { createServer as createHttpServer, IncomingMessage } from 'node:http';
 import { createServer, Socket } from 'node:net';
+import { Duplex } from 'node:stream';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import Stomp from '@stomp/stompjs';
@@ -57,6 +59,49 @@ async function silentServer(): Promise<{ port: number; accepted: () => number; c
   };
 }
 
+/** Answers the first websocket upgrade as a STOMP broker; every later upgrade is accepted and left hanging. */
+async function halfOpenServer(): Promise<{ port: number; upgrades: () => number; drop: () => void; close: () => Promise<void> }> {
+  const http = createHttpServer();
+  const wss = new WebSocketServer({ noServer: true });
+  const hanging: Duplex[] = [];
+  let upgrades = 0;
+  http.on('upgrade', (request: IncomingMessage, socket: Duplex, head: Buffer) => {
+    upgrades++;
+    if (upgrades > 1) {
+      hanging.push(socket);
+      return;
+    }
+    wss.handleUpgrade(request, socket, head, (ws) => {
+      ws.on('message', (data: Buffer) => {
+        if (data.toString().startsWith('CONNECT')) ws.send('CONNECTED\nversion:1.2\n\n\0');
+      });
+    });
+  });
+  await new Promise<void>((resolve) => http.listen(0, '127.0.0.1', resolve));
+  const address = http.address();
+  if (address === null || typeof address === 'string' || address.address !== '127.0.0.1') throw new Error('the listener is not on 127.0.0.1');
+  return {
+    port: address.port,
+    upgrades: () => upgrades,
+    drop: () => {
+      for (const ws of wss.clients) ws.terminate();
+    },
+    close: async () => {
+      for (const ws of wss.clients) ws.terminate();
+      for (const socket of hanging) socket.destroy();
+      http.closeAllConnections();
+      await new Promise<void>((resolve) => http.close(() => resolve()));
+    },
+  };
+}
+
+/** An extender that stops the stompjs client itself, without dispose(). */
+class StoppingClient extends StompQueueClient {
+  public async stop(): Promise<void> {
+    await this.Client.deactivate();
+  }
+}
+
 async function closedPort(): Promise<number> {
   const server = createServer();
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -72,7 +117,8 @@ await DI.resolve(Configuration);
 
 const stomp = shape === 'reconnect-loop' ? await stompServer() : undefined;
 const silent = shape === 'connecting' ? await silentServer() : undefined;
-const port = stomp?.port ?? silent?.port ?? (await closedPort());
+const halfOpen = shape === 'deactivated' ? await halfOpenServer() : undefined;
+const port = stomp?.port ?? silent?.port ?? halfOpen?.port ?? (await closedPort());
 const transport =
   shape === 'factory-throws'
     ? {
@@ -82,7 +128,7 @@ const transport =
       }
     : {};
 
-const client = new StompQueueClient({
+const client = new StoppingClient({
   name: 'watcher-child',
   service: 'StompQueueClient',
   host: `ws://127.0.0.1:${port}/stomp`,
@@ -115,12 +161,18 @@ if (shape === 'reconnect-loop') {
   await pause(200);
 } else if (shape === 'connecting') {
   for (let waited = 0; waited < 5000 && silent !== undefined && silent.accepted() === 0; waited += 10) await pause(10);
+} else if (shape === 'deactivated') {
+  await resolving;
+  halfOpen?.drop();
+  for (let waited = 0; waited < 5000 && halfOpen !== undefined && halfOpen.upgrades() < 2; waited += 10) await pause(10);
 } else {
   await resolving;
 }
 
-await client.dispose();
+// 'deactivated': nothing settles or disposes, so only an unref'd watcher lets the process end
+await (shape === 'deactivated' ? client.stop() : client.dispose());
 await silent?.close();
+await halfOpen?.close();
 const disposedAt = Date.now();
 const left = openResources();
 process.on('exit', () => {

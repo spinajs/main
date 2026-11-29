@@ -372,8 +372,10 @@ describe('stomp transport - the transport watches the connect itself', function 
       ['refused', 'rejected UnexpectedServerError'],
       ['reconnect-loop', 'resolved'],
       ['connecting', 'rejected UnexpectedServerError'],
+      // stopped by deactivate() and not disposed: the watcher stays armed, and only unref() lets the process end
+      ['deactivated', 'resolved'],
     ] as const) {
-      it(`${shape}: ends within ${BOUND} ms of dispose()`, async () => {
+      it(`${shape}: ends within ${BOUND} ms of dispose() or deactivate()`, async () => {
         const run = await child(shape);
         if (run.stderr.includes('TRIPWIRE')) expect(run.stderr).to.contain('TRIPWIRE real-lookups-or-outbound=0 []');
 
