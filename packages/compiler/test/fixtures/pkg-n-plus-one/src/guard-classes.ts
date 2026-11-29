@@ -30,6 +30,11 @@ export async function guardTypedAsPopulated(owner: User, relation: 'Owner'): Pro
   for (const p of posts) p.Owner.attach(owner);
 }
 
+export async function guardInheritedMember(): Promise<void> {
+  const albums = await Album.all();
+  for (const a of albums) void a.Photos.update();
+}
+
 export async function readSubclassMember(): Promise<Array<Tag | undefined>> {
   const albums = await Album.all();
   return albums.map((a) => a.Photos.firstRow()); // expect ORM101
