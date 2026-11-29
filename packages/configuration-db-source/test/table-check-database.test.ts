@@ -117,6 +117,14 @@ describe('configuration table check on a connection with a Database', function (
     expect(persistFailures()).to.have.length(0);
   });
 
+  it('does not sweep on a connection without a Database when only an attached database holds the table', async () => {
+    // the configuration source checks the same way, and reports this table missing
+    await boot('s', {});
+
+    expect(await slugsIn('s')).to.deep.equal([]);
+    expect(persistFailures()).to.have.length(0);
+  });
+
   it('does not sweep when only main holds the table the connection does not read', async () => {
     // with db.StrictTableCheck on, the Orm itself refuses to boot without the model's table
     await boot('main', { Database: 's' }, { StrictTableCheck: false });
