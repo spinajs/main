@@ -11,4 +11,8 @@ describe('the column family of a @Set() column', () => {
     expect(sqlOf('Labels')).to.deep.equal({ family: 'text', inferred: true });
     expect(sqlOf('Extra')).to.deep.equal({ family: 'json', inferred: true });
   });
+
+  it('comes from the decorator: a property typed as the JavaScript Set stays json', () => {
+    expect(sqlOf('Unique')).to.deep.equal({ family: 'json', inferred: true });
+  });
 });
