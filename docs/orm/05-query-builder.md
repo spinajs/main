@@ -229,7 +229,7 @@ Joined columns are not selected unless a `queryCallback` or a `select(RawQuery)`
 | | `values(row \| rows[])` | Sets the column list from the keys (the union of keys for an array) and appends one value row per object. |
 | | `splitByDriverLimits()` | The payload as one builder per statement within the driver's `MaxBindings` and `MaxInsertRows`; `[this]` when it fits one statement. Throws `OrmException` when a single row needs more parameters than the limit. |
 | | `orIgnore()` / `orReplace()` | Sets `Ignore` / `Replace`; the dialect emits its insert-or-ignore / replace form. |
-| | `onDuplicate(columns?)` | Upsert. Returns an `OnDuplicateQueryBuilder`. Without `columns`, a model-bound builder uses the model's unique columns. Sets `QueryContext.Upsert`. An empty update list (`update([])`, or a model with only key columns) keeps a conflicting row as it is and inserts a new one on every dialect. |
+| | `onDuplicate(columns?)` | Upsert. Returns an `OnDuplicateQueryBuilder`. Without `columns`, a model-bound builder uses the model's unique columns. Sets `QueryContext.Upsert`. An empty update list (`update([])`, or a model with only key columns) keeps a conflicting row as it is and inserts a new one on every dialect. With several rows, the returned rows are the inserted ones only and do not line up with the VALUES rows; no inserted keys are reported then. |
 | | `returning(columns)` | Asks the dialect to echo the inserted rows. Throws `NotSupported` when `supportedFeatures().insertReturning` is `false`. Sets `QueryContext.InsertReturning`. |
 | | `getColumnValues(column)` | The value of `column` on every row, in row order; `[]` when the payload lacks it. |
 | | `forceColumn(column, value)` | Overwrites (or adds) `column` on every row. |
