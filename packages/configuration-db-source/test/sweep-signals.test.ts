@@ -26,7 +26,7 @@ function wait(ms: number): Promise<void> {
 /** A container holding one exposed option and an Orm whose `configuration` table does not exist. */
 function containerWithoutTable(): IContainer {
   const orm = {
-    Connections: new Map([['default', { Options: {}, tableInfo: async () => null }]]),
+    Connections: new Map([['default', { Options: {}, schema: () => ({ tableExists: async () => false }), tableInfo: async () => null }]]),
   };
   const vars = [{ path: 'swept', options: { expose: true, exposeOptions: { type: 'string', group: 'g' } } }];
 
