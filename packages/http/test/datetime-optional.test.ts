@@ -92,9 +92,11 @@ describe('DateTimeHydrator and the manifest required flag', () => {
 
   it('keeps the invalid DateTime for an absent argument that is required, or that no manifest describes', async () => {
     for (const parameter of [{ ...AT, Required: true }, AT]) {
-      const at = await new DateTimeHydrator().hydrate(undefined, parameter);
+      for (const input of [undefined, null, '', '  ']) {
+        const at = await new DateTimeHydrator().hydrate(input, parameter);
 
-      expect(at?.isValid).to.eq(false);
+        expect(at?.isValid, `${String(input)} with Required ${String(parameter.Required)}`).to.eq(false);
+      }
     }
   });
 
@@ -144,6 +146,8 @@ describe('an absent optional DateTime through a route', function () {
 
     it('keeps the invalid DateTime for an absent required argument', async () => {
       expect(await received('required')).to.eq('invalid');
+      expect(await received('required?at=')).to.eq('invalid');
+      expect(await received('required?at=%20%20')).to.eq('invalid');
     });
 
     it('reads a value sent to an optional argument', async () => {

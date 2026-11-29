@@ -1,5 +1,6 @@
 import 'mocha';
 import { expect } from 'chai';
+import type { AddressInfo } from 'node:net';
 import { DateTime } from 'luxon';
 import type { Class } from '@spinajs/di';
 import { BadRequest } from '@spinajs/exceptions';
@@ -159,6 +160,7 @@ describe('DateTimeHydrator through a route', function () {
     server = await app.resolve(HttpServer);
     // start() binds every interface; the routes answer their own errors, so listening on loopback is enough.
     await new Promise<void>((resolve) => server.Server.listen(0, '127.0.0.1', resolve));
+    expect((server.Server.address() as AddressInfo).address, 'the test server binds loopback only').to.eq('127.0.0.1');
   });
 
   after(async () => {
