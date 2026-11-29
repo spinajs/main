@@ -521,6 +521,33 @@ describe('redis session provider', function () {
       }
     });
 
+    it('a stored Creation that is not ISO text is refused', async () => {
+      for (const value of ['', 2099, 0, null]) {
+        clock(0);
+        const store = await makeProvider(SLIDING);
+        const restored = await saved(store, 'v-bad-creation-kind');
+        const raw = await stored('session:v-bad-creation-kind');
+        raw.Creation = value;
+        await rawClient().set('session:v-bad-creation-kind', JSON.stringify(raw));
+        const before = await rawClient().get('session:v-bad-creation-kind');
+        clock(20);
+        expect(await store.touch(new Session({ ...restored })), `${String(value)}: touch`).to.be.false;
+        expect(await rawClient().get('session:v-bad-creation-kind'), `${String(value)}: the stored value`).to.equal(before);
+      }
+    });
+
+    it('a touch that loses to a delete returns false and leaves the view as passed in', async () => {
+      const store = await makeProvider(SLIDING);
+      const restored = await saved(store, 'v-race-delete');
+      const before = restored.Expiration!.toMillis();
+      clock(20);
+      raceTouch(store, () => store.delete('v-race-delete'));
+
+      expect(await store.touch(restored)).to.be.false;
+      expect(restored.Expiration!.toMillis(), 'the view keeps its Expiration').to.equal(before);
+      expect(await rawClient().get('session:v-race-delete')).to.equal(null);
+    });
+
     it('a retried touch renews from the row a concurrent save wrote, not from the one it first read', async () => {
       const store = await makeProvider(ABSOLUTE);
       const restored = await saved(store, 'v-race-save');
