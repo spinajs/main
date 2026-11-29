@@ -40,7 +40,7 @@ Keys of one `db.Connections[]` entry. Keys this driver does not read are listed 
 | `db.Connections[].Password` | `string` | none | | SQL login password. |
 | `db.Connections[].Database` | `string` | none | | Database of the pool, and the target of the `USE` statement after connect. |
 | `db.Connections[].AliasSeparator` | `string` | `'#'` | any | Wraps generated table aliases: `[#users#]`. `$` is the framework default; this driver replaces it. |
-| `db.Connections[].Options.Schema` | `string` | none | schema name | Adds the schema to every table name: `[dbo].[users]`. |
+| `db.Connections[].Options.Schema` | `string` | none | schema name | Adds the schema to every table name: `[dbo].[users]`. Without it, a table name qualified with a database (every model query) uses `dbo`: `[shop].[dbo].[users]`. |
 | `db.Connections[].Options.TrustServerCertificate` | `boolean` | `true` | `true`, `false` | Passed as `options.trustServerCertificate`. `true` accepts any server certificate. |
 | `db.Connections[].Options.CryptoCredentialsDetails` | `object` | `{}` | Node TLS secure-context options | Passed as `options.cryptoCredentialsDetails`, for example a CA bundle. |
 | `db.Connections[].Options.Encrypt` | `boolean` | `true` (the `mssql` default) | `true`, `false` | Passed as `options.encrypt`. |
