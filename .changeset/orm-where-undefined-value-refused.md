@@ -1,0 +1,5 @@
+---
+"@spinajs/orm": major
+---
+
+`where(column, operator, value)` called with three arguments and an `undefined` value throws `InvalidArgument('operator <op> cannot be used with undefined value for column <column>')`. Before, the call was read as the two-argument form `where(column, operator)` and compiled to `column = '<op>'`: `where('ExpiresAt', '<', cutoff)` with `cutoff` unset returned, updated or deleted the rows whose `ExpiresAt` equals `'<'`. The same holds through `orWhere()`, `andWhere()`, `whereNot(column, undefined)`, update and delete builders, the static `Model.where()`, a relation column and a column of a relation; an invalid operator with an `undefined` value throws `operator <op> is invalid`. The form is now picked by how many arguments were passed, so every two-argument call is unchanged, also one whose value is an operator string (`where('Sign', '<')`). Breaking: a three-argument call whose value can be `undefined` now throws; pass `null` for `IS NULL`, or leave the condition out. A wrapper of your own that always forwards three arguments (`(c, o, v) => q.where(c, o, v)`) must forward the caller's argument count.
