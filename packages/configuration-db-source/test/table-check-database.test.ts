@@ -130,7 +130,11 @@ describe('configuration table check on a connection with a Database', function (
     try {
       // the Orm is resolved, so the source borrows its connection
       await (await DI.resolve(ConfiguratioDbSource)).Load(testHost.config());
-      expect(warn.getCalls().filter((c) => String(c.args[0]).startsWith('Table for db configuration source not exists'))).to.have.length(1);
+      const missing = warn.getCalls().filter((c) => {
+        const message: unknown = c.args[0];
+        return typeof message === 'string' && message.startsWith('Table for db configuration source not exists');
+      });
+      expect(missing).to.have.length(1);
     } finally {
       warn.restore();
       DI.uncache(ConfiguratioDbSource);
