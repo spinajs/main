@@ -112,8 +112,18 @@ describe('sqlite where() with an undefined value', function () {
       expect(() => items().where(Wrapper.Text('Sign'), '<', undefined)).to.throw(InvalidArgument, refusal('<', 'Sign'));
     });
 
-    it('throws for an invalid operator instead of comparing with it', () => {
-      expect(() => items().where('Sign', 'bogus', undefined)).to.throw(InvalidArgument, 'operator bogus is invalid');
+    it('throws for an invalid operator instead of comparing with it, naming the column and not the middle argument', () => {
+      expect(() => items().where('Sign', 'bogus', undefined)).to.throw(InvalidArgument, 'where() on column Sign got three arguments with an undefined value and no operator; for column = value pass two arguments');
+
+      const secret = `sk_live_${'x'.repeat(10_000)}`;
+      expect(() => items().where('Sign', secret, undefined))
+        .to.throw(InvalidArgument)
+        .with.property('message')
+        .that.does.not.contain('sk_live_');
+    });
+
+    it('keeps the invalid operator message when a value is given', () => {
+      expect(() => items().where('Sign', 'bogus', 'x')).to.throw(InvalidArgument, 'operator bogus is invalid');
     });
 
     it('throws through orWhere() and andWhere()', () => {

@@ -33,6 +33,16 @@ function columnName(column: string | Wrap): string {
   return column instanceof Wrap ? column.Column : column;
 }
 
+// With an undefined value the middle argument is most likely the value of a two-argument call
+// forwarded as three: it is not echoed, it may be user input.
+function invalidOperator(column: unknown, operator: unknown, value: unknown): InvalidArgument {
+  if (value === undefined) {
+    const name = column instanceof Wrap ? column.Column : String(column);
+    return new InvalidArgument(`where() on column ${name} got three arguments with an undefined value and no operator; for column = value pass two arguments`);
+  }
+  return new InvalidArgument(`operator ${String(operator)} is invalid`);
+}
+
 /** A RawQuery bound would be bound as an object: the statement emits a plain `?` for each member. */
 function isRangePair(value: unknown): boolean {
   return Array.isArray(value) && value.length === 2 && value.every((x) => x !== null && x !== undefined && !Number.isNaN(x) && !(x instanceof RawQuery));
@@ -279,7 +289,7 @@ export class WhereBuilder<T> implements IWhereBuilder<T> {
       const sVal = v;
 
       if (!isWhereOperator(o)) {
-        throw new InvalidArgument(`operator ${o} is invalid`);
+        throw invalidOperator(c, o, sVal);
       }
 
       if (!_.isString(c) && !(c instanceof Wrap)) {
