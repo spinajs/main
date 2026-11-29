@@ -27,10 +27,11 @@
 
 ### Touch, `touch(session)`
 
-1. `SessionProvider.applyRenewedExpiration()` computes the new expiration of an `active` session. A `pending` session is never extended: its row keeps the expiration it was issued with, whatever `Expiration` the view carries (later, earlier, absent or not a valid `DateTime`). To end a pending session early, delete it (`SessionIssuer.revoke`).
-2. One `UPDATE` writes `Data`, and `Expiration` only for an `active` session, where `SessionId` matches, the stored `State` equals `session.State`, and the stored `Expiration` is `NULL` or in the future.
-3. When no row was updated, the store restores `session.Expiration` to its old value and returns `false`.
-4. Otherwise it returns `true` when the expiration changed, `false` when it stayed the same (always for a `pending` session).
+1. `DbSession.where({ SessionId }).first()` reads the stored row. `touch` returns `false` without writing when there is no row, the row has no readable `Subject`, its `State` differs from `session.State`, or it is expired (an unreadable `Creation` or `Expiration` counts as expired). A row whose `Data` does not decode throws, as in `restore`.
+2. `SessionProvider.applyRenewedExpiration()` renews a session built from that row, with `Data` from the view: the view's `Expiration` and `Creation` never move the session's end. To set an expiration on purpose, `save` the session; to end it, revoke it. A `pending` session is never extended: its row keeps the expiration it was issued with, whatever `Expiration` the view carries (later, earlier, absent or not a valid `DateTime`). To end a pending session early, delete it (`SessionIssuer.revoke`).
+3. One `UPDATE` writes `Data`, and the renewed `Expiration` only for an `active` session, where `SessionId` matches, the stored `State` equals `session.State`, and the stored `Expiration` is `NULL` or in the future. The read takes no lock: this condition makes a delete, a `State` change or an expiry since the read write nothing.
+4. When no row was updated, it returns `false`, and `session.Expiration` keeps the value it came with.
+5. Otherwise `session.Expiration` becomes the renewed expiration, and `touch` returns `true` when the stored expiration changed, `false` when it stayed the same (always for a `pending` session).
 
 ### Revocation, `deleteBySubject(subject, opts)`
 
@@ -60,7 +61,8 @@ sequenceDiagram
   Store->>Db: SELECT by SessionId
   Store-->>Issuer: ISession or null
   Issuer->>Store: touch(session)
-  Store->>Strategy: renew(session)
+  Store->>Db: SELECT by SessionId
+  Store->>Strategy: renew(the stored row, with the view's Data)
   Store->>Db: UPDATE Expiration, Data (State and expiry guarded)
 ```
 
