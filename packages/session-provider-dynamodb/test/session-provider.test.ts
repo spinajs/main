@@ -417,6 +417,18 @@ describe('dynamodb session provider', function () {
       expect(update.ExpressionAttributeValues).to.deep.include({ ':state': { S: 'active' }, ':exp': ttlOf(end), ':cr': { S: creation.toISO() } });
     });
 
+    it('a stored Creation written with another offset still renews: the write compares the raw stored value', async () => {
+      const store = await makeProvider(SLIDING);
+      await store.truncate();
+      await store.save(session({ SessionId: 't-cr-offset' }));
+      const other = DateTime.fromISO(item('t-cr-offset').Creation.S!).setZone('UTC+5').toISO()!;
+      item('t-cr-offset').Creation = { S: other };
+
+      expect(await store.touch(session({ SessionId: 't-cr-offset' }))).to.be.true;
+      expect(lastUpdate().ExpressionAttributeValues).to.deep.include({ ':cr': { S: other } });
+      expect(item('t-cr-offset').Creation).to.deep.equal({ S: other });
+    });
+
     const UNUSABLE: [string, (id: string) => void][] = [
       ['missing', (id) => fake.items.delete(id)],
       [
@@ -453,6 +465,24 @@ describe('dynamodb session provider', function () {
         'without Creation',
         (id) => {
           delete item(id).Creation;
+        },
+      ],
+      [
+        'whose stored Creation is a number',
+        (id) => {
+          item(id).Creation = { N: '2099' };
+        },
+      ],
+      [
+        'whose stored Creation is NULL',
+        (id) => {
+          item(id).Creation = { NULL: true };
+        },
+      ],
+      [
+        'whose stored Creation is empty text',
+        (id) => {
+          item(id).Creation = { S: '' };
         },
       ],
     ];
