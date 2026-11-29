@@ -555,6 +555,22 @@ describe('db session provider', function () {
       });
     }
 
+    it('a pending touch never writes an expiration, also when the row changed between the read and the UPDATE', async () => {
+      const store = await makeProvider(SLIDING);
+      await store.truncate();
+      const t0 = DateTime.now().startOf('second');
+      await store.save(new Session({ SessionId: 'r-pending', Subject: user('u-r'), State: 'pending', Creation: t0, Expiration: t0.plus({ minutes: 5 }), Data: new Map() }));
+      const view = (await store.restore('r-pending'))!;
+      const between = await betweenReadAndUpdate(async () => {
+        await DbSession.update({ Expiration: t0.plus({ minutes: 3 }) }).where('SessionId', 'r-pending');
+      });
+
+      expect(await store.touch(view)).to.equal(false);
+
+      expect(between.ran).to.equal(true);
+      await expectEndsAt(store, 'r-pending', t0.plus({ minutes: 3 }));
+    });
+
     it('inside a caller transaction the read and the UPDATE run in that transaction', async () => {
       const store = await makeProvider(SLIDING);
       await store.truncate();
