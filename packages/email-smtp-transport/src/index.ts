@@ -45,7 +45,11 @@ function proxyOf(url: string | undefined, options: object): unknown {
 function credentialForms(user: unknown, pass: unknown): string[] {
   if (typeof pass !== 'string' || pass === '') return [];
   const name = typeof user === 'string' ? user : '';
-  return [pass, Buffer.from(pass).toString('base64'), Buffer.from(`\u0000${name}\u0000${pass}`).toString('base64')];
+  const encoded = [Buffer.from(pass).toString('base64'), Buffer.from(`\u0000${name}\u0000${pass}`).toString('base64')];
+  // SMTP carries only the base64 forms; a raw password this short would match ordinary words of every reply
+  const raw = pass.length >= 4 ? [pass] : [];
+  // a server may quote the base64 without its padding
+  return [...raw, ...encoded, ...encoded.map((form) => form.replace(/=+$/, ''))];
 }
 
 function decoded(text: string): string {
