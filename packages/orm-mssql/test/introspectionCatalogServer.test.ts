@@ -90,6 +90,9 @@ describe('mssql introspection of another database (live server)', function () {
         'CREATE TABLE p (Id INT NOT NULL PRIMARY KEY, B NVARCHAR(10) NOT NULL UNIQUE, C INT NULL); CREATE INDEX p_c ON p (C, B); ' +
           'CREATE TABLE pc (Id INT PRIMARY KEY, RefId INT CONSTRAINT pc_ref_other REFERENCES p(Id)); CREATE TABLE only_other (Id INT IDENTITY(1,1) PRIMARY KEY)',
       );
+      // the same table name in a second schema: the identity read must match the schema too
+      await run(name, 'CREATE SCHEMA s2');
+      await run(name, 'CREATE TABLE s2.only_other (Id INT PRIMARY KEY, Z INT)');
     }
 
     DI.clearCache();
