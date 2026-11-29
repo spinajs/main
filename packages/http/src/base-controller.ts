@@ -70,8 +70,9 @@ export abstract class BaseController extends AsyncService implements IController
   }
 
   /**
-   * The routes this instance serves. The descriptor is shared by every boot in the process; in a build without
-   * decorator metadata a route's argument types are filled on a copy held here.
+   * The routes this instance serves. The descriptor is shared by every boot in the process: with a manifest, or in a
+   * build without decorator metadata, the routes are copies held here, and parameter names, runtime types and `Required`
+   * are filled on the copies only. Read them here, not from the class descriptor.
    */
   public get Routes(): Map<string | symbol, IRoute> {
     return this._routes ?? this.Descriptor.Routes;

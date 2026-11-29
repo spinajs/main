@@ -1,10 +1,11 @@
 import 'mocha';
 import { expect } from 'chai';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DateTime } from 'luxon';
-import { DI } from '@spinajs/di';
+import { DI, type Class } from '@spinajs/di';
 import { MANIFEST, MANIFEST_SETTINGS } from '@spinajs/configuration';
 import { Intl } from '@spinajs/intl';
 import { analyzePackage } from '@spinajs/compiler';
@@ -12,7 +13,7 @@ import { hashManifest, type Manifest } from '@spinajs/manifest';
 import { testManifest, type TestApp } from '@spinajs/testing';
 
 import { dir, httpApp, req } from './common.js';
-import { BaseController, CONTROLLED_DESCRIPTOR_SYMBOL, ControllerSource, Controllers, DateTimeHydrator, FilesystemControllerSource, HttpServer, ManifestControllerSource, ParameterType } from '../src/index.js';
+import { BaseController, BasePath, CONTROLLED_DESCRIPTOR_SYMBOL, ControllerSource, Controllers, DateTimeHydrator, FilesystemControllerSource, HttpServer, ManifestControllerSource, Ok, ParameterType, Query } from '../src/index.js';
 import type { IControllerDescriptor, IRouteParameter } from '../src/index.js';
 import { OptionalDateTimeController } from './datetime-optional/src/controllers.js';
 
@@ -25,8 +26,15 @@ async function fixtureManifest(): Promise<Manifest> {
   return testManifest({ app: { name: fragment.package.name, version: fragment.package.version, root: FIXTURE, outDir: 'src' }, controllers: fragment.controllers, schemas: fragment.schemas });
 }
 
-/** Boots the fixture controller on loopback, with the manifest in require mode when one is given. */
-async function boot(manifest?: Manifest): Promise<TestApp> {
+@BasePath({ config: 'datetime-optional.missing', default: '' })
+class UnknownRouteController extends BaseController {
+  public noVerb(@Query() a: string) {
+    return new Ok({ a });
+  }
+}
+
+/** Boots a controller on loopback, with the manifest in require mode when one is given. */
+async function boot(manifest?: Manifest, controller: Class<BaseController> = OptionalDateTimeController): Promise<TestApp> {
   const saved = { SPINAJS_MANIFEST: process.env.SPINAJS_MANIFEST, SPINAJS_MANIFEST_MODE: process.env.SPINAJS_MANIFEST_MODE };
   if (manifest) {
     const file = join(MANIFEST_DIR, 'require.json');
@@ -39,13 +47,14 @@ async function boot(manifest?: Manifest): Promise<TestApp> {
       register: (c) => {
         c.unregister(ControllerSource, FilesystemControllerSource);
         c.unregister(ControllerSource, ManifestControllerSource);
-        c.register(OptionalDateTimeController).as(BaseController);
+        c.register(controller).as(BaseController);
       },
       resolve: [Intl, Controllers],
     });
     const server = await app.resolve(HttpServer);
     // start() binds every interface; the routes answer their own errors, so listening on loopback is enough.
     await new Promise<void>((resolve) => server.Server.listen(0, '127.0.0.1', resolve));
+    expect((server.Server.address() as AddressInfo).address, 'the test server binds loopback only').to.eq('127.0.0.1');
     return app;
   } finally {
     for (const [key, value] of Object.entries(saved)) {
@@ -145,6 +154,26 @@ describe('an absent optional DateTime through a route', function () {
 
       expect(Object.fromEntries(served)).to.deep.eq({ optional: false, header: false, defaulted: false, required: true });
       expect(descriptorParams().map((p) => Object.hasOwn(p, 'Required'))).to.deep.eq([false, false, false, false]);
+    });
+  });
+
+  // A boot of its own: the global DI holds one app at a time, so it cannot run beside the app above.
+  describe('with a manifest, a controller with an unknown route type and a broken configured base path', () => {
+    after(() => {
+      DI.uncache(MANIFEST.key);
+      DI.uncache(MANIFEST_SETTINGS.key);
+    });
+
+    it('still reports the unknown route type, before the base path is read', async () => {
+      const failure = await boot(manifest, UnknownRouteController).then(
+        async (app) => {
+          await shutdown(app);
+          return undefined;
+        },
+        (err: unknown) => err as Error,
+      );
+
+      expect(failure?.message).to.match(/Unknown route type for UnknownRouteController::noVerb/);
     });
   });
 
