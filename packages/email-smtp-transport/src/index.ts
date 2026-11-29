@@ -52,6 +52,21 @@ function credentialForms(user: unknown, pass: unknown): string[] {
   return [...raw, ...encoded, ...encoded.map((form) => form.replace(/=+$/, ''))];
 }
 
+/** For an OAuth2 login: its secrets, and the AUTH XOAUTH2 argument as nodemailer builds it, base64 with and without padding. */
+function oauth2Forms(options: unknown): string[] {
+  if (typeof options !== 'object' || options === null || String(Reflect.get(options, 'type')).toUpperCase() !== 'OAUTH2') return [];
+  const auth = options;
+  const text = (key: string): string => {
+    const value: unknown = Reflect.get(auth, key);
+    return typeof value === 'string' ? value : '';
+  };
+  const token = text('accessToken');
+  // the token request and its reply carry these raw; one this short would match ordinary words of every reply
+  const raw = [token, text('refreshToken'), text('clientSecret')].filter((secret) => secret.length >= 4);
+  const encoded = token === '' ? [] : [Buffer.from(`user=${text('user')}\u0001auth=Bearer ${token}\u0001\u0001`).toString('base64')];
+  return [...raw, ...encoded, ...encoded.map((form) => form.replace(/=+$/, ''))];
+}
+
 function decoded(text: string): string {
   try {
     return decodeURIComponent(text);
@@ -68,7 +83,7 @@ function credentialFormsOf(url: string | undefined, options: object): string[] {
     const parsed = new URL(text);
     return credentialForms(decoded(parsed.username), decoded(parsed.password));
   });
-  return [...credentialForms(_.get(options, 'auth.user'), _.get(options, 'auth.pass')), ...fromUrls];
+  return [...credentialForms(_.get(options, 'auth.user'), _.get(options, 'auth.pass')), ...oauth2Forms(_.get(options, 'auth')), ...fromUrls];
 }
 
 const KEPT_FIELDS = ['code', 'command', 'responseCode'];
