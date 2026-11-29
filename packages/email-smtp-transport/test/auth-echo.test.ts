@@ -33,6 +33,12 @@ const show = (value: unknown): string => inspect(value, { depth: null, showHidde
 
 const causeOf = (error: unknown): unknown => (error instanceof Error ? error.cause : undefined);
 
+class UnpaddedEchoingSmtpServer extends EchoingSmtpServer {
+  protected refusal(line: string): string {
+    return `535 rejected: ${line.replace(/=+$/, '')}\r\n`;
+  }
+}
+
 /** The credential forms that occur in a text, raw or percent-encoded. */
 const formsIn = (text: string, forms: readonly string[] = FORMS): string[] => forms.filter((form) => text.includes(form) || text.includes(encodeURIComponent(form)));
 
@@ -177,6 +183,62 @@ describe('smtp transport - a server that quotes the AUTH line gets no credential
     expect(formsIn(printed(thrown))).to.deep.eq([]);
     expect(show(thrown)).to.not.include('rejected');
     expect(show(logs.find((call) => call.level === 'error')?.args[0])).to.not.include('rejected');
+  });
+
+  it('redacts the forms of a raw auth object in options', async () => {
+    const { sender, resolved } = await connect({ user: undefined, password: undefined, options: { auth: { user: USER, pass: PASSWORD } } });
+    sender.close();
+
+    expect(server.Sessions.flat()).to.include(`AUTH PLAIN ${Buffer.from(`\u0000${USER}\u0000${PASSWORD}`).toString('base64')}`);
+    expect(resolved).to.be.instanceOf(UnexpectedServerError);
+    expect(formsIn(printed(resolved))).to.deep.eq([]);
+  });
+
+  it('redacts the forms of the credentials of a url in the query of options.url', async () => {
+    const password = `${PASSWORD}/n`;
+    const nested = `smtp://${USER}:${encodeURIComponent(password)}@127.0.0.1:${server.Port}`;
+    const { sender, resolved } = await connect({ user: undefined, password: undefined, options: { url: `smtp://127.0.0.1:2525/?url=${encodeURIComponent(nested)}` } });
+    sender.close();
+
+    expect(server.Sessions.flat()).to.include(`AUTH PLAIN ${Buffer.from(`\u0000${USER}\u0000${password}`).toString('base64')}`);
+    expect(formsIn(printed(resolved), credentialForms(USER, password))).to.deep.eq([]);
+  });
+
+  it('redacts an echoed AUTH LOGIN password quoted without its base64 padding', async () => {
+    const unpadded = new UnpaddedEchoingSmtpServer();
+    await unpadded.listen('127.0.0.1');
+    guard.AllowedPorts.add(unpadded.Port);
+    try {
+      const encoded = Buffer.from(PASSWORD).toString('base64');
+      const { sender, resolved } = await connect({ port: unpadded.Port, options: { authMethod: 'LOGIN' } });
+      sender.close();
+
+      expect(encoded, 'the password needs base64 padding for this test').to.match(/=$/);
+      expect(unpadded.Sessions.flat()).to.include(encoded);
+      expect(formsIn(printed(resolved), [encoded, encoded.replace(/=+$/, '')])).to.deep.eq([]);
+    } finally {
+      await unpadded.close();
+    }
+  });
+
+  it('redacts the base64 forms of a password shorter than 4 characters', async () => {
+    const short = 'en';
+    const { sender, resolved } = await connect({ password: short });
+    sender.close();
+
+    const encoded = credentialForms(USER, short).slice(1);
+    expect(server.Sessions.flat()).to.include(`AUTH PLAIN ${encoded[1]}`);
+    expect(formsIn(printed(resolved), [...encoded, ...encoded.map((form) => form.replace(/=+$/, ''))])).to.deep.eq([]);
+  });
+
+  it('passes an error on unchanged for a password shorter than 4 characters that the reply does not quote', async () => {
+    server.Echo = false;
+    const { sender, resolved } = await connect({ password: 'e' });
+    sender.close();
+
+    const cause = causeOf(resolved);
+    expect(cause).to.have.property('message', 'Invalid login: 535 5.7.8 Authentication credentials invalid');
+    expect(cause).to.have.property('stack').that.includes('smtp-connection');
   });
 
   it('passes a verify error that holds no credential on unchanged, as nodemailer made it', async () => {
