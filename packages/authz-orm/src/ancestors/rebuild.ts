@@ -18,8 +18,8 @@ function unique(refs: readonly ResourceRef[], skip: ReadonlySet<string> = new Se
   return [...out.values()];
 }
 
-/** Recomputes `nodes` from their `@Parent` columns; parents outside `nodes` contribute their table rows. */
-export async function rebuildNodes(driver: OrmDriver, nodes: readonly ResourceRef[], gone: ReadonlySet<string> = new Set()): Promise<number> {
+/** Recomputes `nodes` from their `@Parent` columns; parents outside `nodes` contribute their table rows. `fresh`: rows a plain insert just wrote. */
+export async function rebuildNodes(driver: OrmDriver, nodes: readonly ResourceRef[], gone: ReadonlySet<string> = new Set(), fresh: ReadonlySet<string> = new Set()): Promise<number> {
   const list = unique(nodes, gone);
   if (list.length === 0) return 0;
   const keys = new Set(list.map((n) => resourceKey(n)));
@@ -33,7 +33,8 @@ export async function rebuildNodes(driver: OrmDriver, nodes: readonly ResourceRe
   refuseToDropUndeclared(list, rows);
   const outside = new Map<string, Link[]>();
   for (const ref of outsideRefs) outside.set(resourceKey(ref), (rows.get(resourceKey(ref)) ?? []).map((r) => ({ type: r.ancestor_type, id: r.ancestor_id, depth: r.depth })));
-  await replaceAncestors(list, closeOver(list, parents, outside, gone));
+  // A row a plain insert just wrote has ancestor rows only if an untracked delete left them: an empty-range DELETE takes a gap lock on MySQL.
+  await replaceAncestors(list, closeOver(list, parents, outside, gone), list.filter((n) => !fresh.has(resourceKey(n)) || rows.has(resourceKey(n))));
   return list.length;
 }
 
@@ -52,10 +53,10 @@ function refuseToDropUndeclared(list: readonly ResourceRef[], rows: ReadonlyMap<
 }
 
 /** Recomputes `roots` and every resource the table lists below them (a move, an insert). */
-export async function rebuildFrom(driver: OrmDriver, roots: readonly ResourceRef[]): Promise<number> {
+export async function rebuildFrom(driver: OrmDriver, roots: readonly ResourceRef[], fresh: ReadonlySet<string> = new Set()): Promise<number> {
   const list = unique(roots);
   if (list.length === 0) return 0;
-  return rebuildNodes(driver, [...list, ...(await readDescendants(list))]);
+  return rebuildNodes(driver, [...list, ...(await readDescendants(list))], new Set(), fresh);
 }
 
 /** Design §6.4 steps 1–2: drop the rows of the deleted resources and recompute what was below them without them. */
