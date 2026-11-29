@@ -4,7 +4,7 @@ import { InvalidOperation } from '@spinajs/exceptions';
 import type { Log } from '@spinajs/log';
 import { resolveTypeRef, type ParamEntry, type RouteEntry } from '@spinajs/manifest';
 import { routeParamSchemaFor } from './decorators.js';
-import type { IRoute, IRouteParameter } from './interfaces.js';
+import { RouteType, type IRoute, type IRouteParameter } from './interfaces.js';
 import { describes, routeEntryOf, type LineageClass } from './route-args/manifest-schema.js';
 
 type Routes = Map<string | symbol, IRoute>;
@@ -102,11 +102,17 @@ function parametersWithRequired(route: IRoute, entry: RouteEntry | undefined): I
  */
 export function routesWithRequired(options: Pick<ManifestRuntimeTypesOptions, 'container' | 'lineage' | 'routes' | 'mountPath'>): Routes {
   const manifest = effectiveManifestOf(options.container)?.manifest;
-  if (!manifest || options.routes.size === 0) return options.routes;
+  // An unknown route type must still fail in resolve() before a configured mount path is read.
+  if (!manifest || [...options.routes.values()].some((r) => r.InternalType === RouteType.UNKNOWN)) return options.routes;
 
-  const mountPath = options.mountPath();
+  let mountPath: string | undefined;
   const marked: Routes = new Map();
   for (const [member, route] of options.routes) {
+    if (route.Parameters.size === 0) {
+      marked.set(member, route);
+      continue;
+    }
+    mountPath ??= options.mountPath();
     marked.set(member, { ...route, Parameters: parametersWithRequired(route, routeEntryOf(manifest, options.lineage, route, mountPath)) });
   }
   return marked;
