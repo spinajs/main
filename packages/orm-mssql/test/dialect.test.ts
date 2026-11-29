@@ -4,7 +4,7 @@ import { expect } from 'chai';
 import { DI } from '@spinajs/di';
 import '@spinajs/log';
 import { InvalidArgument, InvalidOperation, MethodNotImplemented, NotSupported } from '@spinajs/exceptions';
-import { DatetimeValueConverter, ICompilerOutput, IdentifierQuoter, InSetStatement, OrmException, QueryContext, RawQuery, SchemaQueryBuilder, ServerResponseMapper } from '@spinajs/orm';
+import { DatetimeValueConverter, ICompilerOutput, IDriverOptions, IdentifierQuoter, InSetStatement, OrmException, QueryContext, RawQuery, SchemaQueryBuilder, ServerResponseMapper } from '@spinajs/orm';
 import { DateTime } from 'luxon';
 import mssql from 'mssql';
 
@@ -328,5 +328,55 @@ describe('mssql statements', function () {
 
     expect(converter.toDB(DateTime.fromISO('2024-05-01T10:30:00', { zone: 'UTC+2' }), null as any, null as any)).to.eq('2024-05-01T08:30:00.000Z');
     expect(converter.toDB('2024-05-01' as any, null as any, null as any)).to.eq('2024-05-01T00:00:00.000Z');
+  });
+});
+
+describe('mssql table names qualified with a database', function () {
+  this.timeout(15000);
+
+  afterEach(() => {
+    DI.clearCache();
+  });
+
+  /** The table name each statement kind writes on a connection with the given `Options.Schema`, the builder given `database`. */
+  const namesOf = async (schema: string | undefined, database: string | undefined) => {
+    const options: IDriverOptions = { Name: 'mssql-qualified', Driver: 'orm-driver-mssql', Options: schema ? { Schema: schema } : {} };
+    const driver = await DI.resolve(MsSqlOrmDriver, [options]);
+    const ddl = () => driver.Container.resolve(SchemaQueryBuilder, [driver]);
+    const sql = (out: ICompilerOutput | ICompilerOutput[]) => (Array.isArray(out) ? out[0] : out).expression;
+    const qualify = <T extends { database(name: string): unknown }>(builder: T): T => (database ? (builder.database(database) as T) : builder);
+
+    return [
+      qualify(driver.select().from('t')).toDB().expression,
+      qualify(driver.insert().into('t').values({ A: 1 })).toDB().expression,
+      qualify(driver.update().in('t').update({ A: 1 }).where(true)).toDB().expression,
+      qualify(driver.del().from('t').where('A', 1)).toDB().expression,
+      sql(qualify(ddl().createTable('t', (t) => t.int('A'))).toDB()),
+      sql(qualify(ddl().dropTable('t')).toDB()),
+      ...qualify(ddl().alterTable('t', (t) => t.int('B'))).toDB().map((o) => o.expression),
+    ];
+  };
+
+  const statementsFor = (table: string) => [
+    `SELECT * FROM ${table}`,
+    `INSERT INTO ${table}  ([A]) VALUES (?); SELECT SCOPE_IDENTITY() as ID, @@ROWCOUNT as INSERTED;`,
+    `UPDATE ${table} SET [A] = ? WHERE 1 = 1`,
+    `DELETE FROM ${table} WHERE [A] = ?`,
+    `CREATE TABLE ${table} ([A] INT)`,
+    `DROP TABLE ${table}`,
+    `ALTER TABLE ${table} ADD [B] INT`,
+  ];
+
+  it('names the dbo schema between a database and a table when the connection sets no schema', async () => {
+    expect(await namesOf(undefined, 'test')).to.deep.eq(statementsFor('[test].[dbo].[t]'));
+  });
+
+  it('names the connection schema between a database and a table', async () => {
+    expect(await namesOf('s', 'test')).to.deep.eq(statementsFor('[test].[s].[t]'));
+  });
+
+  it('leaves a table without a database as it was', async () => {
+    expect(await namesOf(undefined, undefined)).to.deep.eq(statementsFor('[t]'));
+    expect(await namesOf('s', undefined)).to.deep.eq(statementsFor('[s].[t]'));
   });
 });
