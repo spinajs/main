@@ -236,7 +236,6 @@ describe('stomp transport - a websocket factory that throws rejects resolve()', 
       await pause(6 * RECONNECT_DELAY);
       const disposed = await settledWithin(client.dispose(), 1000);
       const leftAfterDispose = await handles.open();
-      // stompjs arms its connection watcher before it calls the factory, and its deactivate() does not clear it
       await pause(CONNECTION_TIMEOUT + 100);
       const leftAfterTimeout = await handles.open();
       handles.stop();
@@ -251,8 +250,7 @@ describe('stomp transport - a websocket factory that throws rejects resolve()', 
       expect(client.attempts).to.be.at.most(1);
       expect(disposed.state).to.equal('resolved');
       expect(client.stomp?.active ?? false).to.equal(false);
-      expect(leftAfterDispose.filter((type) => type !== 'Timeout')).to.deep.equal([]);
-      expect(leftAfterDispose.length).to.be.at.most(1);
+      expect(leftAfterDispose).to.deep.equal([]);
       expect(leftAfterTimeout).to.deep.equal([]);
     });
   }
