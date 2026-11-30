@@ -139,8 +139,8 @@ describe('reads of many resources', function () {
         const d = db.driver(dialect);
         const note = (await statements(d, () => Note.insert({ id: 'n1' }))).count;
         // A root type no column names is not observed. One that a column names: the capture's key read, then the children (no task names p0).
-        // PostgreSQL: its lock row ensured and locked before the insert and again after it, as no transaction holds the first lock.
-        expect((await statements(d, () => Project.insert({ id: 'p0' }))).count).to.equal(note + (dialect === 'postgres' ? 6 : 2));
+        // PostgreSQL: its lock row ensured and locked once, inside the transaction the insert now runs in.
+        expect((await statements(d, () => Project.insert({ id: 'p0' }))).count).to.equal(note + (dialect === 'postgres' ? 4 : 2));
 
         const task = (await statements(d, () => (Task as M).insert({ id: 9001, project_id: 'p0' }))).count;
         // An untracked delete left ancestor rows of 9003: only then does the insert delete them first.

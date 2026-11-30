@@ -2,11 +2,12 @@ import * as chai from 'chai';
 import 'mocha';
 import sinon from 'sinon';
 
+import { InsertQueryBuilder } from '@spinajs/orm';
 import type { ModelBase, OrmDriver } from '@spinajs/orm';
 
 import { AncestorsRebuildCommand } from '../../src/cli/commands/ancestors-rebuild.js';
 import { AncestorsVerifyCommand } from '../../src/cli/commands/ancestors-verify.js';
-import { AUTHZ_RESOURCE_LOCK_TABLE } from '../../src/ancestors/index.js';
+import { AUTHZ_RESOURCE_ANCESTOR_TABLE, AUTHZ_RESOURCE_LOCK_TABLE } from '../../src/ancestors/index.js';
 import { AccessResource, Parent } from '../../src/index.js';
 import { TestDb } from '../support/db.js';
 import type { Dialect } from '../support/db.js';
@@ -152,6 +153,42 @@ describe('concurrent writes of one subtree', function () {
         }
       }
 
+      /** Holds the next INSERT into authz_resource_ancestor until `resume()`: a write paused between its reads and its rows. */
+      function pauseAncestorInsert(): { reached: Promise<void>; resume: () => void; restore: () => void } {
+        const reached = gate();
+        const resume = gate();
+        let armed = true;
+        const execute = driver.execute.bind(driver);
+        const stub = sinon.stub(driver, 'execute').callsFake((...args: Parameters<OrmDriver['execute']>) => {
+          const [query] = args;
+          if (armed && query instanceof InsertQueryBuilder && Reflect.get(query, '_table') === AUTHZ_RESOURCE_ANCESTOR_TABLE) {
+            armed = false;
+            reached.open();
+            return resume.wait.then(() => execute(...args));
+          }
+          return execute(...args);
+        });
+        return { reached: reached.wait, resume: resume.open, restore: () => stub.restore() };
+      }
+
+      /** Runs `write` until it is paused before its ancestor rows, then `other`; resumes `write` once `other` waits or ended. */
+      async function pausedThen(write: () => PromiseLike<unknown>, other: () => PromiseLike<unknown>): Promise<{ write: unknown; other: unknown; waited: boolean }> {
+        const pause = pauseAncestorInsert();
+        const first = settled(write());
+        let second: Promise<unknown> = Promise.resolve('not started');
+        try {
+          await Promise.race([pause.reached, first.then(() => Promise.reject(new Error('the write ended without writing ancestor rows')))]);
+          second = settled(other());
+          const how = await untilWaitingOrDone(second, 'the second write');
+          pause.resume();
+          return { write: await first, other: await second, waited: how === 'waited' };
+        } finally {
+          pause.resume();
+          pause.restore();
+          await Promise.all([first, second]);
+        }
+      }
+
       const expectBoth = (r: { a: unknown; b: unknown }): void => {
         expect(r.a === undefined ? 'ok' : message(r.a), 'the held write').to.equal('ok');
         expect(r.b === undefined ? 'ok' : message(r.b), 'the second write').to.equal('ok');
@@ -252,6 +289,44 @@ describe('concurrent writes of one subtree', function () {
           await Promise.all([t1.done, t2.done]);
         }
       }
+
+      it('an insert that no other observer puts in a transaction still holds its locks: a move started while it runs waits for it', async () => {
+        const Plain = (await db.define({ name: 'Plain', columns: { project_id: dialect === 'mysql' ? 'VARCHAR(64)' : 'TEXT' }, decorate: (c, p) => { AccessResource('plain', { changelog: false })(c); Parent('project')(p, 'project_id'); } }, dialect)) as M;
+        const r = await pausedThen(() => Plain.insert({ id: 'x3', project_id: 'p1' }), () => Project.update({ org_id: 'o5' }).where('id', 'p1'));
+        report(`${dialect} F1 changelog false: move waited ${r.waited}`);
+        expectBoth({ a: r.write, b: r.other });
+        expect(r.waited, 'the move waits for the insert').to.equal(true);
+        const links = LINKS_OF(await ancestorLinks(driver), 'plain:x3');
+        const verify = await drift();
+        // MySQL: the move then reads x3 through its own older snapshot (the known limit pinned below).
+        expect(links).to.deep.equal(dialect === 'postgres' ? ['plain:x3>org:o5@2', 'plain:x3>project:p1@1'] : []);
+        expect(verify).to.deep.equal(dialect === 'postgres' ? [] : ['plain: missing plain:x3>org:o5@2', 'plain: missing plain:x3>project:p1@1', 'plain: 2 missing, 0 extra, 0 wrong depth']);
+      });
+
+      it('a root-type insert that links an existing child holds its locks: a move of the child started meanwhile waits for it', async () => {
+        const Org = (await db.define({ name: 'Org', columns: {}, decorate: (c) => AccessResource('org')(c) }, dialect)) as M;
+        await Org.insert([{ id: 'o1' }, { id: 'o2' }]);
+        await Project.insert({ id: 'p9', org_id: 'o9' });
+        const r = await pausedThen(() => Org.insert({ id: 'o9' }), () => Project.update({ org_id: 'o2' }).where('id', 'p9'));
+        report(`${dialect} F1 root type: move waited ${r.waited}`);
+        expectBoth({ a: r.write, b: r.other });
+        expect(r.waited, 'the move waits for the insert').to.equal(true);
+        expect(LINKS_OF(await ancestorLinks(driver), 'project:p9')).to.deep.equal(['project:p9>org:o2@1']);
+        expect(await drift()).to.deep.equal([]);
+      });
+
+      // MySQL known limit: the capture reads the moved row before the move waits for the insert, which opens the move's
+      // REPEATABLE READ snapshot; after the wait the move reads the new row through it, finds no parent and drops its links.
+      // A denial verify reports. The share-locked read of the descendants is what makes the move find t3 at all.
+      it('a move of a parent while a row inserted under it is still open links the row to the new ancestors (MySQL known limit: no links)', async () => {
+        const r = await interleave(() => Task.insert({ id: 't3', project_id: 'p1' }), () => Project.update({ org_id: 'o5' }).where('id', 'p1'));
+        const links = LINKS_OF(await ancestorLinks(driver), 'task:t3');
+        const verify = await drift();
+        report(`${dialect} F2 reversed case 1: waited ${r.waited}, ${r.ms} ms, links ${JSON.stringify(links)}, verify ${JSON.stringify(verify)}`);
+        expectBoth(r);
+        expect(links).to.deep.equal(dialect === 'postgres' ? ['task:t3>org:o5@2', 'task:t3>project:p1@1'] : []);
+        expect(verify).to.deep.equal(dialect === 'postgres' ? [] : ['task: missing task:t3>org:o5@2', 'task: missing task:t3>project:p1@1', 'task: 2 missing, 0 extra, 0 wrong depth']);
+      });
 
       it('D1: two transactions each insert a child under p1, then update p1: both commit', async () => {
         const r = await bothStepped(
