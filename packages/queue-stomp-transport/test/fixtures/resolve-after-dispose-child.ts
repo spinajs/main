@@ -57,6 +57,8 @@ await client.resolve().then(
 for (const socket of server.clients) socket.terminate();
 await new Promise<void>((resolve) => server.close(() => resolve()));
 const closedAt = Date.now();
+// the parent's end bound counts from this line, so the child's start-up does not count against it
+process.stdout.write('CHILD-MARK\n');
 process.on('exit', () => {
   process.stdout.write(`${JSON.stringify({ outcome, connections, afterCloseMs: Date.now() - closedAt })}\n`);
 });
