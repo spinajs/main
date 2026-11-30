@@ -354,6 +354,27 @@ describe('configuration branches', () => {
         expect(config.get('mail.transport')).to.equal(vault);
         expect(config.get('mail.transport.host')).to.equal('smtp.app.test');
       });
+
+      it('a branch is refused alone when its path goes through a getter of a copied instance', async () => {
+        class Vault {
+          #tls = { rejectUnauthorized: true };
+          public get tls(): { rejectUnauthorized: boolean } {
+            return this.#tls;
+          }
+        }
+        const vault = new Vault();
+        const branches = { 'tenant:acme': { mail: { transport: { tls: { rejectUnauthorized: false } } } }, 'region:eu': { mail: { from: 'eu@app.test' } } };
+        sinon.stub(InternalLogger, 'error');
+        const config = await bootWith(vault, branches);
+
+        TenantResolver.current = 'tenant:acme';
+        expect(() => config.get('mail.from')).to.throw(InvalidConfiguration, /tenant:acme.*could not be copied.*private/);
+        TenantResolver.current = undefined;
+        RegionResolver.current = 'region:eu';
+        expect(config.get('mail.from')).to.equal('eu@app.test');
+        RegionResolver.current = undefined;
+        expect(config.get('mail.transport.tls')).to.deep.equal({ rejectUnauthorized: true });
+      });
     });
 
     it('throws InvalidOperation while the configuration loads', async () => {

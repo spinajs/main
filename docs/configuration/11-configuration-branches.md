@@ -50,7 +50,7 @@ Several resolvers can be registered; `Configuration.activeBranches()` lists thei
 2. otherwise takes every active branch's values, the weakest first; a path of a stronger branch hides the weaker branches' paths at or below it;
 3. answers the most specific value at or above the path, with the values below it laid into a copy: `get('mail')` sees a branch's `mail.from`. Only the objects on the way to a branch value are copied: a class instance beside it is the shared tree's own instance, a lazy value stays unresolved, the shared tree never changes. An array in a branch replaces the shared array whole.
 
-   The check of a branch value works on a copy too, with one limit: a class instance kept in the shared tree is copied when it lies above a branch value, but a class instance beside it is checked in place, so schema rules that depend on a branch value (conditional defaults, coercion, removed keys) can apply to it. Keep class instances out of the sections branches set, or declare them without conditional rules. A branch whose check cannot read a copied class instance (a getter over a `#private` field) is refused alone.
+   The check of a branch value works on a copy too, with one limit: a class instance kept in the shared tree is copied when it lies above a branch value, but a class instance beside it, and the objects a copied instance holds beside the path (the copy is shallow and shares them with the original), are checked in place, so schema rules that depend on a branch value (conditional defaults, coercion, removed keys) can apply to it. Keep class instances out of the sections branches set, or declare them without conditional rules. A branch whose check cannot read a copied class instance (a getter over a `#private` field) is refused alone.
 
 `set`, `merge` and the schema checks work on the shared tree only.
 
@@ -68,7 +68,7 @@ if (configuration instanceof FrameworkConfiguration) {
 }
 ```
 
-Both run the check `set()` runs, together for one map, write nothing and answer the values as the schemas accept them. They throw `InvalidConfiguration` naming the key for a refused value or a `__proto__` / `constructor` / `prototype` key, and `InvalidOperation` while the configuration loads.
+Both run the check `set()` runs, together for one map, write no value into the shared tree (a class instance of it beside the checked path is checked in place: see the limit under "Which branch a read uses") and answer the values as the schemas accept them. They throw `InvalidConfiguration` naming the key for a refused value or a `__proto__` / `constructor` / `prototype` key, and `InvalidOperation` while the configuration loads.
 
 `BrowserFrameworkConfiguration` keeps no branches.
 

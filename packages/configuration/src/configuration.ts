@@ -112,17 +112,16 @@ function copyOnPath(node: unknown): object {
 }
 
 // Not _.set: copyForCheck keeps the class instances of the shared tree by reference, and _.set would write the value,
-// and then the schemas' coercion, into them. Answers whether it copied a class instance.
-function layIntoCopy(root: object, paths: readonly string[], valueOf: (path: string) => unknown): boolean {
+// and then the schemas' coercion, into them. `laid` is marked before the walk reads through a copied class instance.
+function layIntoCopy(root: object, paths: readonly string[], valueOf: (path: string) => unknown, laid: { copiedInstance: boolean }): void {
   const fresh = new Set<object>();
-  let copiedInstance = false;
   for (const path of paths) {
     const at = path.split('.');
     let node = root;
     for (const key of at.slice(0, -1)) {
       const existing: unknown = Reflect.get(node, key);
       const reuse = typeof existing === 'object' && existing !== null && fresh.has(existing);
-      if (!reuse && isClassInstance(existing)) copiedInstance = true;
+      if (!reuse && isClassInstance(existing)) laid.copiedInstance = true;
       const child = reuse ? existing : copyOnPath(existing);
       fresh.add(child);
       Reflect.set(node, key, child);
@@ -130,7 +129,6 @@ function layIntoCopy(root: object, paths: readonly string[], valueOf: (path: str
     }
     Reflect.set(node, at[at.length - 1], valueOf(path));
   }
-  return copiedInstance;
 }
 
 const MAX_PARSED_PATHS = 10_000;
@@ -626,17 +624,15 @@ export class FrameworkConfiguration extends Configuration {
     return new Map(kept.map((p) => [p, accepted.get(p)]));
   }
 
-  // A copied class instance lacks its #private fields, so a getter over one that the schemas read throws on the copy.
+  // A copied class instance lacks its #private fields, so a getter over one throws a TypeError on the copy, whether the
+  // walk to a path or the schemas read it.
   private checkLaidIn(schemas: IConfigurationSchema[], root: string, paths: readonly string[], copies: ReadonlyMap<string, unknown>): Record<string, unknown> | undefined {
     const laid = { copiedInstance: false };
     try {
-      return this.checkChange(schemas, [root], (r) => {
-        laid.copiedInstance = layIntoCopy(r, paths, (p) => copies.get(p));
-      });
+      return this.checkChange(schemas, [root], (r) => layIntoCopy(r, paths, (p) => copies.get(p), laid));
     } catch (e) {
-      if (e instanceof InvalidConfiguration || !laid.copiedInstance) throw e;
-      const cause = e instanceof Error ? e.message : String(e);
-      throw new InvalidConfiguration(`${paths.join(', ')}: a class instance above the value could not be copied for the check (${cause})`);
+      if (!(e instanceof TypeError) || !laid.copiedInstance) throw e;
+      throw new InvalidConfiguration(`${paths.join(', ')}: a class instance above the value could not be copied for the check (${e.message})`);
     }
   }
 
