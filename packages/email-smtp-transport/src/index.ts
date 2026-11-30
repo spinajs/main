@@ -42,11 +42,11 @@ function isMisreadHost(url: string | undefined, host: unknown): boolean {
 }
 
 /** nodemailer's XOAuth2 emits an unhandled 'error' event for a service account without privateKey or user, which ends the process. */
-function isIncompleteServiceAccount(auth: unknown): boolean {
+function isIncompleteServiceAccount(auth: unknown, pooled: boolean): boolean {
   if (typeof auth !== 'object' || auth === null || String(Reflect.get(auth, 'type')).toUpperCase() !== 'OAUTH2') return false;
   const user: unknown = Reflect.get(auth, 'user');
-  // without user or service nodemailer builds no OAuth2 login at all, so nothing is emitted
-  if (!user && !Reflect.get(auth, 'service')) return false;
+  // without user or service the transport builds no OAuth2 login, so nothing is emitted; a pool builds one regardless
+  if (!pooled && !user && !Reflect.get(auth, 'service')) return false;
   return Boolean(Reflect.get(auth, 'serviceClient')) && (!Reflect.get(auth, 'privateKey') || !user);
 }
 
@@ -203,7 +203,7 @@ export class EmailSenderSmtp extends EmailSender {
         `Email smtp connection ${this.Options.name} has a host that is not a host name: set host to the server name or IP address alone (no scheme, port or brackets; the port goes in port), and the user name and password in user / password`,
       );
     }
-    if (url === undefined && isIncompleteServiceAccount(_.get(options, 'auth'))) {
+    if (url === undefined && isIncompleteServiceAccount(_.get(options, 'auth'), Boolean(_.get(options, 'pool')))) {
       throw new InvalidArgument(`Email smtp connection ${this.Options.name} has an OAuth2 service account (serviceClient) without privateKey or user: set both, or remove serviceClient`);
     }
     const server = loggableServer(url, host, options.port, options.secure);
