@@ -2,14 +2,14 @@ import { createHash } from 'crypto';
 import { inspect } from 'util';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
-import { UserSession as Session, decodeSessionData } from '@spinajs/authn-session';
+import { UserSession as Session, SessionExpirationProvider, decodeSessionData } from '@spinajs/authn-session';
 import type { ISession } from '@spinajs/authn-session';
 import type { AttributeValue } from '@aws-sdk/client-dynamodb';
-import { DI } from '@spinajs/di';
+import { DI, Injectable } from '@spinajs/di';
 import { Log } from '@spinajs/log';
-import { DateTime } from 'luxon';
-import type { DynamoDbSessionProvider } from '../src/index.js';
+import { DateTime, Settings } from 'luxon';
 import { runSessionProviderConformance, IConformanceExpiration, SessionProviderFactory } from '../../authn-session/test/conformance/session-provider-conformance.js';
+import type { DynamoDbSessionProvider } from '../src/index.js';
 import { bootStore, disposeStore, fake, storedKeys } from './support.js';
 
 chai.use(chaiAsPromised);
@@ -30,6 +30,17 @@ const session = (over: Partial<ISession>) => new Session({ Subject: user('u-1'),
 
 const item = (id: string) => fake.items.get(id)!;
 const ids = (list: ISession[]) => list.map((s) => s.SessionId).sort();
+
+@Injectable(SessionExpirationProvider)
+class NeverExpiration extends SessionExpirationProvider {
+  public initial(): DateTime | undefined {
+    return undefined;
+  }
+
+  public renew(): DateTime | undefined {
+    return undefined;
+  }
+}
 
 /** Runs `between` once, right before the first `command` of the store reaches the table. */
 function before(command: string, between: () => void): void {
@@ -277,7 +288,8 @@ describe('dynamodb session provider', function () {
     });
 
     it('touch keeps a never-expiring row never-expiring and still writes its Data', async () => {
-      const store = await makeProvider(ABSOLUTE);
+      // Never-expiring only under a strategy that never expires: a finite one gives such a row its end (next case).
+      const store = await bootStore({ expiration: { service: NeverExpiration.name } });
       await store.truncate();
 
       await store.save(session({ SessionId: 't-forever' }));
@@ -289,6 +301,21 @@ describe('dynamodb session provider', function () {
       expect(await store.touch(view)).to.be.false;
       expect(item('t-forever')).to.not.have.property('Expiration');
       expect(decodeSessionData(item('t-forever').Data.S).get('Ip')).to.equal('203.0.113.4');
+    });
+
+    it('touch under AbsoluteExpiration gives a row stored without Expiration the end Creation + ttl and still writes its Data', async () => {
+      const store = await makeProvider(ABSOLUTE);
+      await store.truncate();
+
+      await store.save(session({ SessionId: 't-forever-abs' }));
+      delete fake.items.get('t-forever-abs')!.Expiration;
+      const view = (await store.restore('t-forever-abs'))!;
+      expect(view.Expiration).to.equal(undefined);
+      view.Data.set('Ip', '203.0.113.4');
+
+      await store.touch(view);
+      expect(item('t-forever-abs').Expiration).to.deep.equal({ N: `${view.Creation.plus({ minutes: 60 }).toMillis() / 1000}` });
+      expect(decodeSessionData(item('t-forever-abs').Data.S).get('Ip')).to.equal('203.0.113.4');
     });
 
     it('SR-session idle timeout: touch never extends a row whose Expiration passed while DynamoDB still holds the item', async () => {
@@ -328,6 +355,110 @@ describe('dynamodb session provider', function () {
 
       expect(await store.touch(view)).to.be.false;
       expect((await store.restore('t-race-state'))!.Expiration!.toMillis()).to.equal(fixed.toMillis());
+    });
+
+    it('SR-07 a pending touch without Expiration writes its Data and keeps the stored expiration (A09)', async () => {
+      const store = await makeProvider(SLIDING);
+      await store.truncate();
+
+      const fixed = DateTime.now().plus({ minutes: 5 });
+      await store.save(session({ SessionId: 't-pending-bare', State: 'pending', Expiration: fixed }));
+      const stored = item('t-pending-bare').Expiration;
+
+      const view = session({ SessionId: 't-pending-bare', State: 'pending', Expiration: undefined });
+      view.Data.set('Ip', '203.0.113.7');
+      expect(await store.touch(view)).to.be.false;
+
+      expect(item('t-pending-bare').Expiration, 'without its TTL attribute the pending session never expires').to.deep.equal(stored);
+      const after = (await store.restore('t-pending-bare'))!;
+      expect(after.Expiration!.toMillis()).to.equal(fixed.toMillis());
+      expect(after.Data.get('Ip')).to.equal('203.0.113.7');
+      expect(await restoreAt(store, 't-pending-bare', fixed.plus({ seconds: 1 }))).to.be.null;
+    });
+
+    it('SR-07 a pending touch with a later Expiration keeps the stored expiration (A09)', async () => {
+      const store = await makeProvider(SLIDING);
+      await store.truncate();
+
+      const fixed = DateTime.now().plus({ minutes: 5 });
+      await store.save(session({ SessionId: 't-pending-later', State: 'pending', Expiration: fixed }));
+      const stored = item('t-pending-later').Expiration;
+
+      expect(await store.touch(session({ SessionId: 't-pending-later', State: 'pending', Expiration: fixed.plus({ minutes: 2 }) }))).to.be.false;
+
+      expect(item('t-pending-later').Expiration).to.deep.equal(stored);
+      expect((await store.restore('t-pending-later'))!.Expiration!.toMillis()).to.equal(fixed.toMillis());
+      expect(await restoreAt(store, 't-pending-later', fixed.plus({ seconds: 1 }))).to.be.null;
+    });
+
+    it('the UpdateItem sent for a pending touch has no #exp in its update and no :exp value', async () => {
+      const store = await makeProvider(SLIDING);
+      await store.truncate();
+
+      const fixed = DateTime.now().plus({ minutes: 5 });
+      await store.save(session({ SessionId: 't-pending-request', State: 'pending', Expiration: fixed }));
+
+      for (const Expiration of [undefined, fixed.plus({ minutes: 2 })]) {
+        fake.sent.length = 0;
+        expect(await store.touch(session({ SessionId: 't-pending-request', State: 'pending', Expiration }))).to.be.false;
+
+        const update = lastUpdate();
+        expect(update.UpdateExpression).to.equal('SET #data = :data');
+        expect(update.ConditionExpression).to.equal(TOUCH_CONDITION);
+        expect(update.ExpressionAttributeNames).to.deep.equal(TOUCH_NAMES);
+        expect(update.ExpressionAttributeValues).to.have.all.keys(':state', ':now', ':data');
+        expect(update.ExpressionAttributeValues).to.deep.include({ ':state': { S: 'pending' } });
+      }
+    });
+
+    it('a pending touch whose Expiration is not a valid instant writes Data only and returns false', async () => {
+      const store = await makeProvider(SLIDING);
+      await store.truncate();
+
+      const fixed = DateTime.now().plus({ minutes: 5 });
+      await store.save(session({ SessionId: 't-pending-invalid', State: 'pending', Expiration: fixed }));
+      const stored = item('t-pending-invalid').Expiration;
+      fake.sent.length = 0;
+
+      expect(await store.touch(session({ SessionId: 't-pending-invalid', State: 'pending', Expiration: DateTime.invalid('test') }))).to.be.false;
+
+      expect(item('t-pending-invalid').Expiration).to.deep.equal(stored);
+      expect(lastUpdate().UpdateExpression).to.equal('SET #data = :data');
+    });
+
+    it('an active touch whose renewal has no expiration still removes the stored expiration', async () => {
+      const store = await makeProvider(ABSOLUTE);
+      await store.truncate();
+
+      await store.save(session({ SessionId: 't-active-forever', Expiration: DateTime.now().plus({ minutes: 5 }) }));
+      fake.sent.length = 0;
+
+      expect(await store.touch(session({ SessionId: 't-active-forever', Expiration: undefined }))).to.be.false;
+
+      expect(item('t-active-forever')).to.not.have.property('Expiration');
+      const update = lastUpdate();
+      expect(update.UpdateExpression).to.equal('SET #data = :data REMOVE #exp');
+      expect(update.ExpressionAttributeNames).to.deep.equal(TOUCH_NAMES);
+      expect(update.ExpressionAttributeValues).to.have.all.keys(':state', ':now', ':data');
+    });
+
+    it('an active touch with a later Expiration still writes it', async () => {
+      const store = await makeProvider(ABSOLUTE);
+      await store.truncate();
+
+      const fixed = DateTime.now().plus({ minutes: 5 });
+      await store.save(session({ SessionId: 't-active-later', Expiration: fixed }));
+      fake.sent.length = 0;
+
+      const later = fixed.plus({ minutes: 2 });
+      await store.touch(session({ SessionId: 't-active-later', Expiration: later }));
+
+      expect(item('t-active-later').Expiration).to.deep.equal({ N: `${later.toMillis() / 1000}` });
+      const update = lastUpdate();
+      expect(update.UpdateExpression).to.equal('SET #exp = :exp, #data = :data');
+      expect(update.ConditionExpression).to.equal(TOUCH_CONDITION);
+      expect(update.ExpressionAttributeNames).to.deep.equal(TOUCH_NAMES);
+      expect(update.ExpressionAttributeValues).to.have.all.keys(':state', ':now', ':data', ':exp');
     });
   });
 

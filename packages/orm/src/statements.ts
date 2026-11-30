@@ -430,6 +430,11 @@ export abstract class InStatement extends QueryStatement {
   constructor(column: string | Wrap, val: any[], not: boolean, builder: SelectQueryBuilder<any>) {
     super();
 
+    // A driver binds NaN as NULL, and `NOT IN (..., NULL)` matches no row at all.
+    if (val?.some((v) => Number.isNaN(v))) {
+      throw new InvalidArgument(`value cannot be NaN`);
+    }
+
     this._val = val || [];
     this._not = not || false;
     this._column = column || '';
@@ -601,6 +606,33 @@ export abstract class StartsWithStatement extends QueryStatement {
     }
 
     return this._prefix;
+  }
+}
+
+/**
+ * `column = value` byte for byte. MySQL's and SQL Server's `=` ignore trailing spaces even on a binary collation, so
+ * each dialect adds its `SqlExpressions.equalsExactly()` beside the plain equality, which stays for the index seek.
+ */
+@NewInstance()
+export abstract class ExactlyStatement extends QueryStatement {
+  protected _column: string;
+  protected _value: string;
+
+  constructor(column: string, value: string, tableAlias: string) {
+    super(tableAlias);
+
+    this._column = column || '';
+    this._value = value;
+  }
+
+  public abstract build(): IQueryStatementResult;
+
+  protected value(): string {
+    if (typeof this._value !== 'string') {
+      throw new InvalidArgument(`whereExactly(${this._column}) takes a string value, got ${this._value === null ? 'null' : typeof this._value}`);
+    }
+
+    return this._value;
   }
 }
 
