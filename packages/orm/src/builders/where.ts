@@ -6,7 +6,7 @@ import _ from 'lodash';
 import { WhereBoolean, SqlOperator } from '../enums.js';
 import type { Op } from '../enums.js';
 import type { IWhereBuilder, ISelectQueryBuilder, IRelationDescriptor } from '../interfaces.js';
-import { BetweenStatement, ExistsQueryStatement, InQueryStatement, InSetStatement, InStatement, StartsWithStatement, RawQueryStatement, WhereQueryStatement, WhereStatement, Wrap, LazyQueryStatement, ColumnCompareStatement } from '../statements.js';
+import { BetweenStatement, ExactlyStatement, ExistsQueryStatement, InQueryStatement, InSetStatement, InStatement, StartsWithStatement, RawQueryStatement, WhereQueryStatement, WhereStatement, Wrap, LazyQueryStatement, ColumnCompareStatement } from '../statements.js';
 import type { ConcatExpression, IQueryStatement, OuterColumn } from '../statements.js';
 import type { ModelDataWithRelationDataSearchable, PickRelations, Unbox, WhereFunction } from '../types.js';
 import type { ModelBase } from '../model.js';
@@ -23,6 +23,10 @@ function isWhereOperator(val: any) {
 
 function isBetweenOperator(lowerCaseOperator: string): boolean {
   return lowerCaseOperator === String(SqlOperator.BETWEEN) || lowerCaseOperator === String(SqlOperator.NOT_BETWEEN);
+}
+
+function isInOperator(lowerCaseOperator: string): boolean {
+  return lowerCaseOperator === String(SqlOperator.IN) || lowerCaseOperator === String(SqlOperator.NOT_IN);
 }
 
 /** A RawQuery bound would be bound as an object: the statement emits a plain `?` for each member. */
@@ -289,6 +293,10 @@ export class WhereBuilder<T> implements IWhereBuilder<T> {
         throw new InvalidArgument(`operator ${o} cannot be used with null value ( only =, !=, <> are allowed )`);
       }
 
+      if (isInOperator(op) && !(sVal instanceof RawQuery)) {
+        return _handleIn(c, o, op === String(SqlOperator.NOT_IN), sVal);
+      }
+
       if (isBetweenOperator(op) && !(sVal instanceof RawQuery) && !isRangePair(sVal)) {
         throw new InvalidArgument(`operator ${o} takes a RawQuery or an array of exactly two values, none of them null, undefined, NaN or a RawQuery`);
       }
@@ -296,6 +304,15 @@ export class WhereBuilder<T> implements IWhereBuilder<T> {
       self.pushStatement(self._container.resolve<WhereStatement>(WhereStatement, [c, o, sVal, self]));
 
       return self;
+    }
+
+    /** A WhereStatement would bind the whole list as one parameter. */
+    function _handleIn(c: string | Wrap, o: string, not: boolean, v: unknown) {
+      if (!Array.isArray(v) && !isSelectQuery(v)) {
+        throw new InvalidArgument(`operator ${o} takes an array, a sub-query or a RawQuery`);
+      }
+
+      return not ? self.whereNotIn(c, v) : self.whereIn(c, v);
     }
   }
 
@@ -490,6 +507,10 @@ export class WhereBuilder<T> implements IWhereBuilder<T> {
   public whereStartsWith(column: string, prefix: string): this {
     this.pushStatement(this._container.resolve<StartsWithStatement>(StartsWithStatement, [column, prefix, this.TableAlias]));
     return this;
+  }
+
+  public whereExactly(column: string, value: string): this {
+    return this.pushStatement(this._container.resolve<ExactlyStatement>(ExactlyStatement, [column, value, this.TableAlias]));
   }
 
   public clearWhere() {

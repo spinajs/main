@@ -105,7 +105,7 @@ export abstract class SessionProvider<T extends ISession = ISession> extends Asy
     if (s.State === 'pending') {
       return;
     }
-    s.Expiration = storable(s, (x) => this.Expiration.renew(x));
+    s.Expiration = storable(s, (x) => this.Expiration.renew(x) ?? this.Expiration.initial(x));
   }
 
   /** Public so SessionIssuer judges a row the way its store does. An unreadable Creation or Expiration counts as passed: only an absent Expiration means never. */
