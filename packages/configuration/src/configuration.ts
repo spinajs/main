@@ -25,6 +25,7 @@ import {
   CONFIGURATION_SCHEMA,
   BRANCHES_KEY,
   BRANCH_NAME_PATTERN,
+  ConfigurationBranchProvider,
   ConfigurationBranchResolver,
   isBranchName,
 } from '@spinajs/configuration-common';
@@ -232,6 +233,13 @@ export class FrameworkConfiguration extends Configuration {
 
   protected BranchResolvers: ConfigurationBranchResolver[] = [];
 
+  protected BranchProviders: ConfigurationBranchProvider[] = [];
+
+  private ProviderRoots = new Map<ConfigurationBranchProvider, ReadonlySet<string>>();
+
+  /** A provider's map as the schemas accepted it, by the map; a new one each attachBranches(), so a reload checks again. */
+  private CheckedProvided = new WeakMap<BranchValues, BranchValues>();
+
   /** Branch trees the last load took out, checked by attachBranches() once the shared tree is checked. */
   private PendingBranches: Map<string, unknown> | undefined;
 
@@ -325,8 +333,80 @@ export class FrameworkConfiguration extends Configuration {
       if (refused?.roots.has(root) === true) throw new InvalidConfiguration(refused.error.message, refused.error.validationExceptions, refused.error.violations);
       const loaded = this.Branches.get(name);
       if (loaded !== undefined) layers.push(loaded);
+      this.providedLayers(name, root, layers);
     }
     return this.stacked(names, root, layers);
+  }
+
+  private providedLayers(name: string, root: string, layers: BranchValues[]): void {
+    for (const provider of this.BranchProviders) {
+      if (!provider.provides(name) || this.ProviderRoots.get(provider)?.has(root) !== true) continue;
+      const provided = provider.valuesOf(name);
+      if (provided !== undefined && provided.size !== 0) layers.push(this.checkedProvided(name, provided));
+    }
+  }
+
+  private checkedProvided(branch: string, values: BranchValues): BranchValues {
+    const known = this.CheckedProvided.get(values);
+    if (known !== undefined) return known;
+    if (this.Loading) throw new InvalidOperation(`Configuration branch ${branch}: its values are checked once the configuration has loaded; read again then`);
+    const accepted = this.acceptProvided(branch, values);
+    this.CheckedProvided.set(values, accepted);
+    return accepted;
+  }
+
+  // Root by root: values the schemas refuse under one root leave the branch its values under the others.
+  private acceptProvided(branch: string, values: BranchValues): BranchValues {
+    const byRoot = new Map<string, Map<string, unknown>>();
+    for (const [path, value] of values) {
+      const root = rootOf(path);
+      const group = byRoot.get(root) ?? new Map<string, unknown>();
+      group.set(path, value);
+      byRoot.set(root, group);
+    }
+    const accepted = new Map<string, unknown>();
+    for (const [root, group] of byRoot) for (const [path, value] of this.acceptRoot(branch, root, group)) accepted.set(path, value);
+    return accepted;
+  }
+
+  // A value the schemas refuse alone is dropped for its path only. Values that pass alone but not together (a
+  // cross-field rule) are all dropped: serving any subset could pass a combination the schemas refuse.
+  private acceptRoot(branch: string, root: string, values: BranchValues): BranchValues {
+    const together = this.checkedOrRefused(values);
+    if (!(together instanceof InvalidConfiguration)) {
+      this.reportDropped(branch, values, together);
+      return together;
+    }
+    const alone = this.acceptedAlone(branch, values);
+    const again = alone.size === values.size ? together : alone.size === 0 ? new Map<string, unknown>() : this.checkedOrRefused(alone);
+    if (!(again instanceof InvalidConfiguration)) return again;
+    InternalLogger.warn({ branch, root, error: again }, 'Configuration branch ${branch}: its values under ${root} are refused together; none of them is served', 'Configuration');
+    return new Map();
+  }
+
+  /** The given values of the paths the schemas accept alone. */
+  private acceptedAlone(branch: string, values: BranchValues): Map<string, unknown> {
+    const passed = new Map<string, unknown>();
+    for (const [path, value] of values) {
+      const one = new Map([[path, value]]);
+      const checked = this.checkedOrRefused(one);
+      if (checked instanceof InvalidConfiguration) {
+        InternalLogger.warn({ branch, path, error: checked }, 'Configuration branch ${branch}: its value of ${path} is refused; the weaker value applies', 'Configuration');
+      } else {
+        this.reportDropped(branch, one, checked);
+        if (checked.has(path)) passed.set(path, value);
+      }
+    }
+    return passed;
+  }
+
+  private checkedOrRefused(values: BranchValues): BranchValues | InvalidConfiguration {
+    try {
+      return this.checkBranchValues(values);
+    } catch (e) {
+      if (e instanceof InvalidConfiguration) return e;
+      throw e;
+    }
   }
 
   // By root: the layers of a read depend on its root (a provider answers its own roots only), and a read then walks
@@ -376,6 +456,12 @@ export class FrameworkConfiguration extends Configuration {
       : [];
     const refused = new Map<string, RefusedBranch>();
     const branches = this.PendingBranches === undefined ? undefined : this.checkBranches(this.PendingBranches, refused);
+    const providers = this.Container.hasRegistered(ConfigurationBranchProvider) ? [...this.Container.resolve(Array.ofType(ConfigurationBranchProvider))] : [];
+    const providerRoots = new Map<ConfigurationBranchProvider, ReadonlySet<string>>();
+    for (const provider of providers) {
+      provider.attach(this);
+      providerRoots.set(provider, new Set(provider.roots()));
+    }
 
     if (branches !== undefined) {
       this.Branches = branches;
@@ -383,6 +469,9 @@ export class FrameworkConfiguration extends Configuration {
       this.PendingBranches = undefined;
     }
     this.BranchResolvers = resolvers;
+    this.BranchProviders = providers;
+    this.ProviderRoots = providerRoots;
+    this.CheckedProvided = new WeakMap();
     this.Stacked = new Map();
     this.BranchRoots = this.branchRoots();
   }
@@ -428,6 +517,7 @@ export class FrameworkConfiguration extends Configuration {
     const roots = new Set<string>();
     for (const values of this.Branches.values()) for (const path of values.keys()) roots.add(rootOf(path));
     for (const refused of this.RefusedBranches.values()) for (const root of refused.roots) roots.add(root);
+    for (const listed of this.ProviderRoots.values()) for (const root of listed) roots.add(root);
     return roots;
   }
 
@@ -516,6 +606,26 @@ export class FrameworkConfiguration extends Configuration {
     if (segments.length === 0) throw new InvalidArgument('Configuration.check() needs a non-empty path');
     const key = segments.join('.');
     return this.checkBranchValues(new Map([[key, value]])).get(key);
+  }
+
+  /**
+   * Sets one value of a branch without a reload, checked as checkBranchValues checks it; the branch's paths below `path`
+   * are removed. For a source that refreshes its values (the database watch poll).
+   */
+  public override setBranch(branch: string, path: string, value: unknown): boolean {
+    if (!isBranchName(branch)) throw new InvalidArgument(`${JSON.stringify(branch)} is not a configuration branch name`);
+    const current = this.Branches.get(branch) ?? new Map<string, unknown>();
+    const below = [...current.keys()].some((key) => key.startsWith(`${path}.`));
+    // A poll sets every watched row on every run: an unchanged value is neither checked nor copied, and the same map
+    // keeps the stacked values of the branch.
+    if (!below && current.has(path) && _.isEqual(current.get(path), value)) return true;
+    const accepted = this.checkBranchValues(new Map([[path, value]]));
+    if (!accepted.has(path)) throw new InvalidConfiguration(`${path}: the configuration schema does not declare this key`);
+    const next = new Map([...current].filter(([key]) => key !== path && !key.startsWith(`${path}.`)));
+    next.set(path, accepted.get(path));
+    this.Branches.set(branch, next);
+    this.BranchRoots.add(rootOf(path));
+    return true;
   }
 
   public async resolve(): Promise<void> {

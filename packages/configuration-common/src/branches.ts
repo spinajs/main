@@ -1,3 +1,5 @@
+import type { Configuration } from './definitions.js';
+
 /** The root key under which any configuration source gives values of named branches: `{ $branches: { 'region:eu': { mail: { from } } } }`. */
 export const BRANCHES_KEY = '$branches';
 
@@ -17,4 +19,28 @@ export abstract class ConfigurationBranchResolver {
   public abstract readonly priority: number;
 
   public abstract current(): string | undefined;
+}
+
+/**
+ * Values of configuration branches that are not known when the configuration loads (loaded later and cached by the
+ * provider). The configuration checks what `valuesOf` answers, once per returned map, so a provider answers the same map
+ * until its values change.
+ */
+export abstract class ConfigurationBranchProvider {
+  /**
+   * Called once the configuration has loaded, and again after every reload. It may be called for a reload that is then
+   * refused, in which case the previous configuration stays and `attach` is called again by the next load.
+   */
+  public abstract attach(configuration: Configuration): void;
+
+  /** The root keys this provider may answer; read after attach. Called on no read of another root. */
+  public abstract roots(): ReadonlySet<string>;
+
+  public abstract provides(branch: string): boolean;
+
+  /**
+   * The values of `branch` by dotted path, unchecked; undefined or empty when it has none. Synchronous: throws when the
+   * branch should have values that are not loaded yet (the read throws too). Must not call `Configuration.get`.
+   */
+  public abstract valuesOf(branch: string): ReadonlyMap<string, unknown> | undefined;
 }
