@@ -87,7 +87,7 @@ Every builder is lazy: awaiting it executes the query. See [Query builder](05-qu
 | `attach(model)` | Puts `model` into the matching relation. See [Relations](06-relations.md). |
 | `insert(behaviour = InsertBehaviour.None)` | Inserts this model; back-fills a generated key; re-baselines the snapshot. |
 | `update(data?)` | Hydrates `data`, then writes only the changed non-key columns plus `@UpdatedAt`. Resolves `{ RowsAffected: 0, LastInsertId: 0 }` without a query when nothing changed. |
-| `insertOrUpdate()` | `update()` when every key column holds a key that `insert()` would write as it is, otherwise `insert()`. `0` and `''` are keys, except an empty `uuid` or `assigned` key and a `0` in an `AUTO_INCREMENT` column, which `insert()` generates or refuses. A key part that is `null` or `undefined` means `insert()`. |
+| `insertOrUpdate()` | `update()` when every key column holds a key that `insert()` would write as it is, otherwise `insert()`. `0` is a key, except a `0` in an `AUTO_INCREMENT` column; `''`, `null` and `undefined` are not (`insert()` generates or refuses them). |
 | `save(options?)` | Persists the model and everything reachable from it in one transaction. See [Unit of work](07-unit-of-work.md). |
 | `destroy()` | Static `destroy()` with this model's key. Resolves `undefined` without a query when a key column is empty. |
 | `archive()` | Sets `@Archived` to now and writes the whole model by key. Throws `OrmException` when the model has no `@Archived`. |
