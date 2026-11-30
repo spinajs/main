@@ -4,15 +4,17 @@ import { diagnostic, type DoctorRule } from '../rule.js';
 const modelName = (text: string) => text.replace(/\[\]$/, '').replace(/^Array<(.*)>$/, '$1');
 
 /**
- * The model a `FromDbModel` argument loads: the one of the package its runtime type names, else the one of the route's
- * own package, else the only model of that name. Two candidates and no way to choose give none: no finding is a guess.
+ * The model a `FromDbModel` argument loads: the one of the package its runtime type names; without such a reference the
+ * one of the route's own package, else the only model of that name. Two candidates and no way to choose give none: no
+ * finding is a guess.
  */
 function modelOf(param: ParamEntry, route: RouteEntry, models: readonly ModelEntry[], byId: ReadonlyMap<string, ModelEntry>): ModelEntry | undefined {
   const name = modelName(param.runtimeType.text);
   const ref = param.runtimeType.ref;
+  // The runtime imports the class the reference names; another package's model of that name is not the one it loads.
+  if (ref && ref.package !== 'global') return byId.get(`${ref.package}:${name}`);
   const named = models.filter((m) => m.className === name);
-  const declared = ref && ref.package !== 'global' ? byId.get(`${ref.package}:${name}`) : undefined;
-  return declared ?? byId.get(`${route.source.package}:${name}`) ?? (named.length === 1 ? named[0] : undefined);
+  return byId.get(`${route.source.package}:${name}`) ?? (named.length === 1 ? named[0] : undefined);
 }
 
 export const modelsWithoutAccessResource: DoctorRule = {

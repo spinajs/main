@@ -68,4 +68,11 @@ describe('ORM001 models-without-access-resource', () => {
       ]);
     }
   });
+
+  it("with a reference, looks in that package only: no finding when it lists no model of that name", () => {
+    const plain = { ...invoice, id: 'app:User', className: 'User', tableName: 'users', source: src('src/user.ts') };
+    const loads = [{ index: 0, name: 'user', kind: 'FromDbModel', runtimeType: { text: 'User', ref: { package: 'vendor', file: 'lib/user.js', export: 'User' } }, required: true }];
+    const m = fixture({ models: [plain], controllers: [controller({ className: 'Users', routes: [route({ handler: 'vendor', params: loads, source: src('src/users.ts', 5) })] })] });
+    expect(modelsWithoutAccessResource.run(m, ctx)).to.deep.equal([]);
+  });
 });
