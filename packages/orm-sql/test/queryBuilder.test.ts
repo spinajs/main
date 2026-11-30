@@ -1490,6 +1490,14 @@ describe('Select query builder', () => {
     expect(result.expression).to.equal('WITH RECURSIVE recursive_cte(`id`,`parent_id`,`slug`) AS ( SELECT `id`,`parent_id`,`slug` FROM `roles` WHERE `id` = ? UNION ALL SELECT `$recursive$`.`id`,`$recursive$`.`parent_id`,`$recursive$`.`slug` FROM `roles` as `$recursive$` INNER JOIN `recursive_cte` as `$recursive_cte$` ON `$recursive$`.`parent_id` = `$recursive_cte$`.`id` ) SELECT * FROM recursive_cte');
   });
 
+  it('withRecursion keeps the database of the queried table in both members', () => {
+    db()!.Connections.get('sqlite')!.Options.Database = 'shop';
+
+    const result = sqb().withRecursive('parent_id', 'id').from('roles').database('shop').columns(['id', 'parent_id', 'slug']).where('id', 2).toDB();
+
+    expect(result.expression).to.equal('WITH RECURSIVE recursive_cte(`id`,`parent_id`,`slug`) AS ( SELECT `id`,`parent_id`,`slug` FROM `shop`.`roles` WHERE `id` = ? UNION ALL SELECT `$recursive$`.`id`,`$recursive$`.`parent_id`,`$recursive$`.`slug` FROM `shop`.`roles` as `$recursive$` INNER JOIN `recursive_cte` as `$recursive_cte$` ON `$recursive$`.`parent_id` = `$recursive_cte$`.`id` ) SELECT * FROM recursive_cte');
+  });
+
   it('withRecursion emits no caller-written SQL', () => {
     const [, rawSql] = trackRawSql(() => sqb().withRecursive('parent_id', 'id').from('roles').columns(['id', 'parent_id', 'slug']).toDB());
 
