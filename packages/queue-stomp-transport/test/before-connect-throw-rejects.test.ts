@@ -242,6 +242,26 @@ describe('stomp transport - an options.beforeConnect that throws rejects resolve
     });
   }
 
+  it('masks the userinfo of a foreign URL the hook error quotes', async () => {
+    const port = await closedPort();
+    // another service's URL with its credentials, as a token refresh error quotes it; only a string, nothing dials it
+    const foreignUser = 'svc-made-up-user';
+    const foreignSecret = 'svc-made-up-secret';
+    const client = new ProbeClient(
+      options(brokerUrl(port), () => {
+        throw new Error(`token refresh failed at https://${foreignUser}:${foreignSecret}@auth.example.invalid/token`);
+      }),
+    );
+
+    const outcome = await settledWithin(client.resolve(), 1000);
+    await settledWithin(client.dispose(), 1000);
+
+    const error = outcome.state === 'rejected' ? outcome.error : undefined;
+    const everything = [fullText(error), fullText(client.calls), fullText(unhandled)].join('\n');
+    expect({ state: outcome.state, leaked: [foreignUser, foreignSecret].filter((value) => everything.includes(value)) }).to.deep.equal({ state: 'rejected', leaked: [] });
+    expect(error instanceof Error ? error.message : '').to.contain('token refresh failed at https://***@auth.example.invalid/token');
+  });
+
   it('logs a throw on a reconnect redacted at error, and connects anyway', async () => {
     const listener = await stompListener();
     let hookCalls = 0;
