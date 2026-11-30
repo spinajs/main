@@ -258,7 +258,7 @@ The runtime knows a class by name alone. Two classes of one name that declare a 
 
 A type passed to the decorator works at any time for a single class only. Whether a property is a list comes from the manifest too, so `@Autoinject(Plugin) list: Plugin[]` resolved before `Configuration` gets one instance. The check after `Configuration` then fails a `require` boot, or logs a named error in `prefer`, naming the property. Resolve `Configuration` first, or state the list with `@Autoinject(Array.ofType(Plugin))`.
 
-An argument of a kind that never reads its type (`@Req`, `@Res`, `@Ip`, `@RequestId`, `@UserAgent`, `@Referer`, `@RawBody`, `@AcceptType`, `@RequestStream`, `@ContentDigest`) never fails a boot: an annotation the manifest cannot name records `Object`. Any other argument typed by a class of a package without a manifest fragment, such as luxon's `DateTime` on `@Query()`, fails `require`: name the class with `@Type(DateTime)`.
+An argument of a kind that never reads its type (`@Req`, `@Res`, `@Ip`, `@RequestId`, `@UserAgent`, `@Referer`, `@RawBody`, `@AcceptType`, `@RequestStream`, `@ContentDigest`), or whose type `@Type(X)` sets, never fails a boot: an annotation the manifest cannot name records `Object`. Any other argument typed by a class of a package without a manifest fragment, such as luxon's `DateTime` on `@Query()`, fails `require`: name the class with `@Type(DateTime)`.
 
 Models work too. `@HasMany`, `@HasManyToMany`, `@Virtual` and `@JunctionTable` read the class the property declares from `classProperties` when a relation is first built, because a model file loads before the boot. `@AutoinjectService` is typed like `@Autoinject()`. Two things stay different without metadata:
 
