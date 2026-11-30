@@ -1,5 +1,5 @@
 import { DI } from '@spinajs/di';
-import { Connection, Model, ModelBase, OrmException, Primary, QueryContext } from '@spinajs/orm';
+import { Connection, Int64, Model, ModelBase, OrmException, Primary, QueryContext, UniqueViolation } from '@spinajs/orm';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import 'mocha';
@@ -43,6 +43,26 @@ class IouText extends ModelBase<IouText> {
 class IouUuid extends ModelBase<IouUuid> {
   @Primary({ generated: 'uuid' })
   public Id: string | null | undefined;
+
+  public Name: string;
+}
+
+@Connection('sqlite')
+@Model('iou_int64')
+class IouInt64 extends ModelBase<IouInt64> {
+  @Primary()
+  @Int64()
+  public Id: string | null | undefined;
+
+  public Name: string;
+}
+
+@Connection('sqlite')
+@Model('iou_bigint')
+class IouBigInt extends ModelBase<IouBigInt> {
+  @Primary()
+  @Int64('bigint')
+  public Id: bigint | null | undefined;
 
   public Name: string;
 }
@@ -100,12 +120,14 @@ describe('sqlite: insertOrUpdate() takes 0 and an empty text as keys where inser
     await run('CREATE TABLE iou_assigned (Id INT PRIMARY KEY, Name TEXT NULL)');
     await run('CREATE TABLE iou_text (Id TEXT PRIMARY KEY, Name TEXT NULL)');
     await run('CREATE TABLE iou_uuid (Id TEXT PRIMARY KEY, Name TEXT NULL)');
+    await run('CREATE TABLE iou_int64 (Id INTEGER PRIMARY KEY, Name TEXT NULL)');
+    await run('CREATE TABLE iou_bigint (Id INTEGER PRIMARY KEY, Name TEXT NULL)');
     await run('CREATE TABLE iou_pair (A INTEGER, B INTEGER, Name TEXT NULL, PRIMARY KEY (A, B))');
     await db().reloadTableInfo();
   });
 
   beforeEach(async () => {
-    for (const table of ['iou_auto', 'iou_assigned', 'iou_text', 'iou_uuid', 'iou_pair']) {
+    for (const table of ['iou_auto', 'iou_assigned', 'iou_text', 'iou_uuid', 'iou_int64', 'iou_bigint', 'iou_pair']) {
       await run(`DELETE FROM ${table}`);
     }
     await run("INSERT INTO iou_auto VALUES (5, 'stored5')");
@@ -131,17 +153,6 @@ describe('sqlite: insertOrUpdate() takes 0 and an empty text as keys where inser
       ]);
     });
 
-    it('an empty text key that insert() stores as it is', async () => {
-      const out = await insertOrUpdate(new IouText({ Id: '', Name: 'new' }));
-
-      expect(out.error).to.eq(undefined);
-      expect(out.writes).to.deep.eq([['UPDATE `iou_text` SET `Name` = ? WHERE `Id` = ?', ['new', '']]]);
-      expect(await rowsOf('iou_text')).to.deep.eq([
-        { Id: '', Name: 'new' },
-        { Id: 'k', Name: 'storedK' },
-      ]);
-    });
-
     it('a composite key with a part 0', async () => {
       const out = await insertOrUpdate(new IouPair({ A: 1, B: 0, Name: 'new' }));
 
@@ -163,6 +174,26 @@ describe('sqlite: insertOrUpdate() takes 0 and an empty text as keys where inser
 
         expect(out.writes).to.deep.eq([['INSERT INTO `iou_pair` (`A`,`B`,`Name`) VALUES (?,NULL,?)  RETURNING `A`,`B`', [1, 'new']]]);
       }
+    });
+
+    it('an empty auto text key inserts, as insert() does (left to the database on MySQL, PostgreSQL and MSSQL)', async () => {
+      const out = await insertOrUpdate(new IouText({ Id: '', Name: 'new' }));
+
+      expect(out.writes).to.deep.eq([['INSERT INTO `iou_text` (`Id`,`Name`) VALUES (?,?)  RETURNING `Id`', ['', 'new']]]);
+      // SQLite stores '' as given, so with the row '' stored the insert fails on the key, loudly, as before.
+      expect(out.error).to.be.instanceOf(UniqueViolation);
+      expect(await rowsOf('iou_text')).to.deep.eq([
+        { Id: '', Name: 'storedE' },
+        { Id: 'k', Name: 'storedK' },
+      ]);
+    });
+
+    it('an AUTO_INCREMENT Int64 key of zero, a string or a bigint, inserts as the number 0 does', async () => {
+      const text = await insertOrUpdate(new IouInt64({ Id: '0', Name: 'new' }));
+      const big = await insertOrUpdate(new IouBigInt({ Id: 0n, Name: 'new' }));
+
+      expect(text.writes.map(([sql]) => sql)).to.deep.eq(['INSERT INTO `iou_int64` (`Id`,`Name`) VALUES (?,?)  RETURNING `Id`']);
+      expect(big.writes.map(([sql]) => sql)).to.deep.eq(['INSERT INTO `iou_bigint` (`Id`,`Name`) VALUES (?,?)  RETURNING `Id`']);
     });
 
     it('an AUTO_INCREMENT key 0, which MySQL generates a key for, inserts as before', async () => {
