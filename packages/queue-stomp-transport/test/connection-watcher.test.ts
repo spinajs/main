@@ -415,7 +415,7 @@ describe('stomp transport - the transport watches the connect itself', function 
         const run = await child(shape);
         if (run.stderr.includes('TRIPWIRE')) expect(run.stderr).to.contain('TRIPWIRE real-lookups-or-outbound=0 []');
 
-        expect(run.marked, `the child did not reach dispose() within ${CHILD_START_BOUND_MS} ms of its start`).to.equal(true);
+        expect(run.marked, `the child did not reach dispose() within ${CHILD_START_BOUND_MS} ms of its start (exit code ${run.code})\n${run.stderr}`).to.equal(true);
         expect(run.code, run.stderr).to.equal(0);
         expect(run.report?.outcome, run.stdout).to.equal(outcome);
         expect(run.report?.afterDisposeMs, run.stdout).to.be.below(BOUND);

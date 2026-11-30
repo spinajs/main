@@ -386,7 +386,7 @@ describe('stomp transport - a second resolve() returns the first outcome', funct
     const run = await child();
     if (run.stderr.includes('TRIPWIRE')) expect(run.stderr).to.contain('TRIPWIRE real-lookups-or-outbound=0 []');
 
-    expect(run.marked, `the child did not reach the closed broker within ${CHILD_START_BOUND_MS} ms of its start`).to.equal(true);
+    expect(run.marked, `the child did not reach the closed broker within ${CHILD_START_BOUND_MS} ms of its start (exit code ${run.code})\n${run.stderr}`).to.equal(true);
     expect(run.code, run.stderr).to.equal(0);
     expect(run.report?.built, run.stdout).to.equal(1);
     expect(run.report?.afterCloseMs, run.stdout).to.be.below(4000);
