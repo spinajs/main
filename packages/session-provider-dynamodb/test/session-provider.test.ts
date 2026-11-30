@@ -151,7 +151,8 @@ describe('dynamodb session provider', function () {
     });
 
     it('touch keeps a never-expiring row never-expiring and still writes its Data', async () => {
-      const store = await makeProvider(ABSOLUTE);
+      // Never-expiring only under a strategy that never expires: a finite one gives such a row its end (next case).
+      const store = await bootStore({ expiration: { service: NeverExpiration.name } });
       await store.truncate();
 
       await store.save(session({ SessionId: 't-forever' }));
@@ -163,6 +164,21 @@ describe('dynamodb session provider', function () {
       expect(await store.touch(view)).to.be.false;
       expect(item('t-forever')).to.not.have.property('Expiration');
       expect(decodeSessionData(item('t-forever').Data.S).get('Ip')).to.equal('203.0.113.4');
+    });
+
+    it('touch under AbsoluteExpiration gives a row stored without Expiration the end Creation + ttl and still writes its Data', async () => {
+      const store = await makeProvider(ABSOLUTE);
+      await store.truncate();
+
+      await store.save(session({ SessionId: 't-forever-abs' }));
+      delete fake.items.get('t-forever-abs')!.Expiration;
+      const view = (await store.restore('t-forever-abs'))!;
+      expect(view.Expiration).to.equal(undefined);
+      view.Data.set('Ip', '203.0.113.4');
+
+      await store.touch(view);
+      expect(item('t-forever-abs').Expiration).to.deep.equal({ N: `${view.Creation.plus({ minutes: 60 }).toMillis() / 1000}` });
+      expect(decodeSessionData(item('t-forever-abs').Data.S).get('Ip')).to.equal('203.0.113.4');
     });
 
     it('SR-session idle timeout: touch never extends a row whose Expiration passed while DynamoDB still holds the item', async () => {
