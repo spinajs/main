@@ -2,6 +2,7 @@ import 'mocha';
 import { expect } from 'chai';
 
 import { DI } from '@spinajs/di';
+import { NotSupported } from '@spinajs/exceptions';
 import { SelectQueryBuilder } from '@spinajs/orm';
 import '@spinajs/log';
 
@@ -22,6 +23,14 @@ describe('mssql recursive CTE compile', function () {
 
     expect(sql).to.contain('INNER JOIN [recursive_cte] as [$recursive_cte$] ON [$recursive$].[parent_id] = [$recursive_cte$].[Id]');
     expect(sql).to.not.contain('].[recursive_cte]');
+  });
+
+  it('refuses paging before the dialect compiles it', async () => {
+    const driver = await DI.child().resolve(MsSqlOrmDriver, [{ Name: 'mssql-recursive-compile', Driver: 'orm-driver-mssql', Database: 'test' }]);
+
+    const query = driver.Container.resolve(SelectQueryBuilder, [driver]).withRecursive('parent_id', 'Id').from('categories').skip(1);
+
+    expect(() => query.toDB()).to.throw(NotSupported, 'paging (take / skip / first / selectCount / paginate) is not supported on a recursive CTE query of categories');
   });
 
   it('writes no column list and selects the recursing table only when no column is selected', async () => {

@@ -34,7 +34,7 @@ sequenceDiagram
 ### How `SqlSelectQueryCompiler` builds a SELECT
 
 1. `Relations.forEach((r) => r.compile())`: populated relations add their joins and middlewares.
-2. A builder with a recursive CTE returns `recursive()` (`SqlWithRecursiveCompiler`) here.
+2. A builder with a recursive CTE returns `recursive()` (`SqlWithRecursiveCompiler`) here. Before that it throws `NotSupported` for a row lock, or for paging (a limit or an offset from `take()`, `skip()`, `first()`, `selectCount()` or `paginate()`), so no dialect compiler sees either.
 3. **JOIN** is built first, then **WHERE**: both can change the table alias (an `EXISTS` sub-query, a join that assigns `$table$`), so they run before the column list.
 4. Columns, `FROM`, `LIMIT`, `ORDER BY`, `HAVING`, `GROUP BY` follow.
 

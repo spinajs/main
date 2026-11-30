@@ -20,7 +20,7 @@ import { Model1 } from './Models/Model1.js';
 import { QueryRelationModel } from './Models/QueryRelationModel.js';
 import { SqlSelectQueryCompiler } from '../src/compilers.js';
 import { SqlDatetimeValueConverter } from '../src/converters.js';
-import { InvalidArgument } from '@spinajs/exceptions';
+import { InvalidArgument, NotSupported } from '@spinajs/exceptions';
 import { Lazy } from '@spinajs/util';
 
 function sqb() {
@@ -1508,6 +1508,21 @@ describe('Select query builder', () => {
     const result = sqb().withRecursive('parent_id', 'id').from('roles').select('*').where('id', 2).toDB();
 
     expect(result.expression).to.equal('WITH RECURSIVE recursive_cte AS ( SELECT * FROM `roles` WHERE `id` = ? UNION ALL SELECT `$recursive$`.* FROM `roles` as `$recursive$` INNER JOIN `recursive_cte` as `$recursive_cte$` ON `$recursive$`.`parent_id` = `$recursive_cte$`.`id` ) SELECT * FROM recursive_cte');
+  });
+
+  it('withRecursion refuses paging before compiling', () => {
+    const recursive = () => sqb().withRecursive('parent_id', 'id').from('roles').where('id', 2);
+    const message = 'paging (take / skip / first / selectCount / paginate) is not supported on a recursive CTE query of roles: filter the anchor rows instead';
+
+    expect(() => recursive().take(2).toDB()).to.throw(NotSupported, message);
+    expect(() => recursive().skip(1).toDB()).to.throw(NotSupported, message);
+    expect(() => recursive().takeFirst().toDB()).to.throw(NotSupported, message);
+    expect(() => recursive().count().takeFirst().toDB()).to.throw(NotSupported, message);
+  });
+
+  it('withRecursion refusal leaves paging of a plain query and the row-lock refusal as they were', () => {
+    expect(sqb().from('roles').where('id', 2).take(2).skip(1).toDB().expression).to.equal('SELECT * FROM `roles` WHERE `id` = ? LIMIT ? OFFSET ?');
+    expect(() => sqb().withRecursive('parent_id', 'id').from('roles').forUpdate().toDB()).to.throw(NotSupported, 'row locks are not supported on a recursive CTE query');
   });
 
   it('withRecursion emits no caller-written SQL', () => {

@@ -1,5 +1,6 @@
 import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
+import { NotSupported } from '@spinajs/exceptions';
 import { Connection, HasMany, Model, ModelBase, Orm, Primary, QueryContext, Recursive, Relation } from '@spinajs/orm';
 import { expect } from 'chai';
 import 'mocha';
@@ -120,6 +121,61 @@ describe('sqlite recursive CTE on a connection with an attached database', funct
     expect(roots.flatMap(names).sort()).to.deep.eq(['a', 'a1', 'b', 'root']);
     const rows = await recursiveRows(spy);
     expect(rows.map((r) => Object.keys(r).sort())).to.deep.eq(rows.map(() => TABLE_COLUMNS));
+  });
+});
+
+describe('sqlite recursive CTE with paging', function () {
+  this.timeout(25000);
+
+  const PAGING = 'paging (take / skip / first / selectCount / paginate) is not supported on a recursive CTE query of rc_category: filter the anchor rows instead';
+
+  let connection: SqliteOrmDriver;
+  let sent: sinon.SinonSpy;
+
+  beforeEach(async () => {
+    const booted = await bootWithTree(undefined);
+    connection = booted.connection;
+    await booted.orm.reloadTableInfo({ models: [RcCategory] });
+    sent = sinon.spy(connection, 'executeOnDb');
+  });
+
+  afterEach(() => {
+    sinon.restore();
+    DI.clearCache();
+  });
+
+  async function refusal(query: PromiseLike<unknown>): Promise<unknown> {
+    try {
+      await query;
+    } catch (err) {
+      return err;
+    }
+    return undefined;
+  }
+
+  const recursive = () => RcCategory.query().withRecursive('parent_id', 'Id').where('Id', 1);
+  const recursiveSent = () => sent.args.some((a) => typeof a[0] === 'string' && a[0].startsWith('WITH RECURSIVE'));
+
+  for (const [name, run] of [
+    ['take()', () => recursive().take(2)],
+    ['skip()', () => recursive().skip(1)],
+    ['first()', () => recursive().first()],
+    ['selectCount()', () => recursive().selectCount()],
+    ['paginate()', () => recursive().paginate({ orderBy: [['Id', 'asc']], limit: 2 })],
+  ] as const) {
+    it(`refuses ${name} when awaited, before anything is sent`, async () => {
+      const err = await refusal(run());
+
+      expect(err).to.be.instanceOf(NotSupported);
+      expect((err as Error).message).to.eq(PAGING);
+      expect(recursiveSent()).to.eq(false);
+    });
+  }
+
+  it('still loads a recursive relation under an owner query with first()', async () => {
+    const root = await RcCategory.query().where('Id', 1).populate('Children').first();
+
+    expect(names(root).sort()).to.deep.eq(['a', 'a1', 'b', 'root']);
   });
 });
 
