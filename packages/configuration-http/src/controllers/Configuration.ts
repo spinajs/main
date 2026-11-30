@@ -65,8 +65,10 @@ export class ConfigurationController extends BaseController {
   @Get('/')
   @Access('configuration:read', { fields: 'filter' })
   public async list(@Query() group?: string) {
-    const query = (group ? DbConfig.where('Group', group) : DbConfig.query()).where('Scope', requestScope());
-    const entries = await query.accessible('configuration:read');
+    const scope = requestScope();
+    const query = (group ? DbConfig.where('Group', group) : DbConfig.query()).where('Scope', scope);
+    // MySQL compares Scope without case, so the query alone could answer another spelling.
+    const entries = (await query.accessible('configuration:read')).filter((e) => e.Scope === scope);
     return new Ok(entries.map((e) => present(e)));
   }
 

@@ -460,9 +460,13 @@ describe('configuration-http api', function () {
     it('answers 403 on every route while the request reads a configuration branch', async () => {
       sinon.stub(testHost.config(), 'activeBranches').returns(['region:eu']);
 
-      expect(await req().get('configuration').set(JSON_HEADERS)).to.have.status(403);
-      expect(await req().get('configuration/app.name').set(JSON_HEADERS)).to.have.status(403);
-      expect(await req().patch('configuration/app.name').set(JSON_HEADERS).send({ Value: 'x' })).to.have.status(403);
+      const answers = [await req().get('configuration').set(JSON_HEADERS), await req().get('configuration/app.name').set(JSON_HEADERS), await req().patch('configuration/app.name').set(JSON_HEADERS).send({ Value: 'x' })];
+
+      for (const res of answers) {
+        expect(res).to.have.status(403);
+        expect(field(res.body, 'title')).to.equal('Config Scope Refused');
+        expect(field(res.body, 'detail')).to.contain('this request reads the configuration branches region:eu');
+      }
     });
   });
 });

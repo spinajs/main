@@ -32,8 +32,11 @@ export class DbConfigSourceBotstrapper extends Bootstrapper {
   // live - late registrations add to it, the watch timer reads it on every run
   private watchedSlugs = new Set<string>();
 
-  /** Per watched slug, the row value last refused and why; cleared once the row applies. */
+  /** Per watched row (scope and slug), the row value last refused and why; cleared once the row applies. */
   private refusedRows = new Map<string, { value: unknown; cause: string }>();
+
+  /** Scope and slug of the watched rows `wellScoped` dropped: the reason depends on nothing else, so they warn once. */
+  private droppedRows = new Set<string>();
 
   private armWatchTimer: (() => void) | null = null;
 
@@ -197,7 +200,7 @@ export class DbConfigSourceBotstrapper extends Bootstrapper {
       return;
     }
 
-    const row = await asSystem(() => DbConfig.where('Slug', v.path).where('Scope', SHARED_SCOPE).first(), this.authzDomain);
+    const row = await this.sharedRow(v.path);
     if (!row) {
       return;
     }
@@ -231,7 +234,7 @@ export class DbConfigSourceBotstrapper extends Bootstrapper {
     try {
       await this.saveConfigOptions(v);
 
-      const stored = await asSystem(() => DbConfig.where('Slug', v.path).where('Scope', SHARED_SCOPE).first(), this.authzDomain);
+      const stored = await this.sharedRow(v.path);
       // the source skips rows an admin un-exposed, so their value must not reach the config here either
       if (!stored || stored.Exposed) {
         DI.get(Configuration)!.set(v.path, stored?.Value ?? v.options.defaultValue);
@@ -246,16 +249,26 @@ export class DbConfigSourceBotstrapper extends Bootstrapper {
     }
   }
 
+  private async sharedRow(slug: string): Promise<DbConfig | undefined> {
+    const row = await asSystem(() => DbConfig.where('Slug', slug).where('Scope', SHARED_SCOPE).first(), this.authzDomain);
+    // MySQL compares Scope without case, so the query alone could answer `Shared`, a row the source ignores.
+    return row?.Scope === SHARED_SCOPE ? row : undefined;
+  }
+
   /**
    * One poll: reloads the watched config values from the db and pushes changes into the live
    * configuration. The watch timer calls it on every run; db errors are logged, not thrown.
    */
   public async refreshWatched(): Promise<void> {
     const cService = this.configuration ?? DI.get(Configuration)!;
+    const scopeAndSlug = (r: DbConfig) => `${r.Scope} ${r.Slug}`;
 
     try {
       const result = await asSystem(() => DbConfig.select().whereIn('Slug', [...this.watchedSlugs]), this.authzDomain);
-      wellScoped(result).filter((r) => Boolean(r.Exposed)).forEach((r) => this.applyWatched(cService, r));
+      const unseen = result.filter((r) => !this.droppedRows.has(scopeAndSlug(r)));
+      const kept = wellScoped(unseen);
+      unseen.filter((r) => !kept.includes(r)).forEach((r) => this.droppedRows.add(scopeAndSlug(r)));
+      kept.filter((r) => Boolean(r.Exposed)).forEach((r) => this.applyWatched(cService, r));
     } catch (err) {
       InternalLogger.error({ error: err }, 'Failed to refresh watched config values from db', LOG_CHANNEL);
     }

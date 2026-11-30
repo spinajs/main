@@ -11,7 +11,7 @@ The api lists, reads and updates the shared rows only (`Scope` `shared`, see [ro
 ### `GET /configuration`
 
 1. `@Access('configuration:read', { fields: 'filter' })` checks the route permission: 401 without a principal, 403 without the permission.
-2. `ConfigurationController.list()` builds `DbConfig.where('Group', group)` when `?group=` is set, else `DbConfig.query()`.
+2. `ConfigurationController.list()` builds `DbConfig.where('Group', group)` when `?group=` is set, else `DbConfig.query()`, and keeps the rows whose `Scope` is `shared`. While the request reads a configuration branch it answers 403 `ConfigScopeRefused` instead.
 3. `.accessible('configuration:read')` limits the rows to what the caller may read. When the authorization model has no list plan for the caller (for example a grant with a row condition), the call fails with 403.
 4. Each row goes through `present()`: `DbConfig.dehydrate()` plus `Meta` as an object.
 5. `@Access` drops the fields outside the read grant's field set. The response is `200` with an array.
