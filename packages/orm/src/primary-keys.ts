@@ -111,22 +111,6 @@ export function pkKeyString(source: any, descriptor: IModelDescriptor): string {
 }
 
 /**
- * Refuses an UPDATE of a row whose key value is missing: {@link wherePk} would compile `<pk> IS NULL`, which matches no
- * row, and the statement would resolve as a success. Only `null` and `undefined` are missing; `0` and `''` are keys. A
- * model without a primary key column is left to {@link wherePk}'s own refusal.
- */
-export function assertUpdateKey(descriptor: IModelDescriptor, source: object): void {
-  const missing = pkColumns(descriptor).filter((column) => {
-    const value: unknown = Reflect.get(source, column);
-    return value === null || value === undefined;
-  });
-
-  if (missing.length !== 0) {
-    throw new OrmException(`update of ${descriptor.Name} needs its primary key value (${missing.join(', ')})`);
-  }
-}
-
-/**
  * WHERE matching exactly one row by primary key.
  * Single column: `col = ?`, byte-identical to the pre-composite behaviour.
  * Composite: `( a = ? AND b = ? )`.

@@ -1,6 +1,9 @@
 import _ from 'lodash';
+import { OrmException } from './exceptions.js';
 import { RelationType } from './interfaces.js';
+import type { IModelDescriptor } from './interfaces.js';
 import type { ModelBase } from './model.js';
+import { pkColumns } from './primary-keys.js';
 
 /**
  * The value `model` writes for every foreign key a @BelongsTo currently manages, keyed by column name. A relation
@@ -46,6 +49,22 @@ export function updateValues(model: ModelBase, changed: readonly string[]): Reco
   }
 
   return values;
+}
+
+/**
+ * Refuses an UPDATE of a row whose key value is missing: `wherePk()` would compile `<pk> IS NULL`, which matches no row,
+ * and the statement would resolve as a success. Only `null` and `undefined` are missing; `0` and `''` are keys. A model
+ * without a primary key column is left to `wherePk()`'s own refusal.
+ */
+export function assertUpdateKey(descriptor: IModelDescriptor, source: object): void {
+  const missing = pkColumns(descriptor).filter((column) => {
+    const value: unknown = Reflect.get(source, column);
+    return value === null || value === undefined;
+  });
+
+  if (missing.length !== 0) {
+    throw new OrmException(`update of ${descriptor.Name} needs its primary key value (${missing.join(', ')})`);
+  }
 }
 
 /**
