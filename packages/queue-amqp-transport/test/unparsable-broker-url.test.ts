@@ -50,7 +50,7 @@ describe('amqp transport - a host that is not a url is refused before any dial',
     port = await listen('127.0.0.1');
     // a host without an IPv6 loopback ( some CI containers ) cannot bind ::1: the IPv6 literal case is then skipped
     port6 = await listen('::1').catch((err: unknown) => {
-      if (err instanceof Error && 'code' in err && err.code === 'EADDRNOTAVAIL') return 0;
+      if (err instanceof Error && 'code' in err && (err.code === 'EADDRNOTAVAIL' || err.code === 'EAFNOSUPPORT')) return 0;
       throw err;
     });
     // the system resolver is never asked: a socket that skipped the injected lookup is recorded and fails here
