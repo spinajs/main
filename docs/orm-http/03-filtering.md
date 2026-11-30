@@ -62,7 +62,7 @@ sequenceDiagram
 | `eq` | `= ?`; `IS NULL` for a `null` value | defined, not an array |
 | `neq` | `!= ?`; `IS NOT NULL` for a `null` value | defined, not an array |
 | `gt` / `gte` / `lt` / `lte` | `> ?` / `>= ?` / `< ?` / `<= ?` | defined, not an array; a `null` value throws `InvalidArgument` from the where builder |
-| `like` | `LIKE '%value%' ESCAPE '~'`: values containing it | non-empty string; `null` / `undefined` skip the check and are searched as the text `"null"` / `"undefined"` |
+| `like` | `LIKE '%value%' ESCAPE '~'`: values containing it | non-empty string; `null` throws `InvalidArgument` (`<column> should be string`) |
 | `b-like` | `LIKE '%value' ESCAPE '~'`: values **ending** with it | as `like` |
 | `e-like` | `LIKE 'value%' ESCAPE '~'`: values **beginning** with it | as `like` |
 | `regexp` | `REGEXP ?` | as `like` |
@@ -72,7 +72,7 @@ sequenceDiagram
 | `isnull` / `notnull` | `IS NULL` / `IS NOT NULL` | none |
 | `exists` / `n-exists` | `whereExist(column)` / `whereNotExists(column)` on a relation | none |
 
-A failed value check throws `InvalidArgument` (`400`). These checks run in `.filter()`; `@Filter()` checks the value earlier and closer, see [Value schema](#value-schema).
+A failed value check throws `InvalidArgument` (`400`). These checks run in `.filter()`; `@Filter()` checks the value earlier and closer, see [Value schema](#value-schema). First, on every column, plain or custom, an operator other than `isnull`, `notnull`, `exists` and `n-exists` without a `Value` (no key, or `undefined`) throws `Operator '<op>' for column '<column>' requires a value, got: undefined` (code `VALUE_REQUIRED`).
 
 The value of `like`, `b-like` and `e-like` is matched literally: `%` and `_` (and `[` on MSSQL) in it match only themselves, and on MySQL and PostgreSQL a backslash is no longer an escape. A client searching for `%` gets the rows containing a `%`, not every row. Case sensitivity stays the database's: SQLite, MySQL with a `_ci` collation and MSSQL with a `CI` collation ignore case, PostgreSQL does not.
 
