@@ -1,8 +1,10 @@
 import { createServer, Server, Socket } from 'net';
 
-/** Greets, answers EHLO with AUTH and refuses every login with 535; keeps the lines each client sent. */
+/** Greets, answers EHLO with AUTH and refuses every login with 535; keeps the lines each client sent and counts the messages it accepted. */
 export class FakeSmtpServer {
   public Sessions: string[][] = [];
+
+  public Mails = 0;
 
   public Port = 0;
 
@@ -33,6 +35,7 @@ export class FakeSmtpServer {
     this.Sessions.push(lines);
     let pending = '';
     let login = 0;
+    let message = false;
     socket.on('error', () => undefined);
     socket.write('220 fake.invalid ESMTP\r\n');
     socket.on('data', (chunk) => {
@@ -40,7 +43,16 @@ export class FakeSmtpServer {
       for (let end = pending.indexOf('\r\n'); end >= 0; end = pending.indexOf('\r\n')) {
         const line = pending.slice(0, end);
         pending = pending.slice(end + 2);
+        if (message) {
+          message = line !== '.';
+          if (!message) {
+            this.Mails += 1;
+            socket.write('250 2.0.0 queued\r\n');
+          }
+          continue;
+        }
         lines.push(line);
+        message = /^DATA/i.test(line);
         socket.write(this.reply(line, login));
         login = /^AUTH LOGIN/i.test(line) || login === 1 ? login + 1 : 0;
         if (/^QUIT/i.test(line)) socket.end();
@@ -54,6 +66,7 @@ export class FakeSmtpServer {
     if (login === 1) return '334 UGFzc3dvcmQ6\r\n';
     if (/^AUTH (PLAIN|XOAUTH2)/i.test(line) || login === 2) return this.refusal(line);
     if (/^QUIT/i.test(line)) return '221 bye\r\n';
+    if (/^DATA/i.test(line)) return '354 go ahead\r\n';
     return '250 OK\r\n';
   }
 }
