@@ -4,6 +4,7 @@ import { Argument, Command, Option } from '@spinajs/cli';
 import { ancestorTypesOf, expectedRows, requireType, undeclaredAncestorTypes, undeclaredLinks } from '../../ancestors/full.js';
 import { AncestorRecord } from '../../ancestors/record.js';
 import { lockForRebuild, rebuildLockError } from '../../ancestors/rebuild-lock.js';
+import { pruneLockRows } from '../../ancestors/store.js';
 import { registeredTypes } from '../../registry.js';
 import { AuthzOrmCliCommand } from '../base.js';
 
@@ -37,6 +38,7 @@ export class AncestorsRebuildCommand extends AuthzOrmCliCommand {
               const rows = await expectedRows(driver, t);
               await AncestorRecord.destroy().where('resource_type', t);
               if (rows.length > 0) await AncestorRecord.insert(rows);
+              await pruneLockRows(driver, t);
               return rows.length;
             })
             .catch((e: unknown) => {

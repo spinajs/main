@@ -2,15 +2,19 @@ import { AuthzConfigError, resourceKey } from '@spinajs/authz';
 import type { ResourceRef } from '@spinajs/authz';
 import { Injectable } from '@spinajs/di';
 import { WriteObserver, upsertKeys } from '@spinajs/orm';
-import type { CaptureInterest, CapturedWrite, OrmDriver, WriteStatement } from '@spinajs/orm';
+import type { CaptureInterest, CapturedWrite, InsertQueryBuilder, OrmDriver, WriteStatement } from '@spinajs/orm';
+
+import { idText } from '../ids.js';
 
 import { ormLog } from '../host.js';
 import { requireConnection } from '../records.js';
 import { entryOf, hasChildTypes, nameOf } from '../registry.js';
 import type { ModelClass, ResourceEntry } from '../registry.js';
 import { cleanupDeleted } from './cleanup.js';
+import { ensureLockRows, lockRows, locksRows } from './lock.js';
 import { AncestorRecord } from './record.js';
-import { rebuildFrom, removeNodes } from './rebuild.js';
+import { lockNodes, noLocksHeld, rebuildFrom, removeNodes } from './rebuild.js';
+import type { HeldLocks } from './rebuild.js';
 import { readChildrenNaming } from './store.js';
 
 interface Work {
@@ -18,21 +22,23 @@ interface Work {
   readonly model: ModelClass;
   readonly entry: ResourceEntry;
   readonly transactional: boolean;
+  /** The lock rows this statement holds. */
+  readonly held: HeldLocks;
 }
 
 function workOf(statement: WriteStatement): Work | undefined {
   const { model } = statement;
   const entry = entryOf(model);
   if (!entry) return undefined;
-  if (statement.kind === 'delete') return { kind: 'delete', model, entry, transactional: true };
+  if (statement.kind === 'delete') return { kind: 'delete', model, entry, transactional: true, held: noLocksHeld() };
   // An insert of a type that other types name in @Parent links the children already naming the new row.
   if (entry.parents.length === 0 && (statement.kind !== 'insert' || !hasChildTypes(entry.type))) return undefined;
   if (statement.kind === 'insert') {
     const { query } = statement;
-    return { kind: 'insert', model, entry, transactional: query.Ignore === true || query.Replace || query.Update };
+    return { kind: 'insert', model, entry, transactional: query.Ignore === true || query.Replace || query.Update, held: noLocksHeld() };
   }
   const written = Object.keys(statement.query.Value ?? {});
-  return entry.parents.some((p) => written.includes(p.column)) ? { kind: 'update', model, entry, transactional: true } : undefined;
+  return entry.parents.some((p) => written.includes(p.column)) ? { kind: 'update', model, entry, transactional: true, held: noLocksHeld() } : undefined;
 }
 
 /**
@@ -49,7 +55,7 @@ export class AncestorObserver extends WriteObserver {
     return work ? { columns: [work.entry.idColumn, ...new Set(work.entry.parents.map((p) => p.column))], transactional: work.transactional } : undefined;
   }
 
-  prepare(statement: WriteStatement): void {
+  async prepare(statement: WriteStatement): Promise<void> {
     const work = this.workOf(statement);
     if (!work) return;
     const { query } = statement;
@@ -57,6 +63,7 @@ export class AncestorObserver extends WriteObserver {
       throw new AuthzConfigError(`authz-orm: a ${work.kind} of ${nameOf(work.model)} (resource '${work.entry.type}') must run in a transaction so authz_resource_ancestor changes with it, and none could be opened on connection ${JSON.stringify(query.Driver.Options.Name)}`);
     }
     requireConnection(AncestorRecord, query.Driver, `authz-orm: a ${work.kind} of ${nameOf(work.model)} (resource '${work.entry.type}')`);
+    if (statement.kind === 'insert') await this.lockSupplied(statement.query, work);
   }
 
   async observe(write: CapturedWrite): Promise<void> {
@@ -70,7 +77,7 @@ export class AncestorObserver extends WriteObserver {
       return;
     }
     if (work.kind === 'update') {
-      await rebuildFrom(write.driver, refsOf(write.rows.map((r) => r.id)));
+      await rebuildFrom(write.driver, refsOf(write.rows.map((r) => r.id)), new Set(), work.held);
       return;
     }
     if (work.kind === 'insert') await this.inserted(write.driver, work, refsOf(write.rows.filter((r) => r.after !== undefined).map((r) => r.id)), !work.transactional);
@@ -82,7 +89,32 @@ export class AncestorObserver extends WriteObserver {
 
   /** A row written through a class without `@Parent` gets no links of its own (01c0d), but the children naming it do. */
   private async inserted(driver: OrmDriver, work: Work, rows: readonly ResourceRef[], fresh = false): Promise<void> {
-    await rebuildFrom(driver, [...(work.entry.parents.length > 0 ? rows : []), ...(await readChildrenNaming(driver, rows))], fresh ? new Set(rows.map((r) => resourceKey(r))) : new Set());
+    // Locked before the children are read: a child that a transaction still open inserted holds the lock row of the id it names.
+    const known = await lockNodes(driver, rows, work.held);
+    const children = await readChildrenNaming(driver, rows);
+    await rebuildFrom(driver, [...(work.entry.parents.length > 0 ? rows : []), ...children], fresh ? new Set(rows.map((r) => resourceKey(r))) : new Set(), work.held, known);
+  }
+
+  /**
+   * An insert's locks, from the keys and parents its values supply, before the capture's first read: on MySQL that read
+   * opens the REPEATABLE READ snapshot, which then sees what these locks waited for.
+   */
+  private async lockSupplied(query: InsertQueryBuilder, work: Work): Promise<void> {
+    const driver = query.Driver;
+    if (!locksRows(driver)) return;
+    const refsIn = (column: string, type: string): ResourceRef[] => query.getColumnValues(column).flatMap((v) => {
+      const id = idText(v);
+      return id === undefined ? [] : [{ type, id }];
+    });
+    const keys = refsIn(work.entry.idColumn, work.entry.type);
+    const parents = work.entry.parents.flatMap((p) => refsIn(p.column, p.type));
+    await ensureLockRows(driver, [...keys, ...parents]);
+    await lockRows(driver, keys, 'update');
+    await lockRows(driver, parents, 'share');
+    // Outside a transaction a lock ends with its statement: the observer then locks again.
+    if (driver.CurrentTransaction === undefined) return;
+    for (const k of keys) work.held.exclusive.add(resourceKey(k));
+    for (const k of parents) work.held.shared.add(resourceKey(k));
   }
 
   private workOf(statement: WriteStatement): Work | undefined {
