@@ -69,7 +69,7 @@ const paramName = (p: ts.ParameterDeclaration): string => (ts.isIdentifier(p.nam
 const TYPE_UNREAD_DECORATORS = new Set(['Req', 'Res', 'Ip', 'RequestId', 'UserAgent', 'Referer', 'RawBody', 'AcceptType', 'RequestStream', 'ContentDigest']);
 
 /**
- * The type `@Type(X)` of @spinajs/http puts in place of `design:type`: the instances of a class, or the primitive of
+ * The type `@Type(X)` of `@spinajs/http` puts in place of `design:type`: the instances of a class, or the primitive of
  * `Number`, `String`, `Boolean` and `BigInt`. `Array.ofType(X)` is not rebuilt: the argument's own type says as much.
  */
 function typeOverrideOf(p: ts.ParameterDeclaration, ctx: ExtractorContext): ts.Type | undefined {
