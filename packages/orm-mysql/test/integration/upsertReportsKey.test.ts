@@ -1,6 +1,7 @@
 /**
  * The key an upsert of a model with an AUTO_INCREMENT key reports on MySQL, against a live server, in a database of its
- * own. Connection settings come from ORM_TEST_MYSQL_* (see README).
+ * own. Connection settings come from ORM_TEST_MYSQL_* (see README). The database is
+ * `<ORM_TEST_MYSQL_DATABASE_PREFIX><random>`, `orm_upsert_key_` by default, and dropped afterwards.
  */
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
@@ -20,7 +21,7 @@ const SERVER = {
   User: process.env.ORM_TEST_MYSQL_USER ?? 'root',
   Password: process.env.ORM_TEST_MYSQL_PASSWORD ?? 'root',
 };
-const DATABASE = `${process.env.ORM_TEST_MYSQL_DATABASE_PREFIX ?? 'orm_upsert_key'}_${randomUUID().slice(0, 8)}`;
+const DATABASE = `${process.env.ORM_TEST_MYSQL_DATABASE_PREFIX ?? 'orm_upsert_key_'}${randomUUID().slice(0, 8)}`;
 
 @Connection('upsert-key')
 @Model('uk_owner')
