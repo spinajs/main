@@ -142,6 +142,12 @@ describe('postgres SQL compilation', function () {
       expect(() => sqb().withRecursive('Parent_Id', 'Id').from('roles').takeFirst().toDB()).to.throw(NotSupported, 'paging (take / skip / first / selectCount / paginate) is not supported on a recursive CTE query of roles');
     });
 
+    it('refuses ordering', () => {
+      connection().Options.Options = { ...connection().Options.Options, Schema: 'app' };
+
+      expect(() => sqb().withRecursive('Parent_Id', 'Id').from('roles').orderBy('Id').toDB()).to.throw(NotSupported, 'ordering (orderBy / orderByDescending / order) is not supported on a recursive CTE query of roles: sort the rows in code');
+    });
+
     it('never qualifies the CTE reference with the schema', () => {
       connection().Options.Options = { ...connection().Options.Options, Schema: 'app' };
 
