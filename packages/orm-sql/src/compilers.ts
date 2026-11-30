@@ -477,6 +477,12 @@ export class SqlUpdateQueryCompiler extends SqlQueryCompiler<UpdateQueryBuilder<
     for (const prop of Object.keys(this._builder.Value)) {
       const v = (this._builder.Value as never)[`${prop}`] as any;
 
+      if (v instanceof RawQuery) {
+        exprr.push(`${this.Quoter.quote(prop)} = ${v.Query}`);
+        bindings.push(...v.Bindings);
+        continue;
+      }
+
       exprr.push(`${this.Quoter.quote(prop)} = ?`);
 
       bindings = bindings.concat(this.tryConvertValue(v));
