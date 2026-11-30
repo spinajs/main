@@ -411,7 +411,7 @@ export class SqlSelectQueryCompiler extends SqlQueryCompiler<SelectQueryBuilder>
   }
 
   /** Checked at compile, not in take() / skip(): paging may be set before or after withRecursive() and survives clone(). */
-  protected refuseRecursivePaging(): void {
+  private refuseRecursivePaging(): void {
     const { limit = -1, offset = -1 } = this._builder.getLimits();
     if (limit > 0 || offset > 0) {
       throw new NotSupported(`paging (take / skip / first / selectCount / paginate) is not supported on a recursive CTE query of ${this._builder.Table}: filter the anchor rows instead`);
