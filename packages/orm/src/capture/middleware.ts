@@ -177,7 +177,10 @@ async function targetRows(query: QueryBuilder, plan: Plan, conflict: readonly st
 
 /** Undefined when the rows an insert wrote cannot be known. */
 async function rowsAfter(query: QueryBuilder, { plan, before, conflict }: Pending, result: unknown): Promise<Reads | undefined> {
-  const byBeforeKeys = () => readRows(query.Driver, plan.statement.model, plan.table, plan.pk, plan.columns, [...before.rows.keys()]);
+  // The statement's own rows, so the lock waits for nothing; a plain read would open MySQL's REPEATABLE READ snapshot
+  // here, before the observers run.
+  const lock = lockedReads(query.Driver);
+  const byBeforeKeys = () => readRows(query.Driver, plan.statement.model, plan.table, plan.pk, plan.columns, [...before.rows.keys()], plan.pk, lock);
   if (!(query instanceof InsertQueryBuilder)) return allDeleted(plan, before.rows, result) ? noReads() : byBeforeKeys();
   if (conflict === undefined) return undefined;
   const upsert = conflict.length > 0;
@@ -186,7 +189,7 @@ async function rowsAfter(query: QueryBuilder, { plan, before, conflict }: Pendin
   if (upsert && everyRowConflicts(query, conflict)) return conflicting;
   const keys = insertedKeyTexts(query, result, plan.pk);
   if (keys === undefined) return undefined;
-  const inserted = await readRows(query.Driver, plan.statement.model, plan.table, plan.pk, plan.columns, keys.keys.filter((k) => !conflicting.rows.has(k)));
+  const inserted = await readRows(query.Driver, plan.statement.model, plan.table, plan.pk, plan.columns, keys.keys.filter((k) => !conflicting.rows.has(k)), plan.pk, lock);
   return mergeReads([conflicting, keylessRead(keys.keyless), inserted]);
 }
 
