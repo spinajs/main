@@ -2,11 +2,12 @@ import { isAbstractClass } from './abstract.js';
 import ts from 'typescript';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { PolicyRef, SocketCommandEntry, SocketContractEntry, SocketControllerEntry, SocketEventEntry, TypeRef } from '@spinajs/manifest';
+import type { MiddlewareRef, PolicyRef, SocketCommandEntry, SocketContractEntry, SocketControllerEntry, SocketEventEntry, TypeRef } from '@spinajs/manifest';
 import type { Extractor, ExtractorContext } from '../context.js';
-import { findDecorator, identifierName, literalValue, type DecoratorInfo } from '../decorators.js';
+import { decoratorsOf, findDecorator, identifierName, literalValue, type DecoratorInfo } from '../decorators.js';
+import { decoratorOrigin } from './decorator-origin.js';
 import { fieldsOf } from './fields-read.js';
-import { policyGroupsOf } from './policies.js';
+import { literalArgs, policyGroupsOf } from './policies.js';
 import { owningPackage } from '../owning-package.js';
 
 type NamedMethod = ts.MethodDeclaration & { name: ts.Identifier };
@@ -34,11 +35,15 @@ function socketFieldsOf(node: ts.MethodDeclaration | ts.ClassDeclaration, ctx: E
   return fields.set && (fields.value === 'filter' || fields.value === 'filter-rows') ? fields.value : undefined;
 }
 
-function payloadOf(m: NamedMethod, className: string, ctx: ExtractorContext): { payload: TypeRef; payloadIndex?: number } {
+function payloadOf(m: NamedMethod, className: string, ctx: ExtractorContext): { payload: TypeRef; payloadIndex?: number; payloadSchema?: string } {
   const p = m.parameters.find((param) => findDecorator(param, 'Payload'));
   if (!p) return { payload: { text: 'void' } };
   const type = ctx.checker.getTypeAtLocation(p);
-  return { payload: { ...ctx.typeRef(type, p, `${className}_${m.name.text}_Payload`), ...ctx.runtimeTypeFields(type, p) }, payloadIndex: m.parameters.indexOf(p) };
+  // `@Payload(schema)`: the runtime validates this schema, not the one derived from the type.
+  const schema = literalValue(findDecorator(p, 'Payload')?.args[0], ctx);
+  const payloadSchema = schema !== undefined && schema !== null ? `spinajs/${ctx.packageName}/${className}.${m.name.text}.payload` : undefined;
+  if (payloadSchema) ctx.schemas[payloadSchema] = schema;
+  return { payload: { ...ctx.typeRef(type, p, `${className}_${m.name.text}_Payload`), ...ctx.runtimeTypeFields(type, p) }, payloadIndex: m.parameters.indexOf(p), ...(payloadSchema ? { payloadSchema } : {}) };
 }
 
 const STREAM_TYPES = new Set(['AsyncIterable', 'AsyncIterableIterator', 'AsyncGenerator']);
@@ -89,6 +94,20 @@ function guardsOf(node: ts.HasDecorators, scope: SocketScope, ctx: ExtractorCont
   return { ...(access ? { access } : {}), policies };
 }
 
+const HTTP_SOCKET = '@spinajs/http-socket';
+
+/** `@UseSocketMiddleware(Type, ...options)` of `@spinajs/http-socket` on `node`, in source order; omitted when there are none. */
+function socketMiddlewaresOf(node: ts.HasDecorators, ctx: ExtractorContext): { middlewares?: MiddlewareRef[] } {
+  const middlewares = decoratorsOf(node).flatMap((d): MiddlewareRef[] => {
+    const origin = decoratorOrigin(d, ctx);
+    if (origin?.name !== 'UseSocketMiddleware' || origin.package !== HTTP_SOCKET) return [];
+    const type = identifierName(d.args[0]) ?? 'unknown';
+    const options = literalArgs(d.args.slice(1), ctx);
+    return [options ? { type, options } : { type }];
+  });
+  return middlewares.length ? { middlewares } : {};
+}
+
 function eventOf(m: NamedMethod, className: string, ev: DecoratorInfo, ctx: ExtractorContext): SocketEventEntry {
   const { access, policies } = guardsOf(m, 'handler', ctx);
   return {
@@ -102,6 +121,7 @@ function eventOf(m: NamedMethod, className: string, ev: DecoratorInfo, ctx: Extr
 
 function commandOf(m: NamedMethod, className: string, cmd: DecoratorInfo, ctx: ExtractorContext): SocketCommandEntry {
   const { access, policies } = guardsOf(m, 'handler', ctx);
+  const middlewares = socketMiddlewaresOf(m, ctx);
   const fields = access ? socketFieldsOf(m, ctx) : undefined;
   return {
     name: (literalValue(cmd.args[0], ctx) as string | undefined) ?? m.name.text,
@@ -112,6 +132,7 @@ function commandOf(m: NamedMethod, className: string, cmd: DecoratorInfo, ctx: E
     ...(access ? { access } : {}),
     ...(fields ? { fields } : {}),
     policies,
+    ...middlewares,
     source: ctx.sourceRef(m),
   };
 }
@@ -181,6 +202,7 @@ function controllerOf(node: NamedClass, sc: DecoratorInfo | undefined, ctx: Extr
   const contract = sc && boundContractOf(sc, ctx);
   const diArgs = diArgsOf(node, ctx);
   const { access, policies } = guardsOf(node, 'class', ctx);
+  const middlewares = socketMiddlewaresOf(node, ctx);
   const fields = access ? socketFieldsOf(node, ctx) : undefined;
   return {
     id: `${ctx.packageName}:${node.name.text}`,
@@ -190,6 +212,7 @@ function controllerOf(node: NamedClass, sc: DecoratorInfo | undefined, ctx: Extr
     ...(access ? { access } : {}),
     ...(fields ? { fields } : {}),
     ...(policies.length ? { policies } : {}),
+    ...middlewares,
     commands,
     events,
     ...(diArgs.length ? { diArgs } : {}),

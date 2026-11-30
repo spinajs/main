@@ -53,6 +53,26 @@ export function accessOf(node: ts.HasDecorators, ctx: ExtractorContext): AccessI
   return info;
 }
 
+const HTTP_SOCKET = '@spinajs/http-socket';
+
+const propertyInitializer = (object: ts.ObjectLiteralExpression, name: string): ts.Expression | undefined =>
+  object.properties.find((p): p is ts.PropertyAssignment => ts.isPropertyAssignment(p) && p.name.getText() === name)?.initializer;
+
+/** The members of `@SocketPolicyGroup([{ Type, Options }, ...])` of `@spinajs/http-socket`, each with its own options. */
+function socketPolicyGroup(d: DecoratorInfo, ctx: ExtractorContext): PolicyRef[] {
+  const origin = decoratorOrigin(d, ctx);
+  const group = d.args[0];
+  if (origin?.name !== 'SocketPolicyGroup' || origin.package !== HTTP_SOCKET || !group || !ts.isArrayLiteralExpression(group)) return [];
+  return group.elements.flatMap((member): PolicyRef[] => {
+    if (!ts.isObjectLiteralExpression(member)) return [];
+    const type = propertyInitializer(member, 'Type');
+    if (!type) return [];
+    const options = propertyInitializer(member, 'Options');
+    const values = options ? literalValue(options, ctx) : [];
+    return [{ type: refOf(type, ctx), options: Array.isArray(values) ? (values as unknown[]) : [] }];
+  });
+}
+
 /**
  * The policy groups `node`'s transport mounts: each transport reads only its own descriptor, which only its own policy
  * decorator writes, and `@Access` writes http's.
@@ -61,6 +81,9 @@ export function policyGroupsOf(node: ts.HasDecorators, ctx: ExtractorContext, sc
   const policyDecorator = transport === 'http' ? 'Policy' : 'SocketPolicy';
   const groups: PolicyRef[][] = [];
   for (const d of decoratorsOf(node)) {
+    // The runtime ignores an empty group.
+    const grouped = transport === 'socket' ? socketPolicyGroup(d, ctx) : [];
+    if (grouped.length) groups.push(grouped);
     if (d.name !== policyDecorator) continue;
     const first = d.args[0];
     const members = first && ts.isArrayLiteralExpression(first) ? [...first.elements] : first ? [first] : [];
@@ -107,7 +130,7 @@ export const FACTORY_MIDDLEWARES: Readonly<Record<string, FactoryMiddleware>> = 
 export const MIDDLEWARE_DECORATORS: readonly string[] = ['Middleware', ...Object.keys(FACTORY_MIDDLEWARES)];
 
 /** The literal values of `args`, or nothing when one of them is not plain JSON in the source. */
-function literalArgs(args: readonly ts.Expression[], ctx: ExtractorContext): unknown[] | undefined {
+export function literalArgs(args: readonly ts.Expression[], ctx: ExtractorContext): unknown[] | undefined {
   const values = args.map((a) => literalValue(a, ctx));
   return values.every(isPlainJson) ? values : undefined;
 }

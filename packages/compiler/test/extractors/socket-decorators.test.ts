@@ -1,0 +1,25 @@
+import { expect } from 'chai';
+import { createContext, createProgramFromTsconfig, extractSocketControllers } from '../../src/index.js';
+
+describe('socket decorators the manifest records', () => {
+  const loaded = createProgramFromTsconfig('test/fixtures/unit/tsconfig.json');
+  const ctx = createContext(loaded, 'unit', 'test/fixtures/unit');
+  const [board] = extractSocketControllers(ctx, loaded.sourceFiles.find((f) => f.fileName.endsWith('socket-decorators.ts'))!);
+
+  it("records @SocketPolicyGroup as one group with each member's own options; an empty group is none", () => {
+    expect(board.policies).to.deep.equal([[{ type: 'StaffPolicy', options: ['board'] }]]);
+    expect(board.commands[0].policies).to.deep.equal([[{ type: 'StaffPolicy', options: [] }, { type: 'OwnerPolicy', options: [1] }]]);
+    expect(board.events[0]).to.not.have.property('policies');
+  });
+
+  it('records the schema of @Payload(schema) under an id of its own', () => {
+    expect(board.commands[0].payloadSchema).to.equal('spinajs/unit/BoardSocket.move.payload');
+    expect(ctx.schemas['spinajs/unit/BoardSocket.move.payload']).to.deep.equal({ type: 'object', properties: { id: { type: 'string', minLength: 1 } }, required: ['id'] });
+    expect(board.events[0].payloadSchema).to.equal('spinajs/unit/BoardSocket.seen.payload');
+  });
+
+  it('records @UseSocketMiddleware on the controller and on a command, with its literal options', () => {
+    expect(board.middlewares).to.deep.equal([{ type: 'Audit', options: [] }]);
+    expect(board.commands[0].middlewares).to.deep.equal([{ type: 'Quota', options: [{ perMinute: 60 }] }]);
+  });
+});

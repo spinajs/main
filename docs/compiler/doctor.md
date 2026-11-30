@@ -39,7 +39,7 @@ spinajs doctor --manifest dist/app.manifest.json
 | SOCK004 | warning | the contract named in `@SocketController(prefix, { contract })` cannot be resolved: it is not a `defineContract()` variable of this package and no dependency with a manifest fragment exports it, so the controller is left unbound |
 | SOCK005 | error | two `defineContract` declarations share one contract id |
 | SOCK006 | warning | a `$data` pointer in a contract payload schema names no property, or an optional one: Ajv then skips the rule without an error |
-| AUTHZ003 | error / warning | a socket command or event with no `@SocketAccess` or `@SocketPolicy` on it or on its class: the server denies it (a warning while `http.socket.access.default` is `'allow'`) |
+| AUTHZ003 | error / warning | a socket command or event with no `@SocketAccess`, `@SocketPolicy` or `@SocketPolicyGroup` on it or on its class: the server denies it (a warning while `http.socket.access.default` is `'allow'`) |
 | AUTHZ004 | warning | a queue handler of the app that declares neither `@Job({ access })` nor `@SystemTask(reason)`; `runAs: 'system'` alone does not count |
 | AUTHZ005 | warning | a permission an entry point of the app checks that is not in the catalogue (`--config`) |
 | AUTHZ007 | warning | the resource extractor of an entry point yields a type its permissions are not checked on, or `fromModel` names a model that is no access resource |

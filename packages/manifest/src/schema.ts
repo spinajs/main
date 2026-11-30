@@ -915,6 +915,12 @@ export const manifestSchema: Record<string, any> = {
             }
           }
         },
+        "middlewares": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/MiddlewareRef"
+          }
+        },
         "commands": {
           "type": "array",
           "items": {
@@ -1035,6 +1041,15 @@ export const manifestSchema: Record<string, any> = {
             }
           }
         },
+        "payloadSchema": {
+          "type": "string"
+        },
+        "middlewares": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/MiddlewareRef"
+          }
+        },
         "payloadIndex": {
           "type": "number"
         },
@@ -1069,6 +1084,9 @@ export const manifestSchema: Record<string, any> = {
         },
         "payloadIndex": {
           "type": "number"
+        },
+        "payloadSchema": {
+          "type": "string"
         },
         "access": {
           "type": "array",

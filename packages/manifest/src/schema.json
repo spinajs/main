@@ -914,6 +914,12 @@
             }
           }
         },
+        "middlewares": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/MiddlewareRef"
+          }
+        },
         "commands": {
           "type": "array",
           "items": {
@@ -1034,6 +1040,15 @@
             }
           }
         },
+        "payloadSchema": {
+          "type": "string"
+        },
+        "middlewares": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/MiddlewareRef"
+          }
+        },
         "payloadIndex": {
           "type": "number"
         },
@@ -1068,6 +1083,9 @@
         },
         "payloadIndex": {
           "type": "number"
+        },
+        "payloadSchema": {
+          "type": "string"
         },
         "access": {
           "type": "array",

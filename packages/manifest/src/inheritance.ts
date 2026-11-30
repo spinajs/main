@@ -148,6 +148,17 @@ function redeclared(mine: SocketCommandEntry, base: SocketControllerEntry): Sock
   return { ...mine, ...(access ? { access } : {}), ...(fields ? { fields } : {}), policies };
 }
 
+/** Each base's class middlewares before the subclass's own; omitted when there are none. */
+function inheritSocketMiddlewares(entry: SocketControllerEntry, bases: readonly SocketControllerEntry[]): Pick<SocketControllerEntry, 'middlewares'> {
+  let middlewares = entry.middlewares ?? [];
+  for (const base of bases) {
+    // Skipped when already there, like the policy groups: an entry that carries its bases merges to itself.
+    const mounted = new Set(middlewares.map((m) => JSON.stringify(m)));
+    middlewares = [...(base.middlewares ?? []).filter((m) => !mounted.has(JSON.stringify(m))), ...middlewares];
+  }
+  return middlewares.length ? { middlewares } : {};
+}
+
 /** The runtime merge of `@spinajs/http-socket`, shared so the compiler records exactly what a boot resolves. */
 export function inheritSocketHandlers(entry: SocketControllerEntry, bases: readonly SocketControllerEntry[]): SocketControllerEntry {
   let commands = [...entry.commands];
@@ -170,5 +181,5 @@ export function inheritSocketHandlers(entry: SocketControllerEntry, bases: reado
     diArgs.push(...(base.diArgs ?? []).filter((a) => !diArgs.some((own) => own.handler === a.handler)));
     contract ??= base.contract;
   }
-  return { ...entry, ...(access ? { access } : {}), ...(fields ? { fields } : {}), ...(policies.length ? { policies } : {}), commands, events, ...(diArgs.length ? { diArgs } : {}), ...(contract ? { contract } : {}) };
+  return { ...entry, ...(access ? { access } : {}), ...(fields ? { fields } : {}), ...(policies.length ? { policies } : {}), ...inheritSocketMiddlewares(entry, bases), commands, events, ...(diArgs.length ? { diArgs } : {}), ...(contract ? { contract } : {}) };
 }
