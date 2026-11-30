@@ -18,6 +18,7 @@ Any source returns them under the root key `$branches`, beside its normal keys:
 
 - JSON and JS config files: any file the source reads, env suffix included (`tenants.production.json`). `$branches` of several files merge like any other key.
 - A custom source: return `{ $branches: { ... } }` from `Load()`.
+- The database source: rows whose `Scope` is the branch name ([rows of a branch](../configuration-db-source/01-database-source.md#rows-of-a-branch)).
 
 A branch name is `<kind>:<id>`, lower case: `^[a-z][a-z0-9_-]{0,31}:[a-z0-9_-]{1,64}$`. Any other name, and a `$branches` that is not an object, fails the load with `InvalidConfiguration` naming it. `get('$branches')` answers nothing: branches are never part of the shared tree.
 

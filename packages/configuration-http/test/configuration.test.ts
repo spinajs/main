@@ -11,6 +11,7 @@ import type { ScriptedVote } from '@spinajs/authz-testing';
 import { DbConfig, resetSystemPrincipal } from '@spinajs/configuration-db-source';
 import { expect } from 'chai';
 import 'mocha';
+import sinon from 'sinon';
 
 import { req, seed, testConfig } from './common.js';
 import { startApp, stopApp } from './support/app.js';
@@ -20,6 +21,8 @@ import '../src/bootstrap.js';
 import configurationHttpConfig from '../src/config/configuration-http.js';
 
 const JSON_HEADERS = { Accept: 'application/json' };
+
+const field = (value: unknown, key: string): unknown => (value !== null && typeof value === 'object' ? Reflect.get(value, key) : undefined);
 
 const permitted = { permitWhen: { op: 'true' } } as const;
 
@@ -431,6 +434,35 @@ describe('configuration-http api', function () {
       const one = await req('masked').get('configuration/app.name').set(JSON_HEADERS);
       expect(one).to.have.status(200);
       expect(one.body).to.deep.equal({ Slug: 'app.name', Group: 'app', Type: 'string', Label: 'App name' });
+    });
+  });
+
+  describe('rows of a branch', () => {
+    beforeEach(async () => {
+      await authz().runAs(SYSTEM, 'test', async () => {
+        await DbConfig.insert({ Slug: 'app.name', Value: 'eu', Group: 'app', Type: 'string', Watch: false, Exposed: true, Scope: 'region:eu' });
+      });
+    });
+
+    afterEach(() => sinon.restore());
+
+    it('reads, lists and changes the shared row when a branch row has the same slug', async () => {
+      const one = await req().get('configuration/app.name').set(JSON_HEADERS);
+      expect(field(one.body, 'Value')).to.equal('spinajs');
+      expect(field(one.body, 'Scope')).to.equal('shared');
+      const all: unknown = (await req().get('configuration?group=app').set(JSON_HEADERS)).body;
+      expect((Array.isArray(all) ? all : []).map((e: unknown) => field(e, 'Scope'))).to.not.include('region:eu');
+      expect(await req().patch('configuration/app.name').set(JSON_HEADERS).send({ Value: 'changed', Scope: 'region:eu' })).to.have.status(200);
+      const stored = await authz().runAs(SYSTEM, 'test', async () => (await DbConfig.where('Slug', 'app.name')).map((e) => `${e.Scope} ${JSON.stringify(e.Value)}`).sort());
+      expect(stored).to.deep.equal(['region:eu "eu"', 'shared "changed"']);
+    });
+
+    it('answers 403 on every route while the request reads a configuration branch', async () => {
+      sinon.stub(testHost.config(), 'activeBranches').returns(['region:eu']);
+
+      expect(await req().get('configuration').set(JSON_HEADERS)).to.have.status(403);
+      expect(await req().get('configuration/app.name').set(JSON_HEADERS)).to.have.status(403);
+      expect(await req().patch('configuration/app.name').set(JSON_HEADERS).send({ Value: 'x' })).to.have.status(403);
     });
   });
 });

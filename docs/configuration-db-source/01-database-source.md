@@ -87,12 +87,21 @@ Created by the migration `configuration_db_source_2022_02_08_01_13_00` on the `d
 | `Environment` | `string(32)` | Not read by any shipped code. Free for your own source, see [Custom configuration source](07-custom-configuration-source.md). |
 | `Meta` | `text` (JSON) | `exposeOptions.meta`: `min`, `max`, `minDate`, `maxDate`, `oneOf`, `manyOf`, `file`. |
 | `Type` | `enum`, not null | One of the 15 entry types, see [Entry types](04-entry-types-and-converter.md). |
+| `Scope` | `string(100)`, not null, default `shared` | `shared`, or the configuration branch of the row. Added by `configuration_db_source_2026_11_26_00_00_00`, which also replaces the unique index on `Slug` by `configuration_unique_slug_scope` on `(Slug, Scope)`. See [Rows of a branch](#rows-of-a-branch). |
 
 The migration's `down()` drops the `configuration` table.
 
 ### `DbConfig` model
 
 `DbConfig<T = unknown>` maps the table with `@Connection('default')` and `@Model('configuration')`. `Value` and `Default` carry `@DbConfigValue('Type')`, `Meta` carries `@Json()`. Use it to read or write rows from code; [`@spinajs/configuration-http`](../configuration-http/README.md) uses it for its endpoints.
+
+## Rows of a branch
+
+The `Scope` column (migration `configuration_db_source_2026_11_26_00_00_00`) is `shared` for the shared configuration, or a [configuration branch](../configuration/11-configuration-branches.md) name such as `region:eu`. A slug is unique per scope. The source gives the rows of a branch under `$branches`, so they are checked and served like branch values of any source. A row whose `Scope` is neither `shared` nor a lower-case branch name is ignored with a warning.
+
+The exposed-option sync reads shared rows only. The watch poll applies a watched row of a branch with `setBranch`; other branch rows change with a reload.
+
+Upgrading: run the migration with the deploy; with `db.MigrationCheck` `fail` the application does not start before it ran. Write branch rows only once every replica runs this release. Before a rollback, run `down`: it deletes the branch rows.
 
 ## Services and extension points
 

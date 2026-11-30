@@ -92,5 +92,37 @@ describe('configuration rows of a branch', function () {
     expect(named).to.include.members(['REGION:EU', 'Shared', 'region', 'region:']);
   });
 
+  it('the watch poll keeps the shared value when a branch row has the same slug', async () => {
+    await db.seed([{ path: 'branch.title', value: 'shared' }]);
+    // A scope that sorts after 'shared': sqlite answers the rows in (Slug, Scope) index order, the shared one last otherwise.
+    await asSystem(() => DbConfig.insert(row('branch.title', 'eu', 'zone:eu')));
+
+    await db.poll();
+
+    expect(db.value('branch.title')).to.equal('shared');
+  });
+
+  it('the watch poll applies a watched branch row with setBranch', async () => {
+    await db.seed([{ path: 'branch.motto', value: 'shared' }]);
+    await asSystem(() => DbConfig.insert(row('branch.motto', 'eu motto', 'region:eu')));
+    const setBranch = sinon.stub(testHost.config(), 'setBranch').returns(true);
+
+    await db.poll();
+
+    expect(setBranch.calledOnceWith('region:eu', 'branch.motto', 'eu motto')).to.equal(true);
+    expect(db.value('branch.motto')).to.equal('shared');
+  });
+
+  it('logs once, and applies nothing, when the configuration keeps no branches', async () => {
+    await db.seed([{ path: 'branch.flag', value: 'shared' }]);
+    await asSystem(() => DbConfig.insert(row('branch.flag', 'eu', 'region:eu')));
+    const error = sinon.stub(InternalLogger, 'error');
+
+    await db.poll();
+    await db.poll();
+
+    expect(error.getCalls().filter((c) => (c.args[0] as { slug?: string }).slug === 'branch.flag')).to.have.lengthOf(1);
+  });
+
   scopeMigrationCases(async () => DI.get(Orm)!.Connections.get('sqlite')!);
 });
