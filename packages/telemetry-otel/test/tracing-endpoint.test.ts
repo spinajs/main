@@ -1,5 +1,5 @@
 import 'mocha';
-import { createServer } from 'node:http';
+import { createServer, STATUS_CODES } from 'node:http';
 import type { IncomingMessage, Server } from 'node:http';
 import { inspect } from 'node:util';
 import { expect } from 'chai';
@@ -20,17 +20,20 @@ interface Collector {
   requests: Array<Pick<IncomingMessage, 'method' | 'url' | 'headers'>>;
 }
 
-async function collector(status: number): Promise<Collector> {
+/** `statusMessage` gets the collector's own port, so a status text can quote the endpoint it was sent to. */
+async function collector(status: number, statusMessage?: (port: number) => string): Promise<Collector> {
   const requests: Collector['requests'] = [];
+  let port = 0;
   const server = createServer((req, res) => {
     requests.push({ method: req.method, url: req.url, headers: req.headers });
     req.resume();
-    req.on('end', () => res.writeHead(status, { 'content-type': 'application/json' }).end('{}'));
+    req.on('end', () => res.writeHead(status, statusMessage?.(port) ?? STATUS_CODES[status], { 'content-type': 'application/json' }).end('{}'));
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const address = server.address();
   if (address === null || typeof address === 'string') throw new Error('the collector is not listening on a TCP port');
-  return { server, port: address.port, requests };
+  port = address.port;
+  return { server, port, requests };
 }
 
 async function closedPort(): Promise<number> {
@@ -138,6 +141,31 @@ describe('OtelTracing endpoint in logs', () => {
       expectNoCredential(text());
     } finally {
       await tracing.dispose();
+    }
+  });
+
+  it('logs why the spans buffered at shutdown were not exported as loggableReason does: userinfo it quotes is masked', async () => {
+    const cases: Array<[(port: number) => string, (port: number) => string]> = [
+      [(port) => `refused ${plantedEndpoint(port)} via http://proxy-user:proxy-secret@127.0.0.1:9/`, (port) => `refused http://127.0.0.1:${port}/v1/traces via http://***@127.0.0.1:9/`],
+      [() => 'refused by the collector at 127.0.0.1:9/v1/traces', () => 'refused by the collector at 127.0.0.1:9/v1/traces'],
+    ];
+    for (const [quoted, kept] of cases) {
+      const target = await collector(400, quoted);
+      const { tracing, calls, text } = startTracing(plantedEndpoint(target.port));
+      try {
+        await tracing.withSpan('unit.last', {}, async () => 'ok');
+        await tracing.dispose();
+        const atShutdown = calls.filter(([level, , template]) => level === 'warn' && String(template).includes('still buffered at shutdown'));
+        expect(atShutdown).to.have.length(1);
+        expect(atShutdown[0][1]).to.have.all.keys('reason');
+        expect(atShutdown[0][1]).to.have.property('reason').that.is.a('string').and.contains(kept(target.port));
+        expect(atShutdown[0][2]).to.eq('otel export: the spans still buffered at shutdown were not exported (${reason})');
+        expectNoCredential(text());
+        expect(text()).to.not.contain('proxy-secret');
+      } finally {
+        await tracing.dispose();
+        await stop(target);
+      }
     }
   });
 
