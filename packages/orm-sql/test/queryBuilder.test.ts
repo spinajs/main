@@ -1504,6 +1504,12 @@ describe('Select query builder', () => {
     expect(result.expression).to.equal('WITH RECURSIVE recursive_cte AS ( SELECT * FROM `roles` WHERE `id` = ? UNION ALL SELECT `$recursive$`.* FROM `roles` as `$recursive$` INNER JOIN `recursive_cte` as `$recursive_cte$` ON `$recursive$`.`parent_id` = `$recursive_cte$`.`id` ) SELECT * FROM recursive_cte');
   });
 
+  it('withRecursion with an explicit * writes no column list', () => {
+    const result = sqb().withRecursive('parent_id', 'id').from('roles').select('*').where('id', 2).toDB();
+
+    expect(result.expression).to.equal('WITH RECURSIVE recursive_cte AS ( SELECT * FROM `roles` WHERE `id` = ? UNION ALL SELECT `$recursive$`.* FROM `roles` as `$recursive$` INNER JOIN `recursive_cte` as `$recursive_cte$` ON `$recursive$`.`parent_id` = `$recursive_cte$`.`id` ) SELECT * FROM recursive_cte');
+  });
+
   it('withRecursion emits no caller-written SQL', () => {
     const [, rawSql] = trackRawSql(() => sqb().withRecursive('parent_id', 'id').from('roles').columns(['id', 'parent_id', 'slug']).toDB());
 

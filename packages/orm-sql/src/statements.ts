@@ -178,11 +178,9 @@ export class SqlWithRecursiveStatement extends WithRecursiveStatement {
       recursiveMember.select('*');
     }
     const additionalQuery = recursiveMember.toDB();
-    const cte_columns = this._query
-      .getColumns()
-      .map((c) => (c as ColumnStatement))
-      .map((c) => typeof c.Column === 'string' ? this.Quoter.quote(c.Column) : c.Column.Query)
-      .join(',');
+    const selected = this._query.getColumns().map((c) => c as ColumnStatement);
+    // `*` names no column: the CTE then takes the anchor's columns, as with no column selected
+    const cte_columns = selected.some((c) => c.Column === '*') ? '' : selected.map((c) => (typeof c.Column === 'string' ? this.Quoter.quote(c.Column) : c.Column.Query)).join(',');
 
     return {
       Bindings: initialQuery.bindings!.concat(additionalQuery.bindings!),

@@ -105,7 +105,7 @@ Which dialect binds which class: [Adding a new SQL dialect](07-adding-a-sql-dial
 | `SqlLimitQueryCompiler` | ` LIMIT ?`, ` OFFSET ?` | An offset without a limit emits `LIMIT 18446744073709551615` (`2^64 - 1`), because MySQL has no bare `OFFSET`. Throws `InvalidOperation('builder cannot be null or undefined')`. |
 | `SqlOrderByQueryCompiler` | ` ORDER BY `alias`.`a` ASC, `b` DESC` | Every sort from `getSorts()`; empty when there are none. |
 | `SqlGroupByCompiler` | ` GROUP BY <expr>,<expr>` | Empty when there are no group statements. |
-| `SqlWithRecursiveCompiler` | `WITH RECURSIVE recursive_cte(<cols>) AS ( <anchor> UNION ALL <recursive> ) SELECT * FROM recursive_cte` | The members come from `SqlWithRecursiveStatement`; see [Statements](03-statements.md). With no selected column there is no `(<cols>)` list. |
+| `SqlWithRecursiveCompiler` | `WITH RECURSIVE recursive_cte(<cols>) AS ( <anchor> UNION ALL <recursive> ) SELECT * FROM recursive_cte` | The members come from `SqlWithRecursiveStatement`; see [Statements](03-statements.md). With no selected column, or only `*`, there is no `(<cols>)` list. |
 | `SqlTableAliasCompiler` | `` `db`.`table` as `alias` `` | Database prefix only when `builder.Database` is set; alias only when `builder.TableAlias` is set. |
 
 ### Insert rules
