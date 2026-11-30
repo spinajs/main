@@ -32,6 +32,10 @@ class ProbeClient extends AmqpQueueClient {
   public get live(): boolean {
     return this.Connected;
   }
+
+  public state(): { connected: boolean; connecting: boolean; timer: boolean } {
+    return { connected: this.Connected, connecting: this.Connecting, timer: this.ReconnectTimer !== undefined };
+  }
 }
 
 class QuietConf extends FrameworkConfiguration {
@@ -279,6 +283,37 @@ describe('amqp transport - a second resolve() returns the first outcome', functi
     await client.dispose();
 
     expect({ calls: broker.calls(), closes: broker.models.map((model) => model.closes) }).to.deep.equal({ calls: 2, closes: [0, 1] });
+  });
+
+  it('a resolve() in the turn between a failed reconnect and its rescheduling returns the first outcome and opens nothing', async () => {
+    const client = new ProbeClient(options());
+    let gap: Promise<Outcome> | undefined;
+    // walks the microtask queue from inside the failing reconnect until no guard term but the first connect holds
+    const probe = (turn: number): void => {
+      const now = client.state();
+      if (!now.connected && !now.connecting && !now.timer) {
+        gap = settledWithin(client.resolve(), 2000);
+        return;
+      }
+      if (turn < 200) queueMicrotask(() => probe(turn + 1));
+    };
+    const broker = fakeBroker(client, (call) => {
+      if (call !== 2) return 'open';
+      queueMicrotask(() => probe(0));
+      return 'refuse';
+    });
+    expect((await settledWithin(client.resolve(), 2000)).state).to.equal('resolved');
+
+    // the broker drops the connection; the first reconnect is refused and rescheduled, the next one connects
+    broker.models[0].handlers.get('close')?.();
+    await until(() => broker.calls() >= 3 && client.live);
+    await pause(300);
+    const outcome = gap === undefined ? 'the gap was never reached' : (await gap).state;
+    await client.dispose();
+
+    // the lost first connection aside, every connection opened is closed: none is orphaned
+    expect({ outcome, calls: broker.calls(), closes: broker.models.slice(1).map((model) => model.closes) }).to.deep.equal({ outcome: 'resolved', calls: 3, closes: [1] });
+    expect(unhandled).to.have.length(0);
   });
 
   const failures: Array<[what: string, first: 'refuse' | 'channels fail']> = [
