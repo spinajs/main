@@ -3,7 +3,7 @@
 /* eslint-disable @typescript-eslint/no-empty-interface */
 /* eslint-disable prettier/prettier */
 import { InvalidOperation, InvalidArgument, MethodNotImplemented, NotSupported } from '@spinajs/exceptions';
-import { ORM_DB_VALUE_CONVERTERS, SessionSettingsQueryBuilder, SessionSettingsQueryCompiler, LimitBuilder, DropTableQueryBuilder, AlterColumnQueryBuilder, TableCloneQueryCompiler, ColumnStatement, OnDuplicateQueryBuilder, IJoinCompiler, DeleteQueryBuilder, IColumnsBuilder, IColumnsCompiler, ICompilerOutput, ILimitBuilder, LimitQueryCompiler, IGroupByCompiler, InsertQueryBuilder, IOrderByBuilder, IWhereBuilder, IWhereCompiler, OrderByBuilder, QueryBuilder, SelectQueryBuilder, UpdateQueryBuilder, SelectQueryCompiler, TableQueryCompiler, TableQueryBuilder, ColumnQueryBuilder, ColumnQueryCompiler, RawQuery, IQueryBuilder, OrderByQueryCompiler, OnDuplicateQueryCompiler, IJoinBuilder, IndexQueryCompiler, IndexQueryBuilder, IRecursiveCompiler, IWithRecursiveBuilder, ForeignKeyBuilder, ForeignKeyQueryCompiler, IGroupByBuilder, AlterTableQueryBuilder, CloneTableQueryBuilder, AlterTableQueryCompiler, ColumnAlterationType, AlterColumnQueryCompiler, TableAliasCompiler, DropTableCompiler, ValueConverter, DropEventQueryBuilder, EventQueryBuilder, EventQueryCompiler, DropEventQueryCompiler, LiteralQuoter, WhereStatement, IHavingCompiler, LazyQueryStatement, IQueryStatement, IQueryStatementResult, WhereBoolean, RawSchemaQueryCompiler, RawSchemaQueryBuilder, DropViewQueryBuilder, DropViewCompiler, IdentifierQuoter, CreateDatabaseCompiler, CreateDatabaseQueryBuilder, DropDatabaseCompiler, DropDatabaseQueryBuilder, SqlExpressions } from '@spinajs/orm';
+import { ORM_DB_VALUE_CONVERTERS, extractModelDescriptor, pkColumns, pkGeneration, SessionSettingsQueryBuilder, SessionSettingsQueryCompiler, LimitBuilder, DropTableQueryBuilder, AlterColumnQueryBuilder, TableCloneQueryCompiler, ColumnStatement, OnDuplicateQueryBuilder, IJoinCompiler, DeleteQueryBuilder, IColumnsBuilder, IColumnsCompiler, ICompilerOutput, ILimitBuilder, LimitQueryCompiler, IGroupByCompiler, InsertQueryBuilder, IOrderByBuilder, IWhereBuilder, IWhereCompiler, OrderByBuilder, QueryBuilder, SelectQueryBuilder, UpdateQueryBuilder, SelectQueryCompiler, TableQueryCompiler, TableQueryBuilder, ColumnQueryBuilder, ColumnQueryCompiler, RawQuery, IQueryBuilder, OrderByQueryCompiler, OnDuplicateQueryCompiler, IJoinBuilder, IndexQueryCompiler, IndexQueryBuilder, IRecursiveCompiler, IWithRecursiveBuilder, ForeignKeyBuilder, ForeignKeyQueryCompiler, IGroupByBuilder, AlterTableQueryBuilder, CloneTableQueryBuilder, AlterTableQueryCompiler, ColumnAlterationType, AlterColumnQueryCompiler, TableAliasCompiler, DropTableCompiler, ValueConverter, DropEventQueryBuilder, EventQueryBuilder, EventQueryCompiler, DropEventQueryCompiler, LiteralQuoter, WhereStatement, IHavingCompiler, LazyQueryStatement, IQueryStatement, IQueryStatementResult, WhereBoolean, RawSchemaQueryCompiler, RawSchemaQueryBuilder, DropViewQueryBuilder, DropViewCompiler, IdentifierQuoter, CreateDatabaseCompiler, CreateDatabaseQueryBuilder, DropDatabaseCompiler, DropDatabaseQueryBuilder, SqlExpressions } from '@spinajs/orm';
 import { use } from 'typescript-mix';
 import { NewInstance, Inject, Container, IContainer, Autoinject } from '@spinajs/di';
 import _ from 'lodash';
@@ -557,11 +557,13 @@ export class SqlOnDuplicateQueryCompiler implements OnDuplicateQueryCompiler {
   }
 
   public compile() {
+    const reportKey = this.reportKey();
+
     if (this._builder.getColumnsToUpdate().length === 0) {
-      return { bindings: [], expression: this.doNothing() };
+      return { bindings: [], expression: reportKey === undefined ? this.doNothing() : `ON DUPLICATE KEY UPDATE ${reportKey}` };
     }
 
-    const columns = this._builder
+    const assignments = this._builder
       .getColumnsToUpdate()
       .map((c: string | RawQuery): string => {
         if (_.isString(c)) {
@@ -573,8 +575,7 @@ export class SqlOnDuplicateQueryCompiler implements OnDuplicateQueryCompiler {
         } else {
           return c.Query;
         }
-      })
-      .join(',');
+      });
 
     // Only RawQuery update columns contribute bindings - VALUES(col) needs
     // none. flatMap keeps raw bindings flat; returning the array itself
@@ -585,8 +586,29 @@ export class SqlOnDuplicateQueryCompiler implements OnDuplicateQueryCompiler {
 
     return {
       bindings,
-      expression: `ON DUPLICATE KEY UPDATE ${columns}`,
+      expression: `ON DUPLICATE KEY UPDATE ${(reportKey === undefined ? assignments : [reportKey, ...assignments]).join(',')}`,
     };
+  }
+
+  /**
+   * MySQL reports the conflicting row's key only when the update changes a value. Setting the key through
+   * LAST_INSERT_ID() changes nothing in the row and makes the statement report it, so a model without its key gets it.
+   * Only a model's single AUTO_INCREMENT key: that is the key MySQL's insert id stands for.
+   */
+  protected reportKey(): string | undefined {
+    const model = this._builder.getParent().Model;
+    const descriptor = model === undefined ? undefined : extractModelDescriptor(model);
+    if (!descriptor) {
+      return undefined;
+    }
+
+    const keys = pkColumns(descriptor);
+    if (keys.length !== 1 || pkGeneration(descriptor, keys[0]) !== 'auto' || descriptor.Columns.find((c) => c.Name === keys[0])?.AutoIncrement !== true) {
+      return undefined;
+    }
+
+    const key = this.Quoter.quote(keys[0]);
+    return `${key} = LAST_INSERT_ID(${key})`;
   }
 
   /**
