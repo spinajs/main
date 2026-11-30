@@ -1,0 +1,336 @@
+import 'mocha';
+import * as chai from 'chai';
+import chaiAsPromised from 'chai-as-promised';
+import { Configuration, ConfigurationBranchProvider, InvalidConfiguration } from '@spinajs/configuration';
+import { createTestApp } from '@spinajs/testing';
+import type { TestApp } from '@spinajs/testing';
+import type { TenantRecord } from '../src/index.js';
+import { MemoryTenantRegistry, TenantRegistry, TenantSettings, TenantSettingsUnavailable, TenantUnavailable, admitTenant, checkTenantSettings, forEachTenant, loadTenantSettings, runAcrossTenants, runInTenant, tenantRegistry } from '../src/index.js';
+
+chai.use(chaiAsPromised);
+const expect = chai.expect;
+
+const SILENT = { targets: [{ name: 'Empty', type: 'BlackHoleTarget', layout: '${message}' }], rules: [{ name: '*', level: 'trace', target: 'Empty' }] };
+
+const MAIL_SCHEMA = { $id: 'test-tenancy-mail', $configurationModule: 'mail', type: 'object', properties: { from: { type: 'string', pattern: '@' }, enabled: { type: 'boolean' } } };
+
+const OVERRIDABLE = ['mail.from', 'mail.enabled', 'limits.exports', 'limits.hosts'];
+
+/** Stands for a registry over a database: its reads go through the cache of tenantRegistry(). */
+class CachedMemoryTenantRegistry extends MemoryTenantRegistry {
+  public override get cacheable(): boolean {
+    return true;
+  }
+}
+
+function branchApp(tenancy: Record<string, unknown> = {}, extra: Record<string, unknown> = {}): Promise<TestApp> {
+  return createTestApp({
+    bootstrap: false,
+    schemas: [MAIL_SCHEMA],
+    register: (container) => container.register(CachedMemoryTenantRegistry).as(TenantRegistry),
+    config: {
+      logger: SILENT,
+      tenancy: { registry: 'MemoryTenantRegistry', config: { overridable: OVERRIDABLE }, ...tenancy },
+      mail: { from: 'noreply@app.test', retries: 3 },
+      limits: { exports: 10, uploads: 5, hosts: ['a.test', 'b.test', 'c.test'] },
+      intl: { defaultLocale: 'en' },
+      ...extra,
+    },
+  });
+}
+
+async function memory(): Promise<MemoryTenantRegistry> {
+  const inner = (await tenantRegistry()).inner;
+  if (!(inner instanceof MemoryTenantRegistry)) throw new Error('expected the memory registry');
+  return inner;
+}
+
+// This suite loads no Log implementation; queue.test.ts stubs Log the same way.
+function watchWarnings(app: TestApp | undefined): Array<{ data: Record<string, unknown>; message: string }> {
+  const warnings: Array<{ data: Record<string, unknown>; message: string }> = [];
+  const warn = (data: Record<string, unknown>, message: string) => void warnings.push({ data, message });
+  Object.defineProperty(app?.container.get(ConfigurationBranchProvider), 'Log', { value: { warn } });
+  return warnings;
+}
+
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+describe('tenant configuration overrides', () => {
+  let app: TestApp | undefined;
+  let config: Configuration;
+
+  afterEach(async () => {
+    await app?.dispose();
+    app = undefined;
+  });
+
+  describe('with overridable paths', () => {
+    let warnings: Array<{ data: Record<string, unknown>; message: string }>;
+
+    beforeEach(async () => {
+      app = await branchApp();
+      config = app.config;
+      warnings = watchWarnings(app);
+      const registry = await memory();
+      registry.add({ id: 'acme', settings: { mail: { from: 'billing@acme.test' }, limits: { exports: 50 }, plan: 'pro' } });
+      registry.add({ id: 'globex', settings: { 'mail.from': 'ops@globex.test' } });
+      registry.add({ id: 'plain' });
+      for (const id of ['acme', 'globex', 'plain']) await admitTenant(id);
+    });
+
+    it("answers an admitted tenant's value for an overridable path and the shared value elsewhere", async () => {
+      expect(await runInTenant('acme', async () => config.get('mail.from'))).to.equal('billing@acme.test');
+      expect(await runInTenant('acme', async () => config.get(['mail', 'from']))).to.equal('billing@acme.test');
+      expect(await runInTenant('acme', async () => config.get('mail.retries'))).to.equal(3);
+      expect(await runInTenant('globex', async () => config.get('mail.from'))).to.equal('ops@globex.test');
+      expect(await runInTenant('plain', async () => config.get('mail.from'))).to.equal('noreply@app.test');
+    });
+
+    it('answers the shared value with no scope and across all tenants', async () => {
+      expect(config.get('mail.from')).to.equal('noreply@app.test');
+      expect(await runAcrossTenants('report', async () => config.get('mail.from'))).to.equal('noreply@app.test');
+    });
+
+    it('never answers one tenant with another tenant’s value, nor code outside a tenant with the last tenant’s', async () => {
+      const readTwice = (tenant: string) =>
+        runInTenant(tenant, async () => {
+          const first = config.get('mail.from');
+          await wait(5);
+          return [first, config.get<Record<string, unknown>>('mail').from];
+        });
+
+      const [plain, acme, globex] = await Promise.all([readTwice('plain'), readTwice('acme'), readTwice('globex')]);
+
+      expect(acme).to.deep.equal(['billing@acme.test', 'billing@acme.test']);
+      expect(globex).to.deep.equal(['ops@globex.test', 'ops@globex.test']);
+      expect(plain).to.deep.equal(['noreply@app.test', 'noreply@app.test']);
+      expect(config.get('mail.from')).to.equal('noreply@app.test');
+    });
+
+    it("lays the tenant's value into the object a read of a parent path returns", async () => {
+      expect(await runInTenant('acme', async () => config.get('limits'))).to.deep.equal({ exports: 50, uploads: 5, hosts: ['a.test', 'b.test', 'c.test'] });
+      expect(config.get('limits')).to.deep.equal({ exports: 10, uploads: 5, hosts: ['a.test', 'b.test', 'c.test'] });
+    });
+
+    it('takes from a parent object in the settings only the listed child, and replaces a listed array whole', async () => {
+      (await memory()).add({ id: 'wide', settings: { mail: { from: 'x@wide.test', retries: 99 }, 'limits.uploads': 99, limits: { hosts: ['x.test'] } } });
+      await admitTenant('wide');
+
+      expect(await runInTenant('wide', async () => config.get('mail.retries'))).to.equal(3);
+      expect(await runInTenant('wide', async () => config.get('mail'))).to.deep.equal({ from: 'x@wide.test', retries: 3 });
+      expect(await runInTenant('wide', async () => config.get('limits.uploads'))).to.equal(5);
+      expect(await runInTenant('wide', async () => config.get('limits.hosts'))).to.deep.equal(['x.test']);
+      expect(await runInTenant('wide', async () => config.get('limits.hosts.1'))).to.equal(undefined);
+    });
+
+    it('never serves a stored value outside tenancy.config.overridable, throws nothing for it and warns once', async () => {
+      // Stored past checkTenantSettings, as a row written by SQL or before a path left the list.
+      const stored = { mail: { retries: 0 }, 'intl.defaultLocale': 'de', authn: { cookie: { secret: 'chosen-by-the-tenant' } }, db: { Connections: [] }, plan: 'pro' };
+      const registry = await memory();
+      registry.add({ id: 'sneaky', settings: stored });
+      await admitTenant('sneaky');
+
+      const paths = ['mail.retries', 'intl.defaultLocale', 'authn.cookie.secret', 'db', 'plan', 'mail.from'];
+      const reads = () => runInTenant('sneaky', async () => paths.map((path) => config.get(path)));
+      // Other suites of the package may have registered defaults under db.
+      const shared = paths.map((path) => config.get(path));
+      expect(shared.slice(0, 3)).to.deep.equal([3, 'en', undefined]);
+      expect(await reads()).to.deep.equal(shared);
+      expect(await reads()).to.deep.equal(shared);
+      registry.set('sneaky', { settings: { ...stored } });
+      await loadTenantSettings('sneaky');
+      expect(await reads()).to.deep.equal(shared);
+
+      expect(warnings.map((w) => w.data)).to.deep.equal([{ tenant: 'sneaky', paths: 'mail.retries, intl.defaultLocale, authn, db' }]);
+    });
+
+    it('names at most 20 unserved paths in its warning and counts the rest', async () => {
+      (await memory()).add({ id: 'wide', settings: { mail: Object.fromEntries(Array.from({ length: 25 }, (_, i) => [`k${i}`, i])) } });
+      await admitTenant('wide');
+      await runInTenant('wide', async () => config.get('mail.from'));
+
+      expect(warnings.map((w) => w.data.paths)).to.deep.equal([`${Array.from({ length: 20 }, (_, i) => `mail.k${i}`).join(', ')} and 5 more`]);
+    });
+
+    it('throws for a tenant whose settings this process has not loaded, until loadTenantSettings', async () => {
+      (await memory()).add({ id: 'fresh', settings: { mail: { from: 'x@fresh.test' } } });
+
+      await expect(runInTenant('fresh', async () => config.get('mail.from'))).to.be.rejectedWith(TenantSettingsUnavailable);
+      expect(await runInTenant('fresh', async () => config.get('intl.defaultLocale'))).to.equal('en');
+
+      await loadTenantSettings('fresh');
+      expect(await runInTenant('fresh', async () => config.get('mail.from'))).to.equal('x@fresh.test');
+    });
+
+    // plan h's lifecycle steps run inside tenants that admission refuses
+    it('loadTenantSettings loads a tenant that is not active; only an unknown tenant is refused', async () => {
+      (await memory()).add({ id: 'frozen', state: 'suspended', settings: { mail: { from: 'x@frozen.test' } } });
+
+      await expect(admitTenant('frozen')).to.be.rejectedWith(TenantUnavailable);
+      await loadTenantSettings('frozen');
+      expect(await runInTenant('frozen', async () => config.get('mail.from'))).to.equal('x@frozen.test');
+      await expect(loadTenantSettings('nobody')).to.be.rejectedWith(TenantUnavailable);
+    });
+
+    it('forEachTenant loads the settings of every tenant it visits', async () => {
+      (await memory()).add({ id: 'fresh', settings: { mail: { from: 'x@fresh.test' } } });
+      const seen = new Map<string, unknown>();
+
+      const report = await forEachTenant(async (tenant) => {
+        seen.set(tenant.id, config.get('mail.from'));
+      });
+
+      expect(report.failed).to.deep.equal([]);
+      expect(seen.get('fresh')).to.equal('x@fresh.test');
+      expect(seen.get('plain')).to.equal('noreply@app.test');
+    });
+  });
+
+  describe('on configuration branches', () => {
+    it('throws TenantSettingsUnavailable for an overridable root of a tenant not loaded, and reads other roots', async () => {
+      app = await branchApp();
+      config = app.config;
+      (await memory()).add({ id: 'cold', settings: { mail: { from: 'cold@cold.test' } } });
+
+      await expect(runInTenant('cold', async () => config.get('mail.from'))).to.be.rejectedWith(TenantSettingsUnavailable);
+      expect(await runInTenant('cold', async () => config.get('intl.defaultLocale'))).to.equal('en');
+    });
+
+    it("serves a stored 'false' at a boolean path as false: the configuration checks the settings", async () => {
+      app = await branchApp();
+      config = app.config;
+      (await memory()).add({ id: 'acme', settings: { mail: { enabled: 'false' } } });
+      await admitTenant('acme');
+
+      expect(await runInTenant('acme', async () => config.get('mail.enabled'))).to.equal(false);
+    });
+
+    it("lays the tenant's settings over a tenant:<id> branch from the sources, which fills what the settings do not set", async () => {
+      app = await branchApp({}, { $branches: { 'tenant:acme': { mail: { from: 'file@acme.test' }, limits: { exports: 70 } } } });
+      config = app.config;
+      (await memory()).add({ id: 'acme', settings: { mail: { from: 'runtime@acme.test' } } });
+      await admitTenant('acme');
+
+      expect(await runInTenant('acme', async () => config.get('mail.from'))).to.equal('runtime@acme.test');
+      expect(await runInTenant('acme', async () => config.get('limits.exports'))).to.equal(70);
+      expect(config.get('limits.exports')).to.equal(10);
+    });
+
+    it('names the tenant branch through activeBranches, and none across all tenants', async () => {
+      app = await branchApp();
+      config = app.config;
+      (await memory()).add({ id: 'acme' });
+      await admitTenant('acme');
+
+      expect(await runInTenant('acme', async () => config.activeBranches())).to.deep.equal(['tenant:acme']);
+      expect(await runAcrossTenants('report', async () => config.activeBranches())).to.deep.equal([]);
+    });
+
+    it('checkTenantSettings refuses a value the schema refuses and a reserved key, and lets free-form keys pass', async () => {
+      app = await branchApp();
+
+      await expect(checkTenantSettings({ mail: { from: 'not an address' } })).to.be.rejectedWith(InvalidConfiguration, 'mail.from');
+      await expect(checkTenantSettings(JSON.parse('{"limits": {"hosts": [{"__proto__": {"x": 1}}]}}') as Record<string, unknown>)).to.be.rejectedWith(InvalidConfiguration, '__proto__');
+      await checkTenantSettings({ plan: 'pro', budgets: { tokens: 5 } });
+    });
+  });
+
+  it('reads a changed tenant again once its settings are older than tenancy.registryCacheMs', async () => {
+    app = await branchApp({ registryCacheMs: 20 });
+    config = app.config;
+    const registry = await memory();
+    registry.add({ id: 'acme', settings: { mail: { from: 'old@acme.test' } } });
+    await admitTenant('acme');
+    registry.set('acme', { settings: { mail: { from: 'new@acme.test' } } });
+
+    await wait(40);
+    expect(await runInTenant('acme', async () => config.get('mail.from'))).to.equal('old@acme.test');
+    await wait(10);
+    expect(await runInTenant('acme', async () => config.get('mail.from'))).to.equal('new@acme.test');
+  });
+
+  it('reads a failing registry again one tenancy.registryCacheMs after a failed refresh, once per interval also for reads a microtask apart, with one warning per failure', async () => {
+    class FailingRegistry extends MemoryTenantRegistry {
+      public down = false;
+      public calls = 0;
+      public override get(id: string): Promise<TenantRecord | undefined> {
+        this.calls += 1;
+        return this.down ? Promise.reject(new Error('registry down')) : super.get(id);
+      }
+    }
+    const registry = new FailingRegistry();
+    registry.add({ id: 'acme', settings: { plan: 'pro' } });
+    let now = 0;
+    const failures: string[] = [];
+    const settings = new TenantSettings(registry, () => 100, (tenant) => void failures.push(tenant), () => now);
+    await settings.load('acme');
+    registry.down = true;
+    const readFor = async (n: number, tick: () => Promise<unknown> = () => new Promise(setImmediate)) => {
+      for (let i = 0; i < n; i++) {
+        expect(settings.settingsOf('acme')).to.deep.equal({ plan: 'pro' });
+        await tick();
+      }
+    };
+
+    now = 100;
+    await readFor(50);
+    now = 199;
+    await readFor(50);
+    expect([registry.calls, failures.length]).to.deep.equal([2, 1]);
+    now = 200;
+    await readFor(50);
+    expect([registry.calls, failures.length]).to.deep.equal([3, 2]);
+    now = 300;
+    await readFor(50, () => Promise.resolve());
+    await new Promise(setImmediate);
+    expect([registry.calls, failures.length]).to.deep.equal([4, 3]);
+  });
+
+  it('picks up a tenant changed by another process once the registry cache of tenancy.registryCacheMs lets it through', async () => {
+    app = await branchApp({ registry: 'CachedMemoryTenantRegistry', registryCacheMs: 30 });
+    config = app.config;
+    const registry = (await tenantRegistry()).inner;
+    if (!(registry instanceof CachedMemoryTenantRegistry)) throw new Error('expected the cached memory registry');
+    registry.add({ id: 'acme', settings: { mail: { from: 'old@acme.test' } } });
+    await admitTenant('acme');
+    registry.set('acme', { settings: { mail: { from: 'new@acme.test' } } });
+
+    // Admissions within the bound answer from the registry cache.
+    await admitTenant('acme');
+    expect(await runInTenant('acme', async () => config.get('mail.from'))).to.equal('old@acme.test');
+    await wait(70);
+    await admitTenant('acme');
+    expect(await runInTenant('acme', async () => config.get('mail.from'))).to.equal('new@acme.test');
+  });
+
+  it('answers every path from the shared configuration without overridable paths', async () => {
+    app = await branchApp({ config: { overridable: [] } });
+    config = app.config;
+    (await memory()).add({ id: 'acme', settings: { mail: { from: 'billing@acme.test' } } });
+    await admitTenant('acme');
+
+    expect(await runInTenant('acme', async () => config.get('mail.from'))).to.equal('noreply@app.test');
+    expect(config.isBranched('mail.from')).to.equal(false);
+  });
+
+  it('refuses at boot an overridable path under a closed root, naming the entry and the root', async () => {
+    await expect(branchApp({ config: { overridable: ['mail.from', 'db.Connections'] } })).to.be.rejectedWith('tenancy.config.overridable[1] db.Connections: a tenant cannot override db.*');
+    for (const path of ['authn.cookie.secret', 'https.key', 'logger.targets', 'telemetry.endpoint', 'otel.exporter', 'cache.connection']) {
+      await expect(branchApp({ config: { overridable: [path] } })).to.be.rejectedWith(`${path}: a tenant cannot override ${path.split('.')[0]}.*`);
+    }
+  });
+
+  it('refuses at boot a reserved segment and a malformed tenancy.config', async () => {
+    for (const path of ['mail.__proto__', 'constructor.name', 'mail.prototype.from']) {
+      const segment = path.split('.').find((s) => ['__proto__', 'constructor', 'prototype'].includes(s));
+      await expect(branchApp({ config: { overridable: [path] } })).to.be.rejectedWith(`tenancy.config.overridable[0] ${path}: '${segment}' is not a configuration key`);
+    }
+    await expect(branchApp({ config: { overridable: ['mail..from'] } })).to.be.rejectedWith('overridable');
+    await expect(branchApp({ config: { overridable: 'mail.from' } })).to.be.rejectedWith('overridable');
+  });
+
+  it('refuses at boot a misspelt tenancy.config key, naming it, and boots with the right one', async () => {
+    await expect(branchApp({ config: { overrideable: ['mail.from'] } })).to.be.rejectedWith('tenancy.config.overrideable');
+    app = await branchApp({ config: { overridable: ['mail.from'] } });
+  });
+});

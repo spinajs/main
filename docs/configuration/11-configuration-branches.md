@@ -44,6 +44,8 @@ export class RegionBranchResolver extends ConfigurationBranchResolver {
 }
 ```
 
+`@spinajs/tenancy` registers one for tenants: [configuration overrides per tenant](../tenancy/08-configuration-overrides.md).
+
 Several resolvers can be registered; `Configuration.activeBranches()` lists their branches, the weakest first. A read:
 
 1. of a root no branch sets is answered from the shared tree, and no resolver is called;

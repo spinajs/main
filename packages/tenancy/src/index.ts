@@ -8,4 +8,5 @@ export * from './cache.js';
 export * from './access.js';
 export * from './services.js';
 export * from './settings.js';
+export * from './config-branch.js';
 export * from './each.js';
