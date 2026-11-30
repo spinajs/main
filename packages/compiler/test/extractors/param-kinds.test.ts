@@ -61,6 +61,14 @@ describe('route argument kinds of @spinajs/http: the edges of each rule', () => 
     expect(param(cases, 'put', 'list').runtimeType.text).to.equal('Filter[]');
   });
 
+  it('takes the instance type of a constructor whose call returns something else (Date() is a string)', () => {
+    expect(param(cases, 'put', 'since').runtimeType.text).to.equal('Date');
+  });
+
+  it('keeps a request stream required by its declared type', () => {
+    expect(param(kinds, 'put', 'body').required).to.equal(true);
+  });
+
   it('takes @Type only from @spinajs/http: an application decorator of that name changes nothing', () => {
     expect(param(lookalike, 'put', 'local').runtimeType.text).to.equal('string');
   });
