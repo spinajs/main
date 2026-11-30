@@ -79,16 +79,32 @@ function unfilteredReasonOn(node: ts.HasDecorators | undefined, ctx: ExtractorCo
   return node && unfilteredReasonOf(declaredDecorator(node, AUTHZ_HTTP, ['UnfilteredInput'], ctx)?.decorator.args[0], ctx);
 }
 
-/** `@UnfilteredInput(reason)` of the route, else of the nearest class of the chain that has one (authz-http access/descriptor.ts). */
-export function unfilteredInputOf(method: ts.MethodDeclaration | undefined, cls: ts.ClassDeclaration | undefined, ctx: ExtractorContext): string | undefined {
-  const own = unfilteredReasonOn(method, ctx);
-  if (own !== undefined) return own;
+function classChainOf(cls: ts.ClassDeclaration | undefined, ctx: ExtractorContext): ts.ClassDeclaration[] {
+  const chain: ts.ClassDeclaration[] = [];
   const symbol = cls?.name && ctx.checker.getSymbolAtLocation(cls.name);
   let current: ts.Type | undefined = symbol ? ctx.checker.getDeclaredTypeOfSymbol(symbol) : undefined;
   for (let hops = 0; current && hops < 32; hops++) {
-    const reason = unfilteredReasonOn(current.getSymbol()?.declarations?.find(ts.isClassDeclaration), ctx);
-    if (reason !== undefined) return reason;
+    const decl = current.getSymbol()?.declarations?.find(ts.isClassDeclaration);
+    if (decl) chain.push(decl);
     current = baseClassOf(ctx.checker, current);
+  }
+  return chain;
+}
+
+const ownMethodOf = (cls: ts.ClassDeclaration, name: string): ts.MethodDeclaration | undefined =>
+  cls.members.find((m): m is ts.MethodDeclaration => ts.isMethodDeclaration(m) && ts.isIdentifier(m.name) && m.name.text === name);
+
+/**
+ * `@UnfilteredInput(reason)` of the route, else of the nearest class of the chain that has one (authz-http access/descriptor.ts).
+ * A subclass's descriptor starts as a copy of its base's, so a reason on the method in any class of the chain is the route's,
+ * also when the subclass overrides the method, and it beats every class-level one.
+ */
+export function unfilteredInputOf(method: ts.MethodDeclaration | undefined, cls: ts.ClassDeclaration | undefined, ctx: ExtractorContext): string | undefined {
+  const chain = classChainOf(cls, ctx);
+  const name = method && ts.isIdentifier(method.name) ? method.name.text : undefined;
+  for (const node of [method, ...chain.map((c) => (name ? ownMethodOf(c, name) : undefined)), ...chain]) {
+    const reason = unfilteredReasonOn(node, ctx);
+    if (reason !== undefined) return reason;
   }
   return undefined;
 }

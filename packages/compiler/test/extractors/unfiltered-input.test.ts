@@ -21,4 +21,16 @@ describe('@UnfilteredInput on a route', () => {
     expect(accessOf('POST /sync/users')).to.deep.equal([[{ type: 'AccessPolicy', options: ['user:sync', inherited] }]]);
     expect(accessOf('POST /sync/lookalike')).to.deep.equal([[{ type: 'AccessPolicy', options: ['user:look', inherited] }]]);
   });
+
+  it("keeps the base route's reason on a subclass that overrides the handler without a decorator", () => {
+    expect(accessOf('POST /reimport/rows')).to.deep.equal([[{ type: 'AccessPolicy', options: ['user:rows', { unfilteredInput: 'the rows carry every column' }] }]]);
+  });
+
+  it("prefers the base route's reason to a class-level one of the subclass, as the runtime's descriptor copy does", () => {
+    expect(accessOf('POST /reclass/rows')).to.deep.equal([[{ type: 'AccessPolicy', options: ['user:rows', { unfilteredInput: 'the rows carry every column' }] }]]);
+  });
+
+  it('records the source text of a reason the build cannot read, as the route is still unfiltered', () => {
+    expect(accessOf('POST /sync/computed')).to.deep.equal([[{ type: 'AccessPolicy', options: ['user:computed', { unfilteredInput: 'reasonOf()' }] }]]);
+  });
 });
