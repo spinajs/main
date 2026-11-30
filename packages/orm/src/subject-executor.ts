@@ -347,6 +347,9 @@ export class SubjectExecutor {
     const sourceColumn = delta.Descriptor.JunctionModelSourceModelFKey_Name!;
     const targetColumn = delta.Descriptor.JunctionModelTargetModelFKey_Name!;
     const ownerKey = delta.Owner.PrimaryKeyValue;
+    if (ownerKey === null || ownerKey === undefined) {
+      throw new OrmException(`delete of relation ${delta.Descriptor.Name} of ${delta.Owner.constructor.name} needs the owner's key value (${sourceColumn})`);
+    }
 
     for (const batch of this.chunked(delta.RemovedKeys)) {
       const { query } = this.query(delta.Descriptor.JunctionModel!, DeleteQueryBuilder);
