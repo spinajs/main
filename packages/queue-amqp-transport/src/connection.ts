@@ -125,6 +125,9 @@ export class AmqpQueueClient extends QueueClient {
 
   // true while connect() runs, for the first connect and for every reconnect
   protected Connecting = false;
+
+  // set by the first connect() that completed: from then on the reconnect loop owns the connection until dispose()
+  protected HasConnected = false;
   protected ReconnectTimer?: ReturnType<typeof setTimeout>;
 
   /** Publisher-side resilience: time-bound + retry each publish so transient broker hiccups
@@ -173,7 +176,7 @@ export class AmqpQueueClient extends QueueClient {
 
     // one connection per client: a second resolve() while a connection is open, opening or about to be reopened
     // returns the first outcome instead of opening another, which the reconnect would orphan with its own consumers
-    if (this.Resolving !== undefined && (this.Connected || this.Connecting || this.ReconnectTimer !== undefined)) {
+    if (this.Resolving !== undefined && (this.Connected || this.Connecting || this.ReconnectTimer !== undefined || this.HasConnected)) {
       return this.Resolving;
     }
     this.Resolving = this.connect();
@@ -371,6 +374,7 @@ export class AmqpQueueClient extends QueueClient {
       }
 
       await this.flushPendingEmits();
+      this.HasConnected = true;
     } finally {
       this.Connecting = false;
     }
