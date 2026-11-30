@@ -166,6 +166,27 @@ describe('smtp transport - an OAuth2 login gets no access token, refresh token o
     expect(tripwire.Asked).to.deep.eq([]);
   });
 
+  it('treats an auth type written in lower case as OAuth2, as nodemailer does', async () => {
+    const sender = new ClosableSender({
+      service: 'EmailSenderSmtp',
+      name: 'orders-mail',
+      host: '127.0.0.1',
+      port: server.Port,
+      resilience: { retries: 0, delay: 1, timeout: 5000 },
+      options: { auth: { type: 'oauth2', user: USER, accessToken: ACCESS_TOKEN } },
+    });
+    const record = (level: string) => (...args: unknown[]) => void logs.push({ level, args });
+    Object.defineProperty(sender, 'Log', { value: Object.fromEntries(['trace', 'debug', 'info', 'success', 'warn', 'error', 'fatal', 'security'].map((level) => [level, record(level)])) });
+    const resolved = await sender.resolve().then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    sender.close();
+
+    expect(server.Sessions.flat()).to.include(`AUTH XOAUTH2 ${xoauth2(ACCESS_TOKEN)}`);
+    expect(secretsIn(printed(resolved))).to.deep.eq([]);
+  });
+
   it('redacts an echoed AUTH XOAUTH2 line quoted without its base64 padding', async () => {
     const unpadded = new UnpaddedEchoingSmtpServer();
     await unpadded.listen('127.0.0.1');
