@@ -64,6 +64,13 @@ describe('mssql upsert with a RawQuery value', function () {
     });
   });
 
+  it('binds a raw conflict column, a raw updated column and a plain updated column in statement order', () => {
+    expect(upsert({ Id: RawQuery.create('? + 0', [1]), Code: 'c', Name: RawQuery.create('UPPER(?)', ['name']) }, ['Name', 'Code'])).to.deep.eq({
+      expression: merge('? + 0', '[Name] = UPPER(?),[Code] = ?', '? + 0,?,UPPER(?)'),
+      bindings: [1, 'name', 'c', 1, 'c', 'name'],
+    });
+  });
+
   it('control: an upsert without a raw value compiles as before', () => {
     expect(upsert({ Id: 1, Code: 'c', Name: 'n' }, ['Name'])).to.deep.eq({ expression: merge('?', '[Name] = ?', '?,?,?'), bindings: [1, 'n', 1, 'c', 'n'] });
   });
