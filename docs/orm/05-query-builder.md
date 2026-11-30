@@ -227,8 +227,8 @@ Joined columns are not selected unless a `queryCallback` or a `select(RawQuery)`
 | Builder | Member | Effect |
 | --- | --- | --- |
 | `InsertQueryBuilder` | `into(table, alias?)` | Sets the table. The second argument is passed to `setTable()` as the alias. |
-| | `values(row \| rows[])` | Sets the column list from the keys (the union of keys for an array) and appends one value row per object. |
-| | `splitByDriverLimits()` | The payload as one builder per statement within the driver's `MaxBindings` and `MaxInsertRows`; `[this]` when it fits one statement. Throws `OrmException` when a single row needs more parameters than the limit. |
+| | `values(row \| rows[])` | Sets the column list from the keys (the union of keys for an array) and appends one value row per object. A `RawQuery` value (`values({ CreatedAt: driver.now() })`, `RawQuery.create('UPPER(?)', [name])`) is written as its SQL in place of the placeholder, no converter, with its bindings in place; this holds in every row and in the insert part of an upsert or an insert-or-ignore. On MSSQL an upsert also binds the row's values in its `MERGE` source and update list, where a `RawQuery` value is not written as SQL: keep it out of the conflict and updated columns there. |
+| | `splitByDriverLimits()` | The payload as one builder per statement within the driver's `MaxBindings` and `MaxInsertRows`; `[this]` when it fits one statement. A `RawQuery` value counts its own bindings. Throws `OrmException` when a single row needs more parameters than the limit. |
 | | `orIgnore()` / `orReplace()` | Sets `Ignore` / `Replace`; the dialect emits its insert-or-ignore / replace form. |
 | | `onDuplicate(columns?)` | Upsert. Returns an `OnDuplicateQueryBuilder`. Without `columns`, a model-bound builder uses the model's unique columns. Sets `QueryContext.Upsert`. |
 | | `returning(columns)` | Asks the dialect to echo the inserted rows. Throws `NotSupported` when `supportedFeatures().insertReturning` is `false`. Sets `QueryContext.InsertReturning`. |
