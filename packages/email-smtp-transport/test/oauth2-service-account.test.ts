@@ -50,6 +50,8 @@ const controls: Record<string, object> = {
   S8: { auth: { ...SERVICE_ACCOUNT, privateKey: '$KEY' } },
   S9: { auth: { ...SERVICE_ACCOUNT, user: USER }, url: '$SMTP_URL' },
   C1: { auth: { ...SERVICE_ACCOUNT, user: USER, privateKey: '$KEY' } },
+  C2: { auth: { type: 'OAuth2', user: USER, clientId: 'orders-client', clientSecret: 'cs-orders-7d1f', refreshToken: 'rt-orders-4b8e', accessUrl: '$TOKEN_URL' } },
+  C3: { auth: { type: 'OAuth2', user: USER, accessToken: 'at-orders-9c2a' } },
 };
 
 describe('smtp transport - an incomplete OAuth2 service account is refused at resolve() instead of ending the process', function () {
@@ -92,6 +94,14 @@ describe('smtp transport - an incomplete OAuth2 service account is refused at re
 
   it('keeps S9 (an OAuth2 auth beside options.url, which replaces it) sending', () => {
     expect(reportOf('S9')).to.deep.include({ thrown: 'undefined', sent: true, mails: 1 });
+  });
+
+  it('keeps a refresh-token login (no service account) logging in with XOAUTH2 and sending', () => {
+    expect(reportOf('C2')).to.deep.include({ thrown: 'undefined', sent: true, mails: 1 });
+  });
+
+  it('keeps an access-token login (no service account) logging in with XOAUTH2 and sending', () => {
+    expect(reportOf('C3')).to.deep.include({ thrown: 'undefined', sent: true, mails: 1 });
   });
 
   it('keeps a complete service account logging in with XOAUTH2 and sending', () => {
