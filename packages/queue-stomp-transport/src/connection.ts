@@ -351,6 +351,11 @@ export class StompQueueClient extends QueueClient {
   }
 
   public async resolve() {
+    // a disposed connection stays disposed: DI builds a new instance, it never resolves a disposed one again
+    if (this.Disposing) {
+      throw new UnexpectedServerError(`Queue connection ${this.Options.name} is disposed`);
+    }
+
     // refused before a stompjs client exists: nothing is dialled
     const host = this.Options.host;
     if (!host) {
