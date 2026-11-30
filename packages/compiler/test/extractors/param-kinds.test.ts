@@ -32,3 +32,36 @@ describe('route argument kinds of @spinajs/http', () => {
     expect(param('typed', 'big').runtimeType.text).to.equal('bigint');
   });
 });
+
+describe('route argument kinds of @spinajs/http: the edges of each rule', () => {
+  const loaded = createProgramFromTsconfig('test/fixtures/unit/tsconfig.json');
+  const ctx = createContext(loaded, 'unit', 'test/fixtures/unit');
+  const routesOf = (file: string) => extractControllers(ctx, loaded.sourceFiles.find((f) => f.fileName.endsWith(file))!)[0].routes;
+  const [kinds, cases, lookalike] = [routesOf('/param-kinds.ts'), routesOf('param-kinds-cases.ts'), routesOf('param-kinds-lookalike.ts')];
+  const param = (routes: typeof kinds, handler: string, name: string): ParamEntry => routes.find((r) => r.handler === handler)!.params.find((p) => p.name === name)!;
+
+  it('derives no schema for a content digest, and keeps a cookie required by its type', () => {
+    expect(param(kinds, 'put', 'digest').runtimeType).to.not.have.property('schema');
+    expect(param(kinds, 'put', 'session').required).to.equal(true);
+  });
+
+  it('reads required from the declared type, not from the type @Type names', () => {
+    expect(param(cases, 'put', 'maybe')).to.deep.include({ required: false });
+    expect(param(cases, 'put', 'maybe').runtimeType.text).to.equal('Filter');
+  });
+
+  it('names Object for a class @Type names that the manifest cannot reference, as the runtime never asks for it', () => {
+    expect(param(cases, 'put', 'hidden').runtimeType).to.deep.include({ text: 'Hidden', ref: { package: 'global', file: '', export: 'Object' } });
+    expect(param(cases, 'put', 'hidden').runtimeType).to.not.have.property('refProblem');
+  });
+
+  it('applies @Type under no other argument decorator, and leaves Array.ofType to the declared type', () => {
+    expect(param(cases, 'put', 'bare')).to.deep.include({ kind: 'Decorated' });
+    expect(param(cases, 'put', 'bare').runtimeType.text).to.equal('Filter');
+    expect(param(cases, 'put', 'list').runtimeType.text).to.equal('Filter[]');
+  });
+
+  it('takes @Type only from @spinajs/http: an application decorator of that name changes nothing', () => {
+    expect(param(lookalike, 'put', 'local').runtimeType.text).to.equal('string');
+  });
+});
