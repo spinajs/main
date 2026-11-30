@@ -75,4 +75,11 @@ describe('ORM001 models-without-access-resource', () => {
     const m = fixture({ models: [plain], controllers: [controller({ className: 'Users', routes: [route({ handler: 'vendor', params: loads, source: src('src/users.ts', 5) })] })] });
     expect(modelsWithoutAccessResource.run(m, ctx)).to.deep.equal([]);
   });
+
+  it("without a reference and without a model in the route's package, takes the only model of that name", () => {
+    const plain = { ...invoice, id: 'billing:User', className: 'User', tableName: 'users', source: src('src/user.ts', 1, 'billing') };
+    const loads = [{ index: 0, name: 'user', kind: 'FromDbModel', runtimeType: { text: 'User' }, required: true }];
+    const m = fixture({ models: [plain], controllers: [controller({ className: 'Users', routes: [route({ handler: 'other', params: loads, source: src('src/users.ts', 5, 'other') })] })] });
+    expect(modelsWithoutAccessResource.run(m, ctx).map((d) => d.message)).to.deep.equal(['User is loaded by Users.other (FromDbModel) but is not an @AccessResource']);
+  });
 });
