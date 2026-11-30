@@ -437,7 +437,7 @@ export class MsSqlTableAliasCompiler implements TableAliasCompiler {
   public compile(builder: IQueryBuilder, tbl?: string) {
     let table = '';
     // `[db].[t]` names schema `db`; dbo is the schema tableIndexes() and tableForeignKeys() read by default
-    const schema = (builder.Driver.Options.Options?.Schema as string | undefined) ?? (builder.Database ? 'dbo' : undefined);
+    const schema = (builder.Driver.Options.Options?.Schema as string | undefined) || (builder.Database ? 'dbo' : undefined);
 
     if (builder.Database) {
       table += `${this.Quoter.quote(builder.Database)}.`;

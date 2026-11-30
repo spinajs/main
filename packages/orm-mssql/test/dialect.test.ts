@@ -340,7 +340,7 @@ describe('mssql table names qualified with a database', function () {
 
   /** The table name each statement kind writes on a connection with the given `Options.Schema`, the builder given `database`. */
   const namesOf = async (schema: string | undefined, database: string | undefined) => {
-    const options: IDriverOptions = { Name: 'mssql-qualified', Driver: 'orm-driver-mssql', Options: schema ? { Schema: schema } : {} };
+    const options: IDriverOptions = { Name: 'mssql-qualified', Driver: 'orm-driver-mssql', Options: schema === undefined ? {} : { Schema: schema } };
     const driver = await DI.resolve(MsSqlOrmDriver, [options]);
     const ddl = () => driver.Container.resolve(SchemaQueryBuilder, [driver]);
     const sql = (out: ICompilerOutput | ICompilerOutput[]) => (Array.isArray(out) ? out[0] : out).expression;
@@ -369,6 +369,10 @@ describe('mssql table names qualified with a database', function () {
 
   it('names the dbo schema between a database and a table when the connection sets no schema', async () => {
     expect(await namesOf(undefined, 'test')).to.deep.eq(statementsFor('[test].[dbo].[t]'));
+  });
+
+  it('reads an empty schema option as no schema', async () => {
+    expect(await namesOf('', 'test')).to.deep.eq(statementsFor('[test].[dbo].[t]'));
   });
 
   it('names the connection schema between a database and a table', async () => {
