@@ -188,13 +188,14 @@ describe('concurrent writes under a moving ancestor', function () {
       }
 
       // Accepted and documented: an insert holding its parent, about to lock the chain, and a move of the grandparent wait
-      // for each other. The server ends one side (PostgreSQL the move, MySQL the insert); nothing is left half-written.
+      // for each other. The server chooses which side to end; nothing is left half-written.
       it('D4: an insert under a resource whose grandparent moves at the same moment can end in a deadlock error, with no drift', async () => {
         // The insert pauses at its chain read, holding S on its parent.
         const pause = pauseChainRead(1);
         const atChain = { wait: pause.reached };
         const resume = { open: pause.resume };
-        const stub = { restore: pause.restore };        let insert: Promise<string> = Promise.resolve('not started');
+        const stub = { restore: pause.restore };
+        let insert: Promise<string> = Promise.resolve('not started');
         let move: Promise<string> = Promise.resolve('not started');
         const started = Date.now();
         try {
@@ -207,15 +208,10 @@ describe('concurrent writes under a moving ancestor', function () {
           report(`${dialect} D4: ${JSON.stringify(results)}`);
           expect(paused, 'the insert reached its chain read').to.equal(true);
           const links = (await ancestorLinks(driver)).filter((l) => l.startsWith('task:t9>'));
-          if (dialect === 'postgres') {
-            expect(results.move).to.contain('deadlock detected');
-            expect(results.insert).to.equal('ok');
-            expect(links).to.deep.equal(['task:t9>org:o1@2', 'task:t9>project:p1@1', 'task:t9>region:r1@3']);
-          } else {
-            expect(results.insert).to.contain('Deadlock found');
-            expect(results.move).to.equal('ok');
-            expect(links).to.deep.equal([]);
-          }
+          const failed = [results.insert, results.move].filter((r) => r !== 'ok');
+          expect(failed, 'exactly one side ends with a deadlock error').to.have.length(1);
+          expect(failed[0]).to.match(/deadlock detected|Deadlock found/);
+          expect(links).to.deep.equal(results.insert === 'ok' ? ['task:t9>org:o1@2', 'task:t9>project:p1@1', 'task:t9>region:r1@3'] : []);
           expect(await drift()).to.deep.equal([]);
         } finally {
           resume.open();

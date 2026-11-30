@@ -74,10 +74,6 @@ function refuseToDropUndeclared(list: readonly ResourceRef[], rows: ReadonlyMap<
   }
 }
 
-/**
- * Ensures and locks the lock rows a rewrite of `nodes` needs: exclusive on the nodes, shared on the parents their `@Parent`
- * columns name. Returns the parents it read.
- */
 /** Rounds of re-reading the ancestor chain before a write gives up. Package-internal; tests lower it. */
 export const CHAIN_LOCK_ROUNDS = { max: 8 };
 
@@ -95,6 +91,10 @@ export async function lockChain(driver: OrmDriver, roots: readonly ResourceRef[]
   }
 }
 
+/**
+ * Ensures and locks the lock rows a rewrite of `nodes` needs: exclusive on the nodes, shared on the parents their `@Parent`
+ * columns name. Returns the parents it read.
+ */
 export async function lockNodes(driver: OrmDriver, nodes: readonly ResourceRef[], held: HeldLocks, fresh: ReadonlySet<string> = new Set()): Promise<Map<string, ResourceRef[]>> {
   const todo = unique(nodes, held.exclusive);
   if (todo.length === 0 || !locksRows(driver)) return new Map();
