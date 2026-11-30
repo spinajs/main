@@ -171,7 +171,13 @@ export class SqlWithRecursiveStatement extends WithRecursiveStatement {
       },
     ]);
     this._query.JoinStatements.push(joinStmt);
-    const additionalQuery = this._query.clone().clearRecursive().clearWhere().setAlias('$recursive$').toDB();
+    const recursiveMember = this._query.clone().clearRecursive().clearWhere().setAlias('$recursive$');
+    // With no selected column a bare `*` would also return the CTE's columns from the join, and a
+    // UNION ALL needs both members to have the anchor's columns.
+    if (recursiveMember.getColumns().length === 0) {
+      recursiveMember.select('*');
+    }
+    const additionalQuery = recursiveMember.toDB();
     const cte_columns = this._query
       .getColumns()
       .map((c) => (c as ColumnStatement))

@@ -3,6 +3,7 @@ import { DI } from '@spinajs/di';
 import { Connection, HasMany, Model, ModelBase, Orm, Primary, QueryContext, Recursive, Relation } from '@spinajs/orm';
 import { expect } from 'chai';
 import 'mocha';
+import * as sinon from 'sinon';
 import '@spinajs/log';
 
 import { SqliteOrmDriver } from '../src/index.js';
@@ -21,7 +22,52 @@ class RcCategory extends ModelBase<RcCategory> {
   public Children: Relation<RcCategory, RcCategory>;
 }
 
-const names = (category: RcCategory): string[] => [category.Name, ...[...category.Children].flatMap(names)];
+/** Its table is created after the Orm boots and never reflected, so its descriptor has no columns. */
+@Connection('sqlite')
+@Model('rc_bare')
+class RcBare extends ModelBase<RcBare> {
+  @Primary()
+  public Id: number;
+
+  public Name: string;
+
+  @Recursive()
+  @HasMany('RcBare', { foreignKey: 'parent_id' })
+  public Children: Relation<RcBare, RcBare>;
+}
+
+const names = (category: { Name: string; Children: Iterable<unknown> }): string[] => [category.Name, ...[...category.Children].flatMap((c) => names(c as typeof category))];
+
+const TABLE_COLUMNS = ['Id', 'Name', 'parent_id'];
+
+async function bootWithTree(schema: string | undefined): Promise<{ orm: Orm; connection: SqliteOrmDriver }> {
+  DI.register(ConnectionConf).as(Configuration);
+  DI.register(SqliteOrmDriver).as('orm-driver-sqlite');
+
+  const orm = await DI.resolve(Orm);
+  const connection = orm.Connections.get('sqlite') as SqliteOrmDriver;
+  const prefix = schema ? `${schema}.` : '';
+
+  if (schema) {
+    await connection.executeOnDb(`ATTACH DATABASE ':memory:' AS ${schema}`, [], QueryContext.Schema);
+  }
+  for (const table of ['rc_category', 'rc_bare']) {
+    await connection.executeOnDb(`CREATE TABLE ${prefix}${table} (Id INTEGER PRIMARY KEY, parent_id INTEGER NULL, Name TEXT NOT NULL)`, [], QueryContext.Schema);
+    await connection.executeOnDb(`INSERT INTO ${prefix}${table} VALUES (1, NULL, 'root'), (2, 1, 'a'), (3, 1, 'b'), (4, 2, 'a1'), (5, NULL, 'other root')`, [], QueryContext.Insert);
+  }
+  if (schema) {
+    connection.Options.Database = schema;
+  }
+
+  return { orm, connection };
+}
+
+/** The rows the server returned for the recursive statement, before hydration. */
+async function recursiveRows(spy: sinon.SinonSpy): Promise<Array<Record<string, unknown>>> {
+  const index = spy.args.findIndex((a) => typeof a[0] === 'string' && a[0].startsWith('WITH RECURSIVE'));
+  expect(index, 'a recursive statement was sent').to.be.greaterThan(-1);
+  return (await spy.returnValues.at(index)) as Array<Record<string, unknown>>;
+}
 
 describe('sqlite recursive CTE on a connection with an attached database', function () {
   this.timeout(25000);
@@ -29,20 +75,13 @@ describe('sqlite recursive CTE on a connection with an attached database', funct
   let connection: SqliteOrmDriver;
 
   beforeEach(async () => {
-    DI.register(ConnectionConf).as(Configuration);
-    DI.register(SqliteOrmDriver).as('orm-driver-sqlite');
-
-    const orm = await DI.resolve(Orm);
-    connection = orm.Connections.get('sqlite') as SqliteOrmDriver;
-
-    await connection.executeOnDb(`ATTACH DATABASE ':memory:' AS s`, [], QueryContext.Schema);
-    await connection.executeOnDb(`CREATE TABLE s.rc_category (Id INTEGER PRIMARY KEY, parent_id INTEGER NULL, Name TEXT NOT NULL)`, [], QueryContext.Schema);
-    await connection.executeOnDb(`INSERT INTO s.rc_category VALUES (1, NULL, 'root'), (2, 1, 'a'), (3, 1, 'b'), (4, 2, 'a1'), (5, NULL, 'other root')`, [], QueryContext.Insert);
-    connection.Options.Database = 's';
-    await orm.reloadTableInfo({ models: [RcCategory] });
+    const booted = await bootWithTree('s');
+    connection = booted.connection;
+    await booted.orm.reloadTableInfo({ models: [RcCategory] });
   });
 
   afterEach(() => {
+    sinon.restore();
     DI.clearCache();
   });
 
@@ -64,5 +103,54 @@ describe('sqlite recursive CTE on a connection with an attached database', funct
     const roots = await RcCategory.query().where('Id', 1).populate('Children');
 
     expect(roots.flatMap(names).sort()).to.deep.eq(['a', 'a1', 'b', 'root']);
+  });
+
+  it('walks a tree with withRecursive() and no selected column, rows of the table columns only', async () => {
+    const rows = await connection.select().from('rc_category').withRecursive('parent_id', 'Id').where('Id', 1).asRaw<Array<Record<string, unknown>>>();
+
+    expect(rows.map((r) => r.Id).sort()).to.deep.eq([1, 2, 3, 4]);
+    expect(rows.map((r) => Object.keys(r).sort())).to.deep.eq(rows.map(() => TABLE_COLUMNS));
+  });
+
+  it('populates a @Recursive() relation of a model whose table info is empty', async () => {
+    const spy = sinon.spy(connection, 'executeOnDb');
+
+    const roots = await RcBare.query().where('Id', 1).populate('Children');
+
+    expect(roots.flatMap(names).sort()).to.deep.eq(['a', 'a1', 'b', 'root']);
+    const rows = await recursiveRows(spy);
+    expect(rows.map((r) => Object.keys(r).sort())).to.deep.eq(rows.map(() => TABLE_COLUMNS));
+  });
+});
+
+describe('sqlite recursive CTE without selected columns on the main database', function () {
+  this.timeout(25000);
+
+  let connection: SqliteOrmDriver;
+
+  beforeEach(async () => {
+    connection = (await bootWithTree(undefined)).connection;
+  });
+
+  afterEach(() => {
+    sinon.restore();
+    DI.clearCache();
+  });
+
+  it('walks a tree with withRecursive(), rows of the table columns only', async () => {
+    const rows = await connection.select().from('rc_category').withRecursive('parent_id', 'Id').where('Id', 1).asRaw<Array<Record<string, unknown>>>();
+
+    expect(rows.map((r) => r.Id).sort()).to.deep.eq([1, 2, 3, 4]);
+    expect(rows.map((r) => Object.keys(r).sort())).to.deep.eq(rows.map(() => TABLE_COLUMNS));
+  });
+
+  it('populates a @Recursive() relation of a model whose table info is empty', async () => {
+    const spy = sinon.spy(connection, 'executeOnDb');
+
+    const roots = await RcBare.query().where('Id', 1).populate('Children');
+
+    expect(roots.flatMap(names).sort()).to.deep.eq(['a', 'a1', 'b', 'root']);
+    const rows = await recursiveRows(spy);
+    expect(rows.map((r) => Object.keys(r).sort())).to.deep.eq(rows.map(() => TABLE_COLUMNS));
   });
 });

@@ -23,4 +23,13 @@ describe('mssql recursive CTE compile', function () {
     expect(sql).to.contain('INNER JOIN [recursive_cte] as [$recursive_cte$] ON [$recursive$].[parent_id] = [$recursive_cte$].[Id]');
     expect(sql).to.not.contain('].[recursive_cte]');
   });
+
+  it('writes no column list and selects the recursing table only when no column is selected', async () => {
+    const driver = await DI.child().resolve(MsSqlOrmDriver, [{ Name: 'mssql-recursive-compile', Driver: 'orm-driver-mssql', Database: 'test' }]);
+
+    const sql = driver.Container.resolve(SelectQueryBuilder, [driver]).withRecursive('parent_id', 'Id').from('categories').where('Id', 1).toDB().expression;
+
+    expect(sql).to.contain(' recursive_cte AS ( SELECT * FROM ');
+    expect(sql).to.contain(' UNION ALL SELECT [$recursive$].* FROM ');
+  });
 });
