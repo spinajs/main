@@ -187,6 +187,10 @@ describe('spinajs-authz-ignore comments', () => {
     expect(ignores("const s = '// spinajs-authz-ignore AUTHZ001: not a comment';", QUERY)).to.deep.equal({ lf: [], crlf: [] });
   });
 
+  it('reads no marker after other words of a comment', () => {
+    expect(ignores(`${QUERY} // see // spinajs-authz-ignore AUTHZ001: not at the start of its comment`)).to.deep.equal({ lf: [], crlf: [] });
+  });
+
   it('reads no marker inside a template literal', () => {
     expect(ignores('const t = `', '// spinajs-authz-ignore AUTHZ001: not a comment', '`;', QUERY)).to.deep.equal({ lf: [], crlf: [] });
   });
