@@ -35,6 +35,23 @@ The workspace root is the nearest ancestor, the working directory included, whos
 
 A directory that does not exist is skipped. A file reached through more than one directory (a workspace package is also reached through its `node_modules` symlink) loads once, at the last place it is reached.
 
+## Branch folders
+
+`branches/<kind>/<id>/` directly in an app config dir (rows 3-7 above) holds the config files of the [configuration branch](11-configuration-branches.md) `<kind>:<id>`, at any depth below it, with the same file patterns and environment suffixes as shared files:
+
+```
+config/
+  mail.json                      shared
+  branches/
+    tenant/acme/mail.json        tenant:acme
+    tenant/acme/mail.prod.json   tenant:acme when APP_ENV is prod
+    region/eu/mail.js            region:eu
+```
+
+A branch file has the shape of a shared one. The source loads branch files after every shared file of its format, the plain files before the environment files, into `$branches`; a folder file wins over a `$branches` key written in a shared file. The shared search skips `branches/` of an app dir. Package config dirs have no branch folders.
+
+A file directly in `branches/` or `branches/<kind>/`, or a folder name that makes no lower-case branch name (`Tenant/acme`), fails the load with `InvalidConfiguration` naming it.
+
 ## With a manifest
 
 In a build without decorator metadata, `Configuration.resolve()` also imports the classes that `manifest.classProperties` names, before it returns (see [Building without decorator metadata](../manifest/README.md#building-without-decorator-metadata)).

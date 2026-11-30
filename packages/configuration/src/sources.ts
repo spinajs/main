@@ -7,7 +7,8 @@ import { InternalLogger } from '@spinajs/internal-logger';
 import { realpathOf, type Manifest } from '@spinajs/manifest';
 import { listConfigFiles } from './config-files.js';
 import { activeManifestOf, manifestPackageConfigFiles, manifestSettingsOf, projectConfigDirs } from './manifest-runtime.js';
-import { Configuration, ConfigurationSource, IConfigLike, normalizeEnvironment } from '@spinajs/configuration-common';
+import { BRANCHES_KEY, Configuration, ConfigurationSource, IConfigLike, normalizeEnvironment } from '@spinajs/configuration-common';
+import { InvalidConfiguration } from './exception.js';
 
 /** A config file to load. `concat` marks a package's file, `replace` an app's; see `ConfigLayers`. */
 export interface ConfigFile {
@@ -32,6 +33,32 @@ export const isLayeredSource = (source: ConfigurationSource): source is Configur
 
 /** The tree a layered source gives on its own, as a `Load()` result. */
 export const flattenLayers = ({ packages, app }: ConfigLayers): IConfigLike => mergeConfig(packages, app, 'replace');
+
+/** `<app config dir>/branches/<kind>/<id>/` holds the config files of the configuration branch `<kind>:<id>`. */
+export const BRANCHES_DIR = 'branches';
+
+/** A config file of one configuration branch. */
+export interface BranchFile extends ConfigFile {
+  branch: string;
+}
+
+const segmentsBelow = (dir: string, file: string): string[] => path.relative(dir, file).split(/[\\/]/);
+
+const isInBranchesDir = (dir: string, file: string): boolean => segmentsBelow(dir, file)[0] === BRANCHES_DIR;
+
+// Two folder levels, because Windows forbids ':' in a folder name.
+function branchOfFile(dir: string, file: string): string {
+  const [, kind, id, ...rest] = segmentsBelow(dir, file);
+  if (rest.length === 0) {
+    throw new InvalidConfiguration(`Config file ${file.replace(/\\/g, '/')} lies in ${BRANCHES_DIR}/ but not in ${BRANCHES_DIR}/<kind>/<id>/`);
+  }
+  return `${kind}:${id}`;
+}
+
+function branchTree(app: IConfigLike, branch: string): IConfigLike {
+  const branches = (app[BRANCHES_KEY] ??= {}) as Record<string, IConfigLike>;
+  return (branches[branch] ??= {});
+}
 
 export abstract class BaseFileSource extends ConfigurationSource {
   /**
@@ -200,8 +227,13 @@ export abstract class BaseFileSource extends ConfigurationSource {
    * the place and order the package dir globs list them; everything else is the same.
    */
   protected configFiles(extension: string): ConfigFile[] {
-    const globDir = (dir: string, arrays: ArrayMerge): ConfigFile[] =>
-      listConfigFiles(path.join(path.isAbsolute(dir) ? dir : join(this.BasePath, dir), `/**/${extension}`).replace(/\\/g, '/')).map((file) => ({ file, arrays }));
+    const globDir = (dir: string, arrays: ArrayMerge): ConfigFile[] => {
+      const root = this.absoluteDir(dir);
+      return listConfigFiles(path.join(root, `/**/${extension}`).replace(/\\/g, '/'))
+        // An app dir's branches/ holds branch files, never shared ones.
+        .filter((file) => arrays === 'concat' || !isInBranchesDir(root, file))
+        .map((file) => ({ file, arrays }));
+    };
 
     const manifest = this.commonDirsOverride ? undefined : this.activeManifest();
     if (!manifest) {
@@ -212,6 +244,21 @@ export abstract class BaseFileSource extends ConfigurationSource {
     const mode = this.Container ? manifestSettingsOf(this.Container)?.mode : undefined;
     const listed = manifestPackageConfigFiles(manifest, extension, process.cwd(), mode).map((file) => ({ file, arrays: 'concat' as const }));
     return [...listed, ...this.ProjectDirs.flatMap((dir) => globDir(dir, 'replace'))];
+  }
+
+  /** The branch files of the app's config dirs (`branches/<kind>/<id>/**`), in merge order. Package dirs have none. */
+  protected branchFiles(extension: string): BranchFile[] {
+    const dirs = this.commonDirsOverride ?? this.ProjectDirs;
+    const files = dirs.flatMap((dir) => {
+      const root = this.absoluteDir(dir);
+      return listConfigFiles(path.join(root, BRANCHES_DIR, `/**/${extension}`).replace(/\\/g, '/')).map((file) => ({ file, arrays: 'replace' as const, branch: branchOfFile(root, file) }));
+    });
+    // Overlapping app dirs list a file twice: the first listing wins.
+    return files.filter((f, index) => files.findIndex((o) => normalize(resolve(o.file)) === normalize(resolve(f.file))) === index);
+  }
+
+  private absoluteDir(dir: string): string {
+    return path.isAbsolute(dir) ? dir : join(this.BasePath, dir);
   }
 
   private resolvedFiles(extension: string): ConfigFile[] {
@@ -244,11 +291,18 @@ export abstract class BaseFileSource extends ConfigurationSource {
     return config;
   }
 
-  /** Loads the config files matching `extensions`, one pass after the other, each into its layer. */
+  /** Loads the config files matching `extensions`, one pass after the other, each into its layer; branch files last. */
   protected async loadFileLayers(extensions: string[], callback: (file: string) => Promise<IConfigLike>): Promise<ConfigLayers> {
     const layers: ConfigLayers = { packages: {}, app: {} };
     for (const extension of extensions) {
       await this.mergeFiles(extension, callback, (f) => (f.arrays === 'concat' ? layers.packages : layers.app));
+    }
+    for (const extension of extensions) {
+      const files = this.branchFiles(extension);
+      const loaded = await Promise.all(files.map((f) => callback(f.file)));
+      loaded.forEach((c, i) => {
+        if (c !== undefined && c !== null) mergeConfig(branchTree(layers.app, files[i].branch), c.default ?? c, 'replace');
+      });
     }
     return layers;
   }
