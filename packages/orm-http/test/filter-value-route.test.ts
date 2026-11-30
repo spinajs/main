@@ -288,6 +288,13 @@ describe('FilterModelRouteArg checks filter values against the operator and the 
     expect(excludedCalls).to.deep.equal([]);
   });
 
+  it('refuses an explicit undefined Value of a custom query column in filter() called from code', () => {
+    excludedCalls.length = 0;
+
+    expect(() => rowStatics.query([{ Column: 'Excluded', Operator: 'neq', Value: undefined }])).to.throw(InvalidArgument, /requires a value/);
+    expect(excludedCalls).to.deep.equal([]);
+  });
+
   it('hands a custom query column its value, null and an empty string included', async () => {
     excludedCalls.length = 0;
 
