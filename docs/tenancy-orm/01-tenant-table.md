@@ -130,7 +130,8 @@ passes it.
   `InvalidConfiguration` and writes nothing: the row is written in one statement or not at all. A value stored before at
   another listed path that the schema now refuses makes every `set` fail until it is `unset`.
 - **A listed path that no configuration schema declares is stored as written**, unchecked apart from the reserved keys,
-  and the configuration serves it as stored. List only paths a schema declares.
+  and the configuration serves it as stored, unless the schema of its root is closed: then the read drops it with a
+  warning. List only paths a schema declares.
 - Inside a tenant scope only that tenant's settings are written; another id throws `TenantMismatch`. With no scope and
   across all tenants (`runAcrossTenants`) the call writes the tenant it names: that is the platform's form.
 - An unknown tenant throws `TenantUnavailable`. A tenant that is `deleting` or `deleted` throws `InvalidOperation`:
