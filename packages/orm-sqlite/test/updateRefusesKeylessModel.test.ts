@@ -150,9 +150,9 @@ describe('sqlite: update() refuses a model without its key value', function () {
   describe('refused before any statement is built', () => {
     it('a row loaded without its key column', async () => {
       const single = await UrkSingle.query().select('Name').where('Id', 1).first();
-      single!.Name = 'b';
+      single.Name = 'b';
 
-      const out = await attempt(() => single!.update());
+      const out = await attempt(() => single.update());
 
       expect(out.error).to.be.instanceOf(OrmException).with.property('message', 'update of UrkSingle needs its primary key value (Id)');
       expect(out.writes).to.deep.eq([]);
@@ -206,7 +206,7 @@ describe('sqlite: update() refuses a model without its key value', function () {
       const owned = withBaseline(new UrkOwned({}), () => undefined);
       const owner = await UrkSingle.where('Id', 1).first();
 
-      const out = await attempt(() => owned.Owner.set(owner!));
+      const out = await attempt(() => owned.Owner.set(owner));
 
       expect(out.error).to.be.instanceOf(OrmException).with.property('message', 'update of UrkOwned needs its primary key value (Id)');
       expect(out.writes).to.deep.eq([]);
@@ -216,9 +216,9 @@ describe('sqlite: update() refuses a model without its key value', function () {
   describe('what stays as it is', () => {
     it('a keyed model updates as before', async () => {
       const single = await UrkSingle.where('Id', 1).first();
-      single!.Name = 'b';
+      single.Name = 'b';
 
-      expect((await attempt(() => single!.update())).writes).to.deep.eq([['UPDATE `urk_single` SET `Name` = ? WHERE `Id` = ?', ['b', 1]]]);
+      expect((await attempt(() => single.update())).writes).to.deep.eq([['UPDATE `urk_single` SET `Name` = ? WHERE `Id` = ?', ['b', 1]]]);
     });
 
     it('a key 0 and a key that is an empty text are keys', async () => {
