@@ -3,7 +3,7 @@ import { expect } from 'chai';
 
 import { DI } from '@spinajs/di';
 import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
-import { IdentifierQuoter, InSetStatement, SchemaQueryBuilder, WhereBoolean } from '@spinajs/orm';
+import { IDriverOptions, IdentifierQuoter, InSetStatement, SchemaQueryBuilder, WhereBoolean } from '@spinajs/orm';
 
 import { MySqlOrmDriver } from '../src/index.js';
 import { MySqlInSetStatement } from '../src/statements.js';
@@ -27,6 +27,19 @@ describe('mysql dialect', function () {
 
   afterEach(() => {
     DI.clearCache();
+  });
+
+  it('qualifies a joined table with the database of its connection', async () => {
+    const options: IDriverOptions = { Name: 'mysql-join', Driver: 'orm-driver-mysql', Database: 'archive' };
+    const joined = await DI.resolve(MySqlOrmDriver, [options]);
+    const result = joined
+      .select()
+      .select('*')
+      .from('users')
+      .leftJoin({ joinTable: 'adresses', joinTableAlias: 'adresses', joinTableForeignKey: 'addressId', sourceTablePrimaryKey: 'id', joinTableDriver: joined })
+      .toDB();
+
+    expect(result.expression).to.eq('SELECT `$users$`.* FROM `users` as `$users$` LEFT JOIN `archive`.`adresses` as `adresses` ON `$users$`.`id` = `adresses`.`addressId`');
   });
 
   /**
