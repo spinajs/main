@@ -169,7 +169,8 @@ describe('amqp transport - resolve() after dispose() refuses', function () {
       message: DISPOSED_WHILE_CONNECTING,
       closes: [1],
       connected: false,
-      handlers: [],
+      // only the listener that hears a close error; no 'close' handler, which would schedule a reconnect
+      handlers: ['error'],
     });
     expect(outcome.state === 'rejected' ? outcome.error : undefined).to.be.instanceOf(UnexpectedServerError);
     expect(unhandled).to.have.length(0);

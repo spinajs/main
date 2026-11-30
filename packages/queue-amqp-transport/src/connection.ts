@@ -312,10 +312,14 @@ export class AmqpQueueClient extends QueueClient {
 
     // dispose() ran while the connection was opening: it could not close this one, and nothing else would
     if (this.Disposing) {
-      await this.Connection.close().catch((closeErr) => {
+      const late = this.Connection;
+      // amqplib re-emits a socket error during the close handshake as 'error': unheard, it is an uncaught exception.
+      // The rejected close() below logs it.
+      late.on('error', () => undefined);
+      await late.close().catch((closeErr) => {
         this.Log.warn({ error: closeErr, connection: this.Options.name }, 'Error while closing AMQP connection for ${connection}');
       });
-      throw this.disposedError();
+      throw new UnexpectedServerError(`Queue connection ${this.Options.name} was disposed before it connected`);
     }
 
     this.Connection.on('error', (err) => {
@@ -404,6 +408,8 @@ export class AmqpQueueClient extends QueueClient {
     this.ReconnectTimer = setTimeout(() => {
       this.ReconnectTimer = undefined;
       this.connect().catch((err) => {
+        // dispose() ran during the reconnect: connect() closed the late connection, nothing is retried
+        if (this.Disposing) return;
         this.Log.error({ error: err, connection: this.Options.name, reconnectDelay: this.ReconnectDelay }, 'AMQP reconnect for ${connection} failed. Retrying in ${reconnectDelay}ms');
         this.scheduleReconnect();
       });
