@@ -30,6 +30,7 @@ import {
   isBranchName,
 } from '@spinajs/configuration-common';
 import { Autoinject, Class, Container, IContainer, Injectable } from '@spinajs/di';
+import { isPathPrefix, isUnsafeKey, unsafeKeyIn } from '@spinajs/util';
 
 import { ConfigurationViolation, InvalidConfiguration } from './exception.js';
 import { mapObject, mergeConfig, mergeInto, parseArgv, pickObjects, pickString, sameSchema, schemaNameOf } from './util.js';
@@ -37,7 +38,7 @@ import config, { buildEnvironmentFlags } from './config/configuration.js';
 import { isLayeredSource, type ConfigLayers } from './sources.js';
 import { checkPendingProperties, MANIFEST_SETTINGS, preloadPropertyTypes } from './manifest-runtime.js';
 import { declaredKeysAt, droppedKeys, keysAt, nearestKey } from './dropped-keys.js';
-import { branchedValue, flattenBranch, reservedKeyIn, splitValues, stackValues, UNSAFE_PATH_SEGMENTS, valuesUnder, type BranchedValue, type BranchValues, type ValueTree } from './branches.js';
+import { branchedValue, flattenBranch, splitValues, stackValues, valuesUnder, type BranchedValue, type BranchValues, type ValueTree } from './branches.js';
 
 import { default as ajvFormats } from 'ajv-formats';
 import { addKeywordPluginsOnUse } from './ajv-plugins.js';
@@ -56,7 +57,7 @@ let keepUnresolvedVars = false;
 
 // _.set skips these keys, but _.get resolves them, so merge() into `__proto__` would write to Object.prototype.
 function assertSafePath(path: string[] | string) {
-  const unsafe = _.toPath(path).find((s) => UNSAFE_PATH_SEGMENTS.has(s));
+  const unsafe = _.toPath(path).find(isUnsafeKey);
   if (unsafe !== undefined) throw new InvalidArgument(`Configuration path '${_.toPath(path).join('.')}' contains the reserved segment '${unsafe}'`);
 }
 
@@ -163,8 +164,7 @@ const rootOf = (path: string): string => path.split('.')[0];
 function touches(path: string, module: readonly string[]): boolean {
   if (module.length !== 0 && rootOf(path) !== module[0]) return false;
   const segments = path.split('.');
-  const n = Math.min(segments.length, module.length);
-  return _.isEqual(segments.slice(0, n), module.slice(0, n));
+  return isPathPrefix(segments, module) || isPathPrefix(module, segments);
 }
 
 // The roots a branch tree sets, also when it cannot be flattened (a dotted root key names its first segment).
@@ -588,8 +588,7 @@ export class FrameworkConfiguration extends Configuration {
     // An empty path names no module (and reads nothing): it must not match every refused one.
     if (segments.length === 0) return;
     for (const { module, error } of this.RefusedModules.values()) {
-      const n = Math.min(module.length, segments.length);
-      if (_.isEqual(module.slice(0, n), segments.slice(0, n))) {
+      if (isPathPrefix(module, segments) || isPathPrefix(segments, module)) {
         throw new InvalidConfiguration(error.message, error.validationExceptions, error.violations);
       }
     }
@@ -642,10 +641,10 @@ export class FrameworkConfiguration extends Configuration {
     for (const [path, value] of values) {
       const segments = path.split('.');
       if (segments.includes('')) throw new InvalidArgument(`${JSON.stringify(path)} is not a dotted configuration path`);
-      const segment = segments.find((s) => UNSAFE_PATH_SEGMENTS.has(s));
+      const segment = segments.find(isUnsafeKey);
       if (segment !== undefined) throw new InvalidConfiguration(`${path}: '${segment}' is a reserved key`);
       // The wording PR #1233's tests match.
-      const held = reservedKeyIn(value);
+      const held = unsafeKeyIn(value);
       if (held !== undefined) throw new InvalidConfiguration(`${path}: the value holds the reserved key '${held}'`);
       // A lazy value that is not ready has nothing to check yet (CB-D6b): it is answered as it is, and served unchecked.
       if (value instanceof ConfigVar) accepted.set(path, value);
@@ -1058,8 +1057,7 @@ export class FrameworkConfiguration extends Configuration {
     const target = _.toPath(path);
     return this.schemasOfLineage().filter((s) => {
       const module = _.toPath(s.$configurationModule);
-      const n = Math.min(module.length, target.length);
-      return _.isEqual(module.slice(0, n), target.slice(0, n));
+      return isPathPrefix(module, target) || isPathPrefix(target, module);
     });
   }
 
@@ -1166,7 +1164,7 @@ export class FrameworkConfiguration extends Configuration {
     const path = _.toPath(s.$configurationModule);
     return this.schemasOfLineage().every((owner) => {
       const module = _.toPath(owner.$configurationModule);
-      if (module.length >= path.length || !_.isEqual(module, path.slice(0, module.length))) return true;
+      if (module.length >= path.length || !isPathPrefix(module, path)) return true;
       const value = copyForCheck(_.get(this.Config, module) ?? {}) as object;
       return this.Validator.validate(owner, _.set(value, path.slice(module.length), {}));
     });

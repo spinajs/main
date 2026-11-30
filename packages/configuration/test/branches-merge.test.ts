@@ -2,7 +2,7 @@ import 'mocha';
 import { expect } from 'chai';
 import { ConfigVar, isBranchName } from '@spinajs/configuration-common';
 
-import { branchedValue, flattenBranch, reservedKeyIn, splitValues, stackValues, valuesUnder, type ValueTree } from '../src/branches.js';
+import { branchedValue, flattenBranch, splitValues, stackValues, valuesUnder, type ValueTree } from '../src/branches.js';
 import { InvalidConfiguration } from '../src/exception.js';
 
 const copy = (node: unknown): object => (typeof node === 'object' && node !== null ? (Array.isArray(node) ? [...node] : { ...node }) : {});
@@ -77,12 +77,6 @@ describe('configuration branch helpers', () => {
 
     expect([...flat]).to.deep.equal([['mail.password', 's3cret']]);
     expect(reads).to.equal(1);
-  });
-
-  it('finds a reserved key at any depth, in objects and arrays', () => {
-    expect(reservedKeyIn({ a: [{ b: JSON.parse('{"__proto__": {"x": 1}}') as unknown }] })).to.equal('__proto__');
-    expect(reservedKeyIn({ a: { constructor: { prototype: 1 } } })).to.equal('constructor');
-    expect(reservedKeyIn({ a: { b: [1, 'c'] } })).to.equal(undefined);
   });
 
   it('stacks layers: a stronger path hides weaker paths at or below it, a weaker parent stays beside a stronger child', () => {
