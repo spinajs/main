@@ -178,7 +178,7 @@ describe('write capture after-read on mysql (integration)', function () {
     }
     const outside = sent.filter((s) => s.startsWith('SELECT'));
 
-    expect(inside).to.deep.eq([`SELECT \`Id\` FROM \`${DATABASE}\`.\`snap_item\` WHERE \`Id\` = ? FOR UPDATE`, 'SELECT * FROM `snap_item` WHERE `Id` IN (?) FOR UPDATE', 'SELECT * FROM `snap_item` WHERE `Id` IN (?) FOR UPDATE']);
-    expect(outside).to.deep.eq([`SELECT \`Id\` FROM \`${DATABASE}\`.\`snap_item\` WHERE \`Id\` = ?`, 'SELECT * FROM `snap_item` WHERE `Id` IN (?)', 'SELECT * FROM `snap_item` WHERE `Id` IN (?)']);
+    expect(outside, 'outside a transaction').to.deep.eq([`SELECT \`Id\` FROM \`${DATABASE}\`.\`snap_item\` WHERE \`Id\` = ?`, 'SELECT * FROM `snap_item` WHERE `Id` IN (?)', 'SELECT * FROM `snap_item` WHERE `Id` IN (?)']);
+    expect(inside, 'inside a transaction').to.deep.eq([`SELECT \`Id\` FROM \`${DATABASE}\`.\`snap_item\` WHERE \`Id\` = ? FOR UPDATE`, 'SELECT * FROM `snap_item` WHERE `Id` IN (?) FOR UPDATE', 'SELECT * FROM `snap_item` WHERE `Id` IN (?) FOR UPDATE']);
   });
 });
