@@ -94,6 +94,60 @@ export function safeParse<T = unknown>(text: string, fallback: T): T {
 }
 
 /**
+ * `value` as `JSON.parse(JSON.stringify(value))` gives it back: what a JSON column or body holds ( `toJSON` called, a
+ * Date as its ISO string, `undefined` and functions dropped from objects, `null` in arrays ). Throws where
+ * `JSON.stringify` would silently change the value or fail.
+ *
+ * @throws TypeError, its message naming the dotted path ( or "the value" at the top ): a non-finite number ( NaN,
+ *   Infinity, -Infinity ) at any depth, which JSON writes as null; a bigint; a cycle; a top-level value with no JSON
+ *   form ( undefined, a function, a symbol ); any other `JSON.stringify` failure, kept as `cause`
+ * @example
+ * jsonValue({ at: new Date(0), skip: undefined }); // { at: '1970-01-01T00:00:00.000Z' }
+ * jsonValue({ mail: { retries: NaN } }); // TypeError: jsonValue: NaN at mail.retries is not a JSON number
+ */
+export function jsonValue<T = unknown>(value: unknown): T {
+  // Each object JSON.stringify enters, with its path and the object holding it; the root's holder is not in it.
+  const entered = new Map<object, { path: string; holder: object }>();
+  let rootKind = 'undefined';
+  let failure: TypeError | undefined;
+  const fail = (message: string): never => {
+    throw (failure = new TypeError(`jsonValue: ${message}`));
+  };
+
+  function check(this: object, key: string, v: unknown): unknown {
+    const parent = entered.get(this);
+    const path = parent === undefined ? '' : parent.path === '' ? key : `${parent.path}.${key}`;
+    if (parent === undefined) rootKind = typeof v;
+    const what = (thing: string): string => (path === '' ? `the value, ${thing},` : `${thing} at ${path}`);
+    const n = v instanceof Number ? v.valueOf() : v;
+    if (typeof n === 'number' && !Number.isFinite(n)) fail(`${what(String(n))} is not a JSON number`);
+    if (typeof v === 'bigint') fail(`${what('a bigint')} has no JSON form`);
+    if (v !== null && typeof v === 'object') {
+      if (isHolding(this, v)) fail(`the value holds a cycle at ${path}`);
+      entered.set(v, { path, holder: this });
+    }
+    return v;
+  }
+
+  function isHolding(holder: object | undefined, v: object): boolean {
+    for (let h = holder; h !== undefined; h = entered.get(h)?.holder) {
+      if (h === v) return true;
+    }
+    return false;
+  }
+
+  let text: string | undefined;
+  try {
+    text = JSON.stringify(value, check);
+  } catch (error) {
+    if (error === failure) throw error;
+    throw new TypeError(`jsonValue: the value cannot be written as JSON: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+  }
+  if (text === undefined) throw new TypeError(`jsonValue: the value has no JSON form (${rootKind})`);
+  return JSON.parse(text) as T;
+}
+
+/**
  * `JSON.stringify` with object keys sorted by code unit, so two objects that differ only in key order give the same
  * text: a stable input for a hash or a cache key. Array order is kept. Otherwise it follows `JSON.stringify`
  * ( `toJSON` is called, `undefined` and functions are dropped from objects and become `null` in arrays, non-finite
