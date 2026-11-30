@@ -5,12 +5,15 @@ import { IInstanceCheck, LazyInject } from '@spinajs/di';
 import { basename, dirname, extname, join } from 'path';
 import { Log, Logger } from '@spinajs/log';
 import * as http from 'http';
+import { existsSync } from 'fs';
+import { fileURLToPath, pathToFileURL } from 'url';
 
 import '@spinajs/templates-pug';
 import { AddressInfo } from 'net';
 import { RenderProgressReporter } from './progress.js';
 import { LocalAssetServer } from './asset-server.js';
 import { BrowserPool } from './browser-pool.js';
+import { loggableEndpoint } from './loggable-endpoint.js';
 
 export * from './progress.js';
 export * from './asset-server.js';
@@ -58,6 +61,115 @@ const DEFAULT_RENDER_DURATION_WARNING_MS = 5000;
 const noop = () => {
   /* nothing to cancel */
 };
+
+// A URL up to a space, a quote or a bracket; a sentence mark after it is not part of it.
+const URL_RUN = /\b[a-z][a-z\d+.-]*:\/\/[^\s'"`<>()[\]{}]*[^\s'"`<>()[\]{}.,;:!?]/gi;
+// A stack frame's `:line:column` after the script's URL.
+const POSITION = /(?::\d+){1,2}$/;
+
+function hostOf(url: string): string | undefined {
+  try {
+    return new URL(url).host;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Text the page or Chromium writes (console lines, a page error and its stack) quotes asset URLs, presigned ones
+ * included, and URLs a script built: each is printed as `loggableEndpoint` prints it, a stack frame keeps its position.
+ */
+function loggableText(text: string): string {
+  return text.replace(URL_RUN, (run) => {
+    const position = POSITION.exec(run)?.[0] ?? '';
+    const url = run.slice(0, run.length - position.length);
+    // `http://host:8080` ends like a position: it is one only when cutting it leaves the host as it was
+    return position !== '' && hostOf(url) === hostOf(run) ? loggableEndpoint(url) + position : loggableEndpoint(run);
+  });
+}
+
+// bounds the work on a long cause chain; a cycle is caught by `copies`
+const MAX_CAUSE_DEPTH = 10;
+
+/**
+ * The copy of a render failure that is logged: an error from `page.goto()` in a subclass reads
+ * `net::ERR_* at <url>`, query and userinfo included. The thrown error itself belongs to the caller and is not touched,
+ * and building the copy never throws: a failure while logging must not replace the render's error.
+ */
+function loggableError(err: unknown, copies = new Map<Error, Error>(), depth = 0): unknown {
+  try {
+    if (!(err instanceof Error)) {
+      return loggableText(errorMessage(err));
+    }
+    const known = copies.get(err);
+    if (known !== undefined) {
+      return known;
+    }
+
+    const copy = new Error(loggableText(errorMessage(err)));
+    copies.set(err, copy);
+    const name = field(err, 'name');
+    copy.name = typeof name === 'string' ? name : 'Error';
+    const stack = field(err, 'stack');
+    copy.stack = typeof stack === 'string' ? loggableStack(stack) : undefined;
+    const code = field(err, 'code');
+    if (typeof code === 'string' || typeof code === 'number') {
+      Object.assign(copy, { code: typeof code === 'string' ? loggableText(code) : code });
+    }
+    const signal = field(err, 'signal');
+    if (typeof signal === 'string') {
+      Object.assign(copy, { signal });
+    }
+    if (depth < MAX_CAUSE_DEPTH) {
+      const cause = field(err, 'cause');
+      if (cause !== undefined) {
+        copy.cause = loggableError(cause, copies, depth + 1);
+      }
+      const errors = field(err, 'errors');
+      if (Array.isArray(errors)) {
+        Object.assign(copy, { errors: errors.map((inner: unknown) => loggableError(inner, copies, depth + 1)) });
+      }
+    }
+    return copy;
+  } catch {
+    return 'unloggable error';
+  }
+}
+
+// a thrown value may carry throwing getters or be a Proxy
+function field(err: Error, key: string): unknown {
+  try {
+    return Reflect.get(err, key);
+  } catch {
+    return undefined;
+  }
+}
+
+// The server's own frames name modules under the working directory: an operator needs them to find the failing code.
+// The file must exist, so a URL that a page or a message made up is still redacted.
+function isOwnModule(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    return (
+      parsed.protocol === 'file:' &&
+      parsed.host === '' &&
+      parsed.search === '' &&
+      parsed.hash === '' &&
+      parsed.href === url &&
+      url.startsWith(`${pathToFileURL(process.cwd()).href}/`) &&
+      existsSync(fileURLToPath(parsed))
+    );
+  } catch {
+    return false;
+  }
+}
+
+function loggableStack(stack: string): string {
+  return stack.replace(URL_RUN, (run) => {
+    const position = POSITION.exec(run)?.[0] ?? '';
+    return isOwnModule(run.slice(0, run.length - position.length)) ? run : loggableText(run);
+  });
+}
 
 export abstract class PuppeteerRenderer extends TemplateRenderer implements IInstanceCheck {
   protected abstract Options: IPuppeteerRendererOptions;
@@ -240,15 +352,15 @@ export abstract class PuppeteerRenderer extends TemplateRenderer implements IIns
 
         progress.phase(RenderPhase.Done);
       } catch (renderError) {
-        this.Log.error({ error: renderError, filePath }, 'Error during rendering for ${filePath}');
+        this.Log.error({ error: loggableError(renderError), filePath }, 'Error during rendering for ${filePath}');
         throw renderError;
       } finally {
         cancelWatchdog();
         removeListeners();
       }
     } catch (err) {
-      progress.phase(RenderPhase.Failed, errorMessage(err));
-      this.Log.error({ error: err, filePath }, 'Error rendering to file ${filePath}');
+      progress.phase(RenderPhase.Failed, loggableText(errorMessage(err)));
+      this.Log.error({ error: loggableError(err), filePath }, 'Error rendering to file ${filePath}');
       throw err;
     } finally {
       progress.dispose();
@@ -357,12 +469,16 @@ export abstract class PuppeteerRenderer extends TemplateRenderer implements IIns
    */
   protected addPageEventListeners(page: Page): () => void {
     const listeners = {
-      console: (message: ConsoleMessage) => this.Log.trace({ consoleType: message.type().slice(0, 3).toUpperCase(), text: message.text() }, '${consoleType} ${text}'),
-      pageerror: (error: unknown) => this.Log.error({ error }, 'Page error'),
-      response: (response: HTTPResponse) => this.Log.trace({ status: response.status(), url: response.url() }, '${status} ${url}'),
+      console: (message: ConsoleMessage) => this.Log.trace({ consoleType: message.type().slice(0, 3).toUpperCase(), text: loggableText(message.text()) }, '${consoleType} ${text}'),
+      pageerror: (error: unknown) => {
+        const reason = loggableText(error instanceof Error ? `${error.name}: ${error.message}` : String(error));
+        const stack = error instanceof Error && error.stack !== undefined ? loggableText(error.stack) : undefined;
+        this.Log.error({ reason, stack }, 'Page error: ${reason}');
+      },
+      response: (response: HTTPResponse) => this.Log.trace({ status: response.status(), url: loggableEndpoint(response.url()) }, '${status} ${url}'),
       requestfailed: (request: HTTPRequest) => {
         const failure = request.failure();
-        this.Log.error({ reason: failure ? failure.errorText : 'request failed', url: request.url() }, '${reason} ${url}');
+        this.Log.error({ reason: failure ? failure.errorText : 'request failed', url: loggableEndpoint(request.url()) }, '${reason} ${url}');
       }
     };
 
