@@ -47,7 +47,9 @@ interface RequestScope {
 }
 
 const PARAM_LOCATIONS = new Set<string>(['query', 'path', 'header', 'cookie']);
-const WHOLE_BODY_MEDIA: Record<string, string> = { RawBodyRouteArgs: 'application/octet-stream', FromXmlRouteArgs: 'application/xml' };
+const WHOLE_BODY_MEDIA: Record<string, string> = { RawBodyRouteArgs: 'application/octet-stream', RequestStreamArg: 'application/octet-stream', FromXmlRouteArgs: 'application/xml' };
+// Bodies the route reads as bytes: no schema describes them.
+const BINARY_BODY_KINDS = new Set(['RawBodyRouteArgs', 'RequestStreamArg']);
 const FILE_KINDS = new Set(['FromFile', 'FromCSV', 'FromJSONFile']);
 const BINARY: Schema = { type: 'string', format: 'binary' };
 const JSON_MEDIA = 'application/json';
@@ -125,7 +127,7 @@ function addBodyParam(parts: BodyParts, param: ParamEntry, wire: ParamWire, regi
   }
   const media = WHOLE_BODY_MEDIA[param.kind];
   if (media) parts.media = media;
-  parts.wholes.push({ schema: param.kind === 'RawBodyRouteArgs' ? BINARY : paramSchema(param, registry), required: param.required });
+  parts.wholes.push({ schema: BINARY_BODY_KINDS.has(param.kind) ? BINARY : paramSchema(param, registry), required: param.required });
 }
 
 function addMultipartParam(parts: BodyParts, param: ParamEntry, wire: ParamWire, registry: ComponentRegistry): void {
