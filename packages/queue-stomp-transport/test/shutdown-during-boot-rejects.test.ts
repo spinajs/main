@@ -215,5 +215,24 @@ describe('stomp transport - a shutdown during boot rejects the boot', function (
         await stomp.close();
       }
     });
+
+    it('control: a boot that fails leaves no shutdown listener on the container', async () => {
+      const listeners = DI.listenerCount('di.dispose');
+      const closed = createServer();
+      await new Promise<void>((resolve) => closed.listen(0, '127.0.0.1', resolve));
+      const address = closed.address();
+      await new Promise<void>((resolve) => closed.close(() => resolve()));
+      if (address === null || typeof address === 'string') throw new Error('the listener has no port');
+      expect(address.address).to.equal('127.0.0.1');
+
+      const outcome = await DI.resolve(StompQueueClient, [
+        { name: NAME, service: 'StompQueueClient', host: `ws://127.0.0.1:${address.port}/stomp`, login: 'made-up-user', password: 'made-up-passcode', heartbeatIncoming: 0, heartbeatOutgoing: 0 },
+      ]).then(
+        () => 'resolved',
+        () => 'rejected',
+      );
+
+      expect({ outcome, listeners: DI.listenerCount('di.dispose') }).to.deep.equal({ outcome: 'rejected', listeners });
+    });
   });
 });
