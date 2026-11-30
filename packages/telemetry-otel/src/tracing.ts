@@ -150,7 +150,7 @@ export class OtelTracing extends AsyncService {
     } catch (err) {
       // A collector that is down or slow fails the last flush; the spans are lost either way, and the app's
       // shutdown must go on.
-      this.log.warn({ error: err }, 'otel export: the spans still buffered at shutdown were not exported');
+      this.log.warn({ reason: loggableReason(err, this.endpoint) }, 'otel export: the spans still buffered at shutdown were not exported (${reason})');
     }
     await super.dispose();
   }
