@@ -2,6 +2,7 @@ import 'mocha';
 import { expect } from 'chai';
 import { createHook } from 'node:async_hooks';
 import { spawn } from 'node:child_process';
+import { createServer, Socket } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
@@ -234,6 +235,32 @@ describe('stomp transport - resolve() after dispose() refuses', function () {
     } finally {
       for (const built of client.built) await built.deactivate();
       await listener.close();
+    }
+  });
+
+  it('rejects a resolve() called while dispose() is still closing a connecting socket', async () => {
+    const sockets: Socket[] = [];
+    const silent = createServer((socket) => sockets.push(socket));
+    await new Promise<void>((resolve) => silent.listen(0, '127.0.0.1', resolve));
+    const address = silent.address();
+    if (address === null || typeof address === 'string') throw new Error('the listener has no port');
+    expect(address.address).to.equal('127.0.0.1');
+    const client = new ProbeClient(options(address.port));
+    try {
+      const first = settledWithin(client.resolve(), 2000);
+      for (let waited = 0; waited < 900 && sockets.length === 0; waited += 10) await pause(10);
+      // deactivate() waits for the connecting socket to close, so dispose() is still pending here
+      const disposing = settledWithin(client.dispose(), 2000);
+      const second = await settledWithin(client.resolve(), 2000);
+      await disposing;
+      await pause(300);
+
+      expect(messageOf(await first)).to.equal(DISPOSED_BEFORE_CONNECT);
+      expect({ state: second.state, message: messageOf(second), accepted: sockets.length, clients: client.built.length }).to.deep.equal({ state: 'rejected', message: DISPOSED, accepted: 1, clients: 1 });
+    } finally {
+      for (const built of client.built) await built.deactivate();
+      for (const socket of sockets) socket.destroy();
+      await new Promise<void>((resolve) => silent.close(() => resolve()));
     }
   });
 
