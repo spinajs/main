@@ -351,6 +351,17 @@ describe('Session provider tests', () => {
 
       await expectEndsAt(store, 'k-sliding-return', t0 + 40 * minute);
     });
+
+    it('absolute: a row stored without an expiration is renewed to Creation + ttl', async () => {
+      const store = await storeWith({ service: 'AbsoluteExpiration', ttl: 60 });
+      const row = await savedRow(store, 'k-abs-none');
+      // The memory store's restore returns the live row, so this removes the stored expiration.
+      row.Expiration = undefined;
+
+      expect(await store.touch(viewOf(row, {}))).to.equal(true);
+
+      await expectEndsAt(store, 'k-abs-none', t0 + 60 * minute);
+    });
   });
 
   describe('touch of a view without Expiration', () => {
