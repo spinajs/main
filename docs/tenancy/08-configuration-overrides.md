@@ -2,6 +2,8 @@
 
 Inside a tenant's scope the configuration reads the tenant's [configuration branch](../configuration/11-configuration-branches.md) `tenant:<id>`: `get`, `@Config` and every service that reads the configuration see the tenant's values at the paths the application allows. Outside a tenant, and across all tenants, every read answers the shared value.
 
+Because every request admitted into a tenant reads that branch, whatever `tenancy.config.overridable` holds, the [configuration api](../configuration-http/01-configuration-api.md) of `@spinajs/configuration-http` answers it 403 (`ConfigScopeRefused`): that api serves the shared rows only. Call it outside a tenant scope or across all tenants.
+
 ## Allowing paths
 
 ```ts
