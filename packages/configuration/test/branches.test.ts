@@ -444,6 +444,45 @@ describe('configuration branches', () => {
       TenantResolver.current = undefined;
       expect(config.get('limits.exports')).to.equal(10);
     });
+
+    it('that refuses the shared tree leaves the branches alone, and checks them once a change makes the module valid', async () => {
+      const tree = () => ({ ...TREE(), limits: { exports: 10, hosts: 'not an array' }, [BRANCHES_KEY]: { 'tenant:acme': { limits: { exports: '5' }, intl: { defaultLocale: 'pl' } } } });
+      const config = await boot({ tree });
+      sinon.stub(InternalLogger, 'error');
+
+      expect(() => registerConfigurationSchema(LIMITS, lastBooted())).to.throw(InvalidConfiguration, 'limits.hosts');
+
+      TenantResolver.current = 'tenant:acme';
+      expect(config.get('intl.defaultLocale')).to.equal('pl');
+      expect(() => config.get('limits.exports')).to.throw(InvalidConfiguration, 'limits.hosts');
+
+      config.set('limits.hosts', ['a.test']);
+
+      expect(config.get('limits.exports')).to.equal(5);
+      expect(config.get('intl.defaultLocale')).to.equal('pl');
+    });
+
+    it('checks a branch value above its module', async () => {
+      const BACKOFF = { $id: 'test-branches-backoff', $configurationModule: 'limits.backoff', type: 'object', properties: { max: { type: 'integer' }, base: { type: 'integer', default: 2 } } };
+      const config = await boot();
+      config.setBranch('tenant:acme', 'limits', { exports: 10, backoff: { max: '9' } });
+
+      registerConfigurationSchema(BACKOFF, lastBooted());
+
+      TenantResolver.current = 'tenant:acme';
+      expect(config.get('limits.backoff')).to.deep.equal({ max: 9, base: 2 });
+    });
+
+    it('keeps a branch refused at load refused, with the roots it was refused for', async () => {
+      const config = await boot({ tree: () => ({ ...TREE(), [BRANCHES_KEY]: { 'tenant:bad': { mail: { from: 'not an address' } } } }) });
+      sinon.stub(InternalLogger, 'error');
+      config.setBranch('tenant:bad', 'limits.exports', 'many');
+
+      registerConfigurationSchema(LIMITS, lastBooted());
+
+      TenantResolver.current = 'tenant:bad';
+      expect(() => config.get('mail.from')).to.throw(InvalidConfiguration, 'tenant:bad');
+    });
   });
 
   describe('reading', () => {
