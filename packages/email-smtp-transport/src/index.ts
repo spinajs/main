@@ -109,7 +109,8 @@ function xoauth2Patterns(auth: unknown): RegExp[] {
   const user: unknown = Reflect.get(auth, 'user');
   const prefix = Buffer.from(`user=${typeof user === 'string' ? user : ''}\u0001auth=Bearer `);
   const stable = prefix.subarray(0, prefix.length - (prefix.length % 3)).toString('base64').replace(/\+/g, '\\+');
-  return [new RegExp(`${stable}[A-Za-z0-9+/]*={0,2}`, 'g'), /Bearer\s+[A-Za-z0-9\-._~+/]+=*/gi];
+  // the decoded argument delimits the token by \x01, a control character: everything up to it or to whitespace is the token
+  return [new RegExp(`${stable}[A-Za-z0-9+/]*={0,2}`, 'g'), /Bearer\s+[^\s\p{Cc}]+/giu];
 }
 
 const KEPT_FIELDS = ['code', 'command', 'responseCode'];
