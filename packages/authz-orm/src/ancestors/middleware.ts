@@ -22,6 +22,8 @@ interface Work {
   readonly model: ModelClass;
   readonly entry: ResourceEntry;
   readonly transactional: boolean;
+  /** An insert that ignores, replaces or updates on conflict: its rows may exist already. */
+  readonly upsert: boolean;
   /** The lock rows this statement holds. */
   readonly held: HeldLocks;
 }
@@ -30,15 +32,17 @@ function workOf(statement: WriteStatement): Work | undefined {
   const { model } = statement;
   const entry = entryOf(model);
   if (!entry) return undefined;
-  if (statement.kind === 'delete') return { kind: 'delete', model, entry, transactional: true, held: noLocksHeld() };
+  if (statement.kind === 'delete') return { kind: 'delete', model, entry, transactional: true, upsert: false, held: noLocksHeld() };
   // An insert of a type that other types name in @Parent links the children already naming the new row.
   if (entry.parents.length === 0 && (statement.kind !== 'insert' || !hasChildTypes(entry.type))) return undefined;
   if (statement.kind === 'insert') {
     const { query } = statement;
-    return { kind: 'insert', model, entry, transactional: query.Ignore === true || query.Replace || query.Update, held: noLocksHeld() };
+    const upsert = query.Ignore === true || query.Replace || query.Update;
+    // Row locks end with their statement outside a transaction: an insert that takes them must hold them until it commits.
+    return { kind: 'insert', model, entry, upsert, transactional: upsert || locksRows(query.Driver), held: noLocksHeld() };
   }
   const written = Object.keys(statement.query.Value ?? {});
-  return entry.parents.some((p) => written.includes(p.column)) ? { kind: 'update', model, entry, transactional: true, held: noLocksHeld() } : undefined;
+  return entry.parents.some((p) => written.includes(p.column)) ? { kind: 'update', model, entry, transactional: true, upsert: false, held: noLocksHeld() } : undefined;
 }
 
 /**
@@ -80,7 +84,7 @@ export class AncestorObserver extends WriteObserver {
       await rebuildFrom(write.driver, refsOf(write.rows.map((r) => r.id)), new Set(), work.held);
       return;
     }
-    if (work.kind === 'insert') await this.inserted(write.driver, work, refsOf(write.rows.filter((r) => r.after !== undefined).map((r) => r.id)), !work.transactional);
+    if (work.kind === 'insert') await this.inserted(write.driver, work, refsOf(write.rows.filter((r) => r.after !== undefined).map((r) => r.id)), !work.upsert);
     // A delete, or the rows a replace deleted through a unique column.
     const gone = refsOf(write.rows.filter((r) => r.after === undefined).map((r) => r.id));
     await removeNodes(write.driver, gone);
