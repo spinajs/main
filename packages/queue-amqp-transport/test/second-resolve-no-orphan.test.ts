@@ -165,21 +165,32 @@ function isChildReport(value: unknown): value is IChildReport {
   );
 }
 
+// spawn -> the child's CHILD-MARK line (dispose() returned): ts-node start-up, slow under load, so generous
+const CHILD_START_BOUND_MS = 120000;
+// CHILD-MARK -> exit: the behaviour under test; an orphaned connection holds the loop as a socket would and is killed after it
+const CHILD_END_BOUND_MS = 15000;
+
 /** Runs the fixture in a child process without --exit, with this process's loader and preloads. */
-async function child(): Promise<{ report: IChildReport | undefined; stdout: string; stderr: string; code: number | null }> {
+async function child(): Promise<{ report: IChildReport | undefined; stdout: string; stderr: string; code: number | null; marked: boolean }> {
   const fixture = fileURLToPath(new URL('./fixtures/second-resolve-child.ts', import.meta.url));
   const proc = spawn(process.execPath, [...process.execArgv, fixture], { cwd: process.cwd(), env: process.env, stdio: ['ignore', 'pipe', 'pipe'] });
   let stdout = '';
   let stderr = '';
-  proc.stdout.on('data', (chunk: Buffer) => (stdout += chunk.toString()));
+  let marked = false;
+  let killer = setTimeout(() => proc.kill(), CHILD_START_BOUND_MS);
+  proc.stdout.on('data', (chunk: Buffer) => {
+    stdout += chunk.toString();
+    if (marked || !stdout.includes('CHILD-MARK')) return;
+    marked = true;
+    clearTimeout(killer);
+    killer = setTimeout(() => proc.kill(), CHILD_END_BOUND_MS);
+  });
   proc.stderr.on('data', (chunk: Buffer) => (stderr += chunk.toString()));
-  // the orphaned fake connection holds the loop as a socket would; on the base the process only ends at this kill
-  const killer = setTimeout(() => proc.kill(), 60000);
   const code = await new Promise<number | null>((resolve) => proc.on('close', (exit) => resolve(exit)));
   clearTimeout(killer);
   const line = stdout.split('\n').find((text) => text.startsWith('{"calls"'));
   const parsed: unknown = line === undefined ? undefined : JSON.parse(line);
-  return { report: isChildReport(parsed) ? parsed : undefined, stdout, stderr, code };
+  return { report: isChildReport(parsed) ? parsed : undefined, stdout, stderr, code, marked };
 }
 
 describe('amqp transport - a second resolve() returns the first outcome', function () {
@@ -354,11 +365,13 @@ describe('amqp transport - a second resolve() returns the first outcome', functi
   });
 
   it('a process without --exit ends by itself after resolve() twice and dispose()', async function () {
-    // the child loads ts-node; on the base the orphaned connection keeps it alive until the 60 s kill
-    this.timeout(90000);
+    // the start bound plus the end bound, with room for the test's own work; on the base the orphaned connection keeps
+    // the child alive until the end bound kills it
+    this.timeout(CHILD_START_BOUND_MS + CHILD_END_BOUND_MS + 15000);
     const run = await child();
     if (run.stderr.includes('TRIPWIRE')) expect(run.stderr).to.contain('TRIPWIRE real-lookups-or-outbound=0 []');
 
+    expect(run.marked, `the child did not reach the end of dispose() within ${CHILD_START_BOUND_MS} ms of its start (exit code ${run.code})\n${run.stderr}`).to.equal(true);
     expect(run.code, run.stderr).to.equal(0);
     expect(run.report, run.stdout).to.deep.include({ calls: 1, closes: [1] });
     // counted from the line the child records right after dispose(), so ts-node start-up and load do not count
