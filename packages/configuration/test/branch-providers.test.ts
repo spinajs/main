@@ -5,11 +5,12 @@ import { DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
 import { InternalLogger } from '@spinajs/internal-logger';
-import { BRANCHES_KEY, Configuration, ConfigurationBranchProvider, ConfigurationBranchResolver, ConfigurationSource } from '@spinajs/configuration-common';
+import { BRANCHES_KEY, Configuration, ConfigurationBranchProvider, ConfigurationBranchResolver, ConfigurationSource, StaticConfigurationSource } from '@spinajs/configuration-common';
 
 import { NoSource } from './fixtures.js';
 import { FrameworkConfiguration } from '../src/configuration.js';
 import { InvalidConfiguration } from '../src/exception.js';
+import { registerConfigurationSchema } from '../src/schemas.js';
 
 const MAIL = {
   $id: 'test-branch-providers-mail',
@@ -27,6 +28,13 @@ const MAIL_PAIR = {
 };
 
 const MAIL_CLOSED = { ...MAIL, $id: 'test-branch-providers-mail-closed', additionalProperties: false };
+
+const INTL = {
+  $id: 'test-branch-providers-intl',
+  $configurationModule: 'intl',
+  type: 'object',
+  properties: { defaultLocale: { type: 'string', pattern: '^[a-z]{2}$' }, maxAge: { type: 'integer' } },
+};
 
 const TREE = (): Record<string, unknown> => ({
   mail: { from: 'noreply@app.test', retries: 3 },
@@ -162,6 +170,36 @@ describe('configuration branch providers', () => {
     expect({ ...transport }).to.deep.equal({ host: 'smtp.app.test' });
     FixedResolver.current = undefined;
     expect(config.get('mail.transport')).to.equal(transport);
+  });
+
+  it('checks a map served before a schema for its root arrives again at the next read', async () => {
+    FixedProvider.rootSet = new Set(['intl']);
+    const config = await boot();
+    FixedProvider.values.set('kind:b', new Map<string, unknown>([['intl.maxAge', '5'], ['intl.defaultLocale', 'not a locale']]));
+    FixedResolver.current = 'kind:b';
+    expect(config.get('intl.maxAge')).to.equal('5');
+    const warn = sinon.stub(InternalLogger, 'warn');
+
+    registerConfigurationSchema(INTL, booted[booted.length - 1]);
+
+    expect(config.get('intl.maxAge')).to.equal(5);
+    expect(config.get('intl.defaultLocale')).to.equal('en');
+    expect(warn.getCalls().filter((c) => (c.args[0] as { path?: string }).path === 'intl.defaultLocale')).to.have.lengthOf(1);
+  });
+
+  it('checks a map again after mergeSource', async () => {
+    const config = await boot();
+    FixedProvider.values.set('kind:b', new Map<string, unknown>([['mail.retries', '6']]));
+    FixedResolver.current = 'kind:b';
+    const check = sinon.spy(config, 'checkBranchValues');
+    expect(config.get('mail.retries')).to.equal(6);
+    expect(config.get('mail.retries')).to.equal(6);
+    expect(check.callCount).to.equal(1);
+
+    await config.mergeSource(StaticConfigurationSource({ extra: { flag: true } }, 10));
+
+    expect(config.get('mail.retries')).to.equal(6);
+    expect(check.callCount).to.equal(2);
   });
 
   it('drops a refused value for its path only, with one warning per map', async () => {

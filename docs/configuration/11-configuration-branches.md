@@ -27,6 +27,8 @@ A branch has the shape of the shared tree and is laid over it value by value: `{
 
 Once per load, after the shared tree is checked, against the same module schemas: a value is served as the schema accepts it (`"5"` at an integer path reads `5`). A key a closed schema does not declare is removed with a warning that names the branch and the path, as in the shared tree. A branch the schemas refuse is refused alone: the error is logged, the boot goes on, and a read inside that branch of a root it sets throws `InvalidConfiguration` naming the branch and the key until a reload accepts it.
 
+A schema registered after boot (a module a directory scan or a CLI command imports) checks the branch values of its module again, and the next read checks a provider's values again; a branch it refuses is refused alone from then on, as at load.
+
 A protocol value (`aws-secrets://...`) inside a branch is read once, at that check. One that is not ready then (`fs-path://`, which needs the fs service) stays lazy: every read inside the branch resolves it, and answers `null`, or the default the read gives, until it is ready. Such a value is served as the protocol gives it: the schemas were checked before it existed, so it is neither checked nor coerced.
 
 ## Which branch a read uses

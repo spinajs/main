@@ -11,6 +11,7 @@ import { BRANCHES_KEY, ConfigVar, Configuration, ConfigurationBranchResolver, Co
 import { NoSource } from './fixtures.js';
 import { FrameworkConfiguration } from '../src/configuration.js';
 import { InvalidConfiguration } from '../src/exception.js';
+import { registerConfigurationSchema } from '../src/schemas.js';
 
 const MAIL = {
   $id: 'test-branches-mail',
@@ -397,6 +398,51 @@ describe('configuration branches', () => {
       await config.load();
 
       expect(during).to.be.instanceOf(InvalidOperation);
+    });
+  });
+
+  describe('a schema registered after boot', () => {
+    const LIMITS = {
+      $id: 'test-branches-limits',
+      $configurationModule: 'limits',
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        exports: { type: 'integer' },
+        hosts: { type: 'array', items: { type: 'string' } },
+        rules: { type: 'array', items: { type: 'object', properties: { name: { type: 'string' }, weight: { type: 'integer', default: 1 } } } },
+      },
+    };
+
+    const lastBooted = (): IContainer => booted[booted.length - 1];
+
+    it('checks the branch values of its module again: coerced, defaults filled, an undeclared key removed with one warning', async () => {
+      const config = await boot({ tree: () => ({ ...TREE(), [BRANCHES_KEY]: { 'tenant:acme': { limits: { exports: '5', rules: [{ name: 'eu' }], typo: 1 } } } }) });
+      const warn = sinon.stub(InternalLogger, 'warn');
+
+      registerConfigurationSchema(LIMITS, lastBooted());
+
+      TenantResolver.current = 'tenant:acme';
+      expect(config.get('limits.exports')).to.equal(5);
+      expect(config.get('limits.rules')).to.deep.equal([{ name: 'eu', weight: 1 }]);
+      expect(config.get('limits.typo')).to.equal(undefined);
+      expect(warn.getCalls().filter((call) => _.isEqual(call.args[0], { branch: 'tenant:acme', path: 'limits.typo' }))).to.have.length(1);
+    });
+
+    it('refuses alone a branch whose values of its module it refuses; the other branches and the shared tree still read', async () => {
+      const tree = () => ({ ...TREE(), [BRANCHES_KEY]: { 'tenant:bad': { limits: { exports: 'many' } }, 'tenant:acme': { limits: { exports: 7 } } } });
+      const config = await boot({ tree });
+      sinon.stub(InternalLogger, 'error');
+
+      expect(() => registerConfigurationSchema(LIMITS, lastBooted())).to.not.throw();
+
+      TenantResolver.current = 'tenant:bad';
+      expect(() => config.get('limits.exports')).to.throw(InvalidConfiguration, /tenant:bad.*limits\.exports/);
+      expect(config.get('mail.from')).to.equal('noreply@app.test');
+      TenantResolver.current = 'tenant:acme';
+      expect(config.get('limits.exports')).to.equal(7);
+      TenantResolver.current = undefined;
+      expect(config.get('limits.exports')).to.equal(10);
     });
   });
 
