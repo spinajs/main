@@ -1,6 +1,6 @@
 import { Autoinject, Container, IContainer, Inject, NewInstance } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
-import { IdentifierQuoter, InSetStatement, IQueryStatement, IQueryStatementResult, NowExpression, LIKE_ESCAPE_CHARACTER, SET_DELIMITER } from '@spinajs/orm';
+import { IdentifierQuoter, IDriverOptions, InSetStatement, IQueryStatement, IQueryStatementResult, NowExpression, LIKE_ESCAPE_CHARACTER, SET_DELIMITER } from '@spinajs/orm';
 import { _columnWrap, SqlInStatement, SqlLiteralQuoter, SqlStartsWithStatement, SqlTextWrapper, SqlWhereStatement } from '@spinajs/orm-sql';
 
 /**
@@ -73,6 +73,15 @@ export function otherCatalog(catalog: string | undefined, database: string | und
   }
 
   return msSqlEscapeIdentifier(catalog);
+}
+
+/**
+ * The `INFORMATION_SCHEMA` filter on the connection's `Options.Schema`, the schema its queries name a table in; none
+ * without one (an empty one counts as none).
+ */
+export function schemaPredicate(options: IDriverOptions): { sql: string; bindings: string[] } {
+  const schema = (options.Options as { Schema?: string } | undefined)?.Schema;
+  return schema ? { sql: ' AND TABLE_SCHEMA=?', bindings: [schema] } : { sql: '', bindings: [] };
 }
 
 @NewInstance()
