@@ -89,13 +89,15 @@ const overridesLoadOnly = (source: object): boolean => {
   return load !== undefined && layers !== undefined && load !== layers && Object.prototype.isPrototypeOf.call(layers, load);
 };
 
+const isClassInstance = (v: unknown): boolean => Object.prototype.toString.call(v) === '[object Object]' && !_.isPlainObject(v);
+
 // A copy that validates as the stored value does: behind a copied lazy-var proxy only the vars the schema reads load,
 // and a class instance (a ConfigVar, one with #private fields a copy would lack) is kept by reference.
 function copyForCheck(value: unknown): unknown {
   return _.cloneDeepWith(value, function copy(v: unknown): unknown {
     const target = typeof v === 'object' && v !== null ? LAZY_TARGETS.get(v) : undefined;
     if (target) return withLazyVars(_.cloneDeepWith(target, copy));
-    if (Object.prototype.toString.call(v) === '[object Object]' && !_.isPlainObject(v)) return v;
+    if (isClassInstance(v)) return v;
     return undefined;
   });
 }
@@ -107,6 +109,26 @@ function copyOnPath(node: unknown): object {
   if (typeof node !== 'object' || node === null) return {};
   const target = LAZY_TARGETS.get(node);
   return target === undefined ? _.clone(node) : withLazyVars(_.clone(target));
+}
+
+// Not _.set: copyForCheck keeps the class instances of the shared tree by reference, and _.set would write the value,
+// and then the schemas' coercion, into them. `laid` is marked before the walk reads through a copied class instance.
+function layIntoCopy(root: object, paths: readonly string[], valueOf: (path: string) => unknown, laid: { copiedInstance: boolean }): void {
+  const fresh = new Set<object>();
+  for (const path of paths) {
+    const at = path.split('.');
+    let node = root;
+    for (const key of at.slice(0, -1)) {
+      const existing: unknown = Reflect.get(node, key);
+      const reuse = typeof existing === 'object' && existing !== null && fresh.has(existing);
+      if (!reuse && isClassInstance(existing)) laid.copiedInstance = true;
+      const child = reuse ? existing : copyOnPath(existing);
+      fresh.add(child);
+      Reflect.set(node, key, child);
+      node = child;
+    }
+    Reflect.set(node, at[at.length - 1], valueOf(path));
+  }
 }
 
 const MAX_PARSED_PATHS = 10_000;
@@ -568,7 +590,9 @@ export class FrameworkConfiguration extends Configuration {
 
   /**
    * `values` (by dotted path) as the configuration schemas accept them together: coerced, defaults filled, undeclared
-   * keys removed (a path the schemas removed is not in the answer); a copy where no schema applies. Changes nothing.
+   * keys removed (a path the schemas removed is not in the answer); a copy where no schema applies. Writes no value
+   * into the shared tree; a class instance of it beside a path is checked in place, so a schema rule that depends on
+   * these values (a conditional default) can apply to it.
    * Throws InvalidConfiguration naming the key when a schema refuses them or a path or value holds `__proto__`,
    * `constructor` or `prototype`, and InvalidOperation while the configuration loads.
    */
@@ -594,12 +618,24 @@ export class FrameworkConfiguration extends Configuration {
     const paths = [...copies.keys()].sort((a, b) => a.split('.').length - b.split('.').length);
     for (const [root, group] of Object.entries(_.groupBy(paths, rootOf))) {
       const schemas = _.uniqBy(group.flatMap((p) => this.schemasAt(p.split('.'))), schemaNameOf);
-      const checked = this.checkChange(schemas, [root], (r) => group.forEach((p) => _.set(r, p.split('.'), copies.get(p))));
+      const checked = this.checkLaidIn(schemas, root, group, copies);
       for (const p of group) accepted.set(p, checked === undefined ? copies.get(p) : _.get(checked, p.split('.')));
     }
     // removeAdditional deletes a key a closed schema does not declare: that path is left out, never answered as undefined.
     const kept = [...values.keys()].filter((p) => accepted.get(p) !== undefined || values.get(p) === undefined);
     return new Map(kept.map((p) => [p, accepted.get(p)]));
+  }
+
+  // A copied class instance lacks its #private fields, so a getter over one throws a TypeError on the copy, whether the
+  // walk to a path or the schemas read it.
+  private checkLaidIn(schemas: IConfigurationSchema[], root: string, paths: readonly string[], copies: ReadonlyMap<string, unknown>): Record<string, unknown> | undefined {
+    const laid = { copiedInstance: false };
+    try {
+      return this.checkChange(schemas, [root], (r) => layIntoCopy(r, paths, (p) => copies.get(p), laid));
+    } catch (e) {
+      if (!(e instanceof TypeError) || !laid.copiedInstance) throw e;
+      throw new InvalidConfiguration(`${paths.join(', ')}: a class instance above the value could not be copied for the check (${e.message})`);
+    }
   }
 
   /** The one-value form of checkBranchValues: `check('mail.enabled', 'false')` answers `false`. */
