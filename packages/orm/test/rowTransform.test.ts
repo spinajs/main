@@ -34,4 +34,28 @@ describe('BelongsToRelationResultTransformMiddleware.afterQuery', () => {
 
     expect(out.length).to.equal(3);
   });
+
+  it('nests the keys of the separator it is given, nested relations included', () => {
+    const out = new BelongsToRelationResultTransformMiddleware('#').afterQuery([{ Id: 1, '#Owner#.Id': 2, '#Owner#.Name': 'a', '#Owner#.#Account#.Name': 'b' }]);
+
+    expect(out).to.deep.equal([{ Id: 1, Owner: { Id: 2, Name: 'a', Account: { Name: 'b' } } }]);
+  });
+
+  it('leaves a key of another separator alone', () => {
+    const out = new BelongsToRelationResultTransformMiddleware('#').afterQuery([{ Id: 1, '$Owner$.Name': 'a' }]);
+
+    expect(out).to.deep.equal([{ Id: 1, '$Owner$.Name': 'a' }]);
+  });
+
+  // Today's results under the default separator, the column-name mangling included (`a$b` becomes `ab`, `$weird`
+  // becomes `weird`): a later fix of that changes these pins on purpose.
+  it('keeps the $ results of a connection with the default separator', () => {
+    const transform = new BelongsToRelationResultTransformMiddleware();
+
+    expect(transform.afterQuery([{ Id: 1, '$Owner$.Id': 2, '$Owner$.Name': 'a' }])).to.deep.equal([{ Id: 1, Owner: { Id: 2, Name: 'a' } }]);
+    expect(transform.afterQuery([{ Id: 1, '$Owner$.Name': 'a', '$Owner$.$Account$.Name': 'b' }])).to.deep.equal([{ Id: 1, Owner: { Name: 'a', Account: { Name: 'b' } } }]);
+    expect(transform.afterQuery([{ Id: 1, '$Owner$.a$b': 3 }])).to.deep.equal([{ Id: 1, Owner: { ab: 3 } }]);
+    expect(transform.afterQuery([{ Id: 1, $weird: 4 }])).to.deep.equal([{ Id: 1, weird: 4 }]);
+    expect(transform.afterQuery([{ Id: 1, '#Owner#.Name': 'a' }])).to.deep.equal([{ Id: 1, '#Owner#.Name': 'a' }]);
+  });
 });

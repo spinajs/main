@@ -5,7 +5,7 @@
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import '@spinajs/log';
-import { BelongsTo, Connection, HasManyToMany, ICompilerOutput, Model, ModelBase, Orm, Primary, QueryContext, Relation, SingleRelation } from '@spinajs/orm';
+import { BelongsTo, Connection, HasManyToMany, Model, ModelBase, Orm, Primary, Relation, SingleRelation } from '@spinajs/orm';
 import { expect } from 'chai';
 import _ from 'lodash';
 import mssql from 'mssql';
@@ -50,12 +50,36 @@ class JqExt extends ModelBase<JqExt> {
 }
 
 @Connection('mssql-join-own')
+@Model('jq_account')
+class JqAccount extends ModelBase<JqAccount> {
+  @Primary()
+  public Id: number;
+
+  public Name: string;
+}
+
+@Connection('mssql-join-own')
 @Model('jq_owner')
 class JqOwner extends ModelBase<JqOwner> {
   @Primary()
   public Id: number;
 
   public Name: string;
+
+  @BelongsTo(JqAccount, 'account_id')
+  public Account: SingleRelation<JqAccount>;
+}
+
+@Connection('mssql-join-own')
+@Model('jq_node')
+class JqNode extends ModelBase<JqNode> {
+  @Primary()
+  public Id: number;
+
+  public Name: string;
+
+  @BelongsTo('JqNode', 'parent_id')
+  public Parent: SingleRelation<JqNode>;
 }
 
 @Connection('mssql-join-own')
@@ -172,13 +196,17 @@ describe('mssql joins of model queries (live server)', function () {
     await run(OTHER, "CREATE TABLE jq_ext (Id INT PRIMARY KEY, Name NVARCHAR(40) NOT NULL); INSERT INTO jq_ext VALUES (5, N'ext in other')");
     await run(
       OWN,
-      'CREATE TABLE jq_owner (Id INT PRIMARY KEY, Name NVARCHAR(40) NOT NULL); CREATE TABLE jq_item (Id INT PRIMARY KEY, owner_id INT NULL, ext_id INT NULL, Name NVARCHAR(40) NOT NULL); ' +
-        'CREATE TABLE jq_tag (Id INT PRIMARY KEY, Name NVARCHAR(40) NOT NULL); CREATE TABLE jq_item_tag (Id INT PRIMARY KEY, item_id INT NOT NULL, tag_id INT NOT NULL)',
+      'CREATE TABLE jq_account (Id INT PRIMARY KEY, Name NVARCHAR(40) NOT NULL); CREATE TABLE jq_owner (Id INT PRIMARY KEY, Name NVARCHAR(40) NOT NULL, account_id INT NULL); ' +
+        'CREATE TABLE jq_item (Id INT PRIMARY KEY, owner_id INT NULL, ext_id INT NULL, Name NVARCHAR(40) NOT NULL); ' +
+        'CREATE TABLE jq_tag (Id INT PRIMARY KEY, Name NVARCHAR(40) NOT NULL); CREATE TABLE jq_item_tag (Id INT PRIMARY KEY, item_id INT NOT NULL, tag_id INT NOT NULL); ' +
+        'CREATE TABLE jq_node (Id INT PRIMARY KEY, parent_id INT NULL, Name NVARCHAR(40) NOT NULL)',
     );
     await run(
       OWN,
-      "INSERT INTO jq_owner VALUES (1, N'owner'), (2, N'other owner'); INSERT INTO jq_item VALUES (10, 1, 5, N'first'), (11, 2, NULL, N'second'); " +
-        "INSERT INTO jq_tag VALUES (7, N'red'), (8, N'blue'); INSERT INTO jq_item_tag VALUES (1, 10, 7), (2, 10, 8)",
+      "INSERT INTO jq_account VALUES (1, N'account'); INSERT INTO jq_owner VALUES (1, N'owner', 1), (2, N'other owner', NULL); " +
+        "INSERT INTO jq_item VALUES (10, 1, 5, N'first'), (11, 2, NULL, N'second'); " +
+        "INSERT INTO jq_tag VALUES (7, N'red'), (8, N'blue'); INSERT INTO jq_item_tag VALUES (1, 10, 7), (2, 10, 8); " +
+        "INSERT INTO jq_node VALUES (1, NULL, N'root'), (2, 1, N'child')",
     );
     // the same table names in a second schema, with other rows: a join that names dbo reads the wrong owner
     await run(OWN, 'CREATE SCHEMA s2');
@@ -203,52 +231,60 @@ describe('mssql joins of model queries (live server)', function () {
     }
   });
 
-  /**
-   * The rows the compiled statement of a populate returns. Read raw: the ORM maps the joined columns only under the `$`
-   * alias separator, and this driver's is `#`, so the populated relation itself stays empty on MSSQL (a separate defect).
-   */
-  const joinedRows = async (connection: string, query: { toDB(): ICompilerOutput | ICompilerOutput[] }, column: string) => {
-    const driver = orm?.Connections.get(connection);
-    if (!(driver instanceof MsSqlOrmDriver)) throw new Error(`no mssql connection ${connection}`);
-    const compiled = query.toDB();
-    const statement = Array.isArray(compiled) ? compiled[0] : compiled;
-    const rows: unknown = await driver.executeOnDb(statement.expression ?? '', statement.bindings ?? [], QueryContext.Select);
-    if (!Array.isArray(rows)) throw new Error('no rows');
-    return rows
-      .map((row: Record<string, unknown>) => [row.Name, row[column] ?? null])
-      .sort((a, b) => String(a[0]).localeCompare(String(b[0])));
-  };
+  const byName = (a: unknown[], b: unknown[]) => String(a[0]).localeCompare(String(b[0]));
 
   it('populates a belongs-to relation on a connection without a schema', async () => {
-    expect(await joinedRows('mssql-join-own', JqItem.query().populate('Owner'), '#Owner#.Name')).to.deep.eq([
+    const items = await JqItem.query().populate('Owner');
+    expect(items.map((i) => [i.Name, i.Owner.Value?.Name ?? null]).sort(byName)).to.deep.eq([
       ['first', 'owner'],
       ['second', 'other owner'],
     ]);
   });
 
   it('populates a belongs-to relation on a connection with a schema', async () => {
-    expect(await joinedRows('mssql-join-own-dbo', JqItemDbo.query().populate('Owner'), '#Owner#.Name')).to.deep.eq([
+    const items = await JqItemDbo.query().populate('Owner');
+    expect(items.map((i) => [i.Name, i.Owner.Value?.Name ?? null]).sort(byName)).to.deep.eq([
       ['first', 'owner'],
       ['second', 'other owner'],
     ]);
   });
 
   it('populates a belongs-to relation on a connection with a schema other than dbo', async () => {
-    expect(await joinedRows('mssql-join-own-s2', JqItemS2.query().populate('Owner'), '#Owner#.Name')).to.deep.eq([['s2 item', 's2 owner']]);
+    const items = await JqItemS2.query().populate('Owner');
+    expect(items.map((i) => [i.Name, i.Owner.Value?.Name ?? null])).to.deep.eq([['s2 item', 's2 owner']]);
   });
 
   it('joins a model of another database of the server', async () => {
-    expect(await joinedRows('mssql-join-own', JqItem.query().populate('Ext'), '#Ext#.Name')).to.deep.eq([
+    const items = await JqItem.query().populate('Ext');
+    expect(items.map((i) => [i.Name, i.Ext.Value?.Name ?? null]).sort(byName)).to.deep.eq([
       ['first', 'ext in other'],
       ['second', null],
     ]);
   });
 
+  it('populates a self-referencing belongs-to relation', async () => {
+    const nodes = await JqNode.query().populate('Parent');
+    expect(nodes.map((n) => [n.Name, n.Parent.Value?.Name ?? null]).sort(byName)).to.deep.eq([
+      ['child', 'root'],
+      ['root', null],
+    ]);
+  });
+
+  it('populates a belongs-to relation nested in a belongs-to relation', async () => {
+    const items = await JqItem.query().populate('Owner', function () {
+      this.populate('Account');
+    });
+    expect(items.map((i) => [i.Name, i.Owner.Value?.Name ?? null, i.Owner.Value?.Account.Value?.Name ?? null]).sort(byName)).to.deep.eq([
+      ['first', 'owner', 'account'],
+      ['second', 'other owner', null],
+    ]);
+  });
+
   it('populates a many-to-many relation through its junction', async () => {
     const items = await JqItem.query().populate('Tags');
-    expect(items.map((i) => [i.Name, [...i.Tags].length]).sort()).to.deep.eq([
-      ['first', 2],
-      ['second', 0],
+    expect(items.map((i) => [i.Name, [...i.Tags].map((t) => t.Name).sort()]).sort(byName)).to.deep.eq([
+      ['first', ['blue', 'red']],
+      ['second', []],
     ]);
   });
 
