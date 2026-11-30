@@ -91,9 +91,11 @@ export class CustomerBranchProvider extends ConfigurationBranchProvider {
 ```
 
 - Inside one branch, a provider's values lie over the values the sources gave for that branch.
-- The configuration checks every map a provider answers, once per map, and drops a refused value for its path only, with one warning. While the configuration reloads, a map checked before keeps its checked values and a new map throws `InvalidOperation`.
+- The configuration checks every map a provider answers, once per map, and drops a refused value for its path only, with one warning. Values of one root that pass alone but that the schemas refuse together (a rule across two keys) are all dropped, with one warning naming the root; the values under the provider's other roots are still served. While the configuration reloads, a map checked before keeps its checked values and a new map throws `InvalidOperation`.
 - `valuesOf` is called only for a branch the provider `provides` and a root its `roots()` lists. A provider fails closed by throwing from `valuesOf` when it should have values it has not loaded: the read throws.
 
 ## Changing a branch value without a reload
 
 `FrameworkConfiguration.setBranch(branch, path, value)` checks one value and sets it in the branch's source values, removing the branch's paths below `path`; `InvalidConfiguration` (a refused value, or a key the schema does not declare) leaves the branch as it was. Setting the value the branch already holds does nothing. The database source's watch poll uses it.
+
+A name that is no branch name throws `InvalidArgument`. A value set in a branch that a load refused is kept, but reads of the roots the refused branch sets keep throwing until a reload accepts it.

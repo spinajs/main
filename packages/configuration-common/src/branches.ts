@@ -27,7 +27,10 @@ export abstract class ConfigurationBranchResolver {
  * until its values change.
  */
 export abstract class ConfigurationBranchProvider {
-  /** Called once the configuration has loaded, and again after every reload. */
+  /**
+   * Called once the configuration has loaded, and again after every reload. It may be called for a reload that is then
+   * refused, in which case the previous configuration stays and `attach` is called again by the next load.
+   */
   public abstract attach(configuration: Configuration): void;
 
   /** The root keys this provider may answer; read after attach. Called on no read of another root. */

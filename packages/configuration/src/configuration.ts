@@ -355,28 +355,58 @@ export class FrameworkConfiguration extends Configuration {
     return accepted;
   }
 
-  // A provider's value the schemas refuse is dropped for its path only: the branch keeps its other values.
+  // Root by root: values the schemas refuse under one root leave the branch its values under the others.
   private acceptProvided(branch: string, values: BranchValues): BranchValues {
-    try {
-      const all = this.checkBranchValues(values);
-      this.reportDropped(branch, values, all);
-      return all;
-    } catch (e) {
-      if (!(e instanceof InvalidConfiguration)) throw e;
+    const byRoot = new Map<string, Map<string, unknown>>();
+    for (const [path, value] of values) {
+      const root = rootOf(path);
+      const group = byRoot.get(root) ?? new Map<string, unknown>();
+      group.set(path, value);
+      byRoot.set(root, group);
     }
     const accepted = new Map<string, unknown>();
+    for (const [root, group] of byRoot) for (const [path, value] of this.acceptRoot(branch, root, group)) accepted.set(path, value);
+    return accepted;
+  }
+
+  // A value the schemas refuse alone is dropped for its path only. Values that pass alone but not together (a
+  // cross-field rule) are all dropped: serving any subset could pass a combination the schemas refuse.
+  private acceptRoot(branch: string, root: string, values: BranchValues): BranchValues {
+    const together = this.checkedOrRefused(values);
+    if (!(together instanceof InvalidConfiguration)) {
+      this.reportDropped(branch, values, together);
+      return together;
+    }
+    const alone = this.acceptedAlone(branch, values);
+    const again = alone.size === values.size ? together : alone.size === 0 ? new Map<string, unknown>() : this.checkedOrRefused(alone);
+    if (!(again instanceof InvalidConfiguration)) return again;
+    InternalLogger.warn({ branch, root, error: again }, 'Configuration branch ${branch}: its values under ${root} are refused together; none of them is served', 'Configuration');
+    return new Map();
+  }
+
+  /** The given values of the paths the schemas accept alone. */
+  private acceptedAlone(branch: string, values: BranchValues): Map<string, unknown> {
+    const passed = new Map<string, unknown>();
     for (const [path, value] of values) {
-      try {
-        const one = new Map([[path, value]]);
-        const checked = this.checkBranchValues(one);
+      const one = new Map([[path, value]]);
+      const checked = this.checkedOrRefused(one);
+      if (checked instanceof InvalidConfiguration) {
+        InternalLogger.warn({ branch, path, error: checked }, 'Configuration branch ${branch}: its value of ${path} is refused; the weaker value applies', 'Configuration');
+      } else {
         this.reportDropped(branch, one, checked);
-        if (checked.has(path)) accepted.set(path, checked.get(path));
-      } catch (e) {
-        if (!(e instanceof InvalidConfiguration)) throw e;
-        InternalLogger.warn({ branch, path, error: e }, 'Configuration branch ${branch}: its value of ${path} is refused; the value below it applies', 'Configuration');
+        if (checked.has(path)) passed.set(path, value);
       }
     }
-    return accepted;
+    return passed;
+  }
+
+  private checkedOrRefused(values: BranchValues): BranchValues | InvalidConfiguration {
+    try {
+      return this.checkBranchValues(values);
+    } catch (e) {
+      if (e instanceof InvalidConfiguration) return e;
+      throw e;
+    }
   }
 
   // By root: the layers of a read depend on its root (a provider answers its own roots only), and a read then walks

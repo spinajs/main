@@ -18,6 +18,24 @@ const MAIL = {
   properties: { from: { type: 'string', pattern: '@' }, retries: { type: 'integer', minimum: 0 }, enabled: { type: 'boolean' } },
 };
 
+// Each value alone passes over the shared `mail`; `enabled: true` with `retries: 0` together does not.
+const MAIL_PAIR = {
+  ...MAIL,
+  $id: 'test-branch-providers-mail-pair',
+  if: { properties: { enabled: { const: true } }, required: ['enabled'] },
+  then: { properties: { retries: { minimum: 1 } } },
+};
+
+const MAIL_CLOSED = { ...MAIL, $id: 'test-branch-providers-mail-closed', additionalProperties: false };
+
+const TREE = (): Record<string, unknown> => ({
+  mail: { from: 'noreply@app.test', retries: 3 },
+  intl: { defaultLocale: 'en' },
+  [BRANCHES_KEY]: { 'kind:a': { mail: { from: 'source@a.test', retries: 4 } } },
+});
+
+let tree = TREE;
+
 class FixedResolver extends ConfigurationBranchResolver {
   public static current: string | undefined;
   public readonly priority = 100;
@@ -33,8 +51,10 @@ class FixedProvider extends ConfigurationBranchProvider {
   public static rootSet = new Set(['mail']);
   public static attached = 0;
   public static asked = 0;
+  public static failAttach = false;
 
   public attach(): void {
+    if (FixedProvider.failAttach) throw new InvalidOperation('the provider cannot attach');
     FixedProvider.attached += 1;
   }
 
@@ -55,10 +75,10 @@ class FixedProvider extends ConfigurationBranchProvider {
 
 const booted: IContainer[] = [];
 
-async function boot(): Promise<FrameworkConfiguration> {
+async function boot(schema: object = MAIL): Promise<FrameworkConfiguration> {
   const child = DI.child();
   booted.push(child);
-  child.register(MAIL).asValue('__configurationSchema__');
+  child.register(schema).asValue('__configurationSchema__');
   child.register(NoSource).as(ConfigurationSource);
   child.register(FixedResolver).as(ConfigurationBranchResolver);
   child.register(FixedProvider).as(ConfigurationBranchProvider);
@@ -70,11 +90,7 @@ async function boot(): Promise<FrameworkConfiguration> {
         }
 
         protected onLoad(): unknown {
-          return {
-            mail: { from: 'noreply@app.test', retries: 3 },
-            intl: { defaultLocale: 'en' },
-            [BRANCHES_KEY]: { 'kind:a': { mail: { from: 'source@a.test', retries: 4 } } },
-          };
+          return tree();
         }
       },
     )
@@ -90,6 +106,8 @@ describe('configuration branch providers', () => {
     FixedProvider.rootSet = new Set(['mail']);
     FixedProvider.attached = 0;
     FixedProvider.asked = 0;
+    FixedProvider.failAttach = false;
+    tree = TREE;
   });
 
   afterEach(async () => {
@@ -199,5 +217,66 @@ describe('configuration branch providers', () => {
     config.setBranch('kind:new', 'intl.defaultLocale', 'pl');
     FixedResolver.current = 'kind:new';
     expect(config.get('intl.defaultLocale')).to.equal('pl');
+  });
+
+  it('serves no value of a root whose values the schemas refuse together, and keeps the other roots', async () => {
+    FixedProvider.rootSet = new Set(['mail', 'intl']);
+    const config = await boot(MAIL_PAIR);
+    FixedProvider.values.set(
+      'kind:a',
+      new Map<string, unknown>([
+        ['mail.enabled', true],
+        ['mail.retries', 0],
+        ['intl.defaultLocale', 'pl'],
+      ]),
+    );
+    FixedResolver.current = 'kind:a';
+    const warn = sinon.stub(InternalLogger, 'warn');
+
+    expect(config.get('mail')).to.deep.equal({ from: 'source@a.test', retries: 4 });
+    expect(config.get('intl.defaultLocale')).to.equal('pl');
+    expect(warn.getCalls().filter((c) => (c.args[0] as { root?: string }).root === 'mail')).to.have.lengthOf(1);
+  });
+
+  it("makes a root branched by the provider's roots alone", async () => {
+    FixedProvider.rootSet = new Set(['intl']);
+    const config = await boot();
+    FixedProvider.values.set('kind:b', new Map<string, unknown>([['intl.defaultLocale', 'pl']]));
+
+    expect(config.isBranched('intl.defaultLocale')).to.equal(true);
+    FixedResolver.current = 'kind:b';
+    expect(config.get('intl.defaultLocale')).to.equal('pl');
+    FixedResolver.current = undefined;
+    expect(config.get('intl.defaultLocale')).to.equal('en');
+  });
+
+  it('keeps the previous tree, branches and provided values when a provider cannot attach on a reload', async () => {
+    const config = await boot();
+    FixedProvider.values.set('kind:a', new Map<string, unknown>([['mail.enabled', 'true']]));
+    FixedResolver.current = 'kind:a';
+    expect(config.get('mail.enabled')).to.equal(true);
+    tree = () => ({ mail: { from: 'changed@app.test' }, [BRANCHES_KEY]: { 'kind:a': { mail: { from: 'changed@a.test' } } } });
+    FixedProvider.failAttach = true;
+
+    let error: unknown;
+    try {
+      await config.load();
+    } catch (e) {
+      error = e;
+    }
+
+    expect(error).to.be.instanceOf(InvalidOperation);
+    expect(config.get('mail')).to.deep.equal({ from: 'source@a.test', retries: 4, enabled: true });
+    FixedResolver.current = undefined;
+    expect(config.get('mail.from')).to.equal('noreply@app.test');
+    expect(config.get('intl.defaultLocale')).to.equal('en');
+  });
+
+  it('setBranch refuses a key a closed schema does not declare and leaves the branch as it was', async () => {
+    const config = await boot(MAIL_CLOSED);
+    FixedResolver.current = 'kind:a';
+
+    expect(() => config.setBranch('kind:a', 'mail.nope', 1)).to.throw(InvalidConfiguration, 'mail.nope');
+    expect(config.get('mail')).to.deep.equal({ from: 'source@a.test', retries: 4 });
   });
 });
