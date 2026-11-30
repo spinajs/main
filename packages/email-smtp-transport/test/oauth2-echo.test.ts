@@ -30,6 +30,24 @@ class ClosableSender extends EmailSenderSmtp {
   }
 }
 
+/** After the accepted logins, refuses with the reply `Script` makes from the client's AUTH line. */
+class ScriptedSmtpServer extends EchoingSmtpServer {
+  public Script?: (line: string) => string;
+
+  protected refusal(line: string): string {
+    if (this.Accepted > 0 || this.Script === undefined) return super.refusal(line);
+    return `${this.Script(line)}\r\n`;
+  }
+}
+
+class CountingSender extends ClosableSender {
+  /** The lengths of the redacted forms and shapes, so a test sees whether they grow with every fetched token. */
+  public get Lengths(): number[] {
+    const patterns: unknown = Reflect.get(this, 'CredentialPatterns');
+    return [this.CredentialForms.length, Array.isArray(patterns) ? patterns.length : -1];
+  }
+}
+
 class UnpaddedEchoingSmtpServer extends EchoingSmtpServer {
   protected refusal(line: string): string {
     return `535 rejected: ${line.replace(/=+$/, '')}\r\n`;
@@ -48,14 +66,27 @@ class FakeTokenEndpoint {
 
   public Body: object = {};
 
+  /** When set, every request gets a new access token: the next of `Next`, or a random one; each is kept in `Issued`. */
+  public Issue = false;
+
+  public Next: string[] = [];
+
+  public Issued: string[] = [];
+
   private Server: Server = createServer((req, res) => {
     req.resume();
     req.on('end', () => {
       this.Requests += 1;
-      res.writeHead(this.Status, { 'content-type': 'application/json' });
-      res.end(JSON.stringify(this.Body));
+      res.writeHead(this.Issue ? 200 : this.Status, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(this.Issue ? { access_token: this.issue(), expires_in: 3600 } : this.Body));
     });
   });
+
+  private issue(): string {
+    const token = this.Next.shift() ?? random('ft', 12);
+    this.Issued.push(token);
+    return token;
+  }
 
   public async listen(): Promise<void> {
     await new Promise<void>((resolve, reject) => {
@@ -226,5 +257,168 @@ describe('smtp transport - an OAuth2 login gets no access token, refresh token o
 
     expect(causeOf(resolved)).to.have.property('message', `connect ECONNREFUSED 127.0.0.1:${closed.Port}`);
     expect(causeOf(resolved)).to.have.property('syscall', 'connect');
+  });
+});
+
+// a '~' right after "user=" puts a '+' into the base64 of the fixed XOAUTH2 prefix
+const PLUS_USER = `~${random('ops', 3)}@example.invalid`;
+const stablePrefixOf = (user: string): string => {
+  const prefix = Buffer.from(`user=${user}\u0001auth=Bearer `);
+  return prefix.subarray(0, prefix.length - (prefix.length % 3)).toString('base64');
+};
+const xoauth2Of = (user: string, token: string): string => Buffer.from(`user=${user}\u0001auth=Bearer ${token}\u0001\u0001`).toString('base64');
+/** A fetched token raw, and as the AUTH XOAUTH2 argument of PLUS_USER with and without padding. */
+const tokenForms = (token: string): string[] => [token, xoauth2Of(PLUS_USER, token), xoauth2Of(PLUS_USER, token).replace(/=+$/, '')];
+
+describe('smtp transport - an OAuth2 access token fetched after resolve() is redacted by its shape', function () {
+  this.timeout(30000);
+  const tripwire = new DnsTripwire();
+  const guard = new SocketGuard();
+  const server = new ScriptedSmtpServer();
+  const endpoint = new FakeTokenEndpoint();
+  let logs: LogCall[] = [];
+
+  async function open(auth: object): Promise<{ sender: CountingSender; resolved: unknown }> {
+    const sender = new CountingSender({
+      service: 'EmailSenderSmtp',
+      name: 'orders-mail',
+      host: '127.0.0.1',
+      port: server.Port,
+      resilience: { retries: 0, delay: 1, timeout: 5000 },
+      options: { auth: { type: 'OAuth2', user: PLUS_USER, ...auth } },
+    });
+    const record = (level: string) => (...args: unknown[]) => void logs.push({ level, args });
+    Object.defineProperty(sender, 'Log', { value: Object.fromEntries(['trace', 'debug', 'info', 'success', 'warn', 'error', 'fatal', 'security'].map((level) => [level, record(level)])) });
+    const resolved = await sender.resolve().then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    return { sender, resolved };
+  }
+
+  const send = (sender: EmailSenderSmtp): Promise<unknown> =>
+    sender.send({ to: ['rcpt@example.invalid'], from: 'orders@example.invalid', subject: 'Your order', connection: 'orders-mail', text: 'hello' }).then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+  const printed = (thrown: unknown): string => [show(thrown), ...logs.map((call) => show(call.args))].join('\n');
+  const refresh = (): object => ({ refreshToken: REFRESH_TOKEN, clientId: 'orders-client', clientSecret: CLIENT_SECRET, accessUrl: `http://127.0.0.1:${endpoint.Port}/token` });
+  const echo = (line: string): string => `535 5.7.8 rejected: ${line}`;
+  const responseOf = (error: unknown): string => String(Reflect.get(Object(causeOf(error) ?? error), 'response'));
+
+  before(async () => {
+    tripwire.install();
+    guard.install();
+    await server.listen('127.0.0.1');
+    await endpoint.listen();
+    guard.AllowedPorts.add(server.Port);
+    guard.AllowedPorts.add(endpoint.Port);
+    await configure();
+  });
+
+  after(async () => {
+    await server.close();
+    await endpoint.close();
+    guard.restore();
+    tripwire.restore();
+  });
+
+  beforeEach(() => {
+    tripwire.Asked = [];
+    guard.Dialled = [];
+    server.Sessions = [];
+    server.Accepted = 0;
+    server.Script = echo;
+    endpoint.Issue = true;
+    endpoint.Next = [];
+    endpoint.Issued = [];
+    endpoint.Requests = 0;
+    logs = [];
+  });
+
+  it('uses a test user whose fixed XOAUTH2 prefix holds a +, on loopback fakes', () => {
+    expect(stablePrefixOf(PLUS_USER)).to.include('+');
+    expect(server.Address).to.eq('127.0.0.1');
+    expect(endpoint.Address).to.eq('127.0.0.1');
+  });
+
+  it('redacts the token fetched at verify when the server quotes the AUTH XOAUTH2 line', async () => {
+    const { sender, resolved } = await open(refresh());
+    sender.close();
+
+    expect(endpoint.Issued).to.have.length(1);
+    expect(server.Sessions.flat()).to.include(`AUTH XOAUTH2 ${xoauth2Of(PLUS_USER, endpoint.Issued[0])}`);
+    expect(resolved).to.be.instanceOf(UnexpectedServerError);
+    expect(secretsIn(printed(resolved), tokenForms(endpoint.Issued[0]))).to.deep.eq([]);
+    expect(secretsIn(responseOf(resolved), tokenForms(endpoint.Issued[0]))).to.deep.eq([]);
+    expect(tripwire.Asked).to.deep.eq([]);
+  });
+
+  it('redacts the new token a send fetches after verify', async () => {
+    server.Accepted = 1;
+    const { sender, resolved } = await open(refresh());
+    const thrown = await send(sender);
+    sender.close();
+
+    expect(resolved).to.eq(undefined);
+    expect(endpoint.Requests).to.eq(2);
+    expect(server.Sessions.flat()).to.include(`AUTH XOAUTH2 ${xoauth2Of(PLUS_USER, endpoint.Issued[1])}`);
+    expect(thrown).to.include({ code: 'EAUTH', responseCode: 535 });
+    expect(secretsIn(printed(thrown), [...tokenForms(endpoint.Issued[0]), ...tokenForms(endpoint.Issued[1])])).to.deep.eq([]);
+    expect(secretsIn(responseOf(thrown), tokenForms(endpoint.Issued[1]))).to.deep.eq([]);
+  });
+
+  it('redacts a fetched token quoted without its base64 padding', async () => {
+    const padded = Array.from({ length: 3 }, (_, extra) => `ft-${'x'.repeat(extra)}${randomBytes(9).toString('hex')}`).find((token) => xoauth2Of(PLUS_USER, token).endsWith('='));
+    endpoint.Next = [padded ?? ''];
+    server.Script = (line) => echo(line.replace(/=+$/, ''));
+    const { sender, resolved } = await open(refresh());
+    sender.close();
+
+    expect(xoauth2Of(PLUS_USER, endpoint.Issued[0])).to.match(/=$/);
+    expect(secretsIn(printed(resolved), tokenForms(endpoint.Issued[0]))).to.deep.eq([]);
+  });
+
+  it('redacts a fetched token that the server quotes decoded, as Bearer <token>', async () => {
+    server.Script = (line) => `535 5.7.8 rejected: ${Buffer.from(line.split(' ')[2] ?? '', 'base64').toString('utf8').split('\u0001').join(' ')}`;
+    const { sender, resolved } = await open(refresh());
+    sender.close();
+
+    expect(causeOf(resolved)).to.have.property('message').that.includes(`user=${PLUS_USER} auth=`);
+    expect(secretsIn(printed(resolved), tokenForms(endpoint.Issued[0]))).to.deep.eq([]);
+    expect(secretsIn(responseOf(resolved), tokenForms(endpoint.Issued[0]))).to.deep.eq([]);
+  });
+
+  it('redacts a token from a provisionCallback, which emits no token event', async () => {
+    const provisioned = random('pt', 12);
+    const { sender, resolved } = await open({ provisionCallback: (_user: string, _renew: boolean, callback: (error: Error | null, token?: string) => void) => callback(null, provisioned) });
+    sender.close();
+
+    expect(server.Sessions.flat()).to.include(`AUTH XOAUTH2 ${xoauth2Of(PLUS_USER, provisioned)}`);
+    expect(endpoint.Requests).to.eq(0);
+    expect(secretsIn(printed(resolved), tokenForms(provisioned))).to.deep.eq([]);
+  });
+
+  it('leaves a reply that holds no token of this user unchanged', async () => {
+    const foreign = xoauth2Of('someone-else@example.invalid', 'foreign-token-4d2c');
+    server.Script = () => `535 5.7.3 Authentication unsuccessful [AM0PR01CA0001.eurprd01.prod.exchangelabs.com] ref ${foreign}`;
+    const { sender, resolved } = await open(refresh());
+    sender.close();
+
+    expect(causeOf(resolved)).to.have.property('message', `Invalid login: 535 5.7.3 Authentication unsuccessful [AM0PR01CA0001.eurprd01.prod.exchangelabs.com] ref ${foreign}`);
+    expect(causeOf(resolved)).to.have.property('stack').that.includes('smtp-connection');
+  });
+
+  it('keeps the redacted forms and shapes the same size however many tokens are fetched', async () => {
+    server.Accepted = 4;
+    const { sender, resolved } = await open(refresh());
+    const afterResolve = sender.Lengths;
+    for (let index = 0; index < 3; index += 1) expect(await send(sender)).to.eq(undefined);
+    sender.close();
+
+    expect(resolved).to.eq(undefined);
+    // verify fetches its own token and the first send another; later sends reuse it until it expires
+    expect(endpoint.Requests).to.eq(2);
+    expect(sender.Lengths).to.deep.eq(afterResolve);
   });
 });
