@@ -33,7 +33,7 @@ const LOCK_WAITERS = new Map<Dialect, string>([
   ['mysql', `SELECT COUNT(DISTINCT t.PROCESSLIST_ID) AS n FROM performance_schema.data_lock_waits w JOIN performance_schema.threads t ON t.THREAD_ID = w.REQUESTING_THREAD_ID WHERE t.PROCESSLIST_DB = DATABASE()`],
 ]);
 
-const EXPECTED_COUNTS: Record<number, { insert: number; move: number }> = {};
+const EXPECTED_COUNTS: Record<number, { insert: number; move: number }> = { 1: { insert: 12, move: 21 }, 3: { insert: 16, move: 23 }, 6: { insert: 19, move: 26 } };
 
 const report = (line: string): void => void process.stdout.write(`      measured ${line}\n`);
 
@@ -234,7 +234,12 @@ describe('concurrent writes under a moving ancestor', function () {
         CHAIN_LOCK_ROUNDS.max = 1;
         try {
           insert = outcome(driver.transaction(async () => void (await Task.insert({ id: 't9', project_id: 'p1' }))));
-          await Promise.race([pause.reached, insert.then((r) => Promise.reject(new Error(`the insert ended before its second chain read: ${r}`)))]);
+          await Promise.race([
+            pause.reached,
+            insert.then((r) => {
+              throw new Error(`the insert ended before its second chain read: ${r}`);
+            }),
+          ]);
           await insertLinks(db.driver(dialect), ['project:p1>region:r9@2']);
           pause.resume();
           expect(await insert).to.contain('kept changing while a write locked them; retry the write');
@@ -249,36 +254,33 @@ describe('concurrent writes under a moving ancestor', function () {
 
       it('statement counts per write by the depth of the chain (1, 3, 6)', async () => {
         const text = dialect === 'mysql' ? 'VARCHAR(64)' : 'TEXT';
-        const counts: Record<number, { insert: number; move: number }> = {};
+        const counts = new Map<number, { insert: number; move: number }>();
+        const count = async (fn: () => PromiseLike<unknown>): Promise<number> => {
+          const spy = sinon.spy(driver, 'execute');
+          try {
+            await fn();
+            return spy.callCount;
+          } finally {
+            spy.restore();
+          }
+        };
         for (const depth of [1, 3, 6]) {
-          const levels: M[] = [];
+          let leaf: M | undefined;
           for (let i = 0; i <= depth; i++) {
             const type = `d${depth}l${i}`;
-            levels.push((await db.define({ name: `L${depth}x${i}`, columns: i === 0 ? {} : { up_id: text }, decorate: (c, p) => { AccessResource(type)(c); if (i > 0) Parent(`d${depth}l${i - 1}`)(p, 'up_id'); } }, dialect)) as M);
+            const level = (await db.define({ name: `L${depth}x${i}`, columns: i === 0 ? {} : { up_id: text }, decorate: (c, p) => { AccessResource(type)(c); if (i > 0) Parent(`d${depth}l${i - 1}`)(p, 'up_id'); } }, dialect)) as M;
+            if (i === depth) leaf = level;
+            else await level.insert(i === 0 ? [{ id: 'a0' }, { id: 'b0' }] : [{ id: `a${i}`, up_id: `a${i - 1}` }, { id: `b${i}`, up_id: `a${i - 1}` }]);
           }
-          for (let i = 0; i < depth; i++) await levels[i].insert(i === 0 ? [{ id: 'a0' }, { id: 'b0' }] : [{ id: `a${i}`, up_id: `a${i - 1}` }, { id: `b${i}`, up_id: `a${i - 1}` }]);
-          const leaf = levels[depth];
-          const spied = driver as unknown as { execute: (this: unknown, ...args: unknown[]) => Promise<unknown> };
-          const original = spied.execute;
-          const count = async (fn: () => PromiseLike<unknown>): Promise<number> => {
-            let n = 0;
-            spied.execute = function (this: unknown, ...args: unknown[]) {
-              n++;
-              return original.apply(this, args);
-            };
-            try {
-              await fn();
-            } finally {
-              delete (spied as unknown as Record<string, unknown>).execute;
-            }
-            return n;
-          };
-          const insert = await count(() => leaf.insert({ id: 'z', up_id: `a${depth - 1}` }));
-          const move = await count(() => leaf.update({ up_id: `b${depth - 1}` }).where('id', 'z'));
-          counts[depth] = { insert, move };
+          if (leaf === undefined) throw new Error('no leaf level');
+          const model = leaf;
+          const insert = await count(() => model.insert({ id: 'z', up_id: `a${depth - 1}` }));
+          const move = await count(() => model.update({ up_id: `b${depth - 1}` }).where('id', 'z'));
+          counts.set(depth, { insert, move });
         }
-        report(`${dialect} statements by depth ${JSON.stringify(counts)}`);
-        expect(counts).to.deep.equal(EXPECTED_COUNTS);
+        const measured = Object.fromEntries(counts);
+        report(`${dialect} statements by depth ${JSON.stringify(measured)}`);
+        expect(measured).to.deep.equal(EXPECTED_COUNTS);
       });
     });
   }

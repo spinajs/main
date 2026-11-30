@@ -13,7 +13,7 @@ import type { ModelClass, ResourceEntry } from '../registry.js';
 import { cleanupDeleted } from './cleanup.js';
 import { ensureLockRows, lockRows, locksRows } from './lock.js';
 import { AncestorRecord } from './record.js';
-import { lockNodes, noLocksHeld, rebuildFrom, removeNodes } from './rebuild.js';
+import { lockChain, lockNodes, noLocksHeld, rebuildFrom, removeNodes } from './rebuild.js';
 import type { HeldLocks } from './rebuild.js';
 import { readChildrenNaming } from './store.js';
 
@@ -94,9 +94,10 @@ export class AncestorObserver extends WriteObserver {
   /** A row written through a class without `@Parent` gets no links of its own (01c0d), but the children naming it do. */
   private async inserted(driver: OrmDriver, work: Work, rows: readonly ResourceRef[], fresh = false): Promise<void> {
     // Locked before the children are read: a child that a transaction still open inserted holds the lock row of the id it names.
-    const known = await lockNodes(driver, rows, work.held);
+    const written = fresh ? new Set(rows.map((r) => resourceKey(r))) : new Set<string>();
+    const known = await lockNodes(driver, rows, work.held, written);
     const children = await readChildrenNaming(driver, rows);
-    await rebuildFrom(driver, [...(work.entry.parents.length > 0 ? rows : []), ...children], fresh ? new Set(rows.map((r) => resourceKey(r))) : new Set(), work.held, known);
+    await rebuildFrom(driver, [...(work.entry.parents.length > 0 ? rows : []), ...children], written, work.held, known);
   }
 
   /**
@@ -119,6 +120,7 @@ export class AncestorObserver extends WriteObserver {
     if (driver.CurrentTransaction === undefined) return;
     for (const k of keys) work.held.exclusive.add(resourceKey(k));
     for (const k of parents) work.held.shared.add(resourceKey(k));
+    await lockChain(driver, [...parents, ...(work.upsert ? keys : [])], work.held);
   }
 
   private workOf(statement: WriteStatement): Work | undefined {

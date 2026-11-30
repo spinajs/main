@@ -447,7 +447,7 @@ describe('concurrent writes of one subtree', function () {
           deleteParentWithChildren: await count(() => Project.destroy('p1')),
           writeWithoutParentWork: await count(() => Task.update({ title: 'z' }).where('id', 't3')),
         };
-        expect(counts).to.deep.equal({ insertUnderParent: 11, moveLeaf: 15, moveParentWithChildren: 19, deleteParentWithChildren: 13, writeWithoutParentWork: 1 });
+        expect(counts).to.deep.equal({ insertUnderParent: 15, moveLeaf: 22, moveParentWithChildren: 25, deleteParentWithChildren: 13, writeWithoutParentWork: 1 });
       });
 
       it('a write fails, and changes nothing, when authz_resource_lock is missing', async () => {
