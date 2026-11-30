@@ -399,6 +399,18 @@ describe('smtp transport - an OAuth2 access token fetched after resolve() is red
     expect(secretsIn(printed(resolved), tokenForms(provisioned))).to.deep.eq([]);
   });
 
+  it('redacts a decoded provisioned token up to its delimiter, whatever characters it holds', async () => {
+    const tail = random('x', 8);
+    const provisioned = `pt:${tail},!%`;
+    server.Script = (line) => `535 5.7.8 rejected: ${Buffer.from(line.split(' ')[2] ?? '', 'base64').toString('utf8').split('\u0001').join(' ')}`;
+    const { sender, resolved } = await open({ provisionCallback: (_user: string, _renew: boolean, callback: (error: Error | null, token?: string) => void) => callback(null, provisioned) });
+    sender.close();
+
+    expect(causeOf(resolved)).to.have.property('message').that.includes(`user=${PLUS_USER} auth=`);
+    expect(printed(resolved)).to.not.include(tail);
+    expect(printed(resolved)).to.not.include(',!%');
+  });
+
   it('leaves a reply that holds no token of this user unchanged', async () => {
     const foreign = xoauth2Of('someone-else@example.invalid', 'foreign-token-4d2c');
     server.Script = () => `535 5.7.3 Authentication unsuccessful [AM0PR01CA0001.eurprd01.prod.exchangelabs.com] ref ${foreign}`;
