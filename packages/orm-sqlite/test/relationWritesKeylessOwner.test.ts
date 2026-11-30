@@ -282,6 +282,18 @@ describe("sqlite: a relation update() or save() of links keyed by an owner witho
       });
     }
 
+    it('save() of a new link of order 0 writes the link with that key', async () => {
+      const order = loaded(new UowOrder({ Id: 0, Total: 0, client_id: 1 }));
+      order.Tags.Populated = true;
+      order.snapshotRelation('Tags');
+      order.Tags.add(tag(2));
+
+      const out = await attempt(() => order.save());
+
+      expect(out.error).to.eq(undefined);
+      expect(writes(out.statements)).to.deep.eq([['INSERT INTO `uow_order_tag` (`order_id`,`tag_id`) VALUES (?,?)', [0, 2]]]);
+    });
+
     it("update() of a relation whose source column holds '' writes the child with that key", async () => {
       const owner = loaded(new RwkCodeOwner({ Id: 5, Code: '' }));
       owner.Children.add(new RwkCodeChild({}));
