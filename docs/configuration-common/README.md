@@ -45,6 +45,9 @@ The runtime dependencies are `@spinajs/di` and `luxon` (used by the date variabl
 | `IConfigEntryOptions` | `declare module '@spinajs/configuration-common'` | `@Config(path, options)` | [The `Configuration` service](04-configuration-service.md#iconfigentryoptions-augmentation) |
 | `IConfigurable.configure` | a function on a top-level config section | `Configuration.resolve()` | [The `Configuration` service](04-configuration-service.md#hooks-in-config-files) |
 | `IConfigLike.onConfigLoad` | a function exported by a JS config file | `JsFileSource` | [The `Configuration` service](04-configuration-service.md#hooks-in-config-files) |
+| `ConfigurationBranchResolver` | `ConfigurationBranchResolver`, resolved as `Array.ofType`: names the configuration branch of the current unit of work | `FrameworkConfiguration`, after every load | [Configuration branches](../configuration/11-configuration-branches.md) |
+
+The constants of the branch contract: `BRANCHES_KEY` (`'$branches'`, the root key under which a source gives branch values), `BRANCH_NAME_PATTERN` (`<kind>:<id>` in lower case) and the guard `isBranchName(value)`.
 
 ## Quick start
 

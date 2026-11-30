@@ -36,7 +36,7 @@ import config, { buildEnvironmentFlags } from './config/configuration.js';
 import { isLayeredSource, type ConfigLayers } from './sources.js';
 import { checkPendingProperties, MANIFEST_SETTINGS, preloadPropertyTypes } from './manifest-runtime.js';
 import { declaredKeysAt, droppedKeys, keysAt, nearestKey } from './dropped-keys.js';
-import { flattenBranch, reservedKeyIn, stackValues, UNSAFE_PATH_SEGMENTS, type BranchValues } from './branches.js';
+import { branchedValue, flattenBranch, reservedKeyIn, stackValues, UNSAFE_PATH_SEGMENTS, valuesUnder, type BranchedValue, type BranchValues } from './branches.js';
 
 import { default as ajvFormats } from 'ajv-formats';
 import { addKeywordPluginsOnUse } from './ajv-plugins.js';
@@ -100,6 +100,17 @@ function copyForCheck(value: unknown): unknown {
 }
 
 const unwrapLazy = (value: object): object => LAZY_TARGETS.get(value) ?? value;
+
+// One object on the way to a branch value: a lazy-var proxy stays lazy, a class instance keeps its prototype.
+function copyOnPath(node: unknown): object {
+  if (typeof node !== 'object' || node === null) return {};
+  const target = LAZY_TARGETS.get(node);
+  return target === undefined ? _.clone(node) : withLazyVars(_.clone(target));
+}
+
+const MAX_PARSED_PATHS = 10_000;
+
+const MAX_STACKED = 10_000;
 
 // The file sources tag every root section with the files it came from; a schema closed at the root drops the tag.
 const FILE_TAG = '__file__';
@@ -224,6 +235,14 @@ export class FrameworkConfiguration extends Configuration {
   /** Branch trees the last load took out, checked by attachBranches() once the shared tree is checked. */
   private PendingBranches: Map<string, unknown> | undefined;
 
+  /** Roots any branch sets; a read of another root never asks a resolver. */
+  private BranchRoots = new Set<string>();
+
+  /** Stacked values of one root by the active branch names, then by that root; kept while every layer is the same map. */
+  private Stacked = new Map<string, Map<string, { from: readonly BranchValues[]; values: BranchValues | undefined }>>();
+
+  private ParsedPaths = new Map<string, readonly string[]>();
+
   private Loading = false;
 
   /** Removed keys already reported, by schema and path: a reload or a polled set() removes the same key again. */
@@ -262,9 +281,83 @@ export class FrameworkConfiguration extends Configuration {
   public get<T>(path: string[] | string, defaultValue?: T): T;
   public get<T>(path: string[] | string, defaultValue?: T): T {
     if (this.RefusedModules.size !== 0) this.throwIfRefused(path);
+    if (this.BranchRoots.size !== 0) {
+      const branched = this.branched(path);
+      // As merged() does for the shared tree: the null of a lazy value that is not ready gives way to a default.
+      if (branched !== undefined) return (branched.value === undefined || (branched.unready === true && defaultValue !== undefined) ? defaultValue : branched.value) as T;
+    }
+    return this.merged(path, defaultValue);
+  }
+
+  public override isBranched(path: string[] | string): boolean {
+    const segments = this.segmentsOf(path);
+    return segments.length !== 0 && this.BranchRoots.has(segments[0]);
+  }
+
+  public override activeBranches(): readonly string[] {
+    const names: string[] = [];
+    for (const resolver of this.BranchResolvers) {
+      const name = resolver.current();
+      if (isBranchName(name) && !names.includes(name)) names.push(name);
+    }
+    return names;
+  }
+
+  private merged<T>(path: string[] | string, defaultValue?: T): T {
     const value = _.get(this.Config, path, defaultValue) as T;
     if (value === null && defaultValue !== undefined && this.isUnresolvedVar(path)) return defaultValue;
     return value;
+  }
+
+  private branched(path: string[] | string): BranchedValue | undefined {
+    const segments = this.segmentsOf(path);
+    if (segments.length === 0 || !this.BranchRoots.has(segments[0])) return undefined;
+    const names = this.activeBranches();
+    if (names.length === 0) return undefined;
+    const values = this.valuesOfBranches(names, segments[0]);
+    return values === undefined ? undefined : branchedValue(this.Config, segments, values, copyOnPath);
+  }
+
+  private valuesOfBranches(names: readonly string[], root: string): BranchValues | undefined {
+    const layers: BranchValues[] = [];
+    for (const name of names) {
+      const refused = this.RefusedBranches.get(name);
+      if (refused?.roots.has(root) === true) throw new InvalidConfiguration(refused.error.message, refused.error.validationExceptions, refused.error.violations);
+      const loaded = this.Branches.get(name);
+      if (loaded !== undefined) layers.push(loaded);
+    }
+    return this.stacked(names, root, layers);
+  }
+
+  // By root: the layers of a read depend on its root (a provider answers its own roots only), and a read then walks
+  // the values of that root alone.
+  private stacked(names: readonly string[], root: string, layers: readonly BranchValues[]): BranchValues | undefined {
+    const key = names.join('|');
+    let byRoot = this.Stacked.get(key);
+    if (byRoot === undefined) {
+      if (this.Stacked.size >= MAX_STACKED) this.Stacked.clear();
+      byRoot = new Map();
+      this.Stacked.set(key, byRoot);
+    }
+    const known = byRoot.get(root);
+    if (known !== undefined && known.from.length === layers.length && known.from.every((layer, i) => layer === layers[i])) return known.values;
+    const values = stackValues(layers.map((layer) => valuesUnder(layer, root)));
+    byRoot.set(root, { from: layers, values });
+    return values;
+  }
+
+  private segmentsOf(path: string[] | string): readonly string[] {
+    return typeof path === 'string' ? this.parsedPath(path) : _.toPath(path);
+  }
+
+  // _.toPath copies the path on every call; with branches present every read parses it.
+  private parsedPath(path: string): readonly string[] {
+    let segments = this.ParsedPaths.get(path);
+    if (segments === undefined) {
+      segments = Object.freeze(_.toPath(path));
+      if (this.ParsedPaths.size < MAX_PARSED_PATHS) this.ParsedPaths.set(path, segments);
+    }
+    return segments;
   }
 
   private isUnresolvedVar(path: string[] | string) {
@@ -290,6 +383,8 @@ export class FrameworkConfiguration extends Configuration {
       this.PendingBranches = undefined;
     }
     this.BranchResolvers = resolvers;
+    this.Stacked = new Map();
+    this.BranchRoots = this.branchRoots();
   }
 
   private checkBranches(trees: ReadonlyMap<string, unknown>, refused: Map<string, RefusedBranch>): Map<string, BranchValues> {
@@ -325,6 +420,15 @@ export class FrameworkConfiguration extends Configuration {
     for (const [name, values] of this.checkBranches(trees, this.RefusedBranches)) {
       this.Branches.set(name, stackValues([this.Branches.get(name) ?? new Map(), values]) ?? new Map());
     }
+    this.Stacked = new Map();
+    this.BranchRoots = this.branchRoots();
+  }
+
+  private branchRoots(): Set<string> {
+    const roots = new Set<string>();
+    for (const values of this.Branches.values()) for (const path of values.keys()) roots.add(rootOf(path));
+    for (const refused of this.RefusedBranches.values()) for (const root of refused.roots) roots.add(root);
+    return roots;
   }
 
   // A schema applied after boot cannot fail the boot; reading the value it refused, or a part of it, must still fail.
@@ -365,7 +469,8 @@ export class FrameworkConfiguration extends Configuration {
     assertSafePath(path);
     const schemas = this.schemasAt(path);
     this.checkChange(schemas, path, (root) => mergeInto(_.get(root, path), copyForCheck(value)));
-    mergeInto(this.get(path), value);
+    if (this.RefusedModules.size !== 0) this.throwIfRefused(path);
+    mergeInto(this.merged(path), value);
     this.applySchemas(schemas);
   }
 
@@ -386,7 +491,7 @@ export class FrameworkConfiguration extends Configuration {
       if (segments.includes('')) throw new InvalidArgument(`${JSON.stringify(path)} is not a dotted configuration path`);
       const segment = segments.find((s) => UNSAFE_PATH_SEGMENTS.has(s));
       if (segment !== undefined) throw new InvalidConfiguration(`${path}: '${segment}' is a reserved key`);
-      // The wording of #1215's checkTenantValue, which PR #1233's tests match.
+      // The wording PR #1233's tests match.
       const held = reservedKeyIn(value);
       if (held !== undefined) throw new InvalidConfiguration(`${path}: the value holds the reserved key '${held}'`);
       // A lazy value that is not ready has nothing to check yet (CB-D6b): it is answered as it is, and served unchecked.
@@ -528,7 +633,7 @@ export class FrameworkConfiguration extends Configuration {
     mergeConfig(this.Config, _.cloneDeep(config), 'concat');
     mergeConfig(this.Config, { configuration: buildEnvironmentFlags({ APP_ENV: appEnv }) }, 'concat');
 
-    InternalLogger.info({ appEnv: this.get<string>('process.env.APP_ENV') }, 'APP_ENV set to ${appEnv}', 'Configuration');
+    InternalLogger.info({ appEnv: this.merged<string>('process.env.APP_ENV') }, 'APP_ENV set to ${appEnv}', 'Configuration');
 
     /**
      * Package defaults of modules without config files, eg. in a webpack environment.
@@ -967,8 +1072,8 @@ export class FrameworkConfiguration extends Configuration {
       return;
     }
 
-    for (const prop of Object.keys(this.get(['system', 'dirs'], {}))) {
-      const dirs = this.get<unknown>(['system', 'dirs', prop]);
+    for (const prop of Object.keys(this.merged(['system', 'dirs'], {}))) {
+      const dirs = this.merged<unknown>(['system', 'dirs', prop]);
       if (Array.isArray(dirs)) dirs.push(this.dir(`/${this.RunApp}/${prop}`));
     }
   }
