@@ -75,7 +75,7 @@ The operator is uppercased. Column existence is checked earlier, in the core `Wh
 - A `query` option (a `RawQuery`) is emitted verbatim after the method.
 - Otherwise the source and join drivers are read from the model descriptors (or `builder.Driver` / `joinTableDriver`). Different driver classes throw `InvalidArgument('Cannot join models with different drivers. ...')`.
 - A builder without an alias gets `<sep><table><sep>` (the driver's `AliasSeparator`), so joined columns stay unique.
-- Both tables are prefixed with `tableQualifier(driver)`, which returns `driver.Options.Database`: `` `db`.`table` as `alias` ``. A dialect subclass overrides this protected method to return a schema, or `undefined` for no prefix. `PostgresJoinStatement` does this.
+- Both tables are named by the protected `qualifiedTable(driver, table)`, which prefixes the table with `tableQualifier(driver)` (by default `driver.Options.Database`): `` `db`.`table` as `alias` ``. A dialect subclass overrides `tableQualifier()` to return a schema, or `undefined` for no prefix (`PostgresJoinStatement` does this), or overrides `qualifiedTable()` for a name of more parts (`MsSqlJoinStatement` writes `[db].[schema].[table]`).
 - `clone()` builds an instance of the subclass it is called on, so a dialect subclass needs no `clone()` of its own.
 - The ON clause is `source.sourceTablePrimaryKey = join.joinTableForeignKey`, plus, joined with `AND`:
   - the `WHERE` of the join callback's sub-builder (built with `new SqlWhereCompiler()`), so a `LEFT JOIN` stays outer;
