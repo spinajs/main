@@ -46,7 +46,7 @@ sequenceDiagram
 
 `dispose()` sets the disposing flag, clears the reconnect timer, rejects emits still buffered in `PendingEmits` with `UnexpectedServerError`, closes both channels and the connection (errors are logged as warnings), sets `IsConnected` to `false` and forgets all subscriptions. `DefaultQueueService.dispose()` calls it for every connection.
 
-A connection that is still opening when `dispose()` runs, on the first connect or on a reconnect, is closed as soon as it opens (a close error is logged as a warning), and a pending `resolve()` rejects with `UnexpectedServerError('Queue connection <name> disposed before message could be sent')`. A `resolve()` called after `dispose()` rejects at once with `UnexpectedServerError('Queue connection <name> is disposed')` and opens no connection. The DI container never resolves a disposed instance again (the factory builds a new one), so this concerns code that calls `resolve()` itself.
+A connection that is still opening when `dispose()` runs, on the first connect or on a reconnect, is closed as soon as it opens (a close error is logged as a warning), and a pending `resolve()` rejects with `UnexpectedServerError('Queue connection <name> was disposed before it connected')`. A `resolve()` called after `dispose()` rejects at once with `UnexpectedServerError('Queue connection <name> is disposed')` and opens no connection. The DI container never resolves a disposed instance again (the factory builds a new one), so this concerns code that calls `resolve()` itself.
 
 ## Connect target
 
