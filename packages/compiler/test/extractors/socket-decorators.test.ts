@@ -1,5 +1,5 @@
 import { expect } from 'chai';
-import { createContext, createProgramFromTsconfig, extractSocketControllers } from '../../src/index.js';
+import { createContext, createProgramFromTsconfig, extractControllers, extractSocketControllers } from '../../src/index.js';
 
 describe('socket decorators the manifest records', () => {
   const loaded = createProgramFromTsconfig('test/fixtures/unit/tsconfig.json');
@@ -21,5 +21,28 @@ describe('socket decorators the manifest records', () => {
   it('records @UseSocketMiddleware on the controller and on a command, with its literal options', () => {
     expect(board.middlewares).to.deep.equal([{ type: 'Audit', options: [] }]);
     expect(board.commands[0].middlewares).to.deep.equal([{ type: 'Quota', options: [{ perMinute: 60 }] }]);
+  });
+});
+
+describe('socket decorators the manifest records: the edges', () => {
+  const loaded = createProgramFromTsconfig('test/fixtures/unit/tsconfig.json');
+  const ctx = createContext(loaded, 'unit', 'test/fixtures/unit');
+  const file = loaded.sourceFiles.find((f) => f.fileName.endsWith('socket-decorators-edges.ts'))!;
+  const [look] = extractSocketControllers(ctx, file);
+  const [pages] = extractControllers(ctx, file);
+
+  it('takes both decorators only from @spinajs/http-socket, under an import alias too', () => {
+    expect(look).to.not.have.property('middlewares');
+    expect(look.commands[0].policies).to.deep.equal([]);
+    expect(look.commands[0].middlewares).to.deep.equal([{ type: 'Trace', options: [1] }]);
+  });
+
+  it('records no middleware on an event and no schema for a plain @Payload(), as the runtime mounts and validates none', () => {
+    expect(look.events[0]).to.not.have.property('middlewares');
+    expect(look.commands[0]).to.not.have.property('payloadSchema');
+  });
+
+  it('leaves @SocketPolicyGroup out of an http route, whose transport never reads it', () => {
+    expect(pages.routes[0].policies).to.deep.equal([]);
   });
 });
