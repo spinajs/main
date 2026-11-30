@@ -1,6 +1,6 @@
 import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
-import { BelongsTo, Connection, HasMany, HasManyToMany, Model, ModelBase, Orm, Primary, Relation, SingleRelation } from '@spinajs/orm';
+import { BelongsTo, Connection, HasMany, HasManyToMany, MetadataModel, MetadataRelation, Model, ModelBase, Orm, Primary, Relation, SingleRelation } from '@spinajs/orm';
 import { expect } from 'chai';
 import 'mocha';
 import '@spinajs/log';
@@ -48,6 +48,12 @@ class PkoChild extends ModelBase {
 }
 
 @Connection('sqlite')
+@Model('pko_meta')
+class PkoMeta extends MetadataModel<PkoMeta> {
+  public owner_id: number;
+}
+
+@Connection('sqlite')
 @Model('pko_owner')
 class PkoOwner extends ModelBase {
   @Primary()
@@ -64,6 +70,9 @@ class PkoOwner extends ModelBase {
 
   @HasManyToMany(PkoLink, PkoTag, { targetModelPKey: 'Id', sourceModelPKey: 'Id', junctionModelTargetPk: 'tag_id', junctionModelSourcePk: 'owner_id' })
   public Tags: Relation<PkoTag, PkoOwner>;
+
+  @HasMany(PkoMeta, { foreignKey: 'owner_id', primaryKey: 'Id' })
+  public Metadata: MetadataRelation<PkoMeta, PkoOwner>;
 }
 
 function driver(): SqliteOrmDriver {
@@ -104,6 +113,13 @@ describe('sqlite populate() of an owner without its join value', function () {
       t.int('owner_id');
       t.int('tag_id');
     });
+    await d.schema().createTable('pko_meta', (t) => {
+      t.int('Id').primaryKey();
+      t.string('Key');
+      t.string('Value');
+      t.string('Type');
+      t.int('owner_id');
+    });
     await db().reloadTableInfo();
     await d.insert().into('pko_owner').values([
       { Id: 1, Code: 'A' },
@@ -125,6 +141,10 @@ describe('sqlite populate() of an owner without its join value', function () {
       { Id: 1, owner_id: 1, tag_id: 1 },
       { Id: 2, owner_id: null, tag_id: 2 },
       { Id: 3, owner_id: 0, tag_id: 1 },
+    ]);
+    await d.insert().into('pko_meta').values([
+      { Id: 1, Key: 'k', Value: 'of1', Type: 'string', owner_id: 1 },
+      { Id: 2, Key: 'k', Value: 'orphan', Type: 'string', owner_id: null },
     ]);
 
     sent = [];
@@ -161,6 +181,16 @@ describe('sqlite populate() of an owner without its join value', function () {
       expect(owner.Tags.Populated).to.eq(true);
     });
 
+    it('for a metadata relation of a model never saved', async () => {
+      const owner = new PkoOwner({ Code: 'X' });
+      await owner.Metadata.populate();
+
+      expect(owner.Metadata).to.be.instanceOf(MetadataRelation);
+      expect([...owner.Metadata].map((m) => String(m.Value)), 'members').to.deep.eq([]);
+      expect(owner.Metadata.Populated).to.eq(true);
+      expect(sent).to.deep.eq([]);
+    });
+
     it('for a saved model whose relation source column is NULL', async () => {
       const owner = await PkoOwner.get(2);
       sent = [];
@@ -189,10 +219,12 @@ describe('sqlite populate() of an owner without its join value', function () {
       await owner.Items.populate();
       await owner.ByCode.populate();
       await owner.Tags.populate();
+      await owner.Metadata.populate();
 
       expect(names(owner.Items)).to.deep.eq(['own1']);
       expect(names(owner.ByCode)).to.deep.eq(['own1']);
       expect(names(owner.Tags)).to.deep.eq(['t1']);
+      expect([...owner.Metadata].map((m) => String(m.Value))).to.deep.eq(['of1']);
       expect(sent.slice(0, 2)).to.deep.eq(['SELECT * FROM `pko_child` WHERE `owner_id` = ? [1]', 'SELECT * FROM `pko_child` WHERE `owner_code` = ? ["A"]']);
     });
 
