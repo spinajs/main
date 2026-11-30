@@ -9,7 +9,10 @@ export type BranchValues = ReadonlyMap<string, unknown>;
 // The JSON file source tags every root section of a file with the files it came from.
 const FILE_TAG = '__file__';
 
-type Override = [at: string[], value: unknown];
+export interface PathValue {
+  path: readonly string[];
+  value: unknown;
+}
 
 /** The first own key of `value`, at any depth, that names a prototype member; undefined when it holds none. */
 export function reservedKeyIn(value: unknown, seen = new Set<object>()): string | undefined {
@@ -84,29 +87,64 @@ export function stackValues(layers: readonly BranchValues[]): BranchValues | und
   return stacked;
 }
 
-const startsWith = (path: readonly string[], prefix: readonly string[]): boolean => prefix.length <= path.length && _.isEqual(path.slice(0, prefix.length), prefix);
-
-// The most specific value at or above `segments`, and the values below it relative to `segments`.
-function partition(segments: readonly string[], values: BranchValues): { above: Override | undefined; below: Override[] } {
-  let above: Override | undefined;
-  const below: Override[] = [];
-  for (const [path, value] of values) {
-    const at = path.split('.');
-    if (startsWith(segments, at)) {
-      if (above === undefined || at.length > above[0].length) above = [at, value];
-    } else if (startsWith(at, segments) && !at.some((s) => UNSAFE_PATH_SEGMENTS.has(s))) {
-      below.push([at.slice(segments.length), value]);
-    }
-  }
-  return { above, below };
+/**
+ * The values of a branch split once by path segment, so a read looks up its own path instead of walking every value.
+ * `own` is the value set at exactly this path; `below` holds every value under it whose path has no segment of
+ * UNSAFE_PATH_SEGMENTS, the shortest path first, else in the order of the values.
+ */
+export interface ValueTree {
+  own?: PathValue;
+  children?: Map<string, ValueTree>;
+  below: PathValue[];
 }
 
-function layOver(base: unknown, below: Override[], copy: (node: unknown) => object): object {
+export function splitValues(values: BranchValues): ValueTree {
+  const top: ValueTree = { below: [] };
+  const split = [...values].map(([path, value]): PathValue => ({ path: path.split('.'), value }));
+  // A shorter path is laid in first, so a longer one lands inside it (layOver); the sort is stable.
+  for (const entry of split.sort((a, b) => a.path.length - b.path.length)) {
+    const safe = !entry.path.some((s) => UNSAFE_PATH_SEGMENTS.has(s));
+    let node = top;
+    for (const key of entry.path) {
+      if (safe) node.below.push(entry);
+      node = childOf(node, key);
+    }
+    node.own = entry;
+  }
+  return top;
+}
+
+function childOf(node: ValueTree, key: string): ValueTree {
+  node.children ??= new Map();
+  let child = node.children.get(key);
+  if (child === undefined) {
+    child = { below: [] };
+    node.children.set(key, child);
+  }
+  return child;
+}
+
+// The most specific value at or above `segments`, and the values below them.
+function lookUp(segments: readonly string[], values: ValueTree): { above: PathValue | undefined; below: readonly PathValue[] } {
+  let node: ValueTree | undefined = values;
+  let above: PathValue | undefined;
+  for (const segment of segments) {
+    node = node.children?.get(segment);
+    if (node === undefined) break;
+    if (node.own !== undefined) above = node.own;
+  }
+  return { above, below: node === undefined ? NONE : node.below };
+}
+
+const NONE: readonly PathValue[] = [];
+
+// `below` is ordered by splitValues; `from` is the depth of the read the values are laid into.
+function layOver(base: unknown, below: readonly PathValue[], from: number, copy: (node: unknown) => object): object {
   const root = copy(base);
   const fresh = new Set<object>([root]);
-  for (const [at, value] of below.sort((a, b) => a[0].length - b[0].length)) {
+  for (const { path, value } of below) {
     let node = root;
-    for (const key of at.slice(0, -1)) {
+    for (const key of path.slice(from, -1)) {
       const existing: unknown = Reflect.get(node, key);
       if (typeof existing === 'object' && existing !== null && fresh.has(existing)) {
         node = existing;
@@ -118,7 +156,7 @@ function layOver(base: unknown, below: Override[], copy: (node: unknown) => obje
       node = child;
     }
     // Not _.set: it reads the old value first, which would resolve the lazy var being replaced.
-    Reflect.set(node, at[at.length - 1], resolved(value));
+    Reflect.set(node, path[path.length - 1], resolved(value));
   }
   return root;
 }
@@ -135,11 +173,11 @@ export interface BranchedValue {
  * `copy`; everything else is `config`'s own value. A lazy value (CB-D6b) is resolved here, on every read. Undefined
  * when no value touches `segments`.
  */
-export function branchedValue(config: object, segments: readonly string[], values: BranchValues, copy: (node: unknown) => object): BranchedValue | undefined {
-  const { above, below } = partition(segments, values);
+export function branchedValue(config: object, segments: readonly string[], values: ValueTree, copy: (node: unknown) => object): BranchedValue | undefined {
+  const { above, below } = lookUp(segments, values);
   if (above === undefined && below.length === 0) return undefined;
-  const top = above === undefined ? undefined : resolved(above[1]);
-  const base: unknown = above === undefined ? _.get(config, [...segments]) : segments.length === above[0].length ? top : _.get(top, segments.slice(above[0].length));
-  if (below.length !== 0) return { value: layOver(base, below, copy) };
-  return base === null && above !== undefined && above[1] instanceof ConfigVar ? { value: base, unready: true } : { value: base };
+  const top = above === undefined ? undefined : resolved(above.value);
+  const base: unknown = above === undefined ? _.get(config, [...segments]) : segments.length === above.path.length ? top : _.get(top, segments.slice(above.path.length));
+  if (below.length !== 0) return { value: layOver(base, below, segments.length, copy) };
+  return base === null && above !== undefined && above.value instanceof ConfigVar ? { value: base, unready: true } : { value: base };
 }

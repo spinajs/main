@@ -2,7 +2,7 @@ import 'mocha';
 import { expect } from 'chai';
 import { ConfigVar, isBranchName } from '@spinajs/configuration-common';
 
-import { branchedValue, flattenBranch, reservedKeyIn, stackValues, valuesUnder } from '../src/branches.js';
+import { branchedValue, flattenBranch, reservedKeyIn, splitValues, stackValues, valuesUnder, type ValueTree } from '../src/branches.js';
 import { InvalidConfiguration } from '../src/exception.js';
 
 const copy = (node: unknown): object => (typeof node === 'object' && node !== null ? (Array.isArray(node) ? [...node] : { ...node }) : {});
@@ -47,16 +47,17 @@ describe('configuration branch helpers', () => {
     let dir: string | null = null;
     const lazy = new ConfigVar(() => dir);
     const flat = flattenBranch({ uploads: { dir: lazy } });
+    const split = splitValues(flat);
     const config = { uploads: { dir: '/shared', max: 5 } };
 
     expect(flat.get('uploads.dir')).to.equal(lazy);
-    expect(branchedValue(config, ['uploads', 'dir'], flat, copy)).to.deep.equal({ value: null, unready: true });
-    expect(branchedValue(config, ['uploads'], flat, copy)).to.deep.equal({ value: { dir: null, max: 5 } });
+    expect(branchedValue(config, ['uploads', 'dir'], split, copy)).to.deep.equal({ value: null, unready: true });
+    expect(branchedValue(config, ['uploads'], split, copy)).to.deep.equal({ value: { dir: null, max: 5 } });
 
     dir = '/acme';
 
-    expect(branchedValue(config, ['uploads', 'dir'], flat, copy)).to.deep.equal({ value: '/acme' });
-    expect(branchedValue(config, ['uploads'], flat, copy)).to.deep.equal({ value: { dir: '/acme', max: 5 } });
+    expect(branchedValue(config, ['uploads', 'dir'], split, copy)).to.deep.equal({ value: '/acme' });
+    expect(branchedValue(config, ['uploads'], split, copy)).to.deep.equal({ value: { dir: '/acme', max: 5 } });
   });
 
   it('picks the values at or below one root', () => {
@@ -112,13 +113,38 @@ describe('configuration branch helpers', () => {
     expect(stackValues([new Map(), new Map()])).to.equal(undefined);
   });
 
+  it('splits the values of a root once: each path by its segments, each node with the values a read of it lays in, the shortest first', () => {
+    const lazy = new ConfigVar(() => null);
+    const tree = splitValues(
+      new Map<string, unknown>([
+        ['mail.smtp.host', 'smtp.test'],
+        ['mail', { retries: 1 }],
+        ['mail.from', lazy],
+        ['mail.__proto__.polluted', true],
+      ]),
+    );
+    const mail = tree.children?.get('mail');
+    const paths = (node: ValueTree | undefined) => node?.below.map(({ path }) => path.join('.'));
+
+    expect(mail?.own).to.deep.equal({ path: ['mail'], value: { retries: 1 } });
+    expect(paths(mail)).to.deep.equal(['mail.from', 'mail.smtp.host']);
+    expect(paths(mail?.children?.get('smtp'))).to.deep.equal(['mail.smtp.host']);
+    expect(mail?.children?.get('smtp')?.children?.get('host')?.own).to.deep.equal({ path: ['mail', 'smtp', 'host'], value: 'smtp.test' });
+    expect(mail?.children?.get('from')?.own?.value).to.equal(lazy);
+    expect(mail?.children?.get('__proto__')?.children?.get('polluted')?.own?.value).to.equal(true);
+    expect(paths(mail?.children?.get('__proto__'))).to.deep.equal([]);
+    expect(paths(tree)).to.deep.equal(['mail', 'mail.from', 'mail.smtp.host']);
+  });
+
   it('answers the most specific value at or above the read and lays values below it into a copy of the path only', () => {
     const smtp = { host: 'smtp.test' };
     const config = { mail: { from: 'shared@x.test', retries: 3, smtp }, limits: { hosts: ['a', 'b', 'c'] } };
-    const values = new Map<string, unknown>([
-      ['mail.from', 'acme@x.test'],
-      ['limits.hosts.1', 'B'],
-    ]);
+    const values = splitValues(
+      new Map<string, unknown>([
+        ['mail.from', 'acme@x.test'],
+        ['limits.hosts.1', 'B'],
+      ]),
+    );
 
     expect(branchedValue(config, ['mail', 'from'], values, copy)).to.deep.equal({ value: 'acme@x.test' });
     const mail = branchedValue(config, ['mail'], values, copy)?.value as { from: string; smtp: object };
