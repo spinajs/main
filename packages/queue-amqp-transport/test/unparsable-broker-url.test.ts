@@ -48,7 +48,11 @@ describe('amqp transport - a host that is not a url is refused before any dial',
 
   before(async () => {
     port = await listen('127.0.0.1');
-    port6 = await listen('::1');
+    // a host without an IPv6 loopback ( some CI containers ) cannot bind ::1: the IPv6 literal case is then skipped
+    port6 = await listen('::1').catch((err: unknown) => {
+      if (err instanceof Error && 'code' in err && err.code === 'EADDRNOTAVAIL') return 0;
+      throw err;
+    });
     // the system resolver is never asked: a socket that skipped the injected lookup is recorded and fails here
     Object.defineProperty(dns, 'lookup', {
       configurable: true,
@@ -72,7 +76,10 @@ describe('amqp transport - a host that is not a url is refused before any dial',
       socket.destroy();
     });
     servers.push(server);
-    await new Promise<void>((resolve) => server.listen(0, host, resolve));
+    await new Promise<void>((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(0, host, resolve);
+    });
     const address = server.address();
     return typeof address === 'object' && address !== null ? address.port : 0;
   }
@@ -181,7 +188,9 @@ describe('amqp transport - a host that is not a url is refused before any dial',
   ];
 
   for (const [form, options, hostname, looked] of dialled) {
-    it(`still dials ${form}`, async () => {
+    it(`still dials ${form}`, async function () {
+      // no IPv6 loopback on this host ( see before() ): nothing to dial for the IPv6 literal
+      if (hostname === '::1' && port6 === 0) this.skip();
       const before = accepted;
       const result = await attempt(options());
 
