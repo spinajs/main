@@ -52,7 +52,7 @@ describe('postgres upsert of a model: the conflict clause updates only the colum
     DI.register(ConnectionConf).as(Configuration);
     DI.register(TablePostgresDriver).as('postgres');
     const orm = await DI.resolve(Orm);
-    const connection = orm!.Connections.get('postgres');
+    const connection = orm.Connections.get('postgres');
     if (!(connection instanceof TablePostgresDriver)) throw new Error('not the table driver');
     driver = connection;
     driver.executed.length = 0;
