@@ -368,6 +368,41 @@ describe('OtelPerfSink', () => {
     }
   });
 
+  it('logs the reason of a failed export as loggableReason does: userinfo it quotes is masked, other text kept', async () => {
+    let statusText = '';
+    const receiver = createServer((req, res) => {
+      req.resume();
+      req.on('end', () => res.writeHead(400, statusText).end());
+    });
+    await new Promise<void>((resolve) => receiver.listen(0, '127.0.0.1', resolve));
+    const until = async (done: () => boolean): Promise<void> => {
+      while (!done()) await new Promise((resolve) => setTimeout(resolve, 10));
+    };
+    try {
+      const address = receiver.address();
+      if (address === null || typeof address === 'string') throw new Error('the receiver has no port');
+      const endpoint = `http://user:pw-secret@127.0.0.1:${address.port}/v1/metrics`;
+      const cases: Array<[string, string]> = [
+        [`refused ${endpoint} via http://proxy-user:proxy-secret@127.0.0.1:9/`, `OTLPExporterError: refused http://127.0.0.1:${address.port}/v1/metrics via http://***@127.0.0.1:9/`],
+        ['refused by the collector at 127.0.0.1:9/v1/metrics', 'OTLPExporterError: refused by the collector at 127.0.0.1:9/v1/metrics'],
+      ];
+      for (const [quoted, reason] of cases) {
+        statusText = quoted;
+        const sink = new OtelPerfSink();
+        const logged = configure(sink, true, { 'otel.metrics.endpoint': endpoint }, null);
+        setField(sink, 'exportIntervalMs', 20);
+        sink.collect({ name: 'cache.hit', kind: 'counter', value: 1 });
+        await until(() => logged.warnings.length === 1);
+        await sink.dispose();
+        expect(logged.warnings[0]).to.deep.include({ reason });
+        expect(logged.text()).to.not.contain('pw-secret');
+        expect(logged.text()).to.not.contain('proxy-secret');
+      }
+    } finally {
+      await new Promise((resolve) => receiver.close(resolve));
+    }
+  });
+
   it('shuts its provider down on dispose, and a metric that arrives afterwards does not start another', async () => {
     const sink = new OtelPerfSink();
     configure(sink, true);
