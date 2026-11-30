@@ -881,11 +881,9 @@ export class ModelBase<M = unknown> implements IModelBase {
       case InsertBehaviour.InsertOrIgnore:
         query.orIgnore();
         break;
-      case InsertBehaviour.InsertOrUpdate: {
-        const duplicate = query.onDuplicate(_upsertTarget(this, description));
-        duplicate.update(_upsertColumns(description, values, duplicate.getColumn()));
+      case InsertBehaviour.InsertOrUpdate:
+        query.onDuplicate(_upsertTarget(this, description)).update(_upsertColumns(description, values));
         break;
-      }
       case InsertBehaviour.InsertOrReplace:
         query.orReplace();
         break;
@@ -1099,17 +1097,17 @@ function _upsertTarget(row: any, description: IModelDescriptor): string[] | unde
 }
 
 /**
- * The columns an upsert's conflict clause updates: the ones the insert writes, and the conflict target. A column the
- * insert leaves out would otherwise get its DEFAULT over the stored value. The target stays, so a row found by a unique
- * column still comes back with its key where the dialect returns the updated row.
+ * The columns an upsert's conflict clause updates: the ones the insert writes. A column the insert leaves out would
+ * otherwise get its DEFAULT over the stored value. A written conflict-target column stays, though it changes nothing:
+ * without it the clause can become DO NOTHING, which returns no row, and a row found by a unique column would not come
+ * back with its key.
  */
-function _upsertColumns(description: IModelDescriptor, values: object, target: readonly string[]): string[] {
-  const written = new Set([
-    ...Object.entries(values)
+function _upsertColumns(description: IModelDescriptor, values: object): string[] {
+  const written = new Set(
+    Object.entries(values)
       .filter(([, v]) => v !== undefined)
       .map(([k]) => k),
-    ...target,
-  ]);
+  );
 
   return description.Columns.filter((c) => !c.PrimaryKey && !c.Virtual && !c.Ignore && c.Name !== description.VersionColumn && written.has(c.Name)).map((c) => c.Name);
 }
@@ -1418,11 +1416,9 @@ export const MODEL_STATIC_MIXINS = staticMixins({
         case InsertBehaviour.InsertOrIgnore:
           query.orIgnore();
           break;
-        case InsertBehaviour.InsertOrUpdate: {
-          const duplicate = query.onDuplicate();
-          duplicate.update(_upsertColumns(description, values, duplicate.getColumn()));
+        case InsertBehaviour.InsertOrUpdate:
+          query.onDuplicate().update(_upsertColumns(description, values));
           break;
-        }
         case InsertBehaviour.InsertOrReplace:
           query.orReplace();
           break;
