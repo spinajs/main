@@ -28,6 +28,10 @@ describe('the raw-SQL row type of a text column whose property is a list', () =>
     expect(rowTypes('string[]', 'json')).to.deep.equal({ mysql: 'unknown', postgres: 'unknown', sqlite: 'string', mssql: 'string', generic: 'unknown' });
   });
 
+  it('leaves a list in a column of another family that no profile declares unknown', () => {
+    expect(rowTypes('string[]', 'enum')).to.deep.equal(everywhere('unknown'));
+  });
+
   it('lets a profile that declares the text family win', () => {
     const profile: SqlDialectProfile = { ...GENERIC_SQL_DIALECT, families: { ...GENERIC_SQL_DIALECT.families, text: 'Buffer' } };
     expect(columnRowType(column('string[]', 'text'), profile).ts).to.equal('Buffer');
