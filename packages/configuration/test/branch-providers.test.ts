@@ -148,6 +148,22 @@ describe('configuration branch providers', () => {
     expect(check.callCount).to.equal(2);
   });
 
+  it('a provided value under a class instance of the shared tree leaves that instance untouched', async () => {
+    class Transport {
+      public host = 'smtp.app.test';
+    }
+    const transport = new Transport();
+    tree = () => ({ ...TREE(), mail: { from: 'noreply@app.test', retries: 3, transport } });
+    const config = await boot({ ...MAIL, properties: { ...MAIL.properties, transport: { type: 'object', properties: { host: { type: 'string' } } } } });
+    FixedProvider.values.set('kind:b', new Map<string, unknown>([['mail.transport.host', 42]]));
+    FixedResolver.current = 'kind:b';
+
+    expect(config.get('mail.transport.host')).to.equal('42');
+    expect({ ...transport }).to.deep.equal({ host: 'smtp.app.test' });
+    FixedResolver.current = undefined;
+    expect(config.get('mail.transport')).to.equal(transport);
+  });
+
   it('drops a refused value for its path only, with one warning per map', async () => {
     const config = await boot();
     FixedProvider.values.set('kind:b', new Map<string, unknown>([['mail.from', 'not an address'], ['mail.retries', '6']]));

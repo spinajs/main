@@ -282,7 +282,7 @@ describe('configuration branches', () => {
       }
       const OPEN_MAIL = { ...MAIL, additionalProperties: true, properties: { ...MAIL.properties, transport: { type: 'object', properties: { host: { type: 'string' }, port: { type: 'integer' } } } } };
 
-      async function bootWith(transport: Transport, branches: Record<string, unknown> = {}): Promise<FrameworkConfiguration> {
+      async function bootWith(transport: object, branches: Record<string, unknown> = {}): Promise<FrameworkConfiguration> {
         return boot({ tree: () => ({ ...TREE(), mail: { from: 'noreply@app.test', transport }, [BRANCHES_KEY]: branches }), schema: OPEN_MAIL });
       }
 
@@ -317,6 +317,42 @@ describe('configuration branches', () => {
         expect({ ...transport }).to.deep.equal({ host: 'smtp.app.test', port: 25 });
         TenantResolver.current = 'tenant:acme';
         expect(config.get('mail.transport.host')).to.equal('smtp.set.test');
+      });
+
+      it('two paths under one instance and a path two levels below it leave the instance and its objects untouched', async () => {
+        class TlsTransport extends Transport {
+          public tls = { rejectUnauthorized: true };
+        }
+        const transport = new TlsTransport();
+        const tls = transport.tls;
+        const config = await bootWith(transport, { 'tenant:acme': { mail: { transport: { host: 'smtp.acme.test', port: 2525, tls: { rejectUnauthorized: false } } } } });
+
+        expect({ ...transport }).to.deep.equal({ host: 'smtp.app.test', port: 25, tls: { rejectUnauthorized: true } });
+        expect(transport.tls).to.equal(tls);
+        TenantResolver.current = 'tenant:acme';
+        expect(config.get('mail.transport')).to.deep.include({ host: 'smtp.acme.test', port: 2525, tls: { rejectUnauthorized: false } });
+      });
+
+      it('a branch is refused alone when a getter of an instance above its path cannot read the copy', async () => {
+        class Vault {
+          #host = 'smtp.app.test';
+          public get host(): string {
+            return this.#host;
+          }
+        }
+        const vault = new Vault();
+        const branches = { 'tenant:acme': { mail: { transport: { port: 2525 } } }, 'region:eu': { mail: { from: 'eu@app.test' } } };
+        sinon.stub(InternalLogger, 'error');
+        const config = await bootWith(vault, branches);
+
+        TenantResolver.current = 'tenant:acme';
+        expect(() => config.get('mail.from')).to.throw(InvalidConfiguration, /tenant:acme.*could not be copied/);
+        TenantResolver.current = undefined;
+        RegionResolver.current = 'region:eu';
+        expect(config.get('mail.from')).to.equal('eu@app.test');
+        RegionResolver.current = undefined;
+        expect(config.get('mail.transport')).to.equal(vault);
+        expect(config.get('mail.transport.host')).to.equal('smtp.app.test');
       });
     });
 
