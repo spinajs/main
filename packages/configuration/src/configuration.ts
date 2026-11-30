@@ -30,14 +30,14 @@ import {
   isBranchName,
 } from '@spinajs/configuration-common';
 import { Autoinject, Class, Container, IContainer, Injectable } from '@spinajs/di';
-
+import { isUnsafeKey, unsafeKeyIn } from '@spinajs/util';
 import { ConfigurationViolation, InvalidConfiguration } from './exception.js';
 import { mapObject, mergeConfig, mergeInto, parseArgv, pickObjects, pickString, sameSchema, schemaNameOf } from './util.js';
 import config, { buildEnvironmentFlags } from './config/configuration.js';
 import { isLayeredSource, type ConfigLayers } from './sources.js';
 import { checkPendingProperties, MANIFEST_SETTINGS, preloadPropertyTypes } from './manifest-runtime.js';
 import { declaredKeysAt, droppedKeys, keysAt, nearestKey } from './dropped-keys.js';
-import { branchedValue, flattenBranch, reservedKeyIn, stackValues, UNSAFE_PATH_SEGMENTS, valuesUnder, type BranchedValue, type BranchValues } from './branches.js';
+import { branchedValue, flattenBranch, stackValues, valuesUnder, type BranchedValue, type BranchValues } from './branches.js';
 
 import { default as ajvFormats } from 'ajv-formats';
 import { addKeywordPluginsOnUse } from './ajv-plugins.js';
@@ -56,7 +56,7 @@ let keepUnresolvedVars = false;
 
 // _.set skips these keys, but _.get resolves them, so merge() into `__proto__` would write to Object.prototype.
 function assertSafePath(path: string[] | string) {
-  const unsafe = _.toPath(path).find((s) => UNSAFE_PATH_SEGMENTS.has(s));
+  const unsafe = _.toPath(path).find(isUnsafeKey);
   if (unsafe !== undefined) throw new InvalidArgument(`Configuration path '${_.toPath(path).join('.')}' contains the reserved segment '${unsafe}'`);
 }
 
@@ -640,10 +640,10 @@ export class FrameworkConfiguration extends Configuration {
     for (const [path, value] of values) {
       const segments = path.split('.');
       if (segments.includes('')) throw new InvalidArgument(`${JSON.stringify(path)} is not a dotted configuration path`);
-      const segment = segments.find((s) => UNSAFE_PATH_SEGMENTS.has(s));
+      const segment = segments.find(isUnsafeKey);
       if (segment !== undefined) throw new InvalidConfiguration(`${path}: '${segment}' is a reserved key`);
       // The wording PR #1233's tests match.
-      const held = reservedKeyIn(value);
+      const held = unsafeKeyIn(value);
       if (held !== undefined) throw new InvalidConfiguration(`${path}: the value holds the reserved key '${held}'`);
       // A lazy value that is not ready has nothing to check yet (CB-D6b): it is answered as it is, and served unchecked.
       if (value instanceof ConfigVar) accepted.set(path, value);

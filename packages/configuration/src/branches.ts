@@ -1,8 +1,7 @@
 import _ from 'lodash';
 import { ConfigVar } from '@spinajs/configuration-common';
+import { isPathPrefix, isUnsafeKey } from '@spinajs/util';
 import { InvalidConfiguration } from './exception.js';
-
-export const UNSAFE_PATH_SEGMENTS = new Set(['__proto__', 'constructor', 'prototype']);
 
 export type BranchValues = ReadonlyMap<string, unknown>;
 
@@ -10,17 +9,6 @@ export type BranchValues = ReadonlyMap<string, unknown>;
 const FILE_TAG = '__file__';
 
 type Override = [at: string[], value: unknown];
-
-/** The first own key of `value`, at any depth, that names a prototype member; undefined when it holds none. */
-export function reservedKeyIn(value: unknown, seen = new Set<object>()): string | undefined {
-  if (value === null || typeof value !== 'object' || seen.has(value)) return undefined;
-  seen.add(value);
-  for (const [key, child] of Object.entries(value)) {
-    const found = UNSAFE_PATH_SEGMENTS.has(key) ? key : reservedKeyIn(child, seen);
-    if (found !== undefined) return found;
-  }
-  return undefined;
-}
 
 const holdsDot = (key: string): boolean => key === '' || key.includes('.');
 
@@ -84,17 +72,15 @@ export function stackValues(layers: readonly BranchValues[]): BranchValues | und
   return stacked;
 }
 
-const startsWith = (path: readonly string[], prefix: readonly string[]): boolean => prefix.length <= path.length && _.isEqual(path.slice(0, prefix.length), prefix);
-
 // The most specific value at or above `segments`, and the values below it relative to `segments`.
 function partition(segments: readonly string[], values: BranchValues): { above: Override | undefined; below: Override[] } {
   let above: Override | undefined;
   const below: Override[] = [];
   for (const [path, value] of values) {
     const at = path.split('.');
-    if (startsWith(segments, at)) {
+    if (isPathPrefix(at, segments)) {
       if (above === undefined || at.length > above[0].length) above = [at, value];
-    } else if (startsWith(at, segments) && !at.some((s) => UNSAFE_PATH_SEGMENTS.has(s))) {
+    } else if (isPathPrefix(segments, at) && !at.some(isUnsafeKey)) {
       below.push([at.slice(segments.length), value]);
     }
   }
