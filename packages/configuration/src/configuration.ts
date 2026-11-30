@@ -37,7 +37,7 @@ import config, { buildEnvironmentFlags } from './config/configuration.js';
 import { isLayeredSource, type ConfigLayers } from './sources.js';
 import { checkPendingProperties, MANIFEST_SETTINGS, preloadPropertyTypes } from './manifest-runtime.js';
 import { declaredKeysAt, droppedKeys, keysAt, nearestKey } from './dropped-keys.js';
-import { branchedValue, flattenBranch, reservedKeyIn, stackValues, UNSAFE_PATH_SEGMENTS, valuesUnder, type BranchedValue, type BranchValues } from './branches.js';
+import { branchedValue, flattenBranch, reservedKeyIn, splitValues, stackValues, UNSAFE_PATH_SEGMENTS, valuesUnder, type BranchedValue, type BranchValues, type ValueTree } from './branches.js';
 
 import { default as ajvFormats } from 'ajv-formats';
 import { addKeywordPluginsOnUse } from './ajv-plugins.js';
@@ -247,7 +247,7 @@ export class FrameworkConfiguration extends Configuration {
   private BranchRoots = new Set<string>();
 
   /** Stacked values of one root by the active branch names, then by that root; kept while every layer is the same map. */
-  private Stacked = new Map<string, Map<string, { from: readonly BranchValues[]; values: BranchValues | undefined }>>();
+  private Stacked = new Map<string, Map<string, { from: readonly BranchValues[]; values: ValueTree | undefined }>>();
 
   private ParsedPaths = new Map<string, readonly string[]>();
 
@@ -326,7 +326,7 @@ export class FrameworkConfiguration extends Configuration {
     return values === undefined ? undefined : branchedValue(this.Config, segments, values, copyOnPath);
   }
 
-  private valuesOfBranches(names: readonly string[], root: string): BranchValues | undefined {
+  private valuesOfBranches(names: readonly string[], root: string): ValueTree | undefined {
     const layers: BranchValues[] = [];
     for (const name of names) {
       const refused = this.RefusedBranches.get(name);
@@ -411,8 +411,9 @@ export class FrameworkConfiguration extends Configuration {
 
   // By root: the layers of a read depend on its root (a provider answers its own roots only), and a read then walks
   // the values of that root alone.
-  private stacked(names: readonly string[], root: string, layers: readonly BranchValues[]): BranchValues | undefined {
-    const key = names.join('|');
+  private stacked(names: readonly string[], root: string, layers: readonly BranchValues[]): ValueTree | undefined {
+    // join builds and hashes a new string on every read, about 30 ns; one active branch is the common read.
+    const key = names.length === 1 ? names[0] : names.join('|');
     let byRoot = this.Stacked.get(key);
     if (byRoot === undefined) {
       if (this.Stacked.size >= MAX_STACKED) this.Stacked.clear();
@@ -421,7 +422,8 @@ export class FrameworkConfiguration extends Configuration {
     }
     const known = byRoot.get(root);
     if (known !== undefined && known.from.length === layers.length && known.from.every((layer, i) => layer === layers[i])) return known.values;
-    const values = stackValues(layers.map((layer) => valuesUnder(layer, root)));
+    const stackedValues = stackValues(layers.map((layer) => valuesUnder(layer, root)));
+    const values = stackedValues === undefined ? undefined : splitValues(stackedValues);
     byRoot.set(root, { from: layers, values });
     return values;
   }
