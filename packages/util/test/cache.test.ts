@@ -124,6 +124,26 @@ describe('BoundedMap', () => {
     expect(map.size).to.eq(2);
   });
 
+  it('setNewest moves a key already held to the end', () => {
+    const map = new BoundedMap<string, number>(2);
+    map.set('a', 1).set('b', 2);
+    expect(map.setNewest('a', 10)).to.equal(map);
+    map.setNewest('c', 3);
+    expect(map.has('b')).to.be.false;
+    expect(map.get('a')).to.eq(10);
+    expect(map.get('c')).to.eq(3);
+    expect(map.size).to.eq(2);
+  });
+
+  it('setNewest drops the oldest entry when full', () => {
+    const map = new BoundedMap<string, number>(2);
+    map.setNewest('a', 1).setNewest('b', 2).setNewest('c', 3);
+    expect(map.has('a')).to.be.false;
+    expect(map.size).to.eq(2);
+    map.setNewest('c', 4);
+    expect([map.get('b'), map.get('c'), map.size]).to.deep.eq([2, 4, 2]);
+  });
+
   it('delete and clear', () => {
     const map = new BoundedMap<string, number>(2);
     map.set('a', 1).set('b', 2);
