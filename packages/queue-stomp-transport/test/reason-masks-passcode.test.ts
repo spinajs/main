@@ -280,6 +280,23 @@ describe('stomp transport - reasons mask the configured credentials', function (
     }
   });
 
+  it('a login that is part of the password does not leave the rest of the password readable', async () => {
+    const login = 'made-up-admin';
+    const password = `${login}-k3y-rest`;
+    const client = new ProbeClient(
+      options(await closedPort(), { login, password }, {
+        beforeConnect: () => {
+          throw new Error(`refused password=${password}`);
+        },
+      }),
+    );
+    const outcome = await settledWithin(client.resolve(), 2000);
+    await settledWithin(client.dispose(), 1000);
+
+    expect({ state: outcome.state, leaked: leaked(outcome, client, [password, '-k3y-rest']) }).to.deep.equal({ state: 'rejected', leaked: [] });
+    expect(messageOf(outcome)).to.contain('refused password=***');
+  });
+
   it('a credential provider error quoting the credentials: neither is in the rejection, and its cause is redacted', async () => {
     DI.register(
       class {
