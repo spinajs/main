@@ -14,6 +14,7 @@ import {
   tenantRegistry,
 } from '@spinajs/tenancy';
 import type { TenantRecord } from '@spinajs/tenancy';
+import { KeyedMutex, isPlainObject, jsonValue, withOwnPath, withoutOwnPath } from '@spinajs/util';
 import { DateTime } from 'luxon';
 
 import { TenantModel } from './models/TenantModel.js';
@@ -23,42 +24,19 @@ type Settings = Readonly<Record<string, unknown>>;
 
 const SETTING_PATH = new RegExp(OVERRIDABLE_PATH_PATTERN);
 
-const isRecord = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value);
-
-const withoutKey = (settings: Settings, key: string): Record<string, unknown> => Object.fromEntries(Object.entries(settings).filter(([k]) => k !== key));
-
-// Every object on the way is copied: the stored row's objects are never changed in place.
-function withValue(settings: Settings, segments: readonly string[], value: unknown): Record<string, unknown> {
-  const [head, ...rest] = segments;
-  const child: unknown = settings[head];
-  return { ...settings, [head]: rest.length === 0 ? value : withValue(isRecord(child) ? child : {}, rest, value) };
-}
-
-function withoutValue(settings: Settings, segments: readonly string[]): Record<string, unknown> {
-  const [head, ...rest] = segments;
-  if (rest.length === 0) return withoutKey(settings, head);
-  const child: unknown = settings[head];
-  return isRecord(child) ? { ...settings, [head]: withoutValue(child, rest) } : { ...settings };
-}
-
-// JSON.stringify writes them as null, which a `type: number` schema then coerces to 0.
-function finiteNumbers(_key: string, value: unknown): unknown {
-  if (typeof value === 'number' && !Number.isFinite(value)) throw new InvalidArgument(`a setting value holds ${value}, which is not a JSON number`, 'value');
-  return value;
-}
-
 // The check must judge what the JSON column will hold: a Date, a toJSON() or an undefined key is stored otherwise.
 function jsonForm(value: unknown): unknown {
-  let text: string | undefined;
   try {
-    text = JSON.stringify(value, finiteNumbers);
+    return jsonValue(value);
   } catch (error) {
-    if (error instanceof InvalidArgument) throw error;
+    if (!(error instanceof TypeError)) throw error;
+    const nonFinite = /^jsonValue: (?:the value, )?(NaN|-?Infinity)\b/.exec(error.message);
+    if (nonFinite) throw new InvalidArgument(`a setting value holds ${nonFinite[1]}, which is not a JSON number`, 'value', undefined, error);
+    if (error.message.startsWith('jsonValue: the value has no JSON form')) {
+      throw new InvalidArgument('a setting value is JSON (null, a boolean, a number, a string, an array or an object); remove a setting with unset()', 'value', undefined, error);
+    }
     throw new InvalidArgument('a setting value must be serializable as JSON', 'value', undefined, error);
   }
-  if (text === undefined) throw new InvalidArgument('a setting value is JSON (null, a boolean, a number, a string, an array or an object); remove a setting with unset()', 'value');
-  const copy: unknown = JSON.parse(text);
-  return copy;
 }
 
 // What MySQL's TEXT column holds; the settings column is TEXT there.
@@ -82,19 +60,18 @@ export class TenantSettingsService {
   @Config('tenancy.config.overridable', { defaultValue: [] })
   protected Overridable!: unknown;
 
-  /** The last write queued for each tenant; it never rejects. */
-  private readonly writing = new Map<string, Promise<void>>();
+  private readonly writing = new KeyedMutex();
 
   /** @throws InvalidArgument for a path that is not listed, a non-finite number or settings over 65,535 bytes of JSON, TenantMismatch inside another tenant's scope, InvalidOperation for a deleting or deleted tenant, InvalidConfiguration for a refused value */
   public async set(id: string, path: string, value: unknown): Promise<TenantRecord> {
     const segments = this.listedPath(path);
     const json = jsonForm(value);
-    return this.write(id, (settings) => sized(id, withValue(withoutKey(settings, path), segments, json)));
+    return this.write(id, (settings) => sized(id, withOwnPath(withoutOwnPath(settings, [path]), segments, json)));
   }
 
   public async unset(id: string, path: string): Promise<TenantRecord> {
     const segments = this.listedPath(path);
-    return this.write(id, (settings) => withoutValue(withoutKey(settings, path), segments));
+    return this.write(id, (settings) => withoutOwnPath(withoutOwnPath(settings, [path]), segments));
   }
 
   protected listedPath(path: string): string[] {
@@ -113,22 +90,13 @@ export class TenantSettingsService {
     if (scoped !== undefined && scoped.id !== id) {
       return Promise.reject(new TenantMismatch(`tenancy-orm: code in tenant "${scoped.id}" cannot write the settings of tenant "${id}"`));
     }
-    const written = (this.writing.get(id) ?? Promise.resolve()).then(() => this.writeNow(id, change));
-    const settled = written.then(
-      () => undefined,
-      () => undefined,
-    );
-    this.writing.set(id, settled);
-    void settled.finally(() => {
-      if (this.writing.get(id) === settled) this.writing.delete(id);
-    });
-    return written;
+    return this.writing.runExclusive(id, () => this.writeNow(id, change));
   }
 
   protected async writeNow(id: string, change: (settings: Settings) => Record<string, unknown>): Promise<TenantRecord> {
     const row = await this.current(id);
     if (row.state === 'deleting' || row.state === 'deleted') throw new InvalidOperation(`tenancy-orm: tenant "${id}" is ${row.state}; its settings are not changed any more`);
-    const next = change(isRecord(row.settings) ? row.settings : {});
+    const next = change(isPlainObject(row.settings) ? row.settings : {});
     await checkTenantSettings(next);
     row.settings = next;
     row.updated_at = DateTime.utc();
