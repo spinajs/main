@@ -1,5 +1,6 @@
 import 'mocha';
 import { expect } from 'chai';
+import { EventEmitter } from 'node:events';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { UnexpectedServerError } from '@spinajs/exceptions';
@@ -9,7 +10,7 @@ import { AmqpQueueClient } from '../src/connection.js';
 
 const NAME = 'amqp-resolve-after-dispose';
 const DISPOSED = `Queue connection ${NAME} is disposed`;
-const DISPOSED_WHILE_CONNECTING = `Queue connection ${NAME} disposed before message could be sent`;
+const DISPOSED_WHILE_CONNECTING = `Queue connection ${NAME} was disposed before it connected`;
 
 type Call = [level: string, ...args: unknown[]];
 
@@ -188,6 +189,37 @@ describe('amqp transport - resolve() after dispose() refuses', function () {
 
     // dispose() closes the dropped first connection, which this.Connection still holds; the late second one is closed by connect()
     expect({ calls: broker.calls(), closes: broker.models.map((model) => model.closes), connected: client.live }).to.deep.equal({ calls: 2, closes: [1, 1], connected: false });
+    expect(client.logged('error', 'AMQP reconnect')).to.deep.equal([]);
+    expect(unhandled).to.have.length(0);
+  });
+
+  it('a socket error while closing a connection that opened after dispose() is not an uncaught exception', async () => {
+    class ErroringModel extends EventEmitter {
+      public closes = 0;
+      close(): Promise<void> {
+        this.closes++;
+        // amqplib re-emits a socket error during the close handshake as 'error' on the ChannelModel
+        return new Promise((_resolve, reject) =>
+          setImmediate(() => {
+            const err = new Error('read ECONNRESET');
+            this.emit('error', err);
+            reject(err);
+          }),
+        );
+      }
+    }
+    const late = new ErroringModel();
+    let release: () => void = () => undefined;
+    const client = new ProbeClient(options());
+    Object.defineProperty(client, 'createConnection', { value: () => new Promise((resolve) => (release = () => resolve(late))) });
+    const resolving = settledWithin(client.resolve(), 2000);
+    await pause(20);
+    expect((await settledWithin(client.dispose(), 1000)).state).to.equal('resolved');
+    release();
+    const outcome = await resolving;
+
+    expect({ state: outcome.state, message: messageOf(outcome), closes: late.closes }).to.deep.equal({ state: 'rejected', message: DISPOSED_WHILE_CONNECTING, closes: 1 });
+    expect(client.logged('warn', 'Error while closing AMQP connection')).to.have.length(1);
     expect(unhandled).to.have.length(0);
   });
 
