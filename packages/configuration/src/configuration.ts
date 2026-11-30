@@ -571,7 +571,8 @@ export class FrameworkConfiguration extends Configuration {
 
   public async mergeSource(sType: Class<ConfigurationSource>) {
     const source = this.Container.resolve(sType);
-    const sCfg = await source.Load(this);
+    // A copy: a source may answer the same object on every Load(), and the next load() must find its $branches there.
+    const sCfg = { ...(await source.Load(this)) };
     const branches = sCfg ? takeBranchesOf(sCfg) : new Map<string, unknown>();
     const schemas = sCfg ? _.uniq(Object.keys(sCfg).flatMap((k) => this.schemasAt([k]))) : [];
     this.checkChange(schemas, [], (root) => mergeConfig(root, copyForCheck(sCfg), 'replace'));

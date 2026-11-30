@@ -1,9 +1,12 @@
 import 'mocha';
 import { expect } from 'chai';
+import _ from 'lodash';
+import sinon from 'sinon';
 import { DI } from '@spinajs/di';
+import { InternalLogger } from '@spinajs/internal-logger';
 import type { IContainer } from '@spinajs/di';
 import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
-import { BRANCHES_KEY, ConfigVar, Configuration, ConfigurationBranchResolver, ConfigurationSource } from '@spinajs/configuration-common';
+import { BRANCHES_KEY, ConfigVar, Configuration, ConfigurationBranchResolver, ConfigurationSource, StaticConfigurationSource } from '@spinajs/configuration-common';
 
 import { NoSource } from './fixtures.js';
 import { FrameworkConfiguration } from '../src/configuration.js';
@@ -49,6 +52,19 @@ interface BootOptions {
   tree?: () => Record<string, unknown>;
   schema?: object;
   resolvers?: boolean;
+  register?: (container: IContainer) => void;
+}
+
+// attachBranches() sorts the resolvers by priority, so this one makes a reload fail there once `failing` is set.
+class FailingResolver extends ConfigurationBranchResolver {
+  public static failing = false;
+  public get priority(): number {
+    if (FailingResolver.failing) throw new Error('the resolver cannot attach');
+    return 0;
+  }
+  public current(): string | undefined {
+    return undefined;
+  }
 }
 
 const booted: IContainer[] = [];
@@ -62,6 +78,7 @@ async function boot(options: BootOptions = {}): Promise<FrameworkConfiguration> 
     child.register(TenantResolver).as(ConfigurationBranchResolver);
     child.register(RegionResolver).as(ConfigurationBranchResolver);
   }
+  options.register?.(child);
   const tree = options.tree ?? TREE;
   child
     .register(
@@ -84,9 +101,11 @@ describe('configuration branches', () => {
     TenantResolver.current = undefined;
     TenantResolver.calls = 0;
     RegionResolver.current = undefined;
+    FailingResolver.failing = false;
   });
 
   afterEach(async () => {
+    sinon.restore();
     for (const c of booted.splice(0).reverse()) await c.dispose();
   });
 
@@ -161,6 +180,56 @@ describe('configuration branches', () => {
 
       TenantResolver.current = 'tenant:acme';
       expect(config.get('mail.from')).to.equal('again@acme.test');
+    });
+
+    // StaticConfigurationSource answers the same object on every Load(), so mergeSource() must not take $branches out of it.
+    it('lays the branches of a source merged after boot over the loaded ones, and reads them again on a reload', async () => {
+      const given = { extra: { flag: 'shared' }, [BRANCHES_KEY]: { 'tenant:acme': { intl: { defaultLocale: 'pl' } } } };
+      const config = await boot();
+
+      await config.mergeSource(StaticConfigurationSource(given, 10));
+
+      TenantResolver.current = 'tenant:acme';
+      expect(config.get('intl.defaultLocale')).to.equal('pl');
+      expect(config.get('mail.from')).to.equal('hello@acme.test');
+      expect(config.get('extra.flag')).to.equal('shared');
+
+      await config.load();
+
+      expect(config.get('intl.defaultLocale')).to.equal('pl');
+      expect(config.get('mail.from')).to.equal('hello@acme.test');
+      expect(given).to.have.property(BRANCHES_KEY);
+    });
+
+    it('keeps the previous tree and branches when a reload fails while it attaches the branches', async () => {
+      let suffix = 'old';
+      const tree = () => ({ ...TREE(), mail: { from: `${suffix}@app.test` }, [BRANCHES_KEY]: { 'tenant:acme': { mail: { from: `${suffix}@acme.test` } } } });
+      const config = await boot({ tree, register: (c) => c.register(FailingResolver).as(ConfigurationBranchResolver) });
+      suffix = 'new';
+      FailingResolver.failing = true;
+
+      let error: unknown;
+      try {
+        await config.load();
+      } catch (e) {
+        error = e;
+      }
+      FailingResolver.failing = false;
+
+      expect((error as Error).message).to.equal('the resolver cannot attach');
+      expect(config.get('mail.from')).to.equal('old@app.test');
+      TenantResolver.current = 'tenant:acme';
+      expect(config.get('mail.from')).to.equal('old@acme.test');
+    });
+
+    it('warns once, naming the branch and the path, for a branch key the closed schema does not declare', async () => {
+      const warn = sinon.stub(InternalLogger, 'warn');
+      const config = await boot({ tree: () => ({ ...TREE(), [BRANCHES_KEY]: { 'tenant:acme': { mail: { form: 'typo@acme.test', retries: 4 } } } }) });
+
+      const dropped = warn.getCalls().filter((call) => _.isEqual(call.args[0], { branch: 'tenant:acme', path: 'mail.form' }));
+      expect(dropped).to.have.length(1);
+      TenantResolver.current = 'tenant:acme';
+      expect(config.get('mail')).to.deep.equal({ from: 'noreply@app.test', retries: 4 });
     });
   });
 
