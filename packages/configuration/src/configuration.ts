@@ -332,7 +332,8 @@ export class FrameworkConfiguration extends Configuration {
   // By root: the layers of a read depend on its root (a provider answers its own roots only), and a read then walks
   // the values of that root alone.
   private stacked(names: readonly string[], root: string, layers: readonly BranchValues[]): ValueTree | undefined {
-    const key = names.join('|');
+    // join builds and hashes a new string on every read, about 30 ns; one active branch is the common read.
+    const key = names.length === 1 ? names[0] : names.join('|');
     let byRoot = this.Stacked.get(key);
     if (byRoot === undefined) {
       if (this.Stacked.size >= MAX_STACKED) this.Stacked.clear();

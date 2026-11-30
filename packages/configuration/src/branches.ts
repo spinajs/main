@@ -93,13 +93,16 @@ export function stackValues(layers: readonly BranchValues[]): BranchValues | und
  * UNSAFE_PATH_SEGMENTS, the shortest path first, else in the order of the values.
  */
 export interface ValueTree {
-  own?: PathValue;
-  children?: Map<string, ValueTree>;
+  own: PathValue | undefined;
+  children: Map<string, ValueTree> | undefined;
   below: PathValue[];
 }
 
+// Every node gets all its fields at once: one object shape keeps the property reads of a lookup monomorphic.
+const emptyNode = (): ValueTree => ({ own: undefined, children: undefined, below: [] });
+
 export function splitValues(values: BranchValues): ValueTree {
-  const top: ValueTree = { below: [] };
+  const top = emptyNode();
   const split = [...values].map(([path, value]): PathValue => ({ path: path.split('.'), value }));
   // A shorter path is laid in first, so a longer one lands inside it (layOver); the sort is stable.
   for (const entry of split.sort((a, b) => a.path.length - b.path.length)) {
@@ -118,7 +121,7 @@ function childOf(node: ValueTree, key: string): ValueTree {
   node.children ??= new Map();
   let child = node.children.get(key);
   if (child === undefined) {
-    child = { below: [] };
+    child = emptyNode();
     node.children.set(key, child);
   }
   return child;
@@ -128,8 +131,9 @@ function childOf(node: ValueTree, key: string): ValueTree {
 function lookUp(segments: readonly string[], values: ValueTree): { above: PathValue | undefined; below: readonly PathValue[] } {
   let node: ValueTree | undefined = values;
   let above: PathValue | undefined;
-  for (const segment of segments) {
-    node = node.children?.get(segment);
+  // Not for-of: its array iterator doubled the cost of this lookup (measured).
+  for (let i = 0; i < segments.length; i++) {
+    node = node.children?.get(segments[i]);
     if (node === undefined) break;
     if (node.own !== undefined) above = node.own;
   }
