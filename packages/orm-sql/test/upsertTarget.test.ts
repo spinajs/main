@@ -4,7 +4,8 @@ import chaiAsPromised from 'chai-as-promised';
 import 'mocha';
 import { DI } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
-import { Connection, IColumnDescriptor, InsertBehaviour, InsertQueryBuilder, Model, ModelBase, Orm, Primary } from '@spinajs/orm';
+import { BelongsTo, Connection, IColumnDescriptor, InsertBehaviour, InsertQueryBuilder, Model, ModelBase, Orm, Primary } from '@spinajs/orm';
+import type { SingleRelation } from '@spinajs/orm';
 import '@spinajs/log';
 import * as sinon from 'sinon';
 
@@ -31,6 +32,20 @@ class UpsertAccount extends ModelBase {
 class UpsertKeyOnly extends ModelBase {
   @Primary()
   public Id: number;
+}
+
+@Connection('sqlite')
+@Model('upsert_owned')
+class UpsertOwned extends ModelBase {
+  @Primary()
+  public Id: number;
+
+  public Name: string;
+
+  public owner_id: number | null;
+
+  @BelongsTo(UpsertKeyOnly, 'owner_id')
+  public Owner: SingleRelation<UpsertKeyOnly>;
 }
 
 function col(Name: string, over: Partial<IColumnDescriptor> = {}): IColumnDescriptor {
@@ -75,6 +90,7 @@ describe('model upsert conflict target', () => {
       Promise.resolve([col('Id', { Type: 'INT', PrimaryKey: true, AutoIncrement: true, Unique: true, Nullable: false }), col('Email', { Unique: true }), col('Login', { Unique: true }), col('Name')]),
     );
     info.withArgs('upsert_keys', undefined).returns(Promise.resolve([col('Id', { Type: 'INT', PrimaryKey: true, Nullable: false })]));
+    info.withArgs('upsert_owned', undefined).returns(Promise.resolve([col('Id', { Type: 'INT', PrimaryKey: true, Nullable: false }), col('Name'), col('owner_id', { Type: 'INT', IsForeignKey: true })]));
     await DI.get(Orm)!.reloadTableInfo();
 
     executeOnDb = sinon.stub(FakeSqliteDriver.prototype, 'executeOnDb').resolves({ RowsAffected: 1, LastInsertId: 1 });
@@ -109,5 +125,20 @@ describe('model upsert conflict target', () => {
 
     expect(executeOnDb.firstCall.args[0]).to.equal('INSERT INTO `upsert_keys` (`Id`) VALUES (?) ON DUPLICATE KEY UPDATE `Id` = `Id`');
     expect(executeOnDb.firstCall.args[1]).to.deep.equal([7]);
+  });
+
+  it('updates only the columns the insert writes: a null foreign key with its relation unset is left out', async () => {
+    await new UpsertOwned({ Id: 7, Name: 'a', owner_id: null }).insert(InsertBehaviour.InsertOrUpdate);
+
+    expect(executeOnDb.firstCall.args[0]).to.equal('INSERT INTO `upsert_owned` (`Id`,`Name`) VALUES (?,?) ON DUPLICATE KEY UPDATE `Name` = VALUES(`Name`)');
+  });
+
+  it('an instance that writes no column but its key leaves a conflicting row as it is', async () => {
+    const owned = new UpsertOwned({ Id: 7, owner_id: null });
+    Reflect.set(owned, 'Name', undefined);
+
+    await owned.insert(InsertBehaviour.InsertOrUpdate);
+
+    expect(executeOnDb.firstCall.args[0]).to.equal('INSERT INTO `upsert_owned` (`Id`,`Name`) VALUES (?,DEFAULT) ON DUPLICATE KEY UPDATE `Id` = `Id`');
   });
 });
