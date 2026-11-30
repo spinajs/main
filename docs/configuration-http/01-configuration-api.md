@@ -4,7 +4,7 @@
 
 It does **not** create or delete entries and does **not** change `Slug`, `Group` or `Type`.
 
-The api lists, reads and updates the shared rows only (`Scope` `shared`, see [rows of a branch](../configuration-db-source/01-database-source.md#rows-of-a-branch)); a row of a configuration branch with the same slug is never touched. Every route answers 403 `ConfigScopeRefused` while the request reads a configuration branch (`Configuration.activeBranches()` is not empty). Entries carry `Scope`.
+The api lists, reads and updates the shared rows only (`Scope` `shared`, see [rows of a branch](../configuration-db-source/01-database-source.md#rows-of-a-branch)); a row of a configuration branch with the same slug is never touched. Every route answers 403 `ConfigScopeRefused` while the request reads a configuration branch (`Configuration.activeBranches()` is not empty). Which requests those are is decided by the registered `ConfigurationBranchResolver`s: with `@spinajs/tenancy`, every request admitted into a tenant reads the branch `tenant:<id>` and gets 403, so call the api outside a tenant scope or across all tenants. Entries carry `Scope`.
 
 ## How it works
 
