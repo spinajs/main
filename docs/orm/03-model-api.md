@@ -86,11 +86,11 @@ Every builder is lazy: awaiting it executes the query. See [Query builder](05-qu
 | `hydrate(data)` / `dehydrate(options?)` / `dehydrateWithRelations(options?)` / `toJSON()` / `toSql(onlyDirty?)` | Fill the model from data and serialize it. See [Converters and hydration](04-converters-and-hydration.md). |
 | `attach(model)` | Puts `model` into the matching relation. See [Relations](06-relations.md). |
 | `insert(behaviour = InsertBehaviour.None)` | Inserts this model; back-fills a generated key; re-baselines the snapshot. |
-| `update(data?)` | Hydrates `data`, then writes only the changed non-key columns plus `@UpdatedAt`. Resolves `{ RowsAffected: 0, LastInsertId: 0 }` without a query when nothing changed. |
+| `update(data?)` | Hydrates `data`, then writes only the changed non-key columns plus `@UpdatedAt`. Resolves `{ RowsAffected: 0, LastInsertId: 0 }` without a query when nothing changed. Throws `OrmException` (`update of <Model> needs its primary key value (<columns>)`) before any query when a key column is `null` or `undefined`, for example after a select without the key column; `0` and `''` are keys. |
 | `insertOrUpdate()` | `update()` when `PrimaryKeyValue` is truthy, otherwise `insert()`. |
-| `save(options?)` | Persists the model and everything reachable from it in one transaction. See [Unit of work](07-unit-of-work.md). |
+| `save(options?)` | Persists the model and everything reachable from it in one transaction. See [Unit of work](07-unit-of-work.md). A model with a baseline but no key value throws as in `update()`; a new model without a key is inserted. |
 | `destroy()` | Static `destroy()` with this model's key. Resolves `undefined` without a query when a key column is empty. |
-| `archive()` | Sets `@Archived` to now and writes the whole model by key. Throws `OrmException` when the model has no `@Archived`. |
+| `archive()` | Sets `@Archived` to now and writes the whole model by key. Throws `OrmException` when the model has no `@Archived`, and, as `update()` does, when its key value is missing. |
 | `fresh()` | A new instance read by key, or by `Unique` columns when the model has no key. Throws `OrmNotFoundException` when missing, `OrmException` when there is neither key nor unique column. |
 | `refresh()` | Copies every column from `fresh()` onto this instance and re-baselines the snapshot. |
 | `driver()` | The connection's `OrmDriver`. |
