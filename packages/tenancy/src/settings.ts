@@ -103,7 +103,8 @@ export class TenantSettings {
     if (ttl > 0 && this.now() - hit.at >= ttl && !this.reading.has(tenant)) {
       // Stamped when the refresh starts: during an outage every stale read would otherwise read the registry and warn once more.
       this.loaded.set(tenant, { settings: hit.settings, at: this.now() });
-      void this.load(tenant).catch((error: unknown) => this.onRefreshFailed(tenant, error));
+      // Not inside this call: the caller may be Configuration.get, and a registry read can read the configuration.
+      queueMicrotask(() => void this.load(tenant).catch((error: unknown) => this.onRefreshFailed(tenant, error)));
     }
     return hit.settings;
   }

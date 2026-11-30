@@ -209,6 +209,13 @@ describe('tenant configuration overrides', () => {
       expect(await runInTenant('cold', async () => config.get('intl.defaultLocale'))).to.equal('en');
     });
 
+    it("throws TenantSettingsUnavailable naming the cause while tenancy's services are not resolved", async () => {
+      app = await branchApp();
+      config = app.config;
+
+      await expect(runInTenant('acme', async () => config.get('mail.from'))).to.be.rejectedWith(TenantSettingsUnavailable, 'services are not resolved');
+    });
+
     it("serves a stored 'false' at a boolean path as false: the configuration checks the settings", async () => {
       app = await branchApp();
       config = app.config;
@@ -350,6 +357,21 @@ describe('tenant configuration overrides', () => {
     await wait(70);
     await admitTenant('acme');
     expect(await runInTenant('acme', async () => config.get('mail.from'))).to.equal('new@acme.test');
+  });
+
+  it('starts the refresh of stale settings after the read: the read through a cacheable registry is one call of get', async () => {
+    app = await branchApp({ registry: 'CachedMemoryTenantRegistry', registryCacheMs: 20 });
+    config = app.config;
+    (await memory()).add({ id: 'acme', settings: { mail: { from: 'billing@acme.test' } } });
+    await admitTenant('acme');
+    await wait(40);
+
+    const counted = await runInTenant('acme', async () => {
+      const reads = countReads(config);
+      return [config.get('mail.from'), reads.count];
+    });
+
+    expect(counted).to.deep.equal(['billing@acme.test', 1]);
   });
 
   it('answers every path from the shared configuration without overridable paths', async () => {

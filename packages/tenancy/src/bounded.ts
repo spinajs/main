@@ -1,5 +1,5 @@
 /** The most tenants a per-tenant map of this process keeps. */
-export const MAX_TENANTS = 10_000;
+const MAX_TENANTS = 10_000;
 
 export const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> => value !== null && typeof value === 'object' && !Array.isArray(value);
 
