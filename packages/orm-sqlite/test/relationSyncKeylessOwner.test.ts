@@ -243,6 +243,21 @@ describe('sqlite: a relation write keyed by an owner without its key is refused'
       });
     }
 
+    it('save() after a populated many-to-many member was removed from order 0 deletes its own link', async () => {
+      const order = loaded(new UowOrder({ Id: 0, Total: 0, client_id: 1 }));
+      const removed = tag(1);
+      order.Tags.push(removed);
+      order.Tags.Populated = true;
+      order.snapshotRelation('Tags');
+      order.Tags.remove(removed);
+
+      const out = await attempt(() => order.save());
+
+      expect(out.error).to.eq(undefined);
+      expect(writes(out.statements)).to.deep.eq([['DELETE FROM `uow_order_tag` WHERE `order_id` = ? AND `tag_id` IN (?)', [0, 1]]]);
+      expect(await rowsOf('uow_order_tag')).to.deep.include(ORPHAN_LINK).and.have.length(2);
+    });
+
     it("a source column holding '' is a key", async () => {
       const owner = loaded(new RskCodeOwner({ Id: 5, Code: '' }));
 
