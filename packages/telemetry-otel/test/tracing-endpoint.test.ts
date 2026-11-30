@@ -1,5 +1,5 @@
 import 'mocha';
-import { createServer, STATUS_CODES } from 'node:http';
+import { createServer } from 'node:http';
 import type { IncomingMessage, Server } from 'node:http';
 import { inspect } from 'node:util';
 import { expect } from 'chai';
@@ -27,7 +27,8 @@ async function collector(status: number, statusMessage?: (port: number) => strin
   const server = createServer((req, res) => {
     requests.push({ method: req.method, url: req.url, headers: req.headers });
     req.resume();
-    req.on('end', () => res.writeHead(status, statusMessage?.(port) ?? STATUS_CODES[status], { 'content-type': 'application/json' }).end('{}'));
+    const headers = { 'content-type': 'application/json' };
+    req.on('end', () => (statusMessage ? res.writeHead(status, statusMessage(port), headers) : res.writeHead(status, headers)).end('{}'));
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const address = server.address();
