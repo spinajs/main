@@ -160,7 +160,7 @@ export class DbSessionStore extends SessionProvider {
         this.whereNull('Expiration').orWhere('Expiration', '>', now);
       });
 
-    if (rowsAffected(result) === 0) {
+    if (rowsAffected(result) === 0 || renewed.State === 'pending') {
       return false;
     }
 

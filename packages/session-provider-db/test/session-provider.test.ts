@@ -571,6 +571,18 @@ describe('db session provider', function () {
       await expectEndsAt(store, 'r-pending', t0.plus({ minutes: 3 }));
     });
 
+    it('a pending touch leaves the view as passed in', async () => {
+      const store = await makeProvider(SLIDING);
+      await store.truncate();
+      const t0 = DateTime.now().startOf('second');
+      await store.save(new Session({ SessionId: 'r-pending-view', Subject: user('u-r'), State: 'pending', Creation: t0, Expiration: t0.plus({ minutes: 5 }), Data: new Map() }));
+      const view = new Session({ SessionId: 'r-pending-view', Subject: user('u-r'), State: 'pending', Creation: t0, Expiration: t0.plus({ minutes: 7 }), Data: new Map() });
+
+      expect(await store.touch(view)).to.equal(false);
+      expect(view.Expiration!.toMillis(), 'a pending touch leaves the view as passed in').to.equal(t0.plus({ minutes: 7 }).toMillis());
+      await expectEndsAt(store, 'r-pending-view', t0.plus({ minutes: 5 }));
+    });
+
     it('inside a caller transaction the read and the UPDATE run in that transaction', async () => {
       const store = await makeProvider(SLIDING);
       await store.truncate();
