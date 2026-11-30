@@ -925,14 +925,11 @@ export class ModelBase<M = unknown> implements IModelBase {
   }
 
   /**
-   *
-   * Shorthand for inserting model when no primary key exists, or update
-   * its value in db if primary key is set
-   *
-   * @param insertBehaviour - insert mode
+   * `update()` when every key column holds a key `insert()` would store as it is, otherwise `insert()`. `0` and `''`
+   * are keys, except where `insert()` generates or refuses them (see `storesKeyAsGiven()`).
    */
   public async insertOrUpdate() {
-    if (this.PrimaryKeyValue) {
+    if (storesKeyAsGiven(this)) {
       return await this.update();
     }
     return await this.insert();
@@ -1072,6 +1069,25 @@ registerModelBase(ModelBase);
 function lacksKey(model: ModelBase): boolean {
   const current: unknown = model.PrimaryKeyValue;
   return Array.isArray(current) ? current.some((v) => v === null || v === undefined) : !current;
+}
+
+/**
+ * Whether `insert()` would write every key column as given. It generates or refuses `null` and `undefined`, an empty
+ * `uuid` or `assigned` key (`generateClientSideKeys()`, `assertAssignedKeys()`), and an AUTO_INCREMENT `0`, for which
+ * MySQL generates a key unless NO_AUTO_VALUE_ON_ZERO is set.
+ */
+function storesKeyAsGiven(model: ModelBase): boolean {
+  const descriptor = model.ModelDescriptor!;
+  return pkColumns(descriptor).every((column) => {
+    const value: unknown = Reflect.get(model, column);
+    if (value === null || value === undefined) {
+      return false;
+    }
+    if (value === '') {
+      return pkGeneration(descriptor, column) === 'auto';
+    }
+    return value !== 0 || descriptor.Columns.find((c) => c.Name === column)?.AutoIncrement !== true;
+  });
 }
 
 /**
