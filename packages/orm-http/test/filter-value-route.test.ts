@@ -352,6 +352,47 @@ describe('FilterModelRouteArg checks filter values against the operator and the 
     expect(() => rowStatics.query([{ Column: 'N', Operator: 'eq', Value: undefined }])).to.throw(InvalidArgument, /requires a value/);
   });
 
+  it('refuses like on a plain column without a value in filter() called from code instead of searching for the text undefined', () => {
+    for (const entry of [{ Column: 'S', Operator: 'like' }, { Column: 'S', Operator: 'like', Value: undefined }]) {
+      let bindings: unknown;
+      try {
+        bindings = (rowStatics.query([entry as never]).toDB() as ICompilerOutput).bindings;
+      } catch (err) {
+        expect(err).to.be.instanceOf(InvalidArgument);
+        expect((err as Error).message).to.eq(`Operator 'like' for column 'S' requires a value, got: undefined`);
+      }
+
+      expect(bindings, 'bindings of a like filter without a value').to.eq(undefined);
+    }
+  });
+
+  it('refuses like with a null value in filter() called from code instead of searching for the text null', () => {
+    let bindings: unknown;
+    try {
+      bindings = (rowStatics.query([{ Column: 'S', Operator: 'like', Value: null }]).toDB() as ICompilerOutput).bindings;
+    } catch (err) {
+      expect(err).to.be.instanceOf(InvalidArgument);
+    }
+
+    expect(bindings, 'bindings of a like filter with null').to.eq(undefined);
+  });
+
+  it('refuses in on a plain column without a value or with null in filter() called from code with InvalidArgument, not a TypeError', () => {
+    expect(() => rowStatics.query([{ Column: 'N', Operator: 'in' } as never])).to.throw(InvalidArgument, `Operator 'in' for column 'N' requires a value, got: undefined`);
+    expect(() => rowStatics.query([{ Column: 'N', Operator: 'in', Value: null }])).to.throw(InvalidArgument);
+  });
+
+  it('refuses a missing value of any value-taking operator of a plain column with the message of a custom column', () => {
+    expect(() => rowStatics.query([{ Column: 'N', Operator: 'between' } as never])).to.throw(InvalidArgument, `Operator 'between' for column 'N' requires a value, got: undefined`);
+  });
+
+  it('keeps an empty string, real values and a valueless operator of a plain column in filter() called from code', async () => {
+    expect((rowStatics.query([{ Column: 'S', Operator: 'eq', Value: '' }]).toDB() as ICompilerOutput).bindings).to.deep.equal(['']);
+    expect((await rowStatics.query([{ Column: 'S', Operator: 'like', Value: 'e' }])).map((r) => r.Id)).to.deep.equal([2]);
+    expect((await rowStatics.query([{ Column: 'N', Operator: 'in', Value: [1, 2] }])).map((r) => r.Id).sort()).to.deep.equal([1, 2]);
+    expect((await rowStatics.query([{ Column: 'N', Operator: 'isnull' } as never])).map((r) => r.Id)).to.deep.equal([4]);
+  });
+
   it('answers 400 for eq null and neq null over the route argument', async () => {
     expect400(await refusal([{ Column: 'N', Operator: 'eq', Value: null }]));
     expect400(await refusal([{ Column: 'N', Operator: 'neq', Value: null }]));
