@@ -252,6 +252,30 @@ describe('stomp transport - the transport watches the connect itself', function 
     }
   });
 
+  it('times out after the connectionTimeout of the client a createClient() override returns', async () => {
+    class OwnTimeout extends ProbeClient {
+      protected override createClient(config: Stomp.StompConfig): Stomp.Client {
+        const client = super.createClient(config);
+        client.connectionTimeout = 2 * WATCH;
+        return client;
+      }
+    }
+    const silent = await silentServer();
+    const client = new OwnTimeout(options(silent.port));
+    try {
+      const started = Date.now();
+      const outcome = await settledWithin(client.resolve(), 5000);
+      const took = Date.now() - started;
+
+      expect(outcome.state).to.equal('rejected');
+      expect(took).to.be.within(2 * WATCH - 50, 2 * WATCH + 1500);
+      expect(client.logged('trace', `Connection not established in ${2 * WATCH}ms, closing socket`)).to.have.length(1);
+    } finally {
+      await settledWithin(client.dispose(), 1000);
+      await silent.close();
+    }
+  });
+
   it('arms its own unref-ed watcher while the socket is connecting, hands createClient() the configured value and zeroes stompjs', async () => {
     const silent = await silentServer();
     const client = new ProbeClient(options(silent.port, 10000));
