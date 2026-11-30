@@ -55,3 +55,45 @@ describe('loggableReason', () => {
     expect(loggableReason(`down: ${ENDPOINT}`, ENDPOINT)).to.eq(`down: ${SAFE}`);
   });
 });
+
+describe('loggableReason - the userinfo of any URL the message quotes', () => {
+  const reason = (text: string): string => loggableReason(new Error(text), ENDPOINT);
+
+  const masked: Array<[form: string, text: string, expected: string]> = [
+    ['a foreign https URL', 'fetch https://svc-user:svc-secret@auth.example.invalid/token failed', 'fetch https://***@auth.example.invalid/token failed'],
+    ['userinfo without a password', 'GET https://svc-user@auth.example.invalid/x', 'GET https://***@auth.example.invalid/x'],
+    ['percent-encoded userinfo', 'GET https://svc%40user:s%2Fecret@auth.example.invalid/x', 'GET https://***@auth.example.invalid/x'],
+    ['two URLs in one message', 'from https://a-user:a-pass@one.example.invalid to wss://b-user:b-pass@two.example.invalid', 'from https://***@one.example.invalid to wss://***@two.example.invalid'],
+    ['a URL inside JSON quotes', '{"url":"https://j-user:j-pass@json.example.invalid/p"}', '{"url":"https://***@json.example.invalid/p"}'],
+    ['an amqps URL', 'amqps://x-user:x-pass@broker.example.invalid', 'amqps://***@broker.example.invalid'],
+    ['a stomp URL', 'stomp://x-user:x-pass@broker.example.invalid', 'stomp://***@broker.example.invalid'],
+    ['a wss URL', 'wss://x-user:x-pass@socket.example.invalid', 'wss://***@socket.example.invalid'],
+    ['an smtp URL', 'smtp://x-user:x-pass@mail.example.invalid', 'smtp://***@mail.example.invalid'],
+    ['a mongodb+srv URL', 'mongodb+srv://x-user:x-pass@cluster.example.invalid/db', 'mongodb+srv://***@cluster.example.invalid/db'],
+    ['a redis URL with a password only', 'redis://:x-pass@cache.example.invalid:6379', 'redis://***@cache.example.invalid:6379'],
+    ['an IPv6 host', 'connect amqp://v6-user:v6-pass@[::1]:5672 failed', 'connect amqp://***@[::1]:5672 failed'],
+  ];
+
+  for (const [form, text, expected] of masked) {
+    it(`masks the userinfo of ${form}`, () => {
+      expect(reason(text)).to.eq(`Error: ${expected}`);
+    });
+  }
+
+  const unchanged: Array<[form: string, text: string]> = [
+    ['an email address', 'mail to ops-team@example.invalid failed'],
+    ['a mailto: address', 'mailto:ops-team@example.invalid'],
+    ['an @ in a path', 'GET https://cdn.example.invalid/@scope/pkg failed'],
+    ['an @ in a query', 'GET https://api.example.invalid/x?mail=a@b.example.invalid failed'],
+  ];
+
+  for (const [form, text] of unchanged) {
+    it(`leaves ${form} as it is`, () => {
+      expect(reason(text)).to.eq(`Error: ${text}`);
+    });
+  }
+
+  it('still prints the configured endpoint redacted as before', () => {
+    expect(reason(`refused ${ENDPOINT} now`)).to.eq(`Error: refused ${SAFE} now`);
+  });
+});
