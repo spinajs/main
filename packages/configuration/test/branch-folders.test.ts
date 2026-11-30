@@ -17,11 +17,23 @@ const write = (file: string, content: unknown) => {
 };
 
 let configDir = '';
+let packageDir = '';
 
 class DirJsonSource extends JsonFileSource {
   constructor() {
     super();
     this.CommonDirs = [configDir];
+  }
+}
+
+class PackageDirJsonSource extends JsonFileSource {
+  constructor() {
+    super();
+    this.CommonDirs = [packageDir, configDir];
+  }
+
+  protected packageConfigDirs(): string[] {
+    return [packageDir];
   }
 }
 
@@ -47,6 +59,7 @@ describe('configuration branch folders', () => {
   beforeEach(() => {
     root = realpathSync(mkdtempSync(join(tmpdir(), 'spinajs-branch-folders-')));
     configDir = join(root, 'config');
+    packageDir = join(root, 'package', 'config');
     FixedResolver.current = undefined;
     write(join(configDir, 'mail.json'), { mail: { from: 'noreply@app.test', retries: 3 } });
   });
@@ -56,11 +69,11 @@ describe('configuration branch folders', () => {
     rmSync(root, { recursive: true, force: true });
   });
 
-  async function boot(): Promise<Configuration> {
+  async function boot(jsonSource: typeof JsonFileSource = DirJsonSource): Promise<Configuration> {
     const container = DI.RootContainer.child({ isolateSingletons: true });
     open.push(container);
     container.register({ ...process.env, APP_ENV: 'test' }).asValue('process.env');
-    container.register(DirJsonSource).as(ConfigurationSource);
+    container.register(jsonSource).as(ConfigurationSource);
     container.register(DirJsSource).as(ConfigurationSource);
     container.register(FixedResolver).as(ConfigurationBranchResolver);
     container.register(FrameworkConfiguration).as(Configuration, { replace: true });
@@ -116,6 +129,56 @@ describe('configuration branch folders', () => {
 
     expect(error).to.be.instanceOf(InvalidConfiguration);
     expect((error as Error).message).to.contain(join('branches', 'tenant', 'mail.json').replace(/\\/g, '/'));
+  });
+
+  it('fails the load on a file directly in branches/, naming the file', async () => {
+    write(join(configDir, 'branches', 'mail.json'), { mail: { from: 'x@x.test' } });
+
+    const error = await bootError();
+
+    expect(error).to.be.instanceOf(InvalidConfiguration);
+    expect((error as Error).message).to.contain(join('branches', 'mail.json').replace(/\\/g, '/'));
+  });
+
+  it('reads branches/ of a package dir as shared files of the package layer, never as a branch', async () => {
+    write(join(packageDir, 'branches', 'tenant', 'acme', 'mail.json'), { mail: { from: 'package@acme.test' }, limits: { exports: 7 } });
+    write(join(configDir, 'branches', 'tenant', 'acme', 'limits.json'), { limits: { exports: 50 } });
+    const config = await boot(PackageDirJsonSource);
+
+    expect(config.get('mail.from')).to.equal('noreply@app.test');
+    expect(config.get('limits.exports')).to.equal(7);
+    FixedResolver.current = 'tenant:acme';
+    expect(config.get('mail.from')).to.equal('noreply@app.test');
+    expect(config.get('limits.exports')).to.equal(50);
+  });
+
+  it('reads a folder named other than branches exactly (Branches/) as an ordinary shared folder', async () => {
+    write(join(configDir, 'Branches', 'tenant', 'acme', 'mail.json'), { mail: { from: 'upper@acme.test' }, extra: { upper: true } });
+    const config = await boot();
+
+    expect(config.get('extra.upper')).to.equal(true);
+    expect(config.get('mail.from')).to.equal('noreply@app.test');
+    FixedResolver.current = 'tenant:acme';
+    expect(config.get('mail.from')).to.equal('noreply@app.test');
+  });
+
+  it('fails the load on an inline $branches that is no object, also beside a branch folder', async () => {
+    write(join(configDir, 'tenants.json'), { $branches: 'x' });
+    write(join(configDir, 'branches', 'tenant', 'acme', 'mail.json'), { mail: { from: 'folder@acme.test' } });
+
+    const error = await bootError();
+
+    expect(error).to.be.instanceOf(InvalidConfiguration);
+    expect((error as Error).message).to.contain('$branches');
+  });
+
+  it('refuses alone an inline branch that is no object, also beside its branch folder', async () => {
+    write(join(configDir, 'tenants.json'), { $branches: { 'tenant:acme': 'x' } });
+    write(join(configDir, 'branches', 'tenant', 'acme', 'mail.json'), { mail: { from: 'folder@acme.test' } });
+    const config = await boot();
+
+    FixedResolver.current = 'tenant:acme';
+    expect(config.get('mail.from')).to.equal('noreply@app.test');
   });
 
   it('fails the load on a folder name that makes no valid branch name, naming it', async () => {

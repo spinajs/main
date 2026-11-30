@@ -48,7 +48,7 @@ config/
     region/eu/mail.js            region:eu
 ```
 
-A branch file has the shape of a shared one. The source loads branch files after every shared file of its format, the plain files before the environment files, into `$branches`; a folder file wins over a `$branches` key written in a shared file. The shared search skips `branches/` of an app dir. Package config dirs have no branch folders.
+A branch file has the shape of a shared one. The source loads branch files after every shared file of its format, the plain files before the environment files, into `$branches`; a folder file wins over a `$branches` key written in a shared file of the same format. The shared search skips `branches/` of an app dir. Package config dirs have no branch folders. The folder name is `branches` exactly, on every platform: `Branches/` is an ordinary shared folder, also on a case-insensitive file system.
 
 A file directly in `branches/` or `branches/<kind>/`, or a folder name that makes no lower-case branch name (`Tenant/acme`), fails the load with `InvalidConfiguration` naming it.
 

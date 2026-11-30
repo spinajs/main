@@ -2,6 +2,7 @@ import { Autoinject, Container, IContainer, Injectable } from '@spinajs/di';
 import { join, normalize, resolve } from 'path';
 import { findBasePath, loadJsConfigFile, mergeConfig, type ArrayMerge } from './util.js';
 import * as fs from 'fs';
+import _ from 'lodash';
 import * as path from 'path';
 import { InternalLogger } from '@spinajs/internal-logger';
 import { realpathOf, type Manifest } from '@spinajs/manifest';
@@ -55,9 +56,23 @@ function branchOfFile(dir: string, file: string): string {
   return `${kind}:${id}`;
 }
 
-function branchTree(app: IConfigLike, branch: string): IConfigLike {
-  const branches = (app[BRANCHES_KEY] ??= {}) as Record<string, IConfigLike>;
-  return (branches[branch] ??= {});
+const isConfigObject = (value: unknown): value is IConfigLike => _.isPlainObject(value);
+
+// A $branches or a branch that is no object stays as it is, for the configuration to refuse as it does without folders.
+function branchTree(app: IConfigLike, branch: string): IConfigLike | undefined {
+  const branches = (app[BRANCHES_KEY] ??= {});
+  if (!isConfigObject(branches)) return undefined;
+  const tree = (branches[branch] ??= {});
+  return isConfigObject(tree) ? tree : undefined;
+}
+
+// Taken from the listing, not opened by path: a case-insensitive file system also opens `Branches/` as `branches/`.
+function hasBranchesDir(root: string): boolean {
+  try {
+    return fs.readdirSync(root).includes(BRANCHES_DIR);
+  } catch {
+    return false;
+  }
 }
 
 export abstract class BaseFileSource extends ConfigurationSource {
@@ -237,8 +252,7 @@ export abstract class BaseFileSource extends ConfigurationSource {
 
     const manifest = this.commonDirsOverride ? undefined : this.activeManifest();
     if (!manifest) {
-      const packageDirs = new Set(this.packageConfigDirs());
-      return this.CommonDirs.flatMap((dir) => globDir(dir, packageDirs.has(dir) ? 'concat' : 'replace'));
+      return this.CommonDirs.flatMap((dir) => globDir(dir, this.arraysOf(dir)));
     }
 
     const mode = this.Container ? manifestSettingsOf(this.Container)?.mode : undefined;
@@ -248,9 +262,10 @@ export abstract class BaseFileSource extends ConfigurationSource {
 
   /** The branch files of the app's config dirs (`branches/<kind>/<id>/**`), in merge order. Package dirs have none. */
   protected branchFiles(extension: string): BranchFile[] {
-    const dirs = this.commonDirsOverride ?? this.ProjectDirs;
+    const dirs = this.commonDirsOverride?.filter((dir) => this.arraysOf(dir) === 'replace') ?? this.ProjectDirs;
     const files = dirs.flatMap((dir) => {
       const root = this.absoluteDir(dir);
+      if (!hasBranchesDir(root)) return [];
       return listConfigFiles(path.join(root, BRANCHES_DIR, `/**/${extension}`).replace(/\\/g, '/')).map((file) => ({ file, arrays: 'replace' as const, branch: branchOfFile(root, file) }));
     });
     // Overlapping app dirs list a file twice: the first listing wins.
@@ -259,6 +274,11 @@ export abstract class BaseFileSource extends ConfigurationSource {
 
   private absoluteDir(dir: string): string {
     return path.isAbsolute(dir) ? dir : join(this.BasePath, dir);
+  }
+
+  /** A dir of `packageConfigDirs()` is a package dir: its files merge below the app's, and it has no branch folders. */
+  private arraysOf(dir: string): ArrayMerge {
+    return this.packageConfigDirs().includes(dir) ? 'concat' : 'replace';
   }
 
   private resolvedFiles(extension: string): ConfigFile[] {
@@ -301,7 +321,9 @@ export abstract class BaseFileSource extends ConfigurationSource {
       const files = this.branchFiles(extension);
       const loaded = await Promise.all(files.map((f) => callback(f.file)));
       loaded.forEach((c, i) => {
-        if (c !== undefined && c !== null) mergeConfig(branchTree(layers.app, files[i].branch), c.default ?? c, 'replace');
+        if (c === undefined || c === null) return;
+        const tree = branchTree(layers.app, files[i].branch);
+        if (tree) mergeConfig(tree, c.default ?? c, 'replace');
       });
     }
     return layers;
