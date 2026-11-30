@@ -4,6 +4,7 @@ import type { ExtractorContext } from '../context.js';
 import { findDecorator, identifierName, literalValue } from '../decorators.js';
 import { baseClassOf } from '../schema/framework-members.js';
 import { classSymbolOf, modelIdOf } from './access-resources.js';
+import { declaredDecorator } from './decorator-origin.js';
 
 /** What an access ref of an entry point carries after its permissions. */
 export interface AccessOptions {
@@ -34,7 +35,7 @@ const propertyOf = (options: ts.ObjectLiteralExpression, name: string): ts.Expre
   options.properties.find((p): p is ts.PropertyAssignment => ts.isPropertyAssignment(p) && p.name.getText() === name)?.initializer;
 
 /** A reason the extractor cannot read still skips the filter at run time, so its source text stands in for it. */
-function unfilteredInputOf(expr: ts.Expression | undefined, ctx: ExtractorContext): string | undefined {
+function unfilteredReasonOf(expr: ts.Expression | undefined, ctx: ExtractorContext): string | undefined {
   if (!expr) return undefined;
   const reason = literalValue(expr, ctx);
   if (typeof reason !== 'string') return expr.getText();
@@ -49,7 +50,7 @@ export function accessOptionsOf(node: ts.HasDecorators | undefined, ctx: Extract
   const resourceExpr = propertyOf(options, 'resource');
   const resource = resourceExpr && extractorOf(resourceExpr, ctx);
   const anonymous = propertyOf(options, 'allowAnonymous')?.kind === ts.SyntaxKind.TrueKeyword;
-  const unfilteredInput = unfilteredInputOf(propertyOf(options, 'unfilteredInput'), ctx);
+  const unfilteredInput = unfilteredReasonOf(propertyOf(options, 'unfilteredInput'), ctx);
   return { ...(anonymous ? { allowAnonymous: true as const } : {}), ...(resource ? { resource } : {}), ...(unfilteredInput !== undefined ? { unfilteredInput } : {}) };
 }
 
@@ -70,6 +71,26 @@ export function methodOf(cls: ts.ClassDeclaration | undefined, name: string | un
   const symbol = cls?.name && name ? ctx.checker.getSymbolAtLocation(cls.name) : undefined;
   const decl = symbol && name ? ctx.checker.getDeclaredTypeOfSymbol(symbol).getProperty(name)?.valueDeclaration : undefined;
   return decl && ts.isMethodDeclaration(decl) ? decl : undefined;
+}
+
+const AUTHZ_HTTP = '@spinajs/authz-http';
+
+function unfilteredReasonOn(node: ts.HasDecorators | undefined, ctx: ExtractorContext): string | undefined {
+  return node && unfilteredReasonOf(declaredDecorator(node, AUTHZ_HTTP, ['UnfilteredInput'], ctx)?.decorator.args[0], ctx);
+}
+
+/** `@UnfilteredInput(reason)` of the route, else of the nearest class of the chain that has one (authz-http access/descriptor.ts). */
+export function unfilteredInputOf(method: ts.MethodDeclaration | undefined, cls: ts.ClassDeclaration | undefined, ctx: ExtractorContext): string | undefined {
+  const own = unfilteredReasonOn(method, ctx);
+  if (own !== undefined) return own;
+  const symbol = cls?.name && ctx.checker.getSymbolAtLocation(cls.name);
+  let current: ts.Type | undefined = symbol ? ctx.checker.getDeclaredTypeOfSymbol(symbol) : undefined;
+  for (let hops = 0; current && hops < 32; hops++) {
+    const reason = unfilteredReasonOn(current.getSymbol()?.declarations?.find(ts.isClassDeclaration), ctx);
+    if (reason !== undefined) return reason;
+    current = baseClassOf(ctx.checker, current);
+  }
+  return undefined;
 }
 
 /** The package's class declarations by the source the extractors record for an entry. */
