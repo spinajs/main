@@ -306,6 +306,52 @@ describe('stomp transport - a second resolve() returns the first outcome', funct
     });
   }
 
+  it('control: a retry made as the broker refuses the first CONNECT builds a new client while the old one is still closing', async () => {
+    const server = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+    await new Promise<void>((resolve) => server.once('listening', () => resolve()));
+    const address = server.address();
+    if (address === null || typeof address === 'string') throw new Error('the listener has no port');
+    expect(address.address).to.equal('127.0.0.1');
+    let connections = 0;
+    let connectFrames = 0;
+    server.on('connection', (socket) => {
+      const refuse = ++connections === 1;
+      socket.on('message', (data: Buffer) => {
+        const frame = data.toString();
+        // dispose() of the connected retry client waits for this receipt
+        const receipt = /^receipt:(.*)$/m.exec(frame)?.[1];
+        if (frame.startsWith('DISCONNECT') && receipt !== undefined) socket.send(`RECEIPT\nreceipt-id:${receipt}\n\n\0`);
+        if (!frame.startsWith('CONNECT')) return;
+        connectFrames++;
+        // a refused login: the broker answers with an ERROR frame and leaves closing the socket to the client
+        socket.send(refuse ? 'ERROR\nmessage:login refused\n\n\0' : 'CONNECTED\nversion:1.2\n\n\0');
+      });
+    });
+    const client = new ProbeClient(options(address.port));
+    try {
+      let stateAtRetry = '';
+      let retry: Promise<string> = Promise.resolve('not called');
+      const first = await client.resolve().then(
+        () => 'resolved',
+        () => {
+          stateAtRetry = Stomp.ActivationState[client.built[0].state];
+          retry = client.resolve().then(
+            () => 'resolved',
+            () => 'rejected',
+          );
+          return 'rejected';
+        },
+      );
+
+      expect({ first, stateAtRetry, second: await retry, connectFrames, clients: client.built.length }).to.deep.equal({ first: 'rejected', stateAtRetry: 'DEACTIVATING', second: 'resolved', connectFrames: 2, clients: 2 });
+    } finally {
+      await client.dispose();
+      for (const built of client.built) await built.deactivate();
+      for (const socket of server.clients) socket.terminate();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
   it('control: resolve() after dispose() is still refused', async () => {
     const stomp = await broker();
     await stomp.open();
