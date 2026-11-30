@@ -110,7 +110,7 @@ async function insertOrUpdate(model: ModelBase) {
   }
 }
 
-describe('sqlite: insertOrUpdate() takes 0 and an empty text as keys where insert() would store them', function () {
+describe('sqlite: insertOrUpdate() takes 0 as a key where insert() would store it', function () {
   this.timeout(30000);
 
   before(async () => {
