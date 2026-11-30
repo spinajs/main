@@ -419,3 +419,26 @@ describe('mssql joined table names', function () {
     expect(await joinOf(undefined, 's')).to.eq(joined('[s].[users]', '[s].[adresses]'));
   });
 });
+
+describe('mssql catalog reads of the default schema', function () {
+  this.timeout(15000);
+
+  afterEach(() => {
+    DI.clearCache();
+  });
+
+  it('reads the indexes and keys of dbo when the schema option is empty', async () => {
+    const options: IDriverOptions = { Name: 'mssql-empty-schema', Driver: 'orm-driver-mssql', Database: 'test', Options: { Schema: '' } };
+    const driver = await DI.resolve(MsSqlOrmDriver, [options]);
+    const sent: unknown[][] = [];
+    driver.executeOnDb = (_stmt: string, params: unknown[]) => (sent.push(params), Promise.resolve([]));
+
+    await driver.tableIndexes('t');
+    await driver.tableForeignKeys('t');
+
+    expect(sent).to.deep.eq([
+      ['t', 'dbo'],
+      ['t', 'dbo'],
+    ]);
+  });
+});

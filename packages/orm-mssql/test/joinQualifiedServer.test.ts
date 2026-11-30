@@ -30,6 +30,7 @@ class JoinServerConf extends FrameworkConfiguration {
           Connections: [
             { Driver: 'orm-driver-mssql', Name: 'mssql-join-own', Database: OWN, ...SERVER, Options: { TrustServerCertificate: true } },
             { Driver: 'orm-driver-mssql', Name: 'mssql-join-own-dbo', Database: OWN, ...SERVER, Options: { TrustServerCertificate: true, Schema: 'dbo' } },
+            { Driver: 'orm-driver-mssql', Name: 'mssql-join-own-s2', Database: OWN, ...SERVER, Options: { TrustServerCertificate: true, Schema: 's2' } },
             { Driver: 'orm-driver-mssql', Name: 'mssql-join-other', Database: OTHER, ...SERVER, Options: { TrustServerCertificate: true } },
           ],
         },
@@ -116,6 +117,27 @@ class JqItemDbo extends ModelBase<JqItemDbo> {
   public Owner: SingleRelation<JqOwnerDbo>;
 }
 
+@Connection('mssql-join-own-s2')
+@Model('jq_owner')
+class JqOwnerS2 extends ModelBase<JqOwnerS2> {
+  @Primary()
+  public Id: number;
+
+  public Name: string;
+}
+
+@Connection('mssql-join-own-s2')
+@Model('jq_item')
+class JqItemS2 extends ModelBase<JqItemS2> {
+  @Primary()
+  public Id: number;
+
+  public Name: string;
+
+  @BelongsTo(JqOwnerS2, 'owner_id')
+  public Owner: SingleRelation<JqOwnerS2>;
+}
+
 const run = async (database: string, statement: string) => {
   const pool = await new mssql.ConnectionPool({ server: SERVER.Host, user: SERVER.User, password: SERVER.Password, database, options: { trustServerCertificate: true } }).connect();
   try {
@@ -158,6 +180,10 @@ describe('mssql joins of model queries (live server)', function () {
       "INSERT INTO jq_owner VALUES (1, N'owner'), (2, N'other owner'); INSERT INTO jq_item VALUES (10, 1, 5, N'first'), (11, 2, NULL, N'second'); " +
         "INSERT INTO jq_tag VALUES (7, N'red'), (8, N'blue'); INSERT INTO jq_item_tag VALUES (1, 10, 7), (2, 10, 8)",
     );
+    // the same table names in a second schema, with other rows: a join that names dbo reads the wrong owner
+    await run(OWN, 'CREATE SCHEMA s2');
+    await run(OWN, 'CREATE TABLE s2.jq_owner (Id INT PRIMARY KEY, Name NVARCHAR(40) NOT NULL); CREATE TABLE s2.jq_item (Id INT PRIMARY KEY, owner_id INT NULL, Name NVARCHAR(40) NOT NULL)');
+    await run(OWN, "INSERT INTO s2.jq_owner VALUES (1, N's2 owner'); INSERT INTO s2.jq_item VALUES (20, 1, N's2 item')");
 
     DI.clearCache();
     DI.register(JoinServerConf).as(Configuration);
@@ -205,6 +231,10 @@ describe('mssql joins of model queries (live server)', function () {
       ['first', 'owner'],
       ['second', 'other owner'],
     ]);
+  });
+
+  it('populates a belongs-to relation on a connection with a schema other than dbo', async () => {
+    expect(await joinedRows('mssql-join-own-s2', JqItemS2.query().populate('Owner'), '#Owner#.Name')).to.deep.eq([['s2 item', 's2 owner']]);
   });
 
   it('joins a model of another database of the server', async () => {

@@ -435,7 +435,7 @@ export class MsSqlOrmDriver extends SqlDriver {
   }
 
   private tableSchema(): string {
-    return (this.Options.Options as { Schema?: string } | undefined)?.Schema ?? 'dbo';
+    return (this.Options.Options as { Schema?: string } | undefined)?.Schema || 'dbo';
   }
 
   private msSqlCtx(ctx: ITransactionContext): IMsSqlTransactionContext {
