@@ -1,0 +1,26 @@
+import 'mocha';
+import { expect } from 'chai';
+
+import { DI } from '@spinajs/di';
+import { SelectQueryBuilder } from '@spinajs/orm';
+import '@spinajs/log';
+
+import { MySqlOrmDriver } from '../src/index.js';
+
+describe('mysql recursive CTE compile', function () {
+  this.timeout(15000);
+
+  afterEach(() => {
+    DI.clearCache();
+  });
+
+  it('never qualifies the CTE reference with the database', async () => {
+    const driver = await DI.child().resolve(MySqlOrmDriver, [{ Name: 'mysql-recursive-compile', Driver: 'orm-driver-mysql', Database: 'shop' }]);
+
+    const result = driver.Container.resolve(SelectQueryBuilder, [driver]).withRecursive('parent_id', 'Id').from('categories').columns(['Id', 'parent_id']).where('Id', 1).toDB();
+
+    expect(result.expression).to.eq(
+      'WITH RECURSIVE recursive_cte(`Id`,`parent_id`) AS ( SELECT `Id`,`parent_id` FROM `categories` WHERE `Id` = ? UNION ALL SELECT `$recursive$`.`Id`,`$recursive$`.`parent_id` FROM `categories` as `$recursive$` INNER JOIN `recursive_cte` as `$recursive_cte$` ON `$recursive$`.`parent_id` = `$recursive_cte$`.`Id` ) SELECT * FROM recursive_cte',
+    );
+  });
+});

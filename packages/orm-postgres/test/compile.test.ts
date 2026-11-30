@@ -129,6 +129,16 @@ describe('postgres SQL compilation', function () {
       expect(sql(result)).to.contain('recursive_cte("Id","Parent_Id")');
       expect(sql(result)).to.contain('ON "$recursive$"."Parent_Id" = "$recursive_cte$"."Id"');
     });
+
+    it('never qualifies the CTE reference with the schema', () => {
+      connection().Options.Options = { ...connection().Options.Options, Schema: 'app' };
+
+      const result = sqb().withRecursive('Parent_Id', 'Id').from('roles').columns(['Id', 'Parent_Id']).where('Id', 1).toDB();
+
+      expect(sql(result)).to.equal(
+        'WITH RECURSIVE recursive_cte("Id","Parent_Id") AS ( SELECT "Id","Parent_Id" FROM "roles" WHERE "Id" = ? UNION ALL SELECT "$recursive$"."Id","$recursive$"."Parent_Id" FROM "roles" as "$recursive$" INNER JOIN "recursive_cte" as "$recursive_cte$" ON "$recursive$"."Parent_Id" = "$recursive_cte$"."Id" ) SELECT * FROM recursive_cte',
+      );
+    });
   });
 
   describe('whereExist correlation', () => {
