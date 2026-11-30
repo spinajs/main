@@ -48,7 +48,8 @@ export function loggableReason(error: unknown, endpoint: string): string {
   const echoes = [endpoint, url?.href, attempt(encodeURI, endpoint), attempt(encodeURIComponent, endpoint)].filter((echo) => echo !== undefined);
   let reason = replaceEchoes(message, [...new Set(echoes)], safe);
   for (const part of secretParts(url)) reason = reason.split(part).join('***');
-  return reason;
+  // a message can also quote another service's URL (a token endpoint, a proxy) with its credentials
+  return reason.replace(/([a-z][a-z0-9+.-]*:\/\/)[^\s/?#@]*@/gi, '$1***@');
 }
 
 /** Replaces, left to right, the longest run that starts like one of the echoes and matches it as far as it goes. */
