@@ -280,6 +280,28 @@ describe('stomp transport - reasons mask the configured credentials', function (
     }
   });
 
+  it('a login from the credential provider is masked in the rejection, the error logs and the frame lines', async () => {
+    DI.register(
+      class {
+        public getCredentials(): Promise<{ login: string; passcode: string }> {
+          return Promise.resolve({ login: 'rotated-made-up-login', passcode: 'rotated-made-up-pass' });
+        }
+      },
+    ).as('ReasonMasksHeaderLoginProvider');
+    const stomp = await broker(() => 'ERROR\nmessage:login rotated-made-up-login refused\n\n\0');
+    const client = new ProbeClient(options(stomp.port, { credentialProvider: 'ReasonMasksHeaderLoginProvider' }));
+    try {
+      const outcome = await settledWithin(client.resolve(), 3000);
+      await pause(100);
+
+      expect({ state: outcome.state, leaked: leaked(outcome, client, ['rotated-made-up-login']) }).to.deep.equal({ state: 'rejected', leaked: [] });
+      expect(messageOf(outcome)).to.contain('login *** refused');
+    } finally {
+      await settledWithin(client.dispose(), 1000);
+      await stomp.close();
+    }
+  });
+
   it('a login that is part of the password does not leave the rest of the password readable', async () => {
     const login = 'made-up-admin';
     const password = `${login}-k3y-rest`;
