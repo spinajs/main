@@ -58,8 +58,7 @@ describe('smtp transport - an incomplete OAuth2 service account is refused at re
 
   before(async () => {
     const all = [...refused.map(([form, options]): [string, object] => [form, options]), ...Object.entries(controls)];
-    const results = await Promise.all(all.map(([, options]) => runChild(options)));
-    all.forEach(([name], index) => runs.set(name, results[index]));
+    await Promise.all(all.map(async ([name, options]) => runs.set(name, await runChild(options))));
   });
 
   const reportOf = (name: string): unknown => {
