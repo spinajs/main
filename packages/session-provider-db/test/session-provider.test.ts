@@ -500,6 +500,20 @@ describe('db session provider', function () {
       expect(await store.restore('r-creation')).to.be.null;
     });
 
+    it('a save that lands between the read and the UPDATE loses to the touch, as before step B', async () => {
+      const store = await makeProvider(ABSOLUTE);
+      await store.truncate();
+      const t0 = DateTime.now().startOf('second');
+      const view = await saveActive(store, 'r-save', t0);
+      await betweenReadAndUpdate(async () => {
+        await store.save(new Session({ ...view, Data: new Map(), Expiration: t0.plus({ minutes: 90 }) }));
+      });
+
+      expect(await store.touch(new Session({ ...view }))).to.equal(false);
+
+      await expectEndsAt(store, 'r-save', t0.plus({ minutes: 60 }));
+    });
+
     it('touch of a row whose stored Data does not decode throws, as restore does, and writes nothing', async () => {
       const store = await makeProvider(SLIDING);
       await store.truncate();
