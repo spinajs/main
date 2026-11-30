@@ -8,7 +8,7 @@ import WebSocket from 'ws';
 import { randomUUID } from 'crypto';
 import { DateTime } from 'luxon';
 
-// loggable-endpoint.ts is a byte copy of telemetry-otel's, so this package need not depend on it: keep the two identical.
+// loggable-endpoint.ts is a byte copy of the helper in log-otlp, queue-amqp-transport and the other packages that carry it, so this package depends on none of them: keep every copy identical.
 import { loggableEndpoint, loggableReason } from './loggable-endpoint.js';
 
 /**
@@ -61,6 +61,27 @@ function socketFailure(event: unknown, reason: string): Error {
   if (!(inner instanceof Error)) return failure;
   failure.name = inner.name;
   return 'code' in inner && typeof inner.code === 'string' ? Object.assign(failure, { code: inner.code }) : failure;
+}
+
+// Shorter credentials are too common in a message to be masked on their own ( the helper's own floor for secret parts ).
+const MIN_SECRET = 4;
+
+/**
+ * A reason for a log line or an error: `loggableReason()` ( the broker redacted ), then every configured credential of
+ * 4 or more characters masked as written. A thrown value with no string form gets a fixed text instead of throwing.
+ */
+function reasonOf(err: unknown, host: string, secrets: ReadonlyArray<string | undefined>): string {
+  let reason: string;
+  try {
+    reason = loggableReason(err, host);
+  } catch {
+    // a thrown value with no string form: `Object.create(null)`, or a toString that throws
+    reason = 'a thrown value that cannot be printed';
+  }
+  // the longest first, so a login that is part of the password does not leave the rest of it readable
+  const values = secrets.filter((secret): secret is string => typeof secret === 'string' && secret.length >= MIN_SECRET).sort((a, b) => b.length - a.length);
+  for (const secret of values) reason = reason.split(secret).join('***');
+  return reason;
 }
 
 const WEBSOCKET_PROTOCOLS = new Set(['ws:', 'wss:', 'http:', 'https:', 'ws+unix:']);
@@ -321,7 +342,7 @@ export class StompQueueClient extends QueueClient {
       return new WebSocket(host, Stomp.Versions.default.protocolVersions()) as unknown as Stomp.IStompSocket;
     } catch (err) {
       // `ws` quotes an address it cannot parse
-      throw new InvalidArgument(`Queue connection ${this.Options.name} cannot open a websocket to ${loggableEndpoint(host)}: ${loggableReason(err, host)}`);
+      throw new InvalidArgument(`Queue connection ${this.Options.name} cannot open a websocket to ${loggableEndpoint(host)}: ${reasonOf(err, host, [this.Options.password, this.Options.login, this.Client?.connectHeaders?.passcode])}`);
     }
   }
 
@@ -382,6 +403,8 @@ export class StompQueueClient extends QueueClient {
 
     const broker = loggableEndpoint(host);
     this.Log.info({ host: broker, clientId: this.ClientId }, 'Connecting to STOMP queue at ${host} with client-id: ${clientId} ...');
+    // read when a reason is built: a credential provider replaces the passcode before every connect
+    const secrets = (): Array<string | undefined> => [this.Options.password, this.Options.login, this.Client?.connectHeaders?.passcode];
 
     let socketFailed: (err: unknown) => void;
     let watchFor = 0;
@@ -457,7 +480,7 @@ export class StompQueueClient extends QueueClient {
     // stompjs is chatty; keep it at trace unless the connection asks for debug output
     const debugLevel = this.Options.debug ? 'debug' : 'trace';
     this.Client.debug = (str: string) => {
-      this.Log[debugLevel](`${loggableReason(str.replace(PASSCODE_HEADER, 'passcode:***'), host)}, Client-id: ${this.ClientId}, name: ${this.Options.name}`);
+      this.Log[debugLevel](`${reasonOf(str.replace(PASSCODE_HEADER, 'passcode:***'), host, secrets())}, Client-id: ${this.ClientId}, name: ${this.Options.name}`);
     };
 
     // lifecycle handlers that simply log - installed once, never reassigned
@@ -474,7 +497,7 @@ export class StompQueueClient extends QueueClient {
       // 1000 = clean close, 1006 = abnormal ( connect failed / dropped without a close frame ),
       // anything else usually comes from the broker with a reason
       this.Log.warn(
-        { code: evt?.code ?? 'unknown', reason: evt?.reason && loggableReason(evt.reason, host), clientId: this.ClientId },
+        { code: evt?.code ?? 'unknown', reason: evt?.reason && reasonOf(evt.reason, host, secrets()), clientId: this.ClientId },
         'STOMP websocket closed ( code: ${code}${?reason}, reason: ${reason}${/reason} ), client-id: ${clientId} ( will auto-reconnect if active )',
       );
     };
@@ -502,7 +525,7 @@ export class StompQueueClient extends QueueClient {
       this.FirstConnect = first;
 
       socketFailed = (err) => {
-        const reason = loggableReason(err, host);
+        const reason = reasonOf(err, host, secrets());
         if (!settled) {
           void this.Client.deactivate();
           first.reject(new InvalidArgument(`Queue connection ${this.Options.name} cannot open a websocket to ${broker}: ${reason}`));
@@ -529,15 +552,17 @@ export class StompQueueClient extends QueueClient {
             };
           } catch (err) {
             // stompjs does not await its connect loop: a throw here would be an unhandled rejection
-            // with no socket close, so no reconnect would ever be scheduled
+            // with no socket close, so no reconnect would ever be scheduled. The provider's error can quote the
+            // credential it failed to fetch, so only its redacted reason is kept.
+            const reason = reasonOf(err, host, secrets());
             if (!settled) {
               void this.Client.deactivate();
-              first.reject(new UnexpectedServerError(`Cannot get credentials for queue connection ${this.Options.name} from provider ${this.Options.credentialProvider}`, err));
+              first.reject(new UnexpectedServerError(`Cannot get credentials for queue connection ${this.Options.name} from provider ${this.Options.credentialProvider}`, new Error(reason)));
               return;
             }
 
             // reconnect with the last credentials: a broker refusal closes the socket and stompjs retries
-            this.Log.error({ error: err, provider: this.Options.credentialProvider, clientId: this.ClientId }, 'Credential provider ${provider} failed, reconnecting with previous credentials, client-id: ${clientId}');
+            this.Log.error({ reason, provider: this.Options.credentialProvider, clientId: this.ClientId }, 'Credential provider ${provider} failed: ${reason}, reconnecting with previous credentials, client-id: ${clientId}');
           }
         };
       } else {
@@ -548,13 +573,7 @@ export class StompQueueClient extends QueueClient {
             if (typeof appHook === 'function') await appHook.call(this.Client);
           } catch (err) {
             // the same un-awaited connect loop as the credential provider's: a throw would hang resolve() and print raw
-            let reason: string;
-            try {
-              reason = loggableReason(err, host);
-            } catch {
-              // a thrown value with no string form: `Object.create(null)`, or a toString that throws
-              reason = 'a thrown value that cannot be printed';
-            }
+            const reason = reasonOf(err, host, secrets());
             if (!settled) {
               void this.Client.deactivate();
               first.reject(new InvalidArgument(`Queue connection ${this.Options.name}: options.beforeConnect failed: ${reason}`));
@@ -590,8 +609,9 @@ export class StompQueueClient extends QueueClient {
       this.Client.onStompError = (frame) => {
         // Compliant brokers terminate the connection after an ERROR frame.
         // Bad login / passcode typically surfaces here.
-        const brokerMessage = loggableReason(frame.headers['message'] ?? '', host);
-        const details = loggableReason(frame.body, host);
+        // a broker can echo the CONNECT frame's login and passcode headers
+        const brokerMessage = reasonOf(frame.headers['message'] ?? '', host, secrets());
+        const details = reasonOf(frame.body, host, secrets());
         this.Log.error({ brokerMessage }, 'Broker reported error: ${brokerMessage}');
         this.Log.error({ details }, 'Additional details: ${details}');
 
@@ -607,7 +627,7 @@ export class StompQueueClient extends QueueClient {
         // thrown here ( a bad log call, a serializer choking on the event ) becomes an
         // uncaughtException and, worse, would leave the initial-connect promise pending
         // forever, hanging whoever awaits resolve() ( QueueService boot ).
-        const reason = loggableReason(describeWebSocketError(err), host);
+        const reason = reasonOf(describeWebSocketError(err), host, secrets());
 
         if (!settled) {
           void this.Client.deactivate();
