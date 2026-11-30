@@ -258,7 +258,7 @@ describe('stomp transport - reasons mask the configured credentials', function (
     }
   });
 
-  it('a passcode from the credential provider is masked as well', async () => {
+  it('a passcode from the credential provider is masked, and so is the configured password it replaced', async () => {
     DI.register(
       class {
         public getCredentials(): Promise<{ login: string; passcode: string }> {
@@ -266,13 +266,14 @@ describe('stomp transport - reasons mask the configured credentials', function (
         }
       },
     ).as('ReasonMasksRotatingProvider');
-    const stomp = await broker(() => 'ERROR\nmessage:passcode rotated-made-up-passcode refused\n\n\0');
+    // the CONNECT frame no longer carries the configured password, so only `options.password` can mask it here
+    const stomp = await broker(() => `ERROR\nmessage:passcode rotated-made-up-passcode refused, was ${PASS}\n\n\0`);
     const client = new ProbeClient(options(stomp.port, { credentialProvider: 'ReasonMasksRotatingProvider' }));
     try {
       const outcome = await settledWithin(client.resolve(), 3000);
 
-      expect({ state: outcome.state, leaked: leaked(outcome, client, ['rotated-made-up-passcode']) }).to.deep.equal({ state: 'rejected', leaked: [] });
-      expect(messageOf(outcome)).to.contain('passcode *** refused');
+      expect({ state: outcome.state, leaked: leaked(outcome, client, ['rotated-made-up-passcode', PASS]) }).to.deep.equal({ state: 'rejected', leaked: [] });
+      expect(messageOf(outcome)).to.contain('passcode *** refused, was ***');
     } finally {
       await settledWithin(client.dispose(), 1000);
       await stomp.close();
