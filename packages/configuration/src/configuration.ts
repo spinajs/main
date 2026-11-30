@@ -23,6 +23,10 @@ import {
   ConfigVar,
   CONFIGURATION_SOURCES,
   CONFIGURATION_SCHEMA,
+  BRANCHES_KEY,
+  BRANCH_NAME_PATTERN,
+  ConfigurationBranchResolver,
+  isBranchName,
 } from '@spinajs/configuration-common';
 import { Autoinject, Class, Container, IContainer, Injectable } from '@spinajs/di';
 
@@ -32,7 +36,7 @@ import config, { buildEnvironmentFlags } from './config/configuration.js';
 import { isLayeredSource, type ConfigLayers } from './sources.js';
 import { checkPendingProperties, MANIFEST_SETTINGS, preloadPropertyTypes } from './manifest-runtime.js';
 import { declaredKeysAt, droppedKeys, keysAt, nearestKey } from './dropped-keys.js';
-import { UNSAFE_PATH_SEGMENTS } from './branches.js';
+import { flattenBranch, reservedKeyIn, stackValues, UNSAFE_PATH_SEGMENTS, type BranchValues } from './branches.js';
 
 import { default as ajvFormats } from 'ajv-formats';
 import { addKeywordPluginsOnUse } from './ajv-plugins.js';
@@ -99,6 +103,37 @@ const unwrapLazy = (value: object): object => LAZY_TARGETS.get(value) ?? value;
 
 // The file sources tag every root section with the files it came from; a schema closed at the root drops the tag.
 const FILE_TAG = '__file__';
+
+// A branch is never part of the shared tree: it is taken out before the tree is checked or wrapped.
+function takeBranchesOf(tree: Record<string, unknown>): Map<string, unknown> {
+  const raw: unknown = tree[BRANCHES_KEY];
+  Reflect.deleteProperty(tree, BRANCHES_KEY);
+  const branches = new Map<string, unknown>();
+  if (raw === undefined || raw === null) return branches;
+  if (!_.isPlainObject(raw)) {
+    throw new InvalidConfiguration(`${BRANCHES_KEY} holds configuration branches by name (<kind>:<id>), and a source gave a value that is no object`);
+  }
+  for (const [name, values] of Object.entries(raw as Record<string, unknown>)) {
+    if (name === FILE_TAG) continue;
+    if (!isBranchName(name)) {
+      throw new InvalidConfiguration(`Configuration branch ${JSON.stringify(name)} is not named <kind>:<id> in lower case (${BRANCH_NAME_PATTERN})`);
+    }
+    branches.set(name, values);
+  }
+  return branches;
+}
+
+const rootOf = (path: string): string => path.split('.')[0];
+
+// The roots a branch tree sets, also when it cannot be flattened (a dotted root key names its first segment).
+const rootsOfTree = (tree: unknown): Set<string> =>
+  new Set(_.isPlainObject(tree) ? Object.keys(tree as Record<string, unknown>).filter((key) => key !== FILE_TAG).map(rootOf) : []);
+
+/** A configuration branch that was refused when it was checked. Exported: it types a protected member. */
+export interface RefusedBranch {
+  roots: ReadonlySet<string>;
+  error: InvalidConfiguration;
+}
 
 const DROPPED_KEY_MESSAGE = 'Configuration key ${path} is not declared by schema ${schema} and was removed${?suggestion}; did you mean ${suggestion}?${/suggestion}';
 
@@ -178,6 +213,17 @@ export class FrameworkConfiguration extends Configuration {
   /** Schemas applied after boot that refused the loaded value, by schema; a read of their module throws. */
   protected RefusedModules = new Map<string, { module: string[]; error: InvalidConfiguration }>();
 
+  /** The checked values of each branch the sources gave, by dotted path. */
+  protected Branches = new Map<string, BranchValues>();
+
+  /** Branches that were refused, with the roots they set; a read inside one of those roots throws. */
+  protected RefusedBranches = new Map<string, RefusedBranch>();
+
+  protected BranchResolvers: ConfigurationBranchResolver[] = [];
+
+  /** Branch trees the last load took out, checked by attachBranches() once the shared tree is checked. */
+  private PendingBranches: Map<string, unknown> | undefined;
+
   private Loading = false;
 
   /** Removed keys already reported, by schema and path: a reload or a polled set() removes the same key again. */
@@ -229,6 +275,58 @@ export class FrameworkConfiguration extends Configuration {
     return target !== undefined && isUnresolved(target[segments[segments.length - 1]]);
   }
 
+  // Resolved here, not injected: a resolver may read the configuration, so it cannot be built before it. Everything
+  // that can throw runs before the first assignment, so a reload that fails here keeps the branches it had (load()).
+  private attachBranches(): void {
+    const resolvers = this.Container.hasRegistered(ConfigurationBranchResolver)
+      ? [...this.Container.resolve(Array.ofType(ConfigurationBranchResolver))].sort((a, b) => a.priority - b.priority)
+      : [];
+    const refused = new Map<string, RefusedBranch>();
+    const branches = this.PendingBranches === undefined ? undefined : this.checkBranches(this.PendingBranches, refused);
+
+    if (branches !== undefined) {
+      this.Branches = branches;
+      this.RefusedBranches = refused;
+      this.PendingBranches = undefined;
+    }
+    this.BranchResolvers = resolvers;
+  }
+
+  private checkBranches(trees: ReadonlyMap<string, unknown>, refused: Map<string, RefusedBranch>): Map<string, BranchValues> {
+    const checked = new Map<string, BranchValues>();
+    for (const [name, tree] of trees) {
+      try {
+        // Inside the try: a tree that cannot be flattened (CB-D12, or no object) refuses its branch alone too.
+        const values = flattenBranch(tree);
+        const accepted = this.checkBranchValues(values);
+        this.reportDropped(name, values, accepted);
+        checked.set(name, accepted);
+      } catch (e) {
+        if (!(e instanceof InvalidConfiguration)) throw e;
+        const error = new InvalidConfiguration(`Configuration branch ${name}: ${e.message}`, e.validationExceptions, e.violations);
+        InternalLogger.error({ branch: name, error }, 'Configuration branch ${branch} is refused: a read inside it of a root it sets throws until a reload accepts it', 'Configuration');
+        refused.set(name, { roots: rootsOfTree(tree), error });
+      }
+    }
+    return checked;
+  }
+
+  // The shared tree warns for a key its closed schema removed (a typo); a branch value must not vanish unseen either.
+  private reportDropped(branch: string, given: BranchValues, accepted: BranchValues): void {
+    for (const path of given.keys()) {
+      if (!accepted.has(path)) {
+        InternalLogger.warn({ branch, path }, 'Configuration key ${path} of branch ${branch} is not declared by its schema and was removed', 'Configuration');
+      }
+    }
+  }
+
+  // A source merged after boot lies over the branch values already there.
+  private addBranches(trees: ReadonlyMap<string, unknown>): void {
+    for (const [name, values] of this.checkBranches(trees, this.RefusedBranches)) {
+      this.Branches.set(name, stackValues([this.Branches.get(name) ?? new Map(), values]) ?? new Map());
+    }
+  }
+
   // A schema applied after boot cannot fail the boot; reading the value it refused, or a part of it, must still fail.
   private throwIfRefused(path: string[] | string) {
     const segments = _.toPath(path);
@@ -271,6 +369,50 @@ export class FrameworkConfiguration extends Configuration {
     this.applySchemas(schemas);
   }
 
+  /**
+   * `values` (by dotted path) as the configuration schemas accept them together: coerced, defaults filled, undeclared
+   * keys removed (a path the schemas removed is not in the answer); a copy where no schema applies. Changes nothing.
+   * Throws InvalidConfiguration naming the key when a schema refuses them or a path or value holds `__proto__`,
+   * `constructor` or `prototype`, and InvalidOperation while the configuration loads.
+   */
+  public checkBranchValues(values: ReadonlyMap<string, unknown>): Map<string, unknown> {
+    if (this.ValidationSchemas === undefined || this.Loading) {
+      throw new InvalidOperation('Configuration values cannot be checked while the configuration loads: its schemas apply once it is loaded');
+    }
+    const copies = new Map<string, unknown>();
+    const accepted = new Map<string, unknown>();
+    for (const [path, value] of values) {
+      const segments = path.split('.');
+      if (segments.includes('')) throw new InvalidArgument(`${JSON.stringify(path)} is not a dotted configuration path`);
+      const segment = segments.find((s) => UNSAFE_PATH_SEGMENTS.has(s));
+      if (segment !== undefined) throw new InvalidConfiguration(`${path}: '${segment}' is a reserved key`);
+      // The wording of #1215's checkTenantValue, which PR #1233's tests match.
+      const held = reservedKeyIn(value);
+      if (held !== undefined) throw new InvalidConfiguration(`${path}: the value holds the reserved key '${held}'`);
+      // A lazy value that is not ready has nothing to check yet (CB-D6b): it is answered as it is, and served unchecked.
+      if (value instanceof ConfigVar) accepted.set(path, value);
+      else copies.set(path, copyForCheck(value));
+    }
+    // A more specific path is set last, so it lies over the object a parent path set.
+    const paths = [...copies.keys()].sort((a, b) => a.split('.').length - b.split('.').length);
+    for (const [root, group] of Object.entries(_.groupBy(paths, rootOf))) {
+      const schemas = _.uniqBy(group.flatMap((p) => this.schemasAt(p.split('.'))), schemaNameOf);
+      const checked = this.checkChange(schemas, [root], (r) => group.forEach((p) => _.set(r, p.split('.'), copies.get(p))));
+      for (const p of group) accepted.set(p, checked === undefined ? copies.get(p) : _.get(checked, p.split('.')));
+    }
+    // removeAdditional deletes a key a closed schema does not declare: that path is left out, never answered as undefined.
+    const kept = [...values.keys()].filter((p) => accepted.get(p) !== undefined || values.get(p) === undefined);
+    return new Map(kept.map((p) => [p, accepted.get(p)]));
+  }
+
+  /** The one-value form of checkBranchValues: `check('mail.enabled', 'false')` answers `false`. */
+  public check(path: string[] | string, value: unknown): unknown {
+    const segments = _.toPath(path);
+    if (segments.length === 0) throw new InvalidArgument('Configuration.check() needs a non-empty path');
+    const key = segments.join('.');
+    return this.checkBranchValues(new Map([[key, value]])).get(key);
+  }
+
   public async resolve(): Promise<void> {
 
     await super.resolve();
@@ -311,6 +453,7 @@ export class FrameworkConfiguration extends Configuration {
     try {
       this.validate();
       this.configure();
+      this.attachBranches();
     } catch (e) {
       // DI does not cache a Configuration whose resolve failed: a schema registered later must not be checked against it.
       if (CHECKED.get(this.Container) === this) CHECKED.delete(this.Container);
@@ -324,6 +467,7 @@ export class FrameworkConfiguration extends Configuration {
   public async mergeSource(sType: Class<ConfigurationSource>) {
     const source = this.Container.resolve(sType);
     const sCfg = await source.Load(this);
+    const branches = sCfg ? takeBranchesOf(sCfg) : new Map<string, unknown>();
     const schemas = sCfg ? _.uniq(Object.keys(sCfg).flatMap((k) => this.schemasAt([k]))) : [];
     this.checkChange(schemas, [], (root) => mergeConfig(root, copyForCheck(sCfg), 'replace'));
 
@@ -333,6 +477,7 @@ export class FrameworkConfiguration extends Configuration {
       mergeConfig(this.Config, sCfg, 'replace');
     }
     this.applySchemas(schemas);
+    if (branches.size !== 0) this.addBranches(branches);
   }
 
   /**
@@ -340,9 +485,10 @@ export class FrameworkConfiguration extends Configuration {
    */
   public async load() {
     const previous = this.Config;
+    let branches: Map<string, unknown>;
     this.Loading = true;
     try {
-      await this.loadTree();
+      branches = await this.loadTree();
       // resolve() checks the first load itself.
       if (this.ValidationSchemas !== undefined) this.checkAll();
     } catch (e) {
@@ -351,9 +497,21 @@ export class FrameworkConfiguration extends Configuration {
     } finally {
       this.Loading = false;
     }
+    this.PendingBranches = branches;
+    // resolve() attaches the branches of the first load itself, once the tree is checked.
+    if (this.ValidationSchemas === undefined) return;
+    try {
+      this.attachBranches();
+    } catch (e) {
+      // A resolver or provider that cannot attach refuses the reload as a refused tree does: the previous tree stays,
+      // and attachBranches() assigns nothing before everything that can throw has run.
+      this.Config = previous;
+      this.PendingBranches = undefined;
+      throw e;
+    }
   }
 
-  private async loadTree() {
+  private async loadTree(): Promise<Map<string, unknown>> {
     this.Config = {};
     this.NamedEnv = this.Env ?? this.Container.get<NodeJS.ProcessEnv>('process.env')?.APP_ENV ?? process.env.NODE_ENV;
 
@@ -394,6 +552,7 @@ export class FrameworkConfiguration extends Configuration {
 
     // load config vars from various protocols
     await this.loadProtocolVars();
+    const branches = takeBranchesOf(this.Config);
 
     /**
      * Each object in config replace with proxy to
@@ -423,6 +582,7 @@ export class FrameworkConfiguration extends Configuration {
       system: { ...(this.Config.system as {}) },
       ...mapObject(_.omit(this.Config, ['system']), proxyFunc),
     });
+    return branches;
   }
 
   private async mergeSources(defaults: IConfigLike) {
@@ -612,9 +772,9 @@ export class FrameworkConfiguration extends Configuration {
   }
 
   // Runs `change` on a copy of the modules of `schemas` and throws when one of them would become invalid, so that a
-  // refused change is never applied.
-  private checkChange(schemas: IConfigurationSchema[], path: string[] | string, change: (root: Record<string, unknown>) => void) {
-    if (schemas.length === 0) return;
+  // refused change is never applied. Returns the copy as the schemas left it; undefined when no schema applies.
+  private checkChange(schemas: IConfigurationSchema[], path: string[] | string, change: (root: Record<string, unknown>) => void): Record<string, unknown> | undefined {
+    if (schemas.length === 0) return undefined;
     const top = _.minBy([_.toPath(path), ...schemas.map((s) => _.toPath(s.$configurationModule))], (p) => p.length) ?? [];
     const root = (top.length === 0 ? copyForCheck(this.Config) : _.set({}, top, copyForCheck(_.get(this.Config, top)))) as Record<string, unknown>;
     change(root);
@@ -629,6 +789,7 @@ export class FrameworkConfiguration extends Configuration {
       violations.push(...r.violations);
     }
     this.throwIfInvalid(errors, violations);
+    return root;
   }
 
   // Fills the defaults and coercion of the modules a change that passed checkChange() reached.
