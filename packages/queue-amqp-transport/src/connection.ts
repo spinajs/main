@@ -159,6 +159,11 @@ export class AmqpQueueClient extends QueueClient {
   }
 
   public async resolve() {
+    // a disposed connection stays disposed: DI builds a new instance, it never resolves a disposed one again
+    if (this.Disposing) {
+      throw new UnexpectedServerError(`Queue connection ${this.Options.name} is disposed`);
+    }
+
     await this.connect();
   }
 
@@ -303,6 +308,14 @@ export class AmqpQueueClient extends QueueClient {
     } catch (err) {
       if (target === undefined && err instanceof InvalidArgument) throw err;
       throw new UnexpectedServerError(`Cannot connect to AMQP queue server at ${this.LoggableBroker}`, loggableConnectError(err, this.Options.host, target?.password));
+    }
+
+    // dispose() ran while the connection was opening: it could not close this one, and nothing else would
+    if (this.Disposing) {
+      await this.Connection.close().catch((closeErr) => {
+        this.Log.warn({ error: closeErr, connection: this.Options.name }, 'Error while closing AMQP connection for ${connection}');
+      });
+      throw this.disposedError();
     }
 
     this.Connection.on('error', (err) => {
