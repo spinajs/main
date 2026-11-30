@@ -38,6 +38,21 @@ class NeverExpiration extends SessionExpirationProvider {
   }
 }
 
+const TOUCH_CONDITION = 'attribute_exists(#id) AND #state = :state AND (attribute_not_exists(#exp) OR #exp > :now)';
+const TOUCH_NAMES = { '#id': 'SessionId', '#state': 'State', '#exp': 'Expiration', '#data': 'Data' };
+
+const lastUpdate = () => fake.sent.filter((s) => s.command === 'UpdateItemCommand').at(-1)!.input;
+
+async function restoreAt(store: DynamoDbSessionProvider, sessionId: string, at: DateTime): Promise<ISession | null> {
+  const now = Settings.now;
+  Settings.now = () => at.toMillis();
+  try {
+    return await store.restore(sessionId);
+  } finally {
+    Settings.now = now;
+  }
+}
+
 /** Runs `between` once, right before the first `command` of the store reaches the table. */
 function before(command: string, between: () => void): void {
   let done = false;
@@ -260,7 +275,7 @@ describe('dynamodb session provider', function () {
     });
 
     it('an active touch whose renewal has no expiration still removes the stored expiration', async () => {
-      const store = await makeProvider(ABSOLUTE);
+      const store = await bootStore({ expiration: { service: NeverExpiration.name } });
       await store.truncate();
 
       await store.save(session({ SessionId: 't-active-forever', Expiration: DateTime.now().plus({ minutes: 5 }) }));
