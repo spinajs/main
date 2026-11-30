@@ -171,8 +171,18 @@ describe('sqlite whereBetween() and whereNotBetween() convert their bounds as wh
     expect(compiled(BcText.query().whereBetween('J', [{ n: 1 }, { n: 2 }])).bindings).to.deep.eq(['{"n":1}', '{"n":2}']);
   });
 
-  it('binds an invalid DateTime bound as where() does', () => {
-    expectLikeWhere(() => BcText.query(), 'At', () => [DateTime.invalid('test'), to()]);
+  // Binds null on this base; once the converter refuses an invalid instant (#1336) both throw the same error.
+  it('treats an invalid DateTime bound as where() does', () => {
+    const outcome = (build: () => Query) => {
+      try {
+        return compiled(build());
+      } catch (err) {
+        return `${(err as Error).constructor.name}: ${(err as Error).message}`;
+      }
+    };
+
+    expect(outcome(() => BcText.query().whereBetween('At', [DateTime.invalid('test'), to()]))).to.deep.eq(outcome(() => BcText.query().where('At', 'between', [DateTime.invalid('test'), to()])));
+    expect(outcome(() => BcText.query().whereNotBetween('At', [DateTime.invalid('test'), to()]))).to.deep.eq(outcome(() => BcText.query().where('At', 'not between', [DateTime.invalid('test'), to()])));
   });
 
   it('qualifies the column with the alias as where() does, set before or after the call', () => {
