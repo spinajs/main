@@ -1072,21 +1072,20 @@ function lacksKey(model: ModelBase): boolean {
 }
 
 /**
- * Whether `insert()` would write every key column as given. It generates or refuses `null` and `undefined`, an empty
- * `uuid` or `assigned` key (`generateClientSideKeys()`, `assertAssignedKeys()`), and an AUTO_INCREMENT `0`, for which
- * MySQL generates a key unless NO_AUTO_VALUE_ON_ZERO is set.
+ * Whether `insert()` would write every key column as given. It generates or refuses `null`, `undefined` and `''` (an
+ * `auto` key is left to the database, an empty `uuid` replaced, an empty `assigned` refused) and an AUTO_INCREMENT `0`,
+ * for which MySQL generates a key unless NO_AUTO_VALUE_ON_ZERO is set.
  */
 function storesKeyAsGiven(model: ModelBase): boolean {
   const descriptor = model.ModelDescriptor!;
   return pkColumns(descriptor).every((column) => {
     const value: unknown = Reflect.get(model, column);
-    if (value === null || value === undefined) {
+    if (value === null || value === undefined || value === '') {
       return false;
     }
-    if (value === '') {
-      return pkGeneration(descriptor, column) === 'auto';
-    }
-    return value !== 0 || descriptor.Columns.find((c) => c.Name === column)?.AutoIncrement !== true;
+    // An @Int64() key holds its zero as '0' or 0n.
+    const zero = value === 0 || value === 0n || value === '0';
+    return !zero || descriptor.Columns.find((c) => c.Name === column)?.AutoIncrement !== true;
   });
 }
 
