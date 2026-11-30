@@ -201,6 +201,10 @@ export class ModelBase<M = unknown> implements IModelBase {
     const snapshot = createSnapshot();
 
     for (const c of this.snapshotColumns()) {
+      // A RawQuery was written as SQL: the stored value is unknown until refresh(), and keeping the expression would re-run it on the next write.
+      if (Reflect.get(this, c.Name) instanceof RawQuery) {
+        Reflect.set(this, c.Name, undefined);
+      }
       snapshot.Columns.set(c.Name, snapshotValue((this as any)[c.Name], c.Converter));
     }
 

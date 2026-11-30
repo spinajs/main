@@ -1,6 +1,7 @@
 import { DI } from '@spinajs/di';
 import * as chai from 'chai';
 import 'mocha';
+import * as sinon from 'sinon';
 import { Connection, Model, ModelBase, Primary, RawQuery } from '@spinajs/orm';
 import { db } from './common.js';
 import { bootUow, registerUowConnection, rows } from './uowFixture.js';
@@ -80,5 +81,43 @@ describe('sqlite update with a RawQuery value', function () {
     await counter.update();
 
     expect(await stored()).to.deep.eq([{ Id: 1, Name: 'seed', Counter: 15 }]);
+  });
+
+  it('leaves the model clean after an instance update(): a second update() sends no statement', async () => {
+    const counter = await RawCounter.where({ Id: 1 }).firstOrFail();
+    counter.Counter = RawQuery.create('Counter + ?', [5]);
+    await counter.update();
+    const execute = sinon.spy(connection(), 'execute');
+    try {
+      await counter.update();
+    } finally {
+      execute.restore();
+    }
+
+    expect(await stored()).to.deep.eq([{ Id: 1, Name: 'seed', Counter: 15 }]);
+    expect(execute.callCount).to.equal(0);
+    expect(counter.Counter).to.equal(undefined);
+    expect(counter.IsDirty).to.equal(false);
+  });
+
+  it('leaves the model clean after save(): a second save() writes nothing', async () => {
+    const counter = await RawCounter.where({ Id: 1 }).firstOrFail();
+    counter.Counter = RawQuery.create('Counter + ?', [5]);
+    await counter.save();
+    await counter.save();
+
+    expect(await stored()).to.deep.eq([{ Id: 1, Name: 'seed', Counter: 15 }]);
+    expect(counter.Counter).to.equal(undefined);
+    expect(counter.IsDirty).to.equal(false);
+  });
+
+  it('writes a new RawQuery assigned after the first write', async () => {
+    const counter = await RawCounter.where({ Id: 1 }).firstOrFail();
+    counter.Counter = RawQuery.create('Counter + ?', [5]);
+    await counter.update();
+    counter.Counter = RawQuery.create('Counter + ?', [1]);
+    await counter.update();
+
+    expect(await stored()).to.deep.eq([{ Id: 1, Name: 'seed', Counter: 16 }]);
   });
 });
