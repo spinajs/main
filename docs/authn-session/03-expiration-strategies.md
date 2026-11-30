@@ -7,7 +7,7 @@ An expiration strategy decides when a session dies: a fixed time after login (ab
 The strategy is a `SessionExpirationProvider` with two methods. `SessionProvider` calls them; the issuer never does.
 
 1. `SessionProvider.save()` of a row with no `Expiration` calls `applyInitialExpiration()`, which sets `Expiration = strategy.initial(row)`. A row that already has an `Expiration` is stored as is.
-2. `SessionProvider.touch()` calls `applyRenewedExpiration()`, which sets `Expiration = strategy.renew(row)` for an active row. A pending row keeps its expiration.
+2. `SessionProvider.touch()` calls `applyRenewedExpiration()`, which sets `Expiration = strategy.renew(row)` for an active row. When the strategy renews to `undefined` but its `initial()` for the session is an instant, the store takes `initial()`: a finite strategy never renews a session into one that never expires. A pending row keeps its expiration.
 3. `SessionProvider.restore()` answers `null` for a row whose `Expiration` is at or before now or is not a valid instant (an invalid luxon `DateTime`), and for a row whose `Creation` is not a valid instant. Only a row with no `Expiration` never expires.
 
 In steps 1 and 2 a strategy result that is not a valid instant, and any result for a row whose `Creation` is not a valid instant, is stored as the epoch (`1970-01-01T00:00:00Z`): a real instant that has passed, so every store writes it and reads the row back as expired. An `undefined` result of a row with a valid `Creation` stays `undefined` (never expires). Any other result that is not a valid luxon `DateTime` (`null`, a JS `Date`, a number) is stored as the epoch too; before 4.x a `null` result meant "never expires". Return `undefined` for a session that never expires.
