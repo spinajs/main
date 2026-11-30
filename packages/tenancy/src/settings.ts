@@ -1,10 +1,9 @@
 import { InvalidOption } from '@spinajs/exceptions';
+import { isRecord, keep } from './bounded.js';
 import type { TenantRecord, TenantRegistry } from './contracts.js';
 import { TenantUnavailable } from './errors.js';
 
 const RESERVED_SEGMENTS: ReadonlySet<string> = new Set(['__proto__', 'constructor', 'prototype']);
-
-const MAX_TENANTS = 10_000;
 
 /**
  * Roots a tenant can never override: where data, files and logs go, who a caller is and what it may do, the audit
@@ -31,8 +30,6 @@ export const CLOSED_CONFIGURATION_ROOTS: readonly string[] = [
 export const OVERRIDABLE_PATH_PATTERN = '^[A-Za-z0-9_$-]+(\\.[A-Za-z0-9_$-]+)*$';
 
 const OVERRIDABLE_PATH = new RegExp(OVERRIDABLE_PATH_PATTERN);
-
-const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> => value !== null && typeof value === 'object' && !Array.isArray(value);
 
 /** `tenancy.config.overridable` as segments; throws InvalidOption for a malformed path or one under a closed root. */
 export function overridablePaths(listed: unknown): string[][] {
@@ -96,11 +93,13 @@ export class TenantSettings {
     private readonly now: () => number = () => Date.now(),
   ) {}
 
-  /** The settings last loaded for `tenant`; undefined when this process has not loaded them. */
-  public settingsOf(tenant: string): Readonly<Record<string, unknown>> | undefined {
+  /**
+   * The settings last loaded for `tenant`; undefined when this process has not loaded them. `ttl` replaces `ttlMs()` for
+   * a caller that must not read the configuration, such as a configuration branch provider.
+   */
+  public settingsOf(tenant: string, ttl: number = this.ttlMs()): Readonly<Record<string, unknown>> | undefined {
     const hit = this.loaded.get(tenant);
     if (hit === undefined) return undefined;
-    const ttl = this.ttlMs();
     if (ttl > 0 && this.now() - hit.at >= ttl && !this.reading.has(tenant)) {
       // Stamped when the refresh starts: during an outage every stale read would otherwise read the registry and warn once more.
       this.loaded.set(tenant, { settings: hit.settings, at: this.now() });
@@ -110,13 +109,7 @@ export class TenantSettings {
   }
 
   public remember(record: TenantRecord): void {
-    // A Map iterates in insertion order: the first key is the entry loaded longest ago.
-    this.loaded.delete(record.id);
-    if (this.loaded.size >= MAX_TENANTS) {
-      const oldest = this.loaded.keys().next();
-      if (oldest.done !== true) this.loaded.delete(oldest.value);
-    }
-    this.loaded.set(record.id, { settings: record.settings, at: this.now() });
+    keep(this.loaded, record.id, { settings: record.settings, at: this.now() });
   }
 
   /** Reads the tenant from the registry, in any state, and remembers its settings; a read of the tenant already running is shared. */

@@ -9,7 +9,7 @@ Inside a tenant's scope the configuration reads the tenant's [configuration bran
 tenancy: { config: { overridable: ['mail.from', 'mail.enabled', 'limits.exports'] } }
 ```
 
-Only listed paths, and paths below them, are read from a tenant's settings. A listed child does not open its parent (`mail.from` listed: a tenant's `mail.retries` is never read). A path under `tenancy`, `db`, `authz`, `authn`, `audit`, `fs`, `system`, `process`, `configuration`, `configuration_db_source`, `https`, `logger`, `telemetry`, `otel` or `cache` fails the boot with `InvalidOption`; so does a malformed path, a `__proto__` / `constructor` / `prototype` segment, and a key under `tenancy.config` other than `overridable`. The closed roots are a backstop, not the control: list leaf paths, never a secret, a credential or a security switch.
+Only listed paths, and paths below them, are read from a tenant's settings. A listed child does not open its parent (`mail.from` listed: a tenant's `mail.retries` is never read). A path under `tenancy`, `db`, `authz`, `authn`, `audit`, `fs`, `system`, `process`, `configuration`, `configuration_db_source`, `https`, `logger`, `telemetry`, `otel` or `cache` fails the boot with `InvalidOption`, and so does a `__proto__` / `constructor` / `prototype` segment. A malformed path (`mail..from`, a list that is not an array) and a key under `tenancy.config` other than `overridable` are refused earlier by the configuration schema, with `InvalidConfiguration`. The closed roots are a backstop, not the control: list leaf paths, never a secret, a credential or a security switch.
 
 ## Where a tenant's values come from
 
@@ -22,7 +22,7 @@ Only listed paths, and paths below them, are read from a tenant's settings. A li
 
 ## Checked values
 
-The configuration checks the settings against the module schemas once per settings object: a stored `'false'` at a boolean path reads `false`; a refused value is dropped for its path with a warning, and the tenant keeps its other values. `checkTenantSettings(settings)` runs the same check before you write settings and throws `InvalidConfiguration` naming the key.
+The configuration checks the settings against the module schemas once per settings object: a stored `'false'` at a boolean path reads `false`; a refused value is dropped for its path with a warning, and the tenant keeps its other values. Values under one root that pass alone but that the schemas refuse together are all dropped, with one warning naming the root; the tenant then keeps its values under its other roots (see [providers](../configuration/11-configuration-branches.md#values-known-only-at-run-time-providers)). `checkTenantSettings(settings)` runs the same check before you write settings and throws `InvalidConfiguration` naming the key.
 
 ## Values copied at boot
 

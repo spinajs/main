@@ -2,6 +2,8 @@ import 'mocha';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import { Configuration, ConfigurationBranchProvider, InvalidConfiguration } from '@spinajs/configuration';
+import type { IConfigLike } from '@spinajs/configuration';
+import { InvalidOperation, InvalidOption } from '@spinajs/exceptions';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 import type { TenantRecord } from '../src/index.js';
@@ -54,6 +56,16 @@ function watchWarnings(app: TestApp | undefined): Array<{ data: Record<string, u
 }
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function countReads(configuration: Configuration): { count: number } {
+  const reads = { count: 0 };
+  const get = configuration.get.bind(configuration);
+  configuration.get = <T>(path: string[] | string, defaultValue?: T): T => {
+    reads.count += 1;
+    return get<T>(path, defaultValue);
+  };
+  return reads;
+}
 
 describe('tenant configuration overrides', () => {
   let app: TestApp | undefined;
@@ -193,6 +205,7 @@ describe('tenant configuration overrides', () => {
       (await memory()).add({ id: 'cold', settings: { mail: { from: 'cold@cold.test' } } });
 
       await expect(runInTenant('cold', async () => config.get('mail.from'))).to.be.rejectedWith(TenantSettingsUnavailable);
+      await expect(runInTenant('cold', async () => config.get('mail.retries'))).to.be.rejectedWith(TenantSettingsUnavailable);
       expect(await runInTenant('cold', async () => config.get('intl.defaultLocale'))).to.equal('en');
     });
 
@@ -203,6 +216,7 @@ describe('tenant configuration overrides', () => {
       await admitTenant('acme');
 
       expect(await runInTenant('acme', async () => config.get('mail.enabled'))).to.equal(false);
+      expect(await runInTenant('acme', async () => config.get<Record<string, unknown>>('mail'))).to.include({ enabled: false, from: 'noreply@app.test' });
     });
 
     it("lays the tenant's settings over a tenant:<id> branch from the sources, which fills what the settings do not set", async () => {
@@ -214,6 +228,17 @@ describe('tenant configuration overrides', () => {
       expect(await runInTenant('acme', async () => config.get('mail.from'))).to.equal('runtime@acme.test');
       expect(await runInTenant('acme', async () => config.get('limits.exports'))).to.equal(70);
       expect(config.get('limits.exports')).to.equal(10);
+    });
+
+    it('makes no configuration read of its own: a read of a listed path inside a tenant is one call of get', async () => {
+      app = await branchApp();
+      config = app.config;
+      (await memory()).add({ id: 'acme', settings: { mail: { from: 'billing@acme.test' } } });
+      await admitTenant('acme');
+      const reads = countReads(config);
+
+      const counts = await runInTenant('acme', async () => [config.get('mail.from'), reads.count, config.get('mail.from'), reads.count]);
+      expect(counts).to.deep.equal(['billing@acme.test', 1, 'billing@acme.test', 2]);
     });
 
     it('names the tenant branch through activeBranches, and none across all tenants', async () => {
@@ -230,8 +255,32 @@ describe('tenant configuration overrides', () => {
       app = await branchApp();
 
       await expect(checkTenantSettings({ mail: { from: 'not an address' } })).to.be.rejectedWith(InvalidConfiguration, 'mail.from');
+      await expect(checkTenantSettings({ 'mail.enabled': 'maybe' })).to.be.rejectedWith(InvalidConfiguration, 'mail.enabled');
       await expect(checkTenantSettings(JSON.parse('{"limits": {"hosts": [{"__proto__": {"x": 1}}]}}') as Record<string, unknown>)).to.be.rejectedWith(InvalidConfiguration, '__proto__');
       await checkTenantSettings({ plan: 'pro', budgets: { tokens: 5 } });
+    });
+
+    it('checkTenantSettings refuses a registered Configuration that is not a FrameworkConfiguration', async () => {
+      app = await branchApp();
+      class OwnConfiguration extends Configuration {
+        public get RootConfig(): IConfigLike {
+          return {};
+        }
+        public get<T>(): T {
+          throw new Error('read before the class was checked');
+        }
+        public set(): void {}
+        public merge(): void {}
+        public async mergeSource(): Promise<void> {}
+        public async load(): Promise<void> {}
+        protected onLoad(): unknown {
+          return {};
+        }
+      }
+      const child = app.container.child();
+      child.register(OwnConfiguration).as(Configuration);
+
+      await expect(checkTenantSettings({}, child)).to.be.rejectedWith(InvalidOperation, 'FrameworkConfiguration.checkBranchValues');
     });
   });
 
@@ -314,23 +363,23 @@ describe('tenant configuration overrides', () => {
   });
 
   it('refuses at boot an overridable path under a closed root, naming the entry and the root', async () => {
-    await expect(branchApp({ config: { overridable: ['mail.from', 'db.Connections'] } })).to.be.rejectedWith('tenancy.config.overridable[1] db.Connections: a tenant cannot override db.*');
+    await expect(branchApp({ config: { overridable: ['mail.from', 'db.Connections'] } })).to.be.rejectedWith(InvalidOption, 'tenancy.config.overridable[1] db.Connections: a tenant cannot override db.*');
     for (const path of ['authn.cookie.secret', 'https.key', 'logger.targets', 'telemetry.endpoint', 'otel.exporter', 'cache.connection']) {
-      await expect(branchApp({ config: { overridable: [path] } })).to.be.rejectedWith(`${path}: a tenant cannot override ${path.split('.')[0]}.*`);
+      await expect(branchApp({ config: { overridable: [path] } })).to.be.rejectedWith(InvalidOption, `${path}: a tenant cannot override ${path.split('.')[0]}.*`);
     }
   });
 
   it('refuses at boot a reserved segment and a malformed tenancy.config', async () => {
     for (const path of ['mail.__proto__', 'constructor.name', 'mail.prototype.from']) {
       const segment = path.split('.').find((s) => ['__proto__', 'constructor', 'prototype'].includes(s));
-      await expect(branchApp({ config: { overridable: [path] } })).to.be.rejectedWith(`tenancy.config.overridable[0] ${path}: '${segment}' is not a configuration key`);
+      await expect(branchApp({ config: { overridable: [path] } })).to.be.rejectedWith(InvalidOption, `tenancy.config.overridable[0] ${path}: '${segment}' is not a configuration key`);
     }
-    await expect(branchApp({ config: { overridable: ['mail..from'] } })).to.be.rejectedWith('overridable');
-    await expect(branchApp({ config: { overridable: 'mail.from' } })).to.be.rejectedWith('overridable');
+    await expect(branchApp({ config: { overridable: ['mail..from'] } })).to.be.rejectedWith(InvalidConfiguration, 'overridable');
+    await expect(branchApp({ config: { overridable: 'mail.from' } })).to.be.rejectedWith(InvalidConfiguration, 'overridable');
   });
 
   it('refuses at boot a misspelt tenancy.config key, naming it, and boots with the right one', async () => {
-    await expect(branchApp({ config: { overrideable: ['mail.from'] } })).to.be.rejectedWith('tenancy.config.overrideable');
+    await expect(branchApp({ config: { overrideable: ['mail.from'] } })).to.be.rejectedWith(InvalidConfiguration, 'tenancy.config.overrideable');
     app = await branchApp({ config: { overridable: ['mail.from'] } });
   });
 });

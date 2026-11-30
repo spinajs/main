@@ -3,7 +3,9 @@ import type { IContainer } from '@spinajs/di';
 import { ConfigurationBranchProvider, ConfigurationBranchResolver } from '@spinajs/configuration';
 import type { Configuration } from '@spinajs/configuration';
 import { Log, Logger } from '@spinajs/log-common';
+import { isRecord, keep } from './bounded.js';
 import { TenantSettingsUnavailable } from './errors.js';
+import { TENANCY_DEFAULTS } from './schema.js';
 import { currentTenant } from './scope.js';
 import { TenancyServices } from './services.js';
 import { CLOSED_CONFIGURATION_ROOTS, overridablePaths, overridesOf } from './settings.js';
@@ -12,8 +14,6 @@ export const TENANT_BRANCH_PREFIX = 'tenant:';
 
 /** The configuration branch of a tenant; a tenant id always makes a valid branch name. */
 export const tenantBranch = (tenant: string): string => `${TENANT_BRANCH_PREFIX}${tenant}`;
-
-const MAX_TENANTS = 10_000;
 
 const MAX_REPORTED_PATHS = 20;
 
@@ -24,8 +24,6 @@ const isPrefix = (a: readonly string[], b: readonly string[]): boolean => {
 };
 
 const startsWith = (path: readonly string[], prefix: readonly string[]): boolean => prefix.length <= path.length && isPrefix(path, prefix);
-
-const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> => value !== null && typeof value === 'object' && !Array.isArray(value);
 
 /** Paths of `settings` that look like configuration (a closed root, or a root the configuration has) and that no overridable path serves. */
 function unservedPaths(settings: Readonly<Record<string, unknown>>, paths: readonly (readonly string[])[], configured: (root: string) => boolean): string[] {
@@ -43,16 +41,6 @@ function unservedPaths(settings: Readonly<Record<string, unknown>>, paths: reado
     if (CLOSED_CONFIGURATION_ROOTS.includes(at[0]) || configured(at[0])) visit(value, at);
   }
   return found;
-}
-
-function keep<V>(map: Map<string, V>, key: string, value: V): void {
-  // A Map iterates in insertion order: the first key is the entry kept longest ago.
-  map.delete(key);
-  if (map.size >= MAX_TENANTS) {
-    const oldest = map.keys().next();
-    if (oldest.done !== true) map.delete(oldest.value);
-  }
-  map.set(key, value);
 }
 
 /** Inside a tenant scope, the configuration reads the tenant's branch; across all tenants and outside a scope, none. */
@@ -81,6 +69,9 @@ export class TenantBranchProvider extends ConfigurationBranchProvider {
 
   private configuration: Configuration | undefined;
 
+  // Read at attach: valuesOf runs inside Configuration.get and must not read the configuration itself.
+  private settingsTtlMs: number = TENANCY_DEFAULTS.registryCacheMs;
+
   // By settings object: the configuration checks a map once, so a tenant answers the same map while its settings stay.
   private overrides = new WeakMap<object, ReadonlyMap<string, unknown>>();
 
@@ -90,6 +81,7 @@ export class TenantBranchProvider extends ConfigurationBranchProvider {
   public attach(configuration: Configuration): void {
     this.paths = overridablePaths(configuration.get<unknown>('tenancy.config.overridable'));
     this.rootSet = new Set(this.paths.map((path) => path[0]));
+    this.settingsTtlMs = configuration.get<number>('tenancy.registryCacheMs', TENANCY_DEFAULTS.registryCacheMs);
     this.configuration = configuration;
     this.overrides = new WeakMap();
     this.reported = new Map();
@@ -106,7 +98,10 @@ export class TenantBranchProvider extends ConfigurationBranchProvider {
   public valuesOf(branch: string): ReadonlyMap<string, unknown> {
     const tenant = branch.slice(TENANT_BRANCH_PREFIX.length);
     const services: TenancyServices | null | undefined = this.Container.get(TenancyServices);
-    const settings = services?.settings.settingsOf(tenant);
+    if (services === null || services === undefined) {
+      throw new TenantSettingsUnavailable(`the settings of tenant "${tenant}" cannot be read: tenancy's services are not resolved in this container`);
+    }
+    const settings = services.settings.settingsOf(tenant, this.settingsTtlMs);
     if (settings === undefined) {
       throw new TenantSettingsUnavailable(`the settings of tenant "${tenant}" are not loaded in this process: enter it through an entry point that admits it, or await loadTenantSettings('${tenant}') first`);
     }
