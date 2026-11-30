@@ -72,6 +72,8 @@ describe('loggableReason - the userinfo of any URL the message quotes', () => {
     ['a mongodb+srv URL', 'mongodb+srv://x-user:x-pass@cluster.example.invalid/db', 'mongodb+srv://***@cluster.example.invalid/db'],
     ['a redis URL with a password only', 'redis://:x-pass@cache.example.invalid:6379', 'redis://***@cache.example.invalid:6379'],
     ['an IPv6 host', 'connect amqp://v6-user:v6-pass@[::1]:5672 failed', 'connect amqp://***@[::1]:5672 failed'],
+    ['an unencoded @ in the password', 'amqp://x-user:x@pass@broker.example.invalid', 'amqp://***@broker.example.invalid'],
+    ['a URL glued to digits', 'id=42https://x-user:x-pass@auth.example.invalid', 'id=42https://***@auth.example.invalid'],
   ];
 
   for (const [form, text, expected] of masked) {
@@ -95,5 +97,11 @@ describe('loggableReason - the userinfo of any URL the message quotes', () => {
 
   it('still prints the configured endpoint redacted as before', () => {
     expect(reason(`refused ${ENDPOINT} now`)).to.eq(`Error: refused ${SAFE} now`);
+  });
+
+  it('scans a long run of letters in linear time', () => {
+    const started = Date.now();
+    reason(`${'a'.repeat(100_000)} https://x-user:x-pass@auth.example.invalid`);
+    expect(Date.now() - started).to.be.lessThan(1000);
   });
 });
