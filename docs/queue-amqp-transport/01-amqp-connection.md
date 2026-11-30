@@ -48,6 +48,8 @@ sequenceDiagram
 
 A connection that is still opening when `dispose()` runs, on the first connect or on a reconnect, is closed as soon as it opens (a close error is logged as a warning), and a pending `resolve()` rejects with `UnexpectedServerError('Queue connection <name> was disposed before it connected')`. A `resolve()` called after `dispose()` rejects at once with `UnexpectedServerError('Queue connection <name> is disposed')` and opens no connection. The DI container never resolves a disposed instance again (the factory builds a new one), so this concerns code that calls `resolve()` itself.
 
+A second `resolve()` while the connection is open, opening, or waiting to reconnect returns the first call's outcome and opens no second connection; after a failed first connect it tries again.
+
 ## Connect target
 
 `buildConnectionTarget()` always passes an object to amqplib, never a URL string, so `login` and `password` apply to a URL host too.
