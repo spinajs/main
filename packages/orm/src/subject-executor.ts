@@ -11,7 +11,7 @@ import type { OrmDriver } from './driver.js';
 import { OrmException } from './exceptions.js';
 import { OrphanPolicy, ServerResponseMapper } from './interfaces.js';
 import type { ISaveOptions, ISaveResult } from './interfaces.js';
-import { assertAssignedKeys, generateClientSideKeys, pkColumns, pkGeneration, setPkValue, whereAnyPk, wherePk } from './primary-keys.js';
+import { assertAssignedKeys, assertUpdateKey, generateClientSideKeys, pkColumns, pkGeneration, setPkValue, whereAnyPk, wherePk } from './primary-keys.js';
 import { updateValues } from './relation-keys.js';
 import type { ISortedPlan } from './subject-sorter.js';
 import { settleVersion, startVersion, versionLock, whereVersion, withVersion } from './versioning.js';
@@ -127,6 +127,8 @@ export class SubjectExecutor {
       if (payload === null) {
         continue;
       }
+
+      assertUpdateKey(subject.Descriptor, subject.Model);
 
       const lock = versionLock(subject.Model);
       const { query } = this.query(subject.Model.constructor, UpdateQueryBuilder);

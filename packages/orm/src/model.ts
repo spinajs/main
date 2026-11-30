@@ -31,7 +31,7 @@ import { DateTime } from 'luxon';
 import _ from 'lodash';
 import { v4 as uuidv4 } from 'uuid';
 import { extractModelDescriptor, createDefaultModelDescriptor } from './descriptor.js';
-import { assertAssignedKeys, generateClientSideKeys, hasPk, isCompositePk, orderByPk, pkColumns, pkGeneration, pkValueOf, setPkValue, whereAnyPk, wherePk } from './primary-keys.js';
+import { assertAssignedKeys, assertUpdateKey, generateClientSideKeys, hasPk, isCompositePk, orderByPk, pkColumns, pkGeneration, pkValueOf, setPkValue, whereAnyPk, wherePk } from './primary-keys.js';
 import { bulkVersionColumn, refuseReplace, settleVersion, startVersion, startVersionOf, versionLock, whereVersion, withVersion } from './versioning.js';
 
 /**
@@ -779,6 +779,8 @@ export class ModelBase<M = unknown> implements IModelBase {
       throw new OrmException('archived at column not exists in model');
     }
 
+    assertUpdateKey(this.ModelDescriptor!, this);
+
     const archivedAt = this.ModelDescriptor!.Archived.ArchivedAt;
     const previous: unknown = Reflect.get(this, archivedAt);
     Reflect.set(this, archivedAt, DateTime.utc());
@@ -838,6 +840,8 @@ export class ModelBase<M = unknown> implements IModelBase {
     if (changed.length === 0) {
       return result;
     }
+
+    assertUpdateKey(this.ModelDescriptor!, this);
 
     const updatedAt = this.ModelDescriptor!.Timestamps.UpdatedAt;
     if (updatedAt) {
