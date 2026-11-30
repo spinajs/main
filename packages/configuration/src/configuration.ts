@@ -109,6 +109,24 @@ function copyOnPath(node: unknown): object {
   return target === undefined ? _.clone(node) : withLazyVars(_.clone(target));
 }
 
+// Not _.set: copyForCheck keeps the class instances of the shared tree by reference, and _.set would write the value,
+// and then the schemas' coercion, into them.
+function layIntoCopy(root: object, paths: readonly string[], valueOf: (path: string) => unknown): void {
+  const fresh = new Set<object>();
+  for (const path of paths) {
+    const at = path.split('.');
+    let node = root;
+    for (const key of at.slice(0, -1)) {
+      const existing: unknown = Reflect.get(node, key);
+      const child = typeof existing === 'object' && existing !== null && fresh.has(existing) ? existing : copyOnPath(existing);
+      fresh.add(child);
+      Reflect.set(node, key, child);
+      node = child;
+    }
+    Reflect.set(node, at[at.length - 1], valueOf(path));
+  }
+}
+
 const MAX_PARSED_PATHS = 10_000;
 
 const MAX_STACKED = 10_000;
@@ -592,7 +610,7 @@ export class FrameworkConfiguration extends Configuration {
     const paths = [...copies.keys()].sort((a, b) => a.split('.').length - b.split('.').length);
     for (const [root, group] of Object.entries(_.groupBy(paths, rootOf))) {
       const schemas = _.uniqBy(group.flatMap((p) => this.schemasAt(p.split('.'))), schemaNameOf);
-      const checked = this.checkChange(schemas, [root], (r) => group.forEach((p) => _.set(r, p.split('.'), copies.get(p))));
+      const checked = this.checkChange(schemas, [root], (r) => layIntoCopy(r, group, (p) => copies.get(p)));
       for (const p of group) accepted.set(p, checked === undefined ? copies.get(p) : _.get(checked, p.split('.')));
     }
     // removeAdditional deletes a key a closed schema does not declare: that path is left out, never answered as undefined.

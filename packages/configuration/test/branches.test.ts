@@ -275,6 +275,51 @@ describe('configuration branches', () => {
       expect(() => config.checkBranchValues(new Map([['mail..from', 1]]))).to.throw(InvalidArgument);
     });
 
+    describe('with a class instance of the shared tree above the path', () => {
+      class Transport {
+        public host = 'smtp.app.test';
+        public port = 25;
+      }
+      const OPEN_MAIL = { ...MAIL, additionalProperties: true, properties: { ...MAIL.properties, transport: { type: 'object', properties: { host: { type: 'string' }, port: { type: 'integer' } } } } };
+
+      async function bootWith(transport: Transport, branches: Record<string, unknown> = {}): Promise<FrameworkConfiguration> {
+        return boot({ tree: () => ({ ...TREE(), mail: { from: 'noreply@app.test', transport }, [BRANCHES_KEY]: branches }), schema: OPEN_MAIL });
+      }
+
+      it('a source branch value never reaches the shared instance', async () => {
+        const transport = new Transport();
+        const config = await bootWith(transport, { 'tenant:acme': { mail: { transport: { host: 'smtp.acme.test', port: '2525' } } } });
+
+        expect(config.get('mail.transport')).to.equal(transport);
+        expect(config.get('mail.transport.host')).to.equal('smtp.app.test');
+        expect({ ...transport }).to.deep.equal({ host: 'smtp.app.test', port: 25 });
+        TenantResolver.current = 'tenant:acme';
+        expect(config.get('mail.transport.host')).to.equal('smtp.acme.test');
+        expect(config.get('mail.transport.port')).to.equal(2525);
+        expect(config.get('mail.transport')).to.be.instanceOf(Transport);
+      });
+
+      it('check() answers the coerced value and leaves the shared instance untouched', async () => {
+        const transport = new Transport();
+        const config = await bootWith(transport);
+
+        expect(config.check('mail.transport.port', '2525')).to.equal(2525);
+        expect(config.checkBranchValues(new Map<string, unknown>([['mail.transport.host', 42]])).get('mail.transport.host')).to.equal('42');
+        expect({ ...transport }).to.deep.equal({ host: 'smtp.app.test', port: 25 });
+      });
+
+      it('setBranch() leaves the shared instance untouched and the branch reads the value', async () => {
+        const transport = new Transport();
+        const config = await bootWith(transport);
+
+        config.setBranch('tenant:acme', 'mail.transport.host', 'smtp.set.test');
+
+        expect({ ...transport }).to.deep.equal({ host: 'smtp.app.test', port: 25 });
+        TenantResolver.current = 'tenant:acme';
+        expect(config.get('mail.transport.host')).to.equal('smtp.set.test');
+      });
+    });
+
     it('throws InvalidOperation while the configuration loads', async () => {
       let during: unknown;
       const loaded: { config?: FrameworkConfiguration } = {};
