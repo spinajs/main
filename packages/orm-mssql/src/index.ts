@@ -4,13 +4,12 @@ import type { InsertQueryBuilder } from '@spinajs/orm';
 import { MSSQL_SQL_DIALECT } from './sql-dialect.js';
 export { MSSQL_SQL_DIALECT } from './sql-dialect.js';
 import { Injectable, NewInstance } from '@spinajs/di';
-import { InvalidArgument } from '@spinajs/exceptions';
 
 import { IsoDatetimeValueConverter, SqlDriver, SqlTruncateTableQueryCompiler, UnsupportedEventQueryCompiler, UnsupportedDropEventQueryCompiler, RowQueue } from '@spinajs/orm-sql';
 import mssql from 'mssql';
 import { IIndexInfo, ITableColumnInfo } from './types.js';
 import { MsSqlTableExistsCompiler, MsSqlLimitCompiler, MsSqlOrderByCompiler, MsSqlTableQueryCompiler, MsSqlColumnQueryCompiler, MsSqlDefaultValueBuilder, MsSqlInsertQueryCompiler, MsSqlDeleteQueryCompiler, MsSqlTableAliasCompiler, MsSqlOnDuplicateQueryCompiler, MsSqlCreateDatabaseQueryCompiler, MsSqlDropDatabaseQueryCompiler, MsSqlCreateViewCompiler, MsSqlAlterTableQueryCompiler, MsSqlAlterColumnQueryCompiler } from './compilers.js';
-import { BracketIdentifierQuoter, MsSqlInSetStatement, MsSqlInStatement, MsSqlLiteralQuoter, MsSqlNowExpression, MsSqlStartsWithStatement, MsSqlTextWrapper, MsSqlWhereStatement } from './statements.js';
+import { BracketIdentifierQuoter, MsSqlInSetStatement, MsSqlInStatement, MsSqlLiteralQuoter, MsSqlNowExpression, MsSqlStartsWithStatement, MsSqlTextWrapper, MsSqlWhereStatement, msSqlEscapeIdentifier, otherCatalog } from './statements.js';
 import { mapMsSqlError } from './errors.js';
 import { MsSqlMigrationLock } from './migration-lock.js';
 import { columnDefault } from './column-default.js';
@@ -37,13 +36,6 @@ const MSSQL_ISOLATION_LEVELS: Record<IsolationLevel, mssql.IIsolationLevel> = {
   SERIALIZABLE: mssql.ISOLATION_LEVEL.SERIALIZABLE,
 };
 
-/**
- * MSSQL quotes identifiers with brackets and escapes an embedded `]` by doubling it — the
- * shared `orm-sql` helper emits backticks, which SQL Server does not understand.
- */
-function msSqlEscapeIdentifier(name: string): string {
-  return '[' + String(name).replace(/]/g, ']]') + ']';
-}
 
 /** A column of the first row of a result set. */
 const firstRowValue = (set: unknown, column: string): unknown => {
@@ -351,13 +343,11 @@ export class MsSqlOrmDriver extends SqlDriver {
    * database of the server, null for a database that does not exist.
    */
   private async catalogPrefix(catalog: string | undefined): Promise<string | null> {
-    if (!catalog || catalog === this.Options.Database) return '';
-    if (catalog.includes('`')) {
-      throw new InvalidArgument(`mssql driver strips backticks from every statement, database ${catalog} cannot be read`);
-    }
+    const quoted = otherCatalog(catalog, this.Options.Database);
+    if (quoted === undefined) return '';
 
     const found: unknown = await this.executeOnDb('SELECT DB_ID(?) AS id', [catalog], QueryContext.Select);
-    return typeof firstRowValue(found, 'id') === 'number' ? `${msSqlEscapeIdentifier(catalog)}.` : null;
+    return typeof firstRowValue(found, 'id') === 'number' ? `${quoted}.` : null;
   }
 
   /**
