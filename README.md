@@ -34,7 +34,11 @@ npm run lint             # ESLint, one root eslint.config.mjs (cd packages/x && 
 npm run deps             # dependency-cruiser: import cycles, cross-package relative imports, devDependencies in src
 npm run knip             # unused and unlisted dependencies (warnings)
 npm run check:packages   # publint + are-the-types-wrong on what each package publishes
+npm run check:copies     # the byte copies of a helper several packages carry (loggable-endpoint.ts) are identical
 ```
+
+A package that copies such a helper is added to `COPIED_HELPERS` in `scripts/check-copied-helpers.mjs`; a copy it
+does not list is compared as well, and the check names it.
 
 `lint` and `deps` fail only on new findings. Existing ones are recorded in `eslint-suppressions.json`
 and `.dependency-cruiser-known-violations.json`. After fixing old findings, shrink the baselines with

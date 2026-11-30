@@ -26,6 +26,7 @@
     "deps:baseline": "depcruise packages --config .dependency-cruiser.cjs --output-type baseline --output-to .dependency-cruiser-known-violations.json",
     "knip": "knip",
     "check:packages": "node scripts/check-engines.mjs && node scripts/check-packages.mjs",
+    "check:copies": "node scripts/check-copied-helpers.mjs",
     "prepare": "node scripts/install-hooks.mjs",
     "link": "powershell -NoProfile -ExecutionPolicy Bypass -File link-all.ps1",
     "link:sh": "bash link-all.sh",
