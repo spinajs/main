@@ -42,4 +42,28 @@ describe('ORM001 models-without-access-resource', () => {
     });
     expect(modelsWithoutAccessResource.run(m, ctx)).to.have.length(1);
   });
+
+  it('finds a model by its id: a same-named model of another package neither hides it nor stands in for it', () => {
+    const guarded = { ...invoice, id: 'billing:User', className: 'User', tableName: 'billing_users', accessResource: 'user', source: src('src/user.ts', 1, 'billing') };
+    const plain = { ...invoice, id: 'app:User', className: 'User', tableName: 'users', source: src('src/user.ts') };
+    const loads = (pkg: string, file: string) => [{ index: 0, name: 'user', kind: 'FromDbModel', runtimeType: { text: 'User', ref: { package: pkg, file, export: 'User' } }, required: true }];
+    const routes = [route({ handler: 'own', params: loads('app', 'src/user.ts'), source: src('src/users.ts', 5) }), route({ handler: 'theirs', params: loads('billing', 'lib/user.js'), source: src('src/users.ts', 9) })];
+    for (const models of [[plain, guarded], [guarded, plain]]) {
+      const m = fixture({ models, controllers: [controller({ className: 'Users', routes })] });
+      expect(modelsWithoutAccessResource.run(m, ctx)).to.deep.equal([
+        { code: 'ORM001', severity: 'warning', message: 'User is loaded by Users.own (FromDbModel) but is not an @AccessResource', source: src('src/users.ts', 5) },
+      ]);
+    }
+  });
+
+  it("without a ref takes the route's own package, and reports nothing when two same-named models leave no way to choose", () => {
+    const guarded = { ...invoice, id: 'billing:User', className: 'User', tableName: 'billing_users', accessResource: 'user', source: src('src/user.ts', 1, 'billing') };
+    const plain = { ...invoice, id: 'app:User', className: 'User', tableName: 'users', source: src('src/user.ts') };
+    const loads = [{ index: 0, name: 'user', kind: 'FromDbModel', runtimeType: { text: 'User' }, required: true }];
+    const at = (pkg: string, line: number) => route({ handler: `in_${pkg}`, params: loads, source: src('src/users.ts', line, pkg) });
+    const m = fixture({ models: [guarded, plain], controllers: [controller({ className: 'Users', routes: [at('app', 5), at('billing', 9), at('other', 13)] })] });
+    expect(modelsWithoutAccessResource.run(m, ctx)).to.deep.equal([
+      { code: 'ORM001', severity: 'warning', message: 'User is loaded by Users.in_app (FromDbModel) but is not an @AccessResource', source: src('src/users.ts', 5) },
+    ]);
+  });
 });

@@ -31,7 +31,7 @@ spinajs doctor --manifest dist/app.manifest.json
 | CFG003 | info / warning | a registration whose config condition is unmet (`--config`), or one the compiler could not decide |
 | CFG004 | error | a name in `http.routes.middlewares` (a string or `{ service }`) that no type registered as `RouteMiddleware` has (`--config`, else the `globalRouteMiddlewares` the build recorded); the message names the closest registered one. The runtime refuses to start with such a name |
 | BLD001 | error | a dependency fragment older than its build output, or missing |
-| ORM001 | warning | a model loaded from the database by `@FromModel` (kind `FromDbModel`) that is not an `@AccessResource`. `@AsModel` (`AsDbModel`) builds the model from the request and is not reported |
+| ORM001 | warning | a model loaded from the database by `@FromModel` (kind `FromDbModel`) that is not an `@AccessResource`. `@AsModel` (`AsDbModel`) builds the model from the request and is not reported. The model is found by its id (`<package>:<ClassName>`): the package the argument's type lives in, else the route's own package, else the only model of that name; two same-named models and no way to choose give no finding |
 | SCH003 | warning | an explicit `@Schema` that differs structurally from the schema derived from its class |
 | SOCK001 | error | a socket controller bound to a contract (`@SocketController(prefix, { contract })`) has no `@Command` or `@OnEvent` for a name the contract declares, or the bound contract is not in the manifest |
 | SOCK002 | warning | a handler payload that accepts less than the contract lets a client send |
