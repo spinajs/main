@@ -55,7 +55,7 @@ export class AncestorObserver extends WriteObserver {
     return work ? { columns: [work.entry.idColumn, ...new Set(work.entry.parents.map((p) => p.column))], transactional: work.transactional } : undefined;
   }
 
-  async prepare(statement: WriteStatement): Promise<void> {
+  prepare(statement: WriteStatement): void | Promise<void> {
     const work = this.workOf(statement);
     if (!work) return;
     const { query } = statement;
@@ -63,7 +63,7 @@ export class AncestorObserver extends WriteObserver {
       throw new AuthzConfigError(`authz-orm: a ${work.kind} of ${nameOf(work.model)} (resource '${work.entry.type}') must run in a transaction so authz_resource_ancestor changes with it, and none could be opened on connection ${JSON.stringify(query.Driver.Options.Name)}`);
     }
     requireConnection(AncestorRecord, query.Driver, `authz-orm: a ${work.kind} of ${nameOf(work.model)} (resource '${work.entry.type}')`);
-    if (statement.kind === 'insert') await this.lockSupplied(statement.query, work);
+    if (statement.kind === 'insert') return this.lockSupplied(statement.query, work);
   }
 
   async observe(write: CapturedWrite): Promise<void> {
