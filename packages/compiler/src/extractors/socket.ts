@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import type { MiddlewareRef, PolicyRef, SocketCommandEntry, SocketContractEntry, SocketControllerEntry, SocketEventEntry, TypeRef } from '@spinajs/manifest';
 import type { Extractor, ExtractorContext } from '../context.js';
 import { decoratorsOf, findDecorator, identifierName, literalValue, type DecoratorInfo } from '../decorators.js';
-import { decoratorOrigin } from './decorator-origin.js';
+import { decoratorOrigin, isFunctionOf } from './decorator-origin.js';
 import { fieldsOf } from './fields-read.js';
 import { literalArgs, policyGroupsOf } from './policies.js';
 import { owningPackage } from '../owning-package.js';
@@ -137,8 +137,10 @@ function commandOf(m: NamedMethod, className: string, cmd: DecoratorInfo, ctx: E
   };
 }
 
-function isDefineContract(init: ts.Expression | undefined): init is ts.CallExpression {
-  return !!init && ts.isCallExpression(init) && ts.isIdentifier(init.expression) && init.expression.text === 'defineContract';
+const HTTP_SOCKET_COMMON = '@spinajs/http-socket-common';
+
+function isDefineContract(init: ts.Expression | undefined, ctx: ExtractorContext): init is ts.CallExpression {
+  return !!init && ts.isCallExpression(init) && isFunctionOf(init.expression, 'defineContract', HTTP_SOCKET_COMMON, ctx.checker);
 }
 
 function contractIdOf(decl: ts.VariableDeclaration & { name: ts.Identifier }, call: ts.CallExpression, ctx: ExtractorContext): string {
@@ -169,7 +171,7 @@ function boundContractOf(sc: DecoratorInfo, ctx: ExtractorContext): string | und
   const decl = symbol?.valueDeclaration;
   if (decl && ts.isVariableDeclaration(decl) && ts.isIdentifier(decl.name)) {
     const named = decl as ts.VariableDeclaration & { name: ts.Identifier };
-    if (isDefineContract(decl.initializer)) return contractIdOf(named, decl.initializer, ctx);
+    if (isDefineContract(decl.initializer, ctx)) return contractIdOf(named, decl.initializer, ctx);
 
     const imported = dependencyContractId(named);
     if (imported) return imported;
@@ -286,8 +288,8 @@ export const extractSocketContracts: Extractor<SocketContractEntry> = (ctx, file
     if (!ts.isVariableStatement(st)) continue;
     for (const decl of st.declarationList.declarations) {
       const init = decl.initializer;
-      const typeArg = isDefineContract(init) ? init.typeArguments?.[0] : undefined;
-      if (!typeArg || !isDefineContract(init) || !ts.isIdentifier(decl.name)) continue;
+      const typeArg = isDefineContract(init, ctx) ? init.typeArguments?.[0] : undefined;
+      if (!typeArg || !isDefineContract(init, ctx) || !ts.isIdentifier(decl.name)) continue;
       const named = decl as ts.VariableDeclaration & { name: ts.Identifier };
       const id = contractIdOf(named, init, ctx);
       // the default id already encodes the export name
