@@ -183,7 +183,13 @@ describe('stomp transport - reasons mask the configured credentials', function (
   });
 
   const unprintable: Array<[what: string, value: () => unknown]> = [
-    ['Object.create(null)', () => Object.create(null)],
+    [
+      'Object.create(null)',
+      () => {
+        const bare: unknown = Object.create(null);
+        return bare;
+      },
+    ],
     [
       'an object whose toString throws the credentials',
       () => ({
