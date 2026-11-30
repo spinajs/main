@@ -50,6 +50,27 @@ function isIncompleteServiceAccount(auth: unknown, pooled: boolean): boolean {
   return Boolean(Reflect.get(auth, 'serviceClient')) && (!Reflect.get(auth, 'privateKey') || !user);
 }
 
+/** Without a pool, nodemailer drops an OAuth2 login that has neither user nor service and connects without AUTH. */
+function isOAuth2WithoutUser(auth: unknown, pooled: boolean): boolean {
+  if (pooled || typeof auth !== 'object' || auth === null || String(Reflect.get(auth, 'type')).toUpperCase() !== 'OAUTH2') return false;
+  return !Reflect.get(auth, 'user') && !Reflect.get(auth, 'service');
+}
+
+type OAuth2Refusal = 'incomplete service account' | 'without user';
+
+function oauth2RefusalText(refusal: OAuth2Refusal): string {
+  return refusal === 'without user'
+    ? 'has an OAuth2 auth without user: nodemailer would connect without logging in; set user'
+    : 'has an OAuth2 service account (serviceClient) without privateKey or user: set both, or remove serviceClient';
+}
+
+/** A url replaces auth, so only an OAuth2 auth without one can be refused. */
+function oauth2Refusal(url: string | undefined, auth: unknown, pooled: boolean): OAuth2Refusal | undefined {
+  if (url !== undefined) return undefined;
+  if (isIncompleteServiceAccount(auth, pooled)) return 'incomplete service account';
+  return isOAuth2WithoutUser(auth, pooled) ? 'without user' : undefined;
+}
+
 /** With a url, nodemailer takes every option, the proxy too, from the url and ignores options.proxy. */
 function proxyOf(url: string | undefined, options: object): unknown {
   return url === undefined ? _.get(options, 'proxy') : (new URL(url).searchParams.get('proxy') ?? undefined);
@@ -220,8 +241,9 @@ export class EmailSenderSmtp extends EmailSender {
         `Email smtp connection ${this.Options.name} has a host that is not a host name: set host to the server name or IP address alone (no scheme, port or brackets; the port goes in port), and the user name and password in user / password`,
       );
     }
-    if (url === undefined && isIncompleteServiceAccount(_.get(options, 'auth'), Boolean(_.get(options, 'pool')))) {
-      throw new InvalidArgument(`Email smtp connection ${this.Options.name} has an OAuth2 service account (serviceClient) without privateKey or user: set both, or remove serviceClient`);
+    const refusal = oauth2Refusal(url, _.get(options, 'auth'), Boolean(_.get(options, 'pool')));
+    if (refusal !== undefined) {
+      throw new InvalidArgument(`Email smtp connection ${this.Options.name} ${oauth2RefusalText(refusal)}`);
     }
     const server = loggableServer(url, host, options.port, options.secure);
     this.CredentialForms = credentialFormsOf(url, options);
