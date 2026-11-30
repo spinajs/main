@@ -54,7 +54,7 @@ Several resolvers can be registered; `Configuration.activeBranches()` lists thei
 
 ## Reads that copy a value once
 
-`Configuration.isBranched(path)` answers whether any branch sets something under the root of `path`. A `@Config` property is a getter that calls `get` on every read, so it follows the unit of work. These read once and keep the value of the unit of work they ran in: `@AutoinjectService`, `@AutoinjectNamedService(s)`, `resolveNamedService(s)`, reads in a constructor or in `resolve()`, and any value a service keeps in a field. Code that copies a value this way asks `isBranched(path)` and reads it again per unit of work, or refuses a branched path.
+`Configuration.isBranched(path)` answers whether any branch sets something under the root of `path`, or a provider lists that root. A `@Config` property is a getter that calls `get` on every read, so it follows the unit of work. These read once and keep the value of the unit of work they ran in: `@AutoinjectService`, `@AutoinjectNamedService(s)`, `resolveNamedService(s)`, reads in a constructor or in `resolve()`, and any value a service keeps in a field. Code that copies a value this way asks `isBranched(path)` and reads it again per unit of work, or refuses a branched path.
 
 ## Checking values without writing them
 
@@ -69,3 +69,31 @@ if (configuration instanceof FrameworkConfiguration) {
 Both run the check `set()` runs, together for one map, write nothing and answer the values as the schemas accept them. They throw `InvalidConfiguration` naming the key for a refused value or a `__proto__` / `constructor` / `prototype` key, and `InvalidOperation` while the configuration loads.
 
 `BrowserFrameworkConfiguration` keeps no branches.
+
+## Values known only at run time: providers
+
+A `ConfigurationBranchProvider` answers branch values that no source has at load, for example settings of customers created while the application runs. It loads and caches them itself; the configuration asks it synchronously:
+
+```ts
+@Injectable(ConfigurationBranchProvider)
+export class CustomerBranchProvider extends ConfigurationBranchProvider {
+  private rootSet = new Set<string>();
+
+  public attach(configuration: Configuration) {
+    this.rootSet = new Set(configuration.get<string[]>('customers.overridableRoots', []));
+  }
+  public roots() { return this.rootSet; }
+  public provides(branch: string) { return branch.startsWith('customer:'); }
+  public valuesOf(branch: string) {
+    return customerCache.get(branch.slice('customer:'.length));   // the same Map until the customer's values change
+  }
+}
+```
+
+- Inside one branch, a provider's values lie over the values the sources gave for that branch.
+- The configuration checks every map a provider answers, once per map, and drops a refused value for its path only, with one warning. While the configuration reloads, a map checked before keeps its checked values and a new map throws `InvalidOperation`.
+- `valuesOf` is called only for a branch the provider `provides` and a root its `roots()` lists. A provider fails closed by throwing from `valuesOf` when it should have values it has not loaded: the read throws.
+
+## Changing a branch value without a reload
+
+`FrameworkConfiguration.setBranch(branch, path, value)` checks one value and sets it in the branch's source values, removing the branch's paths below `path`; `InvalidConfiguration` (a refused value, or a key the schema does not declare) leaves the branch as it was. Setting the value the branch already holds does nothing. The database source's watch poll uses it.
