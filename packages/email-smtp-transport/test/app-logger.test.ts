@@ -85,6 +85,11 @@ class LoggedSender extends EmailSenderSmtp {
 const printed = (logger: RecordingLogger): string => logger.Calls.map((call) => `${call.level} ${call.entry} ${call.text}`).join('\n');
 const formsIn = (text: string, forms: readonly string[]): string[] => forms.filter((form) => text.includes(form) || text.includes(form.replace(/=+$/, '')));
 
+/** nodemailer logs "Connection closed" when the socket's close event arrives, after verify settled. */
+async function closed(logger: RecordingLogger): Promise<void> {
+  while (!logger.Calls.some((call) => call.text === 'Connection closed')) await new Promise((resolve) => setTimeout(resolve, 10));
+}
+
 describe('smtp transport - an application logger passed to nodemailer receives its lines with the credentials redacted', function () {
   this.timeout(30000);
   const tripwire = new DnsTripwire();
@@ -221,13 +226,12 @@ describe('smtp transport - an application logger passed to nodemailer receives i
     server.Echo = false;
     const wrapped = new RecordingLogger();
     await run({ user: USER, password: PASSWORD, options: { logger: wrapped, debug: false } });
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    await closed(wrapped);
     const alone = new RecordingLogger();
     const transport = nodemailer.createTransport({ host: '127.0.0.1', port: server.Port, auth: { user: USER, pass: PASSWORD }, logger: alone, debug: false });
     await transport.verify().catch(() => undefined);
     transport.close();
-    // "Connection closed" is logged when the socket's close event arrives, after verify settled
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    await closed(alone);
 
     expect(wrapped.Calls.map((call) => [call.level, call.text])).to.deep.eq(alone.Calls.map((call) => [call.level, call.text]));
     expect(printed(wrapped)).to.not.include('[redacted]');
