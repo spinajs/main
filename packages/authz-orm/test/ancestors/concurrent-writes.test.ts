@@ -177,7 +177,12 @@ describe('concurrent writes of one subtree', function () {
         const first = settled(write());
         let second: Promise<unknown> = Promise.resolve('not started');
         try {
-          await Promise.race([pause.reached, first.then(() => Promise.reject(new Error('the write ended without writing ancestor rows')))]);
+          await Promise.race([
+            pause.reached,
+            first.then(() => {
+              throw new Error('the write ended without writing ancestor rows');
+            }),
+          ]);
           second = settled(other());
           const how = await untilWaitingOrDone(second, 'the second write');
           pause.resume();
