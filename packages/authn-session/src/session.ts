@@ -102,12 +102,10 @@ export class MemorySessionStore extends SessionProvider<ISession> {
 
     const renewed = new UserSession({ ...stored, Data: session.Data });
     this.applyRenewedExpiration(renewed);
-    if (expirationEquals(stored.Expiration, renewed.Expiration)) {
-      return false;
-    }
+    const changed = !expirationEquals(stored.Expiration, renewed.Expiration);
     stored.Expiration = renewed.Expiration;
     session.Expiration = renewed.Expiration;
-    return true;
+    return changed;
   }
 
   public async delete(sessionId: string): Promise<boolean> {

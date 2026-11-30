@@ -273,7 +273,7 @@ describe('Session provider tests', () => {
       expect(await store.touch(view)).to.equal(false);
 
       await expectEndsAt(store, 'k-abs-later', t0 + 60 * minute);
-      expect(view.Expiration!.toMillis(), 'a touch that answers false leaves the view as it came in').to.equal(t0 + 67 * minute);
+      expect(view.Expiration!.toMillis(), 'after a write that lands the view carries the stored instant').to.equal(t0 + 60 * minute);
     });
 
     it('absolute: a view with Creation and Expiration +2 h does not extend the session', async () => {
