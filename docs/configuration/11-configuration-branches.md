@@ -16,7 +16,7 @@ Any source returns them under the root key `$branches`, beside its normal keys:
 }
 ```
 
-- JSON and JS config files: any file the source reads, env suffix included (`tenants.production.json`). `$branches` of several files merge like any other key.
+- JSON and JS config files: a folder `branches/<kind>/<id>/` in an app config dir ([branch folders](03-config-files.md#branch-folders)), or a `$branches` key in any file the source reads, env suffix included. `$branches` of several files merge like any other key.
 - A custom source: return `{ $branches: { ... } }` from `Load()`.
 
 A branch name is `<kind>:<id>`, lower case: `^[a-z][a-z0-9_-]{0,31}:[a-z0-9_-]{1,64}$`. Any other name, and a `$branches` that is not an object, fails the load with `InvalidConfiguration` naming it. `get('$branches')` answers nothing: branches are never part of the shared tree.
