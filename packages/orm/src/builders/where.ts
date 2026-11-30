@@ -474,13 +474,13 @@ export class WhereBuilder<T> implements IWhereBuilder<T> {
 
   public whereBetween(column: string, val: any[]): this {
     assertRangePair('whereBetween', val);
-    this.pushStatement(this._container.resolve<BetweenStatement>(BetweenStatement, [column, val, false, this.TableAlias]));
+    this.pushStatement(this._container.resolve<BetweenStatement>(BetweenStatement, [column, val, false, this.TableAlias, { container: this._container, model: this._model }]));
     return this;
   }
 
   public whereNotBetween(column: string, val: any[]): this {
     assertRangePair('whereNotBetween', val);
-    this.pushStatement(this._container.resolve<BetweenStatement>(BetweenStatement, [column, val, true, this.TableAlias]));
+    this.pushStatement(this._container.resolve<BetweenStatement>(BetweenStatement, [column, val, true, this.TableAlias, { container: this._container, model: this._model }]));
     return this;
   }
 
