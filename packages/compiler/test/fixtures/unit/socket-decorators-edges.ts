@@ -31,3 +31,17 @@ export class PagesController extends BaseController {
   @Group([{ Type: 'OwnerPolicy', Options: [] }])
   public async list(): Promise<void> {}
 }
+
+const SHARED_GROUP = [{ Type: 'OwnerPolicy', Options: [2] }];
+let reassigned = [{ Type: 'OwnerPolicy', Options: [3] }];
+
+@SocketController('shared')
+export class SharedGroupSocket extends BaseSocketController {
+  @Command('one')
+  @Group(SHARED_GROUP)
+  public async one(@Payload() payload: string): Promise<void> { void payload; }
+
+  @Command('two')
+  @Group(reassigned)
+  public async two(@Payload() payload: string): Promise<void> { void payload; }
+}

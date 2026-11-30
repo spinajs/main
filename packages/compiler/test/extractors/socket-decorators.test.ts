@@ -46,3 +46,16 @@ describe('socket decorators the manifest records: the edges', () => {
     expect(pages.routes[0].policies).to.deep.equal([]);
   });
 });
+
+describe('socket decorators the manifest records: a group in a constant', () => {
+  const loaded = createProgramFromTsconfig('test/fixtures/unit/tsconfig.json');
+  const ctx = createContext(loaded, 'unit', 'test/fixtures/unit');
+  const file = loaded.sourceFiles.find((f) => f.fileName.endsWith('socket-decorators-edges.ts'))!;
+  const shared = extractSocketControllers(ctx, file).find((c) => c.className === 'SharedGroupSocket')!;
+
+  it('reads the group through a const, and notes one it cannot read', () => {
+    expect(shared.commands[0].policies).to.deep.equal([[{ type: 'OwnerPolicy', options: [2] }]]);
+    expect(shared.commands[1].policies).to.deep.equal([]);
+    expect(ctx.diagnostics.filter((d) => d.code === 'CMP001' && d.message.includes('@SocketPolicyGroup')).map((d) => d.message)).to.deep.equal(['the group of @SocketPolicyGroup cannot be read (reassigned): AUTHZ003 may report this handler']);
+  });
+});

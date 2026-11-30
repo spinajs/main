@@ -4,7 +4,7 @@ import type { ExtractorContext } from '../context.js';
 import { decoratorsOf, identifierName, literalValue, type DecoratorInfo } from '../decorators.js';
 import { decoratorOrigin, originOf } from './decorator-origin.js';
 import { fieldsOf } from './fields-read.js';
-import { isPlainJson } from './object-literals.js';
+import { initializerOf, isPlainJson, objectLiteralOf } from './object-literals.js';
 
 const refOf = (expr: ts.Expression | undefined, ctx: ExtractorContext): string => {
   const value = identifierName(expr) ?? literalValue(expr, ctx);
@@ -58,13 +58,24 @@ const HTTP_SOCKET = '@spinajs/http-socket';
 const propertyInitializer = (object: ts.ObjectLiteralExpression, name: string): ts.Expression | undefined =>
   object.properties.find((p): p is ts.PropertyAssignment => ts.isPropertyAssignment(p) && p.name.getText() === name)?.initializer;
 
+/** The array literal `expr` is written as, through wrappers and constants. */
+function arrayLiteralOf(expr: ts.Expression | undefined, ctx: ExtractorContext): ts.ArrayLiteralExpression | undefined {
+  if (!expr) return undefined;
+  if (ts.isArrayLiteralExpression(expr)) return expr;
+  if (ts.isParenthesizedExpression(expr) || ts.isAsExpression(expr) || ts.isSatisfiesExpression(expr)) return arrayLiteralOf(expr.expression, ctx);
+  return ts.isIdentifier(expr) ? arrayLiteralOf(initializerOf(ctx.checker.getSymbolAtLocation(expr), ctx), ctx) : undefined;
+}
+
 /** The members of `@SocketPolicyGroup([{ Type, Options }, ...])` of `@spinajs/http-socket`, each with its own options. */
 function socketPolicyGroup(d: DecoratorInfo, ctx: ExtractorContext): PolicyRef[] {
   const origin = decoratorOrigin(d, ctx);
-  const group = d.args[0];
-  if (origin?.name !== 'SocketPolicyGroup' || origin.package !== HTTP_SOCKET || !group || !ts.isArrayLiteralExpression(group)) return [];
-  return group.elements.flatMap((member): PolicyRef[] => {
-    if (!ts.isObjectLiteralExpression(member)) return [];
+  if (origin?.name !== 'SocketPolicyGroup' || origin.package !== HTTP_SOCKET || !d.args[0]) return [];
+  const group = arrayLiteralOf(d.args[0], ctx);
+  // Without the group the handler looks unguarded to AUTHZ003, though the server runs the group.
+  if (!group) ctx.info('CMP001', `the group of @SocketPolicyGroup cannot be read (${d.args[0].getText()}): AUTHZ003 may report this handler`, d.args[0]);
+  return (group?.elements ?? []).flatMap((element): PolicyRef[] => {
+    const member = objectLiteralOf(element, ctx);
+    if (!member) return [];
     const type = propertyInitializer(member, 'Type');
     if (!type) return [];
     const options = propertyInitializer(member, 'Options');
