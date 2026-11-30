@@ -121,7 +121,7 @@ Such a column is written and read as given. Only a `Date` or a luxon `DateTime` 
 | any other text (`'next friday'`) | as given | as given | the text |
 | a number | an `INTEGER`; nothing records whether it counts seconds or milliseconds | as given | the number |
 | `Infinity`, `-Infinity` | a `REAL` `Infinity` / `-Infinity` | as given | the number |
-| `NaN` | `NULL` | `where()` throws `InvalidArgument`; `whereIn()` binds `NULL`, which matches no row | `null` |
+| `NaN` | `NULL` | throws `InvalidArgument` (`value cannot be NaN`) | `null` |
 | a plain object | insert: the text `[object Object]`; update: fails with `SQLITE_RANGE` | fails with `SQLITE_RANGE` | the text |
 | `null` | `NULL` | `where(column, null)` is `IS NULL` | `null` |
 
