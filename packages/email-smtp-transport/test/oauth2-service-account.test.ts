@@ -42,6 +42,8 @@ const refused: Array<[form: string, options: object]> = [
   ['S3 S1 with a pool', { auth: { ...SERVICE_ACCOUNT, user: USER }, pool: true }],
   ['S4 S1 with the type in lower case', { auth: { ...SERVICE_ACCOUNT, type: 'oauth2', user: USER } }],
   ['S6 S1 with an empty privateKey', { auth: { ...SERVICE_ACCOUNT, user: USER, privateKey: '' } }],
+  // a pool builds the OAuth2 login even without user or service, so S8 pooled reaches the same crash
+  ['S10 serviceClient and privateKey without user or service, pooled', { auth: { ...SERVICE_ACCOUNT, privateKey: '$KEY' }, pool: true }],
 ];
 
 const controls: Record<string, object> = {
