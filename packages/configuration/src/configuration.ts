@@ -159,6 +159,14 @@ function takeBranchesOf(tree: Record<string, unknown>): Map<string, unknown> {
 
 const rootOf = (path: string): string => path.split('.')[0];
 
+/** `path` is at, under or above `module`. The root goes first: most modules share none with a branch value. */
+function touches(path: string, module: readonly string[]): boolean {
+  if (module.length !== 0 && rootOf(path) !== module[0]) return false;
+  const segments = path.split('.');
+  const n = Math.min(segments.length, module.length);
+  return _.isEqual(segments.slice(0, n), module.slice(0, n));
+}
+
 // The roots a branch tree sets, also when it cannot be flattened (a dotted root key names its first segment).
 const rootsOfTree = (tree: unknown): Set<string> =>
   new Set(_.isPlainObject(tree) ? Object.keys(tree as Record<string, unknown>).filter((key) => key !== FILE_TAG).map(rootOf) : []);
@@ -511,12 +519,42 @@ export class FrameworkConfiguration extends Configuration {
         checked.set(name, accepted);
       } catch (e) {
         if (!(e instanceof InvalidConfiguration)) throw e;
-        const error = new InvalidConfiguration(`Configuration branch ${name}: ${e.message}`, e.validationExceptions, e.violations);
-        InternalLogger.error({ branch: name, error }, 'Configuration branch ${branch} is refused: a read inside it of a root it sets throws until a reload accepts it', 'Configuration');
-        refused.set(name, { roots: rootsOfTree(tree), error });
+        refused.set(name, this.refusal(name, e, rootsOfTree(tree)));
       }
     }
     return checked;
+  }
+
+  private refusal(name: string, e: InvalidConfiguration, roots: Set<string>): RefusedBranch {
+    const error = new InvalidConfiguration(`Configuration branch ${name}: ${e.message}`, e.validationExceptions, e.violations);
+    InternalLogger.error({ branch: name, error }, 'Configuration branch ${branch} is refused: a read inside it of a root it sets throws until a reload accepts it', 'Configuration');
+    return { roots, error };
+  }
+
+  // The branch values of a module whose schema came after boot, or whose refusal a change lifted, were checked without
+  // that schema. While a load runs, the load checks them itself once it attaches its branches.
+  private checkBranchesAgain(module: readonly string[]): void {
+    if (this.ValidationSchemas === undefined || this.Loading) return;
+    for (const [name, values] of [...this.Branches]) {
+      if (this.RefusedBranches.has(name) || ![...values.keys()].some((path) => touches(path, module))) continue;
+      try {
+        const accepted = this.checkBranchValues(values);
+        this.reportDropped(name, values, accepted);
+        this.Branches.set(name, accepted);
+      } catch (e) {
+        if (!(e instanceof InvalidConfiguration)) throw e;
+        this.Branches.delete(name);
+        this.RefusedBranches.set(name, this.refusal(name, e, new Set([...values.keys()].map(rootOf))));
+      }
+    }
+    this.forgetChecked();
+    this.BranchRoots = this.branchRoots();
+  }
+
+  // Provider maps were checked against the schemas and the tree as they were; the stacked values hold those checks.
+  private forgetChecked(): void {
+    this.CheckedProvided = new WeakMap();
+    this.Stacked = new Map();
   }
 
   // The shared tree warns for a key its closed schema removed (a typo); a branch value must not vanish unseen either.
@@ -533,7 +571,6 @@ export class FrameworkConfiguration extends Configuration {
     for (const [name, values] of this.checkBranches(trees, this.RefusedBranches)) {
       this.Branches.set(name, stackValues([this.Branches.get(name) ?? new Map(), values]) ?? new Map());
     }
-    this.Stacked = new Map();
     this.BranchRoots = this.branchRoots();
   }
 
@@ -732,6 +769,7 @@ export class FrameworkConfiguration extends Configuration {
     }
     this.applySchemas(schemas);
     if (branches.size !== 0) this.addBranches(branches);
+    this.forgetChecked();
   }
 
   /**
@@ -1051,7 +1089,7 @@ export class FrameworkConfiguration extends Configuration {
     for (const s of schemas) {
       const r = this.checkModule(s);
       this.throwIfInvalid(r.errors, r.violations);
-      this.RefusedModules.delete(schemaNameOf(s));
+      if (this.RefusedModules.delete(schemaNameOf(s))) this.checkBranchesAgain(_.toPath(s.$configurationModule));
     }
   }
 
@@ -1063,9 +1101,13 @@ export class FrameworkConfiguration extends Configuration {
       this.throwIfInvalid(r.errors, r.violations);
     } catch (e) {
       this.RefusedModules.set(key, { module: _.toPath(s.$configurationModule), error: e as InvalidConfiguration });
+      // A branch value cannot be judged over a refused module, whose reads throw anyway; applySchemas() checks the
+      // branches once a change lifts the refusal.
+      this.forgetChecked();
       throw e;
     }
     this.RefusedModules.delete(key);
+    this.checkBranchesAgain(_.toPath(s.$configurationModule));
   }
 
   private throwIfInvalid(errors: ErrorObject[], violations: ConfigurationViolation[]) {
