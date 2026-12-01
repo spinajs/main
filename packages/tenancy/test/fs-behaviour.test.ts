@@ -1,17 +1,19 @@
 import 'mocha';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import nodeFs, { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DI, Injectable, PerInstanceCheck } from '@spinajs/di';
-import { FsMiddleware, fsService, fsWrapper, getFs, publishedFs } from '@spinajs/fs';
-import type { FsActionContext, fs } from '@spinajs/fs';
+import { InvalidOperation } from '@spinajs/exceptions';
+import { FsMiddleware, fsNative, fsService, fsWrapper, getFs, publishedFs } from '@spinajs/fs';
+import type { FsActionContext, IFsLocalOptions, fs } from '@spinajs/fs';
 import { Log } from '@spinajs/log-common';
 import type { ILogEntry } from '@spinajs/log-common';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
-import { runInTenant } from '../src/index.js';
+import { runAcrossTenants, runInTenant } from '../src/index.js';
 import '../src/fs.js';
 
 chai.use(chaiAsPromised);
@@ -27,6 +29,29 @@ const other = join(root, 'other');
 @Injectable('fs')
 @PerInstanceCheck()
 class fsBehaviourPass extends fsWrapper {}
+
+// A local provider that answers ReadOnly; RefuseReadOnlyWrites below refuses the writes, as a read-only guard would.
+@Injectable('fs')
+@PerInstanceCheck()
+class fsBehaviourReadOnly extends fsNative<IFsLocalOptions> {
+  public override get ReadOnly(): boolean {
+    return true;
+  }
+}
+
+class RefuseReadOnlyWrites extends FsMiddleware {
+  public override order = -900;
+
+  public override isEnabled(provider: fs): boolean {
+    return provider.ReadOnly;
+  }
+
+  public before(ctx: FsActionContext): Promise<void> {
+    const refused = ctx.targets.find((target) => target.fs.ReadOnly && target.access.some((access) => access === 'write' || access === 'delete'));
+    if (refused !== undefined) throw new InvalidOperation(`fs ${refused.fs.Name} is read-only: ${ctx.action} refused`);
+    return Promise.resolve();
+  }
+}
 
 class SilentLog extends Log {
   public trace(): void {}
@@ -178,5 +203,114 @@ describe('files per tenant: no tenant provider configured', function () {
     } finally {
       await app.dispose();
     }
+  });
+});
+
+/** The number of statSync and realpathSync.native calls `run` makes. */
+function localCallsOf(run: () => void): number {
+  const { statSync, realpathSync } = nodeFs;
+  const native = realpathSync.native;
+  let calls = 0;
+  const counting = <F extends (...args: never[]) => unknown>(target: F): F =>
+    new Proxy(target, {
+      apply(fn, self, args): unknown {
+        calls += 1;
+        const result: unknown = Reflect.apply(fn, self, args);
+        return result;
+      },
+    });
+  Object.assign(nodeFs, { statSync: counting(statSync) });
+  Object.assign(realpathSync, { native: counting(native) });
+  syncBuiltinESMExports();
+  try {
+    run();
+  } finally {
+    Object.assign(nodeFs, { statSync });
+    Object.assign(realpathSync, { native });
+    syncBuiltinESMExports();
+  }
+  return calls;
+}
+
+describe('files per tenant: ReadOnly answers for the provider the current tenant is on', function () {
+  this.timeout(60000);
+  let app: TestApp;
+  const oldcorp = join(root, 'oldcorp');
+  const records = join(root, 'records');
+  const recordsBig = join(root, 'records-big');
+
+  before(async () => {
+    for (const dir of [oldcorp, records, recordsBig]) mkdirSync(dir, { recursive: true });
+    DI.register(RefuseReadOnlyWrites).as(FsMiddleware);
+    app = await boot([
+      { service: 'fsBehaviourReadOnly', name: 'oldcorp-disk', basePath: oldcorp },
+      { service: 'fsTenant', name: 'uploads', provider: 'uploads-shared', dedicated: { oldcorp: 'oldcorp-disk', ghost: 'not-configured' } },
+      { service: 'fsBehaviourPass', name: 'uploads-view', provider: 'uploads' },
+      { service: 'fsBehaviourReadOnly', name: 'records-shared', basePath: records },
+      { service: 'fsNative', name: 'records-big', basePath: recordsBig },
+      { service: 'fsTenant', name: 'records', provider: 'records-shared', dedicated: { bigcorp: 'records-big' } },
+    ]);
+    DI.uncache(Array.ofType(FsMiddleware));
+    await getFs('other').write('a.txt', 'A');
+    await getFs('other').zip('a.txt', getFs('other'), 'x.zip');
+    copyFileSync(join(other, 'x.zip'), join(oldcorp, 'x.zip'));
+  });
+
+  after(async () => {
+    await app?.dispose();
+    DI.unregister(RefuseReadOnlyWrites);
+    DI.uncache(Array.ofType(FsMiddleware));
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it("inside a tenant whose dedicated provider is read-only, the tenant provider and a wrapper on it are read-only, and a write or an unzip into it is refused", async () => {
+    expect(publishedFs('oldcorp-disk')).to.be.instanceOf(fsBehaviourReadOnly);
+    await runInTenant('oldcorp', async () => {
+      expect(getFs('uploads').ReadOnly).to.equal(true);
+      expect(getFs('uploads-view').ReadOnly).to.equal(true);
+      for (const write of [() => getFs('uploads').write('w.txt', 'w'), () => getFs('other').unzip('x.zip', 'out', getFs('uploads')), () => getFs('uploads').unzip('x.zip', 'out2')]) {
+        await expect(write()).to.be.rejectedWith(InvalidOperation, /read-only/);
+      }
+    });
+    expect(readdirSync(oldcorp)).to.deep.equal(['x.zip']);
+  });
+
+  it('inside a tenant on a writable shared backend it is not read-only and writes work', async () => {
+    await runInTenant('alpha', async () => {
+      expect(getFs('uploads').ReadOnly).to.equal(false);
+      expect(getFs('uploads-view').ReadOnly).to.equal(false);
+      await getFs('uploads').write('w.txt', 'w');
+    });
+    expect(readFileSync(tenantFile('alpha', 'w.txt'), 'utf-8')).to.equal('w');
+  });
+
+  it('with a read-only shared backend and a writable dedicated provider, the dedicated tenant writes and the others are refused', async () => {
+    await runInTenant('bigcorp', async () => {
+      expect(getFs('records').ReadOnly).to.equal(false);
+      await getFs('records').write('r.txt', 'r');
+    });
+    await runInTenant('alpha', async () => {
+      expect(getFs('records').ReadOnly).to.equal(true);
+      await expect(getFs('records').write('r.txt', 'r')).to.be.rejectedWith(InvalidOperation, /read-only/);
+    });
+    expect(readFileSync(join(recordsBig, 'r.txt'), 'utf-8')).to.equal('r');
+    expect(existsSync(join(records, 'tenants'))).to.equal(false);
+  });
+
+  it("answers the backend's outside a tenant scope and across all tenants, true for a dedicated provider that is not configured, and never touches the disk", async () => {
+    const answers: Record<string, boolean[]> = {};
+    const read = (scope: string) => () => {
+      answers[scope] = [getFs('uploads').ReadOnly, getFs('uploads-view').ReadOnly, getFs('records').ReadOnly];
+    };
+    const calls = [
+      localCallsOf(read('none')),
+      await runAcrossTenants('a read-only check', async () => localCallsOf(read('all'))),
+      await runInTenant('ghost', async () => localCallsOf(read('ghost'))),
+      await runInTenant('oldcorp', async () => localCallsOf(read('oldcorp'))),
+      await runInTenant('alpha', async () => localCallsOf(read('alpha'))),
+    ];
+
+    expect(calls).to.deep.equal([0, 0, 0, 0, 0]);
+    expect(answers).to.deep.equal({ none: [false, false, true], all: [false, false, true], ghost: [true, true, true], oldcorp: [true, true, true], alpha: [false, false, true] });
   });
 });

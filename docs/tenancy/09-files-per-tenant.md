@@ -85,6 +85,8 @@ export async function saveLogo(tenant: string, data: Buffer): Promise<void> {
 
 A dedicated provider that is not in `fs.providers` does not fail the boot: every action of its tenant on the tenant provider throws `InvalidOption` (`… names the provider "…", which is not configured`).
 
+The tenant provider's `ReadOnly` answers for the provider the current tenant's files are on: inside a tenant scope, the dedicated provider's when the tenant has one (`true` when that name is not configured), else the backend's; outside a tenant scope, the backend's. So a guard that refuses writes on a read-only provider refuses them for a tenant whose dedicated provider is read-only, and lets a tenant with a writable dedicated provider write under a read-only backend.
+
 ## Refused configurations
 
 Every tenant provider checks the whole `fs.providers` configuration when it is created, so a configuration on this list fails the boot with `InvalidOption`. The message names the provider and the reason.
