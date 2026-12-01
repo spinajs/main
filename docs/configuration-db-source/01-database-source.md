@@ -1,6 +1,6 @@
 # Database configuration source
 
-`ConfiguratioDbSource` reads the `configuration` table and merges every row with `Exposed` set into the configuration, at the path stored in `Slug`. It loads last, so a database value overrides the same key from config files.
+`ConfiguratioDbSource` reads the `configuration` table and merges every row with `Exposed` set into the configuration, at the path stored in `Slug`: a shared row into the shared tree, a row of a branch into that branch ([Rows of a branch](#rows-of-a-branch)). It loads last, so a database value overrides the same key from config files.
 
 ## How it works
 
@@ -11,9 +11,9 @@
 5. When `Orm` is already resolved (`DI.has(Orm)`), `Connect()` takes `Orm.Connections.get(name)` and pings it. A failed ping only logs a warning.
 6. Otherwise `Connect()` checks the driver is registered (`DI.check(Driver)`), resolves it with the connection options and calls `connect()`. On failure it calls `disconnect()` and throws. `Load()` closes this connection again once it has read the rows.
 7. `CheckTable()` calls `schema().tableExists(table)`. A missing table logs a warning: run the migration first.
-8. `Load()` selects every row of the table and keeps the rows whose `Exposed` value is truthy. The filter runs in memory, so it works for any boolean storage.
+8. `Load()` selects every row of the table and keeps the rows whose `Exposed` value is truthy. The filter runs in memory, so it works for any boolean storage. It also drops, with a warning, a row whose `Scope` is not valid or whose `Slug` starts with `$branches`.
 9. `DbConfigValueConverter.fromDB()` converts each `Value` according to the row's `Type` column. See [Entry types](04-entry-types-and-converter.md).
-10. `Load()` returns an object built with `_.set(result, row.Slug, row.Value)`. `FrameworkConfiguration` merges it into the config.
+10. `Load()` returns an object built with `_.set(result, row.Slug, row.Value)` for a shared row, and `_.set(result, ['$branches', row.Scope, ...path of row.Slug], row.Value)` for a row of a branch. `FrameworkConfiguration` merges it into the config.
 
 `Load()` never throws. Every failure in steps 3 to 8 is logged on the `configuration-db-source` channel and the source returns `{}`.
 
@@ -75,7 +75,7 @@ Created by the migration `configuration_db_source_2022_02_08_01_13_00` on the `d
 | Column | Type | Meaning |
 | --- | --- | --- |
 | `Id` | `int`, primary key, auto increment | Row id. |
-| `Slug` | `string(64)`, not null, unique | Config path, the same string passed to `@Config()` and `Configuration.get()`. |
+| `Slug` | `string(64)`, not null, unique per `Scope` | Config path, the same string passed to `@Config()` and `Configuration.get()`. |
 | `Value` | `text` | Current value in canonical text form, converted by `Type`. |
 | `Default` | `text` | The `defaultValue` declared in code, in canonical text form. |
 | `Required` | `boolean`, default `0` | Copied from `@Config({ required })`. Informational. |
@@ -87,6 +87,7 @@ Created by the migration `configuration_db_source_2022_02_08_01_13_00` on the `d
 | `Environment` | `string(32)` | Not read by any shipped code. Free for your own source, see [Custom configuration source](07-custom-configuration-source.md). |
 | `Meta` | `text` (JSON) | `exposeOptions.meta`: `min`, `max`, `minDate`, `maxDate`, `oneOf`, `manyOf`, `file`. |
 | `Type` | `enum`, not null | One of the 15 entry types, see [Entry types](04-entry-types-and-converter.md). |
+| `Scope` | `string(100)`, not null, default `shared` | `shared`, or the configuration branch of the row. Added by `configuration_db_source_2026_11_26_00_00_00`, which also replaces the unique index on `Slug` by `configuration_unique_slug_scope` on `(Slug, Scope)`. See [Rows of a branch](#rows-of-a-branch). |
 
 The migration's `down()` drops the `configuration` table.
 
@@ -94,12 +95,20 @@ The migration's `down()` drops the `configuration` table.
 
 `DbConfig<T = unknown>` maps the table with `@Connection('default')` and `@Model('configuration')`. `Value` and `Default` carry `@DbConfigValue('Type')`, `Meta` carries `@Json()`. Use it to read or write rows from code; [`@spinajs/configuration-http`](../configuration-http/README.md) uses it for its endpoints.
 
+## Rows of a branch
+
+The `Scope` column (migration `configuration_db_source_2026_11_26_00_00_00`) is `shared` for the shared configuration, or a [configuration branch](../configuration/11-configuration-branches.md) name such as `region:eu`. A slug is unique per scope. The source gives the rows of a branch under `$branches`, so they are checked and served like branch values of any source. A row whose `Scope` is neither `shared` nor a lower-case branch name, or whose `Slug` starts with the reserved key `$branches`, is ignored with a warning; the watch poll warns once per scope and slug.
+
+The exposed-option sync reads shared rows only. The watch poll applies a watched row of a branch with `setBranch`; other branch rows change with a reload.
+
+Upgrading: run the migration with the deploy; with `db.MigrationCheck` `fail` the application does not start before it ran. Write branch rows only once every replica runs this release. Before a rollback, run `down`: it deletes the branch rows.
+
 ## Services and extension points
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | Database source | `ConfigurationSource` (list, resolved with `Array.ofType`), `@Singleton`; registered at import by `@Injectable(ConfigurationSource)` | `ConfiguratioDbSource` | none shipped; file sources and `StaticConfigurationSource` from `@spinajs/configuration` sit in the same list | Subclass and override `Load()`, `Connect()`, `CheckTable()` or `Order`; `DI.unregister(ConfiguratioDbSource)` to drop the default. See [Custom configuration source](07-custom-configuration-source.md). |
-| Table migration | `@Migration('default')`, picked up by the ORM migration runner | `configuration_db_source_2022_02_08_01_13_00` | none | Write your own `OrmMigration` for another connection or table name, see the example below. |
+| Table migration | `@Migration('default')`, picked up by the ORM migration runner | `configuration_db_source_2022_02_08_01_13_00` (the table), `configuration_db_source_2026_11_26_00_00_00` (the `Scope` column) | none | Write your own `OrmMigration` for another connection or table name, see the example below. |
 | Row model | `@Model('configuration')` on `@Connection('default')` | `DbConfig` | none | Not replaceable: the bootstrapper and `@spinajs/configuration-http` import it directly. |
 | Value conversion | `DbConfigValueConverter`, `@Singleton`, registered under itself at import, resolved by class | `DbConfigValueConverter` | none | `DI.register(MyConverter).as(DbConfigValueConverter)`. See [Custom value converter](08-custom-value-converter.md). |
 
@@ -190,7 +199,7 @@ export class CreateAppSettingsTable extends OrmMigration {
 }
 ```
 
-The source reads `Slug`, `Value`, `Type` and `Exposed`. The other columns mirror the bundled migration, so rows look the same in both tables.
+The source reads `Slug`, `Value`, `Type`, `Exposed` and, when the table has it, `Scope` (a row without one is shared). The other columns mirror the bundled migration, so rows look the same in both tables.
 
 ### Seed a setting from a script
 
