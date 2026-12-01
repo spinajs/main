@@ -6,6 +6,7 @@ import {
   defineSchedule,
   FakeClock,
   RunModel,
+  runSnapshot,
   Scheduler,
   SchedulerLifecycleListener,
   SchedulerService,
@@ -118,17 +119,24 @@ describe('SchedulerLifecycleListener', () => {
 
   it('carries who triggered a manual run', async () => {
     const service = await DI.resolve(SchedulerService);
-    const { runId } = await service.runNow('minutely', { triggeredBy: by });
+    await service.runNow('minutely', { triggeredBy: by });
     await tick();
-    const row = await getRun(runId);
     expect(types(first)).to.deep.eq(['run.started', 'run.finished']);
     for (const event of first) {
       const run = runOf(event);
       expect(run.trigger).to.eq('manual');
       expect(run.triggeredBy).to.deep.eq(by);
-      expect(run.triggeredBy).to.not.equal(row.TriggeredBy);
       expect(Object.isFrozen(run.triggeredBy)).to.eq(true);
     }
+  });
+
+  it("snapshots a frozen copy of who triggered the run and leaves the model's own object alone", async () => {
+    const run = await getRun((await queuedRun('minutely', clock.now(), { TriggeredBy: { ...by } })).Id);
+    const snapshot = runSnapshot(run);
+    expect(snapshot.triggeredBy).to.deep.eq(by);
+    expect(snapshot.triggeredBy).to.not.equal(run.TriggeredBy);
+    expect(Object.isFrozen(snapshot.triggeredBy)).to.eq(true);
+    expect(Object.isFrozen(run.TriggeredBy)).to.eq(false);
   });
 
   it('tells a retry and the attempt that ends the run dead', async () => {
