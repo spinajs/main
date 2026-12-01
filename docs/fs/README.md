@@ -26,12 +26,13 @@ npm install @spinajs/fs
 | [File metadata](10-file-metadata.md) | `FileInfoService`: image, video and document metadata through `exiftool`, file type checks |
 | [CLI commands](11-cli-commands.md) | `spinajs fs-*` commands to inspect and change any configured file system |
 | [Streams](12-streams.md) | `DigestStream` and `ByteLimitStream`: hash or cap the bytes on their way to a provider |
+| [Wrapping providers](13-wrapping-providers.md) | `fsWrapper`: a provider that keeps its files on another provider; the `ReadOnly` and `ScopedPaths` capabilities |
 
 ## Extension points at a glance
 
 | Extension point | DI token and lifetime | Default | Page |
 | --- | --- | --- | --- |
-| File provider | `fs` (string `'fs'`), `PerInstanceCheck` per `name` | `fsNative`, `fsTemp` | [Custom providers](06-custom-providers.md), [Local provider](03-local-provider.md#extending-fsnative) |
+| File provider | `fs` (string `'fs'`), `PerInstanceCheck` per `name` | `fsNative`, `fsTemp` | [Custom providers](06-custom-providers.md), [Local provider](03-local-provider.md#extending-fsnative), [Wrapping providers](13-wrapping-providers.md) |
 | File middleware | `FsMiddleware`, resolved as `Array.ofType(FsMiddleware)` per action | none | [Middlewares](07-middlewares.md) |
 | Temp cleanup strategy | `TempCleanupStrategy`, `NewInstance`, picked by class name | `MaxAgeTempCleanupStrategy` | [Temp cleanup strategies](05-temp-cleanup-strategies.md) |
 | File hasher | `FileHasher`, `PerInstanceCheck` per algorithm | `DefaultFileHasher` | [File hashing](09-file-hashing.md) |
