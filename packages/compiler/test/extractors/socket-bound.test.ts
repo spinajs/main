@@ -24,6 +24,18 @@ describe('socket controllers bound to a contract', () => {
     expect(contracts.map((c) => c.id)).to.deep.equal(['unit:GREET_CONTRACT', 'greet.v1']);
   });
 
+  it('does not take a call of an application function named defineContract for a contract', () => {
+    const unit = createProgramFromTsconfig('test/fixtures/unit/tsconfig.json');
+    const lookalike = unit.sourceFiles.find((f) => f.fileName.endsWith('contract-lookalike.ts'))!;
+    expect(extractSocketContracts(createContext(unit, 'unit', 'test/fixtures/unit'), lookalike)).to.deep.equal([]);
+  });
+
+  it("takes the real defineContract through @spinajs/http-socket under an alias, as a namespace member, or through an application's re-export", () => {
+    const unit = createProgramFromTsconfig('test/fixtures/unit/tsconfig.json');
+    const paths = unit.sourceFiles.find((f) => f.fileName.endsWith('contract-paths.ts'))!;
+    expect(extractSocketContracts(createContext(unit, 'unit', 'test/fixtures/unit'), paths).map((c) => c.id)).to.deep.equal(['unit:VIA_SOCKET', 'unit:VIA_NAMESPACE', 'unit:VIA_APP']);
+  });
+
   it('the doctor rule is a default rule and reports a missing handler, a result mismatch', () => {
     expect(DEFAULT_RULES).to.include(socketContract);
     const manifest: Manifest = { ...fixture(), socketControllers: controllers, socketContracts: contracts, schemas: Object.fromEntries(ctx.schemaRegistry) };

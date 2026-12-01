@@ -20,6 +20,7 @@
     { "path": "../orm/tsconfig.json" },
     { "path": "../orm-sqlite/tsconfig.json" },
     { "path": "../cli/tsconfig.json" },
-    { "path": "../log/tsconfig.json" }
+    { "path": "../log/tsconfig.json" },
+    { "path": "../util/tsconfig.json" }
   ]
 }
