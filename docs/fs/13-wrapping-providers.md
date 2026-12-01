@@ -98,6 +98,39 @@ public override get ReadOnly(): boolean {
 }
 ```
 
+## `fsReadOnly`
+
+A wrapper that reads from its backend and refuses every write. Use it to hand code a provider it may read but never change: an archive, a shared template folder, imported data.
+
+```ts
+// config
+{ service: 'fsNative', name: 'archive-disk', basePath: './data/archive' },
+{ service: 'fsReadOnly', name: 'archive', provider: 'archive-disk' }
+```
+
+`ReadOnly` is `true`. Reads, `exists`, `stat`, `list`, `hash`, `metadata`, `download` and `signedUrl` go to the backend. A refused action throws `InvalidOperation` with the message `fs <name> is read-only: <action> refused`, and the backend is left as it was:
+
+| Action | Refused |
+| --- | --- |
+| `write`, `append`, `writeStream`, `upload`, `mkdir`, `rm`, `rename` | always |
+| `move` | always: the source is deleted, also when the destination is another provider |
+| `copy` | when the destination is the read-only provider itself (no `dstFs`, or the provider passed as `dstFs`) |
+| `zip`, `unzip` | when the destination is the read-only provider itself; the default destination is the provider |
+| `copy`, `move`, `zip`, `unzip` of **another** provider into it | always |
+
+What still works:
+
+- Copy and zip **out**: `getFs('archive').copy('a.pdf', 'a.pdf', getFs('documents'))`, `getFs('archive').zip('2024', getFs('documents'), '2024.zip')`.
+- The backend by its own name: `getFs('archive-disk')` stays writable. Name only the read-only provider in the code that must not write.
+
+### `ReadOnlyFsGuard`
+
+The package registers `ReadOnlyFsGuard`, a [middleware](07-middlewares.md) of order `-900`. It is enabled when an action touches a provider whose `ReadOnly` is `true`, and refuses, before any IO and before every middleware of a higher order, an action with a target on such a provider whose access holds `write` or `delete`. It throws the same `InvalidOperation`, named after the action.
+
+The guard is needed besides the hooks: another provider's `zip` and `unzip` write to the destination through its `resolvePath()`, past every hook of the destination. The hooks still refuse a write when no middleware runs, such as a call made inside another action.
+
+The guard reads `ReadOnly`, not the class: any provider that answers `true` is guarded, and a wrapper on top of a read-only provider answers its backend's, so it is read-only too.
+
 ## Important behaviour
 
 - Middlewares see the wrapper: `ctx.fs` is the wrapper, its name and the application's path. The backend's action runs inside the wrapper's action and is neither checked nor recorded again.

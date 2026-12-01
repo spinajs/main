@@ -45,8 +45,8 @@ sequenceDiagram
 | `fs.defaultProvider` | `string` | required | a provider `name` | Provider used by the helper functions when you pass none. `fsService` fails to boot without it; it does **not** check that the name exists. |
 | `fs.providers` | `IProviderConfiguration[]` | required | | Providers created at boot. |
 | `fs.providers[].name` | `string` | required | unique name | Lookup key for `getFs()`, `@FileSystem()` and `fs://name/...`. |
-| `fs.providers[].service` | `string` | required | class name of a provider registered under `fs`: `fsNative`, `fsTemp`, `fsS3`, `fsFTP`, `fsOneDrive`, or your own | Class created for this entry. |
-| `fs.providers[].provider` | `string` | | another provider `name` | Dependency: that provider is created first. `fsTemp` reads it as its backend. |
+| `fs.providers[].service` | `string` | required | class name of a provider registered under `fs`: `fsNative`, `fsTemp`, `fsReadOnly`, `fsS3`, `fsFTP`, `fsOneDrive`, or your own | Class created for this entry. `fsReadOnly` reads from its backend and refuses every write (see [Wrapping providers](13-wrapping-providers.md#fsreadonly)). |
+| `fs.providers[].provider` | `string` | | another provider `name` | Dependency: that provider is created first. `fsTemp` and `fsReadOnly` read it as their backend. |
 | `fs.providers[].*` | | | | Every other key goes to the provider's constructor. See [Local provider](03-local-provider.md#configuration) and [Temp file system](04-temp-file-system.md#configuration). |
 | `fs.hasher.defaultAlgorithm` | `string` | `sha256` | any `crypto.getHashes()` name | See [File hashing](09-file-hashing.md#configuration). |
 | `fs.fileInfo.*` | | | | See [File metadata](10-file-metadata.md#configuration). |
