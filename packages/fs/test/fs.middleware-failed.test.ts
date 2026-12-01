@@ -16,6 +16,13 @@ import type { FsActionContext, FsFailurePhase } from '../src/index.js';
 
 const root = join(tmpdir(), `spinajs-fs-failed-${process.pid}`);
 const calls: string[] = [];
+const warnings: { logger: string; args: unknown[] }[] = [];
+
+class RecordingLog extends SilentLog {
+  public override warn(...args: unknown[]): void {
+    warnings.push({ logger: this.Name, args });
+  }
+}
 
 async function rejection(run: () => Promise<unknown>): Promise<unknown> {
   try {
@@ -81,6 +88,7 @@ class BrokenFailed extends FsMiddleware {
   }
 
   public override failed(): Promise<void> {
+    calls.push('brokenFailed.failed');
     return Promise.reject(new Error('failed broke'));
   }
 }
@@ -95,7 +103,7 @@ describe('fs middleware failed hook', function () {
     app = await createTestApp({
       config: { fs: { defaultProvider: 'plain', providers } },
       register: (container: IContainer) => {
-        container.register(SilentLog).as(Log);
+        container.register(RecordingLog).as(Log);
         for (const m of middlewares) container.register(m).as(FsMiddleware);
       },
       resolve: [fsService],
@@ -104,6 +112,7 @@ describe('fs middleware failed hook', function () {
 
   beforeEach(() => {
     calls.length = 0;
+    warnings.length = 0;
     Watcher.error = undefined;
   });
 
@@ -146,8 +155,31 @@ describe('fs middleware failed hook', function () {
   it('what a failed hook throws is dropped and the later hooks still run', async () => {
     await boot(BrokenFailed, Watcher);
     const err = await rejection(() => getFs('plain').read('missing.txt'));
-    expect((err as Error).message).to.not.equal('failed broke');
-    expect(calls).to.include('watcher.failed:action:read:missing.txt');
+    expect(calls).to.deep.equal(['watcher.before', 'brokenFailed.failed', 'watcher.failed:action:read:missing.txt']);
+    expect(err).to.equal(Watcher.error);
+  });
+
+  it('a writeStream whose after hook fails on close calls no failed hook', async () => {
+    await boot(Watcher, BrokenAfter);
+    const stream = await getFs('plain').writeStream('s.txt');
+    const errors: unknown[] = [];
+    stream.on('error', (e: unknown) => errors.push(e));
+    await new Promise<void>((resolve) => {
+      stream.on('close', () => resolve());
+      stream.end('x');
+    });
+    expect(errors.map((e) => (e as Error).message)).to.deep.equal(['after broke']);
+    expect(calls).to.deep.equal(['watcher.before', 'watcher.after']);
+  });
+
+  it('the error a failed hook throws is logged at warn through the fs logger; the caller gets the action error', async () => {
+    await boot(BrokenFailed, Watcher);
+    const err = await rejection(() => getFs('plain').read('missing.txt'));
+    expect(err).to.equal(Watcher.error);
+    const dropped = warnings.filter((w) => w.args.some((a) => a instanceof Error && a.message === 'failed broke'));
+    expect(dropped).to.have.length(1);
+    expect(dropped[0].logger).to.equal('fs');
+    expect(String(dropped[0].args[1])).to.match(/BrokenFailed\.failed threw on read \(phase action\)/);
   });
 
   it('a middleware that is not enabled for the provider gets no failed', async () => {

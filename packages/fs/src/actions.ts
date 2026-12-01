@@ -4,6 +4,7 @@ import type { EventEmitter } from 'node:events';
 import { Configuration } from '@spinajs/configuration';
 import { DI, isConstructor } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
+import { Log } from '@spinajs/log-common';
 
 import type { fs } from './interfaces.js';
 import { normalizeFsPath } from './paths.js';
@@ -50,7 +51,8 @@ export type FsFailurePhase = 'before' | 'action' | 'after';
 /**
  * Runs around every public file action of every fs provider. Lower `order` runs first; ties keep registration order.
  * `before` hooks run before any IO and abort the action by throwing; `after` hooks run in the same order once the IO
- * succeeded and may replace the result (not for stream actions, whose hooks run when the stream emits 'close').
+ * succeeded and may replace the result (not for stream actions, whose hooks run when the stream emits 'close');
+ * `failed` hooks run in the same order when a `before` hook, the IO or an `after` hook threw.
  */
 export abstract class FsMiddleware {
   public order = 0;
@@ -60,8 +62,8 @@ export abstract class FsMiddleware {
   after?(ctx: FsActionContext, result: unknown): Promise<unknown>;
   /**
    * Runs when the action is refused or fails; `phase` tells where ('after': the IO was done). Called for every enabled
-   * middleware in order, also one whose `before` did not run. It cannot change the error, and what it throws is dropped.
-   * Not called for a stream that fails after the action returned it.
+   * middleware in order, also one whose `before` did not run. It cannot change the error; what it throws is dropped for the
+   * caller and logged at `warn` through the `fs` logger. Not called for a stream that fails after the action returned it.
    */
   failed?(ctx: FsActionContext, error: unknown, phase: FsFailurePhase): Promise<void>;
 }
@@ -171,9 +173,22 @@ async function failedAll(chain: readonly FsMiddleware[], ctx: FsActionContext, e
     if (typeof m.failed !== 'function') continue;
     try {
       await m.failed(ctx, error, phase);
-    } catch {
+    } catch (hookError) {
       // The caller gets the action's own error.
+      logDroppedFailure(m, ctx, phase, hookError);
     }
+  }
+}
+
+function logDroppedFailure(m: FsMiddleware, ctx: FsActionContext, phase: FsFailurePhase, hookError: unknown): void {
+  try {
+    if (!DI.check(Log)) return;
+    const log = DI.resolve(Log, ['fs']);
+    const message = `FsMiddleware ${m.constructor.name}.failed threw on ${ctx.action} (phase ${phase}); the error is dropped`;
+    if (hookError instanceof Error) log.warn(hookError, message);
+    else log.warn({ error: hookError }, message);
+  } catch {
+    // A failing logger must not replace the action's error either.
   }
 }
 

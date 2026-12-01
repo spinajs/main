@@ -10,8 +10,8 @@ An `FsMiddleware` runs before and after every public file method of every provid
 4. Each remaining middleware runs `before(ctx)` in that order. A throw aborts the action; no provider IO has run.
 5. The provider's protected `doX` hook runs with the normalised paths and the (possibly replaced) `ctx.args`, inside the action frame.
 6. Each middleware that has `after` runs `after(ctx, result)` in the same order. Its return value replaces the result, except for the stream of `writeStream`.
-7. The method returns the final result, or rejects with the first error.
-8. When a `before` hook, the IO or an `after` hook throws, each middleware of the chain that has `failed` runs `failed(ctx, error, phase)` in the same order, then the method rejects with that error. See [When an action fails](#when-an-action-fails).
+7. When a `before` hook, the IO or an `after` hook throws, each middleware of the chain that has `failed` runs `failed(ctx, error, phase)` in the same order. See [When an action fails](#when-an-action-fails).
+8. The method returns the final result or, after the `failed` hooks ran, rejects with the error.
 
 ```mermaid
 sequenceDiagram
@@ -38,7 +38,7 @@ sequenceDiagram
 | `'action'` | the provider's IO (`doX` hook) | No result: the IO failed, possibly half-way. |
 | `'after'` | an `after` hook | **Yes**: the IO was done (the file is written, removed, copied), and the caller still gets the error. |
 
-- `failed` cannot change the error or turn it into a result: the caller always gets the error that was thrown. What `failed` itself throws is dropped, and the remaining `failed` hooks still run.
+- `failed` cannot change the error or turn it into a result: the caller always gets the error that was thrown. What `failed` itself throws is dropped for the caller and logged once at `warn` through the `fs` logger (middleware class, action, phase, error); the remaining `failed` hooks still run.
 - `failed` is not called for an error raised before the chain exists: a path refused by [normalisation](#path-normalisation) (`InvalidArgument`) rejects before any middleware is resolved.
 - `failed` is not called for a stream that fails after the action returned it: a `readStream` that errors while it is read, or a `writeStream` whose `after` hooks fail on `'close'` (that failure goes to the stream's `'error'` listeners).
 
@@ -68,7 +68,7 @@ Register by class. `Array.ofType` cannot run a middleware registered through a D
 | `isEnabled?(fs)` | Asked for every distinct filesystem of the action: the provider called and the filesystem of each target. The middleware runs when any answer is `true`. Absent means `true`. |
 | `before(ctx)` | Required. Throw to refuse the action. |
 | `after?(ctx, result)` | Optional. Runs once the IO succeeded. Return the result to pass on: your return value replaces it. For `writeStream` the hooks run later and their results are ignored. |
-| `failed?(ctx, error, phase)` | Optional. Runs when the action is refused (`phase` `'before'`), its IO throws (`'action'`) or an `after` hook throws once the IO was done (`'after'`). Called for every middleware of the chain, also one whose `before` did not run. Cannot change the error; what it throws is dropped. `FsFailurePhase` is the type of `phase`. |
+| `failed?(ctx, error, phase)` | Optional. Runs when the action is refused (`phase` `'before'`), its IO throws (`'action'`) or an `after` hook throws once the IO was done (`'after'`). Called for every middleware of the chain, also one whose `before` did not run. Cannot change the error; what it throws is dropped for the caller and logged at `warn` through the `fs` logger. `FsFailurePhase` is the type of `phase`. |
 
 ### `FsActionContext`
 
@@ -163,7 +163,7 @@ export async function tryToOverwriteContract(): Promise<boolean> {
 - `writeStream` runs `after` when the stream emits `'close'` (`fsS3` emits it once the upload is done), and holds that `'close'` until the hooks settle, for at most `fs.middlewareTimeoutMs`. A failing hook, or the timeout, goes to the stream's `'error'` listeners. An errored or unfinished stream runs no `after`.
 - A middleware throwing in `before` stops the chain: later `before` hooks do not run, but every middleware's `failed` does.
 - `signedUrl` on a provider without `doSignedUrl` throws `MethodNotImplemented` after the `before` hooks passed.
-- Only top-level calls run middlewares. `before` and `after` hooks run outside the action frame, so a provider call made from `after` is a new action with its own middleware chain.
+- Only top-level calls run middlewares. `before`, `after` and `failed` hooks run outside the action frame, so a provider call made from `after` or `failed` is a new action with its own middleware chain.
 
 ### Path normalisation
 
