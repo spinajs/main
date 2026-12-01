@@ -29,6 +29,11 @@ function attemptsOf(run: RunModel, error: StructuredError | null): number {
   return run.JobId && typeof queueAttempt === 'number' ? queueAttempt : run.Attempt;
 }
 
+/** The queue events send the original, possibly serialized later by a buffering transport. */
+function frozenCopy(error: StructuredError | null): StructuredError | null {
+  return error ? Object.freeze({ ...error }) : null;
+}
+
 /**
  * Run lifecycle notifications: log lines, `@spinajs/queue` events, metrics and the SchedulerLifecycleListener port.
  * Events are sent without waiting: a broker client may hold an emit while it is disconnected (the
@@ -128,7 +133,7 @@ export class SchedulerSignals {
       run: runSnapshot(run),
       status: info.status,
       durationMs: info.durationMs,
-      error: info.error,
+      error: frozenCopy(info.error),
       countsAsFailure: info.countsAsFailure,
     });
     return Promise.resolve();
@@ -150,7 +155,7 @@ export class SchedulerSignals {
         Error: error,
       }),
     );
-    this.tell({ type: 'run.retrying', run: runSnapshot(run), nextAttemptAt, error });
+    this.tell({ type: 'run.retrying', run: runSnapshot(run), nextAttemptAt, error: frozenCopy(error) });
     return Promise.resolve();
   }
 
@@ -235,7 +240,9 @@ export class SchedulerSignals {
       }
       return;
     }
-    const telling: Promise<void> = tellLifecycleListeners(event, this.Log).finally(() => this.telling.delete(telling));
+    const telling: Promise<void> = tellLifecycleListeners(Object.freeze(event), this.Log).finally(() =>
+      this.telling.delete(telling),
+    );
     this.telling.add(telling);
   }
 }

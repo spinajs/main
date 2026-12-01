@@ -20,15 +20,21 @@ import type { SchedulerLifecycleEvent, ScheduleRunSnapshot } from '../src/index.
 import { bootTestEnv } from './support/env.js';
 import { getRun, queuedRun } from './support/fixtures.js';
 
-type Mode = 'off' | 'record' | 'throw' | 'hang';
+type Mode = 'off' | 'record' | 'throw' | 'hang' | 'tamper';
 let mode: Mode = 'off';
 const first: SchedulerLifecycleEvent[] = [];
 const second: SchedulerLifecycleEvent[] = [];
+/** One entry per write a tampering listener attempted: whether it took effect. */
+const tampered: boolean[] = [];
 
 class FirstListener extends SchedulerLifecycleListener {
   public on(event: SchedulerLifecycleEvent): Promise<void> {
     if (mode === 'off') return Promise.resolve();
     first.push(event);
+    if (mode === 'tamper') {
+      tampered.push(Reflect.set(event, 'type', 'tampered'));
+      if ('error' in event && event.error) tampered.push(Reflect.set(event.error, 'message', 'tampered'));
+    }
     if (mode === 'throw') return Promise.reject(new Error('listener failed'));
     if (mode === 'hang') return new Promise<void>(() => undefined);
     return Promise.resolve();
@@ -78,6 +84,7 @@ describe('SchedulerLifecycleListener', () => {
     mode = 'record';
     first.length = 0;
     second.length = 0;
+    tampered.length = 0;
     defineSchedule(LcQuick, 'minutely', { every: '1m' });
     defineSchedule(LcAlwaysFails, 'lc-retried', { manual: true, retry: { attempts: 2, delay: '1m' } });
     defineSchedule(LcAlwaysFails, 'lc-fragile', { manual: true, pauseAfterFailures: 1 });
@@ -215,6 +222,23 @@ describe('SchedulerLifecycleListener', () => {
     expect(types(second)).to.deep.eq(['run.started', 'run.finished']);
     const messages = warn.args.map((args) => args.map(String).join(' '));
     expect(messages.some((m) => m.includes('FirstListener') && m.includes('run.started'))).to.eq(true);
+  });
+
+  it('hands every listener a frozen event with a frozen copy of the error the queue events carry', async () => {
+    mode = 'tamper';
+    const finished = sinon.spy(SchedulerSignals.prototype, 'runFinished');
+    await queuedRun('lc-fragile', clock.now());
+    await tick();
+    expect(types(second)).to.deep.eq(['run.started', 'run.finished', 'schedule.paused']);
+    expect(tampered).to.deep.eq([false, false, false, false]);
+    const ended = second[1];
+    if (ended.type !== 'run.finished') throw new Error('expected run.finished');
+    expect(ended.error).to.include({ name: 'Error', message: 'always' });
+    expect(Object.isFrozen(ended.error)).to.eq(true);
+    const sent = finished.firstCall.args[1].error;
+    expect(ended.error).to.deep.eq(sent);
+    expect(ended.error).to.not.equal(sent);
+    expect(Object.isFrozen(sent)).to.eq(false);
   });
 
   it('never makes the run wait for a listener', async () => {
