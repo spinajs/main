@@ -33,6 +33,10 @@ Helpers for arrays, `Map` caches, plain-data objects, and JSON that keeps `Map`,
 | `UNSAFE_KEYS`, `isUnsafeKey(key)` | `__proto__`, `prototype` and `constructor`: keys that reach a prototype through assignment or a path |
 | `defineOwn(target, key, value)` | Sets an own enumerable data property with `Object.defineProperty`, so `__proto__` becomes a plain key and no inherited setter runs |
 | `getOwnPath(from, path)` | Reads a dotted path (or a segment list) over own properties only; inherited members and unsafe segments read as `undefined` |
+| `withOwnPath(from, path, value)` | A copy of `from` with `value` at `path`; only the objects on the way are copied, and a non-object on the way becomes `{}`. `withOwnPath({ mail: { port: 25 } }, 'mail.port', 587)` gives `{ mail: { port: 587 } }`. Throws `TypeError` for an empty path or an unsafe segment |
+| `withoutOwnPath(from, path)` | A copy of `from` without the value at `path`; a path that is not there gives a shallow copy. A one-segment list is a literal key: `withoutOwnPath(settings, ['mail.from'])` removes the own key `'mail.from'`. Throws like `withOwnPath` |
+| `unsafeKeyIn(value)` | The first own unsafe key at any depth of objects and arrays, or `undefined`: `unsafeKeyIn(JSON.parse('{"a":{"__proto__":{}}}'))` gives `'__proto__'`. Cycles are walked once |
+| `isPathPrefix(prefix, path)` | Whether the segment list `prefix` leads `path`; equal lists and `[]` count: `isPathPrefix(['a'], ['a', 'b'])` is `true` |
 | `copyPlainData(v, { maxDepth = 32, maxValues = 10_000 })` | A deep copy of primitives, arrays, Dates (any realm) and strict plain objects; unsafe keys dropped. Throws `TypeError` on a cycle or a non-data value (Map, class instance, function, symbol) and `RangeError` past a limit |
 | `deepEqual(a, b, { maxWork = 10_000, maxDepth = 64 })` | Bounded structural equality of plain data; see [Important behaviour](#important-behaviour) |
 | `deepMerge(base, over, { arrays = 'replace' })` | A new object: strict plain objects merge recursively, `undefined` in `over` keeps the base value, anything else replaces. `arrays: 'concat'` appends `over` items to base items, as configuration files merge. Unsafe keys dropped; throws `TypeError` on a cycle |
@@ -49,6 +53,7 @@ Helpers for arrays, `Map` caches, plain-data objects, and JSON that keeps `Map`,
 | `jsonParse<T>(text)` | `JSON.parse(text, reviver)` |
 | `safeParse<T>(text, fallback)` | `jsonParse`, but returns `fallback` for invalid JSON or a non-string input |
 | `stableStringify(value)` | `JSON.stringify` with object keys sorted by code unit, so key order does not change the text; a stable input for a hash or cache key. A top-level `undefined` gives `'null'`; throws `TypeError` on a cycle or a `bigint` |
+| `jsonValue<T>(value)` | `value` as a JSON round trip gives it back, as a JSON column or body holds it: `toJSON` called, a Date as its ISO string, `undefined` keys dropped. Throws `TypeError` naming the path where JSON would change or refuse the value: `jsonValue({ mail: { retries: NaN } })` throws `jsonValue: NaN at mail.retries is not a JSON number`. Also a bigint, a cycle, and a top-level `undefined`, function or symbol |
 
 `ICustomDataType` is the tagged shape `{ dataType: string; value: any }`.
 

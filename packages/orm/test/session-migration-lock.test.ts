@@ -9,6 +9,14 @@ const expect = chai.expect;
 
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/** Polls until `done()` or the deadline; the caller asserts afterwards. A busy process fires timers late, never early. */
+const until = async (done: () => boolean, ms = 5_000) => {
+  const deadline = Date.now() + ms;
+  while (!done() && Date.now() < deadline) {
+    await delay(10);
+  }
+};
+
 const request = (over: Partial<IMigrationLockRequest> = {}): IMigrationLockRequest => ({ key: 'k', lockTable: 'spinajs_migration_lock', timeout: 2_000, staleAfter: 600_000, ...over });
 
 /** One shared fake server: `holder` owns the session lock, `row` the lock-table row. */
@@ -220,7 +228,7 @@ describe('SessionMigrationLock', () => {
     const locker = new FakeSessionLock(new Server(), 'a');
     const lock = await locker.acquire(request({ staleAfter: 300 }));
 
-    await delay(450);
+    await until(() => locker.session.asked >= 3);
     expect(locker.session.asked, 'keep-alive queries while held').to.be.at.least(3);
 
     await lock.release();
@@ -234,7 +242,7 @@ describe('SessionMigrationLock', () => {
     const lock = await locker.acquire(request({ staleAfter: 300 }));
 
     locker.session.dead = true;
-    await delay(250);
+    await until(() => locker.warnings.length > 0);
     // the session answers again, but whatever it holds now, the lock was gone in between
     locker.session.dead = false;
 
