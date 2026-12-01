@@ -1,6 +1,6 @@
 # Files per tenant
 
-`fsTenant` is a file provider that keeps each tenant's files apart. A file written through it inside tenant `acme` is stored under `tenants/acme/` of the provider its `provider` option names (its *backend*), and no path reaches above that folder. A tenant can also have a provider of its own (its own bucket or disk).
+`fsTenant` is a file provider that keeps each tenant's files apart. A file written through it inside tenant `acme` is stored under `tenants/acme/` of the provider its `provider` option names (its *backend*), and no path of the tenant provider reaches above that folder. A tenant can also have a provider of its own (its own bucket or disk). A backend that is not local, such as S3 or FTP, also keeps temporary local copies of the files it downloads, outside the tenant's folder and shared by every tenant: see [Limits](#limits).
 
 ```ts
 import '@spinajs/tenancy/fs';
@@ -135,7 +135,7 @@ await getFs('files').read('uploads/tenants/beta/secret.txt');                   
 
 Paths are compared by directory identity over their real path, so a junction below `/data`, a `..` or a path that does not exist yet does not get around the check. The check reads the identity (`stat`, `realpath`) of the path and of every holder's directory on each action of such a provider inside a tenant. That is a few dozen metadata calls per action, more for deep paths. An action that touches no such provider costs nothing extra.
 
-Only local providers can be compared. For a provider whose files are not on a local disk (S3, for example), give every holder its own bucket and prefix, and put no other provider on them.
+Only local providers can be compared. For a provider whose files are not on a local disk (S3, for example), give every holder its own bucket and prefix, and put no other provider on them. Its temporary copies are a limit of their own (see [Limits](#limits)).
 
 ## Framework providers
 
@@ -212,4 +212,8 @@ For a tenant with a dedicated provider, move its files to that provider instead 
 - A path is checked when the action starts. A link swapped in on its path afterwards, a hard link to another tenant's file, or a link inside a folder an action walks (an uploaded folder, a zip or copy of a folder) is not seen. A hard link to a tenant's file planted in a free folder of a provider that holds no tenant's files is not seen either. Planting any of these takes write access to the host's disk outside the fs API (the fs API creates no links: `unzipper` writes no link entries).
 - Temporary paths (`tmppath()`) are the backend's own: a file name at the backend's root. A write through the tenant provider to a `tmppath()` path lands under the tenant's prefix, not at that path. A local file the application writes at a tenant provider's `tmppath()` lies outside the tenant's own files, so inside a tenant an `upload()` from it is refused with `InvalidArgument` (point 8). Stage files in the operating system's temp folder instead.
 - `zip()` on the tenant provider with no destination writes into the tenant's own root. An archive written to a provider that holds no tenant's files (the `zip()` helper defaults to `fs-temp`) is readable by every tenant that knows its name, so leave its name to `tmpname()`.
+- **A backend that is not local keeps temporary copies that every tenant shares.** `fsS3` and `fsFTP` download a file into a local temporary provider under a generated name: `fsS3` into `fs-temp-s3` (shipped as an `fsTemp` on `<os temp>/spinajs-fs-temp-s3`, cleaned every hour, files older than one day removed), `fsFTP` into `fs-temp`. `download()` leaves its copy there and returns its local path. `read()`, a copy or move to another provider, `zip()` and `unzip()` remove their copies when they are done, and so do `append()` of `fsS3` and `hash()` and `metadata()` of `fsFTP`, which download too. The temporary provider holds no tenant's files as far as the checks of this page can tell, so inside any tenant nothing refuses it: code that hands a tenant the name of another tenant's copy lets it read that copy, and an `upload()` from such a copy is not refused. So:
+  - never pass `fs-temp-s3` or `fs-temp` a name or path that a tenant chose, and never return a `download()` path to a client;
+  - remove a `download()` copy as soon as you are done with it;
+  - keep the cleanup age of the temporary provider short (its `maxFileAge` in its `fs.providers` entry), and keep its directory out of every other provider.
 - `readFile()`, `fileHash()`, `fileInfo()`, `isOfType()`, `isOfMimetype()` and `exists(path)` without a provider read a local path directly, outside every provider and every middleware: give them no path a tenant chose.
