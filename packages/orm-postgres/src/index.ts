@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { PostgresSqlExpressions } from './expressions.js';
 import { Injectable, NewInstance } from '@spinajs/di';
-import { SessionSettingsQueryCompiler, QueryContext, OrmDriver, IColumnDescriptor, TableExistsCompiler, ServerResponseMapper, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionOptions, ConnectionState, IPoolMetrics, IdentifierQuoter, InStatement, OnDuplicateQueryCompiler, ColumnQueryCompiler, AlterColumnQueryCompiler, AlterTableQueryCompiler, RawQuery, LimitQueryCompiler, TruncateTableQueryCompiler, RecursiveQueryCompiler, DefaultValueBuilder, InsertQueryCompiler, CreateDatabaseCompiler, DropDatabaseCompiler, TableAliasCompiler, CreateViewCompiler, LiteralQuoter, EventQueryCompiler, DropEventQueryCompiler, DatetimeValueConverter, JsonValueConverter, NowExpression, JoinStatement, DateTimeWrapper, SqlExpressions, IndexQueryCompiler, LiveForeignKey, LiveIndex, groupIndexColumns, SqlDialect, MigrationLock } from '@spinajs/orm';
+import { SessionSettingsQueryCompiler, QueryContext, OrmDriver, IColumnDescriptor, TableExistsCompiler, ServerResponseMapper, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionOptions, ConnectionState, IPoolMetrics, IdentifierQuoter, InStatement, OnDuplicateQueryCompiler, ColumnQueryCompiler, AlterColumnQueryCompiler, AlterTableQueryCompiler, RawQuery, LimitQueryCompiler, TruncateTableQueryCompiler, RecursiveQueryCompiler, DefaultValueBuilder, InsertQueryCompiler, CreateDatabaseCompiler, DropDatabaseCompiler, TableAliasCompiler, CreateViewCompiler, LiteralQuoter, EventQueryCompiler, DropEventQueryCompiler, DatetimeValueConverter, JsonValueConverter, NowExpression, JoinStatement, DateTimeWrapper, SqlExpressions, IndexQueryCompiler, LiveForeignKey, LiveIndex, groupIndexColumns, SqlDialect, MigrationLock, OrmException } from '@spinajs/orm';
 import { POSTGRES_SQL_DIALECT } from './sql-dialect.js';
 export { POSTGRES_SQL_DIALECT } from './sql-dialect.js';
 import { SqlDriver, SqlTruncateTableQueryCompiler, SqlWithRecursiveCompiler, SqlAlterTableQueryCompiler, SqlDropDatabaseQueryCompiler, UnsupportedEventQueryCompiler, UnsupportedDropEventQueryCompiler } from '@spinajs/orm-sql';
@@ -27,6 +27,14 @@ export * from './migration-lock.js';
 
 export interface IPostgresTransactionContext extends ITransactionContext {
   connection: pg.PoolClient;
+  /** A ROLLBACK or a ROLLBACK TO SAVEPOINT failed: the session may still hold the transaction, with work reported as undone. */
+  rollbackFailed?: boolean;
+  /** The error of the failed ROLLBACK TO SAVEPOINT, the `inner` of the commit's refusal. */
+  savepointRollbackFailure?: Error;
+  /** The error of a statement that got no answer from the server (pg's query_timeout): it may still run there, and a COMMIT would commit it. */
+  abandoned?: unknown;
+  /** The first statement failure since `BEGIN` or the last `ROLLBACK TO SAVEPOINT`. */
+  failure?: Error;
 }
 
 /**
@@ -35,6 +43,17 @@ export interface IPostgresTransactionContext extends ITransactionContext {
  * going away ( admin shutdown, crash shutdown, cannot connect now ).
  */
 const PG_RETRYABLE_CODES = new Set(['08000', '08001', '08003', '08004', '08006', '08007', '57P01', '57P02', '57P03']);
+
+/**
+ * The server answered and the session lives on: pg's DatabaseError, or PGlite's own class (not a pg.DatabaseError at
+ * run time), which carries the server's severity and SQLSTATE code. A FATAL or PANIC answer ends the session.
+ * Every server answer carries a severity; pg-protocol's own "received invalid response" is a DatabaseError without one.
+ */
+function answeredByServer(err: unknown): boolean {
+  const severity = err instanceof Error && 'severity' in err ? err.severity : undefined;
+  if (typeof severity !== 'string' || severity === 'FATAL' || severity === 'PANIC') return false;
+  return err instanceof pg.DatabaseError || (err instanceof Error && 'code' in err && typeof err.code === 'string');
+}
 
 /**
  * Rewrites every `?` in a statement into `$1..$n` positional parameters, unbounded — it does
@@ -245,6 +264,15 @@ export class PostgresOrmDriver extends SqlDriver {
     return false;
   }
 
+  private async queryInTransaction(tx: IPostgresTransactionContext, sql: string, params: unknown[]): Promise<pg.QueryResult> {
+    try {
+      return await tx.connection.query(sql, params);
+    } catch (err) {
+      if (!answeredByServer(err)) tx.abandoned ??= err;
+      throw err;
+    }
+  }
+
   protected async _executeOnDbOnce(stmt: string, params: any[], context: QueryContext): Promise<any> {
     const finalQuery = toDriverStatement(stmt, params);
 
@@ -258,7 +286,7 @@ export class PostgresOrmDriver extends SqlDriver {
       if (txContext?.connection) {
         // A transaction owns its client for its whole lifetime — statements must never
         // land on another pooled connection.
-        result = await txContext.connection.query(finalQuery, params);
+        result = await this.queryInTransaction(txContext, finalQuery, params);
       } else {
         const client = await this.acquireClient();
         let abandoned = false;
@@ -297,7 +325,7 @@ export class PostgresOrmDriver extends SqlDriver {
           return result.rows;
       }
     } catch (err) {
-      throw mapPostgresError(
+      const mapped = mapPostgresError(
         err,
         {
           Host: this.Options.Host,
@@ -307,6 +335,8 @@ export class PostgresOrmDriver extends SqlDriver {
         stmt,
         params,
       );
+      if (txContext) txContext.failure ??= mapped;
+      throw mapped;
     }
   }
 
@@ -735,17 +765,38 @@ export class PostgresOrmDriver extends SqlDriver {
 
       return { connection, depth: 0 };
     } catch (err) {
-      connection.release();
+      // Past BEGIN the session may hold an open or aborted transaction: such a client must not return to the pool.
+      connection.release(true);
       throw err;
     }
   }
 
   protected async _commit(ctx: ITransactionContext): Promise<void> {
-    await this.txConnection(ctx).query('COMMIT');
+    const tx = ctx as IPostgresTransactionContext;
+    // A nested transaction rejected as undone, but its ROLLBACK TO may never have reached the server: a COMMIT would write its work.
+    if (tx.rollbackFailed === true) {
+      const failure = tx.savepointRollbackFailure;
+      throw new OrmException(`transaction on connection ${this.Options.Name} was not committed: the ROLLBACK TO SAVEPOINT of a nested transaction failed (it may never have reached the server), so work the nested call reported as undone may still be in it; nothing of it was written; the failure: ${failure?.message ?? 'unknown'}`, undefined, undefined, undefined, failure);
+    }
+    // The statement may still run on the server, and a COMMIT queued behind it would commit it.
+    if (tx.abandoned !== undefined) {
+      throw new OrmException(`transaction on connection ${this.Options.Name} was not committed: one of its statements got no answer from the server and may still be running there, so the transaction is rolled back instead; retry the whole transaction`, undefined, undefined, undefined, tx.abandoned);
+    }
+    const result = await tx.connection.query('COMMIT');
+    // A COMMIT of an aborted transaction raises no error: PostgreSQL rolls it back and answers with this tag.
+    if (result.command === 'ROLLBACK') {
+      throw new OrmException(`transaction on connection ${this.Options.Name} was aborted by an earlier failed statement whose error was caught; PostgreSQL rolled it back when it was asked to commit, and nothing of it was written; the first failure: ${tx.failure?.message ?? 'unknown'}`, undefined, undefined, undefined, tx.failure);
+    }
   }
 
   protected async _rollback(ctx: ITransactionContext): Promise<void> {
-    await this.txConnection(ctx).query('ROLLBACK');
+    const tx = ctx as IPostgresTransactionContext;
+    try {
+      await tx.connection.query('ROLLBACK');
+    } catch (err) {
+      tx.rollbackFailed = true;
+      throw err;
+    }
   }
 
   // savepoint names cannot be bound parameters, so they are inlined through this driver's
@@ -759,11 +810,22 @@ export class PostgresOrmDriver extends SqlDriver {
   }
 
   protected async _rollbackToSavepoint(ctx: ITransactionContext, name: string): Promise<void> {
-    await this.txConnection(ctx).query(`ROLLBACK TO SAVEPOINT ${pgEscapeIdentifier(name)}`);
+    const tx = ctx as IPostgresTransactionContext;
+    try {
+      await tx.connection.query(`ROLLBACK TO SAVEPOINT ${pgEscapeIdentifier(name)}`);
+    } catch (err) {
+      // Never cleared, not even by a later successful ROLLBACK TO: this savepoint's work may still be in the transaction.
+      tx.rollbackFailed = true;
+      tx.savepointRollbackFailure ??= err instanceof Error ? err : new Error(String(err));
+      throw err;
+    }
+    // A savepoint can only be taken in a healthy transaction, so rolling back to it heals the transaction.
+    tx.failure = undefined;
   }
 
   protected _dispose(ctx: ITransactionContext): Promise<void> {
-    this.txConnection(ctx).release();
+    const tx = ctx as IPostgresTransactionContext;
+    tx.connection.release(tx.rollbackFailed === true || tx.abandoned !== undefined);
     return Promise.resolve();
   }
 }
