@@ -623,6 +623,7 @@ export class ManyToManyRelationList<T extends ModelBase, O extends ModelBase> ex
    * untouched.
    */
   public async update() {
+    this.assertOwnerKey('update');
     await this.Driver.transaction(async () => {
       await this._update();
     });
@@ -897,6 +898,7 @@ export class OneToManyRelationList<T extends ModelBase, O extends ModelBase> ext
    * Only dirty models are updated.
    */
   public async update() {
+    this.assertOwnerKey('update');
     await this.Driver.transaction(async () => {
       await this._update();
     });

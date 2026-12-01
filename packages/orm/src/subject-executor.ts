@@ -280,6 +280,7 @@ export class SubjectExecutor {
       return;
     }
 
+    this.assertJunctionOwnerKey(delta, 'insert', this.junctionColumns(delta).sourceColumn);
     const columns = this.junctionColumns(delta);
     const links = delta.Added.map((target) => ({ ownerKey: delta.Owner.PrimaryKeyValue, targetKey: target.PrimaryKeyValue, junction: delta.Junctions.get(target) }));
     const rows = links.map((link) => junctionRow(delta.JunctionDescriptor, columns, link));
@@ -321,11 +322,15 @@ export class SubjectExecutor {
         continue;
       }
 
+      const pk = junction.PrimaryKeyValue;
+      const keyed = Array.isArray(pk) ? pk.every((v) => v !== null && v !== undefined) : pk !== null && pk !== undefined;
+      if (!keyed) {
+        this.assertJunctionOwnerKey(delta, 'update', sourceColumn);
+      }
+
       const { query } = this.query(delta.Descriptor.JunctionModel!, UpdateQueryBuilder);
       const update = query.update(_.pick(junction.toSql() as Record<string, unknown>, changed));
 
-      const pk = junction.PrimaryKeyValue;
-      const keyed = Array.isArray(pk) ? pk.every((v) => v !== null && v !== undefined) : pk !== null && pk !== undefined;
       if (keyed) {
         wherePk(update, delta.JunctionDescriptor, pk);
       } else {
@@ -339,6 +344,14 @@ export class SubjectExecutor {
     }
   }
 
+  /** Refuses a junction statement keyed by an owner without its key: `<source> IS NULL` reaches every link of no owner. */
+  protected assertJunctionOwnerKey(delta: IJunctionDelta, write: string, sourceColumn: string): void {
+    const ownerKey: unknown = delta.Owner.PrimaryKeyValue;
+    if (ownerKey === null || ownerKey === undefined) {
+      throw new OrmException(`${write} of relation ${delta.Descriptor.Name} of ${delta.Owner.constructor.name} needs the owner's key value (${sourceColumn})`);
+    }
+  }
+
   protected async deleteJunctionRows(delta: IJunctionDelta, result: ISaveResult): Promise<void> {
     if (delta.RemovedKeys.length === 0) {
       return;
@@ -347,9 +360,7 @@ export class SubjectExecutor {
     const sourceColumn = delta.Descriptor.JunctionModelSourceModelFKey_Name!;
     const targetColumn = delta.Descriptor.JunctionModelTargetModelFKey_Name!;
     const ownerKey = delta.Owner.PrimaryKeyValue;
-    if (ownerKey === null || ownerKey === undefined) {
-      throw new OrmException(`delete of relation ${delta.Descriptor.Name} of ${delta.Owner.constructor.name} needs the owner's key value (${sourceColumn})`);
-    }
+    this.assertJunctionOwnerKey(delta, 'delete', sourceColumn);
 
     for (const batch of this.chunked(delta.RemovedKeys)) {
       const { query } = this.query(delta.Descriptor.JunctionModel!, DeleteQueryBuilder);
