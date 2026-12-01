@@ -625,6 +625,29 @@ describe('files per tenant: the configuration at boot', function () {
     }
   });
 
+  it("a dedicated local provider with no basePath is compared by the working directory: above the backend it fails the boot", async () => {
+    mkdirSync(join(uploads, 'tenants', 'alpha'), { recursive: true });
+    writeFileSync(join(uploads, 'tenants', 'alpha', 'secret.txt'), 'ALPHA');
+    const cwd = process.cwd();
+    process.chdir(root);
+    try {
+      const booted = await boot({ uploads: { dedicated: { bigcorp: 'here' } }, providers: [{ service: 'fsNative', name: 'here' }] }).then(
+        (app) => ({ app }),
+        (error: unknown) => ({ error }),
+      );
+      if ('app' in booted) {
+        const leaked = await runInTenant('bigcorp', () => getFs('uploads').read('uploads/tenants/alpha/secret.txt', 'utf-8')).catch((error: unknown) => error);
+        await booted.app.dispose();
+        expect.fail(`the boot resolved; bigcorp read ${String(leaked)}`);
+        return;
+      }
+      expect(booted.error).to.be.instanceOf(InvalidOption);
+      expect(String(booted.error)).to.match(/and fs "here", dedicated to the tenant "bigcorp" \(directory ".+"\) are the same local directory or lie one inside the other/);
+    } finally {
+      process.chdir(cwd);
+    }
+  });
+
   it("two holders of tenants' files on the same or nested local directories fail the boot, also through a wrapper or a junction", async () => {
     const native = (name: string, basePath: string) => ({ service: 'fsNative', name, basePath });
     const pass = (name: string, provider: string) => ({ service: 'fsPassThrough', name, provider });
@@ -645,9 +668,16 @@ describe('files per tenant: the configuration at boot', function () {
     }
   });
 
-  it('boots holders on sibling directories, one tenant naming its dedicated provider in two tenant providers, and a holder that is not a local provider', async () => {
+  it('boots holders on sibling directories, one tenant naming its dedicated provider in two tenant providers, also once through a wrapper, and a holder that is not a local provider', async () => {
     const remote = { service: 'fsRemoteStub', name: 'remote', basePath: uploads };
-    for (const options of [{ uploads: { dedicated: { bigcorp: 'bucket' } } }, { uploads: { dedicated: { bigcorp: 'bucket' } }, docs: { dedicated: { bigcorp: 'bucket' } } }, { uploads: { dedicated: { bigcorp: 'remote' } }, providers: [remote] }]) {
+    const bucketView = { service: 'fsPassThrough', name: 'bucket-ro', provider: 'bucket' };
+    const layouts: BootOptions[] = [
+      { uploads: { dedicated: { bigcorp: 'bucket' } } },
+      { uploads: { dedicated: { bigcorp: 'bucket' } }, docs: { dedicated: { bigcorp: 'bucket' } } },
+      { uploads: { dedicated: { bigcorp: 'bucket' } }, docs: { dedicated: { bigcorp: 'bucket-ro' } }, providers: [bucketView] },
+      { uploads: { dedicated: { bigcorp: 'remote' } }, providers: [remote] },
+    ];
+    for (const options of layouts) {
       const app = await boot(options);
       await app.dispose();
     }

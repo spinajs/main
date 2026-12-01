@@ -172,28 +172,31 @@ interface LocalHolder {
   readonly label: string;
   readonly directory: string;
   readonly key: DirectoryKey;
+  /** The tenant a dedicated provider belongs to; undefined for a backend. */
+  readonly owner?: string;
 }
 
 // Read from the configuration entry, not the published provider: a holder further down fs.providers is not created yet.
 function localDirectoryOf(chain: readonly string[], entries: ProviderEntries): string | undefined {
   for (const name of chain) {
     const entry = entries.get(name);
-    if (entry !== undefined && isServiceOf(entry.service, fsNative)) return typeof entry.basePath === 'string' && entry.basePath !== '' ? resolve(entry.basePath) : undefined;
+    // With no basePath fsNative works in the working directory: its BasePath resolves '' too.
+    if (entry !== undefined && isServiceOf(entry.service, fsNative)) return resolve(typeof entry.basePath === 'string' ? entry.basePath : '');
   }
   return undefined;
 }
 
 function localHolders(tenants: readonly TenantEntry[], entries: ProviderEntries): LocalHolder[] {
   const holders = new Map<string, LocalHolder>();
-  const add = (top: string, chain: readonly string[], label: string): void => {
+  const add = (top: string, chain: readonly string[], label: string, owner?: string): void => {
     const directory = holders.has(top) ? undefined : localDirectoryOf(chain, entries);
     const key = directory === undefined ? undefined : directoryKey(directory);
-    if (directory !== undefined && key !== undefined) holders.set(top, { label, directory, key });
+    if (directory !== undefined && key !== undefined) holders.set(top, { label, directory, key, owner });
   };
   for (const tenant of tenants) {
     const [top] = tenant.backend;
     if (top !== undefined) add(top, tenant.backend, `fs "${top}", the backend of the tenant provider "${tenant.name}"`);
-    for (const [owner, name] of tenant.dedicated) add(name, chainOf(name, entries), `fs "${name}", dedicated to the tenant "${owner}"`);
+    for (const [owner, name] of tenant.dedicated) add(name, chainOf(name, entries), `fs "${name}", dedicated to the tenant "${owner}"`, owner);
   }
   return [...holders.values()];
 }
@@ -202,7 +205,8 @@ function localHolders(tenants: readonly TenantEntry[], entries: ProviderEntries)
 function refuseSharedDirectories(tenants: readonly TenantEntry[], entries: ProviderEntries): void {
   const holders = localHolders(tenants, entries);
   for (const [i, holder] of holders.entries()) {
-    const other = holders.slice(0, i).find((earlier) => overlaps(earlier.key, holder.key));
+    // One tenant's dedicated providers hold no other tenant's files, wherever they lie.
+    const other = holders.slice(0, i).find((earlier) => !(holder.owner !== undefined && earlier.owner === holder.owner) && overlaps(earlier.key, holder.key));
     if (other !== undefined) {
       throw new InvalidOption(
         `${other.label} (directory ${JSON.stringify(other.directory)}) and ${holder.label} (directory ${JSON.stringify(holder.directory)}) are the same local directory or lie one inside the other: each holder of tenants' files needs a directory of its own`,
