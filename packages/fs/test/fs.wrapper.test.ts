@@ -3,7 +3,7 @@ import { expect } from 'chai';
 import { mkdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Injectable, PerInstanceCheck, ResolveException } from '@spinajs/di';
+import { DI, Injectable, PerInstanceCheck, ResolveException } from '@spinajs/di';
 import { Log } from '@spinajs/log-common';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
@@ -127,8 +127,18 @@ describe('fsWrapper', function () {
     expect(none).to.be.instanceOf(ResolveException);
     expect((none as Error).message).to.match(/File provider view has no backend fs configured/);
 
-    // fsService orders the entries first: sortByDependencies refuses a self reference before the wrapper is created (F17).
+    // fsService orders the entries first: sortByDependencies refuses a self reference before the wrapper is created.
     const self = await rejection(() => boot([{ service: 'fsPassThrough', name: 'view', provider: 'view' }]));
-    expect(self).to.be.instanceOf(Error);
+    expect(self).to.be.instanceOf(ResolveException);
+    expect((self as Error).message).to.match(/'view' depends on itself/);
+  });
+
+  it('refuses itself as backend when resolved outside fsService', async () => {
+    app = await boot(providers);
+
+    const self = await rejection(() => DI.resolve(fsPassThrough, [{ name: 'v', provider: 'v' }]));
+
+    expect(self).to.be.instanceOf(ResolveException);
+    expect((self as Error).message).to.match(/File provider v cannot use itself as backend fs/);
   });
 });
