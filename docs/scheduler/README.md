@@ -171,12 +171,12 @@ export class FailedRunCounter extends SchedulerLifecycleListener {
 
 ### Events
 
-| `type` | Fields | Told |
+| `type` | Fields | Raised when |
 |---|---|---|
 | `run.started` | `run` | an attempt of a run starts (every attempt, retries included) |
 | `run.retrying` | `run`, `nextAttemptAt`, `error` | an attempt failed and the run will be retried at `nextAttemptAt` |
 | `run.finished` | `run`, `status`, `durationMs`, `error`, `countsAsFailure` | the run ended: `succeeded`, `failed`, `dead`, `aborted`, `skipped`, `misfired` or `emitted` |
-| `schedule.paused` | `schedule`, `tenant`, `consecutiveFailures` | the schedule instance was paused by `pauseAfterFailures`, after the `run.finished` of the run that paused it |
+| `schedule.paused` | `schedule`, `tenant`, `consecutiveFailures` | the schedule instance was paused by `pauseAfterFailures`; raised after the `run.finished` of the run that paused it, but a listener may receive it first (see below) |
 
 `run` is a frozen `ScheduleRunSnapshot`: `runId`, `schedule`, `tenant` (of the run's schedule instance, `null` for the global one), `trigger`, `triggeredBy` (a frozen copy, `null` for a timed run), `attempt`, `parentRunId`, `scheduledAt`, `startedAt` and `reason` (`null` until the run is aborted, skipped or misfired). Times are epoch milliseconds. `durationMs` is `null` for a run that never started.
 
@@ -187,4 +187,5 @@ export class FailedRunCounter extends SchedulerLifecycleListener {
 - **Every run end is told**, whoever ended it: the executor, the reaper (an expired lease), a `cancel`, the emit mirror, and skipped, misfired and inline runs.
 - **`run.started` is not told for a run that never started**: a queued run that is cancelled gets only its `run.finished`.
 - **The async context is that of the code that ended the run** (the loop, a request that cancelled it), not the run's own. Do not read the request store for the run's tenant; take `event.run.tenant`.
-- **Beyond 10,000 undelivered events new ones are dropped**, with one `warn`, and counted in `SchedulerSignals.droppedLifecycleEvents`. These deliveries are counted apart from the queue events, so a stalled broker costs a listener nothing.
+- **A listener must settle.** Listeners are told one after another, so a listener that never settles holds back every listener after it on that event. Each event is delivered on its own, so while an earlier listener is slow, a later one can receive the events of one run out of order (`run.finished` or `schedule.paused` before `run.started`). Each delivery that never settles stays undelivered: beyond 10,000 undelivered events further events are dropped for every listener, with one `warn` for the life of the process, and counted in `SchedulerSignals.droppedLifecycleEvents`. These deliveries are counted apart from the queue events, so a stalled broker costs a listener nothing.
+- **Events are read-only.** Every listener gets the same frozen event; its `run`, `run.triggeredBy` and `error` are frozen too, and `error` is a copy, so a listener cannot change what the next listener or the `ScheduleRun*` queue events see. Copy before you redact.
