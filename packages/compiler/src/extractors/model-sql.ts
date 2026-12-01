@@ -14,6 +14,8 @@ const DECORATOR_FAMILIES = new Map<string, ColumnFamily>([
   ['UpdatedAt', 'datetime'],
   ['SoftDelete', 'datetime'],
   ['Archived', 'datetime'],
+  // Stored as its members joined by a comma (orm-sql converters.ts).
+  ['Set', 'text'],
 ]);
 const DATE_TYPES = new Set(['Date', 'DateTime']);
 const BINARY_TYPES = new Set(['Uint8Array', 'Buffer']);
