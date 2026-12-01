@@ -96,7 +96,7 @@ Every tenant provider checks the whole `fs.providers` configuration when it is c
 | A `prefix` without `${tenant}`, with it twice, absolute, with a backslash or with a `.` / `..` segment | it could leave the tenant's folder |
 | Providers that hold tenants' files and share storage (see the next section) | one tenant would reach another's files |
 | A tenant provider, or a provider on top of one, with `authz.fs.<name>.mode` `audit` or `enforce` | the file ACL has no tenant; see [Not together with file ACLs](#not-together-with-file-acls) |
-| A tenant provider, or a provider on top of one (at any depth), that `upload.fs.temp`, `upload.fs.files`, `email.templateFs` or a `logger.targets[].options.fs` / `archiveFs` names, that is a temporary file system (`service: 'fsTemp'`) or the backend of one, or whose name starts with `__fs_` | the framework reads and writes it outside any tenant scope; see [Framework providers](#framework-providers) |
+| A tenant provider, or a provider on top of one (at any depth), that `upload.fs.temp`, `upload.fs.files`, `email.templateFs` or a `logger.targets[].options.fs` / `archiveFs` names, that is a temporary file system (`fsTemp`, or a subclass of it under a service name of its own) or the backend of one, or whose name starts with `__fs_` | the framework reads and writes it outside any tenant scope; see [Framework providers](#framework-providers) |
 
 Nothing refuses a tenant provider that an `fs-path://` configuration value, a queue job without the tenancy queue hook, or other code running outside a tenant reads: its reads throw `TenantRequired`, so do not point such code at one.
 
