@@ -396,6 +396,17 @@ export class fsTenant extends fsWrapper<IFsTenantOptions> {
     return true;
   }
 
+  // Read-only guards ask this for every provider of every action: it answers for the provider the current tenant's
+  // files are on, with no disk call and no throw, and fails closed for a dedicated provider that is not published.
+  public override get ReadOnly(): boolean {
+    const scope = tenantScope();
+    if (scope?.kind !== 'tenant') return super.ReadOnly;
+    const own: unknown = new Map(Object.entries(isRecord(this.Options.dedicated) ? this.Options.dedicated : {})).get(scope.tenant.id);
+    if (own === undefined) return super.ReadOnly;
+    const provider = typeof own === 'string' ? publishedFs(own) : undefined;
+    return provider === undefined || provider.ReadOnly;
+  }
+
   public override async resolve(): Promise<void> {
     await super.resolve();
     this.Prefix = checkedPrefix(this.Options.prefix, this.Name);
