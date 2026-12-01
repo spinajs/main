@@ -4,7 +4,7 @@ import type { AssignmentSubject } from '@spinajs/authz-rbac';
 import { SUBJECT_KEY_MAX_LENGTH, parsePrincipalKey, parsePrincipalSubjectKey, parseSetKey, principalSubjectKey, subjectKeyOf } from '@spinajs/authz-rbac';
 import type { IContainer } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
-import { normalizeFsPath } from '@spinajs/fs';
+import { normalizeFsPath, publishedFs } from '@spinajs/fs';
 import { _check_arg, _is_string, _non_empty } from '@spinajs/util';
 import { sha256 } from '@spinajs/util/crypto';
 
@@ -24,7 +24,24 @@ export function fits(value: string, column: Column): string {
   return value;
 }
 
-export const aclFs = (fs: unknown): string => fits(checkFsName(fs), 'fs');
+/**
+ * Whether one path of the provider published under `name` names a different file per unit of work (a tenant's view).
+ * Rows are keyed by filesystem name and path, so one row would answer for all of them.
+ */
+export function isScopedFs(name: string): boolean {
+  return publishedFs(name)?.ScopedPaths === true;
+}
+
+const SCOPED = 'its paths are per scope (such as a tenant provider of @spinajs/tenancy/fs), so one ACL path would name a different file in each scope';
+
+/** `name`, unless its file ACL is refused (isScopedFs); `mode` is the authz.fs mode of a check that would use it. */
+export function notScoped(name: string, mode?: string): string {
+  if (!isScopedFs(name)) return name;
+  if (mode === undefined) throw new AuthzConfigError(`file ACL of fs "${name}": ${SCOPED}. Keep files that need file ACLs on a provider whose paths are shared`);
+  throw new AuthzConfigError(`authz.fs.${name} is "${mode}", whose checks read and keep the file ACL of fs "${name}": ${SCOPED}. Set its mode to "off" or keep files that need file ACLs on a provider whose paths are shared`);
+}
+
+export const aclFs = (fs: unknown): string => notScoped(fits(checkFsName(fs), 'fs'));
 
 export const aclPath = (path: string): string => fits(normalizeFsPath(path), 'path');
 
