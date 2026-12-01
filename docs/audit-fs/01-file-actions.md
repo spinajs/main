@@ -49,8 +49,9 @@ schema does not know fails the boot.
 | `outcome` | `ok`, `denied` or `failed` |
 | `data` | `{ fs, path, role, access, ms?, error? }`: `role` is `source` or `destination`, `access` the recorded accesses, `ms` the time from the audit's `before` hook, `error` the class name of the error |
 
-The actor, the impersonator, the tenant, the trace id and the client address are stamped by the audit service, as for
-every other event.
+The actor, the impersonator, the tenant, the trace id and the client address are stamped by the audit service from
+the registered `AuditContext`, as for every other event. The tenant is set only when that context's `tenant()`
+answers one: see [The tenant of an event](#the-tenant-of-an-event).
 
 A read of `docs/a.pdf` on `archive` by user 42:
 
@@ -80,8 +81,35 @@ error, but the file was written, so the trail says it was.
 
 The event names the provider the application used and the path it passed: a read through a temporary provider `tmp`
 is recorded as `tmp:<path>`, and the read it makes on its backend is not recorded again. A tenant provider's path is
-the tenant's own path, and the event's `tenant` tells the tenants apart. A backend used by its own name is recorded
-only when it is listed itself.
+the tenant's own path: `uploads:a.txt` of tenant `acme` and `uploads:a.txt` of tenant `globex` are two files with one
+subject. The event's `tenant` tells them apart only when the audit context answers it (next section). A backend used
+by its own name is recorded only when it is listed itself.
+
+## The tenant of an event
+
+The audit service takes an event's `tenant` from `AuditContext.tenant()` and from nowhere else. Neither the shipped
+contexts nor `@spinajs/tenancy` fill it from the tenancy scope: without a context of the application's own, every
+file event has no tenant, and the events of two tenants for the same path of a tenant provider are told apart by
+actor only.
+
+An application that keeps files per tenant registers a context that answers the current tenant:
+
+```ts sample
+import { AmbientAuditContext, AuditContext } from '@spinajs/audit';
+import { DI } from '@spinajs/di';
+import { currentTenant } from '@spinajs/tenancy';
+
+export class TenantAuditContext extends AmbientAuditContext {
+  public override tenant(): string | undefined {
+    return currentTenant()?.id;
+  }
+}
+
+DI.register(TenantAuditContext).as(AuditContext);
+```
+
+It keeps the actor, impersonator, trace id and client address of the ambient context and adds the tenant of the
+current scope, so a read of `uploads:a.txt` inside `runInTenant('acme', ...)` is stored with `tenant: 'acme'`.
 
 ## Failure mode per trail
 
