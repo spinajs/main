@@ -4,7 +4,7 @@ import type { ExtractorContext } from '../context.js';
 import { decoratorsOf, identifierName, literalValue, type DecoratorInfo } from '../decorators.js';
 import { decoratorOrigin, originOf } from './decorator-origin.js';
 import { fieldsOf } from './fields-read.js';
-import { isPlainJson } from './object-literals.js';
+import { initializerOf, isPlainJson, objectLiteralOf } from './object-literals.js';
 
 const refOf = (expr: ts.Expression | undefined, ctx: ExtractorContext): string => {
   const value = identifierName(expr) ?? literalValue(expr, ctx);
@@ -53,6 +53,37 @@ export function accessOf(node: ts.HasDecorators, ctx: ExtractorContext): AccessI
   return info;
 }
 
+const HTTP_SOCKET = '@spinajs/http-socket';
+
+const propertyInitializer = (object: ts.ObjectLiteralExpression, name: string): ts.Expression | undefined =>
+  object.properties.find((p): p is ts.PropertyAssignment => ts.isPropertyAssignment(p) && p.name.getText() === name)?.initializer;
+
+/** The array literal `expr` is written as, through wrappers and constants. */
+function arrayLiteralOf(expr: ts.Expression | undefined, ctx: ExtractorContext): ts.ArrayLiteralExpression | undefined {
+  if (!expr) return undefined;
+  if (ts.isArrayLiteralExpression(expr)) return expr;
+  if (ts.isParenthesizedExpression(expr) || ts.isAsExpression(expr) || ts.isSatisfiesExpression(expr)) return arrayLiteralOf(expr.expression, ctx);
+  return ts.isIdentifier(expr) ? arrayLiteralOf(initializerOf(ctx.checker.getSymbolAtLocation(expr), ctx), ctx) : undefined;
+}
+
+/** The members of `@SocketPolicyGroup([{ Type, Options }, ...])` of `@spinajs/http-socket`, each with its own options. */
+function socketPolicyGroup(d: DecoratorInfo, ctx: ExtractorContext): PolicyRef[] {
+  const origin = decoratorOrigin(d, ctx);
+  if (origin?.name !== 'SocketPolicyGroup' || origin.package !== HTTP_SOCKET || !d.args[0]) return [];
+  const group = arrayLiteralOf(d.args[0], ctx);
+  // Without the group the handler looks unguarded to AUTHZ003, though the server runs the group.
+  if (!group) ctx.info('CMP001', `the group of @SocketPolicyGroup cannot be read (${d.args[0].getText()}): AUTHZ003 may report this handler`, d.args[0]);
+  return (group?.elements ?? []).flatMap((element): PolicyRef[] => {
+    const member = objectLiteralOf(element, ctx);
+    if (!member) return [];
+    const type = propertyInitializer(member, 'Type');
+    if (!type) return [];
+    const options = propertyInitializer(member, 'Options');
+    const values = options ? literalValue(options, ctx) : [];
+    return [{ type: refOf(type, ctx), options: Array.isArray(values) ? (values as unknown[]) : [] }];
+  });
+}
+
 /**
  * The policy groups `node`'s transport mounts: each transport reads only its own descriptor, which only its own policy
  * decorator writes, and `@Access` writes http's.
@@ -61,6 +92,9 @@ export function policyGroupsOf(node: ts.HasDecorators, ctx: ExtractorContext, sc
   const policyDecorator = transport === 'http' ? 'Policy' : 'SocketPolicy';
   const groups: PolicyRef[][] = [];
   for (const d of decoratorsOf(node)) {
+    // The runtime ignores an empty group.
+    const grouped = transport === 'socket' ? socketPolicyGroup(d, ctx) : [];
+    if (grouped.length) groups.push(grouped);
     if (d.name !== policyDecorator) continue;
     const first = d.args[0];
     const members = first && ts.isArrayLiteralExpression(first) ? [...first.elements] : first ? [first] : [];
@@ -107,7 +141,7 @@ export const FACTORY_MIDDLEWARES: Readonly<Record<string, FactoryMiddleware>> = 
 export const MIDDLEWARE_DECORATORS: readonly string[] = ['Middleware', ...Object.keys(FACTORY_MIDDLEWARES)];
 
 /** The literal values of `args`, or nothing when one of them is not plain JSON in the source. */
-function literalArgs(args: readonly ts.Expression[], ctx: ExtractorContext): unknown[] | undefined {
+export function literalArgs(args: readonly ts.Expression[], ctx: ExtractorContext): unknown[] | undefined {
   const values = args.map((a) => literalValue(a, ctx));
   return values.every(isPlainJson) ? values : undefined;
 }
