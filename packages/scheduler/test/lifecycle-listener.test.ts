@@ -11,6 +11,7 @@ import {
   SchedulerService,
   SchedulerSignals,
   ScheduledTask,
+  ScheduleModel,
   TriggeredBy,
   undefineSchedule,
 } from '../src/index.js';
@@ -157,6 +158,28 @@ describe('SchedulerLifecycleListener', () => {
       tenant: null,
       consecutiveFailures: 1,
     });
+  });
+
+  it('names the tenant of the instance its failures paused', async () => {
+    await ScheduleModel.create({
+      Name: 'lc-fragile',
+      Tenant: 'acme',
+      Definition: {},
+      DefinitionHash: 'h',
+      NextRunAt: null,
+      Paused: false,
+      HardPaused: false,
+      ConsecutiveFailures: 0,
+      Orphaned: false,
+      UpdatedAt: clock.now(),
+    });
+    await queuedRun('lc-fragile', clock.now(), { Tenant: 'acme' });
+    await tick();
+    const paused = first.filter((e) => e.type === 'schedule.paused');
+    expect(paused).to.deep.eq([
+      { type: 'schedule.paused', schedule: 'lc-fragile', tenant: 'acme', consecutiveFailures: 1 },
+    ]);
+    expect(await ScheduleModel.where({ Name: 'lc-fragile', Tenant: 'acme' }).first()).to.include({ Paused: true });
   });
 
   it('tells only the end of a run that never started', async () => {
