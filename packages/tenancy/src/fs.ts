@@ -244,7 +244,7 @@ function realpathOrUndefined(path: string): string | undefined {
  * tenant's files. The nearest existing ancestor of the path must really lie at or under the root it lexically lies under.
  */
 function assertNoLinkOut(t: TenantFsTarget, shown: string): void {
-  const base = t.fs instanceof fsNative ? t.fs.BasePath : undefined;
+  const base = localProviderOf(t.fs)?.BasePath;
   const realBase = base === undefined ? undefined : realpathOrUndefined(base);
   if (base === undefined || realBase === undefined) return;
   const root = t.prefix ?? '';
@@ -467,8 +467,9 @@ export class fsTenant extends fsWrapper<IFsTenantOptions> {
       for (const [owner, own] of dedicated) areas.push([publishedFs(own), owner === tenant ? '' : undefined]);
     }
     for (const [provider, own] of areas) {
-      if (!(provider instanceof fsNative) || provider.BasePath === undefined) continue;
-      const base = realpathOrUndefined(provider.BasePath);
+      const basePath = provider === undefined ? undefined : localProviderOf(provider)?.BasePath;
+      if (provider === undefined || basePath === undefined) continue;
+      const base = realpathOrUndefined(basePath);
       if (base !== undefined && inside(base, real) && (own === undefined || !inside(join(base, own), real))) {
         throw new InvalidArgument(`upload source ${JSON.stringify(srcPath)} lies in the files of fs "${provider.Name}" outside this tenant's own`, 'srcPath');
       }
@@ -483,6 +484,15 @@ export function tenantProviders(): fsTenant[] {
 }
 
 const backendOf = (provider: fs): fs | undefined => (provider instanceof fsWrapper ? provider.Backend : undefined);
+
+// A wrapper keeps the paths it is given, so the files of `provider` lie on the local provider below it. A tenant
+// provider changes them and checks its own.
+function localProviderOf(provider: fs): fs | undefined {
+  for (let at: fs | undefined = provider; at !== undefined && !(at instanceof fsTenant); at = backendOf(at)) {
+    if (at instanceof fsNative) return at;
+  }
+  return undefined;
+}
 
 /** `provider` when it is a tenant provider, else the one below it in its backend chain. */
 export function tenantViewOf(provider: fs): fsTenant | undefined {
