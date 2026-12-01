@@ -139,8 +139,8 @@ export async function currentWhere(spec: HistorySpec, where: RowImage, limit: nu
   let after: unknown;
   // Each page after the first doubles, so that rows matched only in another spelling cost few statements.
   let size = limit;
+  // spinajs-orm-ignore ORM102: pages by key until `limit` rows hold the asked texts or the table ends
   for (;;) {
-    // spinajs-orm-ignore ORM102: pages by key until `limit` rows hold the asked texts or the table ends
     const rows = rowsOf(await pageOf(spec, table, filter, after, size));
     addImages(spec, rows.filter(asAsked).slice(0, limit - out.size), out);
     const last = rows.at(-1);
