@@ -24,6 +24,10 @@
     { "path": "../orm-sqlite/tsconfig.json" },
     { "path": "../orm-pglite/tsconfig.json" },
     { "path": "../orm-postgres/tsconfig.json" },
-    { "path": "../testing/tsconfig.json" }
+    { "path": "../testing/tsconfig.json" },
+    { "path": "../authz/tsconfig.json" },
+    { "path": "../authz-orm/tsconfig.json" },
+    { "path": "../authz-rbac/tsconfig.json" },
+    { "path": "../authz-testing/tsconfig.json" }
   ]
 }

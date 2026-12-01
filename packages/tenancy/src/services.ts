@@ -12,6 +12,9 @@ import { TENANCY_DEFAULTS } from './schema.js';
 import { isTenantId } from './scope.js';
 import { TenantSettings, overridablePaths, overridesOf } from './settings.js';
 
+// @spinajs/tenancy-orm/authz registers AuthzTenantAccess: importing it makes authz decide who enters.
+const DEFAULT_ACCESS: readonly string[] = ['AuthzTenantAccess', TENANCY_DEFAULTS.access];
+
 /** The registry and the access check a container's configuration names; one instance per container. */
 export class TenancyServices extends AsyncService {
   @Autoinject(Container)
@@ -36,7 +39,7 @@ export class TenancyServices extends AsyncService {
     this.settings = new TenantSettings(this.registry, () => this.CacheMs, (tenant, error) => {
       this.Log.warn({ tenant, error }, 'Tenant ${tenant}: its settings could not be read again; the last ones stay');
     });
-    this.access = await resolveNamedService(this.Container, 'tenancy.access', TenantAccess, { default: TENANCY_DEFAULTS.access });
+    this.access = await resolveNamedService(this.Container, 'tenancy.access', TenantAccess, { default: (registered) => DEFAULT_ACCESS.find((name) => registered.includes(name)) });
     await super.resolve();
   }
 }
