@@ -388,4 +388,14 @@ describe('authz-fs checks on file actions of a provider whose paths are per scop
     await expect(middleware.beforeUpload(upload, { fs: 'mw-scoped' })).to.be.rejectedWith(AuthzConfigError, MW_REFUSED);
     expect(s.authz.calls).to.deep.equal([]);
   });
+
+  it('AuthzUploadMiddleware refuses an upload whose file provider is scoped and published neither in root nor in its container', async () => {
+    names.push('mw-scoped-raw');
+    const scoped = await unpublishedScoped('mw-scoped', s.base('mw-scoped'));
+    const original = { size: 1, filepath: '', originalFilename: 'a.png', newFilename: 'a.png', mimetype: 'image/png', hashAlgorithm: false as const };
+    const upload: IUploadedFile = { Size: 1, Name: 'a.png', BaseName: 'a.png', Type: 'image/png', Provider: scoped, OriginalFile: { ...original, toJSON: () => ({ ...original, mtime: null, length: 1 }), toString: () => 'a.png' } };
+    const middleware = new AuthzUploadMiddleware({ container: s.child, service: async () => s.authz, principal: () => s.principal, log: { warn: () => undefined } });
+    await expect(middleware.beforeUpload(upload)).to.be.rejectedWith(AuthzConfigError, MW_REFUSED);
+    expect(s.authz.calls).to.deep.equal([]);
+  });
 });

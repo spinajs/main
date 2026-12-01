@@ -47,7 +47,7 @@ export class AuthzUploadMiddleware extends FileUploadMiddleware {
     const container = this.options.container ?? DI.RootContainer;
     const config = fsAccessConfig(fsName, container);
     if (config.mode === 'off') return file;
-    notScoped(fsName, config.mode, { container });
+    notScoped(fsName, config.mode, { container, provider: file.Provider ?? undefined });
 
     const provider = publishedFs(fsName, container) ?? (file.Provider?.Name === fsName ? file.Provider : undefined);
     const path = normalizeFsPath(file.BaseName, provider?.BasePath);
