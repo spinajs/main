@@ -106,6 +106,7 @@ graphify-out/
 !/docs/audit-authn/
 !/docs/audit-http/
 !/docs/audit-orm/
+!/docs/audit-scheduler/
 !/docs/authn/
 !/docs/authn-http/
 !/docs/authn-keys/
