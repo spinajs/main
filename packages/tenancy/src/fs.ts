@@ -299,11 +299,18 @@ function logTargetUses(targets: unknown, uses: Map<string, string>): void {
   }
 }
 
+// The keys of upload.fs that name a provider; upload.fs.prefix is a path inside them (default 'uploads').
+const UPLOAD_PROVIDER_KEYS = ['temp', 'files'] as const;
+
 // Each of these also reads and writes its provider with no tenant scope: the upload sweeper, a template read, a log
 // rotation, the cleanup of a temporary file system.
 function frameworkUses(use: FrameworkUse): Map<string, string> {
   const uses = new Map<string, string>();
-  for (const [key, name] of Object.entries(isRecord(use.upload) ? use.upload : {})) if (typeof name === 'string') uses.set(name, `upload.fs.${key} names it`);
+  const upload = new Map(Object.entries(isRecord(use.upload) ? use.upload : {}));
+  for (const key of UPLOAD_PROVIDER_KEYS) {
+    const name = upload.get(key);
+    if (typeof name === 'string') uses.set(name, `upload.fs.${key} names it`);
+  }
   if (typeof use.emailTemplates === 'string') uses.set(use.emailTemplates, 'email.templateFs names it');
   logTargetUses(use.logTargets, uses);
   for (const entry of Array.isArray(use.providers) ? use.providers : []) {
