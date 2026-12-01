@@ -25,6 +25,7 @@ import { FakeConfiguration } from './helpers.js';
 import { ALICE, ANY_USER, BOB } from './support/acl-contract.js';
 import { FakeAuthz } from './support/fake-authz.js';
 import { installQuietLog } from './support/log.js';
+import { MemoryFileAclStore } from './support/memory-acl-store.js';
 import { useMiddleware } from './support/mw-setup.js';
 
 chai.use(chaiAsPromised);
@@ -62,14 +63,22 @@ function useProviderLookup(): void {
 
 const publish = (provider: fs): void => void DI.register(provider).asMapValue(FILE_PROVIDER_INSTANCES, provider.Name);
 
-/** fsScopedProbe `name` on a native `${name}-raw` over `basePath`, both published in root. */
-async function scopedProvider(name: string, basePath: string): Promise<fs> {
+/** fsScopedProbe `name` on a native `${name}-raw` over `basePath`; only the native is published in root. */
+async function unpublishedScoped(name: string, basePath: string): Promise<fs> {
   publish(new fsNative<IFsLocalOptions>({ name: `${name}-raw`, basePath }));
   const scoped = new fsScopedProbe({ service: 'fsScopedProbe', name, provider: `${name}-raw` });
   await scoped.resolve();
+  return scoped;
+}
+
+/** fsScopedProbe `name` on a native `${name}-raw` over `basePath`, both published in root. */
+async function scopedProvider(name: string, basePath: string): Promise<fs> {
+  const scoped = await unpublishedScoped(name, basePath);
   publish(scoped);
   return scoped;
 }
+
+class fsPassThrough extends fsWrapper {}
 
 // TENANT_FILES stands for a tenant provider's name.
 const TENANT_FILES = 'scoped-uploads';
@@ -201,6 +210,47 @@ describe('authz-fs file ACL of a provider whose paths are per scope', function (
       expect(await acl(SYSTEM).list(SHARED, `${mode}-moved/a.txt`), mode).to.have.length(1);
     }
   });
+
+  it('refuses the file ACL of a wrapper that sits on a scoped provider', async () => {
+    scope(true);
+    const wrapper = new fsPassThrough({ service: 'fsPassThrough', name: 'scoped-wrapper', provider: TENANT_FILES });
+    await wrapper.resolve();
+    publish(wrapper);
+    try {
+      await expect(store.holds('scoped-wrapper', ['a.pdf'], ['user:alice'], 'viewer', new Date())).to.be.rejectedWith(AuthzConfigError, /file ACL of fs "scoped-wrapper": its paths are per scope/);
+    } finally {
+      DI.get(FILE_PROVIDER_INSTANCES_TOKEN)?.delete('scoped-wrapper');
+    }
+  });
+
+  it('FsAcl on a container that publishes a scoped provider root does not know refuses it before the store', async () => {
+    const name = 'scoped-child-files';
+    const child = DI.child();
+    const memory = new MemoryFileAclStore();
+    try {
+      child.register(await unpublishedScoped(name, dir)).asMapValue(FILE_PROVIDER_INSTANCES, name);
+      const onChild = new FsAcl({ container: child, principal: () => SYSTEM, log: { warn: () => undefined }, store: async () => memory });
+      await expect(onChild.grant(name, 'a.pdf', ALICE, 'viewer')).to.be.rejectedWith(AuthzConfigError, /file ACL of fs "scoped-child-files": its paths are per scope/);
+      expect(memory.calls).to.deep.equal([]);
+    } finally {
+      DI.get(FILE_PROVIDER_INSTANCES_TOKEN)?.delete(`${name}-raw`);
+      await child.dispose();
+    }
+  });
+
+  it('a provider scoped in root stays refused through a child container that publishes another provider of that name', async () => {
+    scope(true);
+    const child = DI.child();
+    const memory = new MemoryFileAclStore();
+    try {
+      child.register(plainFiles).asMapValue(FILE_PROVIDER_INSTANCES, TENANT_FILES);
+      const onChild = new FsAcl({ container: child, principal: () => SYSTEM, log: { warn: () => undefined }, store: async () => memory });
+      await expect(onChild.list(TENANT_FILES, 'a.pdf')).to.be.rejectedWith(AuthzConfigError, REFUSED);
+      expect(memory.calls).to.deep.equal([]);
+    } finally {
+      await child.dispose();
+    }
+  });
 });
 
 const ENTRIES = {
@@ -317,5 +367,25 @@ describe('authz-fs checks on file actions of a provider whose paths are per scop
     const without = await run('round-1', false);
     expect(await run('round-2', true)).to.equal(without);
     expect(without).to.include('setOwnerIfAbsent');
+  });
+
+  it('an action on a checked scoped provider that root does not publish is refused before any decision or IO', async () => {
+    names.push('mw-scoped-raw');
+    const scoped = await unpublishedScoped('mw-scoped', s.base('mw-scoped', { 'a.txt': 'A' }));
+    await expect(scoped.write('new.txt', 'x')).to.be.rejectedWith(AuthzConfigError, MW_REFUSED);
+    await expect(scoped.read('a.txt')).to.be.rejectedWith(AuthzConfigError, MW_REFUSED);
+    expect(s.authz.calls).to.deep.equal([]);
+    expect(s.acl.calls).to.deep.equal([]);
+    expect(await onDisk('mw-scoped', 'new.txt')).to.equal(false);
+  });
+
+  it('AuthzUploadMiddleware refuses an upload to a scoped provider its own container publishes and root does not', async () => {
+    names.push('mw-scoped-raw');
+    s.child.register(await unpublishedScoped('mw-scoped', s.base('mw-scoped'))).asMapValue(FILE_PROVIDER_INSTANCES, 'mw-scoped');
+    const original = { size: 1, filepath: '', originalFilename: 'a.png', newFilename: 'a.png', mimetype: 'image/png', hashAlgorithm: false as const };
+    const upload: IUploadedFile = { Size: 1, Name: 'a.png', BaseName: 'a.png', Type: 'image/png', Provider: null, OriginalFile: { ...original, toJSON: () => ({ ...original, mtime: null, length: 1 }), toString: () => 'a.png' } };
+    const middleware = new AuthzUploadMiddleware({ container: s.child, service: async () => s.authz, principal: () => s.principal, log: { warn: () => undefined } });
+    await expect(middleware.beforeUpload(upload, { fs: 'mw-scoped' })).to.be.rejectedWith(AuthzConfigError, MW_REFUSED);
+    expect(s.authz.calls).to.deep.equal([]);
   });
 });

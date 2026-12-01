@@ -5,6 +5,7 @@ import { SUBJECT_KEY_MAX_LENGTH, parsePrincipalKey, parsePrincipalSubjectKey, pa
 import type { IContainer } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { normalizeFsPath, publishedFs } from '@spinajs/fs';
+import type { fs } from '@spinajs/fs';
 import { _check_arg, _is_string, _non_empty } from '@spinajs/util';
 import { sha256 } from '@spinajs/util/crypto';
 
@@ -24,19 +25,27 @@ export function fits(value: string, column: Column): string {
   return value;
 }
 
+/** What a caller already holds besides the name: the container it resolves providers in, the provider itself. */
+export interface ScopedFsHeld {
+  readonly container?: IContainer;
+  readonly provider?: fs;
+}
+
 /**
- * Whether one path of the provider published under `name` names a different file per unit of work (a tenant's view).
- * Rows are keyed by filesystem name and path, so one row would answer for all of them.
+ * Whether one path of the provider `name` names a different file per unit of work (a tenant's view).
+ * Rows are keyed by filesystem name and path, so one row would answer for all of them. The provider published in
+ * root always counts; what the caller holds can only add a refusal, since a child container may shadow root's map.
  */
-export function isScopedFs(name: string): boolean {
-  return publishedFs(name)?.ScopedPaths === true;
+export function isScopedFs(name: string, held: ScopedFsHeld = {}): boolean {
+  if (publishedFs(name)?.ScopedPaths === true || held.provider?.ScopedPaths === true) return true;
+  return held.container !== undefined && publishedFs(name, held.container)?.ScopedPaths === true;
 }
 
 const SCOPED = 'its paths are per scope (such as a tenant provider of @spinajs/tenancy/fs), so one ACL path would name a different file in each scope';
 
 /** `name`, unless its file ACL is refused (isScopedFs); `mode` is the authz.fs mode of a check that would use it. */
-export function notScoped(name: string, mode?: string): string {
-  if (!isScopedFs(name)) return name;
+export function notScoped(name: string, mode?: string, held?: ScopedFsHeld): string {
+  if (!isScopedFs(name, held)) return name;
   if (mode === undefined) throw new AuthzConfigError(`file ACL of fs "${name}": ${SCOPED}. Keep files that need file ACLs on a provider whose paths are shared`);
   throw new AuthzConfigError(`authz.fs.${name} is "${mode}", whose checks read and keep the file ACL of fs "${name}": ${SCOPED}. Set its mode to "off" or keep files that need file ACLs on a provider whose paths are shared`);
 }

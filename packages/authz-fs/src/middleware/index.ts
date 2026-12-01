@@ -102,7 +102,7 @@ export class AuthzFsMiddleware extends FsMiddleware {
     const asked = ctx.action === 'signedUrl' ? askedUntil(ctx.args[0]) : undefined;
     const enabled = ctx.targets.map((target) => ({ target, config: this.configOf(target.fs) })).filter((t) => t.config.mode !== 'off');
     for (const { target, config } of enabled) {
-      notScoped(target.fs.Name, config.mode);
+      notScoped(target.fs.Name, config.mode, { provider: target.fs });
       if (writes(target) && target.path.length > FS_ACL_LIMITS.path) throw new InvalidArgument(`${target.fs.Name}: a path of ${target.path.length} characters is longer than the ${FS_ACL_LIMITS.path} the file ACL holds`, 'path');
     }
 
@@ -127,7 +127,7 @@ export class AuthzFsMiddleware extends FsMiddleware {
       planned.push({ ...probed, existed });
     }
     const destination = MOVES.has(ctx.action) ? ctx.targets.find(writes) : undefined;
-    const plan: Plan = { principal, checked: planned, ...(destination ? { destination, destinationExisted: await occupied(ctx, destination), destinationScoped: isScopedFs(destination.fs.Name) } : {}) };
+    const plan: Plan = { principal, checked: planned, ...(destination ? { destination, destinationExisted: await occupied(ctx, destination), destinationScoped: isScopedFs(destination.fs.Name, { provider: destination.fs }) } : {}) };
     ctx.state.set(PLAN, plan);
   }
 

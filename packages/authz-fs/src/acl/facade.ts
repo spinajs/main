@@ -81,7 +81,7 @@ export class FsAcl {
     const provider = publishedFs(fs, this.container);
     if (!provider) throw new AuthzConfigError(`FsAcl: filesystem ${JSON.stringify(fs)} has no published provider`);
     // Before the fs:manage decision, which would read the refused rows through a relation and answer AccessDenied.
-    notScoped(fs);
+    notScoped(fs, undefined, { container: this.container });
     const normalised = normalizeFsPath(path, provider.BasePath);
     if (principal === SYSTEM) return normalised;
     const { domain } = fsAccessConfig(fs, this.container);
