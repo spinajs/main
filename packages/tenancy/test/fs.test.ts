@@ -447,6 +447,52 @@ describe('files per tenant', function () {
     }
     expect(existsSync(join(uploads, 'unguarded.txt'))).to.equal(false);
   });
+
+  it("refuses an unzip into a tenant's whole root through a wrapper on top of the tenant provider", async () => {
+    writeFileSync(join(other, 'view.zip'), zipOf({ 'v.txt': 'V' }));
+    await expect(runInTenant('acme', () => getFs('other').unzip('view.zip', '', getFs('uploads-view')))).to.be.rejectedWith(InvalidOperation, /below the tenant's root/);
+    expect(existsSync(join(tenantRoot('acme'), 'v.txt'))).to.equal(false);
+  });
+});
+
+describe('files per tenant on a backend that is a wrapper on a local provider', function () {
+  this.timeout(60000);
+  let app: TestApp;
+
+  before(async () => {
+    app = await boot({ uploads: { provider: 'uploads-pass' }, providers: [{ service: 'fsPassThrough', name: 'uploads-pass', provider: 'uploads-shared' }] });
+  });
+
+  after(async () => {
+    await app?.dispose();
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it('a symbolic link below a tenant root never leads to another tenant', async () => {
+    await runInTenant('alpha', () => getFs('uploads').write('secret.txt', 'ALPHA-SECRET'));
+    mkdirSync(tenantRoot('beta'), { recursive: true });
+    const link = join(tenantRoot('beta'), 'link');
+    symlinkSync(tenantRoot('alpha'), link, 'junction');
+    try {
+      const files = () => getFs('uploads');
+      for (const path of ['link/secret.txt', 'link']) {
+        await expect(runInTenant('beta', () => files().read(path, 'utf-8'))).to.be.rejectedWith(InvalidArgument, /symbolic link/);
+        await expect(runInTenant('beta', () => files().write(join(path, 'w.txt'), 'w'))).to.be.rejectedWith(InvalidArgument, /symbolic link/);
+        await expect(runInTenant('beta', () => files().list(path))).to.be.rejectedWith(InvalidArgument, /symbolic link/);
+        await expect(runInTenant('beta', () => files().rm(path))).to.be.rejectedWith(InvalidArgument, /symbolic link/);
+        await expect(runInTenant('beta', async () => files().resolvePath(path))).to.be.rejectedWith(InvalidArgument, /symbolic link/);
+      }
+    } finally {
+      rmSync(link, { force: true });
+    }
+    expect(readFileSync(tenantFile('alpha', 'secret.txt'), 'utf-8')).to.equal('ALPHA-SECRET');
+  });
+
+  it("an upload cannot take its source from another tenant's files", async () => {
+    await runInTenant('beta', () => getFs('uploads').write('secret.txt', 'BETA-SECRET'));
+    await expect(runInTenant('alpha', () => getFs('uploads').upload(tenantFile('beta', 'secret.txt'), 'stolen.txt'))).to.be.rejectedWith(InvalidArgument, /outside this tenant's own/);
+    expect(existsSync(tenantFile('alpha', 'stolen.txt'))).to.equal(false);
+  });
 });
 
 describe('files per tenant: the configuration at boot', function () {
