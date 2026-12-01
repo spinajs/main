@@ -51,15 +51,19 @@
   },
   "homepage": "https://github.com/spinajs/main#readme",
   "dependencies": {
+    "@spinajs/cli": "3.0.23",
     "@spinajs/configuration": "3.0.23",
     "@spinajs/di": "3.0.23",
     "@spinajs/exceptions": "3.0.23",
     "@spinajs/orm": "3.0.23",
     "@spinajs/tenancy": "3.0.23",
+    "@spinajs/util": "3.0.23",
     "luxon": "^3.6.1"
   },
   "devDependencies": {
     "@spinajs/log": "3.0.23",
+    "@spinajs/orm-pglite": "3.0.23",
+    "@spinajs/orm-postgres": "3.0.23",
     "@spinajs/orm-sqlite": "3.0.23",
     "@spinajs/testing": "3.0.23",
     "@types/luxon": "^3.4.2"

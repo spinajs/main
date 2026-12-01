@@ -130,7 +130,7 @@ export default { authn: { session: { redis: { keyPrefix: 'tenant-a:' } } } };
 
 ### Expiration strategy: `SessionExpirationProvider`
 
-The store calls `Expiration.initial(session)` in `save()` when a session has no `Expiration`, and `Expiration.renew(session)` in `touch()` for an active session. The result also sets the Redis TTL (`PEXPIREAT`); `undefined` means the session never expires and the key gets no TTL.
+The store calls `Expiration.initial(session)` in `save()` when a session has no `Expiration`, and `Expiration.renew(row)` in `touch()` for an active session, where `row` is the STORED row with the caller's `Data`: a strategy that reads `Creation` or `Expiration` sees the stored values, never the ones the caller's session carries. The result also sets the Redis TTL (`PEXPIREAT`); `undefined` means the session never expires and the key gets no TTL.
 
 Register a class with `@Injectable(SessionExpirationProvider)` and set `authn.session.expiration.service` to its class name. The example ends every session at the end of the shift it started in, with a 30-minute idle timeout before that:
 
