@@ -25,6 +25,8 @@ const appWith = (scheduler: Record<string, unknown>): Promise<TestApp> => create
 
 const BY = { kind: 'user', id: '7', name: 'anna' } as const;
 const PAUSE: SchedulerActionInfo = { action: 'pause', triggeredBy: BY, request: { schedule: 'close-day', hard: false } };
+// As the service builds it: a shallow frozen copy whose params are the caller's own object.
+const runWith = (params: Record<string, unknown>): SchedulerActionInfo => ({ action: 'run', triggeredBy: BY, request: Object.freeze({ schedule: 'close-day', force: false, params }) });
 
 // Unique class name: DI shares instances by class name across the test files of one mocha process.
 class AuditSchedulerLoggingHook extends SchedulerAuditActionHook {
@@ -154,6 +156,61 @@ describe('SchedulerAuditActionHook', function () {
       MemoryAuditStore.events('strict').map((e) => e.outcome),
       ['attempt', 'ok'],
     );
+  });
+
+  it('on a reject trail, records an action that failed after its attempt and rethrows its error unchanged', async () => {
+    await boot({ trail: 'strict' });
+    const thrown = new RunConflict('busy', 'r-1');
+
+    assert.strictEqual(await settle(hook.aroundAction(PAUSE, () => Promise.reject(thrown))), thrown);
+
+    assert.deepStrictEqual(
+      MemoryAuditStore.events('strict').map((e) => [e.outcome, dataOf(e).error]),
+      [
+        ['attempt', undefined],
+        ['failed', 'RunConflict'],
+      ],
+    );
+  });
+
+  it('records the request as it was asked, not as the caller changed its params later', async () => {
+    await boot({ trail: 'ops' });
+    const params = { day: '2026-12-01' };
+
+    await hook.aroundAction(runWith(params), async () => ({ runId: 'r-1', forced: false }));
+    params.day = '2026-12-02';
+
+    const [event] = await recorded('ops');
+    assert.deepStrictEqual(dataOf(event).request, { schedule: 'close-day', force: false, params: { day: '2026-12-01' } });
+  });
+
+  it('on a reject trail, records one request in the attempt and the outcome when params change during the action', async () => {
+    await boot({ trail: 'strict' });
+    const params = { day: '2026-12-01' };
+
+    await hook.aroundAction(runWith(params), async () => {
+      params.day = '2026-12-02';
+      return { runId: 'r-1', forced: false };
+    });
+
+    const requests = MemoryAuditStore.events('strict').map((e) => dataOf(e).request);
+    assert.strictEqual(requests.length, 2);
+    assert.deepStrictEqual(requests[0], requests[1]);
+    assert.deepStrictEqual((requests[1] as { params?: unknown }).params, { day: '2026-12-01' });
+  });
+
+  it('passes a request it cannot copy to the audit service as it is: on a continue trail the result stays and the loss is logged', async () => {
+    app = await appWith({ trail: 'ops' });
+    const logging = await DI.resolve(AuditSchedulerLoggingHook);
+    const details: SchedulerActionDetails = { runId: 'r-1', forced: false };
+
+    const params: Record<string, unknown> = {};
+    params.self = params;
+
+    assert.strictEqual(await logging.aroundAction(runWith(params), async () => details), details);
+
+    assert.strictEqual(logging.errors.length, 1);
+    assert.deepStrictEqual(await recorded('ops'), []);
   });
 
   it('on a reject trail, refuses the action when its attempt cannot be written', async () => {
@@ -287,7 +344,7 @@ describe('SchedulerAuditActionHook', function () {
 
   it('validates audit.scheduler against its schema', async () => {
     await assert.rejects(appWith({ actions: ['restart'] }), /audit\.scheduler\.actions\.0 must be equal to one of the allowed values/);
-    await assert.rejects(appWith({ trial: 'ops' }), /audit\.scheduler/);
+    await assert.rejects(appWith({ trial: 'ops' }), /audit\.scheduler\.trial property name is invalid/);
   });
 
   it("records into the trail 'default' without an audit.scheduler section", async () => {
