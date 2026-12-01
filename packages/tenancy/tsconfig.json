@@ -16,6 +16,7 @@
     { "path": "../testing/tsconfig.json" },
     { "path": "../queue/tsconfig.json" },
     { "path": "../log-common/tsconfig.json" },
+    { "path": "../fs/tsconfig.json" },
     { "path": "../scheduler/tsconfig.json" },
     { "path": "../orm/tsconfig.json" },
     { "path": "../orm-sqlite/tsconfig.json" },
