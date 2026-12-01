@@ -11,6 +11,10 @@ The tenant scope of a SpinaJS application: which tenant the current request, mes
 
 The scope lives in the request store the framework already shares, so `runAs` keeps it and log lines carry it as `Tenant`. This package depends on neither the ORM, http nor authz; `@spinajs/tenancy-http` and `@spinajs/tenancy-orm` build on it.
 
+## Files
+
+`import '@spinajs/tenancy/fs'` (needs `@spinajs/fs`) adds the file provider `fsTenant`. The entry `{ service: 'fsTenant', name: 'uploads', provider: 'uploads-shared' }` in `fs.providers` keeps the files of tenant `acme` under `tenants/acme/` of `uploads-shared` (option `prefix`, which holds `${tenant}` once), or on a provider of the tenant's own (option `dedicated`, `{ bigcorp: 'bigcorp-bucket' }`); no path reaches above it. With no tenant scope, or across all tenants, every action of it throws `TenantRequired`; inside a tenant the backend, a dedicated provider and any other provider that sits on one of them are refused with `InvalidOperation`. A bad `prefix`, a dedicated provider that is not one tenant's own, and a tenant provider (or a provider on top of one) that `@spinajs/authz-fs` guards fail the boot with `InvalidOption`. See `docs/tenancy/09-files-per-tenant.md`.
+
 ## Registry and access
 
 - `tenancy.registry` names the `TenantRegistry` (default `ConfigTenantRegistry`, the tenants listed under `tenancy.tenants`; `MemoryTenantRegistry` for tests). `tenantRegistry()` answers it behind a cache of `tenancy.registryCacheMs` (5000) that has `invalidate(id)`.

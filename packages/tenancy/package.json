@@ -5,6 +5,10 @@
   "main": "./lib/index.js",
   "types": "./lib/index.d.ts",
   "exports": {
+    "./fs": {
+      "types": "./lib/fs.d.ts",
+      "import": "./lib/fs.js"
+    },
     ".": {
       "types": "./lib/index.d.ts",
       "import": "./lib/index.js"
@@ -62,6 +66,7 @@
   },
   "peerDependencies": {
     "@spinajs/cli": "3.0.23",
+    "@spinajs/fs": "3.0.23",
     "@spinajs/queue": "3.0.23"
   },
   "peerDependenciesMeta": {
@@ -70,9 +75,13 @@
     },
     "@spinajs/queue": {
       "optional": true
+    },
+    "@spinajs/fs": {
+      "optional": true
     }
   },
   "devDependencies": {
+    "@spinajs/fs": "3.0.23",
     "@spinajs/authz": "3.0.23",
     "@spinajs/cli": "3.0.23",
     "@spinajs/log": "3.0.23",
