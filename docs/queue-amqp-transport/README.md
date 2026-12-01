@@ -73,11 +73,15 @@ export async function placeOrder(orderId: number, total: number) {
 
 ## Running the package tests
 
-`test/jobs-amqp-connection.test.ts` needs a running RabbitMQ broker. It connects to `localhost:5672`; set `AMQP_HOST` and `AMQP_PORT` to change that. `test/amqp-transport.unit.test.ts` runs without a broker, against a fake connection.
+`npm test` runs the unit tests in `test/*.test.ts`. They need no broker and make no DNS query: they fake the connection or open sockets only to listeners they start on `127.0.0.1` / `::1`.
+
+`npm run test:integration` runs `test/integration/jobs-amqp-connection.test.ts` against a running RabbitMQ broker. It builds the package first, then connects to `localhost:5672`; set `AMQP_HOST` and `AMQP_PORT` to change that.
 
 ```sh
-docker run -d --name rabbitmq -p 5672:5672 -p 15672:15672 rabbitmq:3-management
 npm test
+
+docker run -d --name rabbitmq -p 5672:5672 -p 15672:15672 rabbitmq:3-management
+npm run test:integration
 ```
 
 ## Related packages

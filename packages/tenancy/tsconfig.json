@@ -17,6 +17,7 @@
     { "path": "../queue/tsconfig.json" },
     { "path": "../log-common/tsconfig.json" },
     { "path": "../cli/tsconfig.json" },
-    { "path": "../log/tsconfig.json" }
+    { "path": "../log/tsconfig.json" },
+    { "path": "../util/tsconfig.json" }
   ]
 }
