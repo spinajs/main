@@ -697,6 +697,16 @@ describe('files per tenant: the configuration at boot', function () {
     expect(failures).to.deep.equal([]);
   });
 
+  it("upload.fs.prefix is a path, not a provider: a tenant provider of that name boots, and upload.fs.temp or files naming it still fail the boot", async () => {
+    const app = await boot({ config: { upload: { fs: { temp: 'upload-temp', files: 'upload-files', prefix: 'uploads' } } } });
+    await app.dispose();
+    const failures = await refusalsOf([
+      [{ config: { upload: { fs: { temp: 'uploads', files: 'upload-files', prefix: 'uploads' } } } }, /fs "uploads" is a tenant provider, which the framework uses outside any tenant scope: upload\.fs\.temp names it/],
+      [{ providers: [VIEW], config: { upload: { fs: { temp: 'upload-temp', files: 'uploads-view', prefix: 'uploads' } } } }, /fs "uploads-view" sits on the tenant provider "uploads", .*upload\.fs\.files names it/],
+    ]);
+    expect(failures).to.deep.equal([]);
+  });
+
   it('a tenant provider that the framework uses outside any tenant fails the boot', async () => {
     const cases: Array<[BootOptions, RegExp]> = [
       [{ config: { upload: { fs: { temp: 'other', files: 'uploads' } } } }, /fs "uploads" is a tenant provider, which the framework uses outside any tenant scope: upload\.fs\.files names it\. .*name a provider there that holds no tenant's files\.$/],
