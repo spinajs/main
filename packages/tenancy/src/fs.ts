@@ -101,6 +101,47 @@ function refuseGuardedProviders(view: string, names: ReadonlySet<string>, authzF
   }
 }
 
+interface FrameworkUse {
+  readonly upload: unknown;
+  readonly emailTemplates: unknown;
+  readonly logTargets: unknown;
+  readonly providers: unknown;
+}
+
+function logTargetUses(targets: unknown, uses: Map<string, string>): void {
+  for (const [i, target] of (Array.isArray(targets) ? targets : []).entries()) {
+    const options: unknown = isRecord(target) ? target.options : undefined;
+    for (const [key, name] of Object.entries(isRecord(options) ? { fs: options.fs, archiveFs: options.archiveFs } : {})) {
+      if (typeof name === 'string') uses.set(name, `logger.targets[${i}].options.${key} names it`);
+    }
+  }
+}
+
+// Each of these also reads and writes its provider with no tenant scope: the upload sweeper, a template read, a log
+// rotation, the cleanup of a temporary file system.
+function frameworkUses(use: FrameworkUse): Map<string, string> {
+  const uses = new Map<string, string>();
+  for (const [key, name] of Object.entries(isRecord(use.upload) ? use.upload : {})) if (typeof name === 'string') uses.set(name, `upload.fs.${key} names it`);
+  if (typeof use.emailTemplates === 'string') uses.set(use.emailTemplates, 'email.templateFs names it');
+  logTargetUses(use.logTargets, uses);
+  for (const entry of Array.isArray(use.providers) ? use.providers : []) {
+    if (!isRecord(entry) || entry.service !== 'fsTemp') continue;
+    if (typeof entry.name === 'string') uses.set(entry.name, 'it is a temporary file system (fsTemp)');
+    if (typeof entry.provider === 'string') uses.set(entry.provider, `it is the backend of the temporary file system "${String(entry.name)}"`);
+  }
+  return uses;
+}
+
+function refuseFrameworkProviders(view: string, names: ReadonlySet<string>, use: FrameworkUse): void {
+  const uses = frameworkUses(use);
+  for (const name of names) {
+    const reason = name.startsWith('__fs_') ? 'the framework keeps its own files there (a name that starts with __fs_)' : uses.get(name);
+    if (reason !== undefined) {
+      throw new InvalidOption(`${describeProvider(name, view)}, which the framework uses outside any tenant scope: ${reason}. Every action of it there would be refused with TenantRequired; name a provider there that holds no tenant's files.`);
+    }
+  }
+}
+
 function tenantOf(provider: string): string {
   const scope = tenantScope();
   if (scope?.kind === 'tenant') return scope.tenant.id;
@@ -155,6 +196,15 @@ export class fsTenant extends fsWrapper<IFsTenantOptions> {
   @Config('authz.fs', { defaultValue: {} })
   protected AuthzFs!: unknown;
 
+  @Config('upload.fs', { defaultValue: {} })
+  protected UploadFs!: unknown;
+
+  @Config('email.templateFs')
+  protected EmailTemplateFs!: unknown;
+
+  @Config('logger.targets', { defaultValue: [] })
+  protected LogTargets!: unknown;
+
   @Config('fs.providers', { defaultValue: [] })
   protected Providers!: unknown;
 
@@ -168,7 +218,9 @@ export class fsTenant extends fsWrapper<IFsTenantOptions> {
     await super.resolve();
     this.Prefix = checkedPrefix(this.Options.prefix, this.Name);
     refuseSharedDedicated(this.Providers);
-    refuseGuardedProviders(this.Name, new Set([this.Name, ...aboveOf(this.Name, this.Providers)]), this.AuthzFs);
+    const names = new Set([this.Name, ...aboveOf(this.Name, this.Providers)]);
+    refuseGuardedProviders(this.Name, names, this.AuthzFs);
+    refuseFrameworkProviders(this.Name, names, { upload: this.UploadFs, emailTemplates: this.EmailTemplateFs, logTargets: this.LogTargets, providers: this.Providers });
   }
 
   public override resolvePath(path: string): string {

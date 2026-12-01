@@ -460,4 +460,23 @@ describe('files per tenant: the configuration at boot', function () {
     ];
     for (const [options, refusal] of cases) await expect(boot(options)).to.be.rejectedWith(InvalidOption, refusal);
   });
+
+  it('a tenant provider that the framework uses outside any tenant fails the boot', async () => {
+    const cases: Array<[BootOptions, RegExp]> = [
+      [{ config: { upload: { fs: { temp: 'other', files: 'uploads' } } } }, /fs "uploads" is a tenant provider, which the framework uses outside any tenant scope: upload\.fs\.files names it\. .*name a provider there that holds no tenant's files\.$/],
+      [{ config: { email: { templateFs: 'docs' } } }, /fs "docs" is a tenant provider, .*email\.templateFs names it/],
+      [{ config: { logger: { targets: [{ name: 'file', type: 'FileTarget', options: { fs: 'other', archiveFs: 'uploads' } }] } } }, /logger\.targets\[0\]\.options\.archiveFs/],
+      [{ providers: [{ service: 'fsTemp', name: 'tmp-docs', provider: 'docs', cleanup: false }] }, /backend of the temporary file system "tmp-docs"/],
+      [{ providers: [{ service: 'fsTenant', name: '__fs_http_response_templates__', provider: 'other' }] }, /starts with __fs_/],
+    ];
+    for (const [options, refusal] of cases) await expect(boot(options)).to.be.rejectedWith(InvalidOption, refusal);
+  });
+
+  it('fails the boot when a provider on top of a tenant provider is one the framework uses outside a tenant', async () => {
+    for (const config of [{ upload: { fs: { files: 'uploads-view' } } }, { email: { templateFs: 'uploads-view' } }]) {
+      expect(await rejection(() => boot({ providers: [VIEW], config }))).to.be.instanceOf(InvalidOption).with.property('message').that.matches(/fs "uploads-view" sits on the tenant provider "uploads"/);
+    }
+    const temp = { service: 'fsTemp', name: 'tmp-on-view', provider: 'uploads-view', cleanup: false };
+    expect(await rejection(() => boot({ providers: [VIEW, temp] }))).to.be.instanceOf(InvalidOption).with.property('message').that.matches(/sits on the tenant provider "uploads", .*temporary file system "tmp-on-view"/);
+  });
 });
