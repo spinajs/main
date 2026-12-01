@@ -120,14 +120,16 @@ A wrapper that reads from its backend and refuses every write. Use it to hand co
 
 What still works:
 
-- Copy and zip **out**: `getFs('archive').copy('a.pdf', 'a.pdf', getFs('documents'))`, `getFs('archive').zip('2024', getFs('documents'), '2024.zip')`.
+- Copy, zip and unzip **out**: `getFs('archive').copy('a.pdf', 'a.pdf', getFs('documents'))`, `getFs('archive').zip('2024', getFs('documents'), '2024.zip')`, `getFs('archive').unzip('2024.zip', '2024', getFs('documents'))`.
 - The backend by its own name: `getFs('archive-disk')` stays writable. Name only the read-only provider in the code that must not write.
 
 ### `ReadOnlyFsGuard`
 
 The package registers `ReadOnlyFsGuard`, a [middleware](07-middlewares.md) of order `-900`. It is enabled when an action touches a provider whose `ReadOnly` is `true`, and refuses, before any IO and before every middleware of a higher order, an action with a target on such a provider whose access holds `write` or `delete`. It throws the same `InvalidOperation`, named after the action.
 
-The guard is needed besides the hooks: another provider's `zip` and `unzip` write to the destination through its `resolvePath()`, past every hook of the destination. The hooks still refuse a write when no middleware runs, such as a call made inside another action.
+The guard is needed besides the hooks: another provider's `zip` and `unzip` write to the destination through its `resolvePath()`, past every hook of the destination. The hooks of `fsReadOnly` still refuse its own writes when no middleware runs, such as a call made inside another action.
+
+Limit: no middleware runs for a call made inside another action (a middleware's own call, a provider hook calling another provider). Such a `zip` or `unzip` of another provider into the read-only provider is not refused: it writes through `resolvePath()`, which the wrapper forwards to the backend. Only a top-level call is refused.
 
 The guard reads `ReadOnly`, not the class: any provider that answers `true` is guarded, and a wrapper on top of a read-only provider answers its backend's, so it is read-only too.
 

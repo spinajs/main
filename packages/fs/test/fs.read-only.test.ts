@@ -44,7 +44,20 @@ const WRITES: Record<string, (f: fs) => Promise<unknown>> = {
   moveOut: (f) => f.move('a.txt', 'moved.txt', getFs('other')),
   copyWithin: (f) => f.copy('a.txt', 'copy.txt'),
   zipHere: (f) => f.zip('a.txt'),
+  zipIntoItself: (f) => f.zip('a.txt', f, 'x.zip'),
+  unzipHere: (f) => f.unzip('a.zip'),
 };
+
+async function withoutGuard(run: () => Promise<unknown>): Promise<unknown> {
+  DI.unregister(ReadOnlyFsGuard);
+  DI.uncache(Array.ofType(FsMiddleware));
+  try {
+    return await run();
+  } finally {
+    DI.register(ReadOnlyFsGuard).as(FsMiddleware);
+    DI.uncache(Array.ofType(FsMiddleware));
+  }
+}
 
 describe('fsReadOnly', function () {
   this.timeout(15000);
@@ -77,53 +90,60 @@ describe('fsReadOnly', function () {
     expect([ro.ReadOnly, getFs('raw').ReadOnly]).to.deep.equal([true, false]);
   });
 
-  for (const [name, run] of Object.entries(WRITES)) {
-    it(`refuses ${name} and leaves the backend as it was`, async () => {
-      await getFs('raw').write('a.txt', 'one');
-      writeFileSync(join(root, 'local.txt'), 'local');
-      const before = readdirSync(join(root, 'raw')).sort();
+  for (const guarded of [true, false]) {
+    for (const [name, run] of Object.entries(WRITES)) {
+      it(`refuses ${name} and leaves the backend as it was${guarded ? '' : ', also without the guard'}`, async () => {
+        await getFs('raw').write('a.txt', 'one');
+        await getFs('raw').zip('a.txt', getFs('raw'), 'a.zip');
+        writeFileSync(join(root, 'local.txt'), 'local');
+        const before = readdirSync(join(root, 'raw')).sort();
+        const call = () => run(getFs('ro'));
 
-      const err = await rejection(() => run(getFs('ro')));
+        const err = await rejection(guarded ? call : () => withoutGuard(call));
 
-      expect(err).to.be.instanceOf(InvalidOperation);
-      expect((err as Error).message).to.match(/^fs ro is read-only: \w+ refused$/);
-      expect(readdirSync(join(root, 'raw')).sort()).to.deep.equal(before);
-      expect(readFileSync(join(root, 'raw', 'a.txt'), 'utf-8')).to.equal('one');
-    });
+        expect(err).to.be.instanceOf(InvalidOperation);
+        expect((err as Error).message).to.match(/^fs ro is read-only: \w+ refused$/);
+        expect(readdirSync(join(root, 'raw')).sort()).to.deep.equal(before);
+        expect(readFileSync(join(root, 'raw', 'a.txt'), 'utf-8')).to.equal('one');
+      });
+    }
   }
 
-  it('copies and zips out to another provider', async () => {
+  it('copies, zips and unzips out to another provider', async () => {
     await getFs('raw').write('a.txt', 'one');
+    await getFs('raw').zip('a.txt', getFs('raw'), 'a.zip');
     await getFs('ro').copy('a.txt', 'a.txt', getFs('other'));
     await getFs('ro').zip('a.txt', getFs('other'), 'a.zip');
-    expect((await getFs('other').list('')).sort()).to.deep.equal(['a.txt', 'a.zip']);
+    await getFs('ro').unzip('a.zip', 'out', getFs('other'));
+    expect((await getFs('other').list('')).sort()).to.deep.equal(['a.txt', 'a.zip', 'out']);
+    expect(readFileSync(join(root, 'other', 'out', 'a.txt'), 'utf-8')).to.equal('one');
   });
 
-  it('refuses another provider that copies, moves or unzips into it, before any IO', async () => {
+  it('refuses another provider that copies, moves, zips or unzips into it, before any IO', async () => {
     await getFs('other').write('b.txt', 'two');
     await getFs('other').zip('b.txt', getFs('other'), 'b.zip');
     const ro = getFs('ro');
+    const cases: Array<[string, () => Promise<unknown>]> = [
+      ['copy', () => getFs('other').copy('b.txt', 'b.txt', ro)],
+      ['move', () => getFs('other').move('b.txt', 'b.txt', ro)],
+      ['zip', () => getFs('other').zip('b.txt', ro, 'b.zip')],
+      ['unzip', () => getFs('other').unzip('b.zip', 'out', ro)],
+    ];
 
-    for (const run of [() => getFs('other').copy('b.txt', 'b.txt', ro), () => getFs('other').move('b.txt', 'b.txt', ro), () => getFs('other').unzip('b.zip', 'out', ro)]) {
-      expect(await rejection(run)).to.be.instanceOf(InvalidOperation);
+    for (const [action, run] of cases) {
+      const err = await rejection(run);
+      expect(err).to.be.instanceOf(InvalidOperation);
+      expect((err as Error).message).to.equal(`fs ro is read-only: ${action} refused`);
     }
     expect(readdirSync(join(root, 'raw'))).to.deep.equal([]);
     expect(await getFs('other').exists('b.txt')).to.equal(true);
   });
 
-  it('the hooks refuse a write also when the guard does not run', async () => {
-    DI.unregister(ReadOnlyFsGuard);
-    DI.uncache(Array.ofType(FsMiddleware));
-    try {
-      expect(await rejection(() => getFs('ro').write('new.txt', 'x'))).to.be.instanceOf(InvalidOperation);
-    } finally {
-      DI.register(ReadOnlyFsGuard).as(FsMiddleware);
-      DI.uncache(Array.ofType(FsMiddleware));
-    }
-  });
+  it('leaves the backend writable by its own name after a refusal', async () => {
+    expect(await rejection(() => getFs('ro').write('a.txt', 'x'))).to.be.instanceOf(InvalidOperation);
 
-  it('leaves the backend writable by its own name', async () => {
     await getFs('raw').write('a.txt', 'one');
+
     expect(await getFs('ro').read('a.txt', 'utf-8')).to.equal('one');
   });
 });
