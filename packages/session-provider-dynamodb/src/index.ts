@@ -129,6 +129,11 @@ export class DynamoDbSessionProvider extends SessionProvider {
   }
 
   public async restore(sessionId: string): Promise<ISession | null> {
+    return (await this.readLive(sessionId))?.session ?? null;
+  }
+
+  /** The item and its session, by a strongly consistent GetItem; null when the item is missing, unreadable or expired. */
+  private async readLive(sessionId: string): Promise<{ item: AttributeMap; session: ISession } | null> {
     const result = await this.DynamoDb.send(
       new GetItemCommand({
         TableName: this.Table,
@@ -154,7 +159,7 @@ export class DynamoDbSessionProvider extends SessionProvider {
       return null;
     }
 
-    return session;
+    return { item: result.Item, session };
   }
 
   public async save(session: ISession): Promise<void> {
@@ -191,21 +196,34 @@ export class DynamoDbSessionProvider extends SessionProvider {
   }
 
   /**
-   * One conditional UpdateItem of Expiration and Data: only an item that still
-   * exists, is live and is stored in the caller's State (SR-07).
+   * Renews the STORED item, never the caller's view: a strongly consistent
+   * GetItem reads it, the strategy renews it with only the view's Data, and one
+   * conditional UpdateItem writes Expiration and Data (Data only for a pending
+   * session). The write needs the item to still exist, be live, be stored in
+   * the caller's State (SR-07) and keep the Creation it was renewed from.
    */
   public async touch(session: ISession): Promise<boolean> {
-    const current = session.Expiration;
-    this.applyRenewedExpiration(session);
+    const read = await this.readLive(session.SessionId);
+    // The renewal reads Creation, so a stored one that is not an instant cannot be renewed.
+    if (!read || read.session.State !== session.State || !read.session.Creation.isValid) {
+      return false;
+    }
+
+    const renewed = new UserSession({ ...read.session, Data: session.Data });
+    this.applyRenewedExpiration(renewed);
 
     const values: AttributeMap = {
-      ':state': { S: session.State },
+      ':state': { S: renewed.State },
       ':now': { N: toTtl(DateTime.now()) },
-      ':data': { S: encodeSessionData(session.Data) },
+      ':data': { S: encodeSessionData(renewed.Data) },
+      ':cr': read.item.Creation,
     };
     let update = 'SET #data = :data REMOVE #exp';
-    if (session.Expiration !== undefined) {
-      values[':exp'] = { N: toTtl(session.Expiration) };
+    if (renewed.State === 'pending') {
+      // A pending session keeps the expiration it was issued with (A09).
+      update = 'SET #data = :data';
+    } else if (renewed.Expiration !== undefined) {
+      values[':exp'] = { N: toTtl(renewed.Expiration) };
       update = 'SET #exp = :exp, #data = :data';
     }
 
@@ -215,20 +233,23 @@ export class DynamoDbSessionProvider extends SessionProvider {
           TableName: this.Table,
           Key: { SessionId: { S: session.SessionId } },
           UpdateExpression: update,
-          ConditionExpression: 'attribute_exists(#id) AND #state = :state AND (attribute_not_exists(#exp) OR #exp > :now)',
-          ExpressionAttributeNames: { '#id': 'SessionId', '#state': 'State', '#exp': 'Expiration', '#data': 'Data' },
+          ConditionExpression: 'attribute_exists(#id) AND #state = :state AND (attribute_not_exists(#exp) OR #exp > :now) AND #cr = :cr',
+          ExpressionAttributeNames: { '#id': 'SessionId', '#state': 'State', '#exp': 'Expiration', '#data': 'Data', '#cr': 'Creation' },
           ExpressionAttributeValues: values,
         }),
       );
     } catch (err) {
-      session.Expiration = current;
       if (isConditionFailure(err)) {
         return false;
       }
       throw err;
     }
 
-    return !this.expirationEquals(current, session.Expiration);
+    if (renewed.State === 'pending') {
+      return false;
+    }
+    session.Expiration = renewed.Expiration;
+    return !this.expirationEquals(read.session.Expiration, renewed.Expiration);
   }
 
   public async delete(sessionId: string): Promise<boolean> {
