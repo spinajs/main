@@ -129,7 +129,7 @@ The package registers `ReadOnlyFsGuard`, a [middleware](07-middlewares.md) of or
 
 The guard is needed besides the hooks: another provider's `zip` and `unzip` write to the destination through its `resolvePath()`, past every hook of the destination. The hooks of `fsReadOnly` still refuse its own writes when no middleware runs, such as a call made inside another action.
 
-Limit: no middleware runs for a call made inside another action (a middleware's own call, a provider hook calling another provider). Such a `zip` or `unzip` of another provider into the read-only provider is not refused: it writes through `resolvePath()`, which the wrapper forwards to the backend. Only a top-level call is refused.
+Limit: no middleware runs for a call made inside another action (a provider hook calling another provider). Such a `zip` or `unzip` of another provider into the read-only provider is not refused: it writes through `resolvePath()`, which the wrapper forwards to the backend. Only a top-level call is refused.
 
 The guard reads `ReadOnly`, not the class: any provider that answers `true` is guarded, and a wrapper on top of a read-only provider answers its backend's, so it is read-only too.
 
