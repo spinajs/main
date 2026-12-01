@@ -178,7 +178,7 @@ The `tenancy` section holds what a build can read about tenants. A fragment has 
 | `models` | Each tenant model by `ModelEntry.id`, with what `@Tenant(options)` or `registerTenantModel(Model, options)` states: `isolation` (`row` or `schema`), `column` (the name of the model's tenant column, or `false` for none) and `rls`. An absent member is the `tenancy.orm.*` default of the application. The same object is `ModelEntry.tenant`. The column itself is a property of the model and is listed with its other columns |
 | `entryPoints` | Every route, socket command and event, queue handler, schedule and CLI command, under the `id` it has in `authz.entryPoints`, with its `tenancy`, what it `declared` and, for `@AllTenants(reason)`, the `reason` |
 | `escapes` | Every `.acrossTenants(reason)` on a query builder and every `runAcrossTenants(reason, fn)` call, with the `reason` and, for a builder, the class name of its `model` when the function shows which model the builder is rooted at |
-| `ignores` | Every `// spinajs-tenancy-ignore TENxxx: <reason>` comment |
+| `ignores` | Every `// spinajs-tenancy-ignore TENxxx: <reason>` comment that starts a `//` comment (the same text in a string, a template literal, a block or JSDoc comment or JSX text is none, and so is one after other words of the comment or in a `///` comment) |
 
 `tenancy` is the tenant scope the handler starts in:
 

@@ -2,7 +2,8 @@ import { expect } from 'chai';
 import ts from 'typescript';
 import type { AuthzSection, ManifestFragment } from '@spinajs/manifest';
 import { analyzePackage } from '../../src/index.js';
-import { combineScopes, ignoreCommentsOf } from '../../src/extractors/authz.js';
+import { AUTHZ_IGNORE, combineScopes } from '../../src/extractors/authz.js';
+import { ignoreCommentsOf } from '../../src/extractors/ignore-comments.js';
 
 const access = (...permissions: string[]) => ({ type: 'AccessPolicy', options: permissions });
 const socketAccess = (...permissions: string[]) => ({ type: 'SocketAccessPolicy', options: permissions });
@@ -122,8 +123,8 @@ describe('authz section', () => {
 
 describe('spinajs-authz-ignore comments', () => {
   const ignores = (...lines: string[]) => ({
-    lf: ignoreCommentsOf(ts.createSourceFile('lf.ts', lines.join('\n'), ts.ScriptTarget.Latest)),
-    crlf: ignoreCommentsOf(ts.createSourceFile('crlf.ts', lines.join('\r\n'), ts.ScriptTarget.Latest)),
+    lf: ignoreCommentsOf(ts.createSourceFile('lf.ts', lines.join('\n'), ts.ScriptTarget.Latest), AUTHZ_IGNORE),
+    crlf: ignoreCommentsOf(ts.createSourceFile('crlf.ts', lines.join('\r\n'), ts.ScriptTarget.Latest), AUTHZ_IGNORE),
   });
   const QUERY = 'const rows = await Invoice.all();';
 
@@ -186,13 +187,17 @@ describe('spinajs-authz-ignore comments', () => {
     expect(ignores("const s = '// spinajs-authz-ignore AUTHZ001: not a comment';", QUERY)).to.deep.equal({ lf: [], crlf: [] });
   });
 
+  it('reads no marker after other words of a comment', () => {
+    expect(ignores(`${QUERY} // see // spinajs-authz-ignore AUTHZ001: not at the start of its comment`)).to.deep.equal({ lf: [], crlf: [] });
+  });
+
   it('reads no marker inside a template literal', () => {
     expect(ignores('const t = `', '// spinajs-authz-ignore AUTHZ001: not a comment', '`;', QUERY)).to.deep.equal({ lf: [], crlf: [] });
   });
 
   it('reads no marker inside JSX text', () => {
     const text = ['const view = (', '  <p>', '    // spinajs-authz-ignore AUTHZ001: not a comment', '  </p>', ');'].join('\n');
-    expect(ignoreCommentsOf(ts.createSourceFile('view.tsx', text, ts.ScriptTarget.Latest, false, ts.ScriptKind.TSX))).to.deep.equal([]);
+    expect(ignoreCommentsOf(ts.createSourceFile('view.tsx', text, ts.ScriptTarget.Latest, false, ts.ScriptKind.TSX), AUTHZ_IGNORE)).to.deep.equal([]);
   });
 
   it('reads no marker inside a JSDoc comment', () => {
