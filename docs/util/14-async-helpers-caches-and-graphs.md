@@ -71,6 +71,8 @@ A least-recently-used cache whose entries expire and can be dropped by tag.
 
 A map holding at most `max` entries (an integer `>= 1`). A new key set when full drops the oldest key, first in first out; setting a key already held keeps its place. Use it for maps keyed by request data.
 
+`setNewest(key, value)` sets the key as the newest entry instead: a key already held moves to the end, and when full the oldest entry leaves. A per-tenant map that should keep the tenants touched last uses it: `tenants.setNewest(id, settings)`.
+
 ## `Clock`
 
 `Clock` is an abstract class with one method, `now(): Date`; extend it for a DI token, or pass any `{ now(): Date }` object. `SystemClock` tells the wall time. `ManualClock` (for tests) starts at the date you give it (default the epoch) and moves only through `advance(ms)` and `set(date)`.

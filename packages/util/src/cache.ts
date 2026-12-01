@@ -178,6 +178,14 @@ export class BoundedMap<K, V> {
     return this;
   }
 
+  /** Sets `key` as the newest entry: a key already held moves to the end; when full, the oldest entry leaves. */
+  setNewest(key: K, value: V): this {
+    this.map.delete(key);
+    if (this.map.size >= this.max) this.map.delete(this.map.keys().next().value!);
+    this.map.set(key, value);
+    return this;
+  }
+
   delete(key: K): boolean {
     return this.map.delete(key);
   }
