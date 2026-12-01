@@ -1,6 +1,6 @@
-import { realpathSync } from 'node:fs';
+import { realpathSync, statSync } from 'node:fs';
 import type { WriteStream } from 'node:fs';
-import { isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { PassThrough } from 'node:stream';
 import { Config } from '@spinajs/configuration';
 import { DI, Injectable, PerInstanceCheck, isConstructor } from '@spinajs/di';
@@ -335,11 +335,16 @@ export class fsTenant extends fsWrapper<IFsTenantOptions> {
       if (provider === undefined) throw new InvalidOption(`fs "${this.Name}".dedicated.${tenant} names the provider ${JSON.stringify(own)}, which is not configured`);
       target = { fs: provider, path };
     } else {
-      const prefix = this.Prefix.replace(PLACEHOLDER, tenant);
+      const prefix = this.prefixOf(tenant);
       target = { fs: this.Provider, path: `${prefix}${path}`.replace(/\/$/, ''), prefix: prefix.slice(0, -1) };
     }
     assertNoLinkOut(target, raw);
     return target;
+  }
+
+  /** Where the files of `tenant` live on the backend, ending with '/'. */
+  public prefixOf(tenant: string): string {
+    return this.Prefix.replace(PLACEHOLDER, tenant);
   }
 
   protected override doDownload(path: string): Promise<string> {
@@ -349,7 +354,7 @@ export class fsTenant extends fsWrapper<IFsTenantOptions> {
 
   protected override async doUpload(srcPath: string, destPath: string, options?: IFsUploadOptions): Promise<void> {
     const t = await this.writable(destPath);
-    this.assertOwnSource(srcPath);
+    assertOwnSource(srcPath, tenantOf(this.Name));
     return t.fs.upload(srcPath, t.path, options);
   }
 
@@ -473,28 +478,6 @@ export class fsTenant extends fsWrapper<IFsTenantOptions> {
     if (target.prefix !== undefined) await target.fs.mkdir(target.prefix);
     return target;
   }
-
-  // upload() takes a local path unchecked (copy and move between providers pass one too): inside a tenant provider's
-  // files it must be the current tenant's own file.
-  private assertOwnSource(srcPath: string): void {
-    const real = realpathOrUndefined(resolve(srcPath));
-    if (real === undefined) return;
-    const tenant = tenantOf(this.Name);
-    const areas: Array<[fs | undefined, string | undefined]> = [];
-    for (const view of tenantProviders()) {
-      const dedicated = dedicatedEntries(view.Options.dedicated);
-      areas.push([view.Backend, dedicated.some(([owner]) => owner === tenant) ? undefined : view.Prefix.replace(PLACEHOLDER, tenant)]);
-      for (const [owner, own] of dedicated) areas.push([publishedFs(own), owner === tenant ? '' : undefined]);
-    }
-    for (const [provider, own] of areas) {
-      const basePath = provider === undefined ? undefined : localProviderOf(provider)?.BasePath;
-      if (provider === undefined || basePath === undefined) continue;
-      const base = realpathOrUndefined(basePath);
-      if (base !== undefined && inside(base, real) && (own === undefined || !inside(join(base, own), real))) {
-        throw new InvalidArgument(`upload source ${JSON.stringify(srcPath)} lies in the files of fs "${provider.Name}" outside this tenant's own`, 'srcPath');
-      }
-    }
-  }
 }
 
 /** Every published tenant provider. */
@@ -554,6 +537,67 @@ function refuseFilesWithoutView(providers: readonly fs[], action: string, tenant
   }
 }
 
+// Per provider that holds tenants' files: the part of it that is this tenant's own (undefined: none).
+function tenantAreas(tenant: string): Array<[fs, string | undefined]> {
+  const areas: Array<[fs, string | undefined]> = [];
+  for (const view of tenantProviders()) {
+    const dedicated = new Map(Object.entries(isRecord(view.Options.dedicated) ? view.Options.dedicated : {}));
+    const backend = view.Backend;
+    if (backend !== undefined) areas.push([backend, dedicated.has(tenant) ? undefined : view.prefixOf(tenant)]);
+    for (const [owner, name] of dedicated) {
+      const own = typeof name === 'string' ? publishedFs(name) : undefined;
+      if (own !== undefined) areas.push([own, owner === tenant ? '' : undefined]);
+    }
+  }
+  return areas;
+}
+
+// Compared by file identity: a UNC, \\?\ or short-name spelling of a folder has another real path but the same identity.
+function identity(path: string): { id: string; dir: boolean } | undefined {
+  try {
+    const s = statSync(path, { bigint: true });
+    return { id: `${s.dev}:${s.ino}`, dir: s.isDirectory() };
+  } catch {
+    return undefined;
+  }
+}
+
+// The identities of the real path and of each of its folders; a path that does not exist starts at its nearest existing folder.
+function ancestry(path: string): string[] {
+  let probe = resolve(path);
+  let real = realpathOrUndefined(probe);
+  while (real === undefined && dirname(probe) !== probe) real = realpathOrUndefined((probe = dirname(probe)));
+  const ids: string[] = [];
+  for (let p = real; p !== undefined; p = dirname(p) === p ? undefined : dirname(p)) {
+    const id = identity(p)?.id;
+    if (id !== undefined) ids.push(id);
+  }
+  return ids;
+}
+
+// A source below the provider's base but outside `own` (undefined: no area of this tenant), or a folder that holds the base.
+function reachesOthers(source: readonly string[], leaf: { id: string; dir: boolean } | undefined, basePath: string, own: string | undefined): boolean {
+  const base = identity(basePath)?.id;
+  if (base === undefined) return false;
+  const ownRoot = own === undefined ? undefined : identity(join(basePath, own))?.id;
+  if (source.includes(base) && (ownRoot === undefined || !source.includes(ownRoot))) return true;
+  return leaf?.dir === true && ancestry(basePath).includes(leaf.id);
+}
+
+// upload() takes a local path unchecked (copy and move between providers pass one too): inside a tenant provider's
+// directory it must be the current tenant's own file, whatever provider it is uploaded into.
+function assertOwnSource(srcPath: unknown, tenant: string): void {
+  if (typeof srcPath !== 'string') throw new InvalidArgument('the upload source must be a local path string', 'srcPath');
+  const source = ancestry(srcPath);
+  const leaf = identity(resolve(srcPath));
+  for (const [provider, own] of tenantAreas(tenant)) {
+    const basePath = localProviderOf(provider)?.BasePath;
+    if (basePath !== undefined && reachesOthers(source, leaf, basePath, own)) {
+      throw new InvalidArgument(`upload source ${JSON.stringify(srcPath)} lies in the files of fs "${provider.Name}" outside this tenant's own`, 'srcPath');
+    }
+  }
+}
+
 function refuseUnzipIntoRoot(ctx: FsActionContext): void {
   const destination = ctx.action === 'unzip' ? ctx.targets.at(1) : undefined;
   const mapped = destination === undefined ? undefined : tenantViewOf(destination.fs)?.target(destination.path);
@@ -573,6 +617,7 @@ function refuseUnzipIntoRoot(ctx: FsActionContext): void {
 export class TenantFsGuard extends FsMiddleware {
   public override order = -1000;
 
+  // While any tenant provider is published it runs for every provider: an upload into any of them checks its local source.
   public override isEnabled(provider: fs): boolean {
     return provider instanceof fsTenant || tenantProviders().length > 0;
   }
@@ -584,7 +629,10 @@ export class TenantFsGuard extends FsMiddleware {
       if (view !== undefined) tenantOf(view.Name);
     }
     const scope = tenantScope();
-    if (scope?.kind === 'tenant') refuseFilesWithoutView(providers, ctx.action, scope.tenant.id);
+    if (scope?.kind === 'tenant') {
+      refuseFilesWithoutView(providers, ctx.action, scope.tenant.id);
+      if (ctx.action === 'upload') assertOwnSource(ctx.args[0], scope.tenant.id);
+    }
     refuseUnzipIntoRoot(ctx);
     return Promise.resolve();
   }
