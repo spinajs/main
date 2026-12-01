@@ -62,11 +62,12 @@ negative counter delta.
 Recording a measurement only updates the sink's in-memory aggregation; the export runs on the reader's own timer
 (unreferenced, so it never keeps the process alive). A collector that is down, slow or answers with an error loses
 that interval's export and never reaches the code that measured. The first failed export of an outage logs one
-`warn` on the `otel` logger (`otel metrics export to <endpoint> failed`); the next failures are not logged until an
-export succeeds. The OpenTelemetry diagnostic logger also gets one error per failed interval, but it is silent unless
+`warn` on the `otel` logger (`otel metrics export to <endpoint> failed (<reason>)`, where `<reason>` is the error's
+class and message, redacted as described below); the next failures are not logged until an export succeeds. The
+OpenTelemetry diagnostic logger also gets one error per failed interval, but it is silent unless
 the application installs one (`diag.setLogger`). An `otel.metrics.endpoint` that is not a URL, or a `%` sequence that does not decode in the headers variables, logs
 `otel metrics export not started: no OTLP exporter for <endpoint> (<reason>)` once at `error`, with the endpoint
-redacted in both places, and leaves the sink inactive. In `<reason>`, besides the endpoint, userinfo is masked in any
+redacted in both places, and leaves the sink inactive. In both `<reason>`s, besides the endpoint, userinfo is masked in any
 `scheme://user:password@host` the message quotes; a `user:password@host` without a scheme, or a password with an
 unencoded `/`, `?` or `#`, is not recognised as userinfo and is not masked.
 

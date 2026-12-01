@@ -165,7 +165,10 @@ export class OtelPerfSink extends PerfSink {
       const exportIntervalMillis = this.exportIntervalMs;
       return new PeriodicExportingMetricReader({
         exporter: new FailureLoggingExporter(new OTLPMetricExporter({ url: this.endpoint, timeoutMillis: EXPORT_TIMEOUT_MS }), (error) =>
-          this.log.warn({ endpoint: loggableEndpoint(this.endpoint), reason: error?.message }, 'otel metrics export to ${endpoint} failed (${reason}); further failures are not logged until an export succeeds'),
+          this.log.warn(
+            { endpoint: loggableEndpoint(this.endpoint), reason: error === undefined ? undefined : loggableReason(error, this.endpoint) },
+            'otel metrics export to ${endpoint} failed (${reason}); further failures are not logged until an export succeeds',
+          ),
         ),
         exportIntervalMillis,
         exportTimeoutMillis: Math.min(EXPORT_TIMEOUT_MS, exportIntervalMillis),
