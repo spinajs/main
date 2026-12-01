@@ -1,0 +1,272 @@
+import { expect } from 'chai';
+import * as chai from 'chai';
+import chaiAsPromised from 'chai-as-promised';
+import { DI } from '@spinajs/di';
+import { Forbidden, InvalidOperation } from '@spinajs/exceptions';
+import {
+  defineSchedule,
+  ErrorGroupModel,
+  RunConflict,
+  RunModel,
+  SchedulerActionHook,
+  SchedulerService,
+  ScheduledTask,
+  ScheduleModel,
+  ScheduleNotFound,
+  undefineSchedule,
+} from '../src/index.js';
+import type { FakeClock, SchedulerActionDetails, SchedulerActionInfo, TriggeredBy } from '../src/index.js';
+import { bootTestEnv, waitFor } from './support/env.js';
+import { driveUntil, queuedRun } from './support/fixtures.js';
+
+chai.use(chaiAsPromised);
+
+type Mode = 'off' | 'observe' | 'refuse' | 'swallow' | 'twice';
+let mode: Mode = 'off';
+const calls: string[] = [];
+const infos: SchedulerActionInfo[] = [];
+const seen: SchedulerActionDetails[] = [];
+const failures: unknown[] = [];
+
+// DI keeps a registration for the rest of the process: switched off, both probes only call next().
+// DI caches instances by class name, so these names must differ from the probes of run-hook.test.ts.
+class OuterActionProbe extends SchedulerActionHook {
+  public override readonly order: number = -10;
+
+  public async aroundAction(
+    info: SchedulerActionInfo,
+    next: () => Promise<SchedulerActionDetails>,
+  ): Promise<SchedulerActionDetails> {
+    if (mode === 'off') return next();
+    calls.push(`outer> ${info.action}`);
+    try {
+      return await next();
+    } catch (error) {
+      failures.push(error);
+      throw error;
+    } finally {
+      calls.push(`outer< ${info.action}`);
+    }
+  }
+}
+
+class InnerActionProbe extends SchedulerActionHook {
+  public async aroundAction(
+    info: SchedulerActionInfo,
+    next: () => Promise<SchedulerActionDetails>,
+  ): Promise<SchedulerActionDetails> {
+    if (mode === 'off') return next();
+    calls.push(`inner> ${info.action}`);
+    infos.push(info);
+    if (mode === 'refuse') throw new Forbidden('not you');
+    if (mode === 'swallow') return {};
+    const details = await next();
+    seen.push(details);
+    return mode === 'twice' ? next() : details;
+  }
+}
+
+DI.register(InnerActionProbe).as(SchedulerActionHook);
+DI.register(OuterActionProbe).as(SchedulerActionHook);
+
+class ActionHookQuick extends ScheduledTask {
+  public execute(): Promise<number> {
+    return Promise.resolve(1);
+  }
+}
+
+const by: TriggeredBy = { kind: 'user', id: '1' };
+const paused = async (): Promise<boolean> => (await ScheduleModel.where('Name', 'minutely').first()).Paused;
+
+describe('SchedulerActionHook', () => {
+  let clock: FakeClock;
+  let service: SchedulerService;
+
+  beforeEach(async () => {
+    calls.length = 0;
+    infos.length = 0;
+    seen.length = 0;
+    failures.length = 0;
+    mode = 'observe';
+    defineSchedule(ActionHookQuick, 'minutely', { every: '1m' });
+    ({ clock } = await bootTestEnv({ now: '2026-01-05T10:00:30Z' }));
+    service = await DI.resolve(SchedulerService);
+  });
+  afterEach(() => {
+    undefineSchedule('minutely');
+  });
+  after(() => {
+    mode = 'off';
+  });
+
+  it('wraps an action in every hook, outermost first, and hands them who asked for what and what was done', async () => {
+    const info = await service.pause('minutely', { triggeredBy: by });
+
+    expect(calls).to.deep.eq(['outer> pause', 'inner> pause', 'outer< pause']);
+    expect(infos[0]).to.deep.eq({ action: 'pause', triggeredBy: by, request: { schedule: 'minutely', hard: false } });
+    expect(seen[0]).to.deep.eq({});
+    expect(info.paused).to.eq(true);
+  });
+
+  it('freezes the info and the details, and copies the caller triggeredBy', async () => {
+    const caller: TriggeredBy = { kind: 'user', id: '1' };
+    await service.pause('minutely', { triggeredBy: caller });
+    caller.id = '2';
+
+    expect(Object.isFrozen(infos[0])).to.eq(true);
+    expect(Object.isFrozen(infos[0].triggeredBy)).to.eq(true);
+    expect(Object.isFrozen(infos[0].request)).to.eq(true);
+    expect(Object.isFrozen(seen[0])).to.eq(true);
+    expect(infos[0].triggeredBy).to.deep.eq({ kind: 'user', id: '1' });
+  });
+
+  describe('action records', () => {
+    it('runNow', async () => {
+      const { runId } = await service.runNow('minutely', { triggeredBy: by });
+
+      expect(infos[0].action).to.eq('run');
+      expect(infos[0].request).to.deep.eq({ schedule: 'minutely', force: false, params: null });
+      expect(seen[0]).to.deep.eq({ runId, forced: false });
+    });
+
+    it('cancel', async () => {
+      const run = await queuedRun('minutely', clock.now());
+      await service.cancel(run.Id, { triggeredBy: by });
+
+      expect(infos[0].action).to.eq('cancel');
+      expect(infos[0].request).to.deep.eq({ runId: run.Id });
+      expect(seen[0]).to.deep.eq({ schedule: 'minutely', tenant: null, status: 'queued' });
+    });
+
+    it('retry', async () => {
+      const now = clock.now();
+      const failed = await queuedRun('minutely', now, { Status: 'failed', FinishedAt: now });
+      const { runId } = await service.retry(failed.Id, { triggeredBy: by });
+
+      expect(infos[0].action).to.eq('retry');
+      expect(infos[0].request).to.deep.eq({ runId: failed.Id, fromStep: null, resume: null, params: null });
+      expect(seen[0]).to.deep.eq({ schedule: 'minutely', tenant: null, retryRunId: runId, resumed: false });
+    });
+
+    it('retryFailed', async () => {
+      const now = clock.now();
+      const since = new Date(now - 60_000);
+      await queuedRun('minutely', now - 2, { Status: 'failed', FinishedAt: now - 2 });
+      await queuedRun('minutely', now - 1, { Status: 'failed', FinishedAt: now - 1 });
+      const { runIds } = await service.retryFailed('minutely', since, { triggeredBy: by });
+
+      expect(runIds).to.have.length(2);
+      expect(infos[0].action).to.eq('retry-failed');
+      expect(infos[0].request).to.deep.eq({ schedule: 'minutely', since: since.toISOString() });
+      expect(seen[0]).to.deep.eq({ count: 2, runIds });
+    });
+
+    it('resume after a pause', async () => {
+      await service.pause('minutely', { triggeredBy: by });
+      await service.resume('minutely', { triggeredBy: by });
+
+      expect(infos[1].action).to.eq('resume');
+      expect(infos[1].request).to.deep.eq({ schedule: 'minutely' });
+      expect(seen[1]).to.deep.eq({ resumed: true });
+    });
+
+    it('resume without a pause', async () => {
+      await service.resume('minutely', { triggeredBy: by });
+
+      expect(seen[0]).to.deep.eq({ resumed: false });
+    });
+
+    it('setErrorStatus', async () => {
+      const now = clock.now();
+      await ErrorGroupModel.create({
+        Schedule: 'minutely',
+        Fingerprint: 'fp1',
+        Name: 'Error',
+        SampleMessage: 'x',
+        Count: 1,
+        FirstSeen: now,
+        LastSeen: now,
+        Status: 'open',
+      });
+      await service.setErrorStatus('fp1', 'resolved', { triggeredBy: by });
+
+      expect(infos[0].action).to.eq('error-status');
+      expect(infos[0].request).to.deep.eq({ fingerprint: 'fp1', status: 'resolved' });
+      expect(seen[0]).to.deep.eq({ schedule: 'minutely' });
+    });
+
+    it('prune', async () => {
+      await service.prune({ triggeredBy: by });
+
+      expect(infos[0].action).to.eq('prune');
+      expect(infos[0].request).to.deep.eq({});
+      expect(seen[0]).to.deep.eq({ orphanedSchedules: 0, runs: 0, logs: 0, errors: 0 });
+    });
+  });
+
+  it('lets a hook refuse the action before anything changes', async () => {
+    mode = 'refuse';
+    const refused = service.pause('minutely', { triggeredBy: by });
+
+    await expect(refused).to.be.rejectedWith(Forbidden, 'not you');
+    expect(await paused()).to.eq(false);
+    expect(failures).to.have.length(1);
+    expect(failures[0]).to.be.instanceOf(Forbidden);
+  });
+
+  it('runs the checks of an action inside the hooks', async () => {
+    const error: unknown = await service.pause('missing', { triggeredBy: by }).catch((e: unknown) => e);
+
+    expect(error).to.be.instanceOf(ScheduleNotFound);
+    expect(infos[0].request).to.deep.eq({ schedule: 'missing', hard: false });
+    expect(failures[0]).to.eq(error);
+  });
+
+  it('shows the hooks a run refused because another one is in progress', async () => {
+    await queuedRun('minutely', clock.now());
+    const error: unknown = await service.runNow('minutely', { triggeredBy: by }).catch((e: unknown) => e);
+
+    expect(error).to.be.instanceOf(RunConflict);
+    expect(failures[0]).to.eq(error);
+  });
+
+  it('fails an action a hook ended without running it', async () => {
+    mode = 'swallow';
+
+    await expect(service.pause('minutely', { triggeredBy: by })).to.be.rejectedWith(
+      InvalidOperation,
+      'without running it',
+    );
+    expect(await paused()).to.eq(false);
+  });
+
+  it('fails a second next() after the action ran', async () => {
+    mode = 'twice';
+
+    await expect(service.pause('minutely', { triggeredBy: by })).to.be.rejectedWith(InvalidOperation, 'twice');
+    expect(seen).to.have.length(1);
+    expect(await paused()).to.eq(true);
+  });
+
+  it('ends the hooks of runNow before its wait for the run', async () => {
+    let settled = false;
+    const pending = service.runNow('minutely', { triggeredBy: by, wait: { timeoutMs: 50 } });
+    void pending.then(
+      () => (settled = true),
+      () => (settled = true),
+    );
+
+    await waitFor(() => calls.includes('outer< run'));
+    expect(settled).to.eq(false);
+    await driveUntil(clock, pending);
+    expect((await pending).run).to.include({ status: 'queued' });
+    expect(await RunModel.where('Schedule', 'minutely')).to.have.length(1);
+  });
+
+  it('changes nothing for a hook that only calls next()', async () => {
+    mode = 'off';
+
+    expect(await service.pause('minutely', { triggeredBy: by })).to.include({ paused: true });
+    expect(infos).to.have.length(0);
+  });
+});
