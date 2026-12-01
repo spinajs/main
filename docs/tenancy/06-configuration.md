@@ -30,6 +30,8 @@ The schema is open at the root and inside `http`: keys it does not name pass, fo
 
 The `tenancy.http.*` keys are described in [`@spinajs/tenancy-http`](../tenancy-http/README.md).
 
+There are no `tenancy` keys for files: a tenant file provider is an `fs.providers` entry with `service: 'fsTenant'` and its own options. See [Files per tenant](09-files-per-tenant.md).
+
 ### Tenant entries
 
 Each entry of `tenancy.tenants` becomes a `TenantRecord` through `tenantRecord`. The schema refuses keys not listed here.

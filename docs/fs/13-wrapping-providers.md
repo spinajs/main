@@ -112,3 +112,4 @@ public override get ReadOnly(): boolean {
 - [Custom providers](06-custom-providers.md): the contract every provider implements.
 - [Temp file system](04-temp-file-system.md): `fsTemp`, the wrapper shipped with the package.
 - [Middlewares](07-middlewares.md): rules that run around every action.
+- [Files per tenant](../tenancy/09-files-per-tenant.md): `fsTenant` of `@spinajs/tenancy/fs`, a wrapper that keeps each tenant's files under a prefix of its backend.
