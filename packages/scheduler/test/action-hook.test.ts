@@ -22,7 +22,7 @@ import { driveUntil, queuedRun } from './support/fixtures.js';
 
 chai.use(chaiAsPromised);
 
-type Mode = 'off' | 'observe' | 'refuse' | 'swallow' | 'twice' | 'sync-refuse';
+type Mode = 'off' | 'observe' | 'refuse' | 'swallow' | 'twice' | 'sync-refuse' | 'concurrent' | 'swallow-error';
 let mode: Mode = 'off';
 const calls: string[] = [];
 const infos: SchedulerActionInfo[] = [];
@@ -66,6 +66,20 @@ class InnerActionProbe extends SchedulerActionHook {
         calls.push('inner caught');
         throw error;
       });
+    }
+    if (mode === 'concurrent') {
+      const settled = await Promise.allSettled([next(), next()]);
+      const rejected = settled.find((r): r is PromiseRejectedResult => r.status === 'rejected');
+      if (rejected) throw rejected.reason;
+      return {};
+    }
+    if (mode === 'swallow-error') {
+      try {
+        return await next();
+      } catch (error) {
+        failures.push(error);
+        return {};
+      }
     }
     const details = await next();
     seen.push(details);
@@ -286,6 +300,21 @@ describe('SchedulerActionHook', () => {
     await expect(service.pause('minutely', { triggeredBy: by })).to.be.rejectedWith(InvalidOperation, 'twice');
     expect(seen).to.have.length(1);
     expect(await paused()).to.eq(true);
+  });
+
+  it('runs the action once for two next() calls made at the same time', async () => {
+    mode = 'concurrent';
+
+    await expect(service.runNow('minutely', { triggeredBy: by })).to.be.rejectedWith(InvalidOperation, 'twice');
+    expect(await RunModel.where('Schedule', 'minutely')).to.have.length(1);
+  });
+
+  it("hands the caller the action's own error when a hook swallowed it", async () => {
+    mode = 'swallow-error';
+    const error: unknown = await service.pause('missing', { triggeredBy: by }).catch((e: unknown) => e);
+
+    expect(error).to.be.instanceOf(ScheduleNotFound);
+    expect(error).to.eq(failures[0]);
   });
 
   it('ends the hooks of runNow before its wait for the run', async () => {
