@@ -4,7 +4,8 @@ import { configuredMountPath, controllerMountPath, DECORATED_PARAM_KIND, idempot
 import type { ControllerEntry, ParamEntry, RouteEntry, RouteOverride, RoutePagination, TypeRef } from '@spinajs/manifest';
 import type { Extractor, ExtractorContext } from '../context.js';
 import { globalRef } from '../runtime-ref.js';
-import { decoratorsOf, findDecorator, literalValue, type DecoratorInfo } from '../decorators.js';
+import { decoratorsOf, findDecorator, isArrayOfType, literalValue, type DecoratorInfo } from '../decorators.js';
+import { declaredDecorator } from './decorator-origin.js';
 import { accessOf, MIDDLEWARE_DECORATORS, middlewaresOf, policyGroupsOf } from './policies.js';
 import { routeDocOf } from './jsdoc.js';
 import { isDeprecated, publicOf } from './public.js';
@@ -19,21 +20,26 @@ export const PARAM_KINDS: Record<string, string> = {
   Header: 'FromHeader', File: 'FromFile', Files: 'FromFile', CsvFile: 'FromCSV', JsonFile: 'FromJSONFile', Form: 'FromForm',
   FormField: 'FromFormField', Ip: 'IpRouteArgs', RequestId: 'RequestIdRouteArgs', UserAgent: 'UserAgentRouteArgs', Referer: 'RefererRouteArgs',
   RawBody: 'RawBodyRouteArgs', FromXml: 'FromXmlRouteArgs', PKey: 'FromParams', Uuid: 'FromParams', Req: 'ArgAsRequest', Res: 'ArgAsResponse', Model: 'FromModel',
-  FromModel: 'FromDbModel', AsModel: 'AsDbModel', Cookie: 'FromCookie',
+  FromModel: 'FromDbModel', AsModel: 'AsDbModel', Cookie: 'FromCookie', RequestStream: 'RequestStreamArg', ContentDigest: 'ContentDigestArg',
 };
 export const ROUTE_METHODS: Record<string, RouteEntry['method']> = { Get: 'get', Post: 'post', Put: 'put', Patch: 'patch', Del: 'delete', Head: 'head' };
 const SCHEMA_ARG_INDEX: Record<string, number> = { Query: 0, Param: 0, Header: 1, FormField: 0 };
 const BUILTIN_SCHEMAS: Record<string, unknown> = {
   PKey: { type: 'number', minimum: 0 },
   Uuid: { type: 'string', minLength: 36, maxLength: 36, pattern: '^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}$' },
+  Cookie: { type: 'string' },
 };
-// Values the framework injects (or binary uploads): their types are not wire input, so nothing is derived from them.
-export const UNDERIVED_KINDS = new Set(['FromFile', 'ArgAsRequest', 'ArgAsResponse', 'FromDi']);
+// Values the framework injects (or binary uploads, the raw body, the parsed digest): their types are not wire input, so nothing is derived from them.
+export const UNDERIVED_KINDS = new Set(['FromFile', 'ArgAsRequest', 'ArgAsResponse', 'FromDi', 'RequestStreamArg', 'ContentDigestArg']);
+// The argument always has a value, so its TypeScript type says nothing about what the client must send; only `required` does.
+const REQUIRED_BY_OPTION_ONLY = new Set(['ContentDigestArg']);
+
+const HTTP = '@spinajs/http';
 // Decorators whose first argument is neither the schema nor the options but still shapes the wire (header key, key location).
 const WIRE_FIRST_ARG = new Set(['Header', 'PKey', 'Uuid']);
 // `@PKey(type?)` / `@Uuid(type?)` register under the ParameterType given as their first argument.
 const TYPED_BY_FIRST_ARG = new Set(['PKey', 'Uuid']);
-const OPTIONS_ARG_INDEX: Record<string, number> = { Query: 1, Param: 1, Header: 2, FormField: 1, Body: 0, File: 0, Files: 0, Form: 0, JsonFile: 0, CsvFile: 0, FromXml: 0, Model: 0, FromModel: 0, AsModel: 0 };
+const OPTIONS_ARG_INDEX: Record<string, number> = { Query: 1, Param: 1, Header: 2, FormField: 1, Body: 0, File: 0, Files: 0, Form: 0, JsonFile: 0, CsvFile: 0, FromXml: 0, Model: 0, FromModel: 0, AsModel: 0, RequestStream: 0, ContentDigest: 0 };
 
 type NamedClass = ts.ClassDeclaration & { name: ts.Identifier };
 
@@ -62,17 +68,35 @@ const paramName = (p: ts.ParameterDeclaration): string => (ts.isIdentifier(p.nam
 // Route-args that never read `RuntimeType`: an annotation such as `Readable` or `IncomingMessage` is no reason to fail a boot.
 const TYPE_UNREAD_DECORATORS = new Set(['Req', 'Res', 'Ip', 'RequestId', 'UserAgent', 'Referer', 'RawBody', 'AcceptType', 'RequestStream', 'ContentDigest']);
 
-function runtimeTypeOf(p: ts.ParameterDeclaration, type: ts.Type, ctx: ExtractorContext): Pick<TypeRef, 'ref' | 'refProblem'> {
+/**
+ * The type `@Type(X)` of `@spinajs/http` puts in place of `design:type`: the instances of a class, or the primitive of
+ * `Number`, `String`, `Boolean` and `BigInt`. `Array.ofType(X)` is not rebuilt: the argument's own type says as much.
+ */
+function typeOverrideOf(p: ts.ParameterDeclaration, ctx: ExtractorContext): ts.Type | undefined {
+  const arg = declaredDecorator(p, HTTP, ['Type'], ctx)?.decorator.args[0];
+  if (!arg || isArrayOfType(arg)) return undefined;
+  const constructorType = ctx.checker.getTypeAtLocation(arg);
+  const called = constructorType.getCallSignatures()[0]?.getReturnType();
+  const instance = constructorType.getConstructSignatures()[0]?.getReturnType();
+  // `BigInt` is called, never constructed: `BigIntConstructor` has no construct signature.
+  if (!instance) return called && called.flags & ts.TypeFlags.BigInt ? called : undefined;
+  return called && ctx.checker.getApparentType(called) === instance ? called : instance;
+}
+
+/** `overridden`: `@Type` set the runtime type, so the runtime never asks the manifest for it. */
+function runtimeTypeOf(p: ts.ParameterDeclaration, type: ts.Type, overridden: boolean, ctx: ExtractorContext): Pick<TypeRef, 'ref' | 'refProblem'> {
   const fields = ctx.runtimeTypeFields(type, p);
-  return fields.refProblem && decoratorsOf(p).some((d) => TYPE_UNREAD_DECORATORS.has(d.name)) ? { ref: globalRef('Object') } : fields;
+  const unread = overridden || decoratorsOf(p).some((d) => TYPE_UNREAD_DECORATORS.has(d.name));
+  return fields.refProblem && unread ? { ref: globalRef('Object') } : fields;
 }
 
 /** Under a decorator outside `PARAM_KINDS`: built on `Route(Parameter(...))`, so the runtime still needs its type. */
 function decoratedParamOf(p: ts.ParameterDeclaration, index: number, ctx: ExtractorContext): ParamEntry | undefined {
   if (decoratorsOf(p).length === 0) return undefined;
-  const type = ctx.checker.getTypeAtLocation(p);
-  const runtimeType = { ...ctx.plainTypeRef(ctx.checker.getNonNullableType(type)), ...runtimeTypeOf(p, type, ctx) };
-  return { index, name: paramName(p), kind: DECORATED_PARAM_KIND, runtimeType, required: isRequired(p, type), wire: { in: 'none', shape: 'whole' } };
+  const declared = ctx.checker.getTypeAtLocation(p);
+  const type = typeOverrideOf(p, ctx) ?? declared;
+  const runtimeType = { ...ctx.plainTypeRef(ctx.checker.getNonNullableType(type)), ...runtimeTypeOf(p, type, type !== declared, ctx) };
+  return { index, name: paramName(p), kind: DECORATED_PARAM_KIND, runtimeType, required: isRequired(p, declared), wire: { in: 'none', shape: 'whole' } };
 }
 
 function paramOf(p: ts.ParameterDeclaration, index: number, owner: string, route: RouteWireContext, ctx: ExtractorContext): ParamEntry | undefined {
@@ -88,13 +112,14 @@ function paramOf(p: ts.ParameterDeclaration, index: number, owner: string, route
     schemaId = `spinajs/${ctx.packageName}/${owner}.${name}`;
     ctx.schemas[schemaId] = schema;
   }
-  const type = ctx.checker.getTypeAtLocation(p);
+  const declared = ctx.checker.getTypeAtLocation(p);
+  const type = typeOverrideOf(p, ctx) ?? declared;
   const kind = parameterTypeOf(dec, ctx);
   const nonNull = ctx.checker.getNonNullableType(type);
   const runtimeType = UNDERIVED_KINDS.has(kind) ? ctx.plainTypeRef(nonNull) : ctx.typeRef(nonNull, p, `${owner.replace('.', '_')}_${name}`);
   return {
-    index, name, kind, runtimeType: { ...runtimeType, ...runtimeTypeOf(p, type, ctx) },
-    required: options?.required === true || isRequired(p, type),
+    index, name, kind, runtimeType: { ...runtimeType, ...runtimeTypeOf(p, type, type !== declared, ctx) },
+    required: options?.required === true || (!REQUIRED_BY_OPTION_ONLY.has(kind) && isRequired(p, declared)),
     ...(options !== undefined ? { options } : {}), ...(schemaId ? { schema: schemaId } : {}),
     wire: wireOf({ dec, firstArg: firstArgOf(dec, options, ctx), p, name, type, route, ctx }),
   };

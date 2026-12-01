@@ -110,7 +110,8 @@ Parameters and request bodies follow `ParamEntry.wire`:
 | `value` in query/path/header/cookie | parameter with the derived `schema` |
 | `json` in query/path/header/cookie | parameter with `content: { 'application/json': { schema } }` |
 | `whole` query (`@QueryField`) | one `form` parameter per DTO property |
-| `whole` body (`@Body`, `@BodyField`, `@RawBody`, `@FromXml`) | request body is the DTO schema |
+| `whole` body (`@Body`, `@BodyField`, `@FromXml`) | request body is the DTO schema (`application/xml` for `@FromXml`) |
+| `whole` body read as bytes (`@RawBody`, `@RequestStream`) | `application/octet-stream`, `type: string`, `format: binary` |
 | `field` body | one object request body keyed by the field names |
 | `multipart` | `multipart/form-data` object; `multiple` is an array of parts |
 | `none` | omitted (injected by the framework) |
