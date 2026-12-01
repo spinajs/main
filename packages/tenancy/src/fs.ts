@@ -160,13 +160,13 @@ function directoryKey(path: string): DirectoryKey | undefined {
 
 const startsWith = (path: readonly string[], start: readonly string[]): boolean => start.length <= path.length && path.slice(0, start.length).join('/') === start.join('/');
 
-// Below an existing folder, a name that does not exist cannot hold another existing folder.
-function overlaps(a: DirectoryKey, b: DirectoryKey): boolean {
-  if (a.anchor === b.anchor) return startsWith(a.rest, b.rest) || startsWith(b.rest, a.rest);
-  if (a.ancestors.includes(b.anchor)) return b.rest.length === 0;
-  if (b.ancestors.includes(a.anchor)) return a.rest.length === 0;
-  return false;
+/** `a` is `b` or lies inside it. Below an existing folder, a name that does not exist cannot hold another existing folder. */
+function within(a: DirectoryKey, b: DirectoryKey): boolean {
+  if (a.anchor === b.anchor) return startsWith(a.rest, b.rest);
+  return a.ancestors.includes(b.anchor) && b.rest.length === 0;
 }
+
+const overlaps = (a: DirectoryKey, b: DirectoryKey): boolean => within(a, b) || within(b, a);
 
 interface LocalHolder {
   readonly label: string;
@@ -202,8 +202,7 @@ function localHolders(tenants: readonly TenantEntry[], entries: ProviderEntries)
 }
 
 // Holders on one disk directory share files with no provider between them.
-function refuseSharedDirectories(tenants: readonly TenantEntry[], entries: ProviderEntries): void {
-  const holders = localHolders(tenants, entries);
+function refuseSharedDirectories(holders: readonly LocalHolder[]): void {
   for (const [i, holder] of holders.entries()) {
     // One tenant's dedicated providers hold no other tenant's files, wherever they lie.
     const other = holders.slice(0, i).find((earlier) => !(holder.owner !== undefined && earlier.owner === holder.owner) && overlaps(earlier.key, holder.key));
@@ -215,12 +214,39 @@ function refuseSharedDirectories(tenants: readonly TenantEntry[], entries: Provi
   }
 }
 
+// The tenant providers and the names of every holder's chain: what is left of fs.providers holds no tenant's files.
+function heldNames(tenants: readonly TenantEntry[], entries: ProviderEntries): Set<string> {
+  const names = new Set<string>();
+  for (const tenant of tenants) {
+    for (const name of [tenant.name, ...tenant.backend, ...tenant.dedicated.flatMap(([, own]) => chainOf(own, entries))]) names.add(name);
+  }
+  return names;
+}
+
+// Above a holder's directory such a provider boots: inside a tenant the guard refuses its paths that lie in one.
+function refuseForeignDirectories(tenants: readonly TenantEntry[], entries: ProviderEntries, holders: readonly LocalHolder[]): void {
+  const held = heldNames(tenants, entries);
+  for (const [name, entry] of entries) {
+    if (!isServiceOf(entry.service, fsNative) || chainOf(name, entries).some((link) => held.has(link))) continue;
+    const directory = resolve(typeof entry.basePath === 'string' ? entry.basePath : '');
+    const key = directoryKey(directory);
+    const holder = key === undefined ? undefined : holders.find((candidate) => within(key, candidate.key));
+    if (holder !== undefined) {
+      throw new InvalidOption(
+        `fs "${name}" (directory ${JSON.stringify(directory)}) holds no tenant's files but lies at or inside the directory of ${holder.label} (directory ${JSON.stringify(holder.directory)}): through it every tenant's files would be reached without a tenant provider; give it a directory outside every holder's`,
+      );
+    }
+  }
+}
+
 function refuseMeetingHolders(providers: unknown): void {
   const entries = providerEntries(providers);
   const tenants = tenantEntriesOf(entries);
   refuseMeetingDedicated(tenants, entries);
   refuseSharedBackends(tenants);
-  refuseSharedDirectories(tenants, entries);
+  const holders = localHolders(tenants, entries);
+  refuseSharedDirectories(holders);
+  refuseForeignDirectories(tenants, entries, holders);
 }
 
 /** The names of the `fs.providers` entries whose `provider` chain reaches `name` (read from configuration, so it works at boot). */
@@ -680,6 +706,51 @@ function assertOwnSource(srcPath: unknown, tenant: string): void {
   }
 }
 
+interface HeldDirectory {
+  readonly holder: fs;
+  readonly view: fsTenant;
+  readonly key: DirectoryKey;
+}
+
+// Placed on every call: a holder's directory made or made again after boot has another identity.
+function heldDirectories(): HeldDirectory[] {
+  const held: HeldDirectory[] = [];
+  for (const view of tenantProviders()) {
+    const dedicated = Object.values(isRecord(view.Options.dedicated) ? view.Options.dedicated : {});
+    for (const holder of [view.Backend, ...dedicated.map((name) => (typeof name === 'string' ? publishedFs(name) : undefined))]) {
+      const directory = holder === undefined ? undefined : localProviderOf(holder)?.BasePath;
+      const key = directory === undefined ? undefined : directoryKey(directory);
+      if (holder !== undefined && key !== undefined) held.push({ holder, view, key });
+    }
+  }
+  return held;
+}
+
+// A local provider that is neither a tenant provider, nor on one, nor a holder or on one.
+const isForeign = (provider: fs): boolean => localProviderOf(provider) !== undefined && tenantViewOf(provider) === undefined && holdsTenantFiles(provider) === undefined;
+
+function refuseTargetReach(target: FsTarget, held: readonly HeldDirectory[], action: string, tenant: string): void {
+  const base = localProviderOf(target.fs)?.BasePath;
+  const key = base === undefined ? undefined : directoryKey(join(base, target.path));
+  if (key === undefined) return;
+  // Listing or probing the folder above a holder shows names only; anything more would take the tenants' files with it.
+  const takes = target.access.some((access) => access !== 'stat' && access !== 'list');
+  const inside = held.find((candidate) => within(key, candidate.key));
+  const found = inside ?? (takes ? held.find((candidate) => within(candidate.key, key)) : undefined);
+  if (found !== undefined) {
+    throw new InvalidOperation(
+      `fs "${target.fs.Name}" path ${JSON.stringify(target.path)} ${inside === undefined ? 'holds' : 'lies in'} the directory of fs "${found.holder.Name}", which holds tenants' files, and this ${action} in tenant "${tenant}" reached it without the tenant's view; use the tenant provider "${found.view.Name}"`,
+    );
+  }
+}
+
+function refuseForeignReach(ctx: FsActionContext, tenant: string): void {
+  const foreign = ctx.targets.filter((target) => isForeign(target.fs));
+  if (foreign.length === 0) return;
+  const held = heldDirectories();
+  for (const target of foreign) refuseTargetReach(target, held, ctx.action, tenant);
+}
+
 function refuseUnzipIntoRoot(ctx: FsActionContext): void {
   const destination = ctx.action === 'unzip' ? ctx.targets.at(1) : undefined;
   const mapped = destination === undefined ? undefined : tenantViewOf(destination.fs)?.target(destination.path);
@@ -714,6 +785,7 @@ export class TenantFsGuard extends FsMiddleware {
     if (scope?.kind === 'tenant') {
       refuseFilesWithoutView(providers, ctx.action, scope.tenant.id);
       if (ctx.action === 'upload') assertOwnSource(ctx.args[0], scope.tenant.id);
+      refuseForeignReach(ctx, scope.tenant.id);
     }
     refuseUnzipIntoRoot(ctx);
     return Promise.resolve();
