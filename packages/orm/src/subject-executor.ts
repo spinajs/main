@@ -9,12 +9,12 @@ import { extractModelDescriptor } from './descriptor.js';
 import { junctionRow, settleJunction } from './junction-rows.js';
 import type { OrmDriver } from './driver.js';
 import { OrmException } from './exceptions.js';
-import { OrphanPolicy, ServerResponseMapper } from './interfaces.js';
+import { OrphanPolicy, RelationType, ServerResponseMapper } from './interfaces.js';
 import type { ISaveOptions, ISaveResult } from './interfaces.js';
 import { assertAssignedKeys, generateClientSideKeys, pkColumns, pkGeneration, setPkValue, whereAnyPk, wherePk } from './primary-keys.js';
 import type { ISortedPlan } from './subject-sorter.js';
 import { settleVersion, startVersion, versionLock, whereVersion, withVersion } from './versioning.js';
-import type { IJunctionDelta, IOrphanDelta, Subject } from './subject.js';
+import type { IJunctionDelta, IOrphanDelta, IPendingForeignKey, Subject } from './subject.js';
 
 /** Rows per batched statement when the caller does not say. */
 export const DEFAULT_SAVE_CHUNK = 100;
@@ -153,7 +153,10 @@ export class SubjectExecutor {
     // column is read, not `PrimaryKeyValue` — a relation decides its foreign key from
     // `Relation.PrimaryKey`, and writing the numeric key here would baseline a value the
     // statement never wrote and leave the model dirty after a successful save.
-    for (const fk of subject.PendingForeignKeys.concat(subject.DeferredForeignKeys)) {
+    for (const fk of subject.PendingForeignKeys) {
+      (subject.Model as any)[fk.Column] = this.pendingKey(subject, fk, 'update');
+    }
+    for (const fk of subject.DeferredForeignKeys) {
       (subject.Model as any)[fk.Column] = (fk.Target as any)[fk.JoinColumn];
     }
 
@@ -192,7 +195,7 @@ export class SubjectExecutor {
    * a NOT NULL one would fail as missing.
    */
   protected insertPayload(subject: Subject): Record<string, unknown> {
-    const pending = subject.PendingForeignKeys.map((fk) => ({ column: fk.Column, value: (fk.Target as any)[fk.JoinColumn] }));
+    const pending = subject.PendingForeignKeys.map((fk) => ({ column: fk.Column, value: this.pendingKey(subject, fk, 'insert') }));
     for (const { column, value } of pending) {
       (subject.Model as any)[column] = value;
     }
@@ -210,6 +213,22 @@ export class SubjectExecutor {
     }
 
     return payload;
+  }
+
+  /**
+   * The owner's key a pending foreign key takes, refused when it is missing: the row would point at no owner. The
+   * message names the owner's hasMany when it declares one, else this model's belongsTo.
+   */
+  protected pendingKey(subject: Subject, fk: IPendingForeignKey, write: string): unknown {
+    const value: unknown = Reflect.get(fk.Target, fk.JoinColumn);
+    if (value !== null && value !== undefined) {
+      return value;
+    }
+
+    const owned = [...(fk.Target.ModelDescriptor?.Relations ?? [])].find(([, r]) => r.Type === RelationType.Many && r.ForeignKey === fk.Column && r.TargetModel === subject.Model.constructor);
+    const declared = [...subject.Descriptor.Relations].find(([, r]) => r.Type === RelationType.One && r.ForeignKey === fk.Column);
+    const [relation, owner] = owned ? [owned[0], fk.Target.constructor.name] : [declared?.[0] ?? fk.Column, subject.Model.constructor.name];
+    throw new OrmException(`${write} of relation ${relation} of ${owner} needs the owner's key value (${fk.Column})`);
   }
 
   /**

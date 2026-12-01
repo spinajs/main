@@ -119,14 +119,14 @@ describe("sqlite: save() of a child keyed by an owner without its key is refused
       expect((await rowsOf('uow_order_item'))[0]).to.deep.eq({ Id: 1, Sku: 'item 1', Qty: 1, order_id: 1 });
     });
 
-    it('a new child whose belongs-to points at an owner without its key, which was stored with order_id NULL', async () => {
+    it("a new child whose belongs-to points at an owner without its key, named by the owner's has-many", async () => {
       const child = new UowOrderItem({ Sku: 'new', Qty: 1 });
       child.Order.Value = order(null);
 
       const out = await attempt(() => child.save());
 
       expect({ resolved: out.error === undefined, written: out.writes }).to.deep.eq({ resolved: false, written: [] });
-      expect(out.error).to.be.instanceOf(OrmException).and.have.property('message', message('insert', 'Order', 'UowOrderItem', 'order_id'));
+      expect(out.error).to.be.instanceOf(OrmException).and.have.property('message', message('insert', 'Items', 'UowOrder', 'order_id'));
     });
 
     it('a belongs-to joined on a non-key column whose value is null, which was stored with target_code NULL', async () => {
