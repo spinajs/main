@@ -30,6 +30,7 @@ import '@spinajs/tenancy-orm';
 | [Across tenants](03-across-tenants.md) | `.acrossTenants(reason)` widens one select, update or delete to every tenant |
 | [Transactions](04-transactions.md) | One tenant scope per transaction on a connection with tenant settings |
 | [Row level security](06-row-level-security.md) | `tenant:rls` and `TenantSessionSettings`: PostgreSQL enforces the tenant of a row-mode table |
+| [Tenant lifecycle](07-lifecycle.md) | The lifecycle record of a tenant and the lease that lets one operation at a time hold it |
 
 ## Quick start
 
