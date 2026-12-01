@@ -1,6 +1,6 @@
 import { realpathSync, statSync } from 'node:fs';
 import type { WriteStream } from 'node:fs';
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { PassThrough } from 'node:stream';
 import { Config } from '@spinajs/configuration';
 import { DI, Injectable, PerInstanceCheck, isConstructor } from '@spinajs/di';
@@ -65,10 +65,12 @@ function chainOf(name: string, entries: ProviderEntries): string[] {
 }
 
 // By the class fsService creates for the entry, so that a subclass under a service name of its own counts too.
-function isTenantService(service: unknown): boolean {
+function isServiceOf(service: unknown, base: abstract new (...args: never[]) => object): boolean {
   const type = (DI.RootContainer.Registry.getTypes(fs) ?? []).find((candidate) => candidate.name === service);
-  return isConstructor(type) && (type === fsTenant || type.prototype instanceof fsTenant);
+  return isConstructor(type) && (type === base || type.prototype instanceof base);
 }
+
+const isTenantService = (service: unknown): boolean => isServiceOf(service, fsTenant);
 
 interface TenantEntry {
   readonly name: string;
@@ -134,11 +136,91 @@ function refuseSharedBackends(tenants: readonly TenantEntry[]): void {
   }
 }
 
+/** A directory as the nearest existing folder's identity, the names below it, and the identities of its own folders. */
+interface DirectoryKey {
+  readonly anchor: string;
+  readonly rest: readonly string[];
+  readonly ancestors: readonly string[];
+}
+
+const caseless = process.platform === 'win32' || process.platform === 'darwin';
+
+// A directory that does not exist yet (fsNative makes its base when it resolves) is placed by its nearest existing folder.
+function directoryKey(path: string): DirectoryKey | undefined {
+  let probe = resolve(path);
+  const rest: string[] = [];
+  let anchor = identity(probe)?.id;
+  while (anchor === undefined && dirname(probe) !== probe) {
+    rest.unshift(caseless ? basename(probe).toLowerCase() : basename(probe));
+    probe = dirname(probe);
+    anchor = identity(probe)?.id;
+  }
+  return anchor === undefined ? undefined : { anchor, rest, ancestors: ancestry(probe) };
+}
+
+const startsWith = (path: readonly string[], start: readonly string[]): boolean => start.length <= path.length && path.slice(0, start.length).join('/') === start.join('/');
+
+// Below an existing folder, a name that does not exist cannot hold another existing folder.
+function overlaps(a: DirectoryKey, b: DirectoryKey): boolean {
+  if (a.anchor === b.anchor) return startsWith(a.rest, b.rest) || startsWith(b.rest, a.rest);
+  if (a.ancestors.includes(b.anchor)) return b.rest.length === 0;
+  if (b.ancestors.includes(a.anchor)) return a.rest.length === 0;
+  return false;
+}
+
+interface LocalHolder {
+  readonly label: string;
+  readonly directory: string;
+  readonly key: DirectoryKey;
+  /** The tenant a dedicated provider belongs to; undefined for a backend. */
+  readonly owner?: string;
+}
+
+// Read from the configuration entry, not the published provider: a holder further down fs.providers is not created yet.
+function localDirectoryOf(chain: readonly string[], entries: ProviderEntries): string | undefined {
+  for (const name of chain) {
+    const entry = entries.get(name);
+    // With no basePath fsNative works in the working directory: its BasePath resolves '' too.
+    if (entry !== undefined && isServiceOf(entry.service, fsNative)) return resolve(typeof entry.basePath === 'string' ? entry.basePath : '');
+  }
+  return undefined;
+}
+
+function localHolders(tenants: readonly TenantEntry[], entries: ProviderEntries): LocalHolder[] {
+  const holders = new Map<string, LocalHolder>();
+  const add = (top: string, chain: readonly string[], label: string, owner?: string): void => {
+    const directory = holders.has(top) ? undefined : localDirectoryOf(chain, entries);
+    const key = directory === undefined ? undefined : directoryKey(directory);
+    if (directory !== undefined && key !== undefined) holders.set(top, { label, directory, key, owner });
+  };
+  for (const tenant of tenants) {
+    const [top] = tenant.backend;
+    if (top !== undefined) add(top, tenant.backend, `fs "${top}", the backend of the tenant provider "${tenant.name}"`);
+    for (const [owner, name] of tenant.dedicated) add(name, chainOf(name, entries), `fs "${name}", dedicated to the tenant "${owner}"`, owner);
+  }
+  return [...holders.values()];
+}
+
+// Holders on one disk directory share files with no provider between them.
+function refuseSharedDirectories(tenants: readonly TenantEntry[], entries: ProviderEntries): void {
+  const holders = localHolders(tenants, entries);
+  for (const [i, holder] of holders.entries()) {
+    // One tenant's dedicated providers hold no other tenant's files, wherever they lie.
+    const other = holders.slice(0, i).find((earlier) => !(holder.owner !== undefined && earlier.owner === holder.owner) && overlaps(earlier.key, holder.key));
+    if (other !== undefined) {
+      throw new InvalidOption(
+        `${other.label} (directory ${JSON.stringify(other.directory)}) and ${holder.label} (directory ${JSON.stringify(holder.directory)}) are the same local directory or lie one inside the other: each holder of tenants' files needs a directory of its own`,
+      );
+    }
+  }
+}
+
 function refuseMeetingHolders(providers: unknown): void {
   const entries = providerEntries(providers);
   const tenants = tenantEntriesOf(entries);
   refuseMeetingDedicated(tenants, entries);
   refuseSharedBackends(tenants);
+  refuseSharedDirectories(tenants, entries);
 }
 
 /** The names of the `fs.providers` entries whose `provider` chain reaches `name` (read from configuration, so it works at boot). */
