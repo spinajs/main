@@ -117,7 +117,7 @@ What is not exported:
 - **`span.end()` never waits for the collector.** The batch processor puts the span in an in-memory queue and returns. A request, command or job never blocks on the export.
 - **The queue is bounded.** It holds 2048 spans (`OTEL_BSP_MAX_QUEUE_SIZE`). While it is full, newly ended spans are dropped; the processor counts them and reports `Dropped <n> spans because maxQueueSize reached` through the OpenTelemetry `diag` logger once there is room again.
 - **One export at a time.** Every 5 s, or as soon as 512 spans are queued, one batch is sent. A request is abandoned after 10 s (`OTEL_EXPORTER_OTLP_TRACES_TIMEOUT`); responses 429, 502, 503 and 504 are retried within those 10 s; a refused connection fails at once. A failed batch is lost and reported through the `diag` logger, not through the `otel` logger. Register `diag.setLogger(...)` from `@opentelemetry/api` to see these messages.
-- **Shutdown is bounded.** `dispose()` sends what is still queued and waits for the requests in flight, each limited by the request timeout. When that export fails, `dispose()` logs `otel export: the spans still buffered at shutdown were not exported` at `warn` and resolves; the app's shutdown goes on.
+- **Shutdown is bounded.** `dispose()` sends what is still queued and waits for the requests in flight, each limited by the request timeout. When that export fails, `dispose()` logs `otel export: the spans still buffered at shutdown were not exported (<reason>)` at `warn` and resolves; the app's shutdown goes on. `<reason>` is the error's class and message, redacted as the `<reason>` of step 7: the endpoint in its loggable form, and the userinfo of any other `scheme://user:password@host` it quotes as `***@`.
 
 ## Services and extension points
 
