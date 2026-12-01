@@ -3,7 +3,7 @@ import type { WriteStream } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { PassThrough } from 'node:stream';
 import { Config } from '@spinajs/configuration';
-import { DI, Injectable, PerInstanceCheck } from '@spinajs/di';
+import { DI, Injectable, PerInstanceCheck, isConstructor } from '@spinajs/di';
 import { InvalidArgument, InvalidOperation, InvalidOption } from '@spinajs/exceptions';
 import { FILE_PROVIDER_INSTANCES_TOKEN, FsMiddleware, fs, fsNative, fsWrapper, normalizeFsPath, publishedFs } from '@spinajs/fs';
 import type { FsActionContext, IFileInfo, IFsUploadOptions, IProviderConfiguration, IStat, IWriteStreamOptions, IZipResult } from '@spinajs/fs';
@@ -48,23 +48,97 @@ function dedicatedEntries(value: unknown): Array<[string, string]> {
   return Object.entries(isRecord(value) ? value : {}).filter((entry): entry is [string, string] => isTenantId(entry[0]) && typeof entry[1] === 'string' && entry[1] !== '');
 }
 
-const tenantEntries = (providers: unknown): Array<Record<string, unknown>> => (Array.isArray(providers) ? providers : []).filter(isRecord).filter((entry) => entry.service === 'fsTenant');
+type ProviderEntries = ReadonlyMap<string, Record<string, unknown>>;
 
-// A dedicated provider that is a tenant provider, the backend of one, or that two tenants share would show one tenant's files to another.
-function refuseSharedDedicated(providers: unknown): void {
-  const entries = tenantEntries(providers);
-  const roles = new Map<string, string>();
-  for (const entry of entries) if (typeof entry.provider === 'string') roles.set(entry.provider, `is the backend of the tenant provider "${String(entry.name)}"`);
-  for (const entry of entries) if (typeof entry.name === 'string') roles.set(entry.name, 'is a tenant provider');
-  const owners = new Map<string, string>();
-  for (const entry of entries) {
-    for (const [tenant, own] of dedicatedEntries(entry.dedicated)) {
-      const owner = owners.get(own);
-      const reason = roles.get(own) ?? (owner !== undefined && owner !== tenant ? `is dedicated to the tenant "${owner}" too` : undefined);
-      if (reason !== undefined) throw new InvalidOption(`fs "${String(entry.name)}".dedicated.${tenant} names "${own}", which ${reason}: a dedicated provider belongs to one tenant`);
-      owners.set(own, tenant);
+// The last entry of a name wins, as in fsService.
+function providerEntries(providers: unknown): ProviderEntries {
+  const entries = new Map<string, Record<string, unknown>>();
+  for (const entry of (Array.isArray(providers) ? providers : []).filter(isRecord)) if (typeof entry.name === 'string') entries.set(entry.name, entry);
+  return entries;
+}
+
+/** `name` and every name below it by `provider`, top first. */
+function chainOf(name: string, entries: ProviderEntries): string[] {
+  const chain: string[] = [];
+  for (let at: unknown = name; typeof at === 'string' && !chain.includes(at); at = entries.get(at)?.provider) chain.push(at);
+  return chain;
+}
+
+// By the class fsService creates for the entry, so that a subclass under a service name of its own counts too.
+function isTenantService(service: unknown): boolean {
+  const type = (DI.RootContainer.Registry.getTypes(fs) ?? []).find((candidate) => candidate.name === service);
+  return isConstructor(type) && (type === fsTenant || type.prototype instanceof fsTenant);
+}
+
+interface TenantEntry {
+  readonly name: string;
+  readonly backend: readonly string[];
+  readonly dedicated: ReadonlyArray<[string, string]>;
+}
+
+function tenantEntriesOf(entries: ProviderEntries): TenantEntry[] {
+  return [...entries]
+    .filter(([, entry]) => isTenantService(entry.service))
+    .map(([name, entry]) => ({ name, backend: typeof entry.provider === 'string' ? chainOf(entry.provider, entries) : [], dedicated: dedicatedEntries(entry.dedicated) }));
+}
+
+/** Names that hold tenants' files: `top` and the names below it. */
+interface Holder {
+  readonly top: string;
+  readonly names: ReadonlySet<string>;
+  readonly label: string;
+  /** Says what a dedicated provider that is `top` itself is, in place of `label`. */
+  readonly same?: string;
+}
+
+function meetingOf(chain: readonly string[], holder: Holder): string | undefined {
+  const met = chain.find((name) => holder.names.has(name));
+  if (met === undefined) return undefined;
+  const where = met === holder.top ? holder.label : `below ${holder.label}`;
+  if (met !== chain[0]) return `sits on "${met}", ${where}`;
+  return met === holder.top ? `is ${holder.same ?? holder.label}` : `is ${where}`;
+}
+
+function fixedHolders(tenants: readonly TenantEntry[]): Holder[] {
+  const holders: Holder[] = tenants.map((tenant) => ({ top: tenant.name, names: new Set([tenant.name]), label: 'a tenant provider' }));
+  for (const tenant of tenants) {
+    const [top] = tenant.backend;
+    if (top !== undefined) holders.push({ top, names: new Set(tenant.backend), label: `the backend of the tenant provider "${tenant.name}"` });
+  }
+  return holders;
+}
+
+// A dedicated provider must not meet a tenant provider, a backend, or the dedicated provider of another tenant (one tenant
+// may name the same one in several tenant providers): through the provider they share, one tenant reaches another's files.
+function refuseMeetingDedicated(tenants: readonly TenantEntry[], entries: ProviderEntries): void {
+  const fixed = fixedHolders(tenants);
+  const dedicated: Array<Holder & { readonly tenant: string }> = [];
+  for (const entry of tenants) {
+    for (const [tenant, name] of entry.dedicated) {
+      const chain = chainOf(name, entries);
+      const holders = [...fixed, ...dedicated.filter((holder) => holder.tenant !== tenant)];
+      const reason = holders.map((holder) => meetingOf(chain, holder)).find((found) => found !== undefined);
+      if (reason !== undefined) throw new InvalidOption(`fs "${entry.name}".dedicated.${tenant} names "${name}", which ${reason}: a dedicated provider belongs to one tenant`);
+      dedicated.push({ tenant, top: name, names: new Set(chain), label: `the dedicated provider "${name}" of the tenant "${tenant}"`, same: `dedicated to the tenant "${tenant}" too` });
     }
   }
+}
+
+// Two prefixes on one backend can lie inside each other (tenant "acme-archive" under `${tenant}/` is tenant "acme" under `${tenant}-archive/`).
+function refuseSharedBackends(tenants: readonly TenantEntry[]): void {
+  for (const [i, entry] of tenants.entries()) {
+    for (const other of tenants.slice(0, i)) {
+      const met = entry.backend.find((name) => other.backend.includes(name));
+      if (met !== undefined) throw new InvalidOption(`fs "${entry.name}" and fs "${other.name}" are tenant providers on the same backend ("${met}"): one backend serves one tenant provider`);
+    }
+  }
+}
+
+function refuseMeetingHolders(providers: unknown): void {
+  const entries = providerEntries(providers);
+  const tenants = tenantEntriesOf(entries);
+  refuseMeetingDedicated(tenants, entries);
+  refuseSharedBackends(tenants);
 }
 
 /** The names of the `fs.providers` entries whose `provider` chain reaches `name` (read from configuration, so it works at boot). */
@@ -217,7 +291,7 @@ export class fsTenant extends fsWrapper<IFsTenantOptions> {
   public override async resolve(): Promise<void> {
     await super.resolve();
     this.Prefix = checkedPrefix(this.Options.prefix, this.Name);
-    refuseSharedDedicated(this.Providers);
+    refuseMeetingHolders(this.Providers);
     const names = new Set([this.Name, ...aboveOf(this.Name, this.Providers)]);
     refuseGuardedProviders(this.Name, names, this.AuthzFs);
     refuseFrameworkProviders(this.Name, names, { upload: this.UploadFs, emailTemplates: this.EmailTemplateFs, logTargets: this.LogTargets, providers: this.Providers });

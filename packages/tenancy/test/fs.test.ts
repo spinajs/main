@@ -37,6 +37,10 @@ const SIDE = { service: 'fsPassThrough', name: 'uploads-side', provider: 'upload
 @PerInstanceCheck()
 class fsPassThrough extends fsWrapper {}
 
+@Injectable('fs')
+@PerInstanceCheck()
+class fsTenantArchive extends fsTenant {}
+
 class SilentLog extends Log {
   public trace(): void {}
   public debug(): void {}
@@ -94,6 +98,27 @@ function boot({ uploads: uploadsOptions = {}, docs: docsOptions = {}, providers 
     register: (container) => container.register(SilentLog).as(Log),
     resolve: [fsService],
   });
+}
+
+// A boot that resolves is disposed, so the next case can boot.
+async function bootRefusal(options: BootOptions): Promise<unknown> {
+  try {
+    const app = await boot(options);
+    await app.dispose();
+  } catch (err) {
+    return err;
+  }
+  return new Error('the boot resolved');
+}
+
+/** Every case whose boot did not fail with an InvalidOption matching its pattern. */
+async function refusalsOf(cases: Array<[BootOptions, RegExp]>): Promise<string[]> {
+  const failures: string[] = [];
+  for (const [options, refusal] of cases) {
+    const error = await bootRefusal(options);
+    if (!(error instanceof InvalidOption) || !refusal.test(error.message)) failures.push(`${refusal.source} <- ${error instanceof Error ? error.message : String(error)}`);
+  }
+  return failures;
 }
 
 /** A stored zip archive whose entry names are taken as written, '../' included. */
@@ -459,6 +484,51 @@ describe('files per tenant: the configuration at boot', function () {
       [{ uploads: { dedicated: { bigcorp: 'bucket' } }, docs: { dedicated: { megacorp: 'bucket' } } }, /dedicated to the tenant "bigcorp" too/],
     ];
     for (const [options, refusal] of cases) await expect(boot(options)).to.be.rejectedWith(InvalidOption, refusal);
+  });
+
+  it("a dedicated provider whose chain meets a tenant provider, a backend or another tenant's dedicated provider fails the boot", async () => {
+    const pass = (name: string, provider: string) => ({ service: 'fsPassThrough', name, provider });
+    const failures = await refusalsOf([
+      [{ uploads: { dedicated: { bigcorp: 'big-side' } }, providers: [pass('big-side', 'uploads-shared')] }, /fs "uploads"\.dedicated\.bigcorp names "big-side", which sits on "uploads-shared", the backend of the tenant provider "uploads": a dedicated provider belongs to one tenant/],
+      [{ uploads: { dedicated: { bigcorp: 'x-on-bucket', megacorp: 'bucket' } }, providers: [pass('x-on-bucket', 'bucket')] }, /fs "uploads"\.dedicated\.megacorp names "bucket", which is below the dedicated provider "x-on-bucket" of the tenant "bigcorp"/],
+      [{ uploads: { dedicated: { bigcorp: 'uploads-view' } }, providers: [VIEW] }, /fs "uploads"\.dedicated\.bigcorp names "uploads-view", which sits on "uploads", a tenant provider/],
+      [{ uploads: { provider: 'shared-pass', dedicated: { bigcorp: 'uploads-shared' } }, providers: [pass('shared-pass', 'uploads-shared')] }, /fs "uploads"\.dedicated\.bigcorp names "uploads-shared", which is below the backend of the tenant provider "uploads"/],
+      [{ uploads: { dedicated: { bigcorp: 'bucket' } }, docs: { provider: 'bucket-pass' }, providers: [pass('bucket-pass', 'bucket')] }, /fs "uploads"\.dedicated\.bigcorp names "bucket", which is below the backend of the tenant provider "docs"/],
+    ]);
+    expect(failures).to.deep.equal([]);
+  });
+
+  it('two tenant providers on one backend fail the boot, directly or through a wrapper, whatever their prefixes', async () => {
+    const archive = (provider: string, prefix?: string) => ({ service: 'fsTenant', name: 'archive', provider, ...(prefix === undefined ? {} : { prefix }) });
+    const sameBackend = /fs "archive" and fs "uploads" are tenant providers on the same backend \("uploads-shared"\): one backend serves one tenant provider/;
+    const failures = await refusalsOf([
+      [{ providers: [archive('uploads-shared', '${tenant}/')] }, sameBackend],
+      [{ providers: [SIDE, archive('uploads-side', '${tenant}/')] }, sameBackend],
+      [{ uploads: { prefix: '${tenant}/' }, providers: [archive('uploads-shared', '${tenant}-archive/')] }, sameBackend],
+      [{ uploads: { prefix: '${tenant}/' }, providers: [SIDE, archive('uploads-side', '${tenant}-archive/')] }, sameBackend],
+      [{ providers: [archive('uploads-shared')] }, sameBackend],
+      [{ providers: [SIDE, archive('uploads-side')] }, sameBackend],
+    ]);
+    expect(failures).to.deep.equal([]);
+  });
+
+  it('a subclass of fsTenant registered under its own service name is held to the same boot checks', async () => {
+    expect(fsTenantArchive.prototype).to.be.instanceOf(fsTenant);
+    const failures = await refusalsOf([[{ providers: [{ service: 'fsTenantArchive', name: 'archive', provider: 'uploads-shared' }] }, /fs "archive" and fs "uploads" are tenant providers on the same backend/]]);
+    expect(failures).to.deep.equal([]);
+  });
+
+  it('boots two tenant providers on two backends, and one tenant that names one dedicated provider in two tenant providers', async () => {
+    for (const options of [{}, { uploads: { dedicated: { bigcorp: 'bucket' } }, docs: { dedicated: { bigcorp: 'bucket' } } }]) {
+      const app = await boot(options);
+      await app.dispose();
+    }
+  });
+
+  it('fails the boot when a provider two levels above a tenant provider is one the framework uses outside a tenant', async () => {
+    const above = { service: 'fsPassThrough', name: 'uploads-view-2', provider: 'uploads-view' };
+    const failures = await refusalsOf([[{ providers: [VIEW, above], config: { upload: { fs: { files: 'uploads-view-2' } } } }, /fs "uploads-view-2" sits on the tenant provider "uploads", .*upload\.fs\.files names it/]]);
+    expect(failures).to.deep.equal([]);
   });
 
   it('a tenant provider that the framework uses outside any tenant fails the boot', async () => {
