@@ -5,7 +5,7 @@ import type { PassThrough } from 'node:stream';
 import { Config } from '@spinajs/configuration';
 import { DI, Injectable, PerInstanceCheck, isConstructor } from '@spinajs/di';
 import { InvalidArgument, InvalidOperation, InvalidOption } from '@spinajs/exceptions';
-import { FILE_PROVIDER_INSTANCES_TOKEN, FsMiddleware, fs, fsNative, fsWrapper, normalizeFsPath, publishedFs } from '@spinajs/fs';
+import { FILE_PROVIDER_INSTANCES_TOKEN, FsMiddleware, fs, fsNative, fsTemp, fsWrapper, normalizeFsPath, publishedFs } from '@spinajs/fs';
 import type { FsActionContext, FsTarget, FsTargetSpec, IFileInfo, IFsUploadOptions, IProviderConfiguration, IStat, IWriteStreamOptions, IZipResult } from '@spinajs/fs';
 import { TenantRequired } from './errors.js';
 import { isTenantId, tenantScope } from './scope.js';
@@ -314,7 +314,7 @@ function frameworkUses(use: FrameworkUse): Map<string, string> {
   if (typeof use.emailTemplates === 'string') uses.set(use.emailTemplates, 'email.templateFs names it');
   logTargetUses(use.logTargets, uses);
   for (const entry of Array.isArray(use.providers) ? use.providers : []) {
-    if (!isRecord(entry) || entry.service !== 'fsTemp') continue;
+    if (!isRecord(entry) || !isServiceOf(entry.service, fsTemp)) continue;
     if (typeof entry.name === 'string') uses.set(entry.name, 'it is a temporary file system (fsTemp)');
     if (typeof entry.provider === 'string') uses.set(entry.provider, `it is the backend of the temporary file system "${String(entry.name)}"`);
   }

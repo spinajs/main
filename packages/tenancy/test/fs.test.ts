@@ -7,7 +7,7 @@ import { join, resolve } from 'node:path';
 import { crc32 } from 'node:zlib';
 import { DI, Injectable, PerInstanceCheck } from '@spinajs/di';
 import { IOFail, InvalidArgument, InvalidOperation, InvalidOption } from '@spinajs/exceptions';
-import { FsMiddleware, URI, _read, copy as copyHelper, fs, fsService, fsWrapper, getFs, publishedFs, read as readHelper } from '@spinajs/fs';
+import { FsMiddleware, URI, _read, copy as copyHelper, fs, fsService, fsTemp, fsWrapper, getFs, publishedFs, read as readHelper } from '@spinajs/fs';
 import type { FsActionContext } from '@spinajs/fs';
 import { Log } from '@spinajs/log-common';
 import type { ILogEntry } from '@spinajs/log-common';
@@ -40,6 +40,10 @@ class fsPassThrough extends fsWrapper {}
 @Injectable('fs')
 @PerInstanceCheck()
 class fsTenantArchive extends fsTenant {}
+
+@Injectable('fs')
+@PerInstanceCheck()
+class fsTenantTestTemp extends fsTemp {}
 
 const noLocalFiles = (): Promise<never> => Promise.reject(new IOFail('fsRemoteStub keeps no local files'));
 
@@ -716,6 +720,15 @@ describe('files per tenant: the configuration at boot', function () {
       [{ providers: [{ service: 'fsTenant', name: '__fs_http_response_templates__', provider: 'other' }] }, /starts with __fs_/],
     ];
     for (const [options, refusal] of cases) await expect(boot(options)).to.be.rejectedWith(InvalidOption, refusal);
+  });
+
+  it('a subclass of fsTemp under its own service name fails the boot as fsTemp does, on a tenant provider and on a provider on top of one', async () => {
+    expect(fsTenantTestTemp.prototype).to.be.instanceOf(fsTemp);
+    const failures = await refusalsOf([
+      [{ providers: [{ service: 'fsTenantTestTemp', name: 'tmp-sub', provider: 'docs', cleanup: false }] }, /fs "docs" is a tenant provider, which the framework uses outside any tenant scope: it is the backend of the temporary file system "tmp-sub"/],
+      [{ providers: [VIEW, { service: 'fsTenantTestTemp', name: 'tmp-sub-view', provider: 'uploads-view', cleanup: false }] }, /sits on the tenant provider "uploads", .*temporary file system "tmp-sub-view"/],
+    ]);
+    expect(failures).to.deep.equal([]);
   });
 
   it('fails the boot when a provider on top of a tenant provider is one the framework uses outside a tenant', async () => {
