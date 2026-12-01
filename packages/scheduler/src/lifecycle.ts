@@ -46,7 +46,7 @@ export type SchedulerLifecycleEvent =
  * whoever ended it (the executor, the reaper, a cancel, the emit mirror), skipped and misfired occurrences included.
  * Told after the fact and never awaited by the run: a listener cannot change a run's outcome, and one that throws is
  * logged. Runs in the async context of the code that ended the run, which is not the run's own. Every listener gets the
- * same event, frozen down to its run snapshot and error.
+ * same frozen event; `error` is a frozen shallow copy, so `error.data` is shared with the queue events and other listeners.
  */
 export abstract class SchedulerLifecycleListener {
   public abstract on(event: SchedulerLifecycleEvent): Promise<void>;
