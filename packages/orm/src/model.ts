@@ -1325,7 +1325,8 @@ export const MODEL_STATIC_MIXINS = staticMixins({
     const { query } = createQuery(this, SelectQueryBuilder);
     query.select('*');
 
-    return query.where(column, operator, value);
+    // where() reads the form from the argument count: a two-argument call must arrive as two.
+    return arguments.length < 3 ? query.where(column, operator) : query.where(column, operator, value);
   },
 
   update<T extends typeof ModelBase>(data: Partial<InstanceType<T>>) {
