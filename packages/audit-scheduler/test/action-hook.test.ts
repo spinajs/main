@@ -40,7 +40,7 @@ class AuditSchedulerLoggingHook extends SchedulerAuditActionHook {
 }
 
 const isList = (input: AuditInput | readonly AuditInput[]): input is readonly AuditInput[] => Array.isArray(input);
-const dataOf = (e: AuditEvent): Record<string, unknown> => e.data as Record<string, unknown>;
+const dataOf = (e: AuditEvent): Readonly<Record<string, unknown>> => e.data;
 const settle = (work: Promise<unknown>): Promise<unknown> =>
   work.then(
     () => undefined,
