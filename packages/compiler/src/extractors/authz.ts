@@ -4,7 +4,7 @@ import type { ExtractorContext } from '../context.js';
 import { findDecorator, identifierName, literalValue } from '../decorators.js';
 import { extendsFrameworkClass } from '../schema/framework-members.js';
 import { isAbstractClass } from './abstract.js';
-import { accessOptionsOf, classAccessOptionsOf, classesBySource, methodOf, type AccessOptions } from './access-options.js';
+import { accessOptionsOf, classAccessOptionsOf, classesBySource, methodOf, unfilteredInputOf, type AccessOptions } from './access-options.js';
 import { classSymbolOf } from './access-resources.js';
 import { SOCKET_ACCESS_POLICY } from './socket.js';
 
@@ -75,8 +75,10 @@ function routeEntryPoints(controllers: ControllerEntry[], classes: Map<string, t
     const classOptions = classAccessOptionsOf(cls, ctx);
     return c.routes.map((r) => {
       const anonymous = r.allowAnonymous === true || c.allowAnonymous === true;
-      const flag = anonymous ? { allowAnonymous: true as const } : {};
-      const scopes = { class: { permissions: c.access, options: { ...classOptions, ...flag } }, route: { permissions: r.access, options: { ...accessOptionsOf(methodOf(cls, r.handler, ctx), ctx), ...flag } } };
+      const method = methodOf(cls, r.handler, ctx);
+      const unfilteredInput = unfilteredInputOf(method, cls, ctx);
+      const flag = { ...(anonymous ? { allowAnonymous: true as const } : {}), ...(unfilteredInput !== undefined ? { unfilteredInput } : {}) };
+      const scopes = { class: { permissions: c.access, options: { ...classOptions, ...flag } }, route: { permissions: r.access, options: { ...accessOptionsOf(method, ctx), ...flag } } };
       const access = withPermissions(combineScopes(c.policies, r.policies), scopes);
       return { kind: 'route' as const, id: routeEntryId(r), access: declaredOpen(access, anonymous, r.public ?? c.public), source: r.source };
     });
