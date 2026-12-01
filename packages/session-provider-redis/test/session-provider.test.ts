@@ -1,8 +1,9 @@
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
-import { UserSession as Session, encodeSessionData } from '@spinajs/authn-session';
+import { UserSession as Session, SessionExpirationProvider, encodeSessionData } from '@spinajs/authn-session';
 import type { ISession } from '@spinajs/authn-session';
-import { DateTime } from 'luxon';
+import { Injectable } from '@spinajs/di';
+import { DateTime, Settings } from 'luxon';
 import { RedisSessionStore } from '../src/index.js';
 import { runSessionProviderConformance, IConformanceExpiration, SessionProviderFactory } from '../../authn-session/test/conformance/session-provider-conformance.js';
 import { bootStore, disposeStore, rawClient } from './support.js';
@@ -13,6 +14,8 @@ const expect = chai.expect;
 const user = (id: string) => ({ type: 'user', id });
 const SLIDING: IConformanceExpiration = { service: 'SlidingExpiration', ttl: 60 };
 const ABSOLUTE: IConformanceExpiration = { service: 'AbsoluteExpiration', ttl: 60 };
+const CAPPED: IConformanceExpiration = { service: 'SlidingCappedExpiration', ttl: 30, maxLifetime: 60 };
+const MINUTE = 60 * 1000;
 
 async function makeProvider(expiration: IConformanceExpiration) {
   return bootStore({ expiration });
@@ -26,6 +29,18 @@ const session = (over: Partial<ISession>) => new Session({ Subject: user('u-1'),
 const stored = async (key: string) => JSON.parse((await rawClient().get(key))!);
 const members = async (key: string) => (await rawClient().smembers(key)).sort();
 const ids = (list: ISession[]) => list.map((s) => s.SessionId).sort();
+const keyExpiresAt = async (key: string) => Date.now() + (await rawClient().pttl(key));
+
+@Injectable(SessionExpirationProvider)
+class NeverExpiration extends SessionExpirationProvider {
+  public initial(): DateTime | undefined {
+    return undefined;
+  }
+
+  public renew(): DateTime | undefined {
+    return undefined;
+  }
+}
 
 /** Runs `between` once, after touch has read the row and before its compare-and-set reaches Redis. */
 function raceTouch(store: RedisSessionStore, between: () => Promise<unknown>): () => number {
@@ -314,6 +329,234 @@ describe('redis session provider', function () {
       expect(await store.touch(restored)).to.be.false;
       expect(calls(), 'the first compare-and-set lost and was retried').to.equal(2);
       expect((await store.restore('t-race-data'))!.Data.get('ActiveRole')).to.equal('editor');
+    });
+
+    it('a pending touch without Expiration keeps the stored expiration', async () => {
+      const store = await makeProvider(SLIDING);
+      await store.truncate();
+
+      const fixed = DateTime.now().plus({ minutes: 5 });
+      await store.save(session({ SessionId: 't-pending-bare', State: 'pending', Expiration: fixed }));
+
+      const view = session({ SessionId: 't-pending-bare', State: 'pending', Expiration: undefined });
+      view.Data.set('Ip', '203.0.113.7');
+      expect(await store.touch(view)).to.be.false;
+
+      const after = (await store.restore('t-pending-bare'))!;
+      expect(after.Expiration, 'an absent expiration would mean the pending session never expires').to.not.be.undefined;
+      expect(after.Expiration!.toMillis()).to.equal(fixed.toMillis());
+      expect(after.Data.get('Ip')).to.equal('203.0.113.7');
+      expect(await keyExpiresAt('session:t-pending-bare')).to.be.closeTo(fixed.toMillis(), 1000);
+    });
+
+    it('a pending touch with a later Expiration keeps the stored expiration', async () => {
+      const store = await makeProvider(SLIDING);
+      await store.truncate();
+
+      const fixed = DateTime.now().plus({ minutes: 5 });
+      await store.save(session({ SessionId: 't-pending-later', State: 'pending', Expiration: fixed }));
+
+      expect(await store.touch(session({ SessionId: 't-pending-later', State: 'pending', Expiration: fixed.plus({ minutes: 2 }) }))).to.be.false;
+
+      expect((await store.restore('t-pending-later'))!.Expiration!.toMillis()).to.equal(fixed.toMillis());
+      expect(await keyExpiresAt('session:t-pending-later'), 'the key keeps its PEXPIREAT').to.be.closeTo(fixed.toMillis(), 1000);
+    });
+
+    it('PTTL stays positive after the pending touch', async () => {
+      const store = await makeProvider(SLIDING);
+      await store.truncate();
+
+      await store.save(session({ SessionId: 't-pending-pttl', State: 'pending', Expiration: DateTime.now().plus({ minutes: 5 }) }));
+      await store.touch(session({ SessionId: 't-pending-pttl', State: 'pending', Expiration: undefined }));
+
+      expect(await rawClient().pttl('session:t-pending-pttl'), '-1 would mean the key never expires').to.be.within(1, 5 * 60 * 1000);
+    });
+
+    it('a pending touch keeps the expiration stored when its compare-and-set lands, not the one it first read', async () => {
+      const store = await makeProvider(SLIDING);
+      await store.truncate();
+
+      await store.save(session({ SessionId: 't-pending-race', State: 'pending', Expiration: DateTime.now().plus({ minutes: 5 }) }));
+      const shorter = DateTime.now().plus({ minutes: 1 });
+      const calls = raceTouch(store, () => store.save(session({ SessionId: 't-pending-race', State: 'pending', Expiration: shorter })));
+
+      expect(await store.touch(session({ SessionId: 't-pending-race', State: 'pending', Expiration: undefined }))).to.be.false;
+      expect(calls(), 'the first compare-and-set lost and was retried').to.equal(2);
+      expect((await store.restore('t-pending-race'))!.Expiration!.toMillis()).to.equal(shorter.toMillis());
+      expect(await keyExpiresAt('session:t-pending-race')).to.be.closeTo(shorter.toMillis(), 1000);
+    });
+
+    it('an active touch still moves the expiration to the renewed instant', async () => {
+      const store = await makeProvider(SLIDING);
+      await store.truncate();
+
+      await store.save(session({ SessionId: 't-active-later', Expiration: DateTime.now().plus({ minutes: 5 }) }));
+      const renewed = DateTime.now().plus({ minutes: 60 });
+      expect(await store.touch(session({ SessionId: 't-active-later', Expiration: DateTime.now().plus({ minutes: 7 }) }))).to.be.true;
+
+      expect((await store.restore('t-active-later'))!.Expiration!.toMillis()).to.be.closeTo(renewed.toMillis(), 5000);
+      expect(await keyExpiresAt('session:t-active-later')).to.be.closeTo(renewed.toMillis(), 5000);
+    });
+
+    it('touch of an active session a never-expiring strategy renews removes its expiry', async () => {
+      const store = await bootStore({ expiration: { service: NeverExpiration.name } });
+      await store.truncate();
+
+      await store.save(session({ SessionId: 't-active-never', Expiration: DateTime.now().plus({ minutes: 5 }) }));
+      expect(await store.touch(session({ SessionId: 't-active-never', Expiration: DateTime.now().plus({ minutes: 5 }) }))).to.be.true;
+
+      expect((await store.restore('t-active-never'))!.Expiration).to.be.undefined;
+      expect(await rawClient().pttl('session:t-active-never')).to.equal(-1);
+    });
+  });
+
+  describe('touch renews the stored row (the view supplies only Data)', () => {
+    let t0: number;
+    const clock = (minutes: number) => {
+      Settings.now = () => t0 + minutes * MINUTE;
+    };
+
+    beforeEach(() => {
+      t0 = Date.now();
+      clock(0);
+    });
+
+    afterEach(() => {
+      Settings.now = () => Date.now();
+    });
+
+    /** Saves at T0 under the strategy's initial expiration and returns the restored row. */
+    async function saved(store: RedisSessionStore, id: string): Promise<ISession> {
+      await store.truncate();
+      await store.save(session({ SessionId: id, Expiration: undefined }));
+      return (await store.restore(id))!;
+    }
+
+    const expectEnd = async (store: RedisSessionStore, id: string, minutes: number) => {
+      expect((await store.restore(id))!.Expiration!.toMillis(), 'the stored Expiration').to.equal(t0 + minutes * MINUTE);
+      expect(await keyExpiresAt(`session:${id}`), 'the PEXPIREAT of the key').to.be.closeTo(t0 + minutes * MINUTE, 1000);
+    };
+
+    it('absolute: a view with a later Expiration does not extend the session', async () => {
+      const store = await makeProvider(ABSOLUTE);
+      const restored = await saved(store, 'v-abs-later');
+      const view = new Session({ ...restored, Expiration: restored.Expiration!.plus({ minutes: 7 }) });
+      view.Data.set('ActiveRole', 'editor');
+
+      expect(await store.touch(view)).to.be.false;
+
+      await expectEnd(store, 'v-abs-later', 60);
+      expect((await store.restore('v-abs-later'))!.Data.get('ActiveRole'), 'the view still supplies Data').to.equal('editor');
+      clock(61);
+      expect(await store.restore('v-abs-later')).to.be.null;
+    });
+
+    it('absolute: a view with Creation and Expiration +2 h does not extend the session', async () => {
+      const store = await makeProvider(ABSOLUTE);
+      const restored = await saved(store, 'v-abs-moved');
+      const view = new Session({ ...restored, Creation: restored.Creation.plus({ hours: 2 }), Expiration: restored.Expiration!.plus({ hours: 2 }) });
+
+      expect(await store.touch(view)).to.be.false;
+
+      await expectEnd(store, 'v-abs-moved', 60);
+      clock(61);
+      expect(await store.restore('v-abs-moved')).to.be.null;
+    });
+
+    it('capped: a view with Creation +2 h does not move the cap', async () => {
+      const store = await makeProvider(CAPPED);
+      await saved(store, 'v-capped');
+
+      for (const minutes of [20, 45]) {
+        clock(minutes);
+        const restored = (await store.restore('v-capped'))!;
+        expect(await store.touch(new Session({ ...restored, Creation: restored.Creation.plus({ hours: 2 }) }))).to.be.true;
+      }
+
+      await expectEnd(store, 'v-capped', 60);
+      clock(61);
+      expect(await store.restore('v-capped')).to.be.null;
+    });
+
+    it('absolute: a view with an earlier Expiration does not shorten the session', async () => {
+      const store = await makeProvider(ABSOLUTE);
+      const restored = await saved(store, 'v-abs-earlier');
+
+      expect(await store.touch(new Session({ ...restored, Expiration: restored.Expiration!.minus({ minutes: 30 }) }))).to.be.false;
+
+      await expectEnd(store, 'v-abs-earlier', 60);
+    });
+
+    it('sliding still renews to now + ttl and returns true', async () => {
+      const store = await makeProvider(SLIDING);
+      const restored = await saved(store, 'v-sliding');
+      clock(20);
+
+      const view = new Session({ ...restored, Expiration: restored.Expiration!.minus({ minutes: 30 }) });
+      expect(await store.touch(view)).to.be.true;
+
+      await expectEnd(store, 'v-sliding', 80);
+      expect(view.Expiration!.toMillis(), 'the view carries the written instant').to.equal(t0 + 80 * MINUTE);
+    });
+
+    it('touch of a row whose stored Creation is not a valid instant returns false and writes nothing', async () => {
+      for (const expiration of [SLIDING, ABSOLUTE, CAPPED]) {
+        clock(0);
+        const store = await makeProvider(expiration);
+        const restored = await saved(store, 'v-bad-creation');
+        const raw = await stored('session:v-bad-creation');
+        raw.Creation = 'not a date';
+        await rawClient().set('session:v-bad-creation', JSON.stringify(raw));
+        await rawClient().pexpireat('session:v-bad-creation', restored.Expiration!.toMillis());
+        const before = await rawClient().get('session:v-bad-creation');
+
+        clock(20);
+        const view = new Session({ ...restored });
+        view.Data.set('ActiveRole', 'editor');
+        expect(await store.touch(view), `${expiration.service}: touch`).to.be.false;
+
+        expect(await rawClient().get('session:v-bad-creation'), `${expiration.service}: the stored value`).to.equal(before);
+        expect(await keyExpiresAt('session:v-bad-creation'), `${expiration.service}: the PEXPIREAT of the key`).to.be.closeTo(restored.Expiration!.toMillis(), 1000);
+        expect(view.Expiration!.toMillis(), `${expiration.service}: the view keeps its Expiration`).to.equal(restored.Expiration!.toMillis());
+      }
+    });
+
+    it('a stored Creation that is not ISO text is refused', async () => {
+      for (const value of ['', 2099, 0, null]) {
+        clock(0);
+        const store = await makeProvider(SLIDING);
+        const restored = await saved(store, 'v-bad-creation-kind');
+        const raw = await stored('session:v-bad-creation-kind');
+        raw.Creation = value;
+        await rawClient().set('session:v-bad-creation-kind', JSON.stringify(raw));
+        const before = await rawClient().get('session:v-bad-creation-kind');
+        clock(20);
+        expect(await store.touch(new Session({ ...restored })), `${String(value)}: touch`).to.be.false;
+        expect(await rawClient().get('session:v-bad-creation-kind'), `${String(value)}: the stored value`).to.equal(before);
+      }
+    });
+
+    it('a touch that loses to a delete returns false and leaves the view as passed in', async () => {
+      const store = await makeProvider(SLIDING);
+      const restored = await saved(store, 'v-race-delete');
+      const before = restored.Expiration!.toMillis();
+      clock(20);
+      raceTouch(store, () => store.delete('v-race-delete'));
+
+      expect(await store.touch(restored)).to.be.false;
+      expect(restored.Expiration!.toMillis(), 'the view keeps its Expiration').to.equal(before);
+      expect(await rawClient().get('session:v-race-delete')).to.equal(null);
+    });
+
+    it('a retried touch renews from the row a concurrent save wrote, not from the one it first read', async () => {
+      const store = await makeProvider(ABSOLUTE);
+      const restored = await saved(store, 'v-race-save');
+      const calls = raceTouch(store, () => store.save(session({ SessionId: 'v-race-save', Creation: restored.Creation, Expiration: restored.Expiration!.plus({ minutes: 30 }) })));
+
+      expect(await store.touch(restored)).to.be.false;
+
+      expect(calls(), 'the first compare-and-set lost and was retried').to.equal(2);
+      await expectEnd(store, 'v-race-save', 90);
     });
   });
 
