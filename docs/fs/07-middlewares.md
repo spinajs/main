@@ -56,7 +56,7 @@ sequenceDiagram
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `FsMiddleware` | `FsMiddleware`, every registration, resolved as `Array.ofType(FsMiddleware)` on every top-level action; the lifetime is the class's own (singleton unless decorated otherwise) | none in `@spinajs/fs` | `AuthzFsMiddleware` (`@spinajs/authz-fs`, `order` `100`) | `@Injectable(FsMiddleware)` or `DI.register(MyMiddleware).as(FsMiddleware)`. Every registration runs; there is no replacing. A registration made before an action is seen by it, so import order against `fsService` does not matter. |
+| `FsMiddleware` | `FsMiddleware`, every registration, resolved as `Array.ofType(FsMiddleware)` on every top-level action; the lifetime is the class's own (singleton unless decorated otherwise) | `ReadOnlyFsGuard` (`order` `-900`, enabled for a `ReadOnly` provider: see [Wrapping providers](13-wrapping-providers.md#readonlyfsguard)) | `AuthzFsMiddleware` (`@spinajs/authz-fs`, `order` `100`) | `@Injectable(FsMiddleware)` or `DI.register(MyMiddleware).as(FsMiddleware)`. Every registration runs; there is no replacing. A registration made before an action is seen by it, so import order against `fsService` does not matter. |
 
 Register by class. `Array.ofType` cannot run a middleware registered through a DI factory or an instance, so while one is registered every file action throws `InvalidOperation` naming it.
 
