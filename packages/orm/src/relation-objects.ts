@@ -744,6 +744,16 @@ export class ManyToManyRelationList<T extends ModelBase, O extends ModelBase> ex
     // unrelated to the target class name, and class names do not survive minification.
     const targetModelRelation = this.junctionRelationFor(this.Relation.TargetModel);
 
+    // `<fk> IS NULL` would load every link of no owner as this owner's
+    const joinValue: unknown = this.OwnerJoinValue;
+    if (joinValue === null || joinValue === undefined) {
+      this.length = 0;
+      this.junctions.clear();
+      this.Populated = true;
+      this.Owner.snapshotRelation(this.Relation.Name);
+      return;
+    }
+
     const query = (this.Relation.JunctionModel as any).where((this as any).Relation.JunctionModelSourceModelFKey_Name, this.OwnerJoinValue).populate(
       this.Relation.TargetModel, callback
     )
@@ -825,7 +835,16 @@ export class OneToManyRelationList<T extends ModelBase, O extends ModelBase> ext
    * constructor is not the declared target. Only attach's back-reference wiring is kept.
    */
   public async populate<Q extends typeof ModelBase>(callback?: (this: ISelectQueryBuilder<T[]> & Q['_queryScopes']) => void): Promise<void> {
-    const query = (this.Relation.TargetModel as any).where(this.Relation.ForeignKey, this.OwnerJoinValue);
+    // `<fk> IS NULL` would load every row of no owner as this owner's
+    const joinValue: unknown = this.OwnerJoinValue;
+    if (joinValue === null || joinValue === undefined) {
+      this.length = 0;
+      this.Populated = true;
+      this.Owner.snapshotRelation(this.Relation.Name);
+      return;
+    }
+
+    const query = (this.Relation.TargetModel as any).where(this.Relation.ForeignKey, joinValue);
     if (callback) {
       callback.apply(query);
     }

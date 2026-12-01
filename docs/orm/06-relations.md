@@ -167,6 +167,7 @@ Relation (list) methods, from `IRelation` and the abstract `Relation` class:
 - Lists built by a `@Recursive()` populate are plain `OneToManyRelationList` objects without `Populated` set.
 - `SingleRelation.populate()` uses `firstOrFail()` when the owner's foreign key column is not nullable, so a missing target throws.
 - `OneToManyRelationList.populate()` sets each child's back-reference relation (the child relation with the same `ForeignKey`) to the owner. It does not mark the owner dirty.
+- The `populate()` of a has-many, many-to-many or metadata list whose owner has no join value (its relation source column, the key by default, is `null` or `undefined`: a model never saved, or a saved one whose non-key source column is NULL) resolves with an empty, populated list and sends no statement. `0` and `''` are join values. Querying `<foreign key> IS NULL` instead would load every row of the table that belongs to no owner. The batched `populate()` of a query finds no rows for such an owner either, and `SingleRelation.populate()` (belongs-to) is unchanged.
 - `remove()`, `set()`, `union()`, `diff()` and `intersection()` change memory only. Persist with `sync()`, `update()` or `save()`.
 - Set operations without a comparator compare by primary key. A model without primary key columns throws `OrmException` (`set operation compares by primary key, but the model declares no primary key columns ...`). Unsaved models are equal only to themselves.
 - `slice()`, `filter()`, `map()` and `splice()` on a relation return a plain `Array`, not a relation.
