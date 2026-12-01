@@ -51,7 +51,7 @@ sequenceDiagram
 
 | Method | Effect |
 | --- | --- |
-| `get<T>(path, defaultValue?)` | Returns the value at `path` (`'a.b.c'` or `['a', 'b', 'c']`), with lodash `_.get` semantics. `defaultValue` is returned only when the value is `undefined`. Throws `InvalidConfiguration` when `path` is inside a module a late schema refused. |
+| `get<T>(path, defaultValue?)` | Returns the value at `path` (`'a.b.c'` or `['a', 'b', 'c']`), with lodash `_.get` semantics. `defaultValue` is returned only when the value is `undefined`. Throws `InvalidConfiguration` when `path` is inside a module a late schema refused. Inside a [configuration branch](11-configuration-branches.md) `get` answers the branch's values laid over the shared tree. |
 | `set(path, value)` | Replaces the value at `path`, creating missing objects. After boot, the modules a schema covers at, under or above `path` are validated first; a violation throws `InvalidConfiguration` and nothing changes (see [Runtime changes](06-schema-validation.md#runtime-changes)). |
 | `merge(path, value)` | Deep-merges `value` into the object at `path`; arrays are concatenated, also an array stored at `path` itself (`merge('http.middlewares', [mw])` appends `mw`). A no-op when nothing is stored at `path`. Validated like `set()`. |
 | `load()` | Rebuilds the tree from the sources, as in step 5. Values set with `set()` are lost. After boot, the new tree is validated and gets its schema defaults; a violation throws `InvalidConfiguration` and keeps the previous tree. |
@@ -60,6 +60,10 @@ sequenceDiagram
 | `RunApp`, `AppBaseDir`, `Env` | The app name, the apps directory and the environment from the options or the command line. |
 | `validateModule(schema)` | Checks one schema against the loaded tree; used by [`registerConfigurationSchema`](06-schema-validation.md). |
 | `FrameworkConfiguration.checkedIn(container)` | The configuration of `container` that passed validation but is not cached by DI yet. |
+| `check(path, value)` | The value as the schemas at `path` accept it, without writing it. See [Configuration branches](11-configuration-branches.md#checking-values-without-writing-them). |
+| `checkBranchValues(values)` | `check` for a map of values by dotted path, checked together. See [Configuration branches](11-configuration-branches.md#checking-values-without-writing-them). |
+| `isBranched(path)` | Whether any branch sets something under the root of `path`. See [Configuration branches](11-configuration-branches.md#reads-that-copy-a-value-once). |
+| `activeBranches()` | The branches the current unit of work reads, the weakest first. See [Configuration branches](11-configuration-branches.md#which-branch-a-read-uses). |
 
 ## Configuration
 
