@@ -12,6 +12,19 @@ A configuration source returns part of the configuration tree. Every class regis
 
 An exception thrown by `Load()` rejects the configuration's resolve.
 
+## Branch values
+
+A source gives values of named [configuration branches](11-configuration-branches.md) under the root key `$branches`, beside its shared keys. The configuration takes `$branches` out of the tree, checks each branch against the module schemas and serves it inside the units of work a `ConfigurationBranchResolver` names; a source that does not return the key changes nothing.
+
+```ts
+public async Load(): Promise<IConfigLike> {
+  return {
+    mail: { from: 'noreply@app.test' },
+    $branches: { 'region:eu': { mail: { from: 'noreply@eu.app.test' } } },
+  };
+}
+```
+
 ## Services and extension points
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |

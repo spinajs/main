@@ -4,12 +4,14 @@
 
 It does **not** create or delete entries and does **not** change `Slug`, `Group` or `Type`.
 
+The api lists, reads and updates the shared rows only (`Scope` `shared`, see [rows of a branch](../configuration-db-source/01-database-source.md#rows-of-a-branch)); a row of a configuration branch with the same slug is never touched. Every route answers 403 `ConfigScopeRefused` while the request reads a configuration branch (`Configuration.activeBranches()` is not empty). Which requests those are is decided by the registered `ConfigurationBranchResolver`s: with `@spinajs/tenancy`, every request admitted into a tenant reads the branch `tenant:<id>` and gets 403, so call the api outside a tenant scope or across all tenants. Entries carry `Scope`.
+
 ## How it works
 
 ### `GET /configuration`
 
 1. `@Access('configuration:read', { fields: 'filter' })` checks the route permission: 401 without a principal, 403 without the permission.
-2. `ConfigurationController.list()` builds `DbConfig.where('Group', group)` when `?group=` is set, else `DbConfig.query()`.
+2. `ConfigurationController.list()` builds `DbConfig.where('Group', group)` when `?group=` is set, else `DbConfig.query()`, and keeps the rows whose `Scope` is `shared`. While the request reads a configuration branch it answers 403 `ConfigScopeRefused` instead.
 3. `.accessible('configuration:read')` limits the rows to what the caller may read. When the authorization model has no list plan for the caller (for example a grant with a row condition), the call fails with 403.
 4. Each row goes through `present()`: `DbConfig.dehydrate()` plus `Meta` as an object.
 5. `@Access` drops the fields outside the read grant's field set. The response is `200` with an array.
@@ -91,7 +93,7 @@ Every column of `DbConfig`, `Value` and `Default` in their canonical stored stri
 | `400` | `Value` / `Default` breaks the type, `Meta` or slug schema | `{ error: { message: "Value is invalid" } }` ([message format](02-value-validation.md#error-messages)) |
 | `400` | Body field outside `fields.write` (reject mode), or DTO schema failure | authz-http / http error body |
 | `401` | No principal | authz-http error body |
-| `403` | No route permission; list refused by the list plan; `ConfigWriteRefused` | authz-http error body |
+| `403` | No route permission; list refused by the list plan; `ConfigWriteRefused`; `ConfigScopeRefused` (the request reads a configuration branch) | authz-http error body |
 | `404` | Unknown slug, or the row check refused it | `configuration entry <slug> not found` |
 | `500` | The slug schema cannot be compiled | `{ error: { message: "configuration schema '<slug>' is invalid" } }` |
 
