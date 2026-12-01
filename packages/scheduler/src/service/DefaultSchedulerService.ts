@@ -349,7 +349,8 @@ export class DefaultSchedulerService extends SchedulerService {
    * `Forced` (also on `runOn: 'all'`), so they serialize on the schedule lease.
    */
   public async retryFailed(name: string, since: Date | string, ctx: ActionContext): Promise<{ runIds: string[] }> {
-    const sinceText = since instanceof Date ? since.toISOString() : since;
+    // an invalid Date must reach toMs() inside the hooks, which rejects it with InvalidRunParams
+    const sinceText = since instanceof Date && !Number.isNaN(since.getTime()) ? since.toISOString() : String(since);
     return this.acted('retry-failed', ctx.triggeredBy, { schedule: name, since: sinceText }, async () => {
       this.Registry.get(name);
       const sinceMs = toMs(since, 'since');

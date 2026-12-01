@@ -6,6 +6,7 @@ import { Forbidden, InvalidOperation } from '@spinajs/exceptions';
 import {
   defineSchedule,
   ErrorGroupModel,
+  InvalidRunParams,
   RunConflict,
   RunModel,
   SchedulerActionHook,
@@ -220,6 +221,20 @@ describe('SchedulerActionHook', () => {
     expect(error).to.be.instanceOf(ScheduleNotFound);
     expect(infos[0].request).to.deep.eq({ schedule: 'missing', hard: false });
     expect(failures[0]).to.eq(error);
+  });
+
+  it('checks an invalid since of retryFailed inside the hooks, as without them', async () => {
+    const error: unknown = await service
+      .retryFailed('minutely', new Date('x'), { triggeredBy: by })
+      .catch((e: unknown) => e);
+
+    expect(error).to.be.instanceOf(InvalidRunParams);
+    expect(failures[0]).to.eq(error);
+
+    mode = 'off';
+    await expect(service.retryFailed('minutely', new Date('x'), { triggeredBy: by })).to.be.rejectedWith(
+      InvalidRunParams,
+    );
   });
 
   it('shows the hooks a run refused because another one is in progress', async () => {
