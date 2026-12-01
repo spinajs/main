@@ -104,6 +104,7 @@ graphify-out/
 !/docs/asyncapi/
 !/docs/audit/
 !/docs/audit-authn/
+!/docs/audit-fs/
 !/docs/audit-http/
 !/docs/audit-orm/
 !/docs/authn/
@@ -200,6 +201,7 @@ graphify-out/
 !/docs/queue-stomp-transport/
 !/docs/queue-templates-pdf/
 !/docs/reflection/
+!/docs/replay/
 !/docs/scheduler/
 !/docs/scheduler-http/
 !/docs/session-provider-db/
