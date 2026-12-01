@@ -7,8 +7,8 @@ import { join, resolve } from 'node:path';
 import { crc32 } from 'node:zlib';
 import { DI, Injectable, PerInstanceCheck } from '@spinajs/di';
 import { IOFail, InvalidArgument, InvalidOperation, InvalidOption } from '@spinajs/exceptions';
-import { FsMiddleware, URI, _read, copy as copyHelper, fsService, fsWrapper, getFs, publishedFs, read as readHelper } from '@spinajs/fs';
-import type { FsActionContext, fs } from '@spinajs/fs';
+import { FsMiddleware, URI, _read, copy as copyHelper, fs, fsService, fsWrapper, getFs, publishedFs, read as readHelper } from '@spinajs/fs';
+import type { FsActionContext } from '@spinajs/fs';
 import { Log } from '@spinajs/log-common';
 import type { ILogEntry } from '@spinajs/log-common';
 import { createTestApp } from '@spinajs/testing';
@@ -40,6 +40,45 @@ class fsPassThrough extends fsWrapper {}
 @Injectable('fs')
 @PerInstanceCheck()
 class fsTenantArchive extends fsTenant {}
+
+const noLocalFiles = (): Promise<never> => Promise.reject(new IOFail('fsRemoteStub keeps no local files'));
+
+// A provider whose files are not on a local disk; its basePath option is not a directory it uses.
+@Injectable('fs')
+@PerInstanceCheck()
+class fsRemoteStub extends fs {
+  constructor(public Options: { name: string; basePath?: string }) {
+    super();
+  }
+  public get Name(): string {
+    return this.Options.name;
+  }
+  public resolvePath(path: string): string {
+    return path;
+  }
+  public tmppath(): string {
+    return 'tmp';
+  }
+  protected doDownload(): Promise<never> { return noLocalFiles(); }
+  protected doUpload(): Promise<never> { return noLocalFiles(); }
+  protected doRead(): Promise<never> { return noLocalFiles(); }
+  protected doReadStream(): Promise<never> { return noLocalFiles(); }
+  protected doWrite(): Promise<never> { return noLocalFiles(); }
+  protected doWriteStream(): Promise<never> { return noLocalFiles(); }
+  protected doAppend(): Promise<never> { return noLocalFiles(); }
+  protected doExists(): Promise<never> { return noLocalFiles(); }
+  protected doDirExists(): Promise<never> { return noLocalFiles(); }
+  protected doStat(): Promise<never> { return noLocalFiles(); }
+  protected doIsDir(): Promise<never> { return noLocalFiles(); }
+  protected doList(): Promise<never> { return noLocalFiles(); }
+  protected doMkdir(): Promise<never> { return noLocalFiles(); }
+  protected doRm(): Promise<never> { return noLocalFiles(); }
+  protected doCopy(): Promise<never> { return noLocalFiles(); }
+  protected doMove(): Promise<never> { return noLocalFiles(); }
+  protected doRename(): Promise<never> { return noLocalFiles(); }
+  protected doZip(): Promise<never> { return noLocalFiles(); }
+  protected doUnzip(): Promise<never> { return noLocalFiles(); }
+}
 
 class SilentLog extends Log {
   public trace(): void {}
@@ -85,16 +124,18 @@ interface BootOptions {
   docs?: Record<string, unknown>;
   providers?: Array<Record<string, unknown>>;
   config?: Record<string, unknown>;
+  /** Lists `fs.providers` in reverse order. */
+  reversed?: boolean;
 }
 
-function boot({ uploads: uploadsOptions = {}, docs: docsOptions = {}, providers = [], config = {} }: BootOptions = {}): Promise<TestApp> {
+function boot({ uploads: uploadsOptions = {}, docs: docsOptions = {}, providers = [], config = {}, reversed = false }: BootOptions = {}): Promise<TestApp> {
   for (const dir of [uploads, docs, bucket, other]) mkdirSync(dir, { recursive: true });
   const tenantProviders = [
     { service: 'fsTenant', name: 'uploads', provider: 'uploads-shared', ...uploadsOptions },
     { service: 'fsTenant', name: 'docs', provider: 'docs-shared', ...docsOptions },
   ];
   return createTestApp({
-    config: { fs: { defaultProvider: 'other', providers: [...NATIVE, ...tenantProviders, ...providers] }, ...config },
+    config: { fs: { defaultProvider: 'other', providers: reversed ? [...NATIVE, ...tenantProviders, ...providers].reverse() : [...NATIVE, ...tenantProviders, ...providers] }, ...config },
     register: (container) => container.register(SilentLog).as(Log),
     resolve: [fsService],
   });
@@ -562,6 +603,55 @@ describe('files per tenant: the configuration at boot', function () {
     expect(fsTenantArchive.prototype).to.be.instanceOf(fsTenant);
     const failures = await refusalsOf([[{ providers: [{ service: 'fsTenantArchive', name: 'archive', provider: 'uploads-shared' }] }, /fs "archive" and fs "uploads" are tenant providers on the same backend/]]);
     expect(failures).to.deep.equal([]);
+  });
+
+  it("a dedicated provider on the parent directory of the backend fails the boot, in any order of fs.providers: through it one tenant would read another's files", async () => {
+    mkdirSync(join(uploads, 'tenants', 'alpha'), { recursive: true });
+    writeFileSync(join(uploads, 'tenants', 'alpha', 'secret.txt'), 'ALPHA');
+    for (const reversed of [false, true]) {
+      const options: BootOptions = { uploads: { dedicated: { bigcorp: 'above' } }, providers: [{ service: 'fsNative', name: 'above', basePath: root }], reversed };
+      const booted = await boot(options).then(
+        (app) => ({ app }),
+        (error: unknown) => ({ error }),
+      );
+      if ('app' in booted) {
+        const leaked = await runInTenant('bigcorp', () => getFs('uploads').read('uploads/tenants/alpha/secret.txt', 'utf-8')).catch((error: unknown) => error);
+        await booted.app.dispose();
+        expect.fail(`the boot resolved (reversed: ${String(reversed)}); bigcorp read ${String(leaked)}`);
+        return;
+      }
+      expect(booted.error).to.be.instanceOf(InvalidOption);
+      expect(String(booted.error)).to.match(/the backend of the tenant provider "(uploads|docs)" \(directory ".+"\) and fs "above", dedicated to the tenant "bigcorp" \(directory ".+"\) are the same local directory or lie one inside the other/);
+    }
+  });
+
+  it("two holders of tenants' files on the same or nested local directories fail the boot, also through a wrapper or a junction", async () => {
+    const native = (name: string, basePath: string) => ({ service: 'fsNative', name, basePath });
+    const pass = (name: string, provider: string) => ({ service: 'fsPassThrough', name, provider });
+    mkdirSync(uploads, { recursive: true });
+    const link = join(root, 'link-to-uploads');
+    symlinkSync(uploads, link, 'junction');
+    try {
+      const failures = await refusalsOf([
+        [{ uploads: { dedicated: { bigcorp: 'same' } }, providers: [native('same', uploads)] }, /fs "uploads-shared", the backend of the tenant provider "uploads" \(directory .+\) and fs "same", dedicated to the tenant "bigcorp" \(directory .+\) are the same local directory/],
+        [{ uploads: { dedicated: { bigcorp: 'below' } }, providers: [native('below', join(uploads, 'dedicated', 'bigcorp'))] }, /fs "uploads-shared", .* and fs "below", dedicated to the tenant "bigcorp" .* lie one inside the other/],
+        [{ docs: { provider: 'docs-nested' }, providers: [native('docs-nested', join(uploads, 'docs'))] }, /fs "uploads-shared", the backend of the tenant provider "uploads" .* and fs "docs-nested", the backend of the tenant provider "docs"/],
+        [{ docs: { provider: 'docs-pass' }, providers: [pass('docs-pass', 'docs-nested'), native('docs-nested', join(uploads, 'docs'))] }, /fs "uploads-shared", .* and fs "docs-pass", the backend of the tenant provider "docs" \(directory .+docs"\)/],
+        [{ uploads: { dedicated: { bigcorp: 'linked' } }, providers: [native('linked', join(link, 'bigcorp'))] }, /fs "uploads-shared", .* and fs "linked", dedicated to the tenant "bigcorp" \(directory .+link-to-uploads.+bigcorp"\)/],
+      ]);
+      expect(failures).to.deep.equal([]);
+    } finally {
+      rmSync(link, { force: true });
+    }
+  });
+
+  it('boots holders on sibling directories, one tenant naming its dedicated provider in two tenant providers, and a holder that is not a local provider', async () => {
+    const remote = { service: 'fsRemoteStub', name: 'remote', basePath: uploads };
+    for (const options of [{ uploads: { dedicated: { bigcorp: 'bucket' } } }, { uploads: { dedicated: { bigcorp: 'bucket' } }, docs: { dedicated: { bigcorp: 'bucket' } } }, { uploads: { dedicated: { bigcorp: 'remote' } }, providers: [remote] }]) {
+      const app = await boot(options);
+      await app.dispose();
+    }
+    expect(fsRemoteStub.name).to.equal('fsRemoteStub');
   });
 
   it('boots two tenant providers on two backends, and one tenant that names one dedicated provider in two tenant providers', async () => {
