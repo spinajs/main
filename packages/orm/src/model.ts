@@ -839,6 +839,8 @@ export class ModelBase<M = unknown> implements IModelBase {
       return result;
     }
 
+    refuseTargetWithoutKey(this, 'update');
+
     const updatedAt = this.ModelDescriptor!.Timestamps.UpdatedAt;
     if (updatedAt) {
       (this as ModelBase & Record<string, unknown>)[updatedAt] = DateTime.utc();
@@ -871,6 +873,7 @@ export class ModelBase<M = unknown> implements IModelBase {
     refuseReplace(this.ModelDescriptor!, insertBehaviour);
     generateClientSideKeys(this, this.ModelDescriptor!);
     assertAssignedKeys(this, this.ModelDescriptor!);
+    refuseTargetWithoutKey(this, 'insert');
     const undoVersion = startVersion(this);
 
     const { query, description } = this.createInsertQuery();
@@ -1072,6 +1075,25 @@ registerModelBase(ModelBase);
 function lacksKey(model: ModelBase): boolean {
   const current: unknown = model.PrimaryKeyValue;
   return Array.isArray(current) ? current.some((v) => v === null || v === undefined) : !current;
+}
+
+/**
+ * Refuses a write whose belongs-to relation holds a target without its join-column value: the row would point at no owner. Not
+ * part of toSql(): save() serializes a deferred self-reference before its target has a key.
+ */
+function refuseTargetWithoutKey(model: ModelBase, write: 'insert' | 'update'): void {
+  for (const relation of model.ModelDescriptor!.Relations.values()) {
+    const holder: unknown = Reflect.get(model, relation.Name);
+    const target = relation.Type === RelationType.One && holder instanceof SingleRelation ? holder.Value : undefined;
+    if (target === null || target === undefined) {
+      continue;
+    }
+
+    const value: unknown = Reflect.get(target, relation.PrimaryKey);
+    if (value === null || value === undefined) {
+      throw new OrmException(`${write} of relation ${relation.Name} of ${model.constructor.name} needs the owner's key value (${relation.ForeignKey})`);
+    }
+  }
 }
 
 /**
