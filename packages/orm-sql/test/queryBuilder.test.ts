@@ -1532,6 +1532,44 @@ describe('Select query builder', () => {
     }
   });
 
+  it('withRecursion refuses aggregates and grouping before compiling', () => {
+    const message = 'aggregates and grouping (count / min / max / sum / avg / groupBy / having) are not supported on a recursive CTE query of roles: aggregate the rows in code';
+    const recursive = () => sqb().withRecursive('parent_id', 'id').from('roles').where('id', 2);
+
+    expect(() => recursive().count().toDB()).to.throw(NotSupported, message);
+    expect(() => recursive().count('id').toDB()).to.throw(NotSupported, message);
+    expect(() => recursive().min('id', 'mn').toDB()).to.throw(NotSupported, message);
+    expect(() => recursive().max('id', 'mx').toDB()).to.throw(NotSupported, message);
+    expect(() => recursive().sum('id', 'sm').toDB()).to.throw(NotSupported, message);
+    expect(() => recursive().avg('id', 'av').toDB()).to.throw(NotSupported, message);
+    expect(() => recursive().columns(['parent_id']).groupBy('parent_id').toDB()).to.throw(NotSupported, message);
+  });
+
+  it('withRecursion refuses a HAVING condition before compiling', () => {
+    const descriptor = extractModelDescriptor(RelationModel2)!;
+    const column = descriptor.Columns.find((c) => c.Name === 'RelationProperty')!;
+    column.Aggregate = true;
+    try {
+      const query = RelationModel2.query().withRecursive('parent_id', 'Id').where('RelationProperty', 'foo');
+
+      expect(() => query.toDB()).to.throw(NotSupported, `aggregates and grouping (count / min / max / sum / avg / groupBy / having) are not supported on a recursive CTE query of ${descriptor.TableName}: aggregate the rows in code`);
+    } finally {
+      column.Aggregate = false;
+    }
+  });
+
+  it('withRecursion refusals report paging first, then ordering, then aggregates', () => {
+    const recursive = () => sqb().withRecursive('parent_id', 'id').from('roles');
+
+    expect(() => recursive().count().orderBy('id').take(2).toDB()).to.throw(NotSupported, 'paging (take / skip / first / selectCount / paginate)');
+    expect(() => recursive().count().orderBy('id').toDB()).to.throw(NotSupported, 'ordering (orderBy / orderByDescending / order)');
+  });
+
+  it('withRecursion aggregate refusal leaves aggregates and grouping of a plain query as they were', () => {
+    expect(sqb().from('roles').count().toDB().expression).to.equal('SELECT COUNT(*) as `count` FROM `roles`');
+    expect(sqb().from('roles').columns(['parent_id']).groupBy('parent_id').toDB().expression).to.equal('SELECT `parent_id` FROM `roles` GROUP BY `parent_id`');
+  });
+
   it('withRecursion ordering refusal leaves a sort of a plain query as it was', () => {
     expect(sqb().from('roles').where('id', 2).orderBy('id').toDB().expression).to.equal('SELECT * FROM `roles` WHERE `id` = ? ORDER BY `id` ASC');
   });

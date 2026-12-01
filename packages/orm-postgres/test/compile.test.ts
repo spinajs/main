@@ -148,6 +148,12 @@ describe('postgres SQL compilation', function () {
       expect(() => sqb().withRecursive('Parent_Id', 'Id').from('roles').orderBy('Id').toDB()).to.throw(NotSupported, 'ordering (orderBy / orderByDescending / order) is not supported on a recursive CTE query of roles: sort the rows in code');
     });
 
+    it('refuses grouping', () => {
+      connection().Options.Options = { ...connection().Options.Options, Schema: 'app' };
+
+      expect(() => sqb().withRecursive('Parent_Id', 'Id').from('roles').columns(['Parent_Id']).groupBy('Parent_Id').toDB()).to.throw(NotSupported, 'aggregates and grouping (count / min / max / sum / avg / groupBy / having) are not supported on a recursive CTE query of roles: aggregate the rows in code');
+    });
+
     it('never qualifies the CTE reference with the schema', () => {
       connection().Options.Options = { ...connection().Options.Options, Schema: 'app' };
 
