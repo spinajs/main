@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { AUDIT_WIDTHS } from '@spinajs/audit';
+import { AUDIT_WIDTHS, DEFAULT_TRAIL } from '@spinajs/audit';
 import type { AuditInput, AuditKind, AuditOutcome } from '@spinajs/audit';
 import { Forbidden } from '@spinajs/exceptions';
 import type { FsAccess, FsActionContext, FsTarget } from '@spinajs/fs';
@@ -20,7 +20,7 @@ const accessOf = (value: unknown): ReadonlySet<FsAccess> => new Set(Array.isArra
 export function fsAuditRules(section: unknown): ReadonlyMap<string, FsAuditRule> {
   const rules = new Map<string, FsAuditRule>();
   if (!isRecord(section) || !isRecord(section.providers)) return rules;
-  const shared = typeof section.trail === 'string' ? section.trail : 'default';
+  const shared = typeof section.trail === 'string' ? section.trail : DEFAULT_TRAIL;
   for (const [name, entry] of Object.entries(section.providers)) {
     const own = isRecord(entry) ? entry : {};
     rules.set(name, { trail: typeof own.trail === 'string' ? own.trail : shared, access: accessOf(own.access) });

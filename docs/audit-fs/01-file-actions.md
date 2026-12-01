@@ -68,8 +68,8 @@ A read of `docs/a.pdf` on `archive` by user 42:
 ## Outcomes
 
 - `ok`: the file action was done. It is written from the middleware's `after` hook.
-- `denied`: a middleware refused the action with a `Forbidden` (the `AccessDenied` that `@spinajs/authz-fs` throws is
-  one) before any IO. The audit runs at order 900, after authorization, and still records the refusal.
+- `denied`: a middleware or the provider refused the action with a `Forbidden` (the `AccessDenied` that
+  `@spinajs/authz-fs` throws is one). The audit runs at order 900, after authorization, and still records the refusal.
 - `failed`: the action was refused with another error, or its IO threw (a missing file, a full disk).
 
 An `ok` event with `data.error` means the file action was done and a later hook failed: an `after` hook of another
@@ -88,14 +88,19 @@ only when it is listed itself.
 - A `continue` trail buffers the event and writes it later. A file action does not wait for the audit store, and an
   event that cannot be written is lost after the trail's retries.
 - A `reject` trail writes the event before the action returns: one store write per audited action. While the store is
-  down every audited action rejects with the audit error, reads included. A write on such a trail has already
-  happened when its event cannot be written; the caller still gets the audit error.
+  down every audited action that succeeds rejects with the audit error, reads included. A write on such a trail has
+  already happened when its event cannot be written; the caller still gets the audit error.
+- When the targets of one action go to several trails, every trail gets its events before a rejecting one fails the
+  action.
 
 ## Limits
 
 - The use of a signed url is not seen; only its creation is recorded.
 - `readStream` is recorded when the stream is handed out, not when it is read. A `writeStream` is recorded when it
   closes.
+- A `writeStream` that errors, or whose earlier `after` hook throws when it closes, records nothing.
+- A `denied` or `failed` event that cannot be written on a `reject` trail is dropped: the caller gets the action's own
+  error, and the audit error is only logged at `warn` through the `fs` logger.
 - A path the provider refuses before the middlewares run (a path outside its base) leaves no event.
 - A local path from `download()` or `resolvePath()` that is then read with `node:fs` leaves no event.
 - A path can be personal data (`invoices/jan.kowalski.pdf`): list `data.path` in the trail's `hash` or `mask`.

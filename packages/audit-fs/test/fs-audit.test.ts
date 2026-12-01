@@ -23,10 +23,11 @@ const NATIVE = ['archive', 'uploads', 'plain', 'strict-fs', 'browsable'];
 const SILENT = { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'trace', target: 'Empty' }] };
 
 const AUDIT = {
-  trails: { files: { store: 'MemoryAuditStore', onFailure: 'continue' }, strict: { store: 'MemoryAuditStore', onFailure: 'reject' } },
+  // One try on `strict`: a store failure reaches the caller at once and cannot be consumed by a deferred flush of `files`.
+  trails: { files: { store: 'MemoryAuditStore', onFailure: 'continue' }, strict: { store: 'MemoryAuditStore', onFailure: 'reject', retry: { attempts: 1 } } },
   fs: {
     trail: 'files',
-    providers: { archive: {}, uploads: { access: ['read', 'write', 'delete', 'share'] }, tmp: {}, 'strict-fs': { trail: 'strict' }, browsable: { access: ['read', 'stat', 'list'] }, signed: {} },
+    providers: { archive: {}, uploads: { access: ['read', 'write', 'delete', 'share'] }, tmp: {}, 'tmp-archive': {}, 'strict-fs': { trail: 'strict' }, browsable: { access: ['read', 'stat', 'list'] }, signed: {} },
   },
 };
 
@@ -36,6 +37,7 @@ function fsConfig() {
     providers: [
       ...NATIVE.map((name) => ({ service: 'fsNative', name, basePath: join(root, name) })),
       { service: 'fsTemp', name: 'tmp', provider: 'plain', cleanup: false },
+      { service: 'fsTemp', name: 'tmp-archive', provider: 'archive', cleanup: false },
       { service: 'SignedFs', name: 'signed', basePath: join(root, 'signed') },
     ],
   };
@@ -111,7 +113,8 @@ async function recorded(trail = 'files'): Promise<readonly StoredAuditEvent[]> {
 }
 
 const dataOf = (event: StoredAuditEvent): Readonly<Record<string, unknown>> => event.data;
-const shape = (event: StoredAuditEvent) => ({ kind: event.kind, action: event.action, subject: event.subject, outcome: event.outcome });
+const shape = (event: StoredAuditEvent) => ({ kind: event.kind, action: event.action, subject: event.subject, outcome: event.outcome, actor: event.actor });
+const expected = (kind: string, action: string, id: string, outcome = 'ok') => ({ kind, action, subject: { type: 'fs', id }, outcome, actor: 'user:42' });
 
 function seed(provider: string, path: string, content = 'x'): void {
   writeFileSync(join(root, provider, path), content);
@@ -155,8 +158,7 @@ describe('FsAuditMiddleware', function () {
     expect(await getFs('archive').read('a.txt', 'utf-8')).to.equal('x');
 
     const events = await recorded();
-    expect(events.map(shape)).to.deep.equal([{ kind: 'read', action: 'fs.read', subject: { type: 'fs', id: 'archive:a.txt' }, outcome: 'ok' }]);
-    expect(events[0].actor).to.equal('user:42');
+    expect(events.map(shape)).to.deep.equal([expected('read', 'fs.read', 'archive:a.txt')]);
     const { ms, ...data } = dataOf(events[0]);
     expect(data).to.deep.equal({ fs: 'archive', path: 'a.txt', role: 'source', access: ['read'] });
     expect(ms).to.be.a('number');
@@ -176,23 +178,21 @@ describe('FsAuditMiddleware', function () {
     await getFs('uploads').rm('w.txt');
 
     const events = await recorded();
-    expect(events.map((e) => [e.kind, e.action])).to.deep.equal([
-      ['data', 'fs.write'],
-      ['data', 'fs.rm'],
-    ]);
+    expect(events.map(shape)).to.deep.equal([expected('data', 'fs.write', 'uploads:w.txt'), expected('data', 'fs.rm', 'uploads:w.txt')]);
     expect(dataOf(events[1]).access).to.deep.equal(['delete']);
   });
 
   it('records each target of a copy that meets its own provider access', async () => {
     await getFs('uploads').copy('a.txt', 'a.txt', getFs('archive'));
-    expect((await recorded()).map((e) => [e.subject?.id, dataOf(e).role])).to.deep.equal([['uploads:a.txt', 'source']]);
+    let events = await recorded();
+    expect(events.map(shape)).to.deep.equal([expected('read', 'fs.copy', 'uploads:a.txt')]);
+    expect(events.map((e) => dataOf(e).role)).to.deep.equal(['source']);
 
     MemoryAuditStore.clear();
     await getFs('archive').copy('a.txt', 'b.txt', getFs('uploads'));
-    expect((await recorded()).map((e) => [e.kind, e.subject?.id, dataOf(e).role])).to.deep.equal([
-      ['read', 'archive:a.txt', 'source'],
-      ['data', 'uploads:b.txt', 'destination'],
-    ]);
+    events = await recorded();
+    expect(events.map(shape)).to.deep.equal([expected('read', 'fs.copy', 'archive:a.txt'), expected('data', 'fs.copy', 'uploads:b.txt')]);
+    expect(events.map((e) => dataOf(e).role)).to.deep.equal(['source', 'destination']);
   });
 
   it('records exists and list only when the provider access lists stat and list', async () => {
@@ -202,16 +202,16 @@ describe('FsAuditMiddleware', function () {
 
     await getFs('browsable').exists('a.txt');
     await getFs('browsable').list('');
-    expect((await recorded()).map((e) => [e.kind, e.action])).to.deep.equal([
-      ['read', 'fs.exists'],
-      ['read', 'fs.list'],
-    ]);
+    expect((await recorded()).map(shape)).to.deep.equal([expected('read', 'fs.exists', 'browsable:a.txt'), expected('read', 'fs.list', 'browsable:')]);
   });
 
   it('records a read through a temporary provider under its own name, not its backend', async () => {
     await getFs('tmp').read('a.txt');
+    expect((await recorded()).map(shape)).to.deep.equal([expected('read', 'fs.read', 'tmp:a.txt')]);
 
-    expect((await recorded()).map((e) => e.subject?.id)).to.deep.equal(['tmp:a.txt']);
+    MemoryAuditStore.clear();
+    await getFs('tmp-archive').read('a.txt');
+    expect((await recorded()).map(shape)).to.deep.equal([expected('read', 'fs.read', 'tmp-archive:a.txt')]);
   });
 
   it('records a missing file as failed; the caller gets the fs error', async () => {
@@ -219,7 +219,7 @@ describe('FsAuditMiddleware', function () {
 
     expect(err).to.be.instanceOf(Error);
     const events = await recorded();
-    expect(events.map(shape)).to.deep.equal([{ kind: 'read', action: 'fs.read', subject: { type: 'fs', id: 'archive:missing.txt' }, outcome: 'failed' }]);
+    expect(events.map(shape)).to.deep.equal([expected('read', 'fs.read', 'archive:missing.txt', 'failed')]);
     expect(dataOf(events[0]).error).to.equal((err as Error).constructor.name);
   });
 
@@ -231,7 +231,7 @@ describe('FsAuditMiddleware', function () {
     expect(err).to.be.instanceOf(Forbidden);
     expect(existsSync(join(root, 'uploads', 'denied.txt'))).to.equal(false);
     const events = await recorded();
-    expect(events.map(shape)).to.deep.equal([{ kind: 'data', action: 'fs.write', subject: { type: 'fs', id: 'uploads:denied.txt' }, outcome: 'denied' }]);
+    expect(events.map(shape)).to.deep.equal([expected('data', 'fs.write', 'uploads:denied.txt', 'denied')]);
     expect(dataOf(events[0])).to.not.have.property('ms');
     expect(dataOf(events[0]).error).to.equal('Forbidden');
   });
@@ -263,12 +263,34 @@ describe('FsAuditMiddleware', function () {
     expect(await getFs('archive').read('a.txt', 'utf-8')).to.equal('x');
   });
 
+  it('writes the events of every trail of an action when one trail rejects, then rejects', async () => {
+    MemoryAuditStore.failNext(1);
+
+    const err = await rejection(() => getFs('strict-fs').copy('a.txt', 'copied.txt', getFs('uploads')));
+
+    expect(err).to.be.instanceOf(AuditWriteFailed);
+    expect(existsSync(join(root, 'uploads', 'copied.txt'))).to.equal(true);
+    expect(MemoryAuditStore.events('strict')).to.deep.equal([]);
+    expect((await recorded()).map(shape)).to.deep.equal([expected('data', 'fs.copy', 'uploads:copied.txt')]);
+  });
+
+  it('writes the denied events of every trail when one trail rejects', async () => {
+    Refuser.active = true;
+    MemoryAuditStore.failNext(1);
+
+    const err = await rejection(() => getFs('strict-fs').copy('a.txt', 'refused.txt', getFs('uploads')));
+
+    expect(err).to.be.instanceOf(Forbidden);
+    expect(MemoryAuditStore.events('strict')).to.deep.equal([]);
+    expect((await recorded()).map(shape)).to.deep.equal([expected('data', 'fs.copy', 'uploads:refused.txt', 'denied')]);
+  });
+
   it('records a signed url as an action with the share access', async () => {
     expect(getFs('signed')).to.be.instanceOf(SignedFs);
     expect(await getFs('signed').signedUrl('a.txt')).to.equal('https://files.test/a.txt');
 
     const events = await recorded();
-    expect(events.map((e) => [e.kind, e.action])).to.deep.equal([['action', 'fs.signedUrl']]);
+    expect(events.map(shape)).to.deep.equal([expected('action', 'fs.signedUrl', 'signed:a.txt')]);
     expect(dataOf(events[0]).access).to.deep.equal(['share']);
   });
 
@@ -280,7 +302,7 @@ describe('FsAuditMiddleware', function () {
     expect(err).to.be.instanceOf(RangeError);
     expect(existsSync(join(root, 'uploads', 'stamped.txt'))).to.equal(true);
     const events = await recorded();
-    expect(events.map((e) => [e.kind, e.outcome])).to.deep.equal([['data', 'ok']]);
+    expect(events.map(shape)).to.deep.equal([expected('data', 'fs.write', 'uploads:stamped.txt')]);
     expect(dataOf(events[0]).error).to.equal('RangeError');
 
     MemoryAuditStore.clear();
@@ -288,7 +310,7 @@ describe('FsAuditMiddleware', function () {
     LateStampFails.active = true;
     await rejection(() => getFs('uploads').write('stamped-late.txt', 'x'));
     const late = await recorded();
-    expect(late.map((e) => [e.kind, e.outcome])).to.deep.equal([['data', 'ok']]);
+    expect(late.map(shape)).to.deep.equal([expected('data', 'fs.write', 'uploads:stamped-late.txt')]);
     expect(dataOf(late[0])).to.not.have.property('error');
   });
 });

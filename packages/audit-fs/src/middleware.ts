@@ -51,6 +51,9 @@ export class FsAuditMiddleware extends FsMiddleware {
       if (rule === undefined || access.length === 0) continue;
       byTrail.set(rule.trail, [...(byTrail.get(rule.trail) ?? []), fsAuditEvent(ctx, target, access, outcome, error, ms)]);
     }
-    for (const [trail, events] of byTrail) await audit().record(events, { trail });
+    // Every trail gets its events before a rejecting one fails the action.
+    const results = await Promise.allSettled([...byTrail].map(([trail, events]) => audit().record(events, { trail })));
+    const rejected = results.find((result): result is PromiseRejectedResult => result.status === 'rejected');
+    if (rejected !== undefined) throw rejected.reason;
   }
 }
