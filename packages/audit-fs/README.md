@@ -13,5 +13,7 @@ provider listed in `audit.fs.providers`. Neither `@spinajs/fs` nor `@spinajs/aud
   `{ fs, path, role, access, ms?, error? }`.
 - Outcome `ok` once the action was done (with `data.error` when a later hook failed), `denied` for a `Forbidden`
   refusal, else `failed`.
-- On a `reject` trail an event that cannot be written fails the action; a `continue` trail buffers it.
+- On a `reject` trail an `ok` event that cannot be written fails the action; a `denied` or `failed` event that cannot
+  be written is dropped, the caller gets the action's own error, and the audit error is logged at `warn`. A `continue`
+  trail buffers the event.
 - Docs: [File actions](../../docs/audit-fs/01-file-actions.md).
