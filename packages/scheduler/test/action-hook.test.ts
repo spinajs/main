@@ -22,7 +22,7 @@ import { driveUntil, queuedRun } from './support/fixtures.js';
 
 chai.use(chaiAsPromised);
 
-type Mode = 'off' | 'observe' | 'refuse' | 'swallow' | 'twice';
+type Mode = 'off' | 'observe' | 'refuse' | 'swallow' | 'twice' | 'sync-refuse';
 let mode: Mode = 'off';
 const calls: string[] = [];
 const infos: SchedulerActionInfo[] = [];
@@ -61,14 +61,31 @@ class InnerActionProbe extends SchedulerActionHook {
     infos.push(info);
     if (mode === 'refuse') throw new Forbidden('not you');
     if (mode === 'swallow') return {};
+    if (mode === 'sync-refuse') {
+      return next().catch((error: unknown) => {
+        calls.push('inner caught');
+        throw error;
+      });
+    }
     const details = await next();
     seen.push(details);
     return mode === 'twice' ? next() : details;
   }
 }
 
+/** Written without `async`: its throw is synchronous. */
+class SyncThrowActionProbe extends SchedulerActionHook {
+  public override readonly order: number = 10;
+
+  public aroundAction(_info: SchedulerActionInfo, next: () => Promise<SchedulerActionDetails>) {
+    if (mode === 'sync-refuse') throw new Forbidden('not now');
+    return next();
+  }
+}
+
 DI.register(InnerActionProbe).as(SchedulerActionHook);
 DI.register(OuterActionProbe).as(SchedulerActionHook);
+DI.register(SyncThrowActionProbe).as(SchedulerActionHook);
 
 class ActionHookQuick extends ScheduledTask {
   public execute(): Promise<number> {
@@ -213,6 +230,14 @@ describe('SchedulerActionHook', () => {
     expect(await paused()).to.eq(false);
     expect(failures).to.have.length(1);
     expect(failures[0]).to.be.instanceOf(Forbidden);
+  });
+
+  it('hands an outer hook the synchronous throw of a hook written without async as a rejection', async () => {
+    mode = 'sync-refuse';
+
+    await expect(service.pause('minutely', { triggeredBy: by })).to.be.rejectedWith(Forbidden, 'not now');
+    expect(calls).to.include('inner caught');
+    expect(await paused()).to.eq(false);
   });
 
   it('runs the checks of an action inside the hooks', async () => {

@@ -55,8 +55,9 @@ export async function runSchedulerActionHooks(
   const registered: SchedulerActionHook[] = (await DI.resolve(Array.ofType(SchedulerActionHook))) ?? [];
   // Array.prototype.sort is stable, so hooks of one order keep their registration order.
   const chain = [...registered].sort((a, b) => a.order - b.order);
+  // async: a hook written without it that throws still makes the next() of the hook outside it reject
   return chain.reduceRight<() => Promise<SchedulerActionDetails>>(
-    (next, hook) => () => hook.aroundAction(info, next),
+    (next, hook) => async () => hook.aroundAction(info, next),
     work,
   )();
 }
