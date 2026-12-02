@@ -30,7 +30,20 @@ export function scheduleSubject(schedule: unknown): AuditSubject | undefined {
   return { type: 'schedule', id: schedule.length > AUDIT_WIDTHS.subject_id ? createHash('sha256').update(schedule).digest('hex') : schedule };
 }
 
-export const outcomeOf = (error: unknown): AuditOutcome => (error instanceof Forbidden || error instanceof AuthenticationFailed ? 'denied' : 'failed');
+/**
+ * A JSON copy of the request, taken when the action is asked: `params` is the caller's own object, and a deferred
+ * event is serialized later. A request JSON cannot copy is returned as it is, for the audit service to judge.
+ */
+export function requestSnapshot(request: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>> {
+  try {
+    const copy: unknown = JSON.parse(JSON.stringify(request));
+    return isRecord(copy) ? copy : request;
+  } catch {
+    return request;
+  }
+}
+
+export const outcomeOf =(error: unknown): AuditOutcome => (error instanceof Forbidden || error instanceof AuthenticationFailed ? 'denied' : 'failed');
 
 export const errorName = (error: unknown): string => {
   if (!(error instanceof Error)) return typeof error;

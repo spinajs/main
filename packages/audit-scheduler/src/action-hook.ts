@@ -7,7 +7,7 @@ import { Log } from '@spinajs/log-common';
 import { SchedulerActionHook } from '@spinajs/scheduler';
 import type { SchedulerActionDetails, SchedulerActionInfo } from '@spinajs/scheduler';
 
-import { actionEvent, actionRules, outcomeOf } from './rules.js';
+import { actionEvent, actionRules, outcomeOf, requestSnapshot } from './rules.js';
 
 /** Inside a tenant hook (-100), outside every hook of the default order: a refusal by an inner hook is recorded. */
 export const SCHEDULER_AUDIT_HOOK_ORDER = -75;
@@ -24,9 +24,10 @@ export class SchedulerAuditActionHook extends SchedulerActionHook {
 
   private logger: Log | undefined;
 
-  public async aroundAction(info: SchedulerActionInfo, next: () => Promise<SchedulerActionDetails>): Promise<SchedulerActionDetails> {
+  public async aroundAction(called: SchedulerActionInfo, next: () => Promise<SchedulerActionDetails>): Promise<SchedulerActionDetails> {
     const rules = actionRules(this.Section);
-    if (!rules.actions.has(info.action)) return next();
+    if (!rules.actions.has(called.action)) return next();
+    const info: SchedulerActionInfo = { ...called, request: requestSnapshot(called.request) };
 
     // Everything that can refuse an event is known before the action runs, so it fails here, not after the schedule changed.
     const trail = trailConfig(rules.trail);
