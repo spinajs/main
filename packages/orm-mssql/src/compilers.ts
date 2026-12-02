@@ -55,13 +55,7 @@ export class MsSqlOnDuplicateQueryCompiler extends SqlOnDuplicateQueryCompiler {
     }
 
     const valueMap = (parent.getColumns() as ColumnStatement[]).map((c) => c.Column);
-    const bindings = this._builder.getColumnsToUpdate().map((c: string | RawQuery): any => {
-      if (_.isString(c)) {
-        return parent.Values[0][valueMap.indexOf(c)];
-      } else {
-        return c.Bindings;
-      }
-    });
+    const bindings = _.flatMap(this._builder.getColumnsToUpdate(), (c: string | RawQuery): unknown[] => (_.isString(c) ? [parent.Values[0][valueMap.indexOf(c)]] : (c.Bindings ?? [])));
 
     const wBindings = unique.map((c) => {
       return parent.Values[0][valueMap.indexOf(c)];
