@@ -84,8 +84,9 @@ export class MemorySessionStore extends SessionProvider<ISession> {
   }
 
   /**
-   * Update-only: writes Data, and Expiration for an active row, onto a row that still exists, is live and is
-   * stored in the caller's State (SR-07), never re-creates a deleted one; the row keeps its own identity fields.
+   * Update-only: writes Data, and for an active row the Expiration renewed from the STORED row, onto a row that
+   * still exists, is live and is stored in the caller's State (SR-07), never re-creates a deleted one; the row
+   * keeps its own identity fields.
    */
   public async touch(session: ISession): Promise<boolean> {
     const stored = this.Sessions.get(session.SessionId);
@@ -99,10 +100,12 @@ export class MemorySessionStore extends SessionProvider<ISession> {
       return false;
     }
 
-    const current = session.Expiration;
-    this.applyRenewedExpiration(session);
-    stored.Expiration = session.Expiration;
-    return !expirationEquals(current, session.Expiration);
+    const renewed = new UserSession({ ...stored, Data: session.Data });
+    this.applyRenewedExpiration(renewed);
+    const changed = !expirationEquals(stored.Expiration, renewed.Expiration);
+    stored.Expiration = renewed.Expiration;
+    session.Expiration = renewed.Expiration;
+    return changed;
   }
 
   public async delete(sessionId: string): Promise<boolean> {
