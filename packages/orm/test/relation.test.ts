@@ -1310,6 +1310,48 @@ describe('Orm relations tests', () => {
     callback.restore();
   });
 
+  describe('on a connection whose alias separator is #', () => {
+    const withSeparator = async <T>(run: () => Promise<T>): Promise<T> => {
+      const options = (await db()).Connections.get('sqlite')!.Options;
+      const separator = options.AliasSeparator;
+      options.AliasSeparator = '#';
+      try {
+        return await run();
+      } finally {
+        options.AliasSeparator = separator;
+      }
+    };
+
+    it('fills a populated belongs-to relation from the # columns', async () => {
+      sinon.stub(FakeSqliteDriver.prototype, '_execute_for_test').returns(Promise.resolve([{ Id: 1, Property1: 'property1', OwnerId: 2, '#Owner#.Id': 2, '#Owner#.Property2': 'property2' }]));
+
+      const result = await withSeparator(() => RelationModel1.where({ Id: 1 }).populate('Owner').first());
+
+      expect(result.Owner.Value?.Property2).to.eq('property2');
+    });
+
+    it('fills the targets of a populated many-to-many relation from the # columns', async () => {
+      sinon
+        .stub(FakeSqliteDriver.prototype, '_execute_for_test')
+        .onFirstCall()
+        .returns(Promise.resolve([{ Id: 1, Property4: 'property4' }]))
+        .onSecondCall()
+        .returns(
+          Promise.resolve([
+            { Id: 1, model4_id: 1, model5_id: 2, JoinProperty: 'joinProp1', '#ManyOwners#.Property5': 'prop5', '#ManyOwners#.Id': 2 },
+            { Id: 2, model4_id: 1, model5_id: 3, JoinProperty: 'joinProp2', '#ManyOwners#.Property5': 'prop6', '#ManyOwners#.Id': 3 },
+          ]),
+        );
+
+      const result = await withSeparator(() => Model4.where({ Id: 1 }).populate('ManyOwners').first());
+
+      expect([...result.ManyOwners].map((m) => [m.Id, m.Property5])).to.deep.eq([
+        [2, 'prop5'],
+        [3, 'prop6'],
+      ]);
+    });
+  });
+
   it('update() re-parents a clean child: assigns FK first, then persists it ( B20 )', async () => {
     await db();
 
