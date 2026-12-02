@@ -260,7 +260,7 @@ export class BelongsToRelation extends NativeOrmRelation {
       // add transform middleware
       // we do this becouse belongsTo modifies query (not creating new like oneToMany and manyToMany)
       // and we only need to run transform once
-      this._query.middleware(new BelongsToRelationResultTransformMiddleware());
+      this._query.middleware(new BelongsToRelationResultTransformMiddleware(this._separator || '$'));
     }
 
     this._compiled = true;
