@@ -2,7 +2,7 @@ import { Autoinject, Container, IContainer, Inject, NewInstance } from '@spinajs
 import { MethodNotImplemented, NotSupported } from '@spinajs/exceptions';
 import { TableExistsCompiler, TableExistsQueryBuilder, ICompilerOutput, ColumnQueryCompiler, ForeignKeyQueryCompiler, ColumnQueryBuilder, TableAliasCompiler, IQueryBuilder, ColumnStatement, RawQuery, InsertQueryBuilder, OrmException, IdentifierQuoter, CreateDatabaseCompiler, CreateDatabaseQueryBuilder, DropDatabaseCompiler, DropDatabaseQueryBuilder, CreateViewQueryBuilder, IOrderByBuilder, AlterColumnQueryBuilder, AlterColumnQueryCompiler, ColumnAlterationType } from '@spinajs/orm';
 import type { IColumnDescriptor } from '@spinajs/orm';
-import { SqlColumnQueryCompiler, SqlDeleteQueryCompiler, SqlInsertQueryCompiler, SqlLimitQueryCompiler, SqlOrderByQueryCompiler, SqlTableQueryCompiler, SqlOnDuplicateQueryCompiler, assertCharsetName, SqlCreateViewQueryCompiler, SqlDefaultValueBuilder, SqlAlterTableQueryCompiler, SqlAlterColumnQueryCompiler } from '@spinajs/orm-sql';
+import { SqlColumnQueryCompiler, SqlDeleteQueryCompiler, SqlSelectQueryCompiler, SqlInsertQueryCompiler, SqlLimitQueryCompiler, SqlOrderByQueryCompiler, SqlTableQueryCompiler, SqlOnDuplicateQueryCompiler, assertCharsetName, SqlCreateViewQueryCompiler, SqlDefaultValueBuilder, SqlAlterTableQueryCompiler, SqlAlterColumnQueryCompiler } from '@spinajs/orm-sql';
 import _ from 'lodash';
 import { MsSqlNowExpression } from './statements.js';
 import { outputKeys } from './inserted-keys.js';
@@ -46,14 +46,16 @@ export class MsSqlOnDuplicateQueryCompiler extends SqlOnDuplicateQueryCompiler {
 
     const parent = this._builder.getParent() as InsertQueryBuilder;
 
+    // The source and the update read row 0, and WHEN NOT MATCHED THEN INSERT takes one VALUES row. A split insert
+    // compiles each statement against this same parent, so its rows are the whole payload.
+    if (parent.Values.length !== 1) {
+      throw new NotSupported(
+        `mssql upsert takes one row per statement, table ${parent.Table} got ${parent.Values.length} rows: MERGE matches and inserts a single source row. Upsert one row per call, inside one transaction() when the rows belong together`,
+      );
+    }
+
     const valueMap = (parent.getColumns() as ColumnStatement[]).map((c) => c.Column);
-    const bindings = this._builder.getColumnsToUpdate().map((c: string | RawQuery): any => {
-      if (_.isString(c)) {
-        return parent.Values[0][valueMap.indexOf(c)];
-      } else {
-        return c.Bindings;
-      }
-    });
+    const bindings = _.flatMap(this._builder.getColumnsToUpdate(), (c: string | RawQuery): unknown[] => (_.isString(c) ? [parent.Values[0][valueMap.indexOf(c)]] : (c.Bindings ?? [])));
 
     const wBindings = unique.map((c) => {
       return parent.Values[0][valueMap.indexOf(c)];
@@ -394,6 +396,19 @@ export class MsSqlDefaultValueBuilder<T> extends SqlDefaultValueBuilder<T> {
   public dateTime(): T {
     this.Query = RawQuery.create(new MsSqlNowExpression().sql());
     return this.Owner;
+  }
+}
+
+/**
+ * SQL Server takes a row lock as a table hint after the table, not as a clause after the select. The update lock is held
+ * to the end of the transaction, so a row read for an update cannot change before the statement runs.
+ */
+@NewInstance()
+export class MsSqlSelectQueryCompiler extends SqlSelectQueryCompiler {
+  protected from(): string {
+    const lock = this._builder.RowLock;
+    if (lock === undefined) return super.from();
+    return `${super.from()} ${lock === 'update' ? 'WITH (UPDLOCK, ROWLOCK)' : 'WITH (REPEATABLEREAD, ROWLOCK)'}`;
   }
 }
 

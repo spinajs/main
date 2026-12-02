@@ -1,6 +1,6 @@
 import { expect } from 'chai';
 import { randomBytes } from 'node:crypto';
-import { DateTime } from 'luxon';
+import { DateTime, Settings } from 'luxon';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 import type { ISession, SessionProvider } from '../../src/contracts.js';
 
@@ -330,6 +330,28 @@ export function runSessionProviderConformance(makeProvider: SessionProviderFacto
         expect(restored!.Expiration!.toMillis()).to.equal(fixed.toMillis());
       });
 
+      it('absolute: a touch of a view without Expiration never makes the session immortal', async () => {
+        const provider = await makeProvider(ABSOLUTE);
+        await provider.truncate();
+
+        const session = makeSession();
+        await provider.save(session);
+        const restored = (await provider.restore(session.SessionId))!;
+        // A view rebuilt without its expiration; the return of touch is not the subject here.
+        await provider.touch({ ...restored, Data: new Map(restored.Data), Expiration: undefined });
+
+        const after = await provider.restore(session.SessionId);
+        expect(after, 'the session is alive before its end').to.not.be.null;
+        closeTo(after!.Expiration, restored.Creation.plus({ minutes: 60 }));
+        const at = Date.now() + 61 * 60_000;
+        Settings.now = () => at;
+        try {
+          expect(await provider.restore(session.SessionId), 'the session is gone after Creation + ttl').to.be.null;
+        } finally {
+          Settings.now = () => Date.now();
+        }
+      });
+
       it('capped: clamps the renewed expiration to Creation + maxLifetime', async () => {
         const provider = await makeProvider(CAPPED);
         await provider.truncate();
@@ -411,6 +433,29 @@ export function runSessionProviderConformance(makeProvider: SessionProviderFacto
 
         expect(await provider.touch(restored!)).to.be.false;
         expect(await provider.restore(session.SessionId), 'a logout or ban between read and touch stays in force').to.be.null;
+      });
+
+      it('touch of a view whose Creation is not a valid instant never leaves the session live past its strategy end, under every strategy', async () => {
+        for (const expiration of [SLIDING, ABSOLUTE, CAPPED]) {
+          const provider = await makeProvider(expiration);
+          await provider.truncate();
+
+          const subject = userRef('u-unreadable-creation');
+          const session = makeSession({ Subject: subject });
+          await provider.save(session);
+          await provider.touch(makeSession({ SessionId: session.SessionId, Subject: subject, Creation: DateTime.invalid('test'), Expiration: session.Expiration }));
+
+          // Every strategy of this kit ends a session within 60 minutes; "never" or a later end would still be live here.
+          const now = Settings.now;
+          const at = Date.now() + 61 * 60_000;
+          Settings.now = () => at;
+          try {
+            expect(await provider.restore(session.SessionId), `${expiration.service}: restore`).to.be.null;
+            expect(await provider.listBySubject(subject), `${expiration.service}: listBySubject`).to.be.empty;
+          } finally {
+            Settings.now = now;
+          }
+        }
       });
 
       it('touch writes the Data of the row, also when the expiration does not change (the issuer updates rows only through touch)', async () => {
