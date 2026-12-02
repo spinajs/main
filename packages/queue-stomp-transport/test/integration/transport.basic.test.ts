@@ -381,13 +381,14 @@ describe('stomp queue transport test', function () {
   });
 
   it('Should resubscribe and deliver after reconnect', async () => {
-    const c = await q();
+    // the connection lives less than reconnectDelay ( 5s ), so the transport waits one backoff, up to maxReconnectDelay
+    const c = await q({ options: { maxReconnectDelay: 5000 } });
     const s = sinon.stub().returns(Promise.resolve());
 
     await c.subscribe(TestEventChannelName, s);
     await wait(QUEUE_WAIT_TIME_MS);
 
-    // force a socket drop - stompjs will auto-reconnect ( reconnectDelay 5s )
+    // force a socket drop - the transport reconnects
     // and our onConnect handler must replay the tracked subscription
     c['Client'].forceDisconnect();
 

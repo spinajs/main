@@ -101,6 +101,17 @@ describe('postgres SQL compilation', function () {
       expect(sql(result)).to.equal('SELECT "$users$".* FROM "users" as "$users$" LEFT JOIN "adresses" as "adresses" ON "$users$"."id" = "adresses"."addressId" ORDER BY "name" ASC');
     });
 
+    it('leaves a joined table unqualified without a schema, whatever the database', () => {
+      const connection = db()!.Connections.get('postgres')!;
+      const database = connection.Options.Database;
+      connection.Options.Database = 'archive';
+      const qb = connection.Container.resolve<SelectQueryBuilder>(SelectQueryBuilder, [connection]).select('*').from('users');
+      const result = qb.leftJoin({ joinTable: 'adresses', joinTableAlias: 'adresses', joinTableForeignKey: 'addressId', sourceTablePrimaryKey: 'id', joinTableDriver: qb.Driver }).toDB();
+      connection.Options.Database = database;
+
+      expect(sql(result)).to.equal('SELECT "$users$".* FROM "users" as "$users$" LEFT JOIN "adresses" as "adresses" ON "$users$"."id" = "adresses"."addressId"');
+    });
+
     it('qualifies the join table with the configured schema, not the database', () => {
       const connection = db()!.Connections.get('postgres')!;
       const options = connection.Options.Options;
