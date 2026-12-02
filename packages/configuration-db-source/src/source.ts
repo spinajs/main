@@ -5,12 +5,13 @@
 /* eslint-disable @typescript-eslint/no-unsafe-member-access */
 import { InternalLogger } from '@spinajs/internal-logger';
 /* eslint-disable prettier/prettier */
-import { Configuration, ConfigurationSource, IConfigLike } from '@spinajs/configuration-common';
+import { BRANCHES_KEY, Configuration, ConfigurationSource, IConfigLike } from '@spinajs/configuration-common';
 import { Autoinject, DI, Injectable, Singleton } from '@spinajs/di';
 import { IDriverOptions, Orm, OrmDriver } from '@spinajs/orm';
 import { IConfiguratioDbSourceConfig, IConfigurationEntry } from './types.js';
 import _ from 'lodash';
 import { DbConfigValueConverter } from './converter.js';
+import { SHARED_SCOPE, isBranchRow, wellScoped } from './branch-rows.js';
 
 @Singleton()
 @Injectable(ConfigurationSource)
@@ -83,7 +84,10 @@ export class ConfiguratioDbSource extends ConfigurationSource {
 
     let dbOptions: IConfigurationEntry[];
     try {
-      dbOptions = await this.Connection.select<IConfigurationEntry[]>().from(this.Options.table);
+      // the database DbConfig's queries are qualified with, so the source reads the table the package writes
+      const query = this.Connection.select<IConfigurationEntry[]>().from(this.Options.table);
+      if (this.Connection.Options.Database) query.database(this.Connection.Options.Database);
+      dbOptions = await query;
     } catch (err) {
       InternalLogger.error({ error: err, table: this.Options.table }, 'Failed to read configuration entries from table ${table}', 'configuration-db-source');
       return {}  as IConfigLike;
@@ -92,7 +96,7 @@ export class ConfiguratioDbSource extends ConfigurationSource {
     // only load rows that are actually exposed for runtime use. We filter in
     // memory instead of in SQL to stay driver-agnostic about how booleans are
     // stored.
-    dbOptions = dbOptions.filter((entry) => Boolean((entry as unknown as { Exposed: unknown }).Exposed));
+    dbOptions = wellScoped(dbOptions.filter((entry) => Boolean((entry as unknown as { Exposed: unknown }).Exposed)));
 
     // the source reads raw rows (it deliberately avoids the ORM model), so we
     // convert each value with the same converter the model uses, keyed off the
@@ -103,8 +107,8 @@ export class ConfiguratioDbSource extends ConfigurationSource {
 
     const final: IConfigLike = {} as IConfigLike;
     dbOptions.forEach((entry) => {
-      InternalLogger.trace({ slug: entry.Slug }, 'Loaded config ${slug} from db source', 'Configuration-db-source');
-      _.set(final, entry.Slug, entry.Value);
+      InternalLogger.trace({ slug: entry.Slug, scope: entry.Scope ?? SHARED_SCOPE }, 'Loaded config ${slug} (${scope}) from db source', 'Configuration-db-source');
+      _.set(final, isBranchRow(entry) ? [BRANCHES_KEY, entry.Scope, ..._.toPath(entry.Slug)] : entry.Slug, entry.Value);
     });
 
     InternalLogger.success(`DB configuration loaded`, 'Configuration-db-source');
@@ -115,7 +119,13 @@ export class ConfiguratioDbSource extends ConfigurationSource {
 
 
   protected async CheckTable() {
-    return await this.Connection.schema().tableExists(this.Options.table);
+    const database = this.Connection.Options.Database;
+    if (!database) {
+      return await this.Connection.schema().tableExists(this.Options.table);
+    }
+
+    // not tableExists(table, database): on postgres its second argument is a schema
+    return (await this.Connection.tableInfo(this.Options.table, database)) !== null;
   }
 
   protected async Connect() {

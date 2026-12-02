@@ -328,7 +328,7 @@ describe('generated model client against a booted server', function () {
           `  void [published, views, total, joined, list];`,
           `}`,
         ].join('\n'),
-        { unused: true },
+        { noUnusedLocals: true },
       );
       expect(diagnostics).to.deep.equal([]);
     });

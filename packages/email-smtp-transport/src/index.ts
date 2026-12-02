@@ -1,25 +1,19 @@
 import { InvalidArgument, IOFail, UnexpectedServerError } from '@spinajs/exceptions';
 import { Autoinject, Injectable, NewInstance } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log';
-import { IEmail, EmailSender, EmailConnectionOptions, IEmailAttachement, attachmentFile, redactError, redactText } from '@spinajs/email';
+import { IEmail, EmailSender, EmailConnectionOptions, IEmailAttachement, attachmentFile, redactError, REDACTED } from '@spinajs/email';
 import { Templates } from '@spinajs/templates';
-import { BackoffType, ResiliencePipeline, ResiliencePipelineBuilder } from '@spinajs/util';
+import { BackoffType, ResiliencePipeline, ResiliencePipelineBuilder, hasBrokenUserinfo, isHostName, loggableEndpoint, loggableHost, redactSecrets } from '@spinajs/util';
 import * as nodemailer from 'nodemailer';
 import { fs, getFs } from '@spinajs/fs';
-import { isIP } from 'net';
 import _ from 'lodash';
-import { loggableEndpoint } from './loggable-endpoint.js';
-
-// nodemailer sends `host` as written to the DNS servers, so a scheme, userinfo, port, path or query in it would be a DNS question
-const NOT_A_HOST_NAME = /[@:/\\?#\s]/;
 
 /** nodemailer reads `url` with the legacy url.parse(), which takes the user name of a broken-up userinfo for the host. */
 function isDialledAsWritten(url: string): boolean {
   // url.parse() reads a backslash in the userinfo as '/' and takes the user name for the host; new URL() does not, for an smtp:, socks: or registered scheme
   if (url.slice(0, url.lastIndexOf('@') + 1).includes('\\')) return false;
   try {
-    const parsed = new URL(url);
-    return !`${parsed.pathname}${parsed.search}${parsed.hash}`.includes('@');
+    return !hasBrokenUserinfo(new URL(url));
   } catch {
     return false;
   }
@@ -60,10 +54,8 @@ function credentialForms(user: unknown, pass: unknown): string[] {
   if (typeof pass !== 'string' || pass === '') return [];
   const name = typeof user === 'string' ? user : '';
   const encoded = [Buffer.from(pass).toString('base64'), Buffer.from(`\u0000${name}\u0000${pass}`).toString('base64')];
-  // SMTP carries only the base64 forms; a raw password this short would match ordinary words of every reply
-  const raw = pass.length >= 4 ? [pass] : [];
   // a server may quote the base64 without its padding
-  return [...raw, ...encoded, ...encoded.map((form) => form.replace(/=+$/, ''))];
+  return [pass, ...encoded, ...encoded.map((form) => form.replace(/=+$/, ''))];
 }
 
 /** For an OAuth2 login: its secrets, and the AUTH XOAUTH2 argument as nodemailer builds it, base64 with and without padding. */
@@ -75,8 +67,8 @@ function oauth2Forms(options: unknown): string[] {
     return typeof value === 'string' ? value : '';
   };
   const token = text('accessToken');
-  // the token request and its reply carry these raw; one this short would match ordinary words of every reply
-  const raw = [token, text('refreshToken'), text('clientSecret')].filter((secret) => secret.length >= 4);
+  // the token request and its reply carry these raw
+  const raw = [token, text('refreshToken'), text('clientSecret')];
   const encoded = token === '' ? [] : [Buffer.from(`user=${text('user')}\u0001auth=Bearer ${token}\u0001\u0001`).toString('base64')];
   return [...raw, ...encoded, ...encoded.map((form) => form.replace(/=+$/, ''))];
 }
@@ -134,9 +126,7 @@ function withoutCredentials(err: unknown, forms: readonly string[], patterns: re
 function loggableServer(url: string | undefined, host: unknown, port: unknown, secure: unknown): string {
   if (url !== undefined) return loggableEndpoint(url);
   const name = typeof host === 'string' && host !== '' ? host : 'localhost';
-  const scheme = secure === true ? 'smtps' : 'smtp';
-  // resolve() refused every host with userinfo, a path or a query before this runs
-  return `${scheme}://${isIP(name) === 6 ? `[${name}]` : name}${typeof port === 'number' ? `:${port}` : ''}`;
+  return loggableHost(secure === true ? 'smtps' : 'smtp', name, typeof port === 'number' ? port : undefined);
 }
 
 @Injectable(EmailSender)

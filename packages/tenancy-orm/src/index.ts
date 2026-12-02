@@ -12,13 +12,26 @@ export { acrossTenantsReason } from './marker.js';
 export { TenantDeleteExtension, TenantSelectExtension, TenantUpdateExtension } from './across.js';
 export type { SameQuery, TenantQueryMethods } from './across.js';
 export { carriesTenantSettings } from './transaction.js';
+export { TENANT_ISOLATION_POLICY, TENANT_OPEN_POLICY, TENANT_RLS_SETTINGS, generateTenantRls, tenantRlsMigrationSource, tenantRlsStatements, tenantRlsTables } from './rls.js';
+export type { TenantRlsOptions, TenantRlsOutput, TenantRlsTable } from './rls.js';
+// Registers TenantSessionSettings as a ConnectionSessionSettings.
+export { TenantSessionSettings, sendsTenantSettings } from './session.js';
 // Registers the scope-change guard of T4 with @spinajs/tenancy.
 export { stopTransactionScopeGuard } from './scope-guard.js';
 export { TENANCY_CONNECTION, TENANTS_TABLE } from './connection.js';
 export { TenantModel } from './models/TenantModel.js';
 export { Tenants_2026_11_16_00_00_00 } from './migrations/Tenants_2026_11_16_00_00_00.js';
+export { Tenants_2026_12_01_00_00_00 } from './migrations/Tenants_2026_12_01_00_00_00.js';
+export type { LifecycleExport, LifecycleFailure, LifecycleOperation, LifecycleOperationKind, TenantLifecycleState, TenantSuspension } from './lifecycle/state.js';
+export { LIFECYCLE_LEASE_MS } from './lifecycle/lease.js';
+export { TenantLifecycle, TenantSeeder } from './lifecycle/contracts.js';
+export type { ExportReport, ExportedModel, ExportedPart, MigrationReport, TenantProvisionInput } from './lifecycle/contracts.js';
+// Registers DefaultTenantLifecycle as the TenantLifecycle.
+export { DefaultTenantLifecycle } from './lifecycle/lifecycle.js';
+export type { LifecycleSteps, ProvisionPlan } from './lifecycle/lifecycle.js';
 export { canTransition, isTenantState, nextStates } from './state-machine.js';
 export { toTenantRecord } from './records.js';
 export { TenantStateService } from './states.js';
+export { TenantSettingsService } from './settings.js';
 // Registers DbTenantRegistry as a TenantRegistry.
 export { DbTenantRegistry } from './db-registry.js';
