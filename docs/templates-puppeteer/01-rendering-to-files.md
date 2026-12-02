@@ -13,7 +13,7 @@ Use `renderToFile()` for templates and `renderHtmlToFile()` when you already hav
 3. `LocalAssetServer.serve()` starts an Express static server on `127.0.0.1` that serves the asset base path. See [Local asset server](05-local-asset-server.md).
 4. `BrowserPool.acquire()` returns the pooled Chromium, launching it on first use. `browser.newPage()` opens a fresh page. See [Browser pool](04-browser-pool.md).
 5. Unless `debug.close` is `false`, `armRenderWatchdog()` arms the render timeout and `configurePageTimeouts()` sets the page timeouts.
-6. `addPageEventListeners()` forwards the page's console, page errors, responses and failed requests to the `puppeteer-templates` logger.
+6. `addPageEventListeners()` forwards the page's console, page errors, responses and failed requests to the `puppeteer-templates` logger. A response or failed-request line shows the asset's scheme, host, port and path, without userinfo, query and fragment, and with `***` for a path segment that may be a token (longer than 16 characters or not plain); a failed request keeps Chromium's error text (eg. `net::ERR_CONNECTION_REFUSED`). Every URL quoted in a console line, a page error's message or its stack is printed the same way, so a presigned asset (`X-Amz-Signature=…`, `?token=…`) never reaches the log; a stack frame keeps its line and column. A page error is logged as `Page error: <class>: <message>`, its stack in the `stack` field.
 7. The reporter emits `preparing`. `page.setBypassCSP(true)` runs.
 8. `Templates.render()` compiles the source with the model plus `__http_template_port__` and `__http_template_address__`.
 9. The reporter emits `loading`. `page.setContent()` loads the HTML and its resources.
@@ -21,7 +21,7 @@ Use `renderToFile()` for templates and `renderHtmlToFile()` when you already hav
 11. The reporter emits `done`.
 12. In `finally`: the reporter detaches, a slow render is logged, the page closes (the browser stays), and the asset server closes. With `debug.close: false` both the page and the asset server stay open.
 
-Any error is logged, reported as `failed` with the error message, and rethrown.
+Any error is logged, reported as `failed` with the error message, and rethrown. The log lines (`Error during rendering`, `Error rendering to file`) and the `failed` message print every URL the error's message, stack and causes quote the way step 6 describes, so a `net::ERR_* at <url>` from a subclass that calls `page.goto()` shows host, port and plain path but no query or credentials; a stack frame of a module under the working directory keeps its file path; the rethrown error is the original, unchanged.
 
 ### `renderHtmlToFile(html, filePath, options?)`
 

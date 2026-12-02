@@ -215,8 +215,18 @@ export class InsertQueryBuilder extends QueryBuilder<IUpdateResult> {
     return this;
   }
 
+  /**
+   * Sets the table that rows are inserted into.
+   *
+   * @param table - sql table name
+   * @param schema - schema or database name, as `database()` sets it
+   */
   public into(table: string, schema?: string) {
-    this.setTable(table, schema);
+    this.setTable(table);
+    if (schema) {
+      this.database(schema);
+    }
+
     return this;
   }
 
@@ -240,7 +250,8 @@ export class InsertQueryBuilder extends QueryBuilder<IUpdateResult> {
    */
   public splitByDriverLimits(): InsertQueryBuilder[] {
     const maxBindings = this._driver.MaxBindings;
-    const perRow = Math.max(this._columns.length, 1);
+    // a RawQuery value is written as SQL and binds its own values, so a row can bind more than one value per column
+    const perRow = this._values.reduce((most, row) => Math.max(most, row.reduce((n: number, v: unknown) => n + (v instanceof RawQuery ? v.Bindings.length : 1), 0)), Math.max(this._columns.length, 1));
     // raw ON CONFLICT / ON DUPLICATE KEY columns bind once per statement, not once per row
     const reserved = _.flatMap(this.DuplicateQueryBuilder?.getColumnsToUpdate() ?? [], (c: string | RawQuery): unknown[] => (c instanceof RawQuery ? c.Bindings ?? [] : [])).length;
     const rowsPerStatement = Math.min(this._driver.MaxInsertRows,Math.floor((maxBindings - reserved) / perRow));
