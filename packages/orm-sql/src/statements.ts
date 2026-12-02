@@ -456,6 +456,12 @@ export class SqlJoinStatement extends JoinStatement {
     return driver.Options.Database;
   }
 
+  /** A source or joined table as the statement names it; a dialect whose qualified name has more parts overrides this. */
+  protected qualifiedTable(driver: OrmDriver, table: string): string {
+    const qualifier = this.tableQualifier(driver);
+    return qualifier ? `${this.Quoter.quote(qualifier)}.${this.Quoter.quote(table)}` : this.Quoter.quote(table);
+  }
+
   public build(): IQueryStatementResult {
     const method = this._options.method === JoinMethod.RECURSIVE ? JoinMethod.INNER : this._options.method ?? JoinMethod.LEFT;
 
@@ -510,21 +516,11 @@ export class SqlJoinStatement extends JoinStatement {
     }
 
     if (sourceTableAlias) {
-      const sourceDb = this.tableQualifier(sourceModelDriver);
-      if (sourceDb) {
-        sourceTable = `${this.Quoter.quote(sourceDb)}.${this.Quoter.quote(sourceTable)} as ${this.Quoter.quote(sourceTableAlias)}`;
-      } else {
-        sourceTable = `${this.Quoter.quote(sourceTable)} as ${this.Quoter.quote(sourceTableAlias)}`;
-      }
+      sourceTable = `${this.qualifiedTable(sourceModelDriver, sourceTable)} as ${this.Quoter.quote(sourceTableAlias)}`;
     }
 
     if (joinTableAlias) {
-      const joinDb = this.tableQualifier(joinModelDriver);
-      if (joinDb) {
-        joinTable = `${this.Quoter.quote(joinDb)}.${this.Quoter.quote(joinTable)} as ${this.Quoter.quote(joinTableAlias)}`;
-      } else {
-        joinTable = `${this.Quoter.quote(joinTable)} as ${this.Quoter.quote(joinTableAlias)}`;
-      }
+      joinTable = `${this.qualifiedTable(joinModelDriver, joinTable)} as ${this.Quoter.quote(joinTableAlias)}`;
     }
 
     const primaryKey = `${this.Quoter.quote(sourceTableAlias ?? sourceTable)}.${this.Quoter.quote(this._options.sourceTablePrimaryKey as string)}`;
