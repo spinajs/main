@@ -62,3 +62,4 @@ The trail `billing` writes into `audit_billing`, which it needs migrated: extend
 - [`@spinajs/scheduler`](../scheduler/README.md): runs retention, shipping and sealing on the leader.
 - [`@spinajs/queue`](../queue/README.md): the transport of a trail shipped to an audit service.
 - [`@spinajs/authn`](../authn/README.md): the principal that becomes an event's `actor`.
+- [`@spinajs/audit-fs`](../audit-fs/README.md): a producer that records the file actions of the listed `@spinajs/fs` providers.

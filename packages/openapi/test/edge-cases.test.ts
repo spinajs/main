@@ -175,6 +175,14 @@ describe('manifestToOpenApi fix round 1', () => {
     expect(body.content).to.deep.equal({ 'application/octet-stream': { schema: { type: 'string', format: 'binary' } } });
   });
 
+  it('types a request stream body as binary', () => {
+    const m = structuredClone(manifest);
+    const upload = routeOf(m, '/users/:id/avatar');
+    upload.params = [...upload.params.filter((p) => p.kind !== 'FromFile'), { index: 9, name: 'body', kind: 'RequestStreamArg', runtimeType: { text: 'Readable' }, required: true, wire: { in: 'body', shape: 'whole' } }];
+    const body = manifestToOpenApi(m, options).paths!['/users/{id}/avatar']!.post!.requestBody as unknown as { content: Record<string, { schema: Json }> };
+    expect(body.content).to.deep.equal({ 'application/octet-stream': { schema: { type: 'string', format: 'binary' } } });
+  });
+
   it('rejects a file route that collides with a get on the same path', () => {
     const m = structuredClone(manifest);
     const get = routeOf(m, '/users/:id');

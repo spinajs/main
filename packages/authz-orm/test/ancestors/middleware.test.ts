@@ -162,6 +162,8 @@ describe('AncestorObserver', function () {
         query.values({ id: 'i2', code: 'k', project_id: 'p2' }).onDuplicate('code').update(['project_id']);
         await query;
         expect((await ancestorLinks(driver)).filter((l) => l.startsWith('item:'))).to.deep.equal(['item:i1>org:o2@2', 'item:i1>project:p2@1']);
+        await ticks();
+        expect(published.map((p) => p.change.tags), 'the upsert moved item i1').to.deep.equal([['scope:item:i1']]);
       });
 
       it('an upsert the capture cannot key still rebuilds the rows it names', async () => {
@@ -173,6 +175,8 @@ describe('AncestorObserver', function () {
         query.values({ id: 'i1', code: 'k', kind: 'a', project_id: 'p2' }).onDuplicate(['code', 'kind']).update(['project_id']);
         await query;
         expect((await ancestorLinks(driver)).filter((l) => l.startsWith('item:'))).to.deep.equal(['item:i1>org:o2@2', 'item:i1>project:p2@1']);
+        await ticks();
+        expect(published.map((p) => p.change.tags), 'the upsert moved item i1').to.deep.equal([['scope:item:i1']]);
       });
 
       it('a replace that deletes a row through a unique column forgets it as a delete does', async function () {
@@ -243,6 +247,27 @@ describe('AncestorObserver', function () {
         expect(forgetter.calls).to.deep.equal([{ scope: { type: 'project', id: 'p1' }, reason: 'resource-deleted', ormTx: false }]);
         expect(published).to.have.length(1);
         expect(published[0].change.tags).to.include.members(['test:project:p1', 'scope:project:p1']);
+      });
+
+      it('publishes a delete on the bus its domain booted with, not on the last registered one', async () => {
+        const picked = new RecordingChangeBus();
+        const last = new RecordingChangeBus();
+        undo.push(testHost.registerInRoot(ChangeBus, testHost.named('PickedBus', testHost.instance(picked))));
+        undo.push(testHost.registerInRoot(ChangeBus, testHost.instance(last)));
+        testHost.config().set(['authz', 'bus', 'service'], 'PickedBus');
+        undo.push(() => testHost.config().unset(['authz', 'bus', 'service']));
+        await testHost.resetRoot();
+        const domains = await testHost.domains();
+        await domains.service('root');
+
+        await Task.insert({ id: 1, title: 'a', project_id: 'p1' });
+        await Project.destroy('p1');
+        await ticks();
+
+        expect(domains.bus('root'), 'root booted with the named bus').to.equal(picked);
+        expect(picked.published).to.have.length(1);
+        expect(picked.published[0].tags).to.include.members(['test:project:p1', 'scope:project:p1']);
+        expect(last.published, 'the last registered bus hears nothing').to.deep.equal([]);
       });
 
       it('a rolled-back delete keeps the rows and publishes nothing', async () => {
