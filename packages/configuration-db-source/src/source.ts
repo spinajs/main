@@ -5,12 +5,13 @@
 /* eslint-disable @typescript-eslint/no-unsafe-member-access */
 import { InternalLogger } from '@spinajs/internal-logger';
 /* eslint-disable prettier/prettier */
-import { Configuration, ConfigurationSource, IConfigLike } from '@spinajs/configuration-common';
+import { BRANCHES_KEY, Configuration, ConfigurationSource, IConfigLike } from '@spinajs/configuration-common';
 import { Autoinject, DI, Injectable, Singleton } from '@spinajs/di';
 import { IDriverOptions, Orm, OrmDriver } from '@spinajs/orm';
 import { IConfiguratioDbSourceConfig, IConfigurationEntry } from './types.js';
 import _ from 'lodash';
 import { DbConfigValueConverter } from './converter.js';
+import { SHARED_SCOPE, isBranchRow, wellScoped } from './branch-rows.js';
 
 @Singleton()
 @Injectable(ConfigurationSource)
@@ -92,7 +93,7 @@ export class ConfiguratioDbSource extends ConfigurationSource {
     // only load rows that are actually exposed for runtime use. We filter in
     // memory instead of in SQL to stay driver-agnostic about how booleans are
     // stored.
-    dbOptions = dbOptions.filter((entry) => Boolean((entry as unknown as { Exposed: unknown }).Exposed));
+    dbOptions = wellScoped(dbOptions.filter((entry) => Boolean((entry as unknown as { Exposed: unknown }).Exposed)));
 
     // the source reads raw rows (it deliberately avoids the ORM model), so we
     // convert each value with the same converter the model uses, keyed off the
@@ -103,8 +104,8 @@ export class ConfiguratioDbSource extends ConfigurationSource {
 
     const final: IConfigLike = {} as IConfigLike;
     dbOptions.forEach((entry) => {
-      InternalLogger.trace({ slug: entry.Slug }, 'Loaded config ${slug} from db source', 'Configuration-db-source');
-      _.set(final, entry.Slug, entry.Value);
+      InternalLogger.trace({ slug: entry.Slug, scope: entry.Scope ?? SHARED_SCOPE }, 'Loaded config ${slug} (${scope}) from db source', 'Configuration-db-source');
+      _.set(final, isBranchRow(entry) ? [BRANCHES_KEY, entry.Scope, ..._.toPath(entry.Slug)] : entry.Slug, entry.Value);
     });
 
     InternalLogger.success(`DB configuration loaded`, 'Configuration-db-source');

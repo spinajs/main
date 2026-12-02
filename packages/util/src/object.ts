@@ -108,6 +108,95 @@ export function getOwnPath(from: unknown, path: string | readonly string[]): unk
   return v;
 }
 
+/**
+ * The first own key at any depth of `value` ( objects and arrays ) that is one of {@link UNSAFE_KEYS}; `undefined` when
+ * it holds none. A value reached twice is walked once.
+ *
+ * @example
+ * unsafeKeyIn(JSON.parse('{"a":{"__proto__":{}}}')); // '__proto__'
+ */
+export function unsafeKeyIn(value: unknown): string | undefined {
+  return findUnsafeKey(value, new Set());
+}
+
+function findUnsafeKey(value: unknown, seen: Set<object>): string | undefined {
+  if (value === null || typeof value !== 'object' || seen.has(value)) return undefined;
+  seen.add(value);
+  for (const [key, child] of Object.entries(value)) {
+    const found = UNSAFE_KEYS.has(key) ? key : findUnsafeKey(child, seen);
+    if (found !== undefined) return found;
+  }
+  return undefined;
+}
+
+/** Whether the segments `prefix` lead `path` ( equal lists count ). */
+export function isPathPrefix(prefix: readonly string[], path: readonly string[]): boolean {
+  return prefix.length <= path.length && prefix.every((segment, i) => segment === path[i]);
+}
+
+/**
+ * A copy of `from` with `value` at `path` ( a dotted string or a list of segments ). Each object on the way is copied; a
+ * value on the way that is not an {@link isPlainObject} ( null, a scalar, an array ) is replaced by `{}`; nothing beside
+ * the path is copied. Keys are set with {@link defineOwn}. `from` never changes.
+ *
+ * @throws TypeError for an empty path or a segment in {@link UNSAFE_KEYS}
+ * @example
+ * withOwnPath({ mail: { port: 25 } }, 'mail.port', 587); // { mail: { port: 587 } }
+ * withOwnPath({}, ['mail.from'], 'a@x'); // { 'mail.from': 'a@x' }
+ */
+export function withOwnPath<T extends object>(from: T, path: string | readonly string[], value: unknown): T {
+  return setIn(from, pathSegments('withOwnPath', path), 0, value) as T;
+}
+
+function setIn(from: object, segments: readonly string[], i: number, value: unknown): Obj {
+  const key = segments[i];
+  const out: Obj = { ...from };
+  if (i === segments.length - 1) {
+    defineOwn(out, key, value);
+    return out;
+  }
+  const child = Object.hasOwn(from, key) ? (from as Obj)[key] : undefined;
+  defineOwn(out, key, setIn(isPlainObject(child) ? child : {}, segments, i + 1, value));
+  return out;
+}
+
+/**
+ * A copy of `from` without the value at `path` ( a dotted string or a list of segments ). Only the objects on the way are
+ * copied; a path that is not there, or that crosses a value that is not an {@link isPlainObject}, gives a shallow copy of
+ * `from`. `from` never changes.
+ *
+ * @throws TypeError for an empty path or a segment in {@link UNSAFE_KEYS}
+ * @example
+ * withoutOwnPath({ mail: { port: 25, host: 'x' } }, 'mail.port'); // { mail: { host: 'x' } }
+ */
+export function withoutOwnPath<T extends object>(from: T, path: string | readonly string[]): T {
+  return (removeIn(from, pathSegments('withoutOwnPath', path), 0) ?? { ...from }) as T;
+}
+
+/** `undefined` when nothing is there to remove. */
+function removeIn(from: object, segments: readonly string[], i: number): Obj | undefined {
+  const key = segments[i];
+  if (!Object.hasOwn(from, key)) return undefined;
+  const out: Obj = { ...from };
+  if (i === segments.length - 1) {
+    Reflect.deleteProperty(out, key);
+    return out;
+  }
+  const child = (from as Obj)[key];
+  const removed = isPlainObject(child) ? removeIn(child, segments, i + 1) : undefined;
+  if (removed === undefined) return undefined;
+  defineOwn(out, key, removed);
+  return out;
+}
+
+function pathSegments(caller: string, path: string | readonly string[]): readonly string[] {
+  const segments = typeof path === 'string' ? (path === '' ? [] : path.split('.')) : path;
+  if (segments.length === 0) throw new TypeError(`${caller}: the path is empty`);
+  const unsafe = segments.find((s) => UNSAFE_KEYS.has(s));
+  if (unsafe !== undefined) throw new TypeError(`${caller}: the path ${segments.join('.')} holds the unsafe segment ${unsafe}`);
+  return segments;
+}
+
 export interface CopyPlainDataOptions {
   /** Objects and arrays may nest this many levels below the root ( default 32 ). */
   maxDepth?: number;

@@ -77,7 +77,12 @@ export class AncestorObserver extends WriteObserver {
     if (write.unknownKeys) {
       this.insertWithoutIds(work);
       // An upsert still names the keys of rows it may have moved under another parent; access must not keep the old one.
-      if (write.kind === 'insert') await this.inserted(write.driver, work, refsOf(upsertKeys(write.query, work.entry.idColumn)));
+      if (write.kind === 'insert') {
+        const named = refsOf(upsertKeys(write.query, work.entry.idColumn));
+        await this.inserted(write.driver, work, named);
+        // The capture read no rows here, so a move cannot be told from an unchanged parent.
+        if (work.entry.parents.length > 0 && (write.query.Update || write.query.Replace)) await publishMoved(write.driver, named);
+      }
       return;
     }
     if (work.kind === 'update') {
