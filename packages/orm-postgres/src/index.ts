@@ -15,6 +15,7 @@ import { PostgresDatetimeValueConverter, PostgresJsonValueConverter } from './co
 import { normalizePostgresPlan } from './explain.js';
 import type { QueryPlan } from '@spinajs/orm';
 import { PostgresMigrationLock } from './migration-lock.js';
+import { CancellableClient, sendCancelRequest } from './cancel.js';
 
 export * from './compilers.js';
 export * from './expressions.js';
@@ -26,6 +27,12 @@ export * from './migration-lock.js';
 
 export interface IPostgresTransactionContext extends ITransactionContext {
   connection: pg.PoolClient;
+  /** A ROLLBACK or a ROLLBACK TO SAVEPOINT failed: the session may still hold the transaction, with work reported as undone. */
+  rollbackFailed?: boolean;
+  /** The error of the failed ROLLBACK TO SAVEPOINT, the `inner` of the commit's refusal. */
+  savepointRollbackFailure?: Error;
+  /** The error of a statement that got no answer from the server (pg's query_timeout): it may still run there, and a COMMIT would commit it. */
+  abandoned?: unknown;
   /** The first statement failure since `BEGIN` or the last `ROLLBACK TO SAVEPOINT`. */
   failure?: Error;
 }
@@ -36,6 +43,17 @@ export interface IPostgresTransactionContext extends ITransactionContext {
  * going away ( admin shutdown, crash shutdown, cannot connect now ).
  */
 const PG_RETRYABLE_CODES = new Set(['08000', '08001', '08003', '08004', '08006', '08007', '57P01', '57P02', '57P03']);
+
+/**
+ * The server answered and the session lives on: pg's DatabaseError, or PGlite's own class (not a pg.DatabaseError at
+ * run time), which carries the server's severity and SQLSTATE code. A FATAL or PANIC answer ends the session.
+ * Every server answer carries a severity; pg-protocol's own "received invalid response" is a DatabaseError without one.
+ */
+function answeredByServer(err: unknown): boolean {
+  const severity = err instanceof Error && 'severity' in err ? err.severity : undefined;
+  if (typeof severity !== 'string' || severity === 'FATAL' || severity === 'PANIC') return false;
+  return err instanceof pg.DatabaseError || (err instanceof Error && 'code' in err && typeof err.code === 'string');
+}
 
 /**
  * Rewrites every `?` in a statement into `$1..$n` positional parameters, unbounded — it does
@@ -187,6 +205,8 @@ export class PostgresServerResponseMapper extends ServerResponseMapper {
 export class PostgresOrmDriver extends SqlDriver {
   protected Pool: pg.Pool;
 
+  protected static WarnedNoCancelKey = false;
+
   /**
    * Postgres parses all four standard levels; READ UNCOMMITTED is accepted and behaves as
    * READ COMMITTED, which is the standard-permitted upgrade, so it is not refused here.
@@ -244,6 +264,15 @@ export class PostgresOrmDriver extends SqlDriver {
     return false;
   }
 
+  private async queryInTransaction(tx: IPostgresTransactionContext, sql: string, params: unknown[]): Promise<pg.QueryResult> {
+    try {
+      return await tx.connection.query(sql, params);
+    } catch (err) {
+      if (!answeredByServer(err)) tx.abandoned ??= err;
+      throw err;
+    }
+  }
+
   protected async _executeOnDbOnce(stmt: string, params: any[], context: QueryContext): Promise<any> {
     const finalQuery = toDriverStatement(stmt, params);
 
@@ -257,14 +286,22 @@ export class PostgresOrmDriver extends SqlDriver {
       if (txContext?.connection) {
         // A transaction owns its client for its whole lifetime — statements must never
         // land on another pooled connection.
-        result = await txContext.connection.query(finalQuery, params);
+        result = await this.queryInTransaction(txContext, finalQuery, params);
       } else {
         const client = await this.acquireClient();
+        let abandoned = false;
 
         try {
           result = await client.query(finalQuery, params);
+        } catch (err) {
+          // Without the server's answer (pg's query_timeout) the statement may still run on this session: pooled, the next caller would queue behind it.
+          abandoned = !(err instanceof pg.DatabaseError);
+          if (abandoned) {
+            void this.cancelAbandoned(client);
+          }
+          throw err;
         } finally {
-          client.release();
+          client.release(abandoned);
         }
       }
 
@@ -339,6 +376,9 @@ export class PostgresOrmDriver extends SqlDriver {
       }
     } catch (err) {
       failed = true;
+      if (!(err instanceof pg.DatabaseError)) {
+        void this.cancelAbandoned(client);
+      }
       throw mapError(err);
     } finally {
       try {
@@ -351,6 +391,36 @@ export class PostgresOrmDriver extends SqlDriver {
         client.release(failed || connectionLost);
       }
     }
+  }
+
+  /**
+   * Asks the server to stop the statement of a client that is destroyed without the server's answer, so its backend
+   * does not run on beside the pool's replacement. Never rejects; resolves once the request is sent or has failed.
+   *
+   * @returns undefined when there is nothing to cancel: the socket is closed, the client has no key, or the option is off
+   */
+  protected cancelAbandoned(client: pg.PoolClient): Promise<void> | undefined {
+    const enabled = (this.Options.Options as Record<string, unknown> | undefined)?.CancelAbandonedStatements !== false;
+    if (!enabled || !(client instanceof CancellableClient)) {
+      return undefined;
+    }
+
+    const key = client.cancelKey;
+    if (!key) {
+      if (client.cancelKeyMissing && !PostgresOrmDriver.WarnedNoCancelKey) {
+        // once per process: after a pg upgrade or behind a pooler every abandoned statement would repeat it
+        PostgresOrmDriver.WarnedNoCancelKey = true;
+        this.Log?.warn({ connection: this.Options.Name, reason: client.cancelKeyMissing }, 'abandoned statements on ${connection} will not be cancelled on the server: ${reason}');
+      }
+      return undefined;
+    }
+
+    return sendCancelRequest(client.host, client.port, key, this.resolvedPoolOptions().AcquireTimeout).then((err) => {
+      if (err) {
+        this.Log?.debug({ error: err, connection: this.Options.Name }, 'could not cancel an abandoned statement on ${connection}');
+      }
+      return undefined;
+    });
   }
 
   /** Taking the client explicitly, instead of letting `Pool.query` do it out of sight, is what makes `orm_pool_acquire_seconds` a real number. */
@@ -469,6 +539,7 @@ export class PostgresOrmDriver extends SqlDriver {
       // when no options are given, so it is kept here.
       options: `${process.env.PGOPTIONS ?? ''} -c TimeZone=UTC`.trim(),
       types: UTC_TYPES,
+      Client: CancellableClient,
     };
   }
 
@@ -694,22 +765,38 @@ export class PostgresOrmDriver extends SqlDriver {
 
       return { connection, depth: 0 };
     } catch (err) {
-      connection.release();
+      // Past BEGIN the session may hold an open or aborted transaction: such a client must not return to the pool.
+      connection.release(true);
       throw err;
     }
   }
 
   protected async _commit(ctx: ITransactionContext): Promise<void> {
-    const result = await this.txConnection(ctx).query('COMMIT');
+    const tx = ctx as IPostgresTransactionContext;
+    // A nested transaction rejected as undone, but its ROLLBACK TO may never have reached the server: a COMMIT would write its work.
+    if (tx.rollbackFailed === true) {
+      const failure = tx.savepointRollbackFailure;
+      throw new OrmException(`transaction on connection ${this.Options.Name} was not committed: the ROLLBACK TO SAVEPOINT of a nested transaction failed (it may never have reached the server), so work the nested call reported as undone may still be in it; nothing of it was written; the failure: ${failure?.message ?? 'unknown'}`, undefined, undefined, undefined, failure);
+    }
+    // The statement may still run on the server, and a COMMIT queued behind it would commit it.
+    if (tx.abandoned !== undefined) {
+      throw new OrmException(`transaction on connection ${this.Options.Name} was not committed: one of its statements got no answer from the server and may still be running there, so the transaction is rolled back instead; retry the whole transaction`, undefined, undefined, undefined, tx.abandoned);
+    }
+    const result = await tx.connection.query('COMMIT');
     // A COMMIT of an aborted transaction raises no error: PostgreSQL rolls it back and answers with this tag.
     if (result.command === 'ROLLBACK') {
-      const failure = (ctx as IPostgresTransactionContext).failure;
-      throw new OrmException(`transaction on connection ${this.Options.Name} was aborted by an earlier failed statement whose error was caught; PostgreSQL rolled it back when it was asked to commit, and nothing of it was written; the first failure: ${failure?.message ?? 'unknown'}`, undefined, undefined, undefined, failure);
+      throw new OrmException(`transaction on connection ${this.Options.Name} was aborted by an earlier failed statement whose error was caught; PostgreSQL rolled it back when it was asked to commit, and nothing of it was written; the first failure: ${tx.failure?.message ?? 'unknown'}`, undefined, undefined, undefined, tx.failure);
     }
   }
 
   protected async _rollback(ctx: ITransactionContext): Promise<void> {
-    await this.txConnection(ctx).query('ROLLBACK');
+    const tx = ctx as IPostgresTransactionContext;
+    try {
+      await tx.connection.query('ROLLBACK');
+    } catch (err) {
+      tx.rollbackFailed = true;
+      throw err;
+    }
   }
 
   // savepoint names cannot be bound parameters, so they are inlined through this driver's
@@ -723,13 +810,22 @@ export class PostgresOrmDriver extends SqlDriver {
   }
 
   protected async _rollbackToSavepoint(ctx: ITransactionContext, name: string): Promise<void> {
-    await this.txConnection(ctx).query(`ROLLBACK TO SAVEPOINT ${pgEscapeIdentifier(name)}`);
+    const tx = ctx as IPostgresTransactionContext;
+    try {
+      await tx.connection.query(`ROLLBACK TO SAVEPOINT ${pgEscapeIdentifier(name)}`);
+    } catch (err) {
+      // Never cleared, not even by a later successful ROLLBACK TO: this savepoint's work may still be in the transaction.
+      tx.rollbackFailed = true;
+      tx.savepointRollbackFailure ??= err instanceof Error ? err : new Error(String(err));
+      throw err;
+    }
     // A savepoint can only be taken in a healthy transaction, so rolling back to it heals the transaction.
-    (ctx as IPostgresTransactionContext).failure = undefined;
+    tx.failure = undefined;
   }
 
   protected _dispose(ctx: ITransactionContext): Promise<void> {
-    this.txConnection(ctx).release();
+    const tx = ctx as IPostgresTransactionContext;
+    tx.connection.release(tx.rollbackFailed === true || tx.abandoned !== undefined);
     return Promise.resolve();
   }
 }
