@@ -127,8 +127,8 @@ export class OfficeHoursPrune extends SchedulerActionHook {
 ### Important behaviour
 
 - **A hook that throws before `next()` refuses the action.** Nothing is checked or written, and the hook's error reaches the caller.
-- **`next()` runs the action once.** A hook chain that resolves without calling it fails the call with `InvalidOperation` (`a SchedulerActionHook ended the '<action>' action without running it`), and nothing was done. A second `next()` while the action runs or after it succeeded rejects with `InvalidOperation` (`… ran the '<action>' action twice`) and does not run it again; the first run stays done. A hook that calls `next()` again after it rejected runs the action again.
-- **A hook cannot turn a failed action into a success**, neither for the caller nor for any hook outside it: an outer hook that records the outcome sees the action's error, not a result.
+- **`next()` runs the action once.** A hook that resolves without calling it makes the `next()` of every hook outside it, and the call, reject with `InvalidOperation` (`a SchedulerActionHook ended the '<action>' action without running it`), and nothing was done. A second `next()` while the action runs or after it succeeded rejects with `InvalidOperation` (`… ran the '<action>' action twice`) and does not run it again; the first run stays done. A hook that calls `next()` again after it rejected runs the action again.
+- **A hook cannot turn a failed or skipped action into a success**, neither for the caller nor for any hook outside it: an outer hook that records the outcome sees the action's error, or the `InvalidOperation` above when an inner hook resolved without calling `next()`, never a result.
 - **`runNow`'s wait is outside the hooks.** With `wait`, the hooks end when the run is queued; the wait for its end follows.
 - **Hooks run in the caller's async context**: the HTTP request, the CLI command, the transaction the caller opened.
 - **With no hook registered nothing changes**: the same results, errors and log lines.

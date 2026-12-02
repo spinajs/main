@@ -83,7 +83,12 @@ export async function runSchedulerActionHooks(
   return chain.reduceRight<() => Promise<SchedulerActionDetails>>(
     (next, hook) => async () => {
       const details = await hook.aroundAction(info, next);
-      // a hook cannot turn a failed action into a success, for the caller or for any hook outside it
+      // an action that failed or did not run is never a success, for the caller or for any hook outside it
+      if (state.failed === undefined && !state.succeeded) {
+        state.failed = {
+          error: new InvalidOperation(`a SchedulerActionHook ended the '${info.action}' action without running it`),
+        };
+      }
       if (state.failed !== undefined) throw state.failed.error;
       return details;
     },

@@ -310,13 +310,13 @@ describe('SchedulerActionHook', () => {
     expect(failures[0]).to.eq(error);
   });
 
-  it('fails an action a hook ended without running it', async () => {
+  it('fails an action a hook ended without running it, for the caller and every outer hook', async () => {
     mode = 'swallow';
+    const error: unknown = await service.pause('minutely', { triggeredBy: by }).catch((e: unknown) => e);
 
-    await expect(service.pause('minutely', { triggeredBy: by })).to.be.rejectedWith(
-      InvalidOperation,
-      'without running it',
-    );
+    expect(error).to.be.instanceOf(InvalidOperation);
+    expect(error).to.have.property('message').that.contains('without running it');
+    expect(failures[0]).to.eq(error);
     expect(await paused()).to.eq(false);
   });
 

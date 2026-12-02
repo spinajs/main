@@ -1,6 +1,5 @@
 import { v4 as uuidv4 } from 'uuid';
 import { Autoinject, DI, Injectable, Singleton } from '@spinajs/di';
-import { InvalidOperation } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log-common';
 import { Orm } from '@spinajs/orm';
 import type { IWhereBuilder } from '@spinajs/orm';
@@ -725,16 +724,13 @@ export class DefaultSchedulerService extends SchedulerService {
     const ran: { done?: Acted<T> } = {};
     const info = Object.freeze({ action, triggeredBy: Object.freeze({ ...by }), request: Object.freeze({ ...request }) });
 
-    // runSchedulerActionHooks runs work at most once and rejects with its error when it failed
+    // resolves only once work succeeded: a failed or skipped action rejects (runSchedulerActionHooks)
     await runSchedulerActionHooks(info, async () => {
       ran.done = await work();
       return Object.freeze({ ...ran.done.details });
     });
 
-    if (ran.done === undefined) {
-      throw new InvalidOperation(`a SchedulerActionHook ended the '${action}' action without running it`);
-    }
-    return ran.done.result;
+    return ran.done!.result;
   }
 
   protected audit(action: string, by: TriggeredBy, details: Record<string, unknown>): void {
