@@ -213,6 +213,9 @@ export class StompQueueClient extends QueueClient {
   // settles the promise resolve() returns until the first connect settles it; dispose() rejects it
   protected FirstConnect: IFirstConnect | undefined;
 
+  // closes a socket whose connect has not finished in connectionTimeout; unref'd, so it never keeps a process alive
+  protected ConnectWatcher: ReturnType<typeof setTimeout> | undefined;
+
   protected Disposing = false;
   protected PrefetchSize = DEFAULT_PREFETCH;
   protected VirtualTopics = false;
@@ -348,8 +351,7 @@ export class StompQueueClient extends QueueClient {
   }
 
   public async resolve() {
-    // refused before a stompjs client exists: once activate() has run, stompjs's connection watcher stays armed
-    // after a failed first connect, because its deactivate() does not clear it
+    // refused before a stompjs client exists: nothing is dialled
     const host = this.Options.host;
     if (!host) {
       throw new InvalidArgument(`Queue connection ${this.Options.name} has no host configured`);
@@ -368,6 +370,7 @@ export class StompQueueClient extends QueueClient {
     this.Log.info({ host: broker, clientId: this.ClientId }, 'Connecting to STOMP queue at ${host} with client-id: ${clientId} ...');
 
     let socketFailed: (err: unknown) => void;
+    let watchFor = 0;
 
     this.Client = this.createClient({
       brokerURL: host,
@@ -392,6 +395,17 @@ export class StompQueueClient extends QueueClient {
       // stompjs's un-awaited connect loop, where a throw is an unhandled rejection with no socket close, so resolve()
       // would never settle and no reconnect would be scheduled.
       webSocketFactory: () => {
+        // armed where stompjs armed its own: after beforeConnect, right before the socket is created
+        clearTimeout(this.ConnectWatcher);
+        if (watchFor > 0) {
+          this.ConnectWatcher = setTimeout(() => {
+            if (!this.Client.active || this.Client.connected) return;
+            this.Client.debug(`Connection not established in ${watchFor}ms, closing socket`);
+            this.Client.forceDisconnect();
+          }, watchFor);
+          this.ConnectWatcher.unref();
+        }
+
         let socket: unknown;
         try {
           // stompjs calls an application's factory with its client as `this`
@@ -419,6 +433,12 @@ export class StompQueueClient extends QueueClient {
         return closedSocket();
       },
     });
+
+    // stompjs's own watcher is a ref'd timer that its deactivate() does not clear, so it kept a process alive for up to
+    // connectionTimeout after dispose(). Read from the built client: an options.connectionTimeout or a createClient()
+    // override counts, and createClient() still received the configured value.
+    watchFor = this.Client.connectionTimeout;
+    this.Client.connectionTimeout = 0;
 
     // stompjs is chatty; keep it at trace unless the connection asks for debug output
     const debugLevel = this.Options.debug ? 'debug' : 'trace';
@@ -453,11 +473,15 @@ export class StompQueueClient extends QueueClient {
         resolve: () => {
           settled = true;
           if (this.FirstConnect === first) this.FirstConnect = undefined;
+          clearTimeout(this.ConnectWatcher);
+          this.ConnectWatcher = undefined;
           resolve();
         },
         reject: (err) => {
           settled = true;
           if (this.FirstConnect === first) this.FirstConnect = undefined;
+          clearTimeout(this.ConnectWatcher);
+          this.ConnectWatcher = undefined;
           reject(err);
         },
       };
@@ -533,6 +557,8 @@ export class StompQueueClient extends QueueClient {
       // onConnect fires on EVERY ( re )connect - this is where we replay
       // subscriptions and flush buffered emits so the client survives drops
       this.Client.onConnect = () => {
+        clearTimeout(this.ConnectWatcher);
+        this.ConnectWatcher = undefined;
         this.Log.success({ clientId: this.ClientId }, 'Connected to STOMP client, client-id: ${clientId}');
 
         for (const desc of this.Subscriptions.values()) {
@@ -608,6 +634,8 @@ export class StompQueueClient extends QueueClient {
 
     // stompjs does not connect once deactivated, so nothing else would settle it
     this.FirstConnect?.reject(new UnexpectedServerError(`Queue connection ${this.Options.name} was disposed before it connected`));
+    clearTimeout(this.ConnectWatcher);
+    this.ConnectWatcher = undefined;
 
     // the live subscriptions end with the socket; deactivate() sends no UNSUBSCRIBE, so durable ones stay on the broker
     this.Subscriptions.clear();
