@@ -2,7 +2,7 @@ import { Injectable, isConstructor } from '@spinajs/di';
 import type { Constructor, IContainer } from '@spinajs/di';
 import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
 import { use } from 'typescript-mix';
-import { ColumnMethods, QueryMethod, WhereBoolean, SqlOperator, SortOrder } from '../enums.js';
+import { ColumnMethods, QueryMethod, WhereBoolean, SortOrder } from '../enums.js';
 import { SelectQueryCompiler, QueryContext, RelationType, BooleanValueConverter } from '../interfaces.js';
 import type { IKeysetPageOptions, IModelDescriptor, IStreamOptions, KeysetPage, RowLockMode, ICompilerOutput, ILimitBuilder, IQueryLimit, ISort, IWhereBuilder, IJoinBuilder, IBuilderMiddleware, IWithRecursiveBuilder, ITypedColumnsBuilder } from '../interfaces.js';
 import { ColumnMethodStatement, WhereStatement, WhereQueryStatement, ColumnRawStatement, ColumnConditionStatement, ColumnStatement, JoinStatement } from '../statements.js';
@@ -15,7 +15,7 @@ import type { IOrmRelation } from '../relations.js';
 import { relationOf } from '../relation-registry.js';
 import { isNullOrWhitespace } from '@spinajs/util';
 import { extractModelDescriptor } from '../descriptor.js';
-import { DataException, InvalidCursor, StreamNotSupported } from '../exceptions.js';
+import { DataException, InvalidCursor, OrmException, StreamNotSupported } from '../exceptions.js';
 import { applyKeysetPredicate, assertKeysetNotNull, decodeCursor, keysetColumns, keysetFamilies, keysetOfSorts, keysetPage, keysetValues } from '../keyset.js';
 import type { KeysetColumn } from '../keyset.js';
 import { sqlDialectOf } from '../sql-dialect.js';
@@ -351,6 +351,7 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
       const c = merged ? s.clone() : s.clone(builder);
       c.Boolean = s.Boolean;
       c.OnJoin = s.OnJoin;
+      c.Scope = s.Scope;
       if (merged) {
         builder._merged.add(c);
       }
@@ -567,13 +568,15 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
   /**
    * Like {@link mergeStatements}, but the WHERE statements `filter` keeps arrive as one AND group, so an
    * `orWhere()` among them cannot widen this query past its own conditions. Aggregate statements, which a WHERE
-   * group would drop, and the groups `builder` took over from its nested relations stay flat beside it.
+   * group would drop, and the groups `builder` took over from its nested relations stay flat beside it. The group is
+   * marked as a condition the ORM added, so an `orWhere()` of this query cannot capture it either.
    */
   public mergeStatementsAsGroup(builder: SelectQueryBuilder, filter: (statement: IQueryStatement) => boolean) {
     const grouped = builder._statements.filter((s) => filter(s) && builder._ownsCondition(s));
     if (grouped.length > 0) {
       const group = new WhereBuilder<T>(builder as unknown as WhereBuilder<T>).adopt(grouped);
       const statement = this._container.resolve<WhereQueryStatement>(WhereQueryStatement, [group, false]);
+      statement.Scope = true;
       this._markMerged([statement]);
       markRelationGroup(statement);
       this._statements.push(statement);
@@ -625,20 +628,10 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
   /**
    * Includes soft-deleted rows in the result set by removing the default
    * `DeletedAt IS NULL` filter added by createQuery for @SoftDelete models.
+   * A `whereNull(DeletedAt)` the query added itself is a condition of its own and stays.
    */
   public withDeleted(): this {
-    const descriptor = extractModelDescriptor(this._model);
-    const deletedAt = descriptor?.SoftDelete?.DeletedAt;
-
-    if (!deletedAt) {
-      return this;
-    }
-
-    this._statements = this._statements.filter((s) => {
-      return !(s instanceof WhereStatement && s.Column === deletedAt && s.Operator === SqlOperator.NULL);
-    });
-
-    return this;
+    return this._withoutScope(extractModelDescriptor(this._model)?.SoftDelete?.DeletedAt);
   }
 
   /**
@@ -646,16 +639,13 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
    * filter added by createQuery for @Archived models. Mirror of {@link withDeleted}.
    */
   public withArchived(): this {
-    const descriptor = extractModelDescriptor(this._model);
-    const archivedAt = descriptor?.Archived?.ArchivedAt;
+    return this._withoutScope(extractModelDescriptor(this._model)?.Archived?.ArchivedAt);
+  }
 
-    if (!archivedAt) {
-      return this;
+  private _withoutScope(column: string | undefined): this {
+    if (column) {
+      this._statements = this._statements.filter((s) => !(s.Scope === true && s instanceof WhereStatement && s.Column === column));
     }
-
-    this._statements = this._statements.filter((s) => {
-      return !(s instanceof WhereStatement && s.Column === archivedAt && s.Operator === SqlOperator.NULL);
-    });
 
     return this;
   }
@@ -949,12 +939,22 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
    * the same data error can come from the query's own conditions or from a relation load.
    */
   private async _cursorRefused(columns: KeysetColumn[], values: unknown[], side: 'after' | 'before'): Promise<boolean> {
-    const probe = new SelectQueryBuilder<T>(this._container, this._driver, this._model, undefined, false);
-    // no row of the probe reaches the caller, so the query middlewares (row filters, translation) have nothing to guard
-    probe._queryMiddlewares = [];
+    // with the model's row filters: on a database that refuses a value per row, rows the caller may not read must not decide
+    const probe = new SelectQueryBuilder<T>(this._container, this._driver, this._model);
+    // a row filter can be switched on by a per-query mark (authz-orm's accessible/within, tenancy-orm's acrossTenants)
+    runCloneHooks(this, probe);
+    // where the page read, as a stream pins its pages: a lagging replica or the round robin's next one holds other rows
+    probe._pinnedDriver = this._readDriver ?? this.executionDriver();
     probe.setTable(this._table);
     if (this._database) {
       probe.database(this._database);
+    }
+    // createQuery's visibility filters, which this module cannot import
+    const descriptor = extractModelDescriptor(this._model);
+    for (const hidden of [descriptor?.SoftDelete?.DeletedAt, descriptor?.Archived?.ArchivedAt]) {
+      if (hidden && descriptor?.Columns?.some((c) => c.Name === hidden)) {
+        probe.whereNull(hidden);
+      }
     }
     // not `*`: a column computed at read time can refuse its own row data, which says nothing about the cursor
     probe.select(columns[0].column);
@@ -966,7 +966,11 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
       await probe.asRaw();
       return false;
     } catch (err) {
-      return err instanceof DataException;
+      // a middleware's refusal says nothing about the cursor; another database error (an aborted transaction) keeps the page's error
+      if (err instanceof OrmException) {
+        return err instanceof DataException;
+      }
+      throw err;
     }
   }
 

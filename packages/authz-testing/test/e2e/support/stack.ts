@@ -7,7 +7,7 @@ import { hostHarness, testHost } from '@spinajs/authz-testing';
 import type { BehaviourHarness, HarnessSession, HostSetup, OrmHandle, OrmModelSpec, OrmQuery, OrmResult, World } from '@spinajs/authz-testing';
 import { DeleteQueryBuilder, ModelBase, Orm, createQuery } from '@spinajs/orm';
 
-import { AccessResource, AuthzResourceAncestor_2026_10_14_00_00_00, AuthzScopeAttribute_2026_10_02_00_00_00, Owner, Parent, Relation } from '@spinajs/authz-orm';
+import { AccessResource, AuthzResourceAncestor_2026_10_14_00_00_00, AuthzResourceLock_2026_11_30_00_00_00, AuthzScopeAttributeKey_2026_11_25_00_00_00, AuthzScopeAttribute_2026_10_02_00_00_00, Owner, Parent, Relation } from '@spinajs/authz-orm';
 import { AuthzAudit_2026_10_01_00_00_00 } from '@spinajs/authz-orm/audit';
 import { AuthzChangeLogHorizon_2026_11_06_00_00_00, AuthzChangeLog_2026_11_04_00_00_00 } from '@spinajs/authz-orm/changelog';
 import { TestDb } from './db.js';
@@ -25,7 +25,7 @@ const LINK_SECRET = 'authz-orm-e2e-link-secret-of-at-least-32-chars';
 const ADMIN_PERMISSIONS = ['authz:assignments.manage', 'authz:links.manage', 'authz:rules.manage', 'authz:policies.manage', 'authz:scope.manage', 'authz:scope.forget'];
 const GUARD = { service: 'DefaultAdminGuard', privilegedPermission: 'authz:assignments.manage', protectSystemRole: true, preventEscalation: true, preventSelfLockout: true, preventLastPrivilegedRemoval: true };
 // Children first, so a DELETE never trips a foreign key.
-const AUTHZ_TABLES = ['authz_rule_subject', 'authz_rule', 'authz_link', 'authz_subject_membership', 'authz_assignment', 'authz_policy', 'authz_scope_attribute', 'authz_resource_ancestor', 'authz_admin_idempotency', 'authz_version'];
+const AUTHZ_TABLES = ['authz_rule_subject', 'authz_rule', 'authz_link', 'authz_subject_membership', 'authz_assignment', 'authz_policy', 'authz_scope_attribute', 'authz_resource_ancestor', 'authz_resource_lock', 'authz_admin_idempotency', 'authz_version'];
 
 type ModelClass = typeof ModelBase & (new () => ModelBase);
 const pk = (row: unknown): string => String((row as { id: unknown }).id);
@@ -206,7 +206,7 @@ export function e2eHarness(kind: Dialect, options: E2eHarnessOptions = {}): E2eH
         db = await TestDb.open({ postgres: kind === 'postgres', authz: kind });
         activeDb = db;
         const driver = db.driver(kind);
-        for (const m of [new AuthzRbac_2026_10_01_00_00_00(), new AuthzAdminIdempotency_2026_10_02_00_01_00(), new AuthzAbac_2026_10_01_00_00_00(), new AuthzScopeAttribute_2026_10_02_00_00_00(), new AuthzAudit_2026_10_01_00_00_00(), new AuthzResourceAncestor_2026_10_14_00_00_00(), new AuthzChangeLog_2026_11_04_00_00_00(), new AuthzChangeLogHorizon_2026_11_06_00_00_00()]) await m.up(driver);
+        for (const m of [new AuthzRbac_2026_10_01_00_00_00(), new AuthzAdminIdempotency_2026_10_02_00_01_00(), new AuthzAbac_2026_10_01_00_00_00(), new AuthzScopeAttribute_2026_10_02_00_00_00(), new AuthzScopeAttributeKey_2026_11_25_00_00_00(), new AuthzAudit_2026_10_01_00_00_00(), new AuthzResourceAncestor_2026_10_14_00_00_00(), new AuthzResourceLock_2026_11_30_00_00_00(), new AuthzChangeLog_2026_11_04_00_00_00(), new AuthzChangeLogHorizon_2026_11_06_00_00_00()]) await m.up(driver);
         // The Orm read the table info before the tables existed.
         await db.orm.reloadTableInfo();
         lane = new E2eOrm(db, kind);

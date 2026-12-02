@@ -8,3 +8,6 @@ export class ConfigFileRejected extends BadRequest {}
 
 /** The update scope of the principal matched no row, so nothing was written. */
 export class ConfigWriteRefused extends Forbidden {}
+
+/** The request reads a configuration branch, and the api serves the shared rows only. */
+export class ConfigScopeRefused extends Forbidden {}
