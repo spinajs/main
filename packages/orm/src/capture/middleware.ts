@@ -2,9 +2,10 @@ import { Configuration } from '@spinajs/configuration-common';
 import { DI, Injectable } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
 
-import { DeleteQueryBuilder, InsertQueryBuilder, UpdateQueryBuilder } from '../builders.js';
+import { DeleteQueryBuilder, InsertQueryBuilder, TruncateTableQueryBuilder, UpdateQueryBuilder } from '../builders.js';
 import type { QueryBuilder } from '../builders.js';
 import { extractModelDescriptor } from '../descriptor.js';
+import type { OrmDriver } from '../driver.js';
 import type { LiveIndex } from '../introspection.js';
 import { WriteCaptureLimitExceeded } from '../exceptions.js';
 import { QueryMiddleware, ValueConverter } from '../interfaces.js';
@@ -61,14 +62,94 @@ function unionColumns(watches: readonly Watch[]): readonly string[] | '*' {
 // DI.clearCache, and Array.ofType returns it in registration order.
 const observers = (): WriteObserver[] => DI.resolve(Array.ofType(WriteObserver));
 
+const isTableList = (value: unknown): value is readonly string[] => Array.isArray(value) && value.every((name: unknown) => typeof name === 'string');
+
+/** The value of `db.WriteCapture.Required` as table names. Anything but a list of names throws: read as "no list", it would switch the check off. */
+export function requiredTables(value: unknown): readonly string[] {
+  if (value === undefined) return [];
+  if (!isTableList(value)) throw new InvalidOperation('write capture: db.WriteCapture.Required must be a list of table names');
+  return value;
+}
+
+// One part of a table name, bare or quoted the way one of the dialects quotes.
+const NAME_PART = /"([^"]*)"|`([^`]*)`|\[([^\]]*)\]|([^."`[\]]+)/y;
+
+/** The table of a name (`invoice`, `public.invoice`, `"dbo"."invoice"`); undefined when no table part can be read. */
+export function tablePart(name: string): string | undefined {
+  for (let at = 0; ; at += 1) {
+    NAME_PART.lastIndex = at;
+    const part = NAME_PART.exec(name);
+    if (!part) return undefined;
+    at = NAME_PART.lastIndex;
+    if (at === name.length) {
+      const table = part.slice(1).find((group) => group !== undefined)?.trim();
+      return table === '' ? undefined : table;
+    }
+    if (name.charAt(at) !== '.') return undefined;
+  }
+}
+
+// Without case: MySQL, MSSQL and SQLite take `Invoice` and `invoice` for one table, so an exact match would fail open.
+// Listing one of two tables that differ only by case guards both: the safe side. The schema is not compared either.
+const tableKey = (name: string): string => (tablePart(name) ?? name).toLowerCase();
+const sameTable = (a: string, b: string): boolean => a === b || tableKey(a) === tableKey(b);
+
+/** The names of `required` that match none of `tables`. */
+export function unmatchedTables(required: readonly string[], tables: readonly string[]): string[] {
+  return required.filter((name) => !tables.some((table) => sameTable(table, name)));
+}
+
+function refuseUnobserved(statement: WriteStatement): void {
+  const required = requiredTables(DI.get(Configuration)?.get<unknown>('db.WriteCapture.Required'));
+  if (required.length === 0) return;
+  const table = extractModelDescriptor(statement.model)?.TableName;
+  if (table === undefined || !required.some((name) => sameTable(name, table))) return;
+  throw new WriteCaptureRequired(`write capture: ${statement.model.name} writes ${table}, a table db.WriteCapture.Required lists, and no WriteObserver takes this ${statement.kind}; load the package that observes ${table} in this process or take the table off the list`);
+}
+
+function pastModelPhrase(query: QueryBuilder): string | undefined {
+  if (query instanceof InsertQueryBuilder) return 'an insert';
+  if (query instanceof UpdateQueryBuilder) return 'an update';
+  if (query instanceof DeleteQueryBuilder) return 'a delete';
+  if (query instanceof TruncateTableQueryBuilder) return 'a truncate';
+  return undefined;
+}
+
+/** A write of a listed table that no observer is ever handed: a builder without a model, a truncate, a model builder pointed at another table. */
+function refusePastModel(query: QueryBuilder): void {
+  const phrase = pastModelPhrase(query);
+  if (phrase === undefined) return;
+  const required = requiredTables(DI.get(Configuration)?.get<unknown>('db.WriteCapture.Required'));
+  if (required.length === 0) return;
+  // Typed as a string, but unset until into(), in() or from() names the table.
+  const table: string | undefined = query.Table;
+  if (table === undefined) {
+    throw new WriteCaptureRequired(`write capture: ${phrase} names no table and is refused: db.WriteCapture.Required lists tables; name its table, or write it with raw SQL where it must not be recorded`);
+  }
+  if (tablePart(table) === undefined) {
+    throw new WriteCaptureRequired(`write capture: ${phrase} of ${table} is refused: db.WriteCapture.Required lists tables, and the table of this name cannot be read; name it as table, schema.table or with quoted parts, or write it with raw SQL where it must not be recorded`);
+  }
+  if (!required.some((name) => sameTable(name, table))) return;
+  throw new WriteCaptureRequired(`write capture: ${phrase} of ${table}, a table db.WriteCapture.Required lists, does not go through the table's model, so no WriteObserver can take it; write it through its model, or with raw SQL where it must not be recorded`);
+}
+
+function writesOwnTable({ model, query }: WriteStatement): boolean {
+  const table = extractModelDescriptor(model)?.TableName;
+  return table !== undefined && sameTable(table, query.Table);
+}
+
 function planOf(query: QueryBuilder): Plan | undefined {
   const statement = writeStatementOf(query);
+  if (statement === undefined || !writesOwnTable(statement)) refusePastModel(query);
   if (!statement) return undefined;
   const watches = observers().flatMap((observer) => {
     const interest = observer.interest(statement);
     return interest ? [{ observer, interest }] : [];
   });
-  if (watches.length === 0) return undefined;
+  if (watches.length === 0) {
+    refuseUnobserved(statement);
+    return undefined;
+  }
   const d = extractModelDescriptor(statement.model);
   if (!d || d.PrimaryKey.length !== 1) throw new InvalidOperation(`write capture: ${statement.model.name} needs a single-column primary key, it has ${d?.PrimaryKey.length ?? 0}`);
   return { statement, table: d.TableName, pk: d.PrimaryKey[0], watches, columns: unionColumns(watches) };
@@ -92,20 +173,17 @@ function changesOf(before: ReadonlyMap<string, CapturedRow>, after: ReadonlyMap<
 const isUpsert = (query: InsertQueryBuilder): boolean => query.Ignore === true || query.Replace || query.Update;
 
 // Keyed by the model's column list, which the ORM replaces whenever it reloads the table (a migration that touched it).
-const indexCache = new WeakMap<object, Promise<LiveIndex[] | undefined>>();
+// Only a list already read is shared: an upsert inside a savepoint that awaited another caller's read still in flight
+// would wait for a statement queued behind its own savepoint.
+const indexCache = new WeakMap<object, { readonly indexes: LiveIndex[] | undefined }>();
 
-function indexesOf(query: InsertQueryBuilder, plan: Plan): Promise<LiveIndex[] | undefined> {
-  const read = async () => query.Driver.tableIndexes?.(plan.table);
+async function indexesOf(query: InsertQueryBuilder, plan: Plan): Promise<LiveIndex[] | undefined> {
   const key = extractModelDescriptor(plan.statement.model)?.Columns;
-  if (!key) return read();
-  const cached =
-    indexCache.get(key) ??
-    read().catch((e: unknown) => {
-      indexCache.delete(key);
-      throw e;
-    });
-  indexCache.set(key, cached);
-  return cached;
+  const cached = key === undefined ? undefined : indexCache.get(key);
+  if (cached !== undefined) return cached.indexes;
+  const indexes = await query.Driver.tableIndexes?.(plan.table);
+  if (key !== undefined) indexCache.set(key, { indexes });
+  return indexes;
 }
 
 /**
@@ -205,7 +283,10 @@ function keyValues(query: UpdateQueryBuilder<unknown> | DeleteQueryBuilder<unkno
 
 /** Undefined when the rows an insert wrote cannot be known. */
 async function rowsAfter(query: QueryBuilder, { plan, before, conflict }: Pending, result: unknown): Promise<Reads | undefined> {
-  const byBeforeKeys = () => readRows(query.Driver, plan.statement.model, plan.table, plan.pk, plan.columns, [...before.rows.keys()]);
+  // The statement's own rows, so the lock waits for nothing; a plain read would open MySQL's REPEATABLE READ snapshot
+  // here, before the observers run.
+  const lock = lockedReads(query.Driver);
+  const byBeforeKeys = () => readRows(query.Driver, plan.statement.model, plan.table, plan.pk, plan.columns, [...before.rows.keys()], plan.pk, lock);
   if (!(query instanceof InsertQueryBuilder)) return allDeleted(plan, before.rows, result) ? noReads() : byBeforeKeys();
   if (conflict === undefined) return undefined;
   const upsert = conflict.length > 0;
@@ -214,7 +295,7 @@ async function rowsAfter(query: QueryBuilder, { plan, before, conflict }: Pendin
   if (upsert && everyRowConflicts(query, conflict)) return conflicting;
   const keys = insertedKeyTexts(query, result, plan.pk);
   if (keys === undefined) return undefined;
-  const inserted = await readRows(query.Driver, plan.statement.model, plan.table, plan.pk, plan.columns, keys.keys.filter((k) => !conflicting.rows.has(k)));
+  const inserted = await readRows(query.Driver, plan.statement.model, plan.table, plan.pk, plan.columns, keys.keys.filter((k) => !conflicting.rows.has(k)), plan.pk, lock);
   return mergeReads([conflicting, keylessRead(keys.keyless), inserted]);
 }
 

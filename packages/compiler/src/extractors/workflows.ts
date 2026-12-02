@@ -79,13 +79,30 @@ function walkRun(body: ts.Block, ctx: ExtractorContext, className: string): Sign
   return signals;
 }
 
-/** Name and version of a `@Workflow` decorator, or `undefined` when either cannot be read at build time. */
-function declarationOf(args: readonly ts.Expression[], ctx: ExtractorContext): { name: string; version: number } | undefined {
+const MAX_NAME = 128;
+
+/** Why the workflow registry refuses `name`, in the order its `identifierProblem` checks (workflow identifier.ts). */
+function nameProblem(name: string): string | undefined {
+  if (name.length === 0 || name.length > MAX_NAME) return `must be 1..${MAX_NAME} characters`;
+  if (name.trim() !== name) return 'must not start or end with whitespace';
+  if (/\p{Cc}/u.test(name)) return 'must not contain control characters';
+  if (/\p{Cs}/u.test(name)) return 'must not contain unpaired surrogates';
+  return undefined;
+}
+
+type Declared = { name: string; version: number } | { refused: string };
+
+/** Name and version of a `@Workflow` decorator, why the registry refuses them, or `undefined` when either cannot be read at build time. */
+function declarationOf(args: readonly ts.Expression[], ctx: ExtractorContext): Declared | undefined {
   const name = literalValue(args[0], ctx);
   const options = args[1] === undefined ? {} : literalValue(args[1], ctx);
   if (typeof name !== 'string' || !options || typeof options !== 'object') return undefined;
   const version = 'version' in options ? (options as { version?: unknown }).version : 1;
-  return typeof version === 'number' ? { name, version } : undefined;
+  if (typeof version !== 'number') return undefined;
+  const problem = nameProblem(name);
+  if (problem) return { refused: `workflow name ${problem}, got ${JSON.stringify(name.slice(0, 40))}` };
+  if (!Number.isInteger(version) || version < 1) return { refused: `workflow '${name}': version must be an integer >= 1, got ${version}` };
+  return { name, version };
 }
 
 export const extractWorkflows: Extractor<WorkflowEntry> = (ctx, file) => {
@@ -98,6 +115,10 @@ export const extractWorkflows: Extractor<WorkflowEntry> = (ctx, file) => {
     if (!declared) {
       // A guessed name or version would show as a duplicate (WF001) or a wrong diff row.
       ctx.warn('WF006', `${st.name.text}: the @Workflow name or version cannot be read at build time; the class is left out of the manifest`, d.node);
+      continue;
+    }
+    if ('refused' in declared) {
+      ctx.error('WF007', `${st.name.text}: ${declared.refused}; the workflow registry refuses it when the application starts, so the class is left out of the manifest`, d.node);
       continue;
     }
     const run = st.members.find((m): m is ts.MethodDeclaration => ts.isMethodDeclaration(m) && ts.isIdentifier(m.name) && m.name.text === 'run');
