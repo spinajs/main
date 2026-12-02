@@ -1,3 +1,4 @@
+import { DI } from '@spinajs/di';
 import type { Constructor } from '@spinajs/di';
 
 import { lookupValue } from '../column-kind.js';
@@ -33,7 +34,11 @@ export const mergeReads = (reads: readonly Reads[]): Reads => ({ rows: new Map(r
 export async function readRows(driver: OrmDriver, model: Constructor<ModelBase>, table: string, pk: string, columns: readonly string[] | '*', keys: readonly string[], by = pk, lock = false, database?: string): Promise<Reads> {
   const out = new Map<string, CapturedRow>();
   const keyless: unknown[] = [];
-  const column = findColumn(extractModelDescriptor(model)?.Columns, by);
+  const descriptor = extractModelDescriptor(model);
+  const column = findColumn(descriptor?.Columns, by);
+  // The database of the model's own connection, as createQuery() qualifies the write: `driver` may be another
+  // connection on the same server that runs the write for it.
+  const database = descriptor?.Connection ? DI.resolve<OrmDriver | undefined>('OrmConnection', [descriptor.Connection])?.Options.Database : undefined;
   // A key no row can have is left out rather than bound: binding it fails the cast on some databases and matches a coerced key on others.
   const values = keys.map((k) => (column ? lookupValue(column, k) : k)).filter((v) => v !== undefined);
   // spinajs-orm-ignore ORM102: deliberate batching, one query per IN_CHUNK keys

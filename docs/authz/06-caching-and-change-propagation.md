@@ -13,12 +13,12 @@ The engine caches decisions at two levels and drops them by tag when authorizati
 ### Storing
 
 4. A decision is stored only when it is cacheable: no vote is `cacheable: false`, no model faulted, no `env`-bound or `identity`-bound ref, and the TTL is positive.
-5. The TTL is `min(authz.cache.ttlSeconds, validUntil - now)`. Models set `validUntil` from expiring grants, so a decision never outlives the grant it rests on.
+5. The TTL is `min(authz.cache.ttlSeconds, validUntil - now)`. Models set `validUntil` from expiring grants, so a decision never outlives the grant it rests on. A decision that rests on a model's nested `ctx.check()` takes the earliest `validUntil` of those nested decisions as well, at every depth; a nested expiry that cannot be read keeps it out of both caches. A nested answer a model memoised in `ctx.cache` bounds a decision that reads it the same way, and is not served after its own `validUntil`. A `ctx.check()` answer put into a value another decision stored (a `Map`, an object or an array under one key), or kept outside `ctx.cache`, is not seen: a decision that reads it stays allowed after the nested grant ends or is revoked, so a model stores each nested answer as its own `ctx.cache` entry, never inside a shared object (see [Writing a model](08-writing-a-model.md#important-behaviour)).
 6. The L2 entry carries tags: `*`, `model:<name>` per routed model, `subject:<type:id>` (and `link:<id>`) for the principal, its companions and its `onBehalfOf` chain, and `scope:<type:id>` for the resource and each ancestor (`scope:*` for a type-level check).
 
 ### Invalidating
 
-7. `AuthzAdmin` commits a batch, then publishes `AuthzChange { domain, tags, actor, at }` on the `ChangeBus` ([AuthzAdmin](10-authz-admin.md#how-it-works)).
+7. `AuthzAdmin` commits a batch, then publishes `AuthzChange { domain, tags, actor, at }` on the `ChangeBus` ([AuthzAdmin](10-authz-admin.md#how-it-works)). `@spinajs/authz-orm` publishes on the same bus after a committed delete or move of an `@AccessResource` row ([the ancestor table](../authz-orm/06-ancestor-table.md#publishing-a-move)).
 8. Every domain's `DefaultAuthzService` is subscribed. A change for its domain or an ancestor domain calls `Authorizer.invalidate(tags)`.
 9. `invalidate` moves the generation (every L1 entry and preload mark of older requests is dropped), maps the tags to L2 tags (`subject:`, `link:`, `model:` and `scope:` pass; `scope:` also drops `scope:*`; any other tag drops everything) and calls `model.invalidate(tags)` on each model.
 10. A model whose `version()` changes also moves the generation, recompiles the route table and clears the L2.

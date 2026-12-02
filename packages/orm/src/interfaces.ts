@@ -390,8 +390,8 @@ export interface IDriverOptions {
   Encoding?: string;
 
   /**
-   * Session time zone of the connection's datetimes: `SYSTEM` ( default ) keeps the server's zone and expects the
-   * node process to run in the same one, `UTC` or an offset such as `+02:00` is set on every session. Read by
+   * Session time zone of the connection's datetimes: `UTC` ( default ) or an offset such as `+02:00` is set on
+   * every session, `SYSTEM` keeps the server's zone and expects the node process to run in the same one. Read by
    * `@spinajs/orm-mysql`.
    */
   TimeZone?: string;
@@ -622,6 +622,12 @@ export interface IModelDescriptor {
    * Column  / fields list in model
    */
   Columns: IColumnDescriptor[];
+
+  /**
+   * Set by `Orm.reloadTableInfo()`: the table was missing and `Columns` holds the declared columns only, so a write
+   * whose column list comes from them is refused. Cleared when a read finds the table.
+   */
+  TableMissing?: boolean;
 
   /**
    * Converters attached to fields
@@ -1390,6 +1396,9 @@ export interface IWhereBuilder<T> {
   whereColumn<C extends ColumnRef<Unbox<T>>, R extends ColumnRef<Unbox<T>>>(left: LiteralColumn<Unbox<T>, C> | Wrap, operator: Op, right: LiteralColumn<Unbox<T>, R> | Wrap | OuterColumn | ConcatExpression): this;
   whereStartsWith(column: DeclaredColumn<Unbox<T>>, prefix: string): this;
   whereStartsWith<C extends ColumnRef<Unbox<T>>>(column: LiteralColumn<Unbox<T>, C>, prefix: string): this;
+  /** `column = value` byte for byte on every dialect, trailing spaces included; an index on `column` is still sought. */
+  whereExactly(column: DeclaredColumn<Unbox<T>>, value: string): this;
+  whereExactly<C extends ColumnRef<Unbox<T>>>(column: LiteralColumn<Unbox<T>, C>, value: string): this;
 
   // join-scoped conditions - land in relation JOIN ON clause instead of parent WHERE
   whereOnJoin(callback: WhereFunction<T>): this;
@@ -2240,6 +2249,29 @@ export interface IIdentityMap {
 }
 
 /**
+ * One level of a transaction: the outermost transaction or one savepoint. Owned by `OrmDriver`: one savepoint at a
+ * time is open on a level, and while it is open the level's other statements and savepoints wait, in arrival order.
+ */
+export interface ITransactionLevel {
+  readonly transaction: ITransactionContext;
+
+  /** The level this savepoint was taken from; absent on the outermost level. */
+  readonly parent?: ITransactionLevel;
+
+  /** A savepoint taken from this level is open. */
+  held: boolean;
+
+  /** Statements and savepoints waiting for that savepoint to end, in arrival order. */
+  readonly waiting: { readonly savepoint: boolean; readonly resume: () => void }[];
+
+  /** Statements of this level that started and have not settled. */
+  readonly running: Set<Promise<unknown>>;
+
+  /** Set when this savepoint ended; a statement its async path issues later belongs to the nearest enclosing open level. */
+  ended?: boolean;
+}
+
+/**
  * Per-transaction state carried through `AsyncLocalStorage`.
  *
  * `connection` is the driver's own connection handle type and is absent for drivers with a
@@ -2258,6 +2290,9 @@ export interface ITransactionContext {
 
   /** Callbacks queued by `OrmDriver.afterCommit`, run after the outermost commit. Owned by `OrmDriver`. */
   afterCommit?: (() => void | Promise<void>)[];
+
+  /** The outermost level of this transaction, created by `OrmDriver` on first use. */
+  level?: ITransactionLevel;
 }
 
 export type RowLockMode = 'update' | 'share';
