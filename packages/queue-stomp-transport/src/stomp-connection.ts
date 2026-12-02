@@ -452,6 +452,6 @@ export abstract class StompConnection extends QueueClient {
   /** Runs on every ( re )connect, before `whenReady()` callers are released. */
   protected abstract onConnected(): void;
 
-  /** Runs first in `dispose()`, while the client is still built. */
+  /** Runs in `dispose()` once `Disposing` is set, before waiters are rejected and the client is deactivated. */
   protected abstract onDisposing(): void;
 }
