@@ -271,6 +271,15 @@ describe('postgres SQL compilation', function () {
       // only the 4 inserted values - EXCLUDED needs no bindings, so no row-0 values leak
       expect(result.bindings).to.be.an('array').that.has.lengthOf(4);
     });
+
+    it('spells an upsert with an empty update list as DO NOTHING on its own conflict target', () => {
+      const query = iqb().into('users').values({ id: 1, email: 'a@spine.pl' });
+      query.onDuplicate('id').update([]);
+      const result = query.toDB();
+
+      expect(result.expression).to.equal('INSERT INTO "users" ("id","email") VALUES (?,?) ON CONFLICT ("id") DO NOTHING RETURNING *');
+      expect(result.bindings).to.deep.equal([1, 'a@spine.pl']);
+    });
   });
 
   describe('table DDL', () => {

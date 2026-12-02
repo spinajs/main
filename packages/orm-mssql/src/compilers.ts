@@ -69,7 +69,7 @@ export class MsSqlOnDuplicateQueryCompiler extends SqlOnDuplicateQueryCompiler {
         `MERGE INTO ${table} WITH (HOLDLOCK) AS target ` +
         `USING (SELECT ${unique.map((c) => `? AS ${this.Quoter.quote(c)}`).join(', ')}) AS source ` +
         `ON (${unique.map((c) => `target.${this.Quoter.quote(c)} = source.${this.Quoter.quote(c)}`).join(' AND ')}) ` +
-        `WHEN MATCHED THEN UPDATE SET ${columns} ` +
+        (this._builder.getColumnsToUpdate().length === 0 ? '' : `WHEN MATCHED THEN UPDATE SET ${columns} `) +
         `WHEN NOT MATCHED THEN `,
     };
   }

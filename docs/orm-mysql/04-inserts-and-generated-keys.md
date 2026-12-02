@@ -146,6 +146,7 @@ export class ReportingMySqlDriver extends MySqlOrmDriver {
 - `returning()` throws instead of doing nothing. Read keys from `LastInsertId`, which the model layer does for you.
 - `LastInsertId` is `0` for a `uuid` or `assigned` key. Check `RowsAffected` to know an insert succeeded.
 - `onDuplicate(column)` ignores `column` on MySQL: `ON DUPLICATE KEY UPDATE` fires on a conflict with **any** primary or unique key.
+- An empty update list (`update([])`, or `insert(InsertBehaviour.InsertOrUpdate)` of a model with only key columns) compiles `` ON DUPLICATE KEY UPDATE `col` = `col` ``, with `col` the conflict column (without one, the first inserted column). A conflicting row is kept as it is; other errors of the row still fail, which `INSERT IGNORE` would turn into warnings. Under `FOUND_ROWS` the skipped row counts in `RowsAffected` (`1`), and `LastInsertId` is `0`, so no key is reported. The conflicting row still activates the table's `BEFORE UPDATE` and `AFTER UPDATE` triggers and uses up an `AUTO_INCREMENT` value, as any `ON DUPLICATE KEY UPDATE` does.
 - `VALUES(col)` in the update list is deprecated since MySQL 8.0.20 and logs a warning; it still works.
 - `orReplace()` wins over `onDuplicate()`: with both, the statement is `REPLACE INTO` with no update clause. `REPLACE` deletes the old row and inserts a new one, so it fires delete triggers and cascades foreign keys.
 - `orIgnore()` turns errors such as a duplicate key into warnings; the row is skipped and `RowsAffected` is lower.

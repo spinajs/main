@@ -26,6 +26,13 @@ class UpsertAccount extends ModelBase {
   public Name: string;
 }
 
+@Connection('sqlite')
+@Model('upsert_keys')
+class UpsertKeyOnly extends ModelBase {
+  @Primary()
+  public Id: number;
+}
+
 function col(Name: string, over: Partial<IColumnDescriptor> = {}): IColumnDescriptor {
   return {
     Type: 'VARCHAR',
@@ -54,6 +61,7 @@ function col(Name: string, over: Partial<IColumnDescriptor> = {}): IColumnDescri
 /** The conflict target insert(InsertOrUpdate) hands to onDuplicate(). */
 describe('model upsert conflict target', () => {
   let onDuplicate: sinon.SinonSpy;
+  let executeOnDb: sinon.SinonStub;
 
   beforeEach(async () => {
     DI.register(ConnectionConf).as(Configuration);
@@ -66,9 +74,10 @@ describe('model upsert conflict target', () => {
     info.withArgs('upsert_accounts', undefined).returns(
       Promise.resolve([col('Id', { Type: 'INT', PrimaryKey: true, AutoIncrement: true, Unique: true, Nullable: false }), col('Email', { Unique: true }), col('Login', { Unique: true }), col('Name')]),
     );
+    info.withArgs('upsert_keys', undefined).returns(Promise.resolve([col('Id', { Type: 'INT', PrimaryKey: true, Nullable: false })]));
     await DI.get(Orm)!.reloadTableInfo();
 
-    sinon.stub(FakeSqliteDriver.prototype, 'executeOnDb').resolves({ RowsAffected: 1, LastInsertId: 1 });
+    executeOnDb = sinon.stub(FakeSqliteDriver.prototype, 'executeOnDb').resolves({ RowsAffected: 1, LastInsertId: 1 });
     onDuplicate = sinon.spy(InsertQueryBuilder.prototype, 'onDuplicate');
   });
 
@@ -93,5 +102,12 @@ describe('model upsert conflict target', () => {
     await new UpsertAccount({ Email: 'a@x.io', Login: 'a', Name: 'A' }).insert(InsertBehaviour.InsertOrUpdate);
 
     expect(onDuplicate.firstCall.args[0]).to.equal(undefined);
+  });
+
+  it('a model with only key columns has an empty update list, which leaves a conflicting row as it is', async () => {
+    await new UpsertKeyOnly({ Id: 7 }).insert(InsertBehaviour.InsertOrUpdate);
+
+    expect(executeOnDb.firstCall.args[0]).to.equal('INSERT INTO `upsert_keys` (`Id`) VALUES (?) ON DUPLICATE KEY UPDATE `Id` = `Id`');
+    expect(executeOnDb.firstCall.args[1]).to.deep.equal([7]);
   });
 });
