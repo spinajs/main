@@ -251,6 +251,34 @@ describe('mssql statements', function () {
     expect(many).to.deep.eq({ expression: 'INSERT INTO [users]  ([Email],[Name]) VALUES (?,?),(?,?); SELECT SCOPE_IDENTITY() as ID, @@ROWCOUNT as INSERTED;', bindings: ['a', 'A', 'b', 'B'] });
   });
 
+  describe('an upsert whose update list holds raw entries binds their bindings flat, in statement order', () => {
+    const upsert = (update: RawQuery[]) => {
+      const q = driver.insert().into('users').values({ Email: 'e', Name: 'n', Code: 'c' });
+      q.onDuplicate('Email').update(update);
+      return sql(q);
+    };
+
+    it('one raw entry with one binding', () => {
+      const out = upsert([RawQuery.create('[Name] = ?', ['r'])]);
+
+      expect(out.expression).to.contain('WHEN MATCHED THEN UPDATE SET [Name] = ? WHEN NOT MATCHED THEN INSERT   ([Email],[Name],[Code]) VALUES (?,?,?)');
+      expect(out.bindings).to.deep.eq(['e', 'r', 'e', 'n', 'c']);
+    });
+
+    it('several raw entries, one with several bindings', () => {
+      const out = upsert([RawQuery.create('[Name] = ?', ['r']), RawQuery.create('[Note] = ?', [1]), RawQuery.create('[Code] = CONCAT(?, ?)', ['p', 'q'])]);
+
+      expect(out.expression).to.contain('WHEN MATCHED THEN UPDATE SET [Name] = ?,[Note] = ?,[Code] = CONCAT(?, ?) WHEN NOT MATCHED');
+      expect(out.bindings).to.deep.eq(['e', 'r', 1, 'p', 'q', 'e', 'n', 'c']);
+    });
+
+    it('a raw entry without bindings adds none', () => {
+      const out = upsert([RawQuery.create('[Name] = UPPER([Name])')]);
+
+      expect(out.bindings).to.deep.eq(['e', 'e', 'n', 'c']);
+    });
+  });
+
   it('refuses insert or replace', () => {
     expect(() => driver.insert().into('users').values({ Name: 'n' }).orReplace().toDB()).to.throw(OrmException);
   });

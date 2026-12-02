@@ -1,6 +1,6 @@
 import { expect } from 'chai';
 import type { ParamWire } from '@spinajs/manifest';
-import { ParameterType } from '@spinajs/http';
+import { ContentDigestArg, ParameterType, RequestStreamArg } from '@spinajs/http';
 import { createProgramFromTsconfig, createContext, extractControllers } from '../../src/index.js';
 import { PARAM_KINDS } from '../../src/extractors/controllers.js';
 import { hasWireRule } from '../../src/extractors/wire.js';
@@ -126,8 +126,9 @@ describe('route argument wire format', () => {
     expect(kindsOf('models')).to.deep.equal({ id: 'FromDbModel', q: 'FromDbModel', body: 'AsDbModel' });
   });
 
-  it('every default kind is an http ParameterType value or an orm-http route-arg type', () => {
-    const runtime = new Set<string>([...Object.values(ParameterType), 'AsDbModel', 'FromDbModel']);
+  it('every default kind is an http ParameterType value, an http route-arg type or an orm-http route-arg type', () => {
+    const supportedType = (arg: { prototype: object }): unknown => Reflect.get(arg.prototype, 'SupportedType', {});
+    const runtime = new Set<unknown>([...Object.values(ParameterType), supportedType(RequestStreamArg), supportedType(ContentDigestArg), 'AsDbModel', 'FromDbModel']);
     expect(Object.entries(PARAM_KINDS).filter(([, kind]) => !runtime.has(kind))).to.deep.equal([]);
   });
 

@@ -5,6 +5,11 @@ import { UserSession as Session, SessionExpirationProvider, encodeSessionData, d
 import { Injectable } from '@spinajs/di';
 import type { ISession } from '@spinajs/authn-session';
 import { DateTime, Settings } from 'luxon';
+import sinon from 'sinon';
+import { DI } from '@spinajs/di';
+import { Log } from '@spinajs/log';
+import { QueryContext } from '@spinajs/orm';
+import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
 import { runSessionProviderConformance, IConformanceExpiration, SessionProviderFactory } from '../../authn-session/test/conformance/session-provider-conformance.js';
 import type { DbSessionStore } from '../src/index.js';
 import { bootStore, disposeStore, sessionConnection } from './support.js';

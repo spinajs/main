@@ -1,6 +1,6 @@
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
-import { AmqpQueueClient } from '../src/connection.js';
+import { AmqpQueueClient } from '../../src/connection.js';
 import _ from 'lodash';
 import { join, normalize, resolve } from 'path';
 import * as chai from 'chai';
@@ -30,9 +30,9 @@ export function dir(path: string) {
 }
 
 async function wait(amount: number) {
-  return new Promise<void>((res) => {
+  return new Promise<void>((resolve) => {
     setTimeout(() => {
-      res();
+      resolve();
     }, amount);
   });
 }
@@ -97,10 +97,6 @@ describe('amqp queue transport test', function () {
       await q.dispose();
     }
     qList.length = 0;
-  });
-
-  after(() => {
-    process.exit(0);
   });
 
   it('Should connect to queue server', async () => {
