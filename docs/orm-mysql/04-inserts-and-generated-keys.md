@@ -33,6 +33,7 @@ A key is reported only for a model with a single-column primary key whose genera
 | `ON DUPLICATE KEY UPDATE` | inserted | 1 | the new id | `insertId` |
 | `ON DUPLICATE KEY UPDATE` | updated an existing row | 2 | the updated row's id | `insertId` |
 | `ON DUPLICATE KEY UPDATE` | row left unchanged | 1 with `FOUND_ROWS`, 0 without | 0 | none |
+| `ON DUPLICATE KEY UPDATE` starting with `` `Id` = LAST_INSERT_ID(`Id`) `` | row left unchanged | 1 with `FOUND_ROWS`, 0 without | the row's id | `insertId` |
 | `INSERT IGNORE ... ON DUPLICATE KEY UPDATE` | any | not measured | | none |
 
 Without `FOUND_ROWS` the other rows are the same. An upsert that updated a row is keyed because MySQL reports that row's id (`mysql_insert_id()`: "the last of the inserted or updated values"), so `model.insert(InsertBehaviour.InsertOrUpdate)` on a model without a key gets the key of the row it updated.
@@ -151,7 +152,7 @@ export class ReportingMySqlDriver extends MySqlOrmDriver {
 - `orReplace()` wins over `onDuplicate()`: with both, the statement is `REPLACE INTO` with no update clause. `REPLACE` deletes the old row and inserts a new one, so it fires delete triggers and cascades foreign keys.
 - `orIgnore()` turns errors such as a duplicate key into warnings; the row is skipped and `RowsAffected` is lower.
 - The unit of work (`save()`) inserts one statement per row, so it does not depend on contiguous keys.
-- `model.insert(InsertBehaviour.InsertOrUpdate)` on a row that already existed reports that row's id as `LastInsertId`, and the model gets it as its key. MySQL reports it only when the update changes a value, so an upsert of a model with a single `AUTO_INCREMENT` key starts its clause with `` `Id` = LAST_INSERT_ID(`Id`) ``: the row does not change and its id is reported, also when nothing else changed. The session's `LAST_INSERT_ID()` then returns that key until the next insert that generates one. `RowsAffected` stays `1` for an unchanged row (under `FOUND_ROWS`) and `2` for a changed one. An upsert without a model, or of a model with another key, gets `LastInsertId` `0` when the update changed nothing, and the model gets no key.
+- `model.insert(InsertBehaviour.InsertOrUpdate)` on a row that already existed reports that row's id as `LastInsertId`, and the model gets it as its key. MySQL reports it only when the update changes a value, so an upsert of a model with a single `AUTO_INCREMENT` key starts its clause with `` `Id` = LAST_INSERT_ID(`Id`) ``: the row does not change and its id is reported, also when nothing else changed. The session's `LAST_INSERT_ID()` then returns that key until the next insert that generates one. `RowsAffected` stays `1` for an unchanged row under `FOUND_ROWS` (`0` on a connection that turns the flag off through `Options.flags`; the key is reported either way) and `2` for a changed one. An upsert without a model, or of a model with another key, gets `LastInsertId` `0` when the update changed nothing, and the model gets no key.
 
 ## Best practices
 

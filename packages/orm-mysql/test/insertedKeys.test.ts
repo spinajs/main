@@ -139,12 +139,29 @@ describe('mysql inserted keys', function () {
       expect(await keysOf(packet(0, 0), AutoKey, rows(1), (i) => i.orReplace())).to.eq(undefined);
     });
 
-    it('is the key of the row ON DUPLICATE KEY UPDATE inserted or updated, unknown for one it left unchanged', async () => {
+    it('is the key of the row ON DUPLICATE KEY UPDATE inserted or updated, unknown for one it left unchanged without a reported id', async () => {
       expect(await keysOf(packet(1, 7), AutoKey, rows(1), (i) => i.onDuplicate().update(['Name']))).to.deep.eq([{ Id: 7 }]);
       expect(await keysOf(packet(2, 3), AutoKey, rows(1), (i) => i.onDuplicate().update(['Name']))).to.deep.eq([{ Id: 3 }]);
-      // unchanged: 1 with mysql2's default FOUND_ROWS flag, 0 without it; the insert id is 0 either way
+      // unchanged: 1 with mysql2's default FOUND_ROWS flag, 0 without it; without `Id = LAST_INSERT_ID(Id)` the insert id is 0
       expect(await keysOf(packet(1, 0), AutoKey, rows(1), (i) => i.onDuplicate().update(['Name']))).to.eq(undefined);
       expect(await keysOf(packet(0, 0), AutoKey, rows(1), (i) => i.onDuplicate().update(['Name']))).to.eq(undefined);
+    });
+
+    it('is the key an unchanged row reports through LAST_INSERT_ID(Id), with FOUND_ROWS (1 row) or without it (0 rows)', async () => {
+      expect(await keysOf(packet(1, 5), AutoKey, rows(1), (i) => i.onDuplicate().update(['Name']))).to.deep.eq([{ Id: 5 }]);
+      expect(await keysOf(packet(0, 5), AutoKey, rows(1), (i) => i.onDuplicate().update(['Name']))).to.deep.eq([{ Id: 5 }]);
+    });
+
+    it('is unknown for 0 rows of any insert that is not ON DUPLICATE KEY UPDATE, even with an insert id', async () => {
+      expect(await keysOf(packet(0, 5), AutoKey, rows(1))).to.eq(undefined);
+      expect(await keysOf(packet(0, 5), AutoKey, rows(1), (i) => i.orIgnore())).to.eq(undefined);
+      expect(await keysOf(packet(0, 5), AutoKey, rows(1), (i) => i.orReplace())).to.eq(undefined);
+      expect(
+        await keysOf(packet(0, 5), AutoKey, rows(1), (i) => {
+          i.orIgnore();
+          i.onDuplicate().update(['Name']);
+        }),
+      ).to.eq(undefined);
     });
 
     it('is unknown for INSERT IGNORE ... ON DUPLICATE KEY UPDATE', async () => {
