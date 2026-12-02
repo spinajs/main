@@ -106,15 +106,21 @@ Protected state a subclass can read:
 To change socket opening for every STOMP connection without subclassing the client, register a factory function under `STOMP_WEBSOCKET`. It is called with the container and the broker host once per connect attempt and returns the socket:
 
 ```ts sample
-import { Agent } from 'node:https';
+import * as http from 'node:http';
+import * as https from 'node:https';
 import { DI } from '@spinajs/di';
 import { STOMP_WEBSOCKET, StompWebSocketFactory } from '@spinajs/queue-stomp-transport';
 import { IStompSocket, Versions } from '@stomp/stompjs';
 import WebSocket from 'ws';
 
-const agent = new Agent({ keepAlive: true });
+const httpAgent = new http.Agent({ keepAlive: true });
+const httpsAgent = new https.Agent({ keepAlive: true });
 
-const withAgent: StompWebSocketFactory = (_container, host) => new WebSocket(host, Versions.default.protocolVersions(), { agent }) as unknown as IStompSocket;
+const withAgent: StompWebSocketFactory = (_container, host) => {
+  // ws:// dials through http.request, which refuses an https agent
+  const agent = ['wss:', 'https:'].includes(new URL(host).protocol) ? httpsAgent : httpAgent;
+  return new WebSocket(host, Versions.default.protocolVersions(), { agent }) as unknown as IStompSocket;
+};
 
 DI.register(withAgent).asToken(STOMP_WEBSOCKET);
 ```
