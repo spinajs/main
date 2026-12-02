@@ -30,9 +30,9 @@ function isMisreadNestedUrl(url: string): boolean {
   return nested !== null && nested !== '' && !isDialledAsWritten(nested);
 }
 
-/** A url replaces host; otherwise nodemailer looks a host that is not an IP address up as written. */
+/** A url replaces host; otherwise nodemailer sends host as written to the DNS servers, and an empty host means localhost. */
 function isMisreadHost(url: string | undefined, host: unknown): boolean {
-  return url === undefined && typeof host === 'string' && isIP(host) === 0 && NOT_A_HOST_NAME.test(host);
+  return url === undefined && typeof host === 'string' && host !== '' && !isHostName(host);
 }
 
 /** nodemailer's XOAuth2 emits an unhandled 'error' event for a service account without privateKey or user, which ends the process. */
@@ -128,13 +128,16 @@ function xoauth2Patterns(auth: unknown): RegExp[] {
 
 const KEPT_FIELDS = ['code', 'command', 'responseCode'];
 
+function redactCredentials(text: string, forms: readonly string[], patterns: readonly RegExp[]): string {
+  return patterns.reduce((current, pattern) => current.replace(pattern, REDACTED), redactSecrets(text, forms, REDACTED));
+}
+
 /** The error itself, unless its message or SMTP response holds a credential form or shape: then a copy of the same name with them redacted, which keeps the fields the retry and callers read. */
 function withoutCredentials(err: unknown, forms: readonly string[], patterns: readonly RegExp[]): unknown {
   if (!(err instanceof Error)) return err;
-  const scrub = (text: string): string => patterns.reduce((current, pattern) => current.replace(pattern, '[redacted]'), redactText(text, forms));
   const response: unknown = Reflect.get(err, 'response');
-  const message = scrub(err.message);
-  const reply = typeof response === 'string' ? scrub(response) : response;
+  const message = redactCredentials(err.message, forms, patterns);
+  const reply = typeof response === 'string' ? redactCredentials(response, forms, patterns) : response;
   if (message === err.message && reply === response) return err;
   const copy = new Error(message);
   copy.name = err.name;
