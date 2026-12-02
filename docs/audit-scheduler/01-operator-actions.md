@@ -28,7 +28,7 @@ The event is written when the action has ended: the checks of the action (`Sched
             "request": { "schedule": "close-day", "hard": false }, "result": {}, "ms": 12 } }
 ```
 
-- `subject` is the schedule: `request.schedule`, else `result.schedule` (`cancel`, `retry`, `error-status`), else none (`prune`, and a `cancel` or `retry` that failed before it found the run). A name longer than 255 characters is replaced by its sha256 hex; `data.request.schedule` keeps the name.
+- `subject` is the schedule: `request.schedule`, else `result.schedule` (`cancel`, `retry`, `error-status`), else none (`prune`; the `attempt` event of `cancel`, `retry` and `error-status` on a `reject` trail, written before the action found the schedule; a `cancel` or `retry` that failed before it found the run). A name longer than 255 characters is replaced by its sha256 hex; `data.request.schedule` keeps the name.
 - `data.request` is a JSON copy taken when the action was asked: a caller that changes its `params` object afterwards does not change the record. A bigint is recorded as its digits. A request JSON cannot copy (a cycle) goes to the audit service as it is, which cannot write it: on a `continue` trail the event is lost and logged, on a `reject` trail the attempt cannot be recorded and the action is refused.
 - `data.triggeredBy` is the `TriggeredBy` the caller passed; `data.ms` the duration of the action in milliseconds; `data.result` is present only when the action succeeded; `data.error` is the name of the error it failed with.
 
@@ -45,7 +45,7 @@ The audit service stamps `actor`, `onBehalfOf`, `traceId` and `origin` from the 
 | `failed` | it failed with any other error |
 | `attempt` | the event written before the action on a reject trail (below) |
 
-The recorder runs at order `SCHEDULER_AUDIT_HOOK_ORDER` (`-75`): inside a tenant hook (`-100`) and outside every hook of the default order `0`, so an action refused by an application hook is recorded as `denied`. It judges the outcome by whether its `next()` resolved or rejected. An application hook further in must therefore not swallow an action's error: when it catches the error and resolves, the recorder's `next()` resolves and the event says `ok`, while the service still rejects the caller with the action's own error.
+The recorder runs at order `SCHEDULER_AUDIT_HOOK_ORDER` (`-75`): inside a tenant hook (`-100`) and outside every hook of the default order `0`, so an action refused by an application hook is recorded as `denied`. A hook further out (an order below `-75`) that refuses the action is not seen by the recorder, and the action is not recorded. It judges the outcome by whether its `next()` resolved or rejected. A hook further in cannot hide a failure from it: when that hook catches the action's error and resolves, the recorder's `next()` still rejects with the action's error, and the event says `failed`; the caller gets the same error. A hook that throws an error of its own instead (`Forbidden`, for example) is recorded with that error.
 
 ## Failures of the trail
 
