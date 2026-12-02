@@ -7,6 +7,8 @@ import { FILE_PROVIDER } from './tokens.js';
 
 export * from './interfaces.js';
 export * from './local-provider.js';
+export * from './wrapper-provider.js';
+export * from './read-only-provider.js';
 export * from './temp-provider.js';
 export * from './temp-cleanup-strategy.js';
 export * from './decorators.js';

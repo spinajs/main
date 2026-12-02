@@ -104,6 +104,7 @@ graphify-out/
 !/docs/asyncapi/
 !/docs/audit/
 !/docs/audit-authn/
+!/docs/audit-fs/
 !/docs/audit-http/
 !/docs/audit-orm/
 !/docs/authn/
@@ -130,6 +131,9 @@ graphify-out/
 !/docs/authz-rebac/
 !/docs/authz-testing/
 !/docs/authz-verify/
+!/docs/authz-workflow/
+!/docs/cache/
+!/docs/cache-http/
 !/docs/cli/
 !/docs/client/
 !/docs/codemods/
@@ -197,6 +201,7 @@ graphify-out/
 !/docs/queue-stomp-transport/
 !/docs/queue-templates-pdf/
 !/docs/reflection/
+!/docs/replay/
 !/docs/scheduler/
 !/docs/scheduler-http/
 !/docs/session-provider-db/
@@ -204,6 +209,7 @@ graphify-out/
 !/docs/session-provider-redis/
 !/docs/simulation/
 !/docs/studio/
+!/docs/studio-ui/
 !/docs/teams/
 !/docs/teams-http/
 !/docs/telemetry/
@@ -232,6 +238,7 @@ graphify-out/
 !/docs/util/
 !/docs/validation/
 !/docs/workflow/
+!/docs/workflow-http/
 # docs-packages-end
 # Release upgrade guides ( not a package docs folder )
 !/docs/upgrading/
