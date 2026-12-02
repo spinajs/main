@@ -41,8 +41,7 @@ export function runRules(section: unknown): RunRules {
 const iso = (ms: number): string => new Date(ms).toISOString();
 
 // The message is left out: it can quote the data the task worked on, and a trail may be kept for years.
-const errorOf = (error: StructuredError | null): Record<string, unknown> =>
-  error === null ? {} : { error: { name: error.name, ...(error.code === undefined ? {} : { code: error.code }), ...(error.step === undefined ? {} : { step: error.step }) } };
+const errorOf = (error: StructuredError | null): Record<string, unknown> => (error === null ? {} : { error: { name: error.name, ...(error.code === undefined ? {} : { code: error.code }), ...(error.step === undefined ? {} : { step: error.step }) } });
 
 function runData(run: ScheduleRunSnapshot): Record<string, unknown> {
   return {
