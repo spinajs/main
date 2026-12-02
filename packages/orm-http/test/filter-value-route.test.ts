@@ -4,7 +4,7 @@ import { expect } from 'chai';
 import { Bootstrapper, DI } from '@spinajs/di';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
-import { BelongsTo, Connection, IWhereBuilder, Model, ModelBase, OrmDriver, Primary, SingleRelation } from '@spinajs/orm';
+import { BelongsTo, Connection, ICompilerOutput, IWhereBuilder, LikeLiteral, Model, ModelBase, OrmDriver, Primary, SingleRelation } from '@spinajs/orm';
 import { migrateTestDatabase } from '@spinajs/orm/testing';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { ValidationFailed } from '@spinajs/validation';
@@ -106,7 +106,22 @@ export class FvrRow extends ModelBase {
     this.where('N', '>=', Array.isArray(value) ? value[0] : value);
   })
   public atLeast: number;
+
+  // Shaped like users-http's Role filter: `neq` excludes the listed values, so a missing value excludes nothing.
+  @Filterable(['eq', 'neq', 'like', 'isnull'], (operator, value) => {
+    excludedCalls.push(`${operator}:${JSON.stringify(value) ?? 'undefined'}`);
+    const list = (Array.isArray(value) ? value : [value]).map((v) => String(v));
+    return function (this: IWhereBuilder<unknown>) {
+      if (operator === 'neq') this.whereNotIn('S', list);
+      else if (operator === 'like') this.where('S', 'like', LikeLiteral.contains(String(value)));
+      else if (operator === 'isnull') this.whereNull('N');
+      else this.whereIn('S', list);
+    };
+  })
+  public Excluded: string;
 }
+
+const excludedCalls: string[] = [];
 
 describe('FilterModelRouteArg checks filter values against the operator and the column', function () {
   this.timeout(15000);
@@ -224,6 +239,78 @@ describe('FilterModelRouteArg checks filter values against the operator and the 
   it('leaves the value shape to a custom query function', async () => {
     expect(await rows([{ Column: 'atLeast', Operator: 'eq', Value: 2 }])).to.deep.equal([2, 3]);
     expect(await rows([{ Column: 'atLeast', Operator: 'between', Value: [3] }])).to.deep.equal([3]);
+  });
+
+  it('answers 400 for a custom query column without a value, which would list every row for neq', async () => {
+    excludedCalls.length = 0;
+    let found: number[] | undefined;
+    try {
+      found = await rows([{ Column: 'Excluded', Operator: 'neq' }]);
+    } catch (err) {
+      expect400(err as Error);
+    }
+
+    expect(found, 'rows of a neq filter without a value').to.eq(undefined);
+    expect(excludedCalls).to.deep.equal([]);
+  });
+
+  it('refuses like on a custom query column without a value instead of searching for the text undefined', () => {
+    let bindings: unknown;
+    try {
+      bindings = (rowStatics.query([{ Column: 'Excluded', Operator: 'like' } as never]).toDB() as ICompilerOutput).bindings;
+    } catch (err) {
+      expect(err).to.be.instanceOf(InvalidArgument);
+    }
+
+    expect(bindings, 'bindings of a like filter without a value').to.eq(undefined);
+  });
+
+  it('answers 400 for a custom query column without a value, before its query function runs', async () => {
+    for (const [column, operator] of [
+      ['Excluded', 'neq'],
+      ['Excluded', 'like'],
+      ['Excluded', 'eq'],
+      ['atLeast', 'eq'],
+    ]) {
+      excludedCalls.length = 0;
+      const err = await refusal([{ Column: column, Operator: operator }]);
+
+      expect(err, `${column} ${operator}`).to.be.instanceOf(InvalidArgument);
+      expect(err.message).to.eq(`Operator '${operator}' for column '${column}' requires a value, got: undefined`);
+      expect(excludedCalls).to.deep.equal([]);
+    }
+  });
+
+  it('refuses a custom query column without a value in filter() called from code, before its query function runs', () => {
+    excludedCalls.length = 0;
+
+    expect(() => rowStatics.query([{ Column: 'Excluded', Operator: 'neq' } as never])).to.throw(InvalidArgument, /requires a value/);
+    expect(excludedCalls).to.deep.equal([]);
+  });
+
+  it('refuses an explicit undefined Value of a custom query column in filter() called from code', () => {
+    excludedCalls.length = 0;
+
+    expect(() => rowStatics.query([{ Column: 'Excluded', Operator: 'neq', Value: undefined }])).to.throw(InvalidArgument, /requires a value/);
+    expect(excludedCalls).to.deep.equal([]);
+  });
+
+  it('hands a custom query column its value, null and an empty string included', async () => {
+    excludedCalls.length = 0;
+
+    expect(await rows([{ Column: 'Excluded', Operator: 'neq', Value: 'a' }])).to.deep.equal([1, 2, 3]);
+    expect(await rows([{ Column: 'Excluded', Operator: 'eq', Value: '05' }])).to.deep.equal([1]);
+    expect(await rows([{ Column: 'Excluded', Operator: 'like', Value: 'e' }])).to.deep.equal([2]);
+    await rows([{ Column: 'Excluded', Operator: 'eq', Value: null }]);
+    await rows([{ Column: 'Excluded', Operator: 'neq', Value: '' }]);
+    expect(excludedCalls).to.deep.equal(['neq:"a"', 'eq:"05"', 'like:"e"', 'eq:null', 'neq:""']);
+  });
+
+  it('runs a valueless operator of a custom query column without a value', async () => {
+    excludedCalls.length = 0;
+
+    expect(await rows([{ Column: 'Excluded', Operator: 'isnull' }])).to.deep.equal([4]);
+    expect(excludedCalls).to.deep.equal(['isnull:undefined']);
   });
 
   it('still answers 400 for an unknown column and a disallowed operator', async () => {

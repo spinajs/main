@@ -26,10 +26,14 @@ const ValidationHelpers = {
     }
   },
 
-  requireValue: (filter: IFilter) => {
+  requireDefined: (filter: IFilter) => {
     _check_arg(_non_undefined(
       new InvalidArgument(`Operator '${filter.Operator}' for column '${filter.Column}' requires a value, got: ${filter.Value}`, filter.Column, 'VALUE_REQUIRED')
     ))(filter.Value, filter.Column);
+  },
+
+  requireValue: (filter: IFilter) => {
+    ValidationHelpers.requireDefined(filter);
 
     if (Array.isArray(filter.Value)) {
       throw new InvalidArgument(`Operator '${filter.Operator}' for column '${filter.Column}' requires a single value, got an array`, filter.Column, 'SINGLE_VALUE_REQUIRED');
@@ -216,6 +220,12 @@ function applyFilterEntries(builder: any, entries: IFilterEntry[], logicalOperat
     }
 
     if (column.query) {
+      // The function decides what a value means, but an operator that takes one must get one: without it a
+      // `neq` list excludes nothing and a `like` searches for the text "undefined".
+      if (OPERATOR_MAP[filter.Operator].validate !== ValidationHelpers.noValidation) {
+        ValidationHelpers.requireDefined(filter);
+      }
+
       const where = column.query(filter.Operator, filter.Value);
       if (useOrOperator) {
         builder.orWhere(where);
