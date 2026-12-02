@@ -188,10 +188,10 @@ export interface ControllerEntry {
   source: SourceRef;
 }
 
-export interface SocketCommandEntry { name: string; handler: string; payload: TypeRef; result: TypeRef; /** The handler returns an async iterable; `result` describes one item */ stream?: true; options: { idempotent?: boolean; ordered?: 'connection' | 'client'; timeoutMs?: number }; access?: string[]; /** `@SocketAccess(…, { fields })`: the result is redacted per the decision's field set ( 'filter-rows': per row ) */ fields?: 'filter' | 'filter-rows'; policies: PolicyRef[][]; /** Index of the `@Payload` argument, which a subclass re-types through generics */ payloadIndex?: number; inheritedFrom?: string; source: SourceRef }
+export interface SocketCommandEntry { name: string; handler: string; payload: TypeRef; result: TypeRef; /** The handler returns an async iterable; `result` describes one item */ stream?: true; options: { idempotent?: boolean; ordered?: 'connection' | 'client'; timeoutMs?: number }; access?: string[]; /** `@SocketAccess(…, { fields })`: the result is redacted per the decision's field set ( 'filter-rows': per row ) */ fields?: 'filter' | 'filter-rows'; policies: PolicyRef[][]; /** `$id` in `schemas` of the `@Payload(schema)` schema, which the runtime validates instead of the derived one; omitted without one */ payloadSchema?: string; /** `@UseSocketMiddleware` on the handler, in source order; omitted when empty */ middlewares?: MiddlewareRef[]; /** Index of the `@Payload` argument, which a subclass re-types through generics */ payloadIndex?: number; inheritedFrom?: string; source: SourceRef }
 /** `handler`: the method that handles the event; absent in fragments older than the field. */
-export interface SocketEventEntry { name: string; handler?: string; payload: TypeRef; payloadIndex?: number; access?: string[]; /** Omitted when empty. */ policies?: PolicyRef[][]; inheritedFrom?: string }
-export interface SocketControllerEntry { id: string; className: string; prefix: string; /** `id` of the `socketContracts` entry named by `@SocketController(prefix, { contract })` */ contract?: string; /** Class-level `@SocketAccess` / `@SocketPolicy`, ANDed with each handler's own; omitted when empty. */ access?: string[]; policies?: PolicyRef[][]; commands: SocketCommandEntry[]; events: SocketEventEntry[]; /** The declared type of every `@FromDI()` parameter, hooks included; omitted when there is none. */ diArgs?: { handler: string; index: number; ref?: RuntimeTypeRef; refProblem?: string }[]; /** Ids of the ancestor entries whose handlers are merged into this one, nearest first. */ bases?: string[]; mountedBy?: MountedBy; exported?: NotExported; source: SourceRef }
+export interface SocketEventEntry { name: string; handler?: string; payload: TypeRef; payloadIndex?: number; /** As on a command. */ payloadSchema?: string; access?: string[]; /** Omitted when empty. */ policies?: PolicyRef[][]; inheritedFrom?: string }
+export interface SocketControllerEntry { id: string; className: string; prefix: string; /** `id` of the `socketContracts` entry named by `@SocketController(prefix, { contract })` */ contract?: string; /** Class-level `@SocketAccess` / `@SocketPolicy`, ANDed with each handler's own; omitted when empty. */ access?: string[]; /** Class-level `@SocketAccess(…, { fields })`: applies to each command without its own `@SocketAccess`; absent in fragments older than the field, which then type such commands too wide until rebuilt. */ fields?: 'filter' | 'filter-rows'; policies?: PolicyRef[][]; /** `@UseSocketMiddleware` on the class, mounted on every command; a base's come first; omitted when empty */ middlewares?: MiddlewareRef[]; commands: SocketCommandEntry[]; events: SocketEventEntry[]; /** The declared type of every `@FromDI()` parameter, hooks included; omitted when there is none. */ diArgs?: { handler: string; index: number; ref?: RuntimeTypeRef; refProblem?: string }[]; /** Ids of the ancestor entries whose handlers are merged into this one, nearest first. */ bases?: string[]; mountedBy?: MountedBy; exported?: NotExported; source: SourceRef }
 export interface SocketContractCommand { payload: TypeRef; result: TypeRef }
 export interface SocketContractEntry { id: string; /** Name the `defineContract` variable is exported under; lets a dependent package resolve a contract it imports */ exportName?: string; commands: Record<string, SocketContractCommand>; events: Record<string, TypeRef>; clientEvents: Record<string, TypeRef>; source: SourceRef }
 
@@ -340,13 +340,22 @@ export interface Diagnostic { code: string; severity: 'error' | 'warning' | 'inf
 
 /**
  * Authorization facts of the package. In `entryPoints`, `access` uses the `PolicyRef[][]` form of routes (OR between groups,
- * AND inside) with the class and handler scopes already combined. An `AccessPolicy` ref lists its permissions as `options`,
- * then one `{ allowAnonymous?: true; resource?: { type } | { model } }` when anonymous callers reach the check or a literal
- * resource extractor names the type (or the model of `fromModel`). A route with no group is `[[{ type: 'Public', options:
- * [reason] }]]` or `[[{ type: 'AllowAnonymous' }]]` when it says so.
+ * AND inside) with the class and handler scopes already combined. An `AccessPolicy` ref (`SocketAccessPolicy` on a socket
+ * handler) lists its permissions as `options`, then one
+ * `{ allowAnonymous?: true; resource?: { type } | { model }; unfilteredInput?: string }` when anonymous callers reach the
+ * check, a literal resource extractor names the type (or the model of `fromModel`), or the input skips the field filter
+ * for the reason given. A route with no group is `[[{ type: 'Public', options: [reason] }]]` or
+ * `[[{ type: 'AllowAnonymous' }]]` when it says so.
  */
 export interface AuthzSection {
-  resources: Array<{ type: string; model: string; relations: Array<{ name: string; kind: 'parent' | 'owner' | 'self' | 'relation'; column: string; target?: string }>; rls?: boolean | 'partial'; source: SourceRef }>;
+  /**
+   * `relations[].typeColumn`: the column that names the principal type of an owner or a named relation; without it the
+   * principal is a user. `relations[].nullable`: a `@Parent(type, { nullable: true })` column, which may hold no parent.
+   * `relations[].unread`: those of the two the build could not read (`CMP001`); their absence then says nothing.
+   * `column`, `target` and `name` are not covered: a parent target or an option column the build follows to a `let` or a
+   * class may be a guess (a `CMP001` note marks it).
+   */
+  resources: Array<{ type: string; model: string; relations: Array<{ name: string; kind: 'parent' | 'owner' | 'self' | 'relation'; column: string; target?: string; typeColumn?: string; nullable?: true; unread?: Array<'typeColumn' | 'nullable'> }>; rls?: boolean | 'partial'; source: SourceRef }>;
   permissions: Array<{ name: string; declaredIn: 'config' | 'adapter' | 'model'; list?: boolean; fields?: boolean }>;
   entryPoints: Array<{ kind: 'route' | 'socket-command' | 'socket-event' | 'queue-handler' | 'schedule' | 'cli'; id: string; access: PolicyRef[][]; system?: string; source: SourceRef }>;
   /** AUTHZ0xx from the flow pass. */

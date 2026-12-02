@@ -9,6 +9,8 @@ import { ScheduleRetrying } from './events/ScheduleRetrying.js';
 import { ScheduleRunFailed } from './events/ScheduleRunFailed.js';
 import { ScheduleRunStarted } from './events/ScheduleRunStarted.js';
 import { ScheduleRunSucceeded } from './events/ScheduleRunSucceeded.js';
+import { runSnapshot, tellLifecycleListeners } from './lifecycle.js';
+import type { SchedulerLifecycleEvent } from './lifecycle.js';
 import { schedulerCounter, schedulerGauge, schedulerHistogram, schedulerMetrics } from './metrics.js';
 import type { RunModel } from './models/RunModel.js';
 import { iso } from './run/events.js';
@@ -27,8 +29,13 @@ function attemptsOf(run: RunModel, error: StructuredError | null): number {
   return run.JobId && typeof queueAttempt === 'number' ? queueAttempt : run.Attempt;
 }
 
+/** The queue events send the original, possibly serialized later by a buffering transport. */
+function frozenCopy(error: StructuredError | null): StructuredError | null {
+  return error ? Object.freeze({ ...error }) : null;
+}
+
 /**
- * Run lifecycle notifications: log lines, `@spinajs/queue` events and metrics.
+ * Run lifecycle notifications: log lines, `@spinajs/queue` events, metrics and the SchedulerLifecycleListener port.
  * Events are sent without waiting: a broker client may hold an emit while it is disconnected (the
  * STOMP transport buffers until it reconnects), and a run must neither lose its lease nor stay
  * active because of that.
@@ -43,10 +50,17 @@ export class SchedulerSignals {
   /** Bounds the memory a long broker outage can hold when the transport buffers instead of failing. */
   protected maxPending = 10_000;
   protected dropped = 0;
+  protected telling = new Set<Promise<void>>();
+  protected untold = 0;
 
   /** Events not sent because `maxPending` sends were already in flight. */
   public get droppedEvents(): number {
     return this.dropped;
+  }
+
+  /** Lifecycle events not delivered because `maxPending` deliveries were already in flight. */
+  public get droppedLifecycleEvents(): number {
+    return this.untold;
   }
 
   public runStarted(run: RunModel, now: number): Promise<void> {
@@ -67,6 +81,7 @@ export class SchedulerSignals {
         ScheduledAt: iso(run.ScheduledAt),
       }),
     );
+    this.tell({ type: 'run.started', run: runSnapshot(run) });
     return Promise.resolve();
   }
 
@@ -113,6 +128,14 @@ export class SchedulerSignals {
         );
       }
     }
+    this.tell({
+      type: 'run.finished',
+      run: runSnapshot(run),
+      status: info.status,
+      durationMs: info.durationMs,
+      error: frozenCopy(info.error),
+      countsAsFailure: info.countsAsFailure,
+    });
     return Promise.resolve();
   }
 
@@ -132,6 +155,7 @@ export class SchedulerSignals {
         Error: error,
       }),
     );
+    this.tell({ type: 'run.retrying', run: runSnapshot(run), nextAttemptAt, error: frozenCopy(error) });
     return Promise.resolve();
   }
 
@@ -157,9 +181,10 @@ export class SchedulerSignals {
     return Promise.resolve();
   }
 
-  public pausedByFailures(schedule: string, consecutiveFailures: number): Promise<void> {
+  public pausedByFailures(schedule: string, consecutiveFailures: number, tenant: string | null = null): Promise<void> {
     this.Log.warn(`schedule ${schedule} paused after ${consecutiveFailures} consecutive failures`);
     this.send(() => SchedulePausedByFailures.emit({ Schedule: schedule, ConsecutiveFailures: consecutiveFailures }));
+    this.tell({ type: 'schedule.paused', schedule, tenant, consecutiveFailures });
     return Promise.resolve();
   }
 
@@ -175,8 +200,8 @@ export class SchedulerSignals {
 
   /** Waits for the sends in flight, at most `timeoutMs` (real time); a hanging broker is left behind. */
   public async drain(timeoutMs = Infinity): Promise<void> {
-    if (!this.pending.size) return;
-    const all = Promise.all([...this.pending]).then(() => undefined);
+    if (!this.pending.size && !this.telling.size) return;
+    const all = Promise.all([...this.pending, ...this.telling]).then(() => undefined);
     if (timeoutMs === Infinity) return all;
     let timer: NodeJS.Timeout | undefined;
     const limit = new Promise<void>((resolve) => {
@@ -203,5 +228,21 @@ export class SchedulerSignals {
       )
       .finally(() => this.pending.delete(sending));
     this.pending.add(sending);
+  }
+
+  /** Never awaited by the run, and kept apart from `pending`: a broker outage must not cost a listener its events. */
+  protected tell(event: SchedulerLifecycleEvent): void {
+    if (this.telling.size >= this.maxPending) {
+      if (this.untold++ === 0) {
+        this.Log.warn(
+          `${this.maxPending} scheduler lifecycle events are waiting for their listeners; dropping new ones`,
+        );
+      }
+      return;
+    }
+    const telling: Promise<void> = tellLifecycleListeners(Object.freeze(event), this.Log).finally(() =>
+      this.telling.delete(telling),
+    );
+    this.telling.add(telling);
   }
 }

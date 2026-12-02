@@ -45,8 +45,8 @@ authn: {
 | `Subject` | `IdentityRef` (`{ type, id }`) | The owner; while impersonating, the target. Stores index it |
 | `Impersonator` | `IdentityRef`, optional | Set while impersonating. Stores index it, so revoking the impersonator reaches the session |
 | `State` | `'active' \| 'pending'` | A pending (pre-MFA) session yields no principal and is never extended |
-| `Creation` | luxon `DateTime` | When the session was issued; `rotate` and `elevate` keep it |
-| `Expiration` | luxon `DateTime`, optional | Absolute expiration instant; `undefined` never expires |
+| `Creation` | luxon `DateTime` | When the session was issued; `rotate` and `elevate` keep it. A `Creation` that is not a valid instant makes the session expired |
+| `Expiration` | luxon `DateTime`, optional | Absolute expiration instant; `undefined` never expires, an invalid `DateTime` counts as passed |
 | `Data` | `Map<string, unknown>` | Opaque to the store: values written with `set`, plus the issuer's own `authn:` entries (facts, pending steps, last seen) |
 
 `UserSession` is the class the issuer builds rows with. `new UserSession(partial)` assigns the given fields over the defaults: `State: 'active'`, `Creation: DateTime.now()`, `Expiration: undefined`, an empty `Data`. `SessionId` has no default. It is `@NewInstance()`.
@@ -64,12 +64,12 @@ The `SessionProvider` contract:
 | --- | --- | --- |
 | `restore(sessionId)` | `ISession \| null` | `null` for a missing or expired row |
 | `save(session)` | `void` | Upsert. Stores `Expiration` as given; only a row without one gets `initial()` |
-| `touch(session)` | `boolean` | Update-only: writes `Expiration` and `Data` of a row that still exists, never re-creates a deleted one. Renews through `applyRenewedExpiration()`, so a pending row is never extended. `true` when the expiration changed and was written |
+| `touch(session)` | `boolean` | Update-only: writes `Expiration` and `Data` of a row that still exists, never re-creates a deleted one. Renews the STORED row through `applyRenewedExpiration()`: the caller's view supplies only `Data` (and the key and `State` it is matched on); its `Expiration` and `Creation` are never read. A pending session is never extended. `true` when the stored expiration changed. Every store follows this rule |
 | `delete(sessionId)` | `boolean` | One atomic operation; `true` only when this call removed the row |
 | `deleteBySubject(subject, { includeImpersonations?, except? })` | `number` | Deletes rows of `Subject`, and with `includeImpersonations` rows of `Impersonator`; `except` is a storage key to keep. Returns the count of live rows deleted |
 | `listBySubject(subject, { includeImpersonations? })` | `ISession[]` | Live rows only, same matching as `deleteBySubject` |
 | `truncate()` | `void` | Deletes every row |
-| `isExpired(session)` | `boolean` | `true` when `Expiration` is set and at or before now. Public, so `DefaultSessionIssuer` judges a row the way its store does |
+| `isExpired(session)` | `boolean` | `true` when `Creation` is not a valid instant, or `Expiration` is set and is at or before now or is not a valid instant (an invalid luxon `DateTime`), and for a pending row without `Expiration`; only an absent `Expiration` of a readable active session never expires. Public, so `DefaultSessionIssuer` judges a row the way its store does |
 
 Protected helpers for stores: `applyInitialExpiration(s)`, `applyRenewedExpiration(s)` and the injected `Expiration` strategy.
 
@@ -77,6 +77,7 @@ Protected helpers for stores: `applyInitialExpiration(s)`, `applyRenewedExpirati
 
 - Keeps live `ISession` objects in a `Map` keyed by `SessionId`; nothing is serialized, so `Data` values keep their identity.
 - `restore` deletes an expired row when it meets it, then answers `null`.
+- `touch` answers `false` and writes nothing when the stored row is in another `State` than the session it is given, so a `touch` never activates a pending session (SR-07). Otherwise it writes only that session's `Data`, and for an active row the `Expiration` the strategy renews from the stored row (copied onto the session it was given after every active write; a refused touch and a pending row leave that session as it came in), onto the stored row: `Subject`, `Impersonator`, `State`, `Creation` and `ExternalKey` stay as stored, as in the db, Redis and DynamoDB stores. A pending row keeps the expiration the issuer gave it whatever the session carries (none, a later, an earlier or an invalid one), and `touch` answers `false` for it; end a pending login early with `SessionIssuer.revoke`.
 - Every 256th `save` also drops every expired row, so abandoned sessions that are never restored again do not pile up.
 - `deleteBySubject` and `listBySubject` scan every row.
 - It is per process: two app instances do not see each other's sessions, and a restart logs everyone out.
