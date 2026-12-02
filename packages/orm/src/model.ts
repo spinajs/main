@@ -201,6 +201,10 @@ export class ModelBase<M = unknown> implements IModelBase {
     const snapshot = createSnapshot();
 
     for (const c of this.snapshotColumns()) {
+      // A RawQuery was written as SQL: the stored value is unknown until refresh(), and keeping the expression would re-run it on the next write.
+      if (Reflect.get(this, c.Name) instanceof RawQuery) {
+        Reflect.set(this, c.Name, undefined);
+      }
       snapshot.Columns.set(c.Name, snapshotValue((this as any)[c.Name], c.Converter));
     }
 
@@ -930,14 +934,11 @@ export class ModelBase<M = unknown> implements IModelBase {
   }
 
   /**
-   *
-   * Shorthand for inserting model when no primary key exists, or update
-   * its value in db if primary key is set
-   *
-   * @param insertBehaviour - insert mode
+   * `update()` when every key column holds a key `insert()` would store as it is, otherwise `insert()`. `0` and `''`
+   * are keys, except where `insert()` generates or refuses them (see `storesKeyAsGiven()`).
    */
   public async insertOrUpdate() {
-    if (this.PrimaryKeyValue) {
+    if (storesKeyAsGiven(this)) {
       return await this.update();
     }
     return await this.insert();
@@ -1077,6 +1078,24 @@ registerModelBase(ModelBase);
 function lacksKey(model: ModelBase): boolean {
   const current: unknown = model.PrimaryKeyValue;
   return Array.isArray(current) ? current.some((v) => v === null || v === undefined) : !current;
+}
+
+/**
+ * Whether `insert()` would write every key column as given. It generates or refuses `null`, `undefined` and `''` (an
+ * `auto` key is left to the database, an empty `uuid` replaced, an empty `assigned` refused) and an AUTO_INCREMENT `0`,
+ * for which MySQL generates a key unless NO_AUTO_VALUE_ON_ZERO is set.
+ */
+function storesKeyAsGiven(model: ModelBase): boolean {
+  const descriptor = model.ModelDescriptor!;
+  return pkColumns(descriptor).every((column) => {
+    const value: unknown = Reflect.get(model, column);
+    if (value === null || value === undefined || value === '') {
+      return false;
+    }
+    // An @Int64() key holds its zero as '0' or 0n.
+    const zero = value === 0 || value === 0n || value === '0';
+    return !zero || descriptor.Columns.find((c) => c.Name === column)?.AutoIncrement !== true;
+  });
 }
 
 /**
@@ -1330,7 +1349,8 @@ export const MODEL_STATIC_MIXINS = staticMixins({
     const { query } = createQuery(this, SelectQueryBuilder);
     query.select('*');
 
-    return query.where(column, operator, value);
+    // where() reads the form from the argument count: a two-argument call must arrive as two.
+    return arguments.length < 3 ? query.where(column, operator) : query.where(column, operator, value);
   },
 
   update<T extends typeof ModelBase>(data: Partial<InstanceType<T>>) {

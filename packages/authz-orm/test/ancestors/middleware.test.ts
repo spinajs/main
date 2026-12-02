@@ -15,7 +15,7 @@ import { ormLog } from '../../src/host.js';
 import { AccessResource, Parent } from '../../src/index.js';
 import { TestDb } from '../support/db.js';
 import type { Dialect } from '../support/db.js';
-import { ancestorLinks, createAncestorTable, dropAncestorTable } from '../support/ancestors.js';
+import { ancestorLinks, createAncestorTable, dropAncestorTable, insertLinks } from '../support/ancestors.js';
 
 const expect = chai.expect;
 
@@ -123,6 +123,28 @@ describe('AncestorObserver', function () {
         expect((await ancestorLinks(driver)).filter((l) => l.startsWith('task:1>'))).to.deep.equal(['task:1>org:o9@2', 'task:1>project:p2@1']);
       });
 
+      it('refuses a write that would drop links to an ancestor type no @Parent names in this process, and keeps them', async () => {
+        await Task.insert({ id: 1, title: 'a', project_id: 'p1' });
+        // What a process that declares one more parent wrote (@spinajs/tenancy-orm/authz: the tenant of every row).
+        const foreign = ['project:p1>tenant:acme@1', 'task:1>tenant:acme@2'];
+        await insertLinks(driver, foreign);
+        const writes = [() => Task.update({ project_id: 'p2' }).where('id', 1), () => Project.update({ org_id: 'o9' }).where('id', 'p1'), () => Project.destroy('p1')];
+        for (const write of writes) {
+          let err: unknown;
+          try {
+            await write();
+          } catch (e) {
+            err = e;
+          }
+          expect(err).to.be.instanceOf(AuthzConfigError);
+          expect(String((err as Error | undefined)?.message)).to.contain('rows link to tenant, which no @Parent of');
+        }
+        expect(await ancestorLinks(driver)).to.include.members([...foreign, 'task:1>project:p1@1', 'task:1>org:o1@2', 'project:p1>org:o1@1']);
+        const task = (await driver.select().from(db.table(Task)).where('id', 1)) as { project_id: string }[];
+        expect(task[0].project_id, 'the refused update rolled back').to.equal('p1');
+        expect(await driver.select().from(db.table(Project)).where('id', 'p1')).to.have.length(1);
+      });
+
       it('an update that leaves the @Parent columns alone touches nothing and needs no transaction', async () => {
         await Task.insert({ id: 1, title: 'a', project_id: 'p1' });
         // The ORM compiles an update without a where clause to invalid SQL.
@@ -140,6 +162,8 @@ describe('AncestorObserver', function () {
         query.values({ id: 'i2', code: 'k', project_id: 'p2' }).onDuplicate('code').update(['project_id']);
         await query;
         expect((await ancestorLinks(driver)).filter((l) => l.startsWith('item:'))).to.deep.equal(['item:i1>org:o2@2', 'item:i1>project:p2@1']);
+        await ticks();
+        expect(published.map((p) => p.change.tags), 'the upsert moved item i1').to.deep.equal([['scope:item:i1']]);
       });
 
       it('an upsert the capture cannot key still rebuilds the rows it names', async () => {
@@ -151,6 +175,20 @@ describe('AncestorObserver', function () {
         query.values({ id: 'i1', code: 'k', kind: 'a', project_id: 'p2' }).onDuplicate(['code', 'kind']).update(['project_id']);
         await query;
         expect((await ancestorLinks(driver)).filter((l) => l.startsWith('item:'))).to.deep.equal(['item:i1>org:o2@2', 'item:i1>project:p2@1']);
+        await ticks();
+        expect(published.map((p) => p.change.tags), 'the upsert moved item i1').to.deep.equal([['scope:item:i1']]);
+      });
+
+      it('an upsert the capture cannot key links the children that already name the rows it names', async () => {
+        const Box = (await db.define({ name: 'Box', columns: { code: 'TEXT', kind: 'TEXT' }, decorate: (c) => AccessResource('box')(c) }, dialect)) as M;
+        const Item = (await db.define({ name: 'Item', columns: { box_id: 'TEXT' }, decorate: (c, p) => { AccessResource('item')(c); Parent('box')(p, 'box_id'); } }, dialect)) as M;
+        await db.raw(`CREATE UNIQUE INDEX "ux_${db.table(Box)}" ON "${db.table(Box)}" ("code", "kind")`, [], dialect);
+        await Item.insert({ id: 'i1', box_id: 'b1' });
+        expect((await ancestorLinks(driver)).filter((l) => l.startsWith('item:'))).to.deep.equal([]);
+        const { query } = createQuery(Box, InsertQueryBuilder);
+        query.values({ id: 'b1', code: 'k', kind: 'a' }).onDuplicate(['code', 'kind']).update(['kind']);
+        await query;
+        expect((await ancestorLinks(driver)).filter((l) => l.startsWith('item:'))).to.deep.equal(['item:i1>box:b1@1']);
       });
 
       it('a replace that deletes a row through a unique column forgets it as a delete does', async function () {
@@ -221,6 +259,27 @@ describe('AncestorObserver', function () {
         expect(forgetter.calls).to.deep.equal([{ scope: { type: 'project', id: 'p1' }, reason: 'resource-deleted', ormTx: false }]);
         expect(published).to.have.length(1);
         expect(published[0].change.tags).to.include.members(['test:project:p1', 'scope:project:p1']);
+      });
+
+      it('publishes a delete on the bus its domain booted with, not on the last registered one', async () => {
+        const picked = new RecordingChangeBus();
+        const last = new RecordingChangeBus();
+        undo.push(testHost.registerInRoot(ChangeBus, testHost.named('PickedBus', testHost.instance(picked))));
+        undo.push(testHost.registerInRoot(ChangeBus, testHost.instance(last)));
+        testHost.config().set(['authz', 'bus', 'service'], 'PickedBus');
+        undo.push(() => testHost.config().unset(['authz', 'bus', 'service']));
+        await testHost.resetRoot();
+        const domains = await testHost.domains();
+        await domains.service('root');
+
+        await Task.insert({ id: 1, title: 'a', project_id: 'p1' });
+        await Project.destroy('p1');
+        await ticks();
+
+        expect(domains.bus('root'), 'root booted with the named bus').to.equal(picked);
+        expect(picked.published).to.have.length(1);
+        expect(picked.published[0].tags).to.include.members(['test:project:p1', 'scope:project:p1']);
+        expect(last.published, 'the last registered bus hears nothing').to.deep.equal([]);
       });
 
       it('a rolled-back delete keeps the rows and publishes nothing', async () => {
