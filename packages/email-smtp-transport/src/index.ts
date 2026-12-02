@@ -155,8 +155,7 @@ const LOG_LEVELS = ['trace', 'debug', 'info', 'warn', 'error', 'fatal'];
 function redactLogged(value: unknown, forms: readonly string[], patterns: readonly RegExp[]): unknown {
   if (value instanceof Error) return withoutCredentials(value, forms, patterns);
   if (typeof value !== 'string') return value;
-  const text = patterns.reduce((current, pattern) => current.replace(pattern, '[redacted]'), redactText(value, forms));
-  return text.replace(OAUTH2_SECRET_FIELD, '"$1":"[redacted]"');
+  return redactCredentials(value, forms, patterns).replace(OAUTH2_SECRET_FIELD, `"$1":"${REDACTED}"`);
 }
 
 /** nodemailer's log entries are flat: a copy one level deep, so nodemailer's own entry and error objects are never changed. */
