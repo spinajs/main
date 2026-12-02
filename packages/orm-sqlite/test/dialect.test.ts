@@ -87,6 +87,18 @@ describe('sqlite dialect', function () {
 
       expect((result as any).expression).to.equal('SELECT `$users$`.* FROM `users` as `$users$` LEFT JOIN `adresses` as `adresses` ON `$users$`.`id` = `adresses`.`addressId` ORDER BY `name` ASC');
     });
+
+    it('qualifies a joined table with the database of its connection', () => {
+      const database = connection.Options.Database;
+      connection.Options.Database = 'archive';
+      try {
+        const qb = connection.Container.resolve<SelectQueryBuilder>(SelectQueryBuilder, [connection]).select('*').from('users');
+        const result = qb.leftJoin({ joinTable: 'adresses', joinTableAlias: 'adresses', joinTableForeignKey: 'addressId', sourceTablePrimaryKey: 'id', joinTableDriver: qb.Driver }).toDB();
+        expect(result.expression).to.equal('SELECT `$users$`.* FROM `users` as `$users$` LEFT JOIN `archive`.`adresses` as `adresses` ON `$users$`.`id` = `adresses`.`addressId`');
+      } finally {
+        connection.Options.Database = database;
+      }
+    });
   });
 
   describe('set membership', () => {

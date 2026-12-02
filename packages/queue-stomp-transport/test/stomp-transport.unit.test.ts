@@ -9,7 +9,8 @@ import * as chai from 'chai';
 import { expect } from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import * as sinon from 'sinon';
-import { StompQueueClient, describeWebSocketError } from '../src/connection.js';
+import { StompQueueClient } from '../src/connection.js';
+import { describeWebSocketError } from '../src/websocket.js';
 import '../src/connection-factory.js';
 
 chai.use(chaiAsPromised);
