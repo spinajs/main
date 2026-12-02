@@ -46,6 +46,8 @@ sequenceDiagram
 
 `dispose()` sets the disposing flag, clears the reconnect timer, rejects emits still buffered in `PendingEmits` with `UnexpectedServerError`, closes both channels and the connection (errors are logged as warnings), sets `IsConnected` to `false` and forgets all subscriptions. `DefaultQueueService.dispose()` calls it for every connection.
 
+A connection that is still opening when `dispose()` runs, on the first connect or on a reconnect, is closed as soon as it opens (a close error is logged as a warning), and a pending `resolve()` rejects with `UnexpectedServerError('Queue connection <name> was disposed before it connected')`. A `resolve()` called after `dispose()` rejects at once with `UnexpectedServerError('Queue connection <name> is disposed')` and opens no connection. The DI container never resolves a disposed instance again (the factory builds a new one), so this concerns code that calls `resolve()` itself.
+
 ## Connect target
 
 `buildConnectionTarget()` always passes an object to amqplib, never a URL string, so `login` and `password` apply to a URL host too.
@@ -197,7 +199,7 @@ Import the module that declares the class before `QueueService` resolves; see [E
 - The first connect fails fast; only later drops are retried. Start the broker before the app, or catch the boot error.
 - The reconnect delay is fixed. Many apps restarting against one broker reconnect in step; override `scheduleReconnect()` to spread them.
 - A channel closed by the broker (eg. `PRECONDITION_FAILED` when a queue is re-declared with other arguments) is logged and triggers a full reconnect, which rebuilds both channels and replays the consumers. When the cause persists, every reconnect attempt fails the same way and is retried every `reconnectDelay`.
-- After `dispose()` the client does not reconnect and cannot be reused; resolve a new one.
+- After `dispose()` the client does not reconnect and cannot be reused: its `resolve()` rejects. Resolve a new one.
 
 ## Best practices
 

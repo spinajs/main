@@ -155,6 +155,11 @@ export class AmqpQueueClient extends QueueClient {
   }
 
   public async resolve() {
+    // a disposed connection stays disposed: DI builds a new instance, it never resolves a disposed one again
+    if (this.Disposing) {
+      throw new UnexpectedServerError(`Queue connection ${this.Options.name} is disposed`);
+    }
+
     await this.connect();
   }
 
@@ -301,6 +306,18 @@ export class AmqpQueueClient extends QueueClient {
       throw new UnexpectedServerError(`Cannot connect to AMQP queue server at ${this.LoggableBroker}`, loggableConnectError(err, this.Options.host, target?.password));
     }
 
+    // dispose() ran while the connection was opening: it could not close this one, and nothing else would
+    if (this.Disposing) {
+      const late = this.Connection;
+      // amqplib re-emits a socket error during the close handshake as 'error': unheard, it is an uncaught exception.
+      // The rejected close() below logs it.
+      late.on('error', () => undefined);
+      await late.close().catch((closeErr) => {
+        this.Log.warn({ error: closeErr, connection: this.Options.name }, 'Error while closing AMQP connection for ${connection}');
+      });
+      throw new UnexpectedServerError(`Queue connection ${this.Options.name} was disposed before it connected`);
+    }
+
     this.Connection.on('error', (err) => {
       this.Log.error({ error: err, clientId: this.ClientId, connection: this.Options.name }, 'AMQP connection error, client-id: ${clientId}, name: ${connection}');
     });
@@ -387,6 +404,8 @@ export class AmqpQueueClient extends QueueClient {
     this.ReconnectTimer = setTimeout(() => {
       this.ReconnectTimer = undefined;
       this.connect().catch((err) => {
+        // dispose() ran during the reconnect: connect() closed the late connection, nothing is retried
+        if (this.Disposing) return;
         this.Log.error({ error: err, connection: this.Options.name, reconnectDelay: this.ReconnectDelay }, 'AMQP reconnect for ${connection} failed. Retrying in ${reconnectDelay}ms');
         this.scheduleReconnect();
       });
