@@ -50,6 +50,8 @@ await client.resolve();
 await client.resolve();
 await client.dispose();
 const disposedAt = Date.now();
+// the parent's end bound starts at this line
+process.stdout.write('CHILD-MARK\n');
 process.on('exit', () => {
   process.stdout.write(`${JSON.stringify({ calls, closes, afterDisposeMs: Date.now() - disposedAt })}\n`);
 });
