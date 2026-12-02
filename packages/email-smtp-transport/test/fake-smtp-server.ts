@@ -52,7 +52,7 @@ export class FakeSmtpServer {
     if (/^EHLO/i.test(line)) return '250-fake.invalid\r\n250 AUTH PLAIN LOGIN\r\n';
     if (/^AUTH LOGIN/i.test(line)) return '334 VXNlcm5hbWU6\r\n';
     if (login === 1) return '334 UGFzc3dvcmQ6\r\n';
-    if (/^AUTH PLAIN/i.test(line) || login === 2) return this.refusal(line);
+    if (/^AUTH (PLAIN|XOAUTH2)/i.test(line) || login === 2) return this.refusal(line);
     if (/^QUIT/i.test(line)) return '221 bye\r\n';
     return '250 OK\r\n';
   }

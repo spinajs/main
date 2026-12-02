@@ -1,9 +1,9 @@
 import { InvalidArgument, IOFail, UnexpectedServerError } from '@spinajs/exceptions';
 import { Autoinject, Injectable, NewInstance } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log';
-import { IEmail, EmailSender, EmailConnectionOptions, IEmailAttachement, attachmentFile, redactError, redactText } from '@spinajs/email';
+import { IEmail, EmailSender, EmailConnectionOptions, IEmailAttachement, attachmentFile, redactError, REDACTED } from '@spinajs/email';
 import { Templates } from '@spinajs/templates';
-import { BackoffType, ResiliencePipeline, ResiliencePipelineBuilder, hasBrokenUserinfo, isHostName, loggableEndpoint, loggableHost } from '@spinajs/util';
+import { BackoffType, ResiliencePipeline, ResiliencePipelineBuilder, hasBrokenUserinfo, isHostName, loggableEndpoint, loggableHost, redactSecrets } from '@spinajs/util';
 import * as nodemailer from 'nodemailer';
 import { fs, getFs } from '@spinajs/fs';
 import _ from 'lodash';
@@ -40,9 +40,22 @@ function credentialForms(user: unknown, pass: unknown): string[] {
   if (typeof pass !== 'string' || pass === '') return [];
   const name = typeof user === 'string' ? user : '';
   const encoded = [Buffer.from(pass).toString('base64'), Buffer.from(`\u0000${name}\u0000${pass}`).toString('base64')];
-  // SMTP carries only the base64 forms; a raw password this short would match ordinary words of every reply
-  const raw = pass.length >= 4 ? [pass] : [];
   // a server may quote the base64 without its padding
+  return [pass, ...encoded, ...encoded.map((form) => form.replace(/=+$/, ''))];
+}
+
+/** For an OAuth2 login: its secrets, and the AUTH XOAUTH2 argument as nodemailer builds it, base64 with and without padding. */
+function oauth2Forms(options: unknown): string[] {
+  if (typeof options !== 'object' || options === null || String(Reflect.get(options, 'type')).toUpperCase() !== 'OAUTH2') return [];
+  const auth = options;
+  const text = (key: string): string => {
+    const value: unknown = Reflect.get(auth, key);
+    return typeof value === 'string' ? value : '';
+  };
+  const token = text('accessToken');
+  // the token request and its reply carry these raw
+  const raw = [token, text('refreshToken'), text('clientSecret')];
+  const encoded = token === '' ? [] : [Buffer.from(`user=${text('user')}\u0001auth=Bearer ${token}\u0001\u0001`).toString('base64')];
   return [...raw, ...encoded, ...encoded.map((form) => form.replace(/=+$/, ''))];
 }
 
@@ -62,7 +75,7 @@ function credentialFormsOf(url: string | undefined, options: object): string[] {
     const parsed = new URL(text);
     return credentialForms(decoded(parsed.username), decoded(parsed.password));
   });
-  return [...credentialForms(_.get(options, 'auth.user'), _.get(options, 'auth.pass')), ...fromUrls];
+  return [...credentialForms(_.get(options, 'auth.user'), _.get(options, 'auth.pass')), ...oauth2Forms(_.get(options, 'auth')), ...fromUrls];
 }
 
 const KEPT_FIELDS = ['code', 'command', 'responseCode'];
@@ -71,8 +84,8 @@ const KEPT_FIELDS = ['code', 'command', 'responseCode'];
 function withoutCredentials(err: unknown, forms: readonly string[]): unknown {
   if (!(err instanceof Error)) return err;
   const response: unknown = Reflect.get(err, 'response');
-  const message = redactText(err.message, forms);
-  const reply = typeof response === 'string' ? redactText(response, forms) : response;
+  const message = redactSecrets(err.message, forms, REDACTED);
+  const reply = typeof response === 'string' ? redactSecrets(response, forms, REDACTED) : response;
   if (message === err.message && reply === response) return err;
   const copy = new Error(message);
   copy.name = err.name;
