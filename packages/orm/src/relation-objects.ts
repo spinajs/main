@@ -238,6 +238,15 @@ export abstract class Relation<R extends ModelBase<R>, O extends ModelBase<O>, Q
     return key ? (this.Owner as any)[key] : this.Owner.PrimaryKeyValue;
   }
 
+  /** Refuses a write keyed by the owner when the owner has no join value: `<fk> IS NULL` would reach every orphan row. */
+  protected assertOwnerKey(write: string): void {
+    const column = this.Relation?.PrimaryKey ?? pkColumns(this.Owner.ModelDescriptor!)[0];
+    const value: unknown = this.OwnerJoinValue;
+    if (value === null || value === undefined) {
+      throw new OrmException(`${write} of relation ${this.Relation.Name} of ${this.Owner.constructor.name} needs the owner's key value (${column})`);
+    }
+  }
+
   /** Makes `relationSyncOf` name this relation for a statement the list built itself. */
   protected ownStatement<B extends object>(query: B): B {
     relationSyncs.set(query, Object.freeze({ relation: this.Relation.Name, owner: this.Owner.constructor as Constructor<ModelBase> }));
@@ -615,6 +624,7 @@ export class ManyToManyRelationList<T extends ModelBase, O extends ModelBase> ex
     * @param callback - applied, with the builder as `this`, to the orphan delete of junction rows before it runs
     */
   public async sync(callback?: (this: IRelationSyncStatement) => void) {
+    this.assertOwnerKey('sync');
     await this.Driver.transaction(async () => {
       await this._update();
       await this._dbDiff(this, callback);
@@ -627,6 +637,7 @@ export class ManyToManyRelationList<T extends ModelBase, O extends ModelBase> ex
    * untouched.
    */
   public async update() {
+    this.assertOwnerKey('update');
     await this.Driver.transaction(async () => {
       await this._update();
     });
@@ -748,6 +759,16 @@ export class ManyToManyRelationList<T extends ModelBase, O extends ModelBase> ex
     // unrelated to the target class name, and class names do not survive minification.
     const targetModelRelation = this.junctionRelationFor(this.Relation.TargetModel);
 
+    // `<fk> IS NULL` would load every link of no owner as this owner's
+    const joinValue: unknown = this.OwnerJoinValue;
+    if (joinValue === null || joinValue === undefined) {
+      this.length = 0;
+      this.junctions.clear();
+      this.Populated = true;
+      this.Owner.snapshotRelation(this.Relation.Name);
+      return;
+    }
+
     const query = (this.Relation.JunctionModel as any).where((this as any).Relation.JunctionModelSourceModelFKey_Name, this.OwnerJoinValue).populate(
       this.Relation.TargetModel, callback
     )
@@ -834,6 +855,16 @@ export class OneToManyRelationList<T extends ModelBase, O extends ModelBase> ext
     whereOwnerKey(query, (q) => {
       q.where(this.Relation.ForeignKey, this.OwnerJoinValue);
     });
+    // `<fk> IS NULL` would load every row of no owner as this owner's
+    const joinValue: unknown = this.OwnerJoinValue;
+    if (joinValue === null || joinValue === undefined) {
+      this.length = 0;
+      this.Populated = true;
+      this.Owner.snapshotRelation(this.Relation.Name);
+      return;
+    }
+
+    const query = (this.Relation.TargetModel as any).where(this.Relation.ForeignKey, joinValue);
     if (callback) {
       callback.apply(query);
     }
@@ -873,6 +904,7 @@ export class OneToManyRelationList<T extends ModelBase, O extends ModelBase> ext
    *        `@SoftDelete` target ) before it runs
    */
   public async sync(callback?: (this: IRelationSyncStatement) => void) {
+    this.assertOwnerKey('sync');
     await this.Driver.transaction(async () => {
       await this._update();
       await this._dbDiff(this, callback);
@@ -885,6 +917,7 @@ export class OneToManyRelationList<T extends ModelBase, O extends ModelBase> ext
    * Only dirty models are updated.
    */
   public async update() {
+    this.assertOwnerKey('update');
     await this.Driver.transaction(async () => {
       await this._update();
     });

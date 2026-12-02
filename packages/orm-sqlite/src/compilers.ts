@@ -249,6 +249,11 @@ export class SqliteInsertQueryCompiler extends SqlInsertQueryCompiler {
           return 'NULL';
         }
 
+        if (v instanceof RawQuery) {
+          bindings.push(...v.Bindings);
+          return v.Query;
+        }
+
         bindings.push(this.tryConvertValue(v));
         return '?';
       });
