@@ -32,7 +32,7 @@ describe('ActiveMQ integration - broker restart', function () {
 
   it('reconnects and replays its subscriptions after a broker restart', async () => {
     const channel = uniqueQueue('restart');
-    const c = await client({ defaultQueueChannel: channel, reconnectDelay: 1000 });
+    const c = await client({ defaultQueueChannel: channel, reconnectDelay: 1000, options: { maxReconnectDelay: 1000 } });
     const got = sinon.stub().resolves();
     await c.subscribe(channel, got);
 
@@ -81,7 +81,7 @@ describe('ActiveMQ integration - broker restart', function () {
 
   it('holds an emit issued while the broker is down and publishes it once the broker is back', async () => {
     const channel = uniqueQueue('outage');
-    const c = await client({ defaultQueueChannel: channel, reconnectDelay: 1000 });
+    const c = await client({ defaultQueueChannel: channel, reconnectDelay: 1000, options: { maxReconnectDelay: 1000 } });
 
     await docker('stop', '--time', '20', BROKER_CONTAINER);
     await waitFor(() => !c.Connected, 30000, 'client noticed the outage');
@@ -105,7 +105,7 @@ describe('ActiveMQ integration - broker restart', function () {
 
   it('loses no emit across a broker restart', async () => {
     const channel = uniqueQueue('storm');
-    const c = await client({ defaultQueueChannel: channel, reconnectDelay: 1000, receiptTimeout: 2000 });
+    const c = await client({ defaultQueueChannel: channel, reconnectDelay: 1000, receiptTimeout: 2000, options: { maxReconnectDelay: 1000 } });
     const ids: string[] = [];
     const outcomes: Array<Promise<unknown>> = [];
     const restart = sleep(1000).then(() => docker('restart', '--time', '20', BROKER_CONTAINER));

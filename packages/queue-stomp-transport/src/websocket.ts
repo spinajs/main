@@ -93,7 +93,7 @@ function isSocket(value: unknown): value is Stomp.IStompSocket {
   return notASocket(value) === undefined;
 }
 
-/** Stands in for a socket the factory could not create: stompjs sees it close, and reconnects while it is active. */
+/** Stands in for a socket the factory could not create: stompjs sees it close, and the transport reconnects while it is active. */
 function closedSocket(): Stomp.IStompSocket {
   const socket: Stomp.IStompSocket = {
     binaryType: 'arraybuffer',
