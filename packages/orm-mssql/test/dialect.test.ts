@@ -48,7 +48,7 @@ describe('mssql dialect', function () {
   it('writes into the schema given to into()', () => {
     const result = driver.insert().into('users', 'archive').values({ Id: 1 }).toDB();
 
-    expect(result.expression).to.eq('INSERT INTO [archive].[users]  ([Id]) VALUES (?); SELECT SCOPE_IDENTITY() as ID, @@ROWCOUNT as INSERTED;');
+    expect(result.expression).to.eq('INSERT INTO [archive].[dbo].[users]  ([Id]) VALUES (?); SELECT SCOPE_IDENTITY() as ID, @@ROWCOUNT as INSERTED;');
   });
 
   it('leaves into() with one argument unqualified', () => {
