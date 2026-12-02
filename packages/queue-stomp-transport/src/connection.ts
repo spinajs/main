@@ -4,106 +4,11 @@ import Stomp from '@stomp/stompjs';
 import _ from 'lodash';
 import { Constructor, DI, Injectable, PerInstanceCheck } from '@spinajs/di';
 import { BackoffType, ResiliencePipeline, ResiliencePipelineBuilder, loggableEndpoint } from '@spinajs/util';
-import WebSocket from 'ws';
 import { randomUUID } from 'crypto';
 import { DateTime } from 'luxon';
 
 import { reasonOf, withoutPasscode } from './redaction.js';
-
-/**
- * Renders a websocket error for the log. The event stompjs hands to `onWebSocketError`
- * comes straight from the socket implementation and can reference the underlying
- * TLSSocket / HTTPParser ( a circular graph ), so it must NEVER be JSON.stringified.
- * Prefer the real error ( `ws` wraps it in `ErrorEvent.error` ), then any message,
- * then the event type.
- */
-export function describeWebSocketError(err: unknown): string {
-  if (!err) {
-    return 'unknown error';
-  }
-
-  const e = err as { error?: unknown; message?: unknown; type?: unknown; code?: unknown };
-  const inner = e.error as { message?: unknown; code?: unknown } | undefined;
-
-  const message = inner?.message ?? e.message;
-  const code = inner?.code ?? e.code;
-
-  if (typeof message === 'string' && message.length > 0) {
-    // `ws` reports a socket that stompjs closed on `connectionTimeout` with this exact
-    // message - the TCP / TLS / HTTP upgrade never completed, which is almost always
-    // network ( security groups, routing, wrong port / scheme ) rather than the broker.
-    if (message.includes('closed before the connection was established')) {
-      return `${message} ( connection timeout - the websocket handshake never completed, check url / network path to the broker )`;
-    }
-
-    return code ? `${message} ( ${String(code)} )` : message;
-  }
-
-  if (typeof e.type === 'string') {
-    return `event '${e.type}'`;
-  }
-
-  try {
-    return String(err);
-  } catch {
-    return 'unserializable error';
-  }
-}
-
-/**
- * The cause a failed connect carries instead of the event `ws` hands to stompjs: its target is the socket, whose URL and
- * upgrade request hold the broker URL with its userinfo and query.
- */
-function socketFailure(event: unknown, reason: string): Error {
-  const inner = typeof event === 'object' && event !== null && 'error' in event && event.error instanceof Error ? event.error : event;
-  const failure = new Error(reason);
-  if (!(inner instanceof Error)) return failure;
-  failure.name = inner.name;
-  return 'code' in inner && typeof inner.code === 'string' ? Object.assign(failure, { code: inner.code }) : failure;
-}
-
-const WEBSOCKET_PROTOCOLS = new Set(['ws:', 'wss:', 'http:', 'https:', 'ws+unix:']);
-
-/** What makes `new WebSocket(host)` of `ws` throw before it dials, or `undefined` when it would dial. */
-function unopenableHost(host: string): string | undefined {
-  if (!URL.canParse(host)) return 'its host is not a URL';
-  const url = new URL(host);
-  if (!WEBSOCKET_PROTOCOLS.has(url.protocol)) return 'its host is not a ws://, wss://, http://, https:// or ws+unix: URL';
-  if (url.protocol === 'ws+unix:' && url.pathname === '') return 'its ws+unix: host has no socket path';
-  if (url.hash !== '') return 'its host has a fragment';
-  return undefined;
-}
-
-/** Why stompjs cannot drive what a websocket factory returned, or `undefined` when it can. */
-function notASocket(value: unknown): string | undefined {
-  if (typeof value !== 'object' || value === null) return 'the websocket factory returned no socket';
-  if ('then' in value && typeof value.then === 'function') return 'the websocket factory returned a promise; it must return the socket itself';
-  if (!('close' in value) || typeof value.close !== 'function' || !('send' in value) || typeof value.send !== 'function') return 'the websocket factory returned an object that is not a websocket';
-  return undefined;
-}
-
-function isSocket(value: unknown): value is Stomp.IStompSocket {
-  return notASocket(value) === undefined;
-}
-
-/** Stands in for a socket the factory could not create: stompjs sees it close, and reconnects while it is active. */
-function closedSocket(): Stomp.IStompSocket {
-  const socket: Stomp.IStompSocket = {
-    binaryType: 'arraybuffer',
-    readyState: Stomp.StompSocketState.CLOSED,
-    onclose: null,
-    onerror: null,
-    onmessage: null,
-    onopen: null,
-    close: () => undefined,
-    send: () => undefined,
-  };
-  // stompjs installs its handlers after the factory returns
-  setImmediate(() => {
-    socket.onclose?.({ code: 1006, reason: 'the websocket could not be created' });
-  });
-  return socket;
-}
+import { createStompWebSocket, describeWebSocketError, guardSocket, socketFailure, STOMP_WEBSOCKET, unopenableHost } from './websocket.js';
 
 /**
  * Default time to wait for a broker RECEIPT frame when publishing a message
@@ -302,10 +207,7 @@ export class StompQueueClient extends QueueClient {
     return new Stomp.Client(config);
   }
 
-  /**
-   * Creates the raw websocket stompjs drives. One `ws` socket per ( re )connect attempt;
-   * stompjs sets `binaryType`, the on* handlers and closes it itself.
-   */
+  /** Opens the raw websocket of one connect attempt through the factory registered under `STOMP_WEBSOCKET`. */
   protected createWebSocket(): Stomp.IStompSocket {
     const host = this.Options.host;
     if (!host) {
@@ -313,7 +215,9 @@ export class StompQueueClient extends QueueClient {
     }
 
     try {
-      return new WebSocket(host, Stomp.Versions.default.protocolVersions()) as unknown as Stomp.IStompSocket;
+      const socket: Stomp.IStompSocket | null = DI.resolve(STOMP_WEBSOCKET, [host]);
+      // DI answers null for a key with no registration ( the registry was cleared after this module loaded )
+      return socket ?? createStompWebSocket(DI.RootContainer, host);
     } catch (err) {
       // `ws` quotes an address it cannot parse
       throw new InvalidArgument(`Queue connection ${this.Options.name} cannot open a websocket to ${loggableEndpoint(host)}: ${reasonOf(err, host, [this.Options.password, this.Options.login, this.Client?.connectHeaders?.login, this.Client?.connectHeaders?.passcode])}`);
@@ -417,31 +321,8 @@ export class StompQueueClient extends QueueClient {
           this.ConnectWatcher.unref();
         }
 
-        let socket: unknown;
-        try {
-          // stompjs calls an application's factory with its client as `this`
-          socket = typeof appFactory === 'function' ? appFactory.call(this.Client) : this.createWebSocket();
-        } catch (err) {
-          socketFailed(err);
-          return closedSocket();
-        }
-        if (isSocket(socket)) return socket;
-
-        // an async factory: its rejection would be unhandled, and a socket it resolves to late would stay open
-        if (socket instanceof Promise) {
-          socket
-            .then((late: unknown) => {
-              if (isSocket(late)) {
-                // `ws` reports closing a socket that is still connecting as an error event: unheard, it is an uncaught exception
-                late.onerror = () => undefined;
-                late.close();
-              }
-              return undefined;
-            })
-            .catch(() => undefined);
-        }
-        socketFailed(new Error(notASocket(socket)));
-        return closedSocket();
+        // stompjs calls an application's factory with its client as `this`
+        return guardSocket(() => (typeof appFactory === 'function' ? appFactory.call(this.Client) : this.createWebSocket()), (err) => socketFailed(err));
       },
     });
 

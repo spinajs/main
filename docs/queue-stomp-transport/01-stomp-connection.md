@@ -123,7 +123,7 @@ export default {
 | Queue transport | `QueueClient`, selected by class name from `queue.connections[].service`; `@PerInstanceCheck()`, one instance per connection `name` | `StompQueueClient` | `BlackHoleQueueClient` (`@spinajs/queue`), `AmqpQueueClient`, `SqsQueueClient`, your subclass | Register a class `@Injectable(QueueClient)` and name it in `service`; see [Extending the STOMP client](06-extending-the-stomp-client.md) |
 | Client factory | the `StompQueueClient` key; a factory, never cached | `client-id` = `clientId ?? <app.name>-<APP_ENV>-<name>`, then `resolve()` | your factory | `DI.register(factory).as(StompQueueClient)` after the package import; see [Client factory](05-client-factory-and-client-id.md) |
 | `stompjs` client | `protected createClient(config)` | `new Client(config)` | a fake in tests | Override in a subclass |
-| WebSocket | `protected createWebSocket()`, or `options.webSocketFactory` | `new WebSocket(host, protocols)` from `ws` | TLS options, proxy agents, extra handshake headers | Override in a subclass, or pass `options.webSocketFactory` |
+| WebSocket | `STOMP_WEBSOCKET` factory (DI), `protected createWebSocket()`, or `options.webSocketFactory` | `new WebSocket(host, protocols)` from `ws` | TLS options, proxy agents, extra handshake headers | Register a factory function with `DI.register(fn).asToken(STOMP_WEBSOCKET)` for every connection, override in a subclass, or pass `options.webSocketFactory` |
 | Credentials | `IQueueCredentialsProvider`, DI name from `credentialProvider`; its own lifetime | none | your provider | See [Credential providers](04-credential-providers.md) |
 | Logger | `protected Log`, `@Logger('queue')` | the `queue` logger | | Configure `logger.rules` for `queue` |
 

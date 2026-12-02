@@ -103,6 +103,21 @@ Protected state a subclass can read:
 
 ### WebSocket: custom TLS and handshake headers
 
+To change socket opening for every STOMP connection without subclassing the client, register a factory function under `STOMP_WEBSOCKET`. It is called with the container and the broker host once per connect attempt and returns the socket:
+
+```ts
+import { DI } from '@spinajs/di';
+import { STOMP_WEBSOCKET, StompWebSocketFactory } from '@spinajs/queue-stomp-transport';
+import { IStompSocket, Versions } from '@stomp/stompjs';
+import WebSocket from 'ws';
+
+const proxied: StompWebSocketFactory = (_container, host) => new WebSocket(host, Versions.default.protocolVersions(), { agent: proxyAgent }) as unknown as IStompSocket;
+
+DI.register(proxied).asToken(STOMP_WEBSOCKET);
+```
+
+Register an arrow function: `@spinajs/di` constructs a `function` declaration as a class. The host is checked before your factory runs, and a throw or a value that is not a socket fails the connect attempt as it does for the default factory.
+
 An internal broker that requires client certificates. The certificate paths come from a custom `tls` key on the connection entry, so one class serves every connection that needs it.
 
 ```ts sample

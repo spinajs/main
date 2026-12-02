@@ -7382,9 +7382,6 @@
     }
   },
   "packages/queue-stomp-transport/src/connection.ts": {
-    "@typescript-eslint/no-base-to-string": {
-      "count": 2
-    },
     "@typescript-eslint/no-floating-promises": {
       "count": 1
     },
@@ -7396,6 +7393,11 @@
     },
     "promise/always-return": {
       "count": 3
+    }
+  },
+  "packages/queue-stomp-transport/src/websocket.ts": {
+    "@typescript-eslint/no-base-to-string": {
+      "count": 2
     }
   },
   "packages/queue-stomp-transport/test/stomp-transport.unit.test.ts": {
