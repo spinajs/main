@@ -66,7 +66,7 @@ Protected hooks, in the order they run:
 | `buildEmitPipeline()` | once, in a field initializer during construction | exponential retry, `options.emitRetries ?? 3` | add a circuit breaker, timeout or concurrency limit; see [Publishing](02-publishing-messages.md#publish-pipeline-custom-implementation) |
 | `resolve()` (public) | once, at boot | builds the client, installs handlers, connects | log, add metrics, adjust `this.Client` after `super.resolve()` |
 | `createClient(config)` | once, in `resolve()` | `new Client(config)` from `@stomp/stompjs` | return a fake for tests, or a client with extra handlers |
-| `createWebSocket()` | before every connect attempt | `new WebSocket(host, protocols)` from `ws` | TLS client certificates, proxies, handshake headers |
+| `createWebSocket()` | before every connect attempt | calls the factory registered under `STOMP_WEBSOCKET`; the default, `createStompWebSocket`, opens `new WebSocket(host, protocols)` from `ws` | TLS client certificates, proxies, handshake headers |
 | `subscriptionKey(channel, subscriptionId?)` | on `subscribe()` | `<channel>#<subscriptionId>` for a named topic subscription, else the channel | share or split broker subscriptions differently |
 | `consumerQueueOf(channel, subscriptionId?)` | on `subscribe()` | with `options.virtualTopics`, `/queue/Consumer.<subscriptionId>.VirtualTopic.<name>` for a named subscription of `/topic/VirtualTopic.<name>`, else none | another consumer-queue naming convention |
 | `assertSubscribable(channelOrMessage, channels, subscriptionId?)` | on `subscribe()`, before anything is recorded | refuses a bad `subscriptionId` or plain topic under virtual topics, and `onEventFailure: 'retry'` without a consumer queue | add your own boot checks; call `super` |
@@ -102,6 +102,30 @@ Protected state a subclass can read:
 | `Routing` | `QueueClient`, `@Config('queue.routing')` | The routing table |
 
 ### WebSocket: custom TLS and handshake headers
+
+To change socket opening for every STOMP connection without subclassing the client, register a factory function under `STOMP_WEBSOCKET`. It is called with the container and the broker host once per connect attempt and returns the socket:
+
+```ts sample
+import * as http from 'node:http';
+import * as https from 'node:https';
+import { DI } from '@spinajs/di';
+import { STOMP_WEBSOCKET, StompWebSocketFactory } from '@spinajs/queue-stomp-transport';
+import { IStompSocket, Versions } from '@stomp/stompjs';
+import WebSocket from 'ws';
+
+const httpAgent = new http.Agent({ keepAlive: true });
+const httpsAgent = new https.Agent({ keepAlive: true });
+
+const withAgent: StompWebSocketFactory = (_container, host) => {
+  // ws:// dials through http.request, which refuses an https agent
+  const agent = ['wss:', 'https:'].includes(new URL(host).protocol) ? httpsAgent : httpAgent;
+  return new WebSocket(host, Versions.default.protocolVersions(), { agent }) as unknown as IStompSocket;
+};
+
+DI.register(withAgent).asToken(STOMP_WEBSOCKET);
+```
+
+Register an arrow function: `@spinajs/di` constructs a `function` declaration as a class. The host is checked before your factory runs, and a throw or a value that is not a socket fails the connect attempt as it does for the default factory.
 
 An internal broker that requires client certificates. The certificate paths come from a custom `tls` key on the connection entry, so one class serves every connection that needs it.
 

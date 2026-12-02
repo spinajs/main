@@ -15,7 +15,7 @@ Boot, when `DefaultQueueService` from `@spinajs/queue` resolves:
    - `brokerURL` is `host`; `connectHeaders` carry `login`, `passcode` (from `password`) and `client-id`;
    - `reconnectDelay`, `heartbeatIncoming`, `heartbeatOutgoing` and `connectionTimeout` come from the entry or their defaults;
    - every key of `entry.options` is spread over the values above;
-   - `webSocketFactory` comes after that spread. It calls `options.webSocketFactory` when that is a function, else `createWebSocket()`, which opens `new WebSocket(host, <STOMP protocol versions>)` from `ws`. Any other value of `options.webSocketFactory`, `null` included, counts as unset. A throw from either, or a value that is not a socket, is caught; see "Important behaviour".
+   - `webSocketFactory` comes after that spread. It calls `options.webSocketFactory` when that is a function, else `createWebSocket()`, which calls the factory registered under `STOMP_WEBSOCKET`; the default, `createStompWebSocket`, opens `new WebSocket(host, <STOMP protocol versions>)` from `ws`. Any other value of `options.webSocketFactory`, `null` included, counts as unset. A throw from either, or a value that is not a socket, is caught; see "Important behaviour".
 4. It sets `client.debug` to log `stompjs` output at `trace`, or at `debug` when `entry.debug` is `true`.
 5. When `entry.credentialProvider` is set, it installs `beforeConnect`, which asks the [credential provider](04-credential-providers.md) for fresh credentials before every connect. A provider that fails before the first connect deactivates the client and rejects `resolve()` with `UnexpectedServerError`; after it, the reconnect goes ahead with the previous credentials.
 6. It installs `onConnect`, `onStompError`, `onWebSocketError`, `onWebSocketClose`, `onDisconnect` and `onUnhandledMessage`, then calls `client.activate()`.
@@ -123,13 +123,13 @@ export default {
 | Queue transport | `QueueClient`, selected by class name from `queue.connections[].service`; `@PerInstanceCheck()`, one instance per connection `name` | `StompQueueClient` | `BlackHoleQueueClient` (`@spinajs/queue`), `AmqpQueueClient`, `SqsQueueClient`, your subclass | Register a class `@Injectable(QueueClient)` and name it in `service`; see [Extending the STOMP client](06-extending-the-stomp-client.md) |
 | Client factory | the `StompQueueClient` key; a factory, never cached | `client-id` = `clientId ?? <app.name>-<APP_ENV>-<name>`, then `resolve()` | your factory | `DI.register(factory).as(StompQueueClient)` after the package import; see [Client factory](05-client-factory-and-client-id.md) |
 | `stompjs` client | `protected createClient(config)` | `new Client(config)` | a fake in tests | Override in a subclass |
-| WebSocket | `protected createWebSocket()`, or `options.webSocketFactory` | `new WebSocket(host, protocols)` from `ws` | TLS options, proxy agents, extra handshake headers | Override in a subclass, or pass `options.webSocketFactory` |
+| WebSocket | the `STOMP_WEBSOCKET` token; a factory, called once per connect attempt, never cached. Or `protected createWebSocket()`, or `options.webSocketFactory` | `createStompWebSocket`: `new WebSocket(host, protocols)` from `ws` | TLS options, proxy agents, extra handshake headers | Register a factory function with `DI.register(fn).asToken(STOMP_WEBSOCKET)` for every connection, override in a subclass, or pass `options.webSocketFactory` |
 | Credentials | `IQueueCredentialsProvider`, DI name from `credentialProvider`; its own lifetime | none | your provider | See [Credential providers](04-credential-providers.md) |
 | Logger | `protected Log`, `@Logger('queue')` | the `queue` logger | | Configure `logger.rules` for `queue` |
 
 ### WebSocket: TLS and handshake options without a subclass
 
-An `options.webSocketFactory` function is called in place of `createWebSocket()`. Config files are code, so a factory can live there. Use a subclass instead when several connections need it; see [Extending the STOMP client](06-extending-the-stomp-client.md#websocket-custom-tls-and-handshake-headers).
+An `options.webSocketFactory` function is called in place of `createWebSocket()`. Config files are code, so a factory can live there. When several connections need it, register one factory with `DI.register(fn).asToken(STOMP_WEBSOCKET)`, or use a subclass to vary it per client class; see [Extending the STOMP client](06-extending-the-stomp-client.md#websocket-custom-tls-and-handshake-headers).
 
 ```ts sample
 import WebSocket from 'ws';
