@@ -303,9 +303,8 @@ describe('concurrent writes of one subtree', function () {
         expect(r.waited, 'the move waits for the insert').to.equal(true);
         const links = LINKS_OF(await ancestorLinks(driver), 'plain:x3');
         const verify = await drift();
-        // MySQL: the move then reads x3 through its own older snapshot (the known limit pinned below).
-        expect(links).to.deep.equal(dialect === 'postgres' ? ['plain:x3>org:o5@2', 'plain:x3>project:p1@1'] : []);
-        expect(verify).to.deep.equal(dialect === 'postgres' ? [] : ['plain: missing plain:x3>org:o5@2', 'plain: missing plain:x3>project:p1@1', 'plain: 2 missing, 0 extra, 0 wrong depth']);
+        expect(links).to.deep.equal(['plain:x3>org:o5@2', 'plain:x3>project:p1@1']);
+        expect(verify).to.deep.equal([]);
       });
 
       it('a root-type insert that links an existing child holds its locks: a move of the child started meanwhile waits for it', async () => {
@@ -320,17 +319,16 @@ describe('concurrent writes of one subtree', function () {
         expect(await drift()).to.deep.equal([]);
       });
 
-      // MySQL known limit: the capture reads the moved row before the move waits for the insert, which opens the move's
-      // REPEATABLE READ snapshot; after the wait the move reads the new row through it, finds no parent and drops its links.
-      // A denial verify reports. The share-locked read of the descendants is what makes the move find t3 at all.
-      it('a move of a parent while a row inserted under it is still open links the row to the new ancestors (MySQL known limit: no links)', async () => {
+      // The share-locked reads of the descendants and of their direct parents are what make the move find t3, and t3's
+      // parent, after the wait on MySQL, whose plain reads would see the snapshot from before it.
+      it('a move of a parent while a row inserted under it is still open links the row to the new ancestors', async () => {
         const r = await interleave(() => Task.insert({ id: 't3', project_id: 'p1' }), () => Project.update({ org_id: 'o5' }).where('id', 'p1'));
         const links = LINKS_OF(await ancestorLinks(driver), 'task:t3');
         const verify = await drift();
         report(`${dialect} F2 reversed case 1: waited ${r.waited}, ${r.ms} ms, links ${JSON.stringify(links)}, verify ${JSON.stringify(verify)}`);
         expectBoth(r);
-        expect(links).to.deep.equal(dialect === 'postgres' ? ['task:t3>org:o5@2', 'task:t3>project:p1@1'] : []);
-        expect(verify).to.deep.equal(dialect === 'postgres' ? [] : ['task: missing task:t3>org:o5@2', 'task: missing task:t3>project:p1@1', 'task: 2 missing, 0 extra, 0 wrong depth']);
+        expect(links).to.deep.equal(['task:t3>org:o5@2', 'task:t3>project:p1@1']);
+        expect(verify).to.deep.equal([]);
       });
 
       it('D1: two transactions each insert a child under p1, then update p1: both commit', async () => {
@@ -449,7 +447,7 @@ describe('concurrent writes of one subtree', function () {
           deleteParentWithChildren: await count(() => Project.destroy('p1')),
           writeWithoutParentWork: await count(() => Task.update({ title: 'z' }).where('id', 't3')),
         };
-        expect(counts).to.deep.equal({ insertUnderParent: 11, moveLeaf: 15, moveParentWithChildren: 19, deleteParentWithChildren: 13, writeWithoutParentWork: 1 });
+        expect(counts).to.deep.equal({ insertUnderParent: 15, moveLeaf: 22, moveParentWithChildren: 25, deleteParentWithChildren: 13, writeWithoutParentWork: 1 });
       });
 
       it('a write fails, and changes nothing, when authz_resource_lock is missing', async () => {

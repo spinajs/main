@@ -1,4 +1,5 @@
 import { AuthzConfigError, resourceKey } from '@spinajs/authz';
+import { ConcurrencyConflict } from '@spinajs/exceptions';
 import type { ResourceRef, ResourceType } from '@spinajs/authz';
 import type { OrmDriver } from '@spinajs/orm';
 
@@ -31,12 +32,19 @@ export const noLocksHeld = (): HeldLocks => ({ exclusive: new Set(), shared: new
  * Recomputes `nodes` from their `@Parent` columns; parents outside `nodes` contribute their table rows. `fresh`: rows a
  * plain insert just wrote; `known`: parents already read.
  */
-export async function rebuildNodes(driver: OrmDriver, nodes: readonly ResourceRef[], gone: ReadonlySet<string> = new Set(), fresh: ReadonlySet<string> = new Set(), known: ReadonlyMap<string, ResourceRef[]> = new Map()): Promise<number> {
+export async function rebuildNodes(driver: OrmDriver, nodes: readonly ResourceRef[], gone: ReadonlySet<string> = new Set(), fresh: ReadonlySet<string> = new Set(), known: ReadonlyMap<string, ResourceRef[]> = new Map(), below: ReadonlySet<string> = new Set()): Promise<number> {
   const list = unique(nodes, gone);
   if (list.length === 0) return 0;
   const keys = new Set(list.map((n) => resourceKey(n)));
   const skip = new Set([...keys, ...gone]);
   const named = new Map(known);
+  // A descendant's direct parents are its depth-1 rows, read share-locked: on MySQL a plain read of its parent column
+  // would come from the snapshot opened before the lock waits, missing a move that committed meanwhile.
+  const viaTable = locksRows(driver) ? list.filter((n) => !named.has(resourceKey(n)) && below.has(resourceKey(n))) : [];
+  if (viaTable.length > 0) {
+    for (const n of viaTable) named.set(resourceKey(n), []);
+    for (const [k, rs] of await readAncestors(viaTable, driver)) named.set(k, rs.filter((r) => Number(r.depth) === 1).map((r) => ({ type: r.ancestor_type, id: r.ancestor_id })));
+  }
   for (const [k, v] of await readParents(driver, list.filter((n) => !named.has(resourceKey(n))))) named.set(k, v);
   // Not readAncestors: a root parent has no rows there.
   const existing = await readExisting(driver, unique([...named.values()].flat(), skip));
@@ -66,11 +74,28 @@ function refuseToDropUndeclared(list: readonly ResourceRef[], rows: ReadonlyMap<
   }
 }
 
+/** Rounds of re-reading the ancestor chain before a write gives up. Package-internal; tests lower it. */
+export const CHAIN_LOCK_ROUNDS = { max: 8 };
+
+/** Shared locks on every ancestor of `roots`, re-read until no new one appears: a move above may commit while a lock waits. */
+export async function lockChain(driver: OrmDriver, roots: readonly ResourceRef[], held: HeldLocks): Promise<void> {
+  if (roots.length === 0 || !locksRows(driver)) return;
+  for (let round = 0; ; round++) {
+    const rows = await readAncestors(roots, driver);
+    const above = unique([...rows.values()].flat().map((r) => ({ type: r.ancestor_type, id: r.ancestor_id })), new Set([...held.exclusive, ...held.shared]));
+    if (above.length === 0) return;
+    if (round >= CHAIN_LOCK_ROUNDS.max) throw new ConcurrencyConflict(`authz-orm: the ancestors of ${roots.map((r) => resourceKey(r)).join(', ')} kept changing while a write locked them; retry the write`);
+    await ensureLockRows(driver, above);
+    await lockRows(driver, above, 'share');
+    for (const a of above) held.shared.add(resourceKey(a));
+  }
+}
+
 /**
  * Ensures and locks the lock rows a rewrite of `nodes` needs: exclusive on the nodes, shared on the parents their `@Parent`
  * columns name. Returns the parents it read.
  */
-export async function lockNodes(driver: OrmDriver, nodes: readonly ResourceRef[], held: HeldLocks): Promise<Map<string, ResourceRef[]>> {
+export async function lockNodes(driver: OrmDriver, nodes: readonly ResourceRef[], held: HeldLocks, fresh: ReadonlySet<string> = new Set()): Promise<Map<string, ResourceRef[]>> {
   const todo = unique(nodes, held.exclusive);
   if (todo.length === 0 || !locksRows(driver)) return new Map();
   const known = await readParents(driver, todo);
@@ -81,6 +106,7 @@ export async function lockNodes(driver: OrmDriver, nodes: readonly ResourceRef[]
   await lockRows(driver, parents, 'share');
   for (const k of keys) held.exclusive.add(k);
   for (const p of parents) held.shared.add(resourceKey(p));
+  await lockChain(driver, [...parents, ...todo.filter((n) => !fresh.has(resourceKey(n)))], held);
   return known;
 }
 
@@ -97,12 +123,12 @@ export async function rebuildFrom(driver: OrmDriver, roots: readonly ResourceRef
   const list = unique(roots);
   if (list.length === 0) return 0;
   const keys = new Set(list.map((n) => resourceKey(n)));
-  const known = new Map([...read, ...(await lockNodes(driver, list, held))]);
+  const known = new Map([...read, ...(await lockNodes(driver, list, held, fresh))]);
   // A row a plain insert just wrote has nothing below it; the read would only take gap locks on MySQL.
   const old = list.filter((n) => !fresh.has(resourceKey(n)));
   const below = old.length === 0 ? [] : unique(await readDescendants(driver, old), keys);
   await lockExclusive(driver, below, held);
-  return rebuildNodes(driver, [...list, ...below], new Set(), fresh, known);
+  return rebuildNodes(driver, [...list, ...below], new Set(), fresh, known, new Set(below.map((n) => resourceKey(n))));
 }
 
 /** Design §6.4 steps 1–2: drop the rows of the deleted resources and recompute what was below them without them. */
@@ -115,5 +141,5 @@ export async function removeNodes(driver: OrmDriver, deleted: readonly ResourceR
   const below = (await readDescendants(driver, list)).filter((d) => !gone.has(resourceKey(d)));
   await lockExclusive(driver, below, held);
   await deleteRowsOf(list);
-  await rebuildNodes(driver, below, gone);
+  await rebuildNodes(driver, below, gone, new Set(), new Map(), new Set(below.map((n) => resourceKey(n))));
 }
