@@ -1,7 +1,7 @@
 import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { NotSupported } from '@spinajs/exceptions';
-import { Connection, HasMany, Model, ModelBase, Orm, Primary, QueryContext, Recursive, Relation, SortOrder } from '@spinajs/orm';
+import { Connection, extractModelDescriptor, HasMany, Model, ModelBase, Orm, Primary, QueryContext, Recursive, Relation, SortOrder } from '@spinajs/orm';
 import { expect } from 'chai';
 import 'mocha';
 import * as sinon from 'sinon';
@@ -237,6 +237,87 @@ describe('sqlite recursive CTE with ordering', function () {
     const rows = await connection.select().from('rc_category').columns(['Id', 'parent_id', 'Name']).withRecursive('parent_id', 'Id').where('Id', 1).distinct().asRaw<Array<{ Id: number }>>();
 
     expect(rows.map((r) => r.Id).sort()).to.deep.eq([1, 2, 3, 4]);
+  });
+});
+
+describe('sqlite recursive CTE with aggregates', function () {
+  this.timeout(25000);
+
+  const AGGREGATES = 'aggregates and grouping (count / min / max / sum / avg / groupBy / having) are not supported on a recursive CTE query of rc_category: aggregate the rows in code';
+
+  let connection: SqliteOrmDriver;
+  let sent: sinon.SinonSpy;
+
+  beforeEach(async () => {
+    const booted = await bootWithTree(undefined);
+    connection = booted.connection;
+    await booted.orm.reloadTableInfo({ models: [RcCategory] });
+    sent = sinon.spy(connection, 'executeOnDb');
+  });
+
+  afterEach(() => {
+    sinon.restore();
+    DI.clearCache();
+  });
+
+  async function refusal(query: PromiseLike<unknown>): Promise<unknown> {
+    try {
+      await query;
+    } catch (err) {
+      return err;
+    }
+    return undefined;
+  }
+
+  const recursive = () => connection.select().from('rc_category').withRecursive('parent_id', 'Id').where('Id', 1);
+  const recursiveSent = () => sent.args.some((a) => typeof a[0] === 'string' && a[0].startsWith('WITH RECURSIVE'));
+
+  for (const [name, run] of [
+    ['count()', () => recursive().count().asRaw()],
+    ["count('Id')", () => recursive().count('Id').asRaw()],
+    ['min()', () => recursive().min('Id', 'mn').asRaw()],
+    ['max()', () => recursive().max('Id', 'mx').asRaw()],
+    ['sum()', () => recursive().sum('Id', 'sm').asRaw()],
+    ['avg()', () => recursive().avg('Id', 'av').asRaw()],
+    ['groupBy()', () => recursive().columns(['parent_id']).groupBy('parent_id').asRaw()],
+  ] as const) {
+    it(`refuses ${name} when awaited, before anything recursive is sent`, async () => {
+      const err = await refusal(run());
+
+      expect(err, (err as Error | undefined)?.message).to.be.instanceOf(NotSupported);
+      expect((err as Error).message).to.eq(AGGREGATES);
+      expect(recursiveSent()).to.eq(false);
+    });
+  }
+
+  it('refuses a HAVING condition when awaited, before anything recursive is sent', async () => {
+    const column = extractModelDescriptor(RcCategory)!.Columns.find((c) => c.Name === 'Name')!;
+    column.Aggregate = true;
+    try {
+      const err = await refusal(RcCategory.query().withRecursive('parent_id', 'Id').where('Name', 'root'));
+
+      expect(err, (err as Error | undefined)?.message).to.be.instanceOf(NotSupported);
+      expect((err as Error).message).to.eq(AGGREGATES);
+      expect(recursiveSent()).to.eq(false);
+    } finally {
+      column.Aggregate = false;
+    }
+  });
+
+  it('keeps the paging message for a paged, sorted and counted query', async () => {
+    const err = await refusal(recursive().count().orderBy('Id').take(2).asRaw());
+
+    expect((err as Error).message).to.match(/^paging \(take \/ skip \/ first \/ selectCount \/ paginate\)/);
+  });
+
+  it('still aggregates and groups a plain query', async () => {
+    expect(await connection.select().from('rc_category').count().asRaw()).to.deep.eq([{ count: 5 }]);
+    expect(await RcCategory.query().selectCount()).to.eq(5);
+    expect((await connection.select().from('rc_category').columns(['parent_id']).groupBy('parent_id').asRaw<Array<{ parent_id: number | null }>>()).map((r) => r.parent_id)).to.have.members([null, 1, 2]);
+  });
+
+  it('still counts an owner query with a recursive relation populated', async () => {
+    expect(await RcCategory.query().whereNull('parent_id').populate('Children').selectCount()).to.eq(2);
   });
 });
 
