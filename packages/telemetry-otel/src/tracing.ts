@@ -6,7 +6,7 @@ import { BatchSpanProcessor, SpanProcessor } from '@opentelemetry/sdk-trace-base
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
 import { markSpanErrorType } from '@spinajs/tracing';
 import { ensureTracing, readTracingOptions, tracingState } from '@spinajs/tracing';
-import { loggableEndpoint, loggableReason } from './loggable-endpoint.js';
+import { loggableEndpoint, loggableReason } from '@spinajs/util';
 
 const REMOVED_KEYS = ['otel.serviceName', 'otel.resourceAttributes'];
 

@@ -12,7 +12,7 @@ import type { MetricReader, PushMetricExporter, ResourceMetrics } from '@opentel
 import { OTLPMetricExporter } from '@opentelemetry/exporter-metrics-otlp-http';
 import { resourceFromAttributes } from '@opentelemetry/resources';
 import { ATTR_SERVICE_NAME } from '@opentelemetry/semantic-conventions';
-import { loggableEndpoint, loggableReason } from './loggable-endpoint.js';
+import { loggableEndpoint, loggableReason } from '@spinajs/util';
 
 export const PERF_METER_NAME = '@spinajs/perf';
 
