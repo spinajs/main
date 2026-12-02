@@ -8,7 +8,7 @@ import { auditUnscoped, ormDomain, ormLog } from '../host.js';
 import { marksOf } from '../marker.js';
 import type { AccessMarks } from '../marker.js';
 import type { PlanRow } from '../plan/index.js';
-import { entryOf, nameOf } from '../registry.js';
+import { entryOf, nameOf, requireSingleKey } from '../registry.js';
 import type { ResourceEntry } from '../registry.js';
 import { AccessFieldMiddleware, accessColumn, accessField } from './access-field.js';
 import { applyWithin, planFilter } from './render.js';
@@ -139,6 +139,7 @@ export class AccessListMiddleware extends QueryMiddleware {
     if (marks === undefined) return;
     const entry = entryOf(query.Model);
     if (!entry) return;
+    requireSingleKey(query.Model, entry);
     const domain = ormDomain();
     const principal = currentPrincipal();
     if (marks.unscoped !== undefined) auditUnscoped(domain, principal, marks.unscoped, entry.type);
