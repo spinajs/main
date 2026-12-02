@@ -194,7 +194,8 @@ describe('sqlite update with no column to write', function () {
         capture.restore();
       }
 
-      expect(updates(capture.statements)).to.deep.eq([['UPDATE `upd_owned` SET `owner_id` = ? WHERE `Id` = ?', [null, 1]]]);
+      // The registered WriteObserver makes the capture confine the write to the keys it read.
+      expect(updates(capture.statements)).to.deep.eq([['UPDATE `upd_owned` SET `owner_id` = ? WHERE ( `Id` = ? ) AND `Id` IN (?)', [null, 1, 1]]]);
       expect(await rows('upd_owned')).to.deep.eq([{ Id: 1, owner_id: null }]);
     });
 
@@ -277,7 +278,7 @@ describe('sqlite update with no column to write', function () {
       }
 
       // write capture reads the row around the update, so only the update itself is pinned
-      expect(updates(capture.statements)).to.deep.eq([['UPDATE `upd_plain` SET `Name` = ? WHERE `Id` = ?', ['b', 1]]]);
+      expect(updates(capture.statements)).to.deep.eq([['UPDATE `upd_plain` SET `Name` = ? WHERE ( `Id` = ? ) AND `Id` IN (?)', ['b', 1, 1]]]);
     });
 
     it('a changed column on an @UpdatedAt model, and an undefined one, which still stamps UpdatedAt', async () => {
