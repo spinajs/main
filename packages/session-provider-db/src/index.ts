@@ -309,6 +309,22 @@ export class DbSessionStore extends SessionProvider {
     });
   }
 
+  /**
+   * Only NULL means "never": an Expiration no converter reads counts as passed. So does a
+   * present but unreadable column a revocation selects by, which that revocation's equality
+   * cannot match: the session must not outlive it.
+   */
+  private expirationOf(row: DbSession): DateTime | undefined {
+    const column = unreadableRevocationColumn(row);
+    if (column === undefined && (row.ExpirationSet !== true || row.Expiration != null)) {
+      return row.Expiration ?? undefined;
+    }
+    // The session id is the storage key of a bearer credential: the warning names the subject only.
+    const what = column === undefined ? 'an Expiration that is not a datetime the store can read' : `an ${column} the store cannot read`;
+    this.Log.warn(`A session of ${row.Subject} has ${what}; it is treated as expired`);
+    return DateTime.fromMillis(0, { zone: 'utc' });
+  }
+
   /** NULL is "never expires" in this table: only an absent Expiration may become NULL, any other value that is not a valid DateTime ends the session. */
   protected persistable(expiration: unknown): DateTime | null {
     if (expiration === undefined) {
