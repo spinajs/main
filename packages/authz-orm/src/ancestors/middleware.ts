@@ -12,6 +12,7 @@ import { entryOf, hasChildTypes, nameOf } from '../registry.js';
 import type { ModelClass, ResourceEntry } from '../registry.js';
 import { cleanupDeleted } from './cleanup.js';
 import { ensureLockRows, lockRows, locksRows } from './lock.js';
+import { publishMoved } from './moved.js';
 import { AncestorRecord } from './record.js';
 import { lockChain, lockNodes, noLocksHeld, rebuildFrom, removeNodes } from './rebuild.js';
 import type { HeldLocks } from './rebuild.js';

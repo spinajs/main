@@ -11,20 +11,33 @@ import { guardMode } from './env.js';
 
 const isScalar = (v: unknown): boolean => typeof v === 'string' || typeof v === 'number' || typeof v === 'bigint';
 
+/** The key column `s` compares with one value, if it does. */
+function keyEquality(s: IQueryStatement, entry: ResourceEntry): string | undefined {
+  const column = s instanceof WhereStatement || s instanceof InStatement ? s.Column : undefined;
+  if (typeof column !== 'string' || !entry.idColumns.includes(column)) return undefined;
+  if (s instanceof WhereStatement) return s.Operator === SqlOperator.EQ && isScalar(s.Value) ? column : undefined;
+  return s instanceof InStatement && !s.Not && s.Values.length === 1 && isScalar(s.Values[0]) ? column : undefined;
+}
+
 /**
- * Overview decision 11: exactly one primary-key value (`where(pk, v)`, `get(v)`, `findOrFail([v])`) is
- * a single-object load, which the route's check-before covers. The soft-delete and archive filters
- * createQuery adds and the keyset predicate of a later page do not count: each is ANDed with the
- * rest and only narrows it. The key a lazy belongsTo populate adds counts like the application's own.
+ * Overview decision 11: one value for each primary-key column (`where(pk, v)`, `get(v)`, `findOrFail([v])`; on a
+ * composite key a top-level `where()` per column) is a single-object load, which the route's check-before covers.
+ * The soft-delete and archive filters createQuery adds and the keyset predicate of a later page do not count:
+ * each is ANDed with the rest and only narrows it. The key a lazy belongsTo populate adds counts like the
+ * application's own.
  */
 export function isSingleObjectLoad(query: SelectQueryBuilder, entry: ResourceEntry): boolean {
-  const isKey = (s: IQueryStatement): boolean =>
-    (s instanceof WhereStatement && s.Column === entry.idColumn && s.Operator === SqlOperator.EQ && isScalar(s.Value)) ||
-    (s instanceof InStatement && s.Column === entry.idColumn && !s.Not && s.Values.length === 1 && isScalar(s.Values[0]));
-  const conditions = (query.Statements as IQueryStatement[]).filter((s) => s.Scope !== true || isKey(s));
-  // The scopes compile ANDed with these as one group; an OR among these widens it: `id = 7 OR title = ?`.
-  if (conditions.some((s, i) => (i > 0 && s.Boolean === WhereBoolean.OR) || !isKey(s))) return false;
-  return conditions.length === 1;
+  const conditions = (query.Statements as IQueryStatement[]).filter((s) => s.Scope !== true || keyEquality(s, entry) !== undefined);
+  const bound: string[] = [];
+  for (const [i, s] of conditions.entries()) {
+    // The scopes compile ANDed with these as one group; an OR among these widens it: `id = 7 OR title = ?`.
+    if (i > 0 && s.Boolean === WhereBoolean.OR) return false;
+    const column = keyEquality(s, entry);
+    if (column === undefined) return false;
+    bound.push(column);
+  }
+  // Each key column exactly once: one bound twice and another left out is a list.
+  return bound.length === entry.idColumns.length && entry.idColumns.every((c) => bound.includes(c));
 }
 
 // The builder is built through DI and the ORM's statics, so their frames (and native ones such as the

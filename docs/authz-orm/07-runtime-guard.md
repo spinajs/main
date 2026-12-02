@@ -47,6 +47,7 @@ Inside a route whose `@Access` decision is conditional (its residual is not `TRU
 - `whereIn(pk, [one value])` counts as one equality; two values do not.
 - Any other statement, a second key, or an `OR` between two statements makes it a list.
 - The ORM ANDs its `IS NULL` filters with the query's statements as one group, so an `orWhere()` on the key that is the only statement is one equality: `Task.query().orWhere('id', 42)` reads `deleted_at IS NULL AND archived_at IS NULL AND id = ?`, one row, and passes, also with `first()` or `selectCount()`. `Task.where('id', 42).orWhere('deleted_at', null)` reads `… AND ( id = ? OR deleted_at IS NULL )`, every live row: a list.
+- On a composite primary key every key column needs its own equality, joined by `AND`: `Line.where('order_id', 'o1').where('id', 'l2')` is a single-object load, `Line.where('order_id', 'o1')` is a list (it reads every line of the order). `get([...])` and `findOrFail([[...]])` bind a composite key inside a nested group, which the guard does not look into, so they are lists too. Bind the whole key with top-level `where()` calls (`Line.where({ order_id: 'o1', id: 'l2' })` is the same two equalities), or read with `.accessible(permission)`. The authz domain boot refuses a registered `@AccessResource` class with a composite key (`AuthzConfigError`). The rule covers the models that check does not see: a subclass of a resource that adds a key column with `@Primary()`, and every query that runs before a domain booted.
 
 ## `guardMode()`
 

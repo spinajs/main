@@ -850,11 +850,6 @@ export class OneToManyRelationList<T extends ModelBase, O extends ModelBase> ext
    * constructor is not the declared target. Only attach's back-reference wiring is kept.
    */
   public async populate<Q extends typeof ModelBase>(callback?: (this: ISelectQueryBuilder<T[]> & Q['_queryScopes']) => void): Promise<void> {
-    const { query } = createQuery(this.Relation.TargetModel, SelectQueryBuilder<T[]>);
-    query.select('*');
-    whereOwnerKey(query, (q) => {
-      q.where(this.Relation.ForeignKey, this.OwnerJoinValue);
-    });
     // `<fk> IS NULL` would load every row of no owner as this owner's
     const joinValue: unknown = this.OwnerJoinValue;
     if (joinValue === null || joinValue === undefined) {
@@ -864,7 +859,11 @@ export class OneToManyRelationList<T extends ModelBase, O extends ModelBase> ext
       return;
     }
 
-    const query = (this.Relation.TargetModel as any).where(this.Relation.ForeignKey, joinValue);
+    const { query } = createQuery(this.Relation.TargetModel, SelectQueryBuilder<T[]>);
+    query.select('*');
+    whereOwnerKey(query, (q) => {
+      q.where(this.Relation.ForeignKey, joinValue);
+    });
     if (callback) {
       callback.apply(query);
     }
