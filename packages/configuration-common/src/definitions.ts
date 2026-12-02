@@ -94,6 +94,21 @@ export abstract class Configuration extends AsyncService {
    */
   public abstract merge(path: string[] | string, value: unknown): void;
 
+  /** Whether a read of `path` can answer differently in a configuration branch. */
+  public isBranched(_path: string[] | string): boolean {
+    return false;
+  }
+
+  /** The configuration branches the current unit of work reads, the weakest first. */
+  public activeBranches(): readonly string[] {
+    return [];
+  }
+
+  /** Sets one value of a branch without a reload; false when this configuration keeps no branches. */
+  public setBranch(_branch: string, _path: string, _value: unknown): boolean {
+    return false;
+  }
+
   /**
    *
    * Loads & merge configuration loaded from specific source.

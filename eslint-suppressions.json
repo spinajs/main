@@ -1364,11 +1364,6 @@
       "count": 2
     }
   },
-  "packages/authz-orm/src/ancestors/cleanup.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "packages/authz-orm/src/ancestors/full.ts": {
     "max-depth": {
       "count": 1
@@ -1401,7 +1396,7 @@
   },
   "packages/authz-orm/src/guard/middleware.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 2
+      "count": 1
     }
   },
   "packages/authz-orm/src/host.ts": {
@@ -4789,9 +4784,6 @@
     "@typescript-eslint/no-base-to-string": {
       "count": 2
     },
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    },
     "@typescript-eslint/no-unsafe-member-access": {
       "count": 2
     },
@@ -4822,9 +4814,6 @@
     }
   },
   "packages/log-source-graphana-loki/src/index.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    },
     "@typescript-eslint/no-unsafe-call": {
       "count": 1
     },
@@ -5607,9 +5596,6 @@
   "packages/orm-sql/src/compilers.ts": {
     "@typescript-eslint/no-empty-object-type": {
       "count": 7
-    },
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
     },
     "@typescript-eslint/no-unsafe-declaration-merging": {
       "count": 16
@@ -6675,13 +6661,13 @@
       "count": 1
     },
     "@typescript-eslint/no-unsafe-call": {
-      "count": 4
+      "count": 3
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 18
+      "count": 14
     },
     "@typescript-eslint/no-unsafe-return": {
-      "count": 4
+      "count": 3
     },
     "prettier/prettier": {
       "count": 1
