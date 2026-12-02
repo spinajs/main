@@ -60,7 +60,58 @@ When a class has both decorators and a registration, they merge. A column declar
 
 ## Configuration
 
-Declaring resources has no config keys. The permissions it adds still need `list: true` before `.accessible()` or `.withAccess()` uses them ([Access lists](01-access-lists.md#configuration)).
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `authz.orm.requireHistory` | `boolean` | `false` | Refuse a write of an `@AccessResource` model that no history observer records ([Writes that must reach the history](#writes-that-must-reach-the-history)). |
+
+Declaring resources has no other config keys. The section `authz.orm` keeps only the keys its schema declares: any other key under it (a misspelt `requireHistory`, or a key of the application's own) is removed when the configuration is validated. A misspelt `requireHistory` therefore leaves the check off, and nothing says so: the configuration does not yet log the keys it removes. The permissions resources add still need `list: true` before `.accessible()` or `.withAccess()` uses them ([Access lists](01-access-lists.md#configuration)).
+
+## Writes that must reach the history
+
+Decision replay rebuilds a resource's relations (its `@Parent`, `@Owner` and `@Relation` columns) from the row history `@spinajs/authz-replay` records. A process that writes resource rows without that package, or before the package registered the model, makes changes the history never sees, while the coverage another process recorded says the table is complete. Set `authz.orm.requireHistory` in the configuration every process shares, and such a write fails instead. The key is off by default, and it is read by each process on its own: a process whose configuration lacks it is not checked.
+
+```ts
+export default {
+  authz: { orm: { requireHistory: true } },
+};
+```
+
+```ts
+// a worker that imports @spinajs/authz-orm but not @spinajs/authz-replay
+await Doc.update({ folder_id: 'f2' }).where('id', 'd1');
+// rejects with UnrecordedResourceWrite (an AuthzConfigError) before the statement runs:
+// authz-orm: an update of Doc (resource 'doc') is not recorded by any history observer, and authz.orm.requireHistory refuses it; …
+```
+
+| Write | Judged |
+| --- | --- |
+| an insert or a delete of the model | always |
+| an update, `reparent()`, a relation list's `sync()` | when it writes a `@Parent`, `@Owner` or `@Relation` column, the type column of one, or the primary key; an update of any other column (`@Self`, a soft delete, a restore) passes |
+| a model with `{ changelog: false }`, or without relation columns | never |
+| a write past the model: a builder without a model (`driver.insert()`, `driver.update()`, `driver.del()`, `driver.truncate()`), `insertChunked`, `deleteChunked`, `purgeBatch`, `Model.truncate()`, a model builder pointed at the table with `into()`, `in()` or `from()` | as a write of the model would be, a truncate always; a judged one is always refused, whatever history the process has, because no history observer is handed it: `PastModelResourceWriteGuard` throws `UnrecordedResourceWrite` (`… goes past its model Doc, so no history observer records folder_id, owner_id, …`) |
+| raw SQL (`driver.schema().raw()`, `RawQuery`), a builder handed to `driver.execute()` directly, a schema builder, a cascade or trigger in the database | never: no write builder reaches the check |
+| a model class on the same table that is no access resource in this process | never |
+
+A write passes when a `WriteObserver` with `keepsHistory: true` takes the statement and records every relation and type column of the model: its interest's `columns` minus its `unrecorded` ([Write capture](../orm/25-write-capture.md#an-observer)). An interest without `unrecorded` makes no claim about what it records and counts as recording nothing; an observer that keeps every column it reads sets `unrecorded: []`. The row history observer of `@spinajs/orm-history` sets it on every interest, and `@spinajs/authz-replay` registers every `@AccessResource` model with it. A history that does not record a relation column does not satisfy the key: with `@History({ columns })` that leaves one out, `@History({ exclude })` that names one, or a `@Hidden()` relation column the history masks, every judged write of the model is refused. List every relation and type column in `columns`, exclude none, and give a hidden one `hidden: 'record'`.
+
+The message of the `UnrecordedResourceWrite` says which case it is:
+
+| Case | Message |
+| --- | --- |
+| no history observer takes the write, also an update that a column-mode history skips because it writes none of the listed columns | `… is not recorded by any history observer …`; it names the model and the resource type, no column, and gives both remedies: import `@spinajs/authz-replay`, or opt the model out with `{ changelog: false }` |
+| a history observer takes it but does not record some relation or type columns | `… is kept by a history observer that does not record <columns> …`; it names the model, the resource type and those columns |
+| a history observer takes it with no `unrecorded` in its interest | `… is taken by the history observer <class>, which does not say which columns it records …`; it names the observer's class and asks its `interest()` to set `unrecorded` |
+| a write past the model (above) | `… goes past its model <Model>, so no history observer records <columns> …`; it names the table, the resource type, the model to write through and every judged column, and gives both ways out: the model in a process that imports `@spinajs/authz-replay`, or raw SQL |
+
+The check runs before the statement is sent and adds no query. `null`, or a value of the key that is no boolean, refuses every judged write; with the key unset or `false` nothing is checked.
+
+The guard is registered when `@spinajs/authz-orm` is imported, so it also runs in a CLI command, a seed or a queue worker that boots no authz domain. It knows a model as a resource only where the model was registered in that process: prefer the decorator on the class, and when a model is registered with `registerAccessResource()` in another module (the queue's job model, by `@spinajs/authz-queue/jobs`), import that module in every process that writes the model. A run without refusals shows that every model write of a registered resource was recorded in the processes that have the key; it says nothing about the writes in the last two rows of the table.
+
+A write past the model is matched to a resource by its table name, on every connection of the ORM: a same-named table on another connection is refused too. The table of every model the ORM lists is matched, so the own table of a subclass of a resource model is judged like the resource's. A schema set with `database()` is matched too: the table name alone decides. Table names match in any letter case, as SQLite, MSSQL and MySQL with `lower_case_table_names` name one table; on a case-sensitive database this also refuses a write of a table whose name differs from a resource table's only by case. The check cannot see, and lets through unrecorded, raw SQL, a builder handed to `driver.execute()` directly, a write through a view over the table, a model class on the same table that is not registered as a resource, and any write that does not go through this process's ORM. A write past the model issued before the module that declares or registers the table's model was imported passes too, because the registry has no entry for the table yet. A model made a resource by `registerAccessResource()` in a module this process never imported is neither judged nor recorded here: neither guard knows its table, and `@spinajs/authz-replay` does not register it. With this guard, a run without refusals also shows that no judged write past the model reached a registered resource table in the processes that have the key.
+
+One write of the framework is refused with the key on: when the application makes its user model an access resource with a relation column (the subclass `@spinajs/users` lets it register as `RBAC_USER_MODEL`), a `create()` that fails after its insert deletes the half-created account with a builder without a model. That delete is refused, the users package logs `Could not remove the account …`, and the account row stays until it is deleted by hand. Its insert is not refused, and no history records it: `create()` inserts the account through the shipped `User` class, which is not the resource, so neither guard judges it. Until `@spinajs/users` writes through `RBAC_USER_MODEL`, the history of such an application misses every account's creation. Until then an application can delete a left-over account through its `RBAC_USER_MODEL` class, which is judged and recorded like any resource write, and can opt the user model out with `@AccessResource('users', { changelog: false })` when replay need not read the account's relations.
+
+A migration or seed of the application that writes a resource table through a builder without a model (a data step such as `this.driver.insert().into('docs')`) is refused the same way; write such a step through the model in a process that imports `@spinajs/authz-replay`, or with raw SQL. Schema steps (create, alter, drop, index) are not writes and pass.
 
 ## Services and extension points
 
@@ -68,18 +119,22 @@ Declaring resources has no config keys. The permissions it adds still need `list
 | --- | --- | --- | --- | --- |
 | Resource registry | module state, not in DI; one per process | `registry.ts` | none | Not replaceable. Declare models with the decorators or `registerAccessResource()`. |
 | `AuthzOrmContributor` | `AuthzContributor`, `@Singleton()`, registered when `@spinajs/authz-orm` is imported | `AuthzOrmContributor` | none | Not meant to be replaced. It runs `checkResourceConnections()` and returns `{ listTypes: registeredTypes() }` at every domain boot once the `Orm` is resolved. |
+| `ResourceHistoryGuard` | `WriteObserver`, singleton, registered when `@spinajs/authz-orm` is imported | `ResourceHistoryGuard` | none | Not meant to be replaced. With `authz.orm.requireHistory` on it refuses a resource write that no history observer takes with every relation and type column recorded; with it off it takes no statement. |
+| `PastModelResourceWriteGuard` | `QueryMiddleware` (order 0), registered when `@spinajs/authz-orm` is imported | `PastModelResourceWriteGuard` | none | Not meant to be replaced. With `authz.orm.requireHistory` on it refuses a write of a resource table that does not go through the table's model; it returns at once for a select and for a model's write of its own table. |
 
 ## Important behaviour
 
 - **Register before the domain boots.** Decorate at import, or call `registerAccessResource()` in a `Bootstrapper`. The authz contract refuses a type an adapter starts listing after boot: using it throws `AuthzConfigError`.
 - **Permission names keep the type's case.** `@AccessResource('task')` adds `task:read`, never `Task:read`. Permissions compare exactly.
 - **Several models, one type.** The adapter loads a ref by trying the classes of its type in registration order; the first class with a row of that id wins. The four permissions are added once per type.
+- **One type per table.** The domain boot refuses two types whose classes map to one table ([The ancestor table](06-ancestor-table.md#important-behaviour)).
 - **The owner is read from the row, never copied.** A check reads the `@Owner` column of the row it loads, so the answer follows the current value. Without `typeColumn` only a `user` principal can be the owner; with it, the principal's type must equal the row's type column too.
 - **`self` holds for `user` principals only.**
 - **`nullable` is recorded, not enforced.** `ParentEntry.nullable` is `true` for `@Parent(type, { nullable: true })`. Every reader treats a `NULL` parent column as "no parent" (a root), with or without the flag. <!-- TODO(docs-hook): verify whether authz:ancestors-verify is meant to report NULL parent columns without nullable; the api.ts doc comment says so, the code does not read the flag -->
 - **A subclass shares its parent's resource and its key.** A model that extends an `@AccessResource` model is that resource, and every reader (lists, the ancestor table, the changelog, row level security) identifies its rows by one key column. `@Primary()` adds to the inherited key, so a subclass that puts it on another column, such as `TenantDoc extends Doc` with `@Primary() tenant`, would make the `d1` rows of every tenant one resource `doc:d1`. The domain boot refuses such a subclass with `AuthzConfigError`: "model TenantDoc extends @AccessResource model Doc (resource 'doc') and adds tenant to its primary key (id, tenant)". A subclass loaded after the boot gets the same error at its first use, from any query, write or `entryOf()`. Do not add a key column, or make the model one of its own that does not extend the resource, with its own type and a single-column key. A subclass that adds no key column works as its parent does.
 - **Bad declarations fail early.** An empty type, `'$global'`, an options value that is not an object, an empty column name, a second `@Owner` or `@Self` on another property, or a second `@Parent` on one property throws `AuthzConfigError` when the class is defined. A conflict between decorators and a registration throws at `registerAccessResource()` or on the model's first use.
 - **One copy per process.** Loading `@spinajs/authz-orm` twice (two installs) throws `AuthzConfigError` on the second load: the second registry would leave the ORM's builders unwrapped.
+- **`spinajs authz:rls` writes the PostgreSQL row level security of `@AccessResource(type, { rls })` tables** as a migration: its `up` enables and forces row level security and creates one policy per command. The `down` drops this migration's policies and turns row level security off only when no other policy is left on the table, so other policies, such as tenant isolation policies (the `tenant:rls` command, when installed), stay enforced. A migration file written by an older release turns it off unconditionally: regenerate it with `spinajs authz:rls` before you roll it back. If you have ever rolled such a migration back (`spinajs migrate-down`), run this query on every database; it lists, in every schema, the tables that have policies while row level security or its FORCE is off: `SELECT format('%I.%I', n.nspname, c.relname) AS table_name, c.relrowsecurity, c.relforcerowsecurity FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE NOT (c.relrowsecurity AND c.relforcerowsecurity) AND EXISTS (SELECT 1 FROM pg_catalog.pg_policy p WHERE p.polrelid = c.oid);`. On each listed table whose policies come from `authz:rls` or tenant isolation, run `ALTER TABLE <table> ENABLE ROW LEVEL SECURITY; ALTER TABLE <table> FORCE ROW LEVEL SECURITY;`.
 - **`typesAbove()` follows the registered classes.** It reads the `@Parent` types of each class of a type, then of each class of those types; a type with no registered class adds no types above it. The CLI uses it to load every table a type's ancestors come from.
 
 ## Best practices

@@ -6,12 +6,14 @@ import { TenantRequired, tenantScope } from '@spinajs/tenancy';
 import type { TenantScope } from '@spinajs/tenancy';
 
 import { confine } from './confine.js';
+import { embeddedSelects } from './embedded.js';
 import { stamp } from './insert.js';
 import { hasTenantModels, nameOf } from './registry.js';
 import { acrossTenantsReason } from './marker.js';
 import { keepTenantColumn, refuseJoinedTenantTables, refusePartlyFiltered, requireCondition } from './shapes.js';
 import { isStatement, requireColumn, statementName, targetOf } from './target.js';
 import type { TenantTarget } from './target.js';
+import { refuseEscapeUnderRls } from './session.js';
 import { keepOneScopePerTransaction } from './transaction.js';
 
 /** `.acrossTenants(reason)` is the all-tenants scope of one statement. */
@@ -30,15 +32,33 @@ export class TenantScopeMiddleware extends QueryMiddleware {
 
   beforeQueryExecution(query: QueryBuilder): void {
     if (!hasTenantModels() || !isStatement(query)) return;
+    this.scopeStatement(query);
+    this.scopeEmbedded(query);
+  }
+
+  /**
+   * A select compiled into the statement never runs the query middlewares itself, so each one is scoped here as if it
+   * were a statement: by its own `.acrossTenants()` mark, not the statement's. Outer before inner, so the walk also
+   * reaches a sub-query that confine() moved into a group.
+   */
+  private scopeEmbedded(query: QueryBuilder): void {
+    for (const sub of embeddedSelects(query)) {
+      this.scopeStatement(sub);
+      this.scopeEmbedded(sub);
+    }
+  }
+
+  private scopeStatement(query: QueryBuilder): void {
     const scope = statementScope(query);
+    keepOneScopePerTransaction(query, scope);
     const target = targetOf(query);
     if (target === undefined) {
       if (query instanceof SelectQueryBuilder) refuseJoinedTenantTables(query, scope);
       return;
     }
-    keepOneScopePerTransaction(query, scope);
     const name = statementName(query, target.entry);
     if (scope === undefined) throw new TenantRequired(`tenancy-orm: ${name} needs a tenant scope: run it inside runInTenant(), or leave the scope with a declared reason`);
+    refuseEscapeUnderRls(query, scope, name);
     if (!target.owned) {
       if (query instanceof UpdateQueryBuilder) keepTenantColumn(query, target.entry, scope);
       if (scope.kind === 'all') return;

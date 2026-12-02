@@ -398,7 +398,19 @@
       "path": "packages/audit-http/tsconfig.build.json"
     },
     {
+      "path": "packages/audit-fs/tsconfig.build.json"
+    },
+    {
       "path": "packages/audit-authn/tsconfig.build.json"
+    },
+    {
+      "path": "packages/replay/tsconfig.build.json"
+    },
+    {
+      "path": "packages/cache/tsconfig.build.json"
+    },
+    {
+      "path": "packages/cache-http/tsconfig.build.json"
     }
   ]
 }
