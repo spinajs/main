@@ -4,7 +4,7 @@ import { TableExistsCompiler, TableExistsQueryBuilder, ICompilerOutput, ColumnQu
 import type { IColumnDescriptor } from '@spinajs/orm';
 import { SqlColumnQueryCompiler, SqlDeleteQueryCompiler, SqlSelectQueryCompiler, SqlInsertQueryCompiler, SqlLimitQueryCompiler, SqlOrderByQueryCompiler, SqlTableQueryCompiler, SqlOnDuplicateQueryCompiler, assertCharsetName, SqlCreateViewQueryCompiler, SqlDefaultValueBuilder, SqlAlterTableQueryCompiler, SqlAlterColumnQueryCompiler } from '@spinajs/orm-sql';
 import _ from 'lodash';
-import { MsSqlNowExpression, msSqlTableName, otherCatalog } from './statements.js';
+import { MsSqlNowExpression, otherCatalog, schemaPredicate } from './statements.js';
 import { outputKeys } from './inserted-keys.js';
 import { toNamedParameters } from './named-parameters.js';
 
@@ -175,11 +175,12 @@ export class MsSqlTableExistsCompiler implements TableExistsCompiler {
 
   public compile(): ICompilerOutput {
     const catalog = otherCatalog(this.builder.Database, this.builder.Driver.Options.Database);
+    const schema = schemaPredicate(this.builder.Driver.Options);
     if (catalog !== undefined) {
       // a three-part name of a missing database fails at run time; the ELSE keeps one, empty, result set
       return {
-        bindings: [this.builder.Database, this.builder.Table],
-        expression: `IF DB_ID(?) IS NOT NULL SELECT TOP(1) * FROM ${catalog}.INFORMATION_SCHEMA.COLUMNS where TABLE_NAME=? ORDER BY TABLE_NAME ELSE SELECT TOP(0) NULL AS TABLE_NAME`,
+        bindings: [this.builder.Database, this.builder.Table, ...schema.bindings],
+        expression: `IF DB_ID(?) IS NOT NULL SELECT TOP(1) * FROM ${catalog}.INFORMATION_SCHEMA.COLUMNS where TABLE_NAME=?${schema.sql} ORDER BY TABLE_NAME ELSE SELECT TOP(0) NULL AS TABLE_NAME`,
       };
     }
 
@@ -188,13 +189,13 @@ export class MsSqlTableExistsCompiler implements TableExistsCompiler {
 
     if (this.builder.Database) {
       bindings.push(this.builder.Database);
-      expression = `SELECT TOP(1) * FROM INFORMATION_SCHEMA.COLUMNS where TABLE_NAME=? AND TABLE_CATALOG=? ORDER BY TABLE_NAME`;
+      expression = `SELECT TOP(1) * FROM INFORMATION_SCHEMA.COLUMNS where TABLE_NAME=? AND TABLE_CATALOG=?${schema.sql} ORDER BY TABLE_NAME`;
     } else {
-      expression = `SELECT TOP(1) * FROM INFORMATION_SCHEMA.COLUMNS where TABLE_NAME=? ORDER BY TABLE_NAME`;
+      expression = `SELECT TOP(1) * FROM INFORMATION_SCHEMA.COLUMNS where TABLE_NAME=?${schema.sql} ORDER BY TABLE_NAME`;
     }
 
     return {
-      bindings,
+      bindings: [...bindings, ...schema.bindings],
       expression,
     };
   }

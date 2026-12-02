@@ -61,6 +61,37 @@ describe('mssql tableExists of a catalog (statements)', function () {
     expect(toNamedParameters(sent[0][0], 2)).to.contain('IF DB_ID(@p0) IS NOT NULL SELECT TOP(1) * FROM [v4_ox_50 q.x]]?].INFORMATION_SCHEMA.COLUMNS where TABLE_NAME=@p1');
   });
 
+  it('leaves all three statements unfiltered when the schema option is empty', async () => {
+    driver.Options.Options = { Schema: '' };
+
+    await driver.schema().tableExists('t');
+    await driver.schema().tableExists('t', 'own');
+    await driver.schema().tableExists('t', 'other');
+
+    expect(sent).to.deep.equal([
+      [OWN_TEXT, ['t']],
+      [OWN_CATALOG_TEXT, ['t', 'own']],
+      [otherText('[other]'), ['other', 't']],
+    ]);
+  });
+
+  it('looks only in the schema option, as the queries name the table, in all three statements', async () => {
+    driver.Options.Options = { Schema: 'app' };
+
+    await driver.schema().tableExists('t');
+    await driver.schema().tableExists('t', 'own');
+    await driver.schema().tableExists('t', 'other');
+
+    expect(sent).to.deep.equal([
+      ['SELECT TOP(1) * FROM INFORMATION_SCHEMA.COLUMNS where TABLE_NAME=? AND TABLE_SCHEMA=? ORDER BY TABLE_NAME', ['t', 'app']],
+      ['SELECT TOP(1) * FROM INFORMATION_SCHEMA.COLUMNS where TABLE_NAME=? AND TABLE_CATALOG=? AND TABLE_SCHEMA=? ORDER BY TABLE_NAME', ['t', 'own', 'app']],
+      [
+        'IF DB_ID(?) IS NOT NULL SELECT TOP(1) * FROM [other].INFORMATION_SCHEMA.COLUMNS where TABLE_NAME=? AND TABLE_SCHEMA=? ORDER BY TABLE_NAME ELSE SELECT TOP(0) NULL AS TABLE_NAME',
+        ['other', 't', 'app'],
+      ],
+    ]);
+  });
+
   it('refuses another database whose name holds a backtick, which the driver strips from every statement', async () => {
     const error: unknown = await driver
       .schema()

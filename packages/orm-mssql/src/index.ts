@@ -9,7 +9,7 @@ import { IsoDatetimeValueConverter, SqlDriver, SqlTruncateTableQueryCompiler, Un
 import mssql from 'mssql';
 import { IIndexInfo, ITableColumnInfo } from './types.js';
 import { MsSqlTableExistsCompiler, MsSqlLimitCompiler, MsSqlOrderByCompiler, MsSqlTableQueryCompiler, MsSqlColumnQueryCompiler, MsSqlDefaultValueBuilder, MsSqlInsertQueryCompiler, MsSqlDeleteQueryCompiler, MsSqlSelectQueryCompiler, MsSqlTableAliasCompiler, MsSqlOnDuplicateQueryCompiler, MsSqlCreateDatabaseQueryCompiler, MsSqlDropDatabaseQueryCompiler, MsSqlCreateViewCompiler, MsSqlAlterTableQueryCompiler, MsSqlAlterColumnQueryCompiler } from './compilers.js';
-import { BracketIdentifierQuoter, MsSqlInSetStatement, MsSqlInStatement, MsSqlLiteralQuoter, MsSqlNowExpression, MsSqlStartsWithStatement, MsSqlTextWrapper, MsSqlWhereStatement, MsSqlJoinStatement, msSqlEscapeIdentifier, otherCatalog } from './statements.js';
+import { BracketIdentifierQuoter, MsSqlInSetStatement, MsSqlInStatement, MsSqlLiteralQuoter, MsSqlNowExpression, MsSqlStartsWithStatement, MsSqlTextWrapper, MsSqlWhereStatement, msSqlEscapeIdentifier, otherCatalog, schemaPredicate } from './statements.js';
 import { mapMsSqlError } from './errors.js';
 import { MsSqlMigrationLock } from './migration-lock.js';
 import { columnDefault } from './column-default.js';
@@ -357,10 +357,10 @@ export class MsSqlOrmDriver extends SqlDriver {
    */
   public async tableInfo(name: string, schema?: string): Promise<IColumnDescriptor[]> {
     const prefix = await this.catalogPrefix(schema);
-    const tableSchema = this.Options.Options?.Schema as string | undefined;
+    const tableSchema = schemaPredicate(this.Options);
     const catalogFilter = schema && !prefix;
-    const filter = `${catalogFilter ? ' AND TABLE_CATALOG=?' : ''}${tableSchema ? ' AND TABLE_SCHEMA=?' : ''}`;
-    const filterBindings = [name, ...(catalogFilter ? [schema] : []), ...(tableSchema ? [tableSchema] : [])];
+    const filter = `${catalogFilter ? ' AND TABLE_CATALOG=?' : ''}${tableSchema.sql}`;
+    const filterBindings = [name, ...(catalogFilter ? [schema] : []), ...tableSchema.bindings];
     // COLUMNPROPERTY reads the session's database only
     const identity = prefix
       ? `(SELECT CAST(sc.is_identity AS INT) FROM ${prefix}sys.columns sc JOIN ${prefix}sys.objects so ON so.object_id = sc.object_id JOIN ${prefix}sys.schemas ss ON ss.schema_id = so.schema_id WHERE so.name = TABLE_NAME AND ss.name = TABLE_SCHEMA AND sc.name = COLUMN_NAME)`

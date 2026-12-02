@@ -1,7 +1,7 @@
 import { Autoinject, Container, IContainer, Inject, NewInstance } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
-import { IdentifierQuoter, InSetStatement, IQueryStatement, IQueryStatementResult, NowExpression, LIKE_ESCAPE_CHARACTER, OrmDriver, SET_DELIMITER } from '@spinajs/orm';
-import { _columnWrap, SqlInStatement, SqlJoinStatement, SqlLiteralQuoter, SqlStartsWithStatement, SqlTextWrapper, SqlWhereStatement } from '@spinajs/orm-sql';
+import { IdentifierQuoter, IDriverOptions, InSetStatement, IQueryStatement, IQueryStatementResult, NowExpression, LIKE_ESCAPE_CHARACTER, SET_DELIMITER } from '@spinajs/orm';
+import { _columnWrap, SqlInStatement, SqlLiteralQuoter, SqlStartsWithStatement, SqlTextWrapper, SqlWhereStatement } from '@spinajs/orm-sql';
 
 /**
  * Membership test against a delimited `@Set()` column, MSSQL dialect.
@@ -76,23 +76,12 @@ export function otherCatalog(catalog: string | undefined, database: string | und
 }
 
 /**
- * `[database].[schema].[table]`. A database without a schema (also an empty one) names dbo: SQL Server reads
- * `[database].[table]` as schema `database`, and dbo is the schema tableIndexes() and tableForeignKeys() read by default.
+ * The `INFORMATION_SCHEMA` filter on the connection's `Options.Schema`, the schema its queries name a table in; none
+ * without one (an empty one counts as none).
  */
-export function msSqlTableName(quoter: IdentifierQuoter, table: string, database: string | undefined, schema: string | undefined): string {
-  const tableSchema = schema || (database ? 'dbo' : undefined);
-  return [database, tableSchema, table]
-    .filter((part): part is string => !!part)
-    .map((part) => quoter.quote(part))
-    .join('.');
-}
-
-/** A joined table takes the same name as the table of the query. */
-@NewInstance()
-export class MsSqlJoinStatement extends SqlJoinStatement {
-  protected qualifiedTable(driver: OrmDriver, table: string): string {
-    return msSqlTableName(this.Quoter, table, driver.Options.Database, (driver.Options.Options as { Schema?: string } | undefined)?.Schema);
-  }
+export function schemaPredicate(options: IDriverOptions): { sql: string; bindings: string[] } {
+  const schema = (options.Options as { Schema?: string } | undefined)?.Schema;
+  return schema ? { sql: ' AND TABLE_SCHEMA=?', bindings: [schema] } : { sql: '', bindings: [] };
 }
 
 @NewInstance()

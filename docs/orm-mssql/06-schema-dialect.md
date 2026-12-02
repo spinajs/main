@@ -51,7 +51,7 @@ What each `TableQueryBuilder` method writes, and whether SQL Server accepts it:
 
 | Builder call | Class | T-SQL |
 | --- | --- | --- |
-| `schema().tableExists(name, database?)` | `MsSqlTableExistsCompiler` | Without `database`, or with the connection's own `Database`: `SELECT TOP(1) * FROM INFORMATION_SCHEMA.COLUMNS where TABLE_NAME=? [AND TABLE_CATALOG=?] ORDER BY TABLE_NAME`. With another database of the server: `IF DB_ID(?) IS NOT NULL SELECT TOP(1) * FROM [<database>].INFORMATION_SCHEMA.COLUMNS where TABLE_NAME=? ORDER BY TABLE_NAME ELSE SELECT TOP(0) NULL AS TABLE_NAME`, one statement; a database that does not exist answers `false`, one the login cannot open raises the server's error, and a name with a backtick is refused with `InvalidArgument`. `true` when a row comes back |
+| `schema().tableExists(name, database?)` | `MsSqlTableExistsCompiler` | Without `database`, or with the connection's own `Database`: `SELECT TOP(1) * FROM INFORMATION_SCHEMA.COLUMNS where TABLE_NAME=? [AND TABLE_CATALOG=?] [AND TABLE_SCHEMA=?] ORDER BY TABLE_NAME` (the schema filter only with `Options.Schema`, in every form). With another database of the server: `IF DB_ID(?) IS NOT NULL SELECT TOP(1) * FROM [<database>].INFORMATION_SCHEMA.COLUMNS where TABLE_NAME=? ORDER BY TABLE_NAME ELSE SELECT TOP(0) NULL AS TABLE_NAME`, one statement; a database that does not exist answers `false`, one the login cannot open raises the server's error, and a name with a backtick is refused with `InvalidArgument`. `true` when a row comes back |
 | `driver.lockTableShared(name)`, inside a transaction | `MsSqlOrmDriver` | `SELECT COUNT(*) FROM [name] WITH (TABLOCK, HOLDLOCK)` |
 | `driver.index()...` | shared `SqlIndexQueryCompiler` | `CREATE [UNIQUE] INDEX [name] ON [table] ([cols]);` |
 | `driver.index().name(n).table(t).drop()` | shared `SqlIndexQueryCompiler` | `DROP INDEX [n] ON [t]` |
@@ -187,7 +187,7 @@ Then `table.date('Day').default().date()` writes `[Day] DATE DEFAULT CAST(GETDAT
 - **The `sp_rename` arguments are literals.** The new name is not bracketed, because brackets in it would become part of the name; a `database()` prefix calls `[database].sys.sp_rename`.
 - **`temporary()` on `createTable` throws** `NotSupported`. Create the table with a `#` name through a `RawQuery` instead.
 - **`enum` and `set` columns do not enforce their values.** They are plain `NVARCHAR(255)` columns.
-- **`tableExists()` ignores `Options.Schema`.** A table of the same name in another schema of the database counts as existing.
+- **`tableExists()` looks in `Options.Schema` when it is set.** It adds ` AND TABLE_SCHEMA=?`, as `tableInfo()` does, so it answers for the table the ORM's queries name (`[app].[t]`). Without a schema (or with an empty one) a table of that name in any schema of the database counts as existing.
 - **`CREATE DATABASE` is guarded with `EXEC`** because it must be alone in its batch; the name is escaped by doubling `'`.
 - **A view body's bindings are inlined** with `MsSqlLiteralQuoter`: strings as `N'...'`, booleans as `1` / `0`. A string containing a backtick throws `InvalidArgument`.
 - **DDL is transactional.** `CREATE TABLE` and `ALTER TABLE` roll back with the transaction, so `MigrationTransactionMode.PerMigration` is atomic; see [Transactions](03-transactions.md).
