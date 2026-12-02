@@ -142,13 +142,16 @@ export abstract class BetweenStatement extends QueryStatement {
   protected _val: any[];
   protected _not: boolean;
   protected _column: string;
+  /** What the bounds are converted with, as `where(column, 'between', ...)` converts them; without it they are bound as given. */
+  protected _conversion?: { container: IContainer; model?: Constructor<ModelBase> };
 
-  constructor(column: string, val: any[], not: boolean, tableAlias: string) {
+  constructor(column: string, val: any[], not: boolean, tableAlias: string, conversion?: { container: IContainer; model?: Constructor<ModelBase> }) {
     super(tableAlias);
 
     this._val = val || [];
     this._not = not || false;
     this._column = column || '';
+    this._conversion = conversion;
   }
 
   public abstract build(): IQueryStatementResult;

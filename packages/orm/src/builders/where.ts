@@ -48,6 +48,13 @@ function isRangePair(value: unknown): boolean {
   return Array.isArray(value) && value.length === 2 && value.every((x) => x !== null && x !== undefined && !Number.isNaN(x) && !(x instanceof RawQuery));
 }
 
+// A BetweenStatement emits `? AND ?` and binds the value as it is: it cannot splice a RawQuery, where() can.
+function assertRangePair(method: string, value: unknown): void {
+  if (!isRangePair(value)) {
+    throw new InvalidArgument(`${method}() takes an array of exactly two values, none of them null, undefined, NaN or a RawQuery; for a raw range use where(column, 'between', RawQuery.create('? AND ?', [from, to]))`);
+  }
+}
+
 @NewInstance()
 export class WhereBuilder<T> implements IWhereBuilder<T> {
   protected _statements: IQueryStatement[] = [];
@@ -490,12 +497,14 @@ export class WhereBuilder<T> implements IWhereBuilder<T> {
   }
 
   public whereBetween(column: string, val: any[]): this {
-    this.pushStatement(this._container.resolve<BetweenStatement>(BetweenStatement, [column, val, false, this.TableAlias]));
+    assertRangePair('whereBetween', val);
+    this.pushStatement(this._container.resolve<BetweenStatement>(BetweenStatement, [column, val, false, this.TableAlias, { container: this._container, model: this._model }]));
     return this;
   }
 
   public whereNotBetween(column: string, val: any[]): this {
-    this.pushStatement(this._container.resolve<BetweenStatement>(BetweenStatement, [column, val, true, this.TableAlias]));
+    assertRangePair('whereNotBetween', val);
+    this.pushStatement(this._container.resolve<BetweenStatement>(BetweenStatement, [column, val, true, this.TableAlias, { container: this._container, model: this._model }]));
     return this;
   }
 
