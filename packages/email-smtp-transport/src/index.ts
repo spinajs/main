@@ -1,7 +1,7 @@
 import { InvalidArgument, IOFail, UnexpectedServerError } from '@spinajs/exceptions';
 import { Autoinject, Injectable, NewInstance } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log';
-import { IEmail, EmailSender, EmailConnectionOptions, IEmailAttachement, attachmentFile, redactError } from '@spinajs/email';
+import { IEmail, EmailSender, EmailConnectionOptions, IEmailAttachement, attachmentFile, redactError, redactText } from '@spinajs/email';
 import { Templates } from '@spinajs/templates';
 import { BackoffType, ResiliencePipeline, ResiliencePipelineBuilder, hasBrokenUserinfo, isHostName, loggableEndpoint, loggableHost } from '@spinajs/util';
 import * as nodemailer from 'nodemailer';
@@ -10,11 +10,75 @@ import _ from 'lodash';
 
 /** nodemailer reads `url` with the legacy url.parse(), which takes the user name of a broken-up userinfo for the host. */
 function isDialledAsWritten(url: string): boolean {
+  // url.parse() reads a backslash in the userinfo as '/' and takes the user name for the host; new URL() does not, for an smtp:, socks: or registered scheme
+  if (url.slice(0, url.lastIndexOf('@') + 1).includes('\\')) return false;
   try {
     return !hasBrokenUserinfo(new URL(url));
   } catch {
     return false;
   }
+}
+
+/** nodemailer parses only a non-empty string proxy, with url.parse() as well, and ignores every other value. */
+function isMisreadProxy(proxy: unknown): boolean {
+  return typeof proxy === 'string' && proxy !== '' && !isDialledAsWritten(proxy);
+}
+
+/** nodemailer's SMTP transport parses a `url` in the query of options.url again, with url.parse(), and dials that one. */
+function isMisreadNestedUrl(url: string): boolean {
+  const nested = new URL(url).searchParams.get('url');
+  return nested !== null && nested !== '' && !isDialledAsWritten(nested);
+}
+
+/** With a url, nodemailer takes every option, the proxy too, from the url and ignores options.proxy. */
+function proxyOf(url: string | undefined, options: object): unknown {
+  return url === undefined ? _.get(options, 'proxy') : (new URL(url).searchParams.get('proxy') ?? undefined);
+}
+
+/** What a server that quotes the client's AUTH line sends back: the password, and its base64 as AUTH LOGIN and AUTH PLAIN send it. */
+function credentialForms(user: unknown, pass: unknown): string[] {
+  if (typeof pass !== 'string' || pass === '') return [];
+  const name = typeof user === 'string' ? user : '';
+  const encoded = [Buffer.from(pass).toString('base64'), Buffer.from(`\u0000${name}\u0000${pass}`).toString('base64')];
+  // SMTP carries only the base64 forms; a raw password this short would match ordinary words of every reply
+  const raw = pass.length >= 4 ? [pass] : [];
+  // a server may quote the base64 without its padding
+  return [...raw, ...encoded, ...encoded.map((form) => form.replace(/=+$/, ''))];
+}
+
+function decoded(text: string): string {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return text;
+  }
+}
+
+/** Every credential nodemailer may log in with: auth, and the userinfo of options.url and of a url in its query, which url.parse() hands over decoded. */
+function credentialFormsOf(url: string | undefined, options: object): string[] {
+  const urls = url === undefined ? [] : [url, new URL(url).searchParams.get('url')];
+  const fromUrls = urls.flatMap((text) => {
+    if (!text) return [];
+    const parsed = new URL(text);
+    return credentialForms(decoded(parsed.username), decoded(parsed.password));
+  });
+  return [...credentialForms(_.get(options, 'auth.user'), _.get(options, 'auth.pass')), ...fromUrls];
+}
+
+const KEPT_FIELDS = ['code', 'command', 'responseCode'];
+
+/** The error itself, unless its message or SMTP response holds a credential form: then a copy of the same name with the forms redacted, which keeps the fields the retry and callers read. */
+function withoutCredentials(err: unknown, forms: readonly string[]): unknown {
+  if (!(err instanceof Error)) return err;
+  const response: unknown = Reflect.get(err, 'response');
+  const message = redactText(err.message, forms);
+  const reply = typeof response === 'string' ? redactText(response, forms) : response;
+  if (message === err.message && reply === response) return err;
+  const copy = new Error(message);
+  copy.name = err.name;
+  for (const field of KEPT_FIELDS) if (field in err) Reflect.set(copy, field, Reflect.get(err, field));
+  if (reply !== undefined) Reflect.set(copy, 'response', reply);
+  return copy;
 }
 
 /** The server as logs and errors print it: scheme, host and port, never the credentials or the query of a url. */
@@ -39,6 +103,9 @@ export class EmailSenderSmtp extends EmailSender {
    * In-process resilience pipeline guarding the SMTP send ( per-attempt timeout + retry ).
    */
   protected SendPipeline: ResiliencePipeline<nodemailer.SentMessageInfo>;
+
+  /** Redacted from an SMTP error before it is logged or rethrown: a server may quote the client's AUTH line in its reply. */
+  protected CredentialForms: string[] = [];
 
   constructor(public Options: EmailConnectionOptions) {
     super();
@@ -83,9 +150,14 @@ export class EmailSenderSmtp extends EmailSender {
     // nodemailer dials a non-empty url and ignores host, port and auth then
     const option: unknown = _.get(options, 'url');
     const url = typeof option === 'string' && option !== '' ? option : undefined;
-    if (url !== undefined && !isDialledAsWritten(url)) {
+    if (url !== undefined && (!isDialledAsWritten(url) || isMisreadNestedUrl(url))) {
       throw new InvalidArgument(
-        `Email smtp connection ${this.Options.name} has an options.url that is not a URL: percent-encode a '/', '?', '#' or '@' in its user name, password or query (%2F, %3F, %23, %40), or set user / password`,
+        `Email smtp connection ${this.Options.name} has an options.url that is not a URL: percent-encode a '/', '?', '#', '@' or '\\' in its user name, password or query (%2F, %3F, %23, %40, %5C), or set user / password`,
+      );
+    }
+    if (isMisreadProxy(proxyOf(url, options))) {
+      throw new InvalidArgument(
+        `Email smtp connection ${this.Options.name} has an options.proxy (or a proxy in options.url) that is not a URL: percent-encode a '/', '?', '#', '@' or '\\' in its user name, password or query (%2F, %3F, %23, %40, %5C)`,
       );
     }
     const host: unknown = options.host;
@@ -96,6 +168,7 @@ export class EmailSenderSmtp extends EmailSender {
       );
     }
     const server = loggableServer(url, host, options.port, options.secure);
+    this.CredentialForms = credentialFormsOf(url, options);
 
     this.Log.info({ user: options.auth?.user, host: server, secure: options.secure }, 'Creating connection to smtp: ${user} at ${host}, secure: ${secure}');
 
@@ -111,8 +184,9 @@ export class EmailSenderSmtp extends EmailSender {
       // we must catch exception
       await this.Transporter.verify();
     } catch (err) {
-      this.Log.error({ error: err, connection: this.Options.name, host: server }, 'Cannot verify smtp connection ${connection} (${host})');
-      throw new UnexpectedServerError(`Cannot verify smtp connection ${this.Options.name} (${server})`, err);
+      const failure = withoutCredentials(err, this.CredentialForms);
+      this.Log.error({ error: failure, connection: this.Options.name, host: server }, 'Cannot verify smtp connection ${connection} (${host})');
+      throw new UnexpectedServerError(`Cannot verify smtp connection ${this.Options.name} (${server})`, failure);
     }
 
     this.Log.success({ connection: this.Options.name, host: server }, 'Email smtp connection ${connection} on host ${host} established !');
@@ -180,7 +254,7 @@ export class EmailSenderSmtp extends EmailSender {
       message = await this.SendPipeline.execute(() => this.Transporter.sendMail(options));
     } catch (err) {
       // an SMTP response may quote the message back, secret values included
-      const failure = redactError(err, email.redact);
+      const failure = redactError(withoutCredentials(err, this.CredentialForms), email.redact);
       this.Log.error(
         { error: failure, connection: this.Options.name, subject: email.subject, recipients: email.to?.length ?? 0 },
         'Cannot send email for connection ${connection}, subject: ${subject}, recipients: ${recipients}',
