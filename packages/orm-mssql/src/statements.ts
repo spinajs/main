@@ -53,8 +53,26 @@ export class MsSqlInSetStatement extends InSetStatement {
 @NewInstance()
 export class BracketIdentifierQuoter extends IdentifierQuoter {
   public quote(name: string): string {
-    return '[' + String(name).replace(/]/g, ']]') + ']';
+    return msSqlEscapeIdentifier(name);
   }
+}
+
+/** Brackets, with an embedded `]` doubled. */
+export function msSqlEscapeIdentifier(name: string): string {
+  return '[' + String(name).replace(/]/g, ']]') + ']';
+}
+
+/**
+ * The quoted name of `catalog` when it is another database than the connection's own `database`, undefined when it is
+ * none or the connection's own: the catalog views of the own database are read unqualified.
+ */
+export function otherCatalog(catalog: string | undefined, database: string | undefined): string | undefined {
+  if (!catalog || catalog === database) return undefined;
+  if (catalog.includes('`')) {
+    throw new InvalidArgument(`mssql driver strips backticks from every statement, database ${catalog} cannot be read`);
+  }
+
+  return msSqlEscapeIdentifier(catalog);
 }
 
 /**
