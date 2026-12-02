@@ -46,6 +46,10 @@ sequenceDiagram
 
 `dispose()` sets the disposing flag, clears the reconnect timer, rejects emits still buffered in `PendingEmits` with `UnexpectedServerError`, closes both channels and the connection (errors are logged as warnings), sets `IsConnected` to `false` and forgets all subscriptions. `DefaultQueueService.dispose()` calls it for every connection.
 
+A connection that is still opening when `dispose()` runs, on the first connect or on a reconnect, is closed as soon as it opens (a close error is logged as a warning), and a pending `resolve()` rejects with `UnexpectedServerError('Queue connection <name> was disposed before it connected')`. A `resolve()` called after `dispose()` rejects at once with `UnexpectedServerError('Queue connection <name> is disposed')` and opens no connection. The DI container never resolves a disposed instance again (the factory builds a new one), so this concerns code that calls `resolve()` itself.
+
+A second `resolve()` while the connection is open, opening, or waiting to reconnect returns the first call's outcome and opens no second connection; after a failed first connect it tries again.
+
 ## Connect target
 
 `buildConnectionTarget()` always passes an object to amqplib, never a URL string, so `login` and `password` apply to a URL host too.
@@ -53,12 +57,12 @@ sequenceDiagram
 | `host` value | `protocol` | `hostname` | `port` | `username` / `password` | `vhost` | Tuning |
 | --- | --- | --- | --- | --- | --- | --- |
 | unset | `amqp` | `localhost` | `port ?? 5672` | `login` / `password` | `options.vhost ?? '/'` | `options.heartbeat`, `.frameMax`, `.locale` |
-| plain name, eg. `rabbitmq.internal` | `amqp` | the value | `port ?? 5672` | `login` / `password` | `options.vhost ?? '/'` | `options.heartbeat`, `.frameMax`, `.locale` |
+| plain name or IP address, eg. `rabbitmq.internal`, `10.0.0.5`, `::1` | `amqp` | the value | `port ?? 5672` | `login` / `password` | `options.vhost ?? '/'` | `options.heartbeat`, `.frameMax`, `.locale` |
 | URL, eg. `amqps://user:pass@broker:5671/prod?heartbeat=30` | URL scheme | URL host, IPv6 brackets removed | URL port, else `port`, else `5671` for `amqps` and `5672` otherwise | URL credentials, URL-decoded, when the URL has either; else `login` / `password` | URL path without the leading `/`, kept percent-encoded; `/` when empty | `heartbeat`, `frameMax`, `locale` from the query string, else from `options` |
 
 A `host` with `://` that `new URL()` rejects, or whose URL has an `@` after the host, is not dialled: `resolve()` rejects at once with `InvalidArgument('Queue connection <name> has a host that is not a URL: <not a URL>')`, before any connect or lookup, and nothing is retried. Dialled, the whole value or a piece of its userinfo would have gone to the resolver as the host name. The usual cause is an unencoded `/`, `?` or `#` in the user name or password, or an `@` in the vhost or query: write them percent-encoded (`%2F`, `%3F`, `%23`, `%40`; `amqp://user:pa%2Fss@broker`), or set `login` / `password`.
 
-A `host` without `://` that holds an `@` (`user:password@broker`) is refused the same way, with the hint to write it as `amqp://user:password@broker/vhost` or to set `login` / `password`: dialled, the whole value would have gone to the resolver as the host name.
+A `host` without `://` that is not a host name or an IP address is refused the same way with `InvalidArgument('Queue connection <name> has a host that is not a host name: <not a URL>; <hint>')`: dialled, the whole value would have gone to the resolver as the host name. One with an `@` (`user:password@broker`) gets the hint to write it as `amqp://user:password@broker/vhost` or to set `login` / `password`; one with a `:`, `/`, `\`, `?`, `#` or whitespace (`broker:5672`, `[::1]`, `broker/prod`) the hint to put the port in `port`, the vhost in `options.vhost`, or to write an `amqp://` URL. An IPv6 address is written without brackets (`::1`).
 
 When neither `username` nor `password` reaches amqplib, amqplib logs in as `guest` / `guest`.
 
@@ -197,7 +201,7 @@ Import the module that declares the class before `QueueService` resolves; see [E
 - The first connect fails fast; only later drops are retried. Start the broker before the app, or catch the boot error.
 - The reconnect delay is fixed. Many apps restarting against one broker reconnect in step; override `scheduleReconnect()` to spread them.
 - A channel closed by the broker (eg. `PRECONDITION_FAILED` when a queue is re-declared with other arguments) is logged and triggers a full reconnect, which rebuilds both channels and replays the consumers. When the cause persists, every reconnect attempt fails the same way and is retried every `reconnectDelay`.
-- After `dispose()` the client does not reconnect and cannot be reused; resolve a new one.
+- After `dispose()` the client does not reconnect and cannot be reused: its `resolve()` rejects. Resolve a new one.
 
 ## Best practices
 

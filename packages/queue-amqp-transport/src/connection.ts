@@ -3,7 +3,7 @@ import { IQueueMessage, IQueueJob, IQueueConnectionOptions, QueueClient, QueueHe
 import amqp, { Channel, ChannelModel, ConfirmChannel, ConsumeMessage, Options } from 'amqplib';
 import _ from 'lodash';
 import { Constructor, Injectable, PerInstanceCheck } from '@spinajs/di';
-import { BackoffType, ResiliencePipeline, ResiliencePipelineBuilder, hasBrokenUserinfo, loggableEndpoint, loggableReason, redactSecrets } from '@spinajs/util';
+import { BackoffType, ResiliencePipeline, ResiliencePipelineBuilder, hasBrokenUserinfo, isHostName, loggableEndpoint, loggableReason, redactSecrets } from '@spinajs/util';
 import { isIPv6 } from 'net';
 
 /**
@@ -48,6 +48,8 @@ function connectFailureText(err: unknown): unknown {
 const BROKEN_USERINFO = "the host url has an '@' after the host: percent-encode a '/', '?', '#' or '@' in its userinfo, vhost or query";
 
 const SCHEMELESS_USERINFO = "the host has an '@' but no scheme: write it as amqp://user:password@broker/vhost, or set login / password";
+
+const SCHEMELESS_NOT_A_HOST = 'set host to the broker name or IP address alone (no port or brackets: the port goes in port, the vhost in options.vhost), or write it as an amqp:// URL';
 
 /** A connect failure with only its class, code and a message that cannot repeat the credentials of a url host. */
 function loggableConnectError(err: unknown, host: string | undefined, password: string | undefined): Error {
@@ -114,6 +116,16 @@ export class AmqpQueueClient extends QueueClient {
 
   protected Connected = false;
   protected Disposing = false;
+
+  // the promise the last resolve() returned; while a connection is open, opening or about to be reopened, a second
+  // resolve() returns it
+  protected Resolving: Promise<void> | undefined;
+
+  // true while connect() runs, for the first connect and for every reconnect
+  protected Connecting = false;
+
+  // set by the first connect() that completed: from then on the reconnect loop owns the connection until dispose()
+  protected HasConnected = false;
   protected ReconnectTimer?: ReturnType<typeof setTimeout>;
 
   /** Publisher-side resilience: time-bound + retry each publish so transient broker hiccups
@@ -155,7 +167,18 @@ export class AmqpQueueClient extends QueueClient {
   }
 
   public async resolve() {
-    await this.connect();
+    // a disposed connection stays disposed: DI builds a new instance, it never resolves a disposed one again
+    if (this.Disposing) {
+      throw new UnexpectedServerError(`Queue connection ${this.Options.name} is disposed`);
+    }
+
+    // one connection per client: a second resolve() while a connection is open, opening or about to be reopened
+    // returns the first outcome instead of opening another, which the reconnect would orphan with its own consumers
+    if (this.Resolving !== undefined && (this.Connected || this.Connecting || this.ReconnectTimer !== undefined || this.HasConnected)) {
+      return this.Resolving;
+    }
+    this.Resolving = this.connect();
+    return this.Resolving;
   }
 
   /**
@@ -181,8 +204,10 @@ export class AmqpQueueClient extends QueueClient {
 
     // discrete-fields host ( no scheme ) - build straight from the individual config fields
     if (!host || !host.includes('://')) {
-      // dialled, the whole value, userinfo included, would go to the resolver as a host name
-      if (host?.includes('@')) throw new InvalidArgument(`Queue connection ${this.Options.name} has a host that is not a host name: <not a URL>; ${SCHEMELESS_USERINFO}`);
+      // dialled, the whole value, userinfo, port or path included, would go to the resolver as a host name
+      if (host && !isHostName(host)) {
+        throw new InvalidArgument(`Queue connection ${this.Options.name} has a host that is not a host name: <not a URL>; ${host.includes('@') ? SCHEMELESS_USERINFO : SCHEMELESS_NOT_A_HOST}`);
+      }
       return this.connectOptionsFromFields(host ?? 'localhost');
     }
 
@@ -277,63 +302,82 @@ export class AmqpQueueClient extends QueueClient {
    * Called on initial resolve and on every reconnect.
    */
   protected async connect() {
-    this.Log.info({ host: this.LoggableBroker, clientId: this.ClientId }, 'Connecting to AMQP queue at ${host} with client-id: ${clientId} ...');
-
-    // channels are recreated - forget what the previous ( dead ) channels had asserted
-    this.AssertedQueues.clear();
-    this.AssertedExchanges.clear();
-    this.AssertedRetryQueues.clear();
-
-    // declared outside the try so the error can mask the password actually sent, a subclass's secret lookup included
-    let target: Options.Connect | undefined;
+    // first, before any await: a second resolve() in the same tick must see it
+    this.Connecting = true;
     try {
-      // resolve the connection target from config. A url-style host is parsed into an explicit
-      // Options.Connect object ( see buildConnectionTarget ) so the credentials and every other
-      // setting are clear fields instead of being hidden inside a url string.
-      target = this.buildConnectionTarget();
+      this.Log.info({ host: this.LoggableBroker, clientId: this.ClientId }, 'Connecting to AMQP queue at ${host} with client-id: ${clientId} ...');
 
-      this.Connection = await this.createConnection(target, {
-        clientProperties: { connection_name: this.ClientId },
-        ...this.Options.options,
+      // channels are recreated - forget what the previous ( dead ) channels had asserted
+      this.AssertedQueues.clear();
+      this.AssertedExchanges.clear();
+      this.AssertedRetryQueues.clear();
+
+      // declared outside the try so the error can mask the password actually sent, a subclass's secret lookup included
+      let target: Options.Connect | undefined;
+      try {
+        // resolve the connection target from config. A url-style host is parsed into an explicit
+        // Options.Connect object ( see buildConnectionTarget ) so the credentials and every other
+        // setting are clear fields instead of being hidden inside a url string.
+        target = this.buildConnectionTarget();
+
+        this.Connection = await this.createConnection(target, {
+          clientProperties: { connection_name: this.ClientId },
+          ...this.Options.options,
+        });
+      } catch (err) {
+        if (target === undefined && err instanceof InvalidArgument) throw err;
+        throw new UnexpectedServerError(`Cannot connect to AMQP queue server at ${this.LoggableBroker}`, loggableConnectError(err, this.Options.host, target?.password));
+      }
+
+      // dispose() ran while the connection was opening: it could not close this one, and nothing else would
+      if (this.Disposing) {
+        const late = this.Connection;
+        // amqplib re-emits a socket error during the close handshake as 'error': unheard, it is an uncaught exception.
+        // The rejected close() below logs it.
+        late.on('error', () => undefined);
+        await late.close().catch((closeErr) => {
+          this.Log.warn({ error: closeErr, connection: this.Options.name }, 'Error while closing AMQP connection for ${connection}');
+        });
+        throw new UnexpectedServerError(`Queue connection ${this.Options.name} was disposed before it connected`);
+      }
+
+      this.Connection.on('error', (err) => {
+        this.Log.error({ error: err, clientId: this.ClientId, connection: this.Options.name }, 'AMQP connection error, client-id: ${clientId}, name: ${connection}');
       });
-    } catch (err) {
-      if (target === undefined && err instanceof InvalidArgument) throw err;
-      throw new UnexpectedServerError(`Cannot connect to AMQP queue server at ${this.LoggableBroker}`, loggableConnectError(err, this.Options.host, target?.password));
-    }
 
-    this.Connection.on('error', (err) => {
-      this.Log.error({ error: err, clientId: this.ClientId, connection: this.Options.name }, 'AMQP connection error, client-id: ${clientId}, name: ${connection}');
-    });
-
-    this.Connection.on('close', () => {
-      this.onConnectionLost();
-    });
-
-    try {
-      // confirm channel for publishing ( emit() waits for the broker ack ), plain channel for consuming
-      this.PublishChannel = await this.Connection.createConfirmChannel();
-      this.ConsumeChannel = await this.Connection.createChannel();
-      this.watchChannel(this.PublishChannel);
-      this.watchChannel(this.ConsumeChannel);
-
-      // limit in-flight unacked messages per consumer. Defaults to 1 ( fair dispatch, mirrors STOMP
-      // `activemq.prefetchSize: 1` ). Raise via options.prefetch to trade fairness for throughput.
-      await this.ConsumeChannel.prefetch(this.Prefetch);
-
-      this.Connected = true;
-      this.Log.success({ clientId: this.ClientId }, 'Connected to AMQP broker, client-id: ${clientId}');
-
-      await this.replaySubscriptions();
-    } catch (err) {
-      // the caller retries with a fresh connection, so this one must not stay open
-      this.Connected = false;
-      await this.Connection.close().catch((closeErr) => {
-        this.Log.warn({ error: closeErr, connection: this.Options.name }, 'Error while closing AMQP connection for ${connection}');
+      this.Connection.on('close', () => {
+        this.onConnectionLost();
       });
-      throw err;
-    }
 
-    await this.flushPendingEmits();
+      try {
+        // confirm channel for publishing ( emit() waits for the broker ack ), plain channel for consuming
+        this.PublishChannel = await this.Connection.createConfirmChannel();
+        this.ConsumeChannel = await this.Connection.createChannel();
+        this.watchChannel(this.PublishChannel);
+        this.watchChannel(this.ConsumeChannel);
+
+        // limit in-flight unacked messages per consumer. Defaults to 1 ( fair dispatch, mirrors STOMP
+        // `activemq.prefetchSize: 1` ). Raise via options.prefetch to trade fairness for throughput.
+        await this.ConsumeChannel.prefetch(this.Prefetch);
+
+        this.Connected = true;
+        this.Log.success({ clientId: this.ClientId }, 'Connected to AMQP broker, client-id: ${clientId}');
+
+        await this.replaySubscriptions();
+      } catch (err) {
+        // the caller retries with a fresh connection, so this one must not stay open
+        this.Connected = false;
+        await this.Connection.close().catch((closeErr) => {
+          this.Log.warn({ error: closeErr, connection: this.Options.name }, 'Error while closing AMQP connection for ${connection}');
+        });
+        throw err;
+      }
+
+      await this.flushPendingEmits();
+      this.HasConnected = true;
+    } finally {
+      this.Connecting = false;
+    }
   }
 
   /**
@@ -387,6 +431,8 @@ export class AmqpQueueClient extends QueueClient {
     this.ReconnectTimer = setTimeout(() => {
       this.ReconnectTimer = undefined;
       this.connect().catch((err) => {
+        // dispose() ran during the reconnect: connect() closed the late connection, nothing is retried
+        if (this.Disposing) return;
         this.Log.error({ error: err, connection: this.Options.name, reconnectDelay: this.ReconnectDelay }, 'AMQP reconnect for ${connection} failed. Retrying in ${reconnectDelay}ms');
         this.scheduleReconnect();
       });

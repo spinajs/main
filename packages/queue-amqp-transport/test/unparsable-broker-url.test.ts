@@ -171,6 +171,28 @@ describe('amqp transport - a host that is not a url is refused before any dial',
     });
   }
 
+  const SCHEMELESS_NOT_A_HOST = 'set host to the broker name or IP address alone (no port or brackets: the port goes in port, the vhost in options.vhost), or write it as an amqp:// URL';
+  const notAHostName: Array<[form: string, host: string]> = [
+    ['a scheme-less host with a port', 'rabbit.internal.invalid:5672'],
+    ['a bracketed IPv6 literal', '[::1]'],
+    ['a scheme-less host with a vhost', 'rabbit.internal.invalid/vh'],
+    ['a scheme-less host with a query', 'rabbit.internal.invalid?heartbeat=10'],
+    ['a host with whitespace', 'rabbit internal.invalid'],
+  ];
+
+  for (const [form, host] of notAHostName) {
+    it(`refuses ${form} at once: nothing is dialled or looked up`, async () => {
+      const before = accepted;
+      const { client, thrown, looked } = await attempt({ host });
+
+      expect(looked, `asked the resolver for ${looked.join(', ')}`).to.deep.eq([]);
+      expect(client.Targets).to.deep.eq([]);
+      expect(accepted).to.eq(before);
+      expect(thrown).to.be.instanceOf(InvalidArgument);
+      expect(thrown instanceof Error ? thrown.message : '').to.eq(`Queue connection orders has a host that is not a host name: <not a URL>; ${SCHEMELESS_NOT_A_HOST}`);
+    });
+  }
+
   const dialled: Array<[form: string, options: () => Partial<IQueueConnectionOptions>, hostname: string, looked: string[]]> = [
     ['an amqp url', () => ({ host: `amqp://planted-user:planted-secret@127.0.0.1:${port}/vh` }), '127.0.0.1', []],
     ['an amqps url', () => ({ host: `amqps://planted-user:planted-secret@127.0.0.1:${port}/vh`, options: { servername: 'localhost' } }), '127.0.0.1', []],
@@ -183,8 +205,8 @@ describe('amqp transport - a host that is not a url is refused before any dial',
     ['an IPv6 literal', () => ({ host: `amqp://planted-user:planted-secret@[::1]:${port6}/vh` }), '::1', []],
     ['discrete fields', () => ({ host: 'rabbit.internal.invalid', login: 'planted-user', password: 'planted-secret' }), 'rabbit.internal.invalid', ['rabbit.internal.invalid']],
     ['no host at all', () => ({}), 'localhost', ['localhost']],
-    ['a scheme-less host with a port', () => ({ host: 'rabbit.internal.invalid:5672' }), 'rabbit.internal.invalid:5672', ['rabbit.internal.invalid:5672']],
-    ['a host in the socket options', () => ({ host: `amqp://127.0.0.1:${port}/vh`, options: { host: 'other.internal.invalid' } }), '127.0.0.1', []],
+    ['an IPv4 literal in discrete fields', () => ({ host: '127.0.0.1', port }), '127.0.0.1', []],
+    ['an IPv6 literal without brackets in discrete fields', () => ({ host: '::1', port: port6 }), '::1', []],    ['a host in the socket options', () => ({ host: `amqp://127.0.0.1:${port}/vh`, options: { host: 'other.internal.invalid' } }), '127.0.0.1', []],
   ];
 
   for (const [form, options, hostname, looked] of dialled) {
