@@ -94,6 +94,7 @@ Protected state a subclass can read:
 | `PendingEmits` | `StompQueueClient` | Emits buffered while disconnected |
 | `ReadyWaiters` | `StompQueueClient` | Pending `whenReady()` settlers: called with no argument on connect, with an error on `dispose()` |
 | `FirstConnect` | `StompQueueClient` | The settler of the promise `resolve()` returns, until the first connect settles it; `dispose()` rejects it |
+| `Resolving` | `StompQueueClient` | The promise the last `resolve()` returned; while the client is active, a second `resolve()` returns it instead of building a second client |
 | `ConnectWatcher` | `StompQueueClient` | The unref'd timer that closes a socket whose connect has not finished in `connectionTimeout`; armed before each socket, cleared on connect, when the first connect settles and in `dispose()` |
 | `Disposing` | `StompQueueClient` | `true` once `dispose()` has started |
 | `EmitPipeline` | `StompQueueClient` | The pipeline from `buildEmitPipeline()` |

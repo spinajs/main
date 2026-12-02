@@ -277,15 +277,15 @@ describe('stomp transport - resolve() after dispose() refuses', function () {
     }
   });
 
-  it('control: a second resolve() without dispose() is not refused', async () => {
+  it('control: a second resolve() without dispose() is not refused and returns the first client\'s outcome', async () => {
     const listener = await stompListener();
     const client = new ProbeClient(options(listener.port));
     try {
       expect((await settledWithin(client.resolve(), 5000)).state).to.equal('resolved');
       expect((await settledWithin(client.resolve(), 5000)).state).to.equal('resolved');
-      expect(listener.connectFrames()).to.equal(2);
+      expect({ connectFrames: listener.connectFrames(), clients: client.built.length }).to.deep.equal({ connectFrames: 1, clients: 1 });
     } finally {
-      // the second resolve() builds a second stompjs client; dispose() reaches only that one
+      await settledWithin(client.dispose(), 1000);
       for (const built of client.built) await built.deactivate();
       await listener.close();
     }

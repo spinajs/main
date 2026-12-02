@@ -217,6 +217,9 @@ export class StompQueueClient extends QueueClient {
   protected ConnectWatcher: ReturnType<typeof setTimeout> | undefined;
 
   protected Disposing = false;
+
+  // the promise the last resolve() returned; while its client is active, a second resolve() returns it
+  protected Resolving: Promise<void> | undefined;
   protected PrefetchSize = DEFAULT_PREFETCH;
   protected VirtualTopics = false;
 
@@ -356,6 +359,12 @@ export class StompQueueClient extends QueueClient {
       throw new UnexpectedServerError(`Queue connection ${this.Options.name} is disposed`);
     }
 
+    // a second client would be orphaned: dispose() reaches only the latest. Every failed first connect deactivates
+    // its client, so a retry after a failed boot builds a new one.
+    if (this.Resolving !== undefined && this.Client?.active) {
+      return this.Resolving;
+    }
+
     // refused before a stompjs client exists: nothing is dialled
     const host = this.Options.host;
     if (!host) {
@@ -470,7 +479,7 @@ export class StompQueueClient extends QueueClient {
       );
     };
 
-    return new Promise<void>((resolve, reject) => {
+    this.Resolving = new Promise<void>((resolve, reject) => {
       // ensures we settle the initial-connect promise exactly once, and that a
       // broker / websocket error only rejects BEFORE the first successful connect
       let settled = false;
@@ -617,6 +626,7 @@ export class StompQueueClient extends QueueClient {
 
       this.Client.activate();
     });
+    return this.Resolving;
   }
 
   public async dispose() {
