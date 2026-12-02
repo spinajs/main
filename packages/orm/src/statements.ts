@@ -34,6 +34,13 @@ export interface IQueryStatement {
   // instead of parent query WHERE ( a statement's own clone() drops it, SelectQueryBuilder.clone() copies it )
   OnJoin?: boolean;
 
+  // a condition the ORM added (createQuery's soft-delete and archive filters, a keyset page predicate, a belongsTo
+  // populate callback's group, the owner key of a lazy relation populate, the correlation predicate of a whereExist()
+  // sub-select): compiled ANDed
+  // with the other statements as one group; withDeleted() / withArchived() remove only a marked filter on their column
+  // ( SelectQueryBuilder.clone() and WhereBuilder.clone() copy it )
+  Scope?: boolean;
+
   /** The statements this one holds: a group's conditions, a join's ON conditions and the joins nested in it. */
   nested?(): readonly IQueryStatement[];
 
@@ -51,6 +58,8 @@ export abstract class QueryStatement implements IQueryStatement {
   protected _boolean: WhereBoolean = WhereBoolean.AND;
 
   protected _onJoin: boolean = false;
+
+  public Scope = false;
 
   public get TableAlias(): string {
     return this._tableAlias ?? '';
@@ -133,13 +142,16 @@ export abstract class BetweenStatement extends QueryStatement {
   protected _val: any[];
   protected _not: boolean;
   protected _column: string;
+  /** What the bounds are converted with, as `where(column, 'between', ...)` converts them; without it they are bound as given. */
+  protected _conversion?: { container: IContainer; model?: Constructor<ModelBase> };
 
-  constructor(column: string, val: any[], not: boolean, tableAlias: string) {
+  constructor(column: string, val: any[], not: boolean, tableAlias: string, conversion?: { container: IContainer; model?: Constructor<ModelBase> }) {
     super(tableAlias);
 
     this._val = val || [];
     this._not = not || false;
     this._column = column || '';
+    this._conversion = conversion;
   }
 
   public abstract build(): IQueryStatementResult;

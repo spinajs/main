@@ -18,6 +18,9 @@ const FIXED: Record<string, ParamWire> = {
   RawBody: { in: 'body', shape: 'whole' },
   FromXml: { in: 'body', shape: 'whole' },
   Form: { in: 'multipart', shape: 'whole' },
+  RequestStream: { in: 'body', shape: 'whole' },
+  // Node lower-cases header names.
+  ContentDigest: { in: 'header', name: 'content-digest', shape: 'value' },
 };
 
 // Injected by the framework or set by the user agent (Accept, User-Agent, Referer), never part of a call's input.

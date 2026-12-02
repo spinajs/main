@@ -7,9 +7,8 @@ import { Log, ILogEntry, LogTarget, ICommonTargetOptions, Logger, BatchQueue } f
 
 import axios, { AxiosError, AxiosInstance, isAxiosError } from "axios";
 import _ from "lodash";
-import { BackoffType, ResiliencePipeline, ResiliencePipelineBuilder, TimeSpan } from "@spinajs/util";
+import { BackoffType, ResiliencePipeline, ResiliencePipelineBuilder, TimeSpan, loggableEndpoint, loggableReason } from "@spinajs/util";
 
-import { loggableEndpoint, loggableReason } from "./loggable-endpoint.js";
 
 class LokiPushError extends Error {
   declare code?: string;

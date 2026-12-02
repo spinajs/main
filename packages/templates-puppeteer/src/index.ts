@@ -13,7 +13,7 @@ import { AddressInfo } from 'net';
 import { RenderProgressReporter } from './progress.js';
 import { LocalAssetServer } from './asset-server.js';
 import { BrowserPool } from './browser-pool.js';
-import { loggableEndpoint } from './loggable-endpoint.js';
+import { loggableEndpoint } from '@spinajs/util';
 
 export * from './progress.js';
 export * from './asset-server.js';
