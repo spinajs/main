@@ -3,23 +3,17 @@ import { Autoinject, Injectable, NewInstance } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log';
 import { IEmail, EmailSender, EmailConnectionOptions, IEmailAttachement, attachmentFile, redactError, redactText } from '@spinajs/email';
 import { Templates } from '@spinajs/templates';
-import { BackoffType, ResiliencePipeline, ResiliencePipelineBuilder } from '@spinajs/util';
+import { BackoffType, ResiliencePipeline, ResiliencePipelineBuilder, hasBrokenUserinfo, isHostName, loggableEndpoint, loggableHost } from '@spinajs/util';
 import * as nodemailer from 'nodemailer';
 import { fs, getFs } from '@spinajs/fs';
-import { isIP } from 'net';
 import _ from 'lodash';
-import { loggableEndpoint } from './loggable-endpoint.js';
-
-// nodemailer sends `host` as written to the DNS servers, so a scheme, userinfo, port, path or query in it would be a DNS question
-const NOT_A_HOST_NAME = /[@:/\\?#\s]/;
 
 /** nodemailer reads `url` with the legacy url.parse(), which takes the user name of a broken-up userinfo for the host. */
 function isDialledAsWritten(url: string): boolean {
   // url.parse() reads a backslash in the userinfo as '/' and takes the user name for the host; new URL() does not, for an smtp:, socks: or registered scheme
   if (url.slice(0, url.lastIndexOf('@') + 1).includes('\\')) return false;
   try {
-    const parsed = new URL(url);
-    return !`${parsed.pathname}${parsed.search}${parsed.hash}`.includes('@');
+    return !hasBrokenUserinfo(new URL(url));
   } catch {
     return false;
   }
@@ -106,9 +100,7 @@ function withoutCredentials(err: unknown, forms: readonly string[]): unknown {
 function loggableServer(url: string | undefined, host: unknown, port: unknown, secure: unknown): string {
   if (url !== undefined) return loggableEndpoint(url);
   const name = typeof host === 'string' && host !== '' ? host : 'localhost';
-  const scheme = secure === true ? 'smtps' : 'smtp';
-  // resolve() refused every host with userinfo, a path or a query before this runs
-  return `${scheme}://${isIP(name) === 6 ? `[${name}]` : name}${typeof port === 'number' ? `:${port}` : ''}`;
+  return loggableHost(secure === true ? 'smtps' : 'smtp', name, typeof port === 'number' ? port : undefined);
 }
 
 @Injectable(EmailSender)
@@ -184,7 +176,8 @@ export class EmailSenderSmtp extends EmailSender {
       );
     }
     const host: unknown = options.host;
-    if (url === undefined && typeof host === 'string' && isIP(host) === 0 && NOT_A_HOST_NAME.test(host)) {
+    // nodemailer sends `host` as written to the DNS servers; an empty host means localhost
+    if (url === undefined && typeof host === 'string' && host !== '' && !isHostName(host)) {
       throw new InvalidArgument(
         `Email smtp connection ${this.Options.name} has a host that is not a host name: set host to the server name or IP address alone (no scheme, port or brackets; the port goes in port), and the user name and password in user / password`,
       );

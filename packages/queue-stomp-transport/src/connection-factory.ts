@@ -30,7 +30,14 @@ DI.register(async (container, options: IQueueConnectionOptions) => {
     ...options,
     clientId: defaultClientId(options, appName, env),
   });
-  await c.resolve();
+  // The container learns of the client only when this returns, so its dispose() cannot reach a client still connecting.
+  const disposeOnShutdown = (): void => void c.dispose();
+  container.once('di.dispose', disposeOnShutdown);
+  try {
+    await c.resolve();
+  } finally {
+    container.off('di.dispose', disposeOnShutdown);
+  }
 
   return c;
 }).as(StompQueueClient);
