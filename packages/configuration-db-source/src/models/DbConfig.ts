@@ -47,6 +47,9 @@ export class DbConfig<T = unknown> extends ModelBase {
   public Default?: T;
 
   public Environment?: string;
+
+  /** 'shared' (SHARED_SCOPE), or the configuration branch the row belongs to (`region:eu`). */
+  public Scope!: string;
 }
 
 /**

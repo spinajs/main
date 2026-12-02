@@ -370,7 +370,7 @@ describe('write capture on sqlite', function () {
       expect(pairs).to.deep.eq([true, true, true]);
     });
 
-    it('locks the rows of the key select and the before read inside a transaction, and not without one', async () => {
+    it('locks the rows of the key select, the before read and the after read inside a transaction, and not without one', async () => {
       const driver = db().Connections.get('sqlite')!;
       const locks: string[] = [];
       const execute = driver.execute.bind(driver);
@@ -387,7 +387,7 @@ describe('write capture on sqlite', function () {
       }
 
       // keys, before, after: twice
-      expect(locks).to.deep.eq(['keys:update', 'rows:update', 'rows:none', 'keys:none', 'rows:none', 'rows:none']);
+      expect(locks).to.deep.eq(['keys:update', 'rows:update', 'rows:update', 'keys:none', 'rows:none', 'rows:none']);
       expect(fixture.writes.map((w) => w.rows[0].after?.Name)).to.deep.eq(['b', 'c']);
       expect(fixture.inTransaction).to.deep.eq([true, false]);
     });
