@@ -3,12 +3,29 @@ import { DI } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { IQueueConnectionOptions } from '@spinajs/queue';
 import { expect } from 'chai';
-import { LookupFunction } from 'net';
+import { createServer, LookupFunction } from 'net';
 import { inspect } from 'util';
 import { AmqpQueueClient } from '../src/connection.js';
 import { BrokerScript, closedPort, fakeBroker, FakeBroker } from './support/fake-broker.js';
 
 const PLANTED = ['planted-user', 'planted-secret'];
+
+/** Whether this host can bind the IPv6 loopback; some CI containers cannot. */
+async function hasIpv6Loopback(): Promise<boolean> {
+  const server = createServer();
+  try {
+    await new Promise<void>((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(0, '::1', resolve);
+    });
+    return true;
+  } catch (err) {
+    if (err instanceof Error && 'code' in err && (err.code === 'EADDRNOTAVAIL' || err.code === 'EAFNOSUPPORT')) return false;
+    throw err;
+  } finally {
+    if (server.listening) await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+}
 
 interface LogCall {
   level: string;
@@ -224,7 +241,9 @@ describe('amqp transport - the broker url in logs and errors', function () {
     }
   });
 
-  it('the default localhost keeps the reason of each address it tried', async () => {
+  it('the default localhost keeps the reason of each address it tried', async function () {
+    // no IPv6 loopback on this host: the ::1 address cannot be refused, so there is nothing to compare
+    if (!(await hasIpv6Loopback())) this.skip();
     const port = await closedPort();
     const lookup: LookupFunction = (_hostname, options, callback) =>
       options.all

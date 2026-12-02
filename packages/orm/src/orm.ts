@@ -27,6 +27,7 @@ import { installQueryExtensions, resolveQueryExtensions } from './extension-inst
 import { ReplicaRouter } from './replica-router.js';
 import { OrmMigrator } from './migrator.js';
 import { OrmMigrationGuard } from './migration-guard.js';
+import { requiredTables, unmatchedTables } from './capture/middleware.js';
 
 /**
  * Used to exclude sensitive data to others. eg. removed password field from cfg
@@ -240,6 +241,7 @@ export class Orm extends AsyncService {
              // D9: with the manifest as the source, tableInfo() only feeds the drift check below.
             // Drivers report `Ignore: false` for every column, and only `@Ignore()` may decide it.
             d.Columns = entry ? mergeColumns(declaredColumns(m.type, d), manifestColumns(entry, dialect), DECORATOR_FLAGS) : mergeColumns(declaredColumns(m.type, d), columns, ['Ignore']);
+            d.TableMissing = false;
             /**
              * Add coverters to columns set by decorators
              * eg. @CreatedAt decorator etc.
@@ -287,6 +289,8 @@ export class Orm extends AsyncService {
         } else {
           updateModelDescriptor(m.type, (d) => {
             d.Columns = entry ? mergeColumns(declaredColumns(m.type, d), manifestColumns(entry, dialect), DECORATOR_FLAGS) : declaredColumns(m.type, d);
+            // the manifest lists every column, so its writes stay right once the table appears
+            d.TableMissing = !entry;
           });
 
           const missingTable = { model: m.name, table: descriptor.TableName, connection: descriptor.Connection!, target: connection.Options.Name };
@@ -308,6 +312,14 @@ export class Orm extends AsyncService {
   protected warnDrift(drift: IColumnDrift[]): void {
     for (const d of drift) {
       this.Log.warn({ drift: d.message }, 'Column drift: ${drift}');
+    }
+  }
+
+  // A warning, not a refusal: a process may lack the models of a table that another process of the application writes.
+  protected warnUnmatchedRequiredTables(): void {
+    const tables = this.Models.flatMap((m) => extractModelDescriptor(m.type)?.TableName ?? []);
+    for (const table of unmatchedTables(requiredTables(this.Configuration.get<unknown>('db.WriteCapture.Required')), tables)) {
+      this.Log.warn({ table }, 'db.WriteCapture.Required lists ${table}, and no model of this process has that table: here only its writes that go past a model are refused');
     }
   }
 
@@ -400,6 +412,7 @@ export class Orm extends AsyncService {
 
     this.warnMissingTables(missing);
     this.warnDrift(drift);
+    this.warnUnmatchedRequiredTables();
 
     this.wireRelations();
     this.applyModelMixins();

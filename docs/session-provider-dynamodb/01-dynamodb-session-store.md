@@ -30,8 +30,9 @@ sequenceDiagram
   Issuer->>Store: restore(sha256(rawId))
   Store->>DDB: GetItem (ConsistentRead)
   Issuer->>Store: touch(session)
-  Store->>Exp: renew(session)
-  Store->>DDB: UpdateItem IF exists AND State = :state AND not expired
+  Store->>DDB: GetItem (ConsistentRead)
+  Store->>Exp: renew(stored item + session.Data)
+  Store->>DDB: UpdateItem IF exists AND State = :state AND not expired AND Creation = :cr
 ```
 
 ## Configuration
