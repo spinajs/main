@@ -3,7 +3,7 @@ import { IQueueMessage, IQueueJob, IQueueConnectionOptions, QueueClient, QueueHe
 import amqp, { Channel, ChannelModel, ConfirmChannel, ConsumeMessage, Options } from 'amqplib';
 import _ from 'lodash';
 import { Constructor, Injectable, PerInstanceCheck } from '@spinajs/di';
-import { BackoffType, ResiliencePipeline, ResiliencePipelineBuilder, hasBrokenUserinfo, loggableEndpoint, loggableReason, redactSecrets } from '@spinajs/util';
+import { BackoffType, ResiliencePipeline, ResiliencePipelineBuilder, hasBrokenUserinfo, isHostName, loggableEndpoint, loggableReason, redactSecrets } from '@spinajs/util';
 import { isIPv6 } from 'net';
 
 /**
@@ -48,6 +48,8 @@ function connectFailureText(err: unknown): unknown {
 const BROKEN_USERINFO = "the host url has an '@' after the host: percent-encode a '/', '?', '#' or '@' in its userinfo, vhost or query";
 
 const SCHEMELESS_USERINFO = "the host has an '@' but no scheme: write it as amqp://user:password@broker/vhost, or set login / password";
+
+const SCHEMELESS_NOT_A_HOST = 'set host to the broker name or IP address alone (no port or brackets: the port goes in port, the vhost in options.vhost), or write it as an amqp:// URL';
 
 /** A connect failure with only its class, code and a message that cannot repeat the credentials of a url host. */
 function loggableConnectError(err: unknown, host: string | undefined, password: string | undefined): Error {
@@ -181,8 +183,10 @@ export class AmqpQueueClient extends QueueClient {
 
     // discrete-fields host ( no scheme ) - build straight from the individual config fields
     if (!host || !host.includes('://')) {
-      // dialled, the whole value, userinfo included, would go to the resolver as a host name
-      if (host?.includes('@')) throw new InvalidArgument(`Queue connection ${this.Options.name} has a host that is not a host name: <not a URL>; ${SCHEMELESS_USERINFO}`);
+      // dialled, the whole value, userinfo, port or path included, would go to the resolver as a host name
+      if (host && !isHostName(host)) {
+        throw new InvalidArgument(`Queue connection ${this.Options.name} has a host that is not a host name: <not a URL>; ${host.includes('@') ? SCHEMELESS_USERINFO : SCHEMELESS_NOT_A_HOST}`);
+      }
       return this.connectOptionsFromFields(host ?? 'localhost');
     }
 
