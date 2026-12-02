@@ -126,8 +126,14 @@ describe('SchedulerAuditActionHook', function () {
   it('records a Forbidden or an AuthenticationFailed as denied', async () => {
     await boot({ trail: 'ops' });
 
-    await assert.rejects(hook.aroundAction(PAUSE, () => Promise.reject(new Forbidden('no'))), Forbidden);
-    await assert.rejects(hook.aroundAction(PAUSE, () => Promise.reject(new AuthenticationFailed('who'))), AuthenticationFailed);
+    await assert.rejects(
+      hook.aroundAction(PAUSE, () => Promise.reject(new Forbidden('no'))),
+      Forbidden,
+    );
+    await assert.rejects(
+      hook.aroundAction(PAUSE, () => Promise.reject(new AuthenticationFailed('who'))),
+      AuthenticationFailed,
+    );
 
     assert.deepStrictEqual(
       (await recorded('ops')).map((e) => [e.outcome, dataOf(e).error]),
@@ -182,6 +188,17 @@ describe('SchedulerAuditActionHook', function () {
 
     const [event] = await recorded('ops');
     assert.deepStrictEqual(dataOf(event).request, { schedule: 'close-day', force: false, params: { day: '2026-12-01' } });
+  });
+
+  it('copies a request holding a bigint, which is recorded as its digits', async () => {
+    await boot({ trail: 'ops' });
+    const params: Record<string, unknown> = { day: '2026-12-01', limit: 10n };
+
+    await hook.aroundAction(runWith(params), async () => ({ runId: 'r-1', forced: false }));
+    Object.assign(params, { day: '2026-12-02', limit: 20n });
+
+    const [event] = await recorded('ops');
+    assert.deepStrictEqual((dataOf(event).request as { params?: unknown }).params, { day: '2026-12-01', limit: '10' });
   });
 
   it('on a reject trail, records one request in the attempt and the outcome when params change during the action', async () => {
@@ -303,7 +320,10 @@ describe('SchedulerAuditActionHook', function () {
     const cancel: SchedulerActionInfo = { action: 'cancel', triggeredBy: BY, request: { runId: 'r-1' } };
 
     await hook.aroundAction(cancel, async () => ({ schedule: 'close-day', tenant: null, status: 'queued' }));
-    await assert.rejects(hook.aroundAction(cancel, () => Promise.reject(new RunConflict('gone', 'r-1'))), RunConflict);
+    await assert.rejects(
+      hook.aroundAction(cancel, () => Promise.reject(new RunConflict('gone', 'r-1'))),
+      RunConflict,
+    );
     await hook.aroundAction({ action: 'prune', triggeredBy: BY, request: {} }, async () => ({ orphanedSchedules: 0, runs: 0, logs: 0, errors: 0 }));
 
     assert.deepStrictEqual(

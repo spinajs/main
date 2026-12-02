@@ -29,7 +29,7 @@ The event is written when the action has ended: the checks of the action (`Sched
 ```
 
 - `subject` is the schedule: `request.schedule`, else `result.schedule` (`cancel`, `retry`, `error-status`), else none (`prune`, and a `cancel` or `retry` that failed before it found the run). A name longer than 255 characters is replaced by its sha256 hex; `data.request.schedule` keeps the name.
-- `data.request` is a JSON copy taken when the action was asked: a caller that changes its `params` object afterwards does not change the record. A request JSON cannot copy (a cycle) goes to the audit service as it is, which refuses it as data that cannot be written.
+- `data.request` is a JSON copy taken when the action was asked: a caller that changes its `params` object afterwards does not change the record. A bigint is recorded as its digits. A request JSON cannot copy (a cycle) goes to the audit service as it is, which cannot write it: on a `continue` trail the event is lost and logged, on a `reject` trail the attempt cannot be recorded and the action is refused.
 - `data.triggeredBy` is the `TriggeredBy` the caller passed; `data.ms` the duration of the action in milliseconds; `data.result` is present only when the action succeeded; `data.error` is the name of the error it failed with.
 
 ## The actor
