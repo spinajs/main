@@ -22,7 +22,7 @@ import { UnitOfWork } from './unit-of-work.js';
 import { quoterOf } from './quoting.js';
 import { registerModelBase } from './model-registry.js';
 import { columnToDb, hydratedKey } from './column-values.js';
-import { effectiveForeignKeys, updateValues, writeBackRelationKeys } from './relation-keys.js';
+import { assertUpdateKey, effectiveForeignKeys, updateValues, writeBackRelationKeys } from './relation-keys.js';
 
 import { DI, isConstructor, isClass, getInheritedDescriptor } from '@spinajs/di';
 import type { IContainer, Constructor } from '@spinajs/di';
@@ -784,6 +784,8 @@ export class ModelBase<M = unknown> implements IModelBase {
     }
     refuseWriteOfMissingTable(this.ModelDescriptor!);
 
+    assertUpdateKey(this.ModelDescriptor!, this);
+
     const archivedAt = this.ModelDescriptor!.Archived.ArchivedAt;
     const previous: unknown = Reflect.get(this, archivedAt);
     Reflect.set(this, archivedAt, DateTime.utc());
@@ -846,6 +848,8 @@ export class ModelBase<M = unknown> implements IModelBase {
     if (changed.length === 0) {
       return result;
     }
+
+    assertUpdateKey(this.ModelDescriptor!, this);
 
     const updatedAt = this.ModelDescriptor!.Timestamps.UpdatedAt;
     if (updatedAt) {
