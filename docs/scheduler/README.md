@@ -45,6 +45,95 @@ export async function rebuildNow(): Promise<{ documents: number }> {
 - **A failure of the scheduler's own writes rejects with that error.** The schedule lease is released best-effort; the run row keeps its lease until it expires.
 - **`SchedulerService` subclasses written before 4.x** inherit a `runInline` that rejects with `MethodNotImplemented`.
 
+## Run hooks and the tenant of a run
+
+A `ScheduleRunHook` wraps the body of every run the scheduler loop executes, and the emit of an emit-mode run. `@spinajs/tenancy/scheduler` registers one that enters the tenant of the run's schedule instance; an application can register its own the same way.
+
+```ts
+import { Injectable } from '@spinajs/di';
+import { ScheduleRunHook } from '@spinajs/scheduler';
+import type { ScheduleRunInfo } from '@spinajs/scheduler';
+
+@Injectable(ScheduleRunHook)
+export class RunLogHook extends ScheduleRunHook {
+  public aroundRun<T>(run: ScheduleRunInfo, next: () => Promise<T>): Promise<T> {
+    console.log(`run ${run.runId} of ${run.schedule}, tenant ${run.tenant?.id ?? 'none'}`);
+    return next();
+  }
+}
+```
+
+### How it works
+
+1. The executor claims the run, journals the attempt and starts its `run` span (see Tracing).
+2. Every registered `ScheduleRunHook` is resolved for this attempt (`DI.resolve(Array.ofType(ScheduleRunHook))`) and sorted by `order`: the lowest is outermost; among hooks of one order the first registered is outermost.
+3. Each hook gets `{ runId, schedule, tenant }`. `tenant` is `{ id }` of the run row's `Tenant`, the instance the run was claimed for, or `undefined` for the global instance. The object and its `tenant` are frozen.
+4. The innermost `next()` runs the task's `execute(ctx)`, or the emit of the job in emit mode.
+5. A hook that throws fails the attempt like an error of the task: the run is retried, fails or pauses the instance under the schedule's own rules.
+
+### Important behaviour
+
+- **A tenant run needs a hook.** A run of a tenant's instance is refused while no `ScheduleRunHook` is registered: the attempt fails with `InvalidOperation` (`… belongs to tenant 'acme' and no ScheduleRunHook is registered to enter it …`) and the task does not run. Every process that runs the scheduler loop imports `@spinajs/tenancy/scheduler`. A run of the global instance needs none and runs as before.
+- **`RunContext.tenant`** is the tenant of the run's instance, read from the run row; a task changing it changes nothing for the hooks, the next attempt or the next run.
+- **Abort listeners run inside the hooks.** A listener a task adds to `ctx.signal` runs in the async context of the task's body, not in that of the timer, heartbeat, shutdown or caller (`cancel`) that aborted the run.
+- **Inline runs are not wrapped.** `runInline` runs `fn` in the scope of the code that called it.
+- **What runs outside the hooks**: the claim, the journal, the heartbeat, the finalizers and the `ScheduleRun*` events of the run; they run with no request store, no trace parent and no transaction, whoever woke the loop (`runNow`, `retry` and `retryFailed` wake it from inside a request, a command or a transaction, and every later tick of its timer too). A loop resolved inside a transaction keeps that one: resolve the `Scheduler` at boot.
+
+## Action hooks
+
+A `SchedulerActionHook` wraps every operator action a caller takes through `SchedulerService`: `runNow`, `cancel`, `retry`, `retryFailed`, `pause`, `resume`, `setErrorStatus` and `prune`, their checks included. The CLI and `@spinajs/scheduler-http` call only the service, so a hook sees every action they take. A hook sees who asked for what, can refuse the action, and sees what the action did or the error it failed with. `@spinajs/audit-scheduler` registers one that records each action in the audit trail.
+
+```ts sample
+import { Injectable } from '@spinajs/di';
+import { Forbidden } from '@spinajs/exceptions';
+import { SchedulerActionHook } from '@spinajs/scheduler';
+import type { SchedulerActionDetails, SchedulerActionInfo } from '@spinajs/scheduler';
+
+@Injectable(SchedulerActionHook)
+export class OfficeHoursPrune extends SchedulerActionHook {
+  public aroundAction(
+    info: SchedulerActionInfo,
+    next: () => Promise<SchedulerActionDetails>,
+  ): Promise<SchedulerActionDetails> {
+    const hour = new Date().getHours();
+    if (info.action === 'prune' && (hour < 8 || hour >= 18)) {
+      throw new Forbidden(`prune is allowed between 08:00 and 18:00, asked by ${info.triggeredBy.kind}:${info.triggeredBy.id}`);
+    }
+    return next();
+  }
+}
+```
+
+### How it works
+
+1. The method builds `SchedulerActionInfo`: `{ action, triggeredBy, request }`, with `request` what the caller asked for (the table below). The info, its `triggeredBy` (a copy of the caller's) and its `request` are frozen and read-only for a hook. The freeze is shallow: nested values of `request`, such as the `params` of `run` and `retry`, are the caller's own objects, which the action validates and stores after the hooks ran, so a hook must not change them.
+2. Every registered `SchedulerActionHook` is resolved for this call (`DI.resolve(Array.ofType(SchedulerActionHook))`) and sorted by `order`: the lowest is outermost; among hooks of one order the first registered is outermost.
+3. The innermost `next()` runs the action: its checks (`ScheduleNotFound`, `RunConflict`, `SchedulePaused`, `InvalidRunParams`, `InvalidRunState`, …), its writes and the `scheduler audit: <action> by <kind>:<id>` log line. It resolves with `SchedulerActionDetails`, a frozen record of what the action did, and rejects with the action's own error. Every `next()` returns a promise: a hook written without `async` that throws makes the `next()` of the hook outside it reject. While the action's last run has failed, every `next()` rejects with that error, the same instance, even when a hook inside caught it and resolved; a hook can still throw an error of its own instead, or call `next()` again, whose success clears the failure.
+4. The caller gets the method's usual result, or the error that left the outermost hook.
+
+| Method | `action` | `request` | details |
+|---|---|---|---|
+| `runNow(name, o)` | `run` | `{ schedule, force, params }` (`params` is `null` when none was given) | `{ runId, forced }` |
+| `cancel(runId, ctx)` | `cancel` | `{ runId }` | `{ schedule, tenant, status }`, the status before the cancel |
+| `retry(runId, o)` | `retry` | `{ runId, fromStep, resume, params }` (`null` when not given) | `{ schedule, tenant, retryRunId, resumed }` |
+| `retryFailed(name, since, ctx)` | `retry-failed` | `{ schedule, since }`, `since` as an ISO string when a valid `Date`, else as text | `{ count, runIds }`, the first 100 ids |
+| `pause(name, o)` | `pause` | `{ schedule, hard }` | `{}` |
+| `resume(name, ctx)` | `resume` | `{ schedule }` | `{ resumed }`: a pause was cleared |
+| `setErrorStatus(fingerprint, status, ctx)` | `error-status` | `{ fingerprint, status }` | `{ schedule }` |
+| `prune(ctx)` | `prune` | `{}` | `{ orphanedSchedules, runs, logs, errors }` |
+
+`tenant` is the tenant of the run's instance, `null` for the global instance.
+
+### Important behaviour
+
+- **A hook that throws before `next()` refuses the action.** Nothing is checked or written, and the hook's error reaches the caller.
+- **`next()` runs the action once.** A hook that resolves without calling it makes the `next()` of every hook outside it, and the call, reject with `InvalidOperation` (`a SchedulerActionHook ended the '<action>' action without running it`), and nothing was done. A hook must settle only after its `next()` settled: one that returns without awaiting `next()` gets that rejection although the action may still complete. A second `next()` while the action runs or after it succeeded rejects with `InvalidOperation` (`… ran the '<action>' action twice`) and does not run it again; the first run stays done. A hook that calls `next()` again after it rejected runs the action again.
+- **A hook cannot turn a failed or skipped action into a success**, neither for the caller nor for any hook outside it: an outer hook that records the outcome sees the action's error, or the `InvalidOperation` above when an inner hook resolved without calling `next()`, never a result.
+- **`runNow`'s wait is outside the hooks.** With `wait`, the hooks end when the run is queued; the wait for its end follows.
+- **Hooks run in the caller's async context**: the HTTP request, the CLI command, the transaction the caller opened.
+- **With no hook registered nothing changes**: the same results, errors and log lines.
+- **`runInline` is not an action.** It has no operator and is not wrapped.
+
 ## Tracing
 
 Every attempt of a run executes under an OpenTelemetry span on the provider `@spinajs/tracing` owns.
@@ -52,8 +141,51 @@ Every attempt of a run executes under an OpenTelemetry span on the provider `@sp
 - **A run the scheduler loop starts** gets a root span `run <schedule>` (kind INTERNAL): the loop claims the run long after whatever queued it, so it starts a trace of its own. Each `ctx.step(name, …)` gets a child span `step <name>`.
 - **An inline run** (`runInline`) gets the same `run` span, as a child of the span that called `runInline`. A failure of its body marks the `run` span and the failing `step` span, never the caller's; the caller's span is marked only by whoever owns it, when the rethrown error reaches it.
 - **A run in emit mode** gets a root `run` span too, and publishes its job under it.
-- **Attributes.** The `run` span carries `spina.scheduler.run_id`, `spina.scheduler.schedule`, `spina.scheduler.attempt` and `spina.scheduler.trigger`; a `step` span carries `spina.scheduler.step`. A step answered from the resume map, whose body does not run again, is marked `spina.scheduler.replayed=true`.
+- **Attributes.** The `run` span carries `spina.scheduler.run_id`, `spina.scheduler.schedule`, `spina.scheduler.attempt` and `spina.scheduler.trigger`, and `spina.tenant.id` for a run of a tenant's instance (from the run row: the span starts before any run hook); a `step` span carries `spina.scheduler.step`. A step answered from the resume map, whose body does not run again, is marked `spina.scheduler.replayed=true`.
 - **Links across retries and resumes.** The `traceparent` of each attempt's `run` span is kept in `__scheduler_run_attempt.TraceParent` (migration `Scheduler_2026_11_16_00_00_00`). An automatic retry links to the previous attempt of the same run; a run that resumes another run (`ResumeFrom`) links to that run's last attempt. Both carry `spina.scheduler.resumed=true`. A link holds only the span context of the continued attempt (trace id, span id, trace flags), no attributes. Attempts written before the migration, or while tracing is disabled, have no `TraceParent` and their successors no link.
 - **Failures are recorded by class only.** A step that throws, and a run whose task throws or whose emit fails or times out, set `error.type` to the error's class name and an ERROR status with that name as its message; the error's message, the run's parameters and step results never reach a span. A run ended by a timeout, a lost lease or a cancel settles as aborted and keeps an UNSET `run` span; its reason is in the run's `Reason`. The error's text is in the run's `Error`, in its journal, and in the `run … ended <status>: <Name>: <message>` log line, which is written inside the `run` span and so carries its `traceId` and `spanId`.
 - **Names go onto spans verbatim.** The schedule name is in the `run` span's name and attributes, a step name in the `step` span's name and attributes; a name built from parameters or other input puts that input on a span, so keep names to fixed identifiers.
 - **A step whose body never settles** after an abort and the grace period leaves its `step` span open: it is never ended and never exported, while the `run` span above it ends.
+
+## Lifecycle listeners
+
+A `SchedulerLifecycleListener` is told when a run starts, is about to be retried and ends, and when a schedule is paused by its failures. None is registered by default; `@spinajs/audit-scheduler` registers one that records run outcomes in the audit trail.
+
+```ts sample
+import { Injectable } from '@spinajs/di';
+import { SchedulerLifecycleListener } from '@spinajs/scheduler';
+import type { SchedulerLifecycleEvent } from '@spinajs/scheduler';
+
+@Injectable(SchedulerLifecycleListener)
+export class FailedRunCounter extends SchedulerLifecycleListener {
+  public readonly failed = new Map<string, number>();
+
+  public on(event: SchedulerLifecycleEvent): Promise<void> {
+    if (event.type === 'run.finished' && event.countsAsFailure) {
+      this.failed.set(event.run.schedule, (this.failed.get(event.run.schedule) ?? 0) + 1);
+    }
+    return Promise.resolve();
+  }
+}
+```
+
+### Events
+
+| `type` | Fields | Raised when |
+|---|---|---|
+| `run.started` | `run` | an attempt of a run starts (every attempt, retries included) |
+| `run.retrying` | `run`, `nextAttemptAt`, `error` | an attempt failed and the run will be retried at `nextAttemptAt` |
+| `run.finished` | `run`, `status`, `durationMs`, `error`, `countsAsFailure` | the run ended: `succeeded`, `failed`, `dead`, `aborted`, `skipped`, `misfired` or `emitted` |
+| `schedule.paused` | `schedule`, `tenant`, `consecutiveFailures` | the schedule instance was paused by `pauseAfterFailures`; raised after the `run.finished` of the run that paused it, but a listener may receive it first (see below) |
+
+`run` is a frozen `ScheduleRunSnapshot`: `runId`, `schedule`, `tenant` (of the run's schedule instance, `null` for the global one), `trigger`, `triggeredBy` (a frozen copy, `null` for a timed run), `attempt`, `parentRunId`, `scheduledAt`, `startedAt` and `reason` (`null` until the run is aborted, skipped or misfired). Times are epoch milliseconds. `durationMs` is `null` for a run that never started.
+
+### Important behaviour
+
+- **Told after the fact, never awaited by the run.** A listener cannot change, delay or fail a run. `SchedulerSignals.drain()` waits for the deliveries in flight.
+- **A listener that throws is logged at `warn`** and the next one is still told. Listeners are resolved on every event and told one after another, in registration order.
+- **Every run end is told**, whoever ended it: the executor, the reaper (an expired lease), a `cancel`, the emit mirror, and skipped, misfired and inline runs.
+- **`run.started` is not told for a run that never started**: a queued run that is cancelled gets only its `run.finished`.
+- **The async context is that of the code that ended the run** (the loop, a request that cancelled it), not the run's own. Do not read the request store for the run's tenant; take `event.run.tenant`.
+- **A listener must settle.** Listeners are told one after another, so a listener that never settles holds back every listener after it on that event. Each event is delivered on its own, so while an earlier listener is slow, a later one can receive the events of one run out of order (`run.finished` or `schedule.paused` before `run.started`). Each delivery that never settles stays undelivered: beyond 10,000 undelivered events further events are dropped for every listener, with one `warn` for the life of the process, and counted in `SchedulerSignals.droppedLifecycleEvents`. These deliveries are counted apart from the queue events, so a stalled broker costs a listener nothing.
+- **Events are read-only.** Every listener gets the same frozen event; its `run` and `run.triggeredBy` are frozen too, and `error` is a frozen shallow copy: its top-level fields cannot change, but `error.data` (filled by the errors of emit-mode runs) is the same object that every listener and the queue events `ScheduleRunFailed`, `ScheduleRetrying`, `ScheduleDead` and `ScheduleErrorRegressed` carry. Copy `error.data` before you change or redact it.
