@@ -1,0 +1,48 @@
+import 'mocha';
+import * as chai from 'chai';
+import chaiAsPromised from 'chai-as-promised';
+import { MemoryTenantRegistry, TenantSettings, TenantUnavailable } from '../src/index.js';
+
+chai.use(chaiAsPromised);
+const expect = chai.expect;
+
+describe('tenant settings in the process', () => {
+  let registry: MemoryTenantRegistry;
+  let now: number;
+  let failed: unknown[];
+  let settings: TenantSettings;
+
+  beforeEach(() => {
+    registry = new MemoryTenantRegistry();
+    registry.add({ id: 'acme', settings: { plan: 'pro' } });
+    now = 0;
+    failed = [];
+    settings = new TenantSettings(registry, () => 1000, (_tenant, error) => void failed.push(error), () => now);
+  });
+
+  it('answers nothing for a tenant not loaded, and its settings once loaded or remembered', async () => {
+    expect(settings.settingsOf('acme')).to.equal(undefined);
+
+    await settings.load('acme');
+    expect(settings.settingsOf('acme')).to.deep.equal({ plan: 'pro' });
+
+    settings.remember(registry.add({ id: 'globex', settings: { plan: 'free' } }));
+    expect(settings.settingsOf('globex')).to.deep.equal({ plan: 'free' });
+  });
+
+  it('answers stale settings and reads them again in the background once older than the ttl', async () => {
+    await settings.load('acme');
+    registry.set('acme', { settings: { plan: 'enterprise' } });
+
+    now = 1500;
+    expect(settings.settingsOf('acme')).to.deep.equal({ plan: 'pro' });
+    await new Promise((resolve) => setImmediate(resolve));
+
+    expect(settings.settingsOf('acme')).to.deep.equal({ plan: 'enterprise' });
+  });
+
+  it('refuses an unknown tenant with TenantUnavailable and forgets it', async () => {
+    await expect(settings.load('nobody')).to.be.rejectedWith(TenantUnavailable);
+    expect(settings.settingsOf('nobody')).to.equal(undefined);
+  });
+});

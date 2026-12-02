@@ -2,9 +2,10 @@ import { compilePermissionGlob, isPermissionGlob } from '@spinajs/authz';
 import type { Permission } from '@spinajs/authz';
 import type { ObjectRef, OpaqueRef, PolicyIR, TupleSubjectRef, TypeName } from '@spinajs/authz-ir';
 
-import { ANYONE, RewriteAutomaton } from './graph.js';
-import type { Edge } from './graph.js';
-import { explore, implies as exactImplies, onlyVia as exactOnlyVia, reachers, reachersOf } from './monotone.js';
+import { ANYONE, RewriteAutomaton, stateKey } from './graph.js';
+import type { Edge, StoredRead } from './graph.js';
+import { explore, implies as exactImplies, onlyVia as exactOnlyVia, reachers } from './monotone.js';
+import { namesRelation, selectedReachers } from './select.js';
 import type { Encoder } from './smt/encode.js';
 import { Unsupported, and, not, or } from './smt/formula.js';
 import type { Formula } from './smt/formula.js';
@@ -55,23 +56,81 @@ export function defineAssertions(define: (kit: AssertionKit) => Assertion[]): As
   return { assertions: define(KIT) };
 }
 
+/** A plain JavaScript assertions file can put any value where a name belongs; a template literal throws on a symbol. */
+const isText = (v: unknown): v is string => typeof v === 'string';
+const written = (v: unknown): string => (isText(v) ? v : typeof v === 'object' && v !== null ? JSON.stringify(v) : String(v));
+
 export function describeAssertion(a: Assertion): string {
   switch (a.kind) {
     case 'implies':
-      return a.narrowed === true ? `implies(${a.a}, ${a.b}, narrowed)` : `implies(${a.a}, ${a.b})`;
+      return a.narrowed === true ? `implies(${written(a.a)}, ${written(a.b)}, narrowed)` : `implies(${written(a.a)}, ${written(a.b)})`;
     case 'separated':
-      return `separated(${a.a}, ${a.b})`;
+      return `separated(${written(a.a)}, ${written(a.b)})`;
     case 'isolated':
-      return `isolated(${a.type}${a.except.length > 0 ? `, except ${a.except.join(', ')}` : ''})`;
+      return `isolated(${written(a.type)}${a.except.length > 0 ? `, except ${a.except.map(written).join(', ')}` : ''})`;
     case 'onlyVia':
-      return `onlyVia(${a.permission}, [${a.holders.join(', ')}])`;
+      return `onlyVia(${written(a.permission)}, [${a.holders.map(written).join(', ')}])`;
     case 'never':
-      return `never(${a.holder}, ${a.permission})`;
+      return `never(${written(a.holder)}, ${written(a.permission)})`;
   }
+}
+
+/** Only a string names something: an own-key lookup would turn `['org']` into `'org'`, which no engine matches. */
+const own = (o: object, k: unknown): boolean => isText(k) && Object.prototype.hasOwnProperty.call(o, k);
+
+/**
+ * The names of `a` that select no permission of the IR. Every engine has no state for such a name and answers
+ * `holds`, so a typo would read as a proof. Only `never` takes a glob; the other kinds look a name up as it is.
+ */
+function unknownPermissions(ir: PolicyIR, a: Assertion): unknown[] {
+  const missing = (p: unknown): boolean => !own(ir.permissions, p);
+  switch (a.kind) {
+    case 'implies':
+    case 'separated':
+      return [...new Set([a.a, a.b])].filter(missing);
+    case 'onlyVia':
+      return missing(a.permission) ? [a.permission] : [];
+    case 'never':
+      return !isText(a.permission) || permissionsMatching(ir, a.permission).length === 0 ? [a.permission] : [];
+    case 'isolated':
+      return [];
+  }
+}
+
+/** A selector `matchesHolder` can match: `public`, `role:<r>[@<t>]`, `[public:]<t>#<stored relation>` or `anyone:<t>#<permission>`. */
+function namesHolder(ir: PolicyIR, selector: unknown): boolean {
+  if (!isText(selector)) return false;
+  if (selector === 'public') return true;
+  const role = /^role:([^@]+)(?:@(.+))?$/.exec(selector);
+  if (role !== null) return own(ir.principal.roles, role[1]) && ir.principal.roles[role[1]].some((r) => role[2] === undefined || r.type === role[2]);
+  const term = /^(public:|anyone:)?([^#]+)#(.+)$/.exec(selector);
+  if (term === null || !own(ir.types, term[2])) return false;
+  // An anyone term is named after the rewrite that admits everyone; every other holder after the stored relation it reads.
+  return own(term[1] === 'anyone:' ? ir.types[term[2]].permissions : ir.types[term[2]].relations, term[3]);
+}
+
+const shown = (name: unknown): string => (isText(name) && (name === '' || name.trim() !== name) ? `'${name}'` : written(name));
+
+/** `AZV005` for the holders of `a` that name nothing: no reacher matches them, so `never` of one would hold. */
+function unknownHolders(ir: PolicyIR, a: Assertion): Verdict | undefined {
+  const selectors: readonly unknown[] = a.kind === 'never' ? [a.holder] : a.kind === 'onlyVia' ? a.holders : a.kind === 'isolated' ? a.except : [];
+  const unknown = [...new Set(selectors)].filter((s) => !namesHolder(ir, s));
+  if (unknown.length === 0) return undefined;
+  return { result: 'unknown', engine: 'exact', opaque: [], code: 'AZV005', message: `${unknown.map(shown).join(', ')} ${unknown.length === 1 ? 'names' : 'name'} no role or relation of the policy` };
 }
 
 /** The exact engine first; what it leaves `unknown` goes to the bounded engine. */
 export async function verifyAssertion(ir: PolicyIR, a: Assertion, options: BoundedOptions = {}): Promise<Verdict> {
+  const unknown = unknownPermissions(ir, a);
+  if (unknown.length > 0) {
+    // Nothing was analysed, so no opaque part of the IR bears on this verdict.
+    return { result: 'unknown', engine: 'exact', opaque: [], code: 'AZV006', message: `${unknown.map(shown).join(', ')} ${unknown.length === 1 ? 'names' : 'name'} no permission of the policy` };
+  }
+  if (a.kind === 'isolated' && !own(ir.types, a.type)) {
+    return { result: 'unknown', engine: 'exact', opaque: [], code: 'AZV006', message: `${shown(a.type)} names no type of the policy` };
+  }
+  const holders = unknownHolders(ir, a);
+  if (holders !== undefined) return holders;
   switch (a.kind) {
     case 'implies': {
       const plain = await orBounded(await exactImplies(ir, a.a, a.b), ir, { checks: [{ permission: a.a, allowed: true }, { permission: a.b, allowed: false }] }, options);
@@ -121,10 +180,8 @@ async function never(ir: PolicyIR, holder: string, glob: string, options: Bounde
   const verdicts: Verdict[] = [];
   const m = new RewriteAutomaton(ir);
   for (const permission of permissionsMatching(ir, glob)) {
-    const start = m.start(permission);
-    const ex = start === undefined ? undefined : explore(m, start);
     // An anyone term needs no holder, so whoever the selector names reaches the permission through it.
-    const hits = (ex === undefined ? [] : reachersOf(ir, permission, ex)).filter((r) => r.holder.kind === 'anyone' || matchesHolder(holder, r.holder));
+    const { hits, exploration: ex } = selectedReachers(ir, m, permission, holder, true);
     const sure = hits.find((r) => !r.conditional);
     if (sure !== undefined) {
       const counterexample = await confirm(ir, sure.witness, { [permission]: 'allow' }, sure.paths[0]);
@@ -194,31 +251,80 @@ async function exactSeparated(ir: PolicyIR, a: Permission, b: Permission): Promi
   return { result: undecided ? 'unknown' : 'holds', engine: 'exact', opaque };
 }
 
-/** Does the tuple sit on a relation a holder selector names (`role:<r>@<t>`, `role:<r>`, `<t>#<rel>`, `public:<t>#<rel>`, `public`)? */
+/** The relations whose members are members, through subject sets at any depth, of a relation the selector names. */
+function behindSelector(ir: PolicyIR, m: RewriteAutomaton, selector: string): Set<string> {
+  const out = new Set<string>();
+  for (const [type, def] of Object.entries(ir.types)) {
+    for (const relation of Object.keys(def.relations)) if (namesRelation(ir, selector, type, relation)) for (const r of m.behind(type, relation)) out.add(stateKey(r.type, r.relation));
+  }
+  return out;
+}
+
+/** Does the tuple, whatever its subject, sit on the relation the selector names? */
+const onRelation = (ir: PolicyIR, selector: string, t: WitnessTuple): boolean => namesRelation(ir, selector, t.object.type, t.relation);
+
+/** Does a holder selector select the tuple? `public` and `public:<t>#<rel>` select wildcard tuples, every other form named ones, as `matchesHolder` reads them. */
 function onHolder(ir: PolicyIR, selector: string, t: WitnessTuple): boolean {
   const wildcard = t.subject.id === '*';
   if (selector === 'public') return wildcard;
   if (selector.startsWith('public:')) return wildcard && selector === `public:${t.object.type}#${t.relation}`;
-  const role = /^role:([^@]+)(?:@(.+))?$/.exec(selector);
-  if (role !== null) return (ir.principal.roles[role[1]] ?? []).some((r) => r.type === t.object.type && r.relation === t.relation && (role[2] === undefined || role[2] === r.type));
-  return selector === `${t.object.type}#${t.relation}`;
+  return !wildcard && onRelation(ir, selector, t);
 }
 
 /**
  * `without`: no tuple on the listed holders (onlyVia, isolated's exceptions). `only`: every tuple naming the
- * principal, and every wildcard tuple, sits on the listed holders (never).
+ * principal, and every wildcard tuple, sits on the listed holders or behind a subject set on them (never).
  */
 function holderAdmits(ir: PolicyIR, selectors: readonly string[], mode: 'without' | 'only'): (t: WitnessTuple, u: Universe) => boolean {
-  if (mode === 'without') return (t) => !selectors.some((s) => onHolder(ir, s, t));
+  const m = new RewriteAutomaton(ir);
+  if (mode === 'without') {
+    // Errs towards a counterexample: a subject set that may hold a wildcard is excused only with a public selector
+    // for its relation, since excusing it would also excuse the public grant behind it.
+    const wildcards = new Map<string, boolean>();
+    const holdsWildcard = (set: string): boolean => {
+      const known = wildcards.get(set);
+      if (known !== undefined) return known;
+      const found = m.readsFrom(set).some((r) => r.wildcard);
+      wildcards.set(set, found);
+      return found;
+    };
+    const publicBehind = (t: WitnessTuple): boolean =>
+      t.subject.relation !== undefined && holdsWildcard(stateKey(t.subject.type, t.subject.relation)) && !selectors.some((s) => s === 'public' || s === `public:${t.object.type}#${t.relation}`);
+    return (t) => publicBehind(t) || !selectors.some((s) => onHolder(ir, s, t));
+  }
+  const reach = selectors.map((selector) => {
+    const held = selector.startsWith('public:') ? selector.slice('public:'.length) : selector;
+    return { selector, held, behind: behindSelector(ir, m, held) };
+  });
+  const reads = new Map<string, StoredRead[]>();
+  const readsOf = (set: string): StoredRead[] => {
+    const known = reads.get(set);
+    if (known !== undefined) return known;
+    const found = m.readsFrom(set);
+    reads.set(set, found);
+    return found;
+  };
   return (t, u) => {
-    const names = t.subject.relation === undefined && (t.subject.id === '*' || (t.subject.type === u.principal.type && t.subject.id === u.principal.id));
-    return !names || selectors.some((s) => onHolder(ir, s, t));
+    const wildcard = t.subject.id === '*';
+    const at = stateKey(t.object.type, t.relation);
+    const set = t.subject.relation;
+    if (set !== undefined) {
+      // A set behind the holder makes its members the holder's only on the holder's relation, unless the holder's
+      // members are among the set's (a cycle of sets).
+      const key = stateKey(t.subject.type, set);
+      const outside = reach.every((r) => !r.behind.has(key) || readsOf(key).some((x) => namesRelation(ir, r.held, x.type, x.relation)));
+      return outside || reach.some((r) => namesRelation(ir, r.held, t.object.type, t.relation) || r.behind.has(at));
+    }
+    const names = wildcard || (t.subject.type === u.principal.type && t.subject.id === u.principal.id);
+    // Here a public tuple on a named relation, or a member behind a subject set on it, still serves that holder.
+    return !names || reach.some((r) => onHolder(ir, r.selector, t) || onRelation(ir, r.selector, t) || (r.behind.has(at) && (wildcard || r.selector === r.held)));
   };
 }
 
 /**
  * `isolated(type)`, bounded: two objects t1, t2 of `type`; the resource lies under t2 and not t1, and every tuple
  * naming the principal sits on an object under t1 and not t2. Any permission allowed then crosses the boundary.
+ * A public grant names no principal, so it reaches every one wherever it sits and crosses unless `except` lists it.
  */
 async function isolated(ir: PolicyIR, type: TypeName, except: readonly string[], options: BoundedOptions): Promise<Verdict> {
   if (!Object.prototype.hasOwnProperty.call(ir.types, type)) return { result: 'unknown', engine: 'bounded', opaque: opaqueOf(ir), message: `no type ${type}` };
@@ -230,24 +336,32 @@ async function isolated(ir: PolicyIR, type: TypeName, except: readonly string[],
       continue;
     }
     verdicts.push(
-      await bounded(ir, { checks: [{ permission, allowed: true }], admit: (t, u) => t.subject.id !== '*' && without(t, u), extra: (e, u) => boundary(e, u, type) }, options),
+      await bounded(ir, { checks: [{ permission, allowed: true }], admit: without, extra: (e, u) => boundary(e, u, type) }, options),
     );
   }
   return combine(verdicts, ir);
 }
 
+/** The object of `type` the principal's grants sit under, and the one the resource lies under: a resource of `type` is its own. */
+function sides(u: Universe, type: TypeName): [ObjectRef, ObjectRef] {
+  const [first, second] = u.objects[type];
+  if (second === undefined) throw new Unsupported(`isolated(${type}) needs k >= 2`);
+  if (u.resource.type !== type) return [first, second];
+  return u.resource.id === first.id ? [second, u.resource] : [first, u.resource];
+}
+
 function boundary(e: Encoder, u: Universe, type: TypeName): Formula[] {
-  const [t1, t2] = u.objects[type];
-  if (t2 === undefined) throw new Unsupported(`isolated(${type}) needs k >= 2`);
+  const [t1, t2] = sides(u, type);
   const inside = (o: ObjectRef): Formula => and(e.under(o, t1), not(e.under(o, t2)));
-  const out: Formula[] = [and(e.under(u.resource, t2), not(e.under(u.resource, t1)))];
+  // A principal that is itself the resource is inside it: reaching itself crosses nothing.
+  const out: Formula[] = [and(e.under(u.resource, t2), not(e.under(u.resource, t1))), not(e.under(u.principal, t2))];
   for (const [name, t] of [...e.tuples]) {
     if (t.subject.relation === undefined && t.subject.type === u.principal.type && t.subject.id === u.principal.id) out.push(or(not({ var: name }), inside(t.object)));
   }
   return out;
 }
 
-export type VerifyCode = 'AZV001' | 'AZV002' | 'AZV003' | 'AZV004' | 'AZV090';
+export type VerifyCode = 'AZV001' | 'AZV002' | 'AZV003' | 'AZV004' | 'AZV005' | 'AZV006' | 'AZV007' | 'AZV090';
 
 export interface VerifyDiagnostic {
   readonly code: VerifyCode;
@@ -279,8 +393,11 @@ function diagnose(assertion: Assertion, label: string, v: Verdict, ir: PolicyIR,
   const out: VerifyDiagnostic[] = [];
   const on = (code: VerifyCode, severity: VerifyDiagnostic['severity'], message: string, counterexample?: Counterexample): number => out.push({ code, severity, assertion: label, message, ...(counterexample === undefined ? {} : { counterexample }) });
   if (v.result === 'violated') on('AZV001', 'error', `violated (${v.engine === 'exact' ? 'exact' : `bounded k=${v.bound ?? '?'}`})`, v.counterexample);
-  else if (v.result === 'holds') on('AZV002', 'info', v.engine === 'exact' ? 'holds (exact)' : `verified up to k=${v.bound ?? '?'}`);
+  else if (v.result === 'holds' && v.engine === 'exact') on('AZV002', 'info', 'holds (exact)');
+  // A bounded holds is no proof: a counterexample with more than k objects of a type can still exist.
+  else if (v.result === 'holds') on('AZV007', 'warning', `holds only up to k=${v.bound ?? '?'} (not proven)`);
   else if (v.code === 'AZV090') on('AZV090', options.requireSolver === true ? 'error' : 'warning', `not verified: ${v.message ?? 'solver unavailable'}`);
+  else if (v.code !== undefined) on(v.code, 'error', v.message ?? 'names nothing of the policy');
   else on('AZV003', 'warning', `not decided: ${v.message ?? 'outside both engines'}`);
   if (v.opaque.length > 0) on('AZV003', 'warning', `depends on opaque: ${v.opaque.map((o) => `${o.kind} '${o.name}'`).join(', ')}`);
   const note = ceilingNote(assertion, v, ir);
