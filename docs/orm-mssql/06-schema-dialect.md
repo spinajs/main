@@ -70,7 +70,7 @@ What each `TableQueryBuilder` method writes, and whether SQL Server accepts it:
 | `schema().createEvent()`, `dropEvent()` | `UnsupportedEventQueryCompiler`, `UnsupportedDropEventQueryCompiler` | throw `MethodNotImplemented('<Driver> has no native scheduled events')`, `<Driver>` being the connection's driver string |
 | `schema().cloneTable()` | none registered | throws `TypeError` |
 
-`tableIndexes()` reads `sys.indexes` (heaps and included columns left out) and `tableForeignKeys()` reads `sys.foreign_keys`, both in `Options.Schema` (default `dbo`) of the connection's database; the `schema` argument, which `tableInfo()` reads as the database, is ignored.
+`tableIndexes()` reads `sys.indexes` (heaps and included columns left out) and `tableForeignKeys()` reads `sys.foreign_keys`, both in `Options.Schema` (default `dbo`). The `schema` argument is the database, as `tableInfo()` reads it: without it, or with the connection's own `Database`, they read the connection's database; with another database of the server they read its views (`[<database>].sys.indexes`, ...); a database that does not exist gives `[]`.
 
 ### Altering tables
 
