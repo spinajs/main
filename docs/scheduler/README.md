@@ -146,3 +146,46 @@ Every attempt of a run executes under an OpenTelemetry span on the provider `@sp
 - **Failures are recorded by class only.** A step that throws, and a run whose task throws or whose emit fails or times out, set `error.type` to the error's class name and an ERROR status with that name as its message; the error's message, the run's parameters and step results never reach a span. A run ended by a timeout, a lost lease or a cancel settles as aborted and keeps an UNSET `run` span; its reason is in the run's `Reason`. The error's text is in the run's `Error`, in its journal, and in the `run … ended <status>: <Name>: <message>` log line, which is written inside the `run` span and so carries its `traceId` and `spanId`.
 - **Names go onto spans verbatim.** The schedule name is in the `run` span's name and attributes, a step name in the `step` span's name and attributes; a name built from parameters or other input puts that input on a span, so keep names to fixed identifiers.
 - **A step whose body never settles** after an abort and the grace period leaves its `step` span open: it is never ended and never exported, while the `run` span above it ends.
+
+## Lifecycle listeners
+
+A `SchedulerLifecycleListener` is told when a run starts, is about to be retried and ends, and when a schedule is paused by its failures. None is registered by default; `@spinajs/audit-scheduler` registers one that records run outcomes in the audit trail.
+
+```ts sample
+import { Injectable } from '@spinajs/di';
+import { SchedulerLifecycleListener } from '@spinajs/scheduler';
+import type { SchedulerLifecycleEvent } from '@spinajs/scheduler';
+
+@Injectable(SchedulerLifecycleListener)
+export class FailedRunCounter extends SchedulerLifecycleListener {
+  public readonly failed = new Map<string, number>();
+
+  public on(event: SchedulerLifecycleEvent): Promise<void> {
+    if (event.type === 'run.finished' && event.countsAsFailure) {
+      this.failed.set(event.run.schedule, (this.failed.get(event.run.schedule) ?? 0) + 1);
+    }
+    return Promise.resolve();
+  }
+}
+```
+
+### Events
+
+| `type` | Fields | Raised when |
+|---|---|---|
+| `run.started` | `run` | an attempt of a run starts (every attempt, retries included) |
+| `run.retrying` | `run`, `nextAttemptAt`, `error` | an attempt failed and the run will be retried at `nextAttemptAt` |
+| `run.finished` | `run`, `status`, `durationMs`, `error`, `countsAsFailure` | the run ended: `succeeded`, `failed`, `dead`, `aborted`, `skipped`, `misfired` or `emitted` |
+| `schedule.paused` | `schedule`, `tenant`, `consecutiveFailures` | the schedule instance was paused by `pauseAfterFailures`; raised after the `run.finished` of the run that paused it, but a listener may receive it first (see below) |
+
+`run` is a frozen `ScheduleRunSnapshot`: `runId`, `schedule`, `tenant` (of the run's schedule instance, `null` for the global one), `trigger`, `triggeredBy` (a frozen copy, `null` for a timed run), `attempt`, `parentRunId`, `scheduledAt`, `startedAt` and `reason` (`null` until the run is aborted, skipped or misfired). Times are epoch milliseconds. `durationMs` is `null` for a run that never started.
+
+### Important behaviour
+
+- **Told after the fact, never awaited by the run.** A listener cannot change, delay or fail a run. `SchedulerSignals.drain()` waits for the deliveries in flight.
+- **A listener that throws is logged at `warn`** and the next one is still told. Listeners are resolved on every event and told one after another, in registration order.
+- **Every run end is told**, whoever ended it: the executor, the reaper (an expired lease), a `cancel`, the emit mirror, and skipped, misfired and inline runs.
+- **`run.started` is not told for a run that never started**: a queued run that is cancelled gets only its `run.finished`.
+- **The async context is that of the code that ended the run** (the loop, a request that cancelled it), not the run's own. Do not read the request store for the run's tenant; take `event.run.tenant`.
+- **A listener must settle.** Listeners are told one after another, so a listener that never settles holds back every listener after it on that event. Each event is delivered on its own, so while an earlier listener is slow, a later one can receive the events of one run out of order (`run.finished` or `schedule.paused` before `run.started`). Each delivery that never settles stays undelivered: beyond 10,000 undelivered events further events are dropped for every listener, with one `warn` for the life of the process, and counted in `SchedulerSignals.droppedLifecycleEvents`. These deliveries are counted apart from the queue events, so a stalled broker costs a listener nothing.
+- **Events are read-only.** Every listener gets the same frozen event; its `run` and `run.triggeredBy` are frozen too, and `error` is a frozen shallow copy: its top-level fields cannot change, but `error.data` (filled by the errors of emit-mode runs) is the same object that every listener and the queue events `ScheduleRunFailed`, `ScheduleRetrying`, `ScheduleDead` and `ScheduleErrorRegressed` carry. Copy `error.data` before you change or redact it.

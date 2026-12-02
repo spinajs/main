@@ -86,7 +86,7 @@ export class RunFinalizer {
       countsAsFailure: status !== 'succeeded' && input.countsAsFailure,
     });
     await signalRegression();
-    if (pausedAfter !== null) await this.Signals.pausedByFailures(run.Schedule, pausedAfter);
+    if (pausedAfter !== null) await this.Signals.pausedByFailures(run.Schedule, pausedAfter, run.Tenant ?? null);
   }
 
   /** The run row is final already: a failed tracking write must not skip the rest of the hook. */
