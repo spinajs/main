@@ -4,6 +4,7 @@ import type { Assignment, AssignmentSubject } from '../../src/contracts.js';
 import { FakeScopeResolver, fakeEvaluationContext, fakeModelInitContext, groupPrincipal, servicePrincipal, userPrincipal, withCeiling } from '@spinajs/authz-testing';
 import * as chai from 'chai';
 import 'mocha';
+import '@spinajs/log';
 import { renderTemplate } from '@spinajs/log-common';
 
 import { DEFAULT_GROUP_PRINCIPAL, LadderExtension, MemoryAssignmentStore, MemoryRoleStore, RbacModel, RbacSubjectResolver, SetsExtension, compileRoles, createRbacExtensions, groupPrincipalConfig, subjectKey } from '../../src/index.js';
@@ -118,6 +119,11 @@ describe('authz-rbac subject sets (B33)', () => {
         const g = compileRoles([...ROLES, ...refused], LADDERS, { extraEdges: new LadderExtension().extraEdges });
         const rows = [assignment('m1', to(alice), 'org.guest', O1), assignment('m2', to(alice), 'org.member', O2, { expiresAt: NOW }), assignment('m3', to(alice), 'closed', O1), assignment('n1', setOf('group.member', G1), 'group.member', G2)];
         expect([...new RbacSubjectResolver().memberships(rows, g, NOW)]).to.deep.equal([]);
+      });
+
+      it('refuses a membership row whose expiry no converter reads instead of dropping it (its set may hold a deny role)', () => {
+        expect(() => sets([assignment('m1', to(alice), 'org.member', O1, { expiresAt: new Date(NaN) })])).to.throw(/assignment 'm1' .*unreadable expiresAt/);
+        expect(sets([assignment('v1', to(alice), 'viewer', O1, { expiresAt: new Date(NaN) })])).to.deep.equal([]);
       });
     });
   });
