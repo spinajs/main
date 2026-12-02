@@ -194,14 +194,16 @@ export class SqlBetweenStatement extends BetweenStatement {
   public Quoter: IdentifierQuoter;
 
   public clone(): SqlBetweenStatement {
-    return _carryQuoter(new SqlBetweenStatement(this._column, this._val, this._not, this._tableAlias!), this);
+    return _carryQuoter(new SqlBetweenStatement(this._column, this._val, this._not, this._tableAlias!, this._conversion), this);
   }
 
   public build(): IQueryStatementResult {
     const exprr = this._not ? 'NOT BETWEEN' : 'BETWEEN';
+    // As buildRange() of where(column, 'between', ...): the declared converter of a model column, else the value's class.
+    const convert = this._conversion && columnValueConverter(this._conversion.container, this._conversion.model, this._column);
 
     return {
-      Bindings: this._val,
+      Bindings: convert ? this._val.map((bound) => (bound instanceof ModelBase ? primaryKeyOf(bound) : convert(bound))) : this._val,
       Statements: [`${_columnWrap(this.Quoter, this._column, this._tableAlias)} ${exprr} ? AND ?`],
     };
   }

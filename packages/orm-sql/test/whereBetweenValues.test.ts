@@ -78,14 +78,12 @@ describe('whereBetween() and whereNotBetween() with their value', () => {
     expect(compiled(users().whereBetween('id', [1n, 2n])).bindings).to.deep.eq([1n, 2n]);
   });
 
-  it('binds a DateTime pair unconverted, as documented', () => {
+  it('binds a DateTime pair as where(column, between) does', () => {
     const from = DateTime.fromISO('2026-01-01T00:00:00Z');
     const to = DateTime.fromISO('2026-02-01T00:00:00Z');
-    const bindings = compiled(users().whereBetween('CreatedAt', [from, to])).bindings ?? [];
 
-    expect(bindings).to.have.lengthOf(2);
-    expect(bindings[0]).to.equal(from);
-    expect(bindings[1]).to.equal(to);
+    expect(compiled(users().whereBetween('CreatedAt', [from, to]))).to.deep.eq(compiled(users().where('CreatedAt', 'between', [from, to])));
+    expect(compiled(users().whereBetween('CreatedAt', [from, to])).bindings).to.deep.eq(['2026-01-01 00:00:00.000', '2026-02-01 00:00:00.000']);
   });
 
   it('keeps the raw range of where(column, between, RawQuery), the form the refusal names', () => {
