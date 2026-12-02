@@ -457,18 +457,19 @@ describe('stomp transport - reconnect backoff', () => {
     await client.dispose();
   });
 
-  it('does not see an extender deactivating stompjs between two attempts: the next attempt still starts', async () => {
+  it('does not see an extender deactivating stompjs in the wait after a short-lived connection: the attempt still starts', async () => {
     const client = await booted();
-    await clock.tickAsync(20);
-    client.fake.close();
-    await clock.tickAsync(0);
     client.fake.close();
     await clock.tickAsync(5);
+    // the one gap in which stompjs is still ACTIVE between a drop and the next dial
+    expect(client.fake.active).to.equal(true);
 
     await client.fake.deactivate();
-    await clock.tickAsync(15);
+    await clock.tickAsync(14);
+    expect(client.fake.activations).to.equal(1);
+    await clock.tickAsync(1);
 
-    expect(client.fake.activations).to.equal(3);
+    expect(client.fake.activations).to.equal(2);
     await client.dispose();
   });
 
