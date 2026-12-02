@@ -49,7 +49,7 @@ export default {
 | `options.emitReconnectTimeout` | How long ( ms ) an emit attempt caught by a dropped connection waits for the reconnect. | `60000` |
 | `options.receiptTimeout` | How long ( ms ) to wait for the broker RECEIPT of a publish, retry or dead letter. | `5000` |
 | `options.emitRetries` | Publish retries ( exponential backoff ) before an emit rejects. | `3` |
-| `reconnectDelay` | Base delay ( ms ) of the reconnect after a dropped connection: the first attempt starts at once, attempt n+1 waits `reconnectDelay * 2^(n-1)` ±50 % jitter. `0` turns reconnect off. | `5000` |
+| `reconnectDelay` | Base delay ( ms ) of the reconnect after a dropped connection: the first attempt starts at once, unless the connection had lived less than `reconnectDelay`: then the loop waits one backoff first. Attempt n+1 waits `reconnectDelay * 2^(n-1)` ±50 % jitter. `0` turns reconnect off. | `5000` |
 | `options.maxReconnectDelay` | Upper bound ( ms ) of the wait between two reconnect attempts; a value below `reconnectDelay` is raised to `reconnectDelay`. A value that is not a positive number rejects at `resolve()`. | `60000`, or `reconnectDelay` when that is larger |
 
 Retries: a failure is decided by `@spinajs/queue`'s `decideDelivery()`. A failed job is retried `RetryCount` times (set on the job), or, when the job has none, `routing.<Job>.maxRetries` times, then moved to its dead-letter channel; a failed event is dropped unless its route says `onEventFailure: 'retry'`.

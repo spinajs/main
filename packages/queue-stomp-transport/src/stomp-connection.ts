@@ -46,6 +46,9 @@ interface IReadyWaiter {
 // A connect attempt whose socket closed with no error before CONNECTED: the one boot failure stompjs dialled again after.
 class ClosedBeforeConnect extends UnexpectedServerError {}
 
+// A connection dropped before it had lived reconnectDelay: it counts as a failed attempt, so the loop waits before it dials.
+class ShortLived extends UnexpectedServerError {}
+
 interface IAttempt {
   resolve: () => void;
   reject: (err: Error) => void;
@@ -70,18 +73,22 @@ export abstract class StompConnection extends QueueClient {
   protected Lifetime = new AbortController();
 
   // a failure before the first connect rejects resolve(); after it, the connection reconnects
-  protected Booted = false;
+  private Booted = false;
 
   // connected now: only a close of a live connection starts the reconnect loop
-  protected Live = false;
+  private Live = false;
 
-  protected Reconnecting: Promise<void> | undefined;
+  private ConnectedAt = 0;
+
+  private Reconnecting: Promise<void> | undefined;
 
   // undefined when reconnectDelay is 0: stompjs's way to turn reconnect off
-  protected ReconnectPipeline: ResiliencePipeline<void> | undefined;
+  private ReconnectPipeline: ResiliencePipeline<void> | undefined;
+
+  private ReconnectDelay = 0;
 
   // settles when every deactivate() of the current client has: stompjs throws from activate() while it is still DEACTIVATING
-  protected Stopping: Promise<void> = Promise.resolve();
+  private Stopping: Promise<void> = Promise.resolve();
 
   // closes a socket whose connect has not finished in connectionTimeout; unref'd, so it never keeps a process alive
   protected ConnectWatcher: ReturnType<typeof setTimeout> | undefined;
@@ -219,7 +226,7 @@ export abstract class StompConnection extends QueueClient {
         return;
       }
 
-      // disposed while the factory ran: stompjs does not reconnect
+      // disposed while the factory ran: no attempt follows
       if (!this.Client.active) return;
       this.Log.error({ broker, reason, clientId: this.ClientId }, 'Cannot open a websocket to ${broker}: ${reason}, client-id: ${clientId} ( will auto-reconnect if active )');
     };
@@ -278,6 +285,7 @@ export abstract class StompConnection extends QueueClient {
     // stompjs reconnects at a fixed delay; the retry pipeline backs off instead
     const backoff = (retries: (err: unknown) => boolean): ResiliencePipeline<void> | undefined =>
       this.buildReconnectPipeline(this.Client.reconnectDelay, Math.max(maxReconnectDelay, this.Client.reconnectDelay), broker, (err) => reasonOf(err, host, secrets()), retries);
+    this.ReconnectDelay = this.Client.reconnectDelay;
     this.ReconnectPipeline = backoff((err) => !(err instanceof CanceledException));
     // at boot only a socket that closed with no error is dialled again, as stompjs did; every other failure rejects resolve()
     const bootPipeline = backoff((err) => err instanceof ClosedBeforeConnect);
@@ -289,7 +297,7 @@ export abstract class StompConnection extends QueueClient {
       this.Log[debugLevel](`${reasonOf(withoutPasscode(str), host, secrets())}, Client-id: ${this.ClientId}, name: ${this.Options.name}`);
     };
 
-    // lifecycle handlers that simply log - installed once, never reassigned
+    // lifecycle handlers, installed once per client: they log, settle the attempt in flight and start the reconnect loop
 
     this.Client.onUnhandledMessage = (message) => {
       this.Log.warn({ destination: message.headers?.destination ?? '<unknown>', connection: this.Options.name, body: message.body }, 'Received unhandled message on ${destination} ( ${connection} ): ${body}');
@@ -309,7 +317,9 @@ export abstract class StompConnection extends QueueClient {
       if (this.Client !== client) return;
       const wasLive = this.Live;
       this.Live = false;
-      attempt()?.reject(new ClosedBeforeConnect(`Cannot connect to queue server at ${broker}: the websocket closed ( code: ${evt?.code ?? 'unknown'} )`));
+      // the previous attempt's socket can close late, while the next attempt still waits for it: that one has not failed
+      const current = attempt();
+      if (current?.activated) current.reject(new ClosedBeforeConnect(`Cannot connect to queue server at ${broker}: the websocket closed ( code: ${evt?.code ?? 'unknown'} )`));
       if (wasLive && this.Client.active && !this.Disposing) this.reconnect();
     };
 
@@ -322,7 +332,7 @@ export abstract class StompConnection extends QueueClient {
       if (state !== Stomp.ActivationState.ACTIVE && current?.activated) {
         current.reject(new CanceledException(`Queue connection ${this.Options.name} was deactivated`));
       }
-      if (typeof appStateHook === 'function') appStateHook.call(this.Client, state);
+      if (typeof appStateHook === 'function') appStateHook.call(client, state);
     };
 
     // if a credential provider is configured, refresh credentials right before
@@ -373,12 +383,12 @@ export abstract class StompConnection extends QueueClient {
       };
     }
 
-    // onConnect fires on EVERY ( re )connect - this is where we replay
-    // subscriptions and flush buffered emits so the client survives drops
+    // onConnect fires on EVERY ( re )connect: onConnected() replays subscriptions and flushes buffered emits there
     this.Client.onConnect = () => {
       clearTimeout(this.ConnectWatcher);
       this.ConnectWatcher = undefined;
       this.Live = true;
+      this.ConnectedAt = Date.now();
       this.Log.success({ clientId: this.ClientId }, 'Connected to STOMP client, client-id: ${clientId}');
       this.onConnected();
       this.flushReadyWaiters();
@@ -523,7 +533,16 @@ export abstract class StompConnection extends QueueClient {
       return;
     }
 
-    this.Reconnecting = this.ReconnectPipeline.execute((ctx) => this.connectOnce(ctx.Signal), { Signal: this.Lifetime.signal })
+    const lived = Date.now() - this.ConnectedAt;
+    let shortLived = lived < this.ReconnectDelay;
+    this.Reconnecting = this.ReconnectPipeline.execute(
+      (ctx) => {
+        if (!shortLived) return this.connectOnce(ctx.Signal);
+        shortLived = false;
+        return Promise.reject(new ShortLived(`Queue connection ${this.Options.name} was dropped ${lived}ms after it connected`));
+      },
+      { Signal: this.Lifetime.signal },
+    )
       // only dispose() or an extender's deactivate() end the loop, and both are logged where they happen
       .catch(() => undefined)
       .finally(() => {
@@ -531,7 +550,7 @@ export abstract class StompConnection extends QueueClient {
       });
   }
 
-  protected readMaxReconnectDelay(baseDelay: number): number {
+  private readMaxReconnectDelay(baseDelay: number): number {
     const raw = this.TransportOptions?.maxReconnectDelay;
     if (raw === undefined) return Math.max(DEFAULT_MAX_RECONNECT_DELAY_MS, baseDelay);
     if (typeof raw !== 'number' || !Number.isFinite(raw) || raw <= 0) {
@@ -541,7 +560,7 @@ export abstract class StompConnection extends QueueClient {
   }
 
   /** `retries` says which failed attempts are followed by another one; every other failure ends the pipeline. */
-  protected buildReconnectPipeline(baseDelay: number, maxDelay: number, broker: string, reason: (err: unknown) => string, retries: (err: unknown) => boolean): ResiliencePipeline<void> | undefined {
+  private buildReconnectPipeline(baseDelay: number, maxDelay: number, broker: string, reason: (err: unknown) => string, retries: (err: unknown) => boolean): ResiliencePipeline<void> | undefined {
     if (!(baseDelay > 0)) return undefined;
 
     return new ResiliencePipelineBuilder<void>()
