@@ -131,7 +131,7 @@ export const config = {
 - An empty `login` or `passcode` is left out of the headers, not sent empty.
 - The provider is resolved from the root container (`DI`), not from the container that built the queue service.
 - A name that is not registered resolves to `null`, and `getCredentials` fails with a `TypeError`.
-- A provider that throws or rejects, or a name that is not registered, before the first connect deactivates the client and rejects `resolve()` with `UnexpectedServerError`, so the boot fails. On a reconnect the error is logged and the client connects with the previous `CONNECT` headers; a broker that refuses them closes the socket and `stompjs` tries again after `reconnectDelay`.
+- A provider that throws or rejects, or a name that is not registered, before the first connect deactivates the client and rejects `resolve()` with `UnexpectedServerError`, so the boot fails. On a reconnect the error is logged and the client connects with the previous `CONNECT` headers; a broker that refuses them closes the socket, and the attempt fails and the next one follows the backoff.
 - `getCredentials()` runs on every reconnect. A slow provider delays every reconnect by its own latency.
 
 ## Best practices

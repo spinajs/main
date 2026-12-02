@@ -251,12 +251,12 @@ describe('stomp transport - a second resolve() returns the first outcome', funct
     const client = new ProbeClient(options(stomp.port));
     try {
       expect((await settledWithin(client.resolve(), 5000)).state).to.equal('resolved');
-      // the broker is gone: stompjs reconnects every reconnectDelay against a refused port
+      // the broker is gone: the transport reconnects with backoff against a refused port, deactivating stompjs between attempts
       await stomp.close();
       await pause(200);
       const second = await settledWithin(client.resolve(), 2000);
 
-      expect({ state: second.state, clients: client.built.length, active: client.stomp?.active }).to.deep.equal({ state: 'resolved', clients: 1, active: true });
+      expect({ state: second.state, clients: client.built.length }).to.deep.equal({ state: 'resolved', clients: 1 });
       expect(unhandled).to.have.length(0);
     } finally {
       await stopAll(client);
