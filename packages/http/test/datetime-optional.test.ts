@@ -85,14 +85,18 @@ const descriptorParams = (): IRouteParameter[] => [...(Reflect.getMetadata(CONTR
 
 describe('DateTimeHydrator and the manifest required flag', () => {
   it('hands undefined on for an absent argument the manifest declares optional', async () => {
-    expect(await new DateTimeHydrator().hydrate(undefined, { ...AT, Required: false })).to.eq(undefined);
+    for (const input of [undefined, null, '', '  ']) {
+      expect(await new DateTimeHydrator().hydrate(input, { ...AT, Required: false }), String(input)).to.eq(undefined);
+    }
   });
 
   it('keeps the invalid DateTime for an absent argument that is required, or that no manifest describes', async () => {
     for (const parameter of [{ ...AT, Required: true }, AT]) {
-      const at = await new DateTimeHydrator().hydrate(undefined, parameter);
+      for (const input of [undefined, null, '', '  ']) {
+        const at = await new DateTimeHydrator().hydrate(input, parameter);
 
-      expect(at?.isValid).to.eq(false);
+        expect(at?.isValid, `${String(input)} with Required ${String(parameter.Required)}`).to.eq(false);
+      }
     }
   });
 
@@ -142,6 +146,8 @@ describe('an absent optional DateTime through a route', function () {
 
     it('keeps the invalid DateTime for an absent required argument', async () => {
       expect(await received('required')).to.eq('invalid');
+      expect(await received('required?at=')).to.eq('invalid');
+      expect(await received('required?at=%20%20')).to.eq('invalid');
     });
 
     it('reads a value sent to an optional argument', async () => {
@@ -149,11 +155,26 @@ describe('an absent optional DateTime through a route', function () {
       expect(await received('header', '1656367511')).to.eq(1656367511000);
     });
 
+    it('reaches the action as undefined for an empty, a blank or a null optional value', async () => {
+      expect(await received('optional?at=')).to.eq('undefined');
+      expect(await received('optional?at=%20%20')).to.eq('undefined');
+
+      for (const body of [{ note: 'n' }, { at: null, note: 'n' }, { at: '', note: 'n' }]) {
+        const res = await req().post('datetime-optional/bodyField').send(body).set('Accept', 'application/json');
+        expect(res.status, res.text).to.eq(200);
+        expect(res.body, JSON.stringify(body)).to.deep.eq({ at: 'undefined', note: 'n' });
+      }
+
+      const form = await req().post('datetime-optional/form').field('at', '').set('Accept', 'application/json');
+      expect(form.status, form.text).to.eq(200);
+      expect(form.body).to.deep.eq({ at: 'undefined' });
+    });
+
     it('marks the served routes and leaves the class descriptor, which every boot shares, unmarked', async () => {
       const served = [...(await app!.resolve(OptionalDateTimeController)).Routes.values()].map((r) => [String(r.Method), r.Parameters.get(0)?.Required]);
 
-      expect(Object.fromEntries(served)).to.deep.eq({ optional: false, header: false, defaulted: false, required: true });
-      expect(descriptorParams().map((p) => Object.hasOwn(p, 'Required'))).to.deep.eq([false, false, false, false]);
+      expect(Object.fromEntries(served)).to.deep.eq({ optional: false, header: false, defaulted: false, required: true, bodyField: false, form: false });
+      expect(descriptorParams().every((p) => !Object.hasOwn(p, 'Required'))).to.eq(true);
     });
   });
 
