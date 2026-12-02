@@ -4,8 +4,9 @@ import { IdentifierQuoter, OrmException } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
 
 import { tableOf } from '../ids.js';
+import { locksRows } from './lock.js';
 import { classesOf, typesAbove } from '../registry.js';
-import { AUTHZ_RESOURCE_ANCESTOR_TABLE } from './table.js';
+import { AUTHZ_RESOURCE_ANCESTOR_TABLE, AUTHZ_RESOURCE_LOCK_TABLE } from './table.js';
 
 /** How long a rebuild waits on PostgreSQL for one lock. Package-internal; tests shorten it. */
 export const REBUILD_LOCK_WAIT = { seconds: 5 };
@@ -33,6 +34,8 @@ export async function lockForRebuild(driver: OrmDriver, type: ResourceType): Pro
   // A rebuild waiting in PostgreSQL's lock queue holds back every writer queued behind it, for as long as the transaction it waits for stays open.
   if (postgres) await driver.schema().raw(`SET LOCAL lock_timeout = '${Number(REBUILD_LOCK_WAIT.seconds)}s'`);
   for (const table of [...tables].sort()) await driver.lockTableShared(table);
+  // Writers take their lock rows after their resource table and before the ancestor table: the same order here.
+  if (locksRows(driver)) await driver.lockTableShared(AUTHZ_RESOURCE_LOCK_TABLE);
   await lockAncestorTable(driver, postgres);
 }
 

@@ -114,8 +114,8 @@ describe('reads of many resources', function () {
         expect(result.size).to.equal(COUNT);
         expect(result.get('task:2500')!.map((r) => [r.ancestor_type, r.ancestor_id, r.depth])).to.deep.equal([['project', 'p2500', 1]]);
 
-        // the rows below the tasks (none), the delete
-        expect((await statements(d, () => removeNodes(d, tasks()))).count).to.equal(2);
+        // PostgreSQL: the tasks' lock rows ensured and locked; then the rows below the tasks (none), the delete
+        expect((await statements(d, () => removeNodes(d, tasks()))).count).to.equal(dialect === 'postgres' ? 4 : 2);
         expect(await ancestorLinks(d)).to.deep.equal([]);
       });
 
@@ -139,7 +139,8 @@ describe('reads of many resources', function () {
         const d = db.driver(dialect);
         const note = (await statements(d, () => Note.insert({ id: 'n1' }))).count;
         // A root type no column names is not observed. One that a column names: the capture's key read, then the children (no task names p0).
-        expect((await statements(d, () => Project.insert({ id: 'p0' }))).count).to.equal(note + 2);
+        // PostgreSQL: its lock row ensured and locked once, inside the transaction the insert now runs in.
+        expect((await statements(d, () => Project.insert({ id: 'p0' }))).count).to.equal(note + (dialect === 'postgres' ? 4 : 2));
 
         const task = (await statements(d, () => (Task as M).insert({ id: 9001, project_id: 'p0' }))).count;
         // An untracked delete left ancestor rows of 9003: only then does the insert delete them first.

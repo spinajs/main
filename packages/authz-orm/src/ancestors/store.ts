@@ -7,16 +7,20 @@ import { selectFrom } from '../records.js';
 import { classesOf, entryOf, registeredTypes } from '../registry.js';
 import type { ModelClass } from '../registry.js';
 import type { Link } from './closure.js';
+import { locksRows } from './lock.js';
 import { groupIds } from './read.js';
 import { AncestorRecord } from './record.js';
+import { AUTHZ_RESOURCE_LOCK_TABLE } from './table.js';
 import type { AncestorRow } from './table.js';
 
-/** Every resource the table lists below one of `refs`, once. */
-export async function readDescendants(refs: readonly ResourceRef[]): Promise<ResourceRef[]> {
+/** Every resource the table lists below one of `refs`, once; share-locked, so it is current under MySQL REPEATABLE READ. */
+export async function readDescendants(driver: OrmDriver, refs: readonly ResourceRef[]): Promise<ResourceRef[]> {
   const seen = new Map<string, ResourceRef>();
   // spinajs-orm-ignore ORM102: one whereIn query per resource type in refs
   for (const [type, ids] of groupIds(refs)) {
-    for (const row of await selectFrom(AncestorRecord).columns(['resource_type', 'resource_id']).where('ancestor_type', type).whereIn('ancestor_id', ids)) {
+    const select = selectFrom(AncestorRecord).columns(['resource_type', 'resource_id']).where('ancestor_type', type).whereIn('ancestor_id', ids);
+    if (locksRows(driver)) select.forShare();
+    for (const row of await select) {
       const ref = { type: row.resource_type, id: row.resource_id };
       seen.set(resourceKey(ref), ref);
     }
@@ -108,15 +112,18 @@ export async function readChildrenNaming(driver: OrmDriver, refs: readonly Resou
       const read = new Set<string>();
       // spinajs-orm-ignore ORM102: one whereIn query per class table and parent column that names the type
       for (const cls of classesOf(childType)) {
-        for (const id of await readChildIds(driver, cls, type, ids, read)) out.set(resourceKey({ type: childType, id }), { type: childType, id });
+        for (const id of await readChildIds(driver, cls, type, ids, read, 'child')) out.set(resourceKey({ type: childType, id }), { type: childType, id });
       }
     }
   }
   return [...out.values()];
 }
 
-/** The ids of the rows of `cls` whose `@Parent` columns of `type` name one of `ids`; a table column in `read` is not read again. */
-async function readChildIds(driver: OrmDriver, cls: ModelClass, type: ResourceType, ids: readonly string[], read: Set<string>): Promise<string[]> {
+/**
+ * The rows of `cls` whose `@Parent` columns of `type` name one of `ids`: their ids (`child`) or the ids they name
+ * (`parent`); a table column in `read` is not read again.
+ */
+async function readChildIds(driver: OrmDriver, cls: ModelClass, type: ResourceType, ids: readonly string[], read: Set<string>, pick: 'child' | 'parent'): Promise<string[]> {
   const entry = entryOf(cls);
   if (entry === undefined) return [];
   const found: string[] = [];
@@ -126,11 +133,35 @@ async function readChildIds(driver: OrmDriver, cls: ModelClass, type: ResourceTy
     const values = ids.map((id) => idLookup(cls, column, id)).filter((v) => v !== undefined);
     if (read.has(at) || values.length === 0) continue;
     read.add(at);
-    const rows = (await driver.select().from(tableOf(cls)).columns([entry.idColumn]).whereIn(column, values)) as Record<string, unknown>[];
+    const take = pick === 'child' ? entry.idColumn : column;
+    const rows = (await driver.select().from(tableOf(cls)).columns([take]).whereIn(column, values)) as Record<string, unknown>[];
     for (const row of rows) {
-      const id = idText(row[entry.idColumn]);
+      const id = idText(Reflect.get(row, take));
       if (id !== undefined) found.push(id);
     }
   }
   return found;
+}
+
+/**
+ * Deletes the lock rows of `type` whose id has no resource row and that no `@Parent` column names: no write can wait
+ * on them. Inside the rebuild's transaction, after lockForRebuild locked authz_resource_lock against writers.
+ */
+export async function pruneLockRows(driver: OrmDriver, type: ResourceType): Promise<number> {
+  if (!locksRows(driver) || classesOf(type).length === 0) return 0;
+  const rows = (await driver.select().from(AUTHZ_RESOURCE_LOCK_TABLE).columns(['resource_id']).where('resource_type', type)) as Record<string, unknown>[];
+  const ids = rows.flatMap((r) => {
+    const id = idText(r.resource_id);
+    return id === undefined ? [] : [id];
+  });
+  if (ids.length === 0) return 0;
+  const used = await readExisting(driver, ids.map((id) => ({ type, id })));
+  for (const childType of registeredTypes()) {
+    const read = new Set<string>();
+    // spinajs-orm-ignore ORM102: one whereIn query per class table and parent column that names the type
+    for (const cls of classesOf(childType)) for (const id of await readChildIds(driver, cls, type, ids, read, 'parent')) used.add(resourceKey({ type, id }));
+  }
+  const unused = ids.filter((id) => !used.has(resourceKey({ type, id })));
+  if (unused.length > 0) await driver.del().from(AUTHZ_RESOURCE_LOCK_TABLE).where('resource_type', type).whereIn('resource_id', unused);
+  return unused.length;
 }
