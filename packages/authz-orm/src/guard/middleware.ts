@@ -1,48 +1,43 @@
 import { AuthzConfigError, SYSTEM, authzStorage, currentPrincipal } from '@spinajs/authz';
 import { Injectable } from '@spinajs/di';
-import { InStatement, QueryMiddleware, SelectQueryBuilder, SqlOperator, WhereBoolean, WhereStatement, extractModelDescriptor, relationSyncOf } from '@spinajs/orm';
+import { DeleteQueryBuilder, InStatement, QueryMiddleware, SelectQueryBuilder, SqlOperator, UpdateQueryBuilder, WhereBoolean, WhereStatement, relationSyncOf } from '@spinajs/orm';
 import type { IQueryStatement, QueryBuilder } from '@spinajs/orm';
 
 import { ormLog, storageUnscoped } from '../host.js';
 import { marksOf } from '../marker.js';
 import { entryOf, nameOf } from '../registry.js';
 import type { ResourceEntry } from '../registry.js';
-import { isUpdateOrDelete } from '../sync-statement.js';
-import type { SyncStatement } from '../sync-statement.js';
 import { guardMode } from './env.js';
 
 const isScalar = (v: unknown): boolean => typeof v === 'string' || typeof v === 'number' || typeof v === 'bigint';
 
+/** The key column `s` compares with one value, if it does. */
+function keyEquality(s: IQueryStatement, entry: ResourceEntry): string | undefined {
+  const column = s instanceof WhereStatement || s instanceof InStatement ? s.Column : undefined;
+  if (typeof column !== 'string' || !entry.idColumns.includes(column)) return undefined;
+  if (s instanceof WhereStatement) return s.Operator === SqlOperator.EQ && isScalar(s.Value) ? column : undefined;
+  return s instanceof InStatement && !s.Not && s.Values.length === 1 && isScalar(s.Values[0]) ? column : undefined;
+}
+
 /**
- * Overview decision 11: exactly one primary-key value (`where(pk, v)`, `get(v)`, `findOrFail([v])`) is
- * a single-object load, which the route's check-before covers. The soft-delete and archive IS NULL
- * statements createQuery adds by default do not count.
+ * Overview decision 11: one value for each primary-key column (`where(pk, v)`, `get(v)`, `findOrFail([v])`; on a
+ * composite key a top-level `where()` per column) is a single-object load, which the route's check-before covers.
+ * The soft-delete and archive filters createQuery adds and the keyset predicate of a later page do not count:
+ * each is ANDed with the rest and only narrows it. The key a lazy belongsTo populate adds counts like the
+ * application's own.
  */
 export function isSingleObjectLoad(query: SelectQueryBuilder, entry: ResourceEntry): boolean {
-  const descriptor = extractModelDescriptor(query.Model as never);
-  const defaults = [descriptor?.SoftDelete?.DeletedAt, descriptor?.Archived?.ArchivedAt].filter((c): c is string => typeof c === 'string' && c !== '');
-  let keys = 0;
-  for (const [i, s] of (query.Statements as IQueryStatement[]).entries()) {
-    // The ORM joins statements without grouping: `deleted_at IS NULL OR id = 7` reads every live row.
+  const conditions = (query.Statements as IQueryStatement[]).filter((s) => s.Scope !== true || keyEquality(s, entry) !== undefined);
+  const bound: string[] = [];
+  for (const [i, s] of conditions.entries()) {
+    // The scopes compile ANDed with these as one group; an OR among these widens it: `id = 7 OR title = ?`.
     if (i > 0 && s.Boolean === WhereBoolean.OR) return false;
-    if (s instanceof WhereStatement) {
-      if (s.Operator === SqlOperator.NULL && typeof s.Column === 'string' && defaults.includes(s.Column)) continue;
-      if (s.Column === entry.idColumn && s.Operator === SqlOperator.EQ && isScalar(s.Value)) {
-        keys++;
-        continue;
-      }
-      return false;
-    }
-    if (s instanceof InStatement) {
-      if (s.Column === entry.idColumn && !s.Not && s.Values.length === 1 && isScalar(s.Values[0])) {
-        keys++;
-        continue;
-      }
-      return false;
-    }
-    return false;
+    const column = keyEquality(s, entry);
+    if (column === undefined) return false;
+    bound.push(column);
   }
-  return keys === 1;
+  // Each key column exactly once: one bound twice and another left out is a list.
+  return bound.length === entry.idColumns.length && entry.idColumns.every((c) => bound.includes(c));
 }
 
 // The builder is built through DI and the ORM's statics, so their frames (and native ones such as the
@@ -104,7 +99,7 @@ export class AccessGuardMiddleware extends QueryMiddleware {
 
   beforeQueryExecution(query: QueryBuilder): void {
     if (query instanceof SelectQueryBuilder) this.guardSelect(query);
-    else if (isUpdateOrDelete(query)) this.guardSync(query);
+    else if (query instanceof UpdateQueryBuilder || query instanceof DeleteQueryBuilder) this.guardSync(query);
   }
 
   protected guardSelect(query: SelectQueryBuilder): void {
@@ -121,7 +116,7 @@ export class AccessGuardMiddleware extends QueryMiddleware {
   }
 
   /** Only the statements a relation list's sync() builds itself; the app's own updates and deletes stay unguarded. */
-  protected guardSync(query: SyncStatement): void {
+  protected guardSync(query: UpdateQueryBuilder<unknown> | DeleteQueryBuilder<unknown>): void {
     const sync = relationSyncOf(query);
     const entry = sync !== undefined ? entryOf(query.Model) : undefined;
     if (sync === undefined || !entry || authorized(query)) return;

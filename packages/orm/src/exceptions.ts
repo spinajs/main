@@ -20,6 +20,16 @@ export class OrmException extends Exception {
 }
 
 /**
+ * The database ended the transaction on its own (a MySQL deadlock, a PostgreSQL transaction aborted by an earlier error):
+ * the statements issued through it from then on, and its commit, are refused. Retry the whole transaction; `inner` is what ended it.
+ */
+export class TransactionAborted extends OrmException {
+  constructor(message: string, inner?: unknown) {
+    super(message, undefined, undefined, undefined, inner);
+  }
+}
+
+/**
  * Exception thrown when functionality is not supported
  */
 export class OrmNotFoundException extends OrmException {}
@@ -173,3 +183,6 @@ export class OptimisticLockError extends ConcurrencyConflict {
 
 /** A captured write reaches more rows than `db.WriteCapture.MaxRows` allows. */
 export class WriteCaptureLimitExceeded extends InvalidOperation {}
+
+/** A model write of a table `db.WriteCapture.Required` lists that no `WriteObserver` took. */
+export class WriteCaptureRequired extends InvalidOperation {}
