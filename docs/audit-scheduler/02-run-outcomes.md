@@ -117,4 +117,4 @@ await audit().trail('scheduler').since(lastSeq);
 - The `tenant` column of an event is not stamped (no `AuditContext` answers a tenant); the tenant of the run's instance is in `data.tenant`.
 - A process that dies between writing the run row and recording the event loses that event: the run row is the scheduler's record, the trail is told after it.
 - An event's `at` is when it was recorded; the run's own times are in `data`.
-- Events of one run reach the recorder in order, except while an earlier lifecycle listener is slow: then `schedule.paused` can be recorded before the `run.finished` that caused it. Order a schedule's history by `data` times where it matters.
+- `seq` and `at` give the order the events were recorded in, which can differ from the order they happened: while an earlier lifecycle listener is slow, or on a `reject` trail, where each event is written on its own, `schedule.paused` can be recorded before the `run.finished` that caused it. `data.startedAt` and `durationMs` place a run in time; a `paused` event carries no time of its own.
