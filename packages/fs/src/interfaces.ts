@@ -285,6 +285,16 @@ export abstract class fs extends AsyncService implements IMappableService, IInst
     return undefined;
   }
 
+  /** True when every write through this provider is refused. */
+  public get ReadOnly(): boolean {
+    return false;
+  }
+
+  /** True when one path names a different file per unit of work, as a tenant's view does: a store keyed by provider name and path must refuse it. */
+  public get ScopedPaths(): boolean {
+    return false;
+  }
+
   /**
    * Downloads file to local storage and returns path to it.
    * On local providers it only returns the full path; remote providers download to local disk first.

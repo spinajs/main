@@ -1364,11 +1364,6 @@
       "count": 2
     }
   },
-  "packages/authz-orm/src/ancestors/cleanup.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "packages/authz-orm/src/ancestors/full.ts": {
     "max-depth": {
       "count": 1
@@ -1401,9 +1396,6 @@
   },
   "packages/authz-orm/src/guard/middleware.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 2
-    },
-    "complexity": {
       "count": 1
     }
   },
@@ -5605,9 +5597,6 @@
     "@typescript-eslint/no-empty-object-type": {
       "count": 7
     },
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    },
     "@typescript-eslint/no-unsafe-declaration-merging": {
       "count": 16
     },
@@ -6672,13 +6661,13 @@
       "count": 1
     },
     "@typescript-eslint/no-unsafe-call": {
-      "count": 4
+      "count": 3
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 18
+      "count": 14
     },
     "@typescript-eslint/no-unsafe-return": {
-      "count": 4
+      "count": 3
     },
     "prettier/prettier": {
       "count": 1

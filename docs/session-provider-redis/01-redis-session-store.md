@@ -35,12 +35,14 @@
 
 ### Touch, `touch(session)`
 
-1. `SessionProvider.applyRenewedExpiration()` computes the new expiration. A `pending` session keeps its expiration.
-2. `GET session:<SessionId>` reads the row. The touch stops and returns `false` when the key is gone, the row is unreadable, its stored `State` differs from `session.State`, or it is expired.
-3. The store builds the next value from the stored JSON, replacing only `Expiration` and `Data`.
-4. A Lua script (`EVAL`) compares the key with the value read in step 2 and, only when it is unchanged, writes the next value and its `PEXPIREAT` (or `PERSIST`).
-5. A lost race (the key changed in between) goes back to step 2, 10 attempts in all. The tenth lost race throws `Error('Session touch lost 10 races in a row')`.
-6. It returns `true` when the expiration changed, `false` when it stayed the same. Every `false` and the throw put the old `Expiration` back on `session`.
+`touch` renews the STORED row: the caller's `session` supplies only `Data` (and the `SessionId` and `State` the row is matched on). Its `Expiration` and `Creation` are never read, so a view with a later or earlier `Expiration`, or a moved `Creation`, cannot change when the session ends. To set an expiration on purpose, `save` the session; to end it, revoke it (`SessionIssuer.revoke`).
+
+1. `GET session:<SessionId>` reads the row. The touch stops and returns `false` when the key is gone, the row is unreadable, its stored `Creation` is not a valid instant, its stored `State` differs from `session.State`, or it is expired.
+2. `SessionProvider.applyRenewedExpiration()` computes the new expiration from the row read in step 1, with `Data` from `session`. A `pending` row keeps its stored expiration.
+3. The store builds the next value from the stored JSON, replacing only `Expiration` and `Data`. A `pending` row replaces only `Data`: it keeps the stored `Expiration` whatever `session.Expiration` holds (absent, later or earlier), so a pending session is never extended and never loses its expiry. To end a pending session early, delete it (`SessionIssuer.revoke`).
+4. A Lua script (`EVAL`) compares the key with the value read in step 1 and, only when it is unchanged, writes the next value and its `PEXPIREAT` (or `PERSIST`). For a `pending` row the `PEXPIREAT` is the stored instant read in step 1, so the key keeps its expiry.
+5. A lost race (the key changed in between, for example by a concurrent `save`) goes back to step 1 and renews from the new row, 10 attempts in all. The tenth lost race throws `Error('Session touch lost 10 races in a row')`.
+6. It returns `true` when the written expiration differs from the stored one, `false` when it is the same (always `false` for a `pending` row). After an active write `session.Expiration` holds the written instant; every `false` and the throw leave `session.Expiration` as it was passed in.
 
 ```mermaid
 sequenceDiagram
@@ -48,11 +50,11 @@ sequenceDiagram
   participant S as RedisSessionStore
   participant R as Redis
   I->>S: touch(session)
-  S->>S: applyRenewedExpiration()
   loop up to 10 attempts
     S->>R: GET session:<id>
     R-->>S: raw row
     S->>S: gone, unreadable, other State or expired? return false
+    S->>S: applyRenewedExpiration(stored row + session.Data)
     S->>R: EVAL compare-and-set(raw, next, PEXPIREAT)
     R-->>S: 1 written, or 0 changed meanwhile
   end
@@ -157,8 +159,9 @@ Every key is written under `authn.session.redis.keyPrefix`; ioredis adds the pre
 ## Important behaviour
 
 - **Liveness is judged in Node.** `restore`, `touch`, `listBySubject` and `deleteBySubject` compare `Expiration` with `DateTime.now()`. The Redis TTL only frees memory, so clock skew between the app and Redis does not matter.
+- **`touch` renews the stored row, never the caller's view.** An `AbsoluteExpiration` session ends at its stored instant and the `SlidingCappedExpiration` cap counts from the stored `Creation`, whatever `Expiration` or `Creation` the session passed to `touch` carries.
 - **`touch` never re-creates a row.** The compare-and-set writes only over the exact value it read, so a session deleted (logout, ban) between the read and the write stays deleted.
-- **`touch` never extends a pending row,** nor a row that turned `pending` after the caller read it: the stored `State` must equal `session.State`.
+- **`touch` never extends a pending row,** nor a row that turned `pending` after the caller read it: the stored `State` must equal `session.State`. A pending touch writes `Data` only and keeps the stored expiration and the key's TTL, even when the view carries no `Expiration`, a later one or an earlier one.
 - **`save` is an upsert without a compare.** It overwrites whatever the key holds. Only `touch` is guarded.
 - **Revocation catches races.** `deleteBySubject` repeats until a pass finds nothing new, so a rotation that saves a new id during a ban is ended too.
 - **Index sets heal themselves.** A member whose row is gone, unreadable or owned by another subject is removed the next time `listBySubject` or `deleteBySubject` reads that set. Nothing scans the sets in the background.
