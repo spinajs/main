@@ -37,7 +37,7 @@ Each of `pagination`, `order` and `filter` is one JSON-encoded query argument: `
 | `CreatedAt` | `eq`, `gte`, `lte`, `lt`, `gt` | |
 | `LastLoginAt`, `DeletedAt` | `eq`, `gte`, `lte`, `lt`, `gt`, `isnull`, `notnull` | A `DeletedAt` condition anywhere in the filter also lists soft-deleted accounts |
 | `IsActive` | `eq` | |
-| `Role` | `eq`, `in-set` (holds any), `neq`, `nin-set` (holds none) | Live GLOBAL assignments of the named roles in `authz_assignment` |
+| `Role` | `eq`, `in-set` (holds any), `neq`, `nin-set` (holds none) | Live GLOBAL assignments of the named roles in `authz_assignment`. `Value` is one role name or a list of them; a missing value, an empty list, or a value or member that is not a non-empty string (`null`, `''`, a number) answers `400` (`Operator '<op>' for column 'Role' takes one or more role names`). An unknown role name is no error: no one holds it |
 | `user:niceName` | `eq`, `neq`, `like`, `b-like`, `e-like` | The `user:niceName` metadata value; `like` contains, `b-like` ends with, `e-like` begins with the value, matched literally as for a model column |
 
 ## How it works

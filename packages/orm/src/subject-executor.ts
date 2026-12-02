@@ -12,6 +12,7 @@ import { OrmException } from './exceptions.js';
 import { OrphanPolicy, RelationType, ServerResponseMapper } from './interfaces.js';
 import type { ISaveOptions, ISaveResult } from './interfaces.js';
 import { assertAssignedKeys, generateClientSideKeys, pkColumns, pkGeneration, setPkValue, whereAnyPk, wherePk } from './primary-keys.js';
+import { assertUpdateKey, updateValues } from './relation-keys.js';
 import type { ISortedPlan } from './subject-sorter.js';
 import { settleVersion, startVersion, versionLock, whereVersion, withVersion } from './versioning.js';
 import type { IJunctionDelta, IOrphanDelta, IPendingForeignKey, Subject } from './subject.js';
@@ -127,9 +128,16 @@ export class SubjectExecutor {
         continue;
       }
 
+      assertUpdateKey(subject.Descriptor, subject.Model);
+
       const lock = versionLock(subject.Model);
+      const values = withVersion(lock, payload);
+      if (Object.keys(values).length === 0) {
+        continue;
+      }
+
       const { query } = this.query(subject.Model.constructor, UpdateQueryBuilder);
-      const update = query.update(withVersion(lock, payload));
+      const update = query.update(values);
       wherePk(update, subject.Descriptor, subject.Model.PrimaryKeyValue);
       whereVersion(lock, update);
       settleVersion(lock, await update, subject.Model);
@@ -178,7 +186,7 @@ export class SubjectExecutor {
 
     subject.ChangedColumns = changed;
 
-    return _.pick(subject.Model.toSql() as Record<string, unknown>, changed);
+    return updateValues(subject.Model, changed);
   }
 
   /**
@@ -341,6 +349,11 @@ export class SubjectExecutor {
         continue;
       }
 
+      const values = _.pick(junction.toSql() as Record<string, unknown>, changed);
+      if (Object.keys(values).length === 0) {
+        continue;
+      }
+
       const pk = junction.PrimaryKeyValue;
       const keyed = Array.isArray(pk) ? pk.every((v) => v !== null && v !== undefined) : pk !== null && pk !== undefined;
       if (!keyed) {
@@ -348,7 +361,7 @@ export class SubjectExecutor {
       }
 
       const { query } = this.query(delta.Descriptor.JunctionModel!, UpdateQueryBuilder);
-      const update = query.update(_.pick(junction.toSql() as Record<string, unknown>, changed));
+      const update = query.update(values);
 
       if (keyed) {
         wherePk(update, delta.JunctionDescriptor, pk);

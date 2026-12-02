@@ -7,7 +7,7 @@ import type { QueryBuilder } from '../builders.js';
 import { extractModelDescriptor } from '../descriptor.js';
 import type { OrmDriver } from '../driver.js';
 import type { LiveIndex } from '../introspection.js';
-import { WriteCaptureLimitExceeded } from '../exceptions.js';
+import { WriteCaptureLimitExceeded, WriteCaptureRequired } from '../exceptions.js';
 import { QueryMiddleware, ValueConverter } from '../interfaces.js';
 import { sqlDialectOf } from '../sql-dialect.js';
 import { WriteObserver } from './contracts.js';
@@ -178,10 +178,14 @@ const isUpsert = (query: InsertQueryBuilder): boolean => query.Ignore === true |
 const indexCache = new WeakMap<object, { readonly indexes: LiveIndex[] | undefined }>();
 
 async function indexesOf(query: InsertQueryBuilder, plan: Plan): Promise<LiveIndex[] | undefined> {
-  const key = extractModelDescriptor(plan.statement.model)?.Columns;
+  const descriptor = extractModelDescriptor(plan.statement.model);
+  const key = descriptor?.Columns;
   const cached = key === undefined ? undefined : indexCache.get(key);
   if (cached !== undefined) return cached.indexes;
-  const indexes = await query.Driver.tableIndexes?.(plan.table);
+  // The database the write is qualified with, passed as the ORM passes it to tableInfo() when it reflects the model
+  // (PostgreSQL reads its own `Database` as its default schema); `query.Driver` may be another connection of the server.
+  const database = descriptor?.Connection ? DI.resolve<OrmDriver | undefined>('OrmConnection', [descriptor.Connection])?.Options.Database : undefined;
+  const indexes = await query.Driver.tableIndexes?.(plan.table, database);
   if (key !== undefined) indexCache.set(key, { indexes });
   return indexes;
 }
@@ -283,7 +287,10 @@ function keyValues(query: UpdateQueryBuilder<unknown> | DeleteQueryBuilder<unkno
 
 /** Undefined when the rows an insert wrote cannot be known. */
 async function rowsAfter(query: QueryBuilder, { plan, before, conflict }: Pending, result: unknown): Promise<Reads | undefined> {
-  const byBeforeKeys = () => readRows(query.Driver, plan.statement.model, plan.table, plan.pk, plan.columns, [...before.rows.keys()], plan.pk, false, query.Database);
+  // The statement's own rows, so the lock waits for nothing; a plain read would open MySQL's REPEATABLE READ snapshot
+  // here, before the observers run.
+  const lock = lockedReads(query.Driver);
+  const byBeforeKeys = () => readRows(query.Driver, plan.statement.model, plan.table, plan.pk, plan.columns, [...before.rows.keys()], plan.pk, lock, query.Database);
   if (!(query instanceof InsertQueryBuilder)) return allDeleted(plan, before.rows, result) ? noReads() : byBeforeKeys();
   if (conflict === undefined) return undefined;
   const upsert = conflict.length > 0;
@@ -292,7 +299,7 @@ async function rowsAfter(query: QueryBuilder, { plan, before, conflict }: Pendin
   if (upsert && everyRowConflicts(query, conflict)) return conflicting;
   const keys = insertedKeyTexts(query, result, plan.pk);
   if (keys === undefined) return undefined;
-  const inserted = await readRows(query.Driver, plan.statement.model, plan.table, plan.pk, plan.columns, keys.keys.filter((k) => !conflicting.rows.has(k)), plan.pk, false, query.Database);
+  const inserted = await readRows(query.Driver, plan.statement.model, plan.table, plan.pk, plan.columns, keys.keys.filter((k) => !conflicting.rows.has(k)), plan.pk, lock, query.Database);
   return mergeReads([conflicting, keylessRead(keys.keyless), inserted]);
 }
 

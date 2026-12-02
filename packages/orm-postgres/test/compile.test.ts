@@ -101,6 +101,17 @@ describe('postgres SQL compilation', function () {
       expect(sql(result)).to.equal('SELECT "$users$".* FROM "users" as "$users$" LEFT JOIN "adresses" as "adresses" ON "$users$"."id" = "adresses"."addressId" ORDER BY "name" ASC');
     });
 
+    it('leaves a joined table unqualified without a schema, whatever the database', () => {
+      const connection = db()!.Connections.get('postgres')!;
+      const database = connection.Options.Database;
+      connection.Options.Database = 'archive';
+      const qb = connection.Container.resolve<SelectQueryBuilder>(SelectQueryBuilder, [connection]).select('*').from('users');
+      const result = qb.leftJoin({ joinTable: 'adresses', joinTableAlias: 'adresses', joinTableForeignKey: 'addressId', sourceTablePrimaryKey: 'id', joinTableDriver: qb.Driver }).toDB();
+      connection.Options.Database = database;
+
+      expect(sql(result)).to.equal('SELECT "$users$".* FROM "users" as "$users$" LEFT JOIN "adresses" as "adresses" ON "$users$"."id" = "adresses"."addressId"');
+    });
+
     it('qualifies the join table with the configured schema, not the database', () => {
       const connection = db()!.Connections.get('postgres')!;
       const options = connection.Options.Options;
@@ -259,6 +270,15 @@ describe('postgres SQL compilation', function () {
       expect(result.expression).to.equal('INSERT INTO "users" ("id","email") VALUES (?,?),(?,?) ON CONFLICT ("id") DO UPDATE SET "email" = EXCLUDED."email" RETURNING *');
       // only the 4 inserted values - EXCLUDED needs no bindings, so no row-0 values leak
       expect(result.bindings).to.be.an('array').that.has.lengthOf(4);
+    });
+
+    it('spells an upsert with an empty update list as DO NOTHING on its own conflict target', () => {
+      const query = iqb().into('users').values({ id: 1, email: 'a@spine.pl' });
+      query.onDuplicate('id').update([]);
+      const result = query.toDB();
+
+      expect(result.expression).to.equal('INSERT INTO "users" ("id","email") VALUES (?,?) ON CONFLICT ("id") DO NOTHING RETURNING *');
+      expect(result.bindings).to.deep.equal([1, 'a@spine.pl']);
     });
   });
 

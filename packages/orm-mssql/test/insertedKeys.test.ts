@@ -240,7 +240,7 @@ describe('mssql inserted keys', function () {
 
   describe('the compiled batch', () => {
     const sqlOf = (insert: InsertQueryBuilder) => insert.toDB().expression;
-    const table = '[test].[ik_identity]';
+    const table = '[test].[dbo].[ik_identity]';
     const insert = (out: string, value = '?') => `INSERT INTO ${table}  ([Name])${out} VALUES (${value})`;
     const capture = 'SELECT @spinajs_inserted = @@ROWCOUNT, @spinajs_identity = SCOPE_IDENTITY();';
     const write =
@@ -313,8 +313,8 @@ describe('mssql inserted keys', function () {
       const before = '; SELECT SCOPE_IDENTITY() as ID, @@ROWCOUNT as INSERTED;';
 
       expect(sqlOf(driver.insert().into('ik_identity').values({ Name: 'a' }))).to.eq(`INSERT INTO [ik_identity]  ([Name]) VALUES (?)${before}`);
-      expect(sqlOf(insertOf(models.IdentityRow, [{ Name: 'a' }, { Name: 'b' }]))).to.eq(`INSERT INTO [test].[ik_identity]  ([Name]) VALUES (?),(?)${before}`);
-      expect(sqlOf(insertOf(models.NodeRow, [{ Id: '/1/', Name: 'a' }]))).to.eq(`INSERT INTO [test].[ik_node]  ([Id],[Name]) VALUES (?,?)${before}`);
+      expect(sqlOf(insertOf(models.IdentityRow, [{ Name: 'a' }, { Name: 'b' }]))).to.eq(`INSERT INTO [test].[dbo].[ik_identity]  ([Name]) VALUES (?),(?)${before}`);
+      expect(sqlOf(insertOf(models.NodeRow, [{ Id: '/1/', Name: 'a' }]))).to.eq(`INSERT INTO [test].[dbo].[ik_node]  ([Id],[Name]) VALUES (?,?)${before}`);
     });
   });
 

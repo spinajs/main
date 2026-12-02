@@ -226,11 +226,11 @@ Joined columns are not selected unless a `queryCallback` or a `select(RawQuery)`
 
 | Builder | Member | Effect |
 | --- | --- | --- |
-| `InsertQueryBuilder` | `into(table, schema?)` | Sets the table. `schema` qualifies it as `database(schema)` does: `into('users', 'archive')` compiles to ``INSERT INTO `archive`.`users` `` on MySQL and SQLite and to `INSERT INTO [archive].[users]` on MSSQL (`[archive].[<Schema>].[users]` when the connection sets `Options.Schema`: `archive` then names a database). |
+| `InsertQueryBuilder` | `into(table, schema?)` | Sets the table. `schema` qualifies it as `database(schema)` does: `into('users', 'archive')` compiles to ``INSERT INTO `archive`.`users` `` on MySQL and SQLite and to `INSERT INTO [archive].[dbo].[users]` on MSSQL (`[archive].[<Schema>].[users]` when the connection sets `Options.Schema`): `archive` names a database. |
 | | `values(row \| rows[])` | Sets the column list from the keys (the union of keys for an array) and appends one value row per object. |
 | | `splitByDriverLimits()` | The payload as one builder per statement within the driver's `MaxBindings` and `MaxInsertRows`; `[this]` when it fits one statement. Throws `OrmException` when a single row needs more parameters than the limit. |
 | | `orIgnore()` / `orReplace()` | Sets `Ignore` / `Replace`; the dialect emits its insert-or-ignore / replace form. |
-| | `onDuplicate(columns?)` | Upsert. Returns an `OnDuplicateQueryBuilder`. Without `columns`, a model-bound builder uses the model's unique columns. Sets `QueryContext.Upsert`. |
+| | `onDuplicate(columns?)` | Upsert. Returns an `OnDuplicateQueryBuilder`. Without `columns`, a model-bound builder uses the model's unique columns. Sets `QueryContext.Upsert`. An empty update list (`update([])`, or a model with only key columns) keeps a conflicting row as it is and inserts a new one on every dialect. With several rows, the returned rows are the inserted ones only and do not line up with the VALUES rows; no inserted keys are reported then. |
 | | `returning(columns)` | Asks the dialect to echo the inserted rows. Throws `NotSupported` when `supportedFeatures().insertReturning` is `false`. Sets `QueryContext.InsertReturning`. |
 | | `getColumnValues(column)` | The value of `column` on every row, in row order; `[]` when the payload lacks it. |
 | | `forceColumn(column, value)` | Overwrites (or adds) `column` on every row. |
@@ -341,6 +341,7 @@ function relationSyncOf(query: object): { readonly relation: string; readonly ow
 - `orWhere()` sets the connector of the next statement only. `where(a).where(b).orWhere(c).where(d)` compiles to `a AND b OR c AND d`, which SQL reads as `(a AND b) OR (c AND d)`.
 - `whereIn(column, [])` matches nothing, never everything. `whereObject()` maps an empty array the same way.
 - An update without a `where()` throws `InvalidArgument` when it compiles, for `Model.update()` and `driver.update()` alike. Add `.where(true)` to update every row on purpose.
+- An update with no column to set (`update({})`, data whose every key is an `@Ignore()` property, or no `update()` and no `increment()` call) throws `InvalidArgument` (`update of <table> sets no column`) when it compiles, as an insert with no column does. Nothing is sent. A model's `update()` and `save()` never build one: they write nothing instead. On a `@Version` model the static `Model.update()` always increments the version column, so `Model.update({})` moves the version instead of throwing.
 - `Model.destroy()` with no keys returns a builder under `requireWhere()`: awaiting it before a `where()` rejects with `OrmException`. `destroy(null)` and `destroy([])` throw `OrmException` synchronously. On a `@SoftDelete` model it builds an `UPDATE` that sets `DeletedAt`; for a hard delete by condition use `createQuery(Model, DeleteQueryBuilder).query`.
 - `requireWhere()` counts statements, not conditions. An empty `where(function () {})` group counts and compiles to no condition, so the statement hits every row; `where(true)` counts too. `driver.del()` does not call `requireWhere()`.
 - The soft-delete and archive filters are added to selects only. Updates and deletes built by `createQuery()` see deleted and archived rows.
