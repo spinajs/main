@@ -90,9 +90,9 @@ export async function deleteRowsOf(refs: readonly ResourceRef[]): Promise<void> 
   for (const [type, ids] of groupIds(refs)) await AncestorRecord.destroy().where('resource_type', type).whereIn('resource_id', ids);
 }
 
-/** Replaces the rows of `nodes` with `closure` (nodes without an entry get none). */
-export async function replaceAncestors(nodes: readonly ResourceRef[], closure: ReadonlyMap<string, readonly Link[]>): Promise<void> {
-  await deleteRowsOf(nodes);
+/** Replaces the rows of `nodes` with `closure` (nodes without an entry get none); deletes the old rows of `withRows` only. */
+export async function replaceAncestors(nodes: readonly ResourceRef[], closure: ReadonlyMap<string, readonly Link[]>, withRows: readonly ResourceRef[] = nodes): Promise<void> {
+  await deleteRowsOf(withRows);
   const rows: AncestorRow[] = [];
   for (const n of nodes) {
     for (const l of closure.get(resourceKey(n)) ?? []) rows.push({ resource_type: n.type, resource_id: String(n.id), ancestor_type: l.type, ancestor_id: l.id, depth: l.depth });

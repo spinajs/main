@@ -9,7 +9,7 @@ import { AccessResource, Parent } from '../../src/index.js';
 import { findRows } from '../../src/rows.js';
 import { readAncestors } from '../../src/ancestors/read.js';
 import { rebuildNodes, removeNodes } from '../../src/ancestors/rebuild.js';
-import { ancestorLinks, createAncestorTable, dropAncestorTable } from '../support/ancestors.js';
+import { ancestorLinks, createAncestorTable, dropAncestorTable, insertLinks } from '../support/ancestors.js';
 import { TestDb } from '../support/db.js';
 import type { Dialect } from '../support/db.js';
 
@@ -142,6 +142,9 @@ describe('reads of many resources', function () {
         expect((await statements(d, () => Project.insert({ id: 'p0' }))).count).to.equal(note + 2);
 
         const task = (await statements(d, () => (Task as M).insert({ id: 9001, project_id: 'p0' }))).count;
+        // An untracked delete left ancestor rows of 9003: only then does the insert delete them first.
+        await insertLinks(d, ['task:9003>project:pX@1']);
+        expect((await statements(d, () => (Task as M).insert({ id: 9003, project_id: 'p0' }))).count, 'an insert over stale rows').to.equal(task + 1);
         await db.define({ name: 'Step', columns: { task_id: 'INTEGER' }, decorate: (c, p) => { AccessResource('step')(c); Parent('task')(p, 'task_id'); } }, dialect);
         expect((await statements(d, () => (Task as M).insert({ id: 9002, project_id: 'p0' }))).count).to.equal(task + 1);
       });

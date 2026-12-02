@@ -1,4 +1,4 @@
-import { AuthzConfigError } from '@spinajs/authz';
+import { AuthzConfigError, resourceKey } from '@spinajs/authz';
 import type { ResourceRef } from '@spinajs/authz';
 import { Injectable } from '@spinajs/di';
 import { WriteObserver, upsertKeys } from '@spinajs/orm';
@@ -80,10 +80,7 @@ export class AncestorObserver extends WriteObserver {
       await publishMoved(write.driver, refsOf(movedRows(work.entry, write.rows)));
       return;
     }
-    if (work.kind === 'insert') {
-      await this.inserted(write.driver, work, refsOf(write.rows.filter((r) => r.after !== undefined).map((r) => r.id)));
-      await publishMoved(write.driver, refsOf(movedRows(work.entry, write.rows)));
-    }
+    if (work.kind === 'insert') await this.inserted(write.driver, work, refsOf(write.rows.filter((r) => r.after !== undefined).map((r) => r.id)), !work.transactional);
     // A delete, or the rows a replace deleted through a unique column.
     const gone = refsOf(write.rows.filter((r) => r.after === undefined).map((r) => r.id));
     await removeNodes(write.driver, gone);
@@ -91,8 +88,8 @@ export class AncestorObserver extends WriteObserver {
   }
 
   /** A row written through a class without `@Parent` gets no links of its own (01c0d), but the children naming it do. */
-  private async inserted(driver: OrmDriver, work: Work, rows: readonly ResourceRef[]): Promise<void> {
-    await rebuildFrom(driver, [...(work.entry.parents.length > 0 ? rows : []), ...(await readChildrenNaming(driver, rows))]);
+  private async inserted(driver: OrmDriver, work: Work, rows: readonly ResourceRef[], fresh = false): Promise<void> {
+    await rebuildFrom(driver, [...(work.entry.parents.length > 0 ? rows : []), ...(await readChildrenNaming(driver, rows))], fresh ? new Set(rows.map((r) => resourceKey(r))) : new Set());
   }
 
   private workOf(statement: WriteStatement): Work | undefined {
