@@ -13,6 +13,7 @@ Nothing is recorded until code asks for it: `@spinajs/audit` and `@spinajs/audit
 | `@spinajs/audit-orm` | `TableAuditStore`, `TableAuditReader`, the trail table migration, `auditOf()`, `@Auditable()` with `Model.audit()` and `row.audit()`, retention (`pruneAudit`), shipping (`OutboxAuditStore`, `shipAudit`, `auditBacklog`, `ArchiveAuditSink`, `ArchiveAuditReader`), sealing (`sealAudit`, `verifyTable`) and the `spinajs audit:verify` command. |
 | `@spinajs/audit-orm/scheduler` | `AuditRetentionTask`, `AuditShipTask`, `AuditSealTask` for `@spinajs/scheduler`. |
 | `@spinajs/audit-orm/queue` | `QueueAuditSink`, `AuditBatchRecorded` and `consumeAuditBatches()` for `@spinajs/queue`. |
+| `@spinajs/audit-scheduler` | Records scheduler operator actions and run outcomes. |
 
 Importing `@spinajs/audit-orm` registers `TableAuditStore`, `OutboxAuditStore`, the readers and sinks, and the migration `AuditEvent_2026_11_16_00_00_00`, which creates `audit_event` on the `default` connection.
 
@@ -60,6 +61,7 @@ The trail `billing` writes into `audit_billing`, which it needs migrated: extend
 
 - [`@spinajs/orm`](../orm/README.md): the connections, transactions and migrations the table stores use.
 - [`@spinajs/scheduler`](../scheduler/README.md): runs retention, shipping and sealing on the leader.
+- [`@spinajs/audit-scheduler`](../audit-scheduler/README.md): records what operators do to the scheduler in the trail.
 - [`@spinajs/queue`](../queue/README.md): the transport of a trail shipped to an audit service.
 - [`@spinajs/authn`](../authn/README.md): the principal that becomes an event's `actor`.
 - [`@spinajs/audit-fs`](../audit-fs/README.md): a producer that records the file actions of the listed `@spinajs/fs` providers.
