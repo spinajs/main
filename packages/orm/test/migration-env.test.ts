@@ -84,7 +84,10 @@ async function ormUnder(env: string): Promise<Orm> {
   return (await resolveMigrationTool(app.container)).Orm;
 }
 
-describe('Orm migration environments', () => {
+describe('Orm migration environments', function () {
+  // every test boots an app, some two; late in a full suite run one boot took 4 to 7 s
+  this.timeout(30_000);
+
   after(() => {
     // `@Migration` registers into the ROOT container at import and the registration outlives this file -
     // migration.test.ts asserts on how many migrations the Orm found

@@ -83,6 +83,7 @@ export class MetadataRelation<R extends MetadataModel<R>, O extends ModelBase<O>
    */
   public async delete(key: string) {
     const k = _check_arg(_non_empty())(key, 'key');
+    this.assertOwnerKey('delete');
 
     const model = await this.Relation.TargetModel.where({
       Key: k,
