@@ -136,7 +136,7 @@ describe('model upsert conflict target', () => {
   it('a static upsert on every unique column updates only the ones it writes', async () => {
     await UpsertAccount.insert({ Email: 'a@x.io', Name: 'A' }, InsertBehaviour.InsertOrUpdate);
 
-    expect(executeOnDb.firstCall.args[0]).to.equal('INSERT INTO `upsert_accounts` (`Email`,`Name`) VALUES (?,?) ON DUPLICATE KEY UPDATE `Email` = VALUES(`Email`),`Name` = VALUES(`Name`)');
+    expect(executeOnDb.firstCall.args[0]).to.equal('INSERT INTO `upsert_accounts` (`Email`,`Name`) VALUES (?,?) ON DUPLICATE KEY UPDATE `Id` = LAST_INSERT_ID(`Id`),`Email` = VALUES(`Email`),`Name` = VALUES(`Name`)');
   });
 
   it('an instance that writes no column but its key leaves a conflicting row as it is', async () => {
