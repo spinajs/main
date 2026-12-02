@@ -7,10 +7,15 @@ import _ from 'lodash';
 
 @Injectable()
 export class DateTimeHydrator extends ArgHydrator {
-  public async hydrate(input: unknown, parameter: IRouteParameter): Promise<DateTime> {
+  public async hydrate(input: unknown, parameter: IRouteParameter): Promise<DateTime | undefined> {
+    // Only the manifest tells `at?: DateTime` from `at: DateTime`; an action typed `DateTime` must not receive undefined.
+    if (input === undefined && parameter.Required === false) {
+      return undefined;
+    }
+
     const result = parse(input);
 
-    // An absent optional argument keeps reaching the action as before; only a value the client sent is refused.
+    // Any other absent argument is handed on as the invalid DateTime; only a value the client sent is refused.
     if (!result.isValid && input !== undefined && input !== null) {
       throw new BadRequest(`Argument '${parameter.Name}' is not a valid date`);
     }

@@ -23,7 +23,7 @@ Primitive types (`string`, `number`, `bigint`, `boolean`) never use a hydrator.
 | any other string | `DateTime.fromISO(value.trim())` |
 | anything else | `DateTime.invalid('no iso or unix timestamp')` |
 
-A value that was sent but does not give a valid `DateTime` (garbage text, an SQL or RFC 2822 date, seconds out of luxon's range, `Infinity`, a repeated query key, an object) throws `BadRequest` "Argument '<name>' is not a valid date", which answers 400; the message does not echo the value. An absent argument (`undefined`: no query key, no header) is not refused and reaches the action as `DateTime.invalid('no iso or unix timestamp')`; `null` and an empty string are read as `0`, the epoch. A single `@Body()` `DateTime` argument without a body field of its name receives the whole body (see [route arguments](04-route-arguments.md)), which is not a date: `{}` or `{"other": 1}` answers 400. Declare a second `@Body()` argument, or a DTO, for an optional body date.
+A value that was sent but does not give a valid `DateTime` (garbage text, an SQL or RFC 2822 date, seconds out of luxon's range, `Infinity`, a repeated query key, an object) throws `BadRequest` "Argument '<name>' is not a valid date", which answers 400; the message does not echo the value. An absent argument (`undefined`: no query key, no header) is not refused. When the app runs with a manifest (see [validation from the manifest](04-route-arguments.md#validation-from-the-manifest)) that declares the argument optional (`@Query() at?: DateTime`, or a default value `@Query() at: DateTime = DateTime.now()`), the action receives `undefined`, so a default value applies. A required argument, and every argument when no manifest is in effect (`system.manifest.mode` `off`, or `prefer` without a manifest), receives `DateTime.invalid('no iso or unix timestamp')`: only the manifest knows that an argument is optional. Write `at?: DateTime`, not `at: DateTime | undefined`: with `strictNullChecks` TypeScript records that union as `Object` in the decorator metadata, so no hydrator runs for it. `null` and an empty string are read as `0`, the epoch. A single `@Body()` `DateTime` argument without a body field of its name receives the whole body (see [route arguments](04-route-arguments.md)), which is not a date: `{}` or `{"other": 1}` answers 400. Declare a second `@Body()` argument, or a DTO, for an optional body date.
 
 A number is always read as seconds, also for a model column declared `@DateTime({ unit: 'milliseconds' })` in `@spinajs/orm`. Clients that send epoch milliseconds need a custom hydrator, see [below](#datetimehydrator-custom-implementation).
 
@@ -42,7 +42,7 @@ A number is always read as seconds, also for a model column declared `@DateTime(
 
 ### `ArgHydrator`: custom implementation
 
-`hydrate(input, parameter)` receives the filtered raw value: a string for query, URL and header values (JSON text for objects), a parsed object for JSON bodies. `parameter` is the `IRouteParameter` with `Name`, `RuntimeType`, `Schema` and `Options`.
+`hydrate(input, parameter)` receives the filtered raw value: a string for query, URL and header values (JSON text for objects), a parsed object for JSON bodies. `parameter` is the `IRouteParameter` with `Name`, `RuntimeType`, `Schema` and `Options`, and `Required`: the manifest's `required` for the argument (`false` for `at?: T` or a default value), `undefined` when no manifest describes it.
 
 ```ts sample
 import { NewInstance } from '@spinajs/di';
@@ -114,7 +114,7 @@ DI.register(StrictDateTimeHydrator).as('DateTimeHydrator');
 - A subclass of a hydrated class inherits the parent's hydrator unless it declares its own `@Hydrator`.
 - Hydrators are resolved per argument per request, from the root container. A singleton hydrator is built once.
 - `DateTimeHydrator` treats every numeric string as Unix **seconds**: `?from=20260101` is a date in 1970.
-- `DateTimeHydrator` answers 400 for a value that does not parse, but hands an absent optional argument on as an invalid `DateTime`: check `isValid` before using an optional date.
+- `DateTimeHydrator` answers 400 for a value that does not parse. An absent argument the manifest declares optional is `undefined`; without a manifest, or for a required argument, it is an invalid `DateTime`: check `isValid` there.
 - Hydrators also run for each CSV row of `@CsvFile()` arguments and for `@Form()` objects.
 
 ## Best practices
