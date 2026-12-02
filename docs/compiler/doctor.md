@@ -31,7 +31,7 @@ spinajs doctor --manifest dist/app.manifest.json
 | CFG003 | info / warning | a registration whose config condition is unmet (`--config`), or one the compiler could not decide |
 | CFG004 | error | a name in `http.routes.middlewares` (a string or `{ service }`) that no type registered as `RouteMiddleware` has (`--config`, else the `globalRouteMiddlewares` the build recorded); the message names the closest registered one. The runtime refuses to start with such a name |
 | BLD001 | error | a dependency fragment older than its build output, or missing |
-| ORM001 | warning | a model loaded from the database by `@FromModel` (kind `FromDbModel`) that is not an `@AccessResource`. `@AsModel` (`AsDbModel`) builds the model from the request and is not reported |
+| ORM001 | warning | a model loaded from the database by `@FromModel` (kind `FromDbModel`) that is not an `@AccessResource`. `@AsModel` (`AsDbModel`) builds the model from the request and is not reported. The model is found by its id (`<package>:<ClassName>`): the package the argument's type lives in (only that one when the build recorded it), else the route's own package, else the only model of that name; two same-named models and no way to choose give no finding |
 | SCH003 | warning | an explicit `@Schema` that differs structurally from the schema derived from its class |
 | SOCK001 | error | a socket controller bound to a contract (`@SocketController(prefix, { contract })`) has no `@Command` or `@OnEvent` for a name the contract declares, or the bound contract is not in the manifest |
 | SOCK002 | warning | a handler payload that accepts less than the contract lets a client send |
@@ -39,11 +39,11 @@ spinajs doctor --manifest dist/app.manifest.json
 | SOCK004 | warning | the contract named in `@SocketController(prefix, { contract })` cannot be resolved: it is not a `defineContract()` variable of this package and no dependency with a manifest fragment exports it, so the controller is left unbound |
 | SOCK005 | error | two `defineContract` declarations share one contract id |
 | SOCK006 | warning | a `$data` pointer in a contract payload schema names no property, or an optional one: Ajv then skips the rule without an error |
-| AUTHZ003 | error / warning | a socket command or event with no `@SocketAccess` or `@SocketPolicy` on it or on its class: the server denies it (a warning while `http.socket.access.default` is `'allow'`) |
+| AUTHZ003 | error / warning | a socket command or event with no `@SocketAccess`, `@SocketPolicy` or `@SocketPolicyGroup` on it or on its class: the server denies it (a warning while `http.socket.access.default` is `'allow'`) |
 | AUTHZ004 | warning | a queue handler of the app that declares neither `@Job({ access })` nor `@SystemTask(reason)`; `runAs: 'system'` alone does not count |
 | AUTHZ005 | warning | a permission an entry point of the app checks that is not in the catalogue (`--config`) |
 | AUTHZ007 | warning | the resource extractor of an entry point yields a type its permissions are not checked on, or `fromModel` names a model that is no access resource |
-| AUTHZ008 | warning | a route that checks a permission declared with `fields: true` and does not filter its fields with `@Access(…, { fields: 'filter' })` (`--config`) |
+| AUTHZ008 | warning | a route that checks a permission declared with `fields: true` and does not filter its fields with `@Access(…, { fields: 'filter' })` (`--config`); a `fields` the build cannot read counts as filtering and is not reported: the build notes such a route with `CMP001` "the fields option of @Access cannot be read (…): recorded as filtering, AUTHZ008 does not check this route" |
 | AUTHZ009 | warning | a schedule, CLI command or `runAs: 'system'` job of the app with no `@SystemTask(reason)` saying why it runs as SYSTEM |
 | AUTHZ001 | warning | No entry point reaches a multi-row read of an access resource without `.accessible()`, `.unscoped(reason)` or `runAs(SYSTEM, reason)`, across helpers and injected services |
 | AUTHZ002 | warning | No entry point reaches an update or delete builder of an access resource without `.accessible()`, `.unscoped(reason)` or `runAs(SYSTEM, reason)` |
@@ -136,7 +136,9 @@ Models mapped to one table contribute the union of their columns.
 
 Known limits: identifier case is not modelled (names compare case-insensitively); raw rows are typed from the
 column's family and the driver's profile, then from model properties of type `number`, `string`, `boolean`, `bigint`,
-`Date` or string literal unions (anything else is `unknown`, since raw SQL bypasses value converters); a profile
+`Date` or string literal unions (anything else is `unknown`, since raw SQL bypasses value converters; a `text` column
+whose property is a list, as `@Set()` stores one, is the stored `string`; a named alias such as `type Status = 'a' |
+'b'` is `unknown`); a profile
 describes the driver's default options, so an app that changes them (mysql `decimalNumbers`) declares its own; a
 column of a CTE or subquery has no family, so `SUM`/`AVG` over it is `unknown`; when two installed drivers declare
 one profile name, the one built last wins; for PostgreSQL and T-SQL the `?` rewrite skips `'…'`, `E'…'`, `$$…$$`,
