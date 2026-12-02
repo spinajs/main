@@ -147,8 +147,20 @@ describe('stomp transport - websocket factory', () => {
         .that.satisfies((message: string) => message.startsWith('Queue connection sockets cannot open a websocket to ws://broker:61614/stomp: ') && !message.includes('s3cr3tpass'));
     });
 
+    it('does not replace a registered factory that returns nothing: the guard reports it', () => {
+      const nothing: StompWebSocketFactory = () => undefined as unknown as Stomp.IStompSocket;
+      DI.register(nothing).asToken(STOMP_WEBSOCKET);
+      const probe = new Probe(options(HOST));
+      const failures: unknown[] = [];
+
+      guardSocket(() => probe.open(), (err) => failures.push(err));
+
+      expect((failures[0] as Error).message).to.equal('the websocket factory returned no socket');
+    });
+
     it('opens with the default factory when the registry holds none under the token', () => {
       DI.unregister(STOMP_WEBSOCKET.key, createStompWebSocket);
+      expect(DI.check(STOMP_WEBSOCKET)).to.equal(false);
 
       const socket = new Probe(options('ws://127.0.0.1:1/stomp')).open();
       // `ws` reports closing a socket that is still connecting as an error event: unheard, it is an uncaught exception

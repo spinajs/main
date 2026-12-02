@@ -215,9 +215,9 @@ export class StompQueueClient extends QueueClient {
     }
 
     try {
-      const socket: Stomp.IStompSocket | null = DI.resolve(STOMP_WEBSOCKET, [host]);
-      // DI answers null for a key with no registration ( the registry was cleared after this module loaded )
-      return socket ?? createStompWebSocket(DI.RootContainer, host);
+      // nothing registered under the token ( the registry was cleared after this module loaded ): the default, as before the token existed
+      if (!DI.check(STOMP_WEBSOCKET)) return createStompWebSocket(DI.RootContainer, host);
+      return DI.resolve(STOMP_WEBSOCKET, [host]);
     } catch (err) {
       // `ws` quotes an address it cannot parse
       throw new InvalidArgument(`Queue connection ${this.Options.name} cannot open a websocket to ${loggableEndpoint(host)}: ${reasonOf(err, host, [this.Options.password, this.Options.login, this.Client?.connectHeaders?.login, this.Client?.connectHeaders?.passcode])}`);
