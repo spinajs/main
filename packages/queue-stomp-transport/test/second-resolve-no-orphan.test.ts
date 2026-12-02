@@ -251,12 +251,12 @@ describe('stomp transport - a second resolve() returns the first outcome', funct
     const client = new ProbeClient(options(stomp.port));
     try {
       expect((await settledWithin(client.resolve(), 5000)).state).to.equal('resolved');
-      // the broker is gone: stompjs reconnects every reconnectDelay against a refused port
+      // the broker is gone: the transport reconnects with backoff against a refused port, deactivating stompjs between attempts
       await stomp.close();
       await pause(200);
       const second = await settledWithin(client.resolve(), 2000);
 
-      expect({ state: second.state, clients: client.built.length, active: client.stomp?.active }).to.deep.equal({ state: 'resolved', clients: 1, active: true });
+      expect({ state: second.state, clients: client.built.length }).to.deep.equal({ state: 'resolved', clients: 1 });
       expect(unhandled).to.have.length(0);
     } finally {
       await stopAll(client);
@@ -310,6 +310,7 @@ describe('stomp transport - a second resolve() returns the first outcome', funct
           active: [false, true],
           connectFrames: 1,
         });
+        expect(client.calls.filter(([level, , template]) => level === 'warn' && typeof template === 'string' && template.startsWith('Reconnect attempt'))).to.have.length(0);
       } finally {
         await stopAll(client);
         await stomp.close();
@@ -355,6 +356,7 @@ describe('stomp transport - a second resolve() returns the first outcome', funct
       );
 
       expect({ first, stateAtRetry, second: await retry, connectFrames, clients: client.built.length }).to.deep.equal({ first: 'rejected', stateAtRetry: 'DEACTIVATING', second: 'resolved', connectFrames: 2, clients: 2 });
+      expect(client.calls.filter(([level, , template]) => level === 'warn' && typeof template === 'string' && template.startsWith('Reconnect attempt'))).to.have.length(0);
     } finally {
       await client.dispose();
       for (const built of client.built) await built.deactivate();

@@ -3,7 +3,7 @@
 /* eslint-disable @typescript-eslint/no-empty-interface */
 /* eslint-disable prettier/prettier */
 import { InvalidOperation, InvalidArgument, MethodNotImplemented, NotSupported } from '@spinajs/exceptions';
-import { ColumnMethodStatement, ORM_DB_VALUE_CONVERTERS, SessionSettingsQueryBuilder, SessionSettingsQueryCompiler, LimitBuilder, DropTableQueryBuilder, AlterColumnQueryBuilder, TableCloneQueryCompiler, ColumnStatement, OnDuplicateQueryBuilder, IJoinCompiler, DeleteQueryBuilder, IColumnsBuilder, IColumnsCompiler, ICompilerOutput, ILimitBuilder, LimitQueryCompiler, IGroupByCompiler, InsertQueryBuilder, IOrderByBuilder, IWhereBuilder, IWhereCompiler, OrderByBuilder, QueryBuilder, SelectQueryBuilder, UpdateQueryBuilder, SelectQueryCompiler, TableQueryCompiler, TableQueryBuilder, ColumnQueryBuilder, ColumnQueryCompiler, RawQuery, IQueryBuilder, OrderByQueryCompiler, OnDuplicateQueryCompiler, IJoinBuilder, IndexQueryCompiler, IndexQueryBuilder, IRecursiveCompiler, IWithRecursiveBuilder, ForeignKeyBuilder, ForeignKeyQueryCompiler, IGroupByBuilder, AlterTableQueryBuilder, CloneTableQueryBuilder, AlterTableQueryCompiler, ColumnAlterationType, AlterColumnQueryCompiler, TableAliasCompiler, DropTableCompiler, ValueConverter, DropEventQueryBuilder, EventQueryBuilder, EventQueryCompiler, DropEventQueryCompiler, LiteralQuoter, WhereStatement, IHavingCompiler, LazyQueryStatement, IQueryStatement, IQueryStatementResult, WhereBoolean, RawSchemaQueryCompiler, RawSchemaQueryBuilder, DropViewQueryBuilder, DropViewCompiler, IdentifierQuoter, CreateDatabaseCompiler, CreateDatabaseQueryBuilder, DropDatabaseCompiler, DropDatabaseQueryBuilder, SqlExpressions } from '@spinajs/orm';
+import { ColumnMethodStatement, ORM_DB_VALUE_CONVERTERS, SessionSettingsQueryBuilder, SessionSettingsQueryCompiler, LimitBuilder, DropTableQueryBuilder, AlterColumnQueryBuilder, TableCloneQueryCompiler, ColumnStatement, OnDuplicateQueryBuilder, IJoinCompiler, DeleteQueryBuilder, IColumnsBuilder, IColumnsCompiler, ICompilerOutput, ILimitBuilder, LimitQueryCompiler, IGroupByCompiler, InsertQueryBuilder, IOrderByBuilder, IWhereBuilder, IWhereCompiler, OrderByBuilder, QueryBuilder, SelectQueryBuilder, UpdateQueryBuilder, SelectQueryCompiler, TableQueryCompiler, TableQueryBuilder, ColumnQueryBuilder, ColumnQueryCompiler, RawQuery, IQueryBuilder, OrderByQueryCompiler, OnDuplicateQueryCompiler, IJoinBuilder, IndexQueryCompiler, IndexQueryBuilder, IRecursiveCompiler, IWithRecursiveBuilder, ForeignKeyBuilder, ForeignKeyQueryCompiler, IGroupByBuilder, AlterTableQueryBuilder, CloneTableQueryBuilder, AlterTableQueryCompiler, ColumnAlterationType, AlterColumnQueryCompiler, TableAliasCompiler, DropTableCompiler, ValueConverter, DropEventQueryBuilder, EventQueryBuilder, EventQueryCompiler, DropEventQueryCompiler, LiteralQuoter, WhereStatement, IHavingCompiler, LazyQueryStatement, IQueryStatementResult, WhereBoolean, RawSchemaQueryCompiler, RawSchemaQueryBuilder, DropViewQueryBuilder, DropViewCompiler, IdentifierQuoter, CreateDatabaseCompiler, CreateDatabaseQueryBuilder, DropDatabaseCompiler, DropDatabaseQueryBuilder, SqlExpressions, extractModelDescriptor, pkColumns, pkGeneration } from '@spinajs/orm';
 import { use } from 'typescript-mix';
 import { NewInstance, Inject, Container, IContainer, Autoinject } from '@spinajs/di';
 import _ from 'lodash';
@@ -539,6 +539,10 @@ export class SqlUpdateQueryCompiler extends SqlQueryCompiler<UpdateQueryBuilder<
       throw new InvalidArgument(`update of ${this._builder.Table} has no where clause; add .where(true) to update every row`);
     }
 
+    if (!set.expression) {
+      throw new InvalidArgument(`update of ${this._builder.Table} sets no column`);
+    }
+
     const bindings = [];
     bindings.push(...(set.bindings ?? []));
     bindings.push(...(where.bindings ?? []));
@@ -642,7 +646,13 @@ export class SqlOnDuplicateQueryCompiler implements OnDuplicateQueryCompiler {
   }
 
   public compile() {
-    const columns = this._builder
+    const reportKey = this.reportKey();
+
+    if (this._builder.getColumnsToUpdate().length === 0) {
+      return { bindings: [], expression: reportKey === undefined ? this.doNothing() : `ON DUPLICATE KEY UPDATE ${reportKey}` };
+    }
+
+    const assignments = this._builder
       .getColumnsToUpdate()
       .map((c: string | RawQuery): string => {
         if (_.isString(c)) {
@@ -654,8 +664,7 @@ export class SqlOnDuplicateQueryCompiler implements OnDuplicateQueryCompiler {
         } else {
           return c.Query;
         }
-      })
-      .join(',');
+      });
 
     // Only RawQuery update columns contribute bindings - VALUES(col) needs
     // none. flatMap keeps raw bindings flat; returning the array itself
@@ -666,8 +675,64 @@ export class SqlOnDuplicateQueryCompiler implements OnDuplicateQueryCompiler {
 
     return {
       bindings,
-      expression: `ON DUPLICATE KEY UPDATE ${columns}`,
+      expression: `ON DUPLICATE KEY UPDATE ${(reportKey === undefined ? assignments : [reportKey, ...assignments]).join(',')}`,
     };
+  }
+
+  /**
+   * MySQL reports the conflicting row's key only when the update changes a value. Setting the key through
+   * LAST_INSERT_ID() changes nothing in the row and makes the statement report it, so a model without its key gets it.
+   * Only a model's single AUTO_INCREMENT key: that is the key MySQL's insert id stands for.
+   */
+  protected reportKey(): string | undefined {
+    const model = this._builder.getParent().Model;
+    const descriptor = model === undefined ? undefined : extractModelDescriptor(model);
+    if (!descriptor) {
+      return undefined;
+    }
+
+    const keys = pkColumns(descriptor);
+    if (keys.length !== 1 || pkGeneration(descriptor, keys[0]) !== 'auto' || descriptor.Columns.find((c) => c.Name === keys[0])?.AutoIncrement !== true) {
+      return undefined;
+    }
+
+    const key = this.Quoter.quote(keys[0]);
+    return `${key} = LAST_INSERT_ID(${key})`;
+  }
+
+  /**
+   * An empty update list leaves a conflicting row as it is. MySQL has no ON DUPLICATE KEY form that does nothing, and
+   * INSERT IGNORE would also turn the row's other errors into warnings, so a column is set to itself.
+   */
+  protected doNothing(): string {
+    const column = this.noOpColumn();
+    if (column === undefined) {
+      throw new InvalidArgument('invalid column count');
+    }
+
+    const quoted = this.Quoter.quote(column);
+    return `ON DUPLICATE KEY UPDATE ${quoted} = ${quoted}`;
+  }
+
+  /** The conflict column, else the first column the insert writes. */
+  protected noOpColumn(): string | undefined {
+    const [conflict] = this._builder.getColumn();
+    if (conflict !== undefined) {
+      return conflict;
+    }
+
+    const parent = this._builder.getParent();
+    if (!(parent instanceof InsertQueryBuilder)) {
+      return undefined;
+    }
+
+    for (const statement of parent.getColumns()) {
+      if (statement instanceof ColumnStatement && typeof statement.Column === 'string') {
+        return statement.Column;
+      }
+    }
+
+    return undefined;
   }
 }
 

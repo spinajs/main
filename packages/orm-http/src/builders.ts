@@ -10,7 +10,7 @@ import { InvalidArgument } from '@spinajs/exceptions';
  */
 const ValidationHelpers = {
   requireArray: (filter: IFilter) => {
-    _check_arg(_is_array(), _min_length(1, new InvalidArgument(`Operator '${filter.Operator}' for column '${filter.Column}' requires an array with at least 1 value, got: ${filter.Value.length}`, filter.Column, 'LENGTH_TOO_SHORT')))(filter.Value, filter.Column);
+    _check_arg(_is_array(), _min_length(1, new InvalidArgument(`Operator '${filter.Operator}' for column '${filter.Column}' requires an array with at least 1 value, got: ${filter.Value?.length}`, filter.Column, 'LENGTH_TOO_SHORT')))(filter.Value, filter.Column);
   },
 
   requireTwoValueArray: (filter: IFilter) => {
@@ -19,17 +19,20 @@ const ValidationHelpers = {
   },
 
   requireString: (filter: IFilter) => {
-    if (filter.Value !== null && filter.Value !== undefined) {
-      _check_arg(_is_string(), _trim(), _non_empty(
-        new InvalidArgument(`Operator '${filter.Operator}' for column '${filter.Column}' requires a non-empty string, got: ${filter.Value}`, filter.Column, 'INVALID_STRING')
-      ))(filter.Value, filter.Column);
-    }
+    ValidationHelpers.requireDefined(filter);
+    _check_arg(_is_string(), _trim(), _non_empty(
+      new InvalidArgument(`Operator '${filter.Operator}' for column '${filter.Column}' requires a non-empty string, got: ${filter.Value}`, filter.Column, 'INVALID_STRING')
+    ))(filter.Value, filter.Column);
   },
 
-  requireValue: (filter: IFilter) => {
+  requireDefined: (filter: IFilter) => {
     _check_arg(_non_undefined(
       new InvalidArgument(`Operator '${filter.Operator}' for column '${filter.Column}' requires a value, got: ${filter.Value}`, filter.Column, 'VALUE_REQUIRED')
     ))(filter.Value, filter.Column);
+  },
+
+  requireValue: (filter: IFilter) => {
+    ValidationHelpers.requireDefined(filter);
 
     if (Array.isArray(filter.Value)) {
       throw new InvalidArgument(`Operator '${filter.Operator}' for column '${filter.Column}' requires a single value, got an array`, filter.Column, 'SINGLE_VALUE_REQUIRED');
@@ -213,6 +216,12 @@ function applyFilterEntries(builder: any, entries: IFilterEntry[], logicalOperat
     // Validate that the operator is allowed for this column
     if (column.operators && !column.operators.includes(filter.Operator)) {
       throw new InvalidArgument(`Operator '${filter.Operator}' is not allowed for column '${filter.Column}' at index ${index}. Allowed operators: ${column.operators.join(', ')}`, filter.Column);
+    }
+
+    // On every column, before any value check or query function: without a value a `neq` list excludes
+    // nothing and a `like` searches for the text "undefined". A custom query decides what any other value means.
+    if (OPERATOR_MAP[filter.Operator].validate !== ValidationHelpers.noValidation) {
+      ValidationHelpers.requireDefined(filter);
     }
 
     if (column.query) {

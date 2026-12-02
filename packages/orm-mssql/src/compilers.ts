@@ -4,7 +4,7 @@ import { TableExistsCompiler, TableExistsQueryBuilder, ICompilerOutput, ColumnQu
 import type { IColumnDescriptor } from '@spinajs/orm';
 import { SqlColumnQueryCompiler, SqlDeleteQueryCompiler, SqlSelectQueryCompiler, SqlInsertQueryCompiler, SqlLimitQueryCompiler, SqlOrderByQueryCompiler, SqlTableQueryCompiler, SqlOnDuplicateQueryCompiler, assertCharsetName, SqlCreateViewQueryCompiler, SqlDefaultValueBuilder, SqlAlterTableQueryCompiler, SqlAlterColumnQueryCompiler } from '@spinajs/orm-sql';
 import _ from 'lodash';
-import { MsSqlNowExpression, otherCatalog } from './statements.js';
+import { MsSqlNowExpression, msSqlTableName, otherCatalog } from './statements.js';
 import { outputKeys } from './inserted-keys.js';
 import { toNamedParameters } from './named-parameters.js';
 
@@ -69,7 +69,7 @@ export class MsSqlOnDuplicateQueryCompiler extends SqlOnDuplicateQueryCompiler {
         `MERGE INTO ${table} WITH (HOLDLOCK) AS target ` +
         `USING (SELECT ${unique.map((c) => `? AS ${this.Quoter.quote(c)}`).join(', ')}) AS source ` +
         `ON (${unique.map((c) => `target.${this.Quoter.quote(c)} = source.${this.Quoter.quote(c)}`).join(' AND ')}) ` +
-        `WHEN MATCHED THEN UPDATE SET ${columns} ` +
+        (this._builder.getColumnsToUpdate().length === 0 ? '' : `WHEN MATCHED THEN UPDATE SET ${columns} `) +
         `WHEN NOT MATCHED THEN `,
     };
   }
@@ -451,17 +451,7 @@ export class MsSqlTableAliasCompiler implements TableAliasCompiler {
   public Quoter: IdentifierQuoter;
 
   public compile(builder: IQueryBuilder, tbl?: string) {
-    let table = '';
-
-    if (builder.Database) {
-      table += `${this.Quoter.quote(builder.Database)}.`;
-    }
-
-    if (builder.Driver.Options.Options?.Schema) {
-      table += `${this.Quoter.quote(builder.Driver.Options.Options?.Schema)}.`;
-    }
-
-    table += this.Quoter.quote(tbl ? tbl : builder.Table);
+    let table = msSqlTableName(this.Quoter, tbl ? tbl : builder.Table, builder.Database, builder.Driver.Options.Options?.Schema as string | undefined);
 
     if (builder.TableAlias) {
       table += ` as ${this.Quoter.quote(builder.TableAlias)}`;

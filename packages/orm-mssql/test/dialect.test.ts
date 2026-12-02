@@ -4,7 +4,7 @@ import { expect } from 'chai';
 import { DI } from '@spinajs/di';
 import '@spinajs/log';
 import { InvalidArgument, InvalidOperation, MethodNotImplemented, NotSupported } from '@spinajs/exceptions';
-import { DatetimeValueConverter, ICompilerOutput, IdentifierQuoter, InSetStatement, OrmException, QueryContext, RawQuery, SchemaQueryBuilder, ServerResponseMapper } from '@spinajs/orm';
+import { DatetimeValueConverter, ICompilerOutput, IDriverOptions, IdentifierQuoter, InSetStatement, OrmException, QueryContext, RawQuery, SchemaQueryBuilder, ServerResponseMapper } from '@spinajs/orm';
 import { DateTime } from 'luxon';
 import mssql from 'mssql';
 
@@ -48,7 +48,7 @@ describe('mssql dialect', function () {
   it('writes into the schema given to into()', () => {
     const result = driver.insert().into('users', 'archive').values({ Id: 1 }).toDB();
 
-    expect(result.expression).to.eq('INSERT INTO [archive].[users]  ([Id]) VALUES (?); SELECT SCOPE_IDENTITY() as ID, @@ROWCOUNT as INSERTED;');
+    expect(result.expression).to.eq('INSERT INTO [archive].[dbo].[users]  ([Id]) VALUES (?); SELECT SCOPE_IDENTITY() as ID, @@ROWCOUNT as INSERTED;');
   });
 
   it('leaves into() with one argument unqualified', () => {
@@ -263,6 +263,15 @@ describe('mssql statements', function () {
     expect(many).to.deep.eq({ expression: 'INSERT INTO [users]  ([Email],[Name]) VALUES (?,?),(?,?); SELECT SCOPE_IDENTITY() as ID, @@ROWCOUNT as INSERTED;', bindings: ['a', 'A', 'b', 'B'] });
   });
 
+  it('compiles an upsert with an empty update list as a MERGE without a WHEN MATCHED branch', () => {
+    const out = sql(driver.insert().into('users').values({ Email: 'e', Name: 'n' }).onDuplicate('Email').update([]));
+
+    expect(out).to.deep.eq({
+      expression: 'MERGE INTO [users] WITH (HOLDLOCK) AS target USING (SELECT ? AS [Email]) AS source ON (target.[Email] = source.[Email]) WHEN NOT MATCHED THEN INSERT   ([Email],[Name]) VALUES (?,?); SELECT SCOPE_IDENTITY() as ID;',
+      bindings: ['e', 'e', 'n'],
+    });
+  });
+
   describe('an upsert whose update list holds raw entries binds their bindings flat, in statement order', () => {
     const upsert = (update: RawQuery[]) => {
       const q = driver.insert().into('users').values({ Email: 'e', Name: 'n', Code: 'c' });
@@ -368,5 +377,117 @@ describe('mssql statements', function () {
 
     expect(converter.toDB(DateTime.fromISO('2024-05-01T10:30:00', { zone: 'UTC+2' }), null as any, null as any)).to.eq('2024-05-01T08:30:00.000Z');
     expect(converter.toDB('2024-05-01' as any, null as any, null as any)).to.eq('2024-05-01T00:00:00.000Z');
+  });
+});
+
+describe('mssql table names qualified with a database', function () {
+  this.timeout(15000);
+
+  afterEach(() => {
+    DI.clearCache();
+  });
+
+  /** The table name each statement kind writes on a connection with the given `Options.Schema`, the builder given `database`. */
+  const namesOf = async (schema: string | undefined, database: string | undefined) => {
+    const options: IDriverOptions = { Name: 'mssql-qualified', Driver: 'orm-driver-mssql', Options: schema === undefined ? {} : { Schema: schema } };
+    const driver = await DI.resolve(MsSqlOrmDriver, [options]);
+    const ddl = () => driver.Container.resolve(SchemaQueryBuilder, [driver]);
+    const sql = (out: ICompilerOutput | ICompilerOutput[]) => (Array.isArray(out) ? out[0] : out).expression;
+    const qualify = <T extends { database(name: string): unknown }>(builder: T): T => (database ? (builder.database(database) as T) : builder);
+
+    return [
+      qualify(driver.select().from('t')).toDB().expression,
+      qualify(driver.insert().into('t').values({ A: 1 })).toDB().expression,
+      qualify(driver.update().in('t').update({ A: 1 }).where(true)).toDB().expression,
+      qualify(driver.del().from('t').where('A', 1)).toDB().expression,
+      sql(qualify(ddl().createTable('t', (t) => t.int('A'))).toDB()),
+      sql(qualify(ddl().dropTable('t')).toDB()),
+      ...qualify(ddl().alterTable('t', (t) => t.int('B'))).toDB().map((o) => o.expression),
+    ];
+  };
+
+  const statementsFor = (table: string) => [
+    `SELECT * FROM ${table}`,
+    `INSERT INTO ${table}  ([A]) VALUES (?); SELECT SCOPE_IDENTITY() as ID, @@ROWCOUNT as INSERTED;`,
+    `UPDATE ${table} SET [A] = ? WHERE 1 = 1`,
+    `DELETE FROM ${table} WHERE [A] = ?`,
+    `CREATE TABLE ${table} ([A] INT)`,
+    `DROP TABLE ${table}`,
+    `ALTER TABLE ${table} ADD [B] INT`,
+  ];
+
+  it('names the dbo schema between a database and a table when the connection sets no schema', async () => {
+    expect(await namesOf(undefined, 'test')).to.deep.eq(statementsFor('[test].[dbo].[t]'));
+  });
+
+  it('reads an empty schema option as no schema', async () => {
+    expect(await namesOf('', 'test')).to.deep.eq(statementsFor('[test].[dbo].[t]'));
+  });
+
+  it('names the connection schema between a database and a table', async () => {
+    expect(await namesOf('s', 'test')).to.deep.eq(statementsFor('[test].[s].[t]'));
+  });
+
+  it('leaves a table without a database as it was', async () => {
+    expect(await namesOf(undefined, undefined)).to.deep.eq(statementsFor('[t]'));
+    expect(await namesOf('s', undefined)).to.deep.eq(statementsFor('[s].[t]'));
+  });
+});
+
+describe('mssql joined table names', function () {
+  this.timeout(15000);
+
+  afterEach(() => {
+    DI.clearCache();
+  });
+
+  /** A join of `adresses` on a connection with the given `Database` and `Options.Schema`. */
+  const joinOf = async (database: string | undefined, schema: string | undefined) => {
+    const options: IDriverOptions = { Name: 'mssql-join', Driver: 'orm-driver-mssql', Database: database, Options: schema === undefined ? {} : { Schema: schema } };
+    const driver = await DI.resolve(MsSqlOrmDriver, [options]);
+    return driver
+      .select()
+      .select('*')
+      .from('users')
+      .leftJoin({ joinTable: 'adresses', joinTableAlias: 'adresses', joinTableForeignKey: 'addressId', sourceTablePrimaryKey: 'id', joinTableDriver: driver })
+      .toDB().expression;
+  };
+  const joined = (from: string, table: string) => `SELECT [#users#].* FROM ${from} as [#users#] LEFT JOIN ${table} as [adresses] ON [#users#].[id] = [adresses].[addressId]`;
+
+  it('names the dbo schema between the database and a joined table when the connection sets no schema', async () => {
+    expect(await joinOf('test', undefined)).to.eq(joined('[users]', '[test].[dbo].[adresses]'));
+    expect(await joinOf('test', '')).to.eq(joined('[users]', '[test].[dbo].[adresses]'));
+  });
+
+  it('names the connection schema between the database and a joined table', async () => {
+    expect(await joinOf('test', 's')).to.eq(joined('[s].[users]', '[test].[s].[adresses]'));
+  });
+
+  it('names a joined table without a database as the table of the query', async () => {
+    expect(await joinOf(undefined, undefined)).to.eq(joined('[users]', '[adresses]'));
+    expect(await joinOf(undefined, 's')).to.eq(joined('[s].[users]', '[s].[adresses]'));
+  });
+});
+
+describe('mssql catalog reads of the default schema', function () {
+  this.timeout(15000);
+
+  afterEach(() => {
+    DI.clearCache();
+  });
+
+  it('reads the indexes and keys of dbo when the schema option is empty', async () => {
+    const options: IDriverOptions = { Name: 'mssql-empty-schema', Driver: 'orm-driver-mssql', Database: 'test', Options: { Schema: '' } };
+    const driver = await DI.resolve(MsSqlOrmDriver, [options]);
+    const sent: unknown[][] = [];
+    driver.executeOnDb = (_stmt: string, params: unknown[]) => (sent.push(params), Promise.resolve([]));
+
+    await driver.tableIndexes('t');
+    await driver.tableForeignKeys('t');
+
+    expect(sent).to.deep.eq([
+      ['t', 'dbo'],
+      ['t', 'dbo'],
+    ]);
   });
 });
