@@ -81,10 +81,13 @@ this. When these fields are set the message is delivered immediately and a warni
 
 ## Tests
 
-The test suite expects a running RabbitMQ broker. By default it connects to `localhost:5672`; override
-with `AMQP_HOST` / `AMQP_PORT` environment variables.
+`npm test` runs the unit tests ( `test/*.test.ts` ); they need no broker. The broker tests in
+`test/integration/` expect a running RabbitMQ broker and run with `npm run test:integration`. By default
+they connect to `localhost:5672`; override with `AMQP_HOST` / `AMQP_PORT` environment variables.
 
 ```
-docker run -d --name rabbitmq -p 5672:5672 -p 15672:15672 rabbitmq:3-management
 npm test
+
+docker run -d --name rabbitmq -p 5672:5672 -p 15672:15672 rabbitmq:3-management
+npm run test:integration
 ```
