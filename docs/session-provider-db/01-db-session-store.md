@@ -15,22 +15,23 @@
 
 1. When `session.Expiration` is `undefined`, `SessionProvider.applyInitialExpiration()` asks the configured `SessionExpirationProvider` for the initial expiration. A `pending` session without an expiration throws `InvalidOperation`: the issuer must set it from `authn.session.pendingTtlSeconds`.
 2. `DbSession.getOrNew({ SessionId })` loads the row or builds a new one.
-3. The store sets every column: `Subject`, `ImpersonatorId` and `State` as [principal keys](#principal-keys), `Data` through `encodeSessionData()`, and `Expiration` (`NULL` for a never-expiring session).
+3. The store sets every column: `Subject`, `ImpersonatorId` and `State` as [principal keys](#principal-keys), `Data` through `encodeSessionData()`, and `Expiration` (`NULL` for a never-expiring session). Only an absent (`undefined`) `Expiration` is written as `NULL`: a present value that is not a valid luxon `DateTime` (an invalid `DateTime`, a JS `Date`, a string, a number, `null`) is written as the epoch, so the session is expired. `touch()` of an `active` session writes its renewed `Expiration` the same way; `touch()` of a `pending` session never writes it.
 4. `insert(InsertBehaviour.InsertOrUpdate)` writes the row as an upsert.
 
 ### Restore, `restore(sessionId)`
 
-1. `DbSession.where({ SessionId }).first()` reads the row. No row returns `null`.
+1. `DbSession.query().where({ SessionId })` reads the row with a flag that tells a `NULL` `Expiration` from an unreadable one. No row returns `null`.
 2. `toSession()` reads `Subject`, `Impersonator` and `State` from their columns. A row without a readable `Subject` returns `null`.
 3. It decodes `Data` (a `Buffer` is read as UTF-8 text first). A row whose `Data` does not decode throws.
-4. An expired session returns `null`. The row stays until the sweep deletes it.
+4. An expired session returns `null`. The row stays until the sweep deletes it. An [unreadable `Expiration`](#unreadable-expiration) counts as passed, and so does an [unreadable `ImpersonatorId` or `ExternalKey`](#unreadable-impersonatorid-or-externalkey).
 
 ### Touch, `touch(session)`
 
-1. `SessionProvider.applyRenewedExpiration()` computes the new expiration. A `pending` session keeps its expiration.
-2. One `UPDATE` writes `Expiration` and `Data` where `SessionId` matches, the stored `State` equals `session.State`, and the stored `Expiration` is `NULL` or in the future.
-3. When no row was updated, the store restores `session.Expiration` to its old value and returns `false`.
-4. Otherwise it returns `true` when the expiration changed, `false` when it stayed the same.
+1. `DbSession.where({ SessionId }).first()` reads the stored row. `touch` returns `false` without writing when there is no row, the row has no readable `Subject`, its `State` differs from `session.State`, or it is expired (an unreadable `Creation` or `Expiration` counts as expired). A row whose `Data` does not decode throws, as in `restore`.
+2. `SessionProvider.applyRenewedExpiration()` renews a session built from that row, with `Data` from the view: the view's `Expiration` and `Creation` never move the session's end. To set an expiration on purpose, `save` the session; to end it, revoke it. A `pending` session is never extended: its row keeps the expiration it was issued with, whatever `Expiration` the view carries (later, earlier, absent or not a valid `DateTime`). To end a pending session early, delete it (`SessionIssuer.revoke`).
+3. One `UPDATE` writes `Data`, and the renewed `Expiration` only for an `active` session, where `SessionId` matches, the stored `State` equals `session.State`, and the stored `Expiration` is `NULL` or in the future. The read takes no lock: this condition makes a delete, a `State` change or an expiry since the read write nothing.
+4. When no row was updated, it returns `false`, and `session.Expiration` keeps the value it came with.
+5. Otherwise, for an `active` session, `session.Expiration` becomes the renewed expiration (a `pending` session's is left as it came in), and `touch` returns `true` when the stored expiration changed, `false` when it stayed the same (always for a `pending` session).
 
 ### Revocation, `deleteBySubject(subject, opts)`
 
@@ -45,7 +46,8 @@
 ### Expired-session sweep, `cleanupExpired()`
 
 1. It selects up to `authn.session.db.cleanupBatch` keys with `Expiration <= now`, oldest first, and deletes them with `DELETE ... WHERE SessionId IN (...) AND Expiration <= now`, so a row renewed meanwhile is not deleted. It repeats until a round selects fewer keys than the batch size.
-2. It returns the number of deleted rows. The timer logs a positive count at `info` level; a thrown error is logged at `error` level and the next tick tries again.
+2. A second pass does the same for pending rows without an expiration: `Expiration IS NULL AND (State IS NULL OR State != 'active')`. `isExpired()` counts such a row as expired, and a `NULL` or unknown `State` reads as `pending`. Each pass is its own query, so both read through the `Expiration` index; one `OR` of the two conditions would scan the whole index.
+3. It returns the number of deleted rows. The timer logs a positive count at `info` level; a thrown error is logged at `error` level and the next tick tries again.
 
 ```mermaid
 sequenceDiagram
@@ -60,7 +62,8 @@ sequenceDiagram
   Store->>Db: SELECT by SessionId
   Store-->>Issuer: ISession or null
   Issuer->>Store: touch(session)
-  Store->>Strategy: renew(session)
+  Store->>Db: SELECT by SessionId
+  Store->>Strategy: renew(the stored row, with the view's Data)
   Store->>Db: UPDATE Expiration, Data (State and expiry guarded)
 ```
 
@@ -118,7 +121,7 @@ this.Config = _.merge(this.Config, {
 | `deleteBySubject(subject, opts?)` | public | Revokes a subject's sessions; returns the live count. |
 | `listBySubject(subject, opts?)` | public | The subject's live sessions. |
 | `truncate()` | public | Deletes every row through `DbSession.truncate()`. |
-| `cleanupExpired()` | public | Deletes expired rows; returns the count. |
+| `cleanupExpired()` | public | Deletes expired rows and pending rows without an expiration; returns the count. |
 | `resolve()` / `dispose()` | public | Start and stop the sweep timer. |
 | `toSession(row, lenient?)` | protected | Row to `ISession`. Override to read extra columns. |
 | `matching(subject, includeImpersonations?)` | protected | Rows of a subject, expired included. |
@@ -127,14 +130,50 @@ this.Config = _.merge(this.Config, {
 ## Important behaviour
 
 - `restore()` throws when one row's `Data` does not decode. `deleteBySubject()` and `listBySubject()` do not: they log a warning and treat that row's `Data` as empty, so one bad row cannot block a revocation.
-- A stored `State` other than exactly `active` reads back as `pending` (fail closed). A row without a readable `Subject` reads as absent.
+- A stored `State` other than exactly `active` reads back as `pending` (fail closed). A row without a readable `Subject` (a principal key with a non-empty type and id) reads as absent.
 - `touch()` never extends a row that is expired, deleted, or stored in another `State`, a `NULL` `State` included. A forged `active` view of a `pending` row returns `false` and changes nothing.
 - `touch()` writes `Data` even when it returns `false` because the expiration did not change.
 - The store does not hash ids. It keys rows by whatever `SessionId` it gets; the issuer passes `sha256(rawId)`.
 - `user_sessions` has no foreign key to `users`, so deleting a user does not end the user's sessions; call `SessionIssuer.revokeAll()` first.
-- A session with `Expiration` `NULL` never expires and the sweep never deletes it.
+- An active session with `Expiration` `NULL` never expires and the sweep never deletes it. A pending row with `Expiration` `NULL` counts as expired: `restore()` returns `null` and the sweep deletes it.
+- The second sweep pass reads every row with `Expiration` `NULL` to check its `State`. With a never-expiring strategy every active row has a `NULL` expiration, so each sweep visits all of them.
+- An `Expiration` that holds no readable datetime counts as passed: see [Unreadable `Expiration`](#unreadable-expiration).
 - `cleanupExpired()` holds at most `cleanupBatch` keys at a time and reads them through the `user_sessions_expiration_idx` index, so a large backlog costs neither memory nor a table scan, and no single `DELETE` locks the table for long.
 - Each `DbSessionStore` instance runs its own sweep. With several application instances, each sweeps the same table; the deletes are conditional on `Expiration`, so the overlap is harmless.
+
+### Unreadable `Expiration`
+
+An `Expiration` that holds a value no datetime converter reads (text written by hand on SQLite, a MySQL zero date, a PostgreSQL `infinity` or `-infinity`) counts as passed: `restore` answers `null`, listings leave it out, and the store logs a warning that names the subject, never the session id. Only `NULL` means never. The sweep compares in SQL and does not remove such a row on SQLite when the text sorts after the current date (`not a date`), or for a PostgreSQL `infinity` or a date after the year 275760; revoking the subject's sessions (`deleteBySubject`) deletes it. The store never writes such a value. To find and delete these rows on the session connection:
+
+```sql
+-- PostgreSQL
+SELECT "Subject", "Expiration" FROM user_sessions WHERE NOT isfinite("Expiration") OR "Expiration" > '275760-09-13 00:00:00+00';
+DELETE FROM user_sessions WHERE NOT isfinite("Expiration") OR "Expiration" > '275760-09-13 00:00:00+00';
+-- MySQL
+SELECT Subject, CAST(Expiration AS CHAR) FROM user_sessions WHERE CAST(Expiration AS CHAR) LIKE '____-00-%' OR CAST(Expiration AS CHAR) LIKE '____-__-00%';
+DELETE FROM user_sessions WHERE CAST(Expiration AS CHAR) LIKE '____-00-%' OR CAST(Expiration AS CHAR) LIKE '____-__-00%';
+-- SQLite (the SELECT; the DELETE takes the same WHERE)
+SELECT Subject, Expiration FROM user_sessions WHERE Expiration IS NOT NULL
+  AND NOT (typeof(Expiration) IN ('integer', 'real') AND abs(Expiration) <= 8640000000000)
+  AND NOT (julianday(Expiration) IS NOT NULL AND date(substr(Expiration, 1, 10), '+0 days') = substr(Expiration, 1, 10))
+  AND NOT (ltrim(Expiration, '-') GLOB '[0-9]*' AND ltrim(Expiration, '-') NOT GLOB '*[^0-9.]*' AND Expiration NOT GLOB '*.*.*' AND abs(CAST(Expiration AS REAL)) <= 8640000000000);
+```
+
+MSSQL's datetime types hold no such value. Setting `Expiration = NULL` instead of deleting makes the session never expire.
+
+### Unreadable `ImpersonatorId` or `ExternalKey`
+
+Revoking an impersonator (`deleteBySubject(admin, { includeImpersonations: true })`) and an IdP logout (`deleteByExternalKey`) select rows by equality on `ImpersonatorId` and `ExternalKey`, so a value present but unreadable would leave the session live after its revocation. Such a session counts as expired, as an unreadable `Expiration` does, and the warning names the subject and the column: an `ImpersonatorId` that is not a principal key with a non-empty type and id (`''`, `user:`, `:admin`, `admin`, `42`, a SQLite blob), or a SQLite blob in `ExternalKey` (any text is a key). Only `NULL` means not impersonated or no IdP session. The revocation does not delete such a row, because it cannot tell whose it is; `deleteBySubject(subject)` does, and so does the sweep once the row's `Expiration` passes. To find the `ImpersonatorId` rows:
+
+```sql
+-- PostgreSQL
+SELECT "Subject", "ImpersonatorId" FROM user_sessions WHERE position(':' in "ImpersonatorId") <= 1 OR position(':' in "ImpersonatorId") = length("ImpersonatorId");
+-- MySQL
+SELECT Subject, ImpersonatorId FROM user_sessions WHERE LOCATE(':', ImpersonatorId) <= 1 OR LOCATE(':', ImpersonatorId) = CHAR_LENGTH(ImpersonatorId);
+-- SQLite (also lists blobs, in either column)
+SELECT Subject, ImpersonatorId FROM user_sessions WHERE typeof(ExternalKey) = 'blob' OR typeof(ImpersonatorId) = 'blob'
+  OR instr(ImpersonatorId, ':') <= 1 OR instr(ImpersonatorId, ':') = length(ImpersonatorId);
+```
 
 ## Best practices
 

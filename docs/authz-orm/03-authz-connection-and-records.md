@@ -5,7 +5,7 @@ authz-orm keeps the ancestor table and the scope attribute tables on the ORM con
 ## How it works
 
 1. authz-orm's package config (`config/db.ts`) sets `db.Aliases.authz: 'default'`. Package config merges before the app's, so an app's `db.Aliases.authz` wins.
-2. `Orm.resolve()` stores the named connection under the extra name `authz` ([`@spinajs/orm` connections](../orm/01-connections.md)). The records `AncestorRecord`, `ScopeAttributeRecord` and `ScopeAttributeVersionRecord` carry `@Connection('authz')` (`AUTHZ_CONNECTION` from `@spinajs/authz`), and the migrations `AuthzResourceAncestor_2026_10_14_00_00_00`, `AuthzScopeAttribute_2026_10_02_00_00_00` and `AuthzScopeAttributeKey_2026_11_25_00_00_00` run there.
+2. `Orm.resolve()` stores the named connection under the extra name `authz` ([`@spinajs/orm` connections](../orm/01-connections.md)). The records `AncestorRecord`, `ScopeAttributeRecord` and `ScopeAttributeVersionRecord` carry `@Connection('authz')` (`AUTHZ_CONNECTION` from `@spinajs/authz`), and the migrations `AuthzResourceAncestor_2026_10_14_00_00_00`, `AuthzResourceLock_2026_11_30_00_00_00`, `AuthzScopeAttribute_2026_10_02_00_00_00` and `AuthzScopeAttributeKey_2026_11_25_00_00_00` run there.
 3. At every domain boot, `AuthzOrmContributor` runs `checkResourceConnections(orm)`. It fails with `AuthzConfigError` when no connection answers to `authz`, or when an `@AccessResource` model uses another connection. The list filter joins the resource table with `authz_assignment` and `authz_resource_ancestor`, so they must share one database.
 4. On a write of an `@AccessResource` model, `AncestorObserver` checks that the statement's connection is the one `AncestorRecord` lives on, before it touches a row. It then reads and writes `authz_resource_ancestor` through `AncestorRecord` in the statement's transaction.
 5. `authz:ancestors-verify` and `authz:ancestors-rebuild` take the connection of the type's first registered model, which must be the record's; a type without a model uses the record's connection.
@@ -41,6 +41,15 @@ Migration `AuthzResourceAncestor_2026_10_14_00_00_00`, record `AncestorRecord`. 
 | `ancestor_type` | varchar(64), PK | The ancestor's type. |
 | `ancestor_id` | varchar(64), PK | The ancestor's id as text. |
 | `depth` | int | 1 for the direct parent. |
+
+### `authz_resource_lock`
+
+Migration `AuthzResourceLock_2026_11_30_00_00_00`. One row per resource id a write of an ancestor link locked, created on demand: writes of one subtree lock these rows instead of the application's, so they wait for each other ([Important behaviour](06-ancestor-table.md#important-behaviour)). The primary key is the only index. `authz:ancestors-rebuild` deletes the rows of the rebuilt type whose id has no resource row and that no `@Parent` column names.
+
+| Column | Type | Meaning |
+| --- | --- | --- |
+| `resource_type` | varchar(64), PK | The resource's type. |
+| `resource_id` | varchar(64), PK | The resource's id as text. |
 
 ### `authz_scope_attribute`
 

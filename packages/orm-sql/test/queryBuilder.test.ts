@@ -6,7 +6,7 @@ import 'mocha';
 // Registers the concrete logger. Without it every `@Logger` field resolves the abstract
 // `Log` from log-common and the first `Log.trace()` in Orm.resolve() throws.
 import '@spinajs/log';
-import { SelectQueryBuilder, SchemaQueryBuilder, DeleteQueryBuilder, InsertQueryBuilder, RawQuery, TableQueryBuilder, Orm, IWhereBuilder, Wrapper, IndexQueryBuilder, ReferentialAction, ICompilerOutput, ISelectQueryBuilder, ModelBase, SortOrder, AlterColumnQueryCompiler, JoinStatement, extractModelDescriptor } from '@spinajs/orm';
+import { SelectQueryBuilder, SchemaQueryBuilder, DeleteQueryBuilder, InsertQueryBuilder, RawQuery, TableQueryBuilder, Orm, IWhereBuilder, Wrapper, IndexQueryBuilder, ReferentialAction, ICompilerOutput, ISelectQueryBuilder, ModelBase, SortOrder, AlterColumnQueryCompiler, JoinStatement, extractModelDescriptor, trackRawSql } from '@spinajs/orm';
 import { SqlAlterColumnQueryCompiler } from '../src/compilers.js';
 import { DI } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
@@ -20,7 +20,7 @@ import { Model1 } from './Models/Model1.js';
 import { QueryRelationModel } from './Models/QueryRelationModel.js';
 import { SqlSelectQueryCompiler } from '../src/compilers.js';
 import { SqlDatetimeValueConverter } from '../src/converters.js';
-import { InvalidArgument } from '@spinajs/exceptions';
+import { InvalidArgument, NotSupported } from '@spinajs/exceptions';
 import { Lazy } from '@spinajs/util';
 
 function sqb() {
@@ -1480,6 +1480,109 @@ describe('Select query builder', () => {
     const result = sqb().withRecursive('parent_id', 'id').from('roles').columns(['id', 'parent_id', 'slug']).where('id', 2).toDB();
     expect(result.expression).to.equal('WITH RECURSIVE recursive_cte(`id`,`parent_id`,`slug`) AS ( SELECT `id`,`parent_id`,`slug` FROM `roles` WHERE `id` = ? UNION ALL SELECT `$recursive$`.`id`,`$recursive$`.`parent_id`,`$recursive$`.`slug` FROM `roles` as `$recursive$` INNER JOIN `recursive_cte` as `$recursive_cte$` ON `$recursive$`.`parent_id` = `$recursive_cte$`.`id` ) SELECT * FROM recursive_cte');
     expect(result.bindings).to.be.an('array').to.include(2);
+  });
+
+  it('withRecursion never qualifies the CTE reference on a connection with a database', () => {
+    db()!.Connections.get('sqlite')!.Options.Database = 'shop';
+
+    const result = sqb().withRecursive('parent_id', 'id').from('roles').columns(['id', 'parent_id', 'slug']).where('id', 2).toDB();
+
+    expect(result.expression).to.equal('WITH RECURSIVE recursive_cte(`id`,`parent_id`,`slug`) AS ( SELECT `id`,`parent_id`,`slug` FROM `roles` WHERE `id` = ? UNION ALL SELECT `$recursive$`.`id`,`$recursive$`.`parent_id`,`$recursive$`.`slug` FROM `roles` as `$recursive$` INNER JOIN `recursive_cte` as `$recursive_cte$` ON `$recursive$`.`parent_id` = `$recursive_cte$`.`id` ) SELECT * FROM recursive_cte');
+  });
+
+  it('withRecursion keeps the database of the queried table in both members', () => {
+    db()!.Connections.get('sqlite')!.Options.Database = 'shop';
+
+    const result = sqb().withRecursive('parent_id', 'id').from('roles').database('shop').columns(['id', 'parent_id', 'slug']).where('id', 2).toDB();
+
+    expect(result.expression).to.equal('WITH RECURSIVE recursive_cte(`id`,`parent_id`,`slug`) AS ( SELECT `id`,`parent_id`,`slug` FROM `shop`.`roles` WHERE `id` = ? UNION ALL SELECT `$recursive$`.`id`,`$recursive$`.`parent_id`,`$recursive$`.`slug` FROM `shop`.`roles` as `$recursive$` INNER JOIN `recursive_cte` as `$recursive_cte$` ON `$recursive$`.`parent_id` = `$recursive_cte$`.`id` ) SELECT * FROM recursive_cte');
+  });
+
+  it('withRecursion without selected columns writes no column list and selects the recursing table only', () => {
+    const result = sqb().withRecursive('parent_id', 'id').from('roles').where('id', 2).toDB();
+
+    expect(result.expression).to.equal('WITH RECURSIVE recursive_cte AS ( SELECT * FROM `roles` WHERE `id` = ? UNION ALL SELECT `$recursive$`.* FROM `roles` as `$recursive$` INNER JOIN `recursive_cte` as `$recursive_cte$` ON `$recursive$`.`parent_id` = `$recursive_cte$`.`id` ) SELECT * FROM recursive_cte');
+  });
+
+  it('withRecursion with an explicit * writes no column list', () => {
+    const result = sqb().withRecursive('parent_id', 'id').from('roles').select('*').where('id', 2).toDB();
+
+    expect(result.expression).to.equal('WITH RECURSIVE recursive_cte AS ( SELECT * FROM `roles` WHERE `id` = ? UNION ALL SELECT `$recursive$`.* FROM `roles` as `$recursive$` INNER JOIN `recursive_cte` as `$recursive_cte$` ON `$recursive$`.`parent_id` = `$recursive_cte$`.`id` ) SELECT * FROM recursive_cte');
+  });
+
+  it('withRecursion refuses paging before compiling', () => {
+    const recursive = () => sqb().withRecursive('parent_id', 'id').from('roles').where('id', 2);
+    const message = 'paging (take / skip / first / selectCount / paginate) is not supported on a recursive CTE query of roles: filter the anchor rows instead';
+
+    expect(() => recursive().take(2).toDB()).to.throw(NotSupported, message);
+    expect(() => recursive().skip(1).toDB()).to.throw(NotSupported, message);
+    expect(() => recursive().takeFirst().toDB()).to.throw(NotSupported, message);
+    expect(() => recursive().count().takeFirst().toDB()).to.throw(NotSupported, message);
+  });
+
+  it('withRecursion refuses ordering before compiling', () => {
+    const message = 'ordering (orderBy / orderByDescending / order) is not supported on a recursive CTE query of roles: sort the rows in code';
+
+    for (const columns of [[], ['id', 'parent_id', 'slug']]) {
+      const recursive = () => sqb().withRecursive('parent_id', 'id').from('roles').columns(columns).where('id', 2);
+
+      expect(() => recursive().orderBy('id').toDB()).to.throw(NotSupported, message);
+      expect(() => recursive().orderByDescending('id').toDB()).to.throw(NotSupported, message);
+      expect(() => recursive().order('id', SortOrder.DESC).toDB()).to.throw(NotSupported, message);
+    }
+  });
+
+  it('withRecursion refuses aggregates and grouping before compiling', () => {
+    const message = 'aggregates and grouping (count / min / max / sum / avg / groupBy / having) are not supported on a recursive CTE query of roles: aggregate the rows in code';
+    const recursive = () => sqb().withRecursive('parent_id', 'id').from('roles').where('id', 2);
+
+    expect(() => recursive().count().toDB()).to.throw(NotSupported, message);
+    expect(() => recursive().count('id').toDB()).to.throw(NotSupported, message);
+    expect(() => recursive().min('id', 'mn').toDB()).to.throw(NotSupported, message);
+    expect(() => recursive().max('id', 'mx').toDB()).to.throw(NotSupported, message);
+    expect(() => recursive().sum('id', 'sm').toDB()).to.throw(NotSupported, message);
+    expect(() => recursive().avg('id', 'av').toDB()).to.throw(NotSupported, message);
+    expect(() => recursive().columns(['parent_id']).groupBy('parent_id').toDB()).to.throw(NotSupported, message);
+  });
+
+  it('withRecursion refuses a HAVING condition before compiling', () => {
+    const descriptor = extractModelDescriptor(RelationModel2)!;
+    const column = descriptor.Columns.find((c) => c.Name === 'RelationProperty')!;
+    column.Aggregate = true;
+    try {
+      const query = RelationModel2.query().withRecursive('parent_id', 'Id').where('RelationProperty', 'foo');
+
+      expect(() => query.toDB()).to.throw(NotSupported, `aggregates and grouping (count / min / max / sum / avg / groupBy / having) are not supported on a recursive CTE query of ${descriptor.TableName}: aggregate the rows in code`);
+    } finally {
+      column.Aggregate = false;
+    }
+  });
+
+  it('withRecursion refusals report paging first, then ordering, then aggregates', () => {
+    const recursive = () => sqb().withRecursive('parent_id', 'id').from('roles');
+
+    expect(() => recursive().count().orderBy('id').take(2).toDB()).to.throw(NotSupported, 'paging (take / skip / first / selectCount / paginate)');
+    expect(() => recursive().count().orderBy('id').toDB()).to.throw(NotSupported, 'ordering (orderBy / orderByDescending / order)');
+  });
+
+  it('withRecursion aggregate refusal leaves aggregates and grouping of a plain query as they were', () => {
+    expect(sqb().from('roles').count().toDB().expression).to.equal('SELECT COUNT(*) as `count` FROM `roles`');
+    expect(sqb().from('roles').columns(['parent_id']).groupBy('parent_id').toDB().expression).to.equal('SELECT `parent_id` FROM `roles` GROUP BY `parent_id`');
+  });
+
+  it('withRecursion ordering refusal leaves a sort of a plain query as it was', () => {
+    expect(sqb().from('roles').where('id', 2).orderBy('id').toDB().expression).to.equal('SELECT * FROM `roles` WHERE `id` = ? ORDER BY `id` ASC');
+  });
+
+  it('withRecursion refusal leaves paging of a plain query and the row-lock refusal as they were', () => {
+    expect(sqb().from('roles').where('id', 2).take(2).skip(1).toDB().expression).to.equal('SELECT * FROM `roles` WHERE `id` = ? LIMIT ? OFFSET ?');
+    expect(() => sqb().withRecursive('parent_id', 'id').from('roles').forUpdate().toDB()).to.throw(NotSupported, 'row locks are not supported on a recursive CTE query');
+  });
+
+  it('withRecursion emits no caller-written SQL', () => {
+    const [, rawSql] = trackRawSql(() => sqb().withRecursive('parent_id', 'id').from('roles').columns(['id', 'parent_id', 'slug']).toDB());
+
+    expect(rawSql).to.equal(false);
   });
 
   it('basic select', () => {
