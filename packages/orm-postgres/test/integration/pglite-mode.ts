@@ -26,7 +26,8 @@ export function secondSessionError(): Error {
  * defaults), `server-restart` (restarts the server), `pglite-gap` (PostgreSQL behaviour PGlite does not have).
  */
 export const PGLITE_SKIPS: Readonly<Record<string, string>> = {
-  'postgres lockTableShared (integration)': 'second-session: checks the SHARE lock from another pg.Client session',
+  'postgres write capture beside a concurrent writer (integration)': 'second-session: commits from another session between the capture key read and the statement',
+  'postgres lockTableShared (integration)':'second-session: checks the SHARE lock from another pg.Client session',
   'postgres migration lock (integration)': 'second-session: holds the advisory lock on a client of its own beside the pool, and PGlite takes the lock-table row',
   'postgres OrmMigrator table info re-read (integration)': 'server-admin: creates and drops a database per test through an admin session',
   'postgres strict table check (integration)': 'server-admin: creates and drops a database per test through an admin session',
@@ -39,6 +40,12 @@ export const PGLITE_SKIPS: Readonly<Record<string, string>> = {
   'postgres stream (integration) rejects and drops the client when the backend dies mid-stream': 'server-admin: terminates the backend through an admin session',
   'postgres stream (integration) settles a loop that leaves after the backend died between batches': 'server-admin: terminates the backend through an admin session',
   'postgres explain (integration) runs on its own pool connection, not on the transaction in scope': 'second-session: plans on another pool connection while a transaction is open',
+  'postgres integration - a statement abandoned by its client does not make the next statement wait for it': 'pglite-gap: no client-side query timeout and one session',
+  'postgres integration - an abandoned statement is cancelled on the server': 'pglite-gap: no client-side query timeout, no cancel key and one session',
+  'postgres integration - a transaction that fails to open': 'pglite-gap: the one session cannot be destroyed (the pool adapter ignores release(true)) and emits no pool events',
+  'postgres integration - a transaction whose ROLLBACK fails': 'pglite-gap: the one session cannot be destroyed (the pool adapter ignores release(true)) and has no client-side query timeout',
+  'postgres integration - a nested transaction whose ROLLBACK TO SAVEPOINT never reached the server commits nothing, although the outer body caught the nested rejection and went on': 'pglite-gap: no client-side query timeout, so a ROLLBACK TO SAVEPOINT cannot be left unsent',
+  'postgres integration - a plain transaction whose statement timed out on the client': 'pglite-gap: no client-side query timeout, and the one session cannot be destroyed (the pool adapter ignores release(true))',
 };
 
 export function pgliteSkip(title: string | undefined): string | undefined {
