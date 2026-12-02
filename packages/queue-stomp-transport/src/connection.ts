@@ -3,11 +3,12 @@ import { IQueueMessage, IQueueJob, IQueueConnectionOptions, IQueueCredentialsPro
 import Stomp from '@stomp/stompjs';
 import _ from 'lodash';
 import { Constructor, DI, Injectable, PerInstanceCheck } from '@spinajs/di';
-import { BackoffType, ResiliencePipeline, ResiliencePipelineBuilder, loggableEndpoint, loggableReason, redactSecrets } from '@spinajs/util';
+import { BackoffType, ResiliencePipeline, ResiliencePipelineBuilder, loggableEndpoint } from '@spinajs/util';
 import WebSocket from 'ws';
 import { randomUUID } from 'crypto';
 import { DateTime } from 'luxon';
 
+import { reasonOf, withoutPasscode } from './redaction.js';
 
 /**
  * Renders a websocket error for the log. The event stompjs hands to `onWebSocketError`
@@ -61,21 +62,6 @@ function socketFailure(event: unknown, reason: string): Error {
   return 'code' in inner && typeof inner.code === 'string' ? Object.assign(failure, { code: inner.code }) : failure;
 }
 
-/**
- * A reason for a log line or an error: `loggableReason()` ( the broker redacted ), then every configured credential of
- * 4 or more characters masked, as written and percent-encoded. A thrown value with no string form gets a fixed text instead of throwing.
- */
-function reasonOf(err: unknown, host: string, secrets: ReadonlyArray<string | undefined>): string {
-  let reason: string;
-  try {
-    reason = loggableReason(err, host);
-  } catch {
-    // a thrown value with no string form: `Object.create(null)`, or a toString that throws
-    reason = 'a thrown value that cannot be printed';
-  }
-  return redactSecrets(reason, secrets);
-}
-
 const WEBSOCKET_PROTOCOLS = new Set(['ws:', 'wss:', 'http:', 'https:', 'ws+unix:']);
 
 /** What makes `new WebSocket(host)` of `ws` throw before it dials, or `undefined` when it would dial. */
@@ -118,10 +104,6 @@ function closedSocket(): Stomp.IStompSocket {
   });
   return socket;
 }
-
-// stompjs prints every frame it sends, the CONNECT frame with its passcode header too. Not `.*$`: `.` stops at a CR,
-// U+2028 or U+2029, which an unescaped CONNECT header can carry.
-const PASSCODE_HEADER = /^passcode:[^\n]*/gm;
 
 /**
  * Default time to wait for a broker RECEIPT frame when publishing a message
@@ -472,7 +454,7 @@ export class StompQueueClient extends QueueClient {
     // stompjs is chatty; keep it at trace unless the connection asks for debug output
     const debugLevel = this.Options.debug ? 'debug' : 'trace';
     this.Client.debug = (str: string) => {
-      this.Log[debugLevel](`${reasonOf(str.replace(PASSCODE_HEADER, 'passcode:***'), host, secrets())}, Client-id: ${this.ClientId}, name: ${this.Options.name}`);
+      this.Log[debugLevel](`${reasonOf(withoutPasscode(str), host, secrets())}, Client-id: ${this.ClientId}, name: ${this.Options.name}`);
     };
 
     // lifecycle handlers that simply log - installed once, never reassigned
