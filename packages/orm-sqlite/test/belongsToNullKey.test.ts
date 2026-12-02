@@ -243,10 +243,10 @@ describe('sqlite @BelongsTo key set to null while its relation holds nothing', f
           expect((await rows<{ owner_id: number }>(table)).map((r) => r.owner_id)).to.deep.eq([7]);
         });
 
-        // ox-46 limits the conflict update list to the columns the insert writes.
+        // the conflict clause updates only the columns the insert writes
         it('insert(InsertOrUpdate)', async () => {
           expect(await writesOf(() => new M({ Id: 1, Name: 'a', owner_id: null }).insert(InsertBehaviour.InsertOrUpdate))).to.deep.eq([
-            [`INSERT INTO \`${table}\` (\`Id\`,\`Name\`) VALUES (?,?) ON CONFLICT(\`Id\`) DO UPDATE SET \`Name\` = excluded.\`Name\`,\`owner_id\` = excluded.\`owner_id\` RETURNING *;`, [1, 'a']],
+            [`INSERT INTO \`${table}\` (\`Id\`,\`Name\`) VALUES (?,?) ON CONFLICT(\`Id\`) DO UPDATE SET \`Name\` = excluded.\`Name\` RETURNING *;`, [1, 'a']],
           ]);
           expect((await rows<{ owner_id: number }>(table)).map((r) => r.owner_id)).to.deep.eq([7]);
         });

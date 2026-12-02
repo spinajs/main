@@ -891,13 +891,14 @@ export class ModelBase<M = unknown> implements IModelBase {
 
     const { query, description } = this.createInsertQuery();
     const sResponseMapper = query.Container.resolve(ServerResponseMapper);
+    const values = this.toSql();
 
     switch (insertBehaviour) {
       case InsertBehaviour.InsertOrIgnore:
         query.orIgnore();
         break;
       case InsertBehaviour.InsertOrUpdate:
-        query.onDuplicate(_upsertTarget(this, description)).update(description.Columns.filter((c) => !c.PrimaryKey && !c.Virtual && !c.Ignore && c.Name !== description.VersionColumn).map((c) => c.Name));
+        query.onDuplicate(_upsertTarget(this, description)).update(_upsertColumns(description, values));
         break;
       case InsertBehaviour.InsertOrReplace:
         query.orReplace();
@@ -929,7 +930,7 @@ export class ModelBase<M = unknown> implements IModelBase {
     // Awaited here, not by the caller: the afterQuery middleware above backfills a generated key
     // during execution, and the snapshot must include it. Taken only after the await - a throw
     // leaves the model exactly as dirty as it was.
-    const result = await query.values(this.toSql()).catch((err: unknown) => {
+    const result = await query.values(values).catch((err: unknown) => {
       undoVersion();
       throw err;
     });
@@ -1124,6 +1125,22 @@ function _upsertTarget(row: any, description: IModelDescriptor): string[] | unde
   }
 
   return unique.length === 1 ? unique : keys;
+}
+
+/**
+ * The columns an upsert's conflict clause updates: the ones the insert writes. A column the insert leaves out would
+ * otherwise get its DEFAULT over the stored value. A written conflict-target column stays, though it changes nothing:
+ * without it the clause can become DO NOTHING, which returns no row, and a row found by a unique column would not come
+ * back with its key.
+ */
+function _upsertColumns(description: IModelDescriptor, values: object): string[] {
+  const written = new Set(
+    Object.entries(values)
+      .filter(([, v]) => v !== undefined)
+      .map(([k]) => k),
+  );
+
+  return description.Columns.filter((c) => !c.PrimaryKey && !c.Virtual && !c.Ignore && c.Name !== description.VersionColumn && written.has(c.Name)).map((c) => c.Name);
 }
 
 function _copyColumns(source: ModelBase, copy: ModelBase, descriptor: IModelDescriptor, omit: string[] = []): void {
@@ -1422,27 +1439,25 @@ export const MODEL_STATIC_MIXINS = staticMixins({
         }),
       );
     } else {
+      generateClientSideKeys(data, description);
+      assertAssignedKeys(data, description);
+      startVersionOf(description, data, data instanceof ModelBase);
+
+      const values = data instanceof ModelBase ? data.toSql() : (converter.toSql(data, description) as {} | {}[]);
+
       switch (insertBehaviour) {
         case InsertBehaviour.InsertOrIgnore:
           query.orIgnore();
           break;
         case InsertBehaviour.InsertOrUpdate:
-          query.onDuplicate().update(description.Columns.filter((c) => !c.PrimaryKey && !c.Virtual && !c.Ignore && c.Name !== description.VersionColumn).map((c) => c.Name));
+          query.onDuplicate().update(_upsertColumns(description, values));
           break;
         case InsertBehaviour.InsertOrReplace:
           query.orReplace();
           break;
       }
 
-      generateClientSideKeys(data, description);
-      assertAssignedKeys(data, description);
-      startVersionOf(description, data, data instanceof ModelBase);
-
-      if (data instanceof ModelBase) {
-        query.values(data.toSql());
-      } else {
-        query.values(converter.toSql(data, description) as {} | {}[]);
-      }
+      query.values(values);
     }
 
     const autoKey = pkColumns(description).some((c) => pkGeneration(description, c) === 'auto');
