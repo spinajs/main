@@ -427,6 +427,7 @@ export class SqlSelectQueryCompiler extends SqlQueryCompiler<SelectQueryBuilder>
       }
 
       this.refuseRecursivePaging();
+      this.refuseRecursiveOrdering();
 
       return this.recursive(this._builder as IWithRecursiveBuilder);
     }
@@ -466,6 +467,12 @@ export class SqlSelectQueryCompiler extends SqlQueryCompiler<SelectQueryBuilder>
     const { limit = -1, offset = -1 } = this._builder.getLimits();
     if (limit > 0 || offset > 0) {
       throw new NotSupported(`paging (take / skip / first / selectCount / paginate) is not supported on a recursive CTE query of ${this._builder.Table}: filter the anchor rows instead`);
+    }
+  }
+
+  private refuseRecursiveOrdering(): void {
+    if (this._builder.getSorts().length > 0) {
+      throw new NotSupported(`ordering (orderBy / orderByDescending / order) is not supported on a recursive CTE query of ${this._builder.Table}: sort the rows in code`);
     }
   }
 

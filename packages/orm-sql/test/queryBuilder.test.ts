@@ -1520,6 +1520,22 @@ describe('Select query builder', () => {
     expect(() => recursive().count().takeFirst().toDB()).to.throw(NotSupported, message);
   });
 
+  it('withRecursion refuses ordering before compiling', () => {
+    const message = 'ordering (orderBy / orderByDescending / order) is not supported on a recursive CTE query of roles: sort the rows in code';
+
+    for (const columns of [[], ['id', 'parent_id', 'slug']]) {
+      const recursive = () => sqb().withRecursive('parent_id', 'id').from('roles').columns(columns).where('id', 2);
+
+      expect(() => recursive().orderBy('id').toDB()).to.throw(NotSupported, message);
+      expect(() => recursive().orderByDescending('id').toDB()).to.throw(NotSupported, message);
+      expect(() => recursive().order('id', SortOrder.DESC).toDB()).to.throw(NotSupported, message);
+    }
+  });
+
+  it('withRecursion ordering refusal leaves a sort of a plain query as it was', () => {
+    expect(sqb().from('roles').where('id', 2).orderBy('id').toDB().expression).to.equal('SELECT * FROM `roles` WHERE `id` = ? ORDER BY `id` ASC');
+  });
+
   it('withRecursion refusal leaves paging of a plain query and the row-lock refusal as they were', () => {
     expect(sqb().from('roles').where('id', 2).take(2).skip(1).toDB().expression).to.equal('SELECT * FROM `roles` WHERE `id` = ? LIMIT ? OFFSET ?');
     expect(() => sqb().withRecursive('parent_id', 'id').from('roles').forUpdate().toDB()).to.throw(NotSupported, 'row locks are not supported on a recursive CTE query');

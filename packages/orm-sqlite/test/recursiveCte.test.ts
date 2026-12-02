@@ -1,7 +1,7 @@
 import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { NotSupported } from '@spinajs/exceptions';
-import { Connection, HasMany, Model, ModelBase, Orm, Primary, QueryContext, Recursive, Relation } from '@spinajs/orm';
+import { Connection, HasMany, Model, ModelBase, Orm, Primary, QueryContext, Recursive, Relation, SortOrder } from '@spinajs/orm';
 import { expect } from 'chai';
 import 'mocha';
 import * as sinon from 'sinon';
@@ -176,6 +176,67 @@ describe('sqlite recursive CTE with paging', function () {
     const root = await RcCategory.query().where('Id', 1).populate('Children').first();
 
     expect(names(root).sort()).to.deep.eq(['a', 'a1', 'b', 'root']);
+  });
+});
+
+describe('sqlite recursive CTE with ordering', function () {
+  this.timeout(25000);
+
+  const ORDERING = 'ordering (orderBy / orderByDescending / order) is not supported on a recursive CTE query of rc_category: sort the rows in code';
+
+  let connection: SqliteOrmDriver;
+  let sent: sinon.SinonSpy;
+
+  beforeEach(async () => {
+    const booted = await bootWithTree(undefined);
+    connection = booted.connection;
+    await booted.orm.reloadTableInfo({ models: [RcCategory] });
+    sent = sinon.spy(connection, 'executeOnDb');
+  });
+
+  afterEach(() => {
+    sinon.restore();
+    DI.clearCache();
+  });
+
+  async function refusal(query: PromiseLike<unknown>): Promise<unknown> {
+    try {
+      await query;
+    } catch (err) {
+      return err;
+    }
+    return undefined;
+  }
+
+  const recursive = () => RcCategory.query().withRecursive('parent_id', 'Id').where('Id', 1);
+  const recursiveSent = () => sent.args.some((a) => typeof a[0] === 'string' && a[0].startsWith('WITH RECURSIVE'));
+
+  for (const [name, run] of [
+    ['orderBy()', () => recursive().orderBy('Name')],
+    ['orderByDescending()', () => recursive().orderByDescending('Name')],
+    ['order()', () => recursive().order('Name', SortOrder.DESC)],
+    ['a sort in a recursive populate callback', () => RcCategory.query().where('Id', 1).populate('Children', function () { this.orderBy('Name'); })],
+  ] as const) {
+    it(`refuses ${name} when awaited, before anything recursive is sent`, async () => {
+      const err = await refusal(run());
+
+      expect(err).to.be.instanceOf(NotSupported);
+      expect((err as Error).message).to.eq(ORDERING);
+      expect(recursiveSent()).to.eq(false);
+    });
+  }
+
+  it('still loads a sorted owner query with its recursive relation', async () => {
+    const roots = await RcCategory.query().whereNull('parent_id').orderByDescending('Name').populate('Children');
+
+    expect(roots.map((r) => r.Name)).to.deep.eq(['root', 'other root']);
+    expect(names(roots[0]).sort()).to.deep.eq(['a', 'a1', 'b', 'root']);
+  });
+
+  it('still walks a tree with distinct() and selected columns', async () => {
+    const rows = await connection.select().from('rc_category').columns(['Id', 'parent_id', 'Name']).withRecursive('parent_id', 'Id').where('Id', 1).distinct().asRaw<Array<{ Id: number }>>();
+
+    expect(rows.map((r) => r.Id).sort()).to.deep.eq([1, 2, 3, 4]);
   });
 });
 
