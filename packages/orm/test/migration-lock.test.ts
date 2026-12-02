@@ -60,6 +60,14 @@ const host = (migrations: Array<Class<OrmMigration>>, connections: OrmDriver[]) 
 
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/** Polls until `done()` or the deadline; the caller asserts afterwards. A busy process fires timers late, never early. */
+const until = async (done: () => boolean, ms = 5_000) => {
+  const deadline = Date.now() + ms;
+  while (!done() && Date.now() < deadline) {
+    await delay(10);
+  }
+};
+
 /** A lock table that behaves like one: a unique row `Id = 1`, refreshed by UPDATE, dropped by DELETE. */
 function fakeLockTable(options: { failRefresh?: boolean } = {}) {
   const state = { row: undefined as { Id: number; AcquiredAt: Date; Owner: string } | undefined, refreshes: 0, deletes: 0 };
@@ -258,35 +266,37 @@ describe('Migration lock', () => {
       fakeLockTable();
 
       const first = await new TableMigrationLock(driver).acquire(request());
-      await expect(new TableMigrationLock(driver).acquire(request({ timeout: 600 }))).to.be.rejectedWith(/Could not acquire migration lock on connection sqlite within 600ms - held by /);
+      // a poll held back past the deadline adds "( waited <n>ms )" to the budget
+      await expect(new TableMigrationLock(driver).acquire(request({ timeout: 600 }))).to.be.rejectedWith(/Could not acquire migration lock on connection sqlite within 600ms(?: \( waited \d+ms \))? - held by /);
       await expect(new TableMigrationLock(driver).acquire(request({ timeout: 100 })), 'a dead holder blocks migrate-resolve too: the message names the way out').to.be.rejectedWith(
         /the row goes stale at \S+ \( Migration\.Lock\.StaleAfter \) and the next run takes it; to go on sooner, delete it from spinajs_migration_lock by hand/,
       );
 
       await first.release();
       await (await new TableMigrationLock(driver).acquire(request({ timeout: 600 }))).release();
-    }).timeout(5_000);
+    });
 
     it('keeps a live holder fresh, so a run outlasting StaleAfter is not stolen', async () => {
       const driver = await makeDriver();
       const table = fakeLockTable();
-      const first = await new TableMigrationLock(driver).acquire(request({ staleAfter: 300 }));
+      const first = await new TableMigrationLock(driver).acquire(request({ staleAfter: 1_200 }));
 
-      // the second poll lands well past StaleAfter after the INSERT: without the refresh it steals
-      await expect(new TableMigrationLock(driver).acquire(request({ timeout: 900, staleAfter: 300 }))).to.be.rejectedWith(/Could not acquire migration lock/);
+      // polls at 0, 500, 1000 and 1500 ms: the last lands past StaleAfter after the INSERT, so without
+      // the refresh it steals; a refresh every 400 ms may run up to 800 ms late before the row looks stale
+      await expect(new TableMigrationLock(driver).acquire(request({ timeout: 1_400, staleAfter: 1_200 }))).to.be.rejectedWith(/Could not acquire migration lock/);
 
       expect(table.deletes, 'a live holder must not be stolen').to.eq(0);
       expect(table.refreshes).to.be.greaterThan(0);
       await first.assertHeld();
       await first.release();
-    }).timeout(5_000);
+    });
 
     it('stops refreshing once released', async () => {
       const driver = await makeDriver();
       const table = fakeLockTable();
       const lock = await new TableMigrationLock(driver).acquire(request({ staleAfter: 90 }));
 
-      await delay(100);
+      await until(() => table.refreshes > 0);
       await lock.release();
       const refreshes = table.refreshes;
       await delay(150);

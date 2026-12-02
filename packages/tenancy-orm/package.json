@@ -8,6 +8,10 @@
     ".": {
       "types": "./lib/index.d.ts",
       "import": "./lib/index.js"
+    },
+    "./authz": {
+      "types": "./lib/authz/index.d.ts",
+      "import": "./lib/authz/index.js"
     }
   },
   "type": "module",
@@ -24,7 +28,7 @@
     "rimraf": "./node_modules/rimraf/bin.js",
     "clean": "rimraf lib/ && rimraf tsconfig.tsbuildinfo",
     "pretest": "npm run compile",
-    "test": "ts-mocha -p tsconfig.json --exit \"test/**/*.test.ts\"",
+    "test": "ts-mocha -p tsconfig.json --exit \"test/*.test.ts\" && ts-mocha -p tsconfig.json --exit \"test/lifecycle/*.test.ts\" && ts-mocha -p tsconfig.json --exit \"test/authz/*.test.ts\"",
     "coverage": "c8 npm run test",
     "format": "prettier --write \"src/**/*.ts\"",
     "lint": "cd ../.. && npm run lint -- packages/tenancy-orm",
@@ -51,15 +55,38 @@
   },
   "homepage": "https://github.com/spinajs/main#readme",
   "dependencies": {
+    "@spinajs/cli": "3.0.23",
     "@spinajs/configuration": "3.0.23",
     "@spinajs/di": "3.0.23",
+    "@spinajs/durable": "3.0.23",
     "@spinajs/exceptions": "3.0.23",
     "@spinajs/orm": "3.0.23",
     "@spinajs/tenancy": "3.0.23",
+    "@spinajs/util": "3.0.23",
     "luxon": "^3.6.1"
   },
+  "peerDependencies": {
+    "@spinajs/authz": "3.0.23",
+    "@spinajs/authz-orm": "3.0.23"
+  },
+  "peerDependenciesMeta": {
+    "@spinajs/authz": {
+      "optional": true
+    },
+    "@spinajs/authz-orm": {
+      "optional": true
+    }
+  },
   "devDependencies": {
+    "@spinajs/authz": "3.0.23",
+    "@spinajs/authz-orm": "3.0.23",
+    "@spinajs/authz-rbac": "3.0.23",
+    "@spinajs/authz-testing": "3.0.23",
     "@spinajs/log": "3.0.23",
+    "@spinajs/orm-mssql": "3.0.23",
+    "@spinajs/orm-mysql": "3.0.23",
+    "@spinajs/orm-pglite": "3.0.23",
+    "@spinajs/orm-postgres": "3.0.23",
     "@spinajs/orm-sqlite": "3.0.23",
     "@spinajs/testing": "3.0.23",
     "@types/luxon": "^3.4.2"
