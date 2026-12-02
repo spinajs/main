@@ -37,6 +37,13 @@ function refOf(key: unknown): IdentityRef | undefined {
   return { type: key.slice(0, at).replace(/%(25|3A)/g, (_, code: string) => (code === '25' ? '%' : ':')), id: key.slice(at + 1) };
 }
 
+function unreadableRevocationAttribute(item: AttributeMap): 'ImpersonatorId' | 'ExternalKey' | undefined {
+  if (item.ImpersonatorId !== undefined && !refOf(item.ImpersonatorId.S)?.id) {
+    return 'ImpersonatorId';
+  }
+  return item.ExternalKey !== undefined && typeof item.ExternalKey.S !== 'string' ? 'ExternalKey' : undefined;
+}
+
 /** Fractional seconds keep the millisecond precision the session round-trips. */
 const toTtl = (d: DateTime) => `${d.toMillis() / 1000}`;
 
@@ -146,13 +153,7 @@ export class DynamoDbSessionProvider extends SessionProvider {
       return null;
     }
 
-    let session: ISession | null;
-    try {
-      session = this.toSession(result.Item);
-    } catch (err) {
-      this.Log.warn(`Session item ${sessionId} has undecodable Data: ${(err as Error).message}`);
-      return null;
-    }
+    const session = this.toSession(result.Item);
 
     // TTL deletion is eventual: an expired item may still be there.
     if (!session || this.isExpired(session)) {
@@ -218,6 +219,7 @@ export class DynamoDbSessionProvider extends SessionProvider {
       ':data': { S: encodeSessionData(renewed.Data) },
       ':cr': read.item.Creation,
     };
+    const names: Record<string, string> = { '#id': 'SessionId', '#state': 'State', '#exp': 'Expiration', '#data': 'Data' };
     let update = 'SET #data = :data REMOVE #exp';
     if (renewed.State === 'pending') {
       // A pending session keeps the expiration it was issued with (A09).
@@ -227,14 +229,27 @@ export class DynamoDbSessionProvider extends SessionProvider {
       update = 'SET #exp = :exp, #data = :data';
     }
 
+    // The caller read these as readable; a rewrite since (an unreadable value the revocations cannot match) is not renewed.
+    let condition = 'attribute_exists(#id) AND #state = :state AND (attribute_not_exists(#exp) OR #exp > :now)';
+    if (session.Impersonator) {
+      names['#imp'] = 'ImpersonatorId';
+      values[':imp'] = { S: principalKey(session.Impersonator) };
+      condition += ' AND #imp = :imp';
+    }
+    if (session.ExternalKey !== undefined) {
+      names['#ext'] = 'ExternalKey';
+      values[':ext'] = { S: session.ExternalKey };
+      condition += ' AND #ext = :ext';
+    }
+
     try {
       await this.DynamoDb.send(
         new UpdateItemCommand({
           TableName: this.Table,
           Key: { SessionId: { S: session.SessionId } },
           UpdateExpression: update,
-          ConditionExpression: 'attribute_exists(#id) AND #state = :state AND (attribute_not_exists(#exp) OR #exp > :now) AND #cr = :cr',
-          ExpressionAttributeNames: { '#id': 'SessionId', '#state': 'State', '#exp': 'Expiration', '#data': 'Data', '#cr': 'Creation' },
+          ConditionExpression: condition,
+          ExpressionAttributeNames: names,
           ExpressionAttributeValues: values,
         }),
       );
@@ -374,25 +389,26 @@ export class DynamoDbSessionProvider extends SessionProvider {
   }
 
   /**
-   * The session of an item; null for an item without a readable Subject.
-   * `lenient` (revocation and listing): an item whose Data does not decode
-   * keeps the owner its attributes give and an empty Data, so one bad item
-   * cannot make a revokeAll throw.
+   * The session of an item; null for an item without a readable Subject, and
+   * for one whose Data does not decode. `lenient` (revocation and listing): such
+   * an item keeps the owner its attributes give and an empty Data, so one bad
+   * item cannot make a revokeAll throw.
    */
   protected toSession(item: AttributeMap, lenient = false): ISession | null {
     const subject = refOf(item.Subject?.S);
-    if (!subject) {
+    if (!subject?.id) {
       return null;
     }
 
     let data: Map<string, unknown>;
     try {
       data = decodeSessionData(item.Data?.S);
-    } catch (err) {
+    } catch {
+      // The SessionId is a bearer credential's storage key, and the decoder's message can quote the stored Data.
+      this.Log.warn(`A session of ${principalKey(subject)} has Data that does not decode; ${lenient ? 'it is read with an empty Data' : 'it is treated as signed out'}`);
       if (!lenient) {
-        throw err;
+        return null;
       }
-      this.Log.warn(`Session item with undecodable Data read without its Data`);
       data = new Map();
     }
 
@@ -402,10 +418,24 @@ export class DynamoDbSessionProvider extends SessionProvider {
       Impersonator: refOf(item.ImpersonatorId?.S),
       State: item.State?.S === 'active' ? 'active' : 'pending',
       Creation: DateTime.fromISO(item.Creation?.S ?? ''),
-      Expiration: item.Expiration ? this.instant(item.Expiration) : undefined,
+      Expiration: this.expirationOf(item, subject),
       Data: data,
       ExternalKey: item.ExternalKey?.S,
     });
+  }
+
+  /**
+   * Revocations find an item by an exact `S` match on ImpersonatorId and ExternalKey:
+   * one present but unreadable would leave the session live after its revocation,
+   * so the item counts as expired. Only an absent attribute means none.
+   */
+  protected expirationOf(item: AttributeMap, subject: IdentityRef): DateTime | undefined {
+    const attribute = unreadableRevocationAttribute(item);
+    if (attribute === undefined) {
+      return item.Expiration ? this.instant(item.Expiration) : undefined;
+    }
+    this.Log.warn(`A session of ${principalKey(subject)} has an ${attribute} the store cannot read; it is treated as expired`);
+    return DateTime.fromMillis(0);
   }
 
   /** An Expiration that is not a number counts as already passed. */

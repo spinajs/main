@@ -1,8 +1,12 @@
+import { createHash } from 'crypto';
+import { inspect } from 'util';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import { UserSession as Session, SessionExpirationProvider, decodeSessionData, encodeSessionData } from '@spinajs/authn-session';
 import type { ISession } from '@spinajs/authn-session';
-import { Injectable } from '@spinajs/di';
+import type { AttributeValue } from '@aws-sdk/client-dynamodb';
+import { DI, Injectable } from '@spinajs/di';
+import { Log } from '@spinajs/log';
 import { DateTime, Settings } from 'luxon';
 import { runSessionProviderConformance, IConformanceExpiration, SessionProviderFactory } from '../../authn-session/test/conformance/session-provider-conformance.js';
 import type { DynamoDbSessionProvider } from '../src/index.js';
@@ -101,6 +105,169 @@ describe('dynamodb session provider', function () {
 
       expect(await store.restore('b4-user1'), 'u1 session should be gone').to.be.null;
       expect(await store.restore('b4-user2'), 'u2 session must survive').to.not.be.null;
+    });
+
+    /** An impersonated session from IdP session ek-1, with one attribute rewritten after the caller read it (undefined removes it). */
+    async function savedWith(store: DynamoDbSessionProvider, id: string, attribute: string, value: AttributeValue | undefined): Promise<ISession> {
+      await store.save(session({ SessionId: id, Subject: user('u-42'), Impersonator: user('admin'), ExternalKey: 'ek-1' }));
+      const view = (await store.restore(id))!;
+      if (value === undefined) {
+        delete item(id)[attribute];
+      } else {
+        item(id)[attribute] = value;
+      }
+      return view;
+    }
+
+    const REVOCATIONS: [attribute: string, readable: AttributeValue, revoke: (store: DynamoDbSessionProvider) => Promise<number>, unreadable: [string, AttributeValue][]][] = [
+      [
+        'ImpersonatorId',
+        { S: 'user:admin' },
+        (store) => store.deleteBySubject(user('admin'), { includeImpersonations: true }),
+        [['empty text', { S: '' }], ['text without a type', { S: 'admin' }], ['an empty type', { S: ':admin' }], ['an empty id', { S: 'user:' }], ['a number', { N: '0' }], ['null', { NULL: true }], ['a boolean', { BOOL: false }], ['a map', { M: {} }], ['a list', { L: [] }]],
+      ],
+      ['ExternalKey', { S: 'ek-1' }, (store) => store.deleteByExternalKey('ek-1'), [['a number', { N: '1' }], ['null', { NULL: true }], ['a boolean', { BOOL: true }], ['a map', { M: {} }], ['a list', { L: [] }]]],
+    ];
+
+    for (const [attribute, readable, revoke, unreadable] of REVOCATIONS) {
+      it(`a present but unreadable ${attribute} ends the session, so the revocation that cannot find it leaves nothing usable`, async () => {
+        const store = await makeProvider(SLIDING);
+        await store.truncate();
+
+        for (const [label, value] of [['readable', readable], ['absent', undefined], ...unreadable] as [string, AttributeValue | undefined][]) {
+          const id = `r-${attribute}-${label.replace(/\W+/g, '-')}`;
+          const view = await savedWith(store, id, attribute, value);
+          const stored = item(id).Expiration;
+
+          expect(await revoke(store), `${label}: revoked and counted`).to.equal(value === readable ? 1 : 0);
+          const restored = await store.restore(id);
+          if (value === undefined) {
+            expect(restored, `${label}: untouched by the revocation`).to.not.be.null;
+          } else {
+            expect(restored, label).to.equal(null);
+            expect(await store.touch(view), `${label}: touch`).to.be.false;
+          }
+          if (value !== undefined && value !== readable) {
+            expect(item(id).Expiration, `${label}: not extended`).to.deep.equal(stored);
+          }
+
+          const listed = `${id}-listed`;
+          await savedWith(store, listed, attribute, value);
+          expect(ids(await store.listBySubject(user('u-42'))).includes(listed), `${label}: listed`).to.equal(value === readable || value === undefined);
+          await store.delete(listed);
+        }
+
+        expect(await store.deleteBySubject(user('u-42')), 'the subject revocation counts only the absent one').to.equal(1);
+        expect(await storedKeys(store), 'and deletes every unreadable one').to.deep.equal([]);
+      });
+    }
+
+    it('a Subject with an empty id is unreadable like any other, not the principal user:""', async () => {
+      const store = await makeProvider(SLIDING);
+      await store.truncate();
+      await store.save(session({ SessionId: 'r-subject-empty-id', Subject: user('u-42') }));
+      item('r-subject-empty-id').Subject = { S: 'user:' };
+
+      expect(await store.restore('r-subject-empty-id')).to.equal(null);
+      expect(await store.listBySubject(user(''))).to.deep.equal([]);
+    });
+
+    it('an ExternalKey that is the empty string is a key like any other', async () => {
+      const store = await makeProvider(SLIDING);
+      await store.truncate();
+      await store.save(session({ SessionId: 'r-ext-empty', Subject: user('u-42'), ExternalKey: '' }));
+
+      expect((await store.restore('r-ext-empty'))?.ExternalKey).to.equal('');
+      expect(await store.deleteByExternalKey('')).to.equal(1);
+    });
+
+    it('an unreadable ImpersonatorId or ExternalKey is logged once per read, naming the subject and the attribute and never the session id', async () => {
+      const store = await makeProvider(SLIDING);
+      await store.truncate();
+      const log = DI.resolve(Log, ['dynamo-session-store']);
+      expect(Object.hasOwn(log, 'warn'), 'warn comes from the prototype, so deleting the stub restores it').to.equal(false);
+
+      for (const attribute of ['ImpersonatorId', 'ExternalKey']) {
+        const id = `r-warn-${attribute}-bearer-key`;
+        await savedWith(store, id, attribute, { N: '0' });
+        const lines: string[] = [];
+        log.warn = (first: unknown) => {
+          lines.push(String(first));
+        };
+        try {
+          expect(await store.restore(id)).to.equal(null);
+        } finally {
+          Reflect.deleteProperty(log, 'warn');
+        }
+
+        expect(lines, attribute).to.have.length(1);
+        expect(lines[0]).to.contain('user:u-42').and.to.contain(attribute).and.to.not.contain(id);
+      }
+    });
+
+    /** The storage key of a session id, as the issuer derives it, saved with undecodable Data. */
+    async function undecodable(store: DynamoDbSessionProvider, raw: string): Promise<string> {
+      const key = createHash('sha256').update(raw).digest('hex');
+      await store.save(session({ SessionId: key, Subject: user('u-42') }));
+      // The Map reviver's TypeError quotes this whole value.
+      item(key).Data = { S: `{"dataType":"Map","value":["${STORED_DATA}"]}` };
+      return key;
+    }
+
+    const STORED_DATA = 'refresh-token-kept-in-the-stored-data';
+    const LEVELS = ['trace', 'debug', 'info', 'warn', 'error', 'fatal', 'security', 'success'] as const;
+
+    async function warnings<T>(run: () => Promise<T>): Promise<[T, string[]]> {
+      const log = DI.resolve(Log, ['dynamo-session-store']);
+      const calls: unknown[][] = [];
+      for (const level of LEVELS) {
+        log[level] = (...args: unknown[]) => {
+          calls.push(args);
+        };
+      }
+      try {
+        return [await run(), calls.map((args) => [...args.map(String), ...args.map((a) => inspect(a, { depth: null }))].join(' '))];
+      } finally {
+        for (const level of LEVELS) {
+          Reflect.deleteProperty(log, level);
+        }
+      }
+    }
+
+    const runsOf = (secret: string) => Array.from({ length: secret.length - 7 }, (_, i) => secret.slice(i, i + 8));
+
+    function expectNamesSubjectOnly(lines: string[], secrets: string[]) {
+      expect(lines).to.have.length(1);
+      expect([...secrets, STORED_DATA].flatMap(runsOf).filter((run) => lines[0].includes(run)), 'runs of the session id, its storage key or the stored Data').to.deep.equal([]);
+      expect(lines[0]).to.contain('user:u-42').and.to.contain('Data');
+    }
+
+    it('restore of an item whose Data does not decode answers null and logs the subject and Data, never the session id or its storage key', async () => {
+      const store = await makeProvider(SLIDING);
+      await store.truncate();
+      const raw = 'raw-session-id-of-the-cookie-restore';
+      const key = await undecodable(store, raw);
+
+      const [restored, lines] = await warnings(() => store.restore(key));
+      expect(restored).to.equal(null);
+      expectNamesSubjectOnly(lines, [raw, key]);
+
+      item(key).Subject = { N: '0' };
+      const [unowned, none] = await warnings(() => store.restore(key));
+      expect(unowned, 'an unreadable Subject reads as absent').to.equal(null);
+      expect(none, 'and is not logged, as everywhere in this store').to.deep.equal([]);
+    });
+
+    it('a listing reads an item whose Data does not decode with an empty Data and logs the subject and Data, never the session id or its storage key', async () => {
+      const store = await makeProvider(SLIDING);
+      await store.truncate();
+      const raw = 'raw-session-id-of-the-cookie-listing';
+      const key = await undecodable(store, raw);
+
+      const [listed, lines] = await warnings(() => store.listBySubject(user('u-42')));
+      expect(ids(listed)).to.deep.equal([key]);
+      expect(listed[0].Data.size).to.equal(0);
+      expectNamesSubjectOnly(lines, [raw, key]);
     });
   });
 
