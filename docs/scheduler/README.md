@@ -79,6 +79,61 @@ export class RunLogHook extends ScheduleRunHook {
 - **Inline runs are not wrapped.** `runInline` runs `fn` in the scope of the code that called it.
 - **What runs outside the hooks**: the claim, the journal, the heartbeat, the finalizers and the `ScheduleRun*` events of the run; they run with no request store, no trace parent and no transaction, whoever woke the loop (`runNow`, `retry` and `retryFailed` wake it from inside a request, a command or a transaction, and every later tick of its timer too). A loop resolved inside a transaction keeps that one: resolve the `Scheduler` at boot.
 
+## Action hooks
+
+A `SchedulerActionHook` wraps every operator action a caller takes through `SchedulerService`: `runNow`, `cancel`, `retry`, `retryFailed`, `pause`, `resume`, `setErrorStatus` and `prune`, their checks included. The CLI and `@spinajs/scheduler-http` call only the service, so a hook sees every action they take. A hook sees who asked for what, can refuse the action, and sees what the action did or the error it failed with. `@spinajs/audit-scheduler` registers one that records each action in the audit trail.
+
+```ts sample
+import { Injectable } from '@spinajs/di';
+import { Forbidden } from '@spinajs/exceptions';
+import { SchedulerActionHook } from '@spinajs/scheduler';
+import type { SchedulerActionDetails, SchedulerActionInfo } from '@spinajs/scheduler';
+
+@Injectable(SchedulerActionHook)
+export class OfficeHoursPrune extends SchedulerActionHook {
+  public aroundAction(
+    info: SchedulerActionInfo,
+    next: () => Promise<SchedulerActionDetails>,
+  ): Promise<SchedulerActionDetails> {
+    const hour = new Date().getHours();
+    if (info.action === 'prune' && (hour < 8 || hour >= 18)) {
+      throw new Forbidden(`prune is allowed between 08:00 and 18:00, asked by ${info.triggeredBy.kind}:${info.triggeredBy.id}`);
+    }
+    return next();
+  }
+}
+```
+
+### How it works
+
+1. The method builds `SchedulerActionInfo`: `{ action, triggeredBy, request }`, with `request` what the caller asked for (the table below). The info, its `triggeredBy` (a copy of the caller's) and its `request` are frozen and read-only for a hook. The freeze is shallow: nested values of `request`, such as the `params` of `run` and `retry`, are the caller's own objects, which the action validates and stores after the hooks ran, so a hook must not change them.
+2. Every registered `SchedulerActionHook` is resolved for this call (`DI.resolve(Array.ofType(SchedulerActionHook))`) and sorted by `order`: the lowest is outermost; among hooks of one order the first registered is outermost.
+3. The innermost `next()` runs the action: its checks (`ScheduleNotFound`, `RunConflict`, `SchedulePaused`, `InvalidRunParams`, `InvalidRunState`, …), its writes and the `scheduler audit: <action> by <kind>:<id>` log line. It resolves with `SchedulerActionDetails`, a frozen record of what the action did, and rejects with the action's own error. Every `next()` returns a promise: a hook written without `async` that throws makes the `next()` of the hook outside it reject. While the action's last run has failed, every `next()` rejects with that error, the same instance, even when a hook inside caught it and resolved; a hook can still throw an error of its own instead, or call `next()` again, whose success clears the failure.
+4. The caller gets the method's usual result, or the error that left the outermost hook.
+
+| Method | `action` | `request` | details |
+|---|---|---|---|
+| `runNow(name, o)` | `run` | `{ schedule, force, params }` (`params` is `null` when none was given) | `{ runId, forced }` |
+| `cancel(runId, ctx)` | `cancel` | `{ runId }` | `{ schedule, tenant, status }`, the status before the cancel |
+| `retry(runId, o)` | `retry` | `{ runId, fromStep, resume, params }` (`null` when not given) | `{ schedule, tenant, retryRunId, resumed }` |
+| `retryFailed(name, since, ctx)` | `retry-failed` | `{ schedule, since }`, `since` as an ISO string when a valid `Date`, else as text | `{ count, runIds }`, the first 100 ids |
+| `pause(name, o)` | `pause` | `{ schedule, hard }` | `{}` |
+| `resume(name, ctx)` | `resume` | `{ schedule }` | `{ resumed }`: a pause was cleared |
+| `setErrorStatus(fingerprint, status, ctx)` | `error-status` | `{ fingerprint, status }` | `{ schedule }` |
+| `prune(ctx)` | `prune` | `{}` | `{ orphanedSchedules, runs, logs, errors }` |
+
+`tenant` is the tenant of the run's instance, `null` for the global instance.
+
+### Important behaviour
+
+- **A hook that throws before `next()` refuses the action.** Nothing is checked or written, and the hook's error reaches the caller.
+- **`next()` runs the action once.** A hook that resolves without calling it makes the `next()` of every hook outside it, and the call, reject with `InvalidOperation` (`a SchedulerActionHook ended the '<action>' action without running it`), and nothing was done. A hook must settle only after its `next()` settled: one that returns without awaiting `next()` gets that rejection although the action may still complete. A second `next()` while the action runs or after it succeeded rejects with `InvalidOperation` (`… ran the '<action>' action twice`) and does not run it again; the first run stays done. A hook that calls `next()` again after it rejected runs the action again.
+- **A hook cannot turn a failed or skipped action into a success**, neither for the caller nor for any hook outside it: an outer hook that records the outcome sees the action's error, or the `InvalidOperation` above when an inner hook resolved without calling `next()`, never a result.
+- **`runNow`'s wait is outside the hooks.** With `wait`, the hooks end when the run is queued; the wait for its end follows.
+- **Hooks run in the caller's async context**: the HTTP request, the CLI command, the transaction the caller opened.
+- **With no hook registered nothing changes**: the same results, errors and log lines.
+- **`runInline` is not an action.** It has no operator and is not wrapped.
+
 ## Tracing
 
 Every attempt of a run executes under an OpenTelemetry span on the provider `@spinajs/tracing` owns.

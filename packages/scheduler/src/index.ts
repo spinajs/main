@@ -6,6 +6,7 @@ export { SqlDbTimeSource } from '@spinajs/durable';
 export type { HeartbeatOptions } from '@spinajs/durable';
 export { FakeClock, FakeDbTimeSource } from '@spinajs/durable/testing';
 export * from './contract.js';
+export * from './actions.js';
 export * from './time/spec.js';
 export * from './time/occurrences.js';
 export * from './interfaces.js';
