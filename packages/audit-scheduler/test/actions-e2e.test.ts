@@ -4,8 +4,9 @@ import { audit } from '@spinajs/audit';
 import type { AuditEvent } from '@spinajs/audit';
 import { MemoryAuditStore } from '@spinajs/audit/testing';
 import { DI } from '@spinajs/di';
-import { ScheduleModel, ScheduleNotFound, ScheduledTask, SchedulerService, defineSchedule, undefineSchedule } from '@spinajs/scheduler';
-import type { TriggeredBy } from '@spinajs/scheduler';
+import { Forbidden } from '@spinajs/exceptions';
+import { ScheduleModel, ScheduleNotFound, ScheduledTask, SchedulerActionHook, SchedulerService, defineSchedule, undefineSchedule } from '@spinajs/scheduler';
+import type { SchedulerActionDetails, SchedulerActionInfo, TriggeredBy } from '@spinajs/scheduler';
 
 import { bootSchedulerWithAudit } from './support/env.js';
 
@@ -17,6 +18,24 @@ class AuditSchedulerQuick extends ScheduledTask {
     return Promise.resolve(1);
   }
 }
+
+let appHook: 'off' | 'refuse' | 'swallow' = 'off';
+let swallowed: unknown;
+
+// An application hook of the default order, inside the recorder. Unique class name, as above.
+class AuditSchedulerAppProbeHook extends SchedulerActionHook {
+  public async aroundAction(_info: SchedulerActionInfo, next: () => Promise<SchedulerActionDetails>): Promise<SchedulerActionDetails> {
+    if (appHook === 'refuse') throw new Forbidden('not for you');
+    if (appHook === 'off') return next();
+    try {
+      return await next();
+    } catch (error) {
+      swallowed = error;
+      return {};
+    }
+  }
+}
+DI.register(AuditSchedulerAppProbeHook).as(SchedulerActionHook);
 
 const dataOf = (e: AuditEvent): Readonly<Record<string, unknown>> => e.data;
 
@@ -38,6 +57,8 @@ describe('scheduler operator actions in the audit trail', function () {
   });
 
   afterEach(async () => {
+    appHook = 'off';
+    swallowed = undefined;
     undefineSchedule('close-day');
     await DI.dispose();
   });
@@ -74,6 +95,35 @@ describe('scheduler operator actions in the audit trail', function () {
       ['scheduler.action.run'],
     );
     assert.strictEqual((dataOf(events[0]).result as { runId?: unknown }).runId, runId);
+  });
+
+  it('records an action an application hook refuses with Forbidden as denied, and the schedule is not paused', async () => {
+    appHook = 'refuse';
+
+    await assert.rejects(service.pause('close-day', { triggeredBy: by }), Forbidden);
+
+    assert.deepStrictEqual(
+      (await recorded()).map((e) => [e.action, e.outcome, dataOf(e).error]),
+      [['scheduler.action.pause', 'denied', 'Forbidden']],
+    );
+    const row = await ScheduleModel.where('Name', 'close-day').first();
+    assert.notStrictEqual(row?.Paused, true);
+  });
+
+  it('records an action whose error an application hook swallows as failed, and the caller gets that error', async () => {
+    appHook = 'swallow';
+
+    const thrown: unknown = await service.pause('missing', { triggeredBy: by }).then(
+      () => undefined,
+      (err: unknown) => err,
+    );
+
+    assert.ok(swallowed instanceof ScheduleNotFound);
+    assert.strictEqual(thrown, swallowed);
+    assert.deepStrictEqual(
+      (await recorded()).map((e) => [e.action, e.outcome, dataOf(e).error]),
+      [['scheduler.action.pause', 'failed', 'ScheduleNotFound']],
+    );
   });
 
   it("lists a schedule's actions in order through the trail's subject index", async () => {
