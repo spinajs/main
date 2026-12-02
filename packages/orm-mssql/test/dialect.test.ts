@@ -424,3 +424,61 @@ describe('mssql table names qualified with a database', function () {
     expect(await namesOf('s', undefined)).to.deep.eq(statementsFor('[s].[t]'));
   });
 });
+
+describe('mssql joined table names', function () {
+  this.timeout(15000);
+
+  afterEach(() => {
+    DI.clearCache();
+  });
+
+  /** A join of `adresses` on a connection with the given `Database` and `Options.Schema`. */
+  const joinOf = async (database: string | undefined, schema: string | undefined) => {
+    const options: IDriverOptions = { Name: 'mssql-join', Driver: 'orm-driver-mssql', Database: database, Options: schema === undefined ? {} : { Schema: schema } };
+    const driver = await DI.resolve(MsSqlOrmDriver, [options]);
+    return driver
+      .select()
+      .select('*')
+      .from('users')
+      .leftJoin({ joinTable: 'adresses', joinTableAlias: 'adresses', joinTableForeignKey: 'addressId', sourceTablePrimaryKey: 'id', joinTableDriver: driver })
+      .toDB().expression;
+  };
+  const joined = (from: string, table: string) => `SELECT [#users#].* FROM ${from} as [#users#] LEFT JOIN ${table} as [adresses] ON [#users#].[id] = [adresses].[addressId]`;
+
+  it('names the dbo schema between the database and a joined table when the connection sets no schema', async () => {
+    expect(await joinOf('test', undefined)).to.eq(joined('[users]', '[test].[dbo].[adresses]'));
+    expect(await joinOf('test', '')).to.eq(joined('[users]', '[test].[dbo].[adresses]'));
+  });
+
+  it('names the connection schema between the database and a joined table', async () => {
+    expect(await joinOf('test', 's')).to.eq(joined('[s].[users]', '[test].[s].[adresses]'));
+  });
+
+  it('names a joined table without a database as the table of the query', async () => {
+    expect(await joinOf(undefined, undefined)).to.eq(joined('[users]', '[adresses]'));
+    expect(await joinOf(undefined, 's')).to.eq(joined('[s].[users]', '[s].[adresses]'));
+  });
+});
+
+describe('mssql catalog reads of the default schema', function () {
+  this.timeout(15000);
+
+  afterEach(() => {
+    DI.clearCache();
+  });
+
+  it('reads the indexes and keys of dbo when the schema option is empty', async () => {
+    const options: IDriverOptions = { Name: 'mssql-empty-schema', Driver: 'orm-driver-mssql', Database: 'test', Options: { Schema: '' } };
+    const driver = await DI.resolve(MsSqlOrmDriver, [options]);
+    const sent: unknown[][] = [];
+    driver.executeOnDb = (_stmt: string, params: unknown[]) => (sent.push(params), Promise.resolve([]));
+
+    await driver.tableIndexes('t');
+    await driver.tableForeignKeys('t');
+
+    expect(sent).to.deep.eq([
+      ['t', 'dbo'],
+      ['t', 'dbo'],
+    ]);
+  });
+});

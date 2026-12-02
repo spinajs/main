@@ -4,7 +4,7 @@ import { TableExistsCompiler, TableExistsQueryBuilder, ICompilerOutput, ColumnQu
 import type { IColumnDescriptor } from '@spinajs/orm';
 import { SqlColumnQueryCompiler, SqlDeleteQueryCompiler, SqlSelectQueryCompiler, SqlInsertQueryCompiler, SqlLimitQueryCompiler, SqlOrderByQueryCompiler, SqlTableQueryCompiler, SqlOnDuplicateQueryCompiler, assertCharsetName, SqlCreateViewQueryCompiler, SqlDefaultValueBuilder, SqlAlterTableQueryCompiler, SqlAlterColumnQueryCompiler } from '@spinajs/orm-sql';
 import _ from 'lodash';
-import { MsSqlNowExpression } from './statements.js';
+import { MsSqlNowExpression, msSqlTableName } from './statements.js';
 import { outputKeys } from './inserted-keys.js';
 import { toNamedParameters } from './named-parameters.js';
 
@@ -442,19 +442,7 @@ export class MsSqlTableAliasCompiler implements TableAliasCompiler {
   public Quoter: IdentifierQuoter;
 
   public compile(builder: IQueryBuilder, tbl?: string) {
-    let table = '';
-    // `[db].[t]` names schema `db`; dbo is the schema tableIndexes() and tableForeignKeys() read by default
-    const schema = (builder.Driver.Options.Options?.Schema as string | undefined) || (builder.Database ? 'dbo' : undefined);
-
-    if (builder.Database) {
-      table += `${this.Quoter.quote(builder.Database)}.`;
-    }
-
-    if (schema) {
-      table += `${this.Quoter.quote(schema)}.`;
-    }
-
-    table += this.Quoter.quote(tbl ? tbl : builder.Table);
+    let table = msSqlTableName(this.Quoter, tbl ? tbl : builder.Table, builder.Database, builder.Driver.Options.Options?.Schema as string | undefined);
 
     if (builder.TableAlias) {
       table += ` as ${this.Quoter.quote(builder.TableAlias)}`;
