@@ -146,6 +146,41 @@ function withoutCredentials(err: unknown, forms: readonly string[], patterns: re
   return copy;
 }
 
+// nodemailer logs its token request and the endpoint's reply as JSON: it masks only access_token (to 6 characters), and prints the rest whole
+const OAUTH2_SECRET_FIELD = /"(access_token|refresh_token|client_secret|id_token)"\s*:\s*"(?:[^"\\]|\\.)*"/g;
+
+const LOG_LEVELS = ['trace', 'debug', 'info', 'warn', 'error', 'fatal'];
+
+/** A value nodemailer hands its logger, with the credential forms, shapes and OAuth2 secret fields redacted; an error becomes a redacted copy. */
+function redactLogged(value: unknown, forms: readonly string[], patterns: readonly RegExp[]): unknown {
+  if (value instanceof Error) return withoutCredentials(value, forms, patterns);
+  if (typeof value !== 'string') return value;
+  return redactCredentials(value, forms, patterns).replace(OAUTH2_SECRET_FIELD, `"$1":"${REDACTED}"`);
+}
+
+/** nodemailer's log entries are flat: a copy one level deep, so nodemailer's own entry and error objects are never changed. */
+function redactEntry(entry: unknown, forms: readonly string[], patterns: readonly RegExp[]): unknown {
+  if (typeof entry !== 'object' || entry === null || entry instanceof Error) return redactLogged(entry, forms, patterns);
+  return Object.fromEntries(Object.entries(entry).map(([key, value]) => [key, redactLogged(value, forms, patterns)]));
+}
+
+/**
+ * An application's nodemailer logger object behind a new object that redacts every call; its methods are called on it,
+ * so `this` stays the application's logger, and the application's object is not modified. Any other value is returned as it is.
+ */
+function redactingLogger(logger: unknown, forms: readonly string[], patterns: readonly RegExp[]): unknown {
+  if (typeof logger !== 'object' || logger === null) return logger;
+  const methods = LOG_LEVELS.flatMap((level) => {
+    const method: unknown = Reflect.get(logger, level);
+    if (typeof method !== 'function') return [];
+    const call = (entry: unknown, ...rest: unknown[]): void => {
+      Reflect.apply(method, logger, [redactEntry(entry, forms, patterns), ...rest.map((value) => redactLogged(value, forms, patterns))]);
+    };
+    return [[level, call]];
+  });
+  return methods.length === 0 ? logger : Object.fromEntries(methods);
+}
+
 /** The server as logs and errors print it: scheme, host and port, never the credentials or the query of a url. */
 function loggableServer(url: string | undefined, host: unknown, port: unknown, secure: unknown): string {
   if (url !== undefined) return loggableEndpoint(url);
@@ -241,6 +276,8 @@ export class EmailSenderSmtp extends EmailSender {
     const server = loggableServer(url, host, options.port, options.secure);
     this.CredentialForms = credentialFormsOf(url, options);
     this.CredentialPatterns = url === undefined ? xoauth2Patterns(_.get(options, 'auth')) : [];
+    // options is this call's own merged copy: the application's configuration keeps its logger object
+    Reflect.set(options, 'logger', redactingLogger(_.get(options, 'logger'), this.CredentialForms, this.CredentialPatterns));
 
     this.Log.info({ user: options.auth?.user, host: server, secure: options.secure }, 'Creating connection to smtp: ${user} at ${host}, secure: ${secure}');
 
