@@ -1,7 +1,8 @@
 # `@spinajs/audit-scheduler`
 
-Records the operator actions of `@spinajs/scheduler` in the audit trail (`@spinajs/audit`). Importing the package
-registers `SchedulerAuditActionHook`, a `SchedulerActionHook`; `@spinajs/scheduler` itself depends on no audit package.
+Records the operator actions and the run outcomes of `@spinajs/scheduler` in the audit trail (`@spinajs/audit`).
+Importing the package registers `SchedulerAuditActionHook`, a `SchedulerActionHook`, and `SchedulerAuditRunRecorder`, a
+`SchedulerLifecycleListener`; `@spinajs/scheduler` itself depends on no audit package.
 
 ```ts
 import '@spinajs/audit-scheduler';
@@ -17,5 +18,10 @@ import '@spinajs/audit-scheduler';
   (default all of them).
 - On a trail with `onFailure: 'reject'` an `attempt` event is written first, and an action whose attempt cannot be
   recorded does not run (`AuditWriteFailed`). On any other trail a store that is down never refuses an action.
+- Every run that ends becomes an event `scheduler.run.finished` (`ok` for `succeeded` and `emitted`, else `failed`),
+  and a schedule paused by its failures `scheduler.schedule.paused`, with the schedule as the subject and the
+  unattended principal as the actor. `audit.scheduler.runs` selects the `events` (default `['finished', 'paused']`),
+  the `schedules` (default `['*']`), the `exclude`d schedules (default `['audit.*']`) and the end `statuses`
+  (default all).
 
 Full documentation: [`docs/audit-scheduler`](../../docs/audit-scheduler/README.md).
