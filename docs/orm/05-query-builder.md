@@ -226,7 +226,7 @@ Joined columns are not selected unless a `queryCallback` or a `select(RawQuery)`
 
 | Builder | Member | Effect |
 | --- | --- | --- |
-| `InsertQueryBuilder` | `into(table, schema?)` | Sets the table. `schema` qualifies it as `database(schema)` does: `into('users', 'archive')` compiles to ``INSERT INTO `archive`.`users` `` on MySQL and SQLite and to `INSERT INTO [archive].[users]` on MSSQL (`[archive].[<Schema>].[users]` when the connection sets `Options.Schema`: `archive` then names a database). |
+| `InsertQueryBuilder` | `into(table, schema?)` | Sets the table. `schema` qualifies it as `database(schema)` does: `into('users', 'archive')` compiles to ``INSERT INTO `archive`.`users` `` on MySQL and SQLite and to `INSERT INTO [archive].[dbo].[users]` on MSSQL (`[archive].[<Schema>].[users]` when the connection sets `Options.Schema`): `archive` names a database. |
 | | `values(row \| rows[])` | Sets the column list from the keys (the union of keys for an array) and appends one value row per object. |
 | | `splitByDriverLimits()` | The payload as one builder per statement within the driver's `MaxBindings` and `MaxInsertRows`; `[this]` when it fits one statement. Throws `OrmException` when a single row needs more parameters than the limit. |
 | | `orIgnore()` / `orReplace()` | Sets `Ignore` / `Replace`; the dialect emits its insert-or-ignore / replace form. |
