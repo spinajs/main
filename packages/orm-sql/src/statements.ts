@@ -171,12 +171,16 @@ export class SqlWithRecursiveStatement extends WithRecursiveStatement {
       },
     ]);
     this._query.JoinStatements.push(joinStmt);
-    const additionalQuery = this._query.clone().clearRecursive().clearWhere().setAlias('$recursive$').toDB();
-    const cte_columns = this._query
-      .getColumns()
-      .map((c) => (c as ColumnStatement))
-      .map((c) => typeof c.Column === 'string' ? this.Quoter.quote(c.Column) : c.Column.Query)
-      .join(',');
+    const recursiveMember = this._query.clone().clearRecursive().clearWhere().setAlias('$recursive$');
+    // With no selected column a bare `*` would also return the CTE's columns from the join, and a
+    // UNION ALL needs both members to have the anchor's columns.
+    if (recursiveMember.getColumns().length === 0) {
+      recursiveMember.select('*');
+    }
+    const additionalQuery = recursiveMember.toDB();
+    const selected = this._query.getColumns().map((c) => c as ColumnStatement);
+    // `*` names no column: the CTE then takes the anchor's columns, as with no column selected
+    const cte_columns = selected.some((c) => c.Column === '*') ? '' : selected.map((c) => (typeof c.Column === 'string' ? this.Quoter.quote(c.Column) : c.Column.Query)).join(',');
 
     return {
       Bindings: initialQuery.bindings!.concat(additionalQuery.bindings!),

@@ -155,7 +155,9 @@ export class SqlWithRecursiveCompiler implements IRecursiveCompiler {
   public recursive(builder: IWithRecursiveBuilder): ICompilerOutput {
     const statement = builder.CteRecursive!.build();
 
-    let exprr = `WITH RECURSIVE recursive_cte(${statement.Statements[0]}) AS`;
+    // An empty `recursive_cte()` is a syntax error; without a list the CTE takes the anchor's columns.
+    const columnList = statement.Statements[0] ? `(${statement.Statements[0]})` : '';
+    let exprr = `WITH RECURSIVE recursive_cte${columnList} AS`;
     exprr += ` ( `;
 
     exprr += statement.Statements[1];
