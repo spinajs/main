@@ -90,6 +90,25 @@ describe('scheduler run outcomes in the audit trail', function () {
     assert.deepStrictEqual(dataOf(events[1]).triggeredBy, by);
   });
 
+  it("records a run cancelled inside a user's request with the unattended principal, the cancel with the user", async () => {
+    await boot();
+    const service = await DI.resolve(SchedulerService);
+    const als = DI.resolve(AsyncLocalStorage) as AsyncLocalStorage<Record<string, unknown>>;
+    const { runId } = await service.runNow('close-day', { triggeredBy: by });
+
+    // The cancel ends the queued run itself, so the listener is told inside this request store.
+    await als.run({ Principal: { type: 'user', id: '7' } }, () => service.cancel(runId, { triggeredBy: by }));
+    await DI.resolve(SchedulerSignals).drain();
+
+    const events = await history('close-day');
+    const cancel = events.find((e) => e.action === 'scheduler.action.cancel');
+    const ended = events.find((e) => e.action === 'scheduler.run.finished');
+    assert.ok(cancel && ended);
+    assert.strictEqual(cancel.actor, principalKey({ type: 'user', id: '7' }));
+    assert.strictEqual(ended.actor, principalKey(UNATTENDED));
+    assert.deepStrictEqual([dataOf(ended).runId, dataOf(ended).status, dataOf(ended).reason], [runId, 'aborted', 'cancelled']);
+  });
+
   it('records started before finished when runs.events lists both', async () => {
     await boot({ runs: { events: ['started', 'finished'] } });
     clock.set('2026-01-05T10:01:00Z');
