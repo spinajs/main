@@ -4,6 +4,7 @@ import type { EventEmitter } from 'node:events';
 import { Configuration } from '@spinajs/configuration';
 import { DI, isConstructor } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
+import { Log } from '@spinajs/log-common';
 
 import type { fs } from './interfaces.js';
 import { normalizeFsPath } from './paths.js';
@@ -44,10 +45,14 @@ export interface FsActionContext {
   hasEntries(target: FsTarget): Promise<boolean>;
 }
 
+/** Where a file action failed: a `before` hook refused it (no IO ran), the IO threw, or the IO was done and an `after` hook threw. */
+export type FsFailurePhase = 'before' | 'action' | 'after';
+
 /**
  * Runs around every public file action of every fs provider. Lower `order` runs first; ties keep registration order.
  * `before` hooks run before any IO and abort the action by throwing; `after` hooks run in the same order once the IO
- * succeeded and may replace the result (not for stream actions, whose hooks run when the stream emits 'close').
+ * succeeded and may replace the result (not for stream actions, whose hooks run when the stream emits 'close');
+ * `failed` hooks run in the same order when a `before` hook, the IO or an `after` hook threw.
  */
 export abstract class FsMiddleware {
   public order = 0;
@@ -55,6 +60,12 @@ export abstract class FsMiddleware {
   isEnabled?(fs: fs): boolean;
   abstract before(ctx: FsActionContext): Promise<void>;
   after?(ctx: FsActionContext, result: unknown): Promise<unknown>;
+  /**
+   * Runs when the action is refused or fails; `phase` tells where ('after': the IO was done). Called for every enabled
+   * middleware in order, also one whose `before` did not run. It cannot change the error; what it throws is dropped for the
+   * caller and logged at `warn` through the `fs` logger. Not called for a stream that fails after the action returned it.
+   */
+  failed?(ctx: FsActionContext, error: unknown, phase: FsFailurePhase): Promise<void>;
 }
 
 interface Frame {
@@ -126,8 +137,16 @@ export async function executeFsAction<R>(run: FsActionRun<R>): Promise<R> {
   if (chain.length === 0) return inFrame(() => run.impl(run.targets, run.args));
 
   const ctx = context(run);
-  for (const m of chain) await m.before(ctx);
-  const result = await inFrame(() => run.impl(ctx.targets, ctx.args));
+  let phase: FsFailurePhase = 'before';
+  let result: R;
+  try {
+    for (const m of chain) await m.before(ctx);
+    phase = 'action';
+    result = await inFrame(() => run.impl(ctx.targets, ctx.args));
+  } catch (err) {
+    await failedAll(chain, ctx, err, phase);
+    throw err;
+  }
 
   const after = chain.filter((m) => typeof m.after === 'function');
   if (after.length === 0) return result;
@@ -135,13 +154,42 @@ export async function executeFsAction<R>(run: FsActionRun<R>): Promise<R> {
     holdClose(result, () => afterAll(after, ctx, result).then(() => undefined), timeoutMs());
     return result;
   }
-  return (await afterAll(after, ctx, result)) as R;
+  try {
+    return (await afterAll(after, ctx, result)) as R;
+  } catch (err) {
+    await failedAll(chain, ctx, err, 'after');
+    throw err;
+  }
 }
 
 async function afterAll(chain: readonly FsMiddleware[], ctx: FsActionContext, result: unknown): Promise<unknown> {
   let out = result;
   for (const m of chain) out = await m.after!(ctx, out);
   return out;
+}
+
+async function failedAll(chain: readonly FsMiddleware[], ctx: FsActionContext, error: unknown, phase: FsFailurePhase): Promise<void> {
+  for (const m of chain) {
+    if (typeof m.failed !== 'function') continue;
+    try {
+      await m.failed(ctx, error, phase);
+    } catch (hookError) {
+      // The caller gets the action's own error.
+      logDroppedFailure(m, ctx, phase, hookError);
+    }
+  }
+}
+
+function logDroppedFailure(m: FsMiddleware, ctx: FsActionContext, phase: FsFailurePhase, hookError: unknown): void {
+  try {
+    if (!DI.check(Log)) return;
+    const log = DI.resolve(Log, ['fs']);
+    const message = `FsMiddleware ${m.constructor.name}.failed threw on ${ctx.action} (phase ${phase}); the error is dropped`;
+    if (hookError instanceof Error) log.warn(hookError, message);
+    else log.warn({ error: hookError }, message);
+  } catch {
+    // A failing logger must not replace the action's error either.
+  }
 }
 
 function context<R>(run: FsActionRun<R>): FsActionContext {

@@ -288,6 +288,12 @@ describe('SchedulerService: cancel and retry', () => {
       expect(bad.errors).to.deep.eq([{ path: '/since', message: 'expected an ISO-8601 date' }]);
     });
 
+    it('rejects an invalid since Date of retry-failed as invalid params', async () => {
+      await expect(service.retryFailed('import', new Date('x'), { triggeredBy: by })).to.be.rejectedWith(
+        InvalidRunParams,
+      );
+    });
+
     it('names the run whose params block a retry-failed batch and creates none', async () => {
       await queuedRun('flaky', clock.now(), { Status: 'failed', Params: { n: 1 }, FinishedAt: clock.now() - 2000 });
       const broken = await queuedRun('flaky', clock.now(), {
