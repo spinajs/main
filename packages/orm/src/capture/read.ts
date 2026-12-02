@@ -28,9 +28,10 @@ export const mergeReads = (reads: readonly Reads[]): Reads => ({ rows: new Map(r
 /**
  * The rows whose `by` column (the primary key unless named) holds one of `keys`, keyed by primary key text; read raw,
  * so converters and select middlewares never touch them. With `lock`, a locking read: under MySQL REPEATABLE READ a
- * plain select would return the transaction's snapshot, not the row the statement overwrites.
+ * plain select would return the transaction's snapshot, not the row the statement overwrites. `database` is the one
+ * the write names.
  */
-export async function readRows(driver: OrmDriver, model: Constructor<ModelBase>, table: string, pk: string, columns: readonly string[] | '*', keys: readonly string[], by = pk, lock = false): Promise<Reads> {
+export async function readRows(driver: OrmDriver, model: Constructor<ModelBase>, table: string, pk: string, columns: readonly string[] | '*', keys: readonly string[], by = pk, lock = false, database?: string): Promise<Reads> {
   const out = new Map<string, CapturedRow>();
   const keyless: unknown[] = [];
   const descriptor = extractModelDescriptor(model);
