@@ -5,7 +5,7 @@ Adapters and resolvers tell the engine about resources: what type an object is, 
 ## How it works
 
 1. **Ref.** `check()` hands an object resource to each `ResourceAdapter` in turn; the first whose `accepts(object)` is true answers `refOf(object)`, and the object becomes the subject.
-2. **Ancestors.** For a ref with an id, the engine asks the adapter of its type, else the `ScopeResolver` of its type, for `ancestors(ref)`: the whole path `[self, parent, ..., GLOBAL]`, or `null` for an unknown resource (denied `unknown_resource`). A type with neither answers `[ref, GLOBAL]`. The answer is memoised per request.
+2. **Ancestors.** For a ref with an id, the engine asks the adapter of its type, else the `ScopeResolver` of its type, for `ancestors(ref)`: the whole path `[self, parent, ..., GLOBAL]`, or `null` for an unknown resource (denied `unknown_resource`). A type with neither answers `[ref, GLOBAL]`. The answer is kept per request once read; overlapping first reads each ask ([what a request shares](08-writing-a-model.md#the-evaluation-context)).
 3. **Relations.** A residual op `{ op: 'relation', relation }` is settled on the row by the `RelationResolver` registered for `(type, relation)`: `holds(principal, ref, subject)`.
 4. **Attributes.** `ctx.attributes(ref)` and `scope.<type>.*` condition refs read a node's attributes: the schema defaults of the type, then the adapter's `scopeAttributes(ref)` (else the resolver's `attributes(ref)`), then the `ScopeAttributeStore` row. Later layers win. `null` from the adapter or resolver means an unknown node.
 5. **Rows.** `checkAll()` and the conditional allows of authz-http's `@Access` load rows through `loadMany()` or `load()`; `attribute(subject, field)` reads a field of a row for `cmp` residuals.
@@ -158,7 +158,7 @@ export class TasksContributor extends AuthzContributor {
 
 - **An adapter or resolver registered after boot is not seen.** The engine indexes them by type at boot; a type an adapter starts listing later throws until a reboot.
 - **Ancestors are the whole path.** The engine does not ask a parent for its own ancestors; return every level up to `GLOBAL`.
-- **Failures fail closed.** A throwing `ancestors()` or attribute load makes the asking model indeterminate; a load past `authz.engine.modelTimeoutMs` makes the node unknown.
+- **Failures fail closed.** A throwing `ancestors()` or attribute load makes the asking model indeterminate; an attribute load past `authz.engine.modelTimeoutMs` makes the node unknown, and an `ancestors()` read past it fails like a throwing one.
 - **Permissions of an adapter register only in the domain that registers the adapter**; child domains inherit them through the parent's registry.
 
 ## Related

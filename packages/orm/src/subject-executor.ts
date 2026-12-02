@@ -9,13 +9,13 @@ import { extractModelDescriptor } from './descriptor.js';
 import { junctionRow, settleJunction } from './junction-rows.js';
 import type { OrmDriver } from './driver.js';
 import { OrmException } from './exceptions.js';
-import { OrphanPolicy, ServerResponseMapper } from './interfaces.js';
+import { OrphanPolicy, RelationType, ServerResponseMapper } from './interfaces.js';
 import type { ISaveOptions, ISaveResult } from './interfaces.js';
 import { assertAssignedKeys, generateClientSideKeys, pkColumns, pkGeneration, setPkValue, whereAnyPk, wherePk } from './primary-keys.js';
 import { assertUpdateKey, updateValues } from './relation-keys.js';
 import type { ISortedPlan } from './subject-sorter.js';
 import { settleVersion, startVersion, versionLock, whereVersion, withVersion } from './versioning.js';
-import type { IJunctionDelta, IOrphanDelta, Subject } from './subject.js';
+import type { IJunctionDelta, IOrphanDelta, IPendingForeignKey, Subject } from './subject.js';
 
 /** Rows per batched statement when the caller does not say. */
 export const DEFAULT_SAVE_CHUNK = 100;
@@ -156,7 +156,10 @@ export class SubjectExecutor {
     // column is read, not `PrimaryKeyValue` — a relation decides its foreign key from
     // `Relation.PrimaryKey`, and writing the numeric key here would baseline a value the
     // statement never wrote and leave the model dirty after a successful save.
-    for (const fk of subject.PendingForeignKeys.concat(subject.DeferredForeignKeys)) {
+    for (const fk of subject.PendingForeignKeys) {
+      (subject.Model as any)[fk.Column] = this.pendingKey(subject, fk, 'update');
+    }
+    for (const fk of subject.DeferredForeignKeys) {
       (subject.Model as any)[fk.Column] = (fk.Target as any)[fk.JoinColumn];
     }
 
@@ -195,7 +198,7 @@ export class SubjectExecutor {
    * a NOT NULL one would fail as missing.
    */
   protected insertPayload(subject: Subject): Record<string, unknown> {
-    const pending = subject.PendingForeignKeys.map((fk) => ({ column: fk.Column, value: (fk.Target as any)[fk.JoinColumn] }));
+    const pending = subject.PendingForeignKeys.map((fk) => ({ column: fk.Column, value: this.pendingKey(subject, fk, 'insert') }));
     for (const { column, value } of pending) {
       (subject.Model as any)[column] = value;
     }
@@ -213,6 +216,22 @@ export class SubjectExecutor {
     }
 
     return payload;
+  }
+
+  /**
+   * The owner's key a pending foreign key takes, refused when it is missing: the row would point at no owner. The
+   * message names the owner's hasMany when it declares one, else this model's belongsTo.
+   */
+  protected pendingKey(subject: Subject, fk: IPendingForeignKey, write: string): unknown {
+    const value: unknown = Reflect.get(fk.Target, fk.JoinColumn);
+    if (value !== null && value !== undefined) {
+      return value;
+    }
+
+    const owned = [...(fk.Target.ModelDescriptor?.Relations ?? [])].find(([, r]) => r.Type === RelationType.Many && r.ForeignKey === fk.Column && r.TargetModel === subject.Model.constructor);
+    const declared = [...subject.Descriptor.Relations].find(([, r]) => r.Type === RelationType.One && r.ForeignKey === fk.Column);
+    const [relation, owner] = owned ? [owned[0], fk.Target.constructor.name] : [declared?.[0] ?? fk.Column, subject.Model.constructor.name];
+    throw new OrmException(`${write} of relation ${relation} of ${owner} needs the owner's key value (${fk.Column})`);
   }
 
   /**
@@ -283,6 +302,7 @@ export class SubjectExecutor {
       return;
     }
 
+    this.assertJunctionOwnerKey(delta, 'insert', this.junctionColumns(delta).sourceColumn);
     const columns = this.junctionColumns(delta);
     const links = delta.Added.map((target) => ({ ownerKey: delta.Owner.PrimaryKeyValue, targetKey: target.PrimaryKeyValue, junction: delta.Junctions.get(target) }));
     const rows = links.map((link) => junctionRow(delta.JunctionDescriptor, columns, link));
@@ -324,11 +344,15 @@ export class SubjectExecutor {
         continue;
       }
 
+      const pk = junction.PrimaryKeyValue;
+      const keyed = Array.isArray(pk) ? pk.every((v) => v !== null && v !== undefined) : pk !== null && pk !== undefined;
+      if (!keyed) {
+        this.assertJunctionOwnerKey(delta, 'update', sourceColumn);
+      }
+
       const { query } = this.query(delta.Descriptor.JunctionModel!, UpdateQueryBuilder);
       const update = query.update(_.pick(junction.toSql() as Record<string, unknown>, changed));
 
-      const pk = junction.PrimaryKeyValue;
-      const keyed = Array.isArray(pk) ? pk.every((v) => v !== null && v !== undefined) : pk !== null && pk !== undefined;
       if (keyed) {
         wherePk(update, delta.JunctionDescriptor, pk);
       } else {
@@ -342,6 +366,14 @@ export class SubjectExecutor {
     }
   }
 
+  /** Refuses a junction statement keyed by an owner without its key: `<source> IS NULL` reaches every link of no owner. */
+  protected assertJunctionOwnerKey(delta: IJunctionDelta, write: string, sourceColumn: string): void {
+    const ownerKey: unknown = delta.Owner.PrimaryKeyValue;
+    if (ownerKey === null || ownerKey === undefined) {
+      throw new OrmException(`${write} of relation ${delta.Descriptor.Name} of ${delta.Owner.constructor.name} needs the owner's key value (${sourceColumn})`);
+    }
+  }
+
   protected async deleteJunctionRows(delta: IJunctionDelta, result: ISaveResult): Promise<void> {
     if (delta.RemovedKeys.length === 0) {
       return;
@@ -350,6 +382,7 @@ export class SubjectExecutor {
     const sourceColumn = delta.Descriptor.JunctionModelSourceModelFKey_Name!;
     const targetColumn = delta.Descriptor.JunctionModelTargetModelFKey_Name!;
     const ownerKey = delta.Owner.PrimaryKeyValue;
+    this.assertJunctionOwnerKey(delta, 'delete', sourceColumn);
 
     for (const batch of this.chunked(delta.RemovedKeys)) {
       const { query } = this.query(delta.Descriptor.JunctionModel!, DeleteQueryBuilder);

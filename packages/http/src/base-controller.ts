@@ -15,7 +15,7 @@ import { resolveConfigErrorHandlers } from './errors/on-error.js';
 import { globalRouteMiddlewareDescriptors } from './global-route-middlewares.js';
 import { uploadMiddlewareTypes } from './route-args/FromForm.js';
 import { classLineage, derivedValidatorsOf } from './route-args/manifest-schema.js';
-import { routesWithRuntimeTypes } from './manifest-runtime-types.js';
+import { routesWithRequired, routesWithRuntimeTypes } from './manifest-runtime-types.js';
 import { buildRoutePath, buildRouteHandlers, resolveRouteMiddlewares, resolveRoutePolicies, ControllerActionHost } from './route-builder.js';
 import { RouteIndex } from './route-index.js';
 
@@ -70,8 +70,9 @@ export abstract class BaseController extends AsyncService implements IController
   }
 
   /**
-   * The routes this instance serves. The descriptor is shared by every boot in the process; in a build without
-   * decorator metadata a route's argument types are filled on a copy held here.
+   * The routes this instance serves. The descriptor is shared by every boot in the process: with a manifest, or in a
+   * build without decorator metadata, the routes are copies held here, and parameter names, runtime types and `Required`
+   * are filled on the copies only. Read them here, not from the class descriptor.
    */
   public get Routes(): Map<string | symbol, IRoute> {
     return this._routes ?? this.Descriptor.Routes;
@@ -119,7 +120,8 @@ export abstract class BaseController extends AsyncService implements IController
     const globalMiddlewares = globalRouteMiddlewareDescriptors(this._cfg, this._container);
     const controller = this.constructor.name;
     const lineage = classLineage(this.constructor, ownSourceFile);
-    this._routes = await routesWithRuntimeTypes({ container: this._container, controller, lineage, routes: descriptor.Routes, mountPath: () => this.BasePath, log: this._log });
+    const typed = await routesWithRuntimeTypes({ container: this._container, controller, lineage, routes: descriptor.Routes, mountPath: () => this.BasePath, log: this._log });
+    this._routes = routesWithRequired({ container: this._container, lineage, routes: typed, mountPath: () => this.BasePath });
     if ([...this._routes.values()].some(takesUpload)) {
       uploadMiddlewareTypes(this._cfg, this._container);
     }
