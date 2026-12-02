@@ -19,7 +19,7 @@ authz-orm keeps the table right on every ORM write of an `@AccessResource` model
 5. The statement runs.
 6. `observe(write)` updates the table from the rows the capture hands it:
    - **insert**: `rebuildFrom()` writes the ancestors of each row the insert wrote or, for an upsert, updated.
-   - **update**: `rebuildFrom()` recomputes each moved row and every resource the table lists below it.
+   - **update**: `rebuildFrom()` recomputes each moved row and every resource the table lists below it. After the commit, the rows whose `@Parent` value changed are published ([Publishing a move](#publishing-a-move)).
    - **delete**: the rows that are gone after the statement go to `removeNodes()`, which drops their rows and recomputes everything below them without them. `cleanupDeleted()` then forgets their scopes.
 7. The closure itself is `closeOver()`: for each direct parent `p` of a row, `p` at depth 1 and every ancestor of `p` one level deeper. Where two chains meet, the smallest depth wins. A loop in the `@Parent` links throws `AuthzConfigError` (`the @Parent links form a cycle through <type>:<id>`).
 
@@ -29,10 +29,12 @@ authz-orm keeps the table right on every ORM write of an `@AccessResource` model
 
 | `authz.admin.backend` | Where the forget runs | After the commit |
 | --- | --- | --- |
-| `'DbAuthzAdminBackend'` | In the delete's own transaction; the stores bump `authz_version` themselves. | Publishes one change on the domain's `ChangeBus` and writes one audit entry per resource (`kind: 'system'`, `reason: 'resource-deleted'`, principal `SYSTEM`). |
+| `'DbAuthzAdminBackend'` | In the delete's own transaction; the stores bump `authz_version` themselves. | Publishes one change on the `ChangeBus` the domain's service booted with (`authz.bus.service`, else the last registered one) and writes one audit entry per resource (`kind: 'system'`, `reason: 'resource-deleted'`, principal `SYSTEM`). |
 | any other (default `'MemoryAuthzAdminBackend'`) | After the commit, in a transaction of that backend, followed by `bumpVersion()`. | The same publish and audit. |
 
-A step that runs after the commit cannot roll the delete back: its failure is logged (`authz-orm: <step> after a committed delete failed`) and the delete stands. A rolled-back delete forgets and publishes nothing.
+The cleanup's forget resolves the domain's `AuthzService`, so a process that deletes rows boots the domain first and publishes on the bus that boot picked. A delete never publishes on a bus other than the domain's: with two buses registered, or one registered after the boot, the domain's cached decisions about the deleted resource are dropped.
+
+A step that runs after the commit cannot roll the delete back: its failure is logged (`authz-orm: <step> after a committed write failed`) and the delete stands. A rolled-back delete forgets and publishes nothing.
 
 ```mermaid
 sequenceDiagram
@@ -57,18 +59,49 @@ sequenceDiagram
   MW->>Bus: after commit: publish change, audit resource-deleted
 ```
 
+### Publishing a move
+
+A cached decision carries a `scope:` tag for its resource and for each of the resource's ancestors, and a type-level decision carries `scope:*` ([caching](../authz/06-caching-and-change-propagation.md)). When a write that changed the `@Parent` value of existing rows commits, the observer publishes one change. It goes on the `ChangeBus` of the domain `authz.orm.domain` names, the bus its service booted with. It holds `scope:<type>:<id>` for each moved row, or `*` past 1000 rows, and its actor is `SYSTEM`.
+
+```ts
+await reparent(Project, ['p1'], 'org-2');
+// after the commit: { domain: 'root', tags: ['scope:project:p1'], actor: SYSTEM }
+```
+
+| Write | Published |
+| --- | --- |
+| `Model.update({ parent_id }).where(...)`, `reparent()` | one change naming the rows whose value changed; rows that already had the new value, and a statement that reaches no row, publish nothing |
+| `row.parent_id = x; await row.update()`, a `@BelongsTo` relation's `set()` | the row, when the value changed; an unchanged value writes no statement at all |
+| An upsert (`InsertOrUpdate`, `onDuplicate().update()`, `orReplace()`) | the rows it updated under another parent. When the capture could not read its rows (see "Important behaviour"), every primary key it names, moved or not |
+| A plain insert, a soft delete or restore | nothing: no row changed its parent |
+| Raw SQL, `driver.update()` (no model), `rebuildFrom()` in your own transaction, `authz:ancestors-rebuild` | nothing: the write capture does not see them |
+
+A row counts as moved when its parent value reads as different text before and after the write, the text the table stores. The rows come from the capture's own reads, so publishing adds no query.
+
+What a move costs. Every process that hears the change drops:
+
+- every cached decision on a moved row and on every resource below it, at any depth;
+- every cached type-level decision of the domain and of its child domains;
+- past 1000 moved rows in one write (or 1000 keys of an upsert the capture could not read), every cached decision of the domain and of its child domains.
+
+Decisions on resources outside the moved subtrees stay. A bulk move of N rows is one message with N tags (one with `*` past 1000), so moving many rows with one statement or `reparent()` costs one publish; a loop of single-row updates costs one per statement.
+
+A rolled-back write publishes nothing, also one rolled back to a savepoint. Inside a caller's transaction each write publishes its own change after the outermost commit. With the default `InProcessChangeBus` only the writing process hears it; other processes need a cross-process bus.
+
+A failed publish is logged (`authz-orm: publishing the move after a committed write failed`) and the write stands. Like a process that stops between the commit and the publish, it leaves the decisions it should have dropped cached until `authz.cache.ttlSeconds`, in the writing process too, as for an `AuthzAdmin` batch whose publish fails. A move does not boot the domain: before the domain's service has booted (a worker that moves rows and never checks access), the move publishes on the bus the boot would pick (`authz.bus.service`, else the last registered one). When `authz.bus.service` names no registered bus, each moving statement logs that error once, whatever the number of rows.
+
 ## Configuration
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `authz.orm.domain` | `string` | `'root'` | a domain name | The domain whose stores a delete cleans and whose `ChangeBus` and audit it uses. |
+| `authz.orm.domain` | `string` | `'root'` | a domain name | The domain whose stores a delete cleans, whose `ChangeBus` and audit it uses, and for which a move is published. |
 | `authz.admin.backend` | `string` | `'MemoryAuthzAdminBackend'` | the class name of a registered `AuthzAdminBackend` | Read to decide where the forget of a delete runs. Owned by `@spinajs/authz` ([AuthzAdmin](../authz/10-authz-admin.md)). |
 
 The CLI commands come from the package config `system.dirs.cli`, which points at `node_modules/@spinajs/authz-orm/lib/cli/commands` ([command discovery](../cli/05-command-discovery.md)). The CLI resolves only the command, so a command resolves the `Orm` before it reads. The boot fails while a migration is pending or failed: run [`npx spinajs migrate-up`](../orm/10-migrations.md#deploying-migrations) first.
 
 ## Schema
 
-The table and its migration `AuthzResourceAncestor_2026_10_14_00_00_00` are described in [The `authz` connection and records](03-authz-connection-and-records.md#authz_resource_ancestor).
+The table and its migration `AuthzResourceAncestor_2026_10_14_00_00_00`, and the lock table with its migration `AuthzResourceLock_2026_11_30_00_00_00`, are described in [The `authz` connection and records](03-authz-connection-and-records.md#authz_resource_ancestor).
 
 ## Services and extension points
 
@@ -85,9 +118,15 @@ The table and its migration `AuthzResourceAncestor_2026_10_14_00_00_00` are desc
 | Command | Does |
 | --- | --- |
 | `authz:ancestors-verify [type]` | Recomputes the expected rows from the `@Parent` columns and compares them with the table. Prints `missing`, `extra` and `depth` lines (at most 50 per type, then `… and N more`), one summary line per type, and sets exit code 1 on any difference. Without `type` it checks every registered type and every type the table lists. |
-| `authz:ancestors-rebuild [type]` | Rewrites the rows of each type from the `@Parent` columns: one transaction per type deletes its rows and inserts the expected ones. Prints `<type>: <n> rows`. Without `type` it rebuilds every registered type. |
+| `authz:ancestors-rebuild [type] [--prune]` | Rewrites the rows of each type from the `@Parent` columns: one transaction per type locks the tables it reads, reads the columns, deletes its rows and inserts the expected ones (see "A rebuild locks out writers, not readers"). Prints `<type>: <n> rows`. Without `type` it rebuilds every registered type. It first checks every type: when rows link to an ancestor type that no `@Parent` of the type names in this process (a parent declared by a module the CLI did not load), it rewrites nothing, prints the types and exits with code 1. `--prune` deletes those links; with a type no model declares, it deletes that type's rows. |
 
-Both run as `SYSTEM`. A `type` with no `@AccessResource` model fails with `no @AccessResource model has type '<type>'` and exit code 1. Both read whole tables: every table of the type and of every type above it (`typesAbove()`).
+A write keeps the same rule. When an insert, an update of a `@Parent` column, a delete or an upsert of an
+`@AccessResource` row would rewrite rows (the row's own, and those the table lists below it) that link to an ancestor
+type no `@Parent` names in the running process, the write fails with `AuthzConfigError` and rolls back. Import every
+module that declares parents (for tenants: `@spinajs/tenancy-orm/authz`) in every process that writes such rows.
+`authz:ancestors-verify` prints the same line next to the extra rows of such a type.
+
+Both run as `SYSTEM`. A `type` with no `@AccessResource` model fails with `no @AccessResource model has type '<type>'` and exit code 1, except for `authz:ancestors-rebuild <type> --prune`. Both read whole tables: every table of the type and of every type above it (`typesAbove()`).
 
 ## Important behaviour
 
@@ -95,13 +134,24 @@ Both run as `SYSTEM`. A `type` with no `@AccessResource` model fails with `no @A
 - **An insert that reports no ids leaves rows missing.** When the connection reports no keys for the inserted rows (a multi-row insert without `RETURNING` on MSSQL or SQLite, for one), the rows get no ancestors. The observer logs one warning per model. Access only narrows here: grants on the parents do not reach those rows until `authz:ancestors-rebuild` runs.
 - **An upsert the capture cannot key rebuilds only the keys it supplies.** When the capture cannot find an upsert's rows (a unique index over several columns or with an expression or prefix part, a conflict value that is not a string or an integer), the observer warns and rebuilds the rows whose primary keys the upsert supplies. A row it moved to another `@Parent` through another unique key, without naming its primary key, keeps its old ancestors: grants on the old parent still reach it until `authz:ancestors-rebuild` runs. Supply the primary key in such upserts.
 - **A replace deletes like a delete.** A row an `orReplace` insert deletes through a unique column is dropped from the table and its scopes are forgotten, so a reused id inherits nothing.
-- **`db.WriteCapture.MaxRows` applies.** When it is set, a delete or `@Parent` update of an access resource that reaches more rows is refused with `WriteCaptureLimitExceeded`; maintaining the table needs every row the write reaches.
+- **`db.WriteCapture.MaxRows` applies.** When it is set, a delete or @Parent update of an access resource that reaches more rows is refused with WriteCaptureLimitExceeded, and so is an insert of more rows of a type that declares @Parent or that a @Parent column names.
 - **An update that leaves `@Parent` columns alone does nothing.** It needs no transaction and reads nothing.
 - **Deletes see soft-deleted and archived rows.** The capture's key select adds `withDeleted()` and `withArchived()`, so a hard delete of a soft-deleted row still cleans up.
 - **The model needs a single-column primary key.** The capture refuses a write of a model with a composite key, and the domain boot refuses such an `@AccessResource` model.
-- **A deleted id reused later inherits nothing.** Its assignments, links, rules, policies and scope attributes are gone with the row.
+- **One resource type per table.** A write keeps the links of the written model's type only, and a rebuild reads a table once per type, so two types on one table cannot both be right. The domain boot refuses two `@AccessResource` types whose classes map to one table, with an `AuthzConfigError` that names both classes, both types and the table. Several classes of one type on one table, a subclass on its parent's table among them, boot; so does one type over several tables. Table names are compared without case. A class registered after its domain booted, or an unregistered subclass mapped to another type's table, is refused at its first use: from then on every query and write of both types on that table throws this error, until the process restarts without it. The `authz:ancestors-*` commands refuse such a registry too. A view over a resource table, or a model of no resource type on it, is not seen: map every model that writes a resource table to that table's type.
+- **A deleted id reused later inherits nothing.** Its assignments, links, rules, policies and scope attributes are gone with the row. Links are the exception: a row created later with that id inherits the children whose @Parent column still names it (see "Links follow the rows that exist" below).
 - **A `NULL` parent column is a root.** The row gets no rows for that chain.
-- **Raw SQL is not tracked.** Imports, raw SQL, builders from `driver.insert()`, `driver.update()` or `driver.del()` (no model) and database triggers bypass the write capture. Run `authz:ancestors-rebuild` afterwards, or call `rebuildFrom()` in the same transaction.
+- **Raw SQL is not tracked.** Imports, raw SQL, builders from `driver.insert()`, `driver.update()` or `driver.del()` (no model) and database triggers bypass the write capture. Run `authz:ancestors-rebuild` afterwards, or call `rebuildFrom()` in the same transaction. On PostgreSQL and MySQL a descendant whose parent column was changed by raw SQL keeps the parents the table holds for it when an ancestor above it moves; `authz:ancestors-verify` reports it and `authz:ancestors-rebuild` repairs it.
+- **A write through a class without `@Parent` writes no links.** When two classes of one type map to one table and only one of them declares `@Parent`, an insert or a parent-column update through the other leaves the row without ancestor links. `authz:ancestors-verify` reports them missing, and `authz:ancestors-rebuild` adds them, reading the table through the class that declares the columns. Declare the same `@Parent` columns on every class of the type that maps to the table.
+- **A rebuild locks out writers, not readers.** Each type's transaction first locks the tables it reads against writes: the class tables of the type and of every type above it, in name order, then `authz_resource_lock` (PostgreSQL and MySQL), then `authz_resource_ancestor`. Only then does it check the type for undeclared links again and read the `@Parent` columns. Until it commits, every insert, update and delete of those resource tables waits, and so does every write of the ancestor table, of any type. The waiting write then runs on the rebuilt rows. On PostgreSQL and MySQL an authorization check never waits: it reads the type's old rows or its new ones, never a mix. On SQLite in one process, and on MSSQL, it does wait (below).
+  - PostgreSQL: `SHARE` on the resource tables and `SHARE ROW EXCLUSIVE` on `authz_resource_ancestor`, which only one session holds at a time: a second rebuild waits for the first for at most 5 s, then fails with the lock-timeout error below and changes nothing. Run one rebuild at a time. MySQL: `SELECT COUNT(*) … FOR UPDATE` on each table. Plain reads go on; locking reads (`FOR SHARE`, `FOR UPDATE`) of those tables wait. SQLite: the rebuild takes the database's write lock. In one process every statement outside the transaction waits until it ends, reads included, as for any transaction. MSSQL: a shared table lock (`TABLOCK, HOLDLOCK`) on each table. Two rebuilds at once can deadlock there, so run one at a time. Readers wait for the rows the rebuild deleted, and for the whole table once SQL Server escalates the DELETE to a table lock (about 5,000 rows), unless the database has `READ_COMMITTED_SNAPSHOT` on. None of the MSSQL behaviour is tested.
+  - A write waits as long as the type's transaction lasts: in the package's tests 0.3 to 0.9 s for 5,000 links on a quiet machine, and 3.2 to 3.7 s at 50,000 links on all three tested databases; several times longer on a loaded server. Readers stayed fast meanwhile: the slowest read at 50,000 links took 594 ms on PostgreSQL and 420 ms on MySQL. A write with a lock timeout of its own (`lock_timeout` on PostgreSQL, `innodb_lock_wait_timeout` on MySQL, 50 s by default, the busy timeout on SQLite) fails with that error instead.
+  - The rebuild itself first waits for the transactions already writing those tables, and writes that arrive meanwhile queue behind it, for at most 5 s on PostgreSQL: a rebuild that cannot lock its tables within 5 s fails that type with `could not lock the tables of the rebuild within 5 s: a transaction is writing them, or another rebuild is running` and stops: the types rebuilt before it stay rebuilt, it and the ones after it are unchanged; run it again. Its DELETE fails the same way when an application holds `FOR UPDATE` or `FOR SHARE` on ancestor rows of the type for longer than 5 s. On MySQL writes do not queue behind a waiting rebuild, and the rebuild itself waits up to `innodb_lock_wait_timeout`.
+  - A rebuild can deadlock with an application transaction that started before it. On PostgreSQL, with one that writes two of the locked resource tables in the other order (a child table whose name sorts before its parent's, written after the parent). The database ends the session whose `deadlock_timeout` (1 s by default) expires first: the rebuild when the application's second write follows at once, the application's request when it comes later. On MySQL also with one that writes rows of `authz_resource_ancestor` twice, through two inserts or moves of any `@AccessResource` model, of any type: the rebuild locks that whole table row by row. InnoDB ends the lighter transaction, usually the rebuild. A rebuild that ends this way exits with code 1 and rewrote nothing of that type: run it again. An application request that ends this way gets a deadlock error and can be retried.
+- **Concurrent writes of one subtree wait for each other.** A write that moves or deletes a resource, and a write that inserts under it, lock rows of authz_resource_lock (never your rows) until their transaction ends, so they run one after the other; an insert that takes these locks always runs in a transaction. A write also takes a shared lock on every ancestor of the rows it writes, re-reading the chain until no new ancestor appears; a chain that still changes after 8 rounds fails the write with ConcurrencyConflict (`the ancestors of … kept changing while a write locked them; retry the write`). On PostgreSQL and MySQL a row inserted or moved under a resource that another transaction moves or deletes, at any level above it, gets the right ancestors. Each write runs one or two statements more per level of the tree above it. A write under a resource whose ancestor above its parent is being moved at the same moment can end in a deadlock error (PostgreSQL usually fails the move, MySQL the other write): retry the request; nothing is left half-written. A write waits as long as the other transaction stays open (on MySQL at most innodb_lock_wait_timeout per try; the ORM retries a statement that ends with that timeout, error 1205). Known limit on MySQL, where a transaction reads from the REPEATABLE READ snapshot its first read opened: an insert inside a transaction that read before it keeps a link to its parent's id only when the parent is deleted at that moment, and stays without links when another transaction inserts its parent at that moment. Each leaves a resource denied rather than allowed: authz:ancestors-verify reports it and authz:ancestors-rebuild repairs it. In such transactions do the reads after the writes. Two transactions that both move the same rows can end in a deadlock error: retry the request. MSSQL is not protected (no row locks in the builder), and SQLite needs no locks (one writer). Lock rows are created on demand and kept; authz:ancestors-rebuild deletes those whose id has no row and that no @Parent column names.
+- **A rebuild has known limits.** Decisions cached before the rebuild keep their answer until `authz.cache.ttlSeconds` ends.
+  - The rebuild publishes no change on the domain's `ChangeBus`. A decision cached before the rebuild keeps its answer for up to `authz.cache.ttlSeconds`: wait that long before you rely on a link the rebuild removed.
+- **Links follow the rows that exist.** A write and a rebuild link a resource to a parent only while a row of the parent's type has that id (soft-deleted and archived rows count); a parent type no model of the process registers is linked as written. Deleting a parent drops its children's links to it. Inserting a row links every resource whose @Parent column already names its id, so a child written before its parent, in the same transaction or not, gets its links when the parent arrives, and a write and authz:ancestors-rebuild leave the same table. The same holds for a reused id: a row created later with the id of a deleted parent inherits, through a write or a rebuild alike, the children whose column still names that id. Clear or move the children when you delete a parent (a foreign key with ON DELETE SET NULL or CASCADE does it), and do not reuse resource ids. Each insert of a type that a @Parent column names runs one more select per such column: index those columns. Such a type without a @Parent of its own was not captured before: its inserts now also take the write capture's key read, db.WriteCapture.MaxRows applies to them, and its upserts run in a transaction. A parent and a child that names it, inserted by two transactions that overlap, wait for each other (see "Concurrent writes of one subtree wait for each other"); on MySQL a child inserted inside a transaction that read before it can still stay without links: authz:ancestors-verify reports the child missing and authz:ancestors-rebuild adds the links.
 - **Ids are stored as text.** Integer and UUID keys share one table; `resource_id` and `ancestor_id` are `varchar(64)`.
 
 ## Best practices

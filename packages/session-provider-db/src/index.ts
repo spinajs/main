@@ -5,7 +5,7 @@ import { Injectable } from '@spinajs/di';
 import { Logger, Log } from '@spinajs/log';
 import { DbSession } from './models/DbSession.js';
 import { InsertBehaviour } from '@spinajs/orm';
-import type { IUpdateResult, WhereFunction } from '@spinajs/orm';
+import type { ISelectQueryBuilder, IUpdateResult, WhereFunction } from '@spinajs/orm';
 import { Config } from '@spinajs/configuration';
 import '@spinajs/authn-session/register-schema';
 import { DateTime } from 'luxon';
@@ -21,6 +21,22 @@ const sameRef = (a: IdentityRef | undefined, b: IdentityRef) => !!a && a.type ==
 const belongsTo = (s: ISession, subject: IdentityRef, includeImpersonations?: boolean) => sameRef(s.Subject, subject) || (includeImpersonations === true && sameRef(s.Impersonator, subject));
 
 const rowsAffected = (result: unknown) => (result as IUpdateResult | undefined)?.RowsAffected ?? 0;
+
+/** The datetime converter reads a stored value it cannot parse as null, as it reads NULL; the flag tells the two apart. */
+function withExpirationSet(query: ISelectQueryBuilder<DbSession[]>): ISelectQueryBuilder<DbSession[]> {
+  return query.select('*').selectCondition('ExpirationSet', function () {
+    this.whereNotNull('Expiration');
+  });
+}
+
+/** Only NULL means none; SQLite also keeps a blob in these TEXT columns. */
+function unreadableRevocationColumn(row: DbSession): 'Impersonator' | 'ExternalKey' | undefined {
+  const external: unknown = row.ExternalKey;
+  if (row.ImpersonatorId != null && !refOf(row.ImpersonatorId)?.id) {
+    return 'Impersonator';
+  }
+  return external != null && typeof external !== 'string' ? 'ExternalKey' : undefined;
+}
 
 const passedAt = (now: DateTime): WhereFunction<DbSession> =>
   function () {
@@ -113,9 +129,7 @@ export class DbSessionStore extends SessionProvider {
   }
 
   public async restore(sessionId: string): Promise<ISession | null> {
-    const row = await DbSession.where({
-      SessionId: sessionId,
-    }).first();
+    const row = await withExpirationSet(DbSession.query().where({ SessionId: sessionId })).first();
 
     if (!row) {
       return null;
@@ -141,8 +155,7 @@ export class DbSessionStore extends SessionProvider {
 
     s.SessionId = session.SessionId;
     s.CreatedAt = session.Creation;
-    // column is nullable; a never-expiring session persists a NULL Expiration
-    s.Expiration = (session.Expiration ?? null) as DateTime;
+    s.Expiration = this.persistable(session.Expiration) as DateTime;
     s.Subject = refKey(session.Subject);
     s.ImpersonatorId = session.Impersonator ? refKey(session.Impersonator) : null;
     s.State = session.State;
@@ -152,28 +165,47 @@ export class DbSessionStore extends SessionProvider {
     await s.insert(InsertBehaviour.InsertOrUpdate);
   }
 
-  /** Update-only: a row deleted since the read stays deleted, and a row stored in another State is left alone (SR-07). */
+  /**
+   * Renews the stored row; the view supplies only Data. Update-only: a row deleted since the read stays deleted, and a
+   * row stored in another State is left alone (SR-07).
+   */
   public async touch(session: ISession): Promise<boolean> {
-    const current = session.Expiration;
-    this.applyRenewedExpiration(session);
+    const row = await DbSession.where({ SessionId: session.SessionId }).first();
+    const stored = row ? this.toSession(row) : null;
+    if (!stored || stored.State !== session.State || this.isExpired(stored)) {
+      return false;
+    }
 
+    const renewed = new UserSession({ ...stored, Data: session.Data });
+    this.applyRenewedExpiration(renewed);
+    const written = this.persistable(renewed.Expiration);
+    const values: Partial<DbSession> = { Data: encodeSessionData(session.Data) };
+    // A pending row keeps the expiration it was issued with (SR-07); writing a view's absent one would store NULL, "never".
+    if (renewed.State !== 'pending') {
+      values.Expiration = written as DateTime;
+    }
     const now = DateTime.now();
-    const result = await DbSession.update({
-      Expiration: (session.Expiration ?? null) as DateTime,
-      Data: encodeSessionData(session.Data),
-    })
+    // The read is not locked: this WHERE makes a delete, a State change or an expiry since the read write nothing.
+    const result = await DbSession.update(values)
       .where('SessionId', session.SessionId)
       .where('State', session.State)
       .where(function () {
         this.whereNull('Expiration').orWhere('Expiration', '>', now);
+      })
+      .where(function () {
+        if (session.Impersonator) {
+          this.where('ImpersonatorId', refKey(session.Impersonator));
+        } else {
+          this.whereNull('ImpersonatorId');
+        }
       });
 
-    if (rowsAffected(result) === 0) {
-      session.Expiration = current;
+    if (rowsAffected(result) === 0 || renewed.State === 'pending') {
       return false;
     }
 
-    return !this.expirationEquals(current, session.Expiration);
+    session.Expiration = renewed.Expiration;
+    return !this.expirationEquals(this.persistable(stored.Expiration), written);
   }
 
   public async delete(sessionId: string): Promise<boolean> {
@@ -216,7 +248,7 @@ export class DbSessionStore extends SessionProvider {
 
   /** As deleteBySubject: live rows by key for an exact count, then a DELETE by ExternalKey for rows saved since the read. */
   public async deleteByExternalKey(externalKey: string): Promise<number> {
-    const rows = (await DbSession.where('ExternalKey', externalKey)).map((r) => this.toSession(r, true)).filter((s): s is ISession => !!s);
+    const rows = (await withExpirationSet(DbSession.query().where('ExternalKey', externalKey))).map((r) => this.toSession(r, true)).filter((s): s is ISession => !!s);
     const live = rows.filter((s) => !this.isExpired(s)).map((s) => s.SessionId);
     const count = live.length > 0 ? rowsAffected(await DbSession.destroy(live)) : 0;
     await DbSession.destroy().where('ExternalKey', externalKey);
@@ -230,12 +262,14 @@ export class DbSessionStore extends SessionProvider {
   /** Rows of the subject, expired ones included. */
   protected async matching(subject: IdentityRef, includeImpersonations?: boolean): Promise<ISession[]> {
     const key = refKey(subject);
-    const rows = await DbSession.where(function () {
-      this.where('Subject', key);
-      if (includeImpersonations === true) {
-        this.orWhere('ImpersonatorId', key);
-      }
-    });
+    const rows = await withExpirationSet(
+      DbSession.query().where(function () {
+        this.where('Subject', key);
+        if (includeImpersonations === true) {
+          this.orWhere('ImpersonatorId', key);
+        }
+      }),
+    );
 
     return rows.map((r) => this.toSession(r, true)).filter((s): s is ISession => !!s && belongsTo(s, subject, includeImpersonations));
   }
@@ -248,7 +282,7 @@ export class DbSessionStore extends SessionProvider {
    */
   protected toSession(row: DbSession, lenient = false): ISession | null {
     const subject = refOf(row.Subject);
-    if (!subject) {
+    if (!subject?.id) {
       return null;
     }
 
@@ -269,14 +303,22 @@ export class DbSessionStore extends SessionProvider {
       Impersonator: refOf(row.ImpersonatorId),
       State: row.State === 'active' ? 'active' : 'pending',
       Creation: row.CreatedAt,
-      Expiration: row.Expiration ?? undefined,
+      Expiration: this.expirationOf(row),
       Data: data,
       ExternalKey: row.ExternalKey ?? undefined,
     });
   }
 
-  private expirationEquals(a: DateTime | undefined, b: DateTime | undefined): boolean {
-    if (a === undefined || b === undefined) {
+  /** NULL is "never expires" in this table: only an absent Expiration may become NULL, any other value that is not a valid DateTime ends the session. */
+  protected persistable(expiration: unknown): DateTime | null {
+    if (expiration === undefined) {
+      return null;
+    }
+    return DateTime.isDateTime(expiration) && expiration.isValid ? expiration : DateTime.fromMillis(0, { zone: 'utc' });
+  }
+
+  private expirationEquals(a: DateTime | null, b: DateTime | null): boolean {
+    if (a === null || b === null) {
       return a === b;
     }
     return a.toMillis() === b.toMillis();

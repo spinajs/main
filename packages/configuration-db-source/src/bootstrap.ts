@@ -13,6 +13,7 @@ import { extractModelDescriptor, InsertBehaviour, Orm } from '@spinajs/orm';
 import { InternalLogger } from '@spinajs/internal-logger';
 import { normalizeFileEntryOptions } from './file.js';
 import { asSystem } from './system.js';
+import { SHARED_SCOPE, isBranchRow, wellScoped } from './branch-rows.js';
 
 /**
  * watch interval, default 3 min
@@ -31,8 +32,11 @@ export class DbConfigSourceBotstrapper extends Bootstrapper {
   // live - late registrations add to it, the watch timer reads it on every run
   private watchedSlugs = new Set<string>();
 
-  /** Per watched slug, the row value last refused and why; cleared once the row applies. */
+  /** Per watched row (scope and slug), the row value last refused and why; cleared once the row applies. */
   private refusedRows = new Map<string, { value: unknown; cause: string }>();
+
+  /** Scope and slug of the watched rows `wellScoped` dropped: the reason depends on nothing else, so they warn once. */
+  private droppedRows = new Set<string>();
 
   private armWatchTimer: (() => void) | null = null;
 
@@ -110,7 +114,13 @@ export class DbConfigSourceBotstrapper extends Bootstrapper {
       return false;
     }
 
-    return await driver.schema().tableExists(descriptor.TableName);
+    const database = driver.Options.Database;
+    if (!database) {
+      return await driver.schema().tableExists(descriptor.TableName);
+    }
+
+    // where DbConfig's queries go and the Orm reflects it; tableExists(name, Database) would read a schema on postgres
+    return (await driver.tableInfo(descriptor.TableName, database)) !== null;
   }
 
   /** Persists every exposed option registered so far and starts the watch timer; once per process. */
@@ -196,7 +206,7 @@ export class DbConfigSourceBotstrapper extends Bootstrapper {
       return;
     }
 
-    const row = await asSystem(() => DbConfig.where('Slug', v.path).first(), this.authzDomain);
+    const row = await this.sharedRow(v.path);
     if (!row) {
       return;
     }
@@ -230,7 +240,7 @@ export class DbConfigSourceBotstrapper extends Bootstrapper {
     try {
       await this.saveConfigOptions(v);
 
-      const stored = await asSystem(() => DbConfig.where('Slug', v.path).first(), this.authzDomain);
+      const stored = await this.sharedRow(v.path);
       // the source skips rows an admin un-exposed, so their value must not reach the config here either
       if (!stored || stored.Exposed) {
         DI.get(Configuration)!.set(v.path, stored?.Value ?? v.options.defaultValue);
@@ -245,16 +255,26 @@ export class DbConfigSourceBotstrapper extends Bootstrapper {
     }
   }
 
+  private async sharedRow(slug: string): Promise<DbConfig | undefined> {
+    const row = await asSystem(() => DbConfig.where('Slug', slug).where('Scope', SHARED_SCOPE).first(), this.authzDomain);
+    // MySQL compares Scope without case, so the query alone could answer `Shared`, a row the source ignores.
+    return row?.Scope === SHARED_SCOPE ? row : undefined;
+  }
+
   /**
    * One poll: reloads the watched config values from the db and pushes changes into the live
    * configuration. The watch timer calls it on every run; db errors are logged, not thrown.
    */
   public async refreshWatched(): Promise<void> {
     const cService = this.configuration ?? DI.get(Configuration)!;
+    const scopeAndSlug = (r: DbConfig) => `${r.Scope} ${r.Slug}`;
 
     try {
       const result = await asSystem(() => DbConfig.select().whereIn('Slug', [...this.watchedSlugs]), this.authzDomain);
-      result.filter((r) => Boolean(r.Exposed)).forEach((r) => this.applyWatched(cService, r));
+      const unseen = result.filter((r) => !this.droppedRows.has(scopeAndSlug(r)));
+      const kept = wellScoped(unseen);
+      unseen.filter((r) => !kept.includes(r)).forEach((r) => this.droppedRows.add(scopeAndSlug(r)));
+      kept.filter((r) => Boolean(r.Exposed)).forEach((r) => this.applyWatched(cService, r));
     } catch (err) {
       InternalLogger.error({ error: err }, 'Failed to refresh watched config values from db', LOG_CHANNEL);
     }
@@ -262,27 +282,31 @@ export class DbConfigSourceBotstrapper extends Bootstrapper {
 
   /** Writes one polled row into the live configuration; a value the configuration refuses leaves the old one in place. */
   private applyWatched(cService: Configuration, row: DbConfig): void {
-    const refused = this.refusedRows.get(row.Slug);
+    // Not narrowed through `row`: DbConfig.Scope is a string, so the guard's false branch would make `row` never.
+    const branch = isBranchRow(row) ? row.Scope : undefined;
+    const key = branch === undefined ? row.Slug : `${branch} ${row.Slug}`;
+    const refused = this.refusedRows.get(key);
     // Configuration logs every set() it refuses, so a row is tried again only once its value changed.
     if (refused !== undefined && isConfigValueEqual(refused.value, row.Value)) {
       return;
     }
 
     try {
-      // Slug is the canonical config path (same value passed to @Config).
-      // Group is display-only metadata and must not be part of the path.
-      if (!isConfigValueEqual(cService.get(row.Slug), row.Value)) {
+      if (branch !== undefined) {
+        if (!cService.setBranch(branch, row.Slug, row.Value)) throw new Error(`the configuration keeps no branches, so the row of ${branch} is not applied`);
+      } else if (!isConfigValueEqual(cService.get(row.Slug), row.Value)) {
+        // Slug is the canonical config path (same value passed to @Config); Group is display-only metadata.
         cService.set(row.Slug, row.Value);
       }
-      this.refusedRows.delete(row.Slug);
+      this.refusedRows.delete(key);
     } catch (err) {
       const cause = err instanceof Error ? err.message : String(err);
-      this.refusedRows.set(row.Slug, { value: row.Value, cause });
+      this.refusedRows.set(key, { value: row.Value, cause });
       if (refused?.cause === cause) {
         return;
       }
 
-      InternalLogger.error({ error: err, slug: row.Slug }, 'Watched config value ${slug} from db was refused, the previous value stays', LOG_CHANNEL);
+      InternalLogger.error({ error: err, slug: row.Slug, scope: row.Scope ?? SHARED_SCOPE }, 'Watched config value ${slug} (${scope}) from db was refused, the previous value stays', LOG_CHANNEL);
     }
   }
 
