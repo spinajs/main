@@ -4,10 +4,9 @@ import { IInstanceCheck, Injectable, PerInstanceCheck } from "@spinajs/di";
 import { Log, ILogEntry, LogTarget, ICommonTargetOptions, Logger, BatchQueue, LogLevelToSeverityNumber, safeStringify } from "@spinajs/log";
 
 import axios, { AxiosError, AxiosInstance } from "axios";
-import { BackoffType, ResiliencePipeline, ResiliencePipelineBuilder, TimeSpan } from "@spinajs/util";
+import { BackoffType, ResiliencePipeline, ResiliencePipelineBuilder, TimeSpan, loggableEndpoint } from "@spinajs/util";
 
 import { loggableExportError } from "./export-error.js";
-import { loggableEndpoint } from "./loggable-endpoint.js";
 
 /**
  * HTTP status codes worth retrying against an OTLP endpoint: rate limiting and
