@@ -899,6 +899,13 @@ export const manifestSchema: Record<string, any> = {
             "type": "string"
           }
         },
+        "fields": {
+          "type": "string",
+          "enum": [
+            "filter",
+            "filter-rows"
+          ]
+        },
         "policies": {
           "type": "array",
           "items": {
@@ -906,6 +913,12 @@ export const manifestSchema: Record<string, any> = {
             "items": {
               "$ref": "#/definitions/PolicyRef"
             }
+          }
+        },
+        "middlewares": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/MiddlewareRef"
           }
         },
         "commands": {
@@ -1028,6 +1041,15 @@ export const manifestSchema: Record<string, any> = {
             }
           }
         },
+        "payloadSchema": {
+          "type": "string"
+        },
+        "middlewares": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/MiddlewareRef"
+          }
+        },
         "payloadIndex": {
           "type": "number"
         },
@@ -1062,6 +1084,9 @@ export const manifestSchema: Record<string, any> = {
         },
         "payloadIndex": {
           "type": "number"
+        },
+        "payloadSchema": {
+          "type": "string"
         },
         "access": {
           "type": "array",
@@ -1966,6 +1991,23 @@ export const manifestSchema: Record<string, any> = {
                     },
                     "target": {
                       "type": "string"
+                    },
+                    "typeColumn": {
+                      "type": "string"
+                    },
+                    "nullable": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "unread": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "typeColumn",
+                          "nullable"
+                        ]
+                      }
                     }
                   },
                   "required": [

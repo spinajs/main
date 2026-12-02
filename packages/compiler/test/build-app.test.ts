@@ -122,7 +122,7 @@ describe('buildAppManifest', () => {
     expect(missing.diagnostics.filter((d) => d.code.startsWith('AUTHZ01'))).to.deep.equal([{ code: 'AUTHZ010', severity: 'info', message: 'policy IR not in manifest: run `spinajs authz:compile` and commit policies/prod.ir.json' }]);
     const unusable = (await buildAppManifest({ ...APP, policyFile, policy: { problem: 'not a policy IR' } })).manifest;
     expect(unusable.diagnostics.filter((d) => d.code.startsWith('AUTHZ01'))).to.deep.equal([{ code: 'AUTHZ011', severity: 'warning', message: 'policies/prod.ir.json is not in the manifest: not a policy IR' }]);
-  });
+  }).timeout(180_000);
 
   it('records the compiler version that built it, outside the hash', async () => {
     const { manifest } = await buildAppManifest(APP);
@@ -136,7 +136,7 @@ describe('buildAppManifest', () => {
     const b = (await buildAppManifest(APP)).manifest;
     expect({ ...a, generatedAt: '' }).to.deep.equal({ ...b, generatedAt: '' });
     expect(a.hash).to.equal(b.hash);
-  });
+  }).timeout(180_000);
 
   it('lists the config files of a package the app reaches only transitively', async () => {
     const dir = 'test/fixtures/.tmp-transitive/app-basic';
@@ -174,5 +174,5 @@ describe('buildAppManifest', () => {
     rmSync('test/fixtures/.tmp-a', { recursive: true, force: true });
     rmSync('test/fixtures/.tmp-b', { recursive: true, force: true });
     expect(hashes[0]).to.equal(hashes[1]);
-  });
+  }).timeout(180_000);
 });

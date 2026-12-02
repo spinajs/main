@@ -62,4 +62,28 @@ describe('extractWorkflows', () => {
       ['WF005', 'warning', `Names.run waits for event "all*", which waitForEvent refuses: event names cannot contain '#' or '*'`, 7],
     ]);
   });
+
+  it('WF007 reports a version or a name the registry refuses, and leaves the class out', () => {
+    const REFUSED = 'the workflow registry refuses it when the application starts, so the class is left out of the manifest';
+    const { entries, diagnostics } = extractFrom('versions.ts');
+    expect(entries.map((e) => `${e.name}@${e.version}`)).to.deep.equal(['fine@2']);
+    expect(diagnostics).to.deep.equal([
+      ['WF007', 'error', `Zero: workflow 'zero': version must be an integer >= 1, got 0; ${REFUSED}`, 3],
+      ['WF007', 'error', `Half: workflow 'half': version must be an integer >= 1, got 1.5; ${REFUSED}`, 8],
+      ['WF007', 'error', `Padded: workflow name must not start or end with whitespace, got "padded "; ${REFUSED}`, 13],
+      ['WF007', 'error', `TooLong: workflow name must be 1..128 characters, got "${'n'.repeat(40)}"; ${REFUSED}`, 18],
+    ]);
+  });
+
+  it('WF007 checks the name as identifierProblem does: empty, control characters, a lone surrogate, the name before the version, 128 allowed', () => {
+    const REFUSED = 'the workflow registry refuses it when the application starts, so the class is left out of the manifest';
+    const { entries, diagnostics } = extractFrom('versions-edges.ts');
+    expect(entries.map((e) => `${e.className}@${e.version}`)).to.deep.equal(['AtLimit@1']);
+    expect(diagnostics).to.deep.equal([
+      ['WF007', 'error', `Empty: workflow name must be 1..128 characters, got ""; ${REFUSED}`, 3],
+      ['WF007', 'error', `Bell: workflow name must not contain control characters, got "bell\\u0007"; ${REFUSED}`, 8],
+      ['WF007', 'error', `Lone: workflow name must not contain unpaired surrogates, got "lone\\ud800"; ${REFUSED}`, 13],
+      ['WF007', 'error', `Both: workflow name must not start or end with whitespace, got " both"; ${REFUSED}`, 18],
+    ]);
+  });
 });
