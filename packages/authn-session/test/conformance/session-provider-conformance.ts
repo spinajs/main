@@ -435,6 +435,29 @@ export function runSessionProviderConformance(makeProvider: SessionProviderFacto
         expect(await provider.restore(session.SessionId), 'a logout or ban between read and touch stays in force').to.be.null;
       });
 
+      it('touch of a view whose Creation is not a valid instant never leaves the session live past its strategy end, under every strategy', async () => {
+        for (const expiration of [SLIDING, ABSOLUTE, CAPPED]) {
+          const provider = await makeProvider(expiration);
+          await provider.truncate();
+
+          const subject = userRef('u-unreadable-creation');
+          const session = makeSession({ Subject: subject });
+          await provider.save(session);
+          await provider.touch(makeSession({ SessionId: session.SessionId, Subject: subject, Creation: DateTime.invalid('test'), Expiration: session.Expiration }));
+
+          // Every strategy of this kit ends a session within 60 minutes; "never" or a later end would still be live here.
+          const now = Settings.now;
+          const at = Date.now() + 61 * 60_000;
+          Settings.now = () => at;
+          try {
+            expect(await provider.restore(session.SessionId), `${expiration.service}: restore`).to.be.null;
+            expect(await provider.listBySubject(subject), `${expiration.service}: listBySubject`).to.be.empty;
+          } finally {
+            Settings.now = now;
+          }
+        }
+      });
+
       it('touch writes the Data of the row, also when the expiration does not change (the issuer updates rows only through touch)', async () => {
         const provider = await makeProvider(ABSOLUTE);
         await provider.truncate();

@@ -10,7 +10,8 @@ An `FsMiddleware` runs before and after every public file method of every provid
 4. Each remaining middleware runs `before(ctx)` in that order. A throw aborts the action; no provider IO has run.
 5. The provider's protected `doX` hook runs with the normalised paths and the (possibly replaced) `ctx.args`, inside the action frame.
 6. Each middleware that has `after` runs `after(ctx, result)` in the same order. Its return value replaces the result, except for the stream of `writeStream`.
-7. The method returns the final result, or rejects with the first error.
+7. When a `before` hook, the IO or an `after` hook throws, each middleware of the chain that has `failed` runs `failed(ctx, error, phase)` in the same order. See [When an action fails](#when-an-action-fails).
+8. The method returns the final result or, after the `failed` hooks ran, rejects with the error.
 
 ```mermaid
 sequenceDiagram
@@ -27,6 +28,20 @@ sequenceDiagram
   fs-->>Caller: result
 ```
 
+### When an action fails
+
+`failed(ctx, error, phase)` runs for **every** middleware of the action's chain (every middleware whose `isEnabled` let it in), in `order`, also for one whose `before` never ran because an earlier middleware refused. A middleware of order `900` therefore learns about an action that a middleware of order `100` refused.
+
+| `phase` | What threw | Did the file action happen? |
+| --- | --- | --- |
+| `'before'` | a `before` hook refused the action | No: no IO ran. |
+| `'action'` | the provider's IO (`doX` hook) | No result: the IO failed, possibly half-way. |
+| `'after'` | an `after` hook | **Yes**: the IO was done (the file is written, removed, copied), and the caller still gets the error. |
+
+- `failed` cannot change the error or turn it into a result: the caller always gets the error that was thrown. What `failed` itself throws is dropped for the caller and logged once at `warn` through the `fs` logger (middleware class, action, phase, error); the remaining `failed` hooks still run.
+- `failed` is not called for an error raised before the chain exists: a path refused by [normalisation](#path-normalisation) (`InvalidArgument`) rejects before any middleware is resolved.
+- `failed` is not called for a stream that fails after the action returned it: a `readStream` that errors while it is read, or a `writeStream` whose `after` hooks fail on `'close'` (that failure goes to the stream's `'error'` listeners).
+
 ## Configuration
 
 | Key | Type | Default | Allowed values | Meaning |
@@ -41,7 +56,7 @@ sequenceDiagram
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `FsMiddleware` | `FsMiddleware`, every registration, resolved as `Array.ofType(FsMiddleware)` on every top-level action; the lifetime is the class's own (singleton unless decorated otherwise) | none in `@spinajs/fs` | `AuthzFsMiddleware` (`@spinajs/authz-fs`, `order` `100`) | `@Injectable(FsMiddleware)` or `DI.register(MyMiddleware).as(FsMiddleware)`. Every registration runs; there is no replacing. A registration made before an action is seen by it, so import order against `fsService` does not matter. |
+| `FsMiddleware` | `FsMiddleware`, every registration, resolved as `Array.ofType(FsMiddleware)` on every top-level action; the lifetime is the class's own (singleton unless decorated otherwise) | `ReadOnlyFsGuard` (`order` `-900`, enabled for a `ReadOnly` provider: see [Wrapping providers](13-wrapping-providers.md#readonlyfsguard)) | `AuthzFsMiddleware` (`@spinajs/authz-fs`, `order` `100`) | `@Injectable(FsMiddleware)` or `DI.register(MyMiddleware).as(FsMiddleware)`. Every registration runs; there is no replacing. A registration made before an action is seen by it, so import order against `fsService` does not matter. |
 
 Register by class. `Array.ofType` cannot run a middleware registered through a DI factory or an instance, so while one is registered every file action throws `InvalidOperation` naming it.
 
@@ -53,6 +68,7 @@ Register by class. `Array.ofType` cannot run a middleware registered through a D
 | `isEnabled?(fs)` | Asked for every distinct filesystem of the action: the provider called and the filesystem of each target. The middleware runs when any answer is `true`. Absent means `true`. |
 | `before(ctx)` | Required. Throw to refuse the action. |
 | `after?(ctx, result)` | Optional. Runs once the IO succeeded. Return the result to pass on: your return value replaces it. For `writeStream` the hooks run later and their results are ignored. |
+| `failed?(ctx, error, phase)` | Optional. Runs when the action is refused (`phase` `'before'`), its IO throws (`'action'`) or an `after` hook throws once the IO was done (`'after'`). Called for every middleware of the chain, also one whose `before` did not run. Cannot change the error; what it throws is dropped for the caller and logged at `warn` through the `fs` logger. `FsFailurePhase` is the type of `phase`. |
 
 ### `FsActionContext`
 
@@ -145,9 +161,9 @@ export async function tryToOverwriteContract(): Promise<boolean> {
 - The action frame: public calls made inside an action skip the middlewares but still normalise paths. That covers a provider calling its own `exists()`, `fsTemp` calling its backend, `copy` calling `dstFs.upload`, and a middleware's `ctx.exists()` and `ctx.isDir()`. `inFsAction()` tells whether code runs inside one. The frame closes when the action settles, so a stream callback that runs later is outside it and is checked again.
 - `readStream` runs `after` as soon as the stream is returned; the hook may return another stream.
 - `writeStream` runs `after` when the stream emits `'close'` (`fsS3` emits it once the upload is done), and holds that `'close'` until the hooks settle, for at most `fs.middlewareTimeoutMs`. A failing hook, or the timeout, goes to the stream's `'error'` listeners. An errored or unfinished stream runs no `after`.
-- A middleware throwing in `before` stops the chain: later middlewares do not run.
+- A middleware throwing in `before` stops the chain: later `before` hooks do not run, but every middleware's `failed` does.
 - `signedUrl` on a provider without `doSignedUrl` throws `MethodNotImplemented` after the `before` hooks passed.
-- Only top-level calls run middlewares. `before` and `after` hooks run outside the action frame, so a provider call made from `after` is a new action with its own middleware chain.
+- Only top-level calls run middlewares. `before`, `after` and `failed` hooks run outside the action frame, so a provider call made from `after` or `failed` is a new action with its own middleware chain.
 
 ### Path normalisation
 
@@ -233,6 +249,47 @@ export class AuditLogMiddleware extends FsMiddleware {
     const paths = ctx.targets.map((t) => `${t.fs.Name}:${t.path}`).join(', ');
     this.Log.info({ action: ctx.action, paths }, '${action} ${paths}');
     return result;
+  }
+}
+```
+
+### Count actions and failures
+
+A statistics middleware an application writes itself: `after` counts the actions that succeeded, `failed` the ones that did not, by phase. `failed` also sees an action that `AuthzFsMiddleware` refused, because it runs for every middleware of the chain.
+
+```ts sample
+import { performance } from 'node:perf_hooks';
+
+import { Injectable } from '@spinajs/di';
+import { FsActionContext, FsFailurePhase, FsMiddleware } from '@spinajs/fs';
+
+const STARTED = Symbol('started');
+
+@Injectable(FsMiddleware)
+export class FsStatistics extends FsMiddleware {
+  public readonly order = 1000;
+  public readonly counts = new Map<string, number>();
+  public totalMs = 0;
+
+  public async before(ctx: FsActionContext): Promise<void> {
+    ctx.state.set(STARTED, performance.now());
+  }
+
+  public async after(ctx: FsActionContext, result: unknown): Promise<unknown> {
+    this.count(ctx, 'ok');
+    return result;
+  }
+
+  public async failed(ctx: FsActionContext, _error: unknown, phase: FsFailurePhase): Promise<void> {
+    // 'after': the file action was done, only a later hook failed
+    this.count(ctx, phase === 'after' ? 'ok-hook-failed' : `failed-${phase}`);
+  }
+
+  private count(ctx: FsActionContext, outcome: string): void {
+    const key = `${ctx.fs.Name}:${ctx.action}:${outcome}`;
+    this.counts.set(key, (this.counts.get(key) ?? 0) + 1);
+    const started = ctx.state.get(STARTED);
+    if (typeof started === 'number') this.totalMs += performance.now() - started;
   }
 }
 ```
