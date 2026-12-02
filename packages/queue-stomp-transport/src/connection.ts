@@ -3,13 +3,11 @@ import { IQueueMessage, IQueueJob, IQueueConnectionOptions, IQueueCredentialsPro
 import Stomp from '@stomp/stompjs';
 import _ from 'lodash';
 import { Constructor, DI, Injectable, PerInstanceCheck } from '@spinajs/di';
-import { BackoffType, ResiliencePipeline, ResiliencePipelineBuilder } from '@spinajs/util';
+import { BackoffType, ResiliencePipeline, ResiliencePipelineBuilder, loggableEndpoint, loggableReason, redactSecrets } from '@spinajs/util';
 import WebSocket from 'ws';
 import { randomUUID } from 'crypto';
 import { DateTime } from 'luxon';
 
-// loggable-endpoint.ts is a byte copy of the helper in log-otlp, queue-amqp-transport and the other packages that carry it, so this package depends on none of them: keep every copy identical.
-import { loggableEndpoint, loggableReason } from './loggable-endpoint.js';
 
 /**
  * Renders a websocket error for the log. The event stompjs hands to `onWebSocketError`
@@ -63,12 +61,9 @@ function socketFailure(event: unknown, reason: string): Error {
   return 'code' in inner && typeof inner.code === 'string' ? Object.assign(failure, { code: inner.code }) : failure;
 }
 
-// Shorter credentials are too common in a message to be masked on their own ( the helper's own floor for secret parts ).
-const MIN_SECRET = 4;
-
 /**
  * A reason for a log line or an error: `loggableReason()` ( the broker redacted ), then every configured credential of
- * 4 or more characters masked as written. A thrown value with no string form gets a fixed text instead of throwing.
+ * 4 or more characters masked, as written and percent-encoded. A thrown value with no string form gets a fixed text instead of throwing.
  */
 function reasonOf(err: unknown, host: string, secrets: ReadonlyArray<string | undefined>): string {
   let reason: string;
@@ -78,10 +73,7 @@ function reasonOf(err: unknown, host: string, secrets: ReadonlyArray<string | un
     // a thrown value with no string form: `Object.create(null)`, or a toString that throws
     reason = 'a thrown value that cannot be printed';
   }
-  // the longest first, so a login that is part of the password does not leave the rest of it readable
-  const values = secrets.filter((secret): secret is string => typeof secret === 'string' && secret.length >= MIN_SECRET).sort((a, b) => b.length - a.length);
-  for (const secret of values) reason = reason.split(secret).join('***');
-  return reason;
+  return redactSecrets(reason, secrets);
 }
 
 const WEBSOCKET_PROTOCOLS = new Set(['ws:', 'wss:', 'http:', 'https:', 'ws+unix:']);
