@@ -7382,17 +7382,22 @@
     }
   },
   "packages/queue-stomp-transport/src/connection.ts": {
-    "@typescript-eslint/no-floating-promises": {
-      "count": 1
-    },
     "@typescript-eslint/prefer-promise-reject-errors": {
-      "count": 2
+      "count": 1
     },
     "prefer-const": {
       "count": 1
     },
     "promise/always-return": {
       "count": 3
+    }
+  },
+  "packages/queue-stomp-transport/src/stomp-connection.ts": {
+    "@typescript-eslint/no-floating-promises": {
+      "count": 1
+    },
+    "@typescript-eslint/prefer-promise-reject-errors": {
+      "count": 1
     }
   },
   "packages/queue-stomp-transport/src/websocket.ts": {

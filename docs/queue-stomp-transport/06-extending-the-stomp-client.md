@@ -59,12 +59,15 @@ export default {
 | Queue transport | `QueueClient`, selected by class name from `queue.connections[].service`; `@PerInstanceCheck()`, matched by `Options.name` | `StompQueueClient` | `BlackHoleQueueClient` (`@spinajs/queue`), `AmqpQueueClient`, `SqsQueueClient`, your subclass, your own `QueueClient` | Register a class `@Injectable(QueueClient)` and name it in `service` |
 | `StompQueueClient` key | a [factory](05-client-factory-and-client-id.md), called on every resolve | builds `StompQueueClient` with a prefixed client id | a factory that builds your subclass | `DI.register(factory).as(StompQueueClient)` to swap the class for every `service: 'StompQueueClient'` entry |
 
+`StompQueueClient` extends `StompConnection`, which owns the `stompjs` client lifecycle and defines `resolve()`, `dispose()`, `createClient()`, `createWebSocket()`, `whenReady()` and `flushReadyWaiters()`; subscriptions, publishing and delivery stay on `StompQueueClient`.
+
 Protected hooks, in the order they run:
 
 | Hook | Runs | Default | Override to |
 | --- | --- | --- | --- |
 | `buildEmitPipeline()` | once, in a field initializer during construction | exponential retry, `options.emitRetries ?? 3` | add a circuit breaker, timeout or concurrency limit; see [Publishing](02-publishing-messages.md#publish-pipeline-custom-implementation) |
 | `resolve()` (public) | once, at boot | builds the client, installs handlers, connects | log, add metrics, adjust `this.Client` after `super.resolve()` |
+| `readTransportOptions()` | once, in `resolve()`, before the client is built | reads `options.prefetch` and `options.virtualTopics`; a bad value throws `InvalidArgument` | validate your own option keys; call `super` |
 | `createClient(config)` | once, in `resolve()` | `new Client(config)` from `@stomp/stompjs` | return a fake for tests, or a client with extra handlers |
 | `createWebSocket()` | before every connect attempt | calls the factory registered under `STOMP_WEBSOCKET`; the default, `createStompWebSocket`, opens `new WebSocket(host, protocols)` from `ws` | TLS client certificates, proxies, handshake headers |
 | `subscriptionKey(channel, subscriptionId?)` | on `subscribe()` | `<channel>#<subscriptionId>` for a named topic subscription, else the channel | share or split broker subscriptions differently |
@@ -80,8 +83,10 @@ Protected hooks, in the order they run:
 | `executeDecision(message, qMessage, desc, decision)` | after every decision | ack, republish to the retry target, or `deadLetter()` | observe or count decisions; call `super` |
 | `handleUnparseableMessage(message, desc, err)` | body is not JSON | dead-letter to `defaultQueueDeadLetterChannel` | quarantine elsewhere |
 | `deadLetter(message, dlq, headers)` | retries exhausted, a non-retryable error, or a poison body | publish with the decision headers and `x-original-destination`, ack | alert, store, add headers; call `super` |
+| `onConnected()` | on each connect, before `flushReadyWaiters()` | replays every subscription, then `flushPendingEmits()` | run your own step on reconnect; call `super` |
 | `flushPendingEmits()` | on each connect | publish every buffered emit | add ordering or a buffer limit |
 | `flushReadyWaiters()` | on each connect | resolve `whenReady()` callers | |
+| `onDisposing()` | in `dispose()`, once `Disposing` is set | rejects buffered emits, forgets subscriptions | release your own resources; call `super` |
 | `getChannelForMessage(message)`, `getDeadLetterChannelForMessage(message)` (public, from `QueueClient`) | on emit, subscribe and failure | `queue.routing`, then connection defaults | tenant prefixes, computed routes |
 
 Protected state a subclass can read:
@@ -89,14 +94,14 @@ Protected state a subclass can read:
 | Member | From | Holds |
 | --- | --- | --- |
 | `Options` | `QueueClient` (public) | The connection entry, custom keys included |
-| `Client` | `StompQueueClient` | The `stompjs` client, set in `resolve()` |
+| `Client` | `StompConnection` (the base of `StompQueueClient`) | The `stompjs` client, set in `resolve()` |
 | `Subscriptions` | `StompQueueClient` | Tracked subscriptions by `subscriptionKey()`, each with the handlers of every message class on it, replayed on connect, cleared by `dispose()` |
 | `PendingEmits` | `StompQueueClient` | Emits buffered while disconnected |
-| `ReadyWaiters` | `StompQueueClient` | Pending `whenReady()` settlers: called with no argument on connect, with an error on `dispose()` |
-| `FirstConnect` | `StompQueueClient` | The settler of the promise `resolve()` returns, until the first connect settles it; `dispose()` rejects it |
-| `Resolving` | `StompQueueClient` | The promise the last `resolve()` returned; while the client is active, a second `resolve()` returns it instead of building a second client |
-| `ConnectWatcher` | `StompQueueClient` | The unref'd timer that closes a socket whose connect has not finished in `connectionTimeout`; armed before each socket, cleared on connect, when the first connect settles and in `dispose()` |
-| `Disposing` | `StompQueueClient` | `true` once `dispose()` has started |
+| `ReadyWaiters` | `StompConnection` | Pending `whenReady()` settlers: called with no argument on connect, with an error on `dispose()` |
+| `FirstConnect` | `StompConnection` | The settler of the promise `resolve()` returns, until the first connect settles it; `dispose()` rejects it |
+| `Resolving` | `StompConnection` | The promise the last `resolve()` returned; while the client is active, a second `resolve()` returns it instead of building a second client |
+| `ConnectWatcher` | `StompConnection` | The unref'd timer that closes a socket whose connect has not finished in `connectionTimeout`; armed before each socket, cleared on connect, when the first connect settles and in `dispose()` |
+| `Disposing` | `StompConnection` | `true` once `dispose()` has started |
 | `EmitPipeline` | `StompQueueClient` | The pipeline from `buildEmitPipeline()` |
 | `Log` | `QueueClient`, `@Logger('queue')` | The `queue` logger |
 | `Routing` | `QueueClient`, `@Config('queue.routing')` | The routing table |
