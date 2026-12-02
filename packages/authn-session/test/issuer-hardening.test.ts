@@ -7,7 +7,7 @@ import { SessionIssuer } from '@spinajs/authn/contracts';
 import { AUTHN_SESSION_CONFIGURATION_SCHEMA } from '../src/schema.js';
 import type { AuthnFacts, IdentityRef, SessionHandle } from '@spinajs/authn/contracts';
 import { FakeClock } from '@spinajs/authn-testing';
-import { DefaultSessionIssuer, MemorySessionStore, SESSION_PENDING_STEPS_KEY } from '../src/index.js';
+import { DefaultSessionIssuer, MemorySessionStore, SESSION_PENDING_STEPS_KEY, UserSession } from '../src/index.js';
 import type { ISession } from '../src/index.js';
 import shipped from '../src/config/session.js';
 import { uncacheOwned, withSessionConfig } from './support.js';
@@ -126,6 +126,25 @@ describe('DefaultSessionIssuer hardening', () => {
       c.tick(301_000);
       expect(await rejects(issuer.elevate(pd, { mfa: ['totp'] }))).to.be.true;
     });
+
+    it('elevate of a pending row stored with NULL is refused', async () => {
+      const { issuer, store } = await setup();
+      const pd = await issuer.issue(alice, facts(), { pending: { steps: ['totp'] } });
+      rowOf(store, pd)!.Expiration = undefined;
+
+      expect(await rejects(issuer.elevate(pd, { mfa: ['totp'] })), 'one MFA code would give an aal2 session that never expires').to.be.true;
+      expect(await issuer.restore(pd.id)).to.be.null;
+      expect(await store.listBySubject(alice)).to.deep.equal([]);
+    });
+
+    it('an active row stored without Expiration stays live', async () => {
+      const { issuer, store } = await setup();
+      const active = await issuer.issue(alice, facts());
+      rowOf(store, active)!.Expiration = undefined;
+
+      expect(await issuer.restore(active.id)).to.not.be.null;
+      expect(await store.listBySubject(alice)).to.have.length(1);
+    });
   });
 
   describe('SR-07 pending sessions (store part)', () => {
@@ -150,6 +169,19 @@ describe('DefaultSessionIssuer hardening', () => {
       }
       c.tick(6_000);
       expect(await issuer.restore(pd.id)).to.be.null;
+    });
+
+    it('SR-07 a store touch with an active view leaves the session pending for the issuer', async () => {
+      const { issuer, store } = await setup();
+      const pd = await issuer.issue(alice, facts(), { pending: { steps: ['totp'] } });
+      const row = rowOf(store, pd)!;
+
+      const forged = new UserSession({ SessionId: row.SessionId, Subject: row.Subject, State: 'active', Expiration: row.Expiration, Data: new Map(row.Data) });
+      const touched = await store.touch(forged);
+
+      expect((await issuer.restore(pd.id))!.handle.state).to.equal('pending');
+      expect(await issuer.list(alice)).to.deep.equal([]);
+      expect(touched).to.equal(false);
     });
   });
 

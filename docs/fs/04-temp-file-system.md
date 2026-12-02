@@ -2,6 +2,8 @@
 
 `fsTemp` is a provider for temporary files. It stores nothing itself: every call goes to a backend provider you name, so temp files can live on local disk, S3 or FTP. A [cleanup strategy](05-temp-cleanup-strategies.md) deletes old files on a schedule.
 
+`fsTemp` is an [`fsWrapper`](13-wrapping-providers.md): the forwarding, the backend checks and `Backend` come from that base class, and `fsTemp` adds the cleanup strategy.
+
 ## How it works
 
 1. `fsService` creates the backend first: the temp entry's `provider` key makes it a dependency, whatever the config order.
@@ -72,6 +74,8 @@ The `fsS3` keys (`bucket`, `createBucketIfNotExists`, `signer`) come from `@spin
 
 - `Name` and `ServiceName` return the temp provider name, not the backend name.
 - `tmppath(ext)` returns the backend's `tmppath(ext)`, so for `fsNative` it is an absolute path under the backend's `basePath`.
+- `signedUrl()` asks the backend; it throws `MethodNotImplemented` when the backend creates no signed URLs.
+- `ReadOnly` and `ScopedPaths` are the backend's.
 - A middleware sees an action on `fs-temp` once, with `fs-temp` as the target. The backend call it forwards to runs inside the action frame, so no middleware sees it as a second action on the backend.
 - The shipped strategies sweep only the first level of the backend root; files in subdirectories stay.
 - Two temp providers on one backend sweep the same root: one may delete the other's files.
