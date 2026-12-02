@@ -23,7 +23,7 @@ export interface ISession {
 
   Creation: DateTime;
 
-  /** Absolute expiration instant. `undefined` = never expires. */
+  /** Absolute expiration instant. `undefined` = never expires; a pending session without one (absent or null) counts as expired. */
   Expiration?: DateTime;
 
   /** Opaque to the store: SessionIssuer.set values plus the issuer's own entries (facts, pending steps). */
@@ -112,8 +112,18 @@ export abstract class SessionProvider<T extends ISession = ISession> extends Asy
     s.Expiration = storable(s, (x) => this.Expiration.renew(x) ?? this.Expiration.initial(x));
   }
 
-  /** Public so SessionIssuer judges a row the way its store does. An unreadable Creation or Expiration counts as passed: only an absent Expiration means never. */
+  /**
+   * Public so SessionIssuer judges a row the way its store does. An unreadable Creation or Expiration counts as passed.
+   * Only an active row may lack an Expiration: a pending one without it is expired, since one MFA code would turn it into
+   * an aal2 session and the issuer never stores one without its TTL.
+   */
   public isExpired(s: ISession): boolean {
-    return !readable(s.Creation) || (!!s.Expiration && (!readable(s.Expiration) || s.Expiration <= DateTime.now()));
+    if (!readable(s.Creation)) {
+      return true;
+    }
+    if (!s.Expiration) {
+      return s.State !== 'active';
+    }
+    return !readable(s.Expiration) || s.Expiration <= DateTime.now();
   }
 }
