@@ -140,6 +140,40 @@ describe('postgres SQL compilation', function () {
       expect(sql(result)).to.contain('recursive_cte("Id","Parent_Id")');
       expect(sql(result)).to.contain('ON "$recursive$"."Parent_Id" = "$recursive_cte$"."Id"');
     });
+
+    it('writes no column list and selects the recursing table only when no column is selected', () => {
+      const result = sqb().withRecursive('Parent_Id', 'Id').from('roles').where('Id', 1).toDB();
+
+      expect(sql(result)).to.equal(
+        'WITH RECURSIVE recursive_cte AS ( SELECT * FROM "roles" WHERE "Id" = ? UNION ALL SELECT "$recursive$".* FROM "roles" as "$recursive$" INNER JOIN "recursive_cte" as "$recursive_cte$" ON "$recursive$"."Parent_Id" = "$recursive_cte$"."Id" ) SELECT * FROM recursive_cte',
+      );
+    });
+
+    it('refuses paging', () => {
+      expect(() => sqb().withRecursive('Parent_Id', 'Id').from('roles').takeFirst().toDB()).to.throw(NotSupported, 'paging (take / skip / first / selectCount / paginate) is not supported on a recursive CTE query of roles');
+    });
+
+    it('refuses ordering', () => {
+      connection().Options.Options = { ...connection().Options.Options, Schema: 'app' };
+
+      expect(() => sqb().withRecursive('Parent_Id', 'Id').from('roles').orderBy('Id').toDB()).to.throw(NotSupported, 'ordering (orderBy / orderByDescending / order) is not supported on a recursive CTE query of roles: sort the rows in code');
+    });
+
+    it('refuses grouping', () => {
+      connection().Options.Options = { ...connection().Options.Options, Schema: 'app' };
+
+      expect(() => sqb().withRecursive('Parent_Id', 'Id').from('roles').columns(['Parent_Id']).groupBy('Parent_Id').toDB()).to.throw(NotSupported, 'aggregates and grouping (count / min / max / sum / avg / groupBy / having) are not supported on a recursive CTE query of roles: aggregate the rows in code');
+    });
+
+    it('never qualifies the CTE reference with the schema', () => {
+      connection().Options.Options = { ...connection().Options.Options, Schema: 'app' };
+
+      const result = sqb().withRecursive('Parent_Id', 'Id').from('roles').columns(['Id', 'Parent_Id']).where('Id', 1).toDB();
+
+      expect(sql(result)).to.equal(
+        'WITH RECURSIVE recursive_cte("Id","Parent_Id") AS ( SELECT "Id","Parent_Id" FROM "roles" WHERE "Id" = ? UNION ALL SELECT "$recursive$"."Id","$recursive$"."Parent_Id" FROM "roles" as "$recursive$" INNER JOIN "recursive_cte" as "$recursive_cte$" ON "$recursive$"."Parent_Id" = "$recursive_cte$"."Id" ) SELECT * FROM recursive_cte',
+      );
+    });
   });
 
   describe('whereExist correlation', () => {
@@ -208,6 +242,12 @@ describe('postgres SQL compilation', function () {
 
       expect(result.expression).to.equal('INSERT INTO "users" ("id","active","email") VALUES (?,?,?)');
       expect(result.bindings).to.be.an('array').that.includes.members([1, 'spine@spine.pl']);
+    });
+
+    it('gives the table no alias from the schema argument of into(), which postgres leaves unqualified like database()', () => {
+      const result = iqb().into('users', 'archive').values({ id: 1 }).toDB();
+
+      expect(result.expression).to.equal('INSERT INTO "users" ("id") VALUES (?)');
     });
 
     it('spells insert-or-ignore as ON CONFLICT DO NOTHING, not INSERT IGNORE', () => {
