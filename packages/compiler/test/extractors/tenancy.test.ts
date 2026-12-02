@@ -283,6 +283,10 @@ describe('tenancy escapes and ignores', () => {
   it('records spinajs-tenancy-ignore comments; one without a reason takes none from the next line', () => {
     expect(tenancy.ignores).to.deep.equal([{ code: 'TEN002', reason: 'the usage export reads every tenant on purpose', source: { file: 'src/ignored.ts', line: 1, col: 1, package: 'tenancy-pkg' } }]);
   });
+
+  it('reads a tenancy ignore marker only where it starts a // comment', () => {
+    expect(tenancy.ignores.filter((i) => i.source.file === 'src/quoted-marker.ts')).to.deep.equal([]);
+  });
 });
 
 describe('tenancy walks of a program without a tenancy package', () => {

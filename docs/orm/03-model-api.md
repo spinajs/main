@@ -87,7 +87,7 @@ Every builder is lazy: awaiting it executes the query. See [Query builder](05-qu
 | `attach(model)` | Puts `model` into the matching relation. See [Relations](06-relations.md). |
 | `insert(behaviour = InsertBehaviour.None)` | Inserts this model; back-fills a generated key; re-baselines the snapshot. |
 | `update(data?)` | Hydrates `data`, then writes only the changed non-key columns plus `@UpdatedAt`. Resolves `{ RowsAffected: 0, LastInsertId: 0 }` without a query when nothing changed, and when every changed column is one `toSql()` does not write (an `undefined` property on SQLite, a relation-managed foreign key set to `undefined` while its relation holds no target). On SQLite an `undefined` property is left out and the model stays dirty for it; MySQL, PostgreSQL and MSSQL write it as NULL. Assign `null` to clear a column on every dialect. |
-| `insertOrUpdate()` | `update()` when `PrimaryKeyValue` is truthy, otherwise `insert()`. |
+| `insertOrUpdate()` | `update()` when every key column holds a key that `insert()` would write as it is, otherwise `insert()`. `0` is a key, except a `0` in an `AUTO_INCREMENT` column; `''`, `null` and `undefined` are not (`insert()` generates or refuses them). |
 | `save(options?)` | Persists the model and everything reachable from it in one transaction. See [Unit of work](07-unit-of-work.md). |
 | `destroy()` | Static `destroy()` with this model's key. Resolves `undefined` without a query when a key column is empty. |
 | `archive()` | Sets `@Archived` to now and writes the whole model by key. Throws `OrmException` when the model has no `@Archived`. |
@@ -176,11 +176,11 @@ its connections and `OrmConnectionMissing` (with `connection`) when no connectio
 - `get()`, `first()`, `last()`, `newest()` and `oldest()` resolve `undefined` when nothing matches, although their return type is the model.
 - Static `insert()` is `async`: it returns a promise, not the `InsertQueryBuilder` its type declares. Pass everything through `data` and `behaviour`.
 - Static `update(data)` converts `data` through the column converters when it is called, so a value its converter refuses (a `@DateTime` string that is neither ISO 8601 nor SQL format) throws `InvalidArgument` synchronously, before the `where()` is chained.
-- `insertOrUpdate()` tests `PrimaryKeyValue` for truthiness. A `uuid` key is filled at construction, so is a `@Uuid()` key of a model whose columns come from the manifest, and a composite key is a non-empty array, so these models always take the `update()` path. A `@Uuid()` key whose columns are read from the database is empty after construction.
+- `insertOrUpdate()` decides by the key, not by whether the row exists: a key with no row updates nothing (`RowsAffected: 0`). A `uuid` key is filled at construction, and so is a `@Uuid()` key of a model whose columns come from the manifest, so these models always take the `update()` path. A `@Uuid()` key whose columns are read from the database is empty after construction.
 - `getOrCreate(pk, data)` uses `pk` only for the lookup. The new model gets its key from `data` or from the database.
 - `getOrNew(data)` with no key or `Unique` column in `data`, and `getOrCreate(null, data)` on a model without `Unique` columns, add no condition and return the first row of the table.
 - `findOrFail()` throws a plain `Error`, not `OrmNotFoundException`.
-- Select builders of a `@SoftDelete` model filter `DeletedAt IS NULL`, and of an `@Archived` model `ArchivedAt IS NULL`, when the column is in the reflected table. `withDeleted()` and `withArchived()` remove the filter. Delete builders are not archive-filtered.
+- Select builders of a `@SoftDelete` model filter `DeletedAt IS NULL`, and of an `@Archived` model `ArchivedAt IS NULL`, when the column is in the reflected table. The filters are ANDed with the query's conditions as one group, so a top-level `orWhere()` or raw `OR` does not return deleted or archived rows; raw text is grouped whenever an `OR` in it cannot be ruled out (a comment or a backslash included). `withDeleted()` and `withArchived()` remove the filter, not a `whereNull()` the query wrote itself. Delete builders are not archive-filtered. Update and delete builders carry neither filter: a bulk `update().orWhere()` also rewrites soft-deleted rows.
 - `archive()` writes every column from `toSql()`, not only `ArchivedAt`.
 - `refresh()` copies columns only; loaded relations keep their values.
 - `exists()` is declared on `ModelBase` without a parameter; the bound method reads `pk`. Call it through `IModelStatic` or a cast.

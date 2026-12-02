@@ -1,5 +1,6 @@
 import { v4 as uuidv4 } from 'uuid';
 import { Autoinject, DI, Injectable, Singleton } from '@spinajs/di';
+import { InvalidOperation } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log-common';
 import { Orm } from '@spinajs/orm';
 import type { IWhereBuilder } from '@spinajs/orm';
@@ -37,6 +38,7 @@ import {
   TriggeredBy,
   Unsubscribe,
 } from '../contract.js';
+import { runSchedulerActionHooks, type SchedulerAction } from '../actions.js';
 import { defined, jsonColumn } from '../models/converters.js';
 import { ErrorGroupModel } from '../models/ErrorGroupModel.js';
 import { RunAttemptModel } from '../models/RunAttemptModel.js';
@@ -44,6 +46,7 @@ import { RunLogModel } from '../models/RunLogModel.js';
 import { RunModel } from '../models/RunModel.js';
 import { RunStepModel } from '../models/RunStepModel.js';
 import { ScheduleModel } from '../models/ScheduleModel.js';
+import { GLOBAL_TENANT, runsOf, scheduleKey, scheduleRow } from '../store/keys.js';
 import type { ScheduleDefinition } from '../interfaces.js';
 import { automaticRetry } from '../policy/retry.js';
 import { ScheduleRegistry } from '../registry/ScheduleRegistry.js';
@@ -95,10 +98,18 @@ export interface NewManualRun {
   attempt?: number;
   resumeFrom?: { runId: string; fromStep?: string } | null;
   checkpoint?: unknown;
+  /** The tenant of the instance the run belongs to; null (default) for the global instance. */
+  tenant?: string | null;
 }
 
 const intOr = (v: number | undefined, fallback: number) =>
   typeof v === 'number' && Number.isFinite(v) ? Math.trunc(v) : fallback;
+
+/** What an action hands back: its result for the caller and what it did for the hooks. */
+interface Acted<T> {
+  result: T;
+  details?: Record<string, unknown>;
+}
 
 /**
  * The single façade over schedules and runs; the CLI and `@spinajs/scheduler-http` call only this.
@@ -164,7 +175,7 @@ export class DefaultSchedulerService extends SchedulerService {
       toScheduleInfo(
         row,
         this.Registry.find(row.Name),
-        running.find((r) => r.Schedule === row.Name) ?? last.find((r) => r.Id === row.LastRunId) ?? null,
+        running.find((r) => r.Schedule === row.Name && (r.Tenant ?? GLOBAL_TENANT) === row.Tenant) ?? last.find((r) => r.Id === row.LastRunId) ?? null,
         now,
       ),
     );
@@ -245,22 +256,27 @@ export class DefaultSchedulerService extends SchedulerService {
    * occurrences on replicas are per-replica work, so there only a queued manual run is a conflict.
    */
   public async runNow(name: string, o: RunNowOptions): Promise<RunNowResult> {
-    const def = this.Registry.get(name);
-    const params = this.validateParams(def, o.params);
-    const now = await this.now();
-    await this.assertManualRunsAllowed(name);
+    const request = { schedule: name, force: !!o.force, params: o.params ?? null };
+    const runId = await this.acted('run', o.triggeredBy, request, async () => {
+      const def = this.Registry.get(name);
+      const params = this.validateParams(def, o.params);
+      const now = await this.now();
+      await this.assertManualRunsAllowed(name);
 
-    const busy = await this.busyRunId(def, now);
-    if (busy && !o.force) throw new RunConflict(`schedule '${name}' already has run ${busy} in progress`, busy);
+      const busy = await this.busyRunId(def, now);
+      if (busy && !o.force) throw new RunConflict(`schedule '${name}' already has run ${busy} in progress`, busy);
 
-    const forced = def.runOn === 'all' || (!!busy && def.overlap === 'skip');
-    const run = await this.createQueuedRun(def, { trigger: 'manual', triggeredBy: o.triggeredBy, params, now, forced });
-    this.audit('run', o.triggeredBy, { schedule: name, runId: run.Id, force: !!o.force, params });
-    this.wakeLocal();
+      const forced = def.runOn === 'all' || (!!busy && def.overlap === 'skip');
+      const run = await this.createQueuedRun(def, { trigger: 'manual', triggeredBy: o.triggeredBy, params, now, forced });
+      this.audit('run', o.triggeredBy, { schedule: name, runId: run.Id, force: !!o.force, params });
+      this.wakeLocal();
+      return { result: run.Id, details: { runId: run.Id, forced } };
+    });
 
-    if (!o.wait) return { runId: run.Id };
+    // Outside the hooks: a hook's record of the action must not wait for the run to end.
+    if (!o.wait) return { runId };
     const timeoutMs = typeof o.wait === 'object' ? o.wait.timeoutMs : undefined;
-    return { runId: run.Id, run: await this.waitForEnd(run.Id, timeoutMs) };
+    return { runId, run: await this.waitForEnd(runId, timeoutMs) };
   }
 
   public override async runInline<T>(
@@ -271,35 +287,42 @@ export class DefaultSchedulerService extends SchedulerService {
     // adopt: a schedule declared after boot (its class was imported lazily)
     const def = this.Registry.find(schedule) ?? this.Registry.adopt(schedule);
     // its row is inserted on first use, and again when pruned while the definition lives on
-    if (!(await ScheduleModel.where('Name', schedule).first())) await this.Sync.sync([def], await this.now(), { owner: false });
+    if (!(await ScheduleModel.where(scheduleRow(schedule)).first())) await this.Sync.sync([def], await this.now(), { owner: false });
     await this.assertManualRunsAllowed(schedule);
     return this.Inline.run(def, fn, opts);
   }
 
   /** A running run is only flagged: its holder, the reaper and the claim of a retry all end a flagged run. */
   public async cancel(runId: string, ctx: ActionContext): Promise<RunInfo> {
-    // every write is conditional on the state just read; a run that moved on meanwhile is looked at again
-    for (let round = 0; round < CANCEL_ROUNDS; round++) {
-      const run = await this.loadRun(runId);
-      const now = await this.now();
-      if (run.Status === 'queued' || run.Status === 'retrying' || run.Status === 'emitted') {
-        if (!(await abortWaitingRun(run, now, this.cancelDeps(run)))) continue;
-      } else if (run.Status === 'running') {
-        const r = await RunModel.update({ CancelRequested: true }).where('Id', runId).where('Status', 'running');
-        if (r.RowsAffected !== 1) continue;
-        const local = activeSchedulers().filter((s) => s.abortLocal(runId, 'cancelled'));
-        if (!local.length && run.LeaseUntil !== null && run.LeaseUntil < now) await this.endAbandonedRun(run, now);
-      } else {
-        throw new InvalidRunState(
-          `run ${runId} is ${run.Status}; only queued, retrying, running or emitted runs can be cancelled`,
-          run.Status,
-        );
+    return this.acted('cancel', ctx.triggeredBy, { runId }, async () => {
+      // every write is conditional on the state just read; a run that moved on meanwhile is looked at again
+      for (let round = 0; round < CANCEL_ROUNDS; round++) {
+        const run = await this.loadRun(runId);
+        // abortWaitingRun updates the row object in place
+        const status = run.Status;
+        const now = await this.now();
+        if (run.Status === 'queued' || run.Status === 'retrying' || run.Status === 'emitted') {
+          if (!(await abortWaitingRun(run, now, this.cancelDeps(run)))) continue;
+        } else if (run.Status === 'running') {
+          const r = await RunModel.update({ CancelRequested: true }).where('Id', runId).where('Status', 'running');
+          if (r.RowsAffected !== 1) continue;
+          const local = activeSchedulers().filter((s) => s.abortLocal(runId, 'cancelled'));
+          if (!local.length && run.LeaseUntil !== null && run.LeaseUntil < now) await this.endAbandonedRun(run, now);
+        } else {
+          throw new InvalidRunState(
+            `run ${runId} is ${run.Status}; only queued, retrying, running or emitted runs can be cancelled`,
+            run.Status,
+          );
+        }
+        this.audit('cancel', ctx.triggeredBy, { runId, schedule: run.Schedule, status: run.Status });
+        return {
+          result: this.info(await this.loadRun(runId), now),
+          details: { schedule: run.Schedule, tenant: run.Tenant ?? null, status },
+        };
       }
-      this.audit('cancel', ctx.triggeredBy, { runId, schedule: run.Schedule, status: run.Status });
-      return this.info(await this.loadRun(runId), now);
-    }
-    const current = await this.loadRun(runId);
-    throw new InvalidRunState(`run ${runId} kept changing state (now ${current.Status}); try again`, current.Status);
+      const current = await this.loadRun(runId);
+      throw new InvalidRunState(`run ${runId} kept changing state (now ${current.Status}); try again`, current.Status);
+    });
   }
 
   /**
@@ -308,11 +331,17 @@ export class DefaultSchedulerService extends SchedulerService {
    * starts from its last checkpoint.
    */
   public async retry(runId: string, o: RetryOptions): Promise<RunNowResult> {
-    const plan = await this.planRetry(await this.loadRun(runId), o);
-    const run = await this.createQueuedRun(plan.def, { ...plan.run, now: await this.now() });
-    this.auditRetry(run, o);
-    this.wakeLocal();
-    return { runId: run.Id };
+    const request = { runId, fromStep: o.fromStep ?? null, resume: o.resume ?? null, params: o.params ?? null };
+    return this.acted('retry', o.triggeredBy, request, async () => {
+      const plan = await this.planRetry(await this.loadRun(runId), o);
+      const run = await this.createQueuedRun(plan.def, { ...plan.run, now: await this.now() });
+      this.auditRetry(run, o);
+      this.wakeLocal();
+      return {
+        result: { runId: run.Id },
+        details: { schedule: run.Schedule, tenant: run.Tenant ?? null, retryRunId: run.Id, resumed: !!run.ResumeFrom },
+      };
+    });
   }
 
   /**
@@ -320,62 +349,67 @@ export class DefaultSchedulerService extends SchedulerService {
    * `Forced` (also on `runOn: 'all'`), so they serialize on the schedule lease.
    */
   public async retryFailed(name: string, since: Date | string, ctx: ActionContext): Promise<{ runIds: string[] }> {
-    this.Registry.get(name);
-    const sinceMs = toMs(since, 'since');
-    await this.assertManualRunsAllowed(name);
-    const failed = await RunModel.query()
-      .where('Schedule', name)
-      .whereIn('Status', ['failed', 'dead'])
-      .where('FinishedAt', '>=', sinceMs)
-      .orderBy('FinishedAt');
-    if (!failed.length) return { runIds: [] };
+    // an invalid Date must reach toMs() inside the hooks, which rejects it with InvalidRunParams
+    const sinceText = since instanceof Date && !Number.isNaN(since.getTime()) ? since.toISOString() : String(since);
+    return this.acted('retry-failed', ctx.triggeredBy, { schedule: name, since: sinceText }, async () => {
+      this.Registry.get(name);
+      const sinceMs = toMs(since, 'since');
+      await this.assertManualRunsAllowed(name);
+      const failed = await RunModel.query()
+        .where(runsOf(scheduleKey(name)))
+        .whereIn('Status', ['failed', 'dead'])
+        .where('FinishedAt', '>=', sinceMs)
+        .orderBy('FinishedAt');
+      if (!failed.length) return { result: { runIds: [] }, details: { count: 0, runIds: [] } };
 
-    const retried = new Set<string>();
-    // spinajs-orm-ignore ORM102: deliberate batching, one query per ID_BATCH failed run ids
-    for (let i = 0; i < failed.length; i += ID_BATCH) {
-      const ids = failed.slice(i, i + ID_BATCH).map((f) => f.Id);
-      for (const child of await RunModel.query().whereIn('ParentRunId', ids)) {
-        if (child.ParentRunId !== null) retried.add(child.ParentRunId);
+      const retried = new Set<string>();
+      // spinajs-orm-ignore ORM102: deliberate batching, one query per ID_BATCH failed run ids
+      for (let i = 0; i < failed.length; i += ID_BATCH) {
+        const ids = failed.slice(i, i + ID_BATCH).map((f) => f.Id);
+        for (const child of await RunModel.query().whereIn('ParentRunId', ids)) {
+          if (child.ParentRunId !== null) retried.add(child.ParentRunId);
+        }
       }
-    }
 
-    const o: RetryOptions = { triggeredBy: ctx.triggeredBy };
-    const plans = [];
-    for (const f of failed) {
-      if (retried.has(f.Id)) continue;
-      try {
-        plans.push(await this.planRetry(f, o));
-      } catch (err) {
-        if (!(err instanceof InvalidRunParams)) throw err;
-        throw new InvalidRunParams(
-          `cannot retry run ${f.Id}: ${err.message}; retry it on its own with params, or narrow 'since'`,
-          err.errors,
-        );
+      const o: RetryOptions = { triggeredBy: ctx.triggeredBy };
+      const plans = [];
+      for (const f of failed) {
+        if (retried.has(f.Id)) continue;
+        try {
+          plans.push(await this.planRetry(f, o));
+        } catch (err) {
+          if (!(err instanceof InvalidRunParams)) throw err;
+          throw new InvalidRunParams(
+            `cannot retry run ${f.Id}: ${err.message}; retry it on its own with params, or narrow 'since'`,
+            err.errors,
+          );
+        }
       }
-    }
 
-    const now = await this.now();
-    const runIds: string[] = [];
-    for (const [i, plan] of plans.entries()) {
-      // queued runs are claimed by CreatedAt; equal values would leave the order to the database
-      const run = await this.createQueuedRun(plan.def, { ...plan.run, forced: false, now, createdAt: now + i });
-      this.auditRetry(run, o);
-      runIds.push(run.Id);
-    }
-    if (runIds.length) this.wakeLocal();
-    return { runIds };
+      const now = await this.now();
+      const runIds: string[] = [];
+      for (const [i, plan] of plans.entries()) {
+        // queued runs are claimed by CreatedAt; equal values would leave the order to the database
+        const run = await this.createQueuedRun(plan.def, { ...plan.run, forced: false, now, createdAt: now + i });
+        this.auditRetry(run, o);
+        runIds.push(run.Id);
+      }
+      if (runIds.length) this.wakeLocal();
+      return { result: { runIds }, details: { count: runIds.length, runIds: runIds.slice(0, 100) } };
+    });
   }
 
   /** Stops scheduled runs; manual runs and retries go on unless `hard`. Replaces a pause by failures. */
   public async pause(name: string, o: PauseOptions): Promise<ScheduleInfo> {
-    await this.loadScheduleRow(name);
-    const now = await this.now();
-    await ScheduleModel.update({ Paused: true, PausedReason: 'manual', HardPaused: !!o.hard, UpdatedAt: now }).where(
-      'Name',
-      name,
-    );
-    this.audit('pause', o.triggeredBy, { schedule: name, hard: !!o.hard });
-    return this.scheduleInfo(name, now);
+    return this.acted('pause', o.triggeredBy, { schedule: name, hard: !!o.hard }, async () => {
+      await this.loadScheduleRow(name);
+      const now = await this.now();
+      await ScheduleModel.update({ Paused: true, PausedReason: 'manual', HardPaused: !!o.hard, UpdatedAt: now }).where(
+        scheduleRow(name),
+      );
+      this.audit('pause', o.triggeredBy, { schedule: name, hard: !!o.hard });
+      return { result: await this.scheduleInfo(name, now), details: {} };
+    });
   }
 
   /**
@@ -384,40 +418,44 @@ export class DefaultSchedulerService extends SchedulerService {
    * nothing late; one still ahead is kept.
    */
   public async resume(name: string, ctx: ActionContext): Promise<ScheduleInfo> {
-    const row = await this.loadScheduleRow(name);
-    const now = await this.now();
-    const def = this.Registry.find(name);
-    const missed =
-      !!def && def.enabled && def.runOn === 'leader' && row.NextRunAt !== null && fireTime(def, row.NextRunAt) <= now;
+    return this.acted('resume', ctx.triggeredBy, { schedule: name }, async () => {
+      const row = await this.loadScheduleRow(name);
+      const now = await this.now();
+      const def = this.Registry.find(name);
+      const missed =
+        !!def && def.enabled && def.runOn === 'leader' && row.NextRunAt !== null && fireTime(def, row.NextRunAt) <= now;
 
-    // nothing claims or advances a paused schedule's occurrence, so NextRunAt read above is current
-    const resumed =
-      row.Paused &&
-      (
-        await ScheduleModel.update(
-          defined({
-            Paused: false,
-            PausedReason: null,
-            HardPaused: false,
-            ConsecutiveFailures: 0,
-            NextRunAt: missed ? nextOccurrence(def.spec, now) : undefined,
-            UpdatedAt: now,
-          }),
-        )
-          .where('Name', name)
-          .where('Paused', true)
-      ).RowsAffected === 1;
-    if (!resumed) {
-      await ScheduleModel.update({ HardPaused: false, ConsecutiveFailures: 0, UpdatedAt: now }).where('Name', name);
-    }
+      // nothing claims or advances a paused schedule's occurrence, so NextRunAt read above is current
+      const resumed =
+        row.Paused &&
+        (
+          await ScheduleModel.update(
+            defined({
+              Paused: false,
+              PausedReason: null,
+              HardPaused: false,
+              ConsecutiveFailures: 0,
+              NextRunAt: missed ? nextOccurrence(def.spec, now) : undefined,
+              UpdatedAt: now,
+            }),
+          )
+            .where(scheduleRow(name))
+            .where('Paused', true)
+        ).RowsAffected === 1;
+      if (!resumed) {
+        await ScheduleModel.update({ HardPaused: false, ConsecutiveFailures: 0, UpdatedAt: now }).where(
+          scheduleRow(name),
+        );
+      }
 
-    try {
-      await this.Signals.healthChanged(name, 0);
-    } catch (err) {
-      this.Log.warn(err as Error, `could not signal the health of ${name}`);
-    }
-    this.audit('resume', ctx.triggeredBy, { schedule: name });
-    return this.scheduleInfo(name, now);
+      try {
+        await this.Signals.healthChanged(name, 0);
+      } catch (err) {
+        this.Log.warn(err as Error, `could not signal the health of ${name}`);
+      }
+      this.audit('resume', ctx.triggeredBy, { schedule: name });
+      return { result: await this.scheduleInfo(name, now), details: { resumed } };
+    });
   }
 
   public async setErrorStatus(
@@ -425,30 +463,39 @@ export class DefaultSchedulerService extends SchedulerService {
     status: ErrorGroupStatus,
     ctx: ActionContext,
   ): Promise<ErrorGroupInfo> {
-    if (!ERROR_GROUP_STATUSES.includes(status)) {
-      throw new InvalidRunParams(`unknown error status '${String(status)}'`, [
-        { path: '/status', message: `must be one of ${ERROR_GROUP_STATUSES.join(', ')}` },
-      ]);
-    }
-    const group = await ErrorGroupModel.where('Fingerprint', fingerprint).first();
-    if (!group) throw new ErrorGroupNotFound(fingerprint);
-    await ErrorGroupModel.update({ Status: status }).where('Id', group.Id);
-    this.audit('error-status', ctx.triggeredBy, { fingerprint, status, schedule: group.Schedule });
-    return toErrorGroupInfo(await ErrorGroupModel.where('Id', group.Id).first());
+    return this.acted('error-status', ctx.triggeredBy, { fingerprint, status }, async () => {
+      if (!ERROR_GROUP_STATUSES.includes(status)) {
+        throw new InvalidRunParams(`unknown error status '${String(status)}'`, [
+          { path: '/status', message: `must be one of ${ERROR_GROUP_STATUSES.join(', ')}` },
+        ]);
+      }
+      const group = await ErrorGroupModel.where('Fingerprint', fingerprint).first();
+      if (!group) throw new ErrorGroupNotFound(fingerprint);
+      await ErrorGroupModel.update({ Status: status }).where('Id', group.Id);
+      this.audit('error-status', ctx.triggeredBy, { fingerprint, status, schedule: group.Schedule });
+      return {
+        result: toErrorGroupInfo(await ErrorGroupModel.where('Id', group.Id).first()),
+        details: { schedule: group.Schedule },
+      };
+    });
   }
 
   /** Deletes orphaned schedule rows, then everything past retention (`RetentionService.purge`). */
   public async prune(ctx: ActionContext): Promise<PruneResult> {
-    const now = await this.now();
-    let orphanedSchedules = 0;
-    for (const o of await ScheduleModel.where('Orphaned', true)) {
-      // conditional: a replica that defines it again may have revived it meanwhile
-      const r = await ScheduleModel.destroy(o.Name).where('Orphaned', true);
-      orphanedSchedules += Number(r.RowsAffected);
-    }
-    const result = { orphanedSchedules, ...(await this.Retention.purge(now)) };
-    this.audit('prune', ctx.triggeredBy, { ...result });
-    return result;
+    return this.acted('prune', ctx.triggeredBy, {}, async () => {
+      const now = await this.now();
+      let orphanedSchedules = 0;
+      for (const o of await ScheduleModel.where('Orphaned', true)) {
+        // conditional: a replica that defines it again may have revived it meanwhile
+        const r = await ScheduleModel.destroy()
+          .where(scheduleRow({ name: o.Name, tenant: o.Tenant }))
+          .where('Orphaned', true);
+        orphanedSchedules += Number(r.RowsAffected);
+      }
+      const result = { orphanedSchedules, ...(await this.Retention.purge(now)) };
+      this.audit('prune', ctx.triggeredBy, { ...result });
+      return { result, details: { ...result } };
+    });
   }
 
   protected cancelDeps(run: RunModel): CancelDeps {
@@ -511,6 +558,7 @@ export class DefaultSchedulerService extends SchedulerService {
         params,
         forced: def.runOn === 'all',
         parentRunId: parent.Id,
+        tenant: parent.Tenant,
         attempt: parent.Attempt + 1,
         resumeFrom: resume ? { runId: parent.Id, ...(o.fromStep !== undefined ? { fromStep: o.fromStep } : {}) } : null,
         checkpoint: resume ? parent.Checkpoint ?? null : null,
@@ -537,15 +585,18 @@ export class DefaultSchedulerService extends SchedulerService {
    * still in progress), else a running one whose lease is live.
    */
   protected async busyRunId(def: ScheduleDefinition, now: number): Promise<string | null> {
-    const queued = await RunModel.where('Schedule', def.name).where('Status', 'queued').orderBy('CreatedAt').first();
+    const globalRuns = runsOf(scheduleKey(def.name));
+    const queued = await RunModel.query().where(globalRuns).where('Status', 'queued').orderBy('CreatedAt').first();
     if (queued) return queued.Id;
     if (def.runOn === 'all') return null;
-    const retrying = await RunModel.where('Schedule', def.name)
+    const retrying = await RunModel.query()
+      .where(globalRuns)
       .where('Status', 'retrying')
       .orderBy('CreatedAt')
       .first();
     if (retrying) return retrying.Id;
-    const running = await RunModel.where('Schedule', def.name)
+    const running = await RunModel.query()
+      .where(globalRuns)
       .where('Status', 'running')
       .where('LeaseUntil', '>', now)
       .orderByDescending('StartedAt')
@@ -582,6 +633,7 @@ export class DefaultSchedulerService extends SchedulerService {
     const run = await RunModel.create({
       Id: uuidv4(),
       Schedule: def.name,
+      Tenant: o.tenant || null,
       Trigger: o.trigger,
       TriggeredBy: o.triggeredBy,
       ParentRunId: o.parentRunId ?? null,
@@ -637,14 +689,15 @@ export class DefaultSchedulerService extends SchedulerService {
   }
 
   protected async loadScheduleRow(name: string): Promise<ScheduleModel> {
-    const row = await ScheduleModel.where('Name', name).first();
+    const row = await ScheduleModel.where(scheduleRow(name)).first();
     if (!row) throw new ScheduleNotFound(name);
     return row;
   }
 
   /** A run in progress wins over the last finished one. */
   protected async lastRunOf(row: ScheduleModel): Promise<RunModel | null> {
-    const running = await RunModel.where('Schedule', row.Name)
+    const running = await RunModel.query()
+      .where(runsOf({ name: row.Name, tenant: row.Tenant }))
       .where('Status', 'running')
       .orderByDescending('StartedAt')
       .first();
@@ -659,6 +712,27 @@ export class DefaultSchedulerService extends SchedulerService {
 
   protected info(run: RunModel, now: number): RunInfo {
     return toRunInfo(run, now, this.Registry.config.leaseTtl);
+  }
+
+  /** Runs an action inside every `SchedulerActionHook`. */
+  protected async acted<T>(
+    action: SchedulerAction,
+    by: TriggeredBy,
+    request: Record<string, unknown>,
+    work: () => Promise<Acted<T>>,
+  ): Promise<T> {
+    // An object, not a `let`: TypeScript would keep it narrowed to undefined after the hooks ran.
+    const ran: { done?: Acted<T> } = {};
+    const info = Object.freeze({ action, triggeredBy: Object.freeze({ ...by }), request: Object.freeze({ ...request }) });
+
+    await runSchedulerActionHooks(info, async () => {
+      ran.done = await work();
+      return Object.freeze({ ...ran.done.details });
+    });
+
+    // unreachable: runSchedulerActionHooks resolves only after work succeeded
+    if (ran.done === undefined) throw new InvalidOperation(`the '${action}' action ended without a result`);
+    return ran.done.result;
   }
 
   protected audit(action: string, by: TriggeredBy, details: Record<string, unknown>): void {

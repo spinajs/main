@@ -3,10 +3,11 @@ import { IQueueMessage, IQueueJob, IQueueConnectionOptions, IQueueCredentialsPro
 import Stomp from '@stomp/stompjs';
 import _ from 'lodash';
 import { Constructor, DI, Injectable, PerInstanceCheck } from '@spinajs/di';
-import { BackoffType, ResiliencePipeline, ResiliencePipelineBuilder } from '@spinajs/util';
+import { BackoffType, ResiliencePipeline, ResiliencePipelineBuilder, loggableEndpoint, loggableReason, redactSecrets } from '@spinajs/util';
 import WebSocket from 'ws';
 import { randomUUID } from 'crypto';
 import { DateTime } from 'luxon';
+
 
 /**
  * Renders a websocket error for the log. The event stompjs hands to `onWebSocketError`
@@ -47,6 +48,80 @@ export function describeWebSocketError(err: unknown): string {
     return 'unserializable error';
   }
 }
+
+/**
+ * The cause a failed connect carries instead of the event `ws` hands to stompjs: its target is the socket, whose URL and
+ * upgrade request hold the broker URL with its userinfo and query.
+ */
+function socketFailure(event: unknown, reason: string): Error {
+  const inner = typeof event === 'object' && event !== null && 'error' in event && event.error instanceof Error ? event.error : event;
+  const failure = new Error(reason);
+  if (!(inner instanceof Error)) return failure;
+  failure.name = inner.name;
+  return 'code' in inner && typeof inner.code === 'string' ? Object.assign(failure, { code: inner.code }) : failure;
+}
+
+/**
+ * A reason for a log line or an error: `loggableReason()` ( the broker redacted ), then every configured credential of
+ * 4 or more characters masked, as written and percent-encoded. A thrown value with no string form gets a fixed text instead of throwing.
+ */
+function reasonOf(err: unknown, host: string, secrets: ReadonlyArray<string | undefined>): string {
+  let reason: string;
+  try {
+    reason = loggableReason(err, host);
+  } catch {
+    // a thrown value with no string form: `Object.create(null)`, or a toString that throws
+    reason = 'a thrown value that cannot be printed';
+  }
+  return redactSecrets(reason, secrets);
+}
+
+const WEBSOCKET_PROTOCOLS = new Set(['ws:', 'wss:', 'http:', 'https:', 'ws+unix:']);
+
+/** What makes `new WebSocket(host)` of `ws` throw before it dials, or `undefined` when it would dial. */
+function unopenableHost(host: string): string | undefined {
+  if (!URL.canParse(host)) return 'its host is not a URL';
+  const url = new URL(host);
+  if (!WEBSOCKET_PROTOCOLS.has(url.protocol)) return 'its host is not a ws://, wss://, http://, https:// or ws+unix: URL';
+  if (url.protocol === 'ws+unix:' && url.pathname === '') return 'its ws+unix: host has no socket path';
+  if (url.hash !== '') return 'its host has a fragment';
+  return undefined;
+}
+
+/** Why stompjs cannot drive what a websocket factory returned, or `undefined` when it can. */
+function notASocket(value: unknown): string | undefined {
+  if (typeof value !== 'object' || value === null) return 'the websocket factory returned no socket';
+  if ('then' in value && typeof value.then === 'function') return 'the websocket factory returned a promise; it must return the socket itself';
+  if (!('close' in value) || typeof value.close !== 'function' || !('send' in value) || typeof value.send !== 'function') return 'the websocket factory returned an object that is not a websocket';
+  return undefined;
+}
+
+function isSocket(value: unknown): value is Stomp.IStompSocket {
+  return notASocket(value) === undefined;
+}
+
+/** Stands in for a socket the factory could not create: stompjs sees it close, and reconnects while it is active. */
+function closedSocket(): Stomp.IStompSocket {
+  const socket: Stomp.IStompSocket = {
+    binaryType: 'arraybuffer',
+    readyState: Stomp.StompSocketState.CLOSED,
+    onclose: null,
+    onerror: null,
+    onmessage: null,
+    onopen: null,
+    close: () => undefined,
+    send: () => undefined,
+  };
+  // stompjs installs its handlers after the factory returns
+  setImmediate(() => {
+    socket.onclose?.({ code: 1006, reason: 'the websocket could not be created' });
+  });
+  return socket;
+}
+
+// stompjs prints every frame it sends, the CONNECT frame with its passcode header too. Not `.*$`: `.` stops at a CR,
+// U+2028 or U+2029, which an unescaped CONNECT header can carry.
+const PASSCODE_HEADER = /^passcode:[^\n]*/gm;
 
 /**
  * Default time to wait for a broker RECEIPT frame when publishing a message
@@ -121,11 +196,17 @@ interface IStompTransportOptions {
   emitRetries?: number;
   prefetch?: unknown;
   virtualTopics?: unknown;
+  webSocketFactory?: (() => Stomp.IStompSocket) | null;
 }
 
 interface IReadyWaiter {
   resolve: () => void;
   reject: (err: unknown) => void;
+}
+
+interface IFirstConnect {
+  resolve: () => void;
+  reject: (err: Error) => void;
 }
 
 const DEFAULT_EMIT_RECONNECT_TIMEOUT_MS = 60000;
@@ -142,7 +223,16 @@ export class StompQueueClient extends QueueClient {
   // settlers waiting for the connection to come up ( see whenReady ), rejected on dispose
   protected ReadyWaiters: IReadyWaiter[] = [];
 
+  // settles the promise resolve() returns until the first connect settles it; dispose() rejects it
+  protected FirstConnect: IFirstConnect | undefined;
+
+  // closes a socket whose connect has not finished in connectionTimeout; unref'd, so it never keeps a process alive
+  protected ConnectWatcher: ReturnType<typeof setTimeout> | undefined;
+
   protected Disposing = false;
+
+  // the promise the last resolve() returned; while its client is active, a second resolve() returns it
+  protected Resolving: Promise<void> | undefined;
   protected PrefetchSize = DEFAULT_PREFETCH;
   protected VirtualTopics = false;
 
@@ -235,11 +325,17 @@ export class StompQueueClient extends QueueClient {
    * stompjs sets `binaryType`, the on* handlers and closes it itself.
    */
   protected createWebSocket(): Stomp.IStompSocket {
-    if (!this.Options.host) {
+    const host = this.Options.host;
+    if (!host) {
       throw new InvalidArgument(`Queue connection ${this.Options.name} has no host configured`);
     }
 
-    return new WebSocket(this.Options.host, Stomp.Versions.default.protocolVersions()) as unknown as Stomp.IStompSocket;
+    try {
+      return new WebSocket(host, Stomp.Versions.default.protocolVersions()) as unknown as Stomp.IStompSocket;
+    } catch (err) {
+      // `ws` quotes an address it cannot parse
+      throw new InvalidArgument(`Queue connection ${this.Options.name} cannot open a websocket to ${loggableEndpoint(host)}: ${reasonOf(err, host, [this.Options.password, this.Options.login, this.Client?.connectHeaders?.login, this.Client?.connectHeaders?.passcode])}`);
+    }
   }
 
   /** Reads `options.prefetch`; same key as queue-amqp-transport. */
@@ -271,19 +367,42 @@ export class StompQueueClient extends QueueClient {
   }
 
   public async resolve() {
-    // createWebSocket() runs inside stompjs's un-awaited connect loop, where a throw would be
-    // an unhandled rejection and leave this promise pending
-    if (!this.Options.host) {
+    // a disposed connection stays disposed: DI builds a new instance, it never resolves a disposed one again
+    if (this.Disposing) {
+      throw new UnexpectedServerError(`Queue connection ${this.Options.name} is disposed`);
+    }
+
+    // a second client would be orphaned: dispose() reaches only the latest. Every failed first connect deactivates
+    // its client, so a retry after a failed boot builds a new one.
+    if (this.Resolving !== undefined && this.Client?.active) {
+      return this.Resolving;
+    }
+
+    // refused before a stompjs client exists: nothing is dialled
+    const host = this.Options.host;
+    if (!host) {
       throw new InvalidArgument(`Queue connection ${this.Options.name} has no host configured`);
+    }
+
+    const appFactory = this.TransportOptions?.webSocketFactory;
+    const unopenable = typeof appFactory === 'function' ? undefined : unopenableHost(host);
+    if (unopenable) {
+      throw new InvalidArgument(`Queue connection ${this.Options.name} cannot open a websocket to ${loggableEndpoint(host)}: ${unopenable}`);
     }
 
     this.PrefetchSize = this.readPrefetch();
     this.VirtualTopics = this.readVirtualTopics();
 
-    this.Log.info({ host: this.Options.host, clientId: this.ClientId }, 'Connecting to STOMP queue at ${host} with client-id: ${clientId} ...');
+    const broker = loggableEndpoint(host);
+    this.Log.info({ host: broker, clientId: this.ClientId }, 'Connecting to STOMP queue at ${host} with client-id: ${clientId} ...');
+    // read when a reason is built: a credential provider replaces the passcode before every connect
+    const secrets = (): Array<string | undefined> => [this.Options.password, this.Options.login, this.Client?.connectHeaders?.login, this.Client?.connectHeaders?.passcode];
+
+    let socketFailed: (err: unknown) => void;
+    let watchFor = 0;
 
     this.Client = this.createClient({
-      brokerURL: this.Options.host,
+      brokerURL: host,
       connectHeaders: {
         login: this.Options.login,
         passcode: this.Options.password,
@@ -294,20 +413,66 @@ export class StompQueueClient extends QueueClient {
       heartbeatOutgoing: this.Options.heartbeatOutgoing ?? DEFAULT_HEARTBEAT_MS,
       connectionTimeout: this.Options.connectionTimeout ?? DEFAULT_CONNECTION_TIMEOUT_MS,
 
+      // additional options ( may override any of the defaults above )
+      ...this.Options.options,
+
       // `ws` instead of the `websocket` package's W3C shim: the shim swallows the
       // connect-failure reason ( ECONNREFUSED / ETIMEDOUT / 401 / TLS ) and hands stompjs an
       // event whose `target` walks into the TLSSocket, so nothing about WHY a connection
       // failed ever reached the log. `ws` surfaces the real Error in `ErrorEvent.error`.
-      webSocketFactory: () => this.createWebSocket(),
+      // After the spread, so that an application's options.webSocketFactory is wrapped too: the factory runs inside
+      // stompjs's un-awaited connect loop, where a throw is an unhandled rejection with no socket close, so resolve()
+      // would never settle and no reconnect would be scheduled.
+      webSocketFactory: () => {
+        // armed where stompjs armed its own: after beforeConnect, right before the socket is created
+        clearTimeout(this.ConnectWatcher);
+        if (watchFor > 0) {
+          this.ConnectWatcher = setTimeout(() => {
+            if (!this.Client.active || this.Client.connected) return;
+            this.Client.debug(`Connection not established in ${watchFor}ms, closing socket`);
+            this.Client.forceDisconnect();
+          }, watchFor);
+          this.ConnectWatcher.unref();
+        }
 
-      // additional options ( may override any of the defaults above )
-      ...this.Options.options,
+        let socket: unknown;
+        try {
+          // stompjs calls an application's factory with its client as `this`
+          socket = typeof appFactory === 'function' ? appFactory.call(this.Client) : this.createWebSocket();
+        } catch (err) {
+          socketFailed(err);
+          return closedSocket();
+        }
+        if (isSocket(socket)) return socket;
+
+        // an async factory: its rejection would be unhandled, and a socket it resolves to late would stay open
+        if (socket instanceof Promise) {
+          socket
+            .then((late: unknown) => {
+              if (isSocket(late)) {
+                // `ws` reports closing a socket that is still connecting as an error event: unheard, it is an uncaught exception
+                late.onerror = () => undefined;
+                late.close();
+              }
+              return undefined;
+            })
+            .catch(() => undefined);
+        }
+        socketFailed(new Error(notASocket(socket)));
+        return closedSocket();
+      },
     });
+
+    // stompjs's own watcher is a ref'd timer that its deactivate() does not clear, so it kept a process alive for up to
+    // connectionTimeout after dispose(). Read from the built client: an options.connectionTimeout or a createClient()
+    // override counts, and createClient() still received the configured value.
+    watchFor = this.Client.connectionTimeout;
+    this.Client.connectionTimeout = 0;
 
     // stompjs is chatty; keep it at trace unless the connection asks for debug output
     const debugLevel = this.Options.debug ? 'debug' : 'trace';
     this.Client.debug = (str: string) => {
-      this.Log[debugLevel](`${str}, Client-id: ${this.ClientId}, name: ${this.Options.name}`);
+      this.Log[debugLevel](`${reasonOf(str.replace(PASSCODE_HEADER, 'passcode:***'), host, secrets())}, Client-id: ${this.ClientId}, name: ${this.Options.name}`);
     };
 
     // lifecycle handlers that simply log - installed once, never reassigned
@@ -320,19 +485,49 @@ export class StompQueueClient extends QueueClient {
       this.Log.warn({ clientId: this.ClientId }, 'Disconnected from STOMP client, client-id: ${clientId}');
     };
 
-    this.Client.onWebSocketClose = (evt) => {
+    this.Client.onWebSocketClose = (evt: { code?: number; reason?: string } | undefined) => {
       // 1000 = clean close, 1006 = abnormal ( connect failed / dropped without a close frame ),
       // anything else usually comes from the broker with a reason
       this.Log.warn(
-        { code: evt?.code ?? 'unknown', reason: evt?.reason, clientId: this.ClientId },
+        { code: evt?.code ?? 'unknown', reason: evt?.reason && reasonOf(evt.reason, host, secrets()), clientId: this.ClientId },
         'STOMP websocket closed ( code: ${code}${?reason}, reason: ${reason}${/reason} ), client-id: ${clientId} ( will auto-reconnect if active )',
       );
     };
 
-    return new Promise<void>((resolve, reject) => {
+    this.Resolving = new Promise<void>((resolve, reject) => {
       // ensures we settle the initial-connect promise exactly once, and that a
       // broker / websocket error only rejects BEFORE the first successful connect
       let settled = false;
+      const first: IFirstConnect = {
+        resolve: () => {
+          settled = true;
+          if (this.FirstConnect === first) this.FirstConnect = undefined;
+          clearTimeout(this.ConnectWatcher);
+          this.ConnectWatcher = undefined;
+          resolve();
+        },
+        reject: (err) => {
+          settled = true;
+          if (this.FirstConnect === first) this.FirstConnect = undefined;
+          clearTimeout(this.ConnectWatcher);
+          this.ConnectWatcher = undefined;
+          reject(err);
+        },
+      };
+      this.FirstConnect = first;
+
+      socketFailed = (err) => {
+        const reason = reasonOf(err, host, secrets());
+        if (!settled) {
+          void this.Client.deactivate();
+          first.reject(new InvalidArgument(`Queue connection ${this.Options.name} cannot open a websocket to ${broker}: ${reason}`));
+          return;
+        }
+
+        // disposed while the factory ran: stompjs does not reconnect
+        if (!this.Client.active) return;
+        this.Log.error({ broker, reason, clientId: this.ClientId }, 'Cannot open a websocket to ${broker}: ${reason}, client-id: ${clientId} ( will auto-reconnect if active )');
+      };
 
       // if a credential provider is configured, refresh credentials right before
       // every ( re )connect - supports rotating secrets / token based auth
@@ -349,16 +544,37 @@ export class StompQueueClient extends QueueClient {
             };
           } catch (err) {
             // stompjs does not await its connect loop: a throw here would be an unhandled rejection
-            // with no socket close, so no reconnect would ever be scheduled
+            // with no socket close, so no reconnect would ever be scheduled. The provider's error can quote the
+            // credential it failed to fetch, so only its redacted reason is kept.
+            const reason = reasonOf(err, host, secrets());
             if (!settled) {
-              settled = true;
               void this.Client.deactivate();
-              reject(new UnexpectedServerError(`Cannot get credentials for queue connection ${this.Options.name} from provider ${this.Options.credentialProvider}`, err));
+              first.reject(new UnexpectedServerError(`Cannot get credentials for queue connection ${this.Options.name} from provider ${this.Options.credentialProvider}`, new Error(reason)));
               return;
             }
 
             // reconnect with the last credentials: a broker refusal closes the socket and stompjs retries
-            this.Log.error({ error: err, provider: this.Options.credentialProvider, clientId: this.ClientId }, 'Credential provider ${provider} failed, reconnecting with previous credentials, client-id: ${clientId}');
+            this.Log.error({ reason, provider: this.Options.credentialProvider, clientId: this.ClientId }, 'Credential provider ${provider} failed: ${reason}, reconnecting with previous credentials, client-id: ${clientId}');
+          }
+        };
+      } else {
+        // an options.beforeConnect lands here through the spread; the config's value can be anything, stompjs calls it blindly
+        const appHook: (() => void | Promise<void>) | null | undefined = this.Client.beforeConnect;
+        this.Client.beforeConnect = async () => {
+          try {
+            if (typeof appHook === 'function') await appHook.call(this.Client);
+          } catch (err) {
+            // the same un-awaited connect loop as the credential provider's: a throw would hang resolve() and print raw
+            const reason = reasonOf(err, host, secrets());
+            if (!settled) {
+              void this.Client.deactivate();
+              first.reject(new InvalidArgument(`Queue connection ${this.Options.name}: options.beforeConnect failed: ${reason}`));
+              return;
+            }
+
+            // disposed while the hook ran: stompjs does not connect
+            if (!this.Client.active) return;
+            this.Log.error({ reason, clientId: this.ClientId }, 'options.beforeConnect failed: ${reason}, client-id: ${clientId} ( connecting anyway )');
           }
         };
       }
@@ -366,6 +582,8 @@ export class StompQueueClient extends QueueClient {
       // onConnect fires on EVERY ( re )connect - this is where we replay
       // subscriptions and flush buffered emits so the client survives drops
       this.Client.onConnect = () => {
+        clearTimeout(this.ConnectWatcher);
+        this.ConnectWatcher = undefined;
         this.Log.success({ clientId: this.ClientId }, 'Connected to STOMP client, client-id: ${clientId}');
 
         for (const desc of this.Subscriptions.values()) {
@@ -376,23 +594,23 @@ export class StompQueueClient extends QueueClient {
         this.flushReadyWaiters();
 
         if (!settled) {
-          settled = true;
-          resolve();
+          first.resolve();
         }
       };
 
       this.Client.onStompError = (frame) => {
         // Compliant brokers terminate the connection after an ERROR frame.
         // Bad login / passcode typically surfaces here.
-        const brokerMessage = frame.headers['message'] ?? '';
+        // a broker can echo the CONNECT frame's login and passcode headers
+        const brokerMessage = reasonOf(frame.headers['message'] ?? '', host, secrets());
+        const details = reasonOf(frame.body, host, secrets());
         this.Log.error({ brokerMessage }, 'Broker reported error: ${brokerMessage}');
-        this.Log.error({ details: frame.body }, 'Additional details: ${details}');
+        this.Log.error({ details }, 'Additional details: ${details}');
 
         if (!settled) {
-          settled = true;
           const hint = /already connected|InvalidClientID/i.test(brokerMessage) ? ` - client-id ${this.ClientId} is in use by another connection; give every replica a stable, unique QUEUE_INSTANCE_ID ( or options.clientIdSuffix )` : '';
           this.Client.deactivate();
-          reject(new UnexpectedServerError(`Cannot connect to queue server at ${this.Options.host}: ${brokerMessage}${hint}`, frame));
+          first.reject(new UnexpectedServerError(`Cannot connect to queue server at ${broker}: ${brokerMessage}${hint}`, Object.assign(new Error(brokerMessage), { body: details })));
         }
       };
 
@@ -401,13 +619,15 @@ export class StompQueueClient extends QueueClient {
         // thrown here ( a bad log call, a serializer choking on the event ) becomes an
         // uncaughtException and, worse, would leave the initial-connect promise pending
         // forever, hanging whoever awaits resolve() ( QueueService boot ).
-        const reason = describeWebSocketError(err);
+        const reason = reasonOf(describeWebSocketError(err), host, secrets());
 
         if (!settled) {
-          settled = true;
           void this.Client.deactivate();
-          reject(new UnexpectedServerError(`Cannot connect to queue server at ${this.Options.host}, websocket error: ${reason}`, err));
+          first.reject(new UnexpectedServerError(`Cannot connect to queue server at ${broker}, websocket error: ${reason}`, socketFailure(err, reason)));
         }
+
+        // dispose() closed a socket that was still connecting: that is not a failure
+        if (this.Disposing) return;
 
         try {
           this.Log.error({ reason, clientId: this.ClientId }, 'Websocket error: ${reason}, client-id: ${clientId}');
@@ -418,6 +638,7 @@ export class StompQueueClient extends QueueClient {
 
       this.Client.activate();
     });
+    return this.Resolving;
   }
 
   public async dispose() {
@@ -437,6 +658,11 @@ export class StompQueueClient extends QueueClient {
     for (const w of waiters) {
       w.reject(new UnexpectedServerError(`Queue connection ${this.Options.name} disposed before it became ready`));
     }
+
+    // stompjs does not connect once deactivated, so nothing else would settle it
+    this.FirstConnect?.reject(new UnexpectedServerError(`Queue connection ${this.Options.name} was disposed before it connected`));
+    clearTimeout(this.ConnectWatcher);
+    this.ConnectWatcher = undefined;
 
     // the live subscriptions end with the socket; deactivate() sends no UNSUBSCRIBE, so durable ones stay on the broker
     this.Subscriptions.clear();

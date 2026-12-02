@@ -1,7 +1,7 @@
 declare function SocketController(prefix?: string, options?: { contract?: unknown }): ClassDecorator;
 declare function Command(name?: string): MethodDecorator;
 declare function Payload(): ParameterDecorator;
-declare function defineContract<C>(id?: string): { kind: 'socket-contract'; __c?: C };
+import { defineContract } from '@spinajs/http-socket-common';
 
 export class Greet { public name!: string }
 export class Greeted { public hello!: string }
