@@ -102,7 +102,7 @@ Protected state a subclass can read:
 | `Lifetime` | `StompConnection` | The `AbortController` that `dispose()` aborts; it ends the boot, an attempt and the wait between two attempts |
 | `connectOnce(signal)` | `StompConnection` | One connect: resolves on the `CONNECTED` frame, rejects on its first failure or when `signal` aborts |
 | `reconnect()` | `StompConnection` | Starts the reconnect loop through the `@spinajs/util` retry pipeline, unless one is running; with `reconnectDelay: 0` it only logs that reconnect is off |
-| `deactivateClient()` | `StompConnection` | Calls `Client.deactivate()` in the same turn and resolves once every deactivate so far has finished |
+| `deactivateClient()` | `StompConnection` | Calls `Client.deactivate()` in the same turn and resolves once every deactivate of the current client has finished |
 | `Resolving` | `StompConnection` | The promise the last `resolve()` returned; unless the boot failed, a second `resolve()` returns it instead of building a second client |
 | `ConnectWatcher` | `StompConnection` | The unref'd timer that closes a socket whose connect has not finished in `connectionTimeout`; armed before each socket, cleared on connect, when the first connect settles and in `dispose()` |
 | `Disposing` | `StompConnection` | `true` once `dispose()` has started |

@@ -3,7 +3,7 @@ import { expect } from 'chai';
 import sinon from 'sinon';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
-import { InvalidArgument } from '@spinajs/exceptions';
+import { InvalidArgument, UnexpectedServerError } from '@spinajs/exceptions';
 import { IQueueConnectionOptions } from '@spinajs/queue';
 import Stomp from '@stomp/stompjs';
 
@@ -240,16 +240,58 @@ describe('stomp transport - reconnect backoff', () => {
     await client.dispose();
   });
 
-  it('rejects resolve() for an options.maxReconnectDelay that is not a positive number', async () => {
-    const client = new LoopClient(options({ options: { maxReconnectDelay: 0 } }));
+  for (const value of [0, -5, Number.NaN, '60000']) {
+    it(`rejects resolve() for an options.maxReconnectDelay that is not a positive number: ${typeof value === 'string' ? `'${value}'` : String(value)}`, async () => {
+      const client = new LoopClient(options({ options: { maxReconnectDelay: value } }));
 
-    await clock.tickAsync(0);
-    let error: unknown;
-    await client.resolve().catch((err: unknown) => {
-      error = err;
+      await clock.tickAsync(0);
+      let error: unknown;
+      await client.resolve().catch((err: unknown) => {
+        error = err;
+      });
+
+      expect(error).to.be.instanceOf(InvalidArgument);
+      expect((error as Error).message).to.contain('options.maxReconnectDelay');
     });
+  }
 
-    expect(error).to.be.instanceOf(InvalidArgument);
-    expect((error as Error).message).to.contain('options.maxReconnectDelay');
+  for (const reconnectDelay of [20, 0]) {
+    it(`a late close of a client whose boot failed does not touch the next resolve() ( reconnectDelay ${reconnectDelay} )`, async () => {
+      const client = new LoopClient(options({ reconnectDelay }));
+      const first = client.resolve().catch((err: unknown) => err);
+      await clock.tickAsync(0);
+      const old = client.fake;
+      old.onStompError({ headers: { message: 'login refused' }, body: '' });
+      expect(await first).to.be.instanceOf(UnexpectedServerError);
+
+      const retry = client.resolve().then(
+        () => 'resolved',
+        (err: unknown) => err,
+      );
+      await clock.tickAsync(0);
+      // stompjs reports the refused socket's close in a later macrotask, after the caller has already retried
+      old.onWebSocketClose({ code: 1000 });
+      await clock.tickAsync(1000);
+
+      expect(client.fake).to.not.equal(old);
+      expect({ activations: client.fake.activations, active: client.fake.active }).to.deep.equal({ activations: 1, active: true });
+      client.fake.connect();
+      expect(await retry).to.equal('resolved');
+      expect(client.warned('Reconnect attempt')).to.have.length(0);
+      await client.dispose();
+    });
+  }
+
+  it('with reconnectDelay 0 a first socket that closes without an error rejects resolve()', async () => {
+    const client = new LoopClient(options({ reconnectDelay: 0 }));
+    const booting = client.resolve().catch((err: unknown) => err);
+    await clock.tickAsync(0);
+
+    client.fake.close();
+    const error = await booting;
+
+    expect(error).to.be.instanceOf(UnexpectedServerError);
+    expect((error as Error).message).to.contain('the websocket closed');
+    await client.dispose();
   });
 });
