@@ -138,6 +138,10 @@ describe('postgres SQL compilation', function () {
       );
     });
 
+    it('refuses paging', () => {
+      expect(() => sqb().withRecursive('Parent_Id', 'Id').from('roles').takeFirst().toDB()).to.throw(NotSupported, 'paging (take / skip / first / selectCount / paginate) is not supported on a recursive CTE query of roles');
+    });
+
     it('never qualifies the CTE reference with the schema', () => {
       connection().Options.Options = { ...connection().Options.Options, Schema: 'app' };
 

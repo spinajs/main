@@ -174,7 +174,7 @@ Available on `SelectQueryBuilder`. `InsertQueryBuilder` shares `columns()` and `
 | `setAlias(alias?)` | Sets the table alias and re-stamps it on existing statements. A blank alias generates `<AliasSeparator><table><AliasSeparator>`. |
 | `database(name)` | Sets the schema / database qualifier. |
 | `withDeleted()` / `withArchived()` | Removes the default `DeletedAt IS NULL` / `ArchivedAt IS NULL` filter. |
-| `withRecursive(rcKeyName, pkName)` / `clearRecursive()` | Compiles the query as a recursive CTE that walks descendants: rows whose `rcKeyName` matches the `pkName` of a row already found. |
+| `withRecursive(rcKeyName, pkName)` / `clearRecursive()` | Compiles the query as a recursive CTE that walks descendants: rows whose `rcKeyName` matches the `pkName` of a row already found. Paging is refused: `take()`, `skip()`, `first()`, `selectCount()` and `paginate()` on a recursive query reject with `NotSupported` before anything is sent; filter the anchor rows instead. |
 | `populate(relation, callback?)` | Loads a relation. See [Relations](06-relations.md). |
 | `all()` | Executes; resolves with the full result. Useful for typing after scopes. |
 | `resultExists()` | Executes; `true` for a non-empty array or a non-null value. |

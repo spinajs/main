@@ -2,6 +2,7 @@ import 'mocha';
 import { expect } from 'chai';
 
 import { DI } from '@spinajs/di';
+import { NotSupported } from '@spinajs/exceptions';
 import { SelectQueryBuilder } from '@spinajs/orm';
 import '@spinajs/log';
 
@@ -22,6 +23,14 @@ describe('mysql recursive CTE compile', function () {
     expect(result.expression).to.eq(
       'WITH RECURSIVE recursive_cte(`Id`,`parent_id`) AS ( SELECT `Id`,`parent_id` FROM `categories` WHERE `Id` = ? UNION ALL SELECT `$recursive$`.`Id`,`$recursive$`.`parent_id` FROM `categories` as `$recursive$` INNER JOIN `recursive_cte` as `$recursive_cte$` ON `$recursive$`.`parent_id` = `$recursive_cte$`.`Id` ) SELECT * FROM recursive_cte',
     );
+  });
+
+  it('refuses paging', async () => {
+    const driver = await DI.child().resolve(MySqlOrmDriver, [{ Name: 'mysql-recursive-compile', Driver: 'orm-driver-mysql', Database: 'shop' }]);
+
+    const query = driver.Container.resolve(SelectQueryBuilder, [driver]).withRecursive('parent_id', 'Id').from('categories').take(2);
+
+    expect(() => query.toDB()).to.throw(NotSupported, 'paging (take / skip / first / selectCount / paginate) is not supported on a recursive CTE query of categories');
   });
 
   it('writes no column list and selects the recursing table only when no column is selected', async () => {
