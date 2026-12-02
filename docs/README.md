@@ -37,6 +37,7 @@ One folder per package under `docs/`. Each package page lists its features and l
 | [`@spinajs/tenancy`](tenancy/README.md) | Tenant scope, tenant registry, entering a tenant, running code for every tenant |
 | [`@spinajs/idempotency`](idempotency/README.md) | Run a call once per key, replay its reply, take over a dead replica's claim |
 | [`@spinajs/idempotency-scheduler`](idempotency-scheduler/README.md) | The builtin `idempotency.sweep` schedule: deletes expired idempotency replies and abandoned claims |
+| [`@spinajs/cache`](cache/README.md) | Named caches whose entries live while the versions of their tags do |
 | [`@spinajs/intl`](intl/README.md) | Translations |
 | [`@spinajs/internal-logger`](internal-logger/README.md) | Logger for code that runs before the real one |
 
@@ -56,6 +57,7 @@ One folder per package under `docs/`. Each package page lists its features and l
 | [`@spinajs/http-socket-example`](http-socket-example/README.md) | A runnable notes server and client, with a bundle recipe |
 | [`@spinajs/intl-http`](intl-http/README.md) | Per-request language |
 | [`@spinajs/tenancy-http`](tenancy-http/README.md) | Tenant of a request or socket connection, `TenantMiddleware`, tenant route decorators |
+| [`@spinajs/cache-http`](cache-http/README.md) | Response cache: `@ResponseCache` keeps the JSON reply of a GET route per principal |
 
 ## Data and storage
 
@@ -82,7 +84,7 @@ One folder per package under `docs/`. Each package page lists its features and l
 | [`session-provider-db`](session-provider-db/README.md), [`session-provider-redis`](session-provider-redis/README.md), [`session-provider-dynamodb`](session-provider-dynamodb/README.md) | Session stores |
 | [`@spinajs/authz`](authz/README.md) | Authorization core |
 | [`authz-rbac`](authz-rbac/README.md), [`authz-abac`](authz-abac/README.md), [`authz-rebac`](authz-rebac/README.md) | Access models |
-| [`authz-http`](authz-http/README.md), [`authz-http-admin`](authz-http-admin/README.md), [`authz-orm`](authz-orm/README.md), [`authz-fs`](authz-fs/README.md), [`authz-queue`](authz-queue/README.md), [`authz-testing`](authz-testing/README.md), [`authz-convert`](authz-convert/README.md), [`eslint-plugin-authz`](eslint-plugin-authz/README.md) | Integrations, tooling and the 2.x converter |
+| [`authz-http`](authz-http/README.md), [`authz-http-admin`](authz-http-admin/README.md), [`authz-orm`](authz-orm/README.md), [`authz-fs`](authz-fs/README.md), [`authz-queue`](authz-queue/README.md), [`authz-testing`](authz-testing/README.md), [`authz-convert`](authz-convert/README.md), [`authz-verify`](authz-verify/README.md), [`eslint-plugin-authz`](eslint-plugin-authz/README.md) | Integrations, tooling and the 2.x converter |
 | [`users`](users/README.md), [`users-http`](users-http/README.md), [`teams`](teams/README.md), [`teams-http`](teams-http/README.md) | User accounts, teams and groups |
 
 ## Audit trail
