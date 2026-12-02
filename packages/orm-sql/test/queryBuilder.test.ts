@@ -136,6 +136,18 @@ describe('Where query builder', () => {
     expect(result.expression).to.equal('SELECT `$users$`.* FROM `users` as `$users$` LEFT JOIN `adresses` as `adresses` ON `$users$`.`id` = `adresses`.`addressId`');
   });
 
+  it('left join qualifies the joined table with the database of its connection', () => {
+    const qb = sqb().select('*').from('users');
+    const database = qb.Driver.Options.Database;
+    qb.Driver.Options.Database = 'archive';
+    try {
+      const result = qb.leftJoin({ joinTable: 'adresses', joinTableAlias: 'adresses', joinTableForeignKey: 'addressId', sourceTablePrimaryKey: 'id', joinTableDriver: qb.Driver }).toDB();
+      expect(result.expression).to.equal('SELECT `$users$`.* FROM `users` as `$users$` LEFT JOIN `archive`.`adresses` as `adresses` ON `$users$`.`id` = `adresses`.`addressId`');
+    } finally {
+      qb.Driver.Options.Database = database;
+    }
+  });
+
   it('right join', () => {
     const qb = sqb().select('*').from('users');
     const result = qb.rightJoin({ joinTable: 'adresses', joinTableAlias: 'adresses', joinTableForeignKey: 'addressId', sourceTablePrimaryKey: 'id', joinTableDriver: qb.Driver }).toDB();
