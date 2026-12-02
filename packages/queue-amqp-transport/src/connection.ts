@@ -3,9 +3,8 @@ import { IQueueMessage, IQueueJob, IQueueConnectionOptions, QueueClient, QueueHe
 import amqp, { Channel, ChannelModel, ConfirmChannel, ConsumeMessage, Options } from 'amqplib';
 import _ from 'lodash';
 import { Constructor, Injectable, PerInstanceCheck } from '@spinajs/di';
-import { BackoffType, ResiliencePipeline, ResiliencePipelineBuilder } from '@spinajs/util';
+import { BackoffType, ResiliencePipeline, ResiliencePipelineBuilder, hasBrokenUserinfo, loggableEndpoint, loggableReason, redactSecrets } from '@spinajs/util';
 import { isIPv6 } from 'net';
-import { loggableEndpoint, loggableReason } from './loggable-endpoint.js';
 
 /**
  * Default prefix that marks a channel as a topic ( pub-sub / fanout exchange ).
@@ -29,14 +28,11 @@ function parsedUrl(text: string): URL | undefined {
   }
 }
 
-// an '@' past the host means the userinfo held an unencoded '/', '?' or '#': host, port and path are pieces of it
-const isBrokenUserinfo = (url: URL): boolean => `${url.pathname}${url.search}${url.hash}`.includes('@');
-
 /** For AMQP the url path is the vhost, a broker setting rather than a token, so it is printed as written. */
 function loggableBroker(target: string): string {
   const url = parsedUrl(target);
   if (url === undefined) return loggableEndpoint(target);
-  if (isBrokenUserinfo(url)) return '<not a URL>';
+  if (hasBrokenUserinfo(url)) return '<not a URL>';
   return `${loggableEndpoint(`${url.protocol}//${url.host}`)}${url.pathname}`;
 }
 
@@ -59,8 +55,8 @@ function loggableConnectError(err: unknown, host: string | undefined, password: 
   const endpoint = host?.includes('://') ? host : '';
   const url = parsedUrl(endpoint);
   // the client dialed pieces of the userinfo as host and port, and its messages quote them at any length
-  const reason = url !== undefined && isBrokenUserinfo(url) ? BROKEN_USERINFO : loggableReason(connectFailureText(err), endpoint);
-  const error = new Error(password !== undefined && password.length >= 4 ? reason.split(password).join('***') : reason);
+  const reason = url !== undefined && hasBrokenUserinfo(url) ? BROKEN_USERINFO : loggableReason(connectFailureText(err), endpoint);
+  const error = new Error(redactSecrets(reason, [password]));
   error.name = err instanceof Error ? err.name : 'Error';
   const code = err instanceof Error && 'code' in err ? err.code : undefined;
   return typeof code === 'string' || typeof code === 'number' ? Object.assign(error, { code }) : error;
@@ -192,7 +188,7 @@ export class AmqpQueueClient extends QueueClient {
 
     // dialled anyway, the whole value or a piece of its userinfo would go to the resolver as a host name
     const parsed = parsedUrl(host);
-    if (parsed === undefined || isBrokenUserinfo(parsed)) {
+    if (parsed === undefined || hasBrokenUserinfo(parsed)) {
       const hint = parsed === undefined ? '' : `; ${BROKEN_USERINFO}`;
       throw new InvalidArgument(`Queue connection ${this.Options.name} has a host that is not a URL: ${this.LoggableBroker}${hint}`);
     }

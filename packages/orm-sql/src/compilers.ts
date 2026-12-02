@@ -274,20 +274,20 @@ export class SqlWhereCompiler implements IWhereCompiler {
     // sub-query registers its correlation predicate lazily). Building them now and
     // reusing the result guarantees the side effect runs exactly once, and lets the
     // non-lazy pass below pick up any statements the lazy build appended. The lazy
-    // results are then emitted after the non-lazy ones (preserving legacy ordering).
-    const lazyEntries = (builder.Statements.filter((x) => x instanceof LazyQueryStatement) as unknown as LazyQueryStatement[]).map((stmt) => ({
-      boolean: (stmt as unknown as IQueryStatement).Boolean,
-      result: stmt.build(),
-    }));
+    // results are then emitted after the non-lazy ones (preserving legacy ordering). A marked lazy entry (the
+    // correlation of a whereExist() sub-select) therefore lands after the group of the callback's conditions.
+    const lazyEntries = builder.Statements.filter((x): x is LazyQueryStatement => x instanceof LazyQueryStatement).map(
+      (stmt): IBuiltStatement => ({ boolean: stmt.Boolean, result: stmt.build(), scope: stmt.Scope }),
+    );
 
     const nonLazyEntries = (builder.Statements as WhereStatement[])
       .filter((x) => !x.IsAggregate)
       .filter((x) => !(x instanceof LazyQueryStatement))
-      .map((stmt) => ({ boolean: stmt.Boolean, result: stmt.build() }));
+      .map((stmt): IBuiltStatement => ({ boolean: stmt.Boolean, result: stmt.build(), scope: stmt.Scope }));
 
     return {
       bindings,
-      expression: joinBuiltStatements(nonLazyEntries.concat(lazyEntries), bindings),
+      expression: joinScoped(nonLazyEntries.concat(lazyEntries), bindings),
     };
   }
 }
@@ -295,6 +295,57 @@ export class SqlWhereCompiler implements IWhereCompiler {
 interface IBuiltStatement {
   boolean: WhereBoolean;
   result: IQueryStatementResult;
+  scope?: boolean;
+}
+
+/**
+ * The ORM's own conditions (the soft-delete and archive scopes, a keyset page predicate, the correlation of a
+ * whereExist() sub-select) are ANDed with the other
+ * statements as one group, so an OR among those cannot reach past them: `<scopes> AND ( a OR b ) AND <keyset>`. The
+ * marked statements after the last other one stay after the group, the rest go first. A clause without a top-level OR
+ * compiles as it always did.
+ */
+function joinScoped(statements: IBuiltStatement[], bindings: any[]): string {
+  const flatBindings: any[] = [];
+  const flat = joinBuiltStatements(statements, flatBindings);
+  if (!statements.some((s) => s.scope) || !hasTopLevelOr(flat)) {
+    bindings.push(...flatBindings);
+    return flat;
+  }
+
+  const groupBindings: any[] = [];
+  const conditions = joinBuiltStatements(statements.filter((s) => !s.scope), groupBindings);
+  const group: IBuiltStatement = { boolean: WhereBoolean.AND, result: { Statements: [hasTopLevelOr(conditions) ? `( ${conditions} )` : conditions], Bindings: groupBindings } };
+
+  const last = statements.findLastIndex((s) => !s.scope);
+  const before = statements.slice(0, last + 1).filter((s) => s.scope);
+  const after = statements.slice(last + 1);
+  const anded = (marked: IBuiltStatement[]) => marked.map((s) => ({ ...s, boolean: WhereBoolean.AND }));
+
+  return joinBuiltStatements([...anded(before), group, ...anded(after)], bindings);
+}
+
+// Quoted text, a lone quote, a parenthesis, `||`, or a word with its qualifier (`t.or` is a column, not the keyword).
+const SQL_TOKENS = /'[^']*'|"[^"]*"|`[^`]*`|\[[^\]]*\]|['"`[]|[()]|\|\||\w[\w$.]*/g;
+const LONE_QUOTE = /^['"`[]$/;
+const OR_TOKEN = /^(x?or|\|\|)$/i;
+
+/**
+ * Whether `sql` may have an OR (XOR, MySQL's `||`) outside parentheses and quoted text. It answers yes whenever it
+ * cannot rule one out: an unbalanced quote or parenthesis, a comment or a backslash counts as one.
+ */
+function hasTopLevelOr(sql: string): boolean {
+  // comments and backslash escapes are not read: grouping costs nothing, a missed OR leaks rows
+  if (/--|\/\*|#|\\/.test(sql)) return true;
+
+  let depth = 0;
+  for (const [part] of sql.matchAll(SQL_TOKENS)) {
+    if (part === '(') depth++;
+    if (part === ')') depth--;
+    if (depth < 0 || LONE_QUOTE.test(part) || (depth === 0 && OR_TOKEN.test(part))) return true;
+  }
+
+  return depth !== 0;
 }
 
 /**
@@ -504,6 +555,12 @@ export class SqlUpdateQueryCompiler extends SqlQueryCompiler<UpdateQueryBuilder<
 
     for (const prop of Object.keys(this._builder.Value)) {
       const v = (this._builder.Value as never)[`${prop}`] as any;
+
+      if (v instanceof RawQuery) {
+        exprr.push(`${this.Quoter.quote(prop)} = ${v.Query}`);
+        bindings.push(...v.Bindings);
+        continue;
+      }
 
       exprr.push(`${this.Quoter.quote(prop)} = ?`);
 
@@ -750,6 +807,11 @@ export class SqlInsertQueryCompiler extends SqlQueryCompiler<InsertQueryBuilder>
 
         if (v === null) {
           return 'NULL';
+        }
+
+        if (v instanceof RawQuery) {
+          bindings.push(...v.Bindings);
+          return v.Query;
         }
 
         bindings.push(this.tryConvertValue(v));
