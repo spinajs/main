@@ -63,3 +63,4 @@ History passes no actor. `audit().record` stamps every event with the `actor`, `
 - [Models](../orm/02-models.md): members a package adds to a model.
 - [Write capture](../orm/25-write-capture.md): what the capture reads around a statement.
 - [Erasure](../audit/08-erasure.md) and [Limits](../audit/09-limits.md) of the audit trail.
+- [`@spinajs/replay`](../replay/README.md): rebuilds the state of rows at an instant from this history and replays logged computations; its [history scan](../replay/02-history-scan.md#changereader-a-reader-over-spinajsorm-history) reads a trail through `since`, `latestBefore`, `latest` and coverage.
