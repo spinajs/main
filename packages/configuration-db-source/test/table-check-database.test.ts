@@ -12,7 +12,7 @@ import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
 import { testHost } from '@spinajs/authz-testing';
 import '@spinajs/log';
 
-import { DbConfigSourceBotstrapper } from '../src/index.js';
+import { ConfiguratioDbSource, DbConfigSourceBotstrapper } from '../src/index.js';
 
 const SLUG = 'tableCheck.exposed';
 const DRIVER = 'orm-driver-sqlite-attach-s';
@@ -118,11 +118,29 @@ describe('configuration table check on a connection with a Database', function (
   });
 
   it('does not sweep on a connection without a Database when only an attached database holds the table', async () => {
-    // the configuration source checks the same way, and reports this table missing
     await boot('s', {});
 
     expect(await slugsIn('s')).to.deep.equal([]);
     expect(persistFailures()).to.have.length(0);
+  });
+
+  it('agrees with the configuration source on a connection without a Database when only an attached database holds the table', async () => {
+    await boot('s', {});
+    const warn = sinon.stub(InternalLogger, 'warn');
+    try {
+      // the Orm is resolved, so the source borrows its connection
+      await (await DI.resolve(ConfiguratioDbSource)).Load(testHost.config());
+      const missing = warn.getCalls().filter((c) => {
+        const message: unknown = c.args[0];
+        return typeof message === 'string' && message.startsWith('Table for db configuration source not exists');
+      });
+      expect(missing).to.have.length(1);
+    } finally {
+      warn.restore();
+      DI.uncache(ConfiguratioDbSource);
+    }
+
+    expect(await slugsIn('s')).to.deep.equal([]);
   });
 
   it('does not sweep when only main holds the table the connection does not read', async () => {
