@@ -6,7 +6,7 @@ import 'mocha';
 // Registers the concrete logger. Without it every `@Logger` field resolves the abstract
 // `Log` from log-common and the first `Log.trace()` in Orm.resolve() throws.
 import '@spinajs/log';
-import { SelectQueryBuilder, SchemaQueryBuilder, DeleteQueryBuilder, InsertQueryBuilder, RawQuery, TableQueryBuilder, Orm, IWhereBuilder, Wrapper, IndexQueryBuilder, ReferentialAction, ICompilerOutput, ISelectQueryBuilder, ModelBase, SortOrder, AlterColumnQueryCompiler, JoinStatement, extractModelDescriptor } from '@spinajs/orm';
+import { SelectQueryBuilder, SchemaQueryBuilder, DeleteQueryBuilder, InsertQueryBuilder, RawQuery, TableQueryBuilder, Orm, IWhereBuilder, Wrapper, IndexQueryBuilder, ReferentialAction, ICompilerOutput, ISelectQueryBuilder, ModelBase, SortOrder, AlterColumnQueryCompiler, JoinStatement, extractModelDescriptor, trackRawSql } from '@spinajs/orm';
 import { SqlAlterColumnQueryCompiler } from '../src/compilers.js';
 import { DI } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
@@ -1480,6 +1480,28 @@ describe('Select query builder', () => {
     const result = sqb().withRecursive('parent_id', 'id').from('roles').columns(['id', 'parent_id', 'slug']).where('id', 2).toDB();
     expect(result.expression).to.equal('WITH RECURSIVE recursive_cte(`id`,`parent_id`,`slug`) AS ( SELECT `id`,`parent_id`,`slug` FROM `roles` WHERE `id` = ? UNION ALL SELECT `$recursive$`.`id`,`$recursive$`.`parent_id`,`$recursive$`.`slug` FROM `roles` as `$recursive$` INNER JOIN `recursive_cte` as `$recursive_cte$` ON `$recursive$`.`parent_id` = `$recursive_cte$`.`id` ) SELECT * FROM recursive_cte');
     expect(result.bindings).to.be.an('array').to.include(2);
+  });
+
+  it('withRecursion never qualifies the CTE reference on a connection with a database', () => {
+    db()!.Connections.get('sqlite')!.Options.Database = 'shop';
+
+    const result = sqb().withRecursive('parent_id', 'id').from('roles').columns(['id', 'parent_id', 'slug']).where('id', 2).toDB();
+
+    expect(result.expression).to.equal('WITH RECURSIVE recursive_cte(`id`,`parent_id`,`slug`) AS ( SELECT `id`,`parent_id`,`slug` FROM `roles` WHERE `id` = ? UNION ALL SELECT `$recursive$`.`id`,`$recursive$`.`parent_id`,`$recursive$`.`slug` FROM `roles` as `$recursive$` INNER JOIN `recursive_cte` as `$recursive_cte$` ON `$recursive$`.`parent_id` = `$recursive_cte$`.`id` ) SELECT * FROM recursive_cte');
+  });
+
+  it('withRecursion keeps the database of the queried table in both members', () => {
+    db()!.Connections.get('sqlite')!.Options.Database = 'shop';
+
+    const result = sqb().withRecursive('parent_id', 'id').from('roles').database('shop').columns(['id', 'parent_id', 'slug']).where('id', 2).toDB();
+
+    expect(result.expression).to.equal('WITH RECURSIVE recursive_cte(`id`,`parent_id`,`slug`) AS ( SELECT `id`,`parent_id`,`slug` FROM `shop`.`roles` WHERE `id` = ? UNION ALL SELECT `$recursive$`.`id`,`$recursive$`.`parent_id`,`$recursive$`.`slug` FROM `shop`.`roles` as `$recursive$` INNER JOIN `recursive_cte` as `$recursive_cte$` ON `$recursive$`.`parent_id` = `$recursive_cte$`.`id` ) SELECT * FROM recursive_cte');
+  });
+
+  it('withRecursion emits no caller-written SQL', () => {
+    const [, rawSql] = trackRawSql(() => sqb().withRecursive('parent_id', 'id').from('roles').columns(['id', 'parent_id', 'slug']).toDB());
+
+    expect(rawSql).to.equal(false);
   });
 
   it('basic select', () => {
