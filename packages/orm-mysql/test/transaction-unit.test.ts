@@ -19,6 +19,8 @@ chai.use(chaiAsPromised);
 class FakePoolConnection {
   public statements: string[] = [];
   public events: string[] = [];
+  /** Statements and lifecycle events in the order they happened. */
+  public trace: string[] = [];
   public released = 0;
 
   constructor(private readonly failure?: () => Error) {}
@@ -30,23 +32,36 @@ class FakePoolConnection {
   }
 
   public beginTransaction(cb: (err?: unknown) => void) {
-    this.events.push('begin');
-    cb(null as any);
+    this.lifecycle('begin', cb);
   }
 
   public commit(cb: (err?: unknown) => void) {
-    this.events.push('commit');
-    cb(null as any);
+    this.lifecycle('commit', cb);
   }
 
   public rollback(cb: (err?: unknown) => void) {
-    this.events.push('rollback');
-    cb(null as any);
+    this.lifecycle('rollback', cb);
   }
 
   public release() {
     this.released++;
     this.events.push('release');
+    this.trace.push('release');
+  }
+
+  public destroy() {
+    this.events.push('destroy');
+    this.trace.push('destroy');
+  }
+
+  private lifecycle(event: string, cb: (err?: unknown) => void) {
+    this.events.push(event);
+    this.trace.push(event);
+    cb(this.failure(event));
+  }
+
+  private failure(name: string): Error | null {
+    return this.failing.has(name) ? new Error(`${name} failed`) : null;
   }
 }
 
@@ -128,7 +143,7 @@ describe('MySQL transaction primitives', () => {
       await driver.transaction(async () => 'inner');
     });
 
-    expect(driver.LastConnection.statements).to.deep.equal(['SAVEPOINT `sp_1`', 'RELEASE SAVEPOINT `sp_1`']);
+    expect(driver.LastConnection.statements).to.deep.equal(['SET autocommit = 0', 'SAVEPOINT `sp_1`', 'RELEASE SAVEPOINT `sp_1`', 'SET autocommit = 1']);
     // one connection for the whole nest — nesting must not acquire a second one
     expect(driver.FakePool.handedOut).to.have.length(1);
   });
@@ -144,7 +159,7 @@ describe('MySQL transaction primitives', () => {
         .catch(() => undefined);
     });
 
-    expect(driver.LastConnection.statements).to.deep.equal(['SAVEPOINT `sp_1`', 'ROLLBACK TO SAVEPOINT `sp_1`']);
+    expect(driver.LastConnection.statements).to.deep.equal(['SET autocommit = 0', 'SAVEPOINT `sp_1`', 'ROLLBACK TO SAVEPOINT `sp_1`', 'SET autocommit = 1']);
     expect(driver.LastConnection.events).to.deep.equal(['begin', 'commit', 'release']);
   });
 
