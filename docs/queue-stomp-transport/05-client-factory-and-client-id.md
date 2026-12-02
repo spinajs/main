@@ -15,6 +15,8 @@ Importing `@spinajs/queue-stomp-transport` registers a factory under the `StompQ
 
 With the defaults, a connection named `activemq` in an app with `app.name: 'orders'` running with `APP_ENV=production` connects as `orders-production-activemq`.
 
+A client resolved directly with `DI.resolve(StompQueueClient, [options])` is not tracked by the container: `DI.dispose()` does not reach it, so call its `dispose()` yourself. Connections that `QueueService` resolves are disposed with it.
+
 ## Configuration
 
 | Key | Type | Default | Allowed values | Meaning |

@@ -14,7 +14,7 @@ import { escapesIn } from './tenancy-escapes.js';
 export const TENANCY_HTTP = '@spinajs/tenancy-http';
 
 const ROUTE_DECORATORS = ['TenantRoute', 'NoTenant', 'AllTenants'] as const;
-const IGNORE = /\/\/[^\S\r\n]*spinajs-tenancy-ignore[^\S\r\n]+(TEN\d{3})[^\S\r\n]*:[^\S\r\n]*(.*\S)/g;
+const IGNORE = /^\/\/[^\S\r\n]*spinajs-tenancy-ignore[^\S\r\n]+(TEN\d{3})[^\S\r\n]*:[^\S\r\n]*(\S.*?)\s*$/;
 
 type EntryPoint = AuthzSection['entryPoints'][number];
 
