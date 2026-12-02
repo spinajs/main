@@ -92,14 +92,28 @@ function credentialFormsOf(url: string | undefined, options: object): string[] {
   return [...credentialForms(_.get(options, 'auth.user'), _.get(options, 'auth.pass')), ...oauth2Forms(_.get(options, 'auth')), ...fromUrls];
 }
 
+/**
+ * nodemailer fetches a new access token after resolve() (at verify, at the first send, after each expiry), so a fetched token
+ * cannot be listed; every AUTH XOAUTH2 argument of this user starts with the same base64, the whole 3-byte groups of its fixed prefix.
+ */
+function xoauth2Patterns(auth: unknown): RegExp[] {
+  if (typeof auth !== 'object' || auth === null || String(Reflect.get(auth, 'type')).toUpperCase() !== 'OAUTH2') return [];
+  const user: unknown = Reflect.get(auth, 'user');
+  const prefix = Buffer.from(`user=${typeof user === 'string' ? user : ''}\u0001auth=Bearer `);
+  const stable = prefix.subarray(0, prefix.length - (prefix.length % 3)).toString('base64').replace(/\+/g, '\\+');
+  // the decoded argument delimits the token by \x01, a control character: everything up to it or to whitespace is the token
+  return [new RegExp(`${stable}[A-Za-z0-9+/]*={0,2}`, 'g'), /Bearer\s+[^\s\p{Cc}]+/giu];
+}
+
 const KEPT_FIELDS = ['code', 'command', 'responseCode'];
 
-/** The error itself, unless its message or SMTP response holds a credential form: then a copy of the same name with the forms redacted, which keeps the fields the retry and callers read. */
-function withoutCredentials(err: unknown, forms: readonly string[]): unknown {
+/** The error itself, unless its message or SMTP response holds a credential form or shape: then a copy of the same name with them redacted, which keeps the fields the retry and callers read. */
+function withoutCredentials(err: unknown, forms: readonly string[], patterns: readonly RegExp[]): unknown {
   if (!(err instanceof Error)) return err;
+  const scrub = (text: string): string => patterns.reduce((current, pattern) => current.replace(pattern, '[redacted]'), redactText(text, forms));
   const response: unknown = Reflect.get(err, 'response');
-  const message = redactSecrets(err.message, forms, REDACTED);
-  const reply = typeof response === 'string' ? redactSecrets(response, forms, REDACTED) : response;
+  const message = scrub(err.message);
+  const reply = typeof response === 'string' ? scrub(response) : response;
   if (message === err.message && reply === response) return err;
   const copy = new Error(message);
   copy.name = err.name;
@@ -133,6 +147,9 @@ export class EmailSenderSmtp extends EmailSender {
 
   /** Redacted from an SMTP error before it is logged or rethrown: a server may quote the client's AUTH line in its reply. */
   protected CredentialForms: string[] = [];
+
+  /** Shapes redacted from an SMTP error beside the forms: an OAuth2 login's tokens are fetched after resolve(). */
+  protected CredentialPatterns: RegExp[] = [];
 
   constructor(public Options: EmailConnectionOptions) {
     super();
@@ -198,6 +215,7 @@ export class EmailSenderSmtp extends EmailSender {
     }
     const server = loggableServer(url, host, options.port, options.secure);
     this.CredentialForms = credentialFormsOf(url, options);
+    this.CredentialPatterns = url === undefined ? xoauth2Patterns(_.get(options, 'auth')) : [];
 
     this.Log.info({ user: options.auth?.user, host: server, secure: options.secure }, 'Creating connection to smtp: ${user} at ${host}, secure: ${secure}');
 
@@ -213,7 +231,7 @@ export class EmailSenderSmtp extends EmailSender {
       // we must catch exception
       await this.Transporter.verify();
     } catch (err) {
-      const failure = withoutCredentials(err, this.CredentialForms);
+      const failure = withoutCredentials(err, this.CredentialForms, this.CredentialPatterns);
       this.Log.error({ error: failure, connection: this.Options.name, host: server }, 'Cannot verify smtp connection ${connection} (${host})');
       throw new UnexpectedServerError(`Cannot verify smtp connection ${this.Options.name} (${server})`, failure);
     }
@@ -283,7 +301,7 @@ export class EmailSenderSmtp extends EmailSender {
       message = await this.SendPipeline.execute(() => this.Transporter.sendMail(options));
     } catch (err) {
       // an SMTP response may quote the message back, secret values included
-      const failure = redactError(withoutCredentials(err, this.CredentialForms), email.redact);
+      const failure = redactError(withoutCredentials(err, this.CredentialForms, this.CredentialPatterns), email.redact);
       this.Log.error(
         { error: failure, connection: this.Options.name, subject: email.subject, recipients: email.to?.length ?? 0 },
         'Cannot send email for connection ${connection}, subject: ${subject}, recipients: ${recipients}',
