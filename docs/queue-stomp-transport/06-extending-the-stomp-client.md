@@ -4,6 +4,8 @@
 
 ## How it works
 
+`StompQueueClient` extends `StompConnection`, which owns the stompjs client lifecycle; the hooks below are inherited from it.
+
 1. **Register the subclass.** Decorate it `@Injectable(QueueClient)` and `@PerInstanceCheck()`. `@Injectable()` registers only the class it decorates, so a subclass without it is invisible to the connection lookup.
 2. **Import it before `QueueService` resolves.** The decorator runs when the module is imported. Import the module from your app's entry or bootstrap code.
 3. **Select it.** Set `service: '<ClassName>'` on the connection entries that should use it. DI compares `service` with the `name` of every class registered under `QueueClient`.
@@ -89,14 +91,14 @@ Protected state a subclass can read:
 | Member | From | Holds |
 | --- | --- | --- |
 | `Options` | `QueueClient` (public) | The connection entry, custom keys included |
-| `Client` | `StompQueueClient` | The `stompjs` client, set in `resolve()` |
+| `Client` | `StompConnection` (the base of `StompQueueClient`) | The `stompjs` client, set in `resolve()` |
 | `Subscriptions` | `StompQueueClient` | Tracked subscriptions by `subscriptionKey()`, each with the handlers of every message class on it, replayed on connect, cleared by `dispose()` |
 | `PendingEmits` | `StompQueueClient` | Emits buffered while disconnected |
-| `ReadyWaiters` | `StompQueueClient` | Pending `whenReady()` settlers: called with no argument on connect, with an error on `dispose()` |
-| `FirstConnect` | `StompQueueClient` | The settler of the promise `resolve()` returns, until the first connect settles it; `dispose()` rejects it |
-| `Resolving` | `StompQueueClient` | The promise the last `resolve()` returned; while the client is active, a second `resolve()` returns it instead of building a second client |
-| `ConnectWatcher` | `StompQueueClient` | The unref'd timer that closes a socket whose connect has not finished in `connectionTimeout`; armed before each socket, cleared on connect, when the first connect settles and in `dispose()` |
-| `Disposing` | `StompQueueClient` | `true` once `dispose()` has started |
+| `ReadyWaiters` | `StompConnection` | Pending `whenReady()` settlers: called with no argument on connect, with an error on `dispose()` |
+| `FirstConnect` | `StompConnection` | The settler of the promise `resolve()` returns, until the first connect settles it; `dispose()` rejects it |
+| `Resolving` | `StompConnection` | The promise the last `resolve()` returned; while the client is active, a second `resolve()` returns it instead of building a second client |
+| `ConnectWatcher` | `StompConnection` | The unref'd timer that closes a socket whose connect has not finished in `connectionTimeout`; armed before each socket, cleared on connect, when the first connect settles and in `dispose()` |
+| `Disposing` | `StompConnection` | `true` once `dispose()` has started |
 | `EmitPipeline` | `StompQueueClient` | The pipeline from `buildEmitPipeline()` |
 | `Log` | `QueueClient`, `@Logger('queue')` | The `queue` logger |
 | `Routing` | `QueueClient`, `@Config('queue.routing')` | The routing table |
