@@ -174,6 +174,8 @@ await (shape === 'deactivated' ? client.stop() : client.dispose());
 await silent?.close();
 await halfOpen?.close();
 const disposedAt = Date.now();
+// the parent's end bound counts from this line, so the child's start-up does not count against it
+process.stdout.write('CHILD-MARK\n');
 const left = openResources();
 process.on('exit', () => {
   process.stdout.write(`${JSON.stringify({ shape, outcome, afterDisposeMs: Date.now() - disposedAt, left })}\n`);

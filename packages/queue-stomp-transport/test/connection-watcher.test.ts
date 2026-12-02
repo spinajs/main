@@ -189,20 +189,32 @@ function isChildReport(value: unknown): value is IChildReport {
   return typeof value === 'object' && value !== null && 'outcome' in value && typeof value.outcome === 'string' && 'afterDisposeMs' in value && typeof value.afterDisposeMs === 'number';
 }
 
+// spawn -> the child's CHILD-MARK line (its dispose() returned): ts-node start-up, slow under load, so generous
+const CHILD_START_BOUND_MS = 120000;
+// CHILD-MARK -> exit: the behaviour under test; a child that has not ended by itself by then is killed
+const CHILD_END_BOUND_MS = 15000;
+
 /** Runs one lifecycle path in a child process without --exit, with this process's loader and preloads. */
-async function child(shape: string): Promise<{ report: IChildReport | undefined; stdout: string; stderr: string; code: number | null }> {
+async function child(shape: string): Promise<{ report: IChildReport | undefined; stdout: string; stderr: string; code: number | null; marked: boolean }> {
   const fixture = fileURLToPath(new URL('./fixtures/watcher-exit-child.ts', import.meta.url));
   const proc = spawn(process.execPath, [...process.execArgv, fixture, shape], { cwd: process.cwd(), env: process.env, stdio: ['ignore', 'pipe', 'pipe'] });
   let stdout = '';
   let stderr = '';
-  proc.stdout.on('data', (chunk: Buffer) => (stdout += chunk.toString()));
+  let marked = false;
+  let killer = setTimeout(() => proc.kill(), CHILD_START_BOUND_MS);
+  proc.stdout.on('data', (chunk: Buffer) => {
+    stdout += chunk.toString();
+    if (marked || !stdout.includes('CHILD-MARK')) return;
+    marked = true;
+    clearTimeout(killer);
+    killer = setTimeout(() => proc.kill(), CHILD_END_BOUND_MS);
+  });
   proc.stderr.on('data', (chunk: Buffer) => (stderr += chunk.toString()));
-  const killer = setTimeout(() => proc.kill(), 60000);
   const code = await new Promise<number | null>((resolve) => proc.on('close', (exit) => resolve(exit)));
   clearTimeout(killer);
   const line = stdout.split('\n').find((text) => text.startsWith('{"shape"'));
   const parsed: unknown = line === undefined ? undefined : JSON.parse(line);
-  return { report: isChildReport(parsed) ? parsed : undefined, stdout, stderr, code };
+  return { report: isChildReport(parsed) ? parsed : undefined, stdout, stderr, code, marked };
 }
 
 describe('stomp transport - the transport watches the connect itself', function () {
@@ -385,8 +397,8 @@ describe('stomp transport - the transport watches the connect itself', function 
   });
 
   describe('a process without --exit ends at once after dispose()', function () {
-    // each child loads ts-node; on the base each one then waits for connectionTimeout (10 s)
-    this.timeout(90000);
+    // the start bound plus the end bound, with room for the test's own work
+    this.timeout(CHILD_START_BOUND_MS + CHILD_END_BOUND_MS + 15000);
 
     // connectionTimeout is 10000 in the child; 4 s leaves room for a loaded machine
     const BOUND = 4000;
@@ -403,6 +415,7 @@ describe('stomp transport - the transport watches the connect itself', function 
         const run = await child(shape);
         if (run.stderr.includes('TRIPWIRE')) expect(run.stderr).to.contain('TRIPWIRE real-lookups-or-outbound=0 []');
 
+        expect(run.marked, `the child did not reach dispose() within ${CHILD_START_BOUND_MS} ms of its start (exit code ${run.code})\n${run.stderr}`).to.equal(true);
         expect(run.code, run.stderr).to.equal(0);
         expect(run.report?.outcome, run.stdout).to.equal(outcome);
         expect(run.report?.afterDisposeMs, run.stdout).to.be.below(BOUND);

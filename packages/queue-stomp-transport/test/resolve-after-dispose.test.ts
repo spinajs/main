@@ -147,21 +147,32 @@ function isChildReport(value: unknown): value is IChildReport {
   return typeof value === 'object' && value !== null && 'outcome' in value && typeof value.outcome === 'string' && 'connections' in value && typeof value.connections === 'number' && 'afterCloseMs' in value && typeof value.afterCloseMs === 'number';
 }
 
+// spawn -> the child's CHILD-MARK line (the broker closed after resolve()): ts-node start-up, slow under load, so generous
+const CHILD_START_BOUND_MS = 120000;
+// CHILD-MARK -> exit: the behaviour under test; a revived client that keeps reconnecting is killed after it
+const CHILD_END_BOUND_MS = 15000;
+
 /** Runs the fixture in a child process without --exit, with this process's loader and preloads. */
-async function child(): Promise<{ report: IChildReport | undefined; stdout: string; stderr: string; code: number | null }> {
+async function child(): Promise<{ report: IChildReport | undefined; stdout: string; stderr: string; code: number | null; marked: boolean }> {
   const fixture = fileURLToPath(new URL('./fixtures/resolve-after-dispose-child.ts', import.meta.url));
   const proc = spawn(process.execPath, [...process.execArgv, fixture], { cwd: process.cwd(), env: process.env, stdio: ['ignore', 'pipe', 'pipe'] });
   let stdout = '';
   let stderr = '';
-  proc.stdout.on('data', (chunk: Buffer) => (stdout += chunk.toString()));
+  let marked = false;
+  let killer = setTimeout(() => proc.kill(), CHILD_START_BOUND_MS);
+  proc.stdout.on('data', (chunk: Buffer) => {
+    stdout += chunk.toString();
+    if (marked || !stdout.includes('CHILD-MARK')) return;
+    marked = true;
+    clearTimeout(killer);
+    killer = setTimeout(() => proc.kill(), CHILD_END_BOUND_MS);
+  });
   proc.stderr.on('data', (chunk: Buffer) => (stderr += chunk.toString()));
-  // on the base the revived client reconnects forever, so the process never ends by itself
-  const killer = setTimeout(() => proc.kill(), 30000);
   const code = await new Promise<number | null>((resolve) => proc.on('close', (exit) => resolve(exit)));
   clearTimeout(killer);
   const line = stdout.split('\n').find((text) => text.startsWith('{"outcome"'));
   const parsed: unknown = line === undefined ? undefined : JSON.parse(line);
-  return { report: isChildReport(parsed) ? parsed : undefined, stdout, stderr, code };
+  return { report: isChildReport(parsed) ? parsed : undefined, stdout, stderr, code, marked };
 }
 
 describe('stomp transport - resolve() after dispose() refuses', function () {
@@ -292,11 +303,13 @@ describe('stomp transport - resolve() after dispose() refuses', function () {
   });
 
   it('a process without --exit ends by itself after resolve() on a disposed client', async function () {
-    // the child loads ts-node; on the base the revived client keeps it alive until the 30 s kill
-    this.timeout(60000);
+    // the start bound plus the end bound, with room for the test's own work; on the base the revived client keeps
+    // the child alive until the end bound kills it
+    this.timeout(CHILD_START_BOUND_MS + CHILD_END_BOUND_MS + 15000);
     const run = await child();
     if (run.stderr.includes('TRIPWIRE')) expect(run.stderr).to.contain('TRIPWIRE real-lookups-or-outbound=0 []');
 
+    expect(run.marked, `the child did not reach the closed broker within ${CHILD_START_BOUND_MS} ms of its start (exit code ${run.code})\n${run.stderr}`).to.equal(true);
     expect(run.code, run.stderr).to.equal(0);
     expect(run.report, run.stdout).to.deep.include({ outcome: `rejected UnexpectedServerError: Queue connection resolve-after-dispose-child is disposed`, connections: 0 });
     expect(run.report?.afterCloseMs, run.stdout).to.be.below(4000);
