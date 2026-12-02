@@ -33,6 +33,12 @@ The public methods of `fs` ([File operations](02-file-operations.md#instance-api
 
 `doSignedUrl()` is optional; without it `signedUrl()` throws `MethodNotImplemented`. `doHash()`, `doMetadata()`, `doHasEntries()` and `tmpname()` have default implementations.
 
+`ReadOnly` and `ScopedPaths` tell guards and stores what a provider is; both are `false` unless a subclass overrides them.
+
+### A provider on top of another provider
+
+When the files stay on an existing provider and only some actions change (refuse writes, map paths, sweep old files), extend `fsWrapper` instead of `fs`. Every hook already calls the backend named by the entry's `provider` key; override the ones you change. See [Wrapping providers](13-wrapping-providers.md).
+
 ### Custom provider: in-memory files for tests
 
 ```ts sample

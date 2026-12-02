@@ -3,7 +3,7 @@ import type { ExtractorContext } from '../context.js';
 import { iterationCallback, iterations, type Iteration } from '../flow/iteration.js';
 import { chainOf, QueryTracer, unwrap, type QueryValue } from '../flow/query-values.js';
 import { isRelationType, modelOf, ORM, relationOf } from '../model-members.js';
-import { extendsFrameworkClass, isDeclaredIn } from '../schema/framework-members.js';
+import { baseClassOf, extendsFrameworkClass, isDeclaredIn } from '../schema/framework-members.js';
 
 type Code = 'ORM101' | 'ORM102';
 type Report = (code: Code, message: string, node: ts.Node, loop: ts.Node) => void;
@@ -11,8 +11,7 @@ type Report = (code: Code, message: string, node: ts.Node, loop: ts.Node) => voi
 const IGNORE = /^\/\/\s*spinajs-orm-ignore\s+(ORM10[12])\s*:(.*)$/;
 const NOT_READS = new Set(['insert', 'update', 'destroy', 'create', 'truncate', 'transaction']);
 const SELECT_BUILDERS = new Set(['ISelectQueryBuilder', 'SelectQueryBuilder']);
-// Members of Relation/SingleRelation that need no populate: the loader, its flag, and the mutators (relation-objects.ts:186-305, 338-377, 426).
-const GUARD_MEMBERS = new Set(['populate', 'Populated', 'add', 'set', 'remove', 'attach', 'detach', 'union', 'intersection', 'diff', 'empty', 'clear', 'sync']);
+const RELATION_CLASSES: ReadonlySet<string> = new Set(['Relation', 'SingleRelation']);
 const LOOP_QUERY = 'N+1: a query is awaited inside a loop; load the rows once before the loop ( whereIn, populate ) or batch them';
 
 const strictness = new WeakMap<ts.Program, boolean>();
@@ -67,6 +66,26 @@ function relationMember(checker: ts.TypeChecker, owner: ts.Type, name: string): 
   return !!property && isRelationType(checker, checker.getNonNullableType(checker.getTypeOfSymbol(property)));
 }
 
+/** The `Relation` or `SingleRelation` class of `@spinajs/orm` that `type` is or extends. */
+function relationClassOf(checker: ts.TypeChecker, type: ts.Type): ts.ClassDeclaration | undefined {
+  for (let current: ts.Type | undefined = type, hops = 0; current && hops < 32; current = baseClassOf(checker, current), hops++) {
+    const declaration = current.getSymbol()?.declarations?.find(ts.isClassDeclaration);
+    if (declaration?.name && RELATION_CLASSES.has(declaration.name.text) && isDeclaredIn(declaration, ORM)) return declaration;
+  }
+  return undefined;
+}
+
+/**
+ * `name` is a member the relation class declares itself: the loader, its flag or a mutator, which need no populate.
+ * `Value` is the loaded row, and what a list relation inherits from `Array` reads its rows.
+ */
+function isRelationOwnMember(checker: ts.TypeChecker, relation: ts.Type, name: string): boolean {
+  if (name === 'Value') return false;
+  const part = relationOf(checker, relation);
+  const declaration = part && relationClassOf(checker, part);
+  return !!declaration && declaration.members.some((m) => m.name !== undefined && ts.isIdentifier(m.name) && m.name.text === name);
+}
+
 /** `node` widened past the `!` and parentheses around it. */
 function outer(node: ts.Expression): ts.Expression {
   let current = node;
@@ -101,7 +120,8 @@ function relationPath(checker: ts.TypeChecker, item: ts.Identifier): Array<{ pat
 function unpopulatedRead(checker: ts.TypeChecker, item: ts.Identifier, populated: Set<string>, populatedBefore: Array<{ path: string; end: number }>): { path: string; node: ts.PropertyAccessExpression } | undefined {
   for (const { path, node, current } of relationPath(checker, item)) {
     const next = current.parent;
-    if (isAssigned(current) || (ts.isPropertyAccessExpression(next) && GUARD_MEMBERS.has(next.name.text))) return undefined;
+    const guarded = ts.isPropertyAccessExpression(next) && isRelationOwnMember(checker, checker.getNonNullableType(checker.getTypeAtLocation(current)), next.name.text);
+    if (isAssigned(current) || guarded) return undefined;
     if (populated.has(path) || populatedBefore.some((p) => p.path === path && p.end <= node.getStart())) continue;
     return { path, node };
   }

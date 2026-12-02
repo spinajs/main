@@ -7,6 +7,7 @@
 1. `AuthzFsMiddleware`, `FsAclRelation` and `FsAcl` resolve `FileAclStore` from the root container on every use; the last registration wins.
 2. Importing `@spinajs/authz-fs` registers `OrmFileAclStore` with `@Injectable(FileAclStore)`.
 3. Paths reach the store normalised, without a base path (`''` is the root). Subject keys are the `subjectKeyOf` keys of `@spinajs/authz-rbac`.
+4. `OrmFileAclStore` writes rows through the model `FsAclRecord`, so the ORM write capture, and a history registered for the model, sees every grant, revoke, owner stamp, delete and move. It reads with plain queries on the same connection.
 
 ## Services and extension points
 
@@ -117,6 +118,8 @@ export async function shareAndRead(): Promise<void> {
 - `AuthzFsMiddleware` and `FsAclRelation` read paths and keys exactly: a store must compare them case-sensitively, as `OrmFileAclStore` does with binary collation.
 - A store must hold paths up to 512 characters and subject keys up to 200, and refuse longer ones, as `OrmFileAclStore` does with `InvalidArgument`.
 - `holds` must ignore expired rows (`expiresAt` before `at`).
+- `OrmFileAclStore` refuses every call for a provider whose paths are per scope (`ScopedPaths`), such as `fsTenant` of `@spinajs/tenancy/fs`, with `AuthzConfigError`, whatever its `authz.fs` mode. Its rows are keyed by name and path, and such a provider maps one path to a different file in each scope (each tenant). `FsAcl`, `FsAclRelation` and system code that resolves the store all meet the refusal, and `AuthzFsMiddleware` refuses an action on such a provider in `audit` and `enforce` before any check. A store of your own does not check it. A file moved from a checked filesystem into such a provider (in mode `off`) takes no rows with it: its rows on the checked filesystem are deleted, as for a destination too long for a row.
+- The refusal reads `ScopedPaths` of the provider published under that name in the root container (`publishedFs(name)`) and, in addition, of the provider the call holds: the action's target in `AuthzFsMiddleware`, the provider published in the container of `FsAcl` and of `AuthzUploadMiddleware`, and the provider of the uploaded file (`file.Provider`) in `AuthzUploadMiddleware`. `OrmFileAclStore` and `FsAclRelation` get only the name and read the root container. A provider built on `fsWrapper` answers its backend's `ScopedPaths`, so a wrapper that sits on a scoped provider is refused too.
 
 ## Related
 

@@ -9,13 +9,15 @@ import { AccessResource, Parent } from '../../src/index.js';
 import { findRows } from '../../src/rows.js';
 import { readAncestors } from '../../src/ancestors/read.js';
 import { rebuildNodes, removeNodes } from '../../src/ancestors/rebuild.js';
-import { ancestorLinks, createAncestorTable, dropAncestorTable } from '../support/ancestors.js';
+import { ancestorLinks, createAncestorTable, dropAncestorTable, insertLinks } from '../support/ancestors.js';
 import { TestDb } from '../support/db.js';
 import type { Dialect } from '../support/db.js';
 
 const expect = chai.expect;
 
 const COUNT = 2500;
+
+type M = typeof ModelBase & { insert(v: object): Promise<unknown> };
 
 /** The result of `fn` and the number of statements `driver` executed while it ran. */
 async function statements<T>(driver: OrmDriver, fn: () => Promise<T>): Promise<{ result: T; count: number }> {
@@ -104,17 +106,48 @@ describe('reads of many resources', function () {
 
       it('writes and reads the ancestor rows of every task in one statement per step', async () => {
         const d = db.driver(dialect);
-        // the tasks' parents, their projects' rows (none), the delete, the insert
-        expect((await statements(d, () => rebuildNodes(d, tasks()))).count).to.equal(4);
+        // the tasks' parents, the tasks' own rows (none) and their projects' rows (none), the delete, the insert
+        expect((await statements(d, () => rebuildNodes(d, tasks()))).count).to.equal(5);
 
         const { result, count } = await statements(d, () => readAncestors(tasks()));
         expect(count).to.equal(1);
         expect(result.size).to.equal(COUNT);
         expect(result.get('task:2500')!.map((r) => [r.ancestor_type, r.ancestor_id, r.depth])).to.deep.equal([['project', 'p2500', 1]]);
 
-        // the rows below the tasks (none), the delete
-        expect((await statements(d, () => removeNodes(d, tasks()))).count).to.equal(2);
+        // PostgreSQL: the tasks' lock rows ensured and locked; then the rows below the tasks (none), the delete
+        expect((await statements(d, () => removeNodes(d, tasks()))).count).to.equal(dialect === 'postgres' ? 4 : 2);
         expect(await ancestorLinks(d)).to.deep.equal([]);
+      });
+
+      it('reads which parents exist in one more statement per class table of a registered parent type', async () => {
+        const Project = await db.define({ name: 'Project', columns: {}, decorate: (c) => AccessResource('project')(c) }, dialect);
+        const ids = Array.from({ length: COUNT - 1 }, (_, i) => `p${i + 1}`);
+        await db.raw(`INSERT INTO "${db.table(Project)}" ("id") VALUES ${ids.map((_, i) => (dialect === 'postgres' ? `($${i + 1})` : '(?)')).join(', ')}`, ids, dialect);
+        const d = db.driver(dialect);
+        // the tasks' parents, which of the projects exist, the tasks' own rows and their projects' rows, the delete, the insert
+        expect((await statements(d, () => rebuildNodes(d, tasks()))).count).to.equal(6);
+
+        const links = await ancestorLinks(d);
+        expect(links).to.have.length(COUNT - 1);
+        expect(links).to.include('task:2499>project:p2499@1');
+        expect(links.filter((l) => l.startsWith('task:2500>'))).to.deep.equal([]);
+      });
+
+      it('an insert of a type a @Parent column names reads that column once more', async () => {
+        const Project = (await db.define({ name: 'Project', columns: {}, decorate: (c) => AccessResource('project')(c) }, dialect)) as M;
+        const Note = (await db.define({ name: 'Note', columns: {}, decorate: (c) => AccessResource('note')(c) }, dialect)) as M;
+        const d = db.driver(dialect);
+        const note = (await statements(d, () => Note.insert({ id: 'n1' }))).count;
+        // A root type no column names is not observed. One that a column names: the capture's key read, then the children (no task names p0).
+        // PostgreSQL: its lock row ensured and locked once, inside the transaction the insert now runs in.
+        expect((await statements(d, () => Project.insert({ id: 'p0' }))).count).to.equal(note + (dialect === 'postgres' ? 4 : 2));
+
+        const task = (await statements(d, () => (Task as M).insert({ id: 9001, project_id: 'p0' }))).count;
+        // An untracked delete left ancestor rows of 9003: only then does the insert delete them first.
+        await insertLinks(d, ['task:9003>project:pX@1']);
+        expect((await statements(d, () => (Task as M).insert({ id: 9003, project_id: 'p0' }))).count, 'an insert over stale rows').to.equal(task + 1);
+        await db.define({ name: 'Step', columns: { task_id: 'INTEGER' }, decorate: (c, p) => { AccessResource('step')(c); Parent('task')(p, 'task_id'); } }, dialect);
+        expect((await statements(d, () => (Task as M).insert({ id: 9002, project_id: 'p0' }))).count).to.equal(task + 1);
       });
     });
   }
