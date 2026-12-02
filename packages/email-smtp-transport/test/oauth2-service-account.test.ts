@@ -7,6 +7,7 @@ const PACKAGE = fileURLToPath(new URL('..', import.meta.url));
 const CHILD = fileURLToPath(new URL('./fixtures/service-account-child.ts', import.meta.url));
 
 const REFUSAL = 'Email smtp connection orders-mail has an OAuth2 service account (serviceClient) without privateKey or user: set both, or remove serviceClient';
+const WITHOUT_USER = 'Email smtp connection orders-mail has an OAuth2 auth without user: nodemailer would connect without logging in; set user';
 
 interface ChildRun {
   code: number | null;
@@ -22,7 +23,8 @@ function runChild(options: object): Promise<ChildRun> {
       cwd: PACKAGE,
       env: { ...process.env, NODE_OPTIONS: '', TS_NODE_PROJECT: 'tsconfig.json' },
       stdio: ['ignore', 'pipe', 'pipe'],
-      timeout: 60_000,
+      // a margin for a loaded machine: thirteen children start ts-node at once
+      timeout: 150_000,
     });
     let stdout = '';
     let stderr = '';
@@ -57,7 +59,7 @@ const controls: Record<string, object> = {
 };
 
 describe('smtp transport - an incomplete OAuth2 service account is refused at resolve() instead of ending the process', function () {
-  this.timeout(180_000);
+  this.timeout(300_000);
   const runs = new Map<string, ChildRun>();
 
   before(async () => {
@@ -90,8 +92,8 @@ describe('smtp transport - an incomplete OAuth2 service account is refused at re
     expect(reportOf('S7')).to.deep.include({ thrown: 'UnexpectedServerError', cause: "Can't create new access token for user", created: true });
   });
 
-  it('keeps S8 (a service account without user or service) sending without logging in, as today', () => {
-    expect(reportOf('S8')).to.deep.include({ thrown: 'undefined', sent: true, mails: 1, auth: [] });
+  it('refuses S8 (a service account without user or service, no pool), which nodemailer would use without logging in', () => {
+    expect(reportOf('S8')).to.deep.include({ thrown: 'InvalidArgument', message: WITHOUT_USER, created: false, mails: 0, auth: [], dialled: 0 });
   });
 
   it('keeps S9 (an OAuth2 auth beside options.url, which replaces it) sending', () => {

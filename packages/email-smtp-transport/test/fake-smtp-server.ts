@@ -6,6 +6,9 @@ export class FakeSmtpServer {
 
   public Mails = 0;
 
+  /** Answers a MAIL FROM before a successful AUTH with 530, as a server that requires a login does. */
+  public RequireLogin = false;
+
   public Port = 0;
 
   public Address = '';
@@ -36,6 +39,7 @@ export class FakeSmtpServer {
     let pending = '';
     let login = 0;
     let message = false;
+    let authenticated = false;
     socket.on('error', () => undefined);
     socket.write('220 fake.invalid ESMTP\r\n');
     socket.on('data', (chunk) => {
@@ -53,7 +57,9 @@ export class FakeSmtpServer {
         }
         lines.push(line);
         message = /^DATA/i.test(line);
-        socket.write(this.reply(line, login));
+        const answer = this.RequireLogin && !authenticated && /^MAIL FROM/i.test(line) ? '530 5.7.0 Authentication required\r\n' : this.reply(line, login);
+        authenticated ||= answer.startsWith('235');
+        socket.write(answer);
         login = /^AUTH LOGIN/i.test(line) || login === 1 ? login + 1 : 0;
         if (/^QUIT/i.test(line)) socket.end();
       }
