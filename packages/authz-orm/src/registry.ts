@@ -26,6 +26,8 @@ export interface ResourceEntry {
   /** Named column relations (`@Relation`), each like `owner`: a user id column, or an id column plus a principal type column. */
   readonly relations?: Readonly<Record<string, OwnerColumns>>;
   readonly idColumn: string;
+  /** Every primary-key column, `idColumn` first. */
+  readonly idColumns: readonly string[];
   /** `@AccessResource(type, { rls })`: the table gets row level security from `authz:rls`. */
   readonly rls?: true | 'partial';
   /** False when `@AccessResource(type, { changelog: false })` keeps the relation columns out of the changelog. */
@@ -220,16 +222,33 @@ export function addParent(model: ModelClass, parent: ParentEntry): void {
   entries = new WeakMap();
 }
 
-function pkOf(model: ModelClass): string {
+function pkOf(model: ModelClass): string[] {
   const pk = extractModelDescriptor(model as never)?.PrimaryKey as unknown;
-  const name = Array.isArray(pk) ? pk[0] : pk;
-  if (typeof name !== 'string' || name === '') throw new AuthzConfigError(`authz-orm: @AccessResource model ${nameOf(model)} has no primary key`);
-  return name;
+  const names: unknown[] = Array.isArray(pk) ? pk : [pk];
+  if (names.length === 0 || !names.every((n): n is string => typeof n === 'string' && n !== '')) throw new AuthzConfigError(`authz-orm: @AccessResource model ${nameOf(model)} has no primary key`);
+  return names;
 }
 
 /** The `@Relation` columns named `name`; inherited Object.prototype members never count. */
 export function namedRelation(entry: ResourceEntry, name: string): OwnerColumns | undefined {
   return entry.relations !== undefined && Object.hasOwn(entry.relations, name) ? entry.relations[name] : undefined;
+}
+
+/** Compared without case: SQLite, MSSQL and MySQL on Windows read `Tasks` and `tasks` as one table. */
+export function tableKey(model: ModelClass): string | undefined {
+  const table = extractModelDescriptor(model)?.TableName;
+  return typeof table === 'string' && table !== '' ? table.toLowerCase() : undefined;
+}
+
+export function oneTypePerTableMessage(first: ModelClass, firstType: ResourceType, second: ModelClass, secondType: ResourceType): string {
+  return `authz-orm: @AccessResource models ${nameOf(first)} (resource '${firstType}') and ${nameOf(second)} (resource '${secondType}') map to one table '${extractModelDescriptor(first)?.TableName}'; a write keeps authz_resource_ancestor for the written model's type only and a rebuild writes every row of the table as both types, so the links of one type go stale: use one resource type per table (register both classes as '${firstType}'), or map '${secondType}' to a table of its own`;
+}
+
+/** Refused here as well as at the domain boot, so a class registered after the boot fails at its first use. */
+function checkOneTypeOnTable(model: ModelClass, type: ResourceType): void {
+  const table = tableKey(model);
+  if (table === undefined) return;
+  for (const [other, o] of registrations) if (o.type !== type && tableKey(other) === table) throw new AuthzConfigError(oneTypePerTableMessage(other, o.type, model, type));
 }
 
 /** The entry of `model` or of its nearest registered ancestor; property metadata merges over the whole chain of `model`. */
@@ -242,12 +261,34 @@ export function entryOf(model: unknown): ResourceEntry | undefined {
   return entry;
 }
 
+/**
+ * The ancestor table, the column changelog, the list filters and the point checks key a row by `idColumn` alone. Not refused in
+ * entryOf: the boot reports the class, and the guard's single-object rule reads a composite entry.
+ */
+export function requireSingleKey(model: unknown, entry: ResourceEntry): void {
+  if (entry.idColumns.length < 2) return;
+  throw new AuthzConfigError(`authz-orm: @AccessResource model ${nameOf(model)} (resource '${entry.type}') has a composite primary key (${entry.idColumns.join(', ')}); the ORM write capture, which keeps authz_resource_ancestor and the column changelog, needs a single-column primary key`);
+}
+
+/**
+ * A subclass is its registered ancestor's resource, and every reader keys that resource by one column. Refused here,
+ * not only at the domain boot, so a model loaded after the boot fails at its first use too.
+ */
+function checkInheritedKey(model: ModelClass, registered: ModelClass, type: ResourceType, idColumns: readonly string[]): void {
+  const inherited = pkOf(registered);
+  const added = idColumns.filter((c) => !inherited.includes(c)).join(', ');
+  if (added === '') return;
+  throw new AuthzConfigError(`authz-orm: model ${nameOf(model)} extends @AccessResource model ${nameOf(registered)} (resource '${type}') and adds ${added} to its primary key (${idColumns.join(', ')}); a resource is identified by one key column, so rows that differ only in ${added} would be one resource: do not add a key column, or make ${nameOf(model)} a model of its own that does not extend ${nameOf(registered)}, with an @AccessResource type of its own and a single-column key`);
+}
+
 function buildEntry(model: ModelClass): ResourceEntry | undefined {
   const classes = chain(model);
   const registered = classes.find((c) => registrations.has(c));
   if (registered === undefined) return undefined;
   const r = registrations.get(registered)!;
   const where = `${nameOf(model)} (resource '${r.type}')`;
+  const idColumns = Object.freeze(pkOf(model));
+  if (registered !== model) checkInheritedKey(model, registered, r.type, idColumns);
 
   let owner: OwnerColumns | undefined;
   let self: string | undefined;
@@ -280,6 +321,7 @@ function buildEntry(model: ModelClass): ResourceEntry | undefined {
   }
   owner ??= r.owner;
   self ??= r.self;
+  checkOneTypeOnTable(model, r.type);
 
   return Object.freeze({
     registered,
@@ -288,7 +330,8 @@ function buildEntry(model: ModelClass): ResourceEntry | undefined {
     ...(owner !== undefined ? { owner: Object.freeze({ property: owner.column, column: owner.column, ...(owner.typeColumn !== undefined ? { typeColumn: owner.typeColumn } : {}) }) } : {}),
     ...(self !== undefined ? { self: Object.freeze({ column: self }) } : {}),
     ...(relations.size > 0 ? { relations: Object.freeze(Object.fromEntries([...relations].map(([n, c]) => [n, Object.freeze({ column: c.column, ...(c.typeColumn !== undefined ? { typeColumn: c.typeColumn } : {}) })]))) } : {}),
-    idColumn: pkOf(model),
+    idColumn: idColumns[0],
+    idColumns,
     ...(r.rls !== undefined ? { rls: r.rls } : {}),
     changelog: r.changelog,
   });
@@ -327,6 +370,11 @@ export function typesAbove(type: ResourceType): ResourceType[] {
     }
   }
   return out;
+}
+
+/** Whether a class of some registered type declares `@Parent(type)`. */
+export function hasChildTypes(type: ResourceType): boolean {
+  return registeredTypes().some((t) => classesOf(t).some((c) => entryOf(c)?.parents.some((p) => p.type === type)));
 }
 
 /** Test seam: forget a class's registration. Its decorated properties stay, so it can register again. */

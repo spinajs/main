@@ -1,5 +1,4 @@
-// loggable-endpoint.ts is a byte copy of telemetry-otel's, so this package need not depend on it: keep the two identical.
-import { loggableReason } from "./loggable-endpoint.js";
+import { loggableReason } from "@spinajs/util";
 
 /** What a failed export may hand to the logger: not the error itself, whose request config holds the endpoint and the headers. */
 export interface ILoggableExportError {
