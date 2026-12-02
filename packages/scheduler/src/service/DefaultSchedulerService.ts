@@ -721,29 +721,16 @@ export class DefaultSchedulerService extends SchedulerService {
     request: Record<string, unknown>,
     work: () => Promise<Acted<T>>,
   ): Promise<T> {
-    // An object, not `let`s: TypeScript would keep them narrowed to their initial values after the hooks ran.
-    const ran: { running: boolean; done?: Acted<T>; failed?: { error: unknown } } = { running: false };
+    // An object, not a `let`: TypeScript would keep it narrowed to undefined after the hooks ran.
+    const ran: { done?: Acted<T> } = {};
     const info = Object.freeze({ action, triggeredBy: Object.freeze({ ...by }), request: Object.freeze({ ...request }) });
 
+    // runSchedulerActionHooks runs work at most once and rejects with its error when it failed
     await runSchedulerActionHooks(info, async () => {
-      if (ran.running || ran.done !== undefined) {
-        throw new InvalidOperation(`a SchedulerActionHook ran the '${action}' action twice`);
-      }
-      ran.running = true;
-      try {
-        ran.done = await work();
-        ran.failed = undefined;
-      } catch (error) {
-        ran.failed = { error };
-        throw error;
-      } finally {
-        ran.running = false;
-      }
+      ran.done = await work();
       return Object.freeze({ ...ran.done.details });
     });
 
-    // a hook cannot turn a failed action into a success
-    if (ran.failed !== undefined) throw ran.failed.error;
     if (ran.done === undefined) {
       throw new InvalidOperation(`a SchedulerActionHook ended the '${action}' action without running it`);
     }

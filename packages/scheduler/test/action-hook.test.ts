@@ -22,12 +22,23 @@ import { driveUntil, queuedRun } from './support/fixtures.js';
 
 chai.use(chaiAsPromised);
 
-type Mode = 'off' | 'observe' | 'refuse' | 'swallow' | 'twice' | 'sync-refuse' | 'concurrent' | 'swallow-error';
+type Mode =
+  | 'off'
+  | 'observe'
+  | 'refuse'
+  | 'swallow'
+  | 'twice'
+  | 'sync-refuse'
+  | 'concurrent'
+  | 'swallow-error'
+  | 'retry-after-error'
+  | 'map-error';
 let mode: Mode = 'off';
 const calls: string[] = [];
 const infos: SchedulerActionInfo[] = [];
 const seen: SchedulerActionDetails[] = [];
 const failures: unknown[] = [];
+const swallowed: unknown[] = [];
 
 // DI keeps a registration for the rest of the process: switched off, both probes only call next().
 // DI caches instances by class name, so these names must differ from the probes of run-hook.test.ts.
@@ -77,9 +88,23 @@ class InnerActionProbe extends SchedulerActionHook {
       try {
         return await next();
       } catch (error) {
-        failures.push(error);
+        swallowed.push(error);
         return {};
       }
+    }
+    if (mode === 'retry-after-error') {
+      try {
+        return await next();
+      } catch (error) {
+        swallowed.push(error);
+        await RunModel.update({ Status: 'succeeded' }).where('Schedule', 'minutely');
+        return next();
+      }
+    }
+    if (mode === 'map-error') {
+      return next().catch(() => {
+        throw new Forbidden('mapped');
+      });
     }
     const details = await next();
     seen.push(details);
@@ -119,6 +144,7 @@ describe('SchedulerActionHook', () => {
     infos.length = 0;
     seen.length = 0;
     failures.length = 0;
+    swallowed.length = 0;
     mode = 'observe';
     defineSchedule(ActionHookQuick, 'minutely', { every: '1m' });
     ({ clock } = await bootTestEnv({ now: '2026-01-05T10:00:30Z' }));
@@ -309,12 +335,30 @@ describe('SchedulerActionHook', () => {
     expect(await RunModel.where('Schedule', 'minutely')).to.have.length(1);
   });
 
-  it("hands the caller the action's own error when a hook swallowed it", async () => {
+  it("hands the caller and every outer hook the action's own error when an inner hook swallowed it", async () => {
     mode = 'swallow-error';
     const error: unknown = await service.pause('missing', { triggeredBy: by }).catch((e: unknown) => e);
 
     expect(error).to.be.instanceOf(ScheduleNotFound);
-    expect(error).to.eq(failures[0]);
+    expect(error).to.eq(swallowed[0]);
+    expect(failures[0]).to.eq(error);
+  });
+
+  it('lets a hook run a failed action again, and a success clears the failure', async () => {
+    mode = 'retry-after-error';
+    await queuedRun('minutely', clock.now());
+    const { runId } = await service.runNow('minutely', { triggeredBy: by });
+
+    expect(swallowed[0]).to.be.instanceOf(RunConflict);
+    expect(failures).to.have.length(0);
+    expect((await RunModel.where('Id', runId).first()).Status).to.eq('queued');
+  });
+
+  it('lets a hook map the error of an action to its own', async () => {
+    mode = 'map-error';
+
+    await expect(service.pause('missing', { triggeredBy: by })).to.be.rejectedWith(Forbidden, 'mapped');
+    expect(failures[0]).to.be.instanceOf(Forbidden);
   });
 
   it('ends the hooks of runNow before its wait for the run', async () => {

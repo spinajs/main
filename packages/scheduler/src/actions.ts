@@ -1,4 +1,5 @@
 import { DI } from '@spinajs/di';
+import { InvalidOperation } from '@spinajs/exceptions';
 import type { TriggeredBy } from './contract.js';
 
 export type SchedulerAction =
@@ -55,9 +56,37 @@ export async function runSchedulerActionHooks(
   const registered: SchedulerActionHook[] = (await DI.resolve(Array.ofType(SchedulerActionHook))) ?? [];
   // Array.prototype.sort is stable, so hooks of one order keep their registration order.
   const chain = [...registered].sort((a, b) => a.order - b.order);
+  const state: { running: boolean; succeeded: boolean; failed?: { error: unknown } } = {
+    running: false,
+    succeeded: false,
+  };
+
+  const once = async (): Promise<SchedulerActionDetails> => {
+    if (state.running || state.succeeded) {
+      throw new InvalidOperation(`a SchedulerActionHook ran the '${info.action}' action twice`);
+    }
+    state.running = true;
+    try {
+      const details = await work();
+      state.succeeded = true;
+      state.failed = undefined;
+      return details;
+    } catch (error) {
+      state.failed = { error };
+      throw error;
+    } finally {
+      state.running = false;
+    }
+  };
+
   // async: a hook written without it that throws still makes the next() of the hook outside it reject
   return chain.reduceRight<() => Promise<SchedulerActionDetails>>(
-    (next, hook) => async () => hook.aroundAction(info, next),
-    work,
+    (next, hook) => async () => {
+      const details = await hook.aroundAction(info, next);
+      // a hook cannot turn a failed action into a success, for the caller or for any hook outside it
+      if (state.failed !== undefined) throw state.failed.error;
+      return details;
+    },
+    once,
   )();
 }
