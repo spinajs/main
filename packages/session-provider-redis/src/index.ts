@@ -183,9 +183,10 @@ export class RedisSessionStore extends SessionProvider {
   }
 
   /**
-   * Update-only: writes Expiration and Data of a row that still exists, is
-   * live and is stored in the caller's State (SR-07), through a
-   * compare-and-set on the value it read; a lost race reads again.
+   * Update-only: renews the STORED row of a session that still exists, is
+   * live and is stored in the caller's State (SR-07), and writes the view's
+   * Data, through a compare-and-set on the value it read; a lost race reads
+   * again. The view's Expiration and Creation are never read.
    */
   public touch(session: ISession): Promise<boolean> {
     return this.run(async () => {
@@ -574,5 +575,13 @@ export class RedisSessionStore extends SessionProvider {
       return a === b;
     }
     return a.toMillis() === b.toMillis();
+  }
+
+  /**
+   * Without it touch has nothing to renew from (a capped cap would be written as no expiration). Judged on the
+   * stored text, so it holds whatever instant a read maps an unreadable Creation to.
+   */
+  protected hasReadableCreation(stored: IStoredSession): boolean {
+    return typeof stored.Creation === 'string' && DateTime.fromISO(stored.Creation).isValid;
   }
 }

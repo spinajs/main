@@ -11,6 +11,7 @@ import { Log, Logger } from '@spinajs/log';
 import { UpdateConfigDto } from '../dto/update-config-dto.js';
 import { SchemaCompileError, validateEntryValue } from '../validation.js';
 import { updateEntry } from '../write.js';
+import { requestScope } from '../scope.js';
 // Registers the access resource and the system-principal opt-in: the controller scan imports this file, and an app may never import the package entry.
 import '../bootstrap.js';
 
@@ -39,6 +40,9 @@ function present(entry: DbConfig) {
  * the change through the db-source watch poll, and only for entries with
  * `Watch = true`.
  *
+ * It serves the shared rows (`Scope` `'shared'`), and answers 403 (`ConfigScopeRefused`) to a request that reads a
+ * configuration branch.
+ *
  * @tags Configuration
  */
 @BasePath('configuration')
@@ -61,8 +65,10 @@ export class ConfigurationController extends BaseController {
   @Get('/')
   @Access('configuration:read', { fields: 'filter' })
   public async list(@Query() group?: string) {
-    const query = group ? DbConfig.where('Group', group) : DbConfig.query();
-    const entries = await query.accessible('configuration:read');
+    const scope = requestScope();
+    const query = (group ? DbConfig.where('Group', group) : DbConfig.query()).where('Scope', scope);
+    // MySQL compares Scope without case, so the query alone could answer another spelling.
+    const entries = (await query.accessible('configuration:read')).filter((e) => e.Scope === scope);
     return new Ok(entries.map((e) => present(e)));
   }
 
@@ -151,11 +157,13 @@ export class ConfigurationController extends BaseController {
     return new ServerError({ error: { message: `configuration schema '${err.Slug}' is invalid` } });
   }
 
-  /** The entry by slug, loaded as SYSTEM, once `caller` holds each permission on it; otherwise 404, so slugs are not probed. */
+  /** The shared entry by slug, loaded as SYSTEM, once `caller` holds each permission on it; otherwise 404, so slugs are not probed. */
   private async entryFor(caller: Principal, slug: string, permissions: readonly Permission[]): Promise<DbConfig> {
     const service = authz();
-    const entry = await service.runAs(SYSTEM, 'configuration-http:load', () => DbConfig.where('Slug', slug).first());
-    if (!entry) throw new ResourceNotFound(`configuration entry ${slug} not found`);
+    const scope = requestScope();
+    const entry = await service.runAs(SYSTEM, 'configuration-http:load', () => DbConfig.where('Slug', slug).where('Scope', scope).first());
+    // MySQL compares Scope without case, so the query alone could answer another spelling.
+    if (!entry || entry.Scope !== scope) throw new ResourceNotFound(`configuration entry ${slug} not found`);
     const ref = { type: 'configuration', id: String(entry.Id) };
     for (const permission of permissions) {
       if (!(await service.can(caller, permission, ref, entry))) throw new ResourceNotFound(`configuration entry ${slug} not found`);
