@@ -1,7 +1,9 @@
 import 'mocha';
 import { expect } from 'chai';
 import { DI } from '@spinajs/di';
-import type { IController, IPolicyGroup, IRoute, Request } from '@spinajs/http';
+import { ResourceNotFound } from '@spinajs/exceptions';
+import { Ok } from '@spinajs/http';
+import type { IController, IMiddlewareContext, IPolicyGroup, IRoute, Request } from '@spinajs/http';
 
 import { SwitchedOffGroups } from '../../src/middleware/switched-off-groups.js';
 import { GroupGate } from '../../src/policies/v3/groups.js';
@@ -29,5 +31,23 @@ describe('SwitchedOffGroups and a gate that fails', () => {
       caught = err;
     }
     expect((caught as Error | undefined)?.message).to.eq('gate store down');
+  });
+});
+
+describe('SwitchedOffGroups and a replaced NotFoundMiddleware', () => {
+  class OffGate extends GroupGate {
+    public execute(): Promise<void> {
+      return Promise.reject(new ResourceNotFound('off'));
+    }
+  }
+
+  it("answers a switched-off route with the app's NotFoundMiddleware answer", async () => {
+    const mine = new Ok({ mine: true });
+    const probe = new SwitchedOffGroups();
+    Object.assign(probe, { Container: DI.RootContainer, NotFound: { reply: () => mine } });
+    const route = { Policies: [] } as unknown as IRoute;
+    const controller = { Descriptor: { Policies: [[{ Type: OffGate, Options: [] }]] } } as unknown as IController;
+
+    expect(await probe.onBefore({ req: {}, route, controller } as unknown as IMiddlewareContext)).to.eq(mine);
   });
 });
