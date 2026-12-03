@@ -302,11 +302,12 @@ describe('http: no request value in 400 bodies or logs', function () {
       it('carries the route pattern everywhere when a route serves the path with another method', async () => {
         const res = await req().put(`secret-echo/reset/${token}?code=${code}`).set('Accept', 'application/json');
 
-        expect(res.status, res.text).to.eq(404);
+        expect(res.status, res.text).to.eq(405);
+        expect(res.header).to.include({ allow: 'GET, HEAD, POST' });
         expect(problemOf(res).instance).to.eq('/secret-echo/reset/:token');
-        expect(problemOf(res).detail).to.eq('Route not found');
+        expect(problemOf(res).detail).to.eq('Method not allowed');
         expect(await accessLine('/secret-echo/reset/:token?code=[redacted]'), logLines().join('\n')).to.be.a('string');
-        expect(lineOf('http', 'Error in controller PUT'), logLines().join('\n')).to.include('"url":"/secret-echo/reset/:token?code=[redacted]"');
+        expect(lineOf('http.access', 'PUT'), logLines().join('\n')).to.include('405');
         expect(await perfRouteOf('PUT')).to.eq('/secret-echo/reset/:token');
         expectNowhere(res, [token, code]);
         expect(JSON.stringify(sink.rollups)).to.not.contain(token);

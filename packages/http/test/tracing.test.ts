@@ -161,10 +161,10 @@ describe('HTTP server span', function () {
 
       it('is in no span of a request whose path a route serves with another method', async () => {
         const token = 'Zq7spanMethodTokenQe4';
-        expect((await req().put(`tracing-t2/reset/${token}`)).status).to.eq(404);
+        expect((await req().put(`tracing-t2/reset/${token}`)).status).to.eq(405);
 
         const server = await spans.waitFor('PUT');
-        expect(server.attributes).to.include({ 'url.path': '/tracing-t2/reset/:token', 'http.response.status_code': 404 });
+        expect(server.attributes).to.include({ 'url.path': '/tracing-t2/reset/:token', 'http.response.status_code': 405 });
         expect(server.attributes).to.not.have.property('http.route');
         expect(exported(ofTraceOf(spans.spans(), server))).to.not.contain(token);
       });
