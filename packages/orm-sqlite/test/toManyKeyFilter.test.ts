@@ -87,7 +87,7 @@ describe('to-many populate: the key filter confines a callback orWhere', functio
     const capture = captureStatements();
     try {
       await UowOrder.where('Id', 1).populate('Items', function () {
-        this.where('Sku', 'A').orWhere('Qty', '>', 3).orWhere('Sku', 'C').groupBy('order_id');
+        this.where('Sku', 'A').orWhere('Sku', 'C').where('Qty', '>', 3).groupBy('order_id');
       });
     } finally {
       capture.restore();

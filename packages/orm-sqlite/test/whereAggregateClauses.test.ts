@@ -1,0 +1,67 @@
+import { DI } from '@spinajs/di';
+import { InvalidArgument } from '@spinajs/exceptions';
+import { extractModelDescriptor } from '@spinajs/orm';
+import type { ICompilerOutput } from '@spinajs/orm';
+import { expect } from 'chai';
+import 'mocha';
+import { bootUow, registerUowConnection, UowOrder } from './uowFixture.js';
+
+function sql(query: { toDB(): ICompilerOutput | ICompilerOutput[] }): string {
+  const out = query.toDB();
+  return String((Array.isArray(out) ? out[0] : out).expression);
+}
+
+/** `Total` compiles as an aggregate (HAVING) column while `test` runs. */
+function withAggregateTotal(test: () => void): void {
+  const column = extractModelDescriptor(UowOrder)!.Columns.find((c) => c.Name === 'Total')!;
+  column.Aggregate = true;
+  try {
+    test();
+  } finally {
+    column.Aggregate = false;
+  }
+}
+
+describe('WHERE and HAVING conditions', function () {
+  this.timeout(30000);
+
+  before(() => registerUowConnection());
+
+  beforeEach(async () => {
+    await bootUow();
+  });
+
+  afterEach(() => DI.clearCache());
+
+  it('an aggregate condition inside a group throws instead of being dropped', () => {
+    withAggregateTotal(() => {
+      const query = UowOrder.where(function () {
+        this.where('Total', '>', 10);
+      });
+
+      expect(() => query.toDB()).to.throw(InvalidArgument, 'a where group cannot hold an aggregate column condition');
+    });
+  });
+
+  it('an OR written between a WHERE and a HAVING neighbour throws at the call', () => {
+    withAggregateTotal(() => {
+      expect(() => UowOrder.where('Id', 1).orWhere('Total', 10)).to.throw(InvalidArgument, 'an OR between a WHERE condition and an aggregate (HAVING) condition');
+      expect(() => UowOrder.where('Total', 10).orWhere('Id', 1)).to.throw(InvalidArgument, 'an OR between a WHERE condition and an aggregate (HAVING) condition');
+    });
+  });
+
+  it('the refused call adds nothing, so the builder can still be used', () => {
+    withAggregateTotal(() => {
+      const query = UowOrder.where('Id', 1);
+      expect(() => query.orWhere('Total', 10)).to.throw(InvalidArgument);
+
+      expect(sql(query)).to.match(/ WHERE `Id` = \?$/);
+    });
+  });
+
+  it('ORs inside one clause and AND across the clauses still compile', () => {
+    withAggregateTotal(() => {
+      expect(sql(UowOrder.where('Id', 1).where('Total', 10).orWhere('Total', 20))).to.match(/ WHERE `Id` = \? HAVING `Total` = \? OR `Total` = \?$/);
+    });
+  });
+});
