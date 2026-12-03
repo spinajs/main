@@ -57,6 +57,7 @@ export async function placeOrder(orderId: number, tenant: string) {
 - A delayed, repeating or cron message (`ScheduleCron` set, or `ScheduleDelay`, `SchedulePeriod` or `ScheduleRepeat` above 0, see `isScheduledDelivery()`) is delivered long after the request that scheduled it, or again and again. Each of its deliveries is the root of a new trace, with a link to the `publish` (or `create`) span, so the scheduling trace neither stays open nor grows without end. The rule reads the message, not the broker: on a transport that ignores the schedule (AMQP today, SQS until it sends a delay) the delivery arrives at once and is still a linked root.
 - A missing or malformed `traceparent` never fails a delivery: the `process` span starts a new trace.
 - A redelivery of a failed job is an ordinary delivery: a child of the original `publish` (or `create`) span.
+- A delivery that ends in `RedeliverLater` (thrown by the handler, or by the queue for a duplicate whose first copy is still being handled) did not fail: its `process` span gets no `error.type` and no ERROR status, and carries `spina.queue.redelivery: true` instead. The next delivery of the message gets a `process` span of its own.
 
 | Span | Kind | `messaging.operation.type` | `messaging.operation.name` |
 | --- | --- | --- | --- |

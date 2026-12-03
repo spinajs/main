@@ -31,4 +31,5 @@ export const SpinaAttr = {
   WorkflowVersion: 'spina.workflow.version',
   WorkflowStep: 'spina.workflow.step',
   WorkflowStepAttempt: 'spina.workflow.step_attempt',
+  QueueRedelivery: 'spina.queue.redelivery',
 } as const;
