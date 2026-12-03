@@ -60,7 +60,9 @@ describe('TenantScopeMiddleware, a tenant select inside another statement', func
     const id = (code: string): number => all.find((row) => row.code === code)?.Id ?? 0;
     a1 = all.find((row) => row.code === 'A-1') ?? a1;
     await inTenant('t1', () => InvoiceLine.insert({ invoice_id: id('A-1'), sku: 'own' }));
-    await inTenant('t2', () => InvoiceLine.insert([{ invoice_id: id('A-1'), sku: 'foreign' }, { invoice_id: id('B-1'), sku: 'b1' }]));
+    // t2's line on A-1 of t1 crosses tenants, which a statement through the middlewares refuses.
+    await driver.execute(driver.insert().into('invoice_line').values({ tenant_id: 't2', invoice_id: id('A-1'), sku: 'foreign' }));
+    await inTenant('t2', () => InvoiceLine.insert({ invoice_id: id('B-1'), sku: 'b1' }));
     await inTenant('t2', () => Tag.insert({ Id: 1, name: 'secret' }));
     // t2's link to A-1 of t1 crosses tenants, which a statement through the middlewares refuses.
     await driver.execute(driver.insert().into('invoice_tag').values({ tenant_id: 't2', invoice_id: id('A-1'), tag_id: 1 }));

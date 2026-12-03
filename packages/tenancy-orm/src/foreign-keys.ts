@@ -1,7 +1,7 @@
-import { isConstructor } from '@spinajs/di';
+import { DI, isConstructor } from '@spinajs/di';
 import type { Class } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
-import { InsertQueryBuilder, RawQuery, RelationType, SelectQueryBuilder, UpdateQueryBuilder, createQuery, extractModelDescriptor } from '@spinajs/orm';
+import { InsertQueryBuilder, Orm, RawQuery, RelationType, SelectQueryBuilder, UpdateQueryBuilder, createQuery, extractModelDescriptor } from '@spinajs/orm';
 import type { IRelationDescriptor, QueryBuilder } from '@spinajs/orm';
 import { TenantMismatch } from '@spinajs/tenancy';
 import type { TenantScope } from '@spinajs/tenancy';
@@ -52,6 +52,9 @@ async function writtenValues(query: QueryBuilder, key: string, model: Class<unkn
     values.forEach((value) => refuseRawValue(query, key, value));
     return values.flatMap((value, row) => (value === null || value === undefined ? [] : [{ tenant: tenants[row], value }]));
   }
+  if (query instanceof UpdateQueryBuilder && query.Increments.has(key)) {
+    throw new InvalidOperation(`tenancy-orm: ${verbOf(query)} on ${String(query.Table)} increments ${key}, so the row it names cannot be shown; set it to a value`);
+  }
   if (!(query instanceof UpdateQueryBuilder) || !Object.hasOwn(query.Value, key)) return [];
   const value: unknown = Reflect.get(query.Value, key);
   refuseRawValue(query, key, value);
@@ -73,26 +76,55 @@ async function rowsNamed(query: QueryBuilder, model: Class<unknown>, entry: Tena
   return select.asRaw<Record<string, unknown>[]>();
 }
 
+/** A foreign key column of `model` and the tenant model row it names. */
+interface ForeignKey {
+  readonly column: string;
+  readonly target: Class<unknown>;
+  readonly targetKey: string;
+}
+
+/** The keys other models declare on `model` with `@HasMany`: the relation names the child's column. */
+function hasManyKeysOn(model: Class<unknown>): ForeignKey[] {
+  const keys: ForeignKey[] = [];
+  for (const parent of DI.get(Orm)?.Models.map((m): unknown => m.type) ?? []) {
+    if (!isConstructor(parent)) continue;
+    for (const relation of extractModelDescriptor(parent)?.Relations.values() ?? []) {
+      if (relation.Type === RelationType.Many && targetModelOf(relation) === model) keys.push({ column: relation.ForeignKey, target: parent, targetKey: relation.PrimaryKey });
+    }
+  }
+  return keys;
+}
+
+/** The keys `model` declares with `@BelongsTo`, and those a model declares on it with `@HasMany`. */
+function foreignKeysOf(model: Class<unknown>): ForeignKey[] {
+  const keys: ForeignKey[] = [];
+  for (const relation of extractModelDescriptor(model)?.Relations.values() ?? []) {
+    const target = relation.Type === RelationType.One ? targetModelOf(relation) : undefined;
+    if (target !== undefined) keys.push({ column: relation.ForeignKey, target, targetKey: relation.PrimaryKey });
+  }
+  return [...keys, ...hasManyKeysOn(model).filter((h) => !keys.some((k) => k.column === h.column && k.target === h.target))];
+}
+
 /**
- * An insert or update of a tenant table that sets a `@BelongsTo` foreign key to a tenant model: every value must name a
- * row of the tenant of the row it is written to. Read in the statement's transaction, so a row inserted before it in
- * the same transaction counts. One select per relation whose key the statement sets.
+ * An insert or update of a tenant table that sets a foreign key to a tenant model, declared with `@BelongsTo` on the
+ * table's model or with `@HasMany` on the other: every value must name a row of the tenant of the row it is written to.
+ * Read in the statement's transaction, so a row inserted before it in the same transaction counts. One select per key
+ * the statement sets. Takes no lock: a FOREIGN KEY in the schema is what holds the row after the check.
  */
 export async function refuseForeignTenantKeys(query: QueryBuilder, target: TenantTarget, scope: TenantScope): Promise<void> {
   if (!(query instanceof InsertQueryBuilder) && !(query instanceof UpdateQueryBuilder)) return;
   const model = target.model;
   if (!isConstructor(model)) return;
-  for (const relation of extractModelDescriptor(model)?.Relations.values() ?? []) {
-    if (relation.Type !== RelationType.One) continue;
-    const targetModel = targetModelOf(relation);
-    const targetEntry = targetModel === undefined ? undefined : tenantModelOf(targetModel);
-    if (targetModel === undefined || targetEntry === undefined) continue;
-    const written = await writtenValues(query, relation.ForeignKey, model, target.entry, scope);
+  for (const key of foreignKeysOf(model)) {
+    const targetEntry = tenantModelOf(key.target);
+    if (targetEntry === undefined) continue;
+    const written = await writtenValues(query, key.column, model, target.entry, scope);
     if (written.length === 0) continue;
-    const found = await rowsNamed(query, targetModel, targetEntry, relation.PrimaryKey, [...new Set(written.map((w) => w.value))], scope);
-    const missing = written.find((w) => !found.some((row) => String(row[relation.PrimaryKey]) === String(w.value) && String(row[targetEntry.column]) === w.tenant));
+    const found = await rowsNamed(query, key.target, targetEntry, key.targetKey, [...new Set(written.map((w) => w.value))], scope);
+    const named = new Set(found.map((row) => JSON.stringify([String(row[key.targetKey]), String(row[targetEntry.column])])));
+    const missing = written.find((w) => !named.has(JSON.stringify([String(w.value), w.tenant])));
     if (missing !== undefined) {
-      throw new TenantMismatch(`tenancy-orm: ${verbOf(query)} on ${String(query.Table)} sets ${relation.ForeignKey} ${JSON.stringify(missing.value)}, which names no row of ${targetEntry.table} in tenant "${missing.tenant}"`);
+      throw new TenantMismatch(`tenancy-orm: ${verbOf(query)} on ${String(query.Table)} sets ${key.column} ${JSON.stringify(missing.value)}, which names no row of ${targetEntry.table} in tenant "${missing.tenant}"`);
     }
   }
 }

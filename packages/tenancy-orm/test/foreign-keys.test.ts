@@ -8,7 +8,7 @@ import type { TestApp } from '@spinajs/testing';
 import { TenantMismatch } from '@spinajs/tenancy';
 import sinon from 'sinon';
 import { bootApp } from './support/app.js';
-import { Carrier, Depot, Folder, Invoice, InvoiceTag, Tag } from './support/models.js';
+import { Carrier, Depot, Folder, Invoice, InvoiceLine, InvoiceTag, Tag } from './support/models.js';
 import { everywhere, inTenant } from './support/scope.js';
 
 chai.use(chaiAsPromised);
@@ -54,7 +54,7 @@ describe('TenantScopeMiddleware, foreign keys to a tenant model', function () {
 
   beforeEach(async () => {
     await everywhere(async () => {
-      for (const model of [InvoiceTag, Invoice, Tag, Folder]) await model.destroy().where('Id', '>', 0);
+      for (const model of [InvoiceTag, InvoiceLine, Invoice, Tag, Folder]) await model.destroy().where('Id', '>', 0);
     });
     await Depot.destroy().where('Id', '>', 0);
     await Carrier.destroy().where('Id', '>', 0);
@@ -129,6 +129,39 @@ describe('TenantScopeMiddleware, foreign keys to a tenant model', function () {
       expect(await links()).to.deep.eq([`own:t1:${ours.tag}`]);
     });
 
+    it('an increment of the key, through the driver and through the model', async () => {
+      await expect(inTenant('t1', () => driver.update().in('invoice_tag').increment('tag_id', theirs.tag - ours.tag).where('note', 'own'))).to.be.rejectedWith(InvalidOperation, 'increments tag_id');
+      await expect(inTenant('t1', () => InvoiceTag.update({ note: 'own' }).increment('tag_id', theirs.tag - ours.tag).where('note', 'own'))).to.be.rejectedWith(InvalidOperation, 'increments tag_id');
+      expect(await links()).to.deep.eq([`own:t1:${ours.tag}`]);
+    });
+
+    it('an insert of rows of two tenants in the all-tenants scope: each row against its own tenant', async () => {
+      await expect(
+        everywhere(() =>
+          InvoiceTag.insert([
+            { tenant_id: 't1', invoice_id: ours.invoice, tag_id: ours.tag, note: 'a' },
+            { tenant_id: 't2', invoice_id: ours.invoice, tag_id: ours.tag, note: 'b' },
+          ]),
+        ),
+      ).to.be.rejectedWith(TenantMismatch, 'in tenant "t2"');
+      expect(await links()).to.deep.eq([`own:t1:${ours.tag}`]);
+    });
+
+    it('a statement marked .acrossTenants() with no scope: checked against the row it changes', async () => {
+      await InvoiceTag.update({ tag_id: ours.tag }).where('note', 'own').acrossTenants('fix');
+      await expect(Promise.resolve(InvoiceTag.update({ tag_id: theirs.tag }).where('note', 'own').acrossTenants('fix'))).to.be.rejectedWith(TenantMismatch, 'in tenant "t1"');
+      expect(await links()).to.deep.eq([`own:t1:${ours.tag}`]);
+    });
+
+    it('the key of a child whose relation is declared only on the parent (@HasMany)', async () => {
+      await expect(inTenant('t1', () => InvoiceLine.insert({ invoice_id: theirs.invoice, sku: 'x' }))).to.be.rejectedWith(
+        TenantMismatch,
+        `tenancy-orm: insert on invoice_line sets invoice_id ${theirs.invoice}, which names no row of invoice in tenant "t1"`,
+      );
+      await inTenant('t1', () => InvoiceLine.insert({ invoice_id: ours.invoice, sku: 'own' }));
+      expect((await everywhere(() => InvoiceLine.query())).map((row) => `${row.sku}:${row.tenant_id}:${row.invoice_id}`)).to.deep.eq([`own:t1:${ours.invoice}`]);
+    });
+
     it('a self reference of a recursive relation', async () => {
       await inTenant('t2', () => Folder.insert({ name: 'root' }));
       const [root] = await inTenant('t2', () => Folder.query());
@@ -188,6 +221,28 @@ describe('TenantScopeMiddleware, foreign keys to a tenant model', function () {
 
     it('in the all-tenants scope an update first reads the tenants of the rows it changes', async () => {
       expect(await sent(driver, () => everywhere(() => InvoiceTag.update({ tag_id: ours.tag }).where('note', 'own')))).to.deep.eq(['select invoice_tag', 'select tag', 'write invoice_tag']);
+    });
+
+    // Counts reads of the rows the check selects instead of timing: a match that compares every written key with every
+    // row read reads them N times each (about N² reads), a lookup reads each a few times.
+    it('reads each row it selects a fixed number of times, whatever the number of rows written', async () => {
+      const count = 2000;
+      await inTenant('t1', () => Tag.insert(Array.from({ length: count }, (_, i) => ({ name: `bulk ${i}` }))));
+      const bulk = (await inTenant('t1', () => Tag.where('name', 'like', 'bulk %'))).map((tag) => tag.Id);
+      let reads = 0;
+      const stub = sinon.stub(driver, 'execute').callsFake(async (builder) => {
+        const result: unknown = await stub.wrappedMethod.call(driver, builder);
+        if (!(builder instanceof QueryBuilder) || builder.QueryContext !== QueryContext.Select || builder.Table !== 'tag' || !Array.isArray(result)) return result;
+        return result.map((row: object) => new Proxy(row, { get: (target, key): unknown => ((reads += 1), Reflect.get(target, key)) }));
+      });
+      try {
+        await inTenant('t1', () => InvoiceTag.insert(bulk.map((tag_id) => ({ invoice_id: ours.invoice, tag_id, note: 'bulk' }))));
+      } finally {
+        stub.restore();
+      }
+
+      expect(bulk).to.have.length(count);
+      expect(reads).to.be.greaterThan(0).and.lessThan(10 * count);
     });
 
     it('none for a write that sets no such key', async () => {

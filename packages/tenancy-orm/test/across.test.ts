@@ -102,7 +102,8 @@ describe('.acrossTenants()', function () {
   it('widens the orphan delete of a sync() only when its callback says so', async () => {
     const [a1] = await inTenant('t1', () => Invoice.where('code', 'A-1'));
     await inTenant('t1', () => InvoiceLine.insert({ invoice_id: a1.Id, sku: 'own' }));
-    await inTenant('t2', () => InvoiceLine.insert({ invoice_id: a1.Id, sku: 'theirs' }));
+    // t2's line on a1 of t1 crosses tenants, which a statement through the middlewares refuses.
+    await driver.execute(driver.insert().into('invoice_line').values({ tenant_id: 't2', invoice_id: a1.Id, sku: 'theirs' }));
     const [b1] = await inTenant('t2', () => Invoice.where('code', 'B-1'));
     await inTenant('t2', () => InvoiceLine.insert({ invoice_id: b1.Id, sku: 'other invoice' }));
     const skus = async (): Promise<string[]> => (await everywhere(() => InvoiceLine.query())).map((line) => line.sku).sort();
