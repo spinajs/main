@@ -411,6 +411,7 @@
   "qualifierOf",
   "queryOf",
   "quoterOf",
+  "readSet",
   "readYourWrites",
   "recordStatement",
   "redactPlan",

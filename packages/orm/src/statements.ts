@@ -112,6 +112,16 @@ export abstract class RawQueryStatement extends QueryStatement {
     this._bindings = bindings || [];
   }
 
+  // Not `_query`: that getter notes raw SQL for the compile that is running.
+  public get Query(): string {
+    return this._text;
+  }
+
+  public get Bindings(): readonly unknown[] {
+    const bindings: readonly unknown[] = this._bindings;
+    return bindings;
+  }
+
   public abstract build(): IQueryStatementResult;
 }
 
@@ -132,6 +142,10 @@ export abstract class GroupByStatement extends QueryStatement {
     super(tableAlias);
 
     this._expr = expression;
+  }
+
+  public get Expression(): string | RawQuery {
+    return this._expr;
   }
 
   public abstract build(): IQueryStatementResult;
@@ -176,6 +190,10 @@ export abstract class WhereQueryStatement extends QueryStatement {
 
   public get Builder(): WhereBuilder<any> {
     return this._builder;
+  }
+
+  public get Not(): boolean {
+    return this._not;
   }
 
   public nested(): readonly IQueryStatement[] {
