@@ -1,0 +1,260 @@
+import 'mocha';
+import * as chai from 'chai';
+import chaiAsPromised from 'chai-as-promised';
+import sinon from 'sinon';
+import { DI } from '@spinajs/di';
+import { executedStatements, QueryMiddleware, QueryResultCache, RawQuery, ReplicaRouter, SelectQueryBuilder, setStatementRecording } from '@spinajs/orm';
+import type { ICompilerOutput, IQueryJoin, QueryBuilder } from '@spinajs/orm';
+import { SqliteOrmDriver } from '../src/index.js';
+import { db } from './common.js';
+import { bootUow, registerUowConnection, UowClient, UowOrder } from './uowFixture.js';
+
+chai.use(chaiAsPromised);
+const expect = chai.expect;
+
+interface ILookup {
+  query: SelectQueryBuilder;
+  compiled: ICompilerOutput;
+}
+
+const events: string[] = [];
+const lookups: ILookup[] = [];
+const stored: unknown[][] = [];
+const joinBuilds: boolean[] = [];
+let answer: (query: SelectQueryBuilder) => unknown[] | undefined = () => undefined;
+
+class RecordingResultCache extends QueryResultCache {
+  public async lookup(query: SelectQueryBuilder, compiled: ICompilerOutput): Promise<unknown[] | undefined> {
+    events.push('lookup');
+    lookups.push({ query, compiled });
+    return answer(query);
+  }
+
+  public async store(_query: SelectQueryBuilder, _compiled: ICompilerOutput, rows: unknown[]): Promise<void> {
+    events.push('store');
+    stored.push(structuredClone(rows));
+  }
+}
+
+class StatementProbe extends QueryMiddleware {
+  public afterQueryCreation(): void {}
+
+  public beforeQueryExecution(): void {
+    events.push('before');
+  }
+
+  public afterQueryExecution(_query: QueryBuilder, result: unknown): void {
+    events.push(Array.isArray(result) ? `after:${result.length}` : 'after:write');
+  }
+
+  public onJoin(join: IQueryJoin): void {
+    joinBuilds.push(join.executing);
+  }
+}
+
+function sqlite(): SqliteOrmDriver {
+  const driver = db().Connections.get('sqlite');
+  if (!(driver instanceof SqliteOrmDriver)) {
+    throw new Error('the sqlite connection is not open');
+  }
+
+  return driver;
+}
+
+/** A model's static query is typed by its interface (`model.ts:522`); these tests call members of the class. */
+function sel<Q extends object>(query: Q): Q & SelectQueryBuilder {
+  if (!(query instanceof SelectQueryBuilder)) {
+    throw new Error('not a select builder');
+  }
+
+  return query;
+}
+
+describe('QueryResultCache: none registered', function () {
+  this.timeout(10000);
+
+  before(() => registerUowConnection());
+
+  beforeEach(async () => {
+    await bootUow();
+  });
+
+  afterEach(() => {
+    sinon.restore();
+    DI.clearCache();
+  });
+
+  it('consults nothing and runs each select once on the driver', async () => {
+    await UowClient.insert({ Name: 'ann' });
+    const onDb = sinon.spy(sqlite(), 'executeOnDb');
+
+    const clients: UowClient[] = await UowClient.where('Name', 'ann');
+
+    expect(DI.get(QueryResultCache)).to.eq(undefined);
+    expect(clients.map((c) => c.Name)).to.deep.equal(['ann']);
+    expect(onDb.callCount).to.eq(1);
+  });
+});
+
+describe('QueryResultCache: the port in the select path', function () {
+  this.timeout(10000);
+
+  before(() => {
+    registerUowConnection();
+    DI.register(RecordingResultCache).as(QueryResultCache);
+    DI.register(StatementProbe).as(QueryMiddleware);
+  });
+
+  after(() => {
+    DI.unregister(RecordingResultCache);
+    DI.unregister(StatementProbe);
+  });
+
+  beforeEach(async () => {
+    await bootUow();
+    await UowClient.insert({ Name: 'ann' });
+    await UowClient.insert({ Name: 'bob' });
+    await UowOrder.insert({ Total: 10, client_id: 1 });
+    events.length = 0;
+    lookups.length = 0;
+    stored.length = 0;
+    answer = () => undefined;
+  });
+
+  afterEach(() => {
+    sinon.restore();
+    DI.clearCache();
+  });
+
+  it('is the registered implementation, resolved when the Orm boots', () => {
+    expect(DI.get(QueryResultCache)).to.be.instanceOf(RecordingResultCache);
+  });
+
+  it('is asked after every before hook and stores before every after hook', async () => {
+    const clients: UowClient[] = await UowClient.query();
+
+    expect(clients).to.have.length(2);
+    expect(events).to.deep.equal(['before', 'lookup', 'store', 'after:2']);
+    expect(stored).to.have.length(1);
+    expect(stored[0]).to.have.length(2);
+  });
+
+  it('hands the driver the statement it compiled for the lookup', async () => {
+    const onDb = sinon.spy(sqlite(), 'executeOnDb');
+
+    await UowClient.where('Name', 'ann');
+
+    expect(lookups).to.have.length(1);
+    expect(onDb.callCount).to.eq(1);
+    expect(onDb.firstCall.args[0]).to.eq(lookups[0].compiled.expression);
+    expect(onDb.firstCall.args[1]).to.eq(lookups[0].compiled.bindings);
+  });
+
+  it('serves a hit without the driver, through the after hooks and hydration', async () => {
+    answer = () => [{ Id: 7, Name: 'cached' }];
+    const onDb = sinon.spy(sqlite(), 'executeOnDb');
+
+    const clients: UowClient[] = await UowClient.where('Name', 'ann');
+
+    expect(onDb.called).to.eq(false);
+    expect(clients).to.have.length(1);
+    expect(clients[0]).to.be.instanceOf(UowClient);
+    expect(clients[0].Name).to.eq('cached');
+    expect(clients[0].IsDirty).to.eq(false);
+    expect(events).to.deep.equal(['before', 'lookup', 'after:1']);
+  });
+
+  it('unwraps first() and keeps asRaw() rows raw on a hit', async () => {
+    answer = () => [{ count: 5 }];
+    expect(await sel(UowClient.query()).selectCount()).to.eq(5);
+
+    answer = () => [{ Id: 9, Name: 'raw' }];
+    const rows: unknown[] = await sqlite().select().from('uow_client').asRaw<unknown[]>();
+
+    expect(rows).to.deep.equal([{ Id: 9, Name: 'raw' }]);
+    expect(lookups).to.have.length(2);
+  });
+
+  it('never consults the cache for a stream or a locking read', async () => {
+    const stream: AsyncIterable<UowClient> = sel(UowClient.query()).orderBy('Id').stream({ batchSize: 1 });
+    const names: string[] = [];
+    for await (const client of stream) {
+      names.push(client.Name);
+    }
+
+    await sel(UowClient.query()).forUpdate();
+
+    expect(names).to.deep.equal(['ann', 'bob']);
+    expect(lookups).to.have.length(0);
+  });
+
+  it('never consults the cache for an insert, an update or a delete', async () => {
+    await UowClient.insert({ Name: 'cyd' });
+    await UowClient.update({ Name: 'dee' }).where('Id', 3);
+    await UowClient.destroy(3);
+
+    expect(lookups).to.have.length(0);
+  });
+
+  // The write capture reads the keys of an update this way (orm/src/capture/keys.ts:121): it must see the committed rows.
+  it('never consults the cache for a select that asked for the primary', async () => {
+    const onDb = sinon.spy(sqlite(), 'executeOnDb');
+
+    await sel(UowClient.query()).onPrimary();
+
+    expect(onDb.callCount).to.eq(1);
+    expect(lookups).to.have.length(0);
+  });
+
+  it('runs the select on the primary when the lookup asks for it', async () => {
+    const pick = sinon.spy(DI.resolve(ReplicaRouter), 'pick');
+
+    await UowClient.query();
+    expect(pick.callCount).to.eq(1);
+
+    answer = (query) => {
+      query.onPrimary();
+      return undefined;
+    };
+    await UowClient.query();
+
+    expect(pick.callCount).to.eq(1);
+  });
+
+  it('aborts the statement when the lookup throws', async () => {
+    answer = () => {
+      throw new Error('cannot describe this statement');
+    };
+    const onDb = sinon.spy(sqlite(), 'executeOnDb');
+
+    await expect(UowClient.query()).to.be.rejectedWith('cannot describe this statement');
+
+    expect(onDb.called).to.eq(false);
+    expect(events).to.deep.equal(['before', 'lookup']);
+  });
+
+  // The kept compile is the one the driver runs: a middleware that refuses a join only in an execution must see it as one.
+  it('builds the statement it keeps as the compile of an execution', async () => {
+    joinBuilds.length = 0;
+
+    const orders: UowOrder[] = await sel(UowOrder.query()).innerJoin('Client');
+
+    expect(orders).to.have.length(1);
+    expect(joinBuilds).to.deep.equal([true]);
+  });
+
+  it('reports the raw SQL of the statement it kept to the statement record', async () => {
+    setStatementRecording(true);
+    try {
+      const raw = sel(UowClient.query()).where(RawQuery.create('Id > ?', [0]));
+      const plain = sel(UowClient.query()).where('Id', 1);
+      await raw;
+      await plain;
+
+      expect(executedStatements(raw).map((s) => s.rawSql)).to.deep.equal([true]);
+      expect(executedStatements(plain).map((s) => s.rawSql)).to.deep.equal([false]);
+    } finally {
+      setStatementRecording(false);
+    }
+  });
+});

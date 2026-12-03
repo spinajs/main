@@ -25,6 +25,7 @@ import { columnDrift, manifestColumns, manifestModelEntry, type IColumnDrift } f
 import { sqlDialectOf } from './sql-dialect.js';
 import { installQueryExtensions, resolveQueryExtensions } from './extension-install.js';
 import { ReplicaRouter } from './replica-router.js';
+import { QueryResultCache } from './result-cache.js';
 import { OrmMigrator } from './migrator.js';
 import { OrmMigrationGuard } from './migration-guard.js';
 import { requiredTables, unmatchedTables } from './capture/middleware.js';
@@ -416,6 +417,11 @@ export class Orm extends AsyncService {
 
     this.wireRelations();
     this.applyModelMixins();
+
+    // Last, so the boot's own selects never reach it; builders find the instance with `get`, as they find the ReplicaRouter.
+    if (this.Container.hasRegistered(QueryResultCache)) {
+      this.Container.resolve(QueryResultCache);
+    }
   }
 
   /**

@@ -210,6 +210,7 @@
   "QueryMiddleware",
   "QueryRelation",
   "QueryRelationMiddleware",
+  "QueryResultCache",
   "QueryScope",
   "QueryStatement",
   "RETRYABLE_ERROR_CODES",
