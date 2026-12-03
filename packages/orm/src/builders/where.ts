@@ -150,6 +150,16 @@ export class WhereBuilder<T> implements IWhereBuilder<T> {
   }
 
   /**
+   * Re-aliases a nested builder (a where group, a selectCondition() column), which copied its query's alias when it was
+   * made; adopted statements keep reading their own builder. Not `setAlias`: the mixin would put it over the one the
+   * delete and update builders inherit.
+   */
+  public restampAlias(alias: string): void {
+    this._tableAlias = alias;
+    this._statements.filter((s) => this._adopted?.has(s) !== true).forEach((s) => (s.TableAlias = alias));
+  }
+
+  /**
    * The builder this one is nested in, or `undefined` for a top level builder.
    *
    * Exposed so a statement that owns a nested where-builder can re-attach a clone of it to

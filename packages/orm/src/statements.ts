@@ -178,6 +178,15 @@ export abstract class WhereQueryStatement extends QueryStatement {
     return this._builder;
   }
 
+  public get TableAlias(): string {
+    return super.TableAlias;
+  }
+
+  public set TableAlias(alias: string) {
+    super.TableAlias = alias;
+    this._builder.restampAlias(alias);
+  }
+
   public nested(): readonly IQueryStatement[] {
     return this._builder.Statements;
   }
@@ -790,6 +799,15 @@ export abstract class ColumnConditionStatement extends QueryStatement {
 
   public get Alias(): string {
     return this._alias;
+  }
+
+  public get TableAlias(): string {
+    return super.TableAlias;
+  }
+
+  public set TableAlias(alias: string) {
+    super.TableAlias = alias;
+    this._builder.restampAlias(alias);
   }
 
   public nested(): readonly IQueryStatement[] {
