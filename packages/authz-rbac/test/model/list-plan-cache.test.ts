@@ -69,6 +69,13 @@ describe('authz-rbac plans a cache may keep', () => {
     expect(made.kind === 'all' ? made.deny?.map((t) => t.args) : undefined).to.deep.equal([{ subjects: ['user:*', 'user:alice'], roles: [{ role: 'blocked' }], global: true, deny: true }]);
   });
 
+  it('bounds a plan by the membership of a set its deny term lists, also when that set holds no deny', async () => {
+    const at: ResourceRef = { type: 'team', id: 't1' };
+    const made = (await plan([row('v', 'viewer', GLOBAL), row('b', 'blocked', P1), row('m', 'team.member', at, SOON)])).plan;
+
+    expect(made).to.deep.include({ kind: 'all', validUntil: SOON });
+  });
+
   it('bounds a plan by the expiry of the membership through which a set holds a deny', async () => {
     const team: AssignmentSubject = { set: { role: 'team.member', scope: { type: 'team', id: 't1' } } };
     const made = (await plan([row('v', 'viewer', GLOBAL), { ...row('b', 'blocked', P1), subject: team }], new ExpiringMembership(subjectKeyOf(team), SOON))).plan;
