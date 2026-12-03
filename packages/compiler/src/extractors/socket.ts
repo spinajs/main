@@ -1,16 +1,15 @@
 import { isAbstractClass } from './abstract.js';
 import ts from 'typescript';
-import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import type { MiddlewareRef, PolicyRef, SocketCommandEntry, SocketContractEntry, SocketControllerEntry, SocketEventEntry, TypeRef } from '@spinajs/manifest';
 import { classesIn, type Extractor, type ExtractorContext, type NamedClass } from '../context.js';
 import { decoratorsOf, findDecorator, identifierName, literalValue, propertyInitializer, type DecoratorInfo } from '../decorators.js';
 import { decoratorOrigin, isFunctionOf } from './decorator-origin.js';
 import { fieldsOf } from './fields-read.js';
 import { literalArgs, policyGroupsOf } from './policies.js';
-import { owningPackage } from '../owning-package.js';
+import { owningPackage } from '../schema/framework-members.js';
 import { resolveAlias } from '../symbols.js';
 import { isReference } from '../type-shapes.js';
+import { fragmentOf } from '../dependency-bases.js';
 
 type NamedMethod = ts.MethodDeclaration & { name: ts.Identifier };
 
@@ -150,10 +149,8 @@ function contractIdOf(decl: ts.VariableDeclaration & { name: ts.Identifier }, ca
 /** A contract declared in a dependency is only a `.d.ts` here; its id lives in the dependency's manifest fragment, found by package and export name. */
 function dependencyContractId(decl: ts.VariableDeclaration & { name: ts.Identifier }): string | undefined {
   const owner = decl.getSourceFile().isDeclarationFile ? owningPackage(decl.getSourceFile().fileName) : undefined;
-  const fragment = owner?.fragment ? join(owner.root, owner.fragment) : undefined;
-  if (!owner || !fragment || !existsSync(fragment)) return undefined;
-
-  const { socketContracts = [] } = JSON.parse(readFileSync(fragment, 'utf8')) as { socketContracts?: SocketContractEntry[] };
+  if (!owner) return undefined;
+  const socketContracts = fragmentOf(owner).fragment?.socketContracts ?? [];
   const exported = decl.name.text;
   return (socketContracts.find((c) => c.exportName === exported) ?? socketContracts.find((c) => c.id === `${owner.name}:${exported}`))?.id;
 }

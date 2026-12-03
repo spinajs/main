@@ -3,34 +3,50 @@ import { dirname, join } from 'node:path';
 import { baseChain } from '../symbols.js';
 
 const FRAMEWORK_BASES = new Set(['QueueMessage', 'QueueEvent', 'QueueJob']);
-const packageNames = new Map<string, string | undefined>();
+export interface OwningPackage {
+  name: string;
+  root: string;
+  /** `package.json#spinajs.manifest`: the package ships a manifest fragment */
+  fragment?: string;
+}
 
-function readName(manifest: string): string | undefined {
+type PackageJson = { name?: string; spinajs?: { manifest?: string } };
+
+const packages = new Map<string, OwningPackage | undefined>();
+
+function readPackage(manifest: string): PackageJson {
   try {
-    return (JSON.parse(ts.sys.readFile(manifest) ?? '{}') as { name?: string }).name;
+    // `?? {}`: a file that holds `null` parses, and reading `.name` of it would throw outside this `try`.
+    return (JSON.parse(ts.sys.readFile(manifest) ?? '{}') ?? {}) as PackageJson;
   } catch {
-    return undefined;
+    return {};
   }
 }
 
-function packageNameOf(directory: string): string | undefined {
-  if (packageNames.has(directory)) return packageNames.get(directory);
+function packageAt(directory: string): OwningPackage | undefined {
+  if (packages.has(directory)) return packages.get(directory);
   // A nested package.json can be a nameless `{ "type": ... }` marker; the name lives further up.
   const manifest = join(directory, 'package.json');
-  let name = ts.sys.fileExists(manifest) ? readName(manifest) : undefined;
-  if (!name && dirname(directory) !== directory) name = packageNameOf(dirname(directory));
-  packageNames.set(directory, name);
-  return name;
+  const pkg = ts.sys.fileExists(manifest) ? readPackage(manifest) : {};
+  const parent = dirname(directory);
+  const found = pkg.name ? { name: pkg.name, root: directory, fragment: pkg.spinajs?.manifest } : parent !== directory ? packageAt(parent) : undefined;
+  packages.set(directory, found);
+  return found;
+}
+
+/** The package whose `package.json` is the nearest one with a name above `file`. */
+export function owningPackage(file: string): OwningPackage | undefined {
+  return packageAt(dirname(file));
 }
 
 /** The npm package whose files declare `node`, or the file name when no package.json names one. */
 export function declaringPackage(node: ts.Node): string {
   const file = node.getSourceFile().fileName;
-  return packageNameOf(dirname(file)) ?? file;
+  return owningPackage(file)?.name ?? file;
 }
 
 export function isDeclaredIn(declaration: ts.Node | undefined, packageName: string): boolean {
-  return !!declaration && packageNameOf(dirname(declaration.getSourceFile().fileName)) === packageName;
+  return !!declaration && owningPackage(declaration.getSourceFile().fileName)?.name === packageName;
 }
 
 /** Members of the `@spinajs/queue` base classes are framework plumbing, not part of a message payload. */

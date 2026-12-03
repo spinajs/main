@@ -1,7 +1,7 @@
 import ts from 'typescript';
 import { relative } from 'node:path';
 import type { RuntimeTypeRef, TypeRef } from '@spinajs/manifest';
-import { owningPackage } from './owning-package.js';
+import { owningPackage } from './schema/framework-members.js';
 import { resolveAlias } from './symbols.js';
 
 export const globalRef = (name: string): RuntimeTypeRef => ({ package: 'global', file: '', export: name });
