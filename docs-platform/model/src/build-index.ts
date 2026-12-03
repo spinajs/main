@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { describeDocFile, GENERAL_PACKAGE, resolveDocLink } from './content-rules.ts';
+import { describeDocFile, GENERAL_PACKAGE, resolveDocLink, routeOf } from './content-rules.ts';
 import { listDocFiles, PRIVATE_DOC_DIRS } from './files.ts';
 import type { DocsIndex, IndexLink, IndexPackage, IndexPage, SourceFile } from './index-types.ts';
 import { normalizeNewlines, parseSections } from './markdown-sections.ts';
@@ -30,20 +30,17 @@ export function buildDocsIndex(input: BuildIndexInput): DocsIndex {
   const privateFile = input.files.find((file) => PRIVATE_DOC_FOLDERS.some((folder) => file.sourcePath.startsWith(folder)));
   if (privateFile) throw new Error(`Refusing to index private docs file "${privateFile.sourcePath}"`);
 
-  const described = input.files
-    .map((file) => {
-      const markdown = normalizeNewlines(file.markdown);
-      return { markdown, info: describeDocFile(file.sourcePath, markdown) };
-    })
-    .sort((a, b) => compareStrings(a.info.id, b.info.id));
-  const idBySourcePath = new Map(described.map(({ info }) => [info.sourcePath, info.id]));
+  const routed = input.files.map((file) => ({ file, route: routeOf(file.sourcePath) })).sort((a, b) => compareStrings(a.route.id, b.route.id));
+  const idBySourcePath = new Map(routed.map(({ route }) => [route.sourcePath, route.id]));
 
-  const pages = described.map(({ markdown, info }): IndexPage => {
-    const parsed = parseSections(markdown, info.title);
+  const pages = routed.map(({ file }): IndexPage => {
+    const markdown = normalizeNewlines(file.markdown);
+    const parsed = parseSections(markdown);
+    const info = describeDocFile(file.sourcePath, parsed.titleSource);
     return {
       ...info,
       markdown,
-      sections: parsed.sections,
+      sections: parsed.sections.map((section) => (section.depth === 0 ? { ...section, heading: info.title } : section)),
       codeBlocks: parsed.codeBlocks,
       links: resolveLinks(info.sourcePath, parsed.linkUrls, idBySourcePath),
     };

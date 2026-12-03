@@ -34,12 +34,12 @@ const PAGE = [
 
 describe('parseSections', () => {
   it('partitions the page so section markdown concatenates back to the page', () => {
-    const { sections } = parseSections(PAGE, 'Registering services');
+    const { sections } = parseSections(PAGE);
     expect(sections.map((section) => section.markdown).join('')).toBe(PAGE);
   });
 
   it('slugs headings with github-slugger rules, duplicates included', () => {
-    const { sections } = parseSections(PAGE, 'x');
+    const { sections } = parseSections(PAGE);
     expect(sections.map((section) => section.slug)).toEqual([
       'registering-services',
       'how-it-works',
@@ -52,12 +52,12 @@ describe('parseSections', () => {
 
   it('uses the same slugs as headingSlugs, the H1 counted', () => {
     const page = '# Example\n\n## Example\n\n## Example\n';
-    expect(parseSections(page, 'x').sections.map((section) => section.slug)).toEqual(headingSlugs(page));
+    expect(parseSections(page).sections.map((section) => section.slug)).toEqual(headingSlugs(page));
     expect(headingSlugs(page)).toEqual(['example', 'example-1', 'example-2']);
   });
 
   it('records heading text, depth and parent slug', () => {
-    const { sections } = parseSections(PAGE, 'x');
+    const { sections } = parseSections(PAGE);
     expect(sections.find((section) => section.slug === 'keys-are-names')).toMatchObject({
       heading: 'Keys are names',
       depth: 3,
@@ -69,29 +69,34 @@ describe('parseSections', () => {
   });
 
   it('ignores heading-like lines inside fenced code and records the block', () => {
-    const { codeBlocks, sections } = parseSections(PAGE, 'x');
+    const { codeBlocks, sections } = parseSections(PAGE);
     expect(sections.some((section) => section.heading === 'not a heading')).toBe(false);
     expect(codeBlocks).toEqual([{ lang: 'ts', code: '# not a heading\nDI.register(A).as(B);', sectionSlug: 'how-it-works' }]);
   });
 
   it('collects link urls in document order', () => {
-    expect(parseSections(PAGE, 'x').linkUrls).toEqual(['04-lifetimes.md#singleton', 'https://example.com']);
+    expect(parseSections(PAGE).linkUrls).toEqual(['04-lifetimes.md#singleton', 'https://example.com']);
   });
 
   it('keeps a preamble before the first heading as a depth 0 section', () => {
-    const { sections } = parseSections('Lead paragraph.\n\n# Title\n\nText.\n', 'Title');
-    expect(sections[0]).toEqual({ slug: '', heading: 'Title', depth: 0, markdown: 'Lead paragraph.\n\n' });
+    const { sections } = parseSections('Lead paragraph.\n\n# Title\n\nText.\n');
+    expect(sections[0]).toEqual({ slug: '', heading: '', depth: 0, markdown: 'Lead paragraph.\n\n' });
     expect(sections[1]).toMatchObject({ slug: 'title', depth: 1, markdown: '# Title\n\nText.\n' });
     expect(sections[1]?.parentSlug).toBeUndefined();
   });
 
   it('folds whitespace before the first heading into the first section', () => {
-    const { sections } = parseSections('\n\n# Title\n', 'Title');
+    const { sections } = parseSections('\n\n# Title\n');
     expect(sections).toEqual([{ slug: 'title', heading: 'Title', depth: 1, markdown: '\n\n# Title\n' }]);
   });
 
   it('treats a page without headings as one section', () => {
-    expect(parseSections('Just text.\n', 'Notes').sections).toEqual([{ slug: '', heading: 'Notes', depth: 0, markdown: 'Just text.\n' }]);
+    expect(parseSections('Just text.\n').sections).toEqual([{ slug: '', heading: '', depth: 0, markdown: 'Just text.\n' }]);
+  });
+
+  it('keeps the source of every depth 1 heading as the title source', () => {
+    expect(parseSections('Lead.\n\nTitle\n===\n\n## Sub\n\n> # Quoted *title*\n').titleSource).toBe('Title\n===\n\n# Quoted *title*');
+    expect(parseSections('## Only\n').titleSource).toBe('');
   });
 
   it('normalizes CRLF and CR line endings', () => {

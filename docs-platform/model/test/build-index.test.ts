@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildDocsIndex, type BuildIndexInput, type DocsIndex, type IndexPage } from '../src/build-index.ts';
+import { describeDocFile } from '../src/content-rules.ts';
 
 const files = [
   { sourcePath: 'README.md', markdown: '# SpinaJS documentation\n\n- [DI](di/README.md)\n' },
@@ -68,6 +69,20 @@ describe('buildDocsIndex', () => {
       { package: 'general', title: page(index, 'index').title, url: '/', pageCount: 1 },
       { package: 'upgrading', title: 'upgrading', url: '/upgrading/', pageCount: 1 },
     ]);
+  });
+
+  it('titles pages exactly as describeDocFile does on the whole page', () => {
+    const tricky = [
+      { sourcePath: 'a/README.md', markdown: 'Lead.\n\nSetext\n===\n\n> # Quoted `title`\n\n# Later\n' },
+      { sourcePath: 'b/README.md', markdown: '## No title\n' },
+      { sourcePath: 'c/02-empty.md', markdown: '#\n\n# Second\n' },
+    ];
+    const index = buildDocsIndex({ ...input, files: tricky });
+    for (const file of tricky) {
+      const indexed = index.pages.find((candidate) => candidate.sourcePath === file.sourcePath);
+      expect(indexed?.title).toBe(describeDocFile(file.sourcePath, file.markdown).title);
+    }
+    expect(page(index, 'a').sections[0]).toMatchObject({ slug: '', depth: 0, heading: 'Quoted title' });
   });
 
   it('refuses files from the private folders', () => {

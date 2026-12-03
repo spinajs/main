@@ -6,9 +6,15 @@ import { parseMarkdown, slugifyHeading } from './content-rules.ts';
 import type { IndexCodeBlock, IndexSection } from './index-types.ts';
 
 export interface ParsedSections {
+  /** A depth 0 section (text before the first heading) has an empty heading; the caller names it after the page. */
   sections: IndexSection[];
   codeBlocks: IndexCodeBlock[];
   linkUrls: string[];
+  /**
+   * The source of every depth 1 heading, blank-line separated: `describeDocFile` picks the title from it
+   * by its own rule without parsing the whole page a second time (each parse of the corpus costs ~12 s).
+   */
+  titleSource: string;
 }
 
 interface HeadingStart {
@@ -22,11 +28,12 @@ export function normalizeNewlines(markdown: string): string {
   return markdown.replace(/\r\n?/g, '\n');
 }
 
-export function parseSections(markdown: string, title: string): ParsedSections {
+export function parseSections(markdown: string): ParsedSections {
   const slugger = new GithubSlugger();
   const starts: HeadingStart[] = [];
   const codeNodes: Code[] = [];
   const linkUrls: string[] = [];
+  const titleHeadings: string[] = [];
 
   // Same walk as headingSlugs: every heading in document order, nested ones too, so the
   // duplicate suffixes (-1, -2) match the anchors the site generates.
@@ -36,6 +43,7 @@ export function parseSections(markdown: string, title: string): ParsedSections {
       const slug = slugifyHeading(heading, slugger);
       const offset = node.position?.start.offset;
       if (parent?.type === 'root' && offset !== undefined) starts.push({ offset, slug, heading, depth: node.depth });
+      if (node.depth === 1) titleHeadings.push(markdown.slice(offset, node.position?.end.offset));
     } else if (node.type === 'code') {
       codeNodes.push(node);
     } else if (node.type === 'link' || node.type === 'definition') {
@@ -44,19 +52,20 @@ export function parseSections(markdown: string, title: string): ParsedSections {
   });
 
   return {
-    sections: toSections(markdown, starts, title),
+    sections: toSections(markdown, starts),
     codeBlocks: codeNodes.map((node) => toCodeBlock(node, starts)),
     linkUrls,
+    titleSource: titleHeadings.join('\n\n'),
   };
 }
 
-function toSections(markdown: string, starts: readonly HeadingStart[], title: string): IndexSection[] {
+function toSections(markdown: string, starts: readonly HeadingStart[]): IndexSection[] {
   const first = starts[0];
-  if (first === undefined) return [{ slug: '', heading: title, depth: 0, markdown }];
+  if (first === undefined) return [{ slug: '', heading: '', depth: 0, markdown }];
 
   const sections: IndexSection[] = [];
   const hasPreamble = markdown.slice(0, first.offset).trim() !== '';
-  if (hasPreamble) sections.push({ slug: '', heading: title, depth: 0, markdown: markdown.slice(0, first.offset) });
+  if (hasPreamble) sections.push({ slug: '', heading: '', depth: 0, markdown: markdown.slice(0, first.offset) });
 
   const open: HeadingStart[] = [];
   starts.forEach((start, i) => {
