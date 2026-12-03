@@ -3,7 +3,9 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { MANIFEST_VERSION, type ManifestFragment, type SocketContractEntry } from '@spinajs/manifest';
-import { createContext, createProgramFromTsconfig, extractSocketControllers } from '../../src/index.js';
+import { createContext } from '../../src/context.js';
+import { extractSocketControllers } from '../../src/extractors/socket.js';
+import { createProgramFromTsconfig } from '../../src/program.js';
 
 const write = (root: string, file: string, content: string): void => {
   mkdirSync(dirname(join(root, file)), { recursive: true });

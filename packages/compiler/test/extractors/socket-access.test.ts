@@ -1,6 +1,6 @@
 import { expect } from 'chai';
 import type { AuthzSection, ManifestFragment, SocketControllerEntry } from '@spinajs/manifest';
-import { analyzePackage } from '../../src/index.js';
+import { analyzePackage } from '../../src/analyze-package.js';
 import { accessRefs } from '../../src/doctor/rules/authz-entries.js';
 
 describe('socket access in the manifest, as http-socket mounts it', () => {

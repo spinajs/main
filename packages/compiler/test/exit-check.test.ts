@@ -1,6 +1,8 @@
 import { expect } from 'chai';
 import ts from 'typescript';
-import { analyzePackage, createContext, createProgramFromTsconfig } from '../src/index.js';
+import { analyzePackage } from '../src/analyze-package.js';
+import { createContext } from '../src/context.js';
+import { createProgramFromTsconfig } from '../src/program.js';
 
 const HTTP_TSCONFIG = '../http/tsconfig.build.json';
 
