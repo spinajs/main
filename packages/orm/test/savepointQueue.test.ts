@@ -459,6 +459,56 @@ describe('OrmDriver savepoints take turns', () => {
     expect(ran).to.deep.equal(['outer']);
   });
 
+  it('drops a callback that a released child path queues after the child ended when the enclosing savepoint rolls back', async () => {
+    const d = new LevelTxDriver();
+    const ran: string[] = [];
+
+    await d.transaction(async () => {
+      await d
+        .transaction(async () => {
+          await d.transaction(async () => {
+            void (async () => {
+              await tick();
+              await tick();
+              await d.afterCommit(() => {
+                ran.push('late child');
+              });
+            })();
+          });
+          for (let i = 0; i < 6; i++) await tick();
+          throw new Error('parent fails');
+        })
+        .catch(() => undefined);
+    });
+
+    expect(ran).to.deep.equal([]);
+  });
+
+  it('runs a callback function once when the transaction and a rolled-back child of a rolled-back savepoint both queued it', async () => {
+    const d = new LevelTxDriver();
+    let runs = 0;
+    const publish = () => {
+      runs++;
+    };
+
+    await d.transaction(async () => {
+      await d.afterCommit(publish);
+      await d
+        .transaction(async () => {
+          await d
+            .transaction(async () => {
+              await d.afterCommit(publish);
+              throw new Error('child fails');
+            })
+            .catch(() => undefined);
+          throw new Error('parent fails');
+        })
+        .catch(() => undefined);
+    });
+
+    expect(runs).to.equal(1);
+  });
+
   it('sends the end statement of a savepoint at once, not behind the turn its own savepoint holds', async () => {
     const d = new EndThroughSessionDriver();
     const firstEnd = new Promise<void>((resolve) => (d.onEnd = resolve));
