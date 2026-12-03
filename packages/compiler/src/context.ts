@@ -27,6 +27,8 @@ export interface ExtractorContext {
   schemas: Record<string, unknown>;
   /** Schemas derived from TypeScript types, keyed by `$id`. */
   schemaRegistry: Map<string, JsonSchema>;
+  /** The `//` comment ranges of each file, read once for every pass that looks for ignore comments. */
+  lineComments: Map<ts.SourceFile, readonly ts.CommentRange[]>;
   /** A base class of `classNode` is `baseName` as `packageName` declares it; a class of that name declared elsewhere is none. */
   isSubclassOf(classNode: ts.ClassDeclaration, baseName: string, packageName: string): boolean;
   info(code: string, message: string, node?: ts.Node): void;
@@ -152,6 +154,7 @@ export function createContext(loaded: LoadedProgram, packageName: string, packag
     schemas: {},
     sourceRef,
     schemaRegistry,
+    lineComments: new Map(),
     typeRef,
     plainTypeRef: (type) => ({ text: textOf(unwrapTransparent(checker, type)) }),
     runtimeRef: (type, node) => runtimeTypeFields(type, node).ref,
