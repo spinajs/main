@@ -16,7 +16,7 @@ export function createTransport(timeoutMs = 2000): Transport {
         const status = res.statusCode ?? 0;
         resolve(status >= 200 && status < 300);
       });
-      // An unref'd socket never keeps a short-lived process (a CLI command) alive waiting for the ping.
+      // Once connected, an unref'd socket does not keep the process alive; a pending connect still can, up to the timeout.
       req.on('socket', (socket) => socket.unref());
       req.on('timeout', () => req.destroy());
       req.on('error', () => resolve(false));

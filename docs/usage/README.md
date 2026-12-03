@@ -4,7 +4,7 @@ Spinajs apps send one small, anonymous event a day so the maintainers know how m
 
 ## What is sent
 
-At most once every 24 hours per project and machine, when the configuration of an app resolves:
+At most once every 24 hours per project and machine, when the configuration of an app resolves, the app sends the event below. The body also carries the PostHog project key and two flags that turn off geo lookup and person profiles.
 
 ```json
 {
@@ -42,9 +42,9 @@ Any one of these switches it off:
 | `system: { usage: { enabled: false } }` in the app config | app |
 | `"disabled": true` in `usage.json` (see below) | machine |
 
-It is also off when a CI variable is set (`CI`, `GITHUB_ACTIONS`, `GITLAB_CI`, `BUILDKITE`, `CIRCLECI`, `TRAVIS`, `JENKINS_URL`, `TF_BUILD`, `BITBUCKET_BUILD_NUMBER`, `TEAMCITY_VERSION`), when `APP_ENV` / `NODE_ENV` is `test`, and inside a test runner (mocha, jest, vitest).
+It is also off when a CI variable is set (`CI`, `GITHUB_ACTIONS`, `GITLAB_CI`, `BUILDKITE`, `CIRCLECI`, `TRAVIS`, `JENKINS_URL`, `TF_BUILD`, `BITBUCKET_BUILD_NUMBER`, `TEAMCITY_VERSION`), when `APP_ENV` / `NODE_ENV` is `test`, and inside a test runner that defines global `describe` and `it` (mocha, jest, vitest with `globals: true`).
 
-`usage.json` lives in `%APPDATA%\spinajs` on Windows and in `$XDG_CONFIG_HOME/spinajs` or `~/.config/spinajs` elsewhere. It holds the machine id, whether the notice was shown, and when each project last sent.
+`usage.json` lives in `%APPDATA%\spinajs` on Windows and in `$XDG_CONFIG_HOME/spinajs` or `~/.config/spinajs` elsewhere. It holds the machine id, whether the notice was shown, and when each project last sent. If `usage.json` exists but cannot be parsed, nothing is sent and the file is left alone.
 
 ## Seeing what would be sent
 
@@ -53,4 +53,5 @@ It is also off when a CI variable is set (`CI`, `GITHUB_ACTIONS`, `GITLAB_CI`, `
 ## Behaviour
 
 - The first run on a machine prints one line on stderr explaining the data and the opt-out.
-- The request runs in the background with a 2 second timeout. It never delays startup, never keeps the process alive, and every failure is silent.
+- The request runs in the background with a 2 second timeout. It never delays startup, and every failure is silent. When the collector cannot be reached, process exit can wait up to about 2 seconds for the timeout.
+- Processes that start at the same moment (cluster workers) can each send once.
