@@ -91,7 +91,8 @@ describe('trailReplay', function () {
       },
       coverageOf: (type) => (type === 'a' ? ['doc_a'] : ['doc_a', 'doc_b']),
     };
-    const view = await trailReplay(reader, new Map([['column', layout]])).history(T, ['column'], { maxChanges: 10, maxKeys: 10, window: WINDOW });
+    const view = await trailReplay(reader, new Map([['column', layout]])).history(T, ['column'], { maxChanges: 10, maxKeys: 10, window: WINDOW, precisionMs: 1000 });
+    expect(view.precisionMs).to.equal(1000);
     expect(view.changes).to.equal(2);
     expect(view.afterFor('column', 'doc_a/7').map((c) => [c.kind, c.key, c.seq, c.payload])).to.deep.equal([['column', 'doc_a/7', 1, { parent: 'f1' }]]);
     expect(view.afterFor('column', 'doc_b/7').map((c) => [c.seq, c.payload])).to.deep.equal([[1, { parent: 'f2' }]]);
@@ -113,6 +114,17 @@ describe('trailReplay', function () {
     tables.push('doc_b');
     expect([...early.changesOf('column')].map((c) => c.key)).to.deep.equal(['doc_a/7']);
     expect(() => early.afterFor('column', 'doc_b/7')).to.throw(/a row of doc_b, which was not scanned/);
+    // Past maxKeys across two tables, nothing of either is read before the refusal.
+    let latest = 0;
+    reader.beforeRead = (read) => {
+      if (read === 'latest') latest++;
+    };
+    const narrow = await trailReplay(reader, new Map([['column', layout]])).history(T, ['column'], { maxChanges: 10, maxKeys: 1, window: WINDOW });
+    const refused = await Promise.resolve()
+      .then(() => narrow.headOf('column', ['doc_a/7', 'doc_b/7']))
+      .then(() => undefined, (e: unknown) => e);
+    expect(refused).to.have.property('limit', 'maxKeys');
+    expect(latest).to.equal(0);
   });
 
   it('reads a change without a recorded image as a gap, never as a known state or an absent tuple', async () => {
