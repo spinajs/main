@@ -120,7 +120,7 @@ describe('rate-limit scope parts', () => {
     expect(store.keys).to.deep.equal(['rate:POST /export:5/60:ip:1.2.3.4']);
   });
 
-  it('adds every part to the key, so tenants never share a counter', async () => {
+  it("adds the tenant's part to the key, so tenants never share a counter", async () => {
     const { mw, store } = await limit({ limit: 1, windowSeconds: 60 }, { parts: [tenantPart()] });
 
     expect(await run(mw, { realIp: '1.2.3.4', tenantId: 'acme' })).to.equal('passed');
@@ -131,18 +131,17 @@ describe('rate-limit scope parts', () => {
     expect(store.keys[3]).to.equal('rate:POST /export:1/60:ip:1.2.3.4');
   });
 
-  it('writes each part encoded, so no two sets of parts give one key', async () => {
+  it("keeps an application's parts out of the key and writes the tenant's encoded", async () => {
     const { mw, store } = await limit({ limit: 1, windowSeconds: 60 }, { parts: [tenantPart(), apiKeyPart(), clientPart()] });
 
-    // joined as written, both would be apikey:1:client:2:tenant:acme:
     expect(await run(mw, { realIp: '1.2.3.4', tenantId: 'acme', apiKey: '1', client: '2' })).to.equal('passed');
-    expect(await run(mw, { realIp: '1.2.3.4', tenantId: 'acme', apiKey: '1:client:2' })).to.equal('passed');
-    // a prefix of another value, and the characters of the encoding itself
+    expect(await run(mw, { realIp: '1.2.3.4', tenantId: 'acme', apiKey: '1:client:2' })).to.equal(429);
+    // a prefix of another id, and the characters of the encoding itself
     expect(await run(mw, { realIp: '1.2.3.4', tenantId: 'acme2' })).to.equal('passed');
     expect(await run(mw, { realIp: '1.2.3.4', tenantId: 'a:b/c%3A' })).to.equal('passed');
     expect(store.keys).to.deep.equal([
-      'rate:POST /export:1/60:apikey%3A1:client%3A2:tenant%3Aacme:ip:1.2.3.4',
-      'rate:POST /export:1/60:apikey%3A1%3Aclient%3A2:tenant%3Aacme:ip:1.2.3.4',
+      'rate:POST /export:1/60:tenant%3Aacme:ip:1.2.3.4',
+      'rate:POST /export:1/60:tenant%3Aacme:ip:1.2.3.4',
       'rate:POST /export:1/60:tenant%3Aacme2:ip:1.2.3.4',
       'rate:POST /export:1/60:tenant%3Aa%3Ab%2Fc%253A:ip:1.2.3.4',
     ]);
@@ -184,12 +183,33 @@ describe('rate-limit scope parts', () => {
     expect(await run(mw, { realIp: '2.2.2.2', tenantId: 'acme' })).to.equal(429);
   });
 
-  it("a part other than the tenant splits an address's counter: one counter per part value", async () => {
-    const { mw } = await limit({ limit: 1, windowSeconds: 60 }, { parts: [tenantPart(), apiKeyPart()] });
+  it("a part other than the tenant never splits an address's or a principal's counter", async () => {
+    const byAddress = (await limit({ limit: 1, windowSeconds: 60 }, { parts: [tenantPart(), apiKeyPart()] })).mw;
+    const byPrincipal = (await limit({ limit: 1, windowSeconds: 60, by: 'principal' }, { parts: [tenantPart(), apiKeyPart()] })).mw;
+    const alice = { type: 'user', id: 'alice', authenticated: true };
 
-    expect(await run(mw, { realIp: '1.1.1.1', tenantId: 'acme', apiKey: 'k1' })).to.equal('passed');
-    expect(await run(mw, { realIp: '1.1.1.1', tenantId: 'acme', apiKey: 'k2' })).to.equal('passed');
-    expect(await run(mw, { realIp: '1.1.1.1', tenantId: 'acme', apiKey: 'k1' })).to.equal(429);
+    expect(await run(byAddress, { realIp: '1.1.1.1', tenantId: 'acme', apiKey: 'k1' })).to.equal('passed');
+    expect(await run(byAddress, { realIp: '1.1.1.1', tenantId: 'acme', apiKey: 'k2' })).to.equal(429);
+    expect(await run(byPrincipal, { realIp: '1.1.1.1', tenantId: 'acme', apiKey: 'k1', Principal: alice })).to.equal('passed');
+    expect(await run(byPrincipal, { realIp: '2.2.2.2', tenantId: 'acme', apiKey: 'k2', Principal: alice })).to.equal(429);
+  });
+
+  it("a key wins over by: 'tenant', inside the tenant's part", async () => {
+    const { mw, store } = await limit({ limit: 1, windowSeconds: 60, by: 'tenant', key: () => 'k' }, { parts: [tenantPart()] });
+
+    await run(mw, { realIp: '1.1.1.1', tenantId: 'acme' });
+
+    expect(store.keys).to.deep.equal(['rate:POST /export:1/60:tenant%3Aacme:key:k']);
+  });
+
+  it('keys a branched limit by the numbers read for the request', async () => {
+    const config = { app: { rateLimit: { export: { limit: 1, windowSeconds: 60 } } } };
+    const { mw, store } = await limit({ config: 'app.rateLimit.export', default: { limit: 100, windowSeconds: 60 } }, { branch: true, config });
+
+    ExportLimitBranch.current = new Map<string, unknown>([['app.rateLimit.export', { limit: 2, windowSeconds: 30 }]]);
+    await run(mw, { realIp: '1.2.3.4' });
+
+    expect(store.keys).to.deep.equal(['rate:POST /export:2/30:ip:1.2.3.4']);
   });
 
   it("accepts by: 'tenant' from configuration", async () => {

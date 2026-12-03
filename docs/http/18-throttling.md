@@ -156,7 +156,7 @@ export class ReportController extends BaseController {
 }
 ```
 
-- Each route counts apart: the key is the route's method and mounted path, the limit, the window, the [scope parts](#scope-parts-and-by-tenant) (the tenant, with `@spinajs/tenancy-http`) and the client (`ip:<address>` or `principal:<type>:<id>`). A `ThrottleMiddleware` rule covering the same path counts on its own key; a request then pays both.
+- Each route counts apart: the key is the route's method and mounted path, the limit, the window, the request's [tenant](#scope-parts-and-by-tenant) (with `@spinajs/tenancy-http`) and the client (`ip:<address>` or `principal:<type>:<id>`). A `ThrottleMiddleware` rule covering the same path counts on its own key; a request then pays both.
 - It is an `'outer'` route middleware: it runs after the policy gate and before the route's other middlewares, the argument extraction and the action. A request a policy refuses is not counted.
 - Other `'outer'` middlewares, such as `@Idempotent()`, share its stage, and there the bottom decorator runs first. With `@Idempotent()` below `@RateLimit`, a retry the idempotency key answers (a 409 while the first request runs, a replayed reply) is answered before the limit counts it and carries no `X-RateLimit-*` headers. Put `@RateLimit` below `@Idempotent()` to count every attempt.
 - Wrong arguments (a non-integer or negative `limit`, a window that is not a positive number, an unknown `by`) or an `http.throttle.ipv6Prefix` outside 16..128 fail the route registration with `RouteRegistrationException`. With the options form, wrong options in code (an unknown option, an `answer` or `key` that is not a function, a `headers` that is not a boolean, a missing `default` next to `config`) fail it with `InvalidArgument`, a wrong configured value with `InvalidOption` naming the key; both are wrapped in `RouteRegistrationException`. Options and configured values are checked by `DataValidator` (`@spinajs/validation`) against the `http.rateLimit.*` schemas, never coerced: `@spinajs/http` adds `http.rateLimit.` to `validation.strict.idPrefixes` ([strict schema ids](../validation/02-validator-options.md#strict-schema-ids)), so `"5"` or `headers: 1` is refused instead of becoming `5` or `true`. An app config with the boolean form `validation.strict: true` replaces that object: the validator then keeps only the shipped `authn.` and `authz.` prefixes and coerces the `@RateLimit` options again. Use `validation.strict: { idPrefixes: [], ajvStrict: true }` instead.
@@ -166,7 +166,7 @@ export class ReportController extends BaseController {
 
 ### Scope parts and `by: 'tenant'`
 
-Every class registered as `IdempotencyScopePart` (the same parts `@Idempotent` and `@ResponseCache` key by) adds a part to every rate-limit key: the key is `<route>:<parts>:<subject>`, each part percent-encoded as `encodeURIComponent` writes it (`tenant%3Aacme`), so no two sets of parts give one key. `@spinajs/tenancy-http` registers the tenant, so two tenants never share a counter. With no registered part the key is what it was before parts existed.
+Of the parts registered as `IdempotencyScopePart` (the parts `@Idempotent` and `@ResponseCache` key by), a rate-limit key carries the request's tenant and nothing else: the part written `tenant:<id>`, which `@spinajs/tenancy-http` registers. The key is `<route>:<tenant>:<subject>`, the tenant percent-encoded as `encodeURIComponent` writes it (`tenant%3Aacme`), so two tenants never share a counter. Without a tenant part the key is what it was before. The `tenant:` prefix is reserved for tenancy's part: an application part that writes it is taken for the tenant.
 
 ```ts
 @RateLimit({ limit: 1000, windowSeconds: 3600, by: 'tenant' })   // one counter per tenant, whoever sends the request
@@ -174,17 +174,19 @@ Every class registered as `IdempotencyScopePart` (the same parts `@Idempotent` a
 public export() { ... }
 ```
 
-`by: 'tenant'` counts the part written `tenant:<id>`, and only that part: the key is `<route>:tenant%3A<id>`, so another registered part does not split a tenant's budget. The tenant is the one the tenant middleware admitted (it runs before the policy gate, so before the limit), never a header as the client sent it. A request with no tenant:
+`by: 'tenant'` counts that part: the key is `<route>:tenant%3A<id>`. The tenant is the one the tenant middleware admitted (it runs before the policy gate, so before the limit), never a header as the client sent it. A request with no tenant:
 
 - on a route that requires a tenant never reaches the limit: `TenantMiddleware` refuses it first (404);
 - on a `@NoTenant()` route is counted per client address, as `by: 'principal'` counts an anonymous request;
 - on an `@AllTenants(reason)` route is counted under `tenant:*`, one counter for every caller of that route.
 
-A part other than the tenant splits every other subject: with an application part such as `apikey:<id>`, a limit per address is one counter per address and API key. Register an `IdempotencyScopePart` only for a value the client cannot vary freely, since it multiplies what one client may send under `by: 'ip'` and `by: 'principal'`.
+A request naming an unknown tenant is refused before any `@RateLimit` counts it, so an `http.throttle` rule (which runs before routing) is what limits a client probing tenant ids.
+
+An application's own `IdempotencyScopePart` (an API key, a client id read from a header) never enters a rate-limit key: a client could choose its value and get one budget per value. A limit per one of the application's own values is a `key`.
 
 A limit read from configuration (`@RateLimit({ config })`) is read once, when the route mounts. When its root key is branched (`Configuration.isBranched`: a [configuration branch](../configuration/11-configuration-branches.md) or a branch provider sets something under that root), for example because `tenancy.config.overridable` lists it or another path under the same root, it is read on every request instead, and a tenant's own limit applies inside its scope. Whoever may write that tenant's settings can then raise the limit or turn it off (`false`): list a limit as overridable only when that is intended.
 
-A scope part multiplies what one client may send: a limit of 5 per address becomes 5 per address in each tenant the client can name (an anonymous client names any active tenant by host or path). A limit that guards something shared by all tenants, such as sign-in attempts against accounts that are not per tenant, declares `shared: true`, or sits on a route without a tenant scope (`@NoTenant()`), where no tenant part is added:
+The tenant part multiplies what one client may send: a limit of 5 per address becomes 5 per address in each tenant the client can name (an anonymous client names any active tenant by host or path). A limit that guards something shared by all tenants, such as sign-in attempts against accounts that are not per tenant, declares `shared: true`, or sits on a route without a tenant scope (`@NoTenant()`), where no tenant part is added:
 
 ```ts
 @RateLimit({ limit: 5, windowSeconds: 60, shared: true })   // 5 tries a minute per address, in all tenants together
@@ -192,7 +194,7 @@ A scope part multiplies what one client may send: a limit of 5 per address becom
 public login() { ... }
 ```
 
-`shared: true` leaves every scope part out of the key; `by` still decides what is counted (`by: 'tenant'` with `shared: true` still counts per tenant). It is an option of the decorator, not a key of a configured limit, so no configuration can turn it off. Do not list a shared limit in `tenancy.config.overridable`: a tenant's own limit or window gives that tenant a counter of its own (the numbers are part of the key), and `false` turns the limit off in that tenant. A `key` does not do the same: its value is stored under the route's key and the scope parts like any other subject.
+`shared: true` leaves the tenant part out of the key; `by` still decides what is counted (`by: 'tenant'` with `shared: true` still counts per tenant). It is an option of the decorator, not a key of a configured limit, so no configuration can turn it off. Do not list a shared limit in `tenancy.config.overridable`: a tenant's own limit or window gives that tenant a counter of its own (the numbers are part of the key), and `false` turns the limit off in that tenant. A `key` does not do the same: its value is stored under the route's key and the tenant part like any other subject.
 
 ### The options form: configured limits, `answer`, `headers`, `key`
 
@@ -206,7 +208,7 @@ public login() { ... }
 | `answer` | `(retryAfterSeconds: number) => Response` | the 429 above | The throttled answer. It sets its own headers, such as `Retry-After`. A closed route (`limit: 0`) passes `windowSeconds`. |
 | `headers` | `boolean` | `false` | `true`: `X-RateLimit-*` headers on every counted response, and a `Retry-After` set by the middleware next to an `answer`. Off: no `X-RateLimit-*`; without an `answer`, the 429 over the limit carries `Retry-After` itself, a closed route's 429 has none; an `answer` decides. A `headers` in the configured value (or in `default`) wins over this option. `false` also keeps `headers` out of the keys the configured value and `default` may set, so the app cannot turn the headers on. |
 | `key` | `(ctx: IMiddlewareContext) => string \| undefined` | none | A counting key of its own per request, such as a session handle; `undefined` or `''` counts by `by`. It is stored as `key:<value>` under the route's key, so it never shares a counter with an address or a principal. |
-| `shared` | `boolean` | `false` | `true`: the registered scope parts (the tenant, with `@spinajs/tenancy-http`) stay out of this route's key, so one client is counted once across all tenants. Code only; see [Scope parts and `by: 'tenant'`](#scope-parts-and-by-tenant). |
+| `shared` | `boolean` | `false` | `true`: the request's tenant (with `@spinajs/tenancy-http`) stays out of this route's key, so one client is counted once across all tenants. Code only; see [Scope parts and `by: 'tenant'`](#scope-parts-and-by-tenant). |
 
 A `key` limits per value, so it is only as strong as the value is hard to vary. A key read straight from the request (a header, a cookie, a body field) is chosen by the client: a new value per request gets a new counter, and the `by` fallback never applies. Derive it from state the server validated (a session it found, a pending sign-in it looked up), and keep an address limit on the same route, a second `@RateLimit` or an `http.throttle` rule, for the requests that never reach that state. The value is written to the store in clear: hash secrets, with an HMAC keyed by a server secret for low-entropy values such as login names or emails, which a bare SHA-256 does not hide.
 

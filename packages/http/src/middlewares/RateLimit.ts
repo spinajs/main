@@ -67,8 +67,8 @@ export interface IRateLimitOptions {
    */
   key?: (ctx: IMiddlewareContext) => string | undefined;
   /**
-   * true: the registered `IdempotencyScopePart` parts (such as the tenant) stay out of this route's key, so one client
-   * is counted once across them. For what all tenants share, such as sign-in against accounts that are not per tenant.
+   * true: the request's tenant stays out of this route's key, so one client is counted once across tenants. For what
+   * all tenants share, such as sign-in against accounts that are not per tenant.
    * Code only: a configured limit cannot set it. `by` still decides the subject.
    */
   shared?: boolean;
@@ -209,8 +209,9 @@ function isDeclaredOff(m: { Type: unknown; Options?: unknown[] }): boolean {
  * tenant, the `IdempotencyScopePart` part written `tenant:<id>` (`@spinajs/tenancy-http` registers it); a request with
  * no tenant is counted per address.
  *
- * Any other subject is preceded in the key by the registered `IdempotencyScopePart` parts, so tenants never share a
- * counter; `shared: true` leaves them out.
+ * Any other subject is preceded in the key by that tenant part, so tenants never share a counter; `shared: true` leaves
+ * it out. No other `IdempotencyScopePart` part enters a rate-limit key: a limit per one of the application's own values
+ * is a `key`.
  *
  * Registered as `RouteMiddleware`, so `http.routes.middlewares: [{ service: 'RateLimitMiddleware', options: [600, 60] }]`
  * gives every route its own limit.
@@ -423,15 +424,14 @@ export class RateLimitMiddleware extends RouteMiddleware {
 
   private counterKey(ctx: IMiddlewareContext, settings: RateLimitDefault): string {
     const route = this.perRequest ? `${this.routeBase}:${settings.limit}/${settings.windowSeconds}` : this.route;
-    const parts = idempotencyScopeParts(this.ScopeParts, ctx.storage);
+    // Only the tenant: a part an application registers for its idempotency keys may be chosen by the client, and
+    // here it would buy that client one budget per value.
+    const tenant = idempotencyScopeParts(this.ScopeParts, ctx.storage).find((part) => part.startsWith('tenant:'));
     const custom = this.options.key?.(ctx);
     const keyed = typeof custom === 'string' && custom !== '';
-    // The tenant is the whole subject: any other part, an API key say, would give a tenant one budget per value.
-    const tenant = !keyed && settings.by === 'tenant' ? parts.find((part) => part.startsWith('tenant:')) : undefined;
-    if (tenant !== undefined) return `${route}:${encodeURIComponent(tenant)}`;
+    if (!keyed && settings.by === 'tenant' && tenant !== undefined) return `${route}:${encodeURIComponent(tenant)}`;
 
-    // Encoded as cacheKey encodes its segments: no part holds a ':', so two sets of parts never make one key.
-    const scope = this.options.shared === true ? '' : parts.map((part) => `${encodeURIComponent(part)}:`).join('');
+    const scope = tenant === undefined || this.options.shared === true ? '' : `${encodeURIComponent(tenant)}:`;
     return `${route}:${scope}${keyed ? `key:${custom}` : this.subject(ctx, settings.by)}`;
   }
 
