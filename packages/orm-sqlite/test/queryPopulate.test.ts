@@ -5,6 +5,7 @@ import { expect } from 'chai';
 import 'mocha';
 import '@spinajs/log';
 import sinon from 'sinon';
+import { NotSupported } from '@spinajs/exceptions';
 import { SqliteOrmDriver } from '../src/index.js';
 import { ConnectionConf, db } from './common.js';
 
@@ -213,9 +214,21 @@ describe('sqlite query().populate() of a belongsTo', function () {
     expect(count).to.equal(2);
   });
 
-  // Compiled, not run: the recursive CTE itself fails on sqlite for select() as well
-  // ( "multiple references to recursive table" ), independently of the owner columns.
-  it('query().populate() of a recursive belongsTo keeps the owner columns', () => {
-    expect(expression(QpNode.query().populate('Parent').toDB())).to.match(/^SELECT \* FROM `qp_node`/);
+  it('query().populate() of a recursive belongsTo is refused', async () => {
+    const sent = sinon.spy(driver(), 'executeOnDb');
+    try {
+      let err: unknown;
+      try {
+        await QpNode.query().where('Id', 2).populate('Parent');
+      } catch (e) {
+        err = e;
+      }
+
+      expect(err).to.be.instanceOf(NotSupported);
+      expect((err as Error).message).to.equal('@Recursive() is supported on a has-many relation only: Parent of QpNode is not one; a recursive populate loads descendants, so load the parent chain with a query of its own');
+      expect(sent.called).to.equal(false);
+    } finally {
+      sent.restore();
+    }
   });
 });
