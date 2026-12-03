@@ -200,3 +200,21 @@ export const schemaModeAccessResource: DoctorRule = {
     return withoutTenancyIgnored(manifest, out);
   },
 };
+
+export const rlsWithoutPostgres: DoctorRule = {
+  code: 'TEN014',
+  describe: 'A row-mode tenant model with rls is on a PostgreSQL or PGlite connection, the only ones tenant:rls writes row level security for',
+  run(manifest, ctx) {
+    const out: Diagnostic[] = [];
+    for (const facts of tenantModels(manifest, ctx)) {
+      if (!facts.rls || rowColumn(facts) === undefined) continue;
+      // tenancy.orm.rls is the app's switch; a dependency's model is judged only by the rls its maintainers state on it.
+      if (!isOwn(manifest, facts.registered) && facts.stated.rls !== true) continue;
+      const connection = facts.model.connection ?? 'default';
+      const dialect = dialectFor(connection, manifest, ctx);
+      if (dialect === undefined || POSTGRES_DIALECTS.has(dialect.name)) continue;
+      out.push(diagnostic('TEN014', 'warning', `${facts.model.tableName} is on connection ${connection}, which is not PostgreSQL; row level security needs PostgreSQL or PGlite, set rls: false on its model (tenant:rls refuses it; on ${dialect.name} the flag only keeps a transaction in the scope of its first statement)`, facts.model.source));
+    }
+    return withoutTenancyIgnored(manifest, out);
+  },
+};
