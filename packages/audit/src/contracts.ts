@@ -126,7 +126,7 @@ export interface AuditFilter {
   readonly source?: string;
   readonly kinds?: readonly AuditKind[];
   readonly actions?: readonly string[];
-  /** Compares `type` and `id` exactly, trailing spaces and case included; `@spinajs/orm-history` refuses a reader that does not. */
+  /** Compares `type` and `id` exactly, trailing spaces and case included: a reader must (see docs/audit/10-custom-stores-and-sinks.md). */
   readonly subject?: AuditSubject;
   readonly subjectType?: string;
   readonly actor?: string;
