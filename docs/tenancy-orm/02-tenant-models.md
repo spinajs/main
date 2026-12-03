@@ -27,12 +27,14 @@ On a connection with tenant settings, step 4 also applies the [one scope per tra
 
 ## Sub-queries
 
-A select compiled into another statement runs no query middleware of its own, so the middleware takes each one the
-statement holds through steps 3 to 8 as if it were a statement, depth first, after the statement itself. It finds them
+The middleware takes each select compiled into another statement through steps 3 to 8 as if it were a statement,
+depth first, after the statement itself. It finds them
 in `whereIn(column, query)`, `whereNotIn`, `whereExist(query)`, `whereNotExists`, `whereExist('relation')` of every
 relation kind (for a many-to-many relation that is the junction select), nested groups, join callbacks,
 `selectCondition()` columns, the callback of a to-one `populate()`, and inside other sub-queries. It does this for
 selects (with `first()`, `selectCount()`, `resultExists()`, offset and keyset pages, `stream()`), updates and deletes.
+Since `@spinajs/orm` runs the before hooks of embedded selects, the middleware also runs for each one; the walk here
+confines them first, and the second pass adds nothing.
 
 - Inside a tenant, a sub-query on a tenant model gets the tenant condition, grouped like a statement's: an `orWhere`
   inside it cannot leave the tenant. The statement around it may be on a shared table.
@@ -43,8 +45,10 @@ selects (with `first()`, `selectCount()`, `resultExists()`, offset and keyset pa
 - A sub-query on a shared table is left as it is.
 - `.acrossTenants(reason)` widens the builder it is called on: on a sub-query it widens that sub-query only, and on a
   statement it does not widen the statement's sub-queries (see [Across tenants](03-across-tenants.md)).
-- A sub-query that also runs on its own, is used twice, or is cloned after it was confined gets the condition once: a
-  builder whose conditions already end in `AND <column> = '<tenant>'` for the current tenant is not confined again.
+- A sub-query that ran on its own before it was attached, is used twice, or is cloned after it was confined gets the
+  condition once: a builder whose conditions already end in `AND <column> = '<tenant>'` for the current tenant is not
+  confined again. A query that is attached cannot run on its own
+  ([Query builder](../orm/05-query-builder.md#important-behaviour)).
 - On a connection with tenant settings a sub-query counts as a statement of the transaction: one in another scope than
   the statement around it throws `TenantSwitchDenied` inside a transaction.
 
@@ -148,13 +152,13 @@ It also does not look into:
 
 - a join you write yourself (`leftJoin(Model)`), including the target table a many-to-many `whereExist('relation')`
   joins to its junction select (the junction select itself is confined);
-- a sub-query attached inside a `Lazy` callback (`where(new Lazy(fn))`, a `Lazy` join callback): it exists only while
-  the SQL is built;
-- a sub-query that a query middleware ordered after 80 attaches to the statement;
 - the static `Model.populate(relation, owner)`, which reads through a join the framework builds.
 
 Put the tenant condition into those by hand. Such a statement reads the rows of every tenant, with or without a tenant
 scope, and nothing throws.
+
+A sub-query attached inside a `Lazy` callback (`where(new Lazy(fn))`, a `Lazy` join callback) exists only while the SQL
+is built: the ORM refuses a statement that executes with one (`InvalidOperation`).
 
 On PostgreSQL and PGlite, a model with `rls` and the migration of `tenant:rls` make the database confine such a
 statement to the tenant in scope: see [Row level security](06-row-level-security.md).
