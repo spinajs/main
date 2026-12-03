@@ -54,6 +54,8 @@ export interface RunSummary {
 
 export interface ScheduleInfo {
   name: string;
+  /** The tenant of this instance; absent for a global schedule. */
+  tenant?: string;
   spec: ScheduleSpecInfo;
   runOn: 'leader' | 'all';
   mode: 'inline' | 'emit';
@@ -87,6 +89,8 @@ export interface ErrorGroupInfo {
 export interface RunInfo {
   id: string;
   schedule: string;
+  /** The tenant of the instance the run belongs to; absent for a global schedule. */
+  tenant?: string;
   trigger: RunTrigger;
   triggeredBy: TriggeredBy | null;
   parentRunId: string | null;
@@ -276,6 +280,13 @@ export abstract class SchedulerService extends AsyncService {
 export class ScheduleNotFound extends ResourceNotFound {
   constructor(public readonly schedule: string) {
     super(`Schedule '${schedule}' not found`);
+  }
+}
+
+/** A per-tenant schedule was addressed by name outside a tenant scope, where no instance is meant. */
+export class ScheduleTenantRequired extends InvalidOperation {
+  constructor(public readonly schedule: string) {
+    super(`schedule '${schedule}' runs once per tenant; address one tenant's instance (CLI: --tenant <id>)`);
   }
 }
 

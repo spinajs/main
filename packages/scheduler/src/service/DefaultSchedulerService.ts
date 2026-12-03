@@ -33,6 +33,7 @@ import {
   ScheduleNotFound,
   SchedulePaused,
   SchedulerService,
+  ScheduleTenantRequired,
   SubscribeOptions,
   SubscribeTarget,
   TriggeredBy,
@@ -46,7 +47,17 @@ import { RunLogModel } from '../models/RunLogModel.js';
 import { RunModel } from '../models/RunModel.js';
 import { RunStepModel } from '../models/RunStepModel.js';
 import { ScheduleModel } from '../models/ScheduleModel.js';
-import { GLOBAL_TENANT, runsOf, scheduleKey, scheduleRow } from '../store/keys.js';
+import {
+  GLOBAL_TENANT,
+  runScheduleKey,
+  runsOf,
+  runTenantOf,
+  scheduleKey,
+  scheduleRow,
+  type ScheduleKey,
+  type ScheduleRef,
+} from '../store/keys.js';
+import { ScheduleTenancy, type ScheduleVisibility } from '../tenancy.js';
 import type { ScheduleDefinition } from '../interfaces.js';
 import { automaticRetry } from '../policy/retry.js';
 import { ScheduleRegistry } from '../registry/ScheduleRegistry.js';
@@ -165,9 +176,46 @@ export class DefaultSchedulerService extends SchedulerService {
     await super.resolve();
   }
 
+  protected visibility(): ScheduleVisibility {
+    return DI.resolve(ScheduleTenancy).visibility();
+  }
+
+  /**
+   * The instance a call by name addresses. Inside a tenant: that tenant's instance of a per-tenant schedule; a global
+   * schedule is not visible there. Otherwise the global instance; a per-tenant schedule needs a tenant.
+   */
+  protected instanceOf(name: string): ScheduleKey {
+    const seen = this.visibility();
+    const each = this.Registry.find(name)?.tenancy === 'each';
+    if (seen.kind === 'tenant') {
+      if (!each) throw new ScheduleNotFound(name);
+      return { name, tenant: seen.id };
+    }
+    if (each) throw new ScheduleTenantRequired(name);
+    return scheduleKey(name);
+  }
+
+  protected visibleRun(run: RunModel): boolean {
+    const seen = this.visibility();
+    if (seen.kind === 'all') return true;
+    return runTenantOf(runScheduleKey(run)) === (seen.kind === 'tenant' ? seen.id : null);
+  }
+
+  /**
+   * Error groups and schedule streams are kept per schedule name, so those of a schedule that runs per tenant mix
+   * its tenants' runs. The registry may no longer define it; a tenant's instance row still tells.
+   */
+  protected async holdsTenants(schedule: string): Promise<boolean> {
+    if (this.Registry.find(schedule)?.tenancy === 'each') return true;
+    return !!(await ScheduleModel.where('Name', schedule).where('Tenant', '!=', GLOBAL_TENANT).first());
+  }
+
   public async listSchedules(): Promise<ScheduleInfo[]> {
     const now = await this.now();
-    const rows = await ScheduleModel.query().orderBy('Name');
+    const seen = this.visibility();
+    const query = ScheduleModel.query();
+    if (seen.kind !== 'all') query.where('Tenant', seen.kind === 'tenant' ? seen.id : GLOBAL_TENANT);
+    const rows = await query.orderBy('Name');
     const lastIds = rows.map((r) => r.LastRunId).filter((id): id is string => !!id);
     const last = lastIds.length ? await RunModel.query().whereIn('Id', lastIds) : [];
     const running = await RunModel.where('Status', 'running');
@@ -183,7 +231,7 @@ export class DefaultSchedulerService extends SchedulerService {
 
   public async getSchedule(name: string): Promise<ScheduleDetail> {
     const now = await this.now();
-    const row = await this.loadScheduleRow(name);
+    const row = await this.loadScheduleRow(this.instanceOf(name));
     const recent = await this.listRuns({ schedule: name, limit: RECENT_RUNS });
     const openErrors = await this.listErrors({ schedule: name, status: 'open' });
     return {
@@ -200,8 +248,11 @@ export class DefaultSchedulerService extends SchedulerService {
     const offset = Math.max(intOr(filter.offset, 0), 0);
     const from = filter.from !== undefined ? toMs(filter.from, 'from') : undefined;
     const to = filter.to !== undefined ? toMs(filter.to, 'to') : undefined;
+    const seen = this.visibility();
     const apply = <B extends IWhereBuilder<unknown>>(q: B): B => {
       if (filter.schedule) q.where('Schedule', filter.schedule);
+      if (seen.kind === 'tenant') q.where('Tenant', seen.id);
+      else if (seen.kind === 'none') q.whereNull('Tenant');
       if (filter.status) q.whereIn('Status', toArray(filter.status));
       if (filter.trigger) q.whereIn('Trigger', toArray(filter.trigger));
       if (from !== undefined) q.where('CreatedAt', '>=', from);
@@ -239,15 +290,34 @@ export class DefaultSchedulerService extends SchedulerService {
     options?: SubscribeOptions,
   ): Promise<Unsubscribe> {
     if ('runId' in target) await this.loadRun(target.runId);
-    else if (!this.Registry.find(target.schedule)) await this.loadScheduleRow(target.schedule);
+    else if (this.visibility().kind === 'tenant') {
+      throw new InvalidOperation(
+        'scheduler: a schedule stream carries the runs of every tenant; inside a tenant scope subscribe to one run',
+      );
+    } else if (this.visibility().kind === 'none' && (await this.holdsTenants(target.schedule))) {
+      throw new InvalidOperation(
+        `scheduler: the stream of schedule '${target.schedule}' carries the runs of its tenants; subscribe across all tenants or to one run`,
+      );
+    } else if (!this.Registry.find(target.schedule)) await this.loadScheduleRow(target.schedule);
     return this.Hub.subscribe(target, listener, options);
   }
 
   public async listErrors(filter: ErrorFilter = {}): Promise<ErrorGroupInfo[]> {
+    const seen = this.visibility();
+    // a group's samples may hold the data of any tenant that ran its schedule
+    if (seen.kind === 'tenant') return [];
     let q = ErrorGroupModel.query();
     if (filter.schedule) q = q.where('Schedule', filter.schedule);
     if (filter.status) q = q.whereIn('Status', toArray(filter.status));
-    return (await q.orderByDescending('LastSeen')).map(toErrorGroupInfo);
+    const groups = await q.orderByDescending('LastSeen');
+    if (seen.kind === 'all') return groups.map(toErrorGroupInfo);
+
+    const hidden = new Set<string>();
+    // spinajs-orm-ignore ORM102: one look-up per distinct schedule name of the groups read, by the key's leading column
+    for (const schedule of new Set(groups.map((g) => g.Schedule))) {
+      if (await this.holdsTenants(schedule)) hidden.add(schedule);
+    }
+    return groups.filter((g) => !hidden.has(g.Schedule)).map(toErrorGroupInfo);
   }
 
   /**
@@ -259,16 +329,30 @@ export class DefaultSchedulerService extends SchedulerService {
     const request = { schedule: name, force: !!o.force, params: o.params ?? null };
     const runId = await this.acted('run', o.triggeredBy, request, async () => {
       const def = this.Registry.get(name);
+      const key = this.instanceOf(name);
       const params = this.validateParams(def, o.params);
       const now = await this.now();
-      await this.assertManualRunsAllowed(name);
+      await this.assertManualRunsAllowed(key);
 
-      const busy = await this.busyRunId(def, now);
+      const busy = await this.busyRunId(def, key, now);
       if (busy && !o.force) throw new RunConflict(`schedule '${name}' already has run ${busy} in progress`, busy);
 
       const forced = def.runOn === 'all' || (!!busy && def.overlap === 'skip');
-      const run = await this.createQueuedRun(def, { trigger: 'manual', triggeredBy: o.triggeredBy, params, now, forced });
-      this.audit('run', o.triggeredBy, { schedule: name, runId: run.Id, force: !!o.force, params });
+      const run = await this.createQueuedRun(def, {
+        trigger: 'manual',
+        triggeredBy: o.triggeredBy,
+        params,
+        now,
+        forced,
+        tenant: runTenantOf(key),
+      });
+      this.audit('run', o.triggeredBy, {
+        schedule: name,
+        tenant: runTenantOf(key),
+        runId: run.Id,
+        force: !!o.force,
+        params,
+      });
       this.wakeLocal();
       return { result: run.Id, details: { runId: run.Id, forced } };
     });
@@ -286,10 +370,15 @@ export class DefaultSchedulerService extends SchedulerService {
   ): Promise<T> {
     // adopt: a schedule declared after boot (its class was imported lazily)
     const def = this.Registry.find(schedule) ?? this.Registry.adopt(schedule);
-    // its row is inserted on first use, and again when pruned while the definition lives on
-    if (!(await ScheduleModel.where(scheduleRow(schedule)).first())) await this.Sync.sync([def], await this.now(), { owner: false });
-    await this.assertManualRunsAllowed(schedule);
-    return this.Inline.run(def, fn, opts);
+    const key = this.instanceOf(def.name);
+    if (!(await ScheduleModel.where(scheduleRow(key)).first())) {
+      // a tenant's instance is the reconciler's to create
+      if (key.tenant !== GLOBAL_TENANT) throw new ScheduleNotFound(schedule);
+      // its row is inserted on first use, and again when pruned while the definition lives on
+      await this.Sync.sync([def], await this.now(), { owner: false });
+    }
+    await this.assertManualRunsAllowed(key);
+    return this.Inline.run(def, fn, opts, key.tenant);
   }
 
   /** A running run is only flagged: its holder, the reaper and the claim of a retry all end a flagged run. */
@@ -353,10 +442,11 @@ export class DefaultSchedulerService extends SchedulerService {
     const sinceText = since instanceof Date && !Number.isNaN(since.getTime()) ? since.toISOString() : String(since);
     return this.acted('retry-failed', ctx.triggeredBy, { schedule: name, since: sinceText }, async () => {
       this.Registry.get(name);
+      const key = this.instanceOf(name);
       const sinceMs = toMs(since, 'since');
-      await this.assertManualRunsAllowed(name);
+      await this.assertManualRunsAllowed(key);
       const failed = await RunModel.query()
-        .where(runsOf(scheduleKey(name)))
+        .where(runsOf(key))
         .whereIn('Status', ['failed', 'dead'])
         .where('FinishedAt', '>=', sinceMs)
         .orderBy('FinishedAt');
@@ -402,13 +492,14 @@ export class DefaultSchedulerService extends SchedulerService {
   /** Stops scheduled runs; manual runs and retries go on unless `hard`. Replaces a pause by failures. */
   public async pause(name: string, o: PauseOptions): Promise<ScheduleInfo> {
     return this.acted('pause', o.triggeredBy, { schedule: name, hard: !!o.hard }, async () => {
-      await this.loadScheduleRow(name);
+      const key = this.instanceOf(name);
+      await this.loadScheduleRow(key);
       const now = await this.now();
       await ScheduleModel.update({ Paused: true, PausedReason: 'manual', HardPaused: !!o.hard, UpdatedAt: now }).where(
-        scheduleRow(name),
+        scheduleRow(key),
       );
-      this.audit('pause', o.triggeredBy, { schedule: name, hard: !!o.hard });
-      return { result: await this.scheduleInfo(name, now), details: {} };
+      this.audit('pause', o.triggeredBy, { schedule: name, tenant: runTenantOf(key), hard: !!o.hard });
+      return { result: await this.scheduleInfo(key, now), details: {} };
     });
   }
 
@@ -419,7 +510,8 @@ export class DefaultSchedulerService extends SchedulerService {
    */
   public async resume(name: string, ctx: ActionContext): Promise<ScheduleInfo> {
     return this.acted('resume', ctx.triggeredBy, { schedule: name }, async () => {
-      const row = await this.loadScheduleRow(name);
+      const key = this.instanceOf(name);
+      const row = await this.loadScheduleRow(key);
       const now = await this.now();
       const def = this.Registry.find(name);
       const missed =
@@ -439,12 +531,12 @@ export class DefaultSchedulerService extends SchedulerService {
               UpdatedAt: now,
             }),
           )
-            .where(scheduleRow(name))
+            .where(scheduleRow(key))
             .where('Paused', true)
         ).RowsAffected === 1;
       if (!resumed) {
         await ScheduleModel.update({ HardPaused: false, ConsecutiveFailures: 0, UpdatedAt: now }).where(
-          scheduleRow(name),
+          scheduleRow(key),
         );
       }
 
@@ -453,8 +545,8 @@ export class DefaultSchedulerService extends SchedulerService {
       } catch (err) {
         this.Log.warn(err as Error, `could not signal the health of ${name}`);
       }
-      this.audit('resume', ctx.triggeredBy, { schedule: name });
-      return { result: await this.scheduleInfo(name, now), details: { resumed } };
+      this.audit('resume', ctx.triggeredBy, { schedule: name, tenant: runTenantOf(key) });
+      return { result: await this.scheduleInfo(key, now), details: { resumed } };
     });
   }
 
@@ -470,7 +562,9 @@ export class DefaultSchedulerService extends SchedulerService {
         ]);
       }
       const group = await ErrorGroupModel.where('Fingerprint', fingerprint).first();
-      if (!group) throw new ErrorGroupNotFound(fingerprint);
+      const seen = this.visibility();
+      const hidden = seen.kind === 'tenant' || (seen.kind === 'none' && !!group && (await this.holdsTenants(group.Schedule)));
+      if (!group || hidden) throw new ErrorGroupNotFound(fingerprint);
       await ErrorGroupModel.update({ Status: status }).where('Id', group.Id);
       this.audit('error-status', ctx.triggeredBy, { fingerprint, status, schedule: group.Schedule });
       return {
@@ -480,12 +574,23 @@ export class DefaultSchedulerService extends SchedulerService {
     });
   }
 
-  /** Deletes orphaned schedule rows, then everything past retention (`RetentionService.purge`). */
+  /**
+   * Deletes orphaned schedule rows, then everything past retention (`RetentionService.purge`). With no tenant scope
+   * only the orphaned rows of no tenant: a deleted tenant's instances go across all tenants.
+   */
   public async prune(ctx: ActionContext): Promise<PruneResult> {
     return this.acted('prune', ctx.triggeredBy, {}, async () => {
+      const seen = this.visibility();
+      if (seen.kind === 'tenant') {
+        throw new InvalidOperation(
+          'scheduler: prune deletes rows of every tenant; run it with no tenant scope or across all tenants',
+        );
+      }
       const now = await this.now();
       let orphanedSchedules = 0;
-      for (const o of await ScheduleModel.where('Orphaned', true)) {
+      const orphaned = ScheduleModel.where('Orphaned', true);
+      if (seen.kind === 'none') orphaned.where('Tenant', GLOBAL_TENANT);
+      for (const o of await orphaned) {
         // conditional: a replica that defines it again may have revived it meanwhile
         const r = await ScheduleModel.destroy()
           .where(scheduleRow({ name: o.Name, tenant: o.Tenant }))
@@ -493,7 +598,7 @@ export class DefaultSchedulerService extends SchedulerService {
         orphanedSchedules += Number(r.RowsAffected);
       }
       const result = { orphanedSchedules, ...(await this.Retention.purge(now)) };
-      this.audit('prune', ctx.triggeredBy, { ...result });
+      this.audit('prune', ctx.triggeredBy, { ...result, allTenants: seen.kind === 'all' });
       return { result, details: { ...result } };
     });
   }
@@ -547,7 +652,7 @@ export class DefaultSchedulerService extends SchedulerService {
         { path: '/fromStep', message: 'unknown step' },
       ]);
     }
-    await this.assertManualRunsAllowed(def.name);
+    await this.assertManualRunsAllowed(runScheduleKey(parent));
 
     const resume = o.fromStep !== undefined || (o.resume ?? def.resumable);
     return {
@@ -576,27 +681,26 @@ export class DefaultSchedulerService extends SchedulerService {
     });
   }
 
-  protected async assertManualRunsAllowed(name: string): Promise<void> {
-    if ((await this.loadScheduleRow(name)).HardPaused) throw new SchedulePaused(name);
+  protected async assertManualRunsAllowed(ref: ScheduleRef): Promise<void> {
+    if ((await this.loadScheduleRow(ref)).HardPaused) throw new SchedulePaused(scheduleKey(ref).name);
   }
 
   /**
    * The run a manual run would overlap: a queued run, else one waiting for its automatic retry (it is
    * still in progress), else a running one whose lease is live.
    */
-  protected async busyRunId(def: ScheduleDefinition, now: number): Promise<string | null> {
-    const globalRuns = runsOf(scheduleKey(def.name));
-    const queued = await RunModel.query().where(globalRuns).where('Status', 'queued').orderBy('CreatedAt').first();
+  protected async busyRunId(def: ScheduleDefinition, key: ScheduleKey, now: number): Promise<string | null> {
+    const queued = await RunModel.query().where(runsOf(key)).where('Status', 'queued').orderBy('CreatedAt').first();
     if (queued) return queued.Id;
     if (def.runOn === 'all') return null;
     const retrying = await RunModel.query()
-      .where(globalRuns)
+      .where(runsOf(key))
       .where('Status', 'retrying')
       .orderBy('CreatedAt')
       .first();
     if (retrying) return retrying.Id;
     const running = await RunModel.query()
-      .where(globalRuns)
+      .where(runsOf(key))
       .where('Status', 'running')
       .where('LeaseUntil', '>', now)
       .orderByDescending('StartedAt')
@@ -684,13 +788,13 @@ export class DefaultSchedulerService extends SchedulerService {
 
   protected async loadRun(id: string): Promise<RunModel> {
     const run = await RunModel.where('Id', id).first();
-    if (!run) throw new RunNotFound(id);
+    if (!run || !this.visibleRun(run)) throw new RunNotFound(id);
     return run;
   }
 
-  protected async loadScheduleRow(name: string): Promise<ScheduleModel> {
-    const row = await ScheduleModel.where(scheduleRow(name)).first();
-    if (!row) throw new ScheduleNotFound(name);
+  protected async loadScheduleRow(ref: ScheduleRef): Promise<ScheduleModel> {
+    const row = await ScheduleModel.where(scheduleRow(ref)).first();
+    if (!row) throw new ScheduleNotFound(scheduleKey(ref).name);
     return row;
   }
 
@@ -705,9 +809,9 @@ export class DefaultSchedulerService extends SchedulerService {
     return row.LastRunId ? (await RunModel.where('Id', row.LastRunId).first()) ?? null : null;
   }
 
-  protected async scheduleInfo(name: string, now: number): Promise<ScheduleInfo> {
-    const row = await this.loadScheduleRow(name);
-    return toScheduleInfo(row, this.Registry.find(name), await this.lastRunOf(row), now);
+  protected async scheduleInfo(key: ScheduleKey, now: number): Promise<ScheduleInfo> {
+    const row = await this.loadScheduleRow(key);
+    return toScheduleInfo(row, this.Registry.find(key.name), await this.lastRunOf(row), now);
   }
 
   protected info(run: RunModel, now: number): RunInfo {

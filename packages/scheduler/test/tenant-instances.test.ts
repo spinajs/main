@@ -250,8 +250,9 @@ describe('schedule instances', () => {
       expect(await rowOf('per-instance', '')).to.include({ Paused: false });
       expect(await rowOf('per-instance', 'acme')).to.include({ Paused: true, PausedReason: 'manual' });
 
-      expect((await service.prune(by)).orphanedSchedules).to.eq(2);
-      expect(await ScheduleModel.where('Name', 'gone')).to.have.length(0);
+      // with no tenant scope prune deletes only the orphaned global row (BET7-E-R3)
+      expect((await service.prune(by)).orphanedSchedules).to.eq(1);
+      expect((await ScheduleModel.where('Name', 'gone')).map((r) => r.Tenant)).to.deep.eq(['acme']);
     });
 
     it('stores a run of the global instance with a NULL tenant whatever encoding it was given', async () => {
