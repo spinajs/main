@@ -91,7 +91,8 @@ export class UnitOfWork {
 
   /**
    * Whether rows of `connection` can be written through `root`'s transaction: it is the root's
-   * own connection, or one on the same server ( equal `SharedServer`, same driver ).
+   * own connection ( by its name or by a name that resolves to it: `default`, a `db.Aliases` entry ), or
+   * one on the same server ( equal `SharedServer`, same driver ).
    */
   public static sharesTransaction(root: OrmDriver, connection: string | null): boolean {
     if (connection === root.Options.Name) {
@@ -99,7 +100,11 @@ export class UnitOfWork {
     }
 
     const other = connection ? DI.resolve<OrmDriver | null>('OrmConnection', [connection]) : null;
-    return !!other && !!root.Options.SharedServer && other.Options.SharedServer === root.Options.SharedServer && other.Options.Driver === root.Options.Driver;
+    if (!other) {
+      return false;
+    }
+
+    return other === root || (!!root.Options.SharedServer && other.Options.SharedServer === root.Options.SharedServer && other.Options.Driver === root.Options.Driver);
   }
 
   /**
