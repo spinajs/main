@@ -284,6 +284,8 @@ db: { Connections: [{ Name: 'main', Driver: 'orm-driver-mysql', AliasSeparator: 
 | `afterQueryExecution?(query, result)` | Once per builder, after the driver call | React to the raw result. Awaited in order. |
 | `transactional?(query)` | Before the before-hooks, only when no transaction is in scope | Return `true` to run before-hooks, statement and after-hooks in one `driver.transaction()`. Must answer synchronously. |
 
+`writeStatementOf(query)` tells a middleware or a bulk hook whether the builder writes rows of a model: it returns `{ kind, query, model }` for an insert, update or delete built on a model (`kind` is `'insert'`, `'update'` or `'delete'` and narrows `query` to that builder) and `undefined` for a select, a schema builder or a builder without a model. A soft delete is an `'update'`. `query.Context.instanceWrite` is `true` on the statement of an instance write; only the ORM sets it. See [Bulk hooks](26-model-hooks.md#bulk-hooks).
+
 ```ts sample
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { Injectable } from '@spinajs/di';

@@ -52,7 +52,7 @@ A static method or a non-finite `order` throws `InvalidArgument` at declaration;
 - `paginate()` reads one row more than `limit` to know whether a next page exists; that row runs `afterLoad` too. `refresh()` runs `afterLoad` on the copy it reads and copies only the columns onto the instance.
 - `afterLoad` hooks are awaited row after row; `stream()` yields a batch after the hooks of all its rows ran. A throw in `afterLoad` fails the select, and ends a stream after the batches it already yielded.
 - Hooks of a base class run for its subclasses. A hook method is called by name, so an override runs instead of the base method, once.
-- **A row hook needs an instance.** No row hook runs for `Model.update(data).where(...)`, `Model.destroy(...)`, plain objects passed to `Model.insert()`, the orphan and junction statements of `save()`, the rows a relation's `sync()` removes, the junction rows a many-to-many `sync()` or `update()` writes (also for a junction model given to `add(member, junction)`), model-less builders (`driver.insert()`, `driver.select()`), SQL text, `asRaw()`, `truncate()`, or a to-one relation target loaded by a join. Every one of these statements still passes each `QueryMiddleware` ([Query builder](05-query-builder.md)), and a `WriteObserver` gets the rows a model statement reached ([Write capture](25-write-capture.md)): put a rule that must hold for every write of a table there.
+- **A row hook needs an instance.** A write without one runs the bulk pair instead; see [Bulk hooks](#bulk-hooks) for the list of such writes. No hook of any kind runs for model-less builders (`driver.insert()`, `driver.select()`), SQL text, `asRaw()`, `truncate()`, or a to-one relation target loaded by a join. Every statement still passes each `QueryMiddleware` ([Query builder](05-query-builder.md)).
 - A hasMany child loaded by `populate()` gets its `afterLoad` before its parent does.
 - In `save()`, the foreign keys to rows inserted earlier in the same save are set on a child after its `beforeInsert`.
 - In `save()`, rows of one model that point at each other (`a.Parent` is `b`, `b.Parent` is `a`) are inserted without that key and updated with it afterwards: each fires the insert pair, then the update pair, and `afterInsert` sees the row without that key.
@@ -60,13 +60,79 @@ A static method or a non-finite `order` throws `InvalidArgument` at declaration;
 - In `save()` of a graph over two connections of one server (`SharedServer`), `ctx.driver` of a row of the other connection is the connection the save writes through, which holds the transaction. A write the hook makes through that row's model (`Model.insert()`, `instance.update()`) runs on the model's own connection, outside the save's transaction: write through `ctx.driver`.
 - An `assigned` key that is missing is reported after the before-insert hooks ran, so a hook can supply it.
 - An after-insert hook reads the key the database generated on the instance, in the form a select gives it. On a connection that cannot report the keys of a statement (for example a multi-row `Model.insert()` on MSSQL) the instances have no key in `afterInsert`; `save()` throws there instead of going on without a key.
-- A model that overrides `update()` without calling `super.update()` runs no update hook. `Translatable` of `@spinajs/intl-orm` does so when it saves a translation in a non-default language.
+- A model that overrides `update()` without calling `super.update()` runs no update hook. `Translatable` of `@spinajs/intl-orm` does so when it saves a translation in a non-default language. Such a statement is not the statement of an instance write, so it runs the bulk pair.
 - An app-wide hook is one instance for the whole application: keep per-request state out of its fields.
 - Before hooks run before the statement is built, so before every `QueryMiddleware`: tenancy, authz and the write capture confine and record what a hook left on the instance. After hooks run after every `QueryMiddleware` has finished, the write capture's observers included.
 - A write the ORM refuses runs no hook: `update()` and `archive()` of a model without its key, and `insert()`, `update()`, `archive()`, `Model.insert()` and `save()` of a model whose table was missing when the Orm read it, throw before the before hooks. (`destroy()` deletes by key and is not refused for a missing table.)
 - A column written as a `RawQuery` reads `undefined` in the after hooks: the value the database computed is known only after `refresh()`.
 - `relation.update()` and `relation.sync()` write their members as upserts (`insert(InsertBehaviour.InsertOrUpdate)`): a member fires `beforeInsert` / `afterInsert` with `ctx.behaviour` set, also when its row exists and the upsert updates it. Put a rule that must hold for those members in the insert hooks too, or test `ctx.behaviour`.
 - An `afterCommit()` callback a hook queues inside a savepoint that rolls back is dropped with it.
+
+## Bulk hooks
+
+A write without a model instance is a statement of its own, and no row hook runs for it. `beforeBulk(ctx)` and `afterBulk(ctx, result)` of a `ModelHook` run around it instead.
+
+| Write | Statement the ORM builds | `ctx.operation` |
+| --- | --- | --- |
+| `Model.update(data).where(...)` | one UPDATE on the model | `update` |
+| `Model.destroy(pk)`, `Model.destroy().where(...)` | one DELETE; for a `@SoftDelete` model an UPDATE of its deleted-at column | `delete`, `soft-delete` |
+| `Model.insert({...})`, `Model.insert([...])` with at least one plain object | one INSERT | `insert` |
+| `save()` after a hasMany relation lost members | an UPDATE or a DELETE on the member's model, by a list of keys | `update`, `soft-delete`, `delete` |
+| `save()` of a many-to-many relation | INSERT, UPDATE and DELETE on the junction model | `insert`, `update`, `delete` |
+| `relation.sync()` | a DELETE (for a `@SoftDelete` member an UPDATE) on the member's model, or a DELETE on the junction model; `ctx.relation` names the relation | `delete`, `soft-delete` |
+| `relation.update()` and `relation.sync()` of a many-to-many relation | one INSERT per missing link on the junction model, also for a junction model given to `add(member, junction)` | `insert` |
+| an insert, update or delete builder made with `createQuery(Model, ...)` | that statement | by its kind |
+| `Model.insert([...])` too large for one statement | several INSERTs, one per chunk, in one transaction | `insert`, once for all chunks |
+
+**Which hook runs for a statement.** Every insert, update and delete builder that has a model runs the bulk pair when it executes, unless it is the statement of an instance write: `insert()`, `update()`, `archive()`, `destroy()`, `Model.insert()` with instances only, and the rows `save()` inserts and updates. Those run row hooks. So a model write runs one kind of hook or the other, never neither. `Model.insert([...])` with instances and plain objects is one statement: the row hooks of its instances run, and the bulk pair runs once inside them. `query.Context.instanceWrite` is `true` on the statement of an instance write, so a `QueryMiddleware` can tell the two kinds apart; only the ORM sets it, and setting it yourself switches off the bulk pair of that statement.
+
+| `ctx` member | Value |
+| --- | --- |
+| `operation` | `insert`, `update`, `delete`, or `soft-delete`: an update of a `@SoftDelete` model that gives its deleted-at column a value. An upsert is an `insert` |
+| `model` | the model class of the statement |
+| `query` | the statement, complete. `writeStatementOf(ctx.query)` narrows it to `{ kind, query }` with its builder: an `insert` has `forceColumn()` and `getColumnValues()`, an `update` has `Value` and `update(values)`, an update or a delete takes further `where` conditions |
+| `driver` | the statement's connection; `ctx.driver.afterCommit(fn)` runs `fn` after the commit |
+| `relation` | `{ relation, owner }` for the update and delete a relation list's `sync()` builds itself ([`query.Context.relationSync`](05-query-builder.md#statements-of-a-relation-lists-sync-and-update)); `undefined` otherwise, the link inserts included |
+
+- The hooks of a statement are the app-wide `ModelHook`s whose `appliesTo(model)` accepts its model and the classes attached to the model with `@ModelHooks()`, by `order`. There is no method decorator for the bulk pair: a method hook is called on an instance.
+- `beforeBulk` runs when the statement executes, after its own narrowing check (`requireWhere()`) and before every `QueryMiddleware`. Tenancy (80) and authz (95, 100) therefore confine what a hook added, and the write capture (91) reads with it. A condition a middleware adds comes after the hook, so a hook cannot take it off. In `afterBulk`, `ctx.query` is the statement as it ran: an update or delete carries the middlewares' conditions and, when the write capture read it, the capture's key list (`AND <key> IN (...)`).
+- `afterBulk` runs after every query middleware. `result` is what the driver returned for the statement: `RowsAffected`, `LastInsertId`, and for an insert that asked for `RETURNING` what that returned.
+- **`afterBulk` has no rows.** It does not know which rows an update or a delete reached, or their values. To keep an index, a cache or a counter right, or to log changes, register a `WriteObserver` ([Write capture](25-write-capture.md)): it gets each row's key and its values before and after the statement.
+- A throw in `beforeBulk` aborts the statement: no query middleware runs and nothing is written. A throw in `afterBulk` is rethrown; inside a transaction the statement rolls back with it, outside one the rows stay.
+- `transactional(operation, model)` answering true puts `beforeBulk`, the statement and `afterBulk` in one transaction when none is open. Inside a transaction (the caller's, `save()`'s, a relation's) they join it; no savepoint is taken. A query middleware that asks for a transaction gets it around the statement only: `afterBulk` then runs after that commit unless the hook asks too.
+- A hook without `appliesTo()` runs for every model, the model tables of framework packages included (users, sessions, scheduler retention deletes). Narrow it. The audit trail, the row history, the queue outbox and authz-orm's resource locks write through builders without a model and run no hook.
+- A hook that runs a statement on its own model from `beforeBulk` or `afterBulk` runs the pair for that statement too. Guard against the loop yourself.
+- No hook of any kind runs for a builder without a model (`driver.insert()`, `driver.update()`, `driver.del()`), SQL text or `truncate()`.
+- `@UpdatedAt` is stamped by `update()` and `save()`, not by `Model.update(data)`; a `beforeBulk` hook can stamp it.
+
+```ts sample
+import { Injectable } from '@spinajs/di';
+import type { Class } from '@spinajs/di';
+import { ModelBase, ModelHook, writeStatementOf } from '@spinajs/orm';
+import type { ModelBulkContext, ModelRowContext } from '@spinajs/orm';
+
+class Invoice extends ModelBase {}
+
+/** A paid invoice is never deleted, whichever way the delete is written. */
+@Injectable(ModelHook)
+export class PaidInvoicesStay extends ModelHook {
+  public appliesTo(model: Class<ModelBase>): boolean {
+    return model === Invoice;
+  }
+
+  // invoice.destroy()
+  public beforeDelete(ctx: ModelRowContext): void {
+    if (Reflect.get(ctx.instance, 'paid_at') !== null) throw new Error('a paid invoice cannot be deleted');
+  }
+
+  // Invoice.destroy().where(...), an orphan of save(), a relation's sync()
+  public beforeBulk(ctx: ModelBulkContext): void {
+    if (ctx.operation !== 'delete' && ctx.operation !== 'soft-delete') return;
+    const write = writeStatementOf(ctx.query);
+    if (write?.kind === 'delete' || write?.kind === 'update') write.query.whereNull('paid_at');
+  }
+}
+```
 
 ## Examples
 
