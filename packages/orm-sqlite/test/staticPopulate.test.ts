@@ -1,7 +1,7 @@
 /* eslint-disable prettier/prettier */
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { DI } from '@spinajs/di';
-import { BelongsTo, Connection, Model, ModelBase, Primary, QueryMiddleware, SelectQueryBuilder, SoftDelete } from '@spinajs/orm';
+import { BelongsTo, Connection, Model, ModelBase, Primary, QueryMiddleware, SelectQueryBuilder, SoftDelete, ValueConverter, extractModelDescriptor } from '@spinajs/orm';
 import type { QueryBuilder, SingleRelation } from '@spinajs/orm';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
@@ -12,6 +12,38 @@ import { bootUow, registerUowConnection, UowAltOwner, UowAltTarget, UowBinLink, 
 
 const expect = chai.expect;
 chai.use(chaiAsPromised);
+
+/** Not idempotent on the database form: a key read raw must go through fromDB before whereIn() converts it again. */
+class ReversedDigits extends ValueConverter {
+  public toDB(value: unknown): unknown {
+    return Number(String(value).split('').reverse().join(''));
+  }
+
+  public fromDB(value: unknown): unknown {
+    return Number(String(value).split('').reverse().join(''));
+  }
+}
+
+@Connection('sqlite')
+@Model('sp_rev_target')
+class SpRevTarget extends ModelBase {
+  @Primary()
+  public Id: number;
+
+  public Name: string;
+}
+
+@Connection('sqlite')
+@Model('sp_rev_owner')
+class SpRevOwner extends ModelBase {
+  @Primary()
+  public Id: number;
+
+  public target_id: number;
+
+  @BelongsTo(SpRevTarget, 'target_id', 'Id')
+  public Target: SingleRelation<SpRevTarget>;
+}
 
 @Connection('sqlite')
 @Model('sp_soft_target')
@@ -196,6 +228,7 @@ describe('static Model.populate', function () {
     it('reads the owner when the instance does not carry the foreign key', async () => {
       await UowOrderItem.insert({ Sku: 'C', Qty: 1, order_id: 2 });
       const owner = await UowOrderItem.query().select('Id').where({ Sku: 'C' }).firstOrFail();
+      expect((await UowOrderItem.populate<typeof UowOrder>('Order', owner)).map((o) => o.Total)).to.deep.equal([20]);
       scope = { model: UowOrderItem, confine: (q) => { q.where('Sku', '!=', 'C'); } };
 
       expect(await UowOrderItem.populate<typeof UowOrder>('Order', owner)).to.deep.equal([]);
@@ -233,6 +266,28 @@ describe('static Model.populate', function () {
       expect(await SpSoftOwner.populate<typeof SpSoftTarget>('Target', 2)).to.deep.equal([]);
       expect(await SpSoftOwner.populate<typeof SpSoftTarget>('Target', 3)).to.deep.equal([]);
     });
+  });
+
+  // The owner stores 21 for target 12; the target row is stored as 21 too. A key read raw (21) and converted again
+  // by whereIn() becomes 12, which no target row holds.
+  it('brings a key read raw to its model form before it filters the target', async () => {
+    const sqlite = db().Connections.get('sqlite')!;
+    await sqlite.schema().raw('CREATE TABLE sp_rev_target (Id INTEGER PRIMARY KEY, Name TEXT)');
+    await sqlite.schema().raw('CREATE TABLE sp_rev_owner (Id INTEGER PRIMARY KEY, target_id INTEGER)');
+    // A declared converter reaches a column only when its class is registered.
+    DI.register(ReversedDigits).asSelf();
+    extractModelDescriptor(SpRevTarget)!.Converters.set('Id', { Class: ReversedDigits });
+    extractModelDescriptor(SpRevOwner)!.Converters.set('target_id', { Class: ReversedDigits });
+    await db().reloadTableInfo();
+    await sqlite.schema().raw("INSERT INTO sp_rev_target VALUES (21, 'reversed'), (12, 'raw')");
+    await sqlite.schema().raw('INSERT INTO sp_rev_owner VALUES (1, 21)');
+    try {
+      expect((await SpRevOwner.populate<typeof SpRevTarget>('Target', 1)).map((t) => t.Name)).to.deep.equal(['reversed']);
+    } finally {
+      extractModelDescriptor(SpRevTarget)!.Converters.delete('Id');
+      extractModelDescriptor(SpRevOwner)!.Converters.delete('target_id');
+      DI.unregister(ReversedDigits);
+    }
   });
 
   describe('with keys stored through a converter', () => {

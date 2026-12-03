@@ -1322,11 +1322,12 @@ export const MODEL_STATIC_MIXINS = staticMixins({
     switch (relationDescriptor.Type) {
       case RelationType.One: {
         const foreignKey = relationDescriptor.ForeignKey;
-        // A loaded owner already passed its own scope; its key goes into the builder now, so toDB() holds it too.
+        // A loaded owner already passed its own scope; its key goes into the builder now, so toDB() holds it too. A
+        // column the instance was not loaded with reads null as well, so a null key is read from the owner instead.
         const loaded: unknown = owner instanceof ModelBase ? Reflect.get(owner, foreignKey) : undefined;
-        if (loaded !== undefined) {
+        if (loaded !== undefined && loaded !== null) {
           const { query } = createQuery(relationDescriptor.TargetModel, SelectQueryBuilder);
-          query.whereIn(relationDescriptor.PrimaryKey, loaded === null ? [] : [loaded]);
+          query.whereIn(relationDescriptor.PrimaryKey, [loaded]);
           return query;
         }
 
