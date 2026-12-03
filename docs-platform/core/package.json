@@ -6,7 +6,8 @@
     "./pack": "./src/pack/index.ts",
     "./store": "./src/store/index.ts",
     "./server": "./src/server/index.ts",
-    "./testing": "./test/support/fixture-index.ts"
+    "./testing": "./test/support/fixture-index.ts",
+    "./codemode": "./src/codemode/index.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.neutral.json",
@@ -18,6 +19,8 @@
   },
   "dependencies": {
     "@modelcontextprotocol/server": "2.4.0",
+    "acorn": "8.19.0",
+    "acorn-walk": "8.3.5",
     "minisearch": "7.2.0",
     "zod": "4.6.7"
   }
