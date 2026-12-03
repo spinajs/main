@@ -1,6 +1,7 @@
 import 'mocha';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
+import sinon from 'sinon';
 import { InvalidArgument, InvalidOperation, NotSupported } from '@spinajs/exceptions';
 import { DI } from '@spinajs/di';
 import { InsertBehaviour, InsertQueryBuilder, Orm, OrmException, QueryMiddleware } from '@spinajs/orm';
@@ -374,6 +375,18 @@ describe('.acrossTenants()', function () {
     });
 
     const badges = async (): Promise<string[]> => (await everywhere(() => Badge.query())).map((b) => `${b.code}:${b.label}:${b.tenant_id}`);
+
+    it('reads every part of a one-column conflict target', async () => {
+      const limit = sinon.stub(driver, 'MaxBindings').value(100);
+      try {
+        const rows = Array.from({ length: 101 }, (_, i) => ({ Id: 50_000 + i, invoice_id: a1.Id, sku: `p${i}`, tenant_id: 't1' }));
+        rows[100].Id = theirs;
+        await expect(everywhere(() => driver.insert().into('invoice_line').values(rows).onDuplicate('Id').update(['sku']))).to.be.rejectedWith(TenantMismatch, 'with a row of tenant "t2"');
+        expect(await lines()).to.deep.eq(before);
+      } finally {
+        limit.restore();
+      }
+    });
 
     it('reads every part of a composite conflict target', async () => {
       await everywhere(() => Badge.destroy().where('Id', '>', 0));
