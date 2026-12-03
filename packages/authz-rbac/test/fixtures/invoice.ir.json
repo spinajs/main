@@ -165,6 +165,19 @@
     },
     "org": {
       "permissions": {
+        "accountant": {
+          "union": [
+            {
+              "this": true
+            },
+            {
+              "tupleToUserset": {
+                "computed": "accountant",
+                "tupleset": "parent"
+              }
+            }
+          ]
+        },
         "can_invoice_approve": {
           "union": [
             {

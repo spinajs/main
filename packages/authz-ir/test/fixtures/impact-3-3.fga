@@ -21,7 +21,7 @@ type invoice
     define rbac_invoice_read: can_invoice_read or (clerk and owner)
 type org
   relations
-    define accountant: [user] # spina:tuples {"store":"authz_assignment"}
+    define accountant: [user] or accountant from parent # spina:tuples {"store":"authz_assignment"}
     define can_invoice_approve: accountant or can_invoice_approve from parent
     define can_invoice_read: accountant or can_invoice_read from parent
     define clerk: [user] or clerk from parent # spina:tuples {"store":"authz_assignment"}

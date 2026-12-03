@@ -91,13 +91,19 @@ class Compiler {
     return r.assignable && r.scopeTypes === undefined;
   }
 
-  /** The stored relation at each scope type, and the role's reach (`role` held here or above) everywhere else. */
+  /**
+   * The stored relation at each scope type. Below `$global` a scope type also holds the role's reach (`role` held
+   * here or above): another scope type of the role, or a node of the same type, may sit above it. Every other type
+   * gets the reach alone, through `defaults`.
+   */
   role(name: string): void {
     const at = this.at(name);
     if (at.length === 0) return;
+    // A set (`team:7#member`) is read under this name and its members hold the role at exactly that scope: the reach of a subjectSet role is not widened.
+    const upward = at.includes(GLOBAL_TYPE) || this.graph.get(name)!.def.subjectSet !== true;
     for (const t of at) {
       this.type(t).relations[name] = { allowed: this.subjects(), source: this.source };
-      if (t !== GLOBAL_TYPE && at.includes(GLOBAL_TYPE)) this.type(t).permissions[name] = { union: [{ this: true }, reach(name)] };
+      if (t !== GLOBAL_TYPE && upward) this.type(t).permissions[name] = { union: [{ this: true }, reach(name)] };
     }
     if (!at.includes(GLOBAL_TYPE)) this.types[GLOBAL_TYPE].permissions[name] ??= { priority: [] };
     if (this.anywhere(name)) {

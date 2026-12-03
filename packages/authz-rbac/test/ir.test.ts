@@ -132,6 +132,42 @@ describe('authz-rbac: rbacToIR', () => {
     expect(answers).to.deep.equal({ dan: ['allow', 'allow'], eve: ['allow', 'allow'], fay: ['deny', 'deny'], gus: ['deny', 'deny'], hal: ['allow', 'allow'] });
   });
 
+  it('reads a role with several scope types at every one of them, as the engine does', async () => {
+    const o1 = { type: 'org', id: 'o1' };
+    const o2 = { type: 'org', id: 'o2' };
+    const p1 = { type: 'project', id: 'p1' };
+    const chained = ['org', 'project'];
+    const roles = [role('reader', ['invoice:read'], { scopeTypes: ['org'] }), role('hold', ['invoice:read'], { deny: true, scopeTypes: chained }), role('agent', [{ permission: 'invoice:read', relation: 'owner' }], { scopeTypes: chained })];
+    // i1 is in p1, p1 in o1, and carl wrote it. ann, dee and eve read it through reader at o1;
+    // hold denies ann from o1 and eve from p1, and dee from nowhere above i1 (o2). carl holds agent at o1, gil at o2.
+    const held: ReadonlyArray<readonly [string, string, { type: string; id: string }]> = [
+      ['ann', 'reader', o1],
+      ['ann', 'hold', o1],
+      ['dee', 'reader', o1],
+      ['dee', 'hold', o2],
+      ['eve', 'reader', o1],
+      ['eve', 'hold', p1],
+      ['carl', 'agent', o1],
+      ['gil', 'agent', o2],
+    ];
+    const assignments = held.map(([who, name, scope], i): Assignment => ({ id: `a${i}`, subject: { type: 'user', id: who }, role: name, scope, source: 'test' }));
+
+    const model = new RbacModel({ roles: new MemoryRoleStore(roles), assignments: new MemoryAssignmentStore(assignments), log: { warn: () => undefined } });
+    await model.init(fakeModelInitContext({ model: 'rbac', permissions: registry(PERMISSIONS) }));
+    model.grantIndex();
+    const scopes = new FakeScopeResolver({ types: ['org', 'project', 'invoice'], nodes: [{ ref: o1 }, { ref: o2 }, { ref: p1, parent: o1 }, { ref: i1, parent: p1 }] });
+    const engine = async (who: string): Promise<Truth> => voteTruth(await model.evaluate({ principal: userPrincipal(who), permission: 'invoice:read', resource: i1 }, fakeEvaluationContext({ scopeResolvers: [scopes] })));
+
+    const ir = compile(roles);
+    const source = world(ir);
+    for (const [who, name, scope] of held) source.add(scope, name, user(who));
+
+    const answers: Record<string, readonly [Truth, Truth]> = {};
+    for (const who of ['ann', 'dee', 'eve', 'carl', 'gil']) answers[who] = [await engine(who), await truth(ir, who, 'invoice:read', source)];
+    // [engine, IR]. The model leaves carl's `owner` relation to the engine (`unknown`: permitted where it holds); the IR reads it from the column.
+    expect(answers).to.deep.equal({ ann: ['deny', 'deny'], dee: ['allow', 'allow'], eve: ['deny', 'deny'], carl: ['unknown', 'allow'], gil: ['deny', 'deny'] });
+  });
+
   it('makes what it cannot express opaque, so the answer is unknown instead of a guess', async () => {
     const ir = compile([...ROLES, role('auditor', [{ permission: 'invoice:approve', on: [{ type: 'invoice', id: 'q*' }] }])], [{ id: 'r1', kind: 'threshold', scope: { type: '$global' }, permissions: ['invoice:read'], minRole: 'x', source: 'config' }]);
     expect(ir.opaque.map((o) => o.name).sort()).to.deep.equal(['rbac grant on of role auditor', 'rbac rule r1']);
