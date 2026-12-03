@@ -13,9 +13,10 @@ share one table and a tenant column tells the rows apart.
    [Across tenants](03-across-tenants.md)), else `tenantScope()` of `@spinajs/tenancy`.
 4. It finds the tenant model the statement targets. A statement that touches no tenant table passes unchanged.
 5. With no scope it throws `TenantRequired`.
-6. A statement that does not go through the tenant model's own query on its own table is refused inside a tenant and
-   passes in the all-tenants scope, except an update that writes the tenant column, which throws `InvalidOperation` in
-   every scope (see [What is refused](#what-is-refused)).
+6. A statement of another model on a tenant table, or of a tenant model on another table, is refused inside a tenant
+   and passes in the all-tenants scope, except an update that writes the tenant column, which throws
+   `InvalidOperation` in every scope (see [What is refused](#what-is-refused)). A statement without a model on a tenant
+   table is confined (see [Statements without a model](#statements-without-a-model)).
 7. In a tenant scope:
    - an insert gets the tenant column set on every row; a row that carries another tenant throws `TenantMismatch`;
    - a select, update or delete gets `AND <column> = '<tenant>'` after the caller's conditions, which are grouped first.
@@ -131,7 +132,7 @@ Introspection functions, for tooling and other packages:
 | a builder that goes through another model: a model that is no tenant model on a tenant table, a tenant model on another table, a many-to-many populate that involves a tenant model; table names match in any letter case | `NotSupported` inside a tenant; allowed in the all-tenants scope |
 | `truncate` of a tenant table (`driver.truncate('invoice')`, `Model.truncate()`) | `NotSupported` inside a tenant: it would empty the table for every tenant; allowed in the all-tenants scope |
 | a select without a model that joins a tenant table by name or model (`driver.select().from('depot').leftJoin({ joinTable: 'invoice', ... })`) | `NotSupported` inside a tenant, `TenantRequired` with no scope; allowed in the all-tenants scope |
-| a builder whose table name maps no model but may name a tenant table for some database: schema-qualified or quoted in the name (`'dbo.invoice'`, `'"invoice"'`), with an accent or a trailing space | `InvalidOperation` inside a tenant and with no scope; name the table as the model does and its schema with `.database()` |
+| a builder whose table name maps no model but may name a tenant table for some database: schema-qualified or quoted in the name (`'dbo.invoice'`, `'"invoice"'`), with an accent or a trailing space | `InvalidOperation` inside a tenant and with no scope; name the table as the model does: the connection's schema (on MySQL and SQLite, `.database()`) decides where it is |
 | in a select of a tenant model, `populate()` of any to-one relation, and a recursive query (`withRecursive()`, a `@Recursive` relation) | `NotSupported` inside a tenant: the ORM merges a to-one relation's conditions into the statement after the middleware ran, and builds the recursive part without them |
 | in a select of a model that is no tenant model, `populate()` of a to-one relation whose target is a tenant model, at any depth of to-one relations | `NotSupported` inside a tenant; load it with a query of its own |
 | an upsert (`onDuplicate()`, `orReplace()`, `InsertOrUpdate`, `InsertOrReplace`) on a tenant model | `NotSupported` inside a tenant |
@@ -160,7 +161,9 @@ The same rules apply as for the model: an update needs a condition and never wri
 another tenant's id throws `TenantMismatch`, an upsert is refused. A column name in an insert that a database may take
 for the tenant column (`TENANT_ID`, `tenant_id ` with a trailing space) is refused. With no scope these statements
 throw `TenantRequired`; across tenants they run as written. A table that no tenant model maps is shared: nothing is
-added to a statement on it, also when it has a column named like the tenant column. SQL text (`driver.execute('...')`,
+added to a statement on it, also when it has a column named like the tenant column. A view over a tenant table is
+such a table: inside a tenant it returns every tenant's rows. To find the tables of your schema that no tenant model
+maps, compare them with `tenantModels()`. SQL text (`driver.execute('...')`,
 `sql` templates) is not a builder and is not confined.
 
 ## What is not checked
