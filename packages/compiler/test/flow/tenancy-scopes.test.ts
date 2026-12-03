@@ -42,6 +42,14 @@ describe('flow: the markers of the tenancy packages', () => {
     });
     expect(runs).to.deep.equal([['runInTenant', 'tenant'], ['runAcrossTenants', 'all'], ['forEachTenant', 'tenant']]);
   });
+
+  it('reads no marker on a function or a method of the same name that the tenancy packages do not declare', () => {
+    const lookalikes = calls(file('lookalike.ts')).filter((c) => ['runInTenant', 'acrossTenants'].includes(callee(c)));
+    expect(lookalikes.map((c) => [callee(c), tenantRunOf(c, checker) ?? null, tenantScopeOf(checker, c) ?? null])).to.deep.equal([
+      ['acrossTenants', null, null],
+      ['runInTenant', null, null],
+    ]);
+  });
 });
 
 describe('flow: summaries in a tenant scope', () => {
