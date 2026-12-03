@@ -347,7 +347,7 @@ query.Context.trace?.label; // 'nightly export'
 ```
 
 - Every builder kind has it: select, insert, update, delete and the schema builders. The `this` of a `sync()` callback has it too.
-- `clone()` gives the copy its own `Context` with the same members. The pages of a keyset `stream()`, the loads of a hasMany, many-to-many or recursive relation and the copies a statement makes of its sub-queries are clones, so a `QueryMiddleware` finds the members there.
+- `clone()` gives the copy its own `Context` with the same members. The pages of a keyset `stream()` and the copies a statement makes of its sub-queries are clones of that builder; the loads of a hasMany, many-to-many or recursive relation are clones of the relation's own query (the `this` of the populate callback), so they carry its members, not those of the query that populates.
 - The copy is one level deep: a member is the same object on a builder and on its clones. Replace a member (`query.Context.trace = { ...query.Context.trace, label: 'x' }`), never edit it in place, and declare its type `readonly` so the compiler says so.
 - A builder that is merged into another one (`state().execution.kind` is `merged`) hands nothing over; a query extension decides in `onMerge` what a lost member means.
 - A sub-query has a `Context` of its own. The members of the statement around it do not reach it.
