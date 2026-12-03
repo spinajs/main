@@ -44,6 +44,12 @@ export interface IReloadTableInfoOptions {
    * read but recorded missing by an earlier read asked about again. Default false: warn per model read.
    */
   strict?: boolean;
+
+  /**
+   * Read the tables from this schema of each model's connection instead of the connection's own. Needs `models`
+   * whose tables are there; a model the connection router keeps off its own connection is read only this way.
+   */
+  schema?: string;
 }
 
 /** A registered model whose table `tableInfo()` did not find. */
@@ -183,14 +189,14 @@ export class Orm extends AsyncService {
    * passed.
    */
   public async reloadTableInfo(options: IReloadTableInfoOptions = {}): Promise<void> {
-    const missing = await this.readTableInfo(options.models);
+    const missing = await this.readTableInfo(options.models, options.schema);
 
     if (options.strict) {
       // what an earlier read found missing may exist by now ( created through a path no touch recorded, or by
       // another process ), so the driver is asked again rather than the record trusted
       const unread = options.models ? this.Models.filter((m) => (this.MissingTables.has(m.type) || this.Drift.has(m.type)) && !options.models!.includes(m.type)).map((m) => m.type as Class<ModelBase>) : [];
       if (unread.length > 0) {
-        await this.readTableInfo(unread);
+        await this.readTableInfo(unread, options.schema);
       }
 
       const all = this.Models.filter((m) => this.MissingTables.has(m.type)).map((m) => this.MissingTables.get(m.type)!);
@@ -211,7 +217,7 @@ export class Orm extends AsyncService {
   }
 
   /** Reads `models` ( default: all ); resolves with the tables it found missing. */
-  protected async readTableInfo(models?: Array<Class<ModelBase>>): Promise<IMissingModelTable[]> {
+  protected async readTableInfo(models?: Array<Class<ModelBase>>, schema?: string): Promise<IMissingModelTable[]> {
     const read = models ? this.Models.filter((m) => models.includes(m.type)) : this.Models;
     const missing: IMissingModelTable[] = [];
     const manifest = this.manifestModelSource();
@@ -236,7 +242,19 @@ export class Orm extends AsyncService {
           d.Driver = connection;
         });
 
-        const columns = await connection.tableInfo(descriptor.TableName, connection.Options.Database);
+        // A table the router keeps off this connection is read only from a schema the caller names. TableMissing false
+        // means such a read found the table; keep its columns, since declared columns alone would make the next write
+        // drop the others.
+        if (schema === undefined && !this.Router.hasOwnTable(m.type)) {
+          updateModelDescriptor(m.type, (d) => {
+            if (d.TableMissing !== false) {
+              d.Columns = entry ? mergeColumns(declaredColumns(m.type, d), manifestColumns(entry, dialect), DECORATOR_FLAGS) : declaredColumns(m.type, d);
+            }
+          });
+          continue;
+        }
+
+        const columns = await connection.tableInfo(descriptor.TableName, schema ?? connection.Options.Database);
         if (columns) {
           updateModelDescriptor(m.type, (d) => {
             // Rebuilt from the declarations on every read: merging into the previous read would keep the columns a

@@ -126,7 +126,8 @@ this.Config = _.merge(this.Config, {
 | `OrmMigrationGuard` | The boot check `Orm.resolve()` runs. One per DI container. See [Migrations: boot check](10-migrations.md#boot-check-diresolveorm). | `OrmMigrationGuard` | Not overridden. `resolveMigrationTool()` resolves it disabled before the `Orm`. |
 | `OrmMigrator` | Applies the migrations and their `data()` seeds over one `Orm`; the `Orm` never resolves it. See [Migrations](10-migrations.md#ormmigrator). | `OrmMigrator` | Not overridden. Get it from `resolveMigrationTool()`. |
 | `OrmDriver` | One database connection: executes builders, opens transactions, creates query builders, probes health. | Dialect drivers: `SqliteOrmDriver`, `MySqlOrmDriver`, `MySqlSSHOrmDriver`, `MsSqlOrmDriver`, `PostgresOrmDriver` | Register a driver class under the token named in `db.Connections[].Driver`. |
-| `OrmConnection` | DI factory returning the driver stored under a name, or `null`. | Registered by `Orm.resolve()` | Not overridden. |
+| `OrmConnection` | DI factory returning the driver stored under the name the `ConnectionRouter` picks, or `null`. | Registered by `Orm.resolve()` | Not overridden. |
+| `ConnectionRouter` | Picks the connection a lookup by name gets. See [Routing a connection lookup](#routing-a-connection-lookup). | `DefaultConnectionRouter` (the name asked for) | `@Injectable(ConnectionRouter)` before the `Orm` resolves. |
 
 ### `OrmDriver` public members
 
@@ -174,6 +175,40 @@ export async function bootstrapDatabase(): Promise<Orm> {
   return await DI.resolve(Orm);
 }
 ```
+
+## Routing a connection lookup
+
+Every place that looks a connection up by name (a model query, `modelDriver()`, `ormConnection()`, a relation, a unit
+of work, `Model.driver()`, `Model.transaction()`, `executeSql()`) asks one port, `ConnectionRouter`, which connection it
+gets. The default answers the name it was asked for, so nothing changes unless a package registers a router.
+
+```ts
+import { Injectable } from '@spinajs/di';
+import type { Class } from '@spinajs/di';
+import { ConnectionRouter } from '@spinajs/orm';
+import type { ModelBase } from '@spinajs/orm';
+
+@Injectable(ConnectionRouter)
+export class ReportsRouter extends ConnectionRouter {
+  public route(model: Class<ModelBase> | undefined, base: string): string {
+    return base === 'default' && model?.name.startsWith('Report') ? 'reports' : base;
+  }
+}
+```
+
+- Register the router before the Orm resolves; the last one registered is used (`Orm.Router`).
+- `route()` is synchronous and runs on every lookup: keep it to a comparison.
+- A name it returns must be a registered connection. Another name throws `OrmConnectionMissing`; the lookup never falls
+  back to the name it was asked for.
+- The lookup happens when a query, a relation or a unit of work is created, and the result stays with that object.
+- Not routed: `Orm.Connections.get(name)`, the boot table read, migrations and the boot check. They name a connection.
+- `routedConnection(model, name)` is the lookup itself, for code of your own that acts for a model.
+- `hasOwnTable(model)` (default `true`) tells the boot table read that a model's table is not on its own connection;
+  the model then keeps its declared columns, is not reported missing, and is read only by
+  `orm.reloadTableInfo({ models: [Model], schema: 'name' })` from the schema that holds the table. A later read that
+  names no schema keeps the columns that read found.
+- A unit of work's `save()` treats a member as on the root's connection when the member's connection lookup answers the
+  root's driver, so a model whose `@Connection` is an alias of the root connection is saved, not refused.
 
 ## Important behaviour
 
