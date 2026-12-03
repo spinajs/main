@@ -509,6 +509,31 @@ describe('DefaultHooks.run', function () {
       }
     }
 
+    class UnreadableInput extends ActionHook {
+      readonly actions: readonly ActionPattern[] = ['run.account'];
+
+      before(ctx: BeforeContext<'run.account'>): void {
+        ctx.input = {
+          ...account(),
+          get login(): string {
+            throw new Error(`unreadable ${PASSWORD}`);
+          },
+        };
+      }
+    }
+
+    class UnlistableInput extends ActionHook {
+      readonly actions: readonly ActionPattern[] = ['run.account'];
+
+      before(ctx: BeforeContext<'run.account'>): void {
+        ctx.input = new Proxy(account(), {
+          ownKeys() {
+            throw new RangeError('no keys');
+          },
+        });
+      }
+    }
+
     it('keeps an absent mutable key absent', async () => {
       const { hooks } = await boot({}, (c) => addHook(c, new Passing()));
       const seen: object[] = [];
@@ -589,6 +614,48 @@ describe('DefaultHooks.run', function () {
       await hooks.run('run.account', account(), async (i) => (received.push(i), { id: 'u' }), { mutable: ['login'], refusable: false });
       expect(received[0]).to.deep.eq(account());
     });
+
+    for (const [Hook, errorClass] of [
+      [UnreadableInput, 'Error'],
+      [UnlistableInput, 'RangeError'],
+    ] as const) {
+      it(`turns a replacement input that cannot be read (${Hook.name}) into ActionHookFailed(error) and runs no impl`, async () => {
+        const { hooks } = await boot({}, (c) => addHook(c, new Hook()));
+        const impl = sinon.spy(created);
+
+        const e = await rejectionOf(hooks.run('run.account', account(), impl, { mutable: ['login'] }));
+
+        expect(e).to.be.instanceOf(ActionHookFailed);
+        expect((e as ActionHookFailed).reason).to.eq('error');
+        expect((e as ActionHookFailed).hook).to.eq(Hook.name);
+        expect(impl.called).to.be.false;
+        const logged = TestLog.of('hooks');
+        expect(logged).to.have.length(1);
+        expect(logged[0].text).to.contain(Hook.name).and.contain(errorClass);
+        expect(logged[0].text).to.not.contain(PASSWORD);
+      });
+
+      it(`with refusable: false, drops a replacement input that cannot be read (${Hook.name}), logs it and runs later hooks and impl on the previous input`, async () => {
+        const seenByLater: Account[] = [];
+        class Later extends ActionHook<'run.account'> {
+          readonly actions: readonly ActionPattern[] = ['run.account'];
+          before(ctx: BeforeContext<'run.account'>): void {
+            seenByLater.push({ ...ctx.input });
+          }
+        }
+        const { hooks } = await boot({}, (c) => {
+          addHook(c, new Hook());
+          addHook(c, new Later());
+        });
+        const received: Account[] = [];
+
+        await hooks.run('run.account', account(), async (i) => (received.push({ ...i }), { id: 'u' }), { mutable: ['login'], refusable: false });
+
+        expect(seenByLater).to.deep.eq([account()]);
+        expect(received).to.deep.eq([account()]);
+        expect(TestLog.of('hooks').some((l) => l.text.includes(Hook.name) && l.text.includes(errorClass))).to.be.true;
+      });
+    }
   });
 
   describe('before-phase isolation', () => {

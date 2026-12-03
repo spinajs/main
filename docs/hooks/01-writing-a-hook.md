@@ -67,10 +67,11 @@ The action also checks again the invariants that guard the changed values, so a 
 | Any other throw | `ActionHookFailed` with reason `'error'`, carrying the hook class name; the run stops. |
 | The hook takes longer than `hooks.timeoutMs` | `ActionHookFailed` with reason `'timeout'`; the run stops. |
 | The hook sets `ctx.input` to something other than an object | `ActionHookFailed` with reason `'error'`; `ctx.input` goes back to its value before that hook. |
+| The hook sets `ctx.input` to an object the runner cannot read (a getter that throws, a `Proxy` whose traps throw) | The same: `ActionHookFailed` with reason `'error'`, and `ctx.input` goes back to its value before that hook. `authz.check` turns it into a deny with reason `hook_error`. |
 | The hook fails to resolve from DI | `ActionHookFailed` with reason `'error'`; the run stops. |
 | The hook takes longer than `hooks.timeoutMs` to resolve from DI | `ActionHookFailed` with reason `'timeout'`; the run stops. |
 
-- With `refusable: false`, a refusal, a throw, a timeout and a failed resolution in `before` are logged and the run goes on. A hook that failed to resolve is skipped for the rest of the run, `after` and `failed` included. Past the depth limit (`hooks.maxDepth`) the action is logged and runs without its hooks.
+- With `refusable: false`, a refusal, a throw, a timeout, a failed resolution and an input that is not a readable object in `before` are logged and the run goes on; later hooks and the action see the input as it was before the failing hook. A hook that failed to resolve is skipped for the rest of the run, `after` and `failed` included. Past the depth limit (`hooks.maxDepth`) the action is logged and runs without its hooks.
 - A hook with only `after` or `failed` that fails to resolve, or times out resolving, is logged and skipped. It never fails the action.
 - A failed resolution is not cached: the next run tries to resolve the hook again.
 - A resolution that times out is abandoned, not cancelled, and stays cached until it settles. While it is pending, later runs fail that hook at once with reason `'timeout'`, without waiting `hooks.timeoutMs`. The timeout itself is logged, and so is the first fast failure of that overdue period; later fast failures of the same period are not, until the resolution settles and a new one times out.
