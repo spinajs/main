@@ -130,6 +130,11 @@ export class AbacModel extends AuthorizationModel {
   }
 
   async init(ctx: ModelInitContext): Promise<void> {
+    // The host initialises a model it released again when a later domain lists it: start as a new instance. `generation`
+    // is kept, so version() never repeats an older value; adopting the read below resets the reload's failure and backoff.
+    this.disposed = false;
+    this.versionsUnreadable = false;
+    this.failedChecks = 0;
     refuseConnectionKey(this.name, ctx);
     ctx.container.register(() => new AbacContributor(this)).as(AuthzContributor);
     this.registry = ctx.permissions;
@@ -139,7 +144,10 @@ export class AbacModel extends AuthorizationModel {
     // DbPolicyStore is built with `new`, so it cannot inject the Orm that binds its records.
     if (this.stores.some((s) => s instanceof DbPolicyStore)) await ctx.container.resolve(Orm);
     // The registry is complete only after every model's init, so the index waits for the first applies().
-    this.policies = await this.readLabelled(false);
+    const generation = this.generation;
+    const snapshot = await this.readLabelled(false);
+    // As startLoad's guard: a reload an invalidation during this init started, or a later init, may have landed meanwhile.
+    if (generation >= this.loadedGeneration) this.adopt(snapshot, generation);
     this.startChecks();
   }
 
@@ -612,6 +620,9 @@ export class AbacModel extends AuthorizationModel {
 
   async dispose(): Promise<void> {
     this.disposed = true;
+    // A load or an init of this life that lands later is below the next life's generation: the guards drop it.
+    this.generation++;
+    this.loadedGeneration = this.generation;
     if (this.retryTimer) clearTimeout(this.retryTimer);
     this.retryTimer = undefined;
     if (this.checkTimer) clearInterval(this.checkTimer);

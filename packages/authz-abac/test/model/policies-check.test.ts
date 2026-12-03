@@ -308,6 +308,300 @@ describe('authz-abac: a version read that never settles', () => {
   });
 });
 
+// The authz host disposes a model no domain uses any more and initialises it again when a later domain lists it.
+describe('authz-abac: a model initialised again after dispose', () => {
+  let clock: sinon.SinonFakeTimers;
+  const models: AbacModel[] = [];
+  const ctx = () => fakeModelInitContext({ permissions: REGISTRY, config: {} });
+  const warned = (): string[] => TestLog.lines.filter((l) => l.level === 'warn' && l.logger === 'authz-abac').map((l) => l.message);
+
+  async function initialised(store: MemoryPolicyStore, options: { retryMs?: number } = {}): Promise<AbacModel> {
+    const m = new AbacModel({ stores: [store], ...options });
+    models.push(m);
+    await m.init(ctx());
+    return m;
+  }
+
+  /** A store whose load fails while `down` is set, and counts its loads. */
+  function flaky(store: MemoryPolicyStore): { down: boolean; loads: number } {
+    const state = { down: false, loads: 0 };
+    const load = store.load.bind(store);
+    store.load = () => {
+      state.loads++;
+      return state.down ? Promise.reject(new Error('db down')) : load();
+    };
+    return state;
+  }
+
+  before(() => DI.register(TestLog).as(Log));
+  after(() => {
+    DI.uncache(TestLog);
+    DI.unregister(TestLog);
+    TestLog.clear();
+  });
+
+  beforeEach(() => {
+    TestLog.clear();
+    clock = sinon.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] });
+  });
+
+  afterEach(async () => {
+    for (const m of models.splice(0)) await m.dispose();
+    clock.restore();
+  });
+
+  it('checks its stores again: a policy deleted with no invalidation stops granting at the next check', async () => {
+    const store = new MemoryPolicyStore([open]);
+    const m = await initialised(store);
+    await m.dispose();
+    await m.init(ctx());
+    store.delete('open');
+
+    await clock.tickAsync(CHECK_MS);
+    await settle();
+
+    expect(await permits(m)).to.equal(false);
+  });
+
+  it('runs one check timer after init, dispose, init, also when init does not wait for dispose, and after two inits or two disposes in a row', async () => {
+    const m = await initialised(new MemoryPolicyStore([open]));
+    const disposing = m.dispose();
+    await m.init(ctx());
+    await disposing;
+    expect(clock.countTimers(), 'init, dispose, init').to.equal(1);
+    await m.init(ctx());
+    expect(clock.countTimers(), 'init twice').to.equal(1);
+    await m.dispose();
+    await m.dispose();
+    expect(clock.countTimers(), 'dispose twice').to.equal(0);
+    await m.init(ctx());
+    expect(clock.countTimers(), 'init after two disposes').to.equal(1);
+  });
+
+  it('reloads its stores once per invalidation, and the removed policy stops granting', async () => {
+    const store = new MemoryPolicyStore([open]);
+    const m = await initialised(store);
+    m.invalidate(['policy']);
+    await m.dispose();
+    await m.init(ctx());
+    expect(m.version(), 'generation kept, moved once by dispose').to.match(/#2$/);
+    const load = sinon.spy(store, 'load');
+    store.delete('open');
+
+    m.invalidate(['policy:open']);
+
+    expect(await permits(m)).to.equal(false);
+    expect(load.callCount).to.equal(1);
+  });
+
+  it('loads its stores at the second init and checks against the versions read then', async () => {
+    const store = new MemoryPolicyStore([open]);
+    const m = await initialised(store);
+    await m.dispose();
+    store.delete('open');
+    await m.init(ctx());
+    expect(await permits(m), 'loaded at the second init').to.equal(false);
+    const load = sinon.spy(store, 'load');
+    const version = sinon.spy(store, 'version');
+
+    await clock.tickAsync(CHECK_MS);
+    await settle();
+
+    expect([version.callCount, load.callCount]).to.deep.equal([1, 0]);
+  });
+
+  it('keeps the versions of the second init when a load of the first life lands after it and is dropped', async () => {
+    const store = new MemoryPolicyStore([open]);
+    const m = await initialised(store);
+    const release = holdNextLoad(store);
+    m.invalidate(['policy']);
+    await settle();
+    store.delete('open');
+    await m.dispose();
+    await m.init(ctx());
+    release();
+    await settle();
+    const load = sinon.spy(store, 'load');
+    const version = sinon.spy(store, 'version');
+
+    await clock.tickAsync(CHECK_MS);
+    await settle();
+
+    expect([version.callCount, load.callCount], 'one interval with no store write').to.deep.equal([1, 0]);
+    expect(await permits(m)).to.equal(false);
+  });
+
+  it('bounds a version read that never settles', async () => {
+    const store = new MemoryPolicyStore([open]);
+    const m = await initialised(store);
+    await m.dispose();
+    await m.init(ctx());
+    store.version = () => new Promise(() => undefined);
+    store.delete('open');
+
+    await clock.tickAsync(6 * CHECK_MS);
+    await settle();
+
+    expect(await permits(m)).to.equal(false);
+  });
+
+  it('warns again for an outage that goes on into the second boot', async () => {
+    const store = new MemoryPolicyStore([open]);
+    const m = await initialised(store);
+    store.version = () => Promise.reject(new Error('db down'));
+    await clock.tickAsync(CHECK_MS);
+    await settle();
+    await m.dispose();
+    await m.init(ctx());
+
+    await clock.tickAsync(CHECK_MS);
+    await settle();
+
+    expect(warned()).to.have.length(2);
+  });
+
+  it('counts the failed version reads of the second life only', async () => {
+    const store = new MemoryPolicyStore([open]);
+    const state = outage(store);
+    const m = await initialised(store);
+    state.down = true;
+    await clock.tickAsync(CHECK_MS);
+    await settle();
+    await m.dispose();
+    state.down = false;
+    await m.init(ctx());
+    state.down = true;
+
+    await clock.tickAsync(CHECK_MS);
+    await settle();
+
+    expect(await decided(m), 'one failed read in this life').to.equal(true);
+  });
+
+  it('starts current after a first life that ended on a failed reload: no load is due and the check runs', async () => {
+    const store = new MemoryPolicyStore([open]);
+    const state = flaky(store);
+    const m = await initialised(store);
+    state.down = true;
+    m.invalidate(['policy']);
+    expect(await decided(m)).to.equal('refused');
+    await m.dispose();
+    state.down = false;
+    await m.init(ctx());
+    state.loads = 0;
+    const version = sinon.spy(store, 'version');
+
+    expect(m.version(), 'no load due').to.not.match(/~$/);
+    expect(await permits(m)).to.equal(true);
+    await clock.tickAsync(CHECK_MS);
+    await settle();
+
+    expect([version.callCount, state.loads]).to.deep.equal([1, 0]);
+  });
+
+  it('retries a failed reload after retryMs, not after the backoff its first life reached', async () => {
+    const store = new MemoryPolicyStore([open]);
+    const state = flaky(store);
+    const m = await initialised(store, { retryMs: 1000 });
+    state.down = true;
+    m.invalidate(['policy']);
+    // Fails at 0, 1000, 3000 and 7000 ms: the next retry would wait 16 s.
+    await clock.tickAsync(7000);
+    await settle();
+    await m.dispose();
+    state.down = false;
+    await m.init(ctx());
+    state.down = true;
+    state.loads = 0;
+
+    m.invalidate(['policy']);
+    await settle();
+    await clock.tickAsync(1000);
+    await settle();
+
+    expect(state.loads).to.equal(2);
+  });
+
+  it('lets a dispose during the second init win: no check starts', async () => {
+    const store = new MemoryPolicyStore([open]);
+    const m = await initialised(store);
+    await m.dispose();
+    const release = holdNextLoad(store);
+
+    const init = m.init(ctx());
+    await settle();
+    await m.dispose();
+    release();
+    await init;
+
+    expect(clock.countTimers()).to.equal(0);
+  });
+
+  it('lets no load of the first life land over what the second init loaded', async () => {
+    const store = new MemoryPolicyStore([open]);
+    const m = await initialised(store);
+    const release = holdNextLoad(store);
+    m.invalidate(['policy']);
+    await settle();
+    store.delete('open');
+    m.invalidate(['policy:open']);
+    await m.dispose();
+    await m.init(ctx());
+    release();
+    await settle();
+    await settle();
+
+    expect(await permits(m)).to.equal(false);
+  });
+
+  it('lets the load of a first init still running at dispose not land over the second init', async () => {
+    const store = new MemoryPolicyStore([open]);
+    const m = new AbacModel({ stores: [store] });
+    models.push(m);
+    const release = holdNextLoad(store);
+    const first = m.init(ctx());
+    await settle();
+    store.delete('open');
+    await m.dispose();
+    await m.init(ctx());
+    release();
+    await first;
+    await settle();
+
+    expect(await permits(m)).to.equal(false);
+  });
+
+  it('lets the load of init not land over a reload an invalidation during init started later', async () => {
+    const store = new MemoryPolicyStore([open]);
+    const m = new AbacModel({ stores: [store] });
+    models.push(m);
+    const release = holdNextLoad(store);
+    const init = m.init(ctx());
+    await settle();
+    store.delete('open');
+    m.invalidate(['policy:open']);
+    await settle();
+    release();
+    await init;
+    await settle();
+
+    expect(await permits(m)).to.equal(false);
+  });
+
+  it('between dispose and the second init answers from the policies it loaded last and takes no invalidation', async () => {
+    const store = new MemoryPolicyStore([open]);
+    const m = await initialised(store);
+    await m.dispose();
+    store.delete('open');
+
+    m.invalidate(['policy']);
+    await clock.tickAsync(CHECK_MS);
+    await settle();
+
+    expect(await permits(m)).to.equal(true);
+  });
+});
+
 describe('authz-abac: the store check in a process of its own', () => {
   it('drops the deleted policy there too, and lets the process exit', function () {
     this.timeout(60_000);
