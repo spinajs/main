@@ -2,7 +2,7 @@ import { InvalidArgument } from '@spinajs/exceptions';
 import { OrmException } from '../exceptions.js';
 import { QueryMethod } from '../enums.js';
 import type { ISelectQueryBuilder, ISort } from '../interfaces.js';
-import { WhereQueryStatement } from '../statements.js';
+import { ExistsQueryStatement, InQueryStatement, WhereQueryStatement } from '../statements.js';
 import type { IQueryStatement } from '../statements.js';
 import { QueryBuilder } from './base.js';
 
@@ -46,8 +46,8 @@ export function refuseWhereOfEmptyGroups(statement: string, table: string, state
  * allowed.
  */
 export function refuseSubSelectsOfEmptyGroups(statement: string, table: string, statements: readonly IQueryStatement[]): void {
-  for (const sub of subSelectsOf(statements)) {
-    if (onlyEmptyGroups(sub.Statements) || emptyUnderNegation(sub.Statements, false)) {
+  for (const { sub, negated } of subSelectsOf(statements, false)) {
+    if (onlyEmptyGroups(sub.Statements) || emptyUnderNegation(sub.Statements, negated)) {
       throw new InvalidArgument(`${statement} of ${table}: a sub-select of its where clause has where groups that added no condition, so it would read every row of ${sub.Table}; give one a condition`);
     }
   }
@@ -59,10 +59,13 @@ function onlyEmptyGroups(statements: readonly IQueryStatement[]): boolean {
   return groups && !condition;
 }
 
-function subSelectsOf(statements: readonly IQueryStatement[]): Array<NonNullable<IQueryStatement['SubQuery']>> {
+/** `negated`: the sub-select sits under an odd number of NOTs (`whereNot()` groups, `NOT IN`, `NOT EXISTS`). */
+function subSelectsOf(statements: readonly IQueryStatement[], negated: boolean): Array<{ sub: NonNullable<IQueryStatement['SubQuery']>; negated: boolean }> {
   return statements.flatMap((s) => {
-    const nested = WhereQueryStatement.isGroup(s) ? subSelectsOf(s.Builder.Statements) : [];
-    return s.SubQuery ? [s.SubQuery, ...subSelectsOf(s.SubQuery.Statements), ...nested] : nested;
+    if (WhereQueryStatement.isGroup(s)) return subSelectsOf(s.Builder.Statements, negated !== s.Not);
+    if (!s.SubQuery) return [];
+    const inner = negated !== ((s instanceof ExistsQueryStatement || s instanceof InQueryStatement) && s.Not);
+    return [{ sub: s.SubQuery, negated: inner }, ...subSelectsOf(s.SubQuery.Statements, inner)];
   });
 }
 
