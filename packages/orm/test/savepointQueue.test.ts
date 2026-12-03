@@ -381,4 +381,55 @@ describe('OrmDriver savepoints take turns', () => {
 
     expect(d.calls.indexOf('late:start')).to.be.greaterThan(d.calls.indexOf('release sp_2'));
   });
+
+  it('keeps an afterCommit callback queued beside a savepoint that rolls back', async () => {
+    const d = new LevelTxDriver();
+    const ran: string[] = [];
+
+    await d.transaction(async () => {
+      await Promise.all([
+        d
+          .transaction(async () => {
+            await d.afterCommit(() => {
+              ran.push('inner');
+            });
+            await tick();
+            await tick();
+            throw new Error('inner fails');
+          })
+          .catch(() => undefined),
+        (async () => {
+          await tick();
+          await d.afterCommit(() => {
+            ran.push('outer');
+          });
+        })(),
+      ]);
+    });
+
+    expect(ran).to.deep.equal(['outer']);
+  });
+
+  it('drops the afterCommit callbacks of a released savepoint when its enclosing savepoint rolls back', async () => {
+    const d = new LevelTxDriver();
+    const ran: string[] = [];
+
+    await d.transaction(async () => {
+      await d
+        .transaction(async () => {
+          await d.transaction(async () => {
+            await d.afterCommit(() => {
+              ran.push('child');
+            });
+          });
+          throw new Error('parent fails');
+        })
+        .catch(() => undefined);
+      await d.afterCommit(() => {
+        ran.push('outer');
+      });
+    });
+
+    expect(ran).to.deep.equal(['outer']);
+  });
 });
