@@ -167,8 +167,7 @@ describe('sqlite recursive CTE with a belongs-to populate or a join callback', f
         },
       );
 
-    // A join's builder has no FROM of its own, so the message cannot name its table.
-    expect(join).to.throw(NotSupported, /^withRecursive\(\) is not supported in a belongs-to populate or a join callback: /);
+    expect(join).to.throw(NotSupported, MERGE);
   });
 
   it('still populates the owner of a plain query, with the same text', async () => {
