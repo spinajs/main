@@ -167,9 +167,7 @@ function combine(verdicts: Verdict[], ir: PolicyIR): Verdict {
   const pick = verdicts.find((v) => v.result === 'violated') ?? verdicts.find((v) => v.result === 'unknown');
   if (pick !== undefined) return { ...pick, opaque };
   const b = verdicts.find((v) => v.engine === 'bounded');
-  const notes = verdicts.flatMap((v) => (v.result === 'holds' && v.message !== undefined ? [v.message] : []));
-  const message = notes.length === 0 ? {} : { message: notes.join('; ') };
-  return b === undefined ? { result: 'holds', engine: 'exact', opaque, ...message } : { result: 'holds', engine: 'bounded', bound: b.bound, opaque, ...message };
+  return b === undefined ? { result: 'holds', engine: 'exact', opaque } : { result: 'holds', engine: 'bounded', bound: b.bound, opaque };
 }
 
 function permissionsMatching(ir: PolicyIR, glob: string): Permission[] {
@@ -328,20 +326,29 @@ function holderAdmits(ir: PolicyIR, selectors: readonly string[], mode: 'without
  * naming the principal sits on an object under t1 and not t2. Any permission allowed then crosses the boundary.
  * A public grant names no principal, so it reaches every one wherever it sits and crosses unless `except` lists it.
  */
+/** The `unmet` of an `isolated` search: `bounded` answers it as the message of a holds that searched nothing. */
+const UNSEARCHED = 'nothing was searched';
+
 async function isolated(ir: PolicyIR, type: TypeName, except: readonly string[], options: BoundedOptions): Promise<Verdict> {
   if (!Object.prototype.hasOwnProperty.call(ir.types, type)) return { result: 'unknown', engine: 'bounded', opaque: opaqueOf(ir), message: `no type ${type}` };
   const without = holderAdmits(ir, except, 'without');
   const verdicts: Verdict[] = [];
+  // Resource type to the permissions on it that were never searched, named once per type in the verdict's message.
+  const unsearched = new Map<TypeName, string[]>();
   for (const permission of Object.keys(ir.permissions).sort()) {
     if (listsAnyone(ir, permission, except)) {
       verdicts.push({ result: 'unknown', engine: 'bounded', opaque: [], message: `isolated(${type}): ${ANYONE_LISTED}` });
       continue;
     }
-    verdicts.push(
-      await bounded(ir, { checks: [{ permission, allowed: true }], admit: without, extra: (e, u) => boundary(e, u, type), unmet: `${permission}: no ${ir.permissions[permission].type} lies under ${type} up to k=${options.k ?? 3}, so nothing was searched` }, options),
-    );
+    const { message, ...v } = await bounded(ir, { checks: [{ permission, allowed: true }], admit: without, extra: (e, u) => boundary(e, u, type), unmet: UNSEARCHED }, options);
+    const resourceType = ir.permissions[permission].type;
+    if (message === UNSEARCHED) unsearched.set(resourceType, [...(unsearched.get(resourceType) ?? []), permission]);
+    verdicts.push(message === undefined || message === UNSEARCHED ? v : { ...v, message });
   }
-  return combine(verdicts, ir);
+  const verdict = combine(verdicts, ir);
+  if (verdict.result !== 'holds' || unsearched.size === 0) return verdict;
+  const notes = [...unsearched].map(([resourceType, permissions]) => `${permissions.join(', ')}: no ${resourceType} lies under ${type} up to k=${options.k ?? 3}, so nothing was searched`);
+  return { ...verdict, message: notes.join('; ') };
 }
 
 /** The object of `type` the principal's grants sit under, and the one the resource lies under: a resource of `type` is its own. */

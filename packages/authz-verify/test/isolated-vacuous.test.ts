@@ -38,6 +38,17 @@ describe('isolated() names what it could not search', function () {
     expect(formatResults([r], 'text')[0]).to.match(/holds only up to k=2 \(not proven\); settings:read: no settings lies under org up to k=2, so nothing was searched$/);
   });
 
+  it('names the unsearched permissions once per resource type', async () => {
+    const ir = withSettings();
+    ir.permissions['settings:update'] = { type: 'settings', relation: 'read', list: false, source: { origin: 'test' } };
+    ir.types.audit = { relations: { viewer: { allowed: ['user'], source: { kind: 'tuples', store: 'authz_rebac_tuple' } } }, permissions: { read: { computed: 'viewer' } } };
+    ir.permissions['audit:read'] = { type: 'audit', relation: 'read', list: false, source: { origin: 'test' } };
+    const [r] = await verifyAssertions(ir, isolatedOrg, options);
+    expect(formatResults([r], 'text')[0]).to.equal(
+      'warn AZV007 isolated(org)  holds only up to k=2 (not proven); audit:read: no audit lies under org up to k=2, so nothing was searched; settings:read, settings:update: no settings lies under org up to k=2, so nothing was searched',
+    );
+  });
+
   it('names nothing where every permission lies under an org', async () => {
     const [r] = await verifyAssertions(invoicesIR(), isolatedOrg, options);
     expect([r.verdict.result, r.verdict.message]).to.deep.equal(['holds', undefined]);
