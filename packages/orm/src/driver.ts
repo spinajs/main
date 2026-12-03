@@ -1,4 +1,5 @@
 import { Log } from '@spinajs/log-common';
+import { Configuration } from '@spinajs/configuration-common';
 /* eslint-disable prettier/prettier */
 import { ModelToSqlConverter, NowExpression, ObjectToSqlConverter } from './interfaces.js';
 import type { IColumnDescriptor, IDriverOptions, IPoolOptions, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionLevel, ITransactionOptions } from './interfaces.js';
@@ -34,6 +35,8 @@ export type { LiveForeignKey, LiveIndex } from './introspection.js';
 export type TransactionCallback<R = any> = (driver: OrmDriver) => Promise<R>;
 
 const STATE_CHANGE_TEMPLATE = 'connection ${connection} is ${state} (was ${previousState})';
+const TURN_WARN_MS = 30000;
+const TURN_WARN_TEMPLATE = 'a savepoint on connection ${connection} has held its turn at depth ${depth} for ${heldMs} ms while ${waiting} statements wait; a savepoint callback that awaits work of its enclosing transaction never ends';
 
 export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> extends SyncService {
   /**
@@ -632,16 +635,35 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
   }
 
   private _waitTurn(level: ITransactionLevel, savepoint: boolean): Promise<void> {
+    if (level.waiting.length === 0) this._watchTurn(level);
     return new Promise<void>((resolve) => level.waiting.push({ savepoint, resume: resolve }));
   }
 
   /** The statements queued before the next savepoint start now; that savepoint then holds the turn. */
   private _passTurn(level: ITransactionLevel): void {
+    clearTimeout(level.watch);
+    level.watch = undefined;
     for (let next = level.waiting.shift(); next !== undefined; next = level.waiting.shift()) {
       next.resume();
-      if (next.savepoint) return;
+      if (next.savepoint) {
+        if (level.waiting.length > 0) this._watchTurn(level);
+        return;
+      }
     }
     level.held = false;
+  }
+
+  /** One warning when the turn of `level` stays held for `db.Transaction.TurnWarnMs` while work waits for it. */
+  private _watchTurn(level: ITransactionLevel): void {
+    const ms = DI.get(Configuration)?.get<number>('db.Transaction.TurnWarnMs', TURN_WARN_MS) ?? TURN_WARN_MS;
+    if (ms <= 0) return;
+    level.watch = setTimeout(() => {
+      let depth = 0;
+      for (let up = level.parent; up !== undefined; up = up.parent) depth++;
+      this.Log?.warn({ connection: this.Options.Name, depth, heldMs: ms, waiting: level.waiting.length }, TURN_WARN_TEMPLATE);
+    }, ms);
+    // a hung savepoint must not also keep a finished process alive
+    level.watch.unref();
   }
 
   /** Until no savepoint is open on `level` and none of its statements runs or waits. */

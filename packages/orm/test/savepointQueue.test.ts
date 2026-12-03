@@ -1,6 +1,8 @@
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import 'mocha';
+import { Log } from '@spinajs/log-common';
+import * as sinon from 'sinon';
 
 import { OrmDriver } from '../src/driver.js';
 import { Builder } from '../src/builders.js';
@@ -20,8 +22,16 @@ class LevelTxDriver extends OrmDriver {
   /** The savepoint whose SAVEPOINT statement fails, as on a lost connection. */
   public failSavepoint: string | undefined;
 
+  public readonly warnings: unknown[][] = [];
+
   constructor() {
     super({ Driver: 'level-tx', Name: 'level-tx' });
+    // only warn is called; the abstract Log has no instance to build
+    const log: Log = Object.create(Log.prototype);
+    log.warn = (...args: unknown[]) => {
+      this.warnings.push(args);
+    };
+    this.Log = log;
   }
 
   public statement(label: string, ticks = 1): Promise<void> {
@@ -354,5 +364,47 @@ describe('OrmDriver savepoints take turns', () => {
     await late;
 
     expect(d.calls).to.deep.equal(['begin', 'savepoint sp_1', 'child:start', 'child:end', 'release sp_1', 'outer:start', 'outer:end', 'commit', 'dispose']);
+  });
+});
+
+describe('OrmDriver warns about a turn held while work waits', () => {
+  let clock: sinon.SinonFakeTimers;
+
+  beforeEach(() => {
+    clock = sinon.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  });
+
+  afterEach(() => {
+    clock.restore();
+  });
+
+  it('warns once when a savepoint holds its level past db.Transaction.TurnWarnMs while a statement waits', async () => {
+    const d = new LevelTxDriver();
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+
+    await d.transaction(async () => {
+      const held = d.transaction(() => gate);
+      const waiting = d.statement('waiting');
+      await tick();
+      clock.tick(30000);
+      clock.tick(30000);
+      release();
+      await Promise.all([held, waiting]);
+    });
+
+    expect(d.warnings).to.have.length(1);
+    expect(d.warnings[0][0]).to.deep.equal({ connection: 'level-tx', depth: 0, heldMs: 30000, waiting: 1 });
+  });
+
+  it('does not warn when the turn passes before db.Transaction.TurnWarnMs', async () => {
+    const d = new LevelTxDriver();
+
+    await d.transaction(async () => {
+      await Promise.all([d.transaction(() => d.statement('short')), d.statement('behind')]);
+    });
+    clock.tick(60000);
+
+    expect(d.warnings).to.deep.equal([]);
   });
 });
