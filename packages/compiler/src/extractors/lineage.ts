@@ -20,7 +20,7 @@ export function methodTypeOf(cls: ts.ClassDeclaration, member: string, checker: 
 }
 
 /** The closest class up the `extends` chain for which `entryOf` has an entry; classes without one are walked through. */
-export function nearestAncestor<T>(node: ts.ClassDeclaration, checker: ts.TypeChecker, entryOf: (decl: ts.ClassDeclaration) => T | undefined): Ancestor<T> | undefined {
+function nearestAncestor<T>(node: ts.ClassDeclaration, checker: ts.TypeChecker, entryOf: (decl: ts.ClassDeclaration) => T | undefined): Ancestor<T> | undefined {
   const declared = declaredTypeOf(node, checker);
   for (const base of declared ? baseChain(checker, declared) : []) {
     const declaration = base.getSymbol()?.declarations?.find(ts.isClassDeclaration);

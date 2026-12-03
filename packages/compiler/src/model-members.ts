@@ -4,7 +4,7 @@ import { extendsFrameworkClass, isDeclaredIn, isSymbolKeyed } from './schema/fra
 import { baseChain } from './symbols.js';
 
 export const ORM = '@spinajs/orm';
-export const RELATION_DECORATORS = new Set(['BelongsTo', 'ForwardBelongsTo', 'HasMany', 'HasManyToMany']);
+const RELATION_DECORATORS = new Set(['BelongsTo', 'ForwardBelongsTo', 'HasMany', 'HasManyToMany']);
 const COMPUTED_DECORATORS = new Set(['Virtual', 'Query', 'Ignore']);
 
 export interface ModelMember {

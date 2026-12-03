@@ -6,7 +6,7 @@ import { isAbstractClass } from './abstract.js';
 import { ownMethodOf } from '../symbols.js';
 
 /** The signal name recorded for a `waitForEvent` whose name is not a literal. */
-export const DYNAMIC_SIGNAL = '*';
+const DYNAMIC_SIGNAL = '*';
 
 /** Callbacks of these context calls run inside a journaled step, where wall-clock reads are fine. */
 const STEP_CALLS = new Set(['step', 'emit']);

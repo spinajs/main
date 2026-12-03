@@ -3,7 +3,7 @@ import { resolveAlias } from './symbols.js';
 import { isReference } from './type-shapes.js';
 
 /** The JSDoc tag a framework package writes on its own declarations: `@spinajs <role> [value]`. */
-export const MARKER_TAG = 'spinajs';
+const MARKER_TAG = 'spinajs';
 
 function markerIn(tag: ts.JSDocTag, role: string): string | undefined {
   if (tag.tagName.text !== MARKER_TAG) return undefined;

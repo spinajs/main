@@ -22,7 +22,7 @@ export const PARAM_KINDS: Record<string, string> = {
   RawBody: 'RawBodyRouteArgs', FromXml: 'FromXmlRouteArgs', PKey: 'FromParams', Uuid: 'FromParams', Req: 'ArgAsRequest', Res: 'ArgAsResponse', Model: 'FromModel',
   FromModel: 'FromDbModel', AsModel: 'AsDbModel', Cookie: 'FromCookie', RequestStream: 'RequestStreamArg', ContentDigest: 'ContentDigestArg',
 };
-export const ROUTE_METHODS: Record<string, RouteEntry['method']> = { Get: 'get', Post: 'post', Put: 'put', Patch: 'patch', Del: 'delete', Head: 'head' };
+const ROUTE_METHODS: Record<string, RouteEntry['method']> = { Get: 'get', Post: 'post', Put: 'put', Patch: 'patch', Del: 'delete', Head: 'head' };
 const SCHEMA_ARG_INDEX: Record<string, number> = { Query: 0, Param: 0, Header: 1, FormField: 0 };
 const BUILTIN_SCHEMAS: Record<string, unknown> = {
   PKey: { type: 'number', minimum: 0 },

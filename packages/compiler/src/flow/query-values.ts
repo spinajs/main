@@ -39,7 +39,7 @@ export function chainOf(expr: ts.Expression): Chain | undefined {
 }
 
 /** The model class `expr` evaluates to (`Post` in `Post.where(...)`), found by the instance its constructor builds. */
-export function modelClassName(checker: ts.TypeChecker, expr: ts.Expression): string | undefined {
+function modelClassName(checker: ts.TypeChecker, expr: ts.Expression): string | undefined {
   const instance = checker
     .getTypeAtLocation(expr)
     .getConstructSignatures()
@@ -69,7 +69,7 @@ const isThisPopulate = (node: ts.Node): node is ts.CallExpression =>
   ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === 'populate' && node.expression.expression.kind === ts.SyntaxKind.ThisKeyword;
 
 /** `populate('a')`, `populate(['a', 'b'])`, and `populate('a', function () { this.populate('b') })`, which loads `a.b`. */
-export function populatedPaths(call: ts.CallExpression): string[] {
+function populatedPaths(call: ts.CallExpression): string[] {
   const [first, callback] = call.arguments;
   const heads = headsOf(first);
   const nested: string[] = [];

@@ -32,7 +32,7 @@ function argumentName(checker: ts.TypeChecker, type: ts.Type): string {
   return hoistedName(checker, type) ?? sanitizeName(checker.typeToString(type, undefined, ts.TypeFormatFlags.NoTruncation));
 }
 
-export function hoistedName(checker: ts.TypeChecker, type: ts.Type): string | undefined {
+function hoistedName(checker: ts.TypeChecker, type: ts.Type): string | undefined {
   if (!(type.flags & (ts.TypeFlags.Object | ts.TypeFlags.EnumLiteral))) return undefined;
   if (checker.isArrayType(type) || checker.isTupleType(type) || wellKnownSchema(type)) return undefined;
 

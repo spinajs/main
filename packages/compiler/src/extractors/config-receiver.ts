@@ -2,7 +2,7 @@ import ts from 'typescript';
 import { isClassOrInterfaceType, type ExtractorContext } from '../context.js';
 import { baseChain } from '../symbols.js';
 
-export const CONFIG_TYPES = new Set(['Configuration', 'FrameworkConfiguration']);
+const CONFIG_TYPES = new Set(['Configuration', 'FrameworkConfiguration']);
 
 function matches(type: ts.Type, ctx: ExtractorContext): boolean {
   if (type.isUnion()) return type.types.some((t) => matches(t, ctx));

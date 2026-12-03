@@ -25,7 +25,7 @@ export const contractOf = (fields: TypeRef, ref: TypeRef): TypeRef => {
  * declaring class recorded, because decorator metadata and the route-arg conversion are bound where the decorator ran.
  * `pagination` is re-derived with them, so a generic base returning `Page<T>` records the item the subclass binds.
  */
-export function asSeenBy(route: RouteEntry, sub: NamedClass, declaring: ts.ClassDeclaration, ctx: ExtractorContext): RouteEntry {
+function asSeenBy(route: RouteEntry, sub: NamedClass, declaring: ts.ClassDeclaration, ctx: ExtractorContext): RouteEntry {
   const seen = methodTypeOf(sub, route.handler, ctx.checker);
   if (!seen || seen === methodTypeOf(declaring, route.handler, ctx.checker)) return route;
   const [signature] = seen.getCallSignatures();
