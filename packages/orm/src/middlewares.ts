@@ -77,8 +77,6 @@ export class HasManyRelationMiddleware implements IBuilderMiddleware {
   }
 }
 
-type TreeNode = ModelBase & Record<string, unknown>;
-
 export class BelongsToRelationRecursiveMiddleware implements IBuilderMiddleware {
   constructor(protected _relationQuery: ISelectQueryBuilder, protected _description: IRelationDescriptor, protected _targetModelDescriptor: IModelDescriptor) { }
 
@@ -108,25 +106,29 @@ export class BelongsToRelationRecursiveMiddleware implements IBuilderMiddleware 
         relationData.forEach((d) => ((d as any).__relationKey__ = self._description.Name));
 
         // TODO: implement a RecursiveRelation list to allow for manipulation of the recursive data
-        const children = (node: TreeNode, rows: TreeNode[]) => new OneToManyRelationList(node, { ...self._description, Recursive: false }, rows);
+        const children = (node: ModelBase, rows: ModelBase[]) => new OneToManyRelationList(node, { ...self._description, Recursive: false }, rows);
+        const valueOf = (model: ModelBase, column: string): unknown => Reflect.get(model, column);
 
         // The walk starts at every owner and the CTE is a UNION ALL, so a node under two owners comes back once per owner.
-        const nodes = new Map<unknown, TreeNode>();
-        for (const row of relationData as TreeNode[]) {
-          if (!nodes.has(row[key])) nodes.set(row[key], row);
+        const nodes = new Map<unknown, ModelBase>();
+        for (const row of relationData) {
+          if (!nodes.has(valueOf(row, key))) nodes.set(valueOf(row, key), row);
         }
-        const byParent = new Map<unknown, TreeNode[]>();
+        const byParent = new Map<unknown, ModelBase[]>();
         for (const node of nodes.values()) {
-          const siblings = byParent.get(node[fKey]);
+          const siblings = byParent.get(valueOf(node, fKey));
           if (siblings) siblings.push(node);
-          else byParent.set(node[fKey], [node]);
+          else byParent.set(valueOf(node, fKey), [node]);
         }
-        for (const node of nodes.values()) {
-          node[name] = children(node, byParent.get(node[key]) ?? []);
+        const lists = new Map<unknown, OneToManyRelationList<ModelBase, ModelBase>>();
+        for (const [id, node] of nodes) {
+          const list = children(node, byParent.get(id) ?? []);
+          lists.set(id, list);
+          Reflect.set(node, name, list);
         }
 
-        for (const owner of data as TreeNode[]) {
-          owner[name] = nodes.get(owner[key])?.[name] ?? children(owner, []);
+        for (const owner of data) {
+          Reflect.set(owner, name, lists.get(valueOf(owner, key)) ?? children(owner, []));
         }
       },
     };
