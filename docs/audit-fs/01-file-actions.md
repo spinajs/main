@@ -91,7 +91,8 @@ The audit service takes an event's `tenant` from `AuditContext.tenant()` and fro
 `AmbientAuditContext` answers the tenancy scope `@spinajs/tenancy` keeps in the request store: the tenant id inside
 `runInTenant`, `*` inside `runAcrossTenants`, nothing outside a scope. A read of `uploads:a.txt` inside
 `runInTenant('acme', ...)` is stored with `tenant: 'acme'`, the same read for `globex` with `tenant: 'globex'`. The
-tenant never comes from the path, a header or the request body.
+audit service never reads the tenant from the file path, a header or the request body itself: on an HTTP route the
+scope is the tenant `@spinajs/tenancy-http` resolved (`tenancy.http.resolvers`) and admitted for the principal.
 
 An application that names the tenant otherwise registers a context of its own that overrides `tenant()`:
 

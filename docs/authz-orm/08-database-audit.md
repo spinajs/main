@@ -68,7 +68,7 @@ Migration `AuthzAudit_2026_10_01_00_00_00`, model `AuthzAuditEntry`. Index `auth
 | `facts` | text, null | The principal facts as JSON: type, id, ceiling, `onBehalfOf` chain, delegation, companion keys; never attributes or authn. |
 | `logged_at` | datetime, null | When the tap recorded; `at` may be a caller's `env.now`. The instant a replay rebuilds state at. |
 | `duration_ms` | int, null | How long the decision took: how far before `logged_at` its reads may have happened. |
-| `tenant` | varchar(64), null | The tenant scope of the check (`@spinajs/tenancy`): the tenant id, `*` across all tenants (`runAcrossTenants`), null with no scope. Read from the request store, never from the request. |
+| `tenant` | varchar(64), null | The tenant scope of the check (`@spinajs/tenancy`): the tenant id, `*` across all tenants (`runAcrossTenants`), null with no scope. Read from the tenancy scope in the request store, never from the decision request (its `env`, resource or principal). |
 
 `facts`, `logged_at` and `duration_ms` are null on rows logged before `AuthzDecisionLogFacts_2026_11_06_00_00_00`, `tenant` on rows logged before `AuthzDecisionLogTenant_2026_11_26_00_00_00`. The column has no index and nothing in this package reads the log by tenant: it records the scope, it does not confine a reader. The column takes the database's default collation, which on MySQL and SQL Server compares case-insensitively; tenant ids are lower case (`^[a-z0-9_-]{1,64}$`), so two tenants never compare equal, but a reader that filters on the column checks its argument against that pattern first.
 
