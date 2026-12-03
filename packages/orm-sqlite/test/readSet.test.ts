@@ -3,7 +3,7 @@ import { expect } from 'chai';
 import { Container, DI, Inject, NewInstance } from '@spinajs/di';
 import type { Class } from '@spinajs/di';
 import { Lazy } from '@spinajs/util';
-import { extractModelDescriptor, ManyToManyRelation, OrmRelation, QueryRelation, QueryStatement, RawQuery, readSet, SelectQueryBuilder, VirtualRelation } from '@spinajs/orm';
+import { BelongsToRelation, extractModelDescriptor, ManyToManyRelation, OrmRelation, QueryRelation, QueryStatement, RawQuery, readSet, SelectQueryBuilder, VirtualRelation } from '@spinajs/orm';
 import type { IOrmRelation, IQueryStatement, IQueryStatementResult, IRelationDescriptor, ReadSet, ReadSetOptions } from '@spinajs/orm';
 import { db } from './common.js';
 import { bootUow, registerUowConnection, UowClient, UowNode, UowOrder } from './uowFixture.js';
@@ -163,6 +163,15 @@ describe('readSet', function () {
     expect(tablesOf(UowOrder.where('client_id', '05'))).to.deep.equal([{ table: 'uow_order', kind: 'any' }]);
   });
 
+  it('reads any row for a negated or non-equality condition on the key', () => {
+    const any = [{ table: 'uow_order', kind: 'any' }];
+    expect(tablesOf(UowOrder.query().whereNotIn('Id', [1]))).to.deep.equal(any);
+    expect(tablesOf(UowOrder.query().whereNot('Id', 1))).to.deep.equal(any);
+    expect(tablesOf(UowOrder.query().where('Id', '>', 1))).to.deep.equal(any);
+    expect(tablesOf(UowOrder.query().where('Id', 'like', '1'))).to.deep.equal(any);
+    expect(tablesOf(UowOrder.query().whereNotIn('client_id', [5]), orderPartition)).to.deep.equal(any);
+  });
+
   it('reads a whereExactly() condition as a column of the main table', () => {
     expect(tablesOf(UowClient.query().whereExactly('Name', 'ann'))).to.deep.equal([{ table: 'uow_client', kind: 'any' }]);
   });
@@ -254,6 +263,17 @@ describe('readSet', function () {
         },
       ],
     ];
+
+    it('a query relation below a populated to-one relation', () => {
+      const query = sel(UowOrder.query().populate('Client'));
+      const client = query.Relations[0];
+      if (!(client instanceof BelongsToRelation)) {
+        throw new Error('Client is not a to-one relation');
+      }
+      client.RelationQuery.Relations.push(query.Container.resolve<IOrmRelation>(QueryRelation, [client.RelationQuery, clientRelation()]));
+
+      expect(readSet(query).opaque).to.eq(true);
+    });
 
     for (const [name, build] of cases) {
       it(name, () => {
