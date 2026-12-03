@@ -1331,6 +1331,12 @@ export interface IColumnsBuilder {
   select(columns: Map<string, string>): this;
 }
 
+/**
+ * One branch of `whereAny()` / `whereAll()` / `whereNone()`: what `where()` takes as its only argument, except a `Lazy`,
+ * which cannot be compiled inside a group yet.
+ */
+export type WhereBranch<T> = boolean | WhereFunction<T> | RawQuery | Partial<ModelDataWithRelationDataSearchable<SourceRow<Unbox<T>>>>;
+
 export interface IWhereBuilder<T> {
   Statements: IQueryStatement[];
 
@@ -1375,6 +1381,19 @@ export interface IWhereBuilder<T> {
   whereNot<C extends ColumnRef<Unbox<T>>>(column: LiteralColumn<Unbox<T>, C>, val: unknown): this;
   /** `NOT ( ... )` over the group the callback builds; an empty group negates to no row. */
   whereNot(condition: WhereFunction<T>): this;
+  /** `column != value`, or `NOT ( ... )` over the group the callback builds, ORed with what precedes. */
+  orWhereNot(column: DeclaredColumn<Unbox<T>>, val: unknown): this;
+  orWhereNot<C extends ColumnRef<Unbox<T>>>(column: LiteralColumn<Unbox<T>, C>, val: unknown): this;
+  orWhereNot(condition: WhereFunction<T>): this;
+  /** `( b1 OR b2 ... )`; with no branch it matches no row, and a branch without a condition makes it hold for every row. */
+  whereAny(...branches: WhereBranch<T>[]): this;
+  orWhereAny(...branches: WhereBranch<T>[]): this;
+  /** `( b1 AND b2 ... )`; with no branch it adds no condition. */
+  whereAll(...branches: WhereBranch<T>[]): this;
+  orWhereAll(...branches: WhereBranch<T>[]): this;
+  /** `NOT ( b1 OR b2 ... )`, no branch holds; with no branch it adds no condition. */
+  whereNone(...branches: WhereBranch<T>[]): this;
+  orWhereNone(...branches: WhereBranch<T>[]): this;
   whereIn(column: DeclaredColumn<Unbox<T>> | Wrap, val: unknown[] | ISelectQueryBuilder): this;
   whereIn<C extends ColumnRef<Unbox<T>>>(column: LiteralColumn<Unbox<T>, C> | Wrap, val: unknown[] | ISelectQueryBuilder): this;
   whereNotIn(column: DeclaredColumn<Unbox<T>> | Wrap, val: unknown[] | ISelectQueryBuilder): this;
