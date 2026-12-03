@@ -51,6 +51,8 @@ describe("authz.principals.companions: 'refuse' in the engine", () => {
     for (const delegation of ['inherit', 'intersect'] as const) {
       expect((await a.check({ principal: agentFor(link, delegation), permission: 'doc:read', resource: D1 })).reason, delegation).to.deep.equal(REFUSED);
     }
+    const hostile = { ...principal('user', 'eve'), get companions(): never { throw new Error('boom'); } } as Principal;
+    expect((await a.check({ principal: hostile, permission: 'doc:read', resource: D1 })).reason).to.deep.equal(REFUSED);
     expect(m.calls).to.have.length(0);
     expect((await a.check({ principal: principal('user', 'bob', { companions: [] }), permission: 'doc:read', resource: D1 })).allowed).to.equal(true);
   });
@@ -80,6 +82,18 @@ describe("authz.principals.companions: 'refuse' in the engine", () => {
     const covers = (config: AuthorizerOptions['config']): Promise<boolean> => new Authorizer({ domain: 'root', registry, models: [new Summarizing('s', { vote })], config }).covers(alice, link);
     expect(await covers({})).to.equal(true);
     expect(await covers({ companions: 'refuse' })).to.equal(false);
+  });
+
+  it('summary of a refused principal lists no model summary and no permission, whatever the models summarize', async () => {
+    class Listing extends StaticModel {
+      summarize(): Promise<ModelSummary> {
+        return Promise.resolve({ model: this.name, roles: [{ role: 'viewer', scope: D1 }], permissions: [{ name: 'doc:read', conditional: true }] });
+      }
+    }
+    const vote = (): Vote => ({ model: 's', permitWhen: FALSE, denyWhen: FALSE, cacheable: true });
+    const summary = (config: AuthorizerOptions['config']) => new Authorizer({ domain: 'root', registry, models: [new Listing('s', { vote })], config }).summary(link);
+    expect((await summary({})).permissions).to.deep.equal([{ name: 'doc:read', conditional: true }]);
+    expect(await summary({ companions: 'refuse' })).to.deep.equal({ principal: { type: 'link', id: 'l1' }, models: [], permissions: [] });
   });
 
   it('rejects a config value other than allow or refuse', () => {
