@@ -1,0 +1,14 @@
+name: docs-smoke-schedule
+
+# GitHub runs schedules only from the default branch; the checks live in docs-smoke.yml on v4.
+
+on:
+  schedule:
+    - cron: "23 */6 * * *"
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    uses: spinajs/main/.github/workflows/docs-smoke.yml@v4
