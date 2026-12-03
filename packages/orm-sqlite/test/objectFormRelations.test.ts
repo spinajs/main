@@ -60,9 +60,14 @@ describe('object form with relation keys', function () {
     expect(() => UowOrder.query().where(list)).to.throw(InvalidArgument, 'where(): Items takes objects of conditions on UowOrderItem');
   });
 
-  it('an object that walks one table twice throws', () => {
-    expect(() => UowNode.where({ Parent: { Parent: { Name: 'x' } } })).to.throw(InvalidArgument, 'would shadow its alias');
-    expect(() => UowNode.query().whereNone({ Parent: { Parent: { Name: 'x' } } })).to.throw(InvalidArgument, 'would shadow its alias');
+  it('an object that walks one table twice nests a sub-query per level', async () => {
+    await UowNode.insert({ Name: 'root' });
+    await UowNode.insert({ Name: 'child', parent_id: 1 });
+    await UowNode.insert({ Name: 'leaf', parent_id: 2 });
+    const names = (nodes: UowNode[]) => nodes.map((n) => n.Name).sort();
+
+    expect(names(await UowNode.where({ Parent: { Parent: { Name: 'root' } } }))).to.deep.equal(['leaf']);
+    expect(names(await UowNode.query().whereNone({ Parent: { Parent: { Name: 'root' } } }))).to.deep.equal(['child', 'root']);
   });
 
   it('a model instance under a to-one key compares the foreign key', async () => {

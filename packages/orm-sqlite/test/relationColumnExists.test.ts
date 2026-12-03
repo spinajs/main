@@ -1,6 +1,6 @@
 import { DI } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
-import type { ICompilerOutput } from '@spinajs/orm';
+import type { ICompilerOutput, IWhereBuilder } from '@spinajs/orm';
 import { expect } from 'chai';
 import 'mocha';
 import { bootUow, captureStatements, registerUowConnection, rows, UowClient, UowNode, UowOrder, UowOrderItem, UowOrderTag, UowTag } from './uowFixture.js';
@@ -104,9 +104,18 @@ describe('relation columns as EXISTS', function () {
     expect(skus(items)).to.deep.equal(['B']);
   });
 
-  it('a relation column inside a sub-query of its own table throws', () => {
-    expect(() => UowNode.query().whereNotExists('Parent', function () { this.where('Parent.Name', 'x'); })).to.throw(InvalidArgument, 'would shadow its alias');
-    expect(() => UowNode.query().whereExist('Children', function () { this.where('Name', 'x').orWhere('Parent.Name', 'y'); })).to.throw(InvalidArgument, 'would shadow its alias');
+  it('a relation column inside a sub-query of its own table correlates with that sub-query', async () => {
+    await UowNode.insert({ Name: 'root' });
+    await UowNode.insert({ Name: 'child', parent_id: 1 });
+    await UowNode.insert({ Name: 'leaf', parent_id: 2 });
+    const names = (nodes: UowNode[]) => nodes.map((n) => n.Name).sort();
+    const grandparentRoot = function (this: IWhereBuilder<unknown>) {
+      this.whereExist('Parent', function () { this.where('Parent.Name', 'root'); });
+    };
+
+    expect(names(await UowNode.query().where(grandparentRoot))).to.deep.equal(['leaf']);
+    expect(names(await UowNode.query().whereNot(grandparentRoot))).to.deep.equal(['child', 'root']);
+    expect(names(await UowNode.query().whereExist('Children', function () { this.where('Name', 'x').orWhere('Parent.Name', 'child'); }))).to.deep.equal(['child']);
   });
 
   it('an operator reaches the sub-query', async () => {
