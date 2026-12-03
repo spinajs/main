@@ -1,14 +1,14 @@
 import { DI } from '@spinajs/di';
 import type { Class } from '@spinajs/di';
-import { AfterDelete, AfterInsert, AfterUpdate, Archived, BeforeDelete, BeforeInsert, BeforeUpdate, Connection, Model, ModelBase, ModelHook, ModelHooks, Primary, SoftDelete } from '@spinajs/orm';
-import type { ITransactionContext, ModelRowContext, OrmDriver } from '@spinajs/orm';
+import { AfterDelete, AfterInsert, AfterUpdate, Archived, BeforeDelete, BeforeInsert, BeforeUpdate, BelongsTo, Connection, Model, ModelBase, ModelHook, ModelHooks, Primary, SoftDelete, UpdatedAt, Version } from '@spinajs/orm';
+import type { ITransactionContext, ModelRowContext, OrmDriver, SingleRelation } from '@spinajs/orm';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import { DateTime } from 'luxon';
 import 'mocha';
 import sinon from 'sinon';
 import { db } from './common.js';
-import { bootUow, captureStatements, registerUowConnection, rows, UowTag } from './uowFixture.js';
+import { bootUow, captureStatements, registerUowConnection, rows, UowOrder, UowTag } from './uowFixture.js';
 
 chai.use(chaiAsPromised);
 const expect = chai.expect;
@@ -125,6 +125,58 @@ class HookSoft extends ModelBase {
   }
 }
 
+let repoint = false;
+
+@Connection('sqlite')
+@Model('hook_owned')
+class HookOwned extends ModelBase {
+  @Primary()
+  public Id: number;
+
+  public Sku: string;
+
+  public order_id: number | null;
+
+  @BelongsTo(UowOrder, 'order_id', 'Id')
+  public Order: SingleRelation<UowOrder>;
+
+  @UpdatedAt()
+  public UpdatedAt: DateTime;
+
+  @Version()
+  public Ver: number;
+
+  @Archived()
+  public ArchivedAt: DateTime;
+
+  @BeforeInsert()
+  @BeforeUpdate()
+  public pointAtUnsaved(ctx: ModelRowContext<HookOwned>): void {
+    record(`owned:${ctx.event}:${ctx.operation}`);
+    if (repoint) this.Order.Value = new UowOrder({ Total: 3, client_id: 1 });
+  }
+
+  @AfterInsert()
+  @AfterUpdate()
+  public written(ctx: ModelRowContext<HookOwned>): void {
+    record(`owned:${ctx.event}`);
+  }
+}
+
+@Connection('sqlite')
+@Model('hook_coded')
+class HookCoded extends ModelBase {
+  @Primary({ generated: 'assigned' })
+  public Code: string;
+
+  public Name: string;
+
+  @BeforeInsert()
+  public code(): void {
+    this.Code ??= `code-${this.Name}`;
+  }
+}
+
 class Early extends ModelHook {
   public order = -10;
 
@@ -201,6 +253,7 @@ describe('model hooks on instance writes (sqlite)', function () {
     TRANSACTIONS.length = 0;
     failAt = undefined;
     wantsTransaction = false;
+    repoint = false;
     await bootUow();
     await sqlite()
       .schema()
@@ -217,6 +270,22 @@ describe('model hooks on instance writes (sqlite)', function () {
         t.string('Title');
         t.dateTime('DeletedAt');
         t.dateTime('ArchivedAt');
+      });
+    await sqlite()
+      .schema()
+      .createTable('hook_owned', (t) => {
+        t.int('Id').primaryKey().autoIncrement();
+        t.string('Sku');
+        t.int('order_id');
+        t.dateTime('UpdatedAt');
+        t.int('Ver');
+        t.dateTime('ArchivedAt');
+      });
+    await sqlite()
+      .schema()
+      .createTable('hook_coded', (t) => {
+        t.string('Code').primaryKey();
+        t.string('Name');
       });
     await db().reloadTableInfo();
   });
@@ -290,6 +359,36 @@ describe('model hooks on instance writes (sqlite)', function () {
     await expect(item.update()).to.be.rejectedWith('needs its primary key value (Id)');
     expect(CALLS).to.deep.eq([]);
     expect(await rows('hook_item')).to.have.length(0);
+  });
+
+  it('refuses a belongs-to target a before hook left without its key: after the hooks, before any statement', async () => {
+    await new HookOwned({ Sku: 'a', order_id: 1 }).insert();
+    const loaded = () => {
+      const item = new HookOwned({ Id: 1, Sku: 'a', order_id: 1, Ver: 1 });
+      item.takeSnapshot();
+      return item;
+    };
+    const updated = loaded();
+    updated.Sku = 'b';
+    const archived = loaded();
+    CALLS.length = 0;
+    repoint = true;
+
+    const capture = captureStatements();
+    await expect(new HookOwned({ Sku: 'n' }).insert()).to.be.rejectedWith("insert of relation Order of HookOwned needs the owner's key value (order_id)");
+    await expect(updated.update()).to.be.rejectedWith("update of relation Order of HookOwned needs the owner's key value (order_id)");
+    await expect(archived.archive()).to.be.rejectedWith("update of relation Order of HookOwned needs the owner's key value (order_id)");
+    capture.restore();
+
+    expect(CALLS).to.deep.eq(['owned:beforeInsert:insert', 'owned:beforeUpdate:update', 'owned:beforeUpdate:archive']);
+    expect(capture.statements).to.deep.eq([]);
+    expect([updated.Ver, updated.UpdatedAt ?? null, archived.ArchivedAt ?? null]).to.deep.eq([1, null, null]);
+  });
+
+  it('lets a before-insert hook supply an assigned key', async () => {
+    await new HookCoded({ Name: 'x' }).insert();
+
+    expect(await rows('hook_coded')).to.deep.eq([{ Code: 'code-x', Name: 'x' }]);
   });
 
   it('runs delete hooks around destroy(), hard and soft', async () => {
