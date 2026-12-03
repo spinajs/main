@@ -381,23 +381,23 @@ describe('cache-key', () => {
     it('tags models, principals, companions, links and ancestors', () => {
       const p = user({ companions: [{ type: 'link', id: 'L1' }] });
       const tags = entryTags({ models: ['rbac', 'abac'], principals: [p, agent()], ref: { type: 'doc', id: '1' }, ancestors: [{ type: 'doc', id: '1' }, { type: 'dir', id: 'd' }, GLOBAL] });
-      expect(tags).to.deep.equal(['*', 'link:L1', 'model:abac', 'model:rbac', 'scope:$global', 'scope:dir:d', 'scope:doc:1', 'subject:agent:a1', 'subject:link:L1', 'subject:user:u1'].sort());
+      expect(tags).to.deep.equal(['*', 'link:L1', 'model:abac', 'model:rbac', 'scope:$global', 'scope:dir:d', 'scope:doc:1', 'subject:agent:*', 'subject:agent:a1', 'subject:link:*', 'subject:link:L1', 'subject:user:*', 'subject:user:u1'].sort());
       expect(Object.isFrozen(tags)).to.equal(true);
     });
 
     it('tags a link principal and walks onBehalfOf', () => {
       const link = { type: 'link', id: 'L2', authenticated: true, source: 'link', attributes: {}, onBehalfOf: user() } as unknown as Principal;
       const tags = entryTags({ models: [], principals: [link], ref: { type: 'doc' }, ancestors: undefined })!;
-      expect(tags).to.include.members(['link:L2', 'subject:link:L2', 'subject:user:u1', 'scope:*', '*']);
+      expect(tags).to.include.members(['link:L2', 'subject:link:L2', 'subject:link:*', 'subject:user:u1', 'subject:user:*', 'scope:*', '*']);
     });
 
     it('uses scope:* for a ref without id', () => {
-      expect(entryTags({ models: ['m'], principals: [user()], ref: { type: 'doc' }, ancestors: [{ type: 'doc' }, GLOBAL] })).to.deep.equal(['*', 'model:m', 'scope:*', 'subject:user:u1']);
+      expect(entryTags({ models: ['m'], principals: [user()], ref: { type: 'doc' }, ancestors: [{ type: 'doc' }, GLOBAL] })).to.deep.equal(['*', 'model:m', 'scope:*', 'subject:user:*', 'subject:user:u1']);
     });
 
     it('always tags the ref itself and deduplicates', () => {
       const tags = entryTags({ models: ['m', 'm'], principals: [user(), user()], ref: { type: 'doc', id: '1' }, ancestors: [GLOBAL] });
-      expect(tags).to.deep.equal(['*', 'model:m', 'scope:$global', 'scope:doc:1', 'subject:user:u1']);
+      expect(tags).to.deep.equal(['*', 'model:m', 'scope:$global', 'scope:doc:1', 'subject:user:*', 'subject:user:u1']);
     });
 
     it('is undefined when a tag cannot be built', () => {
