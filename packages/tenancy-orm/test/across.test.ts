@@ -333,6 +333,12 @@ describe('.acrossTenants()', function () {
         this.acrossTenants('report');
       }),
     ).not.to.throw();
+    // A recursive relation's query is sent as a statement of its own.
+    expect(() =>
+      Folder.query().populate('Parent', function () {
+        this.acrossTenants('report');
+      }),
+    ).not.to.throw();
   });
 
   it('refuses a reason that reaches a merged query past the method, when the statement runs', async () => {
