@@ -21,7 +21,7 @@ At most once every 24 hours per project and machine, when the configuration of a
 }
 ```
 
-- The project id is a SHA-256 hash of the git `origin` URL (credentials removed). Without git it hashes the `name` of the nearest `package.json`, and without that the working directory.
+- The project id is a SHA-256 hash of the git `origin` URL (credentials removed). Without git it hashes the `name` of the nearest `package.json`, and without that the working directory salted with the machine id, so a user name in the path cannot be found by hashing guesses.
 - `packages` lists only `@spinajs/*` packages found in `node_modules`. No other dependency is read.
 - Never sent: file paths, host names, user names, environment variables, configuration values, source code. The collector drops the IP address and does no geo lookup.
 
@@ -42,7 +42,7 @@ Any one of these switches it off:
 | `system: { usage: { enabled: false } }` in the app config | app |
 | `"disabled": true` in `usage.json` (see below) | machine |
 
-It is also off when a CI variable is set (`CI`, `GITHUB_ACTIONS`, `GITLAB_CI`, `BUILDKITE`, `CIRCLECI`, `TRAVIS`, `JENKINS_URL`, `TF_BUILD`, `BITBUCKET_BUILD_NUMBER`, `TEAMCITY_VERSION`), when `APP_ENV` / `NODE_ENV` is `test`, and inside a test runner that defines global `describe` and `it` (mocha, jest, vitest with `globals: true`).
+It is also off when a CI variable is set (`CI`, `GITHUB_ACTIONS`, `GITLAB_CI`, `BUILDKITE`, `CIRCLECI`, `TRAVIS`, `JENKINS_URL`, `TF_BUILD`, `BITBUCKET_BUILD_NUMBER`, `TEAMCITY_VERSION`), when `APP_ENV` is `test`, or `NODE_ENV` is `test` and `APP_ENV` is unset, and inside a test runner that defines global `describe` and `it` (mocha, jest, vitest with `globals: true`).
 
 `usage.json` lives in `%APPDATA%\spinajs` on Windows and in `$XDG_CONFIG_HOME/spinajs` or `~/.config/spinajs` elsewhere. It holds the machine id, whether the notice was shown, and when each project last sent. If `usage.json` exists but cannot be parsed, nothing is sent and the file is left alone.
 
@@ -55,3 +55,4 @@ It is also off when a CI variable is set (`CI`, `GITHUB_ACTIONS`, `GITLAB_CI`, `
 - The first run on a machine prints one line on stderr explaining the data and the opt-out.
 - The request runs in the background with a 2 second timeout. It never delays startup, and every failure is silent. When the collector cannot be reached, process exit can wait up to about 2 seconds for the timeout.
 - Processes that start at the same moment (cluster workers) can each send once.
+- The 24-hour limit and the one-time notice live in `usage.json` in the user's home directory. A container without a persistent home starts with an empty store on every start: it prints the notice and sends once per start (a crash-looping pod sends on every restart). Set `SPINAJS_USAGE_DISABLED=1` in such images, or mount the config directory.
