@@ -73,7 +73,7 @@ export class RunLogHook extends ScheduleRunHook {
 
 ### Important behaviour
 
-- **A tenant run needs a hook.** A run of a tenant's instance is refused while no `ScheduleRunHook` is registered: the attempt fails with `InvalidOperation` (`… belongs to tenant 'acme' and no ScheduleRunHook is registered to enter it …`) and the task does not run. Every process that runs the scheduler loop imports `@spinajs/tenancy/scheduler`. A run of the global instance needs none and runs as before.
+- **A tenant run needs a hook and a tenant source.** A run of a tenant's instance is refused while no `ScheduleRunHook` is registered, or while no `ScheduleTenancy` other than the default `NoScheduleTenancy` is (a hook of the application's own enters no tenant): the attempt fails with `InvalidOperation` (`… belongs to tenant 'acme' and no ScheduleRunHook is registered or no tenant source is installed to enter it …`) and the task does not run. Every process that runs the scheduler loop imports `@spinajs/tenancy/scheduler`. A run of the global instance needs none and runs as before.
 - **`RunContext.tenant`** is the tenant of the run's instance, read from the run row; a task changing it changes nothing for the hooks, the next attempt or the next run.
 - **Abort listeners run inside the hooks.** A listener a task adds to `ctx.signal` runs in the async context of the task's body, not in that of the timer, heartbeat, shutdown or caller (`cancel`) that aborted the run.
 - **Inline runs are not wrapped.** `runInline` runs `fn` in the scope of the code that called it.
@@ -91,9 +91,11 @@ export class RunLogHook extends ScheduleRunHook {
 
 ### Important behaviour
 
-- **Without a tenant source** a per-tenant schedule has no instance and never runs; the registry logs an error naming `@spinajs/tenancy/scheduler` at boot. Import it in every process that runs the scheduler loop: a replica without it sees no active tenant and orphans the instances the other replicas created.
-- **A schedule is global or per tenant, not both.** Changing `tenancy` orphans the rows of the other kind at the next boot, and the loop never fires such a row; `scheduler:prune` deletes them.
-- **A tenant suspended between two passes** keeps its instance until the next pass; a run of it in that window is refused by the run hook (see "Run hooks and the tenant of a run") and counts as a failure of the instance.
+- **Without a tenant source** a per-tenant schedule has no instance and never runs; the registry logs an error naming `@spinajs/tenancy/scheduler` at boot. Import it in every process that runs the scheduler loop: a replica without it leaves the instances the other replicas created alone and refuses their runs (also when the application registers a `ScheduleRunHook` of its own), so each occurrence it claims fails visibly.
+- **A schedule is global or per tenant, not both.** Changing `tenancy` orphans the rows of the other kind at the next boot, and the loop never fires such a row; `scheduler:prune` deletes them. The rule is checked when an occurrence fires, not when a queued run is claimed: a queued run written before the change still runs once.
+- **A tenant suspended between two passes** keeps its instance until the next pass; a run of it in that window is refused by the run hook (see "Run hooks and the tenant of a run") and counts as a failure of the instance. With `pauseAfterFailures` that failure can pause the instance, and the pause stays after the tenant is active again: resume it inside the tenant.
+- **A tenant source that fails** changes nothing in that pass (the error is logged, the pass is tried again after `reconcileInterval`). **One that answers an empty list** cannot be told from "no tenant is active": every instance is orphaned and a warning names the moment. A prune across all tenants in that window deletes the instances, and with them their pause state and failure count; they come back fresh once the tenants are listed again.
+- **Cost of a fan-out.** Every tick reads every due row; with 10,000 tenants due at once and `concurrency` 10, the backlog is read again on each tick until it drains (about 10 million row reads for one fan-out when a run lasts a tick).
 - `tenancy: 'each'` cannot be combined with `runOn: 'all'`.
 
 ## Action hooks
