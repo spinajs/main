@@ -55,6 +55,24 @@ Filtering with `whereExist()`:
 5. The sub-query alias is `<table>_exists`. The outer alias is read at compile time, so a later `setAlias()` and `clone()` stay correct.
 6. The belongs-to and has-many correlation stays outside an `OR` of the callback: `whereExist('Items', function () { this.where('Sku', 'B').orWhere('Sku', 'Q') })` compiles `WHERE ( Sku = ? OR Sku = ? ) AND order_id = <outer>.Id`; a soft-delete or archive filter of the target comes first.
 
+### Relation columns in conditions
+
+A dotted column names a column of a related model: `'Order.Total'`, `'Order.Client.Name'`.
+
+- At the top of a select, `where('Order.Total', 10)` populates `Order` and filters inside it. For a belongs-to that filters the parent rows; for a has-many or many-to-many it filters only the populated children.
+- Under `orWhere` / `orWhereNot`, inside a group or a `whereAny()` branch, on an update or delete and inside a `whereExist()` callback, the condition is `EXISTS` over the relation:
+
+```ts
+await OrderItem.where('Sku', 'B').orWhere('Order.Total', 10);
+// WHERE Sku = ? OR ( order_id IS NOT NULL AND EXISTS ( SELECT * FROM orders as orders_exists
+//   WHERE orders_exists.Total = ? AND orders_exists.Id = order_items.order_id ) )
+```
+
+- A has-many or many-to-many hop matches when any related row matches. Each further segment nests one more `EXISTS`.
+- A path that reaches the same table twice, or continues past a many-to-many relation, throws `InvalidArgument`: each sub-query is aliased `<table>_exists`.
+- The `EXISTS` is a group: next to a condition on an aggregate column of the query it follows the `HAVING` rules (an `OR` between them throws at the call). A condition on an aggregate column of the related model goes into the sub-query's own `HAVING`.
+- The sub-query is not filtered by the target's access policy nor by a tenant scope, the same as `whereExist()`; the outer query still is.
+
 ## Decorators
 
 | Decorator | Target | Options | Effect |
