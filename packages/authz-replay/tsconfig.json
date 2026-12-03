@@ -17,6 +17,7 @@
     { "path": "../orm/tsconfig.json" },
     { "path": "../orm-history/tsconfig.json" },
     { "path": "../replay/tsconfig.json" },
+    { "path": "../replay-orm/tsconfig.json" },
     { "path": "../log/tsconfig.json" },
     { "path": "../orm-sqlite/tsconfig.json" },
     { "path": "../testing/tsconfig.json" }
