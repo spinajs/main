@@ -18,3 +18,4 @@ export { cpuClockGuard, hookCountGuard, type CpuGuard, type CpuGuardFactory } fr
 export { loadQuickJs, type ImportedSyncVariant, type LoadedQuickJs, type QuickJsModuleOptions } from './quickjs-module.ts';
 export type { CodeRunner } from './runner.ts';
 export { HARNESS_CORE_SOURCE, sandboxParams, type SandboxParams } from './sandbox-source.ts';
+export { DEFAULT_MAX_STACK_BYTES, QuickJsRunner, type QuickJsRunnerOptions } from './quickjs-runner.ts';
