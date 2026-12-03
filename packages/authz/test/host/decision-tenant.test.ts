@@ -57,7 +57,7 @@ describe('decision records and the tenant scope', () => {
   });
 
   it('carry no tenant for a malformed scope', async () => {
-    for (const Tenant of ['acme', { kind: 'tenant', tenant: { id: 'Acme Inc' } }, { kind: 'tenant', tenant: 'acme' }, { kind: 'all' }, { kind: 'all', reason: '' }, null]) {
+    for (const Tenant of ['acme', { kind: 'tenant', tenant: { id: 'Acme Inc' } }, { kind: 'tenant', tenant: 'acme' }, { kind: 'other', tenant: { id: 'acme' } }, { kind: 'all' }, { kind: 'all', reason: '' }, null]) {
       expect(await logged({ Tenant }), JSON.stringify(Tenant)).to.not.have.property('tenant');
     }
   });

@@ -66,6 +66,7 @@ describe('AmbientAuditContext', () => {
     expect(ctx.tenant()).to.eq(undefined);
     expect(run({ Tenant: { kind: 'tenant', tenant: { id: 'Acme Inc' } } }, () => ctx.tenant())).to.eq(undefined);
     expect(run({ Tenant: 'acme' }, () => ctx.tenant())).to.eq(undefined);
+    expect(run({ Tenant: { kind: 'other', tenant: { id: 'acme' } } }, () => ctx.tenant())).to.eq(undefined);
     expect(run({ Tenant: { kind: 'all', reason: '' } }, () => ctx.tenant())).to.eq(undefined);
   });
 

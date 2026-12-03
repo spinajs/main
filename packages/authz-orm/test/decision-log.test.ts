@@ -266,7 +266,7 @@ describe('authz-orm DbDecisionLog', function () {
           await db.close();
         });
 
-        it('adds a nullable tenant column to a table with rows, which keep null; a second run applies nothing', async () => {
+        it('adds a nullable tenant column to a table with rows, which keep null; a second run applies nothing; down drops it', async () => {
           for (const m of migrations) await m.up(driver);
           await db.orm.reloadTableInfo();
           await new DbDecisionLog().write([record({ durationMs: 3 })]);
@@ -283,6 +283,10 @@ describe('authz-orm DbDecisionLog', function () {
 
           await new DbDecisionLog().write([record({ id: '0192f0c4-7a10-7c3e-9b2a-1f2e3d4c5b6f', tenant: 'acme' })]);
           expect((await readDecisionRecord('0192f0c4-7a10-7c3e-9b2a-1f2e3d4c5b6f'))?.record.tenant).to.equal('acme');
+
+          await new AuthzDecisionLogTenant_2026_11_26_00_00_00().down(driver);
+          await db.orm.reloadTableInfo();
+          expect((await driver.tableInfo(DECISION_LOG_TABLE, driver.Options.Database)).map((c) => c.Name)).to.not.include('tenant');
         });
       });
     }
