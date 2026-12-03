@@ -6,7 +6,19 @@ import { RandomIdGenerator } from '@opentelemetry/sdk-trace-base';
 import { W3C_PROPAGATOR, W3C_TRACE_CONTEXT } from './propagator.js';
 
 export const TRACER_NAME = '@spinajs';
-export const VERSION = (createRequire(import.meta.url)('../package.json') as { version: string }).version;
+export const VERSION = packageVersion();
+
+// Best effort, as @spinajs/http and @spinajs/cli read theirs: a bundle inlines this module and ships no package.json
+// beside it, and the file one level up from the bundle, when there is one, belongs to someone else.
+function packageVersion(): string {
+  try {
+    const pkg = createRequire(import.meta.url)('../package.json') as { name?: unknown; version?: unknown };
+    if (pkg.name === '@spinajs/tracing' && typeof pkg.version === 'string') return pkg.version;
+  } catch {
+    // no package.json one level up
+  }
+  return 'unknown';
+}
 
 export interface TraceIds {
   traceId: string;
