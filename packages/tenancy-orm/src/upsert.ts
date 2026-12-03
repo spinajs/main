@@ -88,21 +88,27 @@ async function refuseOtherTenantsConflict(query: InsertQueryBuilder, target: rea
   if (target.length === 1) {
     const values = [...new Set(keys[0])];
     const size = Math.min(values.length, maxBindings);
-    for (let start = 0; start < values.length; start += size) found.push(...(await read((select) => select.whereIn(target[0], values.slice(start, start + size)))));
+    for (let start = 0; start < values.length; start += size) {
+      found.push(
+        ...(await read((select) => {
+          select.whereIn(target[0], values.slice(start, start + size));
+        })),
+      );
+    }
   } else {
     const size = Math.max(1, Math.min(COMPOSITE_ROWS_PER_READ, Math.floor(maxBindings / target.length)));
     for (let start = 0; start < count; start += size) {
-      const end = Math.min(count, start + size);
+      const rows = Array.from({ length: Math.min(count, start + size) - start }, (_, i) => start + i);
       found.push(
-        ...(await read((select) =>
+        ...(await read((select) => {
           select.where(function () {
-            for (let row = start; row < end; row += 1) {
+            for (const row of rows) {
               this.orWhere(function () {
-                target.forEach((column, i) => this.where(column, keys[i][row]));
+                for (let i = 0; i < target.length; i += 1) this.where(target[i], keys[i][row]);
               });
             }
-          }),
-        )),
+          });
+        })),
       );
     }
   }
