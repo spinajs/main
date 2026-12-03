@@ -1,5 +1,5 @@
 /* eslint-disable prettier/prettier */
-import type { Class, Constructor } from '@spinajs/di';
+import type { Constructor } from '@spinajs/di';
 import { createQuery, SelectQueryBuilder } from './builders.js';
 import { routedConnection } from './connection-router.js';
 import { extractModelDescriptor } from './descriptor.js';
@@ -36,7 +36,7 @@ export class UnitOfWork {
       throw new OrmException(`model ${root.constructor.name} has no descriptor, use the @Model decorator`);
     }
 
-    const driver = routedConnection(root.constructor as Class<ModelBase>, descriptor.Connection);
+    const driver = routedConnection(root.constructor, descriptor.Connection);
 
     if (!driver) {
       throw new OrmException(`model ${descriptor.Name} has invalid connection ${descriptor.Connection}`);

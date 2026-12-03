@@ -126,10 +126,24 @@ describe('connection lookups of a model', () => {
     });
 
     it('hand the router the model the lookup is for', async () => {
+      // one site at a time: a site that drops the model must not hide behind another that passes it
+      const sites: Record<string, () => unknown> = {
+        createQuery: () => createQuery(SiteParent, SelectQueryBuilder),
+        modelDriver: () => modelDriver(SiteParent),
+        staticDriver: () => MODEL_STATIC_MIXINS.driver.call(SiteParent),
+        instanceDriver: () => new SiteParent().driver(),
+        transaction: () => SiteParent.transaction((driver) => Promise.resolve(driver)),
+      };
+      for (const [site, run] of Object.entries(sites)) {
+        seen().length = 0;
+        await run();
+        expect(seen(), site).to.deep.include(['SiteParent', 'sqlite']);
+        expect(seen(), site).to.not.deep.include([undefined, 'sqlite']);
+      }
+
       seen().length = 0;
-      await lookups();
-      expect(seen()).to.deep.include(['SiteParent', 'sqlite']);
-      expect(seen()).to.deep.include([undefined, 'sqlite']);
+      ormConnection('sqlite');
+      expect(seen()).to.deep.equal([[undefined, 'sqlite']]);
     });
 
     it('gives a relation list the routed connection of its target model', () => {

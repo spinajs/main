@@ -25,7 +25,7 @@ import { assertUpdateKey, effectiveForeignKeys, updateValues, writeBackRelationK
 import { routedConnection } from './connection-router.js';
 
 import { DI, isConstructor, isClass, getInheritedDescriptor } from '@spinajs/di';
-import type { Class, IContainer, Constructor } from '@spinajs/di';
+import type { IContainer, Constructor } from '@spinajs/di';
 
 import { DateTime } from 'luxon';
 import _ from 'lodash';
@@ -90,7 +90,7 @@ export class ModelBase<M = unknown> implements IModelBase {
    */
   public get Container() {
     if (!this._container) {
-      const driver = routedConnection(this.constructor as Class<ModelBase>, this.ModelDescriptor!.Connection);
+      const driver = routedConnection(this.constructor, this.ModelDescriptor!.Connection);
       if (!driver) {
         throw new Error(`model ${this.constructor.name} have invalid connection ${this.ModelDescriptor!.Connection}, please check your db config file or model connection name`);
       }
@@ -347,7 +347,7 @@ export class ModelBase<M = unknown> implements IModelBase {
   }
 
   public driver(): OrmDriver {
-    return routedConnection(this.constructor as Class<ModelBase>, this.ModelDescriptor!.Connection)!;
+    return routedConnection(this.constructor, this.ModelDescriptor!.Connection)!;
   }
 
   /**
