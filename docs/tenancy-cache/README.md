@@ -30,7 +30,7 @@ The same holds for every user of `@spinajs/cache`: values your code stores, ORM 
 - After installing the package, values cached before are missed once: their keys had no tenant segment.
 - Calls with no tenant scope share one space. A value stored there is read by every other call without a scope, never inside a tenant; a value stored inside a tenant is never read without a scope.
 - Only keys carry the tenant, not tags or tag versions. An invalidation of a tag made in one tenant also drops the other tenants' entries that carry the tag: they are computed again, never served from another tenant.
-- A `null` from the scope is counted as `cache.skip` with `reason: 'scope'`.
+- A `null` from the scope is not an error: the call computes or misses, and stores nothing.
 - Every tenant id is followed by `/` in the key. Code that ever selects one tenant's keys by prefix (a store listing, a script on a shared store) must end the prefix at that `/`: `default/TenantCacheScope/1/tenant%3Aacme` without it also starts the keys of `acme2`, `acme-2` and `acme_2`.
 - The scope is the one in force at the moment of the cache call, read from the ambient store. Code that runs for a tenant without that store has **no scope, and its entries are shared by all tenants**. In `@spinajs/http` that is a route middleware's `onBefore` and `onAround`: they run outside the request's store, also on a tenant route (the action, `onAfter` and `onFinish` run inside it). Cache there only after entering the store, or cache in the action:
 

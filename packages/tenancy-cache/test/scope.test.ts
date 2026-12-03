@@ -141,6 +141,23 @@ describe('TenantCacheScope', () => {
     expect(computed).to.deep.eq(['acme', 'globex']);
   });
 
+  // Fails when the running computation of a key is shared across tenants: globex would wait for acme and get acme's value.
+  it('never hands one tenant the value another tenant is computing under the same key', async () => {
+    let release = (): void => undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const acme = runInTenant('acme', () =>
+      cache().wrap('plan', { ttl: '1m', tags: ['any:plan'] }, async () => {
+        await gate;
+        return 'acme plan';
+      }),
+    );
+    await new Promise((resolve) => setImmediate(resolve));
+    const globex = runInTenant('globex', () => cache().wrap('plan', { ttl: '1m', tags: ['any:plan'] }, async () => 'globex plan'));
+    const first = await Promise.race([globex, new Promise((resolve) => setTimeout(() => resolve('globex waited for acme'), 500))]);
+    release();
+    expect([first, await acme]).to.deep.eq(['globex plan', 'acme plan']);
+  });
+
   it('caches nothing across all tenants', async () => {
     let runs = 0;
     const report = (): Promise<number> => runAcrossTenants(REPORT, () => cache().wrap('report', { ttl: '1m' }, async () => (runs += 1)));
