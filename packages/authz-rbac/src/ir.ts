@@ -36,7 +36,9 @@ const reach = (name: string): Rewrite => ({ tupleToUserset: { tupleset: 'parent'
 
 /**
  * Roles become stored relations of the types they can be assigned at, backed by the assignment table: the listed
- * `scopeTypes`, or every type for a role that lists none, which the engine lets be held at any node. Each permission `P` gets `can_P` on every type: the roles granting it plainly at that node,
+ * `scopeTypes`, or every type for a role that lists none, which the engine lets be held at any node. A role whose
+ * assignment makes a set member is read at exactly its scope; a subject set is the holders of the role, or of a role
+ * that holds it, at the set's scope. Each permission `P` gets `can_P` on every type: the roles granting it plainly at that node,
  * or the parent's `can_P` (merge's `defaults` puts `parent->can_P` on the types this model does not know). Grants
  * with `relation` become `role ∩ relation` at the resource type; deny roles the deny side. What the IR cannot express
  * (`on`, `requiresTag`, `grantedAt`, implied roles, ladder resource types, rules) is an `opaque` term, so the answer
@@ -60,6 +62,8 @@ class Compiler {
   readonly roles: Record<string, Array<{ type: string; relation: string }>> = {};
   readonly opaque: Array<{ kind: 'rewrite'; name: string }> = [];
   private readonly source: RelationDef['source'];
+  /** Roles whose assignment makes a member of a set: a subjectSet role and every role that holds one in its closure. Their names are read at exactly one scope. */
+  private readonly exact: ReadonlySet<string>;
 
   constructor(
     private readonly graph: RoleGraph,
@@ -68,6 +72,7 @@ class Compiler {
     private readonly options: RbacIROptions,
   ) {
     this.source = { kind: 'tuples', store: options.store ?? 'authz_assignment' };
+    this.exact = new Set(graph.names.filter((n) => graph.get(n)!.closure.some((c) => graph.get(c)!.def.subjectSet === true)));
   }
 
   private type(t: ResourceType): TypeDef {
@@ -92,27 +97,50 @@ class Compiler {
   }
 
   /**
-   * The stored relation at each scope type. Below `$global` a scope type also holds the role's reach (`role` held
-   * here or above): another scope type of the role, or a node of the same type, may sit above it. Every other type
-   * gets the reach alone, through `defaults`.
+   * The stored relation at each scope type. A role that makes no set member also holds its reach there (`role` held
+   * here or above) and hands the reach to every other type through `defaults`. A role in `exact` keeps the stored
+   * relation alone under its name: a set is read under that name and has its members at exactly the set's scope.
    */
   role(name: string): void {
     const at = this.at(name);
     if (at.length === 0) return;
-    // A set (`team:7#member`) is read under this name and its members hold the role at exactly that scope: the reach of a subjectSet role is not widened.
-    const upward = at.includes(GLOBAL_TYPE) || this.graph.get(name)!.def.subjectSet !== true;
+    const exact = this.exact.has(name);
     for (const t of at) {
       this.type(t).relations[name] = { allowed: this.subjects(), source: this.source };
-      if (t !== GLOBAL_TYPE && upward) this.type(t).permissions[name] = { union: [{ this: true }, reach(name)] };
+      if (t !== GLOBAL_TYPE && !exact) this.type(t).permissions[name] = { union: [{ this: true }, reach(name)] };
     }
-    if (!at.includes(GLOBAL_TYPE)) this.types[GLOBAL_TYPE].permissions[name] ??= { priority: [] };
     if (this.anywhere(name)) {
       this.defaults.relations[name] = { allowed: this.subjects(), source: this.source };
-      this.defaults.permissions[name] = { union: [{ this: true }, reach(name)] };
+      if (!exact) this.defaults.permissions[name] = { union: [{ this: true }, reach(name)] };
       // Its sets at a node would need `<type>#<role>` in every `allowed` list, for types this fragment does not know.
       if (this.graph.get(name)!.def.subjectSet === true) this.opaqueTerm(`rbac subject set ${name} without scopeTypes`);
-    } else this.defaults.permissions[name] = reach(name);
+    } else if (!exact) {
+      if (!at.includes(GLOBAL_TYPE)) this.types[GLOBAL_TYPE].permissions[name] ??= { priority: [] };
+      this.defaults.permissions[name] = reach(name);
+    }
+    if (this.graph.get(name)!.def.subjectSet === true) this.membership(name, at);
     this.roles[name] = at.map((type) => ({ type, relation: name }));
+  }
+
+  /** A set of `name` at a scope type: whoever holds `name` there, or a role that holds `name` in its closure and may be held there (the set resolver's rule). */
+  private membership(name: string, at: readonly ResourceType[]): void {
+    const through = this.graph.names.filter((n) => n !== name && this.at(n).length > 0 && this.graph.get(n)!.closure.includes(name));
+    for (const t of at) {
+      const here = through.filter((n) => this.at(n).includes(t) || this.anywhere(n));
+      if (here.length > 0) this.type(t).permissions[name] = { union: [{ this: true }, ...here.map((n): Rewrite => ({ computed: n }))] };
+    }
+  }
+
+  /** The name that reads `role` held here or above: the role's own where it carries its reach, else a permission beside it. */
+  private held(role: string): string {
+    if (!this.exact.has(role)) return role;
+    const name = `rbac_held_${role}`;
+    const at = this.at(role);
+    const here: Rewrite = { union: [{ computed: role }, reach(name)] };
+    for (const t of at) this.type(t).permissions[name] = t === GLOBAL_TYPE ? { computed: role } : here;
+    if (!at.includes(GLOBAL_TYPE)) this.types[GLOBAL_TYPE].permissions[name] ??= { priority: [] };
+    this.defaults.permissions[name] = this.anywhere(role) ? here : reach(name);
+    return name;
   }
 
   permissionNames(): Permission[] {
@@ -179,7 +207,8 @@ class Compiler {
     if (g.patterns !== undefined) parts.push(this.opaqueTerm(`rbac grant on of role ${role}`));
     if (g.requiresTag !== undefined) parts.push(this.opaqueTerm(`rbac grant requiresTag of role ${role}`));
     if (g.grantedAt !== undefined) parts.push(this.opaqueTerm(`rbac grant grantedAt of role ${role}`));
-    return parts.length === 0 ? undefined : { intersection: [{ computed: role }, ...parts] };
+    if (parts.length === 0) return undefined;
+    return { intersection: [{ computed: this.held(role) }, ...parts] };
   }
 
   private denyTerms(p: Permission): Rewrite[] {
