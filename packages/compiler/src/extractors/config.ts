@@ -9,7 +9,7 @@ import { registerChainOf } from './register-chain.js';
 import { tokenKey } from './injections.js';
 import { SCHEMA_REGISTRARS } from './values.js';
 import { isConfigurationReceiver } from './config-receiver.js';
-import { owningPackage } from '../owning-package.js';
+import { owningPackage } from '../schema/framework-members.js';
 import { resolveAlias } from '../symbols.js';
 
 export const extractConfigModules: Extractor<ConfigModuleEntry> = (ctx, file) => {

@@ -2,12 +2,41 @@ import { expect } from 'chai';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { MANIFEST_VERSION, type ManifestFragment, type SocketContractEntry } from '@spinajs/manifest';
 import { createContext, createProgramFromTsconfig, extractSocketControllers } from '../../src/index.js';
 
 const write = (root: string, file: string, content: string): void => {
   mkdirSync(dirname(join(root, file)), { recursive: true });
   writeFileSync(join(root, file), content);
 };
+
+const contract = (id: string, exportName?: string): SocketContractEntry => ({
+  id,
+  ...(exportName ? { exportName } : {}),
+  commands: {},
+  events: {},
+  clientEvents: {},
+  source: { file: 'src/index.ts', line: 1, col: 1, package: '@x/contracts' },
+});
+
+const fragmentWith = (socketContracts: SocketContractEntry[]): ManifestFragment => ({
+  manifestVersion: MANIFEST_VERSION,
+  package: { name: '@x/contracts', version: '1.0.0', entry: 'lib/index.js', outDir: 'lib' },
+  services: [],
+  values: [],
+  controllers: [],
+  socketControllers: [],
+  socketContracts,
+  configModules: [],
+  configUsages: [],
+  models: [],
+  migrations: [],
+  schedules: [],
+  commands: [],
+  queueMessages: [],
+  schemas: {},
+  diagnostics: [],
+});
 
 describe('socket contracts imported from a dependency', () => {
   let root: string;
@@ -20,7 +49,7 @@ describe('socket contracts imported from a dependency', () => {
     const dep = 'node_modules/@x/contracts';
     write(root, `${dep}/package.json`, JSON.stringify({ name: '@x/contracts', version: '1.0.0', types: 'lib/index.d.ts', spinajs: { manifest: 'lib/manifest.fragment.json' } }));
     write(root, `${dep}/lib/index.d.ts`, 'type C = { kind: "socket-contract"; id?: string };\nexport declare const NAMED: C;\nexport declare const PLAIN: C;\nexport declare const UNLISTED: C;\n');
-    write(root, `${dep}/lib/manifest.fragment.json`, JSON.stringify({ socketContracts: [{ id: 'greet.v1', exportName: 'NAMED' }, { id: '@x/contracts:PLAIN' }] }));
+    write(root, `${dep}/lib/manifest.fragment.json`, JSON.stringify(fragmentWith([contract('greet.v1', 'NAMED'), contract('@x/contracts:PLAIN')])));
 
     const bare = 'node_modules/bare';
     write(root, `${bare}/package.json`, JSON.stringify({ name: 'bare', version: '1.0.0', types: 'index.d.ts' }));

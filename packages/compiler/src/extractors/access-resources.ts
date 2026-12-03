@@ -1,16 +1,14 @@
 import ts from 'typescript';
-import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import type { AuthzSection, ModelEntry } from '@spinajs/manifest';
 import type { ExtractorContext } from '../context.js';
 import { findDecorator, literalValue, type DecoratorInfo } from '../decorators.js';
 import { modelMembers, type ModelMember } from '../model-members.js';
-import { owningPackage } from '../owning-package.js';
-import { declaringPackage } from '../schema/framework-members.js';
+import { declaringPackage, owningPackage } from '../schema/framework-members.js';
 import { compareCodeUnits } from '../sort.js';
 import { modelDeclarationOf } from './models.js';
 import { constantValueOf, isPlainJson, memberOf, objectLiteralOf, readsConstantsOnly, type MemberRead } from './object-literals.js';
 import { baseChain, resolveAlias } from '../symbols.js';
+import { fragmentOf } from '../dependency-bases.js';
 
 type Resource = AuthzSection['resources'][number];
 type ResourceRelation = Resource['relations'][number];
@@ -131,10 +129,7 @@ function registrationsIn(files: readonly ts.SourceFile[], ctx: ExtractorContext)
 function dependencyType(symbol: ts.Symbol): string | undefined {
   const file = symbol.declarations?.[0]?.getSourceFile();
   const owner = file?.isDeclarationFile ? owningPackage(file.fileName) : undefined;
-  const fragment = owner?.fragment ? join(owner.root, owner.fragment) : undefined;
-  if (!fragment || !existsSync(fragment)) return undefined;
-  const { models = [] } = JSON.parse(readFileSync(fragment, 'utf8')) as { models?: ModelEntry[] };
-  const type = models.find((m) => m.className === symbol.name)?.accessResource;
+  const type = owner && fragmentOf(owner).fragment?.models.find((m) => m.className === symbol.name)?.accessResource;
   return typeof type === 'string' ? type : undefined;
 }
 
