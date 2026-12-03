@@ -1,4 +1,4 @@
-import type { Diagnostic, Manifest, ModelEntry, TenancyEntryPoint, TenancyEscape } from '@spinajs/manifest';
+import { TENANT_MIDDLEWARE, type Diagnostic, type Manifest, type ModelEntry, type TenancyEntryPoint, type TenancyEscape } from '@spinajs/manifest';
 import { configAt, diagnostic, type DoctorContext, type DoctorRule } from '../rule.js';
 import { entryName } from './authz-entries.js';
 import { dialectFor } from './sql-queries.js';
@@ -131,5 +131,32 @@ export const acrossTenantsOnSchemaModel: DoctorRule = {
         : [],
     );
     return withoutTenancyIgnored(manifest, out);
+  },
+};
+
+const MOUNTS = 'http.routes.middlewares';
+
+/** A `{ service, options }` entry names its middleware, or holds its class in a JavaScript configuration. */
+function serviceName(service: unknown): string | undefined {
+  if (typeof service === 'string') return service;
+  return typeof service === 'function' ? service.name : undefined;
+}
+
+export const globalTenantMountOptions: DoctorRule = {
+  code: 'TEN009',
+  describe: 'TenantMiddleware in http.routes.middlewares declares no tenancy other than required, which the manifest cannot record',
+  run(_manifest, ctx) {
+    const mounts = configAt(ctx.config, MOUNTS);
+    if (!Array.isArray(mounts)) return [];
+    const entries: unknown[] = mounts;
+    const out: Diagnostic[] = [];
+    entries.forEach((entry, i) => {
+      if (!isRecord(entry) || serviceName(entry.service) !== TENANT_MIDDLEWARE || !Array.isArray(entry.options)) return;
+      const [first]: unknown[] = entry.options;
+      const tenancy = isRecord(first) ? first.tenancy : undefined;
+      if (tenancy === undefined || tenancy === 'required') return;
+      out.push(diagnostic('TEN009', 'warning', `${MOUNTS}[${i}] mounts TenantMiddleware with tenancy ${JSON.stringify(tenancy)}, which the build does not record: the manifest lists every route that declares nothing as tenancy required. Mount it without options and declare the routes with @NoTenant() or @AllTenants(reason)`));
+    });
+    return out;
   },
 };

@@ -1,7 +1,7 @@
 import 'mocha';
 import { expect } from 'chai';
 import type { ModelEntry, ModelTenant, SqlDialectEntry, TenancyEntryPoint } from '@spinajs/manifest';
-import { acrossTenantsOnSchemaModel, schemaModeDialect, tenancyEscapeWithoutReason, tenancyUndeclared, tenantUniqueIndex } from '../../src/doctor/rules/tenancy.js';
+import { acrossTenantsOnSchemaModel, globalTenantMountOptions, schemaModeDialect, tenancyEscapeWithoutReason, tenancyUndeclared, tenantUniqueIndex } from '../../src/doctor/rules/tenancy.js';
 import { fixture, src } from './fixture.js';
 import { APP, column, ctx, manifest, messages, model, tenantModel } from './tenancy-fixture.js';
 
@@ -146,5 +146,18 @@ describe('doctor: TEN006 and TEN007 schema mode', () => {
     expect(acrossTenantsOnSchemaModel.run(manifest(models, { escapes }, installed), ctx()).map((d) => [d.severity, d.message])).to.deep.equal([
       ['error', '.acrossTenants() on Vault: a schema-mode tenant model has no rows of other tenants in its schema, so the call throws. Run the query inside forEachTenant() instead'],
     ]);
+  });
+});
+
+describe('doctor: TEN009 TenantMiddleware mounted with options', () => {
+  it('reports, with --config, a mount whose tenancy is not required', () => {
+    const middlewares = ['RequestId', 'TenantMiddleware', { service: 'TenantMiddleware', options: [{ tenancy: 'none' }] }, { service: 'TenantMiddleware', options: [{ tenancy: 'required' }] }, { service: 'Audit', options: [{ tenancy: 'none' }] }];
+    expect(messages(globalTenantMountOptions.run(manifest([]), ctx({ config: { http: { routes: { middlewares } } } })))).to.deep.equal([
+      'http.routes.middlewares[2] mounts TenantMiddleware with tenancy "none", which the build does not record: the manifest lists every route that declares nothing as tenancy required. Mount it without options and declare the routes with @NoTenant() or @AllTenants(reason)',
+    ]);
+  });
+
+  it('reports nothing without --config', () => {
+    expect(globalTenantMountOptions.run(manifest([]), ctx())).to.deep.equal([]);
   });
 });
