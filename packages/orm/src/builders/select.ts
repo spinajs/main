@@ -1,6 +1,6 @@
 import { Injectable, isConstructor } from '@spinajs/di';
 import type { Constructor, IContainer } from '@spinajs/di';
-import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
+import { InvalidArgument, InvalidOperation, NotSupported } from '@spinajs/exceptions';
 import { use } from 'typescript-mix';
 import { ColumnMethods, QueryMethod, WhereBoolean, SortOrder } from '../enums.js';
 import { SelectQueryCompiler, QueryContext, RelationType, BooleanValueConverter } from '../interfaces.js';
@@ -522,11 +522,15 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
   }
 
   public mergeBuilder(builder: SelectQueryBuilder, includeStatements = true) {
+    // A CTE never crosses a merge: its statement compiles the builder that created it, so adopting it would walk the merged table.
+    if (builder._cteStatement) {
+      throw new NotSupported(`withRecursive() is not supported in a belongs-to populate or a join callback: the recursive query of ${builder.Table} cannot be merged into the query of ${this.Table}; run it on its own`);
+    }
+
     // First, so that a hook which refuses the merge leaves this builder as it was.
     runMergeHooks(builder, this);
     this._markMerged(builder._columns);
     this._columns = this._columns.concat(builder._columns);
-    this._cteStatement = builder._cteStatement;
     this._distinct = builder._distinct;
     // Fold the merged builder's sorts into this query's sorts (multi-column
     // ORDER BY). If the merged builder has no sorts, this keeps our own.
