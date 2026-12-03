@@ -429,6 +429,7 @@ export class SqlSelectQueryCompiler extends SqlQueryCompiler<SelectQueryBuilder>
       this.refuseRecursivePaging();
       this.refuseRecursiveOrdering();
       this.refuseRecursiveAggregates();
+      this.refuseRecursiveJoins();
 
       return this.recursive(this._builder as IWithRecursiveBuilder);
     }
@@ -482,6 +483,13 @@ export class SqlSelectQueryCompiler extends SqlQueryCompiler<SelectQueryBuilder>
     const having = this._builder.Statements.some((s) => 'IsAggregate' in s && s.IsAggregate === true);
     if (aggregate || this._builder.GroupStatements.length > 0 || having) {
       throw new NotSupported(`aggregates and grouping (count / min / max / sum / avg / groupBy / having) are not supported on a recursive CTE query of ${this._builder.Table}: aggregate the rows in code`);
+    }
+  }
+
+  /** Reads the joins after the relations compiled, so a belongs-to populate's join is among them. */
+  private refuseRecursiveJoins(): void {
+    if (this._builder.JoinStatements.length > 0) {
+      throw new NotSupported(`joins (innerJoin / leftJoin / rightJoin / fullOuterJoin / crossJoin / join, or a belongs-to populate) are not supported on a recursive CTE query of ${this._builder.Table}: load the joined rows with a query of their own`);
     }
   }
 
