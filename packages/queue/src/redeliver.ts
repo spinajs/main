@@ -25,8 +25,11 @@ class QueueRedelivery extends RedeliverLater {
   public override readonly source: RedeliverySource = 'queue';
 }
 
-/** How long the queue waits before it redelivers an event whose dedup claim failed. A `250 * 2^n` value, so AMQP's forced-delay bucket equals it. */
+/** The first wait before the queue redelivers an event whose dedup claim failed; it doubles with each forced redelivery in a row. */
 export const CLAIM_FAILURE_REDELIVERY_MS = 1000;
+
+/** The longest such wait. Both are `250 * 2^n` values, so every wait equals one of AMQP's forced-delay buckets. */
+export const CLAIM_FAILURE_REDELIVERY_MAX_MS = 64_000;
 
 export function isRedeliverLater(error: unknown): error is RedeliverLater {
   return typeof error === 'object' && error !== null && Object.getOwnPropertyDescriptor(error, REDELIVER)?.value === true;

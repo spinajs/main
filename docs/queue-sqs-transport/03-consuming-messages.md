@@ -81,7 +81,7 @@ In the default `'redrive'` mode:
 | A job throws `NonRetryableError` or `PermanentJobFailure` | Left; with `queue.deduplicate` (the default) the redelivered copy finds its row `dead` and is deleted without running | Dead-lettered at once |
 | An event fails | Left, as a job | Deleted (`onEventFailure: 'drop'`, the default), or retried and dead-lettered as a job under `onEventFailure: 'retry'` |
 | The body is not a JSON object | Left, as a job | Dead-lettered as it is; the dead letter keeps the received `x-spinajs-message-id` attribute |
-| The queue's own `RedeliverLater` (an in-flight or failed dedup claim) | Left; its `delayMs` is not used, the visibility timeout is | Redelivered after `delayMs`, with `x-retry-count` unchanged |
+| The queue's own `RedeliverLater` (an in-flight or failed dedup claim) | Left; its `delayMs` is not used, the visibility timeout is | Redelivered after `delayMs`, with `x-retry-count` unchanged and `x-forced-count` one higher; a failed claim waits 1 s, 2 s, 4 s ... 64 s. A FIFO queue writes no header, so a failed claim waits 1 s every time |
 | A `RedeliverLater` the handler throws | Left, as a job | Retried after its `delayMs`, counted against `maxRetries`, and dead-lettered once they are used up, for an event under `onEventFailure: 'drop'` too |
 | `crash: true` | Logged and left as it is: no decision, no delete, no visibility change | The same |
 

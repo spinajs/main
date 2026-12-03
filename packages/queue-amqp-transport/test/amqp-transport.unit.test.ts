@@ -702,6 +702,17 @@ describe('amqp queue transport - unit', function () {
       expect(c.con.nacked.map((n) => n.requeue)).to.deep.equal([true, true]);
     });
 
+    it('writes x-forced-count, one above the received count, on a forced retry copy', async () => {
+      const c = await connected();
+      await c.subscribe('/topic/default', sinon.stub().rejects(queueRedelivery(4000, new Error('claim failed'))), 'sub-a');
+      deliver(c.con, 'sub-a', qMessage({ MessageId: 'm-4' }), { 'x-forced-count': '2' });
+      await tick();
+
+      const copy: Options.Publish | undefined = c.pub.published.find((p) => p.routingKey === 'sub-a.retry.4000')?.options;
+      expect(copy?.headers).to.include({ 'x-forced-count': '3', 'x-retry-count': '0', 'x-spinajs-message-id': 'm-4' });
+      expect(c.con.acked).to.have.length(1);
+    });
+
     it("retries a handler's own RedeliverLater with its exact delay and counts it, then dead-letters it", async () => {
       await useRouting({ TestEvent: { maxRetries: 1 } });
       const c = await connected({ defaultQueueDeadLetterChannel: '/queue/dlq' });

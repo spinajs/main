@@ -42,6 +42,19 @@ export function retryCountOf(headers: Record<string, unknown> | undefined): numb
   return Number.isInteger(n) && n >= 0 ? n : 0;
 }
 
+/** How many forced redeliveries in a row the received copy has had: `x-forced-count`, 0 without one. */
+export function forcedCountOf(headers: Record<string, unknown> | undefined): number {
+  const raw = headers?.[QueueHeaders.ForcedCount];
+  const n = typeof raw === 'string' ? Number(raw) : 0;
+  return Number.isInteger(n) && n >= 0 ? n : 0;
+}
+
+// a copy that carried a forced count gets 0 on any other decision, so the next failed claim waits the first delay again
+function forcedCountHeader(message: IQueueMessage, forcedCount: number | undefined): Record<string, string> {
+  if (forcedCount === undefined && message.Headers?.[QueueHeaders.ForcedCount] === undefined) return {};
+  return { [QueueHeaders.ForcedCount]: String(forcedCount ?? 0) };
+}
+
 // setTimeout fires at once past 2^31 - 1 ms (about 24.8 days), so a transport timer cannot wait longer
 const MAX_DELAY_MS = 2 ** 31 - 1;
 
@@ -78,15 +91,16 @@ export function decideDelivery(message: IQueueMessage, attempt: number, error: u
   }
 
   const reason = errorText(error);
-  const headers = (retryCount?: number): Record<string, string> => ({
+  const headers = (retryCount?: number, forcedCount?: number): Record<string, string> => ({
     ...(message.MessageId ? { [QueueHeaders.MessageId]: message.MessageId } : {}),
     [QueueHeaders.Error]: reason,
     ...(retryCount === undefined ? {} : { [QueueHeaders.RetryCount]: String(retryCount) }),
+    ...forcedCountHeader(message, forcedCount),
   });
 
   if (isRedeliverLater(error)) {
     if (isQueueRedelivery(error)) {
-      return { action: 'retry', attempt, delayMs: toDelay(error.delayMs), headers: headers(attempt), forced: true };
+      return { action: 'retry', attempt, delayMs: toDelay(error.delayMs), headers: headers(attempt, forcedCountOf(message.Headers) + 1), forced: true };
     }
     // the handler asked for this copy, so onEventFailure: 'drop' does not apply; the retry count does
     return attempt < policy.maxRetries
