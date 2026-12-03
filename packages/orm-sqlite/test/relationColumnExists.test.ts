@@ -104,6 +104,17 @@ describe('relation columns as EXISTS', function () {
     expect(skus(items)).to.deep.equal(['B']);
   });
 
+  it('a relation column inside a sub-query of its own table throws', () => {
+    expect(() => UowNode.query().whereNotExists('Parent', function () { this.where('Parent.Name', 'x'); })).to.throw(InvalidArgument, 'would shadow its alias');
+    expect(() => UowNode.query().whereExist('Children', function () { this.where('Name', 'x').orWhere('Parent.Name', 'y'); })).to.throw(InvalidArgument, 'would shadow its alias');
+  });
+
+  it('an operator reaches the sub-query', async () => {
+    const query = () => UowOrderItem.where('Sku', 'NOPE').orWhere('Order.Total', '>', 10);
+    expect(sql(query())).to.contain('`uow_order_exists`.`Total` > ?');
+    expect(skus(await query())).to.deep.equal(['B']);
+  });
+
   it('a path through the same table twice throws', () => {
     expect(() => UowNode.query().orWhere('Parent.Parent.Name', 'root')).to.throw(InvalidArgument, 'relation column Parent.Parent.Name passes table uow_node twice');
   });
