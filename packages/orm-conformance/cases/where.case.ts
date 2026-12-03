@@ -20,6 +20,18 @@ export const WHERE_CASES = [
         }).where('Email', 'like', '%x.io'),
       ),
   }),
+  defineCase({
+    name: 'where-any',
+    seed: BASE,
+    order: 'unordered',
+    expected: ['bob', 'Émile'],
+    run: async () =>
+      names(
+        await CfUser.query().whereAny({ Age: 25 }, function () {
+          this.where('Age', '>', 40);
+        }),
+      ),
+  }),
   defineCase({ name: 'where-in', seed: BASE, order: 'unordered', run: async () => names(await CfUser.query().whereIn('Id', [1, 3, 5])) }),
   defineCase({ name: 'where-in-empty', seed: BASE, order: 'unordered', run: async () => names(await CfUser.query().whereIn('Id', [])) }),
   defineCase({ name: 'where-not-in', seed: BASE, order: 'unordered', run: async () => names(await CfUser.query().whereNotIn('Id', [1, 2])) }),
