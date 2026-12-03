@@ -179,8 +179,9 @@ It goes through the reply pipeline as `CachedResponse`, a `ReplayedResponse`: th
 middlewares and of the route middlewares mounted before `@ResponseCache` run on it, and a hook that changes data
 skips it as it skips an idempotent replay. Route middlewares mounted after `@ResponseCache` do not run. That is why a
 `CacheControl` on the same route goes below `@ResponseCache` (decorators are mounted bottom-up). A request whose
-`If-None-Match` names the stored `ETag` gets 304; with `store: 'validator'` only the `ETag` is kept, and the 304 is
-answered before the action ([Tags and validators](01-tags-and-validators.md)).
+`If-None-Match` names the stored `ETag` gets 304, before the stored reply is read unless a middleware with an `onAfter`
+hook is mounted on the route ([Tags and validators](01-tags-and-validators.md)); with `store: 'validator'` only the
+`ETag` is kept.
 
 **Write every decorator that mounts a route middleware below `@ResponseCache`.** The policies run on every request, but
 a middleware written above it would not run on a stored reply, so the cache does not answer such a route from the

@@ -34,6 +34,19 @@ for an `ETag` that is not a well-formed entity-tag, and for a reply the response
 `Cache-Control: no-store` unless the route sets its own, and the route logs one warning. The key is the stored reply's
 ([The key](README.md#the-key)) under a prefix of its own; a request that gets no stored reply gets no `ETag` kept either.
 
+## Stored bodies
+
+A route without `store: 'validator'` keeps its JSON reply, and from this version the validator runs in front of it: a
+client that holds the current `ETag` gets 304 without the stored body being read, except on a route on which a
+middleware with an `onAfter` hook is mounted (a per-caller filter, `CacheControl`, audit-http's `Audit`): there the
+stored body is replayed through those hooks and Express answers the 304 from it, still without running the action. The
+stored body takes the tags the action reported besides the named ones, and what keeps no `ETag` (below) is not stored
+as a body either; a route whose action reports nothing keeps its body under its named `tags`, as before. A refresh of
+a stale reply (`swr`) is stored under the tags its own run reported.
+
+The validator costs store calls: on a route with named `tags` a miss makes three more `versions` reads and one more
+`get` than the body cache alone, and every hit one more `versions` read.
+
 ## A reply shaped per caller
 
 A route on which a middleware that shapes the reply per caller is mounted (`static PerPrincipalReply = true`, as the
@@ -45,9 +58,9 @@ early at all ([A stored reply on its way out](README.md#a-stored-reply-on-its-wa
 
 A middleware of the application that rewrites the reply in `onAfter` from something outside the key and the tags
 declares the same member; otherwise its callers are told 304 for a body it would now rewrite, for at most the `ttl`,
-and nothing is logged. A server middleware that does so is not seen even with the member, because the validator reads
-only the middlewares mounted on the route: its callers are told 304 the same way wherever the validator answers before
-the action, so leave `@ResponseCache` off the routes it shapes or keep their `ttl` short.
+and nothing is logged. A server middleware of the application that does so declares the member too; the validator then
+answers no route before the action. One that does not declare it is not seen: wherever the validator answers before the
+action, its callers are told 304 for a body it would now rewrite, for at most the `ttl`, and nothing is logged.
 
 ## Reads the action reports
 

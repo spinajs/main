@@ -132,6 +132,7 @@ describe('ResponseReads', () => {
       [readsOf(), (r) => r.selectStarted(), 'unseen'],
       [readsOf(['report']), (r) => r.selectStarted(), undefined],
       [readsOf(['report']), (r) => r.fail(), 'failed'],
+      [readsOf(['report']), (r) => r.replayed(), 'replayed'],
     ];
 
     for (const [index, [reads, act, expected]] of cases.entries()) {

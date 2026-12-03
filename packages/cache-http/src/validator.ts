@@ -1,6 +1,6 @@
 import { hashKey } from '@spinajs/cache';
 import { Injectable, NewInstance } from '@spinajs/di';
-import { BaseController, NotModified, RouteClientGone, etagMatches, sendReply } from '@spinajs/http';
+import { BaseController, NotModified, RouteClientGone, ServerMiddleware, etagMatches, sendReply } from '@spinajs/http';
 import type { CapturedJsonReply, IActionLocalStoregeContext, IRouteInvocation, IRouteMiddlewareDoc, IRouteOutcome, RouteMiddleware } from '@spinajs/http';
 import { ResponseCacheMiddleware } from './middleware.js';
 import { ResponseReads } from './reads.js';
@@ -61,8 +61,10 @@ export class ResponseValidatorMiddleware extends ResponseCacheMiddleware {
     if (!shaped && (await this.answered(req, res, key, storage))) return;
     // inside the request's store, as every cache call of this package
     const reads = this.Storage.run(storage, () => new ResponseReads(this.replies, key, this.options.tags, this.Timeout));
+    // set on a shaped route too: the body cache behind this middleware stores under the tags reported here
     storage.responseReads = reads;
-    await reads.ready();
+    // on a body route the body cache waits for it, on a miss only
+    if (this.options.store === 'validator') await reads.ready();
     const outcome = await this.run(proceed);
     if (outcome === undefined) return;
     if (shaped) this.refused(reads.refusal());
@@ -83,11 +85,19 @@ export class ResponseValidatorMiddleware extends ResponseCacheMiddleware {
     return super.storableReply({ reply: { ...reply, status: 200, headers: { 'content-type': 'application/json; charset=utf-8', ...reply.headers } }, error: outcome.error }, res);
   }
 
-  /** A middleware that shapes the reply per caller runs again on a stored body, never on a 304 before the action (H12). */
+  /**
+   * A middleware that rewrites the reply on its way out runs again on a stored body, never on a 304 before the action:
+   * after a permission change such a 304 would leave the caller with a body the server would no longer send (H12).
+   */
   private shapedPerCaller({ route, controller }: IRouteInvocation): boolean {
     if (this.shaped === undefined) {
       const mounted: readonly RouteMiddleware[] = controller instanceof BaseController ? controller.MountedMiddlewares(route.Method) : [];
-      this.shaped = !mounted.includes(this) || mounted.some((m) => repliesPerPrincipal(m.constructor));
+      // on a body route CH2's replay runs every onAfter again and Express answers the 304 from it, so no hook is trusted (CH3-D11)
+      const body = this.options.store !== 'validator';
+      this.shaped =
+        !mounted.includes(this) ||
+        (this.Container.getRegisteredTypes(ServerMiddleware) ?? []).some(repliesPerPrincipal) ||
+        mounted.some((m) => repliesPerPrincipal(m.constructor) || (body && !(m instanceof ResponseCacheMiddleware) && 'onAfter' in m));
     }
     return this.shaped;
   }
