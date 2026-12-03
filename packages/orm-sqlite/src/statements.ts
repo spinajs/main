@@ -19,7 +19,17 @@ export class SqlLiteJoinStatement extends SqlJoinStatement {
     }
 
     super.nestUnder(ownerAlias, separator);
-    this._options.joinTableAlias = this._options.joinTableAlias?.replaceAll('.', '_');
+    const dotted = this._options.joinTableAlias;
+    if (dotted === undefined) {
+      return;
+    }
+
+    const readable = dotted.replaceAll('.', '_');
+    this._options.joinTableAlias = readable;
+    // A sort stamped with the dotted alias follows it, so ORDER BY names the alias the FROM clause has.
+    this._options.builder?.getSorts().forEach((s) => {
+      if (s.tableAlias === dotted) s.tableAlias = readable;
+    });
   }
 }
 
