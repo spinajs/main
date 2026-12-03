@@ -1,9 +1,30 @@
 import _ from 'lodash';
 import { OrmException } from './exceptions.js';
 import { RelationType } from './interfaces.js';
-import type { IModelDescriptor } from './interfaces.js';
+import type { IModelDescriptor, IRelationDescriptor } from './interfaces.js';
 import type { ModelBase } from './model.js';
 import { pkColumns } from './primary-keys.js';
+
+/**
+ * The target each @BelongsTo holds while it owns its foreign key. A @Recursive relation owns nothing: `toSql()` writes
+ * its raw column whatever it holds.
+ */
+function heldTargets(model: ModelBase): Array<{ relation: IRelationDescriptor; target: object }> {
+  const held: Array<{ relation: IRelationDescriptor; target: object }> = [];
+  for (const [, relation] of model.ModelDescriptor?.Relations ?? []) {
+    if (relation.Type !== RelationType.One || !relation.ForeignKey || relation.Recursive) {
+      continue;
+    }
+
+    const holder: unknown = Reflect.get(model, relation.Name);
+    const target: unknown = holder !== null && typeof holder === 'object' ? Reflect.get(holder, 'Value') : undefined;
+    if (target !== null && typeof target === 'object') {
+      held.push({ relation, target });
+    }
+  }
+
+  return held;
+}
 
 /**
  * The value `model` writes for every foreign key a @BelongsTo currently manages, keyed by column name. A relation
@@ -19,21 +40,20 @@ import { pkColumns } from './primary-keys.js';
  * can never read the question differently.
  */
 export function effectiveForeignKeys(model: ModelBase): Map<string, unknown> {
-  const effective = new Map<string, unknown>();
+  return new Map(heldTargets(model).map(({ relation, target }) => [relation.ForeignKey, Reflect.get(target, relation.PrimaryKey)]));
+}
 
-  for (const [, r] of model.ModelDescriptor?.Relations ?? []) {
-    if (r.Type !== RelationType.One || !r.ForeignKey || r.Recursive) {
-      continue;
-    }
-
-    const relation: unknown = Reflect.get(model, r.Name);
-    const target: unknown = relation !== null && typeof relation === 'object' ? Reflect.get(relation, 'Value') : undefined;
-    if (target !== null && typeof target === 'object') {
-      effective.set(r.ForeignKey, Reflect.get(target, r.PrimaryKey));
+/**
+ * Refuses a write whose belongs-to holds a target without its join-column value: the row would point at no owner. Not
+ * part of toSql(): save() serializes a deferred self-reference before its target has a key.
+ */
+export function refuseTargetWithoutKey(model: ModelBase, write: 'insert' | 'update'): void {
+  for (const { relation, target } of heldTargets(model)) {
+    const value: unknown = Reflect.get(target, relation.PrimaryKey);
+    if (value === null || value === undefined) {
+      throw new OrmException(`${write} of relation ${relation.Name} of ${model.constructor.name} needs the owner's key value (${relation.ForeignKey})`);
     }
   }
-
-  return effective;
 }
 
 /**
