@@ -1,5 +1,4 @@
 /* eslint-disable prettier/prettier */
-import { RelationType } from './interfaces.js';
 import type { IRelationDescriptor, IModelDescriptor, IBuilderMiddleware, ISelectQueryBuilder } from './interfaces.js';
 import type { ModelBase } from './model.js';
 import _ from 'lodash';
@@ -78,6 +77,8 @@ export class HasManyRelationMiddleware implements IBuilderMiddleware {
   }
 }
 
+type TreeNode = ModelBase & Record<string, unknown>;
+
 export class BelongsToRelationRecursiveMiddleware implements IBuilderMiddleware {
   constructor(protected _relationQuery: ISelectQueryBuilder, protected _description: IRelationDescriptor, protected _targetModelDescriptor: IModelDescriptor) { }
 
@@ -106,41 +107,27 @@ export class BelongsToRelationRecursiveMiddleware implements IBuilderMiddleware 
       async afterHydration(relationData: ModelBase[]) {
         relationData.forEach((d) => ((d as any).__relationKey__ = self._description.Name));
 
-        function buildRelationTree(_d: any[], parent?: any): unknown[] {
-          const branch: unknown[] = [];
+        // TODO: implement a RecursiveRelation list to allow for manipulation of the recursive data
+        const children = (node: TreeNode, rows: TreeNode[]) => new OneToManyRelationList(node, { ...self._description, Recursive: false }, rows);
 
-          _d.forEach((d) => {
-            if (d[fKey] === parent) {
-              const children = buildRelationTree(_d, d[key]);
-              if (children) {
-                // TODO:
-                // implement RecursiveRelation list to allow for
-                // manipulation of the recursive data
-                d[name] = new OneToManyRelationList(
-                  d,
-                  {
-                    Name: name,
-                    Type: RelationType.Many,
-                    TargetModelType: d.Model,
-                    TargetModel: d.Model,
-                    SourceModel: d.Model,
-                    ForeignKey: fKey,
-                    PrimaryKey: key,
-                    Recursive: false,
-                  },
-                  children as ModelBase<unknown>[],
-                );
-              }
-              branch.push(d);
-            }
-          });
-          return branch;
+        // The walk starts at every owner and the CTE is a UNION ALL, so a node under two owners comes back once per owner.
+        const nodes = new Map<unknown, TreeNode>();
+        for (const row of relationData as TreeNode[]) {
+          if (!nodes.has(row[key])) nodes.set(row[key], row);
+        }
+        const byParent = new Map<unknown, TreeNode[]>();
+        for (const node of nodes.values()) {
+          const siblings = byParent.get(node[fKey]);
+          if (siblings) siblings.push(node);
+          else byParent.set(node[fKey], [node]);
+        }
+        for (const node of nodes.values()) {
+          node[name] = children(node, byParent.get(node[key]) ?? []);
         }
 
-        const result = buildRelationTree(relationData, null);
-        data.forEach((d: any) => {
-          d[name] = (result.find((r: any) => r[key] === d[key]) as any)[name];
-        });
+        for (const owner of data as TreeNode[]) {
+          owner[name] = nodes.get(owner[key])?.[name] ?? children(owner, []);
+        }
       },
     };
 
