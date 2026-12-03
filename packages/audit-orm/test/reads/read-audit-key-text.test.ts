@@ -5,7 +5,7 @@ import * as chai from 'chai';
 import { DateTime as Instant } from 'luxon';
 import { audit } from '@spinajs/audit';
 import { DI } from '@spinajs/di';
-import { Connection, DateTime, Model, ModelBase, Orm, Primary, Uuid } from '@spinajs/orm';
+import { Connection, DateTime, Model, ModelBase, Orm, Primary, Uuid, ValueConverter, extractModelDescriptor, findColumn } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
 import { migrateTestDatabase } from '@spinajs/orm/testing';
 import { createTestApp } from '@spinajs/testing';
@@ -68,6 +68,41 @@ class RuDated extends ModelBase<RuDated> {
   public Holder: string;
 }
 
+@Connection('sqlite')
+@Model('ru_pair')
+@AuditReads({ trail: TRAIL })
+class RuPair extends ModelBase<RuPair> {
+  @Primary()
+  @Uuid()
+  public A: string;
+
+  @Primary()
+  public B: number;
+
+  public Holder: string;
+}
+
+// Its key converter is set by a test.
+@Connection('sqlite')
+@Model('ru_odd')
+@AuditReads({ trail: TRAIL })
+class RuOdd extends ModelBase<RuOdd> {
+  @Primary()
+  public Id: string;
+
+  public Holder: string;
+}
+
+class Throwing extends ValueConverter {
+  public toDB(value: unknown): unknown {
+    return value;
+  }
+
+  public fromDB(): unknown {
+    throw new Error('cannot read');
+  }
+}
+
 class Trail extends AuditTrailTableMigration {
   protected override table(): string {
     return 'audit_ru_reads';
@@ -111,11 +146,15 @@ describe('read audit of a key with a converter (sqlite)', function () {
       t.dateTime('Id').primaryKey();
       t.string('Holder');
     });
-    await (await DI.resolve(Orm)).reloadTableInfo({ models: [RuBadge, RuCounter, RuNamed, RuDated] });
+    await driver.schema().raw('CREATE TABLE ru_pair (A BLOB, B INTEGER, Holder TEXT, PRIMARY KEY (A, B))');
+    await driver.schema().raw('CREATE TABLE ru_odd (Id TEXT PRIMARY KEY, Holder TEXT)');
+    await (await DI.resolve(Orm)).reloadTableInfo({ models: [RuBadge, RuCounter, RuNamed, RuDated, RuPair, RuOdd] });
     await RuBadge.insert({ Id: U1, Holder: 'Ada' });
     await RuBadge.insert({ Id: U2, Holder: 'Bo' });
     await RuCounter.insert({ Id: 7, Holder: 'Ada' });
     await RuNamed.insert({ Id: 'k1', Holder: 'Ada' });
+    await RuPair.insert({ A: U1, B: 2, Holder: 'Ada' });
+    await driver.schema().raw("INSERT INTO ru_odd (Id, Holder) VALUES ('r1', 'Ada')");
     await driver.schema().raw("INSERT INTO ru_dated (Id, Holder) VALUES ('2026-01-02 03:04:05', 'Ada')");
   });
 
@@ -159,5 +198,25 @@ describe('read audit of a key with a converter (sqlite)', function () {
     await audit().flush();
 
     expect(await subjects()).to.deep.eq(['2026-01-02 03:04:05']);
+  });
+
+  it('names a composite key part by part, in key order', async () => {
+    await RuPair.where('Holder', 'Ada');
+    await audit().flush();
+
+    expect(await subjects()).to.deep.eq([`${U1}:2`]);
+  });
+
+  it('records a key whose converter throws as the database returns it, and the read goes on', async () => {
+    const column = findColumn(extractModelDescriptor(RuOdd)?.Columns, 'Id')!;
+    column.Converter = new Throwing();
+    try {
+      expect(await RuOdd.where('Holder', 'Ada').asRaw<unknown[]>()).to.have.length(1);
+    } finally {
+      column.Converter = undefined;
+    }
+    await audit().flush();
+
+    expect(await subjects()).to.deep.eq(['r1']);
   });
 });

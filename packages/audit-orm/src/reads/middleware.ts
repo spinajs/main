@@ -68,13 +68,18 @@ function keyColumns(source: ReadSource, outputs: SelectList['outputs']): KeyColu
 
 /**
  * A key part as the model holds it, the value row.audit() and Model.audit().of() look up: a `@Uuid()` key's 16 bytes as the
- * dashed uuid. A converter that gives no subject text (a date) leaves the value as the database returned it.
+ * dashed uuid. A converter that gives no subject text (a date), or throws, leaves the value as the database returned it.
  */
 function keyPartOf(descriptor: IModelDescriptor, row: Row, { column, key }: KeyColumn): unknown {
   const value = valueOf(row, key);
   const converter = findColumn(descriptor.Columns, column)?.Converter;
   if (!converter || value === null || value === undefined) return value;
-  const hydrated: unknown = converter.fromDB(value, row, descriptor.Converters.get(column)?.Options);
+  let hydrated: unknown;
+  try {
+    hydrated = converter.fromDB(value, row, descriptor.Converters.get(column)?.Options);
+  } catch {
+    return value;
+  }
   return auditSubjectId(hydrated) === undefined ? value : hydrated;
 }
 
