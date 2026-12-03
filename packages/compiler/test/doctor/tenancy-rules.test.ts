@@ -151,9 +151,10 @@ describe('doctor: TEN006 and TEN007 schema mode', () => {
 
 describe('doctor: TEN009 TenantMiddleware mounted with options', () => {
   it('reports, with --config, a mount whose tenancy is not required', () => {
-    const middlewares = ['RequestId', 'TenantMiddleware', { service: 'TenantMiddleware', options: [{ tenancy: 'none' }] }, { service: 'TenantMiddleware', options: [{ tenancy: 'required' }] }, { service: 'Audit', options: [{ tenancy: 'none' }] }];
+    const middlewares = ['RequestId', 'TenantMiddleware', { service: 'TenantMiddleware', options: [{ tenancy: 'none' }] }, { service: 'TenantMiddleware', options: [{ tenancy: 'required' }] }, { service: 'Audit', options: [{ tenancy: 'none' }] }, { service: 'TenantMiddleware', options: [{ tenancy: 'all', reason: 'back office' }] }];
     expect(messages(globalTenantMountOptions.run(manifest([]), ctx({ config: { http: { routes: { middlewares } } } })))).to.deep.equal([
       'http.routes.middlewares[2] mounts TenantMiddleware with tenancy "none", which the build does not record: the manifest lists every route that declares nothing as tenancy required. Mount it without options and declare the routes with @NoTenant() or @AllTenants(reason)',
+      'http.routes.middlewares[5] mounts TenantMiddleware with tenancy "all", which the build does not record: the manifest lists every route that declares nothing as tenancy required. Mount it without options and declare the routes with @NoTenant() or @AllTenants(reason)',
     ]);
   });
 
