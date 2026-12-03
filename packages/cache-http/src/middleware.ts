@@ -153,7 +153,8 @@ export class ResponseCacheMiddleware extends RouteMiddleware {
     if (route.Type !== RouteType.GET && route.Type !== RouteType.HEAD) {
       throw new InvalidArgument(`@ResponseCache caches GET and HEAD routes, not a ${String(route.Type).toUpperCase()} route`);
     }
-    const own = route.Middlewares.findIndex((m) => m.Type === ResponseCacheMiddleware);
+    // also ResponseValidatorMiddleware's entry: a CacheControl must be entered before either
+    const own = route.Middlewares.findIndex((m) => m.Type === this.constructor);
     if (route.Middlewares.some((m, i) => m.Type === CacheControl && i > own)) {
       throw new InvalidArgument('@Middleware(CacheControl, ...) is mounted after @ResponseCache, so a stored reply would go out without its Cache-Control: write it below @ResponseCache, or on the controller');
     }
