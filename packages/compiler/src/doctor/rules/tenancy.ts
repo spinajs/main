@@ -59,7 +59,7 @@ export const tenancyUndeclared: DoctorRule = {
   },
 };
 
-const ESCAPE_CALLS: Readonly<Record<TenancyEscape['kind'], string>> = { acrossTenants: '.acrossTenants(reason)', runAcrossTenants: 'runAcrossTenants(reason, fn)' };
+const ESCAPE_CALLS: Readonly<Record<Exclude<TenancyEscape['kind'], 'mark'>, string>> = { acrossTenants: '.acrossTenants(reason)', runAcrossTenants: 'runAcrossTenants(reason, fn)' };
 
 export const tenancyEscapeWithoutReason: DoctorRule = {
   code: 'TEN005',
@@ -67,7 +67,7 @@ export const tenancyEscapeWithoutReason: DoctorRule = {
   run(manifest) {
     const out: Diagnostic[] = [];
     for (const escape of manifest.tenancy?.escapes ?? []) {
-      if (escape.reason !== undefined || !isOwn(manifest, escape.source)) continue;
+      if (escape.kind === 'mark' || escape.reason !== undefined || !isOwn(manifest, escape.source)) continue;
       out.push(diagnostic('TEN005', 'warning', `${ESCAPE_CALLS[escape.kind]} has no literal reason: the manifest cannot show why it leaves the tenant scope. Pass a string literal`, escape.source));
     }
     for (const entry of ownTenancyEntries(manifest)) {

@@ -44,6 +44,11 @@ describe('manifest tenancy section', () => {
     expect(invalid({ ...section(), entryPoints: [{ ...route('GET /a'), declared: 'Tenant' }] })).to.not.be.empty;
   });
 
+  it('accepts an escape of kind mark, a hand-written across-tenants mark, and no other kind', () => {
+    expect(validateFragment(fragment('app', { tenancy: section({ escapes: [{ kind: 'mark', source: src() }] }) }))).to.deep.equal([]);
+    expect(validateFragment({ ...fragment('app'), tenancy: { ...section(), escapes: [{ kind: 'symbol', source: src() }] } })).to.not.be.empty;
+  });
+
   it('maps what is declared to an entry tenancy, and an entry point that declares nothing to none unless TenantMiddleware is mounted on every route', () => {
     expect(DECLARED_ENTRY_TENANCY).to.deep.equal({ TenantRoute: 'required', NoTenant: 'none', AllTenants: 'all', carry: 'none', required: 'required', none: 'none', each: 'each' });
     const kinds = ['route', 'socket-command', 'socket-event', 'queue-handler', 'schedule', 'cli'] as const;

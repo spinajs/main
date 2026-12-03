@@ -394,9 +394,10 @@ export interface TenancyEntryPoint {
 
 /**
  * A call that leaves the tenant scope. `reason` is absent when the argument is not a string literal. `model` is the class
- * name of the model an `.acrossTenants()` builder is rooted at, when the function shows it.
+ * name of the model an `.acrossTenants()` builder is rooted at, when the function shows it. `mark`: code outside
+ * `@spinajs/tenancy-orm` writes the across-tenants mark of a query itself, which leaves the scope with no reason (TEN008).
  */
-export interface TenancyEscape { kind: 'acrossTenants' | 'runAcrossTenants'; reason?: string; model?: string; source: SourceRef }
+export interface TenancyEscape { kind: 'acrossTenants' | 'runAcrossTenants' | 'mark'; reason?: string; model?: string; source: SourceRef }
 
 export interface TenancyIgnore { code: string; reason: string; source: SourceRef }
 
