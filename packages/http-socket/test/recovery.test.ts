@@ -7,7 +7,7 @@ import { SYSTEM_EVENTS, WIRE_EVENTS } from '@spinajs/http-socket-common';
 import { BaseSocketController } from '../src/controller.js';
 import { Command, Connection, OnConnect, OnDisconnect, OnEvent, SocketController } from '../src/decorators.js';
 import { SocketHub } from '../src/hub.js';
-import { ISocketHandshake, SocketPrincipalSource, SocketRevalidationResult } from '../src/interfaces.js';
+import { ISocketHandshake, SocketConnectionContext, SocketPrincipalSource, SocketRevalidationResult } from '../src/interfaces.js';
 import { SocketConnection } from '../src/connection.js';
 import { SocketPrincipalGuard } from '../src/principal-guard.js';
 import { IConnectOptions, ITestServer, command, connect, connected, delay, errorOf, nextEvent, open, startServer, waitFor } from './harness.js';
@@ -106,6 +106,21 @@ export class RecoverySource extends SocketPrincipalSource {
 
 DI.register(RecoverySource).as(SocketPrincipalSource);
 
+/** A connection context that checks recoveries: it answers `allow`, and records what it was asked. */
+class RecoveryGateContext extends SocketConnectionContext {
+  public static allow = true;
+  public static readonly asked: Array<[Readonly<Record<string, unknown>>, string]> = [];
+
+  public establish(): Promise<Readonly<Record<string, unknown>>> {
+    return Promise.resolve({ Gate: 'open' });
+  }
+
+  public restorable(context: Readonly<Record<string, unknown>>, principal: Principal): Promise<boolean> {
+    RecoveryGateContext.asked.push([context, principal.id]);
+    return Promise.resolve(RecoveryGateContext.allow);
+  }
+}
+
 describe('socket connection state recovery and the principal', function () {
   this.timeout(15000);
 
@@ -154,6 +169,43 @@ describe('socket connection state recovery and the principal', function () {
     await connected(second);
     return { second, replayed: await missed };
   };
+
+  describe('with a connection context that checks recoveries', () => {
+    before(() => {
+      DI.register(RecoveryGateContext).as(SocketConnectionContext);
+    });
+
+    after(() => {
+      DI.unregister(RecoveryGateContext);
+    });
+
+    beforeEach(() => {
+      RecoveryGateContext.asked.length = 0;
+    });
+
+    it('recovers while the context lets it, asked with the stored context and principal', async () => {
+      RecoveryGateContext.allow = true;
+      t = await startServer();
+      const { id, pid, offset } = await dropped({ auth: { token: 'recov-ok' } });
+
+      const { second, replayed } = await reconnect(pid, offset, { token: 'recov-ok' });
+
+      expect([recovered(second), second.id, replayed]).to.deep.equal([true, id, true]);
+      expect(RecoveryGateContext.asked).to.deep.equal([[{ Gate: 'open' }, 'recov-ok']]);
+    });
+
+    it('forces a full handshake, without a replay, when the context refuses', async () => {
+      RecoveryGateContext.allow = false;
+      t = await startServer();
+      const { id, pid, offset } = await dropped({ auth: { token: 'recov-ok' } });
+
+      const { second, replayed } = await reconnect(pid, offset, { token: 'recov-ok' });
+
+      expect([recovered(second), replayed]).to.deep.equal([false, false]);
+      expect(second.id).not.to.equal(id);
+      expect(RecoveryGateContext.asked).to.have.length(1);
+    });
+  });
 
   it('recovers a connection whose principal is still valid, with its missed packets', async () => {
     t = await startServer();

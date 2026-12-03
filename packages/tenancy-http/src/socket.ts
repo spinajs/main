@@ -7,7 +7,7 @@ import { SocketConnectionContext, SocketException } from '@spinajs/http-socket';
 import type { ISocketHandshake } from '@spinajs/http-socket';
 import { Log, Logger } from '@spinajs/log';
 import type { Principal } from '@spinajs/principal';
-import { TENANCY_DEFAULTS, TenantUnavailable, applyTenantScope, tenantScopeOf } from '@spinajs/tenancy';
+import { TENANCY_DEFAULTS, TenantUnavailable, admitTenant, applyTenantScope, isTenantId, tenantScopeOf } from '@spinajs/tenancy';
 import type { TenantResolver, TenantScope } from '@spinajs/tenancy';
 import { resolveTenant } from './admission.js';
 import { requestHost } from './host.js';
@@ -29,6 +29,15 @@ export function socketSource(handshake: ISocketHandshake, principal: Principal, 
   const headers = typeof named === 'string' && named !== '' ? { ...handshake.headers, [header.toLowerCase()]: named } : handshake.headers;
   const host = requestHost({ headers: handshake.headers, socket: { remoteAddress: handshake.peerAddress } }, trust);
   return { host, headers, params: {}, principal, session: undefined };
+}
+
+/** The tenant id of a stored connection context's tenant scope; undefined for no scope and the all-tenants scope. */
+function storedTenant(context: Readonly<Record<string, unknown>>): string | undefined {
+  const scope: unknown = context.Tenant;
+  if (scope === null || typeof scope !== 'object' || Reflect.get(scope, 'kind') !== 'tenant') return undefined;
+  const tenant: unknown = Reflect.get(scope, 'tenant');
+  const id: unknown = tenant !== null && typeof tenant === 'object' ? Reflect.get(tenant, 'id') : undefined;
+  return isTenantId(id) ? id : undefined;
 }
 
 /**
@@ -60,6 +69,20 @@ export class TenantSocketContext extends SocketConnectionContext {
     const context: { Tenant?: TenantScope } = {};
     applyTenantScope(context, await this.scopeOf(handshake, principal));
     return context;
+  }
+
+  /** A recovered connection skipped the handshake: its tenant must still be admitted, and its session still bound to it. */
+  public async restorable(context: Readonly<Record<string, unknown>>, principal: Principal): Promise<boolean> {
+    const tenant = storedTenant(context);
+    if (tenant === undefined) return true;
+    try {
+      await admitTenant(tenant, principal, this.Container);
+      assertSessionTenant(principal, tenant);
+      return true;
+    } catch (err) {
+      if (!(err instanceof TenantUnavailable)) this.Log.warn({ error: err, tenant }, 'Socket recovery refused: the tenant registry failed to look up tenant ${tenant}');
+      return false;
+    }
   }
 
   protected async scopeOf(handshake: ISocketHandshake, principal: Principal): Promise<TenantScope | undefined> {

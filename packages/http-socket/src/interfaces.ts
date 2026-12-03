@@ -199,6 +199,12 @@ export abstract class SocketPrincipalSource {
  */
 export abstract class SocketConnectionContext {
   public abstract establish(handshake: ISocketHandshake, principal: Principal): Promise<Readonly<Record<string, unknown>>>;
+
+  /**
+   * Asked when a connection comes back through connection state recovery, which skips the handshake: false refuses the
+   * recovery and forces a full handshake. `context` is what `establish` returned for the connection. Absent: always true.
+   */
+  public restorable?(context: Readonly<Record<string, unknown>>, principal: Principal): Promise<boolean>;
 }
 
 /**

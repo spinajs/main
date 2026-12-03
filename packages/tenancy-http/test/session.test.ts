@@ -14,6 +14,9 @@ import { TenantUnavailable, runInTenant } from '@spinajs/tenancy';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 import { NoTenant, TenantMiddleware, TenantRefused, assertSessionTenant } from '../src/index.js';
+import { TenantSocketContext } from '../src/socket.js';
+import { handshakeOutcome, startSocketApp } from './support/sockets.js';
+import type { SocketApp } from './support/sockets.js';
 import { SILENT_LOGGER, seedTenants, tenancyHttpApp, user } from './support/source.js';
 
 const session = (tenant?: string): Principal => ({
@@ -66,6 +69,37 @@ describe('sessions bound to a tenant', () => {
     expect(await outcome((await mount()).onBefore(context(session('globex'))))).to.equal('refused 404');
     expect(await outcome((await mount()).onBefore(context(session())))).to.equal('refused 404');
     expect(await outcome((await mount()).onBefore(context(token)))).to.equal('admitted');
+  });
+
+  it('a recovered socket is let through only while its tenant is admitted and its session bound to it', async () => {
+    const sockets = await app.container.resolve(TenantSocketContext);
+    const inAcme = { Tenant: { kind: 'tenant', tenant: { id: 'acme' } } };
+
+    expect(await sockets.restorable(inAcme, session('acme'))).to.equal(true);
+    expect(await sockets.restorable(inAcme, session('globex'))).to.equal(false);
+    expect(await sockets.restorable({ Tenant: { kind: 'tenant', tenant: { id: 'frozen' } } }, session('frozen'))).to.equal(false);
+    expect(await sockets.restorable({}, session())).to.equal(true);
+  });
+});
+
+describe('a session on a real socket handshake', function () {
+  this.timeout(60000);
+
+  let sockets: SocketApp;
+
+  before(async () => {
+    sockets = await startSocketApp(undefined);
+    (await seedTenants()).add({ id: 'globex' });
+  });
+
+  after(async () => {
+    await sockets.close();
+  });
+
+  it('connects in the tenant the session is bound to and is refused in another one or with no binding', async () => {
+    expect(await handshakeOutcome(sockets.connect({ sessionTenant: 'acme', tenant: 'acme' }))).to.equal('connected');
+    expect(await handshakeOutcome(sockets.connect({ sessionTenant: 'acme', tenant: 'globex' }))).to.include({ code: 'not_found' });
+    expect(await handshakeOutcome(sockets.connect({ sessionTenant: '', tenant: 'acme' }))).to.include({ code: 'not_found' });
   });
 });
 
