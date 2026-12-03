@@ -1,11 +1,30 @@
 import { DI } from '@spinajs/di';
-import { QueryContext } from '@spinajs/orm';
+// SingleRelation is a value import: the decorator reads it from the emitted property type.
+import { BelongsTo, Connection, Model, ModelBase, Primary, QueryContext, SingleRelation, SoftDelete } from '@spinajs/orm';
 import type { ICompilerOutput, IWhereBuilder } from '@spinajs/orm';
 import { expect } from 'chai';
+import { DateTime } from 'luxon';
 import 'mocha';
 import { SqliteOrmDriver } from '../src/index.js';
 import { db } from './common.js';
 import { bootUow, registerUowConnection, UowClient, UowOrder } from './uowFixture.js';
+
+@Connection('sqlite')
+@Model('mbj_order')
+class MbjOrder extends ModelBase {
+  @Primary()
+  public Id: number;
+
+  public Total: number;
+
+  public client_id: number;
+
+  @SoftDelete()
+  public DeletedAt: DateTime;
+
+  @BelongsTo(UowClient, 'client_id', 'Id')
+  public Client: SingleRelation<UowClient>;
+}
 
 const ids = (rows: ReadonlyArray<{ Id: number }>) => rows.map((r) => Number(r.Id)).sort((a, b) => a - b);
 
@@ -61,8 +80,7 @@ describe('mergeBuilder() of a builder with a join', function () {
     const query = UowOrder.query().setAlias('o').where('Total', '>', 15);
     query.mergeBuilder(UowOrder.query().innerJoin('Client', acme));
 
-    // Compared with the same query written without a merge: with an explicit alias both select `*`, so the
-    // hydrated Id is the client's, a separate matter.
+    // Compared with the same query written without a merge, which selects the same columns and hydrates the same rows.
     const direct = UowOrder.query().setAlias('o').where('Total', '>', 15).innerJoin('Client', acme);
     expect(ids(await query)).to.deep.equal(ids(await direct));
     expect(sql(query))
@@ -106,6 +124,14 @@ describe('mergeBuilder() of a builder with a join', function () {
     ]);
   });
 
+  it("qualifies the merged builder's selected columns with the alias the query already has", async () => {
+    const query = UowOrder.query().setAlias('o');
+    query.mergeBuilder(UowOrder.query().select('Id').select('Total').where('Total', '>', 15).innerJoin('Client', acme));
+
+    expect(sql(query)).to.contain('SELECT `o`.`Id`,`o`.`Total` FROM `uow_order` as `o`');
+    expect((await query.asRaw<Array<{ Id: number }>>()).map((r) => Number(r.Id))).to.deep.equal([3]);
+  });
+
   it("qualifies the merged builder's own conditions with that alias", async () => {
     const query = UowOrder.query();
     query.mergeBuilder(UowOrder.where('Total', '>', 15).innerJoin('Client', acme));
@@ -117,5 +143,51 @@ describe('mergeBuilder() of a builder with a join', function () {
     const byId = UowOrder.query();
     byId.mergeBuilder(UowOrder.where('Id', 3).innerJoin('Client', acme));
     expect(ids(await byId)).to.deep.equal([3]);
+  });
+});
+
+// Orders 1 (10, acme, live), 2 (20, acme, soft-deleted), 3 (30, globex, live).
+describe('mergeBuilder() of a soft-delete builder with a join', function () {
+  this.timeout(30000);
+
+  before(() => registerUowConnection());
+
+  beforeEach(async () => {
+    await bootUow();
+    const sqlite = db().Connections.get('sqlite')!;
+    await sqlite.schema().createTable('mbj_order', (t) => {
+      t.int('Id').primaryKey().autoIncrement();
+      t.int('Total');
+      t.int('client_id');
+      t.dateTime('DeletedAt');
+    });
+    await db().reloadTableInfo();
+    await UowClient.insert({ Name: 'acme' });
+    await UowClient.insert({ Name: 'globex' });
+    await sqlite
+      .insert()
+      .into('mbj_order')
+      .values([
+        { Id: 1, Total: 10, client_id: 1, DeletedAt: null },
+        { Id: 2, Total: 20, client_id: 1, DeletedAt: DateTime.utc().toISO() },
+        { Id: 3, Total: 30, client_id: 2, DeletedAt: null },
+      ]);
+  });
+
+  afterEach(() => DI.clearCache());
+
+  // Row counts, not ids: without the fix of the model join select list the hydrated ids are the client's.
+  it("keeps the merged builder's soft-delete filter out of a later OR", async () => {
+    const ored = MbjOrder.query().withDeleted();
+    ored.mergeBuilder(MbjOrder.query().innerJoin('Client', acme));
+    ored.where('Total', 10).orWhere('Total', 20);
+    expect(await ored).to.have.length(1);
+  });
+
+  it("removes the merged builder's soft-delete filter with withDeleted() after the merge", async () => {
+    const all = MbjOrder.query();
+    all.mergeBuilder(MbjOrder.query().innerJoin('Client', acme));
+    all.withDeleted();
+    expect(await all).to.have.length(2);
   });
 });

@@ -48,7 +48,7 @@ const DEFAULT_STREAM_BATCH = 500;
 const isAggregate = (s: IQueryStatement): boolean => 'IsAggregate' in s && s.IsAggregate === true;
 
 /** A statement clone is built from scratch, so the connector, the whereOnJoin() flag and the ORM's marks are copied by hand. */
-function cloneInto(s: IQueryStatement, into: SelectQueryBuilder): IQueryStatement {
+function cloneInto(s: IQueryStatement, into?: SelectQueryBuilder): IQueryStatement {
   const c = s.clone(into);
   c.Boolean = s.Boolean;
   c.OnJoin = s.OnJoin;
@@ -357,18 +357,11 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
     builder._tableAlias = this._tableAlias;
     builder._correlationSource = this._correlationSource;
 
-    // a statement clone is built from scratch, so the connector and the whereOnJoin() flag are copied by hand
     const copy = (s: IQueryStatement) => {
       const merged = this._merged.has(s);
-      const c = merged ? s.clone() : s.clone(builder);
-      c.Boolean = s.Boolean;
-      c.OnJoin = s.OnJoin;
-      c.Scope = s.Scope;
+      const c = cloneInto(s, merged ? undefined : builder);
       if (merged) {
         builder._merged.add(c);
-      }
-      if (isRelationGroup(s)) {
-        markRelationGroup(c);
       }
       return c;
     };
@@ -577,7 +570,13 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
       const joins = builder._joinStatements.map((s) => cloneInto(s, this));
       // the columns a join callback selected, already taken over by mergeBuilder(), belong to the join copies now
       const joined = builder._joinedColumnCopies(joins);
-      this._columns = this._columns.map((c) => joined.get(c) ?? c);
+      const own = new Set(builder._columns);
+      const rebound = (c: IQueryStatement) => {
+        const copy = cloneInto(c, this);
+        copy.TableAlias = this.TableAlias;
+        return copy;
+      };
+      this._columns = this._columns.map((c) => joined.get(c) ?? (own.has(c) ? rebound(c) : c));
       this._joinStatements = this._joinStatements.concat(joins);
       this._statements = this._statements.concat(stms.map((s) => cloneInto(s, this)));
       return;
