@@ -222,6 +222,40 @@ describe('authz-rbac: rbacToIR', () => {
     ]);
   });
 
+  it('reads a set at exactly its scope when no role repairs the reach, and counts a role held anywhere that holds the set role', async () => {
+    const o1 = { type: 'org', id: 'o1' };
+    const p1 = { type: 'project', id: 'p1' };
+    const roles = [
+      role('crew', [], { subjectSet: true, scopeTypes: ['$global', 'org'] }),
+      role('squad', [], { subjectSet: true, scopeTypes: ['$global', 'org'] }),
+      role('boss', [], { extends: ['squad'] }),
+      role('reader', ['invoice:read'], { scopeTypes: ['project'] }),
+    ];
+    // i1 is in p1, p1 in o1. uma holds crew at $global (no member of crew@o1); hal holds boss at o1 (a member of squad@o1); ivy holds boss at $global (a member of squad@$global only).
+    const held: ReadonlyArray<readonly [string, string, { type: string; id: string } | undefined]> = [
+      ['uma', 'crew', undefined],
+      ['hal', 'boss', o1],
+      ['ivy', 'boss', undefined],
+    ];
+    const assignments: Assignment[] = [
+      ...held.map(([who, name, at], i): Assignment => ({ id: `a${i}`, subject: { type: 'user', id: who }, role: name, scope: at ?? GLOBAL, source: 'test' })),
+      { id: 'crew-reads', subject: { set: { role: 'crew', scope: o1 } }, role: 'reader', scope: p1, source: 'test' },
+      { id: 'squad-reads', subject: { set: { role: 'squad', scope: o1 } }, role: 'reader', scope: p1, source: 'test' },
+    ];
+    const model = new RbacModel({ roles: new MemoryRoleStore(roles), assignments: new MemoryAssignmentStore(assignments), log: { warn: () => undefined } });
+    await model.init(fakeModelInitContext({ model: 'rbac', permissions: registry(PERMISSIONS) }));
+    model.grantIndex();
+    const scopes = new FakeScopeResolver({ types: ['org', 'project', 'invoice'], nodes: [{ ref: o1 }, { ref: p1, parent: o1 }, { ref: i1, parent: p1 }] });
+    const engine = async (who: string): Promise<Truth> => voteTruth(await model.evaluate({ principal: userPrincipal(who), permission: 'invoice:read', resource: i1 }, fakeEvaluationContext({ scopeResolvers: [scopes] })));
+    const ir = compile(roles);
+    const source = world(ir).add(p1, roleRelation('reader'), { ...o1, relation: roleRelation('crew') }).add(p1, roleRelation('reader'), { ...o1, relation: roleRelation('squad') });
+    for (const [who, name, at] of held) source.add(at ?? GLOBAL_OBJECT, roleRelation(name), user(who));
+    const answers: Record<string, readonly [Truth, Truth]> = {};
+    for (const who of ['uma', 'hal', 'ivy']) answers[who] = [await engine(who), await truth(ir, who, 'invoice:read', source)];
+    // [engine, IR]. Red with `exact` emptied (uma: IR allow) and with `anywhere` dropped from membership() (hal: IR deny).
+    expect(answers).to.deep.equal({ uma: ['deny', 'deny'], hal: ['allow', 'allow'], ivy: ['deny', 'deny'] });
+  });
+
   it('makes what it cannot express opaque, so the answer is unknown instead of a guess', async () => {
     const ir = compile([...ROLES, role('auditor', [{ permission: 'invoice:approve', on: [{ type: 'invoice', id: 'q*' }] }])], [{ id: 'r1', kind: 'threshold', scope: { type: '$global' }, permissions: ['invoice:read'], minRole: 'x', source: 'config' }]);
     expect(ir.opaque.map((o) => o.name).sort()).to.deep.equal(['rbac grant on of role auditor', 'rbac rule r1']);
@@ -311,6 +345,14 @@ describe('authz-rbac: rbacToIR', () => {
     };
     const { conflicts } = mergeFragments([rbacToIR(graph, compileGrants(graph, reg), reg), squatter]);
     expect(conflicts.map((c) => c.path)).to.deep.equal([`types.invoice.relations.${roleRelation('owner')}`]);
+  });
+
+  it('leaves the merge conflict for another model relation named like the reach of a scoped role', () => {
+    const reg = registry(PERMISSIONS);
+    const graph = compileRoles([role('reader', ['invoice:read'], { scopeTypes: ['org'] }), role('banned', ['invoice:read'], { deny: true, scopeTypes: ['org'] })]);
+    const squatter: IRFragment = { model: 'rebac', types: { invoice: { relations: { [roleRelation('banned')]: { allowed: ['user'], source: { kind: 'tuples', store: 'authz_rebac_tuple' } } }, permissions: {} } } };
+    const { conflicts } = mergeFragments([rbacToIR(graph, compileGrants(graph, reg), reg), SCOPES, squatter]);
+    expect(conflicts.map((c) => c.path)).to.deep.equal([`types.invoice.relations.${roleRelation('banned')}`]);
   });
 
   it('keeps roles whose names differ by case, by the prefix itself or by a separator apart, in the engine and the IR', async () => {

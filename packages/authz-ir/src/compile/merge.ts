@@ -74,7 +74,7 @@ export function mergeFragments(fragments: readonly IRFragment[], options: MergeO
   const keep = keeper(conflicts);
   for (const f of fragments) addFragment(ir, f, keep);
   closeAtGlobal(ir);
-  for (const f of fragments) if (f.defaults !== undefined) addDefaults(ir, f.defaults, conflicts);
+  for (const f of fragments) if (f.defaults !== undefined) addDefaults(ir, f.defaults, f.types ?? {}, conflicts);
   for (const f of fragments) spreadRoles(ir, f);
   bindPermissions(ir, fragments, options.models ?? fragments.map((f) => f.model), conflicts);
   const compiled = new Set(fragments.map((f) => f.model));
@@ -102,15 +102,13 @@ function addFragment(ir: PolicyIR, f: IRFragment, keep: Keep): void {
   ir.opaque.push(...(f.opaque ?? []));
 }
 
-function addDefaults(ir: PolicyIR, defaults: TypeDef, conflicts: MergeConflict[]): void {
+function addDefaults(ir: PolicyIR, defaults: TypeDef, mine: Record<TypeName, TypeDef>, conflicts: MergeConflict[]): void {
   const names = [...new Set([...Object.keys(defaults.relations), ...Object.keys(defaults.permissions)])];
   for (const [type, def] of Object.entries(ir.types)) {
     if (type === GLOBAL_TYPE) continue;
     for (const name of names) {
       if (own(def.relations, name) || own(def.permissions, name)) {
-        // A default relation is a role held at any node: a type that defines the name otherwise would hide it silently.
-        const same = own(def.relations, name) && stableStringify(def.relations[name]) === stableStringify(defaults.relations[name]);
-        if (own(defaults.relations, name) && !same) {
+        if (hidesDefault(def, defaults, own(mine, type) ? mine[type] : undefined, name)) {
           const path = `types.${type}.relations.${name}`;
           conflicts.push({ path, message: `${path} is defined differently by two models; the first definition is kept` });
         }
@@ -120,6 +118,13 @@ function addDefaults(ir: PolicyIR, defaults: TypeDef, conflicts: MergeConflict[]
       if (own(defaults.permissions, name)) def.permissions[name] = defaults.permissions[name];
     }
   }
+}
+
+/** A default relation is a role held at any node, a default permission a role's reach: a name another model defines otherwise would stand in for it silently. */
+function hidesDefault(def: TypeDef, defaults: TypeDef, mine: TypeDef | undefined, name: string): boolean {
+  const same = own(def.relations, name) && stableStringify(def.relations[name]) === stableStringify(defaults.relations[name]);
+  const ours = mine !== undefined && (own(mine.relations, name) || own(mine.permissions, name));
+  return (own(defaults.relations, name) && !same) || (!ours && !own(defaults.relations, name) && own(defaults.permissions, name) && own(def.relations, name));
 }
 
 /** A role whose relation a fragment hands to every type through `defaults` is held wherever that relation landed, so a ceiling's `roles` reach it there. */
