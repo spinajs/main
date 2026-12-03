@@ -113,6 +113,13 @@ describe('shared compiler helpers', () => {
     expect(classChain(checker, mixed).map((c) => c.name?.text)).to.deep.equal(['Mixed', 'Root']);
   });
 
+  it('gives a class without an extends clause no base, whatever an interface merged into it extends', () => {
+    const plain = loaded.sourceFiles
+      .find((f) => f.fileName.endsWith('/helpers/plain.ts'))
+      ?.statements.find((s): s is ts.ClassDeclaration => ts.isClassDeclaration(s) && s.name?.text === 'Plain');
+    expect(classChain(checker, plain).map((c) => c.name?.text)).to.deep.equal(['Plain']);
+  });
+
   it('visits every named class of a file, nested ones too, in source order', () => {
     expect(classesIn(base, (node) => node.name.text !== 'Middle').map((c) => c.name.text)).to.deep.equal(['Root', 'Leaf', 'Nested']);
   });
