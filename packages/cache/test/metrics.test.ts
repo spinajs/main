@@ -161,6 +161,18 @@ describe('cache metrics', () => {
     expect(counters('cache.error')).to.deep.include({ cache: 'closed', layer: 'app', op: 'open', value: 1 });
   });
 
+  // Fails when the lower tier of a tiered cache counts its failures or skips under other names or labels.
+  it('counts the lower tier of a tiered cache with tier lower', async () => {
+    await app.dispose();
+    await boot({ cache: { ...CONFIG.cache, caches: { ...CONFIG.cache.caches, tiered: { store: 'TieredCacheStore', lower: DownStore.name, consistency: 'strict' } } } });
+    for (let i = 0; i < 3; i += 1) await cache('tiered').get('k');
+    expect(counters('cache.error').filter((c) => c.tier === 'lower')).to.deep.eq([
+      { cache: 'tiered', tier: 'lower', op: 'get', value: 1 },
+      { cache: 'tiered', tier: 'lower', op: 'get', value: 1 },
+    ]);
+    expect(counters('cache.skip').filter((c) => c.tier === 'lower')).to.deep.eq([{ cache: 'tiered', tier: 'lower', reason: 'breaker', value: 1 }]);
+  });
+
   it('counts a failed publish and keeps the local invalidation', async () => {
     await app.dispose();
     await boot({ cache: { ...CONFIG.cache, bus: DeadBus.name } }, (container) => container.register(DeadBus).as(TagBus));
