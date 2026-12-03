@@ -68,9 +68,10 @@ function storeDisabled(state: UsageState): boolean {
   return flag !== undefined;
 }
 
-function ensureMachineId(state: UsageState): string {
+function ensureIds(state: UsageState): { machineId: string; pathSalt: string } {
   if (typeof state.machineId !== 'string' || state.machineId === '') state.machineId = randomUUID();
-  return state.machineId;
+  if (typeof state.pathSalt !== 'string' || state.pathSalt === '') state.pathSalt = randomUUID();
+  return { machineId: state.machineId, pathSalt: state.pathSalt };
 }
 
 async function recordNotice(state: UsageState, deps: UsageDeps): Promise<boolean> {
@@ -93,10 +94,10 @@ export async function runUsage(options: UsageOptions, overrides: Partial<UsageDe
   if (!debug && deps.projectKey === '') return 'skipped';
 
   const now = deps.now();
-  const machineId = ensureMachineId(state);
+  const { machineId, pathSalt } = ensureIds(state);
   if (!(await recordNotice(state, deps))) return 'skipped';
 
-  const project = await projectId(options.cwd, deps.git, machineId);
+  const project = await projectId(options.cwd, deps.git, pathSalt);
   if (!debug && sentRecently(state, project, now)) return 'skipped';
 
   const event = buildEvent({ projectKey: deps.projectKey, projectId: project, machineId, packages: await spinajsPackages(options.cwd, deps.packagesRoot), environment: options.environment });

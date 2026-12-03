@@ -83,6 +83,9 @@ describe('usage report', () => {
     expect(body).not.to.include(tmp);
     expect(body).not.to.include(JSON.stringify(tmp).slice(1, -1));
     expect(body).not.to.include(hostname());
+    const pathSalt = (await h.store.read())?.pathSalt;
+    expect(pathSalt).to.be.a('string').and.not.equal('');
+    expect(body).not.to.include(String(pathSalt));
   });
 
   it('does nothing at all when disabled', async () => {
@@ -132,14 +135,54 @@ describe('usage report', () => {
     expect(gitCalls).to.equal(0);
   });
 
-  it('salts the path fallback with the machine id', async () => {
-    const h = harness({ git: () => Promise.resolve(undefined) });
+  function pathId(salt: string, cwd: string): string {
+    return createHash('sha256').update(`spinajs:path:${salt}:${cwd}`).digest('hex');
+  }
+
+  async function namelessProject(): Promise<string> {
     const cwd = join(tmp, 'app');
     await writeFile(join(cwd, 'package.json'), '{}');
-    await h.store.write({ machineId: 'machine-a', noticeShown: true });
-    await runUsage(options({ env: { SPINAJS_USAGE_DEBUG: '1' } }), h.deps);
+    return cwd;
+  }
+
+  it('salts the path fallback with the stored path salt, not the machine id', async () => {
+    const h = harness({ git: () => Promise.resolve(undefined) });
+    const cwd = await namelessProject();
+    await h.store.write({ machineId: 'machine-a', pathSalt: 'salt-a', noticeShown: true });
+    expect(await runUsage(options({ env: { SPINAJS_USAGE_DEBUG: '1' } }), h.deps)).to.equal('printed');
     const project = (JSON.parse(h.lines[0]) as { distinct_id: string }).distinct_id;
-    expect(project).to.equal(createHash('sha256').update(`spinajs:path:machine-a:${cwd}`).digest('hex'));
+    expect(project).to.equal(pathId('salt-a', cwd));
+  });
+
+  it('persists a new path salt with the notice on the first run', async () => {
+    const h = harness({ git: () => Promise.resolve(undefined) });
+    const cwd = await namelessProject();
+    expect(await runUsage(options({ env: { SPINAJS_USAGE_DEBUG: '1' } }), h.deps)).to.equal('printed');
+    const state = await h.store.read();
+    expect(state?.lastSent).to.equal(undefined);
+    expect(state?.pathSalt).to.be.a('string').and.not.equal('');
+    expect(state?.pathSalt).not.to.equal(state?.machineId);
+    const project = (JSON.parse(h.lines[1]) as { distinct_id: string }).distinct_id;
+    expect(project).to.equal(pathId(String(state?.pathSalt), cwd));
+  });
+
+  it('persists a new path salt with the send when the notice was already shown', async () => {
+    const h = harness({ git: () => Promise.resolve(undefined) });
+    const cwd = await namelessProject();
+    await h.store.write({ machineId: 'machine-a', noticeShown: true });
+    expect(await runUsage(options(), h.deps)).to.equal('sent');
+    const state = await h.store.read();
+    expect(state?.pathSalt).to.be.a('string').and.not.equal('');
+    expect(Object.keys(state?.lastSent ?? {})).to.deep.equal([pathId(String(state?.pathSalt), cwd)]);
+  });
+
+  it('prints the notice and the event in debug mode while the PostHog key is empty', async () => {
+    const h = harness({ projectKey: '' });
+    expect(await runUsage(options({ env: { SPINAJS_USAGE_DEBUG: '1' } }), h.deps)).to.equal('printed');
+    expect(h.lines).to.have.length(2);
+    expect(h.lines[0]).to.equal(USAGE_NOTICE);
+    expect((JSON.parse(h.lines[1]) as { event: string }).event).to.equal('spinajs_app_start');
+    expect(h.sent).to.deep.equal([]);
   });
 
   it('leaves an unparseable store untouched and sends nothing', async () => {

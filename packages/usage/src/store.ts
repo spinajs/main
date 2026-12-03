@@ -3,6 +3,8 @@ import { isAbsolute, join } from 'node:path';
 
 export interface UsageState {
   machineId?: string;
+  /** Salts the path fallback of the project id; never sent, so the id cannot be checked against guessed paths. */
+  pathSalt?: string;
   noticeShown?: boolean;
   /** Hand-edited: null, objects and arrays disable; scalars follow truthy(). */
   disabled?: unknown;
