@@ -5,8 +5,9 @@ import { DateTime } from 'luxon';
 import { AuthorizationModel, ChangeBus, SYSTEM } from '@spinajs/authz';
 import type { AuthzChange, AuthzService, DecisionRequest, EvaluationContext, Vote } from '@spinajs/authz';
 import { FakeRbacModel, RecordingChangeBus, testHost, userPrincipal } from '@spinajs/authz-testing';
-import { SoftDelete } from '@spinajs/orm';
-import type { ModelBase, OrmDriver } from '@spinajs/orm';
+import { DI } from '@spinajs/di';
+import { QueryMiddleware, SelectQueryBuilder, SoftDelete } from '@spinajs/orm';
+import type { ModelBase, OrmDriver, QueryBuilder } from '@spinajs/orm';
 
 import { AccessResource, Parent } from '../../src/index.js';
 import { createAncestorTable, dropAncestorTable } from '../support/ancestors.js';
@@ -40,6 +41,7 @@ describe('a soft delete and a restore of a resource', function () {
   let model: CountingRbac;
   let Note: M;
   let Task: M;
+  let Memo: M;
   const published: { change: AuthzChange; inTx: boolean }[] = [];
   const undo: (() => void)[] = [];
 
@@ -90,10 +92,19 @@ describe('a soft delete and a restore of a resource', function () {
         (SoftDelete() as PropertyDecorator)(proto, 'deleted_at');
       },
     })) as M;
+    Memo = (await db.define({
+      name: 'Memo',
+      columns: { deleted_at: 'TEXT' },
+      decorate: (c, proto) => {
+        AccessResource('memo')(c);
+        (SoftDelete() as PropertyDecorator)(proto, 'deleted_at');
+      },
+    })) as M;
     service = await (await testHost.domains()).service('root');
     bus.subscribe((change) => published.push({ change, inTx: driver.CurrentTransaction !== undefined }));
     await Note.insert([{ id: 'n1', title: 'a' }, { id: 'n2', title: 'b' }]);
     await Task.insert([{ id: 't1', note_id: 'n1' }]);
+    await Memo.insert([{ id: 'm1' }]);
     await ticks();
     published.length = 0;
   });
@@ -133,10 +144,26 @@ describe('a soft delete and a restore of a resource', function () {
     expect(await canRead('n1')).to.equal(true);
   });
 
-  it('publishes nothing for an update that keeps the row visible', async () => {
+  it('publishes nothing for an update that keeps the row visible, and does not capture one that leaves the column alone', async () => {
+    const selects: string[] = [];
+    class SelectRecorder extends QueryMiddleware {
+      afterQueryCreation(): void {}
+      beforeQueryExecution(): void {}
+      afterQueryExecution(query: QueryBuilder): void {
+        if (query.Model === Note && query instanceof SelectQueryBuilder) selects.push('select');
+      }
+    }
+    DI.register(SelectRecorder).as(QueryMiddleware);
+    DI.uncache(Array.ofType(QueryMiddleware));
+    undo.push(() => {
+      DI.unregister(SelectRecorder);
+      DI.uncache(Array.ofType(QueryMiddleware));
+    });
+
     await Note.update({ title: 'c' }).where('id', 'n2');
     await ticks();
     expect(published).to.deep.equal([]);
+    expect(selects, 'the write capture read no rows').to.deep.equal([]);
   });
 
   it('publishes a row hidden by a write that also names its unchanged parent', async () => {
@@ -154,5 +181,12 @@ describe('a soft delete and a restore of a resource', function () {
     await Note.destroy('n2');
     await ticks();
     expect(published).to.deep.equal([]);
+  });
+
+  it('publishes the soft delete of a resource that names no parent and that no @Parent names', async () => {
+    await Memo.destroy('m1');
+    await ticks();
+
+    expect(published.map((p) => p.change.tags)).to.deep.equal([['scope:memo:m1']]);
   });
 });
