@@ -4,7 +4,7 @@ import type { ExtractorContext } from '../context.js';
 import { findDecorator, identifierName, literalValue, propertyInitializer } from '../decorators.js';
 import { classSymbolOf, modelIdOf } from './access-resources.js';
 import { declaredDecorator } from './decorator-origin.js';
-import { classChain, ownMethodOf } from '../symbols.js';
+import { memberOf } from './object-literals.js';
 
 /** What an access ref of an entry point carries after its permissions. */
 export interface AccessOptions {
@@ -40,15 +40,27 @@ function unfilteredReasonOf(expr: ts.Expression | undefined, ctx: ExtractorConte
   return reason.trim() === '' ? undefined : reason;
 }
 
-/** The literal `resource` extractor, `allowAnonymous` and `unfilteredInput` of the `@Access` / `@SocketAccess` on `node`. */
+/** Options the build cannot follow may set the reason, so their source text stands in for it, as for a reason it cannot read. */
+function socketUnfilteredInputOf(options: ts.Expression, ctx: ExtractorContext): string | undefined {
+  const read = memberOf(options, 'unfilteredInput', { checker: ctx.checker, info: () => undefined });
+  if (!read.set) return undefined;
+  if (read.value) return unfilteredReasonOf(read.value, ctx);
+  ctx.info('CMP001', `the unfilteredInput option of @SocketAccess cannot be read (${options.getText()}): recorded as skipping the input field filter, with this text as the reason`, options);
+  return options.getText();
+}
+
+/** The literal `resource` extractor and `allowAnonymous` of the `@Access` / `@SocketAccess` on `node`, and the `unfilteredInput` of `@SocketAccess`. */
 export function accessOptionsOf(node: ts.HasDecorators | undefined, ctx: ExtractorContext): AccessOptions {
-  const options = node && findDecorator(node, ...ACCESS_DECORATORS)?.args[1];
-  if (!options || !ts.isObjectLiteralExpression(options)) return {};
-  const resourceExpr = propertyInitializer(options, 'resource');
+  const decorator = node && findDecorator(node, ...ACCESS_DECORATORS);
+  const options = decorator?.args[1];
+  if (!decorator || !options) return {};
+  const unfilteredInput = decorator.name === 'SocketAccess' ? socketUnfilteredInputOf(options, ctx) : undefined;
+  const unfiltered = unfilteredInput !== undefined ? { unfilteredInput } : {};
+  if (!ts.isObjectLiteralExpression(options)) return unfiltered;
+  const resourceExpr = propertyOf(options, 'resource');
   const resource = resourceExpr && extractorOf(resourceExpr, ctx);
-  const anonymous = propertyInitializer(options, 'allowAnonymous')?.kind === ts.SyntaxKind.TrueKeyword;
-  const unfilteredInput = unfilteredReasonOf(propertyInitializer(options, 'unfilteredInput'), ctx);
-  return { ...(anonymous ? { allowAnonymous: true as const } : {}), ...(resource ? { resource } : {}), ...(unfilteredInput !== undefined ? { unfilteredInput } : {}) };
+  const anonymous = propertyOf(options, 'allowAnonymous')?.kind === ts.SyntaxKind.TrueKeyword;
+  return { ...(anonymous ? { allowAnonymous: true as const } : {}), ...(resource ? { resource } : {}), ...unfiltered };
 }
 
 /** The class-level options as the runtime inherits them: the nearest class of the chain that declares `@Access` / `@SocketAccess`. */
