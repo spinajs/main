@@ -123,6 +123,8 @@ store cannot be opened in a process (its package is not imported there) is logge
 process do not reach it.
 
 See [Tag bus and tiered stores](01-bus-and-tiers.md) for invalidation across processes and a shared store.
+See [Metrics and traces](02-metrics-and-traces.md) for what a cache counts, and for the breaker that skips a store
+that keeps failing.
 
 ## Configuration
 
