@@ -5,10 +5,12 @@ import type { ICompilerOutput } from '../../interfaces.js';
 import type { OrmDriver } from '../../driver.js';
 import type { DateTime } from 'luxon';
 import type { SchemaTouch } from '../../schema-touches.js';
-import { assertOneOf, foldSelect, runMergeHooks } from '../internal.js';
+import { assertOneOf, foldSelect, foldWrite, runMergeHooks } from '../internal.js';
 import type { RawQuery } from '../raw.js';
 import { QueryBuilder } from '../base.js';
+import { DeleteQueryBuilder } from '../delete.js';
 import { SelectQueryBuilder } from '../select.js';
+import { UpdateQueryBuilder } from '../update.js';
 
 export type EventIntervalUnit = 'YEAR' | 'QUARTER' | 'MONTH' | 'WEEK' | 'DAY' | 'HOUR' | 'MINUTE' | 'SECOND';
 
@@ -121,6 +123,8 @@ export class EventQueryBuilder extends QueryBuilder {
     for (const action of this.Actions) {
       if (action instanceof SelectQueryBuilder) {
         foldSelect(action, this);
+      } else if (action instanceof UpdateQueryBuilder || action instanceof DeleteQueryBuilder) {
+        foldWrite(action, this);
       } else if (action instanceof QueryBuilder) {
         runMergeHooks(action, this);
       }

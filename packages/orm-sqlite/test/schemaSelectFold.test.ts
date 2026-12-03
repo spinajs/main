@@ -4,21 +4,29 @@ import { expect } from 'chai';
 import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
-import { CloneTableQueryBuilder, Orm, QueryContext, RawQuery, SelectQueryExtension, defineQueryExtension } from '@spinajs/orm';
-import type { EventQueryBuilder, SelectQueryBuilder } from '@spinajs/orm';
+import { CloneTableQueryBuilder, Orm, QueryContext, RawQuery, SelectQueryBuilder, SelectQueryExtension, defineQueryExtension } from '@spinajs/orm';
+import type { EventQueryBuilder } from '@spinajs/orm';
 
 import { SqliteOrmDriver } from '../src/index.js';
 import { ConnectionConf } from './common.js';
+import { UowClient, UowOrder, UowOrderItem } from './uowFixture.js';
+
+function select(query: unknown): SelectQueryBuilder {
+  if (!(query instanceof SelectQueryBuilder)) throw new Error('not a select builder');
+  return query;
+}
 
 const folded: string[] = [];
 let refused: string | undefined;
+let narrowed: string | undefined;
 
 const FoldRecorder = defineQueryExtension({
   name: 'test.schema-select-fold',
   target: 'select',
   methods: {},
   onMerge(source, target) {
-    if (source.Table === refused) throw new InvalidOperation('select refused');
+    if (refused !== undefined && source.Table === refused) throw new InvalidOperation('select refused');
+    if (narrowed !== undefined && source.Table === narrowed && source instanceof SelectQueryBuilder) source.where('Login', 'root');
     folded.push(`${source.Table} -> ${target.constructor.name}`);
   },
 });
@@ -39,6 +47,7 @@ describe('a select compiled into a schema statement', function () {
   beforeEach(async () => {
     folded.length = 0;
     refused = undefined;
+    narrowed = undefined;
     DI.register(ConnectionConf).as(Configuration);
     DI.register(SqliteOrmDriver).as('orm-driver-sqlite');
 
@@ -116,6 +125,42 @@ describe('a select compiled into a schema statement', function () {
     compile(event([new RawQuery('SELECT 1'), connection.del().from('fold_teams').where('Id', 1), admins()]));
 
     expect(folded).to.deep.equal(['fold_teams -> EventQueryBuilder', 'fold_users -> EventQueryBuilder']);
+  });
+
+  it('a select embedded in an update or a delete event action is folded too', () => {
+    const update = connection.update().in('fold_users').update({ Role: 'x' }).whereIn('Id', ids('fold_owners'));
+    const del = connection.del().from('fold_users').whereExist(ids('fold_roles'));
+
+    compile(event([update, del]));
+
+    expect(folded).to.deep.equal(['fold_users', 'fold_owners', 'fold_users', 'fold_roles'].map((table) => `${table} -> EventQueryBuilder`));
+  });
+
+  it('a select in the join callback of a view body is folded too', () => {
+    const body = UowOrder.query().leftJoin<UowClient>(UowClient, function () {
+      this.whereIn('Id', ids('fold_owners'));
+    });
+    folded.length = 0;
+
+    compile(view(select(body)));
+
+    expect(folded).to.deep.equal(['uow_order -> CreateViewQueryBuilder', 'fold_owners -> CreateViewQueryBuilder']);
+  });
+
+  it('a select in a to-one populate of a view body is folded once, before the populate is merged', () => {
+    const body = UowOrderItem.query().populate('Order', function () {
+      this.whereIn('Id', ids('fold_owners'));
+    });
+
+    compile(view(select(body)));
+
+    expect(folded).to.deep.equal(['uow_order_item -> CreateViewQueryBuilder', 'fold_owners -> CreateViewQueryBuilder', 'uow_order -> SelectQueryBuilder']);
+  });
+
+  it('a condition an extension adds when the view body is folded reaches the view', () => {
+    narrowed = 'fold_users';
+
+    expect(view(admins()).toDB().expression).to.contain("`Login` = 'root'");
   });
 
   it('the filter of a table clone is folded into the clone statement', async () => {

@@ -1,7 +1,7 @@
 import { InvalidArgument } from '@spinajs/exceptions';
 import { OrmException } from '../exceptions.js';
 import { QueryMethod } from '../enums.js';
-import type { ISelectQueryBuilder, ISort } from '../interfaces.js';
+import type { ISelectQueryBuilder, ISort, IWhereBuilder } from '../interfaces.js';
 import type { IQueryStatement } from '../statements.js';
 import { QueryBuilder } from './base.js';
 import type { SelectQueryBuilder } from './select.js';
@@ -86,6 +86,12 @@ function foldEmbedded(statements: readonly IQueryStatement[], target: QueryBuild
 export function foldSelect(select: SelectQueryBuilder, target: QueryBuilder): void {
   runMergeHooks(select, target);
   foldEmbedded(partsOf(select), target);
+}
+
+/** Runs the merge hooks for an update or a delete compiled into `target` and for every select in its conditions. */
+export function foldWrite(write: QueryBuilder & Pick<IWhereBuilder<unknown>, 'Statements'>, target: QueryBuilder): void {
+  runMergeHooks(write, target);
+  foldEmbedded(write.Statements, target);
 }
 
 // Keyed by the statement, not by a builder: a many-to-many junction query takes over every statement of its target
