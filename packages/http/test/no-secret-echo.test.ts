@@ -187,6 +187,71 @@ describe('http: no request value in 400 bodies or logs', function () {
     });
   });
 
+  describe('a secret in a path segment', () => {
+    const token = 'Zq7pathTokenRx4Dw';
+    const problemOf = (res: { body: unknown }) => res.body as { instance?: string; detail?: string };
+
+    // `http.access` is created on the first request: a request first, then the memory target on it too.
+    before(async () => {
+      await req().get('secret-echo/nothing');
+      for (const logger of Log.Loggers.values()) {
+        logger.addTarget({ name: MEMORY, type: 'MemoryTarget', limit: 100000 } as any);
+      }
+    });
+
+    // The access log line is written on `finish`, which can come after the client read the reply.
+    async function accessLine(path: string): Promise<string | undefined> {
+      for (let i = 0; i < 50; i++) {
+        const line = logLines().find((l) => l.includes(`"path":"${path}`));
+        if (line) return line;
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      return undefined;
+    }
+
+    it('is replaced by the route pattern in the problem instance and every log line', async () => {
+      const res = await req().get(`secret-echo/reset/${token}?code=Zq7pathQsCodeLm2`).set('Accept', 'application/json');
+
+      expect(res.status, res.text).to.eq(403);
+      expect(problemOf(res).instance).to.eq('/secret-echo/reset/:token');
+      expect(await accessLine('/secret-echo/reset/:token?code=[redacted]'), logLines().join('\n')).to.be.a('string');
+      expectNowhere(res, [token, 'Zq7pathQsCodeLm2']);
+      const errorLine = logLines().find((line) => line.includes('Error in controller GET'));
+      expect(errorLine, logLines().join('\n')).to.include('"url":"/secret-echo/reset/:token?code=[redacted]"');
+    });
+
+    it('is replaced by the route pattern when the body fails before the route runs', async () => {
+      const res = await req().post(`secret-echo/reset/${token}`).set('Accept', 'application/json').set('Content-Type', 'application/json').send('{"reauthPassword":');
+
+      expect(res.status, res.text).to.eq(400);
+      expect(problemOf(res).detail).to.eq('request body is not valid JSON');
+      expect(problemOf(res).instance).to.eq('/secret-echo/reset/:token');
+      expectNowhere(res, [token]);
+    });
+
+    it('is replaced by the route pattern in the 404 of an action that answered nothing', async () => {
+      const res = await req().get(`secret-echo/gone/${token}`).set('Accept', 'application/json');
+
+      expect(res.status, res.text).to.eq(404);
+      expect(problemOf(res).detail).to.eq('Resource not found GET:/secret-echo/gone/:token');
+      expectNowhere(res, [token]);
+    });
+
+    it('leaves the problem without an instance when no route matches', async () => {
+      const res = await req().get(`secret-echo/no-such-route/${token}`).set('Accept', 'application/json');
+
+      expect(res.status, res.text).to.eq(404);
+      expect(res.body).to.not.have.property('instance');
+    });
+
+    it('keeps the path of a route without parameters', async () => {
+      const res = await req().get('secret-echo/nothing').set('Accept', 'application/json');
+
+      expect(res.status, res.text).to.eq(404);
+      expect(problemOf(res).instance).to.eq('/secret-echo/nothing');
+    });
+  });
+
   describe('a JSON route arg that is not valid JSON', () => {
     it('answers 400, echoing nothing', async () => {
       const res = await req().post('secret-echo/credentials').set('Accept', 'application/json').set('x-credentials', '{"password":Zq7hdrPw}').send({});

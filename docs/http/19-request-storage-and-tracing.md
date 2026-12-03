@@ -59,7 +59,7 @@ export default {
 | `perf` | `PerfRollup` | `IPerfScope` accumulator filled by the `Perf` facade. |
 | `signal`, `deadline` | `RequestDeadline`, `@Deadline` | `AbortSignal` aborted at the deadline or when the client goes away, and the deadline in epoch ms; see [Request deadlines](29-request-deadlines.md). |
 
-The access log line carries `method`, `path` (query values redacted), `status`, `ms`, `ip`, `requestId` and `userAgent`.
+The access log line carries `method`, `path` (the matched route's path, `/reset/:token`, with query values redacted; the request path when no route matched), `status`, `ms`, `ip`, `requestId` and `userAgent`.
 
 ## Services and extension points
 
@@ -117,7 +117,7 @@ export class InvoiceRepository {
 - `x-request-id` and `traceparent` are set in `onBefore`, so every answer has them, static files included. `x-response-time` and `Server-Timing` are set in `onAfter`, so only framework replies have them: not static files, nor replies an action wrote to `res` itself.
 - An inbound `traceparent` is continued, so a client can choose the trace id of its request.
 - `Server-Timing` is on by default and reveals internal timings to every client.
-- The access log redacts query values (`/a?token=x` → `/a?token=[redacted]`); paths are logged as they are. Keep secrets out of paths.
+- The access log, the slow request warning, the CSRF refusal, the body limit warning and the error log lines redact query values (`/a?token=x` → `/a?token=[redacted]`) and log the matched route's path in place of the request path (`/reset/:token`), so a path parameter's value is not logged. A request no route matched is logged with its path as it is. The server span's `url.path`, a request no route matched (its 404 `detail` and log lines) and the `@spinajs/audit-http` record (only parameters with sensitive names are redacted) still carry the request path: keep secrets out of paths where you can.
 - Every request gets a new `requestId`; an inbound `x-request-id` is not reused.
 - A request refused by `http.bodyLimits` or a body parser of `http.middlewares` (a 413, a malformed JSON 400) is answered before every server middleware: it gets no server span and no `x-request-id`.
 
