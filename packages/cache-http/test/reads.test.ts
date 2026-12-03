@@ -18,6 +18,15 @@ class FlakyVersionsStore extends MemoryCacheStore {
   }
 }
 
+/** Never answers a versions read: a Redis client queueing its commands while it reconnects. */
+@NewInstance()
+@Injectable(CacheStore)
+class HangingVersionsStore extends MemoryCacheStore {
+  public override versions(): Promise<readonly string[]> {
+    return new Promise(() => undefined);
+  }
+}
+
 const read = (over: Partial<CollectedRead> = {}): CollectedRead => ({ tags: ['any:t'], untracked: [], opaque: false, principalScoped: false, uncommitted: false, ...over });
 
 const readsOf = (explicitTags: readonly string[] = []): ResponseReads => new ResponseReads(cache(), 'response', explicitTags);
@@ -26,7 +35,7 @@ describe('ResponseReads', () => {
   let app: TestApp;
 
   beforeEach(async () => {
-    app = await createTestApp({ config: { cache: { ttlJitter: 0, bus: 'InProcessTagBus', caches: { default: {}, flaky: { store: FlakyVersionsStore.name } } } } });
+    app = await createTestApp({ config: { cache: { ttlJitter: 0, bus: 'InProcessTagBus', caches: { default: {}, flaky: { store: FlakyVersionsStore.name }, hanging: { store: HangingVersionsStore.name } } } } });
   });
 
   afterEach(async () => {
@@ -99,6 +108,15 @@ describe('ResponseReads', () => {
 
     expect(await reads.keep('k', { ttl: '1m' }, { n: 1 })).to.eq('moved');
     expect(await cache('flaky').get('k')).to.eq(undefined);
+  });
+
+  it('stops waiting for a versions read the store does not answer, and keeps nothing for the response', async function () {
+    // far below mocha's own limit, so a record() that waits for the store fails here
+    this.timeout(2000);
+    const reads = new ResponseReads(cache('hanging'), 'response', [], 50);
+    await reads.record(read());
+
+    expect(reads.refusal()).to.eq('failed');
   });
 
   it("refuses what it cannot vouch for, and takes named tags as the author's word", async () => {

@@ -28,6 +28,7 @@ public invoices(@Query() page: number) { ... }
 | `vary` | `[]` | Request headers whose values are part of the key |
 | `tags` | `[]` | Tags the reply depends on: `cache().invalidate(tags)` drops it (later also a write on a cacheable model, once `@spinajs/cache-orm` ships) |
 | `cache` | `'default'` | The cache (`cache.caches.<name>`) that keeps the replies |
+| `store` | `'body'` | `'validator'` keeps only the `ETag` of the reply, not the reply ([Tags and validators](01-tags-and-validators.md)) |
 
 ```ts
 @ResponseCache({ ttl: '1m', swr: '10m', scope: 'shared', sharedBecause: 'the price list is public' })
@@ -178,7 +179,8 @@ It goes through the reply pipeline as `CachedResponse`, a `ReplayedResponse`: th
 middlewares and of the route middlewares mounted before `@ResponseCache` run on it, and a hook that changes data
 skips it as it skips an idempotent replay. Route middlewares mounted after `@ResponseCache` do not run. That is why a
 `CacheControl` on the same route goes below `@ResponseCache` (decorators are mounted bottom-up). A request whose
-`If-None-Match` names the stored `ETag` gets 304.
+`If-None-Match` names the stored `ETag` gets 304; with `store: 'validator'` only the `ETag` is kept, and the 304 is
+answered before the action ([Tags and validators](01-tags-and-validators.md)).
 
 **Write every decorator that mounts a route middleware below `@ResponseCache`.** The policies run on every request, but
 a middleware written above it would not run on a stored reply, so the cache does not answer such a route from the
@@ -235,6 +237,9 @@ A stored reply is not checked again until it ends, `ttl` plus `swr`, at most `ca
 - The rows an `.accessible()` or `@spinajs/authz-orm`-filtered query returned for the caller stay in a stored reply,
   so a caller whose access to a row was revoked keeps seeing it from the cache until then. Cache a row-filtered list
   with scope `'principal'` and a short `ttl` (and no `swr`), or do not cache it.
+- A check the action makes itself is kept with its result: after
+  `if (await authz.can(principal, 'salary:read'))` turned false for a caller, the caller still gets the stored reply,
+  or a 304 for it, until it ends. Keep the `ttl` of such a route as short as the delay you accept, or do not cache it.
 - A hit runs no query, so `@AuditReads` of `@spinajs/audit-orm` records only the miss. Do not cache a route that reads
   an audited model, or accept that its hits leave no read record. `@spinajs/audit-http`'s `Audit` and the policy
   decision log do run on a hit.
@@ -245,3 +250,9 @@ A stored reply is not checked again until it ends, `ttl` plus `swr`, at most `ca
 | --- | --- | --- |
 | `cache.http.timeout` | `250` | Milliseconds the response cache waits for its cache to answer a lookup or a store. Past it the call is read as a miss and the request runs uncached; the route logs a warning, at most once per call and minute. A store call that answers later may still store the reply, under the tag versions read before the action ran, so an invalidation in between still wins. A key part or a cache call that throws is read the same way. |
 | `cache.http.waitTimeout` | `5000` | Milliseconds a request that found nothing waits for another request of this process that runs the route for the same key. Past it the request runs the route itself and may store its reply; the route logs a warning (it names this key), at most once a minute. A whole number above 0, as `timeout`. |
+
+## More
+
+| Page | What |
+|---|---|
+| [Tags and validators](01-tags-and-validators.md) | The reply's `ETag` kept under its tags, 304 before the action, `store: 'validator'`, reads the action reports |

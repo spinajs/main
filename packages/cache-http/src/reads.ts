@@ -1,4 +1,5 @@
 import type { Cache } from '@spinajs/cache';
+import { RESPONSE_CACHE_DEFAULT_TIMEOUT_MS } from './schema.js';
 
 declare module '@spinajs/http' {
   interface IActionLocalStoregeContext {
@@ -39,6 +40,8 @@ export class ResponseReads {
     public readonly cache: Cache,
     public readonly key: string,
     public readonly explicitTags: readonly string[],
+    /** How long record() waits for the store (cache.http.timeout); past it nothing is kept for the response. */
+    private readonly timeoutMs: number = RESPONSE_CACHE_DEFAULT_TIMEOUT_MS,
   ) {
     void this.watch(explicitTags);
   }
@@ -52,14 +55,26 @@ export class ResponseReads {
     this.started += 1;
   }
 
-  /** Called before the select reads its rows. */
+  /**
+   * Called before the select reads its rows, which must wait for the versions (H3); a store that does not answer within
+   * the timeout must not hold the action, so the response is then given up instead.
+   */
   public async record(read: CollectedRead): Promise<void> {
     this.described += 1;
     this.opaque ||= read.opaque;
     this.principalScoped ||= read.principalScoped;
     this.uncommitted ||= read.uncommitted;
     for (const table of read.untracked) this.untracked.add(table);
-    await Promise.all(this.watch(read.tags));
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<'late'>((resolve) => {
+      timer = setTimeout(() => resolve('late'), this.timeoutMs);
+    });
+    try {
+      const reading = Promise.all(this.watch(read.tags)).then(() => 'read' as const);
+      if ((await Promise.race([reading, late])) === 'late') this.fail();
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   public fail(): void {
