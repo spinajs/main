@@ -8,7 +8,6 @@ import type { WhereFunction } from './types.js';
 import type { LiteralColumn, OrmStrict, WhereCatchAllColumn, WhereColumn, WhereOperator, WhereValue } from './typing.js';
 import { RawQuery, UpdateQueryBuilder, TruncateTableQueryBuilder, SelectQueryBuilder, DeleteQueryBuilder, InsertQueryBuilder, createQuery, _descriptor } from './builders.js';
 import type { Op, SqlOperator } from './enums.js';
-import type { Orm } from './orm.js';
 import { ModelHydrator } from './hydrators.js';
 import { OrmException } from './exceptions.js';
 import { StandardModelDehydrator, StandardModelWithRelationsDehydrator } from './dehydrators.js';
@@ -23,9 +22,10 @@ import { quoterOf } from './quoting.js';
 import { registerModelBase } from './model-registry.js';
 import { columnToDb, hydratedKey } from './column-values.js';
 import { assertUpdateKey, effectiveForeignKeys, updateValues, writeBackRelationKeys } from './relation-keys.js';
+import { routedConnection } from './connection-router.js';
 
 import { DI, isConstructor, isClass, getInheritedDescriptor } from '@spinajs/di';
-import type { IContainer, Constructor } from '@spinajs/di';
+import type { Class, IContainer, Constructor } from '@spinajs/di';
 
 import { DateTime } from 'luxon';
 import _ from 'lodash';
@@ -90,7 +90,7 @@ export class ModelBase<M = unknown> implements IModelBase {
    */
   public get Container() {
     if (!this._container) {
-      const driver = DI.resolve<OrmDriver>('OrmConnection', [this.ModelDescriptor!.Connection!]);
+      const driver = routedConnection(this.constructor as Class<ModelBase>, this.ModelDescriptor!.Connection);
       if (!driver) {
         throw new Error(`model ${this.constructor.name} have invalid connection ${this.ModelDescriptor!.Connection}, please check your db config file or model connection name`);
       }
@@ -347,9 +347,7 @@ export class ModelBase<M = unknown> implements IModelBase {
   }
 
   public driver(): OrmDriver {
-    const orm = DI.get<Orm>('Orm')!;
-    const driver = orm.Connections.get(this.ModelDescriptor!.Connection!);
-    return driver!;
+    return routedConnection(this.constructor as Class<ModelBase>, this.ModelDescriptor!.Connection)!;
   }
 
   /**
@@ -1254,8 +1252,7 @@ export const MODEL_STATIC_MIXINS = staticMixins({
 
   driver(): OrmDriver {
     const dsc = this.getModelDescriptor();
-    const orm = DI.get<Orm>('Orm')!;
-    const driver = orm.Connections.get(dsc.Connection!);
+    const driver = routedConnection(this, dsc.Connection);
 
     if (!driver) {
       throw new Error(`model ${this.name} have invalid connection ${dsc.Connection}, please check your db config file or model connection name`);
@@ -1756,7 +1753,9 @@ export const MODEL_STATIC_MIXINS = staticMixins({
   },
 
   async transaction<T extends typeof ModelBase, R>(this: T, callback: (trx: OrmDriver) => Promise<R>, options?: ITransactionOptions): Promise<R> {
-    return this.getModelDescriptor().Driver!.transaction(callback, options);
+    const dsc = this.getModelDescriptor();
+    // the descriptor's driver answers for a model bound by hand, with no Orm behind it
+    return (routedConnection(this, dsc.Connection) ?? dsc.Driver!).transaction(callback, options);
   }
 });
 

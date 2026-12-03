@@ -17,6 +17,7 @@ import { hydratedKey, hydratedValue } from './column-values.js';
 import { assertAssignedKeys, generateClientSideKeys, isCompositePk, pkColumns, pkKeyStringFor, pkValueOf, setPkValue, whereNotAnyPk } from './primary-keys.js';
 import { refuseWriteOfMissingTable, startVersion, startVersionOf } from './versioning.js';
 import { OrmException } from './exceptions.js';
+import { routedConnection } from './connection-router.js';
 import type { IQueryStatement } from './statements.js';
 
 const relationSyncs = new WeakMap<object, { readonly relation: string; readonly owner: Constructor<ModelBase> }>();
@@ -218,7 +219,8 @@ export abstract class Relation<R extends ModelBase<R>, O extends ModelBase<O>, Q
     this.TargetModelDescriptor = extractModelDescriptor(this.Model);
 
     if (this.TargetModelDescriptor) {
-      this.Driver = DI.resolve<OrmDriver>('OrmConnection', [this.TargetModelDescriptor.Connection]);
+      const driver = routedConnection(this.Relation.TargetModel, this.TargetModelDescriptor.Connection);
+      if (driver) this.Driver = driver;
     }
   }
 

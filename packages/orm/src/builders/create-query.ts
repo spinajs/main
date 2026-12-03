@@ -2,6 +2,7 @@ import { DI } from '@spinajs/di';
 import type { Class } from '@spinajs/di';
 import { MODELS } from '../tokens.js';
 import { OrmConnectionMissing, OrmNotResolved } from '../exceptions.js';
+import { routedConnection } from '../connection-router.js';
 import type { QueryScope } from '../interfaces.js';
 import type { OrmDriver } from '../driver.js';
 import type { ModelBase } from '../model.js';
@@ -46,7 +47,7 @@ export function createQuery<T extends QueryBuilder>(model: Class<any>, query: Cl
     throw new OrmNotResolved(`${model.name}: the Orm has not created its connections yet; inject or resolve the Orm first`);
   }
 
-  const own = DI.resolve<OrmDriver>('OrmConnection', [dsc.Connection]);
+  const own = routedConnection(model, dsc.Connection);
 
   if (!own) {
     throw new OrmConnectionMissing(`model ${model.name} have invalid connection ${dsc.Connection}, please check your db config file or model connection name`, dsc.Connection!);
