@@ -1,5 +1,6 @@
 import ts from 'typescript';
 import { findDecorator } from '../decorators.js';
+import { resolveAlias } from '../symbols.js';
 
 export type FunctionLike = ts.FunctionDeclaration | ts.MethodDeclaration | ts.FunctionExpression | ts.ArrowFunction | ts.GetAccessorDeclaration | ts.ConstructorDeclaration;
 export type EdgeVia = 'direct' | 'injected' | 'resolve' | 'implementation' | 'reference';
@@ -283,8 +284,7 @@ export class CallGraph {
 
   /** An import names an alias; the class, interface or token behind it is what other files see. */
   private symbolOf(node: ts.Node): ts.Symbol | undefined {
-    const symbol = this.checker.getSymbolAtLocation(node);
-    return symbol !== undefined && (symbol.flags & ts.SymbolFlags.Alias) !== 0 ? this.checker.getAliasedSymbol(symbol) : symbol;
+    return resolveAlias(this.checker, this.checker.getSymbolAtLocation(node));
   }
 
   /** Every base class and interface of `cls`, at any depth, and its `@Injectable(Token)` token map to it. */

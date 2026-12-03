@@ -10,6 +10,7 @@ import { baseClassOf, declaringPackage } from '../schema/framework-members.js';
 import { compareCodeUnits } from '../sort.js';
 import { modelDeclarationOf } from './models.js';
 import { constantValueOf, isPlainJson, memberOf, objectLiteralOf, readsConstantsOnly, type MemberRead } from './object-literals.js';
+import { resolveAlias } from '../symbols.js';
 
 type Resource = AuthzSection['resources'][number];
 type ResourceRelation = Resource['relations'][number];
@@ -25,8 +26,7 @@ interface Registration {
 const RELATION_DECORATORS: Record<string, ResourceRelation['kind']> = { Parent: 'parent', Owner: 'owner', Self: 'self', Relation: 'relation' };
 
 export function classSymbolOf(expr: ts.Expression, checker: ts.TypeChecker): ts.Symbol | undefined {
-  const symbol = checker.getSymbolAtLocation(expr);
-  return symbol && symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
+  return resolveAlias(checker, checker.getSymbolAtLocation(expr));
 }
 
 export interface ResourceColumns {

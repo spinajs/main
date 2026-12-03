@@ -4,6 +4,7 @@ import type { Extractor, ExtractorContext } from '../context.js';
 import { decoratorsOf, findDecorator, isArrayOfType, literalValue } from '../decorators.js';
 import { isListType } from '../runtime-ref.js';
 import { injectedName, tokenConstantKey } from './token-constant.js';
+import { resolveAlias } from '../symbols.js';
 
 type PropertyHandler = (d: { args: readonly ts.Expression[] }, prop: ts.PropertyDeclaration, ctx: ExtractorContext) => PropertyInject;
 type ImperativeResolve = NonNullable<ServiceEntry['imperativeResolves']>[number];
@@ -36,7 +37,7 @@ export function ctorInjectsOf(cls: ts.ClassDeclaration, ctx: ExtractorContext): 
 
 function isConcreteClass(symbol: ts.Symbol | undefined, ctx: ExtractorContext): boolean {
   if (!symbol) return false;
-  const target = symbol.flags & ts.SymbolFlags.Alias ? ctx.checker.getAliasedSymbol(symbol) : symbol;
+  const target = resolveAlias(ctx.checker, symbol);
   return !!target.declarations?.some((d) => ts.isClassDeclaration(d) && !d.modifiers?.some((m) => m.kind === ts.SyntaxKind.AbstractKeyword));
 }
 

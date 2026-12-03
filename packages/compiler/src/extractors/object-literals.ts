@@ -1,8 +1,9 @@
 import ts from 'typescript';
 import { literalValue, type LiteralContext } from '../decorators.js';
+import { resolveAlias } from '../symbols.js';
 
 export function initializerOf(symbol: ts.Symbol | undefined, ctx: LiteralContext): ts.Expression | undefined {
-  const decl = symbol && (symbol.flags & ts.SymbolFlags.Alias ? ctx.checker.getAliasedSymbol(symbol) : symbol).valueDeclaration;
+  const decl = resolveAlias(ctx.checker, symbol)?.valueDeclaration;
   // a let or var may be reassigned before the decorator runs, so only a const is held to its initializer
   return decl && ts.isVariableDeclaration(decl) && ts.getCombinedNodeFlags(decl) & ts.NodeFlags.Const ? decl.initializer : undefined;
 }
@@ -48,7 +49,7 @@ export function memberOf(options: ts.Expression, key: string, ctx: LiteralContex
 }
 
 function symbolReadsConstantsOnly(symbol: ts.Symbol | undefined, ctx: LiteralContext): boolean {
-  const decl = symbol && (symbol.flags & ts.SymbolFlags.Alias ? ctx.checker.getAliasedSymbol(symbol) : symbol).valueDeclaration;
+  const decl = resolveAlias(ctx.checker, symbol)?.valueDeclaration;
   if (decl && ts.isClassDeclaration(decl)) return false;
   if (!decl || !ts.isVariableDeclaration(decl)) return true;
   const initializer = initializerOf(symbol, ctx);

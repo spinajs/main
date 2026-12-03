@@ -1,4 +1,5 @@
 import ts from 'typescript';
+import { resolveAlias } from './symbols.js';
 
 /** The JSDoc tag a framework package writes on its own declarations: `@spinajs <role> [value]`. */
 export const MARKER_TAG = 'spinajs';
@@ -26,7 +27,7 @@ interface Marked {
 
 /** A class merged with an interface has a declaration of each; either may carry the marker. */
 function markedSymbol(checker: ts.TypeChecker, symbol: ts.Symbol, role: string): Marked | undefined {
-  const target = (symbol.flags & ts.SymbolFlags.Alias) !== 0 ? checker.getAliasedSymbol(symbol) : symbol;
+  const target = resolveAlias(checker, symbol);
   for (const declaration of target.declarations ?? []) {
     const value = declarationMarker(declaration, role);
     if (value !== undefined) return { value, declaration };

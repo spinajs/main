@@ -1,5 +1,6 @@
 import ts from 'typescript';
 import { baseClassOf, extendsFrameworkClass, isDeclaredIn } from './framework-members.js';
+import { resolveAlias } from '../symbols.js';
 
 const MODEL_DATA: ReadonlySet<string> = new Set(['ModelDataWithRelationData', 'ModelData']);
 
@@ -22,8 +23,7 @@ function isTransparentWrapper(checker: ts.TypeChecker, symbol: ts.Symbol | undef
 }
 
 function referencedSymbol(checker: ts.TypeChecker, name: ts.EntityName): ts.Symbol | undefined {
-  const symbol = checker.getSymbolAtLocation(name);
-  return symbol && symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
+  return resolveAlias(checker, checker.getSymbolAtLocation(name));
 }
 
 // A generic alias is followed only where it passes one of its own parameters straight on: `ModelData<T>`, not `ModelData<T[]>`.

@@ -1,5 +1,6 @@
 import ts from 'typescript';
 import type { ExtractorContext } from '../context.js';
+import { resolveAlias } from '../symbols.js';
 
 export interface RegisterChain {
   target: ts.Expression;
@@ -26,7 +27,7 @@ export function registerChainOf(expr: ts.Expression): RegisterChain | undefined 
 
 export function classDeclarationOf(expr: ts.Expression, ctx: ExtractorContext): ts.ClassDeclaration | undefined {
   const symbol = ts.isIdentifier(expr) ? ctx.checker.getSymbolAtLocation(expr) : undefined;
-  const resolved = symbol && (symbol.flags & ts.SymbolFlags.Alias ? ctx.checker.getAliasedSymbol(symbol) : symbol);
+  const resolved = resolveAlias(ctx.checker, symbol);
   const decl = resolved?.valueDeclaration;
   return decl && ts.isClassDeclaration(decl) ? decl : undefined;
 }

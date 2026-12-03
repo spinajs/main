@@ -9,6 +9,7 @@ import { decoratorOrigin, isFunctionOf } from './decorator-origin.js';
 import { fieldsOf } from './fields-read.js';
 import { literalArgs, policyGroupsOf } from './policies.js';
 import { owningPackage } from '../owning-package.js';
+import { resolveAlias } from '../symbols.js';
 
 type NamedMethod = ts.MethodDeclaration & { name: ts.Identifier };
 type NamedClass = ts.ClassDeclaration & { name: ts.Identifier };
@@ -166,8 +167,7 @@ function boundContractOf(sc: DecoratorInfo, ctx: ExtractorContext): string | und
   const expr = property && (ts.isPropertyAssignment(property) ? property.initializer : (property as ts.ShorthandPropertyAssignment).name);
   if (!expr) return undefined;
 
-  let symbol = ctx.checker.getSymbolAtLocation(expr);
-  if (symbol && symbol.flags & ts.SymbolFlags.Alias) symbol = ctx.checker.getAliasedSymbol(symbol);
+  const symbol = resolveAlias(ctx.checker, ctx.checker.getSymbolAtLocation(expr));
   const decl = symbol?.valueDeclaration;
   if (decl && ts.isVariableDeclaration(decl) && ts.isIdentifier(decl.name)) {
     const named = decl as ts.VariableDeclaration & { name: ts.Identifier };
