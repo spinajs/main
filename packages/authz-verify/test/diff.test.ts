@@ -115,6 +115,14 @@ describe('permissionDiff', () => {
     expect(await permissionDiff(readsRule(), readsRule(), noSolver)).to.deep.equal({ rows: [] });
   });
 
+  it('lists a new opaque part beside the rows of changed cells', async () => {
+    const head = readsRule();
+    head.types.invoice.permissions.approve = ownerApproves().types.invoice.permissions.approve;
+    const { rows } = await permissionDiff(invoicesIR(), head, noSolver);
+    expect(rows.filter((r) => r.holder === 'opaque').map((r) => r.permission)).to.deep.equal(['invoice:read']);
+    expect(rows.some((r) => r.holder === 'invoice#owner')).to.equal(true);
+  });
+
   describe('with z3', function () {
     this.timeout(60_000);
     let z3: SatSolver | undefined;
