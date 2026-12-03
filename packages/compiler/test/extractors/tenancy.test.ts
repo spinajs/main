@@ -265,6 +265,7 @@ describe('tenancy escapes and ignores', () => {
       ['runAcrossTenants', undefined, undefined],
       ['runAcrossTenants', undefined, undefined],
       ['runAcrossTenants', undefined, undefined],
+      ['acrossTenants', 'relinks the lines of every tenant', undefined],
     ]);
   });
 
@@ -278,6 +279,11 @@ describe('tenancy escapes and ignores', () => {
 
   it('points an acrossTenants escape at the method name, where an ignore comment goes', () => {
     expect(tenancy.escapes[0].source).to.deep.equal({ file: 'src/escapes.ts', line: 8, col: 25, package: 'tenancy-pkg' });
+  });
+
+  it('lists an acrossTenants in the callback of a relation sync(), whose statement names no model', () => {
+    const escape = tenancy.escapes.find((e) => e.reason === 'relinks the lines of every tenant');
+    expect(escape).to.deep.equal({ kind: 'acrossTenants', reason: 'relinks the lines of every tenant', source: { file: 'src/escapes.ts', line: 35, col: 10, package: 'tenancy-pkg' } });
   });
 
   it('records spinajs-tenancy-ignore comments; one without a reason takes none from the next line', () => {

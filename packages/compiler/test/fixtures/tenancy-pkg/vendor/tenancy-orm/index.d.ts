@@ -15,4 +15,5 @@ declare module '@spinajs/orm' {
   interface UpdateQueryBuilder<T> { acrossTenants(reason: string): SameQuery<this, T> }
   interface IDeleteQueryBuilder<T> { acrossTenants(reason: string): SameQuery<this, T> }
   interface DeleteQueryBuilder<T> { acrossTenants(reason: string): SameQuery<this, T> }
+  interface IRelationSyncStatement { acrossTenants(reason: string): this }
 }
