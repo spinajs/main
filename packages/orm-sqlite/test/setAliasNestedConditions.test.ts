@@ -140,4 +140,60 @@ describe('sqlite setAlias() of a query with nested conditions', function () {
     expect((clone.toDB() as ICompilerOutput).expression).to.contain('`$Parent$`.`Id` BETWEEN ? AND ?');
     expect((await clone).map((i) => i.Id)).to.deep.eq([2, 3]);
   });
+
+  it("a belongs-to populate's selectCondition() keeps the relation's alias after setAlias()", () => {
+    const query = SaItem.query().populate('Parent', function () {
+      this.selectCondition('isFirst', function () {
+        this.whereBetween('Id', [1, 1]);
+      });
+    });
+    query.toDB();
+
+    expect((query.clone().setAlias('k').toDB() as ICompilerOutput).expression).to.contain('CASE WHEN `$Parent$`.`Id` BETWEEN ? AND ?');
+  });
+
+  it('a group merged in by mergeBuilder() keeps its own alias after setAlias()', () => {
+    const merged = connection
+      .select()
+      .from('sa_item', 'b')
+      .where(function () {
+        this.whereBetween('Id', [1, 1]);
+      });
+    const query = aliased();
+    query.mergeBuilder(merged);
+
+    expect(query.setAlias('x').toDB().expression).to.contain('( `b`.`Id` BETWEEN ? AND ? )');
+  });
+
+  it('a groupWhere() group follows the alias a populate gives the query', async () => {
+    const items = await SaItem.query().whereBetween('Id', [2, 3]).groupWhere().populate('Parent');
+
+    expect(items.map((i) => i.Id).sort()).to.deep.eq([2, 3]);
+  });
+
+  it('a whereBetween() inside a selectCondition() follows setAlias()', async () => {
+    const rows = await aliased()
+      .selectCondition('inRange', function () {
+        this.whereBetween('Id', [2, 3]);
+      })
+      .setAlias('x')
+      .asRaw<Row[]>();
+
+    expect(values(rows, 'inRange')).to.deep.eq([
+      [1, 0],
+      [2, 1],
+      [3, 1],
+    ]);
+  });
+
+  it('a whereBetween() inside a where group follows setAlias()', async () => {
+    const rows = await aliased()
+      .where(function () {
+        this.whereBetween('Id', [2, 3]);
+      })
+      .setAlias('x')
+      .asRaw<Row[]>();
+
+    expect(rows.map((r) => r.Id).sort()).to.deep.eq([2, 3]);
+  });
 });

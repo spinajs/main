@@ -184,7 +184,10 @@ export abstract class WhereQueryStatement extends QueryStatement {
 
   public set TableAlias(alias: string) {
     super.TableAlias = alias;
-    this._builder.restampAlias(alias);
+    // The nested builder reads its parent's alias live; a group a belongs-to populate merged in reads the relation's.
+    if (this._builder.TableAlias === alias) {
+      this._builder.Statements.forEach((s) => (s.TableAlias = alias));
+    }
   }
 
   public nested(): readonly IQueryStatement[] {
@@ -807,7 +810,10 @@ export abstract class ColumnConditionStatement extends QueryStatement {
 
   public set TableAlias(alias: string) {
     super.TableAlias = alias;
-    this._builder.restampAlias(alias);
+    // The nested builder reads its parent's alias live; a group a belongs-to populate merged in reads the relation's.
+    if (this._builder.TableAlias === alias) {
+      this._builder.Statements.forEach((s) => (s.TableAlias = alias));
+    }
   }
 
   public nested(): readonly IQueryStatement[] {
