@@ -1276,6 +1276,10 @@ function _toColumnValues(data: Record<string, unknown>, descriptor: IModelDescri
   return values;
 }
 
+function _rowsOf(data: unknown): unknown[] {
+  return Array.isArray(data) ? data : [data];
+}
+
 /** Bound to each model class at registration (orm.ts), so `this` is the class. */
 const staticMixins = <M>(mixins: M & ThisType<typeof ModelBase>): M => mixins;
 
@@ -1474,6 +1478,15 @@ export const MODEL_STATIC_MIXINS = staticMixins({
     refuseWriteOfMissingTable(description);
     refuseReplace(description, insertBehaviour);
 
+    const instances = _rowsOf(data).filter((row): row is ModelBase => row instanceof ModelBase);
+    const hooks = rowHooks('insert', 'static', query.Driver, instances, insertBehaviour);
+    if (hooks?.transactional === true && query.Driver.CurrentTransaction === undefined) {
+      // Entered again inside the transaction, where the hooks below run around the statement. Never a savepoint.
+      return await query.Driver.transaction(async () => await this.insert(data, insertBehaviour));
+    }
+    // Before the key strategies and the conversion, as in ModelBase.insert(): a hook may supply a key or a NOT NULL column.
+    await hooks?.before();
+
     const converter = container.resolve(ObjectToSqlConverter);
     const sResponseMapper = query.Container.resolve(ServerResponseMapper);
 
@@ -1579,7 +1592,14 @@ export const MODEL_STATIC_MIXINS = staticMixins({
 
     query.middleware(iMidleware);
 
-    return query;
+    if (hooks === undefined) {
+      return query;
+    }
+
+    // Executed here instead of by the caller's await: the after-insert hooks need the keys the statement backfills.
+    const result = await query;
+    await hooks.after();
+    return result;
   },
 
   async find<T extends typeof ModelBase>(this: T, pks: any[]): Promise<Array<InstanceType<T>>> {
