@@ -291,6 +291,14 @@ describe('QueryResultCache: the port in the select path', function () {
     expect(lookups.map((l) => l.query.Table)).to.deep.equal(['uow_client']);
   });
 
+  it('never consults the cache for a select without a model inside a transaction', async () => {
+    await sqlite().transaction(async () => {
+      await sqlite().select().from('uow_client').asRaw<unknown[]>();
+    });
+
+    expect(lookups).to.have.length(0);
+  });
+
   it('consults the cache for a select of an afterCommit callback, which runs once the transaction ended', async () => {
     let found = -1;
 
