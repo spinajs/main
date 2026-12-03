@@ -370,8 +370,10 @@ export abstract class JoinStatement extends QueryStatement {
       // and a sort by one of the callback's select aliases names an output column, which no table alias qualifies.
       const alias = this.Joined.alias;
       const columns = joinModelDescriptor!.Columns ?? [];
+      // A select alias wins over a column of the same name, as validateSorts() and the database resolve it.
+      const outputs: unknown[] = [...this._whereBuilder.getColumns().map((c) => ('Alias' in c ? c.Alias : undefined)), ...this._whereBuilder.getOrderable()];
       this._whereBuilder.getSorts().forEach((s) => {
-        if (s.tableAlias === undefined && columns.some((c) => c.Name === s.column && !c.Virtual)) s.tableAlias = alias;
+        if (s.tableAlias === undefined && !outputs.includes(s.column) && columns.some((c) => c.Name === s.column && !c.Virtual)) s.tableAlias = alias;
       });
 
       // Merge columns/sort from the join sub-builder, but NOT its WHERE

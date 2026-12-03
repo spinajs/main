@@ -265,6 +265,42 @@ describe('SelectQueryBuilder.clone() of a query with a join callback', function 
     expect(compiled(query).expression).to.not.contain('`$UowClient$`.`Name`');
   });
 
+  it('a sort by a select alias that is also a column of the joined model orders by the output column', async () => {
+    await UowClient.insert({ Name: 'aaa' });
+    await UowOrder.insert({ Total: 20, client_id: 2 });
+    const query = UowOrder.query()
+      .select('Id')
+      .leftJoin<UowClient>(
+        UowClient,
+        function () {
+          this.where('Name', '!=', '');
+        },
+        function () {
+          this.select('Id', 'Name').order('Name');
+        },
+      );
+
+    expect(compiled(query).expression).to.match(/ ORDER BY `Name` ASC$/);
+    expect((await query).map((o) => o.Id)).to.deep.equal([1, 2]);
+  });
+
+  it('nesting a join under a populate re-stamps only the sorts of that join', () => {
+    const query = UowOrderItem.query().populate('Order', function () {
+      this.order('Total');
+      this.leftJoin<UowClient>(
+        UowClient,
+        function () {
+          this.where('Name', 'acme');
+        },
+        function () {
+          this.order('Name');
+        },
+      );
+    });
+
+    expect(compiled(query).expression).to.match(/ ORDER BY `\$Order\$`\.`Total` ASC, `\$Order\.UowClient\$`\.`Name` ASC$/);
+  });
+
   describe('with a query extension', () => {
     let merges = 0;
     const clones: BuilderExecution[] = [];
