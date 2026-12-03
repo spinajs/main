@@ -52,10 +52,10 @@ function world(ir: PolicyIR): MemoryTupleSource {
     .setColumn('Invoice', 'project_id', i1, { type: 'project', id: 'p1' })
     .setColumn('Invoice', 'author_id', i1, user('carl'))
     .add({ type: 'project', id: 'p1' }, 'parent', { type: 'org', id: 'o1' })
-    .add({ type: 'org', id: 'o1' }, 'accountant', user('ann'))
-    .add({ type: 'org', id: 'o2' }, 'accountant', user('bob'))
-    .add(GLOBAL_OBJECT, 'clerk', user('carl'))
-    .add(GLOBAL_OBJECT, 'clerk', user('cleo'));
+    .add({ type: 'org', id: 'o1' }, roleRelation('accountant'), user('ann'))
+    .add({ type: 'org', id: 'o2' }, roleRelation('accountant'), user('bob'))
+    .add(GLOBAL_OBJECT, roleRelation('clerk'), user('carl'))
+    .add(GLOBAL_OBJECT, roleRelation('clerk'), user('cleo'));
 }
 
 async function truth(ir: PolicyIR, who: string, permission: string, source = world(ir)): Promise<Truth> {
@@ -87,14 +87,14 @@ describe('authz-rbac: rbacToIR', () => {
 
   it('subtracts deny roles and maps roles for ceilings', async () => {
     const ir = compile([...ROLES, role('frozen', ['invoice:read'], { deny: true, scopeTypes: ['project'] })]);
-    expect(ir.principal.roles.accountant).to.deep.equal([{ type: 'org', relation: 'accountant' }]);
+    expect(ir.principal.roles.accountant).to.deep.equal([{ type: 'org', relation: roleRelation('accountant') }]);
     expect(ir.principal.roles.clerk).to.deep.equal([
-      { type: '$global', relation: 'clerk' },
-      { type: 'invoice', relation: 'clerk' },
-      { type: 'org', relation: 'clerk' },
-      { type: 'project', relation: 'clerk' },
+      { type: '$global', relation: roleRelation('clerk') },
+      { type: 'invoice', relation: roleRelation('clerk') },
+      { type: 'org', relation: roleRelation('clerk') },
+      { type: 'project', relation: roleRelation('clerk') },
     ]);
-    const source = world(ir).add({ type: 'project', id: 'p1' }, 'frozen', user('ann'));
+    const source = world(ir).add({ type: 'project', id: 'p1' }, roleRelation('frozen'), user('ann'));
     expect(await truth(ir, 'ann', 'invoice:read', source)).to.equal('deny');
     expect(await truth(ir, 'ann', 'invoice:approve', source)).to.equal('allow');
     const narrowed = async (roles: string[]): Promise<Truth> => (await new IREvaluator(ir, source).check({ principal: { ...user('ann'), ceiling: { roles } }, permission: 'invoice:read', resource: i1 })).truth;
@@ -129,7 +129,7 @@ describe('authz-rbac: rbacToIR', () => {
 
     const ir = compile(roles);
     const source = world(ir);
-    for (const [who, name, at] of held) source.add(at ?? GLOBAL_OBJECT, name, user(who));
+    for (const [who, name, at] of held) source.add(at ?? GLOBAL_OBJECT, roleRelation(name), user(who));
 
     const answers: Record<string, readonly [Truth, Truth]> = {};
     for (const who of ['dan', 'eve', 'fay', 'gus', 'hal']) answers[who] = [await engine(who), await truth(ir, who, 'invoice:read', source)];
@@ -165,7 +165,7 @@ describe('authz-rbac: rbacToIR', () => {
 
     const ir = compile(roles);
     const source = world(ir);
-    for (const [who, name, scope] of held) source.add(scope, name, user(who));
+    for (const [who, name, scope] of held) source.add(scope, roleRelation(name), user(who));
 
     const answers: Record<string, readonly [Truth, Truth]> = {};
     for (const who of ['ann', 'dee', 'eve', 'carl', 'gil']) answers[who] = [await engine(who), await truth(ir, who, 'invoice:read', source)];
@@ -204,28 +204,28 @@ describe('authz-rbac: rbacToIR', () => {
     const engine = async (who: string): Promise<Truth> => voteTruth(await model.evaluate({ principal: userPrincipal(who), permission: 'invoice:read', resource: i1 }, fakeEvaluationContext({ scopeResolvers: [scopes] })));
 
     const ir = compile(roles);
-    const source = world(ir).add(p1, 'reader', { ...o1, relation: 'crew' });
-    for (const [who, name, at] of held) source.add(at ?? GLOBAL_OBJECT, name, user(who));
+    const source = world(ir).add(p1, roleRelation('reader'), { ...o1, relation: roleRelation('crew') });
+    for (const [who, name, at] of held) source.add(at ?? GLOBAL_OBJECT, roleRelation(name), user(who));
 
     const answers: Record<string, readonly [Truth, Truth]> = {};
     for (const who of ['uma', 'vic', 'xan', 'wes', 'carl']) answers[who] = [await engine(who), await truth(ir, who, 'invoice:read', source)];
     // [engine, IR]. The model leaves carl's `owner` relation to the engine (`unknown`: permitted where it holds); the IR reads it from the column.
     expect(answers).to.deep.equal({ uma: ['deny', 'deny'], vic: ['allow', 'allow'], xan: ['deny', 'deny'], wes: ['allow', 'allow'], carl: ['unknown', 'allow'] });
 
-    expect(ir.types.org.permissions.crew).to.deep.equal({ union: [{ this: true }, { computed: 'chief' }] });
-    expect(ir.types.$global.permissions.crew).to.equal(undefined);
-    expect(ir.types.org.permissions.chief).to.equal(undefined);
-    expect(ir.types.project.permissions.rbac_held_guild).to.deep.equal({ union: [{ computed: 'guild' }, { tupleToUserset: { tupleset: 'parent', computed: 'rbac_held_guild' } }] });
+    expect(ir.types.org.permissions[roleRelation('crew')]).to.deep.equal({ union: [{ this: true }, { computed: roleRelation('chief') }] });
+    expect(ir.types.$global.permissions[roleRelation('crew')]).to.equal(undefined);
+    expect(ir.types.org.permissions[roleRelation('chief')]).to.equal(undefined);
+    expect(ir.types.project.permissions.rbac_held_guild).to.deep.equal({ union: [{ computed: roleRelation('guild') }, { tupleToUserset: { tupleset: 'parent', computed: 'rbac_held_guild' } }] });
     expect(ir.principal.roles.crew).to.deep.equal([
-      { type: '$global', relation: 'crew' },
-      { type: 'org', relation: 'crew' },
+      { type: '$global', relation: roleRelation('crew') },
+      { type: 'org', relation: roleRelation('crew') },
     ]);
   });
 
   it('makes what it cannot express opaque, so the answer is unknown instead of a guess', async () => {
     const ir = compile([...ROLES, role('auditor', [{ permission: 'invoice:approve', on: [{ type: 'invoice', id: 'q*' }] }])], [{ id: 'r1', kind: 'threshold', scope: { type: '$global' }, permissions: ['invoice:read'], minRole: 'x', source: 'config' }]);
     expect(ir.opaque.map((o) => o.name).sort()).to.deep.equal(['rbac grant on of role auditor', 'rbac rule r1']);
-    const source = world(ir).add(GLOBAL_OBJECT, 'auditor', user('dan'));
+    const source = world(ir).add(GLOBAL_OBJECT, roleRelation('auditor'), user('dan'));
     expect(await truth(ir, 'dan', 'invoice:approve', source)).to.equal('unknown');
     expect(await truth(ir, 'ann', 'invoice:read', source)).to.equal('unknown');
     expect(await truth(ir, 'bob', 'invoice:read', source)).to.equal('deny');
@@ -238,5 +238,127 @@ describe('authz-rbac: rbacToIR', () => {
     const f = rbacToIR(graph, grants, reg, { storedRules: 'rules-db' });
     expect(f.opaque).to.deep.include({ kind: 'rewrite', name: storedPolicyName('rbac', 'rules-db') });
     expect(rbacToIR(graph, grants, reg, { storedRules: true }).opaque).to.deep.include({ kind: 'rewrite', name: storedPolicyName('rbac', 'db') });
+  });
+
+  it('keeps a role apart from an ORM relation of the same name: carl wrote i1 and holds no role (the z-25 case)', async () => {
+    const o1 = { type: 'org', id: 'o1' };
+    const p1 = { type: 'project', id: 'p1' };
+    const roles = [role('owner', ['invoice:read'])];
+    // compile() asserts conflicts [] and validateIR [].
+    const ir = compile(roles);
+    expect(ir.types.invoice.relations.owner).to.deep.equal({ allowed: ['user'], source: { kind: 'column', model: 'Invoice', column: 'author_id' } });
+    expect(ir.types.invoice.relations[roleRelation('owner')]).to.deep.equal({ allowed: ['user'], source: { kind: 'tuples', store: 'authz_assignment' } });
+    expect(ir.types.invoice.permissions.can_invoice_read).to.deep.equal({ union: [{ computed: roleRelation('owner') }, { tupleToUserset: { tupleset: 'parent', computed: 'can_invoice_read' } }] });
+
+    const assignments: Assignment[] = [{ id: 'a0', subject: { type: 'user', id: 'dan' }, role: 'owner', scope: o1, source: 'test' }];
+    const model = new RbacModel({ roles: new MemoryRoleStore(roles), assignments: new MemoryAssignmentStore(assignments), log: { warn: () => undefined } });
+    await model.init(fakeModelInitContext({ model: 'rbac', permissions: registry(PERMISSIONS) }));
+    model.grantIndex();
+    const scopes = new FakeScopeResolver({ types: ['org', 'project', 'invoice'], nodes: [{ ref: o1 }, { ref: p1, parent: o1 }, { ref: i1, parent: p1 }] });
+    const engine = async (who: string): Promise<Truth> => voteTruth(await model.evaluate({ principal: userPrincipal(who), permission: 'invoice:read', resource: i1 }, fakeEvaluationContext({ scopeResolvers: [scopes] })));
+    const source = world(ir).add(o1, roleRelation('owner'), user('dan'));
+    // [engine, IR]: carl is the author (the ORM relation), dan holds the role at o1.
+    expect({ carl: [await engine('carl'), await truth(ir, 'carl', 'invoice:read', source)], dan: [await engine('dan'), await truth(ir, 'dan', 'invoice:read', source)] }).to.deep.equal({ carl: ['deny', 'deny'], dan: ['allow', 'allow'] });
+    // The reference evaluator's list agrees with its checks.
+    const listed = async (who: string): Promise<string[]> => {
+      const out: string[] = [];
+      for await (const o of new IREvaluator(ir, source).listObjects({ principal: user(who), permission: 'invoice:read', type: 'invoice' })) out.push(o.id);
+      return out;
+    };
+    expect({ carl: await listed('carl'), dan: await listed('dan') }).to.deep.equal({ carl: [], dan: ['i1'] });
+  });
+
+  it('keeps a role apart from a ReBAC relation of the same name', async () => {
+    const reg = registry([
+      { name: 'doc:read', types: ['doc'] },
+      { name: 'doc:view', types: ['doc'] },
+    ]);
+    const graph = compileRoles([role('viewer', ['doc:read'])]);
+    // What rebacToIR emits for `namespaces: { doc: { relations: { viewer: ['user'] }, permissions: { view: 'viewer' } } }` and `permissions: { 'doc:view': 'doc#view' }`.
+    const rebac: IRFragment = {
+      model: 'rebac',
+      types: { doc: { relations: { viewer: { allowed: ['user'], source: { kind: 'tuples', store: 'authz_rebac_tuple' } } }, permissions: { view: { computed: 'viewer' } } } },
+      permissions: { 'doc:view': { type: 'doc', permit: 'view', list: false, source: { origin: 'config:authz.rebac.permissions' } } },
+    };
+    const { ir, conflicts } = mergeFragments([rbacToIR(graph, compileGrants(graph, reg), reg), rebac]);
+    expect(conflicts).to.deep.equal([]);
+    expect(validateIR(ir)).to.deep.equal([]);
+    const d1 = { type: 'doc', id: 'd1' };
+    // ann holds the ReBAC relation on d1, ben the RBAC role at $global.
+    const source = new MemoryTupleSource(ir).add(d1, 'viewer', user('ann')).add(GLOBAL_OBJECT, roleRelation('viewer'), user('ben'));
+    const ask = async (who: string, permission: string): Promise<Truth> => (await new IREvaluator(ir, source).check({ principal: user(who), permission, resource: d1 })).truth;
+    expect({ ann: [await ask('ann', 'doc:view'), await ask('ann', 'doc:read')], ben: [await ask('ben', 'doc:view'), await ask('ben', 'doc:read')] }).to.deep.equal({ ann: ['allow', 'deny'], ben: ['deny', 'allow'] });
+  });
+
+  it('leaves the merge conflict for a relation another model names with the prefix', () => {
+    const reg = registry(PERMISSIONS);
+    const roles = [role('owner', ['invoice:read'])];
+    const graph = compileRoles(roles);
+    // An ORM `@Relation('role__owner')` column: a name inside the reserved prefix.
+    const squatter: IRFragment = {
+      model: 'orm',
+      types: {
+        org: { relations: {}, permissions: {} },
+        project: { relations: { parent: { allowed: ['org'], source: { kind: 'ancestor', via: 'adapter' } } }, permissions: {} },
+        invoice: {
+          relations: {
+            parent: { allowed: ['project'], source: { kind: 'column', model: 'Invoice', column: 'project_id' } },
+            [roleRelation('owner')]: { allowed: ['user'], source: { kind: 'column', model: 'Invoice', column: 'owner_id' } },
+          },
+          permissions: {},
+        },
+      },
+    };
+    const { conflicts } = mergeFragments([rbacToIR(graph, compileGrants(graph, reg), reg), squatter]);
+    expect(conflicts.map((c) => c.path)).to.deep.equal([`types.invoice.relations.${roleRelation('owner')}`]);
+  });
+
+  it('keeps roles whose names differ by case, by the prefix itself or by a separator apart, in the engine and the IR', async () => {
+    const o1 = { type: 'org', id: 'o1' };
+    const p1 = { type: 'project', id: 'p1' };
+    // Each name would meet `helper` under a mapping that folds case, strips a leading prefix, or keeps the part after a separator.
+    const roles = [role('helper', ['invoice:read']), role('Helper', ['invoice:approve']), role('role__helper', ['invoice:approve']), role('team:helper', ['invoice:approve'])];
+    const held: ReadonlyArray<readonly [string, string]> = [
+      ['amy', 'helper'],
+      ['ben', 'Helper'],
+      ['cid', 'role__helper'],
+      ['dot', 'team:helper'],
+    ];
+    const assignments = held.map(([who, name], i): Assignment => ({ id: `a${i}`, subject: { type: 'user', id: who }, role: name, scope: o1, source: 'test' }));
+    const model = new RbacModel({ roles: new MemoryRoleStore(roles), assignments: new MemoryAssignmentStore(assignments), log: { warn: () => undefined } });
+    await model.init(fakeModelInitContext({ model: 'rbac', permissions: registry(PERMISSIONS) }));
+    model.grantIndex();
+    const scopes = new FakeScopeResolver({ types: ['org', 'project', 'invoice'], nodes: [{ ref: o1 }, { ref: p1, parent: o1 }, { ref: i1, parent: p1 }] });
+    const engine = async (who: string, permission: string): Promise<Truth> => voteTruth(await model.evaluate({ principal: userPrincipal(who), permission, resource: i1 }, fakeEvaluationContext({ scopeResolvers: [scopes] })));
+
+    const ir = compile(roles);
+    expect(Object.fromEntries(Object.entries(ir.principal.roles).map(([r, rels]) => [r, [...new Set(rels.map((x) => x.relation))]]))).to.deep.equal({
+      helper: ['role__helper'],
+      Helper: ['role__Helper'],
+      role__helper: ['role__role__helper'],
+      'team:helper': ['role__team:helper'],
+    });
+    const source = world(ir);
+    for (const [who, name] of held) source.add(o1, roleRelation(name), user(who));
+    const answers: Record<string, ReadonlyArray<readonly [Truth, Truth]>> = {};
+    for (const [who] of held) answers[who] = [[await engine(who, 'invoice:read'), await truth(ir, who, 'invoice:read', source)], [await engine(who, 'invoice:approve'), await truth(ir, who, 'invoice:approve', source)]];
+    // [[engine, IR] for invoice:read, [engine, IR] for invoice:approve]
+    expect(answers).to.deep.equal({
+      amy: [['allow', 'allow'], ['deny', 'deny']],
+      ben: [['deny', 'deny'], ['allow', 'allow']],
+      cid: [['deny', 'deny'], ['allow', 'allow']],
+      dot: [['deny', 'deny'], ['allow', 'allow']],
+    });
+  });
+
+  it('refuses one role relation compiled twice from two RBAC models with different stores, instead of merging their holders', () => {
+    const reg = registry(PERMISSIONS);
+    const graph = compileRoles([role('owner', ['invoice:read'])]);
+    const a = rbacToIR(graph, compileGrants(graph, reg), reg);
+    const b = rbacToIR(graph, compileGrants(graph, reg), reg, { model: 'rbac_b', store: 'authz_assignment_b' });
+    const { conflicts } = mergeFragments([a, b, SCOPES]);
+    expect(conflicts.map((c) => c.path)).to.include(`types.$global.relations.${roleRelation('owner')}`);
+    // The same model compiled twice reads the same rows: one definition, no conflict.
+    expect(mergeFragments([a, rbacToIR(graph, compileGrants(graph, reg), reg), SCOPES]).conflicts).to.deep.equal([]);
   });
 });

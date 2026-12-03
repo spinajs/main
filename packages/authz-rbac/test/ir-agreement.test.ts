@@ -7,7 +7,7 @@ import type { EvalInput, IRFragment, Truth } from '@spinajs/authz-ir';
 import { FakeScopeResolver, fakeEvaluationContext, fakeModelInitContext, irAgreement, userPrincipal, voteTruth, withCeiling } from '@spinajs/authz-testing';
 import type { AgreementWorld } from '@spinajs/authz-testing';
 
-import { MemoryAssignmentStore, MemoryRoleStore, RbacModel, compileGrants, compileRoles, rbacToIR } from '../src/index.js';
+import { MemoryAssignmentStore, MemoryRoleStore, RbacModel, compileGrants, compileRoles, rbacToIR, roleRelation } from '../src/index.js';
 import type { Assignment, RoleDef } from '../src/index.js';
 
 const expect = chai.expect;
@@ -136,8 +136,8 @@ async function build(w: Drawn): Promise<AgreementWorld> {
 
   const tuples = new MemoryTupleSource(ir);
   for (const [child, parent] of PARENT) tuples.add(child, 'parent', parent);
-  for (const h of w.held) tuples.add(h.at ?? GLOBAL_OBJECT, h.role, { type: 'user', id: h.user });
-  for (const s of w.shared) tuples.add(s.at ?? GLOBAL_OBJECT, s.role, { ...s.crewOf, relation: 'crew' });
+  for (const h of w.held) tuples.add(h.at ?? GLOBAL_OBJECT, roleRelation(h.role), { type: 'user', id: h.user });
+  for (const s of w.shared) tuples.add(s.at ?? GLOBAL_OBJECT, roleRelation(s.role), { ...s.crewOf, relation: roleRelation('crew') });
 
   const principals: EvalInput['principal'][] = USERS.flatMap((id) => [{ type: 'user', id }, ...w.ceilings.map((roles) => ({ type: 'user', id, ceiling: { roles } }))]);
   const requests: EvalInput[] = principals.flatMap((principal) => [D1, D2].flatMap((resource) => PERMISSIONS.map((permission) => ({ principal, permission, resource }))));
