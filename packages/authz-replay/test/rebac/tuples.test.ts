@@ -1,10 +1,14 @@
 import 'mocha';
 import { expect } from 'chai';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import fc from 'fast-check';
 import '@spinajs/log';
 import '@spinajs/orm-sqlite';
-import { HistoricalTupleSource, MemoryChangeLog, StoreUnreadable, TupleSourceGap, changeLogReplay } from '@spinajs/authz-ir';
+import type { ChangeKind } from '@spinajs/authz';
+import { HistoricalTupleSource, MemoryChangeLog, StoreUnreadable, TupleSourceGap, canonicalize, changeLogReplay, policyHash } from '@spinajs/authz-ir';
 import type { CurrentItem, ObjectRef, PolicyIR, ReplayChange, TupleSubjectRef } from '@spinajs/authz-ir';
+import { DbDecisionLog } from '@spinajs/authz-orm/audit';
+import { recordPolicyVersion } from '@spinajs/authz-orm/changelog';
 import { AUTHZ_REBAC_TUPLE_TABLE, DbTupleStore, TupleRecord, tupleKey } from '@spinajs/authz-rebac';
 import type { Tuple } from '@spinajs/authz-rebac';
 import { DI } from '@spinajs/di';
@@ -13,9 +17,10 @@ import { HistoryCoverage, historyOf } from '@spinajs/orm-history';
 import { ReplayBudgetExceeded } from '@spinajs/replay';
 import { useTestApp } from '@spinajs/testing';
 
-import { RowContributors } from '../../src/index.js';
+import { AuthzChangeReaders, AuthzDecisionReplay, RowContributors, trailReplay } from '../../src/index.js';
+import type { KindLayout } from '../../src/index.js';
 import { TupleRowContributor } from '../../src/rebac/index.js';
-import { TEST_CONFIG } from '../support/db.js';
+import { TEST_CONFIG, decisionOf } from '../support/db.js';
 
 const source = { kind: 'tuples', store: AUTHZ_REBAC_TUPLE_TABLE } as const;
 const ADMIN = { type: 'user', id: 'admin' };
@@ -23,6 +28,40 @@ const user = (id: string) => ({ type: 'user', id });
 const viewer = (doc: string, subject: Tuple['subject']): Tuple => ({ object: { type: 'doc', id: doc }, relation: 'viewer', subject });
 const hash = (t: Tuple): string => createHash('sha256').update(tupleKey(t)).digest('hex');
 const failure = (p: Promise<unknown>): Promise<unknown> => p.then(() => undefined, (e: unknown) => e);
+const WINDOW = 100;
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const G1_MEMBERS = { object: { type: 'group', id: 'g1' }, relation: 'member' };
+const USERS = ['u0', 'u1', 'u2', 'u3', 'u4'];
+
+const IR: PolicyIR = {
+  version: 1,
+  types: {
+    user: { relations: {}, permissions: {} },
+    doc: { relations: { viewer: { allowed: ['user', 'user:*', 'group#member', { type: 'user', caveat: 'draft' }], source } }, permissions: { view: { computed: 'viewer' } } },
+    group: { relations: { member: { allowed: ['user'], source } }, permissions: {} },
+  },
+  permissions: { 'doc:view': { type: 'doc', relation: 'view', list: false, source: { origin: 'test' } } },
+  caveats: { draft: { params: {}, expr: { attr: 'resource.status', eq: 'draft' } } },
+  combine: { default: { algorithm: 'deny-overrides' } },
+  principal: { ceiling: false, delegation: false, ancestry: 'parent', roles: {} },
+  opaque: [],
+};
+
+const label = (s: TupleSubjectRef | ObjectRef): string => `${s.type}:${s.id}${'relation' in s && s.relation !== undefined ? `#${s.relation}` : ''}`;
+
+async function collect<T extends TupleSubjectRef | ObjectRef>(it: AsyncIterable<T>): Promise<string[]> {
+  const out: string[] = [];
+  for await (const s of it) out.push(label(s));
+  return out.sort();
+}
+
+/** The tuples at `at` rebuilt from the trail, through the adapter R-03a gives the replay. */
+async function sourceAt(at: Date): Promise<HistoricalTupleSource> {
+  const contributor = new TupleRowContributor();
+  const { history, keyState } = trailReplay(DI.resolve(AuthzChangeReaders).reader(), new Map<ChangeKind, KindLayout>([['tuple', contributor.layout]]));
+  const view = await history(at, ['tuple'], { maxChanges: 1000, maxKeys: 1000, window: { beforeMs: WINDOW, afterMs: WINDOW } });
+  return new HistoricalTupleSource(IR, at, [contributor], view, keyState);
+}
 
 describe('@spinajs/authz-replay/rebac', function () {
   this.timeout(180_000);
@@ -80,6 +119,121 @@ describe('@spinajs/authz-replay/rebac', function () {
     expect(error).to.include({ limit: 'maxKeys', count: 3 });
     const two = await new TupleRowContributor().currentReverse(user('a'), 'viewer', 'doc');
     expect(two.map((i) => [i.key, i.subject])).to.deep.equal([[hash(viewer('big', user('a'))), { type: 'doc', id: 'big' }]]);
+  });
+
+  it('rebuilds relations at T from current rows and the trail, removes matched by key, without a gap', async () => {
+    const numeric = '42';
+    const uuid = randomUUID();
+    await store.write([viewer('d1', user('alice')), viewer('d1', G1_MEMBERS), viewer(numeric, user('bob')), viewer(uuid, user('*')), { object: { type: 'group', id: 'g1' }, relation: 'member', subject: user('alice') }], [], ADMIN);
+    await store.write([viewer('d1', user('erin'))], [], ADMIN);
+    await store.write([], [viewer('d1', user('erin'))], ADMIN);
+    await pause(3 * WINDOW);
+    const T = new Date();
+    await pause(3 * WINDOW);
+
+    const reads = async () => {
+      const s = await sourceAt(T);
+      const out = {
+        d1: await collect(s.read({ type: 'doc', id: 'd1' }, 'viewer')),
+        numeric: await collect(s.read({ type: 'doc', id: numeric }, 'viewer')),
+        uuid: await collect(s.read({ type: 'doc', id: uuid }, 'viewer')),
+        g1: await collect(s.read({ type: 'group', id: 'g1' }, 'member')),
+        alice: await collect(s.reverse(user('alice'), 'viewer', 'doc')),
+        set: await collect(s.reverse({ type: 'group', id: 'g1', relation: 'member' }, 'viewer', 'doc')),
+        anyone: await collect(s.reverse(user('*'), 'viewer', 'doc')),
+      };
+      return { out, reads: s.reads };
+    };
+    const atT = { d1: ['group:g1#member', 'user:alice'], numeric: ['user:bob'], uuid: ['user:*'], g1: ['user:alice'], alice: ['doc:d1'], set: ['doc:d1'], anyone: [`doc:${uuid}`] };
+    expect((await reads()).out).to.deep.equal(atT);
+
+    await store.write([viewer('d1', user('frank'))], [viewer('d1', user('alice')), viewer('d1', G1_MEMBERS), viewer(uuid, user('*'))], ADMIN);
+    await store.write([], [viewer(numeric, user('bob'))], ADMIN);
+    await store.write([viewer(numeric, user('bob'))], [], ADMIN);
+    await pause(WINDOW);
+
+    const replayed = await reads();
+    expect(replayed.out).to.deep.equal(atT);
+    expect(replayed.reads.filter((r) => r.origin === 'gap')).to.deep.equal([]);
+    expect(replayed.reads.filter((r) => r.origin === 'history').map((r) => r.key)).to.include.members([hash(viewer('d1', user('alice'))), hash(viewer(numeric, user('bob')))]);
+  });
+
+  it("brings a conditional tuple's caveat context back exactly as it was at T", async () => {
+    const conditional: Tuple = { ...viewer('c1', user('u1')), caveat: { name: 'draft', context: { 'resource.status': 'draft', 'env.levels': [1, 2] } } };
+    await store.write([conditional], [], ADMIN);
+    await pause(3 * WINDOW);
+    const T = new Date();
+    await pause(3 * WINDOW);
+    await store.write([], [conditional], ADMIN);
+    const subjects: TupleSubjectRef[] = [];
+    for await (const s of (await sourceAt(T)).read({ type: 'doc', id: 'c1' }, 'viewer')) subjects.push(s);
+    expect(subjects).to.deep.equal([{ type: 'user', id: 'u1', caveat: conditional.caveat }]);
+  });
+
+  // A forgotten row's events keep no image (R-02's reader hands them on with image and before null).
+  it('reads a relation whose later change was forgotten as a gap, never as the tuple absent at T', async () => {
+    const alice = viewer('f1', user('alice'));
+    await store.write([alice], [], ADMIN);
+    await pause(3 * WINDOW);
+    const T = new Date();
+    await pause(3 * WINDOW);
+    await store.write([], [alice], ADMIN);
+    expect(await historyOf(TupleRecord).forget(hash(alice))).to.be.above(0);
+    const s = await sourceAt(T);
+    expect(await failure(collect(s.read({ type: 'doc', id: 'f1' }, 'viewer')))).to.be.instanceOf(TupleSourceGap);
+    expect(s.reads.map((r) => [r.kind, r.origin, /holds no tuple/.test(r.reason ?? '')])).to.deep.equal([['tuple', 'gap', true]]);
+  });
+
+  it('P3: the viewers of a doc at T come back after any later batches of writes, without a gap', async () => {
+    let run = 0;
+    const users = fc.subarray(USERS);
+    await fc.assert(
+      fc.asyncProperty(users, fc.array(fc.record({ add: users, remove: users }), { maxLength: 4 }), async (initial, later) => {
+        const doc = `p${run++}`;
+        const on = (ids: readonly string[]): Tuple[] => ids.map((u) => viewer(doc, user(u)));
+        await store.write(on(initial), [], ADMIN);
+        await pause(3 * WINDOW);
+        const T = new Date();
+        await pause(3 * WINDOW);
+        for (const w of later) await store.write(on(w.add), on(w.remove), ADMIN);
+        await pause(WINDOW);
+        const s = await sourceAt(T);
+        expect(await collect(s.read({ type: 'doc', id: doc }, 'viewer'))).to.deep.equal(initial.map((u) => `user:${u}`).sort());
+        expect(s.reads.filter((r) => r.origin === 'gap')).to.deep.equal([]);
+      }),
+      { numRuns: 8 },
+    );
+  });
+
+  it('P3: a logged decision replays faithful from the trail after its tuple was removed and another added', async () => {
+    await recordPolicyVersion(policyHash(IR), canonicalize(IR));
+    const alice = viewer('d1', user('alice'));
+    await store.write([alice], [], ADMIN);
+    await pause(3 * WINDOW);
+    const T = new Date().toISOString();
+    const record = decisionOf({ id: '0190c5f0-0000-7000-8000-0000000003b1', at: T, loggedAt: T, principal: 'user:alice', permission: 'doc:view', resource: { type: 'doc', id: 'd1' }, policyHash: policyHash(IR), facts: { principal: { type: 'user', id: 'alice' } } });
+    const errors: unknown[] = [];
+    await new DbDecisionLog({ error: (e: unknown) => void errors.push(e) }).write([record]);
+    expect(errors).to.deep.equal([]);
+    await pause(3 * WINDOW);
+    await store.write([viewer('d1', user('bob'))], [alice], ADMIN);
+
+    const report = await new AuthzDecisionReplay().replay(record.id);
+    expect(report).to.deep.include({ replay: 'faithful', evidence: 'outcome', outcome: { recorded: 'allow', replayed: 'allow' } });
+    expect(report?.reads.some((r) => r.key === hash(alice) && r.origin === 'history')).to.equal(true);
+
+    // A record that says bob was allowed at T, when bob became a viewer only after T: neither the logged outcome nor
+    // today's tuples may answer it.
+    const forged = decisionOf({ id: '0190c5f0-0000-7000-8000-0000000003b2', at: T, loggedAt: T, principal: 'user:bob', permission: 'doc:view', resource: { type: 'doc', id: 'd1' }, policyHash: policyHash(IR), facts: { principal: { type: 'user', id: 'bob' } } });
+    await new DbDecisionLog({ error: (e: unknown) => void errors.push(e) }).write([forged]);
+    expect(errors).to.deep.equal([]);
+    expect(await new AuthzDecisionReplay().replay(forged.id)).to.deep.include({ replay: 'divergent', outcome: { recorded: 'allow', replayed: 'deny' } });
+
+    // The same decision under a key budget its relation exceeds: a budget stop, never a partial read.
+    await store.write([viewer('d1', user('carol')), viewer('d1', user('dave'))], [], ADMIN);
+    app().config.set('replay.maxKeys', 2);
+    const stopped = await new AuthzDecisionReplay().replay(record.id);
+    expect(stopped?.missing).to.deep.include({ input: 'history-budget', key: 'maxKeys', reason: 'the replay read 3 keys, past its maxKeys' });
   });
 });
 
