@@ -1233,8 +1233,8 @@ function _ownerColumn(model: typeof ModelBase, descriptor: IModelDescriptor, own
 
 /** Restricts the select it is attached to to the keys `keys()` reads when the select runs. */
 class TargetKeysMiddleware extends QueryMiddleware {
-  // Before every registered middleware, so tenancy and authz group the key condition with the caller's.
-  public order = Number.MIN_SAFE_INTEGER;
+  // After the authz guard (95), which would judge one key as a single-object load; before the access list (100).
+  public order = 96;
 
   constructor(
     private readonly key: string,

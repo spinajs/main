@@ -71,6 +71,7 @@ describe('.accessible() on a static Model.populate()', function () {
       rows: [
         { id: 'j1', invoice_id: 'i1', tag_id: 't1' },
         { id: 'j2', invoice_id: 'i1', tag_id: 't2' },
+        { id: 'j3', invoice_id: 'i2', tag_id: 't1' },
       ],
     });
     class InvoiceLinks extends ModelBase {
@@ -130,6 +131,22 @@ describe('.accessible() on a static Model.populate()', function () {
 
       expect(err).to.be.instanceOf(AuthzConfigError);
       expect((err as Error).message).to.include('Invoice');
+    });
+
+    // One key read for the target would make it look like a single-object load if the guard saw it.
+    it('refuses an unmarked target query that one key would narrow, before anything is sent', async () => {
+      const executed = sinon.spy(db.driver('sqlite'), 'execute');
+      const refusal = (fn: () => PromiseLike<unknown>) => as(fn).then(
+        (rows: unknown) => rows,
+        (e: unknown) => e,
+      );
+
+      const belongsTo = await refusal(() => Invoice.populate('customer', 'i1'));
+      const oneLink = await refusal(() => Invoice.populate('tags', 'i2'));
+
+      expect(belongsTo, 'belongsTo').to.be.instanceOf(AuthzConfigError);
+      expect(oneLink, 'manyToMany with one link').to.be.instanceOf(AuthzConfigError);
+      expect(executed.callCount).to.equal(0);
     });
 
     it('reads the target of a loaded owner instance without reading the owner again', async () => {
