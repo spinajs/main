@@ -4,7 +4,7 @@ import fc from 'fast-check';
 
 import { AUTHN_FIELDS, PRINCIPAL_FIELDS, cacheSafeRef, decisionKey, entryTags, invalidationTags, principalState, versionVector } from '../../src/engine/cache-key.js';
 import { GLOBAL } from '../../src/contracts/resource.js';
-import { SYSTEM, UNATTENDED } from '../../src/contracts/principal.js';
+import { SYSTEM, UNATTENDED, principalKey } from '../../src/contracts/principal.js';
 import type { Principal, ResourceRef } from '../../src/contracts/principal.js';
 import type { AuthorizationModel } from '../../src/contracts/model.js';
 
@@ -389,6 +389,11 @@ describe('cache-key', () => {
       const link = { type: 'link', id: 'L2', authenticated: true, source: 'link', attributes: {}, onBehalfOf: user() } as unknown as Principal;
       const tags = entryTags({ models: [], principals: [link], ref: { type: 'doc' }, ancestors: undefined })!;
       expect(tags).to.include.members(['link:L2', 'subject:link:L2', 'subject:link:*', 'subject:user:u1', 'subject:user:*', 'scope:*', '*']);
+    });
+
+    it('renders the wildcard tag of an escaped type as AuthzAdmin publishes it', () => {
+      const bot = agent({ type: 'svc:bot', id: 'b1' });
+      expect(entryTags({ models: ['m'], principals: [bot], ref: { type: 'doc' }, ancestors: undefined })).to.include.members([`subject:${principalKey({ type: 'svc:bot', id: '*' })}`, 'subject:svc%3Abot:*']);
     });
 
     it('uses scope:* for a ref without id', () => {
