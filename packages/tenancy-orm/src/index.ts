@@ -7,10 +7,9 @@ export type { TenantIsolation, TenantModelEntry, TenantModelOptions } from './re
 export { TENANCY_ORM_CONFIGURATION_SCHEMA, TENANCY_ORM_DEFAULTS } from './schema.js';
 // Registers TenantScopeMiddleware as a QueryMiddleware.
 export { TenantScopeMiddleware } from './middleware.js';
-export { acrossTenantsReason } from './marker.js';
 // Registers `.acrossTenants()` on select, update and delete builders.
 export { TenantDeleteExtension, TenantSelectExtension, TenantUpdateExtension } from './across.js';
-export type { SameQuery, TenantQueryMethods } from './across.js';
+export type { SameQuery, TenantQueryContext, TenantQueryMethods } from './across.js';
 export { carriesTenantSettings } from './transaction.js';
 export { TENANT_ISOLATION_POLICY, TENANT_OPEN_POLICY, TENANT_RLS_SETTINGS, generateTenantRls, tenantRlsMigrationSource, tenantRlsStatements, tenantRlsTables } from './rls.js';
 export type { TenantRlsOptions, TenantRlsOutput, TenantRlsTable } from './rls.js';

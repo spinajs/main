@@ -9,7 +9,6 @@ import { confine } from './confine.js';
 import { embeddedSelects } from './embedded.js';
 import { stamp } from './insert.js';
 import { hasTenantModels, nameOf } from './registry.js';
-import { acrossTenantsReason } from './marker.js';
 import { keepTenantColumn, refuseJoinedTenantTables, refusePartlyFiltered, requireCondition } from './shapes.js';
 import { isStatement, requireColumn, statementName, targetOf } from './target.js';
 import type { TenantTarget } from './target.js';
@@ -18,8 +17,9 @@ import { keepOneScopePerTransaction } from './transaction.js';
 
 /** `.acrossTenants(reason)` is the all-tenants scope of one statement. */
 function statementScope(query: QueryBuilder): TenantScope | undefined {
-  const reason = acrossTenantsReason(query);
-  return reason === undefined ? tenantScope() : { kind: 'all', reason };
+  const reason = query.Context.tenancy?.across;
+  // A blank reason can only have been written past .acrossTenants(): it is no mark, the statement stays in its scope.
+  return reason === undefined || reason.trim() === '' ? tenantScope() : { kind: 'all', reason };
 }
 
 /** Row mode (T9): confines every statement built from a tenant model to the tenant scope it runs in. */
