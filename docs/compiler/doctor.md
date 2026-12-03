@@ -116,7 +116,8 @@ A workspace app lists its own libraries in its `package.json`, so their findings
 ```
 
 An entry is a package name; `*` stands for any run of characters other than `/`, so `@acme/*` takes every package of
-the scope. A library is reported only when it ships a manifest fragment (`spinajs build` of the library), since the
+the scope. The list must be an array of package names; anything else is ignored. `*` alone or `@*/*` takes every
+unscoped or every scoped package, the framework's included. A library is reported only when it ships a manifest fragment (`spinajs build` of the library), since the
 findings come from the fragments merged into the app manifest.
 
 ### SQL001-SQL011 details

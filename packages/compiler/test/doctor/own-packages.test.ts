@@ -17,6 +17,15 @@ describe('doctor: own packages', () => {
     expect(createDoctorContext(manifest, { cwd: root }).ownPackages).to.deep.equal(['@acme/*', 'tools']);
   });
 
+  it('reads the list from the app root, not from the working directory', () => {
+    const root = mkdtempSync(join(tmpdir(), 'doctor-own-root-'));
+    const cwd = mkdtempSync(join(tmpdir(), 'doctor-own-cwd-'));
+    writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'a', spinajs: { doctor: { ownPackages: ['@acme/*'] } } }));
+    writeFileSync(join(cwd, 'package.json'), JSON.stringify({ name: 'monorepo', spinajs: { doctor: { ownPackages: ['@other/*'] } } }));
+    const manifest = fixture({ app: { name: 'a', version: '0.0.0', root, outDir: 'lib' } });
+    expect(createDoctorContext(manifest, { cwd }).ownPackages).to.deep.equal(['@acme/*']);
+  });
+
   it('createDoctorContext leaves ownPackages out when the app lists none', () => {
     const cwd = mkdtempSync(join(tmpdir(), 'doctor-own-none-'));
     expect(createDoctorContext(fixture(), { cwd })).to.not.have.property('ownPackages');
