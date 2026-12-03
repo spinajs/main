@@ -32,7 +32,8 @@ sequenceDiagram
   participant DB as authz connection
   A->>B: transaction(domain, fn)
   B->>DB: ensure authz_version row
-  B->>DB: BEGIN; UPDATE authz_version (domain lock)
+  B->>DB: BEGIN
+  B->>DB: UPDATE authz_version (domain lock)
   B->>S: fn({ driver })
   S->>S: requireTransaction(AssignmentRecord, tx)
   S->>DB: INSERT / UPDATE authz_assignment
