@@ -2,7 +2,7 @@ import { isAbstractClass } from './abstract.js';
 import ts from 'typescript';
 import { configuredMountPath, controllerMountPath, DECORATED_PARAM_KIND, idempotencyOf, routeFullPath, servedPath } from '@spinajs/manifest';
 import type { ControllerEntry, ParamEntry, RouteEntry, RouteOverride, RoutePagination, TypeRef } from '@spinajs/manifest';
-import type { Extractor, ExtractorContext } from '../context.js';
+import { classesIn, type Extractor, type ExtractorContext, type NamedClass } from '../context.js';
 import { globalRef } from '../runtime-ref.js';
 import { decoratorsOf, findDecorator, isArrayOfType, literalValue, type DecoratorInfo } from '../decorators.js';
 import { declaredDecorator } from './decorator-origin.js';
@@ -40,8 +40,6 @@ const WIRE_FIRST_ARG = new Set(['Header', 'PKey', 'Uuid']);
 // `@PKey(type?)` / `@Uuid(type?)` register under the ParameterType given as their first argument.
 const TYPED_BY_FIRST_ARG = new Set(['PKey', 'Uuid']);
 const OPTIONS_ARG_INDEX: Record<string, number> = { Query: 1, Param: 1, Header: 2, FormField: 1, Body: 0, File: 0, Files: 0, Form: 0, JsonFile: 0, CsvFile: 0, FromXml: 0, Model: 0, FromModel: 0, AsModel: 0, RequestStream: 0, ContentDigest: 0 };
-
-type NamedClass = ts.ClassDeclaration & { name: ts.Identifier };
 
 function isRequired(p: ts.ParameterDeclaration, type: ts.Type): boolean {
   if (p.questionToken || p.initializer) return false;
@@ -219,17 +217,11 @@ export function routeOverridesOf(node: NamedClass, ancestor: ControllerEntry, mo
 const hasRoute = (node: ts.ClassDeclaration): boolean => node.members.some((m) => ts.isMethodDeclaration(m) && decoratorsOf(m).some((d) => ROUTE_METHODS[d.name]));
 
 function controllersIn(file: ts.SourceFile, ctx: ExtractorContext, wanted: (node: ts.ClassDeclaration) => boolean): ControllerEntry[] {
-  const out: ControllerEntry[] = [];
-  const visit = (node: ts.Node): void => {
-    if (ts.isClassDeclaration(node) && node.name && wanted(node)) {
-      const entry = controllerOf(node as NamedClass, ctx);
-      declarations.set(entry, node as NamedClass);
-      out.push(entry);
-    }
-    ts.forEachChild(node, visit);
-  };
-  visit(file);
-  return out;
+  return classesIn(file, wanted).map((node) => {
+    const entry = controllerOf(node, ctx);
+    declarations.set(entry, node);
+    return entry;
+  });
 }
 
 export const extractControllers: Extractor<ControllerEntry> = (ctx, file) => controllersIn(file, ctx, (node) => !isAbstractClass(node) && (hasRoute(node) || ctx.isSubclassOf(node, 'BaseController', '@spinajs/http')));
