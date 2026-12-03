@@ -1,4 +1,4 @@
-import type { AuthzSection, Diagnostic, Manifest, PolicyRef } from '@spinajs/manifest';
+import type { AuthzSection, Diagnostic, Manifest, PolicyRef, SourceRef } from '@spinajs/manifest';
 import { configAt } from '../rule.js';
 
 export type EntryPoint = AuthzSection['entryPoints'][number];
@@ -34,14 +34,18 @@ export function configPermissions(config: Record<string, unknown> | undefined): 
   return out;
 }
 
-/** Drops the findings a `// spinajs-authz-ignore <code>: <reason>` comment on, or just above, their line silences. */
-export function withoutIgnored(manifest: Manifest, findings: Diagnostic[]): Diagnostic[] {
-  const ignores = manifest.authz?.ignores ?? [];
+/** Drops the findings an ignore comment of their code silences, on their line or on the line above it. */
+export function withoutIgnoredBy(ignores: ReadonlyArray<{ code: string; source: SourceRef }>, findings: Diagnostic[]): Diagnostic[] {
   return findings.filter((d) => {
     const at = d.source;
     return !at || !ignores.some((i) => i.code === d.code && i.source.package === at.package && i.source.file === at.file && (i.source.line === at.line || i.source.line === at.line - 1));
   });
 }
 
+/** Drops the findings a `// spinajs-authz-ignore <code>: <reason>` comment on, or just above, their line silences. */
+export function withoutIgnored(manifest: Manifest, findings: Diagnostic[]): Diagnostic[] {
+  return withoutIgnoredBy(manifest.authz?.ignores ?? [], findings);
+}
+
 const KIND_NAMES: Record<EntryPoint['kind'], string> = { route: 'route', 'socket-command': 'socket command', 'socket-event': 'socket event', 'queue-handler': 'queue handler', schedule: 'schedule', cli: 'CLI command' };
-export const entryName = (entry: EntryPoint): string => `${KIND_NAMES[entry.kind]} ${entry.id}`;
+export const entryName = (entry: Pick<EntryPoint, 'kind' | 'id'>): string => `${KIND_NAMES[entry.kind]} ${entry.id}`;
