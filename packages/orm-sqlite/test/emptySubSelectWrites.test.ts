@@ -55,6 +55,25 @@ describe('a write narrowed by a sub-select whose where groups add no condition',
     expect(await totals()).to.deep.equal([1, 2, 3]);
   });
 
+  it('refuses a negated sub-select with an empty group ORed in its where: NOT IN, under whereNot(), and its own whereNot()', async () => {
+    // dropped, the empty branch narrows the sub-select, and NOT of a narrower sub-select reaches more rows
+    await expect(UowOrder.destroy().whereNotIn('Id', ids().where('Total', 1).orWhere(nothing))).to.be.rejectedWith(InvalidArgument, refused);
+    await expect(
+      UowOrder.destroy().whereNot(function () {
+        this.whereIn('Id', ids().where('Total', 1).orWhere(nothing));
+      }),
+    ).to.be.rejectedWith(InvalidArgument, refused);
+    await expect(
+      UowOrder.destroy().whereIn(
+        'Id',
+        ids().whereNot(function () {
+          this.where('Total', 1).orWhere(nothing);
+        }),
+      ),
+    ).to.be.rejectedWith(InvalidArgument, refused);
+    expect(await totals()).to.deep.equal([1, 2, 3]);
+  });
+
   it('runs a sub-select with no where at all: every row of its table', async () => {
     await UowOrder.update({ Total: 9 }).whereIn('Id', ids());
     expect(await totals()).to.deep.equal([9, 9, 9]);

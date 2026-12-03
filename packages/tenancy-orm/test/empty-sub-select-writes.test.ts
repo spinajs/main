@@ -29,6 +29,18 @@ const SHAPES: Record<string, () => PromiseLike<unknown>> = {
     }),
   'the sub-select two levels deep': () => Invoice.destroy().whereIn('Id', ids().whereIn('Id', ids().where(nothing))),
   'an update with the sub-select': () => Invoice.update({ status: 'X' }).whereIn('Id', ids().where(nothing)),
+  'whereNotIn() with an empty group ORed in the sub-select': () => Invoice.destroy().whereNotIn('Id', ids().where('status', 'open').orWhere(nothing)),
+  'whereIn() under whereNot() with an empty group ORed in the sub-select': () =>
+    Invoice.destroy().whereNot(function () {
+      this.whereIn('Id', ids().where('status', 'open').orWhere(nothing));
+    }),
+  "the sub-select's own whereNot() with an empty group ORed in it": () =>
+    Invoice.destroy().whereIn(
+      'Id',
+      ids().whereNot(function () {
+        this.where('status', 'open').orWhere(nothing);
+      }),
+    ),
 };
 
 describe('a write in row mode narrowed by a sub-select whose where groups add no condition', function () {
