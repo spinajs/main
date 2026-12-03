@@ -24,7 +24,7 @@ export interface ISession {
      */
     State: SessionHandle["state"];
     Creation: DateTime;
-    /** Absolute expiration instant. `undefined` = never expires. */
+    /** Absolute expiration instant. `undefined` = never expires; a pending session without one (absent or null) counts as expired. */
     Expiration?: DateTime;
     /** Opaque to the store: SessionIssuer.set values plus the issuer's own entries (facts, pending steps). */
     Data: Map<string, unknown>;
@@ -48,7 +48,11 @@ export declare abstract class SessionProvider<T extends ISession = ISession> ext
     abstract restore(sessionId: string): Promise<T | null>;
     /** Upsert. Persists `Expiration` verbatim; only a session without one gets the initial expiration. */
     abstract save(session: ISession): Promise<void>;
-    /** Renews through applyRenewedExpiration, so a pending session is never extended; true when the expiration changed and was written. */
+    /**
+     * Renews the STORED row through applyRenewedExpiration: the caller's view supplies only `Data` (and the key and
+     * `State` it is matched on); its `Expiration` and `Creation` are never read. A pending session is never extended;
+     * true when the stored expiration changed.
+     */
     abstract touch(session: ISession): Promise<boolean>;
     /** True only when this call removed the row: one atomic store operation, so parallel deletes of one key yield one true. */
     abstract delete(sessionId: string): Promise<boolean>;
@@ -74,9 +78,18 @@ export declare abstract class SessionProvider<T extends ISession = ISession> ext
     }): Promise<void>;
     protected applyInitialExpiration(s: ISession): void;
     protected applyRenewedExpiration(s: ISession): void;
-    /** Public so SessionIssuer judges a row the way its store does. */
+    /**
+     * Public so SessionIssuer judges a row the way its store does. An unreadable Creation or Expiration counts as passed.
+     * Only an active row may lack an Expiration: a pending one without it is expired, since one MFA code would turn it into
+     * an aal2 session and the issuer never stores one without its TTL.
+     */
     isExpired(s: ISession): boolean;
 }
+
+// values
+const PASSED = DateTime.fromMillis(0, {
+    zone: "utc"
+});
 ```
 
 ## src/register-schema.ts
