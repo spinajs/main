@@ -289,8 +289,8 @@ export class InsertQueryBuilder extends QueryBuilder<IUpdateResult> {
       return mergeInsertResults(results) as IUpdateResult;
     };
 
-    // the statements are one insert to the caller: they commit or roll back together
-    return this._driver.CurrentTransaction ? run() : this._driver.transaction(run);
+    // one insert to the caller: they commit or roll back together, inside the caller's transaction as a savepoint
+    return this._driver.transaction(run);
   }
 
   /** A shallow copy that compiles `rows` instead of the whole payload; it is never executed itself. */
