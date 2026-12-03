@@ -6,10 +6,13 @@ import type { ExtractorContext } from './context.js';
 import type { ExternalBases } from './extractors/inherited-routes.js';
 import { owningPackage, type OwningPackage } from './owning-package.js';
 
+const NO_FRAGMENT = 'ships no manifest fragment';
+const UNREADABLE = 'has a manifest fragment this compiler cannot read';
+
 interface Located {
   owner: OwningPackage;
   fragment?: ManifestFragment;
-  problem?: string;
+  problem?: typeof NO_FRAGMENT | typeof UNREADABLE;
 }
 
 function readable(path: string): ManifestFragment | undefined {
@@ -25,9 +28,9 @@ function readable(path: string): ManifestFragment | undefined {
 
 function load(owner: OwningPackage): Located {
   const path = owner.fragment ? join(owner.root, owner.fragment) : undefined;
-  if (!path || !existsSync(path)) return { owner, problem: 'ships no manifest fragment' };
+  if (!path || !existsSync(path)) return { owner, problem: NO_FRAGMENT };
   const fragment = readable(path);
-  return fragment ? { owner, fragment } : { owner, problem: 'has a manifest fragment this compiler cannot read' };
+  return fragment ? { owner, fragment } : { owner, problem: UNREADABLE };
 }
 
 const stem = (file: string): string => file.replace(/\.d\.[mc]?ts$|\.[mc]?[jt]s$/, '');
@@ -73,7 +76,12 @@ export function dependencyBases(ctx: ExtractorContext): ExternalBases {
     if (!className || !located) return undefined;
     if (!located.fragment) {
       const key = `${located.owner.name}:${className}`;
-      if (!reported.has(key)) ctx.info('CMP009', `${className} from ${located.owner.name}, which ${located.problem}: the routes and handlers it declares are not in the manifest`);
+      if (!reported.has(key)) {
+        const message = `${className} from ${located.owner.name}, which ${located.problem}: the routes and handlers it declares are not in the manifest`;
+        // An unreadable fragment is the app's to fix (rebuild or upgrade the dependency); a package without one may be fine.
+        if (located.problem === UNREADABLE) ctx.warn('CMP009', message);
+        else ctx.info('CMP009', message);
+      }
       reported.add(key);
       return undefined;
     }

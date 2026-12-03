@@ -156,3 +156,16 @@ describe('inherited routes from a dependency without a fragment', function () {
     expect(fragment.controllers.find((c) => c.className === 'FilesController')!.routes).to.deep.equal([]);
   });
 });
+
+describe('inherited routes from a dependency whose fragment this compiler cannot read', function () {
+  this.timeout(120_000);
+
+  it('reports the base as a CMP009 warning, once, naming the class and the package', async () => {
+    const fragment = await analyzePackage({ tsconfig: 'test/fixtures/inherited-badfragment/app/tsconfig.json', packageRoot: 'test/fixtures/inherited-badfragment/app' });
+    const reported = fragment.diagnostics.filter((d) => d.code === 'CMP009');
+    expect(reported).to.have.length(1);
+    expect(reported[0]).to.deep.include({ code: 'CMP009', severity: 'warning' });
+    expect(reported[0].message).to.contain('StoreController').and.contain('inherited-oldlib').and.contain('cannot read');
+    expect(fragment.controllers.find((c) => c.className === 'FilesController')?.routes).to.deep.equal([]);
+  });
+});
