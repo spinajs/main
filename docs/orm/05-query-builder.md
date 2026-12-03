@@ -17,7 +17,7 @@ Fluent builders that compose `SELECT`, `INSERT`, `UPDATE` and `DELETE` statement
 4. Each chained call (`where`, `select`, `join`, `order`, ...) validates its arguments and resolves a statement object (`WhereStatement`, `InStatement`, `JoinStatement`, ...) from the builder's container. Nothing is compiled yet. Invalid arguments throw synchronously.
 5. `await` calls `then()`, which calls `execute()`. The first call starts the run and stores its promise; every later `await` of the same builder returns that promise.
 6. When no transaction is in scope and any middleware's `transactional(query)` returns `true`, steps 7 to 9 run inside `driver.transaction()`.
-7. `beforeQueryExecution(query)` of every query middleware is awaited, in order.
+7. `beforeQueryExecution(query)` of every query middleware is awaited, in order. Then the same hooks are awaited for every select the statement embeds as a sub-query, each with its own middleware list and with the sub-query as `query`, an outer sub-query before the ones nested in it.
 8. `driver.execute(builder)` compiles the builder with `toDB()` and sends the SQL. See [Architecture](12-architecture.md). Then `afterQueryExecution(query, result)` of every query middleware is awaited, in order, with the raw driver result.
 9. The result is post-processed:
    - `asRaw()` returns the raw driver result here.
@@ -280,11 +280,11 @@ db: { Connections: [{ Name: 'main', Driver: 'orm-driver-mysql', AliasSeparator: 
 | --- | --- | --- |
 | `order` | | Position in the pipeline. Default `0`; lower runs first; ties and non-finite values keep registration order. `authz-orm`'s access guard uses `95`, `intl-orm` uses `1000`. |
 | `afterQueryCreation(query)` | From the select, insert, update and delete constructors | Add constraints (`where`). The model and `QueryContext` are set; the table name, the caller's conditions and the insert payload are not. |
-| `beforeQueryExecution(query)` | Once per builder, before the driver call, for every builder type | Inspect or rewrite the finished query, eg. `forceColumn()` on an insert. May be async; awaited in order. |
+| `beforeQueryExecution(query)` | Once per builder, before the driver call, for every builder type; also once for every select embedded in that builder as a sub-query, after the builder's own hooks | Inspect or rewrite the finished query, eg. `forceColumn()` on an insert. May be async; awaited in order. A select with `CorrelationSource !== undefined` is a sub-query. |
 | `afterQueryExecution?(query, result)` | Once per builder, after the driver call | React to the raw result. Awaited in order. |
 | `transactional?(query)` | Before the before-hooks, only when no transaction is in scope | Return `true` to run before-hooks, statement and after-hooks in one `driver.transaction()`. Must answer synchronously. |
 
-`builder.attachMiddleware(middleware)` adds a query middleware to that builder only. It is sorted into the builder's list by `order` and, among equal orders, runs after the registered ones. `beforeQueryExecution`, `afterQueryExecution` and `transactional` are called for it like for a registered one; `afterQueryCreation` is not, because the builder exists already. The same instance is added once. `clone()` of a select keeps it. `builder.QueryMiddlewares` reads the list. `builder.removeMiddleware(middleware)` takes an attached one off again, by instance or by class; a middleware registered for every builder cannot be removed from one query and throws `InvalidOperation`. `builder.checkMiddleware(middleware)` answers whether the list holds it, registered or attached. Register a middleware for every builder when callers must not be able to forget it; attach it when a builder method is what asks for it. The list cannot change while the builder runs its `beforeQueryExecution` hooks: `attachMiddleware()` and `removeMiddleware()` then throw `InvalidOperation`. A clone holds the same middleware instance, so state the instance keeps is shared by the clone and its source. A builder merged into another one (a to-one `populate()`, a join callback) hands its attached middlewares over no more than its `Context`, and the loads of a to-many relation run the relation's own query, not the populating one, so they do not get the middlewares attached to the populating query.
+`builder.attachMiddleware(middleware)` adds a query middleware to that builder only. It is sorted into the builder's list by `order` and, among equal orders, runs after the registered ones. `beforeQueryExecution`, `afterQueryExecution` and `transactional` are called for it like for a registered one; `afterQueryCreation` is not, because the builder exists already. The same instance is added once. `clone()` of a select keeps it, and a query used as a sub-query runs it with the rest of its list. `builder.QueryMiddlewares` reads the list. `builder.removeMiddleware(middleware)` takes an attached one off again, by instance or by class; a middleware registered for every builder cannot be removed from one query and throws `InvalidOperation`. `builder.checkMiddleware(middleware)` answers whether the list holds it, registered or attached. Register a middleware for every builder when callers must not be able to forget it; attach it when a builder method is what asks for it. The list cannot change while the builder runs its `beforeQueryExecution` hooks, nor while the sub-queries it embeds run theirs: `attachMiddleware()` and `removeMiddleware()` then throw `InvalidOperation`. A clone holds the same middleware instance, so state the instance keeps is shared by the clone and its source. A builder merged into another one (a to-one `populate()`, a join callback) hands its attached middlewares over no more than its `Context`, and the loads of a to-many relation run the relation's own query, not the populating one, so they do not get the middlewares attached to the populating query.
 
 ```ts sample
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -356,12 +356,39 @@ query.Context.trace?.label; // 'nightly export'
 - `Context` is public: any code that holds the query can read and write it.
 - `builder.QueryContext` is unrelated: it is the kind of statement (`QueryContext.Select`, ...).
 
+### Sub-queries
+
+A query used inside another one (`whereExist()`, `whereNotExists()`, `whereIn()` and `whereNotIn()` with a query or a
+relation name) is compiled into that statement. When the statement executes, `beforeQueryExecution` of the sub-query's
+own query middlewares runs for it: after the statement's own before hooks, before the SQL is built, an outer sub-query
+before the ones nested in it. A middleware that filters a table filters it inside a sub-query with the same code:
+
+```ts
+public beforeQueryExecution(query: QueryBuilder): void {
+  if (!(query instanceof SelectQueryBuilder) || query.Table !== 'customer') {
+    return;
+  }
+
+  // groupWhere() first: an orWhere the caller wrote cannot leave the group
+  query.groupWhere().where('Region', region.current);
+}
+```
+
+`Invoice.query().whereExist('Customer')` then asks for invoices with a customer in the current region.
+`query.CorrelationSource !== undefined` tells a sub-query from a statement. Only the before hooks run for a sub-query:
+not `afterQueryCreation` again, not `transactional`, not `afterQueryExecution`, no result middleware.
+
 ## Important behaviour
 
 - `driver.now()` is the database's clock, a bound `Date` is the application's. Compare one stored column with one of them consistently: on hosts whose clocks drift apart the two disagree near a boundary.
 - A builder executes at most once. Awaiting it again resolves with the memoized result and runs no hook. Call `clone()` on a select for a second round trip.
 - A belongsTo populate joins its target and adds the target's aliased columns to the owner's column list. When the list is still empty at that point, the owner's `*` is added first, so `query()`, `select()` and `where()` all return full owners under a populate, a dotted `where('Relation.Column', ...)` included. An explicit `select('Id')`, before or after `populate()`, is kept as it is.
 - `afterQueryCreation` runs inside the constructor, before `createQuery()` sets the table and before the caller's `where()` / `values()`. `beforeQueryExecution` and `afterQueryExecution` run for every builder that executes, schema builders included.
+- The before hooks of a sub-query run when its statement executes, once per execution: a clone, every page of a keyset `stream()` and a hasMany relation load run them for their own copy of the sub-query. Sub-queries are found in groups, join callbacks, condition columns and to-one populate callbacks, on selects, updates and deletes. `toDB()` called to print runs no hook, so a printed query carries the sub-query as you wrote it. A second `stream()` of the same builder runs the sub-query's hooks again on the copy the first one changed, so the filters add up; stream a `clone()` for each run. Two streams of one builder at once both write into its sub-query: each reads with the filters of both, or rejects with `InvalidOperation`.
+- A sub-query attached while the SQL is built (inside a `Lazy` callback) cannot run its hooks. A statement that executes with one rejects with `InvalidOperation`. Attach the sub-query before the statement runs.
+- A query that is attached to another query cannot be executed, streamed, counted or paged on its own; it rejects with `InvalidOperation` and stays as it was, and so does its `clone()`. Build a second query, clone it before it is attached, or run `query.clone().correlateWith(undefined)` for its own rows.
+- A sub-query nested deeper than 16 levels rejects with `InvalidOperation`.
+- A raw sub-select (`RawQuery`) is SQL text; no hook sees it. `driver.execute(builder)` runs no hook, for the builder or for its sub-queries.
 - `clone()` does not run `afterQueryCreation` again. It copies the statements, which already carry the middleware constraints.
 - When a middleware asks for a transaction, a throwing before-hook skips the statement and rolls back; a throwing after-hook rolls the statement back. Without a transaction an after-hook error cannot undo the statement.
 - Inside a caller's `driver.transaction()`, `transactional()` is not asked and no savepoint is taken; the hooks and the statement join the caller's transaction.
@@ -590,7 +617,7 @@ await Order.update({ Exported: true }).where(true);
 
 ### A correlated sub-query belongs to one query
 
-`whereIn()`, `whereNotIn()`, `whereExist()` and `whereNotExists()` correlate a sub-query with the query they are called on. Attaching one sub-query to a second query throws `InvalidArgument`. `clone()` copies the correlation, so clone the sub-query before it is attached anywhere.
+`whereIn()`, `whereNotIn()`, `whereExist()` and `whereNotExists()` correlate a sub-query with the query they are called on. Attaching one sub-query to a second query throws `InvalidArgument`. `clone()` copies the correlation, so clone the sub-query before it is attached anywhere. An attached query cannot be executed on its own either.
 
 ```ts
 // Before: one builder shared by two queries
