@@ -5,7 +5,7 @@ import { Injectable, NewInstance } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
-import { CacheConfigError, CacheScope, CacheStore, CacheValueNotSerializable, MemoryCacheStore, cache } from '../src/index.js';
+import { CacheConfigError, CacheScope, CacheService, CacheStore, CacheValueNotSerializable, MemoryCacheStore, cache } from '../src/index.js';
 import type { CacheStoreRead, TagBump } from '../src/index.js';
 
 @NewInstance()
@@ -247,6 +247,20 @@ describe('cache()', () => {
     // The bump and the bus echo of it, which applies the bump again.
     await new Promise((resolve) => setImmediate(resolve));
     expect([await cache().get('k'), CountingStore.bumped]).to.deep.eq([undefined, ['any:t', 'any:t']]);
+  });
+
+  // Fails when a name the configuration does not list is kept (a name built per request then grows the service for
+  // good), and when a listed one is built again on every call (it would lose its state between calls).
+  it('keeps no cache for a name the configuration does not list, and one cache for each name it lists', async () => {
+    const service = await app.resolve(CacheService);
+    const names = ['constructor', '__proto__', ...Array.from({ length: 200 }, (_, i) => `report-of-acme/${i}`)];
+    for (const name of names) {
+      expect(() => service.cache(name)).to.not.throw();
+      expect(await rejection(cache(name).get('k'))).to.be.instanceOf(CacheConfigError);
+      expect(service.cache(name)).to.not.eq(service.cache(name));
+    }
+    expect(service.cache('reports')).to.eq(service.cache('reports'));
+    expect(service.cache()).to.eq(service.cache('default'));
   });
 
   it('reads a store that fails to open as a miss and still returns the computed value', async () => {
