@@ -20,7 +20,7 @@ import { expect } from 'chai';
 import 'mocha';
 import { DI } from '@spinajs/di';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
-import { Orm, ModelBase, Model, Connection, Primary, SelectQueryBuilder, BelongsTo, SingleRelation, ICompilerOutput, ISelectQueryBuilder, LikeLiteral } from '@spinajs/orm';
+import { Orm, ModelBase, Model, Connection, Primary, SelectQueryBuilder, BelongsTo, HasMany, Relation, SingleRelation, ICompilerOutput, ISelectQueryBuilder, LikeLiteral } from '@spinajs/orm';
 import { InvalidArgument } from '@spinajs/exceptions';
 
 // Registers the `orm-driver-sqlite` driver in DI.
@@ -42,6 +42,9 @@ class FilterRegressionAuthor extends ModelBase {
 
   @Filterable(['eq', 'like'])
   public Name: string;
+
+  @HasMany('FilterRegressionBook', { foreignKey: 'author_id', primaryKey: 'Id' })
+  public Books: Relation<FilterRegressionBook, FilterRegressionAuthor>;
 }
 
 @Connection('sqlite')
@@ -374,6 +377,17 @@ describe('orm-http filter translation vs the per-statement connector (I1/B2)', (
     expect(compile('exists')).to.contain('( `Age` > ? OR ( `author_id` IS NOT NULL ) )');
     // whereNotExists() on a belongs-to without a callback compiles the same clause as whereExist() (docs/orm/06-relations.md), a defect of its own: only the bracket is pinned
     expect(compile('n-exists')).to.contain('( `Age` > ? OR ( `author_id` IS ');
+  });
+
+  it('ORs a has-many exists and n-exists filter as EXISTS and NOT EXISTS', () => {
+    const relationColumns: IColumnFilter<unknown>[] = [
+      { column: 'Name', operators: ['eq'] },
+      { column: 'Books', operators: ['exists', 'n-exists'] },
+    ];
+    const compile = (operator: string) => ((FilterRegressionAuthor.query() as ISelectQueryBuilder<unknown>).filter([f('Name', 'eq', 'x'), f('Books', operator)], FilterableLogicalOperators.Or, relationColumns).toDB() as ICompilerOutput).expression;
+
+    expect(compile('exists')).to.contain('( `Name` = ? OR ( EXISTS ( SELECT');
+    expect(compile('n-exists')).to.contain('( `Name` = ? OR ( NOT EXISTS ( SELECT');
   });
 
   it('ORs an in-set and a nin-set filter as one bracketed condition each', () => {
