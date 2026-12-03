@@ -12,7 +12,6 @@
     "packages/*/lib/**"
   ],
   "typedoc": false,
-  "ignoreWorkspaces": ["packages/studio-ui"],
   "rules": {
     "dependencies": "warn",
     "devDependencies": "warn",

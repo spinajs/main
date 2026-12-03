@@ -314,9 +314,6 @@
       "path": "packages/teams-http/tsconfig.build.json"
     },
     {
-      "path": "packages/studio/tsconfig.build.json"
-    },
-    {
       "path": "packages/codemods/tsconfig.build.json"
     },
     {
