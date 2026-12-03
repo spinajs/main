@@ -68,8 +68,12 @@ function asPrincipal(facts: PrincipalFacts, overlay: unknown): Principal {
   return { ...extra, type: facts.type, id: facts.id, authenticated: true, source: 'authz-ir', attributes };
 }
 
-// The clock is the evaluation instant; a stored tuple cannot fix it (as RebacCaveats in @spinajs/authz-rebac).
-const suppliable = (path: string): boolean => path !== 'env.now' && !path.split('.').some((s) => UNSAFE.has(s));
+// The clock is the evaluation instant; a stored tuple cannot fix it (as RebacCaveats in @spinajs/authz-rebac). A path
+// is a parameter path: a root and at least one segment, as the engine's overlay reads it.
+const suppliable = (path: string): boolean => {
+  const segments = path.split('.');
+  return path !== 'env.now' && segments.length > 1 && !segments.some((s) => s === '' || UNSAFE.has(s));
+};
 
 /** The paths of a conditional tuple's context that the caveat sees in place of the request's values. */
 export const tupleContextPaths = (tuple: Readonly<Record<string, unknown>> | undefined): string[] => Object.keys(tuple ?? {}).filter(suppliable);

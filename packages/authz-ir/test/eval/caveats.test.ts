@@ -45,6 +45,8 @@ describe('caveats', () => {
     ir.caveats.before = { params: { 'env.now': 'timestamp', 'env.until': 'timestamp' }, expr: { attr: 'env.now', lt: { ref: 'env.until' } } };
     expect(await caveat(ir, 'before', {}, { 'env.until': '2026-12-01T00:00:00Z' })).to.equal('allow');
     expect(await caveat(ir, 'before', {}, { 'env.now': '2020-01-01T00:00:00Z', 'env.until': '2026-11-01T00:00:00Z' })).to.equal('deny');
+    // `env` alone is not a parameter path: ignored as the engine ignores it, so env.until is missing
+    expect(await caveat(ir, 'before', {}, { env: { now: '2020-01-01T00:00:00Z', until: '2026-11-01T00:00:00Z' } })).to.equal('unknown');
   });
 
   it('is unknown for an unknown caveat or an unregistered condition function', async () => {
