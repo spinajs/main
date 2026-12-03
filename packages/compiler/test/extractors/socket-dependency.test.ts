@@ -55,11 +55,18 @@ describe('socket contracts imported from a dependency', () => {
     write(root, `${bare}/package.json`, JSON.stringify({ name: 'bare', version: '1.0.0', types: 'index.d.ts' }));
     write(root, `${bare}/index.d.ts`, 'export declare const BARE: { kind: "socket-contract" };\n');
 
+    const stale = 'node_modules/@x/stale';
+    write(root, `${stale}/package.json`, JSON.stringify({ name: '@x/stale', version: '1.0.0', types: 'lib/index.d.ts', spinajs: { manifest: 'lib/manifest.fragment.json' } }));
+    write(root, `${stale}/lib/index.d.ts`, 'export declare const STALE: { kind: "socket-contract"; id?: string };\n');
+    // What an older compiler wrote: no manifestVersion and most sections missing, so it does not validate.
+    write(root, `${stale}/lib/manifest.fragment.json`, JSON.stringify({ socketContracts: [{ id: 'stale.v1', exportName: 'STALE' }] }));
+
     write(
       root,
       'src/app.ts',
       `import { NAMED, PLAIN, UNLISTED } from '@x/contracts';
 import { BARE } from 'bare';
+import { STALE } from '@x/stale';
 declare function SocketController(prefix?: string, options?: { contract?: unknown }): ClassDecorator;
 
 @SocketController('named', { contract: NAMED })
@@ -73,13 +80,16 @@ export class UnlistedSocket {}
 
 @SocketController('bare', { contract: BARE })
 export class BareSocket {}
+
+@SocketController('stale', { contract: STALE })
+export class StaleSocket {}
 `,
     );
   });
 
   after(() => rmSync(root, { recursive: true, force: true }));
 
-  it('takes the id from the dependency fragment by export name, else by package and export, and warns SOCK004 when it cannot', () => {
+  it('takes the id from the dependency fragment by export name, else by package and export, ignores a fragment that does not validate, and warns SOCK004 when it cannot', () => {
     const loaded = createProgramFromTsconfig(join(root, 'tsconfig.json'));
     const ctx = createContext(loaded, 'app', root);
     const file = loaded.sourceFiles.find((f) => f.fileName.endsWith('app.ts'))!;
@@ -89,9 +99,10 @@ export class BareSocket {}
       ['PlainSocket', '@x/contracts:PLAIN'],
       ['UnlistedSocket', undefined],
       ['BareSocket', undefined],
+      ['StaleSocket', undefined],
     ]);
     const warnings = ctx.diagnostics.filter((d) => d.code === 'SOCK004');
-    expect(warnings).to.have.length(2);
+    expect(warnings).to.have.length(3);
     expect(warnings[0].message).to.include("defineContract('<id>')").and.include('manifest fragment');
   });
 });
