@@ -11,6 +11,7 @@ import { isNullOrWhitespace } from '@spinajs/util';
 import { executeRecorded } from '../schema-touches.js';
 import type { SchemaTouch } from '../schema-touches.js';
 import { markWrite } from '../replica-router.js';
+import { rowHooks } from '../model-hook-runner.js';
 import type { BuilderExecution, BuilderState } from '../extensions.js';
 
 const OWN: BuilderExecution = Object.freeze({ kind: 'own' });
@@ -188,6 +189,8 @@ export class Builder<T = any> implements IBuilder<T> {
       if (middlewares.length > 0) {
         await Promise.all(middlewares.map((m) => m.afterHydration(models)));
       }
+
+      await rowHooks('load', 'select', this._driver, models)?.after();
 
       return models as unknown as T;
     }
