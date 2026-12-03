@@ -1,4 +1,5 @@
 /* eslint-disable no-console */
+import '../register-schema.js';
 import { Autoinject, Container } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { CliCommand, Command } from '@spinajs/cli';
@@ -26,8 +27,7 @@ export class AuthnCheckConfig extends CliCommand {
     // Loaded here, not at module load: the cli dir ships scanned, and the @spinajs/authn root registers its services in
     // every process that imports it.
     await import('@spinajs/authn');
-    // The authn.http and authn.session schemas, so the check covers those subtrees too.
-    await import('../register-schema.js');
+    // The authn.session schema, so the check covers that subtree too.
     await import('@spinajs/authn-session/register-schema');
     const { checkAuthnConfig } = await import('@spinajs/authn/boot');
     const findings = await checkAuthnConfig(this.Container);
@@ -47,7 +47,7 @@ export class AuthnCheckConfig extends CliCommand {
     if (!realIpOverrideFinding(this.Container, undefined)) return undefined;
     let authnTrust: unknown;
     try {
-      authnTrust = ((await this.Container.resolve(Configuration)) as Configuration).get('authn.http.trustProxy');
+      authnTrust = (await this.Container.resolve<Configuration>(Configuration)).get('authn.http.trustProxy');
     } catch {
       // A configuration the schema refuses is reported as schema findings; the override is then reported as a warning.
     }
