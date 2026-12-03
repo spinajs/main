@@ -94,6 +94,16 @@ describe('relation columns as EXISTS', function () {
     expect(capture.statements[1].expression).to.contain('WHERE ( `$Items$`.`Sku` = ? OR ( `$Items$`.`order_id` IS NOT NULL AND EXISTS ( SELECT * FROM `uow_order` as `uow_order_exists` WHERE `uow_order_exists`.`Total` = ? AND `uow_order_exists`.`Id` = `$Items$`.`order_id` ) ) ) AND `$Items$`.`order_id` IN (');
   });
 
+  it('a to-many relation column inside a whereExist() callback filters the sub-query, not dropped by a populate', async () => {
+    const items = await UowOrderItem.query()
+      .whereExist('Order', function () {
+        this.where('Items.Sku', 'B');
+      })
+      .order('Id');
+
+    expect(skus(items)).to.deep.equal(['B']);
+  });
+
   it('a path through the same table twice throws', () => {
     expect(() => UowNode.query().orWhere('Parent.Parent.Name', 'root')).to.throw(InvalidArgument, 'relation column Parent.Parent.Name passes table uow_node twice');
   });
