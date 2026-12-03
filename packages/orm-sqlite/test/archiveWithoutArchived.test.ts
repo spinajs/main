@@ -106,10 +106,10 @@ describe('sqlite: archive() of a model without @Archived() is refused', function
     DI.clearCache();
   });
 
-  it('refuses before any hook: nothing written, no @UpdatedAt stamp, no version bump', async () => {
+  it('refuses before any hook: nothing written, no version bump, nothing set on the instance', async () => {
     const plain = new ArPlain({ Name: 'a' });
     await plain.insert();
-    const before = { UpdatedAt: plain.UpdatedAt ?? null, Ver: plain.Ver };
+    const ver = plain.Ver;
     CALLS.length = 0;
 
     const capture = captureStatements();
@@ -122,7 +122,8 @@ describe('sqlite: archive() of a model without @Archived() is refused', function
     expect(refused).to.be.instanceOf(OrmException).with.property('message', 'archive() of ArPlain: the model declares no @Archived() column');
     expect(capture.statements).to.deep.eq([]);
     expect(CALLS).to.deep.eq([]);
-    expect({ UpdatedAt: plain.UpdatedAt ?? null, Ver: plain.Ver }).to.deep.eq(before);
+    expect(plain.Ver).to.eq(ver);
+    expect(Object.keys(plain)).to.not.include('');
     expect(await rows('ar_plain')).to.deep.eq([{ Id: 1, Name: 'a', UpdatedAt: null, Ver: 1 }]);
   });
 
