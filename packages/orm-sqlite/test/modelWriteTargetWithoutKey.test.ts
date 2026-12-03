@@ -127,6 +127,19 @@ describe("sqlite: insert() and update() of a model whose belongs-to holds a targ
       expect(await rowsOf('uow_alt_owner')).to.have.length(1);
     });
 
+    it('insert() of a model whose belongs-to target has an undefined join column', async () => {
+      const owner = new UowAltOwner({});
+      const target = codeless();
+      Reflect.set(target, 'Code', undefined);
+      owner.Target.Value = target;
+
+      const out = await attempt(() => owner.insert());
+
+      expect(out.error).to.be.instanceOf(OrmException).and.have.property('message', message('insert', 'Target', 'UowAltOwner', 'target_code'));
+      expect(out.writes).to.deep.eq([]);
+      expect(await rowsOf('uow_alt_owner')).to.have.length(1);
+    });
+
     it('SingleRelation.set() of an unsaved owner, which cleared the loaded child\'s key through update()', async () => {
       const child = item1();
 
@@ -158,6 +171,16 @@ describe("sqlite: insert() and update() of a model whose belongs-to holds a targ
 
       expect(out.error).to.eq(undefined);
       expect(out.writes).to.deep.eq([['UPDATE `uow_order_item` SET `order_id` = ? WHERE `Id` = ?', [null, 1]]]);
+    });
+
+    it('update() with nothing changed resolves without a statement while its belongs-to holds an unsaved owner', async () => {
+      const child = loaded(new UowOrderItem({ Id: 1, Sku: 'item 1', Qty: 1, order_id: null }));
+      child.Order.Value = unsavedOrder();
+
+      const out = await attempt(() => child.update());
+
+      expect(out.error).to.eq(undefined);
+      expect(out.writes).to.deep.eq([]);
     });
 
     it('a target with key 0 writes 0', async () => {
