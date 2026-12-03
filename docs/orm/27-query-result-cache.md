@@ -5,7 +5,9 @@ registered every statement runs exactly as before.
 
 ## The port
 
-`QueryResultCache` has two methods, `lookup(query, compiled)` and `store(query, compiled, rows)`. Register one
+`QueryResultCache` has one method, `lookup(query, compiled)`. It answers rows (a hit), a `ResultCacheMiss` (the ORM
+runs the driver and hands it the rows with `store(rows)`), or `undefined` (the driver runs and nothing is kept). The
+ORM holds the miss for that one execution, so a cache keeps no state per select. Register one
 implementation with `@Injectable(QueryResultCache)` before the Orm boots. The Orm resolves it as the last step of its
 boot. A class registered for it after the boot is never consulted and hides the one the Orm resolved (the container
 looks for an instance of the class registered last), so every select then runs uncached: answers stay right, nothing is
@@ -16,7 +18,7 @@ cached.
 | 1 | every `beforeQueryExecution` hook: authz, tenancy and translation middlewares rewrite the statement here |
 | 2 | the statement is compiled once, and `lookup(query, compiled)` is awaited |
 | 3a | a hit (`lookup` returned rows, an empty array included): the driver is not called |
-| 3b | a miss (`undefined`): the driver runs the same compiled statement, then `store(query, compiled, rows)` is awaited |
+| 3b | a miss: the driver runs the same compiled statement; for a `ResultCacheMiss`, its `store(rows)` is then awaited |
 | 4 | every `afterQueryExecution` hook, with the rows of 3a or 3b |
 | 5 | result middlewares, hydration, populate queries, `first()` |
 
@@ -29,9 +31,10 @@ links it to the select that populates it. A clone made after its original ran sh
 relations, so its populate selects are followed to the original, not to the clone: after `await q`,
 `await q.clone().onPrimary()` reads its own rows on the primary, but its populate selects are passed to the port.
 
-- The ORM catches nothing. A throw from `lookup` or `store` fails the statement; a cache that treats its own failures
-  as misses catches them itself.
-- `store` must copy the rows before it resolves: the after hooks and hydration change them in place afterwards.
+- The ORM catches nothing. A throw from `lookup` or from a miss's `store` fails the statement; a cache that treats its
+  own failures as misses catches them itself. A miss whose select failed in the driver is never called.
+- A miss's `store` gets the array the caller then gets, and must copy the rows before it resolves: the after hooks and
+  hydration change them in place afterwards.
 - `lookup` must answer a hit with a copy made for that call: the same hooks change the rows of a hit in place, so the
   array and the row objects the cache keeps must not be handed out.
 - `lookup` may call `query.onPrimary()`: the connection is picked after the lookup, so that one execution reads the

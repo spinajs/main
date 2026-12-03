@@ -337,14 +337,14 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
     const [compiled, rawSql] = trackRawSql(() => asExecutionBuild(() => this.toDB()));
     this._executionCompile = { compiled, rawSql };
     try {
-      const cached = await cache.lookup(this, compiled);
-      if (cached !== undefined) {
-        return cached as T;
+      const answer = await cache.lookup(this, compiled);
+      if (Array.isArray(answer)) {
+        return answer as T;
       }
 
       const rows = await this._readWithFailover();
-      if (Array.isArray(rows)) {
-        await cache.store(this, compiled, rows);
+      if (answer !== undefined && Array.isArray(rows)) {
+        await answer.store(rows);
       }
 
       return rows;
