@@ -61,4 +61,19 @@ describe('sqlite: the id an OR IGNORE insert reports', function () {
     expect(skippedAll.RowsAffected).to.equal(0);
     expect(skippedAll.LastInsertId).to.equal(0);
   });
+
+  it('reports the last row of a multi-row insert that wrote several rows', async () => {
+    const result = await insert([{ Name: 'b' }, { Name: 'c' }]);
+
+    expect(result.RowsAffected).to.equal(2);
+    expect(result.LastInsertId).to.equal(3);
+  });
+
+  it('reports no id for an insert that a RAISE(IGNORE) trigger skipped', async () => {
+    await sqlite().schema().raw("CREATE TRIGGER uow_client_skip BEFORE INSERT ON uow_client WHEN NEW.Name = 'skip' BEGIN SELECT RAISE(IGNORE); END");
+    const result = (await sqlite().insert().into('uow_client').values({ Name: 'skip' })) as IInsertResult;
+
+    expect(result.RowsAffected).to.equal(0);
+    expect(result.LastInsertId).to.equal(0);
+  });
 });
