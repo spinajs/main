@@ -155,3 +155,4 @@ console.log(missing); // ['template', 'pm', 'install', 'git']
 ## Related
 
 - [Options and combination rules](02-options.md): the allowed values, the defaults and the checks that run on the parsed flags.
+- [Scaffolding](03-scaffolding.md): `scaffold()` creates the application from the completed values.

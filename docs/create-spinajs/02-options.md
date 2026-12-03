@@ -9,7 +9,7 @@ The values a new SpinaJS application is created from: template, database, packag
 3. `checkCombination(template, db)` throws a `UsageError` when the pair does not fit.
 4. `detectPackageManager(userAgent)` names the package manager when `--pm` is absent.
 5. `appName(directory)` turns the directory into an npm package name.
-6. The result is a complete `CreateOptions` object.
+6. The result is a complete `CreateOptions` object, the input of [`scaffold()`](03-scaffolding.md).
 
 The package does **not** run these steps for you: it exports each one.
 
@@ -46,12 +46,12 @@ interface CreateOptions {
 
 | Field | Meaning |
 | --- | --- |
-| `directory` | The directory to create, as given. Its last segment names the package. |
+| `directory` | The directory to create, as given. `scaffold()` resolves it; the last segment of the resolved path names the package. |
 | `template` | One of `TEMPLATES`. |
 | `db` | One of `DATABASES`. |
 | `pm` | One of `PACKAGE_MANAGERS`. |
-| `install` | Whether to install dependencies. |
-| `git` | Whether to create a git repository. |
+| `install` | Whether to install dependencies. `scaffold()` does not read it. |
+| `git` | Whether to create a git repository. `scaffold()` does not read it. |
 
 Every field is required: `CreateOptions` is `ParsedArgs` after all defaults are applied.
 
@@ -105,7 +105,7 @@ Returns `value` typed as a member of `allowed`. Throws `UsageError` with `Unknow
 
 An `Error` subclass with `name` set to `'UsageError'`. It marks a mistake in the command line: an unknown flag or value, a second directory, a template and database that do not fit.
 
-`parseCliArgs()`, `oneOf()` and `checkCombination()` throw it. The package does **not** catch it.
+`parseCliArgs()`, `oneOf()`, `checkCombination()` and [`scaffold()`](03-scaffolding.md#errors) throw it. The package does **not** catch it.
 
 <!-- TODO(docs-hook): verify that the command prints a `UsageError` with the help text and exits with code 2; the source comment says so, no code in the package handles the error -->
 
@@ -205,3 +205,5 @@ console.log(readChoice('api-orm', 'postgres')); // { template: 'api-orm', db: 'p
 ## Related
 
 - [Command-line flags](01-command-line-flags.md): `parseCliArgs()` produces the partial values these rules complete.
+- [Scaffolding](03-scaffolding.md): `scaffold()` writes the application from a complete `CreateOptions`.
+- [Generated `package.json`](04-generated-package-json.md): `appPackageJson()` picks the packages from `template` and `db`.
