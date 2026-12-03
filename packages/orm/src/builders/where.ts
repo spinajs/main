@@ -561,6 +561,7 @@ export class WhereBuilder<T> implements IWhereBuilder<T> {
 
   /** A related row matching the object exists; for a list, one matching any element. An empty list matches no row. */
   private addRelatedRows(connector: WhereBoolean, relation: IRelationDescriptor, value: object): void {
+    this.assertOwnAlias(relation, `where(): ${relation.Name}`);
     const rows: unknown[] = Array.isArray(value) ? value : [value];
     const conditions = rows.filter((row): row is object => _.isPlainObject(row));
     if (conditions.length !== rows.length) {

@@ -3,7 +3,7 @@ import { InvalidArgument } from '@spinajs/exceptions';
 import type { ICompilerOutput } from '@spinajs/orm';
 import { expect } from 'chai';
 import 'mocha';
-import { bootUow, registerUowConnection, UowClient, UowOrder, UowOrderItem } from './uowFixture.js';
+import { bootUow, registerUowConnection, UowClient, UowNode, UowOrder, UowOrderItem } from './uowFixture.js';
 
 function sql(query: { toDB(): ICompilerOutput | ICompilerOutput[] }): string {
   const out = query.toDB();
@@ -58,5 +58,26 @@ describe('object form with relation keys', function () {
     const list: object = { Items: [5] };
 
     expect(() => UowOrder.query().where(list)).to.throw(InvalidArgument, 'where(): Items takes objects of conditions on UowOrderItem');
+  });
+
+  it('an object that walks one table twice throws', () => {
+    expect(() => UowNode.where({ Parent: { Parent: { Name: 'x' } } })).to.throw(InvalidArgument, 'would shadow its alias');
+    expect(() => UowNode.query().whereNone({ Parent: { Parent: { Name: 'x' } } })).to.throw(InvalidArgument, 'would shadow its alias');
+  });
+
+  it('a model instance under a to-one key compares the foreign key', async () => {
+    const [order] = await UowOrder.where('Id', 1);
+    expect(sql(UowOrderItem.where({ Order: order }))).to.contain('`order_id` = ?');
+    expect(skus(await UowOrderItem.where({ Order: order }))).to.deep.equal(['A']);
+  });
+
+  it('a to-many key with one object is not a list of related rows', () => {
+    expect(() => UowOrder.where({ Items: { Sku: 'A' } }).toDB()).to.throw(InvalidArgument);
+  });
+
+  // WB07-Q1, answer A as built: an undefined value one level down widens an OR, where `orWhere({ Qty: undefined })` adds nothing
+  it('a relation object whose only value is undefined matches every row with a related row', async () => {
+    expect(skus(await UowOrderItem.where('Sku', 'NOPE').orWhere({ Order: { Total: undefined } }).order('Id'))).to.deep.equal(['A', 'B']);
+    expect(skus(await UowOrderItem.where('Sku', 'NOPE').orWhere({ Qty: undefined }).order('Id'))).to.deep.equal([]);
   });
 });
