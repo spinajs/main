@@ -15,10 +15,10 @@ import { verbOf } from './target.js';
 export function refusePartlyFiltered(query: SelectQueryBuilder, name: string): void {
   const toOne = query.Relations.find((relation) => relation.Descriptor.Type === RelationType.One);
   if (toOne !== undefined) {
-    throw new NotSupported(`tenancy-orm: ${name} populates the to-one relation ${toOne.Name}, whose conditions are not filtered by tenant yet (v4-td-03-row-mode-conformance); load it in a query of its own, or run it inside runAcrossTenants(reason)`);
+    throw new NotSupported(`tenancy-orm: ${name} populates the to-one relation ${toOne.Name}, whose conditions are not filtered by tenant yet (v4-td-03a-to-one-join-tenant); load it in a query of its own, or run it inside runAcrossTenants(reason)`);
   }
   if (query.CteRecursive !== undefined) {
-    throw new NotSupported(`tenancy-orm: ${name} is a recursive query, whose recursive part is not filtered by tenant yet (v4-td-03-row-mode-conformance); walk the tree with queries of its own, or run it inside runAcrossTenants(reason)`);
+    throw new NotSupported(`tenancy-orm: ${name} is a recursive query, whose recursive part is not filtered by tenant yet (v4-td-03f-recursive-tenant); walk the tree with queries of its own, or run it inside runAcrossTenants(reason)`);
   }
 }
 
@@ -46,7 +46,7 @@ export function refuseJoinedTenantTables(query: SelectQueryBuilder, scope: Tenan
   if (path === undefined) return;
   const what = `populate('${path}') on ${nameOf(query.Model)}`;
   if (scope === undefined) throw new TenantRequired(`tenancy-orm: ${what} joins a tenant model and needs a tenant scope: run it inside runInTenant(), or leave the scope with a declared reason`);
-  throw new NotSupported(`tenancy-orm: ${what} joins a tenant model on the same statement, and a joined table is not filtered by tenant yet (v4-td-03-row-mode-conformance); load it with a query of its own`);
+  throw new NotSupported(`tenancy-orm: ${what} joins a tenant model on the same statement, and a joined table is not filtered by tenant yet (v4-td-03a-to-one-join-tenant); load it with a query of its own`);
 }
 
 // What a database may still take for the same column name: MySQL ignores letter case, accents and trailing spaces.
@@ -92,7 +92,7 @@ export function refuseTenantTableSpelling(query: QueryBuilder, scope: TenantScop
   if (scope?.kind === 'all' || typeof table !== 'string') return;
   const entry = tenantTableSpelledAs(table);
   if (entry === undefined) return;
-  throw new InvalidOperation(`tenancy-orm: ${verbOf(query)} on ${table} names a table a database may take for tenant table ${entry.table} of ${nameOf(entry.model)}; name it ${entry.table}, and its schema with .database()`);
+  throw new InvalidOperation(`tenancy-orm: ${verbOf(query)} on ${table} names a table a database may take for tenant table ${entry.table} of ${nameOf(entry.model)}; name it ${entry.table}; the connection's schema (MySQL/SQLite: .database()) decides where it is`);
 }
 
 /** An insert without a model names its columns as written: a name the database may take for the tenant column must be it. */

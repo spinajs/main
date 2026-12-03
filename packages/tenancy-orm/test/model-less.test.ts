@@ -112,7 +112,7 @@ describe('TenantScopeMiddleware, statements without a model', function () {
     for (const spelling of ['main.invoice', 'dbo.Invoice', '"invoice"', '[INVOICE]', '`invoice`', 'invoice ']) {
       await expect(inTenant('t1', () => driver.select().from(spelling)), spelling).to.be.rejectedWith(
         InvalidOperation,
-        `tenancy-orm: select on ${spelling} names a table a database may take for tenant table invoice of Invoice; name it invoice, and its schema with .database()`,
+        `tenancy-orm: select on ${spelling} names a table a database may take for tenant table invoice of Invoice; name it invoice; the connection's schema (MySQL/SQLite: .database()) decides where it is`,
       );
       await expect(inTenant('t1', () => driver.del().from(spelling).where(true)), spelling).to.be.rejectedWith(InvalidOperation, 'a database may take for tenant table invoice');
       await expect(Promise.resolve(driver.insert().into(spelling).values({ code: 'X-1', status: 'open', tenant_id: 't2' })), spelling).to.be.rejectedWith(InvalidOperation, 'a database may take for tenant table invoice');

@@ -104,7 +104,10 @@ describe('TenantScopeMiddleware, row mode', function () {
   it('refuses a truncate inside a tenant and a tenant model read through another table, and needs a scope for a builder without a model', async () => {
     await expect(inTenant('t1', () => driver.truncate('invoice'))).to.be.rejectedWith(NotSupported, 'tenancy-orm: truncate on tenant table invoice of Invoice would empty the table for every tenant');
     // A builder that carries the tenant model and reads another table: the shape of a many-to-many populate.
-    await expect(inTenant('t1', () => Invoice.query().from('carrier'))).to.be.rejectedWith(NotSupported, 'tenancy-orm: select on tenant table invoice of Invoice does not go through');
+    await expect(inTenant('t1', () => Invoice.query().from('carrier'))).to.be.rejectedWith(
+      NotSupported,
+      'tenancy-orm: select on carrier goes through model Invoice, which does not map that table as tenant model Invoice of invoice, so the tenant column cannot be shown',
+    );
     await expect(Promise.resolve(driver.select().from('invoice'))).to.be.rejectedWith(TenantRequired, 'tenancy-orm: select on tenant table invoice of Invoice needs a tenant scope');
     expect(await everywhere(() => driver.select().from('invoice'))).to.have.length(3);
     // Confined, not refused: test/model-less.test.ts.

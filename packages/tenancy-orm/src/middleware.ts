@@ -11,7 +11,7 @@ import { stamp } from './insert.js';
 import { hasTenantModels, nameOf } from './registry.js';
 import { acrossTenantsReason } from './marker.js';
 import { keepTenantColumn, refuseJoinedTenantTables, refuseModellessJoins, refusePartlyFiltered, refuseTenantColumnSpelling, refuseTenantTableSpelling, requireCondition } from './shapes.js';
-import { isStatement, requireColumn, statementName, targetOf } from './target.js';
+import { isStatement, requireColumn, statementName, targetOf, verbOf } from './target.js';
 import type { TenantTarget } from './target.js';
 import { refuseEscapeUnderRls } from './session.js';
 import { keepOneScopePerTransaction } from './transaction.js';
@@ -70,7 +70,9 @@ export class TenantScopeMiddleware extends QueryMiddleware {
     if (!target.owned && (scope.kind === 'all' || query.Model !== undefined)) {
       if (query instanceof UpdateQueryBuilder) keepTenantColumn(query, target.entry, scope);
       if (scope.kind === 'all') return;
-      throw new NotSupported(`tenancy-orm: ${name} does not go through the model's own query, so it is not filtered by tenant yet (v4-td-03-row-mode-conformance); query ${nameOf(target.entry.model)} itself, or run it inside runAcrossTenants(reason)`);
+      throw new NotSupported(
+        `tenancy-orm: ${verbOf(query)} on ${String(query.Table)} goes through model ${nameOf(query.Model)}, which does not map that table as tenant model ${nameOf(target.entry.model)} of ${target.entry.table}, so the tenant column cannot be shown; query ${nameOf(target.entry.model)} itself, or run it inside runAcrossTenants(reason)`,
+      );
     }
     this.confineStatement(query, target, scope);
   }

@@ -14,8 +14,8 @@ import { everywhere, inTenant } from './support/scope.js';
 chai.use(chaiAsPromised);
 const expect = chai.expect;
 
-const notOwned = (verb: string, table: string, model: string): string =>
-  `tenancy-orm: ${verb} on tenant table ${table} of ${model} does not go through the model's own query, so it is not filtered by tenant yet (v4-td-03-row-mode-conformance); query ${model} itself, or run it inside runAcrossTenants(reason)`;
+const notOwned = (verb: string, table: string, via: string): string =>
+  `tenancy-orm: ${verb} on ${table} goes through model ${via}, which does not map that table as tenant model Invoice of invoice, so the tenant column cannot be shown; query Invoice itself, or run it inside runAcrossTenants(reason)`;
 const allInvoices = async (): Promise<string[]> => (await everywhere(() => Invoice.query())).map((row) => `${row.code}:${row.tenant_id}`).sort();
 
 describe('TenantScopeMiddleware, shapes it refuses or must not miss', function () {
@@ -45,7 +45,7 @@ describe('TenantScopeMiddleware, shapes it refuses or must not miss', function (
 
   it('refuses a to-one populate inside a tenant, with or without a callback', async () => {
     const refused =
-      'tenancy-orm: select on tenant table invoice of Invoice populates the to-one relation Carrier, whose conditions are not filtered by tenant yet (v4-td-03-row-mode-conformance); load it in a query of its own, or run it inside runAcrossTenants(reason)';
+      'tenancy-orm: select on tenant table invoice of Invoice populates the to-one relation Carrier, whose conditions are not filtered by tenant yet (v4-td-03a-to-one-join-tenant); load it in a query of its own, or run it inside runAcrossTenants(reason)';
     await expect(inTenant('t1', () => Invoice.where('status', 'open').populate('Carrier'))).to.be.rejectedWith(NotSupported, refused);
     // The callback's conditions join the main WHERE ungrouped when the relation compiles, after every hook: B-1 of t2 came back.
     await expect(
@@ -73,7 +73,7 @@ describe('TenantScopeMiddleware, shapes it refuses or must not miss', function (
 
   it('refuses a recursive query inside a tenant', async () => {
     const refused =
-      'tenancy-orm: select on tenant table folder of Folder is a recursive query, whose recursive part is not filtered by tenant yet (v4-td-03-row-mode-conformance); walk the tree with queries of its own, or run it inside runAcrossTenants(reason)';
+      'tenancy-orm: select on tenant table folder of Folder is a recursive query, whose recursive part is not filtered by tenant yet (v4-td-03f-recursive-tenant); walk the tree with queries of its own, or run it inside runAcrossTenants(reason)';
     await expect(inTenant('t1', () => Folder.where('name', 'a').withRecursive('parent_id', 'Id'))).to.be.rejectedWith(NotSupported, refused);
     await expect(Promise.resolve(Folder.where('name', 'a').withRecursive('parent_id', 'Id'))).to.be.rejectedWith(TenantRequired);
     // A @Recursive relation is a to-one relation: refused before its recursive query is built.
@@ -81,10 +81,10 @@ describe('TenantScopeMiddleware, shapes it refuses or must not miss', function (
   });
 
   it('refuses a model that is no tenant model on a tenant table, for every verb', async () => {
-    await expect(inTenant('t1', () => InvoiceView.query())).to.be.rejectedWith(NotSupported, notOwned('select', 'invoice', 'Invoice'));
-    await expect(inTenant('t1', () => InvoiceView.insert({ code: 'V-1' }))).to.be.rejectedWith(NotSupported, notOwned('insert', 'invoice', 'Invoice'));
-    await expect(inTenant('t1', () => InvoiceView.update({ code: 'V-2' }).where('Id', '>', 0))).to.be.rejectedWith(NotSupported, notOwned('update', 'invoice', 'Invoice'));
-    await expect(inTenant('t1', () => InvoiceView.destroy().where('Id', '>', 0))).to.be.rejectedWith(NotSupported, notOwned('delete', 'invoice', 'Invoice'));
+    await expect(inTenant('t1', () => InvoiceView.query())).to.be.rejectedWith(NotSupported, notOwned('select', 'INVOICE', 'InvoiceView'));
+    await expect(inTenant('t1', () => InvoiceView.insert({ code: 'V-1' }))).to.be.rejectedWith(NotSupported, notOwned('insert', 'INVOICE', 'InvoiceView'));
+    await expect(inTenant('t1', () => InvoiceView.update({ code: 'V-2' }).where('Id', '>', 0))).to.be.rejectedWith(NotSupported, notOwned('update', 'INVOICE', 'InvoiceView'));
+    await expect(inTenant('t1', () => InvoiceView.destroy().where('Id', '>', 0))).to.be.rejectedWith(NotSupported, notOwned('delete', 'INVOICE', 'InvoiceView'));
     expect(await everywhere(() => InvoiceView.query())).to.have.length(2);
   });
 
@@ -102,7 +102,7 @@ describe('TenantScopeMiddleware, shapes it refuses or must not miss', function (
 
   it('matches a tenant table in any letter case', async () => {
     expect((await inTenant('t1', () => driver.select<Array<Record<string, unknown>>>().from('INVOICE'))).map((row) => String(row.code))).to.deep.eq(['A-1']);
-    await expect(inTenant('t1', () => Carrier.query().from('Invoice'))).to.be.rejectedWith(NotSupported, notOwned('select', 'invoice', 'Invoice'));
+    await expect(inTenant('t1', () => Carrier.query().from('Invoice'))).to.be.rejectedWith(NotSupported, notOwned('select', 'Invoice', 'Carrier'));
     expect((await inTenant('t1', () => Invoice.query().from('INVOICE'))).map((row) => row.code)).to.deep.eq(['A-1']);
   });
 
