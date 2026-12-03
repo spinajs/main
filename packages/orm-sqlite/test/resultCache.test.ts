@@ -4,7 +4,7 @@ import chaiAsPromised from 'chai-as-promised';
 import sinon from 'sinon';
 import { DI } from '@spinajs/di';
 import { ConnectionSessionSettings, executedStatements, populatedFrom, QueryMiddleware, QueryResultCache, RawQuery, ReplicaRouter, SelectQueryBuilder, setStatementRecording } from '@spinajs/orm';
-import type { ICompilerOutput, IQueryJoin, QueryBuilder, SessionSettings } from '@spinajs/orm';
+import type { ICompilerOutput, IQueryJoin, QueryBuilder, ResultCacheMiss, SessionSettings } from '@spinajs/orm';
 import { SqliteOrmDriver } from '../src/index.js';
 import { db, migrations } from './common.js';
 import { bootUow, registerUowConnection, UowClient, UowOrder } from './uowFixture.js';
@@ -30,16 +30,23 @@ class TenantSetting extends ConnectionSessionSettings {
   }
 }
 
+let keepRows = true;
+
 class RecordingResultCache extends QueryResultCache {
-  public async lookup(query: SelectQueryBuilder, compiled: ICompilerOutput): Promise<unknown[] | undefined> {
+  public async lookup(query: SelectQueryBuilder, compiled: ICompilerOutput): Promise<unknown[] | ResultCacheMiss | undefined> {
     events.push('lookup');
     lookups.push({ query, compiled });
-    return answer(query);
-  }
+    const rows = answer(query);
+    if (rows !== undefined || !keepRows) {
+      return rows;
+    }
 
-  public async store(_query: SelectQueryBuilder, _compiled: ICompilerOutput, rows: unknown[]): Promise<void> {
-    events.push('store');
-    stored.push(structuredClone(rows));
+    return {
+      store: async (driverRows: unknown[]) => {
+        events.push('store');
+        stored.push(structuredClone(driverRows));
+      },
+    };
   }
 }
 
@@ -128,6 +135,7 @@ describe('QueryResultCache: the port in the select path', function () {
     lookups.length = 0;
     stored.length = 0;
     answer = () => undefined;
+    keepRows = true;
   });
 
   afterEach(() => {
@@ -146,6 +154,28 @@ describe('QueryResultCache: the port in the select path', function () {
     expect(events).to.deep.equal(['before', 'lookup', 'store', 'after:2']);
     expect(stored).to.have.length(1);
     expect(stored[0]).to.have.length(2);
+  });
+
+  it('runs the driver and hands the rows to nobody when the lookup answers undefined', async () => {
+    keepRows = false;
+    const clients: UowClient[] = await UowClient.query();
+
+    expect(clients).to.have.length(2);
+    expect(events).to.deep.equal(['before', 'lookup', 'after:2']);
+    expect(stored).to.have.length(0);
+  });
+
+  // The miss lives in that one execution: nothing keeps it for a later select.
+  it('hands a miss nothing when the driver throws, and the next select stores only its own rows', async () => {
+    const failing = sqlite().select().from('uow_no_such_table');
+
+    await expect(failing).to.be.rejectedWith(/no such table/);
+    expect(events).to.deep.equal(['before', 'lookup']);
+    expect(stored).to.have.length(0);
+
+    const rows: unknown[] = await sqlite().select().from('uow_client').asRaw<unknown[]>();
+    expect(rows).to.have.length(2);
+    expect(stored).to.deep.equal([rows]);
   });
 
   it('hands the driver the statement it compiled for the lookup', async () => {
