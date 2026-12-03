@@ -143,8 +143,12 @@ describe('.accessible() on a static Model.populate()', function () {
 
       const belongsTo = await refusal(() => Invoice.populate('customer', 'i1'));
       const oneLink = await refusal(() => Invoice.populate('tags', 'i2'));
+      const owner = await Invoice.get('i1');
+      executed.resetHistory();
+      const instance = await refusal(() => Invoice.populate('customer', owner));
 
       expect(belongsTo, 'belongsTo').to.be.instanceOf(AuthzConfigError);
+      expect(instance, 'belongsTo of a loaded owner instance').to.be.instanceOf(AuthzConfigError);
       expect(oneLink, 'manyToMany with one link').to.be.instanceOf(AuthzConfigError);
       expect(executed.callCount).to.equal(0);
     });

@@ -364,6 +364,15 @@ describe('static Model.populate', function () {
     });
   });
 
+  // Order item 1 belongs to order 1; order 1 links tags 1 and 2. Order 2 and tag 3 are rows the caller's OR would add.
+  it("keeps a caller's orWhere() inside the owner's keys", async () => {
+    const item = (await UowOrderItem.query().where('Id', 1).first()) as UowOrderItem;
+
+    expect((await UowOrderItem.populate<typeof UowOrder>('Order', 1).where('Id', 2).orWhere('Id', 99)).map((o) => o.Id)).to.deep.equal([]);
+    expect((await UowOrderItem.populate<typeof UowOrder>('Order', item).where('Id', 99).orWhere('Id', 2)).map((o) => o.Id)).to.deep.equal([]);
+    expect((await UowOrder.populate<typeof UowTag>('Tags', 1).where('Id', 3).orWhere('Id', 99)).map((t) => t.Id)).to.deep.equal([]);
+  });
+
   it('throws for an unknown relation', () => {
     expect(() => (UowOrder as any).populate('Nope', 1)).to.throw(/relation/i);
   });
