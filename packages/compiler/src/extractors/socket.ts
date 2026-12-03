@@ -4,11 +4,13 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { MiddlewareRef, PolicyRef, SocketCommandEntry, SocketContractEntry, SocketControllerEntry, SocketEventEntry, TypeRef } from '@spinajs/manifest';
 import type { Extractor, ExtractorContext } from '../context.js';
-import { decoratorsOf, findDecorator, identifierName, literalValue, type DecoratorInfo } from '../decorators.js';
+import { decoratorsOf, findDecorator, identifierName, literalValue, propertyInitializer, type DecoratorInfo } from '../decorators.js';
 import { decoratorOrigin, isFunctionOf } from './decorator-origin.js';
 import { fieldsOf } from './fields-read.js';
 import { literalArgs, policyGroupsOf } from './policies.js';
 import { owningPackage } from '../owning-package.js';
+import { resolveAlias } from '../symbols.js';
+import { isReference } from '../type-shapes.js';
 
 type NamedMethod = ts.MethodDeclaration & { name: ts.Identifier };
 type NamedClass = ts.ClassDeclaration & { name: ts.Identifier };
@@ -49,9 +51,8 @@ function payloadOf(m: NamedMethod, className: string, ctx: ExtractorContext): { 
 const STREAM_TYPES = new Set(['AsyncIterable', 'AsyncIterableIterator', 'AsyncGenerator']);
 
 export function streamItemOf(type: ts.Type, ctx: ExtractorContext): ts.Type | undefined {
-  const isReference = type.flags & ts.TypeFlags.Object && (type as ts.ObjectType).objectFlags & ts.ObjectFlags.Reference;
-  if (!isReference || !STREAM_TYPES.has(type.getSymbol()?.name ?? '')) return undefined;
-  return ctx.checker.getTypeArguments(type as ts.TypeReference)[0];
+  if (!isReference(type) || !STREAM_TYPES.has(type.getSymbol()?.name ?? '')) return undefined;
+  return ctx.checker.getTypeArguments(type)[0];
 }
 
 function resultOf(m: NamedMethod, className: string, ctx: ExtractorContext): Pick<SocketCommandEntry, 'result' | 'stream'> {
@@ -78,7 +79,7 @@ const HTTP_GUARDS = [
 function alsoOf(node: ts.HasDecorators): string[] {
   const options = findDecorator(node, 'SocketAccess')?.args[1];
   if (!options || !ts.isObjectLiteralExpression(options)) return [];
-  const also = options.properties.find((p): p is ts.PropertyAssignment => ts.isPropertyAssignment(p) && p.name.getText() === 'also')?.initializer;
+  const also = propertyInitializer(options, 'also');
   return also && ts.isArrayLiteralExpression(also) ? also.elements.map((e) => identifierName(e) ?? 'unknown') : [];
 }
 
@@ -166,8 +167,7 @@ function boundContractOf(sc: DecoratorInfo, ctx: ExtractorContext): string | und
   const expr = property && (ts.isPropertyAssignment(property) ? property.initializer : (property as ts.ShorthandPropertyAssignment).name);
   if (!expr) return undefined;
 
-  let symbol = ctx.checker.getSymbolAtLocation(expr);
-  if (symbol && symbol.flags & ts.SymbolFlags.Alias) symbol = ctx.checker.getAliasedSymbol(symbol);
+  const symbol = resolveAlias(ctx.checker, ctx.checker.getSymbolAtLocation(expr));
   const decl = symbol?.valueDeclaration;
   if (decl && ts.isVariableDeclaration(decl) && ts.isIdentifier(decl.name)) {
     const named = decl as ts.VariableDeclaration & { name: ts.Identifier };

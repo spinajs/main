@@ -1,7 +1,7 @@
 import ts from 'typescript';
 import type { SourceRef } from '@spinajs/manifest';
 import type { ExtractorContext } from '../context.js';
-import { findDecorator, identifierName, literalValue } from '../decorators.js';
+import { findDecorator, identifierName, literalValue, propertyInitializer } from '../decorators.js';
 import { baseClassOf } from '../schema/framework-members.js';
 import { classSymbolOf, modelIdOf } from './access-resources.js';
 import { declaredDecorator } from './decorator-origin.js';
@@ -31,9 +31,6 @@ function extractorOf(expr: ts.Expression, ctx: ExtractorContext): AccessOptions[
   return type && ts.isStringLiteralLike(type) ? { type: type.text } : undefined;
 }
 
-const propertyOf = (options: ts.ObjectLiteralExpression, name: string): ts.Expression | undefined =>
-  options.properties.find((p): p is ts.PropertyAssignment => ts.isPropertyAssignment(p) && p.name.getText() === name)?.initializer;
-
 /** A reason the extractor cannot read still skips the filter at run time, so its source text stands in for it. */
 function unfilteredReasonOf(expr: ts.Expression | undefined, ctx: ExtractorContext): string | undefined {
   if (!expr) return undefined;
@@ -47,10 +44,10 @@ function unfilteredReasonOf(expr: ts.Expression | undefined, ctx: ExtractorConte
 export function accessOptionsOf(node: ts.HasDecorators | undefined, ctx: ExtractorContext): AccessOptions {
   const options = node && findDecorator(node, ...ACCESS_DECORATORS)?.args[1];
   if (!options || !ts.isObjectLiteralExpression(options)) return {};
-  const resourceExpr = propertyOf(options, 'resource');
+  const resourceExpr = propertyInitializer(options, 'resource');
   const resource = resourceExpr && extractorOf(resourceExpr, ctx);
-  const anonymous = propertyOf(options, 'allowAnonymous')?.kind === ts.SyntaxKind.TrueKeyword;
-  const unfilteredInput = unfilteredReasonOf(propertyOf(options, 'unfilteredInput'), ctx);
+  const anonymous = propertyInitializer(options, 'allowAnonymous')?.kind === ts.SyntaxKind.TrueKeyword;
+  const unfilteredInput = unfilteredReasonOf(propertyInitializer(options, 'unfilteredInput'), ctx);
   return { ...(anonymous ? { allowAnonymous: true as const } : {}), ...(resource ? { resource } : {}), ...(unfilteredInput !== undefined ? { unfilteredInput } : {}) };
 }
 

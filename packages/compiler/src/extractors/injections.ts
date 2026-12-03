@@ -1,9 +1,11 @@
 import ts from 'typescript';
 import type { ClassPropertiesEntry, Lifetime, PropertyInject, ServiceEntry } from '@spinajs/manifest';
 import type { Extractor, ExtractorContext } from '../context.js';
-import { decoratorsOf, findDecorator, isArrayOfType, literalValue } from '../decorators.js';
+import { decoratorsOf, findDecorator, isArrayOfType, literalValue, propertyNameText } from '../decorators.js';
 import { isListType } from '../runtime-ref.js';
 import { injectedName, tokenConstantKey } from './token-constant.js';
+import { resolveAlias } from '../symbols.js';
+import { isAbstractClass } from './abstract.js';
 
 type PropertyHandler = (d: { args: readonly ts.Expression[] }, prop: ts.PropertyDeclaration, ctx: ExtractorContext) => PropertyInject;
 type ImperativeResolve = NonNullable<ServiceEntry['imperativeResolves']>[number];
@@ -36,8 +38,8 @@ export function ctorInjectsOf(cls: ts.ClassDeclaration, ctx: ExtractorContext): 
 
 function isConcreteClass(symbol: ts.Symbol | undefined, ctx: ExtractorContext): boolean {
   if (!symbol) return false;
-  const target = symbol.flags & ts.SymbolFlags.Alias ? ctx.checker.getAliasedSymbol(symbol) : symbol;
-  return !!target.declarations?.some((d) => ts.isClassDeclaration(d) && !d.modifiers?.some((m) => m.kind === ts.SyntaxKind.AbstractKeyword));
+  const target = resolveAlias(ctx.checker, symbol);
+  return !!target.declarations?.some((d) => ts.isClassDeclaration(d) && !isAbstractClass(d));
 }
 
 function typeNodeSymbol(node: ts.TypeNode | undefined, ctx: ExtractorContext): ts.Symbol | undefined {
@@ -69,10 +71,6 @@ export function tokenOfTypeNode(node: ts.TypeNode | undefined, ctx: ExtractorCon
     return tokenOfTypeNode(first, ctx);
   }
   return { token: ctx.checker.typeToString(ctx.checker.getTypeFromTypeNode(node)), array: false };
-}
-
-function propertyName(prop: ts.PropertyDeclaration): string {
-  return ts.isIdentifier(prop.name) || ts.isStringLiteral(prop.name) ? prop.name.text : prop.name.getText();
 }
 
 function optionsOf(arg: ts.Expression | undefined, ctx: ExtractorContext): { optional?: boolean; check?: boolean } {
@@ -109,7 +107,7 @@ const PROPERTY_DECORATORS: Record<string, PropertyHandler> = {
     const concrete = !array && isConcreteClass(autoinjectSymbol(first, explicit, prop, ctx), ctx);
     const tokenRef = explicit || array ? undefined : declaredTypeRef(prop, ctx);
     return {
-      property: propertyName(prop),
+      property: propertyNameText(prop.name),
       token: explicit ?? declared.token,
       optional: options.optional === true || !!prop.questionToken,
       array,
@@ -123,27 +121,27 @@ const PROPERTY_DECORATORS: Record<string, PropertyHandler> = {
     const explicit = injectedName(d.args[0], ctx);
     const array = declaresList(prop, ctx);
     const tokenRef = explicit || array ? undefined : declaredTypeRef(prop, ctx);
-    return { property: propertyName(prop), token: explicit ?? declared.token, optional: false, array, lazy: true, ...(tokenRef ? { tokenRef } : {}) };
+    return { property: propertyNameText(prop.name), token: explicit ?? declared.token, optional: false, array, lazy: true, ...(tokenRef ? { tokenRef } : {}) };
   },
-  Config: (_d, prop) => ({ property: propertyName(prop), token: 'Configuration', optional: false, array: false }),
+  Config: (_d, prop) => ({ property: propertyNameText(prop.name), token: 'Configuration', optional: false, array: false }),
   AutoinjectService: (d, prop, ctx) => {
     const declared = tokenOfTypeNode(prop.type, ctx);
     const explicit = injectedName(d.args[1], ctx);
     const array = declaresList(prop, ctx);
     const tokenRef = explicit || array ? undefined : declaredTypeRef(prop, ctx);
     return {
-      property: propertyName(prop),
+      property: propertyNameText(prop.name),
       token: explicit ?? declared.token,
       optional: optionsOf(d.args[2], ctx).optional === true,
       array,
       ...(tokenRef ? { tokenRef } : {}),
     };
   },
-  AutoinjectNamedService: (d, prop, ctx) => ({ property: propertyName(prop), token: namedServiceToken(d, prop, ctx), optional: isTrueOption(d.args[2], 'optional'), array: false }),
+  AutoinjectNamedService: (d, prop, ctx) => ({ property: propertyNameText(prop.name), token: namedServiceToken(d, prop, ctx), optional: isTrueOption(d.args[2], 'optional'), array: false }),
   // Injects a Map of the listed services.
-  AutoinjectNamedServices: (d, prop, ctx) => ({ property: propertyName(prop), token: namedServiceToken(d, prop, ctx), optional: false, array: true }),
-  Logger: (_d, prop) => ({ property: propertyName(prop), token: 'Log', optional: false, array: false }),
-  FileSystem: (_d, prop) => ({ property: propertyName(prop), token: '__file_provider__', optional: false, array: false }),
+  AutoinjectNamedServices: (d, prop, ctx) => ({ property: propertyNameText(prop.name), token: namedServiceToken(d, prop, ctx), optional: false, array: true }),
+  Logger: (_d, prop) => ({ property: propertyNameText(prop.name), token: 'Log', optional: false, array: false }),
+  FileSystem: (_d, prop) => ({ property: propertyNameText(prop.name), token: '__file_provider__', optional: false, array: false }),
 };
 
 export function propertyInjectsOf(cls: ts.ClassDeclaration, ctx: ExtractorContext, only?: ReadonlySet<string>): PropertyInject[] {
@@ -167,7 +165,7 @@ function modelTypesOf(cls: ts.ClassDeclaration, ctx: ExtractorContext): Property
   return cls.members.filter(ts.isPropertyDeclaration).flatMap((member) => {
     if (!decoratorsOf(member).some((d) => MODEL_TYPE_DECORATORS.has(d.name))) return [];
     const tokenRef = declaredTypeRef(member, ctx);
-    return [{ property: propertyName(member), token: tokenOfTypeNode(member.type, ctx).token, optional: false, array: false, ...(tokenRef ? { tokenRef } : {}) }];
+    return [{ property: propertyNameText(member.name), token: tokenOfTypeNode(member.type, ctx).token, optional: false, array: false, ...(tokenRef ? { tokenRef } : {}) }];
   });
 }
 
@@ -179,7 +177,7 @@ function otherDecoratedOf(cls: ts.ClassDeclaration, ctx: ExtractorContext): Prop
   return cls.members.filter(ts.isPropertyDeclaration).flatMap((member) => {
     const decorators = decoratorsOf(member);
     if (decorators.length === 0 || decorators.some((d) => PROPERTY_DECORATORS[d.name] || MODEL_TYPE_DECORATORS.has(d.name))) return [];
-    return [{ property: propertyName(member), token: tokenOfTypeNode(member.type, ctx).token, optional: !!member.questionToken, array: declaresList(member, ctx) }];
+    return [{ property: propertyNameText(member.name), token: tokenOfTypeNode(member.type, ctx).token, optional: !!member.questionToken, array: declaresList(member, ctx) }];
   });
 }
 

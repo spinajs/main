@@ -1,6 +1,7 @@
 import ts from 'typescript';
 import { symbolMarker } from '../markers.js';
 import { isModelType, modelOf } from '../model-members.js';
+import { unwrapExpression } from '../symbols.js';
 
 export interface QueryValue {
   /** The expression the value was read from. */
@@ -26,21 +27,13 @@ export interface Chain {
 const MANY_OF_MANY = new Set(['filter', 'slice', 'sort', 'reverse', 'concat', 'toSorted', 'toReversed']);
 const ONE_OF_MANY = new Set(['find', 'findLast', 'at', 'pop', 'shift']);
 
-export function unwrap(expr: ts.Expression): ts.Expression {
-  let current = expr;
-  while (ts.isParenthesizedExpression(current) || ts.isAsExpression(current) || ts.isNonNullExpression(current) || ts.isSatisfiesExpression(current) || ts.isTypeAssertionExpression(current)) {
-    current = current.expression;
-  }
-  return current;
-}
-
 /** `a.b(x).c(y)` as its root `a` and the calls `b` and `c`, in source order. */
 export function chainOf(expr: ts.Expression): Chain | undefined {
   const calls: Chain['calls'] = [];
-  let current = unwrap(expr);
+  let current = unwrapExpression(expr);
   while (ts.isCallExpression(current) && ts.isPropertyAccessExpression(current.expression)) {
     calls.unshift({ name: current.expression.name.text, call: current });
-    current = unwrap(current.expression.expression);
+    current = unwrapExpression(current.expression.expression);
   }
   return calls.length > 0 ? { root: current, calls } : undefined;
 }
@@ -140,7 +133,7 @@ export class QueryTracer {
   }
 
   public traced(expr: ts.Expression): Traced | undefined {
-    const e = unwrap(expr);
+    const e = unwrapExpression(expr);
     if (ts.isAwaitExpression(e)) return this.awaited(e);
     if (ts.isIdentifier(e)) return this.ofSymbol(e);
     if (ts.isElementAccessExpression(e)) return this.picked(this.traced(e.expression), e);

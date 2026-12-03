@@ -5,14 +5,14 @@ import { diagnose } from '../diagnose.js';
 import { baseClassOf, declaringPackage, extendsFrameworkClass } from '../framework-members.js';
 import { jsdocConstraints } from '../jsdoc.js';
 import { ormModelDataArgument } from '../wrappers.js';
+import { isReference } from '../../type-shapes.js';
 
 const MODEL_DATA = new Set(['ModelData', 'ModelDataWithRelationData', 'ModelDataWithRelationDataSearchable']);
 
 export const includesUndefined = (type: ts.Type): boolean => (type.isUnion() ? type.types : [type]).some((member) => member.flags & ts.TypeFlags.Undefined);
 
 function firstTypeArgument(checker: ts.TypeChecker, type: ts.Type): ts.Type | undefined {
-  const isReference = type.flags & ts.TypeFlags.Object && (type as ts.ObjectType).objectFlags & ts.ObjectFlags.Reference;
-  return isReference ? checker.getTypeArguments(type as ts.TypeReference)[0] : undefined;
+  return isReference(type) ? checker.getTypeArguments(type)[0] : undefined;
 }
 
 /** A relation class without type parameters (`class Picks extends Relation<Book, Shelf>`) names its target on a base. */
