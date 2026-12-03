@@ -103,6 +103,11 @@ describe('pipeline order', () => {
 
   it('explain of a denial against the subject: no cache, the subject step, the reason pass, then the audits', async () => {
     const { a, log, rows } = setup((l) => [model(l, 'm1', () => vote('m1', owner))]);
+    // The same request as a check: its deny row comes after the model and relation calls.
+    await a.check({ principal: bob, permission: 'doc:read', resource: rows[0] });
+    expect(log.at(-1)).to.equal('audit deny');
+    expect(log.indexOf('audit deny')).to.be.greaterThan(log.indexOf('relation owner bob'));
+    log.length = 0;
     const d = await a.explain({ principal: bob, permission: 'doc:read', resource: rows[0] });
     expect(d.allowed).to.equal(false);
     expect(coreSteps(d)).to.deep.equal(['resource', 'route', 'combine', 'subject', 'reason']);
