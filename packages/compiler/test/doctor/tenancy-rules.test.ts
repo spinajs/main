@@ -232,6 +232,13 @@ describe('doctor: TEN010 and TEN011 what an entry point reaches', () => {
     ]);
   });
 
+  it('judges no entry point in a scope: an each schedule or an @AllTenants route for TEN010, an @AllTenants route for TEN011', () => {
+    const all = route('GET /all', 'all', { declared: 'AllTenants', reason: 'back office' });
+    const inScope = manifest([tenantModel('Invoice', {})], { entryPoints: [closeDay, all], reaches: [reach('query', closeDay, 30), reach('query', all, 32), reach('escape', all, 34)] });
+    expect(flowUnscopedTenantQuery.run(inScope, ctx())).to.deep.equal([]);
+    expect(flowTenantEscape.run(inScope, ctx())).to.deep.equal([]);
+  });
+
   it('honours an ignore comment above the site', () => {
     const ignores = [{ code: 'TEN010', reason: 'the job enters the tenant itself', source: src('src/services.ts', 9) }];
     expect(flowUnscopedTenantQuery.run(tenancy({ ignores }), ctx())).to.deep.equal([]);
