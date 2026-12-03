@@ -40,6 +40,7 @@ The SQL a select, insert or upsert compiles to on a PostgreSQL connection, and h
 | `.returning(['id'])` | `... RETURNING "id"` |
 | `.returning(['*'])` | `... RETURNING *` |
 | `.onDuplicate('id').update(['email'])` | `... ON CONFLICT ("id") DO UPDATE SET "email" = EXCLUDED."email" RETURNING *` |
+| `.onDuplicate('id').update([])` (or `insert(InsertBehaviour.InsertOrUpdate)` of a model with only key columns) | `... ON CONFLICT ("id") DO NOTHING RETURNING *`: a conflicting row is kept as it is and returns no row |
 
 `ON CONFLICT DO NOTHING` and the plain-insert `RETURNING` are skipped when an upsert clause is present, because the upsert compiler emits its own conflict handling and `RETURNING`.
 

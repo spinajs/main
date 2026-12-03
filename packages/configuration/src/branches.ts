@@ -1,8 +1,7 @@
 import _ from 'lodash';
 import { ConfigVar } from '@spinajs/configuration-common';
+import { isUnsafeKey } from '@spinajs/util';
 import { InvalidConfiguration } from './exception.js';
-
-export const UNSAFE_PATH_SEGMENTS = new Set(['__proto__', 'constructor', 'prototype']);
 
 export type BranchValues = ReadonlyMap<string, unknown>;
 
@@ -12,17 +11,6 @@ const FILE_TAG = '__file__';
 export interface PathValue {
   path: readonly string[];
   value: unknown;
-}
-
-/** The first own key of `value`, at any depth, that names a prototype member; undefined when it holds none. */
-export function reservedKeyIn(value: unknown, seen = new Set<object>()): string | undefined {
-  if (value === null || typeof value !== 'object' || seen.has(value)) return undefined;
-  seen.add(value);
-  for (const [key, child] of Object.entries(value)) {
-    const found = UNSAFE_PATH_SEGMENTS.has(key) ? key : reservedKeyIn(child, seen);
-    if (found !== undefined) return found;
-  }
-  return undefined;
 }
 
 const holdsDot = (key: string): boolean => key === '' || key.includes('.');
@@ -90,7 +78,7 @@ export function stackValues(layers: readonly BranchValues[]): BranchValues | und
 /**
  * The values of a branch split once by path segment, so a read looks up its own path instead of walking every value.
  * `own` is the value set at exactly this path; `below` holds every value under it whose path has no segment of
- * UNSAFE_PATH_SEGMENTS, the shortest path first, else in the order of the values.
+ * UNSAFE_KEYS (@spinajs/util), the shortest path first, else in the order of the values.
  */
 export interface ValueTree {
   own: PathValue | undefined;
@@ -106,7 +94,7 @@ export function splitValues(values: BranchValues): ValueTree {
   const split = [...values].map(([path, value]): PathValue => ({ path: path.split('.'), value }));
   // A shorter path is laid in first, so a longer one lands inside it (layOver); the sort is stable.
   for (const entry of split.sort((a, b) => a.path.length - b.path.length)) {
-    const safe = !entry.path.some((s) => UNSAFE_PATH_SEGMENTS.has(s));
+    const safe = !entry.path.some(isUnsafeKey);
     let node = top;
     for (const key of entry.path) {
       if (safe) node.below.push(entry);

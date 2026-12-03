@@ -8,10 +8,11 @@ A select such as `Order.where('Status', 'paid').orderBy('PaidAt').take(20).skip(
 
 1. `SqlSelectQueryCompiler` (shared) assembles `SELECT ... FROM ... WHERE ... ORDER BY ... <limit>` and resolves each part from the driver's container.
 2. **Identifiers.** Every compiler quotes through `IdentifierQuoter`, which is `BracketIdentifierQuoter`: `[name]`, with an embedded `]` doubled. `quoteQualified('dbo.users')` gives `[dbo].[users]`.
-3. **Table name.** `MsSqlTableAliasCompiler.compile(builder)` writes `[database].` when the builder carries a database (model queries carry the connection's `Database`; `driver.select().from('t')` does not), `[schema].` when `Options.Schema` is set, then `[table]`, then ` as [alias]` when the builder has an alias. Generated aliases use the `#` separator: `[#orders#]`.
-4. **Sort.** `MsSqlOrderByCompiler` writes ` ORDER BY [column] ASC|DESC` for every sort, comma-separated (`getSorts()`).
-5. **Paging.** `MsSqlLimitCompiler` writes ` OFFSET ? ROWS FETCH NEXT ? ROWS ONLY` with bindings `[max(offset, 0), limit]` when `limit > 0`, and ` OFFSET ? ROWS` alone when only `skip()` was called. When the query has no sort it first writes ` ORDER BY (SELECT NULL)`, because T-SQL rejects `OFFSET` without `ORDER BY`.
-6. `executeOnDb()` strips backticks and renames placeholders; see [Executing statements](02-executing-statements.md).
+3. **Table name.** `MsSqlTableAliasCompiler.compile(builder)` writes `[database].` when the builder carries a database (model queries carry the connection's `Database`; `driver.select().from('t')` does not), `[schema].` when `Options.Schema` is set (`[dbo].` when it is not and the builder carries a database, because SQL Server reads a two-part `[database].[table]` as schema `database`), then `[table]`, then ` as [alias]` when the builder has an alias. Generated aliases use the `#` separator: `[#orders#]`.
+4. **Joined tables.** `MsSqlJoinStatement` names a joined table (a populated relation, `leftJoin()` and the other joins) with the same rule and the joined model's connection: `LEFT JOIN [shop].[dbo].[customers] as [#Customer#]`. A model on another database of the server keeps that database. The joined columns come back under this driver's alias separator, `#` (`#Customer#.Name`), and the ORM nests them into the populated relation under that separator.
+5. **Sort.** `MsSqlOrderByCompiler` writes ` ORDER BY [column] ASC|DESC` for every sort, comma-separated (`getSorts()`).
+6. **Paging.** `MsSqlLimitCompiler` writes ` OFFSET ? ROWS FETCH NEXT ? ROWS ONLY` with bindings `[max(offset, 0), limit]` when `limit > 0`, and ` OFFSET ? ROWS` alone when only `skip()` was called. When the query has no sort it first writes ` ORDER BY (SELECT NULL)`, because T-SQL rejects `OFFSET` without `ORDER BY`.
+7. `executeOnDb()` strips backticks and renames placeholders; see [Executing statements](02-executing-statements.md).
 
 Result for the example, with `Database: 'shop'` and `Options.Schema: 'dbo'` on the connection:
 
@@ -23,6 +24,7 @@ SELECT ... FROM [shop].[dbo].[orders] as [#orders#] WHERE ... = @p0 ORDER BY [Pa
 
 | Builder call | Class | T-SQL |
 | --- | --- | --- |
+| `driver.select().from('t').forUpdate()` / `.forShare()` | `MsSqlSelectQueryCompiler` | `SELECT * FROM <table> WITH (UPDLOCK, ROWLOCK) ...` / `WITH (REPEATABLEREAD, ROWLOCK)`: a table hint after the table; the locks last until the transaction ends |
 | `driver.del().from('t').where(...).take(n)` | `MsSqlDeleteQueryCompiler` | `DELETE TOP (n) FROM <table> WHERE ...` (no `TOP` without a limit) |
 | `whereInSet('Roles', ['admin'])` | `MsSqlInSetStatement` | `(CHARINDEX(?, ',' + ISNULL([Roles], '') + ',') > 0)`, bound `',admin,'` |
 | `whereNotInSet('Roles', ['admin', 'editor'])` | `MsSqlInSetStatement` | `(NOT (...) AND NOT (...))` |
@@ -53,6 +55,7 @@ All registered in the driver's child container by `MsSqlOrmDriver.resolve()`; no
 | Table names | `TableAliasCompiler` | `MsSqlTableAliasCompiler` | `SqlTableAliasCompiler` (no schema) | Implement `TableAliasCompiler.compile(builder, tbl?)`, register `.as(TableAliasCompiler)`. |
 | Paging | `LimitQueryCompiler`, new instance | `MsSqlLimitCompiler` | `SqlLimitQueryCompiler` (`LIMIT`, not T-SQL) | Extend `SqlLimitQueryCompiler`, override `compile()`. The builder passed in is the select builder, so `getSorts()` is available. |
 | Sorting | `OrderByQueryCompiler`, new instance | `MsSqlOrderByCompiler` (every sort, direction normalized to `ASC` / `DESC`) | `SqlOrderByQueryCompiler` (every sort, direction as given) | Extend `SqlOrderByQueryCompiler`, override `compile()`, register `.as(OrderByQueryCompiler)`. |
+| Selects | `SelectQueryCompiler`, new instance | `MsSqlSelectQueryCompiler` (row locks as table hints) | `SqlSelectQueryCompiler` (a lock clause after the select, not T-SQL) | Extend `SqlSelectQueryCompiler`, override `from()`. |
 | Deletes | `DeleteQueryCompiler`, new instance | `MsSqlDeleteQueryCompiler` | `SqlDeleteQueryCompiler` (`LIMIT`, not T-SQL) | Extend `SqlDeleteQueryCompiler`, override `compile()` or `from()`. |
 | Set membership | `InSetStatement`, new instance | `MsSqlInSetStatement` | `SqlInSetStatement` (portable `=` and `LIKE` patterns) | Extend `InSetStatement`, implement `build()` and `clone()`, register `.as(InSetStatement)`. |
 | `whereIn()` lists | `InStatement`, new instance | `MsSqlInStatement` (`listThreshold = 200`, `OPENJSON`) | `SqlInStatement` (always `IN (?, ...)`) | Extend `SqlInStatement`; set `listThreshold`, override `listExpression(column)` and `listBinding(values)`. |

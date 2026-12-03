@@ -8,7 +8,7 @@ import { auditUnscoped, ormDomain, ormLog } from '../host.js';
 import { marksOf } from '../marker.js';
 import type { AccessMarks } from '../marker.js';
 import type { PlanRow } from '../plan/index.js';
-import { entryOf, nameOf } from '../registry.js';
+import { entryOf, nameOf, requireSingleKey } from '../registry.js';
 import type { ResourceEntry } from '../registry.js';
 import { AccessFieldMiddleware, accessColumn, accessField } from './access-field.js';
 import { applyWithin, planFilter } from './render.js';
@@ -107,7 +107,6 @@ function rowsLeft(query: SyncStatement, conditions: readonly IQueryStatement[], 
     const { query: select } = createQuery(model, SelectQueryBuilder, true, query.Driver);
     if (query.Database) select.database(query.Database);
     select.withDeleted().withArchived().onPrimary();
-    // MSSQL has no row lock clause; its READ COMMITTED reads see committed rows anyway.
     if (supportsRowLocks(query.Driver)) select.forShare();
     select.Statements.splice(0, select.Statements.length, ...conditions.map((s) => cloneInto(select, s)));
     const keys = extractModelDescriptor(model)?.PrimaryKey ?? [];
@@ -139,6 +138,7 @@ export class AccessListMiddleware extends QueryMiddleware {
     if (marks === undefined) return;
     const entry = entryOf(query.Model);
     if (!entry) return;
+    requireSingleKey(query.Model, entry);
     const domain = ormDomain();
     const principal = currentPrincipal();
     if (marks.unscoped !== undefined) auditUnscoped(domain, principal, marks.unscoped, entry.type);
@@ -208,7 +208,7 @@ export class AccessListMiddleware extends QueryMiddleware {
     const plan = await run.service.accessPlan(run.principal, permission, run.entry.type, run.marks.env);
     const applies = plan.kind === 'filter' ? fieldConditions(plan, row) : [];
     const conditions = applies.map((apply) => detached(query, apply));
-    const request = { service: run.service, principal: run.principal, permission, type: run.entry.type, idColumn: run.entry.idColumn, ...(plan.kind === 'none' ? { none: true } : {}) };
+    const request = { service: run.service, principal: run.principal, permission, type: run.entry.type, idColumn: run.entry.idColumn, ...(plan.kind === 'none' ? { none: plan.reason } : {}) };
     return { conditions, middleware: new RowFieldsMiddleware(conditions.length, request) };
   }
 

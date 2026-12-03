@@ -2,7 +2,7 @@
   "name": "@spinajs/electron",
   "version": "3.0.23",
   "description": "spinajs extensions for electron",
-  "license": "ISC",
+  "license": "MIT",
   "main": "./lib/index.js",
   "exports": {
     "node": "./lib/index.js",

@@ -15,8 +15,9 @@ import type { OrmDriver } from './driver.js';
 import { extractModelDescriptor } from './descriptor.js';
 import { hydratedKey, hydratedValue } from './column-values.js';
 import { assertAssignedKeys, generateClientSideKeys, isCompositePk, pkColumns, pkKeyStringFor, pkValueOf, setPkValue, whereNotAnyPk } from './primary-keys.js';
-import { startVersion, startVersionOf } from './versioning.js';
+import { refuseWriteOfMissingTable, startVersion, startVersionOf } from './versioning.js';
 import { OrmException } from './exceptions.js';
+import type { IQueryStatement } from './statements.js';
 
 const relationSyncs = new WeakMap<object, { readonly relation: string; readonly owner: Constructor<ModelBase> }>();
 
@@ -58,6 +59,17 @@ function applySyncCallback(statement: IRelationSyncStatement, callback?: (this: 
       this.Statements.push(...added);
     });
   }
+}
+
+/** Adds the owner key of a lazy populate marked like createQuery's scopes, so an OR of the populate callback cannot capture it. */
+function whereOwnerKey<Q extends { Statements: IQueryStatement[] }>(query: Q, addKey: (query: Q) => void): Q {
+  const from = query.Statements.length;
+  addKey(query);
+  for (const statement of query.Statements.slice(from)) {
+    statement.Scope = true;
+  }
+
+  return query;
 }
 
 /**
@@ -464,7 +476,9 @@ export class SingleRelation<R extends ModelBase, O extends ModelBase = ModelBase
     const targetDescriptor = extractModelDescriptor(this.Relation!.TargetModel);
     const joinColumn = this.Relation!.PrimaryKey || targetDescriptor!.PrimaryKey[0];
 
-    query.where({ [joinColumn]: (this._owner as any)[this.Relation!.ForeignKey] });
+    whereOwnerKey(query, (q) => {
+      q.where({ [joinColumn]: (this._owner as any)[this.Relation!.ForeignKey] });
+    });
 
     if (callback) {
       callback.apply(query);
@@ -654,6 +668,9 @@ export class ManyToManyRelationList<T extends ModelBase, O extends ModelBase> ex
    * the link.
    */
   protected async _update() {
+    // before the read of existing links, whose where() on a junction key column the model does not know fails with a misleading message
+    refuseWriteOfMissingTable(this.junctionModelDescriptor!);
+
     // Soft-deleted and archived junction rows count as links too, so they are not inserted a second time.
     const existingQuery = this.ownStatement(this.junctionQuery(SelectQueryBuilder<unknown>)).withDeleted().withArchived().onPrimary().where(this.Relation.JunctionModelSourceModelFKey_Name!, this.OwnerJoinValue);
     const existingRows = (await existingQuery.asRaw<Record<string, unknown>[]>()) ?? [];
@@ -845,7 +862,11 @@ export class OneToManyRelationList<T extends ModelBase, O extends ModelBase> ext
       return;
     }
 
-    const query = (this.Relation.TargetModel as any).where(this.Relation.ForeignKey, joinValue);
+    const { query } = createQuery(this.Relation.TargetModel, SelectQueryBuilder<T[]>);
+    query.select('*');
+    whereOwnerKey(query, (q) => {
+      q.where(this.Relation.ForeignKey, joinValue);
+    });
     if (callback) {
       callback.apply(query);
     }

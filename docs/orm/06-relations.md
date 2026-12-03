@@ -16,7 +16,7 @@ Eager loading with `populate()`:
    - `RelationType.Virtual` → `VirtualRelation`
 3. `IOrmRelation.execute(callback)` runs the callback with `this` bound to the relation query (the target-side builder). A `QueryRelation` binds it to the owner query instead. A `VirtualRelation` stores it for later.
 4. When the query compiles, each relation's `compile()` runs once:
-   - `BelongsToRelation` adds a `LEFT JOIN` on the target table to the same query. Target columns come back aliased as `<sep><Relation><sep>.<column>`. `BelongsToRelationResultTransformMiddleware` nests them, and `BelongsToPopulateDataMiddleware` runs the nested relations' middlewares. A query that selects no columns (`Model.query()`) first selects `<sep><Model><sep>.*`, so the queried model keeps its own columns next to the joined ones.
+   - `BelongsToRelation` adds a `LEFT JOIN` on the target table to the same query. Target columns come back aliased as `<sep><Relation><sep>.<column>`. `BelongsToRelationResultTransformMiddleware` nests them under the alias separator of the joined model's connection (`AliasSeparator`: `$` by default, `#` on SQL Server); its constructor takes that separator, default `$`. `BelongsToPopulateDataMiddleware` runs the nested relations' middlewares. A query that selects no columns (`Model.query()`) first selects `<sep><Model><sep>.*`, so the queried model keeps its own columns next to the joined ones.
    - `OneToManyRelation` adds `HasManyRelationMiddleware`. After the owners hydrate, it runs one query: `WHERE <ForeignKey> IN (<owner keys>)`.
    - `ManyToManyRelation` adds `HasManyToManyRelationMiddleware`. It runs one query on the junction table joined to the target table, filtered by `<JunctionModelSourceModelFKey_Name> IN (<owner keys>)`.
    - `QueryRelation` adds `QueryRelationMiddleware`. It calls the `@Query` callback once with all owners, then the mapper once per owner.
@@ -53,6 +53,7 @@ Filtering with `whereExist()`:
    - `ManyExistsRelationHandler` (has-many) correlates the target table on `<target>.<ForeignKey> = <source>.<primary key>`. The callback filters the target.
    - `ManyToManyExistsRelationHandler` correlates the junction table on its source column. With a callback it right-joins the target table and applies the callback there.
 5. The sub-query alias is `<table>_exists`. The outer alias is read at compile time, so a later `setAlias()` and `clone()` stay correct.
+6. The belongs-to and has-many correlation stays outside an `OR` of the callback: `whereExist('Items', function () { this.where('Sku', 'B').orWhere('Sku', 'Q') })` compiles `WHERE ( Sku = ? OR Sku = ? ) AND order_id = <outer>.Id`; a soft-delete or archive filter of the target comes first.
 
 ## Decorators
 
@@ -143,10 +144,13 @@ Relation (list) methods, from `IRelation` and the abstract `Relation` class:
 | `remove()` | yes | `detach()`, `Value.destroy()`, `owner.update()`, in one transaction. |
 | `populate(callback?)` | no (reads) | Loads the target where `<PrimaryKey> = owner.<ForeignKey>`. |
 
+Setting the foreign-key column to `null` on a model whose relation holds nothing detaches it for `update()` and `save()`: NULL is written. An insert leaves such a column out, so its default applies.
+
 ## Important behaviour
 
 - **A `where()` in a belongs-to populate callback filters the parent rows.** The relation query is merged into the parent query. Wrap conditions in `whereOnJoin()` to put them in the `LEFT JOIN ... ON` clause instead.
 - **The conditions of a populate callback stay together.** A belongs-to callback's conditions, raw conditions included, reach the parent query's WHERE as one parenthesized AND group, so an `orWhere()` in the callback cannot widen the parent query past its own conditions or past what a `beforeQueryExecution` middleware added (an `.accessible()` plan, a tenant filter): `where('Id', 1)` with a populate of `Name = 'a' OR Name = 'b'` compiles to `Id = 1 AND ( Name = 'a' OR Name = 'b' )`, and a callback that starts with `orWhere()` is ANDed like any other. A nested belongs-to populate's group is ANDed beside its parent relation's group, not inside it, and aggregate conditions stay in HAVING. A has-many, many-to-many or recursive populate groups the callback's conditions before the parent key filter: `( a OR b ) AND fk IN (…)`. A nested belongs-to populate's group is ANDed beside that group too: `( a OR b ) AND ( nested ) AND fk IN (…)`.
+- **The relation's own condition stays outside an `OR` of the application.** A top-level `orWhere()` of the parent query does not capture a belongs-to callback's group: `where('Sku', 'A').orWhere('Sku', 'B')` with a populate of `Total = 20` compiles to `( Sku = ? OR Sku = ? ) AND ( Total = ? )` and returns only the rows whose related row matches, nested belongs-to groups included. A lazy `populate(callback)` on a loaded model (`order.Items.populate(...)`, `item.Order.populate(...)`) keeps the owner key outside the callback's `OR`: `order_id = ? AND ( Sku = ? OR Sku = ? )` reads this owner's rows only, and `withDeleted()` or `withArchived()` in the callback removes the soft-delete or archive filter, never the key. A query or callback without a top-level `OR` compiles to the same SQL as before.
 - An `orWhere()` in a populate callback also binds against the conditions the relation query got elsewhere (a query middleware of the related model, an earlier `populate()` of the same relation, a `where('Relation.Column', …)` on the parent), as it always has; write such an OR inside a nested `where(function () { … })` to keep it to the callback's own conditions.
 - Joins added inside a belongs-to populate callback nest inside that relation's `LEFT JOIN`. They do not filter parent rows.
 - `Model.query()`, `Model.select()` and `Model.where()` all return full owners under a belongs-to populate, nested and multiple populates included; the owner's `*` is emitted once. An explicit owner column list, such as `query().select('Id')`, is kept as it is.

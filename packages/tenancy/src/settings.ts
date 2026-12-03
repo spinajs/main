@@ -1,9 +1,8 @@
 import { InvalidOption } from '@spinajs/exceptions';
-import { isRecord, keep } from './bounded.js';
+import { BoundedMap, UNSAFE_KEYS, isPlainObject } from '@spinajs/util';
+import { MAX_TENANTS } from './bounded.js';
 import type { TenantRecord, TenantRegistry } from './contracts.js';
 import { TenantUnavailable } from './errors.js';
-
-const RESERVED_SEGMENTS: ReadonlySet<string> = new Set(['__proto__', 'constructor', 'prototype']);
 
 /**
  * Roots a tenant can never override: where data, files and logs go, who a caller is and what it may do, the audit
@@ -40,7 +39,7 @@ export function overridablePaths(listed: unknown): string[][] {
       throw new InvalidOption(`tenancy.config.overridable[${index}] is not a dotted configuration path: ${JSON.stringify(path)}`);
     }
     const segments = path.split('.');
-    const reserved = segments.find((segment) => RESERVED_SEGMENTS.has(segment));
+    const reserved = segments.find((segment) => UNSAFE_KEYS.has(segment));
     if (reserved !== undefined) throw new InvalidOption(`tenancy.config.overridable[${index}] ${path}: '${reserved}' is not a configuration key`);
     if (CLOSED_CONFIGURATION_ROOTS.includes(segments[0])) {
       throw new InvalidOption(`tenancy.config.overridable[${index}] ${path}: a tenant cannot override ${segments[0]}.*`);
@@ -52,7 +51,7 @@ export function overridablePaths(listed: unknown): string[][] {
 function valueAt(source: Readonly<Record<string, unknown>>, segments: readonly string[]): { value: unknown } | undefined {
   let current: unknown = source;
   for (const segment of segments) {
-    if (!isRecord(current) || !Object.hasOwn(current, segment)) return undefined;
+    if (!isPlainObject(current) || !Object.hasOwn(current, segment)) return undefined;
     current = current[segment];
   }
   return { value: current };
@@ -82,7 +81,7 @@ interface Loaded {
  * older than `ttlMs()` is answered and read again in the background; with `ttlMs()` 0 only an admission reads it again.
  */
 export class TenantSettings {
-  private readonly loaded = new Map<string, Loaded>();
+  private readonly loaded = new BoundedMap<string, Loaded>(MAX_TENANTS);
 
   private readonly reading = new Map<string, Promise<Readonly<Record<string, unknown>>>>();
 
@@ -110,7 +109,7 @@ export class TenantSettings {
   }
 
   public remember(record: TenantRecord): void {
-    keep(this.loaded, record.id, { settings: record.settings, at: this.now() });
+    this.loaded.setNewest(record.id, { settings: record.settings, at: this.now() });
   }
 
   /** Reads the tenant from the registry, in any state, and remembers its settings; a read of the tenant already running is shared. */

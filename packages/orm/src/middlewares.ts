@@ -251,7 +251,7 @@ export class HasManyToManyRelationMiddleware implements IBuilderMiddleware {
     if (pks.length !== 0) {
       const query = this._relationQuery.clone().groupWhere();
       query.whereIn(this._description.ForeignKey, pks);
-      query.middleware(new BelongsToRelationResultTransformMiddleware());
+      query.middleware(new BelongsToRelationResultTransformMiddleware(this._targetModelDescriptor.Driver?.Options.AliasSeparator || '$'));
       query.middleware(new DiscriminationMapMiddleware(this._targetModelDescriptor));
       query.middleware(hydrateMiddleware);
       return (await query) as any;
@@ -314,6 +314,9 @@ export class BelongsToPopulateDataMiddleware implements IBuilderMiddleware {
 }
 
 export class BelongsToRelationResultTransformMiddleware implements IBuilderMiddleware {
+  /** @param separator - the alias separator of the connection the populate's aliases were built with */
+  constructor(protected readonly separator: string = '$') {}
+
   public afterQuery(data: any[]): any[] {
     return data.map((d) => {
       // A real copy. `Object.assign(d)` with one argument returns `d` itself, so this used
@@ -323,7 +326,7 @@ export class BelongsToRelationResultTransformMiddleware implements IBuilderMiddl
       // fresh objects is transparent to everything downstream.
       const transformedData = { ...d };
       for (const key in transformedData) {
-        if (key.startsWith('$')) {
+        if (key.startsWith(this.separator)) {
           this.setDeep(transformedData, this.keyTransform(key), d[key]);
           delete transformedData[key];
         }
@@ -365,6 +368,6 @@ export class BelongsToRelationResultTransformMiddleware implements IBuilderMiddl
   }
 
   protected keyTransform(key: string) {
-    return key.replace(/\$+/g, '').split('.');
+    return key.split(this.separator).join('').split('.');
   }
 }

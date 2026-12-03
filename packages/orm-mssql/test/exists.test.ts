@@ -132,7 +132,7 @@ describe('mssql identifier quoting', function () {
     const qb = connection.Container.resolve<SelectQueryBuilder>(SelectQueryBuilder, [connection]).select('*').from('users');
     const result = qb.leftJoin({ joinTable: 'adresses', joinTableAlias: 'adresses', joinTableForeignKey: 'addressId', sourceTablePrimaryKey: 'id', joinTableDriver: qb.Driver }).orderBy('name').toDB();
 
-    expect(result.expression).to.equal('SELECT [#users#].* FROM [users] as [#users#] LEFT JOIN [test].[adresses] as [adresses] ON [#users#].[id] = [adresses].[addressId] ORDER BY [name] ASC');
+    expect(result.expression).to.equal('SELECT [#users#].* FROM [users] as [#users#] LEFT JOIN [test].[dbo].[adresses] as [adresses] ON [#users#].[id] = [adresses].[addressId] ORDER BY [name] ASC');
     expect(result.expression).to.not.contain('`');
   });
 

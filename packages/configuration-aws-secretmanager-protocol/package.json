@@ -4,7 +4,7 @@
   "description": "SpinaJS configuration protocols for AWS Secrets Manager and SSM Parameter Store",
   "author": "Grzegorz Beń <grzegorz.ben@coderush.pl>",
   "homepage": "https://github.com/spinajs/main#readme",
-  "license": "ISC",
+  "license": "MIT",
   "main": "./lib/index.js",
   "exports": {
     ".": {

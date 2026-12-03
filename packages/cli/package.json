@@ -38,7 +38,7 @@
     "spinajs": "./lib/cli.js"
   },
   "author": "SpinaJS <spinajs@coderush.pl> (https://github.com/spinajs/core)",
-  "license": "ISC",
+  "license": "MIT",
   "bugs": {
     "url": "https://github.com/spinajs/reflection/issues"
   },

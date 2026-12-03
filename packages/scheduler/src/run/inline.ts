@@ -8,6 +8,7 @@ import type { AbortReason, RunStatus, TriggeredBy } from '../contract.js';
 import type { ScheduleDefinition } from '../interfaces.js';
 import { RunModel } from '../models/RunModel.js';
 import { LeaseStore } from '../store/LeaseStore.js';
+import { runsOf, scheduleKey } from '../store/keys.js';
 import { withRunContext } from './current.js';
 import type { ExecutionOutcome } from './outcome.js';
 import type { RunContext } from './RunContext.js';
@@ -55,6 +56,11 @@ export class InlineRunExecutor extends RunExecutor {
   /** An inline run executes inside the call that started it, so its span is that caller's child. */
   protected override spanParent(): Context {
     return context.active();
+  }
+
+  /** An inline run keeps the scope of the code that started it. */
+  protected override hooked<T>(_run: RunModel, work: () => Promise<T>): Promise<T> {
+    return work();
   }
 
   protected override invoke(def: ScheduleDefinition, ctx: RunContext): Promise<unknown> {
@@ -174,7 +180,8 @@ export class InlineRunner {
   }
 
   protected async heldRunId(schedule: string, now: number): Promise<string | null> {
-    const r = await RunModel.where('Schedule', schedule)
+    const r = await RunModel.query()
+      .where(runsOf(scheduleKey(schedule)))
       .where('Status', 'running')
       .where('LeaseOwner', this.Leases.ReplicaId)
       .where('LeaseUntil', '>', now)
@@ -183,7 +190,8 @@ export class InlineRunner {
   }
 
   protected async runningRunId(schedule: string): Promise<string | null> {
-    const r = await RunModel.where('Schedule', schedule)
+    const r = await RunModel.query()
+      .where(runsOf(scheduleKey(schedule)))
       .where('Status', 'running')
       .orderByDescending('StartedAt')
       .first();

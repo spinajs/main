@@ -62,7 +62,7 @@ sequenceDiagram
 | `eq` | `= ?`; `IS NULL` for a `null` value | defined, not an array |
 | `neq` | `!= ?`; `IS NOT NULL` for a `null` value | defined, not an array |
 | `gt` / `gte` / `lt` / `lte` | `> ?` / `>= ?` / `< ?` / `<= ?` | defined, not an array; a `null` value throws `InvalidArgument` from the where builder |
-| `like` | `LIKE '%value%' ESCAPE '~'`: values containing it | non-empty string; `null` / `undefined` skip the check and are searched as the text `"null"` / `"undefined"` |
+| `like` | `LIKE '%value%' ESCAPE '~'`: values containing it | non-empty string; `null` throws `InvalidArgument` (`<column> should be string`) |
 | `b-like` | `LIKE '%value' ESCAPE '~'`: values **ending** with it | as `like` |
 | `e-like` | `LIKE 'value%' ESCAPE '~'`: values **beginning** with it | as `like` |
 | `regexp` | `REGEXP ?` | as `like` |
@@ -72,7 +72,7 @@ sequenceDiagram
 | `isnull` / `notnull` | `IS NULL` / `IS NOT NULL` | none |
 | `exists` / `n-exists` | `whereExist(column)` / `whereNotExists(column)` on a relation | none |
 
-A failed value check throws `InvalidArgument` (`400`). These checks run in `.filter()`; `@Filter()` checks the value earlier and closer, see [Value schema](#value-schema).
+A failed value check throws `InvalidArgument` (`400`). These checks run in `.filter()`; `@Filter()` checks the value earlier and closer, see [Value schema](#value-schema). First, on every column, plain or custom, an operator other than `isnull`, `notnull`, `exists` and `n-exists` without a `Value` (no key, or `undefined`) throws `Operator '<op>' for column '<column>' requires a value, got: undefined` (code `VALUE_REQUIRED`).
 
 The value of `like`, `b-like` and `e-like` is matched literally: `%` and `_` (and `[` on MSSQL) in it match only themselves, and on MySQL and PostgreSQL a backslash is no longer an escape. A client searching for `%` gets the rows containing a `%`, not every row. Case sensitivity stays the database's: SQLite, MySQL with a `_ci` collation and MSSQL with a `CI` collation ignore case, PostgreSQL does not.
 
@@ -123,7 +123,7 @@ On PostgreSQL the driver reflects the type names `int2`, `int4`, `int8`, `float4
 
 Over `@Filter()` a typed value is never `null`, alone or in a list or pair, also when the declared `value` schema allows `null`: coercion would turn it into `0`, `false` or `""` and compare with that, so the request answers `400`. A `like` family value of `null` is coerced to `""`, which `.filter()` refuses as an empty pattern, also with a `400`. Filter on `isnull` / `notnull` instead. Called from code, `.filter()` runs no schema, and `eq null` / `neq null` still compile to `IS NULL` / `IS NOT NULL`.
 
-A column with a custom `query` and no `value`, and a virtual filter-only column without `value`, take any string, number, boolean, array or `null` for every operator, uncoerced: their code decides what the value means. A `null` reaches the query function as `null`.
+A column with a custom `query` and no `value`, and a virtual filter-only column without `value`, take any string, number, boolean, array or `null` for every operator, uncoerced: their code decides what the value means. A `null` reaches the query function as `null`. A missing `Value` for an operator that takes one is refused by `.filter()` with `InvalidArgument` (`400`) before the query function runs.
 
 The validator coerces types: `"3"` for an integer column reaches the query as `3`. It coerces a value only against its own column and operator, so `"05"` for a string column stays `"05"` whatever other columns the model has.
 

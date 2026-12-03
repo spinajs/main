@@ -28,8 +28,7 @@
     "check:packages": "node scripts/check-engines.mjs && node scripts/check-packages.mjs",
     "prepare": "node scripts/install-hooks.mjs",
     "link": "powershell -NoProfile -ExecutionPolicy Bypass -File link-all.ps1",
-    "link:sh": "bash link-all.sh",
-    "link:ckit": "node scripts/link-ckit.mjs"
+    "link:sh": "bash link-all.sh"
   },
   "workspaces": [
     "packages/*"
