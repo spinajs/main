@@ -68,7 +68,7 @@ describe('caveats', () => {
   });
 
   it('names on the caveat node the paths a conditional tuple supplied, and nothing for a caveated rewrite', async () => {
-    const source = new MemoryTupleSource().add(d1, 'editor', { type: 'user', id: 'u5', caveat: { name: 'office_hours', context: { 'env.hour': 11, '__proto__.x': 1 } } }).add(d1, 'editor', u);
+    const source = new MemoryTupleSource().add(d1, 'editor', { type: 'user', id: 'u5', caveat: { name: 'office_hours', context: { 'env.hour': 11, 'env.now': '2020-01-01T00:00:00Z', '__proto__.x': 1 } } }).add(d1, 'editor', u);
     const ev = new IREvaluator(docsIR(), source);
     const caveatNodes = (n: ExplainNode): ExplainNode[] => [...(n.source?.startsWith('caveats.') === true ? [n] : []), ...n.children.flatMap(caveatNodes)];
     const tuple = await ev.check({ principal: { type: 'user', id: 'u5' }, permission: 'doc:update', resource: d1, at });
