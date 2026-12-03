@@ -73,8 +73,11 @@ class Translator {
 
 const isReal = (t: Term): boolean => (typeof t === 'number' ? !Number.isInteger(t) : t.real === true);
 
+/** Per query: Z3 answers `unknown` once it is spent, so a hard query is not decided instead of blocking a CI step. */
+const TIME_LIMIT_MS = 60_000;
+
 /** A `SatSolver` over the official Z3 WebAssembly build, or `undefined` when `z3-solver` is not installed. */
-export async function z3Solver(): Promise<SatSolver | undefined> {
+export async function z3Solver(timeLimitMs = TIME_LIMIT_MS): Promise<SatSolver | undefined> {
   loading ??= load();
   const loaded = await loading;
   if (loaded === undefined) return undefined;
@@ -82,6 +85,7 @@ export async function z3Solver(): Promise<SatSolver | undefined> {
   return {
     async solve(defs, formulas) {
       const solver = new ctx.Solver();
+      solver.set('timeout', timeLimitMs);
       const t = new Translator(ctx);
       for (const [name, f] of defs) solver.add(t.formula({ var: name }).eq(t.formula(f)));
       for (const f of formulas) solver.add(t.formula(f));

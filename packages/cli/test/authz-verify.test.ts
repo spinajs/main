@@ -190,18 +190,21 @@ describe('spinajs authz:verify', function () {
     });
   });
 
-  it('--fail-on bounded fails on an error and on no warning other than AZV007', async () => {
+  it('--fail-on bounded fails on an error and on every verdict that is not an exact proof, not on another warning', async () => {
     const cases = [
-      { assertions: 'opaque.assertions.js', ir: 'opaque.ir.json', exit: undefined },
-      { assertions: 'holds.assertions.js', ir: 'authz.ir.json', exit: undefined },
-      { assertions: 'violated.assertions.js', ir: 'authz.ir.json', exit: 1 },
+      { assertions: 'opaque.assertions.js', ir: 'opaque.ir.json', bound: 2, exit: undefined },
+      { assertions: 'holds.assertions.js', ir: 'authz.ir.json', bound: 2, exit: undefined },
+      { assertions: 'violated.assertions.js', ir: 'authz.ir.json', bound: 2, exit: 1 },
+      // isolated() needs k >= 2: not decided (AZV003), which is no proof either.
+      { assertions: 'bounded.assertions.js', ir: 'authz.ir.json', bound: 1, exit: 1 },
     ];
     for (const c of cases) {
       lines = [];
       process.exitCode = undefined;
-      await run(c.assertions, { ir: c.ir, failOn: 'bounded' });
-      expect(process.exitCode, c.assertions).to.equal(c.exit);
+      await run(c.assertions, { ir: c.ir, bound: c.bound, failOn: 'bounded' });
+      expect(process.exitCode, `${c.assertions} -k ${c.bound}`).to.equal(c.exit);
     }
+    expect(lines).to.deep.equal(['warn AZV003 isolated(folder, except public)  not decided: isolated(folder) needs k >= 2', '0 error(s), 1 warning(s), 0 info']);
     lines = [];
     process.exitCode = undefined;
     await run('opaque.assertions.js', { ir: 'opaque.ir.json', failOn: 'warning' });

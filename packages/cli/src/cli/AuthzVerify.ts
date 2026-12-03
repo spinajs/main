@@ -13,6 +13,7 @@ interface AssertionSet {
  * `@spinajs/authz`, which depends on this CLI, so a project reference would be circular.
  */
 interface VerifyResult {
+  readonly verdict: { readonly result: 'holds' | 'violated' | 'unknown'; readonly engine: 'exact' | 'bounded' };
   readonly diagnostics: readonly { readonly code: string }[];
 }
 
@@ -24,8 +25,6 @@ interface VerifyModule {
 }
 
 const VERIFY_MODULE = '@spinajs/authz-verify';
-/** The warning of a holds that only the bounded engine found: `--fail-on bounded` fails on it and on errors, not on other warnings. */
-const BOUNDED_HOLDS = 'AZV007';
 
 interface AuthzVerifyOptions {
   ir: string;
@@ -53,7 +52,7 @@ function parseBound(value: string): number {
 @Option({ flags: '-f, --format <format>', description: 'output format', defaultValue: 'text', choices: ['text', 'json', 'github'] })
 @Option('-k, --bound <k>', false, `objects per type for the bounded engine, 1 to ${MAX_BOUND}`, 3, parseBound)
 @Option('--require-solver', false, 'report a missing z3-solver (AZV090) as an error')
-@Option({ flags: '--fail-on <severity>', description: 'severity that sets a non-zero exit code (bounded: errors and holds only up to k)', defaultValue: 'error', choices: ['warning', 'error', 'bounded'] })
+@Option({ flags: '--fail-on <severity>', description: 'severity that sets a non-zero exit code (bounded: errors and every assertion that is not proven exactly)', defaultValue: 'error', choices: ['warning', 'error', 'bounded'] })
 export class AuthzVerifyCommand extends CliCommand {
   public async execute(options: AuthzVerifyOptions): Promise<void> {
     // Loaded lazily: @spinajs/authz-verify (and its optional z3-solver) is a development tool and an optional peer.
@@ -68,8 +67,9 @@ export class AuthzVerifyCommand extends CliCommand {
       const results = await verify.verifyAssertions(ir, loaded.default, { k: options.bound, requireSolver: options.requireSolver === true });
       for (const line of verify.formatResults(results, options.format)) this.Print(line);
       const s = verify.summarize(results);
-      const bounded = results.some((r) => r.diagnostics.some((d) => d.code === BOUNDED_HOLDS));
-      if (s.error > 0 || (options.failOn === 'warning' && s.warning > 0) || (options.failOn === 'bounded' && bounded)) process.exitCode = 1;
+      // Under --fail-on bounded only an exact proof passes: a bounded holds and an undecided verdict both fail.
+      const unproven = results.some((r) => r.verdict.result === 'unknown' || (r.verdict.result === 'holds' && r.verdict.engine === 'bounded'));
+      if (s.error > 0 || (options.failOn === 'warning' && s.warning > 0) || (options.failOn === 'bounded' && unproven)) process.exitCode = 1;
     } finally {
       await verify.releaseSolver();
     }
