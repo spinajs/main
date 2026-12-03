@@ -1,6 +1,6 @@
 import { DI } from '@spinajs/di';
 import type { Class } from '@spinajs/di';
-import { Archived, BeforeInsert, Connection, Model, ModelBase, ModelHook, Primary, QueryMiddleware, SoftDelete, WriteObserver, writeStatementOf } from '@spinajs/orm';
+import { Archived, BeforeInsert, Connection, createQuery, DeleteQueryBuilder, Model, ModelBase, ModelHook, Primary, QueryMiddleware, SoftDelete, WriteObserver, writeStatementOf } from '@spinajs/orm';
 import type { CapturedWrite, CaptureInterest, ITransactionContext, ModelBulkContext, OrmDriver, QueryBuilder, WriteStatement } from '@spinajs/orm';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
@@ -142,6 +142,15 @@ function reset(): void {
   EVENTS.length = 0;
   TRANSACTIONS.length = 0;
   WRITES.length = 0;
+}
+
+/** Which hooks a recorded write statement ran: the central rule allows exactly one answer. */
+function hooksOf(query: QueryBuilder): string {
+  const instance = query.Context.instanceWrite === true;
+  const bulk = BULK.has(query);
+  if (instance && bulk) return 'BOTH';
+  if (instance) return 'instance';
+  return bulk ? 'bulk' : 'NONE';
 }
 
 async function orderWithItemsAndTag(...skus: string[]): Promise<{ order: UowOrder; red: UowTag }> {
@@ -377,5 +386,72 @@ describe('model bulk hooks (sqlite)', function () {
     expect(hooked()).to.deep.eq(['bulk:before:delete:UowOrderItem:UowOrder.Items', 'bulk:after:delete:UowOrderItem', 'bulk:before:insert:UowOrderTag', 'bulk:after:insert:UowOrderTag']);
     expect((await rows<{ Sku: string }>('uow_order_item')).map((item) => item.Sku)).to.deep.eq(['pinned']);
     expect((await rows<{ Note: string | null }>('uow_order_tag')).map((link) => link.Note)).to.deep.eq(['hook']);
+  });
+
+  it('never runs for an instance write: insert(), update(), destroy(), Model.insert(instance), the rows of save() and archive()', async () => {
+    const item = new BulkItem({ Sku: 'm' });
+    await item.insert();
+    item.Sku = 'n';
+    await item.update();
+    await item.destroy();
+    await BulkItem.insert(new BulkItem({ Sku: 'o' }));
+    const saved = new BulkItem({ Sku: 's' });
+    await saved.save();
+    saved.Sku = 't';
+    await saved.save();
+    const soft = new BulkSoft({ Sku: 'r' });
+    await soft.insert();
+    await soft.archive();
+
+    expect(hooked()).to.deep.eq(['row:beforeInsert:m', 'row:beforeInsert:o', 'row:beforeInsert:s']);
+    expect(WRITES.map((write) => `${write.label}: ${hooksOf(write.query)}`)).to.deep.eq([
+      'insert BulkItem: instance',
+      'update BulkItem: instance',
+      'delete BulkItem: instance',
+      'insert BulkItem: instance',
+      'insert BulkItem: instance',
+      'update BulkItem: instance',
+      'insert BulkSoft: instance',
+      'update BulkSoft: instance',
+    ]);
+    expect(await items()).to.deep.eq(['a:hook:null', 'keep:hook:null', 'o:null:null', 't:null:null']);
+  });
+
+  it('runs the bulk pair once for a list with a plain row, inside the row hooks of its instances', async () => {
+    await BulkItem.insert([new BulkItem({ Sku: 'i', Locked: null }), { Sku: 'q', Source: null, UpdatedBy: null, Locked: null }]);
+
+    expect(hooked()).to.deep.eq(['row:beforeInsert:i', 'bulk:before:insert:BulkItem', 'bulk:after:insert:BulkItem']);
+    expect(WRITES.map((write) => hooksOf(write.query))).to.deep.eq(['bulk']);
+    expect(await items()).to.deep.eq(['a:hook:null', 'i:hook:null', 'keep:hook:null', 'q:hook:null']);
+  });
+
+  it('leaves no model write statement without a hook: each one is an instance write or ran the bulk pair, never both', async () => {
+    const { order, red } = await orderWithItemsAndTag();
+
+    await BulkItem.insert({ Sku: 'p', Locked: null });
+    await BulkItem.update({ Sku: 'z' }).where('Sku', 'p');
+    await new BulkItem({ Sku: 'm' }).insert();
+    order.Items.push(new UowOrderItem({ Sku: 'A', Qty: 1 }));
+    order.Tags.push(red);
+    await order.save();
+    order.Items.empty();
+    order.Tags.empty();
+    await order.Items.sync();
+    await order.Tags.sync();
+    // A builder made by hand, as the scheduler's retention makes its deletes.
+    await createQuery(BulkItem, DeleteQueryBuilder).query.where('Sku', 'z');
+    await BulkItem.destroy().where('Id', '>', 0);
+
+    expect(WRITES.map((write) => `${write.label}: ${hooksOf(write.query)}`)).to.deep.eq([
+      'insert BulkItem: bulk',
+      'update BulkItem: bulk',
+      'insert BulkItem: instance',
+      'insert UowOrderItem: instance',
+      'insert UowOrderTag: bulk',
+      'delete UowOrderItem: bulk',
+      'delete UowOrderTag: bulk',
+      'delete BulkItem: bulk',
+      'delete BulkItem: bulk',
+    ]);
   });
 });

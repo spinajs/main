@@ -111,6 +111,7 @@ export class SubjectExecutor {
     startVersion(model);
 
     const { query, container } = this.query(model.constructor, InsertQueryBuilder);
+    query.Context.instanceWrite = true;
     const mapper = container.resolve(ServerResponseMapper);
 
     const needsKeyBack = pkColumns(descriptor).some((c) => pkGeneration(descriptor, c) === 'auto');
@@ -155,6 +156,7 @@ export class SubjectExecutor {
       const values = payload === null ? {} : withVersion(lock, payload);
       if (Object.keys(values).length !== 0) {
         const { query } = this.query(subject.Model.constructor, UpdateQueryBuilder);
+        query.Context.instanceWrite = true;
         const update = query.update(values);
         wherePk(update, subject.Descriptor, subject.Model.PrimaryKeyValue);
         whereVersion(lock, update);
