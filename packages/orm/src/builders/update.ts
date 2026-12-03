@@ -10,7 +10,7 @@ import type { Unbox } from '../types.js';
 import type { ColumnRef, DeclaredColumn, LiteralColumn } from '../typing.js';
 import type { OrmDriver } from '../driver.js';
 import { isNullOrWhitespace } from '@spinajs/util';
-import { assertNarrowed, refuseWhereOfEmptyGroups } from './internal.js';
+import { assertNarrowed, refuseSubSelectsOfEmptyGroups, refuseWhereOfEmptyGroups } from './internal.js';
 import { QueryBuilder } from './base.js';
 import { WhereBuilder } from './where.js';
 
@@ -91,6 +91,7 @@ export class UpdateQueryBuilder<T> extends QueryBuilder<IUpdateResult> {
   protected async _run(): Promise<IUpdateResult> {
     assertNarrowed('UPDATE', this.Table, this._statements, this._whereFloor);
     refuseWhereOfEmptyGroups('update', this.Table, this._statements);
+    refuseSubSelectsOfEmptyGroups('update', this.Table, this._statements);
     return super._run();
   }
 

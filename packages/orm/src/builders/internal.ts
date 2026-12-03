@@ -30,15 +30,40 @@ export function assertNarrowed(statement: string, table: string, statements: IQu
  * where statement keeps its own rules. Checked before the query middlewares run, like {@link assertNarrowed}.
  */
 export function refuseWhereOfEmptyGroups(statement: string, table: string, statements: readonly IQueryStatement[]): void {
-  const groups = statements.some((s) => WhereQueryStatement.isGroup(s));
-  const condition = statements.some((s) => !WhereQueryStatement.isGroup(s) || s.Builder.hasCondition());
-  if (groups && !condition) {
+  if (onlyEmptyGroups(statements)) {
     throw new InvalidArgument(`${statement} of ${table}: its where groups added no condition, so it would reach every row; give one a condition, or write .where(true) to ${statement} every row`);
   }
 
   if (emptyUnderNegation(statements, false)) {
     throw new InvalidArgument(`${statement} of ${table}: a where group inside whereNot() added no condition; give it one or leave it out`);
   }
+}
+
+/**
+ * A select compiled into a write's where clause (`whereIn(column, select)`, `whereExist(select)`, at any depth) whose own
+ * where holds only groups that added no condition reads every row of its table, so it narrows the write by nothing. The
+ * same rule as the write's own where applies; a sub-select with no where at all names every row on purpose and stays
+ * allowed.
+ */
+export function refuseSubSelectsOfEmptyGroups(statement: string, table: string, statements: readonly IQueryStatement[]): void {
+  for (const sub of subSelectsOf(statements)) {
+    if (onlyEmptyGroups(sub.Statements) || emptyUnderNegation(sub.Statements, false)) {
+      throw new InvalidArgument(`${statement} of ${table}: a sub-select of its where clause has where groups that added no condition, so it would read every row of ${sub.Table}; give one a condition`);
+    }
+  }
+}
+
+function onlyEmptyGroups(statements: readonly IQueryStatement[]): boolean {
+  const groups = statements.some((s) => WhereQueryStatement.isGroup(s));
+  const condition = statements.some((s) => !WhereQueryStatement.isGroup(s) || s.Builder.hasCondition());
+  return groups && !condition;
+}
+
+function subSelectsOf(statements: readonly IQueryStatement[]): Array<NonNullable<IQueryStatement['SubQuery']>> {
+  return statements.flatMap((s) => {
+    const nested = WhereQueryStatement.isGroup(s) ? subSelectsOf(s.Builder.Statements) : [];
+    return s.SubQuery ? [s.SubQuery, ...subSelectsOf(s.SubQuery.Statements), ...nested] : nested;
+  });
 }
 
 /** NOT of a group whose OR-ed empty branch was dropped reaches rows NOT of the whole group would not. */
