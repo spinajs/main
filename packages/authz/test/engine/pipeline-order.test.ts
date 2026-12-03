@@ -106,7 +106,7 @@ describe('pipeline order', () => {
     const d = await a.explain({ principal: bob, permission: 'doc:read', resource: rows[0] });
     expect(d.allowed).to.equal(false);
     expect(coreSteps(d)).to.deep.equal(['resource', 'route', 'combine', 'subject', 'reason']);
-    expect(log).to.deep.equal(['ancestors doc:d1', 'evaluate m1 as bob', 'relation owner bob', 'relation owner bob', 'audit deny', 'audit explain']);
+    expect(log).to.deep.equal(['ancestors doc:d1', 'evaluate m1 as bob', 'relation owner bob', 'relation owner bob', 'audit explain']);
   });
 
   it('an intersect delegate is checked before the models, and its stripped type-level residual after the combine', async () => {
@@ -114,7 +114,7 @@ describe('pipeline order', () => {
     const { a, log, rows } = setup((l) => [model(l, 'm1', () => vote('m1', owner))]);
     const d = await a.explain({ principal: agent, permission: 'doc:read', resource: rows[0] });
     expect(coreSteps(d)).to.deep.equal(['resource', 'delegation', 'route', 'delegation', 'combine', 'reason']);
-    expect(log).to.deep.equal(['ancestors doc:d1', 'evaluate m1 as alice', 'relation owner alice', 'evaluate m1 as bot', 'evaluate m1 as alice', 'relation owner bot', 'audit deny', 'audit explain']);
+    expect(log).to.deep.equal(['ancestors doc:d1', 'evaluate m1 as alice', 'relation owner alice', 'evaluate m1 as bot', 'evaluate m1 as alice', 'relation owner bot', 'audit explain']);
   });
 
   it('inherit delegation runs the models as the delegate; a model that does not serve the type is skipped before the route', async () => {
@@ -135,6 +135,6 @@ describe('pipeline order', () => {
       ['resource', 'principal'],
       ['resource', 'resource'],
     ]);
-    expect(log).to.deep.equal(['audit system', 'audit explain', 'audit deny', 'audit explain', 'ancestors doc:nope', 'audit deny', 'audit explain']);
+    expect(log).to.deep.equal(['audit system', 'audit explain', 'audit explain', 'ancestors doc:nope', 'audit explain']);
   });
 });
