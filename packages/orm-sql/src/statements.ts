@@ -140,11 +140,20 @@ export class SqlLazyQueryStatement extends LazyQueryStatement {
   private buildInGroup(): IQueryStatementResult {
     const group = new WhereBuilder<unknown>(this.context as WhereBuilder<unknown>);
     this.callback?.call(group);
-    const result = group.Statements.map((s) => s.build());
+
+    // An update or a delete has no HAVING, and a callback that adds nothing would leave it with fewer conditions than it was written with.
+    if (group.Statements.some((s) => s instanceof WhereStatement && s.IsAggregate)) {
+      throw new InvalidArgument('a Lazy where callback of an update or a delete cannot add an aggregate column condition');
+    }
+
+    const inner = new SqlWhereCompiler().where(group);
+    if (!inner.expression) {
+      throw new InvalidArgument('a Lazy where callback of an update or a delete added no condition');
+    }
 
     return {
-      Bindings: result.flatMap((x): unknown[] => x.Bindings),
-      Statements: result.flatMap((x) => x.Statements),
+      Bindings: inner.bindings,
+      Statements: [group.Statements.length > 1 ? `( ${inner.expression} )` : inner.expression],
     };
   }
 }
