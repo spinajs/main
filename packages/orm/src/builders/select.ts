@@ -24,7 +24,7 @@ import { executeRecorded, inMigrationRun } from '../schema-touches.js';
 import { ReplicaRouter, wroteInScope } from '../replica-router.js';
 import { QueryResultCache } from '../result-cache.js';
 import { noteRawSql, trackRawSql } from '../explain/raw-sql.js';
-import { readRouteOf, withReadRoute } from '../read-route.js';
+import { loadsForCommittedRead, readRouteOf, withReadRoute } from '../read-route.js';
 import { ConnectionState } from '../resilience.js';
 import type { IRelationSort } from './internal.js';
 import { isRelationGroup, markRelationGroup, runCloneHooks, runMergeHooks } from './internal.js';
@@ -308,7 +308,7 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
    */
   protected resultCache(): QueryResultCache | undefined {
     const cache = this._container.get<QueryResultCache>(QueryResultCache) ?? undefined;
-    if (cache === undefined || this._pinnedDriver !== undefined || inMigrationRun() || this._readsCommittedRows()) {
+    if (cache === undefined || this._pinnedDriver !== undefined || inMigrationRun() || this._readsCommittedRows() || loadsForCommittedRead(this._driver)) {
       return undefined;
     }
 
@@ -390,7 +390,7 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
   // The relation middlewares run their selects inside this scope (afterHydration), so they read where the rows came from.
   protected _materialize(result: T): Promise<T> {
     const read = this._readDriver;
-    return read === undefined ? super._materialize(result) : withReadRoute(this._driver, read, () => super._materialize(result));
+    return read === undefined ? super._materialize(result) : withReadRoute(this._driver, read, () => super._materialize(result), this._readsCommittedRows());
   }
 
   /**
