@@ -1463,6 +1463,9 @@ export interface ISelectBuilderExtensions<T> { }
 export interface IJoinBuilder {
   JoinStatements: IQueryStatement[];
 
+  /** The ON conditions the query middlewares require of a table this builder joins. A select builder has it. */
+  joinConditions?(join: IJoinDescription): IQueryStatement[];
+
   clearJoins(): this;
 
   innerJoin(query: RawQuery): this;
@@ -1955,6 +1958,18 @@ export abstract class QueryMiddleware {
    * @param query - the completed builder
    */
   transactional?(query: QueryBuilder): boolean;
+
+  /**
+   * Called for every table a select joins, each time the select's SQL is built: a to-one populate at any depth, a
+   * join the caller wrote, a join inside a populate callback, a many-to-many target. Not called for a raw join, which
+   * is SQL text, nor for the join of a recursive query to itself. `join.on()` adds a condition to that join's ON.
+   *
+   * Synchronous, and it also runs when `toDB()` is called only to print a query. Decide what needs a database round
+   * trip in `beforeQueryExecution` and keep the decision on the builder. A throw fails the build and so the query.
+   *
+   * @param join - the joined table and the select it is joined into
+   */
+  onJoin?(join: IQueryJoin): void;
 }
 
 export abstract class ModelMiddleware {
@@ -2126,6 +2141,36 @@ export interface IJoinedTable {
   readonly model: Constructor<ModelBase> | undefined;
 }
 
+/** A table a select joins, as the SQL being built names it. */
+export interface IJoinDescription {
+  readonly table: string;
+  /** The alias the joined columns are read under. */
+  readonly alias: string;
+  /** The model the join names (`leftJoin(Model)`, a join by relation name). A to-one populate names its target through `relation`. */
+  readonly model: Constructor<ModelBase> | undefined;
+  readonly method: JoinMethod;
+  /** The relation the join follows: a to-one populate, or a join by relation name or related model. */
+  readonly relation: IRelationDescriptor | undefined;
+}
+
+/** What `QueryMiddleware.onJoin()` receives. */
+export interface IQueryJoin extends IJoinDescription {
+  /** The select whose SQL is being built. */
+  readonly query: QueryBuilder;
+  /**
+   * True when this build is the compile of a statement a driver is about to run (`driver.execute(builder)`,
+   * `driver.executeStream(builder)`), also for a sub-select or a recursive member compiled inside it. False when
+   * `toDB()` was called by anyone else: to print a query, or by `stream()` on its source before the pages run, and
+   * for a select written into a view, a table clone or an event.
+   */
+  readonly executing: boolean;
+  /**
+   * ANDs `condition` with the rest of this join's ON, in brackets of its own, so an `orWhere` inside it cannot leave
+   * them. `this` is a where builder on the joined table: a column name is qualified with the join's alias.
+   */
+  on(condition: WhereFunction<unknown>): void;
+}
+
 export interface IJoinStatementOptions<R = ModelBase> {
 
   /**
@@ -2207,6 +2252,9 @@ export interface IJoinStatementOptions<R = ModelBase> {
   // prebuilt statements appended to the JOIN ON clause ( AND-joined ) - used by relations
   // to keep whereOnJoin() conditions out of the parent query WHERE
   onStatements?: IQueryStatement[];
+
+  /** The relation this join follows; `QueryMiddleware.onJoin()` reads it. */
+  relation?: IRelationDescriptor;
 
   // joins added inside a populate callback, emitted NESTED inside this join's parens:
   // `LEFT JOIN ( relation_table AS alias INNER JOIN other ON ... ) ON ...`. Flattened into
