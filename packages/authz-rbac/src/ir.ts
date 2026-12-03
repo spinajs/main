@@ -28,6 +28,12 @@ const GLOBAL_TYPE = GLOBAL.type;
 /** The per-type relation a permission's plain grants reach (`can_invoice_read`). */
 export const canRelation = (permission: Permission): string => `can_${permission.replace(/[^A-Za-z0-9_]/g, '_')}`;
 
+/** Every RBAC role relation starts with it, so a role never shares a name with another model's relation (`owner`, `viewer`). */
+export const ROLE_RELATION_PREFIX = 'role__';
+
+/** The IR relation of a role: `role__owner` for `owner`. The name is not sanitised, so two roles never share one. */
+export const roleRelation = (role: string): string => `${ROLE_RELATION_PREFIX}${role}`;
+
 /** The relation that holds a permission's deny terms on its resource type, the stored rules' placeholder among them. */
 export const rbacDenyRelation = (permission: Permission): string => `rbac_deny_${canRelation(permission).slice(4)}`;
 

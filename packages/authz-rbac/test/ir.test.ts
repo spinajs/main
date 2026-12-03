@@ -7,7 +7,7 @@ import { GLOBAL_OBJECT, IREvaluator, MemoryTupleSource, canonicalize, mergeFragm
 import type { IRFragment, PolicyIR, Truth } from '@spinajs/authz-ir';
 import { FakeScopeResolver, fakeEvaluationContext, fakeModelInitContext, userPrincipal, voteTruth } from '@spinajs/authz-testing';
 
-import { MemoryAssignmentStore, MemoryRoleStore, RbacModel, compileGrants, compileRoles, rbacToIR } from '../src/index.js';
+import { MemoryAssignmentStore, MemoryRoleStore, ROLE_RELATION_PREFIX, RbacModel, compileGrants, compileRoles, rbacToIR, roleRelation } from '../src/index.js';
 import type { Assignment, GrantDef, RoleDef, RuleDef } from '../src/index.js';
 
 const expect = chai.expect;
@@ -63,6 +63,11 @@ async function truth(ir: PolicyIR, who: string, permission: string, source = wor
 }
 
 describe('authz-rbac: rbacToIR', () => {
+  it('names a role relation with the reserved prefix, one role to one relation', () => {
+    expect(ROLE_RELATION_PREFIX).to.equal('role__');
+    expect(['owner', 'team.member', 'team_member', 'Stock editor', 'role__owner', 'can_invoice_read'].map(roleRelation)).to.deep.equal(['role__owner', 'role__team.member', 'role__team_member', 'role__Stock editor', 'role__role__owner', 'role__can_invoice_read']);
+  });
+
   it('compiles the §3.3 roles to the golden IR', () => {
     const file = new URL('./fixtures/invoice.ir.json', import.meta.url);
     const actual = `${JSON.stringify(JSON.parse(canonicalize(compile(ROLES))), null, 2)}\n`;
