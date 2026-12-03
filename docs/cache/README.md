@@ -132,4 +132,5 @@ See [Tag bus and tiered stores](01-bus-and-tiers.md) for invalidation across pro
 }
 ```
 
-The cache `default` exists without an entry; every other name must be listed under `cache.caches`.
+The cache `default` exists without an entry; every other name must be listed under `cache.caches`. A name that is not
+listed throws `CacheConfigError` on use and is not kept, so a name built per call holds no memory afterwards.
