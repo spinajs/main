@@ -1,6 +1,6 @@
 import { DI } from '@spinajs/di';
 import type { Class } from '@spinajs/di';
-import { AfterInsert, AfterLoad, AfterUpdate, BeforeInsert, BeforeUpdate, BelongsTo, Connection, Model, ModelBase, ModelHook, Primary } from '@spinajs/orm';
+import { AfterInsert, AfterLoad, AfterUpdate, BeforeInsert, BeforeUpdate, BelongsTo, Connection, Model, ModelBase, ModelHook, Primary, SortOrder } from '@spinajs/orm';
 import type { ModelRowContext, OrmDriver, SingleRelation } from '@spinajs/orm';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
@@ -16,6 +16,8 @@ const CALLS: string[] = [];
 const KEYS: unknown[] = [];
 let failAfterInsert = false;
 let wantsTransaction = false;
+let undoSku = false;
+let failAfterLoad = false;
 
 @Connection('sqlite')
 @Model('hook_path_item')
@@ -43,6 +45,7 @@ class PathItem extends ModelBase<PathItem> {
   public touch(ctx: ModelRowContext<PathItem>): void {
     CALLS.push(`beforeUpdate:${ctx.source}:${this.Sku}`);
     this.order_id = 9;
+    if (undoSku) this.Sku = 's';
   }
 
   @AfterUpdate()
@@ -113,6 +116,10 @@ class FailingAfterInsert extends ModelHook {
   public afterInsert(): void {
     if (failAfterInsert) throw new Error('afterInsert failed');
   }
+
+  public afterLoad(): void {
+    if (failAfterLoad) throw new Error('afterLoad failed');
+  }
 }
 
 const APP_WIDE = [ItemLoadHook, FailingAfterInsert];
@@ -140,6 +147,8 @@ describe('model hooks on static inserts, save() and loads (sqlite)', function ()
     KEYS.length = 0;
     failAfterInsert = false;
     wantsTransaction = false;
+    undoSku = false;
+    failAfterLoad = false;
     await bootUow();
     await sqlite()
       .schema()
@@ -263,6 +272,30 @@ describe('model hooks on static inserts, save() and loads (sqlite)', function ()
     expect((await rows<{ Sku: string; order_id: number }>('hook_path_item'))[0]).to.include({ Sku: 't', order_id: 9 });
   });
 
+  it('runs the after-update hooks of save() when a before hook undid the change, with no statement', async () => {
+    const item = new PathItem({ Sku: 's', order_id: 9 });
+    await item.save();
+    CALLS.length = 0;
+    undoSku = true;
+    item.Sku = 't';
+
+    const capture = captureStatements();
+    await item.save();
+    capture.restore();
+
+    expect(CALLS).to.deep.eq(['beforeUpdate:unit-of-work:t', 'afterUpdate:unit-of-work:s']);
+    expect(capture.statements).to.deep.eq([]);
+  });
+
+  it('refuses save() of a model without its key before any update hook', async () => {
+    const item = new PathItem({ Sku: 's', order_id: 1 });
+    item.takeSnapshot();
+    item.Sku = 't';
+
+    await expect(item.save()).to.be.rejectedWith('update of PathItem needs its primary key value (Id)');
+    expect(CALLS).to.deep.eq([]);
+  });
+
   it('runs afterLoad for every model a select hydrates, after the snapshot, and not for asRaw()', async () => {
     await PathItem.insert({ Sku: 'l', order_id: 1 });
     const [loaded] = await PathItem.where('Sku', 'l');
@@ -280,6 +313,44 @@ describe('model hooks on static inserts, save() and loads (sqlite)', function ()
     await UowOrder.where({ Id: 1 }).populate('Items').first();
 
     expect(CALLS).to.deep.eq(['item:afterLoad:select']);
+  });
+
+  it('runs afterLoad of a populated parent after its children are attached', async () => {
+    class OrderLoadHook extends ModelHook {
+      public appliesTo(model: Class<ModelBase>): boolean {
+        return model === UowOrder;
+      }
+
+      public afterLoad(ctx: ModelRowContext): void {
+        CALLS.push(`order:afterLoad:${String((ctx.instance as UowOrder).Items.length)}`);
+      }
+    }
+    await UowOrder.insert({ Total: 10 });
+    await UowOrderItem.insert({ Sku: 'A', Qty: 1, order_id: 1 });
+
+    DI.register(OrderLoadHook).as(ModelHook);
+    try {
+      await UowOrder.where({ Id: 1 }).populate('Items').first();
+    } finally {
+      DI.unregister(OrderLoadHook);
+    }
+
+    expect(CALLS).to.deep.eq(['item:afterLoad:select', 'order:afterLoad:1']);
+  });
+
+  it('runs afterLoad for each row of a stream batch before the batch is yielded', async () => {
+    for (const sku of ['a', 'b', 'c']) await PathItem.insert({ Sku: sku, order_id: 1 });
+
+    for await (const item of PathItem.query().order('Id', SortOrder.ASC).stream({ batchSize: 2 })) CALLS.push(`yielded:${item.Sku}`);
+
+    expect(CALLS).to.deep.eq(['afterLoad:select:a:false', 'afterLoad:select:b:false', 'yielded:a', 'yielded:b', 'afterLoad:select:c:false', 'yielded:c']);
+  });
+
+  it('fails the select when an afterLoad hook throws', async () => {
+    await PathItem.insert({ Sku: 'a', order_id: 1 });
+    failAfterLoad = true;
+
+    await expect(Promise.resolve(PathItem.where('Sku', 'a'))).to.be.rejectedWith('afterLoad failed');
   });
 
   it('runs afterLoad when getOrCreate() finds the row', async () => {
