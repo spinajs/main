@@ -10,8 +10,8 @@
 4. `Connect()` turns the name `default` into the value of `db.DefaultConnection`, then finds the entry whose `Name` matches. It throws when none matches.
 5. When `Orm` is already resolved (`DI.has(Orm)`), `Connect()` takes `Orm.Connections.get(name)` and pings it. A failed ping only logs a warning.
 6. Otherwise `Connect()` checks the driver is registered (`DI.check(Driver)`), resolves it with the connection options and calls `connect()`. On failure it calls `disconnect()` and throws. `Load()` closes this connection again once it has read the rows.
-7. `CheckTable()` calls `schema().tableExists(table)`. A missing table logs a warning: run the migration first.
-8. `Load()` selects every row of the table and keeps the rows whose `Exposed` value is truthy. The filter runs in memory, so it works for any boolean storage. It also drops, with a warning, a row whose `Scope` is not valid or whose `Slug` starts with `$branches`.
+7. `CheckTable()` looks for the table in the connection's `Database`, where `DbConfig` reads and writes: `tableInfo(table, Database)` when `Database` is set (on SQLite, an attached database of that name), `schema().tableExists(table)` when it is not. A missing table logs a warning: run the migration first. On SQLite with `Database` naming an attached database, attach it on every handle or use `Pool.Max: 1`: read handles do not see an attachment made on the writer, so with a file database and the default pool the source finds no table and loads nothing.
+8. `Load()` selects every row of the table, qualified with the connection's `Database` when it is set, and keeps the rows whose `Exposed` value is truthy. The filter runs in memory, so it works for any boolean storage.
 9. `DbConfigValueConverter.fromDB()` converts each `Value` according to the row's `Type` column. See [Entry types](04-entry-types-and-converter.md).
 10. `Load()` returns an object built with `_.set(result, row.Slug, row.Value)` for a shared row, and `_.set(result, ['$branches', row.Scope, ...path of row.Slug], row.Value)` for a row of a branch. `FrameworkConfiguration` merges it into the config.
 
@@ -28,8 +28,8 @@ sequenceDiagram
   F-->>C: db.Connections, configuration_db_source, ...
   C->>S: Load(configuration)
   S->>O: Connect(): Orm connection, or a new driver connection
-  S->>DB: tableExists(table)
-  S->>DB: SELECT * FROM table
+  S->>DB: tableInfo(table, Database), or tableExists(table) without Database
+  S->>DB: SELECT * FROM [Database.]table
   DB-->>S: rows
   S->>S: keep Exposed rows, fromDB(Value, Type)
   S-->>C: { [Slug]: Value }

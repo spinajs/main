@@ -2,9 +2,9 @@ import { Autoinject, Container, IContainer, Inject, NewInstance } from '@spinajs
 import { MethodNotImplemented, NotSupported } from '@spinajs/exceptions';
 import { TableExistsCompiler, TableExistsQueryBuilder, ICompilerOutput, ColumnQueryCompiler, ForeignKeyQueryCompiler, ColumnQueryBuilder, TableAliasCompiler, IQueryBuilder, ColumnStatement, RawQuery, InsertQueryBuilder, OrmException, IdentifierQuoter, CreateDatabaseCompiler, CreateDatabaseQueryBuilder, DropDatabaseCompiler, DropDatabaseQueryBuilder, CreateViewQueryBuilder, IOrderByBuilder, AlterColumnQueryBuilder, AlterColumnQueryCompiler, ColumnAlterationType } from '@spinajs/orm';
 import type { IColumnDescriptor } from '@spinajs/orm';
-import { SqlColumnQueryCompiler, SqlDeleteQueryCompiler, SqlInsertQueryCompiler, SqlLimitQueryCompiler, SqlOrderByQueryCompiler, SqlTableQueryCompiler, SqlOnDuplicateQueryCompiler, assertCharsetName, SqlCreateViewQueryCompiler, SqlDefaultValueBuilder, SqlAlterTableQueryCompiler, SqlAlterColumnQueryCompiler } from '@spinajs/orm-sql';
+import { SqlColumnQueryCompiler, SqlDeleteQueryCompiler, SqlSelectQueryCompiler, SqlInsertQueryCompiler, SqlLimitQueryCompiler, SqlOrderByQueryCompiler, SqlTableQueryCompiler, SqlOnDuplicateQueryCompiler, assertCharsetName, SqlCreateViewQueryCompiler, SqlDefaultValueBuilder, SqlAlterTableQueryCompiler, SqlAlterColumnQueryCompiler } from '@spinajs/orm-sql';
 import _ from 'lodash';
-import { MsSqlNowExpression } from './statements.js';
+import { MsSqlNowExpression, otherCatalog, schemaPredicate } from './statements.js';
 import { outputKeys } from './inserted-keys.js';
 import { toNamedParameters } from './named-parameters.js';
 
@@ -64,7 +64,7 @@ export class MsSqlOnDuplicateQueryCompiler extends SqlOnDuplicateQueryCompiler {
         `MERGE INTO ${table} WITH (HOLDLOCK) AS target ` +
         `USING (SELECT ${unique.map((c) => `${sqlOf(valueOf(c))} AS ${this.Quoter.quote(c)}`).join(', ')}) AS source ` +
         `ON (${unique.map((c) => `target.${this.Quoter.quote(c)} = source.${this.Quoter.quote(c)}`).join(' AND ')}) ` +
-        `WHEN MATCHED THEN UPDATE SET ${columns} ` +
+        (this._builder.getColumnsToUpdate().length === 0 ? '' : `WHEN MATCHED THEN UPDATE SET ${columns} `) +
         `WHEN NOT MATCHED THEN `,
     };
   }
@@ -169,18 +169,28 @@ export class MsSqlTableExistsCompiler implements TableExistsCompiler {
   }
 
   public compile(): ICompilerOutput {
+    const catalog = otherCatalog(this.builder.Database, this.builder.Driver.Options.Database);
+    const schema = schemaPredicate(this.builder.Driver.Options);
+    if (catalog !== undefined) {
+      // a three-part name of a missing database fails at run time; the ELSE keeps one, empty, result set
+      return {
+        bindings: [this.builder.Database, this.builder.Table, ...schema.bindings],
+        expression: `IF DB_ID(?) IS NOT NULL SELECT TOP(1) * FROM ${catalog}.INFORMATION_SCHEMA.COLUMNS where TABLE_NAME=?${schema.sql} ORDER BY TABLE_NAME ELSE SELECT TOP(0) NULL AS TABLE_NAME`,
+      };
+    }
+
     const bindings = [this.builder.Table];
     let expression = '';
 
     if (this.builder.Database) {
       bindings.push(this.builder.Database);
-      expression = `SELECT TOP(1) * FROM INFORMATION_SCHEMA.COLUMNS where TABLE_NAME=? AND TABLE_CATALOG=? ORDER BY TABLE_NAME`;
+      expression = `SELECT TOP(1) * FROM INFORMATION_SCHEMA.COLUMNS where TABLE_NAME=? AND TABLE_CATALOG=?${schema.sql} ORDER BY TABLE_NAME`;
     } else {
-      expression = `SELECT TOP(1) * FROM INFORMATION_SCHEMA.COLUMNS where TABLE_NAME=? ORDER BY TABLE_NAME`;
+      expression = `SELECT TOP(1) * FROM INFORMATION_SCHEMA.COLUMNS where TABLE_NAME=?${schema.sql} ORDER BY TABLE_NAME`;
     }
 
     return {
-      bindings,
+      bindings: [...bindings, ...schema.bindings],
       expression,
     };
   }
@@ -394,6 +404,19 @@ export class MsSqlDefaultValueBuilder<T> extends SqlDefaultValueBuilder<T> {
   }
 }
 
+/**
+ * SQL Server takes a row lock as a table hint after the table, not as a clause after the select. The update lock is held
+ * to the end of the transaction, so a row read for an update cannot change before the statement runs.
+ */
+@NewInstance()
+export class MsSqlSelectQueryCompiler extends SqlSelectQueryCompiler {
+  protected from(): string {
+    const lock = this._builder.RowLock;
+    if (lock === undefined) return super.from();
+    return `${super.from()} ${lock === 'update' ? 'WITH (UPDLOCK, ROWLOCK)' : 'WITH (REPEATABLEREAD, ROWLOCK)'}`;
+  }
+}
+
 @NewInstance()
 export class MsSqlDeleteQueryCompiler extends SqlDeleteQueryCompiler {
   public compile() {
@@ -424,17 +447,7 @@ export class MsSqlTableAliasCompiler implements TableAliasCompiler {
   public Quoter: IdentifierQuoter;
 
   public compile(builder: IQueryBuilder, tbl?: string) {
-    let table = '';
-
-    if (builder.Database) {
-      table += `${this.Quoter.quote(builder.Database)}.`;
-    }
-
-    if (builder.Driver.Options.Options?.Schema) {
-      table += `${this.Quoter.quote(builder.Driver.Options.Options?.Schema)}.`;
-    }
-
-    table += this.Quoter.quote(tbl ? tbl : builder.Table);
+    let table = msSqlTableName(this.Quoter, tbl ? tbl : builder.Table, builder.Database, builder.Driver.Options.Options?.Schema as string | undefined);
 
     if (builder.TableAlias) {
       table += ` as ${this.Quoter.quote(builder.TableAlias)}`;

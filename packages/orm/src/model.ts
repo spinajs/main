@@ -22,7 +22,7 @@ import { UnitOfWork } from './unit-of-work.js';
 import { quoterOf } from './quoting.js';
 import { registerModelBase } from './model-registry.js';
 import { columnToDb, hydratedKey } from './column-values.js';
-import { effectiveForeignKeys, writeBackRelationKeys } from './relation-keys.js';
+import { assertUpdateKey, effectiveForeignKeys, updateValues, writeBackRelationKeys } from './relation-keys.js';
 
 import { DI, isConstructor, isClass, getInheritedDescriptor } from '@spinajs/di';
 import type { IContainer, Constructor } from '@spinajs/di';
@@ -32,7 +32,7 @@ import _ from 'lodash';
 import { v4 as uuidv4 } from 'uuid';
 import { extractModelDescriptor, createDefaultModelDescriptor } from './descriptor.js';
 import { assertAssignedKeys, generateClientSideKeys, hasPk, isCompositePk, orderByPk, pkColumns, pkGeneration, pkValueOf, setPkValue, whereAnyPk, wherePk } from './primary-keys.js';
-import { bulkVersionColumn, refuseReplace, settleVersion, startVersion, startVersionOf, versionLock, whereVersion, withVersion } from './versioning.js';
+import { bulkVersionColumn, refuseReplace, refuseWriteOfMissingTable, settleVersion, startVersion, startVersionOf, versionLock, whereVersion, withVersion } from './versioning.js';
 
 /**
  *
@@ -201,6 +201,10 @@ export class ModelBase<M = unknown> implements IModelBase {
     const snapshot = createSnapshot();
 
     for (const c of this.snapshotColumns()) {
+      // A RawQuery was written as SQL: the stored value is unknown until refresh(), and keeping the expression would re-run it on the next write.
+      if (Reflect.get(this, c.Name) instanceof RawQuery) {
+        Reflect.set(this, c.Name, undefined);
+      }
       snapshot.Columns.set(c.Name, snapshotValue((this as any)[c.Name], c.Converter));
     }
 
@@ -778,6 +782,9 @@ export class ModelBase<M = unknown> implements IModelBase {
     if (!this.ModelDescriptor!.Archived) {
       throw new OrmException('archived at column not exists in model');
     }
+    refuseWriteOfMissingTable(this.ModelDescriptor!);
+
+    assertUpdateKey(this.ModelDescriptor!, this);
 
     const archivedAt = this.ModelDescriptor!.Archived.ArchivedAt;
     const previous: unknown = Reflect.get(this, archivedAt);
@@ -818,6 +825,9 @@ export class ModelBase<M = unknown> implements IModelBase {
    * @param data - optional patch hydrated onto the model first
    */
   public async update(data?: Partial<this>) {
+    // before the change set: without the table's columns it is empty and the update would resolve writing nothing
+    refuseWriteOfMissingTable(this.ModelDescriptor!);
+
     const result = {
       RowsAffected: 0,
       LastInsertId: 0,
@@ -839,6 +849,8 @@ export class ModelBase<M = unknown> implements IModelBase {
       return result;
     }
 
+    assertUpdateKey(this.ModelDescriptor!, this);
+
     const updatedAt = this.ModelDescriptor!.Timestamps.UpdatedAt;
     if (updatedAt) {
       (this as ModelBase & Record<string, unknown>)[updatedAt] = DateTime.utc();
@@ -847,8 +859,15 @@ export class ModelBase<M = unknown> implements IModelBase {
       }
     }
 
+    // A change toSql() does not write ( an undefined property on sqlite, an undefined foreign key whose
+    // relation holds nothing ) leaves nothing to write either.
+    const values = withVersion(lock, updateValues(this, changed));
+    if (Object.keys(values).length === 0) {
+      return result;
+    }
+
     const { query } = this.createUpdateQuery();
-    query.update(withVersion(lock, _.pick(this.toSql() as Record<string, unknown>, changed)));
+    query.update(values);
     wherePk(query, this.ModelDescriptor!, this.PrimaryKeyValue);
     whereVersion(lock, query);
 
@@ -868,6 +887,7 @@ export class ModelBase<M = unknown> implements IModelBase {
   public async insert(insertBehaviour: InsertBehaviour = InsertBehaviour.None) {
     // Both run BEFORE the query is built, so an `assigned` key that was never supplied fails
     // without touching the database.
+    refuseWriteOfMissingTable(this.ModelDescriptor!);
     refuseReplace(this.ModelDescriptor!, insertBehaviour);
     generateClientSideKeys(this, this.ModelDescriptor!);
     assertAssignedKeys(this, this.ModelDescriptor!);
@@ -875,13 +895,14 @@ export class ModelBase<M = unknown> implements IModelBase {
 
     const { query, description } = this.createInsertQuery();
     const sResponseMapper = query.Container.resolve(ServerResponseMapper);
+    const values = this.toSql();
 
     switch (insertBehaviour) {
       case InsertBehaviour.InsertOrIgnore:
         query.orIgnore();
         break;
       case InsertBehaviour.InsertOrUpdate:
-        query.onDuplicate(_upsertTarget(this, description)).update(description.Columns.filter((c) => !c.PrimaryKey && !c.Virtual && !c.Ignore && c.Name !== description.VersionColumn).map((c) => c.Name));
+        query.onDuplicate(_upsertTarget(this, description)).update(_upsertColumns(description, values));
         break;
       case InsertBehaviour.InsertOrReplace:
         query.orReplace();
@@ -913,7 +934,7 @@ export class ModelBase<M = unknown> implements IModelBase {
     // Awaited here, not by the caller: the afterQuery middleware above backfills a generated key
     // during execution, and the snapshot must include it. Taken only after the await - a throw
     // leaves the model exactly as dirty as it was.
-    const result = await query.values(this.toSql()).catch((err: unknown) => {
+    const result = await query.values(values).catch((err: unknown) => {
       undoVersion();
       throw err;
     });
@@ -925,14 +946,11 @@ export class ModelBase<M = unknown> implements IModelBase {
   }
 
   /**
-   *
-   * Shorthand for inserting model when no primary key exists, or update
-   * its value in db if primary key is set
-   *
-   * @param insertBehaviour - insert mode
+   * `update()` when every key column holds a key `insert()` would store as it is, otherwise `insert()`. `0` and `''`
+   * are keys, except where `insert()` generates or refuses them (see `storesKeyAsGiven()`).
    */
   public async insertOrUpdate() {
-    if (this.PrimaryKeyValue) {
+    if (storesKeyAsGiven(this)) {
       return await this.update();
     }
     return await this.insert();
@@ -1075,6 +1093,24 @@ function lacksKey(model: ModelBase): boolean {
 }
 
 /**
+ * Whether `insert()` would write every key column as given. It generates or refuses `null`, `undefined` and `''` (an
+ * `auto` key is left to the database, an empty `uuid` replaced, an empty `assigned` refused) and an AUTO_INCREMENT `0`,
+ * for which MySQL generates a key unless NO_AUTO_VALUE_ON_ZERO is set.
+ */
+function storesKeyAsGiven(model: ModelBase): boolean {
+  const descriptor = model.ModelDescriptor!;
+  return pkColumns(descriptor).every((column) => {
+    const value: unknown = Reflect.get(model, column);
+    if (value === null || value === undefined || value === '') {
+      return false;
+    }
+    // An @Int64() key holds its zero as '0' or 0n.
+    const zero = value === 0 || value === 0n || value === '0';
+    return !zero || descriptor.Columns.find((c) => c.Name === column)?.AutoIncrement !== true;
+  });
+}
+
+/**
  * ON CONFLICT needs one arbiter: the key when the row carries it, else the single unique
  * column the row carries. Naming every unique column at once matches no single constraint on
  * postgres or sqlite. With several unique columns there is nothing to choose, so the old
@@ -1093,6 +1129,22 @@ function _upsertTarget(row: any, description: IModelDescriptor): string[] | unde
   }
 
   return unique.length === 1 ? unique : keys;
+}
+
+/**
+ * The columns an upsert's conflict clause updates: the ones the insert writes. A column the insert leaves out would
+ * otherwise get its DEFAULT over the stored value. A written conflict-target column stays, though it changes nothing:
+ * without it the clause can become DO NOTHING, which returns no row, and a row found by a unique column would not come
+ * back with its key.
+ */
+function _upsertColumns(description: IModelDescriptor, values: object): string[] {
+  const written = new Set(
+    Object.entries(values)
+      .filter(([, v]) => v !== undefined)
+      .map(([k]) => k),
+  );
+
+  return description.Columns.filter((c) => !c.PrimaryKey && !c.Virtual && !c.Ignore && c.Name !== description.VersionColumn && written.has(c.Name)).map((c) => c.Name);
 }
 
 function _copyColumns(source: ModelBase, copy: ModelBase, descriptor: IModelDescriptor, omit: string[] = []): void {
@@ -1325,7 +1377,8 @@ export const MODEL_STATIC_MIXINS = staticMixins({
     const { query } = createQuery(this, SelectQueryBuilder);
     query.select('*');
 
-    return query.where(column, operator, value);
+    // where() reads the form from the argument count: a two-argument call must arrive as two.
+    return arguments.length < 3 ? query.where(column, operator) : query.where(column, operator, value);
   },
 
   update<T extends typeof ModelBase>(data: Partial<InstanceType<T>>) {
@@ -1358,6 +1411,7 @@ export const MODEL_STATIC_MIXINS = staticMixins({
 
 
     const { query, description, container } = createQuery(this, InsertQueryBuilder);
+    refuseWriteOfMissingTable(description);
     refuseReplace(description, insertBehaviour);
 
     const converter = container.resolve(ObjectToSqlConverter);
@@ -1389,27 +1443,25 @@ export const MODEL_STATIC_MIXINS = staticMixins({
         }),
       );
     } else {
+      generateClientSideKeys(data, description);
+      assertAssignedKeys(data, description);
+      startVersionOf(description, data, data instanceof ModelBase);
+
+      const values = data instanceof ModelBase ? data.toSql() : (converter.toSql(data, description) as {} | {}[]);
+
       switch (insertBehaviour) {
         case InsertBehaviour.InsertOrIgnore:
           query.orIgnore();
           break;
         case InsertBehaviour.InsertOrUpdate:
-          query.onDuplicate().update(description.Columns.filter((c) => !c.PrimaryKey && !c.Virtual && !c.Ignore && c.Name !== description.VersionColumn).map((c) => c.Name));
+          query.onDuplicate().update(_upsertColumns(description, values));
           break;
         case InsertBehaviour.InsertOrReplace:
           query.orReplace();
           break;
       }
 
-      generateClientSideKeys(data, description);
-      assertAssignedKeys(data, description);
-      startVersionOf(description, data, data instanceof ModelBase);
-
-      if (data instanceof ModelBase) {
-        query.values(data.toSql());
-      } else {
-        query.values(converter.toSql(data, description) as {} | {}[]);
-      }
+      query.values(values);
     }
 
     const autoKey = pkColumns(description).some((c) => pkGeneration(description, c) === 'auto');

@@ -314,9 +314,6 @@
       "path": "packages/teams-http/tsconfig.build.json"
     },
     {
-      "path": "packages/studio/tsconfig.build.json"
-    },
-    {
       "path": "packages/codemods/tsconfig.build.json"
     },
     {
@@ -398,7 +395,22 @@
       "path": "packages/audit-http/tsconfig.build.json"
     },
     {
+      "path": "packages/audit-fs/tsconfig.build.json"
+    },
+    {
       "path": "packages/audit-authn/tsconfig.build.json"
+    },
+    {
+      "path": "packages/audit-scheduler/tsconfig.build.json"
+    },
+    {
+      "path": "packages/replay/tsconfig.build.json"
+    },
+    {
+      "path": "packages/cache/tsconfig.build.json"
+    },
+    {
+      "path": "packages/cache-http/tsconfig.build.json"
     }
   ]
 }

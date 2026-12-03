@@ -1,12 +1,192 @@
-import { IOFail, UnexpectedServerError } from '@spinajs/exceptions';
+import { InvalidArgument, IOFail, UnexpectedServerError } from '@spinajs/exceptions';
 import { Autoinject, Injectable, NewInstance } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log';
-import { IEmail, EmailSender, EmailConnectionOptions, IEmailAttachement, attachmentFile, redactError } from '@spinajs/email';
+import { IEmail, EmailSender, EmailConnectionOptions, IEmailAttachement, attachmentFile, redactError, REDACTED } from '@spinajs/email';
 import { Templates } from '@spinajs/templates';
-import { BackoffType, ResiliencePipeline, ResiliencePipelineBuilder } from '@spinajs/util';
+import { BackoffType, ResiliencePipeline, ResiliencePipelineBuilder, hasBrokenUserinfo, isHostName, loggableEndpoint, loggableHost, redactSecrets } from '@spinajs/util';
 import * as nodemailer from 'nodemailer';
 import { fs, getFs } from '@spinajs/fs';
 import _ from 'lodash';
+
+/** nodemailer reads `url` with the legacy url.parse(), which takes the user name of a broken-up userinfo for the host. */
+function isDialledAsWritten(url: string): boolean {
+  // url.parse() reads a backslash in the userinfo as '/' and takes the user name for the host; new URL() does not, for an smtp:, socks: or registered scheme
+  if (url.slice(0, url.lastIndexOf('@') + 1).includes('\\')) return false;
+  try {
+    return !hasBrokenUserinfo(new URL(url));
+  } catch {
+    return false;
+  }
+}
+
+/** nodemailer parses only a non-empty string proxy, with url.parse() as well, and ignores every other value. */
+function isMisreadProxy(proxy: unknown): boolean {
+  return typeof proxy === 'string' && proxy !== '' && !isDialledAsWritten(proxy);
+}
+
+/** nodemailer's SMTP transport parses a `url` in the query of options.url again, with url.parse(), and dials that one. */
+function isMisreadNestedUrl(url: string): boolean {
+  const nested = new URL(url).searchParams.get('url');
+  return nested !== null && nested !== '' && !isDialledAsWritten(nested);
+}
+
+/** A url replaces host; otherwise nodemailer sends host as written to the DNS servers, and an empty host means localhost. */
+function isMisreadHost(url: string | undefined, host: unknown): boolean {
+  return url === undefined && typeof host === 'string' && host !== '' && !isHostName(host);
+}
+
+/** nodemailer's XOAuth2 emits an unhandled 'error' event for a service account without privateKey or user, which ends the process. */
+function isIncompleteServiceAccount(auth: unknown, pooled: boolean): boolean {
+  if (typeof auth !== 'object' || auth === null || String(Reflect.get(auth, 'type')).toUpperCase() !== 'OAUTH2') return false;
+  const user: unknown = Reflect.get(auth, 'user');
+  // without user or service the transport builds no OAuth2 login, so nothing is emitted; a pool builds one regardless
+  if (!pooled && !user && !Reflect.get(auth, 'service')) return false;
+  return Boolean(Reflect.get(auth, 'serviceClient')) && (!Reflect.get(auth, 'privateKey') || !user);
+}
+
+/** Without a pool, nodemailer drops an OAuth2 login that has neither user nor service and connects without AUTH. */
+function isOAuth2WithoutUser(auth: unknown, pooled: boolean): boolean {
+  if (pooled || typeof auth !== 'object' || auth === null || String(Reflect.get(auth, 'type')).toUpperCase() !== 'OAUTH2') return false;
+  return !Reflect.get(auth, 'user') && !Reflect.get(auth, 'service');
+}
+
+type OAuth2Refusal = 'incomplete service account' | 'without user';
+
+function oauth2RefusalText(refusal: OAuth2Refusal): string {
+  return refusal === 'without user'
+    ? 'has an OAuth2 auth without user: nodemailer would connect without logging in; set user'
+    : 'has an OAuth2 service account (serviceClient) without privateKey or user: set both, or remove serviceClient';
+}
+
+/** A url replaces auth, so only an OAuth2 auth without one can be refused. */
+function oauth2Refusal(url: string | undefined, auth: unknown, pooled: boolean): OAuth2Refusal | undefined {
+  if (url !== undefined) return undefined;
+  if (isIncompleteServiceAccount(auth, pooled)) return 'incomplete service account';
+  return isOAuth2WithoutUser(auth, pooled) ? 'without user' : undefined;
+}
+
+/** With a url, nodemailer takes every option, the proxy too, from the url and ignores options.proxy. */
+function proxyOf(url: string | undefined, options: object): unknown {
+  return url === undefined ? _.get(options, 'proxy') : (new URL(url).searchParams.get('proxy') ?? undefined);
+}
+
+/** What a server that quotes the client's AUTH line sends back: the password, and its base64 as AUTH LOGIN and AUTH PLAIN send it. */
+function credentialForms(user: unknown, pass: unknown): string[] {
+  if (typeof pass !== 'string' || pass === '') return [];
+  const name = typeof user === 'string' ? user : '';
+  const encoded = [Buffer.from(pass).toString('base64'), Buffer.from(`\u0000${name}\u0000${pass}`).toString('base64')];
+  // a server may quote the base64 without its padding
+  return [pass, ...encoded, ...encoded.map((form) => form.replace(/=+$/, ''))];
+}
+
+/** For an OAuth2 login: its secrets, and the AUTH XOAUTH2 argument as nodemailer builds it, base64 with and without padding. */
+function oauth2Forms(options: unknown): string[] {
+  if (typeof options !== 'object' || options === null || String(Reflect.get(options, 'type')).toUpperCase() !== 'OAUTH2') return [];
+  const auth = options;
+  const text = (key: string): string => {
+    const value: unknown = Reflect.get(auth, key);
+    return typeof value === 'string' ? value : '';
+  };
+  const token = text('accessToken');
+  // the token request and its reply carry these raw
+  const raw = [token, text('refreshToken'), text('clientSecret')];
+  const encoded = token === '' ? [] : [Buffer.from(`user=${text('user')}\u0001auth=Bearer ${token}\u0001\u0001`).toString('base64')];
+  return [...raw, ...encoded, ...encoded.map((form) => form.replace(/=+$/, ''))];
+}
+
+function decoded(text: string): string {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return text;
+  }
+}
+
+/** Every credential nodemailer may log in with: auth, and the userinfo of options.url and of a url in its query, which url.parse() hands over decoded. */
+function credentialFormsOf(url: string | undefined, options: object): string[] {
+  const urls = url === undefined ? [] : [url, new URL(url).searchParams.get('url')];
+  const fromUrls = urls.flatMap((text) => {
+    if (!text) return [];
+    const parsed = new URL(text);
+    return credentialForms(decoded(parsed.username), decoded(parsed.password));
+  });
+  return [...credentialForms(_.get(options, 'auth.user'), _.get(options, 'auth.pass')), ...oauth2Forms(_.get(options, 'auth')), ...fromUrls];
+}
+
+/**
+ * nodemailer fetches a new access token after resolve() (at verify, at the first send, after each expiry), so a fetched token
+ * cannot be listed; every AUTH XOAUTH2 argument of this user starts with the same base64, the whole 3-byte groups of its fixed prefix.
+ */
+function xoauth2Patterns(auth: unknown): RegExp[] {
+  if (typeof auth !== 'object' || auth === null || String(Reflect.get(auth, 'type')).toUpperCase() !== 'OAUTH2') return [];
+  const user: unknown = Reflect.get(auth, 'user');
+  const prefix = Buffer.from(`user=${typeof user === 'string' ? user : ''}\u0001auth=Bearer `);
+  const stable = prefix.subarray(0, prefix.length - (prefix.length % 3)).toString('base64').replace(/\+/g, '\\+');
+  // the decoded argument delimits the token by \x01, a control character: everything up to it or to whitespace is the token
+  return [new RegExp(`${stable}[A-Za-z0-9+/]*={0,2}`, 'g'), /Bearer\s+[^\s\p{Cc}]+/giu];
+}
+
+const KEPT_FIELDS = ['code', 'command', 'responseCode'];
+
+function redactCredentials(text: string, forms: readonly string[], patterns: readonly RegExp[]): string {
+  return patterns.reduce((current, pattern) => current.replace(pattern, REDACTED), redactSecrets(text, forms, REDACTED));
+}
+
+/** The error itself, unless its message or SMTP response holds a credential form or shape: then a copy of the same name with them redacted, which keeps the fields the retry and callers read. */
+function withoutCredentials(err: unknown, forms: readonly string[], patterns: readonly RegExp[]): unknown {
+  if (!(err instanceof Error)) return err;
+  const response: unknown = Reflect.get(err, 'response');
+  const message = redactCredentials(err.message, forms, patterns);
+  const reply = typeof response === 'string' ? redactCredentials(response, forms, patterns) : response;
+  if (message === err.message && reply === response) return err;
+  const copy = new Error(message);
+  copy.name = err.name;
+  for (const field of KEPT_FIELDS) if (field in err) Reflect.set(copy, field, Reflect.get(err, field));
+  if (reply !== undefined) Reflect.set(copy, 'response', reply);
+  return copy;
+}
+
+// nodemailer logs its token request and the endpoint's reply as JSON: it masks only access_token (to 6 characters), and prints the rest whole
+const OAUTH2_SECRET_FIELD = /"(access_token|refresh_token|client_secret|id_token)"\s*:\s*"(?:[^"\\]|\\.)*"/g;
+
+const LOG_LEVELS = ['trace', 'debug', 'info', 'warn', 'error', 'fatal'];
+
+/** A value nodemailer hands its logger, with the credential forms, shapes and OAuth2 secret fields redacted; an error becomes a redacted copy. */
+function redactLogged(value: unknown, forms: readonly string[], patterns: readonly RegExp[]): unknown {
+  if (value instanceof Error) return withoutCredentials(value, forms, patterns);
+  if (typeof value !== 'string') return value;
+  return redactCredentials(value, forms, patterns).replace(OAUTH2_SECRET_FIELD, `"$1":"${REDACTED}"`);
+}
+
+/** nodemailer's log entries are flat: a copy one level deep, so nodemailer's own entry and error objects are never changed. */
+function redactEntry(entry: unknown, forms: readonly string[], patterns: readonly RegExp[]): unknown {
+  if (typeof entry !== 'object' || entry === null || entry instanceof Error) return redactLogged(entry, forms, patterns);
+  return Object.fromEntries(Object.entries(entry).map(([key, value]) => [key, redactLogged(value, forms, patterns)]));
+}
+
+/**
+ * An application's nodemailer logger object behind a new object that redacts every call; its methods are called on it,
+ * so `this` stays the application's logger, and the application's object is not modified. Any other value is returned as it is.
+ */
+function redactingLogger(logger: unknown, forms: readonly string[], patterns: readonly RegExp[]): unknown {
+  if (typeof logger !== 'object' || logger === null) return logger;
+  const methods = LOG_LEVELS.flatMap((level) => {
+    const method: unknown = Reflect.get(logger, level);
+    if (typeof method !== 'function') return [];
+    const call = (entry: unknown, ...rest: unknown[]): void => {
+      Reflect.apply(method, logger, [redactEntry(entry, forms, patterns), ...rest.map((value) => redactLogged(value, forms, patterns))]);
+    };
+    return [[level, call]];
+  });
+  return methods.length === 0 ? logger : Object.fromEntries(methods);
+}
+
+/** The server as logs and errors print it: scheme, host and port, never the credentials or the query of a url. */
+function loggableServer(url: string | undefined, host: unknown, port: unknown, secure: unknown): string {
+  if (url !== undefined) return loggableEndpoint(url);
+  const name = typeof host === 'string' && host !== '' ? host : 'localhost';
+  return loggableHost(secure === true ? 'smtps' : 'smtp', name, typeof port === 'number' ? port : undefined);
+}
 
 @Injectable(EmailSender)
 @NewInstance()
@@ -23,6 +203,12 @@ export class EmailSenderSmtp extends EmailSender {
    * In-process resilience pipeline guarding the SMTP send ( per-attempt timeout + retry ).
    */
   protected SendPipeline: ResiliencePipeline<nodemailer.SentMessageInfo>;
+
+  /** Redacted from an SMTP error before it is logged or rethrown: a server may quote the client's AUTH line in its reply. */
+  protected CredentialForms: string[] = [];
+
+  /** Shapes redacted from an SMTP error beside the forms: an OAuth2 login's tokens are fetched after resolve(). */
+  protected CredentialPatterns: RegExp[] = [];
 
   constructor(public Options: EmailConnectionOptions) {
     super();
@@ -64,10 +250,36 @@ export class EmailSenderSmtp extends EmailSender {
       this.Options.options,
     );
 
-    this.Log.info(
-      { user: options.auth?.user, host: options.host, port: options.port, secure: options.secure },
-      'Creating connection to smtp: ${user}@${host}:${port}, secure: ${secure}',
-    );
+    // nodemailer dials a non-empty url and ignores host, port and auth then
+    const option: unknown = _.get(options, 'url');
+    const url = typeof option === 'string' && option !== '' ? option : undefined;
+    if (url !== undefined && (!isDialledAsWritten(url) || isMisreadNestedUrl(url))) {
+      throw new InvalidArgument(
+        `Email smtp connection ${this.Options.name} has an options.url that is not a URL: percent-encode a '/', '?', '#', '@' or '\\' in its user name, password or query (%2F, %3F, %23, %40, %5C), or set user / password`,
+      );
+    }
+    if (isMisreadProxy(proxyOf(url, options))) {
+      throw new InvalidArgument(
+        `Email smtp connection ${this.Options.name} has an options.proxy (or a proxy in options.url) that is not a URL: percent-encode a '/', '?', '#', '@' or '\\' in its user name, password or query (%2F, %3F, %23, %40, %5C)`,
+      );
+    }
+    const host: unknown = options.host;
+    if (isMisreadHost(url, host)) {
+      throw new InvalidArgument(
+        `Email smtp connection ${this.Options.name} has a host that is not a host name: set host to the server name or IP address alone (no scheme, port or brackets; the port goes in port), and the user name and password in user / password`,
+      );
+    }
+    const refusal = oauth2Refusal(url, _.get(options, 'auth'), Boolean(_.get(options, 'pool')));
+    if (refusal !== undefined) {
+      throw new InvalidArgument(`Email smtp connection ${this.Options.name} ${oauth2RefusalText(refusal)}`);
+    }
+    const server = loggableServer(url, host, options.port, options.secure);
+    this.CredentialForms = credentialFormsOf(url, options);
+    this.CredentialPatterns = url === undefined ? xoauth2Patterns(_.get(options, 'auth')) : [];
+    // options is this call's own merged copy: the application's configuration keeps its logger object
+    Reflect.set(options, 'logger', redactingLogger(_.get(options, 'logger'), this.CredentialForms, this.CredentialPatterns));
+
+    this.Log.info({ user: options.auth?.user, host: server, secure: options.secure }, 'Creating connection to smtp: ${user} at ${host}, secure: ${secure}');
 
     // create reusable transporter object using the default SMTP transport
     this.Transporter = nodemailer.createTransport(options);
@@ -81,11 +293,12 @@ export class EmailSenderSmtp extends EmailSender {
       // we must catch exception
       await this.Transporter.verify();
     } catch (err) {
-      this.Log.error({ error: err, connection: this.Options.name, host: this.Options.host, port: this.Options.port }, 'Cannot verify smtp connection ${connection} (${host}:${port})');
-      throw new UnexpectedServerError(`Cannot verify smtp connection ${this.Options.name} (${this.Options.host}:${this.Options.port})`, err);
+      const failure = withoutCredentials(err, this.CredentialForms, this.CredentialPatterns);
+      this.Log.error({ error: failure, connection: this.Options.name, host: server }, 'Cannot verify smtp connection ${connection} (${host})');
+      throw new UnexpectedServerError(`Cannot verify smtp connection ${this.Options.name} (${server})`, failure);
     }
 
-    this.Log.success({ connection: this.Options.name, host: this.Options.host }, 'Email smtp connection ${connection} on host ${host} established !');
+    this.Log.success({ connection: this.Options.name, host: server }, 'Email smtp connection ${connection} on host ${host} established !');
   }
 
   public async send(email: IEmail): Promise<void> {
@@ -150,7 +363,7 @@ export class EmailSenderSmtp extends EmailSender {
       message = await this.SendPipeline.execute(() => this.Transporter.sendMail(options));
     } catch (err) {
       // an SMTP response may quote the message back, secret values included
-      const failure = redactError(err, email.redact);
+      const failure = redactError(withoutCredentials(err, this.CredentialForms, this.CredentialPatterns), email.redact);
       this.Log.error(
         { error: failure, connection: this.Options.name, subject: email.subject, recipients: email.to?.length ?? 0 },
         'Cannot send email for connection ${connection}, subject: ${subject}, recipients: ${recipients}',

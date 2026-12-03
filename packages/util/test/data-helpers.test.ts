@@ -17,11 +17,13 @@ import {
   getOwnPath,
   isFiniteNumber,
   isNonNegativeInt,
+  isPathPrefix,
   isStringArray,
   isUnsafeKey,
   isValidDate,
   jsonParse,
   jsonStringify,
+  jsonValue,
   parseIsoInstant,
   quote,
   replacer,
@@ -33,6 +35,9 @@ import {
   toFiniteNumber,
   truncate,
   UNSAFE_KEYS,
+  unsafeKeyIn,
+  withoutOwnPath,
+  withOwnPath,
 } from '../src/index.js';
 
 const otherRealm = <T>(code: string): T => runInNewContext(code) as T;
@@ -261,6 +266,117 @@ describe('object helpers ( data )', () => {
   });
 });
 
+describe('unsafeKeyIn and isPathPrefix', () => {
+  it('unsafeKeyIn finds an unsafe own key at any depth of objects and arrays', () => {
+    expect(unsafeKeyIn({ a: { b: [1, { constructor: 1 }] } })).to.equal('constructor');
+    expect(unsafeKeyIn([{ prototype: null }])).to.equal('prototype');
+    expect(unsafeKeyIn({ a: { b: 'c' }, list: [1, 'x'] })).to.be.undefined;
+    expect(unsafeKeyIn(null)).to.be.undefined;
+    expect(unsafeKeyIn('__proto__')).to.be.undefined;
+  });
+
+  it('unsafeKeyIn finds an own __proto__ key made by JSON.parse, not the inherited one', () => {
+    expect(unsafeKeyIn({})).to.be.undefined;
+    expect(unsafeKeyIn(JSON.parse('{"a":{"__proto__":{"x":1}}}'))).to.equal('__proto__');
+  });
+
+  it('unsafeKeyIn walks a cycle or a shared value once', () => {
+    const cyclic: Record<string, unknown> = { a: 1 };
+    cyclic.self = cyclic;
+    expect(unsafeKeyIn(cyclic)).to.be.undefined;
+    const shared = { x: 1 };
+    expect(unsafeKeyIn({ a: shared, b: shared, c: [cyclic] })).to.be.undefined;
+    cyclic.prototype = 1;
+    expect(unsafeKeyIn({ c: [cyclic] })).to.equal('prototype');
+  });
+
+  it('isPathPrefix', () => {
+    expect(isPathPrefix([], [])).to.be.true;
+    expect(isPathPrefix([], ['a'])).to.be.true;
+    expect(isPathPrefix(['a'], ['a', 'b'])).to.be.true;
+    expect(isPathPrefix(['a', 'b'], ['a', 'b'])).to.be.true;
+    expect(isPathPrefix(['a', 'b', 'c'], ['a', 'b'])).to.be.false;
+    expect(isPathPrefix(['a', 'x'], ['a', 'b'])).to.be.false;
+    expect(isPathPrefix(['a'], ['ab'])).to.be.false;
+  });
+});
+
+describe('withOwnPath and withoutOwnPath', () => {
+  const source = () => ({ mail: { from: 'a@x', smtp: { port: 25 } }, other: { list: [1] }, 'mail.from': 'literal' });
+
+  it('withOwnPath sets a value, copies the objects on the way and keeps the rest by reference', () => {
+    const from = source();
+    const out = withOwnPath(from, 'mail.smtp.port', 587);
+    expect(out.mail.smtp.port).to.equal(587);
+    expect(from.mail.smtp.port).to.equal(25);
+    expect(out).to.not.equal(from);
+    expect(out.mail).to.not.equal(from.mail);
+    expect(out.mail.smtp).to.not.equal(from.mail.smtp);
+    expect(out.other).to.equal(from.other);
+    expect(out['mail.from']).to.equal('literal');
+    expect(from).to.deep.equal(source());
+  });
+
+  it('withOwnPath creates missing objects and replaces an array or a scalar on the way by {}', () => {
+    expect(withOwnPath({}, ['a', 'b'], 1)).to.deep.equal({ a: { b: 1 } });
+    expect(withOwnPath({ a: [1, 2] }, 'a.b', 1)).to.deep.equal({ a: { b: 1 } });
+    expect(withOwnPath({ a: 'text' }, 'a.b.c', 1)).to.deep.equal({ a: { b: { c: 1 } } });
+    expect(withOwnPath({ a: null }, 'a.b', 1)).to.deep.equal({ a: { b: 1 } });
+  });
+
+  it('withOwnPath treats a one-segment list as a literal key', () => {
+    const out = withOwnPath(source(), ['mail.from'], 'changed');
+    expect(out['mail.from']).to.equal('changed');
+    expect(out.mail.from).to.equal('a@x');
+  });
+
+  it('withOwnPath does not follow an inherited member', () => {
+    const out = withOwnPath({} as Record<string, unknown>, 'toString.x', 1);
+    expect(Object.hasOwn(out, 'toString')).to.be.true;
+    expect(out.toString).to.deep.equal({ x: 1 });
+  });
+
+  it('withOwnPath throws for an empty path or an unsafe segment', () => {
+    expect(() => withOwnPath({}, '', 1)).to.throw(TypeError, 'withOwnPath: the path is empty');
+    expect(() => withOwnPath({}, [], 1)).to.throw(TypeError, 'withOwnPath: the path is empty');
+    expect(() => withOwnPath({}, 'a.__proto__.polluted', 1)).to.throw(TypeError, 'withOwnPath: the path a.__proto__.polluted holds the unsafe segment __proto__');
+    expect(() => withOwnPath({}, ['constructor'], 1)).to.throw(TypeError, /unsafe segment constructor/);
+    expect(({} as Record<string, unknown>).polluted).to.be.undefined;
+  });
+
+  it('withoutOwnPath removes a value and copies only the objects on the way', () => {
+    const from = source();
+    const out = withoutOwnPath(from, 'mail.smtp.port');
+    expect(out.mail.smtp).to.deep.equal({});
+    expect(from.mail.smtp.port).to.equal(25);
+    expect(out.mail).to.not.equal(from.mail);
+    expect(out.other).to.equal(from.other);
+    expect(Object.keys(withoutOwnPath(from, 'mail'))).to.deep.equal(['other', 'mail.from']);
+  });
+
+  it('withoutOwnPath treats a one-segment list as a literal key', () => {
+    const out = withoutOwnPath(source(), ['mail.from']);
+    expect(Object.hasOwn(out, 'mail.from')).to.be.false;
+    expect(out.mail.from).to.equal('a@x');
+  });
+
+  it('withoutOwnPath gives a shallow copy for a path that is not there', () => {
+    const from = source();
+    for (const path of ['mail.smtp.host', 'mail.from.length', 'missing.x', 'other.list.0', 'toString']) {
+      const out = withoutOwnPath(from, path);
+      expect(out, path).to.not.equal(from);
+      expect(out, path).to.deep.equal(from);
+      expect(out.mail, path).to.equal(from.mail);
+      expect(out.other, path).to.equal(from.other);
+    }
+  });
+
+  it('withoutOwnPath throws for an empty path or an unsafe segment', () => {
+    expect(() => withoutOwnPath({}, '')).to.throw(TypeError, 'withoutOwnPath: the path is empty');
+    expect(() => withoutOwnPath({}, 'prototype')).to.throw(TypeError, 'withoutOwnPath: the path prototype holds the unsafe segment prototype');
+  });
+});
+
 describe('copyPlainData', () => {
   it('copies plain data deeply', () => {
     const src = { a: [1, { b: 'x' }], at: new Date(5), n: null, u: undefined, proto: Object.assign(Object.create(null), { k: 1 }) };
@@ -446,5 +562,73 @@ describe('JSON helpers', () => {
     cyclic.self = cyclic;
     expect(() => stableStringify(cyclic)).to.throw(TypeError);
     expect(() => stableStringify({ n: 1n })).to.throw(TypeError);
+  });
+});
+
+describe('jsonValue', () => {
+  it('gives the value as a JSON round trip gives it back', () => {
+    const value = {
+      at: new Date(5),
+      u: undefined,
+      f: () => 1,
+      custom: { toJSON: () => ({ kind: 'custom' }) },
+      grid: [[1, undefined], [() => 1, { n: null }]],
+      s: 'x',
+    };
+    expect(jsonValue(value)).to.deep.equal({ at: '1970-01-01T00:00:00.005Z', custom: { kind: 'custom' }, grid: [[1, null], [null, { n: null }]], s: 'x' });
+    expect(jsonValue('a')).to.equal('a');
+    expect(jsonValue(null)).to.equal(null);
+    expect(jsonValue(new Date(0))).to.equal('1970-01-01T00:00:00.000Z');
+  });
+
+  it('returns a copy that shares nothing with the input', () => {
+    const value = { a: { b: [1] } };
+    const out = jsonValue<typeof value>(value);
+    expect(out.a).to.not.equal(value.a);
+    expect(out.a.b).to.not.equal(value.a.b);
+  });
+
+  it('accepts a value reached twice that is not a cycle', () => {
+    const shared = { x: 1 };
+    expect(jsonValue({ a: shared, b: [shared] })).to.deep.equal({ a: { x: 1 }, b: [{ x: 1 }] });
+  });
+
+  it('throws on a non-finite number, naming its path', () => {
+    expect(() => jsonValue({ mail: { retries: NaN } })).to.throw(TypeError, 'jsonValue: NaN at mail.retries is not a JSON number');
+    expect(() => jsonValue({ list: [1, [2, Infinity]] })).to.throw(TypeError, 'jsonValue: Infinity at list.1.1 is not a JSON number');
+    expect(() => jsonValue({ n: new Number(-Infinity) })).to.throw(TypeError, 'jsonValue: -Infinity at n is not a JSON number');
+    expect(() => jsonValue({ custom: { toJSON: () => ({ n: NaN }) } })).to.throw(TypeError, 'jsonValue: NaN at custom.n is not a JSON number');
+    expect(() => jsonValue(NaN)).to.throw(TypeError, 'jsonValue: the value, NaN, is not a JSON number');
+  });
+
+  it('throws on a bigint, naming its path', () => {
+    expect(() => jsonValue({ limits: { max: 1n } })).to.throw(TypeError, 'jsonValue: a bigint at limits.max has no JSON form');
+    expect(() => jsonValue(1n)).to.throw(TypeError, 'jsonValue: the value, a bigint, has no JSON form');
+  });
+
+  it('throws on a cycle, naming where it closes', () => {
+    const cyclic: Record<string, unknown> = { a: { list: [] as unknown[] } };
+    (cyclic.a as { list: unknown[] }).list.push(cyclic);
+    expect(() => jsonValue(cyclic)).to.throw(TypeError, 'jsonValue: the value holds a cycle at a.list.0');
+  });
+
+  it('throws on a top-level value with no JSON form', () => {
+    expect(() => jsonValue(undefined)).to.throw(TypeError, 'jsonValue: the value has no JSON form (undefined)');
+    expect(() => jsonValue(() => 1)).to.throw(TypeError, 'jsonValue: the value has no JSON form (function)');
+    expect(() => jsonValue(Symbol('s'))).to.throw(TypeError, 'jsonValue: the value has no JSON form (symbol)');
+    expect(() => jsonValue({ toJSON: () => undefined })).to.throw(TypeError, 'jsonValue: the value has no JSON form (undefined)');
+  });
+
+  it('wraps another JSON.stringify failure, keeping it as the cause', () => {
+    const failure = new Error('boom');
+    let thrown: unknown;
+    try {
+      jsonValue({ a: { toJSON: () => { throw failure; } } });
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).to.be.instanceOf(TypeError);
+    expect((thrown as Error).message).to.equal('jsonValue: the value cannot be written as JSON: boom');
+    expect((thrown as Error).cause).to.equal(failure);
   });
 });

@@ -115,10 +115,11 @@ export class PostgresOnDuplicateQueryCompiler extends SqlOnDuplicateQueryCompile
 
     const returning = this._builder.getReturning();
     const returningExpression = returning.length === 0 ? '' : ` RETURNING ${returning[0] === '*' ? '*' : returning.map((c: string) => this.Quoter.quote(c)).join(',')}`;
+    const action = this._builder.getColumnsToUpdate().length === 0 ? 'DO NOTHING' : `DO UPDATE SET ${columns}`;
 
     return {
       bindings,
-      expression: `ON CONFLICT (${conflictTarget}) DO UPDATE SET ${columns}${returningExpression}`,
+      expression: `ON CONFLICT (${conflictTarget}) ${action}${returningExpression}`,
     };
   }
 }

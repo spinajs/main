@@ -1,6 +1,6 @@
 import { Autoinject, Container, IContainer, Inject, NewInstance } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
-import { IdentifierQuoter, InSetStatement, IQueryStatement, IQueryStatementResult, NowExpression, LIKE_ESCAPE_CHARACTER, SET_DELIMITER } from '@spinajs/orm';
+import { IdentifierQuoter, IDriverOptions, InSetStatement, IQueryStatement, IQueryStatementResult, NowExpression, LIKE_ESCAPE_CHARACTER, SET_DELIMITER } from '@spinajs/orm';
 import { _columnWrap, SqlInStatement, SqlLiteralQuoter, SqlStartsWithStatement, SqlTextWrapper, SqlWhereStatement } from '@spinajs/orm-sql';
 
 /**
@@ -53,8 +53,35 @@ export class MsSqlInSetStatement extends InSetStatement {
 @NewInstance()
 export class BracketIdentifierQuoter extends IdentifierQuoter {
   public quote(name: string): string {
-    return '[' + String(name).replace(/]/g, ']]') + ']';
+    return msSqlEscapeIdentifier(name);
   }
+}
+
+/** Brackets, with an embedded `]` doubled. */
+export function msSqlEscapeIdentifier(name: string): string {
+  return '[' + String(name).replace(/]/g, ']]') + ']';
+}
+
+/**
+ * The quoted name of `catalog` when it is another database than the connection's own `database`, undefined when it is
+ * none or the connection's own: the catalog views of the own database are read unqualified.
+ */
+export function otherCatalog(catalog: string | undefined, database: string | undefined): string | undefined {
+  if (!catalog || catalog === database) return undefined;
+  if (catalog.includes('`')) {
+    throw new InvalidArgument(`mssql driver strips backticks from every statement, database ${catalog} cannot be read`);
+  }
+
+  return msSqlEscapeIdentifier(catalog);
+}
+
+/**
+ * The `INFORMATION_SCHEMA` filter on the connection's `Options.Schema`, the schema its queries name a table in; none
+ * without one (an empty one counts as none).
+ */
+export function schemaPredicate(options: IDriverOptions): { sql: string; bindings: string[] } {
+  const schema = (options.Options as { Schema?: string } | undefined)?.Schema;
+  return schema ? { sql: ' AND TABLE_SCHEMA=?', bindings: [schema] } : { sql: '', bindings: [] };
 }
 
 @NewInstance()

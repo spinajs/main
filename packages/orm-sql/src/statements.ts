@@ -122,6 +122,17 @@ export class SqlLazyQueryStatement extends LazyQueryStatement {
   }
 }
 
+/** Join text the compiler wrote from quoted identifiers; unlike a caller's `RawQuery` it does not mark the compile as holding raw SQL. */
+class CompiledJoinText extends RawQuery {
+  constructor(private readonly text: string) {
+    super(text);
+  }
+
+  get Query(): string {
+    return this.text;
+  }
+}
+
 @NewInstance()
 export class SqlWithRecursiveStatement extends WithRecursiveStatement {
   @Autoinject(IdentifierQuoter)
@@ -145,41 +156,31 @@ export class SqlWithRecursiveStatement extends WithRecursiveStatement {
     // definition; neither may carry the CTE that contains it.
     const initialQuery = this._query.clone().clearRecursive().clearJoins().toDB();
 
-    // Built from a named options object. This call site still passed the eight POSITIONAL
-    // arguments of a signature `JoinStatement` no longer has — its constructor takes one
-    // options object — so `_options` was the query builder itself and every field the join
-    // needed read back `undefined`.
+    // Raw join text, because a table join prefixes its target with the connection's database or
+    // schema, and a qualified `recursive_cte` names a base table the server does not have.
     //
-    // `joinTableDriver` has to be supplied explicitly: the join target is `recursive_cte`, a
-    // common table expression rather than a model, so there is no descriptor to read a driver
-    // from. It is the source query's own driver by construction — a CTE lives in the same
-    // statement, and therefore the same connection, as the query that declares it.
+    // The ON clause matches the CHILD's foreign key against the PARENT row already in the CTE,
+    // `category.parent_id = cte.Id`; the other way round walks towards ancestors, the opposite of
+    // what a `@Recursive() @HasMany` relation means.
+    const q = (identifier: string) => this.Quoter.quote(identifier);
     const joinStmt = this.container.resolve(JoinStatement, [
       {
         builder: this._query,
-        sourceModel: this._query.Model,
-        joinTable: 'recursive_cte',
-        joinTableDriver: this._query.Driver,
         method: JoinMethod.RECURSIVE,
-        // The ON clause renders as `<recursing table>.<sourceTablePrimaryKey> =
-        // <cte>.<joinTableForeignKey>`. A descendant walk has to match the CHILD's foreign key
-        // against the PARENT row already in the CTE — `category.parent_id = cte.Id`. Passing
-        // them the other way round produced `category.Id = cte.parent_id`, which walks towards
-        // ancestors: the opposite of what a `@Recursive() @HasMany` relation means, and it
-        // returned nothing for a root row whose own parent_id is NULL.
-        sourceTablePrimaryKey: this._rcKeyName,
-        joinTableForeignKey: this._pkName,
-        sourceTableAlias: '$recursive$',
-        joinTableAlias: '$recursive_cte$',
+        query: new CompiledJoinText(`${q('recursive_cte')} as ${q('$recursive_cte$')} ON ${q('$recursive$')}.${q(this._rcKeyName)} = ${q('$recursive_cte$')}.${q(this._pkName)}`),
       },
     ]);
     this._query.JoinStatements.push(joinStmt);
-    const additionalQuery = this._query.clone().clearRecursive().clearWhere().setAlias('$recursive$').toDB();
-    const cte_columns = this._query
-      .getColumns()
-      .map((c) => (c as ColumnStatement))
-      .map((c) => typeof c.Column === 'string' ? this.Quoter.quote(c.Column) : c.Column.Query)
-      .join(',');
+    const recursiveMember = this._query.clone().clearRecursive().clearWhere().setAlias('$recursive$');
+    // With no selected column a bare `*` would also return the CTE's columns from the join, and a
+    // UNION ALL needs both members to have the anchor's columns.
+    if (recursiveMember.getColumns().length === 0) {
+      recursiveMember.select('*');
+    }
+    const additionalQuery = recursiveMember.toDB();
+    const selected = this._query.getColumns().map((c) => c as ColumnStatement);
+    // `*` names no column: the CTE then takes the anchor's columns, as with no column selected
+    const cte_columns = selected.some((c) => c.Column === '*') ? '' : selected.map((c) => (typeof c.Column === 'string' ? this.Quoter.quote(c.Column) : c.Column.Query)).join(',');
 
     return {
       Bindings: initialQuery.bindings!.concat(additionalQuery.bindings!),
@@ -194,14 +195,16 @@ export class SqlBetweenStatement extends BetweenStatement {
   public Quoter: IdentifierQuoter;
 
   public clone(): SqlBetweenStatement {
-    return _carryQuoter(new SqlBetweenStatement(this._column, this._val, this._not, this._tableAlias!), this);
+    return _carryQuoter(new SqlBetweenStatement(this._column, this._val, this._not, this._tableAlias!, this._conversion), this);
   }
 
   public build(): IQueryStatementResult {
     const exprr = this._not ? 'NOT BETWEEN' : 'BETWEEN';
+    // As buildRange() of where(column, 'between', ...): the declared converter of a model column, else the value's class.
+    const convert = this._conversion && columnValueConverter(this._conversion.container, this._conversion.model, this._column);
 
     return {
-      Bindings: this._val,
+      Bindings: convert ? this._val.map((bound) => (bound instanceof ModelBase ? primaryKeyOf(bound) : convert(bound))) : this._val,
       Statements: [`${_columnWrap(this.Quoter, this._column, this._tableAlias)} ${exprr} ? AND ?`],
     };
   }
@@ -453,6 +456,12 @@ export class SqlJoinStatement extends JoinStatement {
     return driver.Options.Database;
   }
 
+  /** A source or joined table as the statement names it; a dialect whose qualified name has more parts overrides this. */
+  protected qualifiedTable(driver: OrmDriver, table: string): string {
+    const qualifier = this.tableQualifier(driver);
+    return qualifier ? `${this.Quoter.quote(qualifier)}.${this.Quoter.quote(table)}` : this.Quoter.quote(table);
+  }
+
   public build(): IQueryStatementResult {
     const method = this._options.method === JoinMethod.RECURSIVE ? JoinMethod.INNER : this._options.method ?? JoinMethod.LEFT;
 
@@ -507,21 +516,11 @@ export class SqlJoinStatement extends JoinStatement {
     }
 
     if (sourceTableAlias) {
-      const sourceDb = this.tableQualifier(sourceModelDriver);
-      if (sourceDb) {
-        sourceTable = `${this.Quoter.quote(sourceDb)}.${this.Quoter.quote(sourceTable)} as ${this.Quoter.quote(sourceTableAlias)}`;
-      } else {
-        sourceTable = `${this.Quoter.quote(sourceTable)} as ${this.Quoter.quote(sourceTableAlias)}`;
-      }
+      sourceTable = `${this.qualifiedTable(sourceModelDriver, sourceTable)} as ${this.Quoter.quote(sourceTableAlias)}`;
     }
 
     if (joinTableAlias) {
-      const joinDb = this.tableQualifier(joinModelDriver);
-      if (joinDb) {
-        joinTable = `${this.Quoter.quote(joinDb)}.${this.Quoter.quote(joinTable)} as ${this.Quoter.quote(joinTableAlias)}`;
-      } else {
-        joinTable = `${this.Quoter.quote(joinTable)} as ${this.Quoter.quote(joinTableAlias)}`;
-      }
+      joinTable = `${this.qualifiedTable(joinModelDriver, joinTable)} as ${this.Quoter.quote(joinTableAlias)}`;
     }
 
     const primaryKey = `${this.Quoter.quote(sourceTableAlias ?? sourceTable)}.${this.Quoter.quote(this._options.sourceTablePrimaryKey as string)}`;
