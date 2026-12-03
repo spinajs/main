@@ -3,8 +3,10 @@ import { fileURLToPath } from 'node:url';
 import { rehypeHeadingIds, unified, type RemarkPlugins } from '@astrojs/markdown-remark';
 import starlight from '@astrojs/starlight';
 import { defineConfig } from 'astro/config';
+import starlightLlmsTxt from 'starlight-llms-txt';
 import { loadDocsTree } from './src/content/tree.ts';
 import { readSiteSettings } from './src/env.ts';
+import { LLMS_DETAILS, LLMS_SMALL_EXCLUDE, packageSets } from './src/llms/options.ts';
 import { rehypeDropTitle } from './src/markdown/drop-title.ts';
 import { mermaidCacheFor } from './src/markdown/mermaid.ts';
 import { remarkMermaid } from './src/markdown/remark-mermaid.ts';
@@ -34,9 +36,21 @@ export default defineConfig({
       title: 'SpinaJS',
       social: [{ icon: 'github', label: 'GitHub', href: settings.repoUrl }],
       customCss: ['./src/styles/mermaid.css'],
+      components: { PageTitle: './src/components/overrides/PageTitle.astro' },
       sidebar: buildSidebar(pages, indexGroups),
       routeMiddleware: './src/route-middleware.ts',
       markdown: { processedDirs: [processedDocsDir] },
+      plugins: [
+        starlightLlmsTxt({
+          projectName: 'SpinaJS',
+          description: 'Documentation of the SpinaJS framework packages, one section per package.',
+          details: LLMS_DETAILS,
+          // entry.body holds the page Markdown with absolute links (see loader); faster and closer to the source than HTML conversion.
+          rawContent: true,
+          customSets: packageSets(pages, indexGroups),
+          exclude: LLMS_SMALL_EXCLUDE,
+        }),
+      ],
     }),
   ],
 });
