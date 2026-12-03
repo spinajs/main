@@ -132,6 +132,13 @@ describe('sqlite upsert: the conflict clause updates only the columns the caller
       expect(sent).to.deep.eq(['INSERT INTO `usp_item` (`Id`,`Name`,`Note`,`Rank`,`owner_id`) VALUES (?,NULL,?,?,?) ON CONFLICT(`Id`) DO NOTHING RETURNING *;']);
       expect(await rows('usp_item')).to.deep.eq([{ Id: 1, Name: 'x', Note: 'n', Rank: 3, owner_id: 3 }]);
     });
+
+    // a partial DTO carries its unset fields as undefined
+    it('a property given as undefined keeps the stored value', async () => {
+      await new UspItem({ Id: 1, Name: 'y', Note: undefined }).insert(InsertBehaviour.InsertOrUpdate);
+
+      expect(await rows('usp_item')).to.deep.eq([{ Id: 1, Name: 'y', Note: 'n', Rank: 3, owner_id: 3 }]);
+    });
   });
 
   describe('a property the caller set is written', () => {
@@ -183,6 +190,25 @@ describe('sqlite upsert: the conflict clause updates only the columns the caller
       await item.insert(InsertBehaviour.InsertOrUpdate);
 
       expect(await rows('usp_item')).to.deep.eq([{ Id: 1, Name: 'y', Note: 'n', Rank: 3, owner_id: 3 }]);
+    });
+
+    it('a clone writes the columns it copied', async () => {
+      await run("INSERT INTO usp_uniq VALUES (2, 'f', 'z', 'd')");
+      const copy = (await UspUnique.where('Id', 2).first()).clone();
+      copy.Email = 'e';
+      await copy.insert(InsertBehaviour.InsertOrUpdate);
+
+      expect((await rows('usp_uniq')).find((r: { Id: number }) => r.Id === 1)).to.deep.eq({ Id: 1, Email: 'e', Name: 'z', Note: 'd' });
+    });
+
+    it('a refreshed model writes every column it loaded', async () => {
+      await run("UPDATE usp_item SET Note = 'd' WHERE Id = 1");
+      const item = new UspItem({ Id: 1 });
+      await item.refresh();
+      await run("UPDATE usp_item SET Note = 'elsewhere' WHERE Id = 1");
+      await item.insert(InsertBehaviour.InsertOrUpdate);
+
+      expect((await rows<{ Note: string }>('usp_item'))[0].Note).to.eq('d');
     });
 
     it('an upsert over a soft-deleted row still un-deletes it', async () => {

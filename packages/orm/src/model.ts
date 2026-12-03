@@ -616,8 +616,11 @@ export class ModelBase<M = unknown> implements IModelBase {
    * @param data - data to fill
    */
   public hydrate(data: Partial<this>) {
-    for (const column of Object.keys(data)) {
-      this.__defaults__.delete(column);
+    // the hydrators skip an undefined value, so such a column keeps its default
+    for (const [column, value] of Object.entries(data)) {
+      if (value !== undefined) {
+        this.__defaults__.delete(column);
+      }
     }
 
     this.Container.resolve(Array.ofType(ModelHydrator)).forEach((h) => h.hydrate(this, data));
@@ -722,7 +725,7 @@ export class ModelBase<M = unknown> implements IModelBase {
   public clone(options?: { omit?: string[]; relations?: string[] }): this {
     const descriptor = this.ModelDescriptor!;
     const copy = new (this.constructor as Constructor<this>)();
-    _copyColumns(this, copy, descriptor, options?.omit);
+    _copyColumns(this, copy, descriptor, options?.omit).forEach((column) => copy.__defaults__.delete(column));
 
     const paths = _.groupBy(options?.relations ?? [], (path) => path.split('.')[0]);
     for (const [name, nested] of Object.entries(paths)) {
@@ -1032,6 +1035,7 @@ export class ModelBase<M = unknown> implements IModelBase {
       }
 
       (this as any)[c.Name] = (model as any)[c.Name];
+      this.__defaults__.delete(c.Name);
     }
 
     // Every column now holds what the database holds - that is the new baseline, not the one
@@ -1188,10 +1192,11 @@ function _upsertColumns(query: InsertQueryBuilder, description: IModelDescriptor
   return [...columns, RawQuery.create(`${quoterOf(query).quote(updatedAt)} = ?`, [columnToDb(description, updatedAt, DateTime.utc())])];
 }
 
-function _copyColumns(source: ModelBase, copy: ModelBase, descriptor: IModelDescriptor, omit: string[] = []): void {
+function _copyColumns(source: ModelBase, copy: ModelBase, descriptor: IModelDescriptor, omit: string[] = []): string[] {
   const skip = [...pkColumns(descriptor), ...omit];
   const values = source as ModelBase & Record<string, unknown>;
   const target = copy as ModelBase & Record<string, unknown>;
+  const copied: string[] = [];
 
   for (const column of descriptor.Columns) {
     // eslint-disable-next-line security/detect-object-injection
@@ -1203,7 +1208,10 @@ function _copyColumns(source: ModelBase, copy: ModelBase, descriptor: IModelDesc
 
     // eslint-disable-next-line security/detect-object-injection
     target[column.Name] = value instanceof DateTime ? value : _.cloneDeep(value);
+    copied.push(column.Name);
   }
+
+  return copied;
 }
 
 function _preparePkWhere(description: IModelDescriptor, query: ISelectQueryBuilder<any>, model: ModelBase) {
