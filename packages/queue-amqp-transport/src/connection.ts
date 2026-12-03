@@ -668,14 +668,13 @@ export class AmqpQueueClient extends QueueClient {
         this.settleMessage(consumeChannel, msg, true);
         return;
       case 'retry':
-        this.retryJob(msg, qMessage, descriptor, decision, consumeChannel).then(
-          () => this.forgetRefusedRetry(descriptor, msg),
-          (retryErr) => {
+        this.retryJob(msg, qMessage, descriptor, decision, consumeChannel)
+          .then(() => this.forgetRefusedRetry(descriptor, msg))
+          .catch((retryErr) => {
             const delay = this.refusedRetryHold(descriptor, msg);
             this.Log.error({ error: retryErr, messageName: qMessage.Name, channel: descriptor.channel, delay }, 'Failed to reschedule ${messageName} on ${channel}, requeueing it in ${delay} ms');
             this.requeueLater(consumeChannel, msg, delay);
-          },
-        );
+          });
         return;
       case 'dead-letter':
         this.deadLetterRaw(msg, decision.channel, descriptor.channel, { ...decision.headers, [QueueHeaders.OriginalDestination]: descriptor.channel }, consumeChannel, descriptor.queue ?? descriptor.channel);
