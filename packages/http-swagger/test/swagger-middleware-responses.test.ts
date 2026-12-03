@@ -2,10 +2,10 @@ import 'mocha';
 import { expect } from 'chai';
 import sinon from 'sinon';
 import { DI } from '@spinajs/di';
-import { Configuration } from '@spinajs/configuration';
 import { Controllers, HttpServer } from '@spinajs/http';
-import { FsBootsrapper, fsService } from '@spinajs/fs';
+import { fsService } from '@spinajs/fs';
 import { FrameworkLogger, renderTemplate } from '@spinajs/log';
+import { createTestApp, testManifest, withManifest, type TestApp } from '@spinajs/testing';
 import { TestConfiguration, dir, req, srcDir } from './common.js';
 import '../src/index.js';
 
@@ -47,17 +47,16 @@ describe('Swagger middleware responses', function () {
   let warnings: string[];
   const op = (route: string) => spec.paths[`/limits/${route}`].post;
 
+  let app: TestApp;
+
   before(async () => {
     DI.clearCache();
     DI.setESMModuleSupport();
-    DI.register(RateLimitedConfiguration).as(Configuration);
+    // The controller listing is cached for the process per manifest, not per Configuration: without a manifest of its
+    // own ('off' still scans the dirs) this suite would get the listing of an earlier suite, without the rate-limited dir.
+    app = await createTestApp({ configuration: RateLimitedConfiguration, register: withManifest(testManifest(), 'off'), resolve: [fsService, Controllers] });
 
-    DI.resolve(FsBootsrapper).bootstrap();
-    await DI.resolve(Configuration);
-    await DI.resolve(fsService);
-    await DI.resolve(Controllers);
-
-    const server = await DI.resolve<HttpServer>(HttpServer);
+    const server = await app.resolve(HttpServer);
     await server.start();
 
     const warn = sinon.spy(FrameworkLogger.prototype, 'warn');
@@ -71,9 +70,9 @@ describe('Swagger middleware responses', function () {
   });
 
   after(async () => {
-    const server = await DI.resolve<HttpServer>(HttpServer);
+    const server = await app.resolve(HttpServer);
     await server.stop();
-    DI.clearCache();
+    await app.dispose();
   });
 
   it('refs the shared TooManyRequests answer of a quiet limit', () => {
