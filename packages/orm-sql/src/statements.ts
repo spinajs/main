@@ -117,11 +117,19 @@ export class SqlLazyQueryStatement extends LazyQueryStatement {
     context.clearColumns().clearGroupBy().clearJoins().clearWhere();
 
     this.callback?.call(context);
-    const result = context.Statements.map((s) => s.build());
+
+    if (context.Statements.some((s) => 'IsAggregate' in s && s.IsAggregate === true)) {
+      throw new InvalidArgument('a Lazy where callback cannot add an aggregate column condition: HAVING takes only conditions written on the query itself');
+    }
+
+    const inner = new SqlWhereCompiler().where(context);
+    if (!inner.expression) {
+      return { Bindings: [], Statements: [] };
+    }
 
     return {
-      Bindings: result.flatMap((x) => x.Bindings),
-      Statements: result.flatMap((x) => x.Statements),
+      Bindings: inner.bindings,
+      Statements: [context.Statements.length > 1 ? `( ${inner.expression} )` : inner.expression],
     };
   }
 
