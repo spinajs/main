@@ -32,6 +32,8 @@ describe('sql: tenant tables a statement leaves unconfined', () => {
     expect(unconfined('SELECT * FROM invoices WHERE tenant_id = ? OR id = ?')).to.deep.equal(['invoices.tenant_id']);
     expect(unconfined('UPDATE invoices SET status = ? WHERE id = ?')).to.deep.equal(['invoices.tenant_id']);
     expect(unconfined('DELETE FROM payments WHERE tenant_id = ?')).to.deep.equal(['payments.org_id']);
+    expect(unconfined('SELECT * FROM invoices WHERE tenant_id <> ?')).to.deep.equal(['invoices.tenant_id']);
+    expect(unconfined('SELECT * FROM invoices WHERE tenant_id != ?')).to.deep.equal(['invoices.tenant_id']);
   });
 
   it('checks every tenant table of a join; a join on the tenant columns confines both only when one is confined', () => {
@@ -56,6 +58,13 @@ describe('sql: tenant tables a statement leaves unconfined', () => {
     expect(unconfined('INSERT INTO invoices (id, status) VALUES (?, ?)')).to.deep.equal(['invoices.tenant_id']);
     expect(unconfined('INSERT INTO invoices (id, tenant_id) VALUES (?, ?)')).to.deep.equal([]);
     expect(unconfined('INSERT INTO invoices VALUES (?, ?, ?)')).to.deep.equal([]);
+    expect(unconfined('REPLACE INTO invoices (id, status) VALUES (?, ?)')).to.deep.equal(['invoices.tenant_id']);
+    expect(unconfined('REPLACE INTO invoices (id, tenant_id) VALUES (?, ?)')).to.deep.equal([]);
+  });
+
+  it('reports every tenant table a TRUNCATE empties, which no predicate can confine', () => {
+    expect(unconfined('TRUNCATE TABLE invoices')).to.deep.equal(['invoices.tenant_id']);
+    expect(unconfined('TRUNCATE TABLE countries')).to.deep.equal([]);
   });
 });
 
@@ -71,6 +80,11 @@ describe('doctor: TEN002 raw SQL on a tenant table', () => {
       query('SELECT * FROM vaults', 6),
       query('SELECT * FROM countries', 8),
     ];
+    expect(messages(tenancyRawSql.run(manifest(models, {}, { sqlQueries }), ctx()))).to.deep.equal([unscoped('invoices')]);
+  });
+
+  it('reports a TRUNCATE template of a tenant table, which the SQL rules do not analyse', () => {
+    const sqlQueries = [query('TRUNCATE TABLE invoices', 2), query('truncate countries', 4)];
     expect(messages(tenancyRawSql.run(manifest(models, {}, { sqlQueries }), ctx()))).to.deep.equal([unscoped('invoices')]);
   });
 
