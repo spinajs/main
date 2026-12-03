@@ -414,6 +414,9 @@
     },
     {
       "path": "packages/replay-orm/tsconfig.build.json"
+    },
+    {
+      "path": "packages/authz-replay/tsconfig.build.json"
     }
   ]
 }
