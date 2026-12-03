@@ -149,6 +149,18 @@ describe("sqlite: insert() and update() of a model whose belongs-to holds a targ
       expect(out.writes).to.deep.eq([]);
       expect((await rowsOf('uow_order_item'))[0]?.order_id).to.eq(1);
     });
+
+    it('update() of another column while its belongs-to holds an unsaved owner', async () => {
+      const child = loaded(new UowOrderItem({ Id: 1, Sku: 'item 1', Qty: 1, order_id: null }));
+      child.Order.Value = unsavedOrder();
+      child.Qty = 5;
+
+      const out = await attempt(() => child.update());
+
+      expect(out.error).to.be.instanceOf(OrmException).and.have.property('message', message('update', 'Order', 'UowOrderItem', 'order_id'));
+      expect(out.writes).to.deep.eq([]);
+      expect((await rowsOf('uow_order_item'))[0]?.Qty).to.eq(1);
+    });
   });
 
   describe('as before', () => {
