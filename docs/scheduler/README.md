@@ -79,6 +79,23 @@ export class RunLogHook extends ScheduleRunHook {
 - **Inline runs are not wrapped.** `runInline` runs `fn` in the scope of the code that called it.
 - **What runs outside the hooks**: the claim, the journal, the heartbeat, the finalizers and the `ScheduleRun*` events of the run; they run with no request store, no trace parent and no transaction, whoever woke the loop (`runNow`, `retry` and `retryFailed` wake it from inside a request, a command or a transaction, and every later tick of its timer too). A loop resolved inside a transaction keeps that one: resolve the `Scheduler` at boot.
 
+## Per-tenant schedules
+
+`@Schedule(name, { tenancy: 'each' })` (or `tenancy: 'each'` on a configured schedule) gives every active tenant its own instance of the schedule: its own next run, lease, pause, failure count and misfire handling. The default `tenancy: 'none'` is the one global instance. The tenants come from the port `ScheduleTenancy`; `@spinajs/tenancy/scheduler` implements it on the tenant registry.
+
+### How it works
+
+1. Every `scheduler.tenancy.reconcileInterval` (60 s) the loop asks `ScheduleTenancy.activeTenants()`: a tenant without an instance gets one, starting at the next occurrence (no catch-up), the instance of a tenant that is no longer active is orphaned, and an orphaned instance of a tenant that is active again is revived with the next occurrence after that moment, its pause and failure count kept. One pass writes at most 500 rows; a longer pass goes on at the next tick.
+2. A due instance runs like a global schedule, inside its tenant (see "Run hooks and the tenant of a run").
+3. One replica runs at most `scheduler.tenancy.concurrency` (10) runs of tenant instances at once; a due instance beyond it stays due for a later tick or another replica.
+
+### Important behaviour
+
+- **Without a tenant source** a per-tenant schedule has no instance and never runs; the registry logs an error naming `@spinajs/tenancy/scheduler` at boot. Import it in every process that runs the scheduler loop: a replica without it sees no active tenant and orphans the instances the other replicas created.
+- **A schedule is global or per tenant, not both.** Changing `tenancy` orphans the rows of the other kind at the next boot, and the loop never fires such a row; `scheduler:prune` deletes them.
+- **A tenant suspended between two passes** keeps its instance until the next pass; a run of it in that window is refused by the run hook (see "Run hooks and the tenant of a run") and counts as a failure of the instance.
+- `tenancy: 'each'` cannot be combined with `runOn: 'all'`.
+
 ## Action hooks
 
 A `SchedulerActionHook` wraps every operator action a caller takes through `SchedulerService`: `runNow`, `cancel`, `retry`, `retryFailed`, `pause`, `resume`, `setErrorStatus` and `prune`, their checks included. The CLI and `@spinajs/scheduler-http` call only the service, so a hook sees every action they take. A hook sees who asked for what, can refuse the action, and sees what the action did or the error it failed with. `@spinajs/audit-scheduler` registers one that records each action in the audit trail.

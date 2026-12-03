@@ -40,6 +40,10 @@ A failed attempt follows the schedule's rules: it is retried under its `retry` p
 - **Every loop process imports the hook.** Without any `ScheduleRunHook` the scheduler refuses the runs of tenant instances (the attempt fails with `InvalidOperation`); with another package's hook but not this one, a tenant run executes with no tenant scope, whoever woke the loop, and its tenant models throw `TenantRequired`.
 - **Inline runs** (`SchedulerService.runInline`) are not wrapped: they keep the scope of their caller.
 
+## Per-tenant schedules
+
+`TenantScheduleTenancy`, registered by the same import, lists the active tenants of the registry for `@Schedule(name, { tenancy: 'each' })`: each gets its own instance within `scheduler.tenancy.reconcileInterval`, and a suspended or deleted tenant's instance is orphaned until the tenant is active again. A registry that ignores the `states` filter still gives a suspended tenant no instance.
+
 ## Related
 
 - [Tenant admission and access](04-admission-and-access.md): what `admitTenant` checks.
