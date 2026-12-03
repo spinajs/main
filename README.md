@@ -154,3 +154,19 @@ Without a broker the suite skips itself. With `QUEUE_IT_REQUIRE_BROKER=1` a miss
 
 **The suite stops and restarts the broker container** ( `docker stop|start|restart` by name ), so do
 not point it at a broker you care about.
+
+## Support and enterprise
+
+Spinajs is built and maintained by [Coderush](mailto:spinajs@coderush.pl). For companies that run Spinajs in
+production, Coderush offers:
+
+- **Enterprise support:** guaranteed response times, help with upgrades and migrations, architecture
+  and code reviews.
+- **Consulting and team augmentation:** Spinajs engineers who join your team for a project.
+- **Training:** workshops and courses for teams.
+
+Contact: [spinajs@coderush.pl](mailto:spinajs@coderush.pl).
+
+## License
+
+Spinajs is [MIT licensed](LICENSE).
