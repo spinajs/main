@@ -757,6 +757,61 @@ describe('Authorizer', () => {
       expect(audit.entries[0].trace?.models).to.deep.equal(['m']);
     });
 
+    it('records a denied explain once, as explain with the deny code, not as deny', async () => {
+      await make().explain({ principal: alice, permission: 'doc:read' });
+      await tick();
+      expect(audit.entries.map((e) => [e.kind, e.reason])).to.deep.equal([['explain', 'no_access']]);
+    });
+
+    it('names the caller as principal and the explained principal as subject when askedBy is given', async () => {
+      const bob = { type: 'user', id: 'bob' };
+      await make().explain({ principal: alice, permission: 'doc:read' }, undefined, { askedBy: bob });
+      await make({ models: [new StaticModel('m', { vote: permit() })] }).explain({ principal: alice, permission: 'doc:read' }, undefined, { askedBy: bob });
+      await tick();
+      expect(audit.entries.map(({ kind, principal, subject, reason }) => ({ kind, principal, subject, reason }))).to.deep.equal([
+        { kind: 'explain', principal: { type: 'user', id: 'bob' }, subject: { type: 'user', id: 'alice' }, reason: 'no_access' },
+        { kind: 'explain', principal: { type: 'user', id: 'bob' }, subject: { type: 'user', id: 'alice' }, reason: undefined },
+      ]);
+    });
+
+    it('records no subject on an explain without askedBy, and none on a check', async () => {
+      await make({ models: [new StaticModel('m', { vote: permit() })] }).explain({ principal: alice, permission: 'doc:read' });
+      await make().check({ principal: alice, permission: 'doc:read' });
+      await tick();
+      expect(audit.kinds()).to.deep.equal(['explain', 'deny']);
+      for (const e of audit.entries) {
+        expect(e.principal).to.deep.equal({ type: 'user', id: 'alice' });
+        expect(e).to.not.have.property('subject');
+      }
+    });
+
+    it('takes no asker from the check input: an askedBy beside explain: true names nobody else', async () => {
+      // A plain object, as a caller could pass one that came from a request body.
+      const input = { principal: alice, permission: 'doc:read', explain: true, askedBy: { type: 'user', id: 'mallory' } };
+      await make().check(input);
+      await make().explain(input);
+      await tick();
+      expect(audit.entries.map(({ kind, principal, subject }) => ({ kind, principal, subject }))).to.deep.equal([
+        { kind: 'explain', principal: { type: 'user', id: 'alice' }, subject: undefined },
+        { kind: 'explain', principal: { type: 'user', id: 'alice' }, subject: undefined },
+      ]);
+    });
+
+    it('never serves or stores the explained principal\'s decision from an explain: the next check evaluates', async () => {
+      const m = new StaticModel('m', { vote: permit(TRUE, { cacheable: true }) });
+      const a = make({ models: [m], cache: new LruDecisionCache({ clock: clock.clock }) });
+      const input = { principal: alice, permission: 'doc:read' };
+      await a.explain(input, { cache: new Map() }, { askedBy: { type: 'user', id: 'bob' } });
+      expect(m.calls).to.have.length(1);
+      await a.check(input, { cache: new Map() });
+      expect(m.calls).to.have.length(2);
+      // The check stored its decision; the next explain still evaluates, and the next check is served.
+      await a.explain(input, { cache: new Map() }, { askedBy: { type: 'user', id: 'bob' } });
+      expect(m.calls).to.have.length(3);
+      await a.check(input, { cache: new Map() });
+      expect(m.calls).to.have.length(3);
+    });
+
     it('a throwing or rejecting audit never breaks the check and is logged', async () => {
       for (const mode of ['throw', 'reject'] as const) {
         audit.mode = mode;

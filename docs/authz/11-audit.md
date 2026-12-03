@@ -13,12 +13,12 @@ The engine and `AuthzAdmin` record what an operator must be able to trace afterw
 | --- | --- | --- |
 | `deny` | A check denies; `reason` is the deny code. | `authz.audit.denials` |
 | `system` | A check runs as `SYSTEM`. | always |
-| `explain` | An `explain()` call; carries the `trace`. | always |
+| `explain` | An `explain()` call; carries the `trace`, and the deny code in `reason` when the decision denies. A denied explain writes no `deny` entry. With `explain(req, { askedBy })`, `principal` is the caller and `subject` the principal explained. | always |
 | `runAs` | `runAs(principal, reason, fn)`; carries the `reason`. | `authz.audit.runAs` |
 | `unscoped` | An adapter runs a list without a filter (`.unscoped(reason)`, `@Unscoped`). | `authz.audit.unscoped`, read by the adapter |
 | `admin` | One per committed `AuthzAdmin` command; carries the permission, the resource, the batch `reason` and the command with secrets removed. | always |
 
-Entries carry the requesting principal (before delegation), never the `identity` object.
+Entries carry the requesting principal (before delegation), never the `identity` object; an `explain` asked for by another principal carries that principal, and the explained one as `subject`.
 
 ## Configuration
 
@@ -46,6 +46,8 @@ export default {
 | `DecisionAudit` | `DecisionAudit`, `@Singleton`, chosen by name or last registration | `LogDecisionAudit`: a `warn` line for `deny`, `info` for the rest, on the `authz-audit` log | `DbDecisionAudit` in [`@spinajs/authz-orm`](../authz-orm/README.md) (table `authz_audit`); `RecordingAudit` in [`@spinajs/authz-testing`](../authz-testing/README.md) | Register a class and name it in `authz.audit.service`. |
 
 ### `DecisionAudit`: custom implementation
+
+A custom sink receives the optional `subject` of an `explain` entry (the principal explained when another principal asked) and should store it beside `principal`.
 
 ```ts sample
 import { Injectable, Singleton } from '@spinajs/di';

@@ -1128,6 +1128,11 @@ import type { Decision, DecisionRequest, FieldSet, Trace } from "./decision.js";
 import type { AuthzAdmin } from "./admin.js";
 import type { AuthorizationModel, IRCompileContext, ModelSummary } from "./model.js";
 import type { AccessPlan } from "./plan.js";
+/** Options of `AuthzService.explain()`. */
+export interface ExplainOptions {
+    /** Who asked for the explanation: the `explain` audit entry names this principal, and the explained one as `subject`. */
+    readonly askedBy?: PrincipalRef;
+}
 export declare abstract class AuthzService extends AsyncService {
     abstract readonly domain: string;
     abstract current(): Principal;
@@ -1146,7 +1151,7 @@ export declare abstract class AuthzService extends AsyncService {
     abstract accessPlan(principal: Principal, permission: Permission, type: ResourceType, env?: Readonly<Record<string, unknown>>): Promise<AccessPlan>;
     abstract filter(principal: Principal, permission: Permission, type: ResourceType): Promise<ResourceFilter>;
     abstract filterNow(principal: Principal, permission: Permission, type: ResourceType): ResourceFilter | undefined;
-    abstract explain(req: CheckInput): Promise<Decision>;
+    abstract explain(req: CheckInput, options?: ExplainOptions): Promise<Decision>;
     abstract summary(principal: Principal, at?: ResourceRef): Promise<AccessSummary>;
     /** The path a check of `ref` walks: `[ref, ...ancestors, GLOBAL]`; null for an unknown resource. Optional: test doubles may leave it out. */
     ancestors?(ref: ResourceRef): Promise<readonly ResourceRef[] | null>;
@@ -1231,6 +1236,7 @@ export declare abstract class DecisionAudit {
     abstract record(e: {
         kind: "deny" | "runAs" | "unscoped" | "explain" | "system" | "admin";
         principal: PrincipalRef;
+        subject?: PrincipalRef;
         permission?: Permission;
         resource?: ResourceRef;
         reason?: string;

@@ -8,6 +8,12 @@ import type { AuthzAdmin } from './admin.js';
 import type { AuthorizationModel, IRCompileContext, ModelSummary } from './model.js';
 import type { AccessPlan } from './plan.js';
 
+/** Options of `AuthzService.explain()`. */
+export interface ExplainOptions {
+  /** Who asked for the explanation: the `explain` audit entry names this principal, and the explained one as `subject`. */
+  readonly askedBy?: PrincipalRef;
+}
+
 // The @PerChildInstance() implementation is the host's.
 export abstract class AuthzService extends AsyncService {
   abstract readonly domain: string; // 'root' or a child domain name
@@ -24,7 +30,7 @@ export abstract class AuthzService extends AsyncService {
   abstract accessPlan(principal: Principal, permission: Permission, type: ResourceType, env?: Readonly<Record<string, unknown>>): Promise<AccessPlan>;
   abstract filter(principal: Principal, permission: Permission, type: ResourceType): Promise<ResourceFilter>;
   abstract filterNow(principal: Principal, permission: Permission, type: ResourceType): ResourceFilter | undefined; // undefined => a model needs IO
-  abstract explain(req: CheckInput): Promise<Decision>; // trace on, all models evaluated
+  abstract explain(req: CheckInput, options?: ExplainOptions): Promise<Decision>; // trace on, all models evaluated
   abstract summary(principal: Principal, at?: ResourceRef): Promise<AccessSummary>;
   /** The path a check of `ref` walks: `[ref, ...ancestors, GLOBAL]`; null for an unknown resource. Optional: test doubles may leave it out. */
   ancestors?(ref: ResourceRef): Promise<readonly ResourceRef[] | null>;
@@ -112,6 +118,7 @@ export abstract class AccessPushTransport {
 }
 
 export abstract class DecisionAudit {
-  // 'admin': one entry per AuthzAdmin command
-  abstract record(e: { kind: 'deny' | 'runAs' | 'unscoped' | 'explain' | 'system' | 'admin'; principal: PrincipalRef; permission?: Permission; resource?: ResourceRef; reason?: string; trace?: Trace; command?: unknown }): void | Promise<void>;
+  // 'admin': one entry per AuthzAdmin command. `subject`: on an `explain` entry asked for by another principal, the
+  // principal explained (a PrincipalRef; not the request's `subject` row).
+  abstract record(e: { kind: 'deny' | 'runAs' | 'unscoped' | 'explain' | 'system' | 'admin'; principal: PrincipalRef; subject?: PrincipalRef; permission?: Permission; resource?: ResourceRef; reason?: string; trace?: Trace; command?: unknown }): void | Promise<void>;
 }
