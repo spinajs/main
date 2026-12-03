@@ -27,7 +27,7 @@ class AttachingDriver extends SqliteOrmDriver {
     await super.connect();
     await this.executeOnDb('ATTACH DATABASE ? AS s', [layout.file], QueryContext.Schema);
     await this.executeOnDb(
-      `CREATE TABLE ${layout.tableIn}.configuration (Id INTEGER PRIMARY KEY AUTOINCREMENT, Slug TEXT NOT NULL UNIQUE, Value TEXT, "Default" TEXT, Required INTEGER DEFAULT 0, Exposed INTEGER NOT NULL DEFAULT 0, Watch INTEGER NOT NULL DEFAULT 0, "Group" TEXT, Label TEXT, Description TEXT, Environment TEXT, Meta TEXT, Type TEXT NOT NULL)`,
+      `CREATE TABLE ${layout.tableIn}.configuration (Id INTEGER PRIMARY KEY AUTOINCREMENT, Slug TEXT NOT NULL, Value TEXT, "Default" TEXT, Required INTEGER DEFAULT 0, Exposed INTEGER NOT NULL DEFAULT 0, Watch INTEGER NOT NULL DEFAULT 0, "Group" TEXT, Label TEXT, Description TEXT, Environment TEXT, Meta TEXT, Type TEXT NOT NULL, Scope TEXT NOT NULL DEFAULT 'shared', UNIQUE (Slug, Scope))`,
       [],
       QueryContext.Schema,
     );
