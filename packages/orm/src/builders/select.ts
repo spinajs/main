@@ -47,6 +47,18 @@ const DEFAULT_STREAM_BATCH = 500;
 
 const isAggregate = (s: IQueryStatement): boolean => 'IsAggregate' in s && s.IsAggregate === true;
 
+/** A statement clone is built from scratch, so the connector, the whereOnJoin() flag and the ORM's marks are copied by hand. */
+function cloneInto(s: IQueryStatement, into: SelectQueryBuilder): IQueryStatement {
+  const c = s.clone(into);
+  c.Boolean = s.Boolean;
+  c.OnJoin = s.OnJoin;
+  c.Scope = s.Scope;
+  if (isRelationGroup(s)) {
+    markRelationGroup(c);
+  }
+  return c;
+}
+
 /** Reads the driver's value of a selectCondition() column as a boolean. */
 class BooleanColumnMiddleware implements IBuilderMiddleware<any> {
   constructor(
@@ -559,13 +571,16 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
 
   public mergeStatements(builder: SelectQueryBuilder, callback?: (statement: IQueryStatement) => boolean) {
     const stms = callback ? builder._statements.filter(callback) : builder._statements;
-    // A join names its source by its builder's alias, and gives an unaliased builder a default one when it compiles.
-    // The merged builder's FROM is gone, so that alias must be the one this query's FROM declares.
+    // A join names its source by its builder's alias. An unaliased builder's FROM is gone after the merge, so its joins and
+    // conditions become this query's own: bound to this query, they read its alias at compile time, also after setAlias().
     if (builder._joinStatements.length > 0 && !builder.TableAlias) {
-      if (!this.TableAlias) {
-        this.setAlias();
-      }
-      builder.setAlias(this.TableAlias);
+      const joins = builder._joinStatements.map((s) => cloneInto(s, this));
+      // the columns a join callback selected, already taken over by mergeBuilder(), belong to the join copies now
+      const joined = builder._joinedColumnCopies(joins);
+      this._columns = this._columns.map((c) => joined.get(c) ?? c);
+      this._joinStatements = this._joinStatements.concat(joins);
+      this._statements = this._statements.concat(stms.map((s) => cloneInto(s, this)));
+      return;
     }
     this._markMerged(builder._joinStatements);
     this._markMerged(stms);

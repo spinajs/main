@@ -70,6 +70,42 @@ describe('mergeBuilder() of a builder with a join', function () {
       .and.to.contain('FROM `uow_order` as `o` INNER JOIN `uow_client` as `$UowClient$` ON `o`.`client_id` = `$UowClient$`.`Id`');
   });
 
+  it('follows a setAlias() made after the merge', async () => {
+    const query = UowOrder.where('Total', '>', 15);
+    query.mergeBuilder(UowOrder.query().innerJoin('Client', acme));
+    query.setAlias('o');
+
+    expect(ids(await query)).to.deep.equal(await correct(ACME_ORDERS_OVER_15));
+    expect(sql(query)).to.contain('FROM `uow_order` as `o` INNER JOIN `uow_client` as `$UowClient$` ON `o`.`client_id` = `$UowClient$`.`Id`');
+  });
+
+  it('leaves a merge without joins unaliased', () => {
+    const query = UowOrder.where('Total', '>', 15);
+    query.mergeBuilder(UowOrder.where('client_id', 1));
+
+    expect(sql(query)).to.not.contain(' as ');
+  });
+
+  it("keeps the merged builder's columns, the join's columns and an OR", async () => {
+    const query = UowOrder.query();
+    query.mergeBuilder(
+      UowOrder.query()
+        .select('Id')
+        .select('Total')
+        .where('Total', 10)
+        .orWhere('Total', 30)
+        .leftJoin<UowClient>(UowClient, acme, function () {
+          this.select('Name', 'ClientName');
+        }),
+    );
+
+    const rows = (await query.asRaw<Array<{ Id: number; Total: number; ClientName: string }>>()).map((r) => [Number(r.Id), Number(r.Total), r.ClientName]);
+    expect(rows.sort()).to.deep.equal([
+      [1, 10, 'acme'],
+      [3, 30, 'acme'],
+    ]);
+  });
+
   it("qualifies the merged builder's own conditions with that alias", async () => {
     const query = UowOrder.query();
     query.mergeBuilder(UowOrder.where('Total', '>', 15).innerJoin('Client', acme));
