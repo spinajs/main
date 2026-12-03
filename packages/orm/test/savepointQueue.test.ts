@@ -371,7 +371,7 @@ describe('OrmDriver warns about a turn held while work waits', () => {
   let clock: sinon.SinonFakeTimers;
 
   beforeEach(() => {
-    clock = sinon.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    clock = sinon.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
   });
 
   afterEach(() => {
@@ -382,6 +382,7 @@ describe('OrmDriver warns about a turn held while work waits', () => {
     const d = new LevelTxDriver();
     let release: () => void = () => undefined;
     const gate = new Promise<void>((resolve) => (release = resolve));
+    let duringHold = -1;
 
     await d.transaction(async () => {
       const held = d.transaction(() => gate);
@@ -389,12 +390,66 @@ describe('OrmDriver warns about a turn held while work waits', () => {
       await tick();
       clock.tick(30000);
       clock.tick(30000);
+      clock.tick(30000);
+      duringHold = d.warnings.length;
       release();
       await Promise.all([held, waiting]);
     });
 
+    expect(duringHold).to.equal(1);
     expect(d.warnings).to.have.length(1);
     expect(d.warnings[0][0]).to.deep.equal({ connection: 'level-tx', depth: 0, heldMs: 30000, waiting: 1 });
+  });
+
+  it('starts the clock again when the turn passes to a waiting savepoint with work still waiting', async () => {
+    const d = new LevelTxDriver();
+    let releaseA: () => void = () => undefined;
+    const gateA = new Promise<void>((resolve) => (releaseA = resolve));
+    let releaseB: () => void = () => undefined;
+    const gateB = new Promise<void>((resolve) => (releaseB = resolve));
+    const counts: number[] = [];
+
+    await d.transaction(async () => {
+      const a = d.transaction(() => gateA);
+      const b = d.transaction(() => gateB);
+      const waiting = d.statement('waiting');
+      await tick();
+      clock.tick(30000);
+      counts.push(d.warnings.length);
+      releaseA();
+      for (let i = 0; i < 4; i++) await tick();
+      clock.tick(29999);
+      counts.push(d.warnings.length);
+      clock.tick(1);
+      counts.push(d.warnings.length);
+      releaseB();
+      await Promise.all([a, b, waiting]);
+    });
+
+    expect(counts).to.deep.equal([1, 1, 2]);
+  });
+
+  it('does not keep the process alive with the warning timer', async () => {
+    const d = new LevelTxDriver();
+    const arm = sinon.spy(globalThis, 'setTimeout');
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    let referenced: boolean[] = [];
+
+    try {
+      await d.transaction(async () => {
+        const held = d.transaction(() => gate);
+        const waiting = d.statement('waiting');
+        await tick();
+        referenced = arm.returnValues.map((timer: NodeJS.Timeout) => timer.hasRef());
+        release();
+        await Promise.all([held, waiting]);
+      });
+    } finally {
+      arm.restore();
+    }
+
+    expect(referenced).to.deep.equal([false]);
   });
 
   it('does not warn when the turn passes before db.Transaction.TurnWarnMs', async () => {

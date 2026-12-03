@@ -36,7 +36,7 @@ export type TransactionCallback<R = any> = (driver: OrmDriver) => Promise<R>;
 
 const STATE_CHANGE_TEMPLATE = 'connection ${connection} is ${state} (was ${previousState})';
 const TURN_WARN_MS = 30000;
-const TURN_WARN_TEMPLATE = 'a savepoint on connection ${connection} has held its turn at depth ${depth} for ${heldMs} ms while ${waiting} statements wait; a savepoint callback that awaits work of its enclosing transaction never ends';
+const TURN_WARN_TEMPLATE = 'statements on connection ${connection} have waited ${heldMs} ms for a savepoint that holds its turn at depth ${depth} (${waiting} waiting); a savepoint callback that awaits work of its enclosing transaction never ends';
 
 export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> extends SyncService {
   /**
@@ -653,7 +653,7 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
     level.held = false;
   }
 
-  /** One warning when the turn of `level` stays held for `db.Transaction.TurnWarnMs` while work waits for it. */
+  /** One warning when work has waited `db.Transaction.TurnWarnMs` for the turn of `level`; the clock starts with the first waiter, not when the savepoint took the turn. */
   private _watchTurn(level: ITransactionLevel): void {
     const ms = DI.get(Configuration)?.get<number>('db.Transaction.TurnWarnMs', TURN_WARN_MS) ?? TURN_WARN_MS;
     if (ms <= 0) return;
