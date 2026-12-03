@@ -1,0 +1,6 @@
+/* Wide reference tables in the docs (option lists, compiler tables) scroll instead of stretching the page. */
+.sl-markdown-content table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+}

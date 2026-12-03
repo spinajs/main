@@ -112,6 +112,13 @@ describe('site build over a fixture repository', () => {
     expect(html).toContain('data-pagefind-filter="package:alpha"');
     expect((await listDist(fixture)).some((file) => file.startsWith('pagefind/filter/'))).toBe(true);
   });
+
+  it('uses the theme module: logo and footer links to the llms files', async () => {
+    const html = await readDist(fixture, 'alpha/index.html');
+    expect(html).toMatch(/<img[^>]*src="\/_astro\/logo\.[^"]*\.svg"/);
+    expect(html).toContain('href="/llms.txt"');
+    expect(html).toContain('href="/llms-full.txt"');
+  });
 });
 
 describe.runIf(process.env.DOCS_TEST_PLAYWRIGHT === '1')('site build with Mermaid SVGs', () => {
