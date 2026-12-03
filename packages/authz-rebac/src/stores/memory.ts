@@ -3,6 +3,7 @@ import type { PrincipalRef, ResourceRef, ResourceType } from '@spinajs/authz';
 import { TupleCaveatConflict, TupleStore } from '../contracts.js';
 import type { Tuple, TupleCaveat, TuplePage, TupleQuery, TupleReadOptions, TupleSubject } from '../contracts.js';
 import { caveatKey, isSubjectSet, readTuple, sameCaveat, sameRef, sortKey, subjectKey, tupleKey } from '../keys.js';
+import { readLimit } from './limit.js';
 
 /** What one write changed: the tuples it actually added and removed. */
 export interface TupleWriteResult {
@@ -27,7 +28,7 @@ export class MemoryTupleStore extends TupleStore {
   }
 
   async read(object: ResourceRef, relation: string, options?: TupleReadOptions): Promise<readonly Tuple[]> {
-    const limit = options?.limit ?? Infinity;
+    const limit = readLimit(options) ?? Infinity;
     const out: Tuple[] = [];
     for (const t of this.tuples.values()) {
       if (out.length >= limit) break;
@@ -37,7 +38,7 @@ export class MemoryTupleStore extends TupleStore {
   }
 
   async reverse(subject: TupleSubject, relation: string, objectType: ResourceType, options?: TupleReadOptions): Promise<readonly ResourceRef[]> {
-    const limit = options?.limit ?? Infinity;
+    const limit = readLimit(options) ?? Infinity;
     const key = subjectKey(subject);
     const out = new Map<string, ResourceRef>();
     for (const t of this.tuples.values()) {

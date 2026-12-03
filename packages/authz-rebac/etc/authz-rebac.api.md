@@ -106,7 +106,7 @@ export interface TuplePage {
 }
 /** Options of `TupleStore.read` and `reverse`. */
 export interface TupleReadOptions {
-    /** At most this many tuples (read) or objects (reverse); fewer only when no more exist; 0 returns none. Which ones is unspecified: ask `limit + 1` to learn whether there are more. */
+    /** At most this many tuples (read) or objects (reverse); fewer only when no more exist; 0 returns none; anything but a whole number of 0 or more throws `AuthzConfigError`. Which ones is unspecified: ask `limit + 1` to learn whether there are more. */
     readonly limit?: number;
 }
 export declare abstract class TupleStore {
@@ -175,7 +175,9 @@ export interface RebacLimits {
 
 ```ts
 import type { ResourceRef } from "@spinajs/authz";
-import type { SubjectSet, Tuple, TupleCaveat, TupleSubject } from "./contracts.js";
+import type { SubjectSet, Tuple, TupleCaveat, TupleReadOptions, TupleSubject } from "./contracts.js";
+/** The `limit` of a `read` or `reverse`, checked alike for every store; undefined reads everything. */
+export declare function readLimit(options: TupleReadOptions | undefined): number | undefined;
 /** Namespace, relation and permission names; keeps ':' and '#' out of keys. */
 export declare const NAME_PATTERN: RegExp;
 export declare const isSubjectSet: (s: TupleSubject) => s is SubjectSet;

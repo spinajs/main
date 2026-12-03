@@ -18,7 +18,7 @@ interface Tuple { readonly object: ResourceRef; readonly relation: string; reado
 | Method | |
 | --- | --- |
 | `read(object, relation, { limit }?)` | The tuples of `object#relation`; with `limit`, at most that many (which ones is unspecified; `0` returns none). |
-| `reverse(subject, relation, objectType, { limit }?)` | The objects of a type holding `#relation@subject`, the subject matched exactly; with `limit`, at most that many. |
+| `reverse(subject, relation, objectType, { limit }?)` | The objects of a type holding `#relation@subject`, the subject matched exactly; with `limit`, at most that many (which ones is unspecified; `0` returns none). |
 | `reverseMany(subjects, relation, objectType)` | `reverse` for many subjects, without duplicates. |
 | `write(add, remove, actor)` | Removes, then adds; idempotent; returns a new opaque version. |
 | `find(query, page?)` | By object (or namespace), relation and subject, ordered by object, relation and subject key. |
@@ -26,7 +26,7 @@ interface Tuple { readonly object: ResourceRef; readonly relation: string; reado
 | `reverseTuples(subjects, relation, objectType)` | The tuples `#relation@s` for the subjects, caveats included. The default calls `reverseMany`, then `read` once per object: a custom store that keeps caveats should override it. |
 | `caveatsOn(objectType, relation, subjects)` | The distinct caveats among those tuples; the default runs one `find` per subject. |
 
-A custom store should honour `limit` (`DbTupleStore` adds `LIMIT` to its query); one that ignores it stays correct but returns more than asked. The engine never passes a limit.
+`limit` must be a whole number, 0 or more: anything else (`-1`, `1.5`, `NaN`, `Infinity`, a string) throws `AuthzConfigError` in both stores. A custom store should honour `limit` (`DbTupleStore` adds `LIMIT` to its query); one that ignores it stays correct but returns more than asked. The engine never passes a limit.
 
 Both stores here also have `withSubjectObject(ref)`: the tuples whose subject is `ref` itself or a subject set of it (`#viewer@group:eng#member`, `#parent@folder:f1`), in `find` order. `scope.forget` uses it; it is not part of `TupleStore`, so a store of your own does not need it. On `DbTupleStore` it filters `subject_type` and `subject_id`, which the index `authz_rebac_tuple_subject_object` covers.
 

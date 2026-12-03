@@ -15,6 +15,7 @@ import { DateTime } from 'luxon';
 import { TupleCaveatConflict, TupleStore } from '../contracts.js';
 import type { Tuple, TupleCaveat, TuplePage, TupleQuery, TupleReadOptions, TupleSubject } from '../contracts.js';
 import { CAVEAT_CONTEXT_MAX, caveatKey, isSubjectSet, readTuple, sameCaveat, subjectKey, tupleKey } from '../keys.js';
+import { readLimit } from './limit.js';
 import type { NamespaceSchema } from '../namespace/compile.js';
 
 export const AUTHZ_REBAC_TUPLE_TABLE = 'authz_rebac_tuple';
@@ -266,17 +267,19 @@ export class DbTupleStore extends TupleStore {
   }
 
   async read(object: ResourceRef, relation: string, options?: TupleReadOptions): Promise<readonly Tuple[]> {
-    if (object.id == null || options?.limit === 0) return [];
+    const limit = readLimit(options);
+    if (object.id == null || limit === 0) return [];
     const query = TupleRecord.query().where({ namespace: object.type, object_id: object.id, relation });
-    if (options?.limit !== undefined) query.take(options.limit);
+    if (limit !== undefined) query.take(limit);
     return (await query).map(tupleOf);
   }
 
   async reverse(subject: TupleSubject, relation: string, objectType: ResourceType, options?: TupleReadOptions): Promise<readonly ResourceRef[]> {
-    if (options?.limit === undefined) return this.reverseMany([subject], relation, objectType);
-    if (options.limit === 0) return [];
+    const limit = readLimit(options);
+    if (limit === undefined) return this.reverseMany([subject], relation, objectType);
+    if (limit === 0) return [];
     // One subject key: a tuple is unique per object, relation and subject, so each row is a distinct object.
-    const rows = await TupleRecord.query().where({ namespace: objectType, relation, subject_key: subjectKey(subject) }).take(options.limit);
+    const rows = await TupleRecord.query().where({ namespace: objectType, relation, subject_key: subjectKey(subject) }).take(limit);
     return rows.map((r) => ({ type: objectType, id: r.object_id }));
   }
 

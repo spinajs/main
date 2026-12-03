@@ -59,7 +59,7 @@ export interface TuplePage {
 
 /** Options of `TupleStore.read` and `reverse`. */
 export interface TupleReadOptions {
-  /** At most this many tuples (read) or objects (reverse); fewer only when no more exist; 0 returns none. Which ones is unspecified: ask `limit + 1` to learn whether there are more. */
+  /** At most this many tuples (read) or objects (reverse); fewer only when no more exist; 0 returns none; anything but a whole number of 0 or more throws `AuthzConfigError`. Which ones is unspecified: ask `limit + 1` to learn whether there are more. */
   readonly limit?: number;
 }
 
