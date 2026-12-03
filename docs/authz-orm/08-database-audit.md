@@ -6,7 +6,7 @@ It lives in the entry point `@spinajs/authz-orm/audit`. Importing it does **not*
 
 ## How it works
 
-1. Importing `@spinajs/authz-orm/audit` registers the `AuthzAuditEntry` model and the migration `AuthzAudit_2026_10_01_00_00_00`, both on the connection named `authz-audit` (`AUDIT_CONNECTION`).
+1. Importing `@spinajs/authz-orm/audit` registers the `AuthzAuditEntry` model and the migrations `AuthzAudit_2026_10_01_00_00_00` and `AuthzAuditSubject_2026_12_03_00_00_00`, all on the connection named `authz-audit` (`AUDIT_CONNECTION`).
 2. The app registers `DbDecisionAudit` as a `DecisionAudit` and names it in `authz.audit.service`. The authz host then hands it every audit record of the domain.
 3. `DbDecisionAudit` injects the `Orm`, so the domain boot that picks it boots the ORM and binds `AuthzAuditEntry`, also in a CLI process. `record(entry)` builds an `AuthzAuditEntry` and inserts it as `SYSTEM`, so app scoping and the runtime guard never touch the audit's own write.
 4. Each value is cut to its column width before the insert. `trace` holds the record's trace as JSON; for an `admin` record without a trace it holds the command (secrets already removed by `AuthzAdmin`).
@@ -43,14 +43,15 @@ export default {
 
 ### `authz_audit`
 
-Migration `AuthzAudit_2026_10_01_00_00_00`, model `AuthzAuditEntry`. Index `authz_audit_at` on `at`.
+Migrations `AuthzAudit_2026_10_01_00_00_00` and `AuthzAuditSubject_2026_12_03_00_00_00` (the `subject` column), model `AuthzAuditEntry`. Index `authz_audit_at` on `at`. Until the `subject` migration has run, entries are still written, without their `subject`.
 
 | Column | Type | Meaning |
 | --- | --- | --- |
 | `id` | varchar(36), PK | A UUID the model generates. |
 | `at` | datetime | The instant the entry is written, in UTC. Read back as a luxon `DateTime` in UTC. |
 | `kind` | varchar(16) | `deny`, `runAs`, `unscoped`, `explain`, `system` or `admin`. |
-| `principal` | varchar(100) | `type:id` of the principal. |
+| `principal` | varchar(100) | `type:id` of the principal; for an `explain` asked for by another principal, the caller. |
+| `subject` | varchar(100), null | `type:id` of the principal an `explain` entry explained, when another principal asked (`explain(req, { askedBy })`); null otherwise. |
 | `permission` | varchar(160), null | The permission, when the record has one. |
 | `resource` | varchar(255), null | `resourceKey(resource)`, when the record has one. |
 | `reason` | varchar(255), null | The deny reason or the `runAs` / `unscoped` reason. |
