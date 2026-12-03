@@ -81,8 +81,8 @@ export class OneExistsRelationHandler extends ExistsRelationHandler {
   }
 
   public apply<R>(builder: WhereBuilder<any>, rel: IRelationDescriptor, _relationName: string, callback?: WhereFunction<R>, negated = false): ISelectQueryBuilder | undefined {
-    // A belongsTo with a non-null FK always has its parent row, so an unconditional check
-    // needs no sub-query at all.
+    // Without a callback only the key is tested: a key to a missing, soft-deleted or filtered-out
+    // parent counts as a parent. A callback, even an empty one, reads the parent through its query.
     if (!callback) {
       if (negated) {
         builder.whereNull(rel.ForeignKey);
