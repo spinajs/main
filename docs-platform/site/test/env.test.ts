@@ -19,6 +19,8 @@ describe('readSiteSettings', () => {
       siteOrigin: 'https://docs.example.com',
       repoUrl: 'https://github.com/spinajs/main',
       editBranch: 'v4',
+      mermaid: 'svg',
+      mermaidCacheDir: join(siteDir, 'node_modules/.cache/docs-mermaid'),
     });
   });
 
@@ -28,6 +30,11 @@ describe('readSiteSettings', () => {
       siteDir,
     );
     expect(settings).toMatchObject({ repoRoot: resolve('/sandbox/other'), siteOrigin: 'https://docs.test', repoUrl: 'https://git.test/x', editBranch: undefined, outDir: '/sandbox/out' });
+  });
+
+  it('accepts DOCS_MERMAID=source and rejects unknown modes', () => {
+    expect(readSiteSettings({ DOCS_MERMAID: 'source' }, siteDir).mermaid).toBe('source');
+    expect(() => readSiteSettings({ DOCS_MERMAID: 'png' }, siteDir)).toThrow('DOCS_MERMAID');
   });
 });
 

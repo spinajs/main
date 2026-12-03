@@ -16,6 +16,8 @@
     "@docs-platform/model": "*",
     "astro": "^7.4.14",
     "mdast-util-to-string": "^4.0.0",
+    "mermaid-isomorphic": "^3.1.0",
+    "playwright": "^1.65.2",
     "unist-util-visit": "^5.2.0",
     "unist-util-visit-parents": "^6.1.0"
   },
