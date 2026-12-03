@@ -1,5 +1,5 @@
 import { DI } from '@spinajs/di';
-import { BelongsTo, Connection, HasMany, HasManyToMany, Model, ModelBase, Primary, QueryContext, Relation, SingleRelation, SoftDelete } from '@spinajs/orm';
+import { BelongsTo, Connection, HasMany, HasManyToMany, Model, ModelBase, outer, Primary, QueryContext, Relation, SingleRelation, SoftDelete } from '@spinajs/orm';
 import type { ICompilerOutput, IWhereBuilder } from '@spinajs/orm';
 import { expect } from 'chai';
 import { DateTime } from 'luxon';
@@ -164,6 +164,23 @@ describe('a self relation inside its own whereExist() sub-query', function () {
   it('a many-to-many self relation three levels deep, plain and negated', async () => {
     expect(ids(await SaItem.query().whereExist('Links', nest('Links', nest('Links', a1))))).to.deep.equal(await right(LINKS3));
     expect(ids(await SaItem.query().whereNotExists('Links', nest('Links', nest('Links', a1))))).to.deep.equal(await right(`NOT ${LINKS3}`));
+  });
+
+  it('outer(column, 2) three levels down names the first level', async () => {
+    const query = SaItem.query().whereExist(
+      'Parent',
+      nest('Parent', function () {
+        this.whereExist('Parent', function () {
+          this.whereColumn('a', '=', outer('a', 2));
+        });
+      }),
+    );
+    expect(sql(query)).to.contain('`sa_item_exists3`.`a` = `sa_item_exists`.`a`');
+    expect(ids(await query)).to.deep.equal(
+      await right(
+        'i.parent_id IS NOT NULL AND EXISTS (SELECT 1 FROM sa_item p WHERE p.DeletedAt IS NULL AND p.Id = i.parent_id AND p.parent_id IS NOT NULL AND EXISTS (SELECT 1 FROM sa_item g WHERE g.DeletedAt IS NULL AND g.Id = p.parent_id AND g.parent_id IS NOT NULL AND EXISTS (SELECT 1 FROM sa_item gg WHERE gg.DeletedAt IS NULL AND gg.Id = g.parent_id AND gg.a = p.a)))',
+      ),
+    );
   });
 
   it('a relation sub-query that does not nest in its own table keeps its alias', () => {
