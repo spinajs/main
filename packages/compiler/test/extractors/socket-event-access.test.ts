@@ -24,6 +24,11 @@ describe('socket event access options in the manifest', function () {
     expect(entry('room.seen')?.access).to.deep.equal(policy('chat:read'));
   });
 
+  it('lists the events of the listed controllers only, an inherited event under its subclass, not the abstract base', () => {
+    expect(fragment.authz?.entryPoints.map((e) => e.id).sort()).to.deep.equal(['lobby.ping', 'room.join', 'room.relay', 'room.seen', 'room.typing']);
+    expect(entry('lobby.ping')?.access).to.deep.equal(policy('chat:read', { allowAnonymous: true }));
+  });
+
   it('keeps the written socket controller entries without the handler names', () => {
     const room = fragment.socketControllers.find((c) => c.className === 'RoomSocket');
     expect(room?.events.map((e) => e.name)).to.deep.equal(['typing', 'relay', 'seen']);

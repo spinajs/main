@@ -20,3 +20,12 @@ export class RoomSocket extends BaseSocketController {
   @SocketAccess('chat:read')
   public async seen(@Payload() payload: RoomMessage): Promise<void> { void payload; }
 }
+
+export abstract class LobbyBase extends BaseSocketController {
+  @OnEvent('ping')
+  @SocketAccess('chat:read', { allowAnonymous: true })
+  public async ping(@Payload() payload: RoomMessage): Promise<void> { void payload; }
+}
+
+@SocketController('lobby')
+export class LobbySocket extends LobbyBase {}
