@@ -1,0 +1,49 @@
+# Query result cache seams
+
+`@spinajs/orm` caches nothing. It has the seams a query cache such as `@spinajs/cache-orm` plugs into. With no cache
+registered every statement runs exactly as before.
+
+## The port
+
+`QueryResultCache` has two methods, `lookup(query, compiled)` and `store(query, compiled, rows)`. Register one
+implementation with `@Injectable(QueryResultCache)` before the Orm boots. The Orm resolves it as the last step of its
+boot. A class registered for it after the boot is never consulted and hides the one the Orm resolved (the container
+looks for an instance of the class registered last), so every select then runs uncached: answers stay right, nothing is
+cached.
+
+| Step of one select | What runs |
+|---|---|
+| 1 | every `beforeQueryExecution` hook: authz, tenancy and translation middlewares rewrite the statement here |
+| 2 | the statement is compiled once, and `lookup(query, compiled)` is awaited |
+| 3a | a hit (`lookup` returned rows, an empty array included): the driver is not called |
+| 3b | a miss (`undefined`): the driver runs the same compiled statement, then `store(query, compiled, rows)` is awaited |
+| 4 | every `afterQueryExecution` hook, with the rows of 3a or 3b |
+| 5 | result middlewares, hydration, populate queries, `first()` |
+
+Never passed to the port: inserts, updates, deletes, schema statements, `executeSql()` fragments, `stream()`, a locking
+read (`forUpdate()`, `forShare()`), a select that called `onPrimary()` before it ran (it asks for the committed rows,
+like the write capture's key reads) and a select of a migration step.
+
+- The ORM catches nothing. A throw from `lookup` or `store` fails the statement; a cache that treats its own failures
+  as misses catches them itself.
+- `store` must copy the rows before it resolves: the after hooks and hydration change them in place afterwards.
+- `lookup` must answer a hit with a copy made for that call: the same hooks change the rows of a hit in place, so the
+  array and the row objects the cache keeps must not be handed out.
+- `lookup` may call `query.onPrimary()`: the connection is picked after the lookup, so that one execution reads the
+  primary. It must not change the statement otherwise, because the driver runs the compilation `lookup` was given.
+- That one compile is the compile of an execution, like the driver's own: a `QueryMiddleware.onJoin()` reads
+  `executing: true` in it and may refuse the join there.
+- A select inside a transaction is passed too; `query.Driver.CurrentTransaction` tells it apart. So is a select that a
+  middleware's `transactional()` wrapped in a transaction of its own.
+
+## Populate queries
+
+A populated to-one relation is a join in the select's own statement. A to-many or many-to-many relation runs a select
+of its own after hydration, which reaches the port with its own statement. `populatedFrom(query)` returns the select
+whose `populate()` created it, or `undefined`; a populate nested in a to-one populate returns that relation's query
+first, so walk it until it returns `undefined`.
+
+## Session settings
+
+`OrmDriver.sessionSettingsInScope()` returns the merged `ConnectionSessionSettings` a statement issued now would run
+with. Under row-level security they decide which rows a statement sees, so a cache key includes them.

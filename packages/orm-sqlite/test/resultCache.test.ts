@@ -3,8 +3,8 @@ import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import sinon from 'sinon';
 import { DI } from '@spinajs/di';
-import { executedStatements, QueryMiddleware, QueryResultCache, RawQuery, ReplicaRouter, SelectQueryBuilder, setStatementRecording } from '@spinajs/orm';
-import type { ICompilerOutput, IQueryJoin, QueryBuilder } from '@spinajs/orm';
+import { ConnectionSessionSettings, executedStatements, populatedFrom, QueryMiddleware, QueryResultCache, RawQuery, ReplicaRouter, SelectQueryBuilder, setStatementRecording } from '@spinajs/orm';
+import type { ICompilerOutput, IQueryJoin, QueryBuilder, SessionSettings } from '@spinajs/orm';
 import { SqliteOrmDriver } from '../src/index.js';
 import { db } from './common.js';
 import { bootUow, registerUowConnection, UowClient, UowOrder } from './uowFixture.js';
@@ -22,6 +22,13 @@ const lookups: ILookup[] = [];
 const stored: unknown[][] = [];
 const joinBuilds: boolean[] = [];
 let answer: (query: SelectQueryBuilder) => unknown[] | undefined = () => undefined;
+let tenantSetting: SessionSettings | undefined;
+
+class TenantSetting extends ConnectionSessionSettings {
+  public async settings(): Promise<SessionSettings | undefined> {
+    return tenantSetting;
+  }
+}
 
 class RecordingResultCache extends QueryResultCache {
   public async lookup(query: SelectQueryBuilder, compiled: ICompilerOutput): Promise<unknown[] | undefined> {
@@ -103,11 +110,13 @@ describe('QueryResultCache: the port in the select path', function () {
     registerUowConnection();
     DI.register(RecordingResultCache).as(QueryResultCache);
     DI.register(StatementProbe).as(QueryMiddleware);
+    DI.register(TenantSetting).as(ConnectionSessionSettings);
   });
 
   after(() => {
     DI.unregister(RecordingResultCache);
     DI.unregister(StatementProbe);
+    DI.unregister(TenantSetting);
   });
 
   beforeEach(async () => {
@@ -255,6 +264,27 @@ describe('QueryResultCache: the port in the select path', function () {
       expect(executedStatements(plain).map((s) => s.rawSql)).to.deep.equal([false]);
     } finally {
       setStatementRecording(false);
+    }
+  });
+
+  it('runs a populate as a select of its own that knows its parent', async () => {
+    const parent = sel(UowClient.query()).populate('Orders');
+    const clients: UowClient[] = await parent;
+
+    expect(clients[0].Orders.length).to.eq(1);
+    expect(lookups.map((l) => l.query.Table)).to.deep.equal(['uow_client', 'uow_order']);
+    expect(populatedFrom(lookups[0].query)).to.eq(undefined);
+    expect(populatedFrom(lookups[1].query)).to.eq(parent);
+  });
+
+  it('reads the session settings a statement would run with', async () => {
+    expect(await sqlite().sessionSettingsInScope()).to.eq(undefined);
+
+    tenantSetting = { 'app.tenant': 't1' };
+    try {
+      expect(await sqlite().sessionSettingsInScope()).to.deep.equal({ 'app.tenant': 't1' });
+    } finally {
+      tenantSetting = undefined;
     }
   });
 });

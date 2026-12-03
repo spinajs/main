@@ -406,6 +406,7 @@
   "pkValueOf",
   "planMigration",
   "planNode",
+  "populatedFrom",
   "purgeBatch",
   "qualifierOf",
   "queryOf",
