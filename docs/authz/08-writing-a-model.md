@@ -30,6 +30,8 @@ A model is a class that extends `AuthorizationModel` and votes on checks. RBAC a
 | `invalidate(tags)` | no | Drop the model's own caches for these change tags. |
 | `version()` | no | A string that changes when the model's data changes (a config hash). Part of every cache key. |
 | `dispose()` | no | Release resources. |
+| `toIR(ctx)` | no | The model's part of the policy IR. Without it the model is opaque to analysis. With `ctx.pending` it compiles admin commands as if they had committed ([Compiling pending admin commands](#compiling-pending-admin-commands)). |
+| `refresh()` | no | Re-read the model's stores and resolve when what it holds is current; a policy write guard calls it before it judges a batch. A model that reads only config has none. |
 
 ### Capabilities
 
@@ -155,6 +157,17 @@ Activate it with `authz.models: ['SuspensionModel']`. With `authz.combine.defaul
 | `{ kind: 'terms', permit, deny, validUntil? }` | Rows matching a `permit` term and no `deny` term. A `PlanTerm` is `{ op, args }`; the list adapter compiles it by `op`. |
 
 Plans combine under `deny-overrides`: any `deny-all` wins; no `all` and no permit term gives `none` with `no_access` (H16). A failure, a timeout or a malformed plan becomes `deny-all` with `model_error`. A model that grants a `list: true` permission only by reading the row must not claim `listSupport`: rule 12 then refuses the permission at boot, so a list and a check of each of its rows always agree.
+
+### Compiling pending admin commands
+
+A [policy write guard](10-authz-admin.md#policy-write-guards) judges the policy a batch would leave before the batch commits. It compiles each model's IR with `IRCompileContext.pending`: `{ commands, applied(command), unchecked(command, what) }`, the whole batch in order.
+
+- A model applies every pending command that changes or deletes policy it stores, a `scope.forget` that deletes its stored policy at the node included, and calls `applied(command)` for each. It ignores every other kind: assignments, links, tuples and attributes are data, not policy.
+- A command that changes policy the model compiles only to an opaque term (a rule, a scope, an expiry) is reported with `unchecked(command, what)`; `what` names it in the guard's reply ("rule writes"). Report it whether or not the model also applied it: no analysis sees the change.
+- `pending` needs `stored: 'include'`; a model whose stored policy is a placeholder throws `AuthzConfigError` for it.
+- Before it compiles, the guard calls `refresh()` on every model that has it. A model that reads stores re-reads them and resolves when what it holds is current, so the guard judges committed policy; it rejects when the read fails. `AbacModel.refresh()` also rejects inside an ORM transaction, where a read could see rows that then roll back.
+
+ABAC applies `policy.put`, `policy.delete` and `scope.forget`, and reports a change of a policy's scope or expiry as unchecked. RBAC reports `rule.put`, `rule.delete` and the rules a `scope.forget` deletes as unchecked (`reportRuleWrites`).
 
 ### Custom combining algorithm
 

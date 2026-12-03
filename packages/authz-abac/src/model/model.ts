@@ -33,6 +33,9 @@ export interface AbacModelOptions {
 
 const MAX_RETRY_MS = 60_000;
 
+/** A policy whose scope or expiry `abacToIR` compiles to an opaque term named by the policy id alone, so no analysis sees a change of either. */
+const hidden = (p: LoadedPolicy): boolean => p.expiresAt !== undefined || (p.policy.scope !== undefined && !(p.policy.scope.type === GLOBAL.type && p.policy.scope.id === undefined));
+
 const RESIDUALS = Object.freeze(['true', 'false', 'and', 'or', 'not', 'cmp', 'under'] as const);
 
 interface Entry {
@@ -127,10 +130,53 @@ export class AbacModel extends AuthorizationModel {
     const registry = this.registry ?? ctx.permissions;
     if (registry === undefined) throw new AuthzConfigError(`${this.name}: toIR needs the permission registry; call it after init`);
     const { loaded, storeOf } = this.policies;
-    if (ctx.stored !== 'opaque') return abacToIR(loaded, registry, { model: this.name });
+    if (ctx.stored !== 'opaque') return abacToIR(this.withPending(ctx.pending), registry, { model: this.name });
+    if (ctx.pending !== undefined) throw new AuthzConfigError(`${this.name}: pending commands need stored: 'include'; a stored-policy placeholder cannot absorb them`);
     const stored = new Set((this.stores ?? []).filter((s) => !(s instanceof ConfigPolicyStore)).map((s) => s.name));
     const config = loaded.filter((p) => !stored.has(storeOf.get(p.policy.id) ?? ''));
     return abacToIR(config, registry, { model: this.name, storedStores: [...stored].sort() });
+  }
+
+  /**
+   * The loaded policies after the pending commands that change them, in batch order: policy.put (loaded as `validate`
+   * loads it), policy.delete, and scope.forget, which deletes what AbacScopeForgetter deletes: the policies of the
+   * writable stores whose scope is exactly the node.
+   */
+  private withPending(pending: IRCompileContext['pending']): readonly LoadedPolicy[] {
+    const { loaded, storeOf } = this.policies;
+    if (pending === undefined) return loaded;
+    const writable = new Set((this.stores ?? []).filter((s) => !(s instanceof ConfigPolicyStore)).map((s) => s.name));
+    // Ids an earlier command of the batch put: they are in the writable store by the time a later one runs.
+    const put = new Set<string>();
+    let out: readonly LoadedPolicy[] = loaded;
+    for (const c of pending.commands) {
+      let touched: readonly LoadedPolicy[];
+      if (c.kind === 'policy.put' || c.kind === 'policy.delete') {
+        const id = c.kind === 'policy.put' ? c.policy.id : c.id;
+        const added = c.kind === 'policy.put' ? [loadPolicy({ ...c.policy, source: 'db' }, 0, { source: 'db' }, (cond, where) => this.parser.parse(cond, where))] : [];
+        touched = [...out.filter((p) => p.policy.id === id), ...added];
+        out = [...out.filter((p) => p.policy.id !== id), ...added];
+        if (added.length > 0) put.add(id);
+        else put.delete(id);
+      } else if (c.kind === 'scope.forget' && writable.size > 0) {
+        const node = c.scope;
+        const gone = out.filter((p) => (put.has(p.policy.id) || writable.has(storeOf.get(p.policy.id) ?? '')) && typeof node.id === 'string' && p.policy.scope?.type === node.type && p.policy.scope.id === node.id);
+        touched = gone;
+        out = out.filter((p) => !gone.includes(p));
+      } else continue;
+      // Applied also when a forget finds nothing here: this node's copy may be behind, and an applied command makes the guard read the committed policies.
+      pending.applied(c);
+      if (touched.some(hidden)) pending.unchecked(c, 'policy scope and expiry');
+    }
+    return out;
+  }
+
+  /** Re-reads the stores, so `toIR` compiles what is committed now; rejects when the load fails. */
+  async refresh(): Promise<void> {
+    // A read inside an ORM transaction may see rows it then rolls back, so it is never adopted.
+    if (this.knownInside()) throw new AuthzConfigError(`${this.name}: refresh() inside an ORM transaction cannot read committed policies; judge the admin batch outside one`);
+    this.invalidate(['policy']);
+    await this.upTo(this.generation);
   }
 
   /**

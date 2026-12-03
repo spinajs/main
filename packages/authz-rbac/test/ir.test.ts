@@ -2,11 +2,11 @@ import * as chai from 'chai';
 import 'mocha';
 import { readFileSync } from 'node:fs';
 import { PermissionRegistryImpl } from '@spinajs/authz';
-import type { PermissionInput } from '@spinajs/authz';
+import type { AuthzCommand, PendingCommands, PermissionInput } from '@spinajs/authz';
 import { GLOBAL_OBJECT, IREvaluator, MemoryTupleSource, canonicalize, mergeFragments, storedPolicyName, validateIR } from '@spinajs/authz-ir';
 import type { IRFragment, PolicyIR, Truth } from '@spinajs/authz-ir';
 
-import { compileGrants, compileRoles, rbacToIR } from '../src/index.js';
+import { compileGrants, compileRoles, rbacToIR, reportRuleWrites } from '../src/index.js';
 import type { GrantDef, RoleDef, RuleDef } from '../src/index.js';
 
 const expect = chai.expect;
@@ -106,5 +106,16 @@ describe('authz-rbac: rbacToIR', () => {
     const f = rbacToIR(graph, grants, reg, { storedRules: 'rules-db' });
     expect(f.opaque).to.deep.include({ kind: 'rewrite', name: storedPolicyName('rbac', 'rules-db') });
     expect(rbacToIR(graph, grants, reg, { storedRules: true }).opaque).to.deep.include({ kind: 'rewrite', name: storedPolicyName('rbac', 'db') });
+  });
+
+  it('reports pending rule writes as unchecked: rules are opaque in the IR', () => {
+    const seen: string[] = [];
+    const rule: AuthzCommand = { kind: 'rule.delete', id: 'cap-1' };
+    const other: AuthzCommand = { kind: 'assignment.revoke', id: 'a1' };
+    const forget: AuthzCommand = { kind: 'scope.forget', scope: { type: 'org', id: 'o1' } };
+    const pending: PendingCommands = { commands: [rule, other, forget], applied: (c) => void seen.push(`applied ${c.kind}`), unchecked: (c, what) => void seen.push(`unchecked ${c.kind}: ${what}`) };
+    reportRuleWrites(pending);
+    reportRuleWrites(undefined);
+    expect(seen).to.deep.equal(['unchecked rule.delete: rule writes', 'unchecked scope.forget: rules at the forgotten node']);
   });
 });
