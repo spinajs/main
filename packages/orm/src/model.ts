@@ -1233,7 +1233,8 @@ function _ownerColumn(model: typeof ModelBase, descriptor: IModelDescriptor, own
 
 /** Restricts the select it is attached to to the keys `keys()` reads when the select runs. */
 class TargetKeysMiddleware extends QueryMiddleware {
-  // After the authz guard (95), which would judge one key as a single-object load; before the access list (100).
+  // After the authz guard (95), which would judge one key as a single-object load; the caller's conditions are
+  // grouped before the key is ANDed, so the place among the later middlewares does not matter.
   public order = 96;
 
   constructor(
@@ -1248,7 +1249,10 @@ class TargetKeysMiddleware extends QueryMiddleware {
   }
 
   public async beforeQueryExecution(query: QueryBuilder): Promise<void> {
-    if (query instanceof SelectQueryBuilder) query.whereIn(this.key, await this.keys());
+    if (!(query instanceof SelectQueryBuilder)) return;
+    const keys = await this.keys();
+    // The caller's conditions become one group first, so an orWhere() among them cannot leave the key condition.
+    query.groupWhere().whereIn(this.key, keys);
   }
 }
 
@@ -1322,13 +1326,11 @@ export const MODEL_STATIC_MIXINS = staticMixins({
     switch (relationDescriptor.Type) {
       case RelationType.One: {
         const foreignKey = relationDescriptor.ForeignKey;
-        // A loaded owner already passed its own scope; its key goes into the builder now, so toDB() holds it too. A
-        // column the instance was not loaded with reads null as well, so a null key is read from the owner instead.
+        // A loaded owner already passed its own scope, so its key is not read again. A column the instance was not
+        // loaded with reads null as well, so a null key is read from the owner instead.
         const loaded: unknown = owner instanceof ModelBase ? Reflect.get(owner, foreignKey) : undefined;
         if (loaded !== undefined && loaded !== null) {
-          const { query } = createQuery(relationDescriptor.TargetModel, SelectQueryBuilder);
-          query.whereIn(relationDescriptor.PrimaryKey, [loaded]);
-          return query;
+          return _targetsWhereKeyIn(relationDescriptor.TargetModel, relationDescriptor.PrimaryKey, () => Promise.resolve([loaded]));
         }
 
         // `this`, not the descriptor's SourceModel: a relation declared on a base class names the base.
