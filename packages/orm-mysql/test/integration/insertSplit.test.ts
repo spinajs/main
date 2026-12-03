@@ -126,6 +126,7 @@ describe('mysql insert split by bound-parameter limit (integration)', function (
     });
 
     expect(outcomes.map((o) => o.status)).to.deep.equal(['fulfilled', 'rejected']);
+    expect((outcomes[1] as PromiseRejectedResult).reason).to.be.instanceOf(UniqueViolation);
     expect(await countBetween(1, 33000)).to.eq(33000);
     expect(await countBetween(33001, 66000)).to.eq(0);
     expect(await countBetween(100000, 100000)).to.eq(1);
