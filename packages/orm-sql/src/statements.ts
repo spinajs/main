@@ -883,6 +883,10 @@ export class SqlWhereQueryStatement extends WhereQueryStatement {
   }
 
   public build() {
+    if (this._builder.Statements.some((s) => 'IsAggregate' in s && s.IsAggregate === true)) {
+      throw new InvalidArgument('a where group cannot hold an aggregate column condition: HAVING takes only conditions written on the query itself, so it would be dropped');
+    }
+
     const _compiler = new SqlWhereCompiler();
     const _result = _compiler.where(this._builder);
     const empty = !_result.expression;
