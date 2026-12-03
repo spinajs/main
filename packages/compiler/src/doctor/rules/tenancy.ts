@@ -1,7 +1,8 @@
-import type { Diagnostic, ModelEntry, TenancyEntryPoint, TenancyEscape } from '@spinajs/manifest';
-import { diagnostic, type DoctorRule } from '../rule.js';
+import type { Diagnostic, Manifest, ModelEntry, TenancyEntryPoint, TenancyEscape } from '@spinajs/manifest';
+import { configAt, diagnostic, type DoctorContext, type DoctorRule } from '../rule.js';
 import { entryName } from './authz-entries.js';
-import { isOwn, ownTenancyEntries, rowColumn, tenantModels, withoutTenancyIgnored } from './tenancy-models.js';
+import { dialectFor } from './sql-queries.js';
+import { isOwn, ownTenancyEntries, rowColumn, tenantModels, withoutTenancyIgnored, type TenantFacts } from './tenancy-models.js';
 
 const sameName = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
 
@@ -73,6 +74,62 @@ export const tenancyEscapeWithoutReason: DoctorRule = {
       if (entry.declared !== 'AllTenants' || entry.reason !== undefined) continue;
       out.push(diagnostic('TEN005', 'warning', `${entryName(entry)}: @AllTenants(reason) has no literal reason: the manifest cannot show why it runs across tenants. Pass a string literal`, entry.source));
     }
+    return withoutTenancyIgnored(manifest, out);
+  },
+};
+
+const POSTGRES_DIALECTS: ReadonlySet<string> = new Set(['postgresql', 'pglite']);
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** The `db.Connections` entry a model's connection name resolves to, through `db.Aliases` and `db.DefaultConnection`. */
+function connectionEntry(config: Record<string, unknown> | undefined, connection: string): Record<string, unknown> | undefined {
+  const connections = configAt(config, 'db.Connections');
+  if (!Array.isArray(connections)) return undefined;
+  const alias = configAt(config, `db.Aliases.${connection}`);
+  const fallback = connection === 'default' ? configAt(config, 'db.DefaultConnection') : undefined;
+  const named = typeof alias === 'string' ? alias : fallback;
+  const name = typeof named === 'string' ? named : connection;
+  const entries: unknown[] = connections;
+  return entries.find((entry): entry is Record<string, unknown> => isRecord(entry) && entry.Name === name);
+}
+
+/** Why `@spinajs/tenancy-orm` refuses a schema-mode model on its connection, worded as its run-time error (TEN006). */
+function schemaModeProblem(facts: TenantFacts, manifest: Manifest, ctx: DoctorContext): string | undefined {
+  const connection = facts.model.connection ?? 'default';
+  const dialect = dialectFor(connection, manifest, ctx);
+  if (dialect === undefined) return undefined;
+  const name = facts.model.className;
+  if (!POSTGRES_DIALECTS.has(dialect.name)) return `${name}: schema isolation needs PostgreSQL or PGlite, and connection ${connection} uses ${dialect.name}`;
+  const entry = dialect.name === 'pglite' ? connectionEntry(ctx.config, connection) : undefined;
+  const shared = configAt(entry, 'Options.Shared');
+  if (entry === undefined || (typeof shared === 'string' && shared !== '')) return undefined;
+  return `${name}: schema isolation on PGlite needs Options.Shared on connection ${connection}: an instance of its own cannot be opened a second time`;
+}
+
+export const schemaModeDialect: DoctorRule = {
+  code: 'TEN006',
+  describe: 'A schema-mode tenant model is on a PostgreSQL or PGlite connection, and a PGlite connection shares its instance (Options.Shared)',
+  run(manifest, ctx) {
+    const out: Diagnostic[] = [];
+    for (const facts of tenantModels(manifest, ctx)) {
+      const problem = facts.isolation === 'schema' ? schemaModeProblem(facts, manifest, ctx) : undefined;
+      if (problem !== undefined) out.push(diagnostic('TEN006', 'error', problem, facts.model.source));
+    }
+    return withoutTenancyIgnored(manifest, out);
+  },
+};
+
+export const acrossTenantsOnSchemaModel: DoctorRule = {
+  code: 'TEN007',
+  describe: '.acrossTenants() is not called on a schema-mode tenant model',
+  run(manifest, ctx) {
+    const schemaModels = new Set(tenantModels(manifest, ctx).filter((f) => f.isolation === 'schema').map((f) => f.model.className));
+    const out = (manifest.tenancy?.escapes ?? []).flatMap((escape) =>
+      escape.kind === 'acrossTenants' && escape.model !== undefined && schemaModels.has(escape.model)
+        ? [diagnostic('TEN007', 'error', `.acrossTenants() on ${escape.model}: a schema-mode tenant model has no rows of other tenants in its schema, so the call throws. Run the query inside forEachTenant() instead`, escape.source)]
+        : [],
+    );
     return withoutTenancyIgnored(manifest, out);
   },
 };

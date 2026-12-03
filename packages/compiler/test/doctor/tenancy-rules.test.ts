@@ -1,7 +1,7 @@
 import 'mocha';
 import { expect } from 'chai';
-import type { ModelEntry, ModelTenant, TenancyEntryPoint } from '@spinajs/manifest';
-import { tenancyEscapeWithoutReason, tenancyUndeclared, tenantUniqueIndex } from '../../src/doctor/rules/tenancy.js';
+import type { ModelEntry, ModelTenant, SqlDialectEntry, TenancyEntryPoint } from '@spinajs/manifest';
+import { acrossTenantsOnSchemaModel, schemaModeDialect, tenancyEscapeWithoutReason, tenancyUndeclared, tenantUniqueIndex } from '../../src/doctor/rules/tenancy.js';
 import { fixture, src } from './fixture.js';
 import { APP, column, ctx, manifest, messages, model, tenantModel } from './tenancy-fixture.js';
 
@@ -99,6 +99,52 @@ describe('doctor: TEN005 an escape without a literal reason', () => {
     expect(messages(tenancyEscapeWithoutReason.run(m, ctx()))).to.deep.equal([
       '.acrossTenants(reason) has no literal reason: the manifest cannot show why it leaves the tenant scope. Pass a string literal',
       'route POST /r: @AllTenants(reason) has no literal reason: the manifest cannot show why it runs across tenants. Pass a string literal',
+    ]);
+  });
+});
+
+describe('doctor: TEN006 and TEN007 schema mode', () => {
+  const profile = (name: string): SqlDialectEntry => ({
+    drivers: [`orm-driver-${name}`],
+    profile: { name, grammar: 'PostgresQL', placeholders: 'dollar', families: {}, count: 'string', sum: {}, avg: {}, predicates: 'boolean' },
+    source: src('src/dialect.ts', 1, `@spinajs/orm-${name}`),
+  });
+  const installed = { sqlDialects: [profile('mysql'), profile('postgresql'), profile('pglite')] };
+  const dialects = { default: 'mysql', reports: 'postgresql', local: 'pglite', shared: 'pglite' };
+  const models = [
+    tenantModel('Vault', { isolation: 'schema' }),
+    tenantModel('Ledger', { isolation: 'schema' }, { connection: 'reports' }),
+    tenantModel('Note', { isolation: 'schema' }, { connection: 'local' }),
+    tenantModel('Memo', { isolation: 'schema' }, { connection: 'shared' }),
+    tenantModel('Invoice', {}),
+    tenantModel('Draft', {}, { connection: 'unknown' }),
+  ];
+  const connections = { db: { Connections: [{ Name: 'local', Driver: 'orm-driver-pglite', Options: {} }, { Name: 'shared', Driver: 'orm-driver-pglite', Options: { Shared: 'app' } }] } };
+
+  it('TEN006: a schema-mode model on a connection that is not PostgreSQL or PGlite', () => {
+    const found = schemaModeDialect.run(manifest(models, {}, installed), ctx({ sqlDialects: dialects }));
+    expect(found.map((d) => [d.severity, d.message])).to.deep.equal([['error', 'Vault: schema isolation needs PostgreSQL or PGlite, and connection default uses mysql']]);
+  });
+
+  it('TEN006 with --config: a PGlite connection without Options.Shared, and a model in schema mode by tenancy.orm.isolation', () => {
+    const configured = ctx({ sqlDialects: dialects, config: { ...connections, tenancy: { orm: { isolation: 'schema' } } } });
+    expect(messages(schemaModeDialect.run(manifest(models, {}, installed), configured))).to.deep.equal([
+      'Vault: schema isolation needs PostgreSQL or PGlite, and connection default uses mysql',
+      'Note: schema isolation on PGlite needs Options.Shared on connection local: an instance of its own cannot be opened a second time',
+      'Invoice: schema isolation needs PostgreSQL or PGlite, and connection default uses mysql',
+    ]);
+  });
+
+  it('TEN007: .acrossTenants() on a schema-mode model, not on a row-mode one or on a builder of no known model', () => {
+    const at = (line: number) => src('src/escapes.ts', line);
+    const escapes = [
+      { kind: 'acrossTenants' as const, reason: 'r', model: 'Vault', source: at(3) },
+      { kind: 'acrossTenants' as const, reason: 'r', model: 'Invoice', source: at(4) },
+      { kind: 'acrossTenants' as const, reason: 'r', source: at(5) },
+      { kind: 'runAcrossTenants' as const, reason: 'r', source: at(6) },
+    ];
+    expect(acrossTenantsOnSchemaModel.run(manifest(models, { escapes }, installed), ctx()).map((d) => [d.severity, d.message])).to.deep.equal([
+      ['error', '.acrossTenants() on Vault: a schema-mode tenant model has no rows of other tenants in its schema, so the call throws. Run the query inside forEachTenant() instead'],
     ]);
   });
 });
