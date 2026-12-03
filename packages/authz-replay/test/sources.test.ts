@@ -42,6 +42,11 @@ describe('the recordings and artifacts of authz', function () {
     expect(await spare.tableInfo('history_coverage', spare.Options.Database)).to.not.equal(null);
     // A connection that holds the table already (an application's own coverage migration) is left as it is.
     await new AuthzStateCoverage_2026_11_25_01_00_01().up(spare);
+    // down leaves orm-history's table on the default connection alone
+    await new AuthzStateCoverage_2026_11_25_01_00_01().down(sqlite);
+    expect(await sqlite.tableInfo('history_coverage', sqlite.Options.Database)).to.not.equal(null);
+    await new AuthzStateCoverage_2026_11_25_01_00_01().down(spare);
+    expect(await spare.tableInfo('history_coverage', spare.Options.Database)).to.equal(null);
   });
 
   it('loads a logged decision as a recording of the authz domain, and nothing for an id it does not hold', async () => {
@@ -52,6 +57,11 @@ describe('the recordings and artifacts of authz', function () {
     expect(recording.payload.record).to.deep.equal(record);
     expect(recording.payload.truncated).to.deep.equal([]);
     expect(await new DecisionRecordingSource().load('0190c5f0-0000-7000-8000-00000000ffff')).to.equal(undefined);
+    const denied = await new DecisionRecordingSource().load(await write(decisionOf({ id: '0190c5f0-0000-7000-8000-000000000002', allowed: false })));
+    expect(denied).to.deep.include({ outcome: 'deny' });
+    const cut = await new DecisionRecordingSource().load(await write(decisionOf({ id: '0190c5f0-0000-7000-8000-000000000003', principal: `user:${'x'.repeat(120)}` })));
+    if (!(cut?.payload instanceof DecisionRecording)) throw new Error('the payload is not a DecisionRecording');
+    expect(cut.payload.truncated).to.deep.equal(['principal']);
   });
 
   it('reports a logged row it cannot read back as unreadable, with the reader message', async () => {
