@@ -54,9 +54,11 @@ export async function nearestPackageName(cwd: string): Promise<string | undefine
   }
 }
 
-export async function projectId(cwd: string, git: GitRunner = gitOriginUrl): Promise<string> {
+/** `salt` applies to the path fallback only, so a user name in the path cannot be found by hashing guesses; remote and package ids must match across machines. */
+export async function projectId(cwd: string, git: GitRunner = gitOriginUrl, salt?: string): Promise<string> {
   const remote = normalizeRemote((await git(cwd)) ?? '');
   const name = remote === undefined ? await nearestPackageName(cwd) : undefined;
-  const key = remote !== undefined ? `remote:${remote}` : name !== undefined ? `package:${name}` : `path:${cwd}`;
+  const path = salt === undefined ? `path:${cwd}` : `path:${salt}:${cwd}`;
+  const key = remote !== undefined ? `remote:${remote}` : name !== undefined ? `package:${name}` : path;
   return createHash('sha256').update(`spinajs:${key}`).digest('hex');
 }

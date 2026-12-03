@@ -4,7 +4,7 @@ import { isAbsolute, join } from 'node:path';
 export interface UsageState {
   machineId?: string;
   noticeShown?: boolean;
-  /** Hand-edited: any truthy value disables, not only `true`. */
+  /** Hand-edited: null, objects and arrays disable; scalars follow truthy(). */
   disabled?: unknown;
   lastSent?: Record<string, string>;
 }

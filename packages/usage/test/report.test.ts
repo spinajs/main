@@ -1,5 +1,6 @@
 import 'mocha';
 import { expect } from 'chai';
+import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { hostname, tmpdir } from 'node:os';
@@ -115,7 +116,7 @@ describe('usage report', () => {
     expect((await h.store.read())?.lastSent).to.equal(undefined);
   });
 
-  it('skips the ping while the PostHog key is empty', async () => {
+  it('stays silent while the PostHog key is empty', async () => {
     let gitCalls = 0;
     const h = harness({
       projectKey: '',
@@ -126,7 +127,19 @@ describe('usage report', () => {
     });
     expect(await runUsage(options(), h.deps)).to.equal('skipped');
     expect(h.sent).to.deep.equal([]);
+    expect(h.lines).to.deep.equal([]);
+    expect(existsSync(h.store.file)).to.equal(false);
     expect(gitCalls).to.equal(0);
+  });
+
+  it('salts the path fallback with the machine id', async () => {
+    const h = harness({ git: () => Promise.resolve(undefined) });
+    const cwd = join(tmp, 'app');
+    await writeFile(join(cwd, 'package.json'), '{}');
+    await h.store.write({ machineId: 'machine-a', noticeShown: true });
+    await runUsage(options({ env: { SPINAJS_USAGE_DEBUG: '1' } }), h.deps);
+    const project = (JSON.parse(h.lines[0]) as { distinct_id: string }).distinct_id;
+    expect(project).to.equal(createHash('sha256').update(`spinajs:path:machine-a:${cwd}`).digest('hex'));
   });
 
   it('leaves an unparseable store untouched and sends nothing', async () => {

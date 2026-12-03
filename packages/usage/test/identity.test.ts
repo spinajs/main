@@ -60,9 +60,16 @@ describe('usage identity', () => {
       expect(await projectId(cwd, noGit)).to.equal(sha('spinajs:package:shop-app'));
     });
 
-    it('falls back to the path when the nearest package.json has no name', async () => {
+    it('falls back to the salted path when the nearest package.json has no name', async () => {
       await writeFile(join(tmp, 'package.json'), '{}');
-      expect(await projectId(tmp, noGit)).to.equal(sha(`spinajs:path:${tmp}`));
+      expect(await projectId(tmp, noGit, 'machine-a')).to.equal(sha(`spinajs:path:machine-a:${tmp}`));
+      expect(await projectId(tmp, noGit, 'machine-b')).not.to.equal(await projectId(tmp, noGit, 'machine-a'));
+    });
+
+    it('does not salt the remote or the package name', async () => {
+      await writeFile(join(tmp, 'package.json'), JSON.stringify({ name: 'shop-app' }));
+      expect(await projectId(tmp, noGit, 'machine-a')).to.equal(sha('spinajs:package:shop-app'));
+      expect(await projectId(tmp, () => Promise.resolve('git@github.com:acme/shop.git'), 'machine-a')).to.equal(sha('spinajs:remote:github.com/acme/shop'));
     });
 
     it('ignores a remote that is not a URL', async () => {

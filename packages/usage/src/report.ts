@@ -61,19 +61,19 @@ function sentRecently(state: UsageState, project: string, now: Date): boolean {
   return last !== undefined && isRecent(last, now);
 }
 
-// Fails closed: a hand-edited value that is neither clearly true nor clearly false (null, an object) disables.
+// null, objects and arrays disable; scalars follow truthy().
 function storeDisabled(state: UsageState): boolean {
   const flag = state.disabled;
   if (typeof flag === 'string' || typeof flag === 'number' || typeof flag === 'boolean') return truthy(String(flag));
   return flag !== undefined;
 }
 
-function machineIdOf(state: UsageState): string {
+function ensureMachineId(state: UsageState): string {
   if (typeof state.machineId !== 'string' || state.machineId === '') state.machineId = randomUUID();
   return state.machineId;
 }
 
-async function noticeRecorded(state: UsageState, deps: UsageDeps): Promise<boolean> {
+async function recordNotice(state: UsageState, deps: UsageDeps): Promise<boolean> {
   if (state.noticeShown === true) return true;
   deps.stderr(USAGE_NOTICE);
   state.noticeShown = true;
@@ -88,14 +88,15 @@ export async function runUsage(options: UsageOptions, overrides: Partial<UsageDe
   const reason = disabledBy({ env: options.env, enabled: options.enabled, environment: options.environment, storeDisabled: storeDisabled(state), testRunner: deps.testRunner });
   if (reason !== undefined) return 'skipped';
 
-  const now = deps.now();
-  const machineId = machineIdOf(state);
-  if (!(await noticeRecorded(state, deps))) return 'skipped';
-
+  // Without a collector key nothing is sent, so the notice waits for the first run that can send.
   const debug = truthy(options.env.SPINAJS_USAGE_DEBUG);
   if (!debug && deps.projectKey === '') return 'skipped';
 
-  const project = await projectId(options.cwd, deps.git);
+  const now = deps.now();
+  const machineId = ensureMachineId(state);
+  if (!(await recordNotice(state, deps))) return 'skipped';
+
+  const project = await projectId(options.cwd, deps.git, machineId);
   if (!debug && sentRecently(state, project, now)) return 'skipped';
 
   const event = buildEvent({ projectKey: deps.projectKey, projectId: project, machineId, packages: await spinajsPackages(options.cwd, deps.packagesRoot), environment: options.environment });
