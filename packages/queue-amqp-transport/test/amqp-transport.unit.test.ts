@@ -351,6 +351,16 @@ describe('amqp queue transport - unit', function () {
         expect(c.con.consumers.size).to.eq(2);
       });
 
+      it('refuses a class whose later channel holds another handler, and registers nothing on the earlier one', async () => {
+        class TwoQueues {}
+        const c = await connected();
+        sinon.stub(c as any, 'getChannelForMessage').returns(['/queue/a', '/queue/b']);
+        await c.subscribe(TwoQueues as any, sinon.stub().resolves());
+        c.unsubscribe('/queue/a');
+        await expect(c.subscribe(TwoQueues as any, sinon.stub().resolves())).to.be.rejectedWith(InvalidArgument, /already has a handler/);
+        expect(c.subsMap.has('/queue/a')).to.equal(false);
+      });
+
       it('runs every handler once after two reconnects, and the same subscribe while disconnected is a no-op', async () => {
         class EventA {}
         const c = await connected({ reconnectDelay: 10 });
