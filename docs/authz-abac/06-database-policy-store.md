@@ -146,7 +146,7 @@ export class DenyOnlyPolicyStore extends DbPolicyStore {
     AND NOT (julianday(expires_at) IS NOT NULL AND date(substr(expires_at, 1, 10), '+0 days') = substr(expires_at, 1, 10))
     AND NOT (ltrim(expires_at, '-') GLOB '[0-9]*' AND ltrim(expires_at, '-') NOT GLOB '*[^0-9.]*' AND expires_at NOT GLOB '*.*.*' AND abs(CAST(expires_at AS REAL)) <= 8640000000000);
   ```
-- **A write that skips `AuthzAdmin`** (SQL, another tool, a process whose change never arrived) publishes nothing; each process loads it at its next store check, within `authz.abac.cache.policiesCheckSeconds` (60 s by default). A bad row also fails `version()`: the store check keeps the loaded policies at the first failed check and reloads from the second, which then fails as above.
+- **A write that skips `AuthzAdmin`** (SQL, another tool, a process whose change never arrived) publishes nothing; each process loads it at its next store check, within `authz.abac.cache.policiesCheckSeconds` (60 s by default). A bad row also fails `version()`: the store check keeps the loaded policies at the first failed check and reloads from the second, which then fails as above. On SQLite (one connection) the check's reads wait behind an open write transaction and count as failed: a transaction held open for more than two intervals makes the model reload and deny until it ends.
 - **Order and version** do not depend on the database collation: rows are sorted in code.
 - **Same connection as the batch.** `AuthzAdmin` must run its batch on the `authz` connection (`DbAuthzAdminBackend` does), or every write is refused.
 

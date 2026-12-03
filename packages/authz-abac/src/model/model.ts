@@ -582,20 +582,22 @@ export class AbacModel extends AuthorizationModel {
       if (read.versions !== this.policies.storeVersions) this.changed();
       return;
     }
+    // Fail closed after a blip: the reload decides, and a store that is down makes the model's pairs indeterminate.
+    if (++this.failedChecks >= UNREADABLE_CHECKS_BEFORE_RELOAD) this.changed();
     if (!this.versionsUnreadable) {
       this.versionsUnreadable = true;
       const stores = (this.stores ?? []).filter((s) => !(s instanceof ConfigPolicyStore)).map((s) => s.name);
       this.log.warn({ model: this.name, stores: stores.join(', '), failure: read.failure, checks: UNREADABLE_CHECKS_BEFORE_RELOAD }, 'abac model ${model}: the version of policy store ${stores} cannot be read (${failure}); after ${checks} checks in a row that cannot read it, every check reloads the stores until it can');
     }
-    // Fail closed after a blip: the reload decides, and a store that is down makes the model's pairs indeterminate.
-    if (++this.failedChecks >= UNREADABLE_CHECKS_BEFORE_RELOAD) this.changed();
   }
 
-  /** The stores' versions, or why they could not be read within one check interval, so a hung read neither ends the check nor holds a load. */
+  /** The stores' versions, or why they could not be read within half a check interval, so a hung read neither ends the check nor holds a load. */
   private storeVersionsWithin(): Promise<VersionsRead> {
     let timer: ReturnType<typeof setTimeout> | undefined;
+    // Half: a hung read fails before the next tick, which would find `checking` set and skip a whole interval.
+    const limit = Math.min(this.checkMs, MAX_TIMER_MS) / 2;
     const late = new Promise<VersionsRead>((resolve) => {
-      timer = setTimeout(() => resolve({ failure: `no answer within ${this.checkMs} ms` }), Math.min(this.checkMs, MAX_TIMER_MS));
+      timer = setTimeout(() => resolve({ failure: `no answer within ${limit} ms` }), limit);
       timer.unref?.();
     });
     const read = this.storeVersionsNow().then(

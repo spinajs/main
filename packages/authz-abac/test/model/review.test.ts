@@ -319,12 +319,16 @@ describe('authz-abac: field sets, reloads and decided conditions (review 4-8)', 
       return { state, all: () => Promise.all(checks) };
     };
     /** As a policy write's invalidation comes after its commit: outside the transaction the checks below run in. */
+    /** The background reload reads the stores' versions first, so it reaches load() a few promise jobs after the invalidation. */
+    const loadReached = async (store: { readonly loads: number }, before: number): Promise<void> => {
+      while (store.loads === before) await new Promise((resolve) => setImmediate(resolve));
+    };
     const invalidateOutside = async (m: AbacModel, store: HeldStore, tags: readonly string[] = ['policy']): Promise<void> => {
+      const loads = store.loads;
       store.inside = false;
       m.invalidate(tags);
       store.inside = true;
-      // The background reload reads the stores' versions first, so it reaches load() a few jobs later.
-      await settle();
+      await loadReached(store, loads);
     };
 
     it('outside a transaction, overlapping checks wait for the one background reload: one read per invalidation', async () => {
@@ -443,8 +447,9 @@ describe('authz-abac: field sets, reloads and decided conditions (review 4-8)', 
       const store = new UnknownStore([policy('no-read', { effect: 'deny' })]);
       const m = await model({ stores: [store] });
       store.hold = true;
+      const before = store.loads;
       m.invalidate(['policy']);
-      await settle();
+      await loadReached(store, before);
       let loads = store.loads;
       const three = overlapping(m, 3);
       await settle();
