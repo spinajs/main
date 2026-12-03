@@ -145,7 +145,8 @@ Introspection functions, for tooling and other packages:
 
 The foreign keys checked are those a `@BelongsTo` declares on the written model and those a tenant model's `@HasMany`
 declares on it: `InvoiceLine.insert({ invoice_id: <an invoice of t2> })` inside `t1` is refused although only
-`Invoice` declares `@HasMany(InvoiceLine)`. The check reads the target table in the statement's transaction before the
+`Invoice` declares `@HasMany(InvoiceLine)`. A `@HasMany` counts on the class that declares it, not on a subclass that
+inherits it. When two models declare `@HasMany` on the same column, the value must name a row of each. The check reads the target table in the statement's transaction before the
 write: one select per such key the statement sets, none when it sets no such key. A row inserted earlier in the same transaction
 counts. An update in the all-tenants scope also reads the tenants of the rows it changes first. Inside a tenant the read
 is confined like any other, so a key of another tenant and a key that names no row are refused the same way, without

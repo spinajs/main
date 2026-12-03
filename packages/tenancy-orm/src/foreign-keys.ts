@@ -88,7 +88,10 @@ function hasManyKeysOn(model: Class<unknown>): ForeignKey[] {
   const keys: ForeignKey[] = [];
   for (const parent of DI.get(Orm)?.Models.map((m): unknown => m.type) ?? []) {
     if (!isConstructor(parent)) continue;
-    for (const relation of extractModelDescriptor(parent)?.Relations.values() ?? []) {
+    // a subclass with a table of its own inherits the relation; the key names a row of the class that declares it
+    const inherited = extractModelDescriptor(Object.getPrototypeOf(parent))?.Relations;
+    for (const [name, relation] of extractModelDescriptor(parent)?.Relations ?? []) {
+      if (inherited?.has(name)) continue;
       if (relation.Type === RelationType.Many && targetModelOf(relation) === model) keys.push({ column: relation.ForeignKey, target: parent, targetKey: relation.PrimaryKey });
     }
   }

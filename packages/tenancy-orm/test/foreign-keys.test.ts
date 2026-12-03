@@ -162,6 +162,11 @@ describe('TenantScopeMiddleware, foreign keys to a tenant model', function () {
       expect((await everywhere(() => InvoiceLine.query())).map((row) => `${row.sku}:${row.tenant_id}:${row.invoice_id}`)).to.deep.eq([`own:t1:${ours.invoice}`]);
     });
 
+    it('a subclass of the parent with a table of its own: the child names a row of the parent only', async () => {
+      await inTenant('t1', () => InvoiceLine.insert({ invoice_id: ours.invoice, sku: 'own' }));
+      await expect(inTenant('t1', () => InvoiceLine.insert({ invoice_id: theirs.invoice, sku: 'x' }))).to.be.rejectedWith(TenantMismatch, 'which names no row of invoice in tenant "t1"');
+    });
+
     it('a self reference of a recursive relation', async () => {
       await inTenant('t2', () => Folder.insert({ name: 'root' }));
       const [root] = await inTenant('t2', () => Folder.query());
@@ -243,6 +248,13 @@ describe('TenantScopeMiddleware, foreign keys to a tenant model', function () {
 
       expect(bulk).to.have.length(count);
       expect(reads).to.be.greaterThan(0).and.lessThan(10 * count);
+    });
+
+    it('one select for a key declared by both a @BelongsTo on the child and a @HasMany on the parent', async () => {
+      await inTenant('t1', () => Folder.insert({ name: 'root' }));
+      const [rootOfT1] = await inTenant('t1', () => Folder.where('name', 'root'));
+
+      expect(await sent(driver, () => inTenant('t1', () => Folder.insert({ name: 'child', parent_id: rootOfT1.Id })))).to.deep.eq(['select folder', 'write folder']);
     });
 
     it('none for a write that sets no such key', async () => {
