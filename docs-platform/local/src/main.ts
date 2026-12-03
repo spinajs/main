@@ -12,13 +12,14 @@ import { DEFAULT_CACHE_DIR, IndexCache } from './index-cache.ts';
 import { loadIndexFile } from './index-file.ts';
 import { createLogger, type Logger } from './log.ts';
 import { DocsRefresher } from './refresher.ts';
+import { SERVER_BIN_PATH, clientConfigText } from './print-config.ts';
 import { DEFAULT_REPO_ROOT, gitIndexPath, readRepoInfo } from './repo.ts';
 import { serveDocsOverHttp } from './serve-http.ts';
 import { serveDocsOverStdio } from './serve-stdio.ts';
 import { DocsWatcher } from './watch.ts';
 
 export const NOT_READY_MESSAGE =
-  'The SpinaJS docs index is still being built (the first start after a docs or builder change takes about 10-20 s). Retry in a few seconds.';
+  'The SpinaJS docs index is still being built (the first start after a docs or builder change takes about 20-30 s). Retry in a few seconds.';
 
 export async function main(argv: readonly string[], env: Readonly<Record<string, string | undefined>>, log: Logger = createLogger()): Promise<number> {
   let options: CliOptions;
@@ -31,6 +32,10 @@ export async function main(argv: readonly string[], env: Readonly<Record<string,
   }
   if (options.help) {
     process.stderr.write(`${USAGE}\n`);
+    return 0;
+  }
+  if (options.printConfig) {
+    process.stdout.write(`${clientConfigText({ bin: SERVER_BIN_PATH, port: options.port })}\n`);
     return 0;
   }
 

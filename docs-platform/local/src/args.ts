@@ -11,6 +11,7 @@ export interface CliOptions {
   siteOrigin: string | undefined;
   repoUrl: string | undefined;
   watch: boolean;
+  printConfig: boolean;
   help: boolean;
 }
 
@@ -28,6 +29,7 @@ export const USAGE = [
   '  --site-origin <url>   docs site origin for "Source:" links (default: env DOCS_SITE_ORIGIN, else none)',
   '  --repo-url <url>      web URL for "GitHub:" links (default: the origin remote)',
   '  --no-watch            do not rebuild the index when docs/ changes',
+  '  --print-config        print client configuration snippets and exit',
   '  --help                print this text',
 ].join('\n');
 
@@ -40,6 +42,7 @@ const OPTIONS = {
   'site-origin': { type: 'string' },
   'repo-url': { type: 'string' },
   'no-watch': { type: 'boolean' },
+  'print-config': { type: 'boolean' },
   help: { type: 'boolean' },
 } as const;
 
@@ -55,6 +58,7 @@ export function parseCliArgs(argv: readonly string[], env: Readonly<Record<strin
     siteOrigin: siteOrigin?.replace(/\/+$/, ''),
     repoUrl: values['repo-url'],
     watch: values['no-watch'] !== true && values.index === undefined,
+    printConfig: values['print-config'] ?? false,
     help: values.help ?? false,
   };
 }

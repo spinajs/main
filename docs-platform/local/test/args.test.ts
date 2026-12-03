@@ -13,6 +13,7 @@ describe('parseCliArgs', () => {
       siteOrigin: undefined,
       repoUrl: undefined,
       watch: true,
+      printConfig: false,
       help: false,
     });
   });
@@ -34,6 +35,10 @@ describe('parseCliArgs', () => {
 
   it('does not watch a prebuilt index file', () => {
     expect(parseCliArgs(['--index', 'docs-index.json'], {})).toMatchObject({ index: 'docs-index.json', watch: false });
+  });
+
+  it('reads --print-config', () => {
+    expect(parseCliArgs(['--print-config'], {}).printConfig).toBe(true);
   });
 
   it('rejects a bad port and an unknown flag', () => {
