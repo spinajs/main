@@ -45,6 +45,30 @@ class TsStamp extends ModelBase<TsStamp> {
 }
 
 @Connection('sqlite')
+@Model('ts_int')
+class TsInt extends ModelBase<TsInt> {
+  @Primary()
+  public Id: number;
+
+  public Name: string | null;
+
+  @UpdatedAt()
+  public UpdatedAt: DateTime;
+}
+
+@Connection('sqlite')
+@Model('ts_created')
+class TsCreated extends ModelBase<TsCreated> {
+  @Primary()
+  public Id: number;
+
+  public Name: string | null;
+
+  @CreatedAt()
+  public CreatedAt: DateTime;
+}
+
+@Connection('sqlite')
 @Model('ts_soft')
 class TsSoft extends ModelBase<TsSoft> {
   @Primary()
@@ -110,16 +134,20 @@ describe('sqlite upsert: a conflict keeps @CreatedAt and stamps @UpdatedAt', fun
     await run('CREATE TABLE ts_item (Id INTEGER PRIMARY KEY, Email TEXT NOT NULL UNIQUE, Name TEXT NULL, CreatedAt TEXT NULL, UpdatedAt TEXT NULL)');
     await run('CREATE TABLE ts_stamp (Id INTEGER PRIMARY KEY, CreatedAt TEXT NULL, UpdatedAt TEXT NULL)');
     await run('CREATE TABLE ts_soft (Id INTEGER PRIMARY KEY, Name TEXT NULL, DeletedAt TEXT NULL)');
+    await run('CREATE TABLE ts_int (Id INTEGER PRIMARY KEY, Name TEXT NULL, UpdatedAt INTEGER NULL)');
+    await run('CREATE TABLE ts_created (Id INTEGER PRIMARY KEY, Name TEXT NULL, CreatedAt TEXT NULL)');
     await db().reloadTableInfo();
   });
 
   beforeEach(async () => {
-    for (const table of ['ts_item', 'ts_stamp', 'ts_soft']) {
+    for (const table of ['ts_item', 'ts_stamp', 'ts_soft', 'ts_int', 'ts_created']) {
       await run(`DELETE FROM ${table}`);
     }
     await run(`INSERT INTO ts_item VALUES (1, 'e', 'x', '${CREATED}', '${UPDATED}')`);
     await run(`INSERT INTO ts_stamp VALUES (1, '${CREATED}', '${UPDATED}')`);
     await run(`INSERT INTO ts_soft VALUES (1, 'x', '${DELETED}')`);
+    await run("INSERT INTO ts_int VALUES (1, 'x', 1577923200)");
+    await run(`INSERT INTO ts_created VALUES (1, 'x', '${CREATED}')`);
   });
 
   after(() => {
@@ -135,11 +163,34 @@ describe('sqlite upsert: a conflict keeps @CreatedAt and stamps @UpdatedAt', fun
     takenDuring(stored.UpdatedAt);
   });
 
-  it('the conflict clause leaves @CreatedAt out and sets @UpdatedAt with the database clock', async () => {
-    const sent = await sqlOf(() => new TsItem({ Id: 1, Email: 'e', Name: 'y' }).insert(InsertBehaviour.InsertOrUpdate));
+  it('the conflict clause leaves @CreatedAt out and binds @UpdatedAt as update() writes it', async () => {
+    const capture = captureStatements();
+    try {
+      await new TsItem({ Id: 1, Email: 'e', Name: 'y' }).insert(InsertBehaviour.InsertOrUpdate);
+    } finally {
+      capture.restore();
+    }
 
+    const sent = capture.statements.filter((s) => s.context !== QueryContext.Select);
     expect(sent).to.have.length(1);
-    expect(sent[0]).to.contain("DO UPDATE SET `Email` = excluded.`Email`,`Name` = excluded.`Name`,`UpdatedAt` = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') RETURNING *;");
+    expect(sent[0].expression).to.contain('DO UPDATE SET `Email` = excluded.`Email`,`Name` = excluded.`Name`,`UpdatedAt` = ? RETURNING *;');
+    expect(DateTime.fromISO(String(sent[0].bindings.at(-1))).isValid).to.eq(true);
+  });
+
+  it('an INTEGER @UpdatedAt column gets the integer update() writes', async () => {
+    const before = DateTime.utc().toUnixInteger();
+    await new TsInt({ Id: 1, Name: 'y' }).insert(InsertBehaviour.InsertOrUpdate);
+
+    const [row] = (await connection().executeOnDb('SELECT typeof(UpdatedAt) AS t, UpdatedAt FROM ts_int', [], QueryContext.Select)) as Array<{ t: string; UpdatedAt: number }>;
+    expect(row.t).to.eq('integer');
+    expect(row.UpdatedAt).to.be.within(before - 1, DateTime.utc().toUnixInteger() + 1);
+  });
+
+  it('a model with @CreatedAt only keeps it and stamps nothing', async () => {
+    const sent = await sqlOf(() => new TsCreated({ Id: 1, Name: 'y' }).insert(InsertBehaviour.InsertOrUpdate));
+
+    expect(sent[0]).to.contain('DO UPDATE SET `Name` = excluded.`Name` RETURNING *;');
+    expect(await rows('ts_created')).to.deep.eq([{ Id: 1, Name: 'y', CreatedAt: CREATED }]);
   });
 
   it('a static insert of an instance keeps the stored creation time and stamps the update time', async () => {

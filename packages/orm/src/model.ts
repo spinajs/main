@@ -1137,9 +1137,9 @@ function _upsertTarget(row: any, description: IModelDescriptor): string[] | unde
  * without it the clause can become DO NOTHING, which returns no row, and a row found by a unique column would not come
  * back with its key.
  *
- * On a conflict `@CreatedAt` keeps its stored value and `@UpdatedAt` takes the database's now. VALUES stays as the model
- * holds it, so a new row is written as a plain insert writes it. With nothing else to update nothing is stamped, and the
- * clause stays DO NOTHING.
+ * On a conflict `@CreatedAt` keeps its stored value and `@UpdatedAt` takes `DateTime.utc()` through the column's
+ * converter, as `update()` writes it. VALUES stays as the model holds it, so a new row is written as a plain insert
+ * writes it. With nothing else to update nothing is stamped, and the clause stays DO NOTHING.
  */
 function _upsertColumns(query: InsertQueryBuilder, description: IModelDescriptor, values: object): Array<string | RawQuery> {
   const written = new Set(
@@ -1157,7 +1157,7 @@ function _upsertColumns(query: InsertQueryBuilder, description: IModelDescriptor
     return columns;
   }
 
-  return [...columns, RawQuery.create(`${quoterOf(query).quote(updatedAt)} = ${query.Driver.now().Query}`)];
+  return [...columns, RawQuery.create(`${quoterOf(query).quote(updatedAt)} = ?`, [columnToDb(description, updatedAt, DateTime.utc())])];
 }
 
 function _copyColumns(source: ModelBase, copy: ModelBase, descriptor: IModelDescriptor, omit: string[] = []): void {
