@@ -618,7 +618,8 @@ describe('authz marks on a sub-query', function () {
     for (const [form, run] of Object.entries(forms)) {
       const err = await outcome(alice, run);
       expect(err, `${form}: ${JSON.stringify(err)}`).to.be.instanceOf(AuthzConfigError);
-      expect((err as Error).message, form).to.match(/recursive sub-query of Node_\d+_\d+ would filter its start rows only/);
+      // `recursive query` too: the refusal of a recursive statement (ox-05) refuses a mark set after withRecursive() at the call.
+      expect((err as Error).message, form).to.match(/recursive (sub-)?query/);
     }
     expect(executed.callCount).to.equal(0);
   });
