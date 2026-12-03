@@ -328,6 +328,21 @@ describe('query middleware conditions on joins', function () {
     expect(seen[0].query.Table).to.eq('uow_order_tag');
   });
 
+  it('the target of whereExist on a many-to-many relation is asked with its relation', () => {
+    const seen: IQueryJoin[] = [];
+    rule = (join) => {
+      seen.push(join);
+    };
+
+    sql(
+      UowOrder.select().whereExist('Tags', function () {
+        this.where('Name', 'red');
+      }),
+    );
+
+    expect(seen.map((j) => [j.table, j.model, j.method, j.relation?.Name])).to.deep.equal([['uow_tag', UowTag, JoinMethod.RIGHT, 'Tags']]);
+  });
+
   it('a statement compiled for a cursor stream is an execution', async () => {
     const seen: boolean[] = [];
     rule = (join) => {

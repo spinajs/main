@@ -333,7 +333,7 @@ the target of a many-to-many relation.
 | `model` | The model the join names (`leftJoin(Model)`, a join by relation name). `undefined` for a to-one populate and a many-to-many target: read `relation.TargetModel`. |
 | `relation` | The relation the join follows, when it follows one. |
 | `method` | The `JoinMethod`. |
-| `query` | The select whose SQL is being built. |
+| `query` | The select whose SQL is being built: the query you hold, or a sub-select, a junction select or a has-many child query the ORM built. |
 | `executing` | `true` when the SQL is built for a statement the driver is about to run, `false` when `toDB()` was called to print it or by `stream()` on its source. |
 | `on(condition)` | ANDs `condition` with the rest of the `ON`, in brackets of its own. `this` is a where builder on the joined table and its model (`model`, else `relation.TargetModel`): a column name is qualified with the join's alias. |
 
@@ -393,10 +393,11 @@ function relationSyncOf(query: object): { readonly relation: string; readonly ow
 - `onJoin` runs every time the SQL is built, so a clone and every page of `stream()` read the middleware again, and nothing is kept on the builder. It also runs when `toDB()` is called only to print a query; `join.executing` tells the two apart.
 - `onJoin` is synchronous. A middleware that needs a database round trip decides in `beforeQueryExecution`, keeps the decision on the builder and writes it in `onJoin`.
 - `onJoin` is not called for a raw join (`innerJoin(RawQuery)`), which is SQL text, nor for the join of a recursive query to itself. A throw from `onJoin` fails the query.
+- A raw join's table gets no condition from any middleware. A middleware that must confine every join can see a raw join in `beforeQueryExecution` as a `JoinStatement` whose `Joined.table` is `undefined`.
 - A condition in `ON` does not remove rows of the joined side of a `RIGHT` or `FULL OUTER` join. A middleware that must confine those reads `join.method` and throws.
 - The ORM makes two `RIGHT` joins itself, both with `join.relation` set to a many-to-many relation: the target of a relation declared with `JoinMode: 'RightJoin'`, and the target of `whereExist(relation, callback)` on a many-to-many relation. In both the `WHERE` of the junction select drops the target rows the `ON` did not match, so a condition in `ON` confines them.
 - On a recursive query (`withRecursive()`) a join reaches only the recursive member of the CTE, so `join.query` is that member's select, not the builder you hold.
-- A select written into a schema object (a view body, the filter of a table clone with data, an event action) is built with `join.executing` `false`: no query middleware sees it when the statement runs, and it does not run then.
+- A select written into a schema statement (a view body, the filter of a table clone with data, an event action) is built with `join.executing` `false`, and no query middleware sees it. A view body and an event action are stored and run later; the filter of a table clone runs once, inside the `INSERT ... SELECT` that copies the rows, unconfined like the rest of that schema statement.
 - `orWhere()` sets the connector of the next statement only. `where(a).where(b).orWhere(c).where(d)` compiles to `a AND b OR c AND d`, which SQL reads as `(a AND b) OR (c AND d)`.
 - `whereIn(column, [])` matches nothing, never everything. `whereObject()` maps an empty array the same way.
 - An update without a `where()` throws `InvalidArgument` when it compiles, for `Model.update()` and `driver.update()` alike. Add `.where(true)` to update every row on purpose.
