@@ -127,6 +127,9 @@ describe('AuthzDecisionReplay', function () {
   it('answers a divergence as lane L does, the cached mark included', async () => {
     const id = await logged(decisionOf({ id: idOf(2), principal: 'user:u2', facts: { principal: { type: 'user', id: 'u2' } }, cached: true }));
     expect((await replay(id)).divergence).to.deep.equal([{ part: 'outcome', recorded: 'allow (cached)', replayed: 'deny' }]);
+    const denied = await logged(decisionOf({ id: idOf(11), allowed: false }));
+    expect((await replay(denied)).divergence).to.deep.equal([{ part: 'outcome', recorded: 'deny', replayed: 'allow' }]);
+    expect(await DI.resolve(ReplayService).replay('authz', denied)).to.deep.include({ replay: 'divergent', divergences: [{ part: 'outcome', recorded: 'deny', replayed: 'allow' }] });
   });
 
   it('names a policy version it cannot load as lane L does, and as an artifact in the generic report', async () => {
@@ -144,6 +147,9 @@ describe('AuthzDecisionReplay', function () {
     expect(report.missing).to.deep.equal([{ input: 'record', reason: `the record is not readable: authz_decision_log row ${id}: facts is not JSON` }]);
     expect(report.decision).to.deep.include({ id, modelVersions: {} });
     expect(await new AuthzDecisionReplay().replay(idOf(999))).to.equal(undefined);
+    const long = 'x'.repeat(120);
+    const cut = await logged(decisionOf({ id: idOf(12), allowed: false, principal: `user:${long}`, facts: { principal: { type: 'user', id: long } } }));
+    expect((await replay(cut)).missing).to.deep.include({ input: 'record', key: 'principal', reason: 'the logged principal key was cut to its column width' });
   });
 
   it('honours the maxChanges of the call', async () => {
@@ -158,6 +164,7 @@ describe('AuthzDecisionReplay', function () {
     const id = await logged(decisionOf({ id: idOf(6) }));
     const refused = await driverOf(orm, 'authz').transaction(() => failure(new AuthzDecisionReplay().replay(id)));
     expect(refused).to.be.instanceOf(ReplayInTransaction);
+    expect(await driverOf(orm, 'authz').transaction(() => failure(new AuthzDecisionReplay().replay(idOf(999))))).to.be.instanceOf(ReplayInTransaction);
     // The generic path has no AuthzDecisionReplay in front, and the memory reader of this test refuses nothing.
     const generic = await driverOf(orm, 'authz').transaction(() => failure(DI.resolve(ReplayService).replay('authz', id)));
     expect(generic).to.be.instanceOf(ReplayInTransaction);
