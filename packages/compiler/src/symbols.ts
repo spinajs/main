@@ -16,6 +16,9 @@ export function unwrapExpression(expr: ts.Expression): ts.Expression {
   return current;
 }
 
+const hasExtendsClause = (symbol: ts.Symbol): boolean =>
+  (symbol.declarations ?? []).some((d) => ts.isClassLike(d) && (d.heritageClauses ?? []).some((h) => h.token === ts.SyntaxKind.ExtendsKeyword));
+
 /** Every declared base type of `type`, nearest first, at any depth. `type` itself is not in the list. */
 export function baseChain(checker: ts.TypeChecker, type: ts.Type): ts.Type[] {
   const seen = new Set<ts.Type>();
@@ -26,7 +29,8 @@ export function baseChain(checker: ts.TypeChecker, type: ts.Type): ts.Type[] {
     const declared = checker.getDeclaredTypeOfSymbol(symbol);
     if (!declared.isClassOrInterface()) return [];
     // A class's own base comes first; the bases of an interface merged into it are types only, not its prototype chain.
-    const bases = symbol.flags & ts.SymbolFlags.Class ? checker.getBaseTypes(declared).slice(0, 1) : checker.getBaseTypes(declared);
+    // Without an extends clause the first base type is the merged interface's, so the class has none.
+    const bases = symbol.flags & ts.SymbolFlags.Class ? (hasExtendsClause(symbol) ? checker.getBaseTypes(declared).slice(0, 1) : []) : checker.getBaseTypes(declared);
     return bases.flatMap((base) => [base, ...walk(base)]);
   };
   return walk(type);
