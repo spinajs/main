@@ -3,6 +3,7 @@ import type { WorkflowEntry } from '@spinajs/manifest';
 import type { Extractor, ExtractorContext } from '../context.js';
 import { findDecorator, literalValue } from '../decorators.js';
 import { isAbstractClass } from './abstract.js';
+import { ownMethodOf } from '../symbols.js';
 
 /** The signal name recorded for a `waitForEvent` whose name is not a literal. */
 export const DYNAMIC_SIGNAL = '*';
@@ -121,7 +122,7 @@ export const extractWorkflows: Extractor<WorkflowEntry> = (ctx, file) => {
       ctx.error('WF007', `${st.name.text}: ${declared.refused}; the workflow registry refuses it when the application starts, so the class is left out of the manifest`, d.node);
       continue;
     }
-    const run = st.members.find((m): m is ts.MethodDeclaration => ts.isMethodDeclaration(m) && ts.isIdentifier(m.name) && m.name.text === 'run');
+    const run = ownMethodOf(st, 'run');
     out.push({
       ...declared,
       className: st.name.text,

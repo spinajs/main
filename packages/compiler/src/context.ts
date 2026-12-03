@@ -39,6 +39,21 @@ export function isClassOrInterfaceType(type: ts.Type): boolean {
 
 export type Extractor<T> = (ctx: ExtractorContext, file: ts.SourceFile) => T[];
 
+export type NamedClass = ts.ClassDeclaration & { name: ts.Identifier };
+
+export const isNamedClass = (node: ts.Node): node is NamedClass => ts.isClassDeclaration(node) && node.name !== undefined;
+
+/** Every named class of `file` that `wanted` accepts, nested ones included, in source order. */
+export function classesIn(file: ts.SourceFile, wanted: (node: NamedClass) => boolean): NamedClass[] {
+  const out: NamedClass[] = [];
+  const visit = (node: ts.Node): void => {
+    if (isNamedClass(node) && wanted(node)) out.push(node);
+    ts.forEachChild(node, visit);
+  };
+  visit(file);
+  return out;
+}
+
 function ownerName(node: ts.Node): string | undefined {
   for (let current: ts.Node | undefined = node; current; current = current.parent) {
     if ((ts.isClassLike(current) || ts.isInterfaceDeclaration(current) || ts.isTypeAliasDeclaration(current)) && current.name) return current.name.text;

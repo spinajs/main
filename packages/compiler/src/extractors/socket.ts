@@ -3,7 +3,7 @@ import ts from 'typescript';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { MiddlewareRef, PolicyRef, SocketCommandEntry, SocketContractEntry, SocketControllerEntry, SocketEventEntry, TypeRef } from '@spinajs/manifest';
-import type { Extractor, ExtractorContext } from '../context.js';
+import { classesIn, type Extractor, type ExtractorContext, type NamedClass } from '../context.js';
 import { decoratorsOf, findDecorator, identifierName, literalValue, propertyInitializer, type DecoratorInfo } from '../decorators.js';
 import { decoratorOrigin, isFunctionOf } from './decorator-origin.js';
 import { fieldsOf } from './fields-read.js';
@@ -13,7 +13,6 @@ import { resolveAlias } from '../symbols.js';
 import { isReference } from '../type-shapes.js';
 
 type NamedMethod = ts.MethodDeclaration & { name: ts.Identifier };
-type NamedClass = ts.ClassDeclaration & { name: ts.Identifier };
 
 function socketAccessOf(m: ts.HasDecorators, ctx: ExtractorContext): string[] | undefined {
   const d = findDecorator(m, 'SocketAccess');
@@ -228,20 +227,11 @@ const declarations = new WeakMap<SocketControllerEntry, NamedClass>();
 export const socketDeclarationOf = (entry: SocketControllerEntry): NamedClass | undefined => declarations.get(entry);
 
 function socketControllersIn(file: ts.SourceFile, ctx: ExtractorContext, wanted: (node: ts.ClassDeclaration, sc: DecoratorInfo | undefined) => boolean): SocketControllerEntry[] {
-  const out: SocketControllerEntry[] = [];
-  const visit = (node: ts.Node): void => {
-    if (ts.isClassDeclaration(node) && node.name) {
-      const sc = findDecorator(node, 'SocketController');
-      if (wanted(node, sc)) {
-        const entry = controllerOf(node as NamedClass, sc, ctx);
-        declarations.set(entry, node as NamedClass);
-        out.push(entry);
-      }
-    }
-    ts.forEachChild(node, visit);
-  };
-  visit(file);
-  return out;
+  return classesIn(file, (node) => wanted(node, findDecorator(node, 'SocketController'))).map((node) => {
+    const entry = controllerOf(node, findDecorator(node, 'SocketController'), ctx);
+    declarations.set(entry, node);
+    return entry;
+  });
 }
 
 export const extractSocketControllers: Extractor<SocketControllerEntry> = (ctx, file) => socketControllersIn(file, ctx, (node, sc) => !!sc && !isAbstractClass(node));

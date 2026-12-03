@@ -1,6 +1,7 @@
 import ts from 'typescript';
 import { decoratorsOf, type DecoratorInfo } from './decorators.js';
-import { baseClassOf, extendsFrameworkClass, isDeclaredIn, isSymbolKeyed } from './schema/framework-members.js';
+import { extendsFrameworkClass, isDeclaredIn, isSymbolKeyed } from './schema/framework-members.js';
+import { baseChain } from './symbols.js';
 
 export const ORM = '@spinajs/orm';
 export const RELATION_DECORATORS = new Set(['BelongsTo', 'ForwardBelongsTo', 'HasMany', 'HasManyToMany']);
@@ -42,10 +43,7 @@ function onePart(type: ts.Type, accepts: (part: ts.Type) => boolean, covers?: (p
 }
 
 function derivesFrom(checker: ts.TypeChecker, type: ts.Type, base: ts.Type): boolean {
-  for (let current: ts.Type | undefined = type, hops = 0; current && hops < 32; current = baseClassOf(checker, current), hops++) {
-    if (current.getSymbol() === base.getSymbol()) return true;
-  }
-  return false;
+  return [type, ...baseChain(checker, type)].some((current) => current.getSymbol() === base.getSymbol());
 }
 
 /**
@@ -105,7 +103,7 @@ export function modelMembers(checker: ts.TypeChecker, model: ts.Type): ModelMemb
 
 /** The first class from the model up to ModelBase that is read from a declaration file, where decorators are gone. */
 export function declarationFileClass(checker: ts.TypeChecker, model: ts.Type): ts.ClassLikeDeclaration | undefined {
-  for (let current: ts.Type | undefined = model; current; current = baseClassOf(checker, current)) {
+  for (const current of [model, ...baseChain(checker, model)]) {
     const declaration = current.getSymbol()?.declarations?.find(ts.isClassLike);
     if (!declaration || (declaration.name?.text === 'ModelBase' && isDeclaredIn(declaration, ORM))) return undefined;
     if (declaration.getSourceFile().isDeclarationFile) return declaration;

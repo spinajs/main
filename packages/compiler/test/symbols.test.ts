@@ -1,10 +1,11 @@
 import { expect } from 'chai';
 import ts from 'typescript';
+import { classesIn } from '../src/context.js';
 import { calleeName, literalValue, propertyInitializer, propertyNameText } from '../src/decorators.js';
 import { servicesByToken } from '../src/doctor/rules/providers.js';
 import { objectLiteralOf, readsConstantsOnly } from '../src/extractors/object-literals.js';
 import { createProgramFromTsconfig } from '../src/program.js';
-import { resolveAlias, unwrapExpression } from '../src/symbols.js';
+import { baseChain, classChain, ownMethodOf, resolveAlias, unwrapExpression } from '../src/symbols.js';
 import { isReference, NULLISH } from '../src/type-shapes.js';
 import { fixture, service } from './doctor/fixture.js';
 
@@ -12,6 +13,8 @@ const loaded = createProgramFromTsconfig('test/fixtures/helpers/tsconfig.json');
 const { checker } = loaded;
 const use = loaded.sourceFiles.find((f) => f.fileName.endsWith('/helpers/use.ts'));
 if (use === undefined) throw new Error('no helpers/use.ts');
+const base = loaded.sourceFiles.find((f) => f.fileName.endsWith('/helpers/base.ts'));
+if (base === undefined) throw new Error('no helpers/base.ts');
 
 // An arrow function: a function declaration is hoisted and would not see `use` narrowed (TS18048).
 const declarationOf = (name: string): ts.VariableDeclaration => {
@@ -88,5 +91,59 @@ describe('shared compiler helpers', () => {
     const quiet = { checker, info: (): void => undefined };
     expect(objectLiteralOf(initializerOf('typedOptions'), quiet)?.getText()).to.equal('{ plain: 1 }');
     expect(readsConstantsOnly(initializerOf('behindBang'), quiet)).to.equal(false);
+  });
+
+  it('lists declared base types nearest first, without the type itself', () => {
+    const names = (types: ts.Type[]): string[] => types.map((t) => t.getSymbol()?.name ?? '?');
+    expect(names(baseChain(checker, typeOf('made')))).to.deep.equal(['Middle', 'Root']);
+    expect(names(baseChain(checker, typeOf('tagged')))).to.deep.equal(['Named']);
+    expect(baseChain(checker, checker.getStringType())).to.deep.equal([]);
+  });
+
+  it('lists a class and the classes it extends', () => {
+    const leaf = base.statements.find((s): s is ts.ClassDeclaration => ts.isClassDeclaration(s) && s.name?.text === 'Leaf');
+    expect(classChain(checker, leaf).map((c) => c.name?.text)).to.deep.equal(['Leaf', 'Middle', 'Root']);
+    expect(classChain(checker, undefined)).to.deep.equal([]);
+  });
+
+  it('follows the extends clause of a class, not the bases of an interface merged into it', () => {
+    const mixed = loaded.sourceFiles
+      .find((f) => f.fileName.endsWith('/helpers/mixed.ts'))
+      ?.statements.find((s): s is ts.ClassDeclaration => ts.isClassDeclaration(s) && s.name?.text === 'Mixed');
+    expect(classChain(checker, mixed).map((c) => c.name?.text)).to.deep.equal(['Mixed', 'Root']);
+  });
+
+  it('gives a class without an extends clause no base, whatever an interface merged into it extends', () => {
+    const plain = loaded.sourceFiles
+      .find((f) => f.fileName.endsWith('/helpers/plain.ts'))
+      ?.statements.find((s): s is ts.ClassDeclaration => ts.isClassDeclaration(s) && s.name?.text === 'Plain');
+    expect(classChain(checker, plain).map((c) => c.name?.text)).to.deep.equal(['Plain']);
+  });
+
+  it('takes an implements clause for no base', () => {
+    const implemented = loaded.sourceFiles
+      .find((f) => f.fileName.endsWith('/helpers/implemented.ts'))
+      ?.statements.find((s): s is ts.ClassDeclaration => ts.isClassDeclaration(s) && s.name?.text === 'Implemented');
+    expect(classChain(checker, implemented).map((c) => c.name?.text)).to.deep.equal(['Implemented']);
+  });
+
+  it('visits every named class of a file, nested ones too, in source order', () => {
+    expect(classesIn(base, (node) => node.name.text !== 'Middle').map((c) => c.name.text)).to.deep.equal(['Root', 'Leaf', 'Nested']);
+  });
+
+  it('visits a class that is the default export', () => {
+    const defaulted = loaded.sourceFiles.find((f) => f.fileName.endsWith('/helpers/defaulted.ts'));
+    expect(defaulted && classesIn(defaulted, () => true).map((c) => c.name.text)).to.deep.equal(['Defaulted']);
+  });
+
+  it('finds a method a class declares itself, not one it inherits or a property', () => {
+    const named = (name: string): ts.ClassDeclaration => {
+      const found = base.statements.find((s): s is ts.ClassDeclaration => ts.isClassDeclaration(s) && s.name?.text === name);
+      if (found === undefined) throw new Error(`no class ${name}`);
+      return found;
+    };
+    expect(ownMethodOf(named('Root'), 'describe')?.name.getText()).to.equal('describe');
+    expect(ownMethodOf(named('Leaf'), 'describe')).to.equal(undefined);
+    expect(ownMethodOf(named('Middle'), 'value')).to.equal(undefined);
   });
 });
