@@ -1,8 +1,7 @@
 import ts from 'typescript';
 import type { WorkflowEntry } from '@spinajs/manifest';
-import type { Extractor, ExtractorContext } from '../context.js';
+import { decoratedClasses, type Extractor, type ExtractorContext } from '../context.js';
 import { findDecorator, literalValue } from '../decorators.js';
-import { isAbstractClass } from './abstract.js';
 import { ownMethodOf } from '../symbols.js';
 
 /** The signal name recorded for a `waitForEvent` whose name is not a literal. */
@@ -108,10 +107,7 @@ function declarationOf(args: readonly ts.Expression[], ctx: ExtractorContext): D
 
 export const extractWorkflows: Extractor<WorkflowEntry> = (ctx, file) => {
   const out: WorkflowEntry[] = [];
-  for (const st of file.statements) {
-    if (!ts.isClassDeclaration(st) || !st.name || isAbstractClass(st)) continue;
-    const d = findDecorator(st, 'Workflow');
-    if (!d) continue;
+  for (const { node: st, decorator: d } of decoratedClasses(file, (node) => findDecorator(node, 'Workflow'))) {
     const declared = declarationOf(d.args, ctx);
     if (!declared) {
       // A guessed name or version would show as a duplicate (WF001) or a wrong diff row.

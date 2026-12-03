@@ -1,6 +1,8 @@
 import ts from 'typescript';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import type { Diagnostic, RuntimeTypeRef, SourceRef, TypeRef } from '@spinajs/manifest';
+import type { DecoratorInfo } from './decorators.js';
+import { isAbstractClass } from './extractors/abstract.js';
 import type { LoadedProgram } from './program.js';
 import { runtimeRefOf, type RuntimeTypeFields } from './runtime-ref.js';
 import { deriveSchema, type DeriveOptions, type JsonSchema } from './schema/derive.js';
@@ -52,6 +54,15 @@ export function classesIn(file: ts.SourceFile, wanted: (node: NamedClass) => boo
   };
   visit(file);
   return out;
+}
+
+/** The top-level named classes of `file` with the decorator `pick` finds; an abstract one only with `withAbstract`. */
+export function decoratedClasses(file: ts.SourceFile, pick: (node: NamedClass) => DecoratorInfo | undefined, withAbstract = false): Array<{ node: NamedClass; decorator: DecoratorInfo }> {
+  return file.statements.flatMap((st) => {
+    if (!isNamedClass(st) || (!withAbstract && isAbstractClass(st))) return [];
+    const decorator = pick(st);
+    return decorator ? [{ node: st, decorator }] : [];
+  });
 }
 
 function ownerName(node: ts.Node): string | undefined {
