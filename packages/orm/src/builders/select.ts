@@ -102,8 +102,6 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
    */
   protected _statements: IQueryStatement[] = [];
 
-  protected _boolean: WhereBoolean;
-
   protected _joinStatements: IQueryStatement[] = [];
 
   protected _groupStatements: IQueryStatement[] = [];
@@ -214,8 +212,6 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
     }
     this._distinct = false;
     this._method = QueryMethod.SELECT;
-
-    this._boolean = WhereBoolean.AND;
 
     this._sorts = [];
     this._orderable = [];
@@ -383,7 +379,6 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
     builder._limit = { ...this._limit };
     builder._sorts = this._sorts.map((s) => ({ ...s }));
     builder._orderable = [...this._orderable];
-    builder._boolean = this._boolean;
     builder._distinct = this._distinct;
     builder._rowLock = this._rowLock;
     builder._cteStatement = this._cteStatement ? this._cteStatement.clone(builder) : undefined;

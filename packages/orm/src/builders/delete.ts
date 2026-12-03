@@ -1,7 +1,7 @@
 import { Container, NewInstance } from '@spinajs/di';
 import type { Constructor } from '@spinajs/di';
 import { use } from 'typescript-mix';
-import { QueryMethod, WhereBoolean } from '../enums.js';
+import { QueryMethod } from '../enums.js';
 import { DeleteQueryCompiler, QueryContext } from '../interfaces.js';
 import type { ICompilerOutput, IQueryLimit, IUpdateResult, IDeleteQueryBuilder } from '../interfaces.js';
 import type { IQueryStatement } from '../statements.js';
@@ -20,7 +20,6 @@ export class DeleteQueryBuilder<T> extends QueryBuilder<IUpdateResult> {
    * where query props
    */
   protected _statements: IQueryStatement[];
-  protected _boolean: WhereBoolean;
 
   protected _limit: IQueryLimit;
 
@@ -33,7 +32,6 @@ export class DeleteQueryBuilder<T> extends QueryBuilder<IUpdateResult> {
 
     this._method = QueryMethod.DELETE;
     this._statements = [];
-    this._boolean = WhereBoolean.AND;
 
     this._limit = {
       limit: -1,
