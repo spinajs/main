@@ -1,15 +1,44 @@
 /* eslint-disable prettier/prettier */
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { DI } from '@spinajs/di';
-import { QueryMiddleware, SelectQueryBuilder } from '@spinajs/orm';
-import type { QueryBuilder } from '@spinajs/orm';
+import { BelongsTo, Connection, Model, ModelBase, Primary, QueryMiddleware, SelectQueryBuilder, SoftDelete } from '@spinajs/orm';
+import type { QueryBuilder, SingleRelation } from '@spinajs/orm';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
+import { DateTime } from 'luxon';
 import 'mocha';
+import { db } from './common.js';
 import { bootUow, registerUowConnection, UowAltOwner, UowAltTarget, UowBinLink, UowBinOwner, UowBinTarget, UowClient, UowOrder, UowOrderItem, UowOrderTag, UowTag } from './uowFixture.js';
 
 const expect = chai.expect;
 chai.use(chaiAsPromised);
+
+@Connection('sqlite')
+@Model('sp_soft_target')
+class SpSoftTarget extends ModelBase {
+  @Primary()
+  public Id: number;
+
+  public Name: string;
+
+  @SoftDelete()
+  public DeletedAt: DateTime;
+}
+
+@Connection('sqlite')
+@Model('sp_soft_owner')
+class SpSoftOwner extends ModelBase {
+  @Primary()
+  public Id: number;
+
+  public target_id: number;
+
+  @SoftDelete()
+  public DeletedAt: DateTime;
+
+  @BelongsTo(SpSoftTarget, 'target_id', 'Id')
+  public Target: SingleRelation<SpSoftTarget>;
+}
 
 /** What the stand-in scope does to one model's selects; a switch on the module, not state on a query. */
 let scope: { model: unknown; confine: (query: SelectQueryBuilder) => void } | undefined;
@@ -185,6 +214,25 @@ describe('static Model.populate', function () {
     for await (const tag of UowOrder.populate<typeof UowTag>('Tags', 1).order('Id').stream({ batchSize: 1 })) names.push(tag.Name);
 
     expect(names.sort()).to.deep.equal(['blue', 'red']);
+  });
+
+  // Owner 1 -> target 1, owner 2 (deleted) -> target 2, owner 3 -> target 3 (deleted): without the soft-delete
+  // filters of their own models, each populate below returns one target.
+  describe('with soft-deleted owners and targets', () => {
+    beforeEach(async () => {
+      const sqlite = db().Connections.get('sqlite')!;
+      await sqlite.schema().raw('CREATE TABLE sp_soft_target (Id INTEGER PRIMARY KEY, Name TEXT, DeletedAt TEXT NULL)');
+      await sqlite.schema().raw('CREATE TABLE sp_soft_owner (Id INTEGER PRIMARY KEY, target_id INTEGER, DeletedAt TEXT NULL)');
+      await db().reloadTableInfo();
+      await sqlite.schema().raw("INSERT INTO sp_soft_target VALUES (1, 'kept', NULL), (2, 'of a deleted owner', NULL), (3, 'deleted', '2026-01-01 00:00:00')");
+      await sqlite.schema().raw("INSERT INTO sp_soft_owner VALUES (1, 1, NULL), (2, 2, '2026-01-01 00:00:00'), (3, 3, NULL)");
+    });
+
+    it('gives no target for a soft-deleted owner and does not return a soft-deleted target', async () => {
+      expect((await SpSoftOwner.populate<typeof SpSoftTarget>('Target', 1)).map((t) => t.Name)).to.deep.equal(['kept']);
+      expect(await SpSoftOwner.populate<typeof SpSoftTarget>('Target', 2)).to.deep.equal([]);
+      expect(await SpSoftOwner.populate<typeof SpSoftTarget>('Target', 3)).to.deep.equal([]);
+    });
   });
 
   describe('with keys stored through a converter', () => {
