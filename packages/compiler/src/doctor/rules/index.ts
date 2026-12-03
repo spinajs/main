@@ -29,6 +29,7 @@ import { workflowSignalWithoutAuthorizer } from './workflow-signal-without-autho
 import { workflowTooManyVersions } from './workflow-too-many-versions.js';
 import { sqlAmbiguousColumn, sqlDynamic, sqlInsertValueCount, sqlNoDialect, sqlParseError, sqlRowMismatch, sqlUnknownColumn, sqlUnknownTable } from './sql-queries.js';
 import { acrossTenantsOnSchemaModel, globalTenantMountOptions, schemaModeDialect, tenancyEscapeWithoutReason, tenancyUndeclared, tenantUniqueIndex } from './tenancy.js';
+import { tenancyRawSql } from './tenancy-sql.js';
 
 export const DEFAULT_RULES: DoctorRule[] = [
   unresolvedInjection,
@@ -69,6 +70,7 @@ export const DEFAULT_RULES: DoctorRule[] = [
   sqlInsertValueCount,
   sqlDynamic,
   sqlNoDialect,
+  tenancyRawSql,
   tenantUniqueIndex,
   tenancyUndeclared,
   tenancyEscapeWithoutReason,
@@ -116,6 +118,7 @@ export {
   sqlInsertValueCount,
   sqlDynamic,
   sqlNoDialect,
+  tenancyRawSql,
   tenantUniqueIndex,
   tenancyUndeclared,
   tenancyEscapeWithoutReason,

@@ -59,6 +59,7 @@ spinajs doctor --manifest dist/app.manifest.json
 | SQL006 | error | an INSERT whose VALUES row has more or fewer values than its column list |
 | SQL010 | info | a dynamic `sql` statement (it interpolates a fragment or `sql.raw`), which is not checked |
 | SQL011 | warning | a connection with `sql` templates has no dialect, or names one no installed driver declares; its templates are checked with the generic mysql grammar and driver-dependent columns are typed `unknown` |
+| TEN002 | warning | an `sql` template of the app that reads or writes a row-mode tenant table without a predicate on its tenant column: `column = …` or `column IN (…)` as a top-level `AND` term of the `WHERE` or of the table's join `ON`; an `INSERT` that leaves the column out of its column list |
 | TEN003 | warning | a unique index, or a unique column, of a row-mode tenant model the app declares or registers that does not include the tenant column: two tenants could not hold the same value. The primary key is not reported |
 | TEN004 | warning | a route, schedule or job of the app that declares no tenancy while the app has tenant models (`@TenantRoute()`, `@NoTenant()`, `@AllTenants(reason)`, `@Schedule(name, { tenancy })`, `@Job({ tenancy })`); a route that `TenantMiddleware` in `http.routes.middlewares` covers is not reported |
 | TEN005 | warning | an `.acrossTenants(reason)`, `runAcrossTenants(reason, fn)` or `@AllTenants(reason)` of the app whose reason is not a string literal |
@@ -158,6 +159,8 @@ The tenancy rules read the `tenancy` section of the manifest, which `@spinajs/te
 
 A model states its isolation and its tenant column in `@Tenant(options)` or `registerTenantModel(Model, options)`; what it leaves out comes from `tenancy.orm.isolation` and `tenancy.orm.column`, which the doctor reads with `--config`. Without it the doctor assumes the defaults, `row` and `tenant_id`.
 
+TEN002 parses each `sql` template of the app in the dialect of its connection, as the SQL rules do, and checks every statement in it, sub-selects, CTE bodies and union members included. A predicate counts when it is a top-level `AND` term; `a.tenant_id = b.tenant_id` between two tenant tables confines both once one of them is confined, and a column of an outer query counts as a value. The `ON` of an outer join keeps the rows of its preserved side: it counts only for the table a `LEFT JOIN` adds, and for no table of a `RIGHT` or `FULL JOIN` (put the predicate into the `WHERE`). An `INSERT` without a column list, a dynamic template and one that does not parse are not checked, and `-- spinajs-sql-ignore` does not silence TEN002: the tenancy ignore comment does.
+
 TEN004 covers the entry points that have a declaration to add: routes, schedules and jobs. A route that declares nothing is not reported when `TenantMiddleware` is in `http.routes.middlewares` of the configuration `spinajs build` ran with. TEN009 reports that entry when it carries options: the build records the mount by its name only, so the manifest treats it as requiring a tenant on every route that declares nothing.
 
 TEN006 and TEN007 report what `@spinajs/tenancy-orm` throws at run time for a schema-mode model: it needs a PostgreSQL or PGlite connection (PGlite with `Options.Shared`, checked with `--config`), and the rows of the other tenants are in other schemas, so `.acrossTenants()` is refused; `forEachTenant()` visits every tenant.
@@ -167,6 +170,8 @@ TEN003 reports a model the app declares at its class, and a model of another pac
 #### What the tenancy rules do not see
 
 A tenancy rule that reports nothing has found nothing in what the build could read; it is not a proof that the code is isolated. The rules know a tenant model by `@Tenant()`, by a tenant base class and by a `registerTenantModel(Model, …)` call whose first argument names the class; a model registered through a variable (a loop over classes) is unknown to all of them. TEN009 needs `--config`: without it a `TenantMiddleware` mount with options is not reported, and the manifest lists every route that declares nothing as requiring a tenant whatever the options say. `tenancy.escapes` of the manifest lists the `.acrossTenants()` and `runAcrossTenants()` calls written as a direct call; one made through an alias variable, `.call()` or an element access is not listed. A class of the app that extends `TenantMiddleware` and is mounted by hand (`@Middleware(MyTenantGuard, …)`) is not read as the route's tenancy: the manifest lists the route as declaring nothing.
+
+TEN002 reads the `sql` templates of the app only. SQL sent another way (a driver's `execute()` with a string, `sql.raw`, a query builder's raw fragment) is not read; a dynamic template is listed by SQL010 as unchecked and one that does not parse by SQL001. The other side of a tenant predicate is not judged: `tenant_id = u.tenant_id` against a table that is no tenant model, or `tenant_id IN (SELECT id FROM tenants)`, counts as a predicate and confines nothing. A table under row level security (`rls: true`) is reported like any other.
 
 ## Output formats
 

@@ -2,6 +2,10 @@ import 'mocha';
 import { expect } from 'chai';
 import { GENERIC_SQL_DIALECT, parseSql } from '../../src/sql/index.js';
 import { unconfinedTables } from '../../src/sql/tenant-predicates.js';
+import type { ModelSqlQuery } from '@spinajs/manifest';
+import { tenancyRawSql } from '../../src/doctor/rules/tenancy-sql.js';
+import { src } from './fixture.js';
+import { ctx, manifest, messages, model, tenantModel } from './tenancy-fixture.js';
 
 const TENANT_COLUMNS = new Map([
   ['invoices', 'tenant_id'],
@@ -52,5 +56,42 @@ describe('sql: tenant tables a statement leaves unconfined', () => {
     expect(unconfined('INSERT INTO invoices (id, status) VALUES (?, ?)')).to.deep.equal(['invoices.tenant_id']);
     expect(unconfined('INSERT INTO invoices (id, tenant_id) VALUES (?, ?)')).to.deep.equal([]);
     expect(unconfined('INSERT INTO invoices VALUES (?, ?, ?)')).to.deep.equal([]);
+  });
+});
+
+describe('doctor: TEN002 raw SQL on a tenant table', () => {
+  const query = (text: string, line: number, over: Partial<ModelSqlQuery> = {}): ModelSqlQuery => ({ id: `app:q${line}`, text, placeholders: 1, dynamic: false, source: src('src/reports.ts', line), ...over });
+  const models = [tenantModel('Invoice', {}), tenantModel('Vault', { isolation: 'schema' }), model('Country', { tableName: 'countries' })];
+  const unscoped = (table: string, column = 'tenant_id'): string => `Raw SQL on tenant table ${table} has no predicate on its tenant column ${column}: it reads or writes the rows of every tenant. Add ${column} = ? with the current tenant`;
+
+  it('reports a template of the app that leaves a row-mode tenant table unconfined', () => {
+    const sqlQueries = [
+      query('SELECT * FROM invoices WHERE status = ?', 2),
+      query('SELECT * FROM invoices WHERE tenant_id = ? AND status = ?', 4),
+      query('SELECT * FROM vaults', 6),
+      query('SELECT * FROM countries', 8),
+    ];
+    expect(messages(tenancyRawSql.run(manifest(models, {}, { sqlQueries }), ctx()))).to.deep.equal([unscoped('invoices')]);
+  });
+
+  it('takes the tenant column from tenancy.orm.column with --config', () => {
+    const sqlQueries = [query('SELECT * FROM invoices WHERE tenant_id = ?', 2)];
+    expect(messages(tenancyRawSql.run(manifest(models, {}, { sqlQueries }), ctx({ config: { tenancy: { orm: { column: 'org_id' } } } })))).to.deep.equal([unscoped('invoices', 'org_id')]);
+  });
+
+  it('leaves out a template of a dependency, a dynamic one, one that does not parse, and one under an ignore comment', () => {
+    const sqlQueries = [
+      query('SELECT * FROM invoices', 2, { source: src('src/lib.ts', 2, '@x/lib') }),
+      query('SELECT * FROM invoices WHERE ?', 4, { dynamic: true }),
+      query('SELECT FROM WHERE', 6),
+      query('SELECT * FROM invoices', 10),
+    ];
+    const ignores = [{ code: 'TEN002', reason: 'the usage export reads every tenant', source: src('src/reports.ts', 9) }];
+    expect(tenancyRawSql.run(manifest(models, { ignores }, { sqlQueries }), ctx())).to.deep.equal([]);
+  });
+
+  it('reports nothing for an app without tenant models', () => {
+    const plain = manifest([model('Invoice')], {}, { sqlQueries: [query('SELECT * FROM invoices', 2)] });
+    expect(tenancyRawSql.run(plain, ctx())).to.deep.equal([]);
   });
 });
