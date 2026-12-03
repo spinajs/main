@@ -12,6 +12,7 @@ import type { ModelBase, QueryBuilder } from '@spinajs/orm';
 
 import { AccessResource, PlanTermCompiler } from '../../src/index.js';
 import { AccessListMiddleware } from '../../src/lists/middleware.js';
+import type { AccessMarks } from '../../src/marker.js';
 import { createAncestorTable, dropAncestorTable, insertLinks } from '../support/ancestors.js';
 import { TestDb } from '../support/db.js';
 import { FlagTerm } from '../support/flag-term.js';
@@ -98,6 +99,8 @@ describe('the access list middleware is attached where a mark is set', function 
     testHost.config().unset(['process', 'env', 'APP_ENV']);
     sinon.restore();
     for (const fn of undo.splice(0).reverse()) fn();
+    // Unregistering a query middleware leaves it in the resolved list every new builder takes.
+    DI.uncache(Array.ofType(QueryMiddleware));
     await testHost.resetRoot();
     await db.clear();
     await dropAncestorTable(db, 'sqlite');
@@ -134,6 +137,15 @@ describe('the access list middleware is attached where a mark is set', function 
     expect(await outcome(Task.query().accessible('task:read').within({ type: 'team', id: 'a' }))).to.deep.equal(['t1']);
   });
 
+  it('a list middleware subclass registered for every builder is the one the marks use: one plan, one filter', async () => {
+    class MyList extends AccessListMiddleware {}
+    undo.push(testHost.registerInRoot(QueryMiddleware, MyList));
+    const query = Task.query().accessible('task:read');
+
+    expect(query.QueryMiddlewares.filter((m) => m instanceof AccessListMiddleware).map((m) => m.constructor.name)).to.deep.equal(['MyList']);
+    expect(await outcome(query)).to.deep.equal(['t1', 't2']);
+  });
+
   it('two marks on one builder attach it once, and a clone keeps the marks and the middleware', () => {
     const lists = (q: Q) => q.QueryMiddlewares.filter((m) => m instanceof AccessListMiddleware).length;
     const marked = Task.query().within({ type: 'task', id: 't1' }).unscoped('export');
@@ -148,19 +160,28 @@ describe('the access list middleware is attached where a mark is set', function 
     expect(lists(clone)).to.equal(1);
   });
 
+  // Without the check, `accessible` would read t3 and `within` would read t2.
+  const handMarks: Record<string, AccessMarks> = {
+    accessible: { accessible: 'task:read' },
+    within: { within: [[{ type: 'team', id: 'a' }]] },
+    withAccess: { withAccess: ['task:read'] },
+  };
+
   for (const mode of ['test', 'production']) {
-    it(`marks written by hand, without the middleware, are refused when the builder runs (APP_ENV ${mode})`, async () => {
-      env(mode);
-      const query = Task.query();
-      query.Context.authz = { accessible: 'task:read' };
-      const executed = sinon.spy(db.driver('sqlite'), 'execute');
+    for (const [name, marks] of Object.entries(handMarks)) {
+      it(`${name} marks written by hand, without the middleware, are refused when the builder runs (APP_ENV ${mode})`, async () => {
+        env(mode);
+        const query = Task.query();
+        query.Context.authz = marks;
+        const executed = sinon.spy(db.driver('sqlite'), 'execute');
 
-      const err = await outcome(query);
+        const err = await outcome(query);
 
-      expect(err).to.be.instanceOf(AuthzConfigError);
-      expect((err as Error).message).to.match(/carries access marks but not the middleware that applies them/);
-      expect(executed.callCount).to.equal(0);
-    });
+        expect(err).to.be.instanceOf(AuthzConfigError);
+        expect((err as Error).message).to.match(/carries access marks but not the middleware that applies them/);
+        expect(executed.callCount).to.equal(0);
+      });
+    }
   }
 
   it('a marked builder whose list middleware was removed is refused when it runs', async () => {
