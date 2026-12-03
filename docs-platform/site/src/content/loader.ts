@@ -97,3 +97,17 @@ function entryData(page: DocSource, settings: SiteSettings): Record<string, unkn
     head: [{ tag: 'link', attrs: { rel: 'alternate', type: 'text/markdown', href: page.rawUrl } }],
   };
 }
+
+export function rawDocsLoader(): Loader {
+  return {
+    name: 'docs-platform-raw',
+    load: async (context) => {
+      const settings = readSiteSettings(process.env, fileURLToPath(context.config.root));
+      const pages = await loadDocsTree(settings.repoRoot);
+      context.store.clear();
+      for (const page of pages) {
+        context.store.set({ id: page.sourcePath, data: {}, body: page.markdown, digest: context.generateDigest(page.markdown) });
+      }
+    },
+  };
+}

@@ -77,6 +77,41 @@ describe('site build over a fixture repository', () => {
     expect(html).toContain('data-language="mermaid"');
     expect(html).not.toContain('mermaid-diagram');
   });
+
+  it('serves every page verbatim at its rawUrl', async () => {
+    expect(await readDist(fixture, 'alpha/01-first.md')).toBe(FIXTURE_TRACKED['docs/alpha/01-first.md']);
+    expect(await readDist(fixture, 'README.md')).toBe(FIXTURE_TRACKED['docs/README.md']);
+    expect(await readDist(fixture, 'upgrading/4.0.md')).toBe(FIXTURE_TRACKED['docs/upgrading/4.0.md']);
+  });
+
+  it('writes llms.txt with one set per package and absolute links', async () => {
+    const index = await readDist(fixture, 'llms.txt');
+    expect(index).toContain('https://docs.test/_llms-txt/alpha.txt');
+    expect(index).toContain('https://docs.test/_llms-txt/beta.txt');
+    const alpha = await readDist(fixture, '_llms-txt/alpha.txt');
+    expect(alpha.match(/^# Configuration$/gm)).toHaveLength(1);
+    expect(alpha).toContain('## Configuration');
+    expect(alpha).toContain('(https://docs.test/beta/)');
+    expect(alpha).toContain('(https://docs.test/alpha/01-first/#details)');
+    expect(alpha).not.toContain('../beta/README.md');
+  });
+
+  it('keeps only overviews in llms-small and everything in llms-full', async () => {
+    const small = await readDist(fixture, 'llms-small.txt');
+    const full = await readDist(fixture, 'llms-full.txt');
+    expect(small).toContain('# @spinajs/alpha');
+    expect(small).not.toContain('Second heading with the title text');
+    expect(full).toContain('Second heading with the title text');
+    expect(full).not.toContain('Secret plan');
+  });
+
+  it('offers Markdown actions and tags pages with their package for search', async () => {
+    const html = await readDist(fixture, 'alpha/01-first/index.html');
+    expect(html).toContain('Copy page as Markdown');
+    expect(html).toMatch(/class="markdown-view"[^>]*href="\/alpha\/01-first\.md"|href="\/alpha\/01-first\.md"[^>]*class="markdown-view"/);
+    expect(html).toContain('data-pagefind-filter="package:alpha"');
+    expect((await listDist(fixture)).some((file) => file.startsWith('pagefind/filter/'))).toBe(true);
+  });
 });
 
 describe.runIf(process.env.DOCS_TEST_PLAYWRIGHT === '1')('site build with Mermaid SVGs', () => {
