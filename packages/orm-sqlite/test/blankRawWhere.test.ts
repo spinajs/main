@@ -57,7 +57,25 @@ describe('a blank raw where condition', function () {
     expect(await totals()).to.deep.equal([3, 20]);
   });
 
-  it('leaves a select with a blank raw condition as it was: the condition is dropped', async () => {
-    expect((await UowOrder.query().where(RawQuery.create(''))).map((o) => o.Total).sort()).to.deep.equal([1, 2, 3]);
+  it('is refused in a select too', () => {
+    expect(() => UowOrder.query().where(RawQuery.create(''))).to.throw(InvalidArgument, refused);
+    expect(() => UowOrder.query().where('Total', 1).where(RawQuery.create(' '))).to.throw(InvalidArgument, refused);
+  });
+
+  it('is refused in a sub-select that narrows a delete, and deletes no row', async () => {
+    await expect(attempt(() => UowOrder.destroy().whereIn('Id', UowOrder.query().select('Id').where(RawQuery.create(''))))).to.be.rejectedWith(InvalidArgument, refused);
+    await expect(
+      attempt(() =>
+        UowOrder.destroy().whereExist('Items', function () {
+          this.where(RawQuery.create(''));
+        }),
+      ),
+    ).to.be.rejectedWith(InvalidArgument, refused);
+    expect(await totals()).to.deep.equal([1, 2, 3]);
   });
 });
+
+/** Runs `build` and awaits what it builds, so a refusal while building and one while running both reject. */
+async function attempt(build: () => PromiseLike<unknown>): Promise<unknown> {
+  return await build();
+}

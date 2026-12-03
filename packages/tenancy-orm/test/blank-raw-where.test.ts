@@ -40,6 +40,16 @@ describe('a blank raw where condition in row mode', function () {
     expect(await invoices()).to.deep.equal(SEED.map((r) => `${r.code}:${r.status}`).sort());
   });
 
+  it('is refused in a sub-select that narrows a delete or an update, across all tenants and in t1', async () => {
+    const refused = 'an empty raw condition';
+    const del = async () => await Invoice.destroy().whereIn('Id', Invoice.query().select('Id').where(RawQuery.create('')));
+    const upd = async () => await Invoice.update({ status: 'X' }).whereIn('Id', Invoice.query().select('Id').where(RawQuery.create('')));
+    await expect(everywhere(del)).to.be.rejectedWith(InvalidArgument, refused);
+    await expect(inTenant('t1', del)).to.be.rejectedWith(InvalidArgument, refused);
+    await expect(inTenant('t1', upd)).to.be.rejectedWith(InvalidArgument, refused);
+    expect(await invoices()).to.deep.equal(SEED.map((r) => `${r.code}:${r.status}`).sort());
+  });
+
   it('runs a raw condition with text in tenant t1 on that tenant only', async () => {
     await inTenant('t1', () => Invoice.update({ status: 'X' }).where(RawQuery.create('status = ?', ['open'])));
     expect(await invoices()).to.deep.equal(['t1-open:X', 't1-paid:paid', 't2-open:open', 't2-paid:paid']);
