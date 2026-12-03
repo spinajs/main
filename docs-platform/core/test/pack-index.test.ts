@@ -81,7 +81,7 @@ describe('packIndex', () => {
     const { files } = packIndex(index);
     const search = MiniSearch.loadJSON(files.get('search.json') ?? '', SEARCH_INDEX_OPTIONS);
     expect(search.documentCount).toBe(5);
-    expect(search.search('keys').map((result) => result.id)).toContain(3);
+    expect(search.search('keys').map((result): unknown => result.id)).toContain(3);
   });
 
   it('fails when the index exceeds the budget', () => {
