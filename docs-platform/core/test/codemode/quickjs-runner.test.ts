@@ -50,6 +50,17 @@ describe('QuickJsRunner', () => {
     expect(await capped.run(program('return 1;'))).toMatchObject({ ok: true, json: '1' });
   });
 
+  it('starts the sandbox memory at its cap, so it never grows during a run', async () => {
+    const loaded = await loadQuickJs(variant, { maxMemoryBytes: 32 * MiB });
+    expect(loaded.memory.buffer.byteLength).toBe(32 * MiB);
+  });
+
+  it('frees a runtime whose awaited code allocated past the initial 16 MiB', async () => {
+    const big = program('const a = [];\nfor (let i = 0; i < 40; i++) { await null; a.push("x".repeat(1000000) + i); }\nreturn a.length;');
+    expect(await runner().run(big)).toMatchObject({ ok: true, json: '40' });
+    expect(await runner().run(program('return 1;'))).toMatchObject({ ok: true, json: '1' });
+  });
+
   it('never forwards more docs calls to the host than the budget allows', async () => {
     let hostCalls = 0;
     const counting: DocsCallTarget = {
