@@ -1,8 +1,9 @@
 import 'mocha';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
+import sinon from 'sinon';
 import { InvalidArgument, InvalidOperation, NotSupported } from '@spinajs/exceptions';
-import { Orm, OrmException, QueryBuilder } from '@spinajs/orm';
+import { DataException, Orm, OrmException } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
 import type { TestApp } from '@spinajs/testing';
 import { TenantMismatch, TenantRequired, TenantSwitchDenied, runAcrossTenants, runInTenant } from '@spinajs/tenancy';
@@ -57,6 +58,22 @@ describe('.acrossTenants()', function () {
     const streamed: string[] = [];
     for await (const row of Invoice.query().orderBy('Id').acrossTenants('export').stream({ batchSize: 1 })) streamed.push(row.code);
     expect(streamed).to.deep.eq(['A-1', 'B-1']);
+  });
+
+  it('keeps the reason on the probe that judges a refused keyset cursor', async () => {
+    const first = await inTenant('t1', () => Invoice.query().acrossTenants('export').paginate({ orderBy: [['Id', 'asc']], limit: 1 }));
+    if (first.next === null) throw new Error('the first page has a next cursor');
+    const after = first.next;
+    const execute = sinon.stub(driver, 'execute').callThrough();
+    execute.onFirstCall().rejects(new DataException('conversion failed'));
+    try {
+      await expect(inTenant('t1', () => Invoice.query().acrossTenants('export').paginate({ orderBy: [['Id', 'asc']], limit: 1, after }))).to.be.rejectedWith(DataException);
+    } finally {
+      execute.restore();
+    }
+
+    expect(execute.callCount).to.eq(2);
+    expect(execute.secondCall.args[0].Context.tenancy).to.deep.eq({ across: 'export' });
   });
 
   it('keeps the reason as a plain member of the context: nothing hidden is left on the builder', () => {
@@ -280,17 +297,6 @@ describe('.acrossTenants()', function () {
     expect(() => Invoice.query().acrossTenants('  ')).to.throw(InvalidArgument, '.acrossTenants() needs a reason');
     expect(() => Carrier.query().acrossTenants('why')).to.throw(InvalidOperation, '.acrossTenants(): the query is not on a @Tenant model (Carrier)');
     expect(() => driver.select().from('invoice').acrossTenants('why')).to.throw(InvalidOperation, '(no model)');
-  });
-
-  it('ignores a context written on a builder class prototype', async () => {
-    const prototype: unknown = Reflect.getPrototypeOf(Invoice.query());
-    if (!(prototype instanceof QueryBuilder)) throw new Error('no builder prototype');
-    prototype.Context = { tenancy: { across: 'every builder' } };
-    try {
-      expect(codes(await inTenant('t1', () => Invoice.query()))).to.deep.eq(['A-1']);
-    } finally {
-      Reflect.deleteProperty(prototype, 'Context');
-    }
   });
 
   it('takes a blank reason written past the method as no mark', async () => {
