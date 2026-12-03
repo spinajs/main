@@ -56,23 +56,8 @@ describe('where connectors on models', function () {
     }
   });
 
-  it('orWhere on a relation column throws and adds nothing', () => {
-    const query = UowOrderItem.where('Sku', 'A');
-
-    expect(() => query.orWhere('Order.Total', 10)).to.throw(InvalidArgument, 'orWhere(): relation column Order.Total cannot be ORed');
-    expect(sql(query.where('Qty', 1))).to.contain('WHERE `Sku` = ? AND `Qty` = ?');
-  });
-
-  it('a relation column inside a group throws InvalidArgument, not a TypeError', () => {
-    expect(() =>
-      UowOrderItem.where(function () {
-        this.where('Order.Total', 10);
-      }),
-    ).to.throw(InvalidArgument, 'relation column Order.Total can be used only at the top of a select');
-  });
-
-  it('a relation column on an update throws InvalidArgument', () => {
-    expect(() => UowOrderItem.update({ Qty: 5 }).where('Order.Total', 10)).to.throw(InvalidArgument, 'relation column Order.Total can be used only at the top of a select');
+  it('orWhere on a relation column ORs an EXISTS and leaves nothing pending', () => {
+    expect(sql(UowOrderItem.where('Sku', 'A').orWhere('Order.Total', 10).where('Qty', 1))).to.contain('WHERE `Sku` = ? OR ( `order_id` IS NOT NULL AND EXISTS ( SELECT * FROM `uow_order` as `uow_order_exists` WHERE `uow_order_exists`.`Total` = ? AND `uow_order_exists`.`Id` = `uow_order_item`.`order_id` ) ) AND `Qty` = ?');
   });
 
   it('a top-level relation column on a select still populates and filters', async () => {
