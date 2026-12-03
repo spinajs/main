@@ -137,7 +137,10 @@ function rowAudit(row: ModelBase, trail: string | undefined): RowAudit {
   const key: unknown = row.PrimaryKeyValue;
   if (missingKey(key)) throw new AuditConfigError(`audit: this ${model.name} has no single primary key value yet, so no event can be about it; save it first`);
   const id = auditSubjectId(key);
-  if (id === undefined) throw new AuditConfigError(`audit: the primary key of this ${model.name} cannot be written as an audit subject id; a key part must be a string, number, bigint, Buffer or typed array`);
+  const rounded = typeof key === 'number' && roundedInteger(key);
+  if (id === undefined) throw new AuditConfigError(rounded
+    ? `audit: the primary key of this ${model.name} is ${String(key)}, a number outside the safe integer range that may have been rounded; read the key as a string or a bigint`
+    : `audit: the primary key of this ${model.name} cannot be written as an audit subject id; a key part must be a string, number, bigint, Buffer or typed array`);
   const all = modelAudit(model, trail);
   return { entries: (query) => all.of(id, query) };
 }

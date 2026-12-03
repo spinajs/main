@@ -85,8 +85,16 @@ describe('read audit of an integer key above the safe range (sqlite)', function 
   it('refuses to look a row up by a number above the safe range', async () => {
     const near = await RkBig.where('Holder', 'near').first();
 
-    expect(() => near.audit(TRAIL)).to.throw(AuditConfigError);
+    expect(() => near.audit(TRAIL)).to.throw(AuditConfigError, 'audit: the primary key of this RkBig is 9007199254740992, a number outside the safe integer range that may have been rounded; read the key as a string or a bigint');
     await expect(RkBig.audit(TRAIL).of(9007199254740992)).to.be.rejectedWith(AuditConfigError, 'audit: Model.audit().of() got 9007199254740992, a number outside the safe integer range that may have been rounded; pass the key as a string or a bigint');
+  });
+
+  it('records a select that reads such a row among others as that one event for all of them', async () => {
+    await RkBig.query().whereIn('Holder', ['small', 'big']);
+    await audit().flush();
+
+    expect(await events()).to.deep.eq([{ id: undefined, data: { columns: ['*'], rows: 2, filter: [{ statement: 'SqliteInStatement' }], keyless: true } }]);
+    expect((await RkBig.audit(TRAIL).of('5')).length).to.eq(0);
   });
 
   it('records safe integer keys as before', async () => {
