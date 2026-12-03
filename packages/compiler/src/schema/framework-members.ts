@@ -59,5 +59,17 @@ export function extendsFrameworkClass(checker: ts.TypeChecker, type: ts.Type, cl
   return false;
 }
 
+/** The declaration of the first class named `className` in the chain from `type`, whoever declares it. */
+export function classNamedInChain(checker: ts.TypeChecker, type: ts.Type, className: string): ts.Declaration | undefined {
+  let current: ts.Type | undefined = type;
+  for (let hops = 0; current && hops < 32; hops++) {
+    const symbol = current.getSymbol();
+    if (!symbol || !(symbol.flags & ts.SymbolFlags.Class)) return undefined;
+    if (symbol.name === className) return symbol.declarations?.[0];
+    current = baseClassOf(checker, current);
+  }
+  return undefined;
+}
+
 /** Symbol-keyed members have an internal name (`__@metadata@<id>`) built from a process-wide counter, so it differs between builds. */
 export const isSymbolKeyed = (property: ts.Symbol): boolean => (property.escapedName as string).startsWith('__@');

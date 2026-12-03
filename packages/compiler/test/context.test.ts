@@ -74,3 +74,34 @@ describe('ExtractorContext', () => {
     });
   });
 });
+
+describe('ExtractorContext.isSubclassOf across install layouts', () => {
+  const layouts = createProgramFromTsconfig('test/fixtures/subclass-layouts/tsconfig.json');
+  const at = createContext(layouts, 'layouts', 'test/fixtures/subclass-layouts');
+  const source = layouts.sourceFiles.find((f) => f.fileName.endsWith('classes.ts'))!;
+  const of = (name: string) => source.statements.find((s): s is ts.ClassDeclaration => ts.isClassDeclaration(s) && s.name?.text === name)!;
+  const NAMES = ['Direct', 'ViaBarrel', 'ViaRenamedBarrel', 'ViaDuplicate', 'ViaVendored', 'ViaShim', 'ViaFork', 'Unrelated'];
+
+  it('matches the framework class through a barrel and in a second install, and names the class it does not match', () => {
+    const matched = NAMES.map((n) => [n, at.isSubclassOf(of(n), 'BaseController', '@spinajs/http')]);
+    // asked twice, as the controller extractor does: one diagnostic per class
+    for (const n of NAMES) at.isSubclassOf(of(n), 'BaseController', '@spinajs/http');
+
+    expect(matched).to.deep.equal([
+      ['Direct', true],
+      ['ViaBarrel', true],
+      ['ViaRenamedBarrel', true],
+      ['ViaDuplicate', true],
+      ['ViaVendored', false],
+      ['ViaShim', false],
+      ['ViaFork', false],
+      ['Unrelated', false],
+    ]);
+    const lines = at.diagnostics.filter((d) => d.code === 'CMP011').map((d) => `${d.severity} ${d.message}`);
+    expect(lines).to.have.length(3);
+    expect(lines[0]).to.equal('info ViaVendored extends a class named BaseController declared in @spinajs/compiler, not the one of @spinajs/http: it is not treated as one');
+    // The shim's owner is a file of the fixture: no package.json above it names a package other than the compiler's own.
+    expect(lines[1]).to.match(/^info ViaShim extends a class named BaseController declared in \S+, not the one of @spinajs\/http: it is not treated as one$/);
+    expect(lines[2]).to.equal('info ViaFork extends a class named BaseController declared in @acme/http-patched, not the one of @spinajs/http: it is not treated as one');
+  });
+});
