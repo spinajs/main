@@ -49,6 +49,15 @@ class UnpinnedGuard extends PolicyWriteGuard {
   }
 }
 
+/** Judges nothing and leaves one note on the batch. */
+class NotingGuard extends PolicyWriteGuard {
+  asked = 0;
+  async checkBatch(): Promise<PolicyWriteVerdict> {
+    this.asked++;
+    return { judged: false, notes: [{ text: 'first guard: nothing to say' }] };
+  }
+}
+
 /** Pins twice for one batch, as two guards of one domain would. */
 class TwicePinningGuard extends PolicyWriteGuard {
   async checkBatch(_commands: readonly AuthzCommand[], _ctx: AdminContext, pin: () => Promise<void>): Promise<PolicyWriteVerdict> {
@@ -138,6 +147,36 @@ describe('PolicyWriteGuard', function () {
     expect((await d.admin.execute(alice, [putPolicy('a')]))[0].ok).to.equal(true);
     expect(handler.applied).to.equal(1);
     expect(d.backend.version('test')).to.equal(2);
+  });
+
+  it('a batch that commits while the models refresh fails the judged batch with conflict', async () => {
+    const handler = new PolicyHandler();
+    const d = await domain(new RecordingWriteGuard(), handler);
+    let once = true;
+    Object.assign(d.model, {
+      refresh: async () => {
+        if (!once) return;
+        once = false;
+        expect((await d.admin.execute(alice, [putRule('during-refresh')]))[0].ok).to.equal(true);
+      },
+    });
+    expect(failed((await d.admin.execute(alice, [putPolicy('a')]))[0]).code).to.equal('conflict');
+    expect(handler.applied).to.equal(1);
+    expect(d.backend.version('test')).to.equal(1);
+  });
+
+  it('asks every registered guard: the notes of all land on the results, and a later guard can refuse', async () => {
+    const first = new NotingGuard();
+    const d = await adminDomain('test', {
+      register(c) {
+        c.register(instance(new PolicyHandler())).as(AuthzWriteHandler);
+        c.register(instance(first)).as(PolicyWriteGuard);
+        c.register(instance(new RecordingWriteGuard())).as(PolicyWriteGuard);
+      },
+    });
+    expect(await d.admin.execute(alice, [putPolicy('a')])).to.deep.equal([{ ok: true, kind: 'policy.put', affected: 1, notes: ['first guard: nothing to say', 'not decided before or after this write: isolated(org)'] }]);
+    expect(failed((await d.admin.execute(alice, [putPolicy('bad1')]))[0]).code).to.equal('AZV001');
+    expect(first.asked).to.equal(2);
   });
 
   it('pin() makes every model re-read its stores, once per batch, and only for a batch a guard judges', async () => {
