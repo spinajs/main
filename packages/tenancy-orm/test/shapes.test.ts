@@ -76,8 +76,10 @@ describe('TenantScopeMiddleware, shapes it refuses or must not miss', function (
       'tenancy-orm: select on tenant table folder of Folder is a recursive query, whose recursive part is not filtered by tenant yet (v4-td-03-row-mode-conformance); walk the tree with queries of its own, or run it inside runAcrossTenants(reason)';
     await expect(inTenant('t1', () => Folder.where('name', 'a').withRecursive('parent_id', 'Id'))).to.be.rejectedWith(NotSupported, refused);
     await expect(Promise.resolve(Folder.where('name', 'a').withRecursive('parent_id', 'Id'))).to.be.rejectedWith(TenantRequired);
-    // A @Recursive relation is a to-one relation: refused before its recursive query is built.
-    await expect(inTenant('t1', () => Folder.where('name', 'a').populate('Parent'))).to.be.rejectedWith(NotSupported, 'populates the to-one relation Parent');
+    // A @Recursive() has-many populate runs a recursive query of its own, refused the same way.
+    await expect(inTenant('t1', () => Folder.where('name', 'a').populate('Children'))).to.be.rejectedWith(NotSupported, refused);
+    // A @Recursive() to-one relation is refused by the ORM itself, before the tenant middleware sees it.
+    await expect(inTenant('t1', () => Folder.where('name', 'a').populate('Parent'))).to.be.rejectedWith(NotSupported, '@Recursive() is supported on a has-many relation only: Parent of Folder');
   });
 
   it('refuses a model that is no tenant model on a tenant table, for every verb', async () => {

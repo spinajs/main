@@ -174,6 +174,10 @@ export class Folder extends ModelBase<Folder> {
   @Recursive()
   @BelongsTo(Folder, 'parent_id')
   public Parent: SingleRelation<Folder>;
+
+  @Recursive()
+  @HasMany(Folder, { foreignKey: 'parent_id', primaryKey: 'Id' })
+  public Children: Relation<Folder, Folder>;
 }
 
 // A subclass of a tenant model with a table of its own.
