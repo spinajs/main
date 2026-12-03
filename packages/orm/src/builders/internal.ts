@@ -35,6 +35,15 @@ export function refuseWhereOfEmptyGroups(statement: string, table: string, state
   if (groups && !condition) {
     throw new InvalidArgument(`${statement} of ${table}: its where groups added no condition, so it would reach every row; give one a condition, or write .where(true) to ${statement} every row`);
   }
+
+  if (emptyUnderNegation(statements, false)) {
+    throw new InvalidArgument(`${statement} of ${table}: a where group inside whereNot() added no condition; give it one or leave it out`);
+  }
+}
+
+/** NOT of a group whose OR-ed empty branch was dropped reaches rows NOT of the whole group would not. */
+function emptyUnderNegation(statements: readonly IQueryStatement[], negated: boolean): boolean {
+  return statements.some((s) => WhereQueryStatement.isGroup(s) && ((negated && !s.Builder.hasCondition()) || emptyUnderNegation(s.Builder.Statements, negated || s.Not)));
 }
 
 // These reach the SQL text unquoted, so a value outside the list is refused, not interpolated.
