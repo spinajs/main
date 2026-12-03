@@ -116,6 +116,10 @@ export class NamedCache extends Cache {
     await this.host.invalidate(tags);
   }
 
+  public override async versions(tags: readonly string[]): Promise<readonly string[] | undefined> {
+    return tags.length === 0 ? [] : (await this.versionsOf(tags))?.versions;
+  }
+
   /** Bumps the tags in this cache's store, which it opens when this process has not used the cache yet. Never throws. */
   public async applyBumps(bumps: readonly TagBump[]): Promise<void> {
     if (bumps.length === 0) return;

@@ -49,6 +49,10 @@ Lifetimes are read from the wall clock (`Date.now()`). When the clock is set bac
 real time, also past `cache.maxTtl`; an entry an invalidation made invalid stays invalid, because versions do not
 depend on the clock.
 
+`versions(tags)` answers the current version of each tag in the cache's store, or `undefined` when the store fails. A
+caller that learns its tags while it computes reads them at each step and compares once more before `lookup(...).fill()`:
+equal readings mean no bump in between. `@spinajs/cache-http` stores its responses that way.
+
 ## Values
 
 Values are stored with `node:v8`: `Date`, `Buffer`, `BigInt`, `Map` and `Set` come back as they were, and every read

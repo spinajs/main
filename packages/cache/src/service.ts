@@ -122,6 +122,10 @@ class LazyCache extends Cache {
     return (await this.target()).invalidate(tags, options);
   }
 
+  public override async versions(tags: readonly string[], options?: CacheReadOptions): Promise<readonly string[] | undefined> {
+    return (await this.target()).versions(tags, options);
+  }
+
   private async target(): Promise<Cache> {
     const service = await this.container.resolve(CacheService);
     return service.cache(this.name);
