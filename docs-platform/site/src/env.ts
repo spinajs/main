@@ -1,4 +1,6 @@
+import { execFile } from 'node:child_process';
 import { join, resolve } from 'node:path';
+import { promisify } from 'node:util';
 
 export interface SiteSettings {
   repoRoot: string;
@@ -26,4 +28,12 @@ export function readSiteSettings(env: SiteEnv, siteDir: string): SiteSettings {
     // Production deploys build from v4 too (contract C9), so edit links point at the branch that is live.
     editBranch: env.DOCS_EDIT_BRANCH === '' ? undefined : (env.DOCS_EDIT_BRANCH ?? 'v4'),
   };
+}
+
+const runGit = promisify(execFile);
+
+export async function resolveRepoRef(env: SiteEnv, repoRoot: string): Promise<string> {
+  if (env.DOCS_REPO_REF !== undefined && env.DOCS_REPO_REF !== '') return env.DOCS_REPO_REF;
+  const { stdout } = await runGit('git', ['rev-parse', 'HEAD'], { cwd: repoRoot });
+  return stdout.trim();
 }

@@ -45,4 +45,13 @@ describe('site build over a fixture repository', () => {
     expect(html).toMatch(/<link[^>]*rel="alternate"[^>]*type="text\/markdown"[^>]*href="\/alpha\/01-first\.md"/);
     expect(html).toContain('https://github.com/spinajs/main/edit/main/docs/alpha/01-first.md');
   });
+
+  it('rewrites relative links to site URLs and repository links to permalinks', async () => {
+    const html = await readDist(fixture, 'alpha/01-first/index.html');
+    expect(html).toContain('href="/beta/"');
+    expect(html).toContain('href="https://github.com/spinajs/main/blob/fixture-ref/packages/alpha/src/index.ts#L1"');
+    expect(html).toContain('href="#details"');
+    expect(await readDist(fixture, 'alpha/index.html')).toContain('href="/alpha/01-first/#configuration-1"');
+    expect(await readDist(fixture, 'whats-new-4.0/index.html')).toContain('href="/upgrading/4.0/#breaking-changes"');
+  });
 });
