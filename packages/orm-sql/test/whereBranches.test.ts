@@ -61,6 +61,15 @@ describe('whereAny, whereAll, whereNone', () => {
     expect(sql(sqb().where('x', 0).whereNone({}, { a: 1 })).expression).to.equal('SELECT * FROM `users` WHERE `x` = ? AND 1 = 0');
   });
 
+  it('a branch callback that adds nothing is a branch without a condition', () => {
+    expect(sql(sqb().where('x', 0).whereNone(function () {}, { a: 1 })).expression).to.equal('SELECT * FROM `users` WHERE `x` = ? AND 1 = 0');
+    expect(sql(sqb().where('x', 0).whereAny(function () {}, { a: 1 })).expression).to.equal('SELECT * FROM `users` WHERE `x` = ?');
+  });
+
+  it('orWhereAny ORs its bracket with what precedes', () => {
+    expect(sql(sqb().where('a', 1).orWhereAny({ b: 2 }, { c: 3 })).expression).to.equal('SELECT * FROM `users` WHERE `a` = ? OR ( `b` = ? OR `c` = ? )');
+  });
+
   it('orWhereNot negates a column or a group, ORed', () => {
     const out = sql(
       sqb()
