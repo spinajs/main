@@ -17,6 +17,8 @@
   "dependencies": {
     "@docs-platform/core": "*",
     "@docs-platform/model": "*",
+    "@hono/node-server": "2.1.11",
+    "@modelcontextprotocol/node": "2.1.2",
     "@modelcontextprotocol/server": "2.4.0"
   },
   "devDependencies": {
