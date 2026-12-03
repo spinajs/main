@@ -196,7 +196,7 @@ Available on `SelectQueryBuilder`. `InsertQueryBuilder` shares `columns()` and `
 | `IJoinStatementOptions` | Explicit join, see the table below. |
 | `RawQuery` | Emits `<METHOD> <raw sql>`. |
 
-With a relation name or model class, the second argument is a where callback whose conditions are appended to the `ON` clause. The third is a callback on a select builder for the joined model, whose columns and sorts are merged into the outer query; it runs only when the second argument is given.
+With a relation name or model class, the second argument is a where callback whose conditions are appended to the `ON` clause. The third is a callback on a select builder for the joined model, whose columns and sorts are merged into the outer query; it runs only when the second argument is given. A sort set in a join's query callback orders by the joined table's column (`ORDER BY $Client$.Name`, under a populate's join `$Order.Client$.Name`); a sort by one of the callback's select aliases orders by that output column.
 
 | `IJoinStatementOptions` key | Type | Meaning |
 | --- | --- | --- |
