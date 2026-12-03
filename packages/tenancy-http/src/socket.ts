@@ -14,6 +14,7 @@ import { requestHost } from './host.js';
 // a socket-only app imports only this entry, and its connections' idempotency keys must stay in their tenant too
 import './idempotency.js';
 import { tenantResolvers } from './resolvers.js';
+import { assertSessionTenant } from './session.js';
 import type { TenantRequestSource } from './source.js';
 
 const NO_PROXY: ProxyTrust = Object.freeze({ hops: 0 });
@@ -73,7 +74,9 @@ export class TenantSocketContext extends SocketConnectionContext {
     });
     try {
       const tenant = await resolveTenant(await this.chain, socketSource(handshake, principal, this.Header, await this.trust), this.Container);
-      return tenant ? tenantScopeOf(tenant) : undefined;
+      if (!tenant) return undefined;
+      assertSessionTenant(principal, tenant.id);
+      return tenantScopeOf(tenant);
     } catch (err) {
       if (!(err instanceof TenantUnavailable)) throw err;
       this.Log.debug({ reason: err.reason, detail: err.message }, 'Socket handshake refused its tenant (${reason}): ${detail}');

@@ -1,0 +1,221 @@
+import 'mocha';
+import { expect } from 'chai';
+import { request } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { DefaultSessionIssuer } from '@spinajs/authn-session';
+import { FrameworkConfiguration } from '@spinajs/configuration';
+import { DI } from '@spinajs/di';
+import { fsService } from '@spinajs/fs';
+import { BaseController, BasePath, Controllers, Get, HttpServer, Ok, ServerMiddleware } from '@spinajs/http';
+import type { IMiddlewareContext } from '@spinajs/http';
+import type { AuthnFacts, Principal } from '@spinajs/principal';
+import { TenantUnavailable, runInTenant } from '@spinajs/tenancy';
+import { createTestApp } from '@spinajs/testing';
+import type { TestApp } from '@spinajs/testing';
+import { NoTenant, TenantMiddleware, TenantRefused, assertSessionTenant } from '../src/index.js';
+import { SILENT_LOGGER, seedTenants, tenancyHttpApp, user } from './support/source.js';
+
+const session = (tenant?: string): Principal => ({
+  ...user('alice', { tenants: ['acme', 'frozen'] }),
+  authn: { method: 'password', strategy: 'local', assurance: 'aal1', mfa: [], authenticatedAt: new Date(), sessionHandle: 'h1', ...(tenant === undefined ? {} : { tenant }) },
+});
+
+const token: Principal = { ...user('bot', { tenants: ['acme'] }), authn: { method: 'token', strategy: 'token', assurance: 'aal1', mfa: [], authenticatedAt: new Date() } };
+
+const context = (principal: Principal, tenant = 'acme'): IMiddlewareContext => ({ req: { hostname: 'localhost', headers: { 'x-tenant': tenant }, params: {} }, res: {}, storage: { Principal: principal } }) as unknown as IMiddlewareContext;
+
+const outcome = (work: Promise<void>): Promise<string> =>
+  work.then(
+    () => 'admitted',
+    (err: unknown) => (err instanceof TenantRefused ? `refused ${err.status}` : `unexpected ${String(err)}`),
+  );
+
+const SESSION = { service: 'MemorySessionStore', allowMemoryStore: true, expiration: { service: 'SlidingCappedExpiration', ttl: 30, maxLifetime: 480 }, pendingTtlSeconds: 300 };
+const alice = { type: 'user', id: 'alice' };
+const signedIn = (): AuthnFacts => ({ method: 'password', strategy: 'local', assurance: 'aal1', mfa: [], authenticatedAt: new Date() });
+
+describe('sessions bound to a tenant', () => {
+  let app: TestApp;
+
+  beforeEach(async () => {
+    app = await tenancyHttpApp();
+    await seedTenants();
+  });
+
+  afterEach(async () => {
+    await app?.dispose();
+  });
+
+  it('assertSessionTenant passes a session of the tenant and a principal that has no session', () => {
+    assertSessionTenant(session('acme'), 'acme');
+    assertSessionTenant(token, 'acme');
+    assertSessionTenant(undefined, 'acme');
+  });
+
+  it('assertSessionTenant refuses a session of another tenant, of all tenants and of none', () => {
+    for (const bound of ['globex', 'acme2', 'acm', '*', undefined]) {
+      expect(() => assertSessionTenant(session(bound), 'acme'), String(bound)).to.throw(TenantUnavailable);
+    }
+  });
+
+  it('TenantMiddleware admits a session of the tenant and refuses one of another tenant or of none', async () => {
+    const mount = () => app.container.resolve(TenantMiddleware);
+
+    expect(await outcome((await mount()).onBefore(context(session('acme'))))).to.equal('admitted');
+    expect(await outcome((await mount()).onBefore(context(session('globex'))))).to.equal('refused 404');
+    expect(await outcome((await mount()).onBefore(context(session())))).to.equal('refused 404');
+    expect(await outcome((await mount()).onBefore(context(token)))).to.equal('admitted');
+  });
+});
+
+// BET7-G-F18: from the issuer to the refusal, with no binding written by the test.
+describe('a session issued by DefaultSessionIssuer inside a tenant', () => {
+  // The restored facts object itself: the session resolver and the shipped UserPrincipalFactory hand it on unchanged.
+  const principalOf = (facts: AuthnFacts): Principal => ({ ...user('alice', { tenants: ['acme', 'globex'] }), authn: facts });
+
+  let app: TestApp;
+
+  before(async () => {
+    app = await createTestApp({ bootstrap: false, config: { logger: SILENT_LOGGER, tenancy: { registry: 'MemoryTenantRegistry' }, authn: { session: SESSION } } });
+    (await seedTenants()).add({ id: 'globex' });
+  });
+
+  after(async () => {
+    await app?.dispose();
+  });
+
+  it('is admitted in its tenant and refused in another active tenant; one issued outside any tenant is refused', async () => {
+    const issuer = await app.container.resolve(DefaultSessionIssuer);
+    const inAcme = await runInTenant('acme', () => issuer.issue(alice, signedIn()));
+    const outside = await issuer.issue(alice, signedIn());
+    const acmeFacts = (await issuer.restore(inAcme.id))?.facts;
+    const noneFacts = (await issuer.restore(outside.id))?.facts;
+    if (acmeFacts === undefined || noneFacts === undefined) throw new Error('the issued sessions were not restored');
+    const mount = () => app.container.resolve(TenantMiddleware);
+
+    expect(await outcome((await mount()).onBefore(context(principalOf(acmeFacts), 'acme')))).to.equal('admitted');
+    expect(await outcome((await mount()).onBefore(context(principalOf(acmeFacts), 'globex')))).to.equal('refused 404');
+    expect(await outcome((await mount()).onBefore(context(principalOf(noneFacts), 'acme')))).to.equal('refused 404');
+  });
+});
+
+/** `x-session: <raw id>` is a session the issuer restores, as authn-http's session resolver would; `x-token` a principal without one. */
+class SessionPrincipal extends ServerMiddleware {
+  constructor() {
+    super();
+    this.Order = 10;
+  }
+
+  public async onBefore({ req, storage }: IMiddlewareContext): Promise<void> {
+    const members = { tenants: ['acme', 'acme2', 'globex'] };
+    const id = req.headers['x-session'];
+    if (typeof id === 'string') {
+      const restored = await (await DI.resolve(DefaultSessionIssuer)).restore(id);
+      if (restored) Reflect.set(storage, 'Principal', { ...user('alice', members), authn: restored.facts });
+    }
+    if (req.headers['x-token'] !== undefined) Reflect.set(storage, 'Principal', { ...token, attributes: members });
+  }
+}
+
+@BasePath('s')
+class SessionRoutes extends BaseController {
+  @Get('who')
+  public who() {
+    return new Ok({});
+  }
+
+  @NoTenant()
+  @Get('open')
+  public open() {
+    return new Ok({});
+  }
+}
+
+const serverConfiguration = class SessionTenancyConfiguration extends FrameworkConfiguration {
+  public async resolve(): Promise<void> {
+    await super.resolve();
+    const provider = (name: string) => ({ service: 'fsNative', name, basePath: tmpdir() });
+    this.Config = {
+      system: { dirs: { controllers: [] } },
+      fs: {
+        defaultProvider: 'fs-temp',
+        providers: [provider('fs-temp'), provider('__file_upload_default_provider__'), provider('__fs_http_templates__'), provider('__fs_controller_cache__'), provider('__fs_http_response_templates__')],
+      },
+      logger: SILENT_LOGGER,
+      http: { port: 0, middlewares: [], AcceptHeaders: 1 | 2, routes: { middlewares: ['TenantMiddleware'] } },
+      tenancy: { registry: 'MemoryTenantRegistry', http: { baseDomains: ['127.0.0.1'] } },
+      authn: { session: SESSION },
+    };
+  }
+};
+
+describe('a session on a real request', function () {
+  this.timeout(60000);
+
+  let app: TestApp | undefined;
+  let port = 0;
+
+  before(async () => {
+    app = await createTestApp({
+      configuration: serverConfiguration,
+      register: (c) => {
+        c.register(SessionRoutes).as(BaseController);
+        c.register(SessionPrincipal).as(ServerMiddleware);
+      },
+      resolve: [fsService, Controllers],
+      bootTimeout: 50000,
+    });
+    const registry = await seedTenants();
+    registry.add({ id: 'acme2', domains: ['shop.acme2.example'] });
+    registry.add({ id: 'globex', domains: ['shop.globex.example'] });
+    const http = await app.resolve(HttpServer);
+    await http.start();
+    port = (http.Server.address() as AddressInfo).port;
+  });
+
+  after(async () => {
+    await DI.get(HttpServer)?.stop();
+    await app?.dispose();
+  });
+
+  const get = (path: string, headers: Record<string, string>): Promise<number> =>
+    new Promise((resolve, reject) => {
+      const req = request({ method: 'GET', host: '127.0.0.1', port, path, headers: { accept: 'application/json', ...headers } }, (res) => {
+        res.resume();
+        res.on('end', () => resolve(res.statusCode ?? 0));
+      });
+      req.on('error', reject);
+      req.end();
+    });
+  const issue = async (tenant?: string): Promise<string> => {
+    const issuer = await DI.resolve(DefaultSessionIssuer);
+    return (tenant === undefined ? await issuer.issue(alice, signedIn()) : await runInTenant(tenant, () => issuer.issue(alice, signedIn()))).id;
+  };
+
+  it('is admitted only in the tenant it was issued in, never in one whose id it is a prefix of', async () => {
+    const inAcme = await issue('acme');
+
+    expect(await get('/s/who', { host: 'shop.acme.example', 'x-session': inAcme })).to.equal(200);
+    expect(await get('/s/who', { host: 'shop.acme2.example', 'x-session': inAcme })).to.equal(404);
+    expect(await get('/s/who', { host: 'shop.globex.example', 'x-session': inAcme })).to.equal(404);
+  });
+
+  it('is compared with the admitted tenant, whatever tenant header the client sends', async () => {
+    const inGlobex = await issue('globex');
+
+    expect(await get('/s/who', { 'x-tenant': 'acme', 'x-session': inGlobex })).to.equal(404);
+    expect(await get('/s/who', { 'x-tenant': 'globex', 'x-session': inGlobex })).to.equal(200);
+  });
+
+  it('refuses inside a tenant a session issued outside any, and lets it on a route without a tenant', async () => {
+    const outside = await issue();
+
+    expect(await get('/s/who', { host: 'shop.acme.example', 'x-session': outside })).to.equal(404);
+    expect(await get('/s/open', { 'x-session': outside })).to.equal(200);
+  });
+
+  it('does not check a principal that did not come from a session', async () => {
+    expect(await get('/s/who', { host: 'shop.acme.example', 'x-token': '1' })).to.equal(200);
+  });
+});
