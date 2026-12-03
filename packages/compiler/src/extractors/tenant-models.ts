@@ -46,7 +46,11 @@ function decorated(node: ts.Node, ctx: ExtractorContext): [ts.Symbol, Registrati
 function registered(node: ts.Node, ctx: ExtractorContext): [ts.Symbol, Registration] | undefined {
   if (!ts.isCallExpression(node) || node.arguments.length === 0 || !isFunctionOf(node.expression, 'registerTenantModel', TENANCY_ORM, ctx.checker)) return undefined;
   const symbol = classSymbolOf(node.arguments[0], ctx.checker);
-  return symbol ? [symbol, { tenant: tenantOf(node.arguments[1], ctx), node }] : undefined;
+  if (symbol === undefined || !(symbol.flags & ts.SymbolFlags.Class)) {
+    ctx.warn('TEN016', 'registerTenantModel() is called with an argument that names no class, so the build cannot tell which model it makes a tenant model: the manifest does not list it and no tenancy rule checks it. Call registerTenantModel once per class, with the class', node.arguments[0]);
+    return undefined;
+  }
+  return [symbol, { tenant: tenantOf(node.arguments[1], ctx), node }];
 }
 
 /** `@Tenant` classes and literal `registerTenantModel(Model, options?)` calls; the first one of a class wins. */
