@@ -209,8 +209,6 @@ graphify-out/
 !/docs/session-provider-dynamodb/
 !/docs/session-provider-redis/
 !/docs/simulation/
-!/docs/studio/
-!/docs/studio-ui/
 !/docs/teams/
 !/docs/teams-http/
 !/docs/telemetry/
@@ -269,4 +267,3 @@ packages/*/src/**/*.map
 !packages/*/src/orm-strict.d.ts
 !packages/*/src/views/**/*.js
 !packages/*/src/static/**
-packages/studio-ui/dist/
