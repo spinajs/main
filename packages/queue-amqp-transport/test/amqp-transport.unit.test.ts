@@ -821,6 +821,23 @@ describe('amqp queue transport - unit', function () {
         expect(toDlq(c)).to.have.length(1);
       });
 
+      it('dead-letters the redelivery of a refused copy on a topic subscription without running its handler', async () => {
+        await useRouting({ RetriedEvent: { maxRetries: 0, onEventFailure: 'retry' } });
+        const c = await connected({ defaultQueueDeadLetterChannel: '/queue/dlq' });
+        const a = sinon.stub().rejects(new Error('a fails'));
+        await c.subscribe('/topic/default', a, 'sub-a');
+        clock = sinon.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        c.pub.failPublishTimes = 1;
+        const ev = qMessage({ Name: 'RetriedEvent', MessageId: 'm-t' });
+        deliver(c.con, 'sub-a', ev, { 'x-spinajs-message-id': 'm-t' });
+        await settle();
+        await clock.tickAsync(1000);
+        deliver(c.con, 'sub-a', ev, { 'x-spinajs-message-id': 'm-t' });
+        await settle();
+        expect(a.callCount).to.equal(1);
+        expect(toDlq(c)).to.have.length(2);
+      });
+
       it('forgets a refused dead letter whose delivery does not come back within 60 s of its requeue', async () => {
         const c = await connected({ defaultQueueDeadLetterChannel: '/queue/dlq' });
         await c.subscribe('/queue/work', sinon.stub().rejects(NON_RETRYABLE()));
