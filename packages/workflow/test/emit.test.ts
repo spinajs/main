@@ -1,5 +1,6 @@
 import 'mocha';
 import { expect } from 'chai';
+import { InvalidConfiguration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { FaultInjector } from '@spinajs/durable';
 import type { FakeClock } from '@spinajs/durable/testing';
@@ -36,7 +37,16 @@ export class EmFanOut extends WorkflowDefinition<{ orders: string[] }, string> {
   }
 }
 
-const queueConfig = (outboxEnabled: boolean, outboxConnections: string[]) => ({
+@Workflow('em-shared')
+export class EmShared extends WorkflowDefinition<{ orders: string[] }, string> {
+  public async run(ctx: WorkflowContext<{ orders: string[] }>): Promise<string> {
+    const message = new WfOrderPlaced({ OrderId: 'same' });
+    await ctx.all(ctx.input.orders, () => ctx.emit('placed', message));
+    return 'sent';
+  }
+}
+
+const queueConfig =(outboxEnabled: boolean, outboxConnections: string[]) => ({
   queue: {
     default: 'wf-memory',
     connections: [{ name: 'wf-memory', service: 'MemoryQueueClient', defaultQueueChannel: '/queue/wf', defaultTopicChannel: '/topic/wf', options: { broker: 'wf-emit' } }],
@@ -153,7 +163,7 @@ describe('ctx.emit through the outbox (W7)', () => {
       .update({ Status: 'dead' })
       .where({ MessageId: uuidv5('em-7:emit:placed#1', WORKFLOW_NAMESPACE) });
     await driver.del().from('__workflow_step').where('InstanceId', id);
-    await WorkflowInstanceModel.update({ Status: 'running', Result: null, FinishedAt: null }).where('Id', id);
+    await WorkflowInstanceModel.update({ Status: 'running', Result: null, FinishedAt: null, ClaimedBy: null, ClaimedUntil: null }).where('Id', id);
     await r1.tick();
     const row = await instance(id);
     expect(pick(row, 'Status', 'Reason')).to.deep.equal({ Status: 'failed', Reason: 'error' });
@@ -227,5 +237,41 @@ describe('ctx.emit through the outbox (W7)', () => {
     const keys = (await stepsOf(id)).filter((s) => s.Kind === 'emit').map((s) => s.Key);
     expect(keys).to.have.length(4);
     expect(await outboxIds()).to.have.members(keys.map((key) => uuidv5(`em-10:${key}`, WORKFLOW_NAMESPACE)));
+  });
+
+  it('one message object handed to two parallel emits is published twice, once under each id', async () => {
+    await boot();
+    const { id } = await service.start('em-shared', { orders: ['S-1', 'S-2'] }, { id: 'em-11' });
+    await (await engine()).tick();
+    expect((await instance(id)).Status).to.equal('completed');
+    const keys = (await stepsOf(id)).filter((s) => s.Kind === 'emit').map((s) => s.Key);
+    expect(keys).to.have.length(2);
+    expect(await outboxIds()).to.have.members(keys.map((key) => uuidv5(`em-11:${key}`, WORKFLOW_NAMESPACE)));
+  });
+
+  it('a replay after a crash after the commit does not call the queue again', async () => {
+    await boot();
+    TestFaults.crashOnce('workflow.after-journal', 'emit:placed');
+    const { id } = await service.start('em-order', { order: 'A-12' }, { id: 'em-12' });
+    await rejects((await engine('r1')).tick());
+    const queue = await DI.resolve(QueueService);
+    const emit = queue.emit.bind(queue);
+    let calls = 0;
+    queue.emit = (message) => {
+      calls++;
+      return emit(message);
+    };
+    // a replay that ran the body again would fail the step here instead of hanging on the replay gate
+    TestFaults.failure = (point) => (point === 'outbox.after-insert' ? new Error('the replay asked the queue again') : undefined);
+    clock.set(T0 + 60_001);
+    await (await engine('r2')).tick();
+    expect(calls).to.equal(0);
+    expect((await instance(id)).Status).to.equal('completed');
+  });
+
+  it('a name in queue.outbox.connections that is no ORM connection fails the boot', async () => {
+    const err = await rejects(boot(true, {}, ['no-such-connection']));
+    expect(err).to.be.instanceOf(InvalidConfiguration);
+    expect(err.message).to.contain('no-such-connection');
   });
 });
