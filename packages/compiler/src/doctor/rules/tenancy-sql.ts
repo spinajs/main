@@ -6,6 +6,9 @@ import { diagnostic, type DoctorRule } from '../rule.js';
 import { dialectFor } from './sql-queries.js';
 import { isOwn, rowColumn, tenantModels, withoutTenancyIgnored } from './tenancy-models.js';
 
+// The SQL rules analyse DML only (`isSqlStatement`); a TRUNCATE empties a tenant table for every tenant, so TEN002 reads it too.
+const TRUNCATE = /^(?:\s|--[^\n]*\n|\/\*[\s\S]*?\*\/)*truncate\b/i;
+
 export const tenancyRawSql: DoctorRule = {
   code: 'TEN002',
   describe: 'An sql template of the app that reads or writes a row-mode tenant table has a predicate on its tenant column',
@@ -18,7 +21,7 @@ export const tenancyRawSql: DoctorRule = {
     if (columns.size === 0) return [];
     const out: Diagnostic[] = [];
     for (const query of manifest.sqlQueries ?? []) {
-      if (query.dynamic || !isOwn(manifest, query.source) || !isSqlStatement(query.text)) continue;
+      if (query.dynamic || !isOwn(manifest, query.source) || !(isSqlStatement(query.text) || TRUNCATE.test(query.text))) continue;
       const parsed = parseSql(query.text, dialectFor(query.connection ?? 'default', manifest, ctx) ?? GENERIC_SQL_DIALECT);
       if (!parsed.ok) continue;
       for (const { table, column } of unconfinedTables(parsed.statements, columns)) {
