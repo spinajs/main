@@ -67,7 +67,7 @@ describe("tenancy: 'each' in the loop", () => {
     sinon.restore();
     resetTestTenancy();
     gate.resolve();
-    ['close-day', 'nightly', 'held-each'].forEach(undefineSchedule);
+    ['close-day', 'nightly', 'held-each', 'pausing-each'].forEach(undefineSchedule);
   });
 
   it('gives every active tenant an instance and the schedule no global row', async () => {
@@ -183,6 +183,29 @@ describe("tenancy: 'each' in the loop", () => {
       expect(await instancesOf('close-day')).to.deep.eq([
         ['acme', false, at('10:02:00')],
         ['globex', false, at('10:02:00')],
+      ]);
+    });
+  });
+
+  it('fires no instance another replica created in a process without a tenant source, so none is paused by failures', async () => {
+    // a refused run is a failure of the instance: with pauseAfterFailures one such replica would pause every tenant's instance
+    defineSchedule(Quick, 'pausing-each', { every: '1m', tenancy: 'each', pauseAfterFailures: 1 });
+    ({ clock } = await boot(10));
+    await withoutTenantSource(async () => {
+      const s = await scheduler();
+      await tick(s);
+      const row = { Definition: {}, DefinitionHash: 'x', NextRunAt: at('10:01:00'), Paused: false, HardPaused: false };
+      for (const tenant of ['acme', 'globex']) {
+        await ScheduleModel.create({ Name: 'pausing-each', Tenant: tenant, ...row, ConsecutiveFailures: 0, Orphaned: false, UpdatedAt: 0 });
+      }
+      clock.set(at('10:01:00'));
+      await tick(s);
+
+      expect(await runsOf('pausing-each')).to.deep.eq([]);
+      const rows = await ScheduleModel.where('Name', 'pausing-each').orderBy('Tenant');
+      expect(rows.map((r) => [r.Tenant, r.Paused, r.ConsecutiveFailures, r.NextRunAt])).to.deep.eq([
+        ['acme', false, 0, at('10:01:00')],
+        ['globex', false, 0, at('10:01:00')],
       ]);
     });
   });

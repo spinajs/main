@@ -23,6 +23,7 @@ import { RunFinalizer } from './run/RunFinalizer.js';
 import { SchedulerSignals } from './signals.js';
 import { DefinitionSync } from './store/DefinitionSync.js';
 import { ScheduleInstances } from './store/ScheduleInstances.js';
+import { NoScheduleTenancy, ScheduleTenancy } from './tenancy.js';
 import { LeaseStore, OccurrenceInput, RunExpiry } from './store/LeaseStore.js';
 import {
   GLOBAL_TENANT,
@@ -311,6 +312,12 @@ export class Scheduler extends AsyncService implements IInstanceCheck {
     return running < this.config.tenancy.concurrency;
   }
 
+  /** A replica without a tenant source leaves tenant instances and runs due for a replica that can enter their tenant. */
+  protected async mayRunTenant(): Promise<boolean> {
+    if ((await Promise.resolve(DI.resolve(ScheduleTenancy))) instanceof NoScheduleTenancy) return false;
+    return this.tenantSlotFree();
+  }
+
   /** `runOn: 'all'`: every replica fires from its own in-memory next occurrence, without the schedule lease. */
   protected async fireLocal(now: number): Promise<void> {
     const local = this.Registry.all().filter((d) => d.runOn === 'all' && d.enabled);
@@ -410,7 +417,7 @@ export class Scheduler extends AsyncService implements IInstanceCheck {
       if ((def.tenancy === 'each') !== (row.Tenant !== GLOBAL_TENANT)) continue;
       if (now < fireTime(def, row.NextRunAt)) continue;
       // a tenant instance waits for a free slot: its row stays due for a later tick or another replica
-      if (row.Tenant !== GLOBAL_TENANT && !this.tenantSlotFree()) continue;
+      if (row.Tenant !== GLOBAL_TENANT && !(await this.mayRunTenant())) continue;
       await this.fireOccurrence(def, { name: row.Name, tenant: row.Tenant }, row.NextRunAt, now);
     }
   }
@@ -580,7 +587,7 @@ export class Scheduler extends AsyncService implements IInstanceCheck {
       if (tried.has(instance)) return;
       tried.add(instance);
     }
-    if (run.Tenant !== null && !this.tenantSlotFree()) return;
+    if (run.Tenant !== null && !(await this.mayRunTenant())) return;
     if (!this.mayClaimLocally(run)) return;
     const def = this.Registry.find(run.Schedule);
     if (!def) return;

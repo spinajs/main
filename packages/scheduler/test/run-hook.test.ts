@@ -202,8 +202,7 @@ describe('ScheduleRunHook', () => {
       expect(calls).to.deep.eq([]);
     });
 
-    it('refuses a tenant run that only hooks of the application wrap when no tenant source is installed', async () => {
-      // a replica without @spinajs/tenancy/scheduler, firing an instance the reconciler of another replica wrote
+    it('leaves an instance another replica wrote due and untouched in a process without a tenant source', async () => {
       await withoutTenantSource(async () => {
         const s = await scheduler();
         await tick(s);
@@ -211,10 +210,23 @@ describe('ScheduleRunHook', () => {
         clock.set(T1);
         await tick(s);
 
-        const acme = await RunModel.where({ Schedule: 'observe-each', Tenant: 'acme' }).first();
-        expect(acme.Status).to.eq('failed');
-        expect(acme.Error?.message).to.match(/belongs to tenant 'acme' and no ScheduleRunHook is registered or no tenant source/);
+        expect(await RunModel.where({ Schedule: 'observe-each', Tenant: 'acme' })).to.deep.eq([]);
+        expect(await ScheduleModel.where({ Name: 'observe-each', Tenant: 'acme' }).first()).to.include({
+          NextRunAt: Date.parse(T1),
+          Paused: false,
+          ConsecutiveFailures: 0,
+        });
         expect(seen).to.deep.eq([{ store: undefined, tenant: undefined }]);
+      });
+    });
+
+    it('refuses a tenant run that only hooks of the application wrap when no tenant source is installed', async () => {
+      await withoutTenantSource(async () => {
+        const outcome = await runScheduleHooks({ runId: 'r1', schedule: 'observe-each', tenant: { id: 'acme' } }, () =>
+          Promise.resolve('ran'),
+        ).then(String, (err: Error) => err.message);
+
+        expect(outcome).to.match(/belongs to tenant 'acme' and no ScheduleRunHook is registered or no tenant source/);
       });
     });
 
