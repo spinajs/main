@@ -6,6 +6,7 @@ import { Lazy } from '@spinajs/util';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import 'mocha';
+import sinon from 'sinon';
 import { bootUow, captureStatements, registerUowConnection, rows as tableRows, UowClient, UowOrder, UowOrderItem, UowOrderTag, UowTag } from './uowFixture.js';
 
 chai.use(chaiAsPromised);
@@ -354,6 +355,17 @@ describe('query middlewares and sub-queries', function () {
     expect(await sub.clone().correlateWith(undefined)).to.have.length(2);
   });
 
+  it('a refused selectCount() or paginate() of an attached query changes neither it nor the query it is attached to', async () => {
+    const sub = asSelect(UowOrder.query().select('Id'));
+    const outer = UowOrderItem.query().whereIn('order_id', sub);
+    const printed = sql(outer);
+
+    await expect(sub.selectCount()).to.be.rejectedWith(InvalidOperation, 'clone().correlateWith(undefined)');
+    await expect(sub.paginate({ orderBy: [['Id', 'asc']], limit: 1 })).to.be.rejectedWith(InvalidOperation, 'clone().correlateWith(undefined)');
+
+    expect(sql(outer)).to.eq(printed);
+  });
+
   it('a hook that attaches a sub-query to every builder it is given is stopped', async () => {
     rule = (query) => {
       if (query instanceof SelectQueryBuilder && query.Model === UowOrder) query.whereIn('Id', UowOrder.query().select('Id'));
@@ -524,5 +536,70 @@ describe('query middlewares and sub-queries', function () {
 
     expect(capture.statements).to.deep.equal([]);
     expect(lateCalls).to.deep.equal([]);
+  });
+
+  it('a second stream of the same builder runs the hooks of its sub-query again', async () => {
+    const driver = UowOrderItem.query().Driver;
+    // The in-memory database has no read handle: stream through execute() so that stream() takes the cursor path.
+    sinon.stub(driver, 'canStreamNatively').resolves(true);
+    sinon.stub(driver, 'executeStream').callsFake(async function* (builder: unknown) {
+      yield* (await driver.execute(builder as QueryBuilder)) as unknown[];
+    });
+    let total = 10;
+    rule = (query) => {
+      const sub = embedded(query);
+      if (sub !== undefined && sub.Model === UowOrder) sub.where('Total', total);
+    };
+    const query = UowOrderItem.query().order('Id').whereIn('order_id', UowOrder.query().select('Id'));
+
+    try {
+      expect(skus(await collect(query.stream()))).to.deep.equal(['A']);
+      total = 20;
+      const capture = captureStatements();
+      const second = await collect(query.stream());
+      capture.restore();
+
+      expect(capture.statements[0].bindings).to.deep.equal([10, 20]);
+      expect(skus(second)).to.deep.equal([]);
+    } finally {
+      sinon.restore();
+    }
+  });
+
+  it('two streams of one builder at once both run the hooks of its sub-query', async () => {
+    const driver = UowOrderItem.query().Driver;
+    // The in-memory database has no read handle: stream through execute() so that stream() takes the cursor path.
+    sinon.stub(driver, 'canStreamNatively').resolves(true);
+    sinon.stub(driver, 'executeStream').callsFake(async function* (builder: unknown) {
+      yield* (await driver.execute(builder as QueryBuilder)) as unknown[];
+    });
+    let statementHooks = 0;
+    let subQueryHooks = 0;
+    rule = async (query) => {
+      const sub = embedded(query);
+      if (sub === undefined) {
+        statementHooks += 1;
+        // The second stream walks its sub-query after the first one's hooks wrote into it.
+        if (query.Model === UowOrderItem && statementHooks === 2) await new Promise((resolve) => setTimeout(resolve, 20));
+        return;
+      }
+      if (sub.Model !== UowOrder) return;
+      subQueryHooks += 1;
+      sub.where('Total', 10);
+    };
+    const query = UowOrderItem.query().order('Id').whereIn('order_id', UowOrder.query().select('Id'));
+
+    try {
+      const results = await Promise.allSettled([collect(query.stream()), collect(query.stream())]);
+
+      // Both executions write into the one sub-query builder: an execution either reads with the filter or is refused.
+      expect(subQueryHooks).to.eq(2);
+      for (const result of results) {
+        if (result.status === 'fulfilled') expect(skus(result.value)).to.deep.equal(['A']);
+        else expect(result.reason).to.be.instanceOf(InvalidOperation);
+      }
+    } finally {
+      sinon.restore();
+    }
   });
 });

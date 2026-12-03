@@ -20,7 +20,7 @@ const MAX_EMBEDDED_DEPTH = 16;
 
 // The statement whose SQL is being built and the execution its before hooks ran for. A compile is synchronous from
 // start to end, so one slot is enough.
-let compiling: { readonly table: string; readonly preparedFor: Builder | undefined } | undefined;
+let compiling: { readonly table: string; readonly preparedFor: object | undefined } | undefined;
 
 /** Stable: Array.prototype.sort keeps the DI order of equal keys. A non-finite order counts as 0. */
 function sortQueryMiddlewares(list: QueryMiddleware[]): QueryMiddleware[] {
@@ -53,8 +53,8 @@ export class Builder<T = any> implements IBuilder<T> {
   /** What packages keep on this builder, one member each; see `BuilderContext`. */
   public Context: BuilderContext = {};
 
-  /** The statement whose execution ran this builder's before hooks; another execution runs them again. */
-  protected _preparedFor: Builder | undefined;
+  /** The execution that ran this builder's before hooks; any other execution, of the same statement too, runs them again. */
+  protected _preparedFor: object | undefined;
 
   public get Driver(): OrmDriver {
     return this._driver;
@@ -135,22 +135,22 @@ export class Builder<T = any> implements IBuilder<T> {
    * first: they may attach sub-queries (an access filter does), and the reads some of them make with a copy of this
    * builder's conditions (the write capture's key read) must copy sub-queries that no hook has changed yet.
    */
-  protected async _beforeExecution(query: QueryBuilder, depth = 0, statement: Builder = this): Promise<void> {
+  protected async _beforeExecution(query: QueryBuilder, depth = 0, execution: object = {}): Promise<void> {
     await this._runBeforeHooks(query);
-    this._preparedFor = statement;
+    this._preparedFor = execution;
 
     // The list stays fixed while the selects this builder embeds run their hooks: one of them may reach this builder.
     this._runningBeforeHooks = true;
     try {
       for (const embedded of this._embeddedQueries()) {
-        if (embedded._preparedFor === statement) {
+        if (embedded._preparedFor === execution) {
           continue;
         }
         // A hook that attaches a sub-query to every builder it is given would never end.
         if (depth >= MAX_EMBEDDED_DEPTH) {
           throw new InvalidOperation(`sub-queries nested deeper than ${MAX_EMBEDDED_DEPTH} levels: a query middleware keeps attaching one to the sub-query it is given`);
         }
-        await embedded._beforeExecution(embedded, depth + 1, statement);
+        await embedded._beforeExecution(embedded, depth + 1, execution);
       }
     } finally {
       this._runningBeforeHooks = false;
