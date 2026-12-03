@@ -46,6 +46,18 @@ describe('deferred where conditions and their connectors', () => {
     expect(out.bindings).to.deep.equal([1, 2]);
   });
 
+  it('an OR written on a Lazy keeps it ORed', () => {
+    const a = new Lazy(function (this: IWhereBuilder<unknown>) {
+      this.where('a', 1);
+    });
+    const b = new Lazy(function (this: IWhereBuilder<unknown>) {
+      this.where('b', 2);
+    });
+
+    expect(sql(sqb().select('*').from('users').where('c', 3).orWhere(a)).expression).to.equal('SELECT * FROM `users` WHERE `c` = ? OR `a` = ?');
+    expect(sql(sqb().select('*').from('users').where(a).orWhere(b)).expression).to.equal('SELECT * FROM `users` WHERE `a` = ? OR `b` = ?');
+  });
+
   it('an all-AND list still emits the Lazy last', () => {
     const out = sql(
       sqb()

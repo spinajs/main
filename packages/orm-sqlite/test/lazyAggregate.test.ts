@@ -29,6 +29,13 @@ describe('a Lazy where callback and aggregate columns', function () {
       );
 
       expect(() => query.toDB()).to.throw(InvalidArgument, 'a Lazy where callback cannot add an aggregate column condition');
+
+      const second = UowOrder.query().where(
+        new Lazy(function (this: IWhereBuilder<unknown>) {
+          this.where('Id', 1).where('Total', 10);
+        }),
+      );
+      expect(() => second.toDB()).to.throw(InvalidArgument, 'a Lazy where callback cannot add an aggregate column condition');
     } finally {
       column.Aggregate = false;
     }
