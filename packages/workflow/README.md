@@ -90,6 +90,24 @@ The contract:
   `Reason: 'compensation-failed'` and the original failure in `Error.details`; `retry()` resumes the pass. A run that
   failed with `non-determinism` is not compensated. `cancel()` compensates only with `workflow.compensateOnCancel`.
 
+## `ctx.emit` and the outbox
+
+`ctx.emit(name, message)` is a transactional step whose body hands the message to `QueueService.emit()`. With the
+outbox on the workflow connection (`queue.outbox.enabled`, and that connection, by its name or an alias, in
+`queue.outbox.connections`), the outbox row commits with the journal row: a replay never emits again. The message gets
+a `MessageId` derived from the instance and the journal key, replacing one the caller set, so every delivery and every
+retried attempt carries the same id; a consumer that deduplicates by it handles the event once.
+
+- Without the outbox on that connection `ctx.emit` fails the instance with `WorkflowOutboxNotConfigured`, before the
+  queue is asked. `workflow.outbox: 'required'` (default `'when-used'`) makes the engine refuse to boot instead. With
+  the outbox enabled, a name in `queue.outbox.connections` that is no ORM connection fails the engine's boot as it
+  fails the Orm's.
+- A message the relay gives up (`dead`, after `queue.outbox.maxAge`) is not emitted again: its step has succeeded, and
+  the outbox row waits for an operator.
+- `OutboxMessageIdConflict` means the outbox holds a dead row, or another message, under the derived id: journal
+  rows were deleted by hand, or an instance id was started again while the outbox still held its messages. The step
+  is retried under its policy, then fails the instance.
+
 ## Tracing
 
 Activations and step attempts run under OpenTelemetry spans on the provider `@spinajs/tracing` owns.
@@ -103,7 +121,8 @@ Activations and step attempts run under OpenTelemetry spans on the provider `@sp
   The link holds only the span context of the start (trace id, span id, trace flags).
 - **Steps.** Each step attempt whose body runs gets a child span `step <name>` with `spina.workflow.step` and
   `spina.workflow.step_attempt`; a retry is a new span in a later activation, with the next attempt number. A step
-  answered from the journal on a replay gets no span. Sleeps, waits, `ctx.emit`, markers and compensations get no
+  answered from the journal on a replay gets no span. An attempt of `ctx.emit` gets a span `emit <name>` with the same
+  attributes, and the queue's `create <Name>` span runs under it. Sleeps, waits, markers and compensations get no
   span of their own; compensations run inside the activation span.
 - **What marks a span.** A step attempt that throws (its body, a result over `maxStepResultBytes`, a journal write
   that fails, an abort the body observes) sets `error.type` to the error's class name and an ERROR status with that
