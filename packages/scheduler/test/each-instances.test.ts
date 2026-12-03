@@ -1,18 +1,21 @@
 import { expect } from 'chai';
+import sinon from 'sinon';
 import { DI } from '@spinajs/di';
 import {
   defineSchedule,
   RunModel,
   Scheduler,
   ScheduledTask,
+  ScheduleInstances,
   ScheduleModel,
   ScheduleRunHook,
   undefineSchedule,
 } from '../src/index.js';
 import type { FakeClock, ScheduleRunInfo } from '../src/index.js';
+import type { Log } from '@spinajs/log-common';
 import { bootTestEnv } from './support/env.js';
 import { deferred, queuedRun } from './support/fixtures.js';
-import { resetTestTenancy, testTenancy } from './support/tenancy.js';
+import { resetTestTenancy, testTenancy, withoutTenantSource } from './support/tenancy.js';
 
 // Stands in for @spinajs/tenancy/scheduler: without a ScheduleRunHook a tenant instance's run is refused.
 class PassThrough extends ScheduleRunHook {
@@ -20,7 +23,6 @@ class PassThrough extends ScheduleRunHook {
     return next();
   }
 }
-DI.register(PassThrough).as(ScheduleRunHook);
 
 let gate = deferred();
 class Quick extends ScheduledTask {
@@ -49,6 +51,11 @@ const boot = (concurrency: number) =>
 describe("tenancy: 'each' in the loop", () => {
   let clock: FakeClock;
 
+  before(() => {
+    DI.register(PassThrough).as(ScheduleRunHook);
+  });
+  after(() => DI.unregister(ScheduleRunHook, PassThrough));
+
   beforeEach(() => {
     testTenancy.tenants = ['acme', 'globex'];
     gate = deferred();
@@ -57,6 +64,7 @@ describe("tenancy: 'each' in the loop", () => {
   });
 
   afterEach(() => {
+    sinon.restore();
     resetTestTenancy();
     gate.resolve();
     ['close-day', 'nightly', 'held-each'].forEach(undefineSchedule);
@@ -143,6 +151,57 @@ describe("tenancy: 'each' in the loop", () => {
     expect(await runsOf('close-day')).to.have.deep.members([
       ['acme', 'succeeded'],
       ['globex', 'succeeded'],
+    ]);
+  });
+
+  it('leaves every instance as it is while the tenant source fails', async () => {
+    ({ clock } = await boot(10));
+    const s = await scheduler();
+    await tick(s);
+    testTenancy.fail = true;
+    clock.set(at('10:00:40'));
+    await tick(s);
+
+    expect(await instancesOf('close-day')).to.deep.eq([
+      ['acme', false, at('10:01:00')],
+      ['globex', false, at('10:01:00')],
+    ]);
+  });
+
+  it('leaves the instances other replicas created alone in a process without a tenant source', async () => {
+    ({ clock } = await boot(10));
+    await withoutTenantSource(async () => {
+      const s = await scheduler();
+      await tick(s);
+      const row = { Definition: {}, DefinitionHash: 'x', NextRunAt: at('10:02:00'), Paused: true, HardPaused: false };
+      for (const tenant of ['acme', 'globex']) {
+        await ScheduleModel.create({ Name: 'close-day', Tenant: tenant, ...row, ConsecutiveFailures: 0, Orphaned: false, UpdatedAt: 0 });
+      }
+      clock.set(at('10:00:40'));
+      await tick(s);
+
+      expect(await instancesOf('close-day')).to.deep.eq([
+        ['acme', false, at('10:02:00')],
+        ['globex', false, at('10:02:00')],
+      ]);
+    });
+  });
+
+  it('warns when a pass orphans every instance of a per-tenant schedule', async () => {
+    ({ clock } = await boot(10));
+    const s = await scheduler();
+    await tick(s);
+    const warn = sinon.stub(Reflect.get(DI.resolve(ScheduleInstances), 'Log') as Log, 'warn');
+    testTenancy.tenants = ['acme'];
+    clock.set(at('10:00:40'));
+    await tick(s);
+    expect(warn.called).to.eq(false);
+
+    testTenancy.tenants = [];
+    clock.set(at('10:00:50'));
+    await tick(s);
+    expect(warn.args.map((a) => a.map(String).join(' '))).to.deep.eq([
+      'scheduler: this pass orphans every live instance of the per-tenant schedules (1): the tenant source lists none of their tenants as active; a prune across all tenants now deletes their pause state',
     ]);
   });
 

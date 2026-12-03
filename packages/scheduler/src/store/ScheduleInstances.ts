@@ -3,7 +3,7 @@ import { Log, Logger } from '@spinajs/log-common';
 import type { ScheduleDefinition } from '../interfaces.js';
 import { ScheduleModel } from '../models/ScheduleModel.js';
 import { definitionHash, serializeDefinition } from '../registry/definitions.js';
-import { ScheduleTenancy } from '../tenancy.js';
+import { NoScheduleTenancy, ScheduleTenancy } from '../tenancy.js';
 import { nextOccurrence } from '../time/spec.js';
 import { GLOBAL_TENANT, scheduleRow } from './keys.js';
 
@@ -33,6 +33,8 @@ export class ScheduleInstances {
     const each = defs.filter((d) => d.tenancy === 'each');
     if (each.length === 0) return true;
     const tenancy = await Promise.resolve(DI.resolve(ScheduleTenancy));
+    // no tenant source is not "no active tenant": the instances other replicas created stay, and their runs are refused
+    if (tenancy instanceof NoScheduleTenancy) return true;
     const active = new Set(await tenancy.activeTenants());
     const rows = await ScheduleModel.query()
       .whereIn(
@@ -40,6 +42,7 @@ export class ScheduleInstances {
         each.map((d) => d.name),
       )
       .where('Tenant', '<>', GLOBAL_TENANT);
+    this.warnIfAllOrphaned(rows, active);
 
     let budget = RECONCILE_WRITES_PER_PASS;
     for (const def of each) {
@@ -53,6 +56,15 @@ export class ScheduleInstances {
       if (budget <= 0) return false;
     }
     return true;
+  }
+
+  /** A source that answers an empty list by mistake looks like every tenant suspended; make the moment visible. */
+  protected warnIfAllOrphaned(rows: ScheduleModel[], active: ReadonlySet<string>): void {
+    const live = rows.filter((r) => !r.Orphaned);
+    if (live.length === 0 || live.some((r) => active.has(r.Tenant))) return;
+    this.Log.warn(
+      `scheduler: this pass orphans every live instance of the per-tenant schedules (${live.length}): the tenant source lists none of their tenants as active; a prune across all tenants now deletes their pause state`,
+    );
   }
 
   protected async reconcileOne(
