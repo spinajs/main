@@ -283,8 +283,13 @@ export class ScheduleNotFound extends ResourceNotFound {
   }
 }
 
+/** The caller's tenant scope cannot make this call: a per-tenant schedule named with no tenant, or a call over every tenant made inside one. */
+export class SchedulerScopeRefused extends InvalidArgument {}
+
 /** A per-tenant schedule was addressed by name outside a tenant scope, where no instance is meant. */
-export class ScheduleTenantRequired extends InvalidOperation {
+export class ScheduleTenantRequired extends SchedulerScopeRefused {
+  public static problemFields = ['schedule'];
+
   constructor(public readonly schedule: string) {
     super(`schedule '${schedule}' runs once per tenant; address one tenant's instance (CLI: --tenant <id>)`);
   }
@@ -337,18 +342,33 @@ export class InvalidRunParams extends InvalidArgument {
   }
 }
 
-export type SchedulerErrorCode = 'not-found' | 'conflict' | 'invalid-params' | 'invalid-state' | 'error';
+export type SchedulerErrorCode = 'not-found' | 'conflict' | 'invalid-params' | 'invalid-state' | 'tenant-scope' | 'error';
 
 export function errorCodeFor(err: unknown): SchedulerErrorCode {
   if (err instanceof ScheduleNotFound || err instanceof RunNotFound || err instanceof ErrorGroupNotFound) return 'not-found';
   if (err instanceof RunConflict) return 'conflict';
   if (err instanceof InvalidRunParams) return 'invalid-params';
   if (err instanceof InvalidRunState || err instanceof SchedulePaused) return 'invalid-state';
+  if (err instanceof SchedulerScopeRefused) return 'tenant-scope';
   return 'error';
 }
 
-const HTTP_STATUS: Record<SchedulerErrorCode, number> = { 'not-found': 404, conflict: 409, 'invalid-params': 400, 'invalid-state': 409, error: 500 };
-const EXIT_CODE: Record<SchedulerErrorCode, number> = { 'not-found': 4, conflict: 3, 'invalid-params': 2, 'invalid-state': 3, error: 1 };
+const HTTP_STATUS: Record<SchedulerErrorCode, number> = {
+  'not-found': 404,
+  conflict: 409,
+  'invalid-params': 400,
+  'invalid-state': 409,
+  'tenant-scope': 400,
+  error: 500,
+};
+const EXIT_CODE: Record<SchedulerErrorCode, number> = {
+  'not-found': 4,
+  conflict: 3,
+  'invalid-params': 2,
+  'invalid-state': 3,
+  'tenant-scope': 5,
+  error: 1,
+};
 
 export const SCHEDULER_EXIT_OK = 0;
 export const SCHEDULER_EXIT_RUN_FAILED = 1;

@@ -1,6 +1,5 @@
 import { expect } from 'chai';
 import { DI } from '@spinajs/di';
-import { InvalidOperation } from '@spinajs/exceptions';
 import {
   defineSchedule,
   ErrorGroupModel,
@@ -10,12 +9,16 @@ import {
   RunNotFound,
   ScheduleModel,
   ScheduleNotFound,
+  SchedulerPauseCommand,
+  SchedulerPruneCommand,
+  SchedulerScopeRefused,
   SchedulerService,
   ScheduleTenantRequired,
   ScheduledTask,
   undefineSchedule,
 } from '../src/index.js';
 import type { ScheduleVisibility, TriggeredBy } from '../src/index.js';
+import { captureConsole } from './support/console.js';
 import { bootTestEnv } from './support/env.js';
 import { resetTestTenancy, testTenancy } from './support/tenancy.js';
 
@@ -158,7 +161,7 @@ describe('the scheduler service and the tenant of its caller', () => {
       ErrorGroupNotFound,
     );
     expect(await failureOf(service.subscribe({ schedule: 'close-day' }, () => undefined))).to.be.instanceOf(
-      InvalidOperation,
+      SchedulerScopeRefused,
     );
 
     testTenancy.visibility = NONE;
@@ -167,7 +170,7 @@ describe('the scheduler service and the tenant of its caller', () => {
       ErrorGroupNotFound,
     );
     expect(await failureOf(service.subscribe({ schedule: 'close-day' }, () => undefined))).to.be.instanceOf(
-      InvalidOperation,
+      SchedulerScopeRefused,
     );
     expect((await service.setErrorStatus('f2', 'resolved', { triggeredBy: by })).status).to.eq('resolved');
 
@@ -183,7 +186,7 @@ describe('the scheduler service and the tenant of its caller', () => {
     await scheduleRowOf('gone', '', { Orphaned: true });
 
     testTenancy.visibility = inTenant('acme');
-    expect(await failureOf(service.prune({ triggeredBy: by }))).to.be.instanceOf(InvalidOperation);
+    expect(await failureOf(service.prune({ triggeredBy: by }))).to.be.instanceOf(SchedulerScopeRefused);
 
     testTenancy.visibility = NONE;
     expect((await service.prune({ triggeredBy: by })).orphanedSchedules).to.eq(1);
@@ -199,6 +202,27 @@ describe('the scheduler service and the tenant of its caller', () => {
 
     expect(await service.runInline('close-day', () => Promise.resolve('inline'))).to.eq('inline');
     expect((await RunModel.where({ Schedule: 'close-day', Tenant: 'acme' }).first()).Status).to.eq('succeeded');
+  });
+
+  it('ends a command the scope cannot make with exit code 5 and the reason', async () => {
+    const out = captureConsole();
+    try {
+      await (await DI.resolve(SchedulerPauseCommand)).execute('close-day', { json: true });
+      expect(process.exitCode).to.eq(5);
+      expect(out.json<{ error: { code: string; message: string } }>().error).to.deep.eq({
+        code: 'tenant-scope',
+        message: "schedule 'close-day' runs once per tenant; address one tenant's instance (CLI: --tenant <id>)",
+      });
+
+      process.exitCode = 0;
+      testTenancy.visibility = inTenant('acme');
+      await (await DI.resolve(SchedulerPruneCommand)).execute({});
+      expect(process.exitCode).to.eq(5);
+      expect(out.errors.join('\n')).to.contain('prune deletes rows of every tenant');
+    } finally {
+      out.restore();
+      process.exitCode = 0;
+    }
   });
 });
 

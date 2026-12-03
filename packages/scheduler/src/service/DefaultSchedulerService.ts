@@ -32,6 +32,7 @@ import {
   ScheduleInfo,
   ScheduleNotFound,
   SchedulePaused,
+  SchedulerScopeRefused,
   SchedulerService,
   ScheduleTenantRequired,
   SubscribeOptions,
@@ -291,11 +292,11 @@ export class DefaultSchedulerService extends SchedulerService {
   ): Promise<Unsubscribe> {
     if ('runId' in target) await this.loadRun(target.runId);
     else if (this.visibility().kind === 'tenant') {
-      throw new InvalidOperation(
+      throw new SchedulerScopeRefused(
         'scheduler: a schedule stream carries the runs of every tenant; inside a tenant scope subscribe to one run',
       );
     } else if (this.visibility().kind === 'none' && (await this.holdsTenants(target.schedule))) {
-      throw new InvalidOperation(
+      throw new SchedulerScopeRefused(
         `scheduler: the stream of schedule '${target.schedule}' carries the runs of its tenants; subscribe across all tenants or to one run`,
       );
     } else if (!this.Registry.find(target.schedule)) await this.loadScheduleRow(target.schedule);
@@ -582,7 +583,7 @@ export class DefaultSchedulerService extends SchedulerService {
     return this.acted('prune', ctx.triggeredBy, {}, async () => {
       const seen = this.visibility();
       if (seen.kind === 'tenant') {
-        throw new InvalidOperation(
+        throw new SchedulerScopeRefused(
           'scheduler: prune deletes rows of every tenant; run it with no tenant scope or across all tenants',
         );
       }
