@@ -4,6 +4,7 @@ import { QueryMethod } from '../enums.js';
 import type { ISelectQueryBuilder, ISort } from '../interfaces.js';
 import type { IQueryStatement } from '../statements.js';
 import { QueryBuilder } from './base.js';
+import type { SelectQueryBuilder } from './select.js';
 
 /**
  * A `Relation.column` sort is compiled on the relation query, so the owner keeps an empty-column
@@ -61,6 +62,30 @@ export function setMergeHooks(hooks: readonly MergeHook[]): void {
 
 export function runMergeHooks(source: QueryBuilder, target: QueryBuilder): void {
   for (const hook of mergeHooks) hook(source, target);
+}
+
+type SelectParts = Pick<ISelectQueryBuilder, 'Statements' | 'JoinStatements' | 'getColumns' | 'Relations'>;
+
+/** Where a select holds sub-queries: conditions, joins, columns, and the to-one populates not folded into it yet. */
+function partsOf(select: SelectParts): IQueryStatement[] {
+  const pending = select.Relations.flatMap((relation) => {
+    const waiting = relation.pendingQuery?.();
+    return waiting === undefined ? [] : partsOf(waiting);
+  });
+  return [...select.Statements, ...select.JoinStatements, ...select.getColumns(), ...pending];
+}
+
+function foldEmbedded(statements: readonly IQueryStatement[], target: QueryBuilder): void {
+  for (const statement of statements) {
+    if (statement.SubQuery !== undefined) foldSelect(statement.SubQuery, target);
+    foldEmbedded(statement.nested?.() ?? [], target);
+  }
+}
+
+/** Runs the merge hooks for a select compiled into `target` and for every select embedded in it, depth first. */
+export function foldSelect(select: SelectQueryBuilder, target: QueryBuilder): void {
+  runMergeHooks(select, target);
+  foldEmbedded(partsOf(select), target);
 }
 
 // Keyed by the statement, not by a builder: a many-to-many junction query takes over every statement of its target

@@ -5,9 +5,10 @@ import type { ICompilerOutput } from '../../interfaces.js';
 import type { OrmDriver } from '../../driver.js';
 import type { DateTime } from 'luxon';
 import type { SchemaTouch } from '../../schema-touches.js';
-import { assertOneOf } from '../internal.js';
+import { assertOneOf, foldSelect, runMergeHooks } from '../internal.js';
 import type { RawQuery } from '../raw.js';
 import { QueryBuilder } from '../base.js';
+import { SelectQueryBuilder } from '../select.js';
 
 export type EventIntervalUnit = 'YEAR' | 'QUARTER' | 'MONTH' | 'WEEK' | 'DAY' | 'HOUR' | 'MINUTE' | 'SECOND';
 
@@ -117,6 +118,13 @@ export class EventQueryBuilder extends QueryBuilder {
   }
 
   public toDB(): ICompilerOutput {
+    for (const action of this.Actions) {
+      if (action instanceof SelectQueryBuilder) {
+        foldSelect(action, this);
+      } else if (action instanceof QueryBuilder) {
+        runMergeHooks(action, this);
+      }
+    }
     return this._container.resolve<EventQueryCompiler>(EventQueryCompiler, [this]).compile();
   }
 
