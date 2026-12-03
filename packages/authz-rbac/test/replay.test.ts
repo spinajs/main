@@ -30,9 +30,9 @@ function irOf(permissions: Record<string, Rewrite> = {}, caveats: PolicyIR['cave
   return {
     version: 1,
     types: {
-      [GLOBAL_TYPE]: { relations: { admin: { allowed: ['user'], source } }, permissions: {} },
-      project: { relations: { editor: { allowed: ['user', 'group#member'], source } }, permissions },
-      group: { relations: { member: { allowed: ['user'], source } }, permissions: {} },
+      [GLOBAL_TYPE]: { relations: { role__admin: { allowed: ['user'], source } }, permissions: {} },
+      project: { relations: { role__editor: { allowed: ['user', 'group#role__member'], source } }, permissions },
+      group: { relations: { role__member: { allowed: ['user'], source } }, permissions: {} },
     },
     permissions: Object.fromEntries(Object.keys(permissions).map((p) => [`project:${p}`, { type: 'project', relation: p, list: false, source: { origin: 'test' } }])),
     caveats,
@@ -66,6 +66,18 @@ describe('AssignmentHistoryContributor', function () {
     expect(() => c.edges(change)).to.throw(StoreUnreadable, /assignment change seq 7/);
     expect(() => c.subjectAt(image, new Date())).to.throw(StoreUnreadable);
     expect(() => c.subjectAt({ ...image, subject: { type: 'user', id: 'u1' }, expiresAt: 'not an instant' }, new Date())).to.throw(StoreUnreadable);
+  });
+
+  it('reads the role relations role__<role>, and a relation of the store without the prefix as a gap', () => {
+    const c = new AssignmentHistoryContributor();
+    const image = { role: 'editor', scope: { type: 'project', id: 'p1' }, subject: { set: { role: 'member', scope: { type: 'group', id: 'g1' } } }, expiresAt: null };
+    const change: ChangeRecord = { seq: 8, at: new Date(), kind: 'assignment', op: 'add', key: 'a2', payload: image, before: null, actor: null, traceId: null };
+    expect(c.edges(change)).to.deep.equal([{ key: 'a2', object: { type: 'project', id: 'p1' }, relation: 'role__editor', subject: { type: 'group', id: 'g1', relation: 'role__member' } }]);
+    expect(c.parts('project', 'role__editor')).to.equal(undefined);
+    expect(c.parts('project', 'editor')).to.deep.equal([]);
+    // A role literally named `role__x` is the relation `role__role__x`; the bare prefix names no role.
+    expect(c.parts('project', 'role__role__x')).to.equal(undefined);
+    expect(c.parts('project', 'role__')).to.deep.equal([]);
   });
 
   for (const kind of ALL_DB_KINDS) {
@@ -113,18 +125,18 @@ describe('AssignmentHistoryContributor', function () {
             const history = await ReplayHistory.load(changeLog(), T, ['assignment'], { maxChanges: 1000, maxKeys: 1000, window: { beforeMs: WINDOW, afterMs: WINDOW } });
             const s = new HistoricalTupleSource(irOf(), T, [new AssignmentHistoryContributor()], history, changeLogKeyState);
             const out = {
-              p1: await collect(s.read({ type: 'project', id: 'p1' }, 'editor')),
-              numeric: await collect(s.read({ type: 'project', id: numeric }, 'editor')),
-              uuid: await collect(s.read({ type: 'project', id: uuid }, 'editor')),
-              admin: await collect(s.read(GLOBAL_OBJECT, 'admin')),
-              g1: await collect(s.read({ type: 'group', id: 'g1' }, 'member')),
-              alice: await collect(s.reverse(user('alice'), 'editor', 'project')),
-              set: await collect(s.reverse({ type: 'group', id: 'g1', relation: 'member' }, 'editor', 'project')),
-              carol: await collect(s.reverse(user('carol'), 'admin', GLOBAL_TYPE)),
+              p1: await collect(s.read({ type: 'project', id: 'p1' }, 'role__editor')),
+              numeric: await collect(s.read({ type: 'project', id: numeric }, 'role__editor')),
+              uuid: await collect(s.read({ type: 'project', id: uuid }, 'role__editor')),
+              admin: await collect(s.read(GLOBAL_OBJECT, 'role__admin')),
+              g1: await collect(s.read({ type: 'group', id: 'g1' }, 'role__member')),
+              alice: await collect(s.reverse(user('alice'), 'role__editor', 'project')),
+              set: await collect(s.reverse({ type: 'group', id: 'g1', relation: 'role__member' }, 'role__editor', 'project')),
+              carol: await collect(s.reverse(user('carol'), 'role__admin', GLOBAL_TYPE)),
             };
             return { out, reads: s.reads };
           };
-          const atT = { p1: ['group:g1#member', 'user:alice'], numeric: ['user:bob'], uuid: [], admin: ['user:carol'], g1: ['user:alice'], alice: ['project:p1'], set: ['project:p1'], carol: ['$global:$global'] };
+          const atT = { p1: ['group:g1#role__member', 'user:alice'], numeric: ['user:bob'], uuid: [], admin: ['user:carol'], g1: ['user:alice'], alice: ['project:p1'], set: ['project:p1'], carol: ['$global:$global'] };
           expect((await reads()).out).to.deep.equal(atT);
 
           await inTx((tx) => store.setExpiry(bob.id, new Date(Date.now() + 12_345), tx));
@@ -144,6 +156,23 @@ describe('AssignmentHistoryContributor', function () {
         } finally {
           clock.restore();
         }
+      });
+
+      it('reads a role named like a prefixed relation, or differing only by case, apart from the role it resembles', async () => {
+        const p9 = { type: 'project', id: 'p9' };
+        await assign(user('ann'), 'reviewer', p9);
+        await assign(user('ben'), 'role__reviewer', p9);
+        await assign(user('cid'), 'Reviewer', p9);
+        const c = new AssignmentHistoryContributor();
+        const holders = async (relation: string): Promise<string[]> => (await c.current(p9, relation)).map((i) => label(i.subject)).sort();
+        expect({ reviewer: await holders('role__reviewer'), literal: await holders('role__role__reviewer'), cased: await holders('role__Reviewer'), bare: await holders('reviewer') }).to.deep.equal({
+          reviewer: ['user:ann'],
+          literal: ['user:ben'],
+          cased: ['user:cid'],
+          bare: [],
+        });
+        const reverse = async (who: string, relation: string): Promise<string[]> => (await c.currentReverse(user(who), relation, 'project')).map((i) => label(i.subject)).sort();
+        expect([await reverse('ann', 'role__reviewer'), await reverse('ben', 'role__reviewer'), await reverse('ben', 'role__role__reviewer')]).to.deep.equal([['project:p9'], [], ['project:p9']]);
       });
     });
   }
@@ -173,7 +202,7 @@ describe('replay of RBAC decisions end to end (scenarios 3 and 9)', function () 
         for (const table of ['authz_assignment', CHANGE_LOG_TABLE]) await rawQuery(db.driver, `DELETE FROM ${table}`, [], QueryContext.Delete);
       });
 
-      const ir = irOf({ edit: { computed: 'editor' }, publish: { caveat: 'published', of: { computed: 'editor' } } }, { published: { params: {}, expr: { attr: 'scope.project.status', eq: 'published' } } });
+      const ir = irOf({ edit: { computed: 'role__editor' }, publish: { caveat: 'published', of: { computed: 'role__editor' } } }, { published: { params: {}, expr: { attr: 'scope.project.status', eq: 'published' } } });
       const deps = (): ReplayDeps => ({
         ...changeLogReplay(changeLog()),
         loadPolicy: (h) => Promise.resolve(h === policyHash(ir) ? canonicalize(ir) : undefined),
