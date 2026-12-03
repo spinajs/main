@@ -6,7 +6,8 @@
     "./content-rules": "./src/content-rules.ts",
     "./files": "./src/files.ts",
     "./build-index": "./src/build-index.ts",
-    "./index-types": "./src/index-types.ts"
+    "./index-types": "./src/index-types.ts",
+    "./site-origin": "./src/site-origin.ts"
   },
   "bin": {
     "docs-build-index": "./bin/build-index.mjs"
