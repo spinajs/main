@@ -1,7 +1,7 @@
 import 'mocha';
 import { expect } from 'chai';
 import sinon from 'sinon';
-import { cache } from '@spinajs/cache';
+import { MemoryCacheStore, cache } from '@spinajs/cache';
 import type { IContainer } from '@spinajs/di';
 import { BaseController, BasePath, Get, Middleware, Ok, RouteMiddleware, ServerMiddleware } from '@spinajs/http';
 import type { IReplyContext } from '@spinajs/http';
@@ -10,6 +10,9 @@ import { collected, eventually, settle, unseenRead } from './support/reads.js';
 import { run, runs, useServer } from './support/server.js';
 
 let status = 'open';
+
+/** A write of another process replaces the rows while the action runs. */
+let writeWhileRunning: (() => Promise<void>) | undefined;
 
 const reply = (name: string): Ok => {
   run(name);
@@ -92,6 +95,28 @@ class Bodies extends BaseController {
   @ResponseCache({ ttl: '1m', tags: ['settings'] })
   public named() {
     return reply('named');
+  }
+
+  @Get('raced')
+  @ResponseCache({ ttl: '1m', tags: ['settings'] })
+  public async raced() {
+    await collected({ tags: ['row:invoice:1'] });
+    run('raced');
+    const seen = status;
+    const write = writeWhileRunning;
+    writeWhileRunning = undefined;
+    await write?.();
+    return new Ok({ id: 1, status: seen });
+  }
+
+  @Get('slow')
+  @ResponseCache({ ttl: '300ms', swr: '1m' })
+  public async slow() {
+    await collected({ tags: ['row:invoice:1'] });
+    run('slow');
+    const seen = status;
+    await settle(300);
+    return new Ok({ id: 1, status: seen });
   }
 
   @Get('recent')
@@ -185,6 +210,42 @@ describe('ResponseCacheMiddleware with reported tags', function () {
     await settle(100);
     await get('/bodies/recent', { 'x-user': 'fay' });
     expect(runs.get('recent')).to.eq(2);
+  });
+
+  it('stores no body for rows a write replaced while the action ran, also when the first reading of a named tag answers late', async () => {
+    let late = true;
+    const stub = sinon.stub(MemoryCacheStore.prototype, 'versions');
+    stub.callsFake(async function (this: MemoryCacheStore, tags: readonly string[]) {
+      if (late) {
+        late = false;
+        // the validator's first reading, answered after the write below
+        await settle(100);
+      }
+      return stub.wrappedMethod.call(this, tags);
+    });
+    try {
+      writeWhileRunning = async () => {
+        status = 'paid';
+        await invalidate(['settings']);
+      };
+      await get('/bodies/raced', { 'x-user': 'hal' });
+      await settle(300);
+      const again = await get('/bodies/raced', { 'x-user': 'hal' });
+      expect([again.body, runs.get('raced')]).to.deep.eq([{ id: 1, status: 'paid' }, 2]);
+    } finally {
+      stub.restore();
+    }
+  });
+
+  it('keeps the swr of a reply stored under reported tags: a request during the refresh gets the stale reply', async () => {
+    await get('/bodies/slow', { 'x-user': 'ike' });
+    await settle(450);
+    status = 'paid';
+    const refreshing = get('/bodies/slow', { 'x-user': 'ike' });
+    await settle(50);
+    const during = await get('/bodies/slow', { 'x-user': 'ike' });
+    await refreshing;
+    expect([during.body, runs.get('slow')]).to.deep.eq([{ id: 1, status: 'open' }, 2]);
   });
 });
 

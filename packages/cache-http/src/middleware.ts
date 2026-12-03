@@ -249,6 +249,8 @@ export class ResponseCacheMiddleware extends RouteMiddleware {
   }
 
   protected async runAndStore(key: string, found: CacheLookup<CapturedJsonReply> | undefined, res: HttpResponse, storage: IActionLocalStoregeContext, proceed: () => Promise<IRouteOutcome>): Promise<void> {
+    // the validator in front read the versions of the named tags; the action must not read before they are known (H3)
+    await storage.responseReads?.ready();
     const outcome = await runRoute(proceed);
     const reply = outcome === undefined ? undefined : this.storableReply(outcome, res);
     if (outcome !== undefined && reply === undefined && /\bno-store\b/i.test(String(res.getHeader('cache-control') ?? ''))) {
