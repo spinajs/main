@@ -2,7 +2,7 @@ import 'mocha';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import { DI, IContainer } from '@spinajs/di';
-import { Configuration, ConfigurationSource, normalizeEnvironment } from '@spinajs/configuration-common';
+import { Configuration, ConfigurationSource } from '@spinajs/configuration-common';
 import type { UsageOptions } from '@spinajs/usage';
 
 import { configurationOf, NoSource } from './fixtures.js';
@@ -61,11 +61,18 @@ describe('configuration usage reporting', () => {
     expect(calls[0].env.DO_NOT_TRACK).to.equal('1');
   });
 
-  it('falls back to NODE_ENV when APP_ENV is unset', async function () {
-    // NODE_ENV=test must reach the ping as 'test', which turns it off; DI cannot stand in for NODE_ENV here.
+  it('passes NODE_ENV=test as the test environment when APP_ENV is unset', async function () {
+    // DI cannot stand in for NODE_ENV here: the fallback reads the real process.env.
     if (process.env.APP_ENV !== undefined) this.skip();
-    const { calls } = await boot({});
-    expect(calls[0].environment).to.equal(normalizeEnvironment(process.env.NODE_ENV ?? 'development'));
+    const saved = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'test';
+    try {
+      const { calls } = await boot({});
+      expect(calls[0].environment).to.equal('test');
+    } finally {
+      if (saved === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = saved;
+    }
   });
 
   it('refuses a non-boolean switch and does not report', async () => {
