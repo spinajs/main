@@ -1,5 +1,5 @@
 import { DI } from '@spinajs/di';
-import { defineQueryExtension, SelectQueryBuilder, SelectQueryExtension } from '@spinajs/orm';
+import { defineQueryExtension, SelectQueryBuilder, SelectQueryExtension, SortOrder } from '@spinajs/orm';
 import type { BuilderExecution, ICompilerOutput } from '@spinajs/orm';
 import { expect } from 'chai';
 import 'mocha';
@@ -213,6 +213,56 @@ describe('SelectQueryBuilder.clone() of a query with a join callback', function 
 
     expect(source.expression).to.contain('ORDER BY');
     expect(clone).to.deep.equal(source);
+  });
+
+  it('a sort on a column of the joined model is qualified with the join alias', () => {
+    const query = UowOrder.query().leftJoin<UowClient>(
+      UowClient,
+      function () {
+        this.where('Name', 'acme');
+      },
+      function () {
+        this.order('Name');
+      },
+    );
+
+    expect(compiled(query).expression).to.match(/ ORDER BY `\$UowClient\$`\.`Name` ASC$/);
+  });
+
+  it('a sort by a select alias of the join callback orders by that output column', async () => {
+    await UowClient.insert({ Name: 'zeta' });
+    await UowOrder.insert({ Total: 20, client_id: 2 });
+    const query = UowOrder.query()
+      .select('Id')
+      .leftJoin<UowClient>(
+        UowClient,
+        function () {
+          this.where('Name', '!=', '');
+        },
+        function () {
+          this.select('Name', 'ClientName').order({ column: 'ClientName', order: SortOrder.DESC });
+        },
+      );
+
+    expect(compiled(query).expression).to.match(/ ORDER BY `ClientName` DESC$/);
+    expect((await query).map((o) => o.Id)).to.deep.equal([2, 1]);
+  });
+
+  it('a sort of a join inside a belongs-to populate callback names the nested alias', () => {
+    const query = UowOrderItem.query().populate('Order', function () {
+      this.leftJoin<UowClient>(
+        UowClient,
+        function () {
+          this.where('Name', 'acme');
+        },
+        function () {
+          this.order('Name');
+        },
+      );
+    });
+
+    expect(compiled(query).expression).to.contain('`$Order.UowClient$`.`Name`');
+    expect(compiled(query).expression).to.not.contain('`$UowClient$`.`Name`');
   });
 
   describe('with a query extension', () => {

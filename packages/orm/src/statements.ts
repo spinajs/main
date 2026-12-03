@@ -366,6 +366,14 @@ export abstract class JoinStatement extends QueryStatement {
         _options.queryCallback.call(this._whereBuilder);
       }
 
+      // Stamped here, not by giving the builder this alias: a where group would keep a copy of the alias past nestUnder(),
+      // and a sort by one of the callback's select aliases names an output column, which no table alias qualifies.
+      const alias = this.Joined.alias;
+      const columns = joinModelDescriptor!.Columns ?? [];
+      this._whereBuilder.getSorts().forEach((s) => {
+        if (s.tableAlias === undefined && columns.some((c) => c.Name === s.column && !c.Virtual)) s.tableAlias = alias;
+      });
+
       // Merge columns/sort from the join sub-builder, but NOT its WHERE
       // statements — those are emitted in the JOIN's ON clause by build() so a
       // LEFT JOIN stays a LEFT JOIN (otherwise the condition lands in the main
@@ -427,8 +435,14 @@ export abstract class JoinStatement extends QueryStatement {
       return;
     }
 
+    const merged = this.Joined.alias;
     const owner = separator ? ownerAlias.split(separator).join('') : ownerAlias;
-    this._options.joinTableAlias = `${separator}${owner}.${descriptor.Name}${separator}`;
+    const nested = `${separator}${owner}.${descriptor.Name}${separator}`;
+    this._options.joinTableAlias = nested;
+    // The callback's sorts were merged under the alias this join had; they must name the one it compiles with.
+    this._options.builder?.getSorts().forEach((s) => {
+      if (s.tableAlias === merged) s.tableAlias = nested;
+    });
   }
 }
 
