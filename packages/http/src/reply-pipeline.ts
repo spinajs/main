@@ -82,6 +82,8 @@ interface IReplyState {
   routedServer?: IMiddlewareContext;
   /** Where the server hooks' context looks up the route before routing. */
   routes?: RouteIndex;
+  /** {@link routePathOf}'s lookup, kept while method and path stay the same: a 404 asks for it from several hooks. */
+  routePath?: { readonly key: string; readonly path: string | undefined };
   /** The action handler runs: only its end settles the request. */
   acting?: boolean;
   settlement?: Settlement;
@@ -116,24 +118,42 @@ export function routeContextOf(res: express.Response): IRouteInvocation | undefi
   return (res.locals as Record<symbol, IReplyState | undefined> | undefined)?.[STATE]?.route?.context;
 }
 
+/** Stands for the path of a request no route serves, wherever the path would be logged, labelled or traced. */
+export const UNMATCHED_PATH = '<unmatched>';
+
+// The methods a controller route is declared with (`RouteType`); HEAD is served by GET routes.
+const ROUTE_METHODS = ['GET', 'POST', 'PUT', 'DELETE', 'PATCH'];
+
 /**
- * The mounted path of the route serving the request (`/reset/:token`): the router's match, else, before routing, the
- * `RouteIndex` match. Undefined when no route matches.
+ * The mounted path of the route serving the request (`/reset/:token`): the router's match, else, before routing or for
+ * a 404, the `RouteIndex` match, for the request's method first, then for any other. Undefined when no route matches.
  */
 export function routePathOf(req: express.Request): string | undefined {
   const state = req.res ? (req.res.locals as Record<symbol, IReplyState | undefined> | undefined)?.[STATE] : undefined;
-  const name = state?.route?.context.path ?? state?.routes?.match(req.method, req.path)?.path;
+  const name = state?.route?.context.path ?? (state?.routes ? indexedRoutePath(state, state.routes, req) : undefined);
   return name === undefined ? undefined : name.slice(name.indexOf(' ') + 1);
 }
 
+function indexedRoutePath(state: IReplyState, routes: RouteIndex, req: express.Request): string | undefined {
+  const key = `${req.method} ${req.path}`;
+  if (state.routePath?.key !== key) {
+    let match = routes.match(req.method, req.path);
+    for (const method of ROUTE_METHODS) {
+      if (match) break;
+      if (method !== req.method) match = routes.match(method, req.path);
+    }
+    state.routePath = { key, path: match?.path };
+  }
+  return state.routePath.path;
+}
+
 /**
- * The request URL for log lines and error messages: {@link redactUrl}, with the path replaced by {@link routePathOf}
- * when a route matches, as a path parameter can carry a secret (`/reset/:token`). An unmatched path is kept.
+ * The request URL for log lines and error messages: {@link redactUrl}, with the path replaced by {@link routePathOf},
+ * as a path parameter can carry a secret (`/reset/:token`), or by {@link UNMATCHED_PATH} when no route matches.
  */
 export function loggableUrl(req: express.Request): string {
   const url = redactUrl(req.originalUrl);
-  const route = routePathOf(req);
-  return route === undefined ? url : route + url.slice(urlPath(url).length);
+  return (routePathOf(req) ?? UNMATCHED_PATH) + url.slice(urlPath(url).length);
 }
 
 /**

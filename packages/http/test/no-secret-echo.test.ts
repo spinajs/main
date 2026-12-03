@@ -2,7 +2,8 @@ import 'mocha';
 import { expect } from 'chai';
 import { DI } from '@spinajs/di';
 import { Intl } from '@spinajs/intl';
-import { Log, MemoryTarget } from '@spinajs/log';
+import { Log, MemoryTarget, Perf, PerfSink } from '@spinajs/log';
+import type { IPerfRollup } from '@spinajs/log';
 
 import { httpApp, req } from './common.js';
 import { Controllers, HttpServer } from '../src/index.js';
@@ -10,8 +11,22 @@ import type { TestApp } from '@spinajs/testing';
 
 const MEMORY = 'NoSecretEchoMemory';
 
+class RecordingSink extends PerfSink {
+  public rollups: IPerfRollup[] = [];
+
+  public collect(): void {}
+
+  public onScopeEnd(rollup: IPerfRollup): void {
+    this.rollups.push(rollup);
+  }
+}
+
+function records() {
+  return (DI.get(MemoryTarget) as MemoryTarget | undefined)?.getRecords() ?? [];
+}
+
 function logLines(): string[] {
-  return ((DI.get(MemoryTarget) as MemoryTarget | undefined)?.getRecords() ?? []).map((r) => JSON.stringify(r));
+  return records().map((r) => JSON.stringify(r));
 }
 
 function expectNowhere(res: { status: number; text: string }, secrets: string[]): void {
@@ -249,6 +264,74 @@ describe('http: no request value in 400 bodies or logs', function () {
 
       expect(res.status, res.text).to.eq(404);
       expect(problemOf(res).instance).to.eq('/secret-echo/nothing');
+    });
+
+    describe('of a request no route serves', () => {
+      const code = 'Zq7pathMissCodeYb5';
+      let sink: RecordingSink;
+
+      before(() => {
+        DI.register(RecordingSink).as(PerfSink);
+        sink = DI.resolve(Array.ofType(PerfSink)).find((s) => s instanceof RecordingSink) as RecordingSink;
+        Perf.refreshSinks();
+      });
+
+      after(() => Perf.refreshSinks());
+
+      function lineOf(logger: string, marker: string): string | undefined {
+        return records()
+          .filter((r) => r.Variables.logger === logger)
+          .map((r) => JSON.stringify(r))
+          .find((line) => line.includes(marker));
+      }
+
+      // The rollup is flushed on `finish`, which can come after the client read the reply.
+      async function perfRouteOf(method: string): Promise<unknown> {
+        for (let i = 0; i < 50; i++) {
+          const rollup = sink.rollups.find((r) => r.labels?.method === method);
+          if (rollup) return rollup.labels?.route;
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+        return undefined;
+      }
+
+      beforeEach(() => {
+        sink.rollups = [];
+      });
+
+      it('carries the route pattern everywhere when a route serves the path with another method', async () => {
+        const res = await req().put(`secret-echo/reset/${token}?code=${code}`).set('Accept', 'application/json');
+
+        expect(res.status, res.text).to.eq(404);
+        expect(problemOf(res).instance).to.eq('/secret-echo/reset/:token');
+        expect(problemOf(res).detail).to.eq('Route not found');
+        expect(await accessLine('/secret-echo/reset/:token?code=[redacted]'), logLines().join('\n')).to.be.a('string');
+        expect(lineOf('http', 'Error in controller PUT'), logLines().join('\n')).to.include('"url":"/secret-echo/reset/:token?code=[redacted]"');
+        expect(await perfRouteOf('PUT')).to.eq('/secret-echo/reset/:token');
+        expectNowhere(res, [token, code]);
+        expect(JSON.stringify(sink.rollups)).to.not.contain(token);
+      });
+
+      it('carries a placeholder in place of a path no route serves', async () => {
+        const res = await req().get(`secret-echo/no-such-route/${token}?code=${code}`).set('Accept', 'application/json');
+
+        expect(res.status, res.text).to.eq(404);
+        expect(res.body).to.not.have.property('instance');
+        expect(problemOf(res).detail).to.eq('Route not found');
+        expect(await accessLine('<unmatched>?code=[redacted]'), logLines().join('\n')).to.be.a('string');
+        expect(lineOf('http', 'Error in controller GET'), logLines().join('\n')).to.include('"url":"<unmatched>?code=[redacted]"');
+        expect(await perfRouteOf('GET')).to.eq('<unmatched>');
+        expectNowhere(res, [token, code, 'no-such-route']);
+        expect(JSON.stringify(sink.rollups)).to.not.contain(token);
+      });
+
+      it('does not reflect markup sent in the path', async () => {
+        const res = await req().get('secret-echo/<script>alert(1)</script>Zq7markupVk9').set('Accept', 'application/json');
+
+        expect(res.status, res.text).to.eq(404);
+        expect(res.text).to.not.match(/script|alert|Zq7markupVk9/i);
+        expectNowhere(res, ['Zq7markupVk9', 'alert']);
+      });
     });
   });
 
