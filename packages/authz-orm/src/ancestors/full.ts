@@ -131,6 +131,18 @@ export function diffRows(expected: readonly AncestorRow[], actual: readonly Ance
   return { missing: missing.sort(), extra: extra.sort(), depth: depth.sort() };
 }
 
+/** The resources whose rows differ between `a` and `b`, depth included. */
+export function changedResources(a: readonly AncestorRow[], b: readonly AncestorRow[]): ResourceRef[] {
+  const rowKey = (r: AncestorRow): string => `${linkKey(r)}@${r.depth}`;
+  const inA = new Set(a.map(rowKey));
+  const inB = new Set(b.map(rowKey));
+  const changed = new Map<string, ResourceRef>();
+  for (const [rows, other] of [[a, inB], [b, inA]] as const) {
+    for (const r of rows) if (!other.has(rowKey(r))) changed.set(`${r.resource_type}:${r.resource_id}`, { type: r.resource_type, id: r.resource_id });
+  }
+  return [...changed.values()];
+}
+
 export function requireType(type: string): ResourceType {
   if (classesOf(type).length === 0) throw new AuthzConfigError(`authz:ancestors: no @AccessResource model has type '${type}'`);
   return type;

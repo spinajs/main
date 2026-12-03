@@ -1,7 +1,8 @@
 import { AuthzConfigError } from '@spinajs/authz';
 import { Argument, Command, Option } from '@spinajs/cli';
 
-import { ancestorTypesOf, expectedRows, requireType, undeclaredAncestorTypes, undeclaredLinks } from '../../ancestors/full.js';
+import { actualRows, ancestorTypesOf, changedResources, expectedRows, requireType, undeclaredAncestorTypes, undeclaredLinks } from '../../ancestors/full.js';
+import { publishMoved } from '../../ancestors/moved.js';
 import { AncestorRecord } from '../../ancestors/record.js';
 import { lockForRebuild, rebuildLockError } from '../../ancestors/rebuild-lock.js';
 import { pruneLockRows } from '../../ancestors/store.js';
@@ -36,9 +37,11 @@ export class AncestorsRebuildCommand extends AuthzOrmCliCommand {
               // Again under the lock: another process may have written such a link since the check above.
               if (!prune) await refuseUndeclared(t);
               const rows = await expectedRows(driver, t);
+              const before = await actualRows(t);
               await AncestorRecord.destroy().where('resource_type', t);
               if (rows.length > 0) await AncestorRecord.insert(rows);
               await pruneLockRows(driver, t);
+              await publishMoved(driver, changedResources(before, rows));
               return rows.length;
             })
             .catch((e: unknown) => {
