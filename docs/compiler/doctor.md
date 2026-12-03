@@ -65,6 +65,7 @@ spinajs doctor --manifest dist/app.manifest.json
 | TEN005 | warning | an `.acrossTenants(reason)`, `runAcrossTenants(reason, fn)` or `@AllTenants(reason)` of the app whose reason is not a string literal |
 | TEN006 | error | a schema-mode tenant model on a connection whose dialect is neither `postgresql` nor `pglite`, or (`--config`) on a PGlite connection without `Options.Shared` |
 | TEN007 | error | `.acrossTenants()` on a schema-mode tenant model |
+| TEN008 | warning | code outside `@spinajs/tenancy-orm` that writes the across-tenants mark of a query by hand (`Symbol.for('@spinajs/tenancy-orm:across')`, or `query.Context.tenancy`): the statement leaves the tenant scope with no reason the manifest shows |
 | TEN009 | warning | `TenantMiddleware` in `http.routes.middlewares` with options that declare another tenancy than `required` (`--config`): the manifest cannot record them |
 
 The HTTP rules read the routes a controller inherits from its entry, as the runtime serves them. A report on an inherited route names the base (`AppUploads.create (inherited from @spinajs/upload:UploadController)`) and points at the subclass, the code the app can change. A subclass of a guard-less base, such as `UploadController`, fails HTTP002 unless the subclass has `@Access`, `@Policy`, `@AllowAnonymous` or `@Public`. HTTP001 skips a controller a subclass replaces with an unconditional `DI.register(Sub).as(Base)`, as the runtime mounts only the subclass.
@@ -165,6 +166,8 @@ TEN004 covers the entry points that have a declaration to add: routes, schedules
 
 TEN006 and TEN007 report what `@spinajs/tenancy-orm` throws at run time for a schema-mode model: it needs a PostgreSQL or PGlite connection (PGlite with `Options.Shared`, checked with `--config`), and the rows of the other tenants are in other schemas, so `.acrossTenants()` is refused; `forEachTenant()` visits every tenant.
 
+TEN008 reports every package, since a mark written by hand leaves the scope wherever it is. `spinajs build` records such a write as an escape of kind `mark` in `tenancy.escapes`, so the manifest diff lists it next to the declared escapes.
+
 TEN003 reports a model the app declares at its class, and a model of another package the app made a tenant model at the `registerTenantModel()` call; the ignore comment goes above that line. A tenant model a dependency declares or registers itself is its maintainers' to fix and is not reported.
 
 #### What the tenancy rules do not see
@@ -172,6 +175,8 @@ TEN003 reports a model the app declares at its class, and a model of another pac
 A tenancy rule that reports nothing has found nothing in what the build could read; it is not a proof that the code is isolated. The rules know a tenant model by `@Tenant()`, by a tenant base class and by a `registerTenantModel(Model, …)` call whose first argument names the class; a model registered through a variable (a loop over classes) is unknown to all of them. TEN009 needs `--config`: without it a `TenantMiddleware` mount with options is not reported, and the manifest lists every route that declares nothing as requiring a tenant whatever the options say. `tenancy.escapes` of the manifest lists the `.acrossTenants()` and `runAcrossTenants()` calls written as a direct call; one made through an alias variable, `.call()` or an element access is not listed. A class of the app that extends `TenantMiddleware` and is mounted by hand (`@Middleware(MyTenantGuard, …)`) is not read as the route's tenancy: the manifest lists the route as declaring nothing.
 
 TEN002 reads the `sql` templates of the app only. SQL sent another way (a driver's `execute()` with a string, `sql.raw`, a query builder's raw fragment) is not read; a dynamic template is listed by SQL010 as unchecked and one that does not parse by SQL001. The other side of a tenant predicate is not judged: `tenant_id = u.tenant_id` against a table that is no tenant model, or `tenant_id IN (SELECT id FROM tenants)`, counts as a predicate and confines nothing. A table under row level security (`rls: true`) is reported like any other.
+
+TEN008 finds the mark written in its two plain forms: the expression `Symbol.for('@spinajs/tenancy-orm:across')` with that literal key, and an assignment to the `tenancy` member `@spinajs/tenancy-orm` declares (`query.Context.tenancy = …`). A key built at run time, `Object.assign(query.Context, …)`, `Reflect.set`, an element access (`query.Context['tenancy']`) and a replaced `Context` object are not found.
 
 ## Output formats
 

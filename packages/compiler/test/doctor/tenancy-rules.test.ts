@@ -1,7 +1,7 @@
 import 'mocha';
 import { expect } from 'chai';
 import type { ModelEntry, ModelTenant, SqlDialectEntry, TenancyEntryPoint } from '@spinajs/manifest';
-import { acrossTenantsOnSchemaModel, globalTenantMountOptions, schemaModeDialect, tenancyEscapeWithoutReason, tenancyUndeclared, tenantUniqueIndex } from '../../src/doctor/rules/tenancy.js';
+import { acrossTenantsOnSchemaModel, globalTenantMountOptions, schemaModeDialect, tenancyEscapeWithoutReason, tenancyMarkWritten, tenancyUndeclared, tenantUniqueIndex } from '../../src/doctor/rules/tenancy.js';
 import { fixture, src } from './fixture.js';
 import { APP, column, ctx, manifest, messages, model, tenantModel } from './tenancy-fixture.js';
 
@@ -160,5 +160,19 @@ describe('doctor: TEN009 TenantMiddleware mounted with options', () => {
 
   it('reports nothing without --config', () => {
     expect(globalTenantMountOptions.run(manifest([]), ctx())).to.deep.equal([]);
+  });
+});
+
+describe('doctor: TEN008 a hand-written across-tenants mark', () => {
+  const m = manifest([tenantModel('Invoice', {})], { escapes: [{ kind: 'mark', source: src('src/marks.ts', 3) }, { kind: 'mark', source: src('lib/x.ts', 7, '@x/lib') }] });
+
+  it('reports a mark in every package', () => {
+    const found = tenancyMarkWritten.run(m, ctx());
+    expect(found.map((d) => [d.severity, d.source?.package])).to.deep.equal([['warning', 'app'], ['warning', '@x/lib']]);
+    expect(found[0].message).to.equal('Writes the across-tenants mark of @spinajs/tenancy-orm by hand: the statement then runs over the rows of every tenant with no reason the manifest can show. Call .acrossTenants(reason) instead');
+  });
+
+  it('leaves a mark out of TEN005, which is about the declared escapes', () => {
+    expect(tenancyEscapeWithoutReason.run(m, ctx())).to.deep.equal([]);
   });
 });

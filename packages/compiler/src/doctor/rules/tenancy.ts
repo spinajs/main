@@ -160,3 +160,16 @@ export const globalTenantMountOptions: DoctorRule = {
     return out;
   },
 };
+
+export const tenancyMarkWritten: DoctorRule = {
+  code: 'TEN008',
+  describe: 'No code outside @spinajs/tenancy-orm writes the across-tenants mark of a query by hand',
+  run(manifest) {
+    const out = (manifest.tenancy?.escapes ?? []).flatMap((escape) =>
+      escape.kind === 'mark'
+        ? [diagnostic('TEN008', 'warning', 'Writes the across-tenants mark of @spinajs/tenancy-orm by hand: the statement then runs over the rows of every tenant with no reason the manifest can show. Call .acrossTenants(reason) instead', escape.source)]
+        : [],
+    );
+    return withoutTenancyIgnored(manifest, out);
+  },
+};

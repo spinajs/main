@@ -28,7 +28,7 @@ import { workflowDuplicateVersion } from './workflow-duplicate-version.js';
 import { workflowSignalWithoutAuthorizer } from './workflow-signal-without-authorizer.js';
 import { workflowTooManyVersions } from './workflow-too-many-versions.js';
 import { sqlAmbiguousColumn, sqlDynamic, sqlInsertValueCount, sqlNoDialect, sqlParseError, sqlRowMismatch, sqlUnknownColumn, sqlUnknownTable } from './sql-queries.js';
-import { acrossTenantsOnSchemaModel, globalTenantMountOptions, schemaModeDialect, tenancyEscapeWithoutReason, tenancyUndeclared, tenantUniqueIndex } from './tenancy.js';
+import { acrossTenantsOnSchemaModel, globalTenantMountOptions, schemaModeDialect, tenancyEscapeWithoutReason, tenancyMarkWritten, tenancyUndeclared, tenantUniqueIndex } from './tenancy.js';
 import { tenancyRawSql } from './tenancy-sql.js';
 
 export const DEFAULT_RULES: DoctorRule[] = [
@@ -76,6 +76,7 @@ export const DEFAULT_RULES: DoctorRule[] = [
   tenancyEscapeWithoutReason,
   schemaModeDialect,
   acrossTenantsOnSchemaModel,
+  tenancyMarkWritten,
   globalTenantMountOptions,
 ];
 
@@ -124,5 +125,6 @@ export {
   tenancyEscapeWithoutReason,
   schemaModeDialect,
   acrossTenantsOnSchemaModel,
+  tenancyMarkWritten,
   globalTenantMountOptions,
 };
