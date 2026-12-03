@@ -17,7 +17,7 @@ import {
   ScheduledTask,
   undefineSchedule,
 } from '../src/index.js';
-import type { ScheduleVisibility, TriggeredBy } from '../src/index.js';
+import type { ScheduleInfo, ScheduleVisibility, TriggeredBy } from '../src/index.js';
 import { captureConsole } from './support/console.js';
 import { bootTestEnv } from './support/env.js';
 import { resetTestTenancy, testTenancy } from './support/tenancy.js';
@@ -40,6 +40,8 @@ const instanceRow = (tenant: string): Promise<ScheduleModel> =>
 const ALL: ScheduleVisibility = { kind: 'all' };
 const NONE: ScheduleVisibility = { kind: 'none' };
 const inTenant = (id: string): ScheduleVisibility => ({ kind: 'tenant', id });
+// a run of the whole suite leaves schedules other files declared in the registry, and their global rows
+const ours = (listed: ScheduleInfo[]): ScheduleInfo[] => listed.filter((s) => ['close-day', 'nightly'].includes(s.name));
 const errorGroup = (schedule: string, fingerprint: string): Promise<ErrorGroupModel> =>
   ErrorGroupModel.create({
     Schedule: schedule,
@@ -85,7 +87,7 @@ describe('the scheduler service and the tenant of its caller', () => {
   });
 
   it('with no tenant scope lists the global schedules only and needs a tenant for a per-tenant schedule', async () => {
-    const listed = await service.listSchedules();
+    const listed = ours(await service.listSchedules());
 
     expect(listed.map((s) => s.name)).to.deep.eq(['nightly']);
     expect(listed[0]).to.not.have.property('tenant');
@@ -95,7 +97,7 @@ describe('the scheduler service and the tenant of its caller', () => {
 
   it('across all tenants lists every instance with its tenant, and still needs a tenant to address one', async () => {
     testTenancy.visibility = ALL;
-    const listed = await service.listSchedules();
+    const listed = ours(await service.listSchedules());
 
     expect(listed.map((s) => [s.name, s.tenant ?? '-'])).to.have.deep.members([
       ['close-day', 'acme'],
@@ -245,7 +247,7 @@ describe('the scheduler service of an application without tenants', () => {
     const { runId } = await service.runNow('nightly', { triggeredBy: by });
     await errorGroup('nightly', 'f2');
     const answers = async () => ({
-      schedules: (await service.listSchedules()).map((s) => s.name),
+      schedules: ours(await service.listSchedules()).map((s) => s.name),
       runs: (await service.listRuns()).items.map((r) => r.id),
       total: (await service.listRuns()).total,
       run: (await service.getRun(runId)).id,
