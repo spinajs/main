@@ -95,7 +95,7 @@ sequenceDiagram
 ```
 
 - `invalidate(tags)` bumps the tags in every configured cache of the process, also one this process has not used yet, so `cache('reports').invalidate(...)` and `cache().invalidate(...)` do the same.
-- It publishes the bumps on the tag bus for other processes (see [Invalidate cached values in every process](05-invalidate-across-processes.md)).
+- It publishes the bumps on the tag bus. The default bus reaches this process only; see [Invalidate cached values across worker threads](05-invalidate-across-worker-threads.md).
 - An invalidation never throws. A store that refuses a bump is logged with `op: 'bump'` and keeps serving those entries until they end, at most `cache.maxTtl` after their versions were read.
 - A store may lose a version (the memory store forgets one `cache.maxTtl` after its last use). The tag then gets a new version, and an entry holding the lost one is a miss, never a stale hit.
 
@@ -117,4 +117,4 @@ See [Tags and versions](../README.md#tags-and-versions) for the full rules.
 
 - [Tags and versions](../README.md#tags-and-versions)
 - [Cache an expensive computation](01-cache-a-computation.md)
-- [Invalidate cached values in every process](05-invalidate-across-processes.md)
+- [Invalidate cached values across worker threads](05-invalidate-across-worker-threads.md)

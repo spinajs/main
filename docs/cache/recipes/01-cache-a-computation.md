@@ -132,7 +132,7 @@ export async function cachedTwice(): Promise<number> {
 - **A cache name not in `cache.caches`** throws `CacheConfigError` on its first call. Only `default` exists without an entry.
 - **`compute()` has no timeout.** One that never settles keeps every later caller of the key waiting. Give it its own timeout, and never call `wrap` for a key from inside that key's `compute()`.
 - **`ttl` must be above 0.** `0`, a negative number or an unparsable string throws `InvalidArgument`.
-- **The memory store lives in one process.** Other replicas keep their copies until they end; see [Invalidate cached values in every process](05-invalidate-across-processes.md).
+- **The memory store lives in one process.** Other replicas keep their copies until they end, unless a `TagBus` over a shared transport carries the invalidations; see [Invalidate cached values across worker threads](05-invalidate-across-worker-threads.md).
 
 ## See also
 
