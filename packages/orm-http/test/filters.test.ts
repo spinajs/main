@@ -73,6 +73,10 @@ class FilterRegressionModel extends ModelBase {
   @Filterable(['gt'], null, true)
   public Total: number;
 
+  // Declared for the belongs-to EXISTS of a relation column under `or`, which writes `author_id IS NOT NULL`.
+  @Filterable(['eq'])
+  public author_id: number;
+
   @BelongsTo(FilterRegressionAuthor)
   @Filterable(FilterRegressionAuthor)
   public Author: SingleRelation<FilterRegressionAuthor>;
@@ -446,9 +450,21 @@ describe('orm-http filter translation vs the per-statement connector (I1/B2)', (
     expect(out.bindings).to.deep.equal([18, 3]);
   });
 
-  it('rejects a relation or aggregate column ORed with other filters instead of dropping the OR', () => {
-    expect(() => (q() as any).filter([f('Age', 'gt', 18), f('Total', 'gt', 3)], FilterableLogicalOperators.Or)).to.throw(InvalidArgument);
-    expect(() => (q() as any).filter([f('Age', 'gt', 18), f('Author.Name', 'eq', 'x')], FilterableLogicalOperators.Or)).to.throw(InvalidArgument);
+  it('rejects an aggregate column ORed with other filters instead of dropping the OR', () => {
+    expect(() => compiledFilter([f('Age', 'gt', 18), f('Total', 'gt', 3)], FilterableLogicalOperators.Or)).to.throw(InvalidArgument);
+  });
+
+  it('ORs a relation column as an EXISTS inside the filter group', () => {
+    const out = compiledFilter([f('Age', 'gt', 18), f('Author.Name', 'eq', 'x')], FilterableLogicalOperators.Or);
+
+    expect(out.expression).to.contain('( `Age` > ? OR ( `author_id` IS NOT NULL AND EXISTS ( SELECT * FROM `filter_regression_author` as `filter_regression_author_exists` WHERE `filter_regression_author_exists`.`Name` = ? AND `filter_regression_author_exists`.`Id` = `filter_regression`.`author_id` ) ) )');
+    expect(out.bindings).to.deep.equal([18, 'x']);
+  });
+
+  it('keeps a relation column at an and level on the root query, populated', () => {
+    const out = compiledFilter([f('Age', 'gt', 18), f('Author.Name', 'eq', 'x')], FilterableLogicalOperators.And);
+
+    expect(out.expression).to.contain('LEFT JOIN `filter_regression_author`');
   });
 
   it('reports invalid filters as InvalidArgument, a client error', () => {

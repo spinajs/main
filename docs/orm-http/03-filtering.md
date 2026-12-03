@@ -26,7 +26,7 @@ Applying:
 4. Inside one `andWhere(function () { ... })` group, each entry is checked (object, `Column`, known `Operator`, filterable column, operator allowed; a failed check throws `InvalidArgument`) and applied with `andWhere` (op `and` or absent) or `orWhere` (op `or`). Under op `or`, an `in`, `nin`, `in-set`, `nin-set`, `exists` or `n-exists` entry is one bracketed condition: `Age > 18 OR Role in [admin, owner]` compiles to `` ( `Age` > ? OR ( `Role` IN (?,?) ) ) ``.
 5. A nested group `{ op, filters }` becomes one bracketed condition with its own operator.
 6. A column with a custom `query` calls it instead of the built-in operator, as one bracketed condition joined like any other entry; see [Custom filter columns](07-custom-filter-columns.md).
-7. A relation column (`Author.Name`) or an aggregate column is applied on the query itself, outside the group, so `populate()` and `HAVING` work. That only keeps its meaning while the condition is ANDed with everything else; under an `or` level with other entries it throws `InvalidArgument`.
+7. A relation column (`Author.Name`) at a level ANDed with everything is applied on the query itself, outside the group, so `populate()` loads the relation. Under an `or` level with other entries it is an `EXISTS` over the relation inside the group, and nothing is populated: `Age > 18 OR Author.Name = x` compiles to `( Age > ? OR ( author_id IS NOT NULL AND EXISTS ( SELECT * FROM authors AS authors_exists WHERE authors_exists.Name = ? AND authors_exists.Id = books.author_id ) ) )`. An aggregate column is applied on the query itself so `HAVING` works; under an `or` level with other entries it throws `InvalidArgument`.
 
 ```mermaid
 sequenceDiagram
@@ -194,7 +194,7 @@ The operator map is private to `builders.ts`. You cannot add an operator name; g
 - Validation errors from `.filter()` (unknown operator, non-filterable column, more than 100 entries, an array for a single-value operator) are `InvalidArgument` and answer `400`. `@Filter()` rejects most of them earlier, also with a `400`.
 - `.filter()` called from code does not run the value schema: it checks presence, arrays for list and pair operators, a single value for `eq` to `lte`, and strings for the `like` family, not the column type.
 - The schema refuses more than 100 top-level entries (`MAX_FILTERS`), the limit `.filter()` applies: such a request answers `400` from validation, before `.filter()` runs. Neither limits the entries of a nested group.
-- Columns copied with `@Filterable(OtherModel)` (`Author.Name`) populate the relation and AND the condition onto the whole query. They cannot be ORed with other entries.
+- Columns copied with `@Filterable(OtherModel)` (`Author.Name`) populate the relation and AND the condition onto the whole query, or, ORed with other entries, become an `EXISTS` over the relation that populates nothing.
 - A column marked aggregate (`@Filterable(ops, null, true)`) lands in `HAVING`, ANDed with the rest of the query. It cannot be ORed with other entries either.
 - `filter()` needs the columns: from `filterColumns()` (bound by the bootstrapper) or from the third argument.
 - `@Filterable` on a property without a column creates a virtual column. It is never selected or written; filter on it with a custom `query`.
