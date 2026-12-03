@@ -80,6 +80,11 @@ export class SecretEcho extends BaseController {
     return new Ok({ id: String(id) });
   }
 
+  @Get('gone/:token')
+  public gone(): undefined {
+    return undefined;
+  }
+
   @Get('reset/:token')
   public resetLink(@Param() token: string) {
     throw new Forbidden(`reset link of length ${token.length} expired`);

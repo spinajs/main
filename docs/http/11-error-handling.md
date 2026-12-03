@@ -139,7 +139,7 @@ An error that reaches the error handler answers `Content-Type: application/probl
 | `title` | the exception class name in words |
 | `status` | the mapped response's status |
 | `detail` | `err.message` |
-| `instance` | the path of the route the request matched, with its parameters as declared (`/invoices/:id/lock`), without the query; left out when no route matched (a 404 for an unknown path, a refusal before routing) |
+| `instance` | the path of the route the request matched, with its parameters as declared (`/invoices/:id/lock`), without the query; left out when no route serves the method and path (a 404 for an unknown path, a refusal before routing of such a path) |
 | `code` | `err.code` when it is a string and the error is a framework exception (`Exception` subclass) or its class lists `code` in `problemFields`. Never for a library error such as a Postgres SQLSTATE or `EACCES`, and never when `err.syscall` is set. |
 | `errors` | the Ajv errors of `ValidationFailed`; see [validation errors](#validation-errors) |
 

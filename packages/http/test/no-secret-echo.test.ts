@@ -229,6 +229,14 @@ describe('http: no request value in 400 bodies or logs', function () {
       expectNowhere(res, [token]);
     });
 
+    it('is replaced by the route pattern in the 404 of an action that answered nothing', async () => {
+      const res = await req().get(`secret-echo/gone/${token}`).set('Accept', 'application/json');
+
+      expect(res.status, res.text).to.eq(404);
+      expect(problemOf(res).detail).to.eq('Resource not found GET:/secret-echo/gone/:token');
+      expectNowhere(res, [token]);
+    });
+
     it('leaves the problem without an instance when no route matches', async () => {
       const res = await req().get(`secret-echo/no-such-route/${token}`).set('Accept', 'application/json');
 
