@@ -6,6 +6,7 @@ import 'mocha';
 import '@spinajs/log';
 import sinon from 'sinon';
 import { NotSupported } from '@spinajs/exceptions';
+import { HasManyToMany, Query, Relation } from '@spinajs/orm';
 import { SqliteOrmDriver } from '../src/index.js';
 import { ConnectionConf, db } from './common.js';
 
@@ -64,6 +65,38 @@ class QpNode extends ModelBase {
   @Recursive()
   @BelongsTo('QpNode', 'parent_id', 'Id')
   public Parent: SingleRelation<QpNode>;
+}
+
+@Connection('sqlite')
+@Model('qp_rec_link')
+class QpRecLink extends ModelBase {
+  @Primary()
+  public Id: number;
+
+  @BelongsTo('QpNode', 'a_id', 'Id')
+  public A: SingleRelation<QpNode>;
+
+  @BelongsTo('QpRecOdd', 'b_id', 'Id')
+  public B: SingleRelation<QpRecOdd>;
+}
+
+// Never queried: both relations are refused before anything is sent.
+@Connection('sqlite')
+@Model('qp_rec_odd')
+class QpRecOdd extends ModelBase {
+  @Primary()
+  public Id: number;
+
+  @Recursive()
+  @HasManyToMany(QpRecLink, QpNode)
+  public Nodes: Relation<QpNode, QpRecOdd>;
+
+  @Recursive()
+  @Query(
+    () => QpNode.query(),
+    (_owner: QpRecOdd, rows: QpNode[]) => rows,
+  )
+  public Custom: Relation<QpNode, QpRecOdd>;
 }
 
 function driver(): SqliteOrmDriver {
@@ -230,5 +263,11 @@ describe('sqlite query().populate() of a belongsTo', function () {
     } finally {
       sent.restore();
     }
+  });
+
+  it('query().populate() of a recursive relation that is not a has-many is refused at populate()', () => {
+    expect(() => QpNode.query().where('Id', 2).populate('Parent')).to.throw(NotSupported, '@Recursive() is supported on a has-many relation only: Parent of QpNode is not one');
+    expect(() => QpRecOdd.query().populate('Nodes')).to.throw(NotSupported, '@Recursive() is supported on a has-many relation only: Nodes of QpRecOdd is not one');
+    expect(() => QpRecOdd.query().populate('Custom')).to.throw(NotSupported, '@Recursive() is supported on a has-many relation only: Custom of qp_rec_odd is not one');
   });
 });

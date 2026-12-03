@@ -271,12 +271,13 @@ export class BelongsToRelation extends NativeOrmRelation {
 @Inject(Container)
 export class BelongsToRecursiveRelation extends NativeOrmRelation {
   constructor(_container: Container, _query: ISelectQueryBuilder<any>, _description: IRelationDescriptor, _parentRelation?: NativeOrmRelation) {
-    super(_container, _query, _description, _parentRelation);
-
     // Refused here, not in the decorator: a throw at class definition would break module load for a model that never populates it.
-    if (this._description.Type !== RelationType.Many) {
-      throw new NotSupported(`@Recursive() is supported on a has-many relation only: ${this._description.Name} of ${this._description.SourceModel?.name} is not one; a recursive populate loads descendants, so load the parent chain with a query of its own`);
+    // Before super(), which fails first on a @Query or @Virtual relation: it has no target model.
+    if (_description.Type !== RelationType.Many) {
+      throw new NotSupported(`@Recursive() is supported on a has-many relation only: ${_description.Name} of ${_description.SourceModel?.name ?? _query.Table} is not one; a recursive populate loads descendants, so load the parent chain with a query of its own`);
     }
+
+    super(_container, _query, _description, _parentRelation);
 
     this._relationQuery.withRecursive(this._description.ForeignKey, this._description.PrimaryKey).from(this._targetModelDescriptor.TableName, this.Alias);
     selectableColumns(this._targetModelDescriptor).forEach((c) => {
