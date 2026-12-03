@@ -60,6 +60,23 @@ class ArSoftArchived extends ModelBase {
   public ArchivedAt: DateTime;
 }
 
+@Connection('sqlite')
+@Model('ar_stamped')
+class ArStamped extends ModelBase {
+  @Primary()
+  public Id: number;
+
+  public Name: string;
+
+  public Counter: number;
+
+  @UpdatedAt()
+  public UpdatedAt: DateTime;
+
+  @Archived()
+  public ArchivedAt: DateTime;
+}
+
 function sqlite(): OrmDriver {
   const driver = db().Connections.get('sqlite');
   if (!driver) throw new Error('no sqlite connection');
@@ -97,6 +114,15 @@ describe('sqlite: archive() of a model without @Archived() is refused', function
         t.int('Id').primaryKey().autoIncrement();
         t.string('Name');
         t.dateTime('DeletedAt');
+        t.dateTime('ArchivedAt');
+      });
+    await sqlite()
+      .schema()
+      .createTable('ar_stamped', (t) => {
+        t.int('Id').primaryKey().autoIncrement();
+        t.string('Name');
+        t.int('Counter');
+        t.dateTime('UpdatedAt');
         t.dateTime('ArchivedAt');
       });
     await db().reloadTableInfo();
@@ -145,5 +171,55 @@ describe('sqlite: archive() of a model without @Archived() is refused', function
 
     const [row] = await rows<{ DeletedAt: unknown; ArchivedAt: unknown }>('ar_soft_archived');
     expect({ deleted: row.DeletedAt !== null, archived: row.ArchivedAt !== null }).to.deep.eq({ deleted: true, archived: true });
+  });
+
+  it('keeps a column another write changed since the load: only @Archived is written', async () => {
+    await new ArSoftArchived({ Name: 'a' }).insert();
+    const loaded = (await ArSoftArchived.get(1))!;
+    await (await ArSoftArchived.get(1))!.update({ Name: 'b' });
+
+    const capture = captureStatements();
+    await loaded.archive();
+    capture.restore();
+
+    expect(capture.statements.map((s) => s.expression)).to.deep.eq(['UPDATE `ar_soft_archived` SET `ArchivedAt` = ? WHERE `Id` = ?']);
+    const [row] = await rows<{ Name: string; ArchivedAt: unknown }>('ar_soft_archived');
+    expect({ Name: row.Name, archived: row.ArchivedAt !== null }).to.deep.eq({ Name: 'b', archived: true });
+  });
+
+  it('leaves a soft-deleted row deleted when archived through an instance without a snapshot, whose every column is pending', async () => {
+    const stored = new ArSoftArchived({ Name: 'a' });
+    await stored.insert();
+    await stored.destroy();
+
+    await new ArSoftArchived({ Id: stored.Id, Name: 'a' }).archive();
+
+    const [row] = await rows<{ DeletedAt: unknown; ArchivedAt: unknown }>('ar_soft_archived');
+    expect({ deleted: row.DeletedAt !== null, archived: row.ArchivedAt !== null }).to.deep.eq({ deleted: true, archived: true });
+  });
+
+  it('still writes a change the instance holds', async () => {
+    const both = new ArSoftArchived({ Name: 'a' });
+    await both.insert();
+    both.Name = 'dirty';
+
+    await both.archive();
+
+    const [row] = await rows<{ Name: string; ArchivedAt: unknown }>('ar_soft_archived');
+    expect({ Name: row.Name, archived: row.ArchivedAt !== null }).to.deep.eq({ Name: 'dirty', archived: true });
+  });
+
+  it("keeps another instance's update, its @UpdatedAt stamp and a static update made since the load", async () => {
+    await new ArStamped({ Name: 'a', Counter: 1 }).insert();
+    const loaded = (await ArStamped.get(1))!;
+    await (await ArStamped.get(1))!.update({ Name: 'b' });
+    await ArStamped.update({ Counter: 7 }).where('Id', 1);
+    const [before] = await rows<{ UpdatedAt: unknown }>('ar_stamped');
+
+    await loaded.archive();
+
+    const [row] = await rows<{ Name: string; Counter: number; UpdatedAt: unknown; ArchivedAt: unknown }>('ar_stamped');
+    expect(before.UpdatedAt).to.not.eq(null);
+    expect({ Name: row.Name, Counter: row.Counter, UpdatedAt: row.UpdatedAt, archived: row.ArchivedAt !== null }).to.deep.eq({ Name: 'b', Counter: 7, UpdatedAt: before.UpdatedAt, archived: true });
   });
 });
