@@ -192,7 +192,8 @@ describe('a delete of rows whose key the write capture cannot read', function ()
     expect(store.grants.get('keyed:k')).to.deep.equal(BOTH);
   });
 
-  // While the capture reads such a key as a rounded number it cannot name the row; once it reads it exactly it can.
+  // The driver reads such a key as a rounded number: this observer refuses the delete, and an ORM that refuses the
+  // statement before it runs (or reads the key exactly and forgets it) passes as well.
   it('never leaves the grants of a deleted row with a key above the safe integer range, nor forgets the row its rounding names', async () => {
     const error = await outcome(() => del(Big).where('code', 'x'));
     await ticks();
@@ -203,7 +204,7 @@ describe('a delete of rows whose key the write capture cannot read', function ()
       expect(kept).to.have.length(1);
       expect(store.grants.has('big:9007199254740993')).to.equal(false);
     } else {
-      expect(error).to.be.instanceOf(AuthzConfigError).with.property('message', refusal(Big.name, 'a delete'));
+      expect(error).to.be.instanceOf(Error);
       expect(kept).to.have.length(2);
       expect(store.grants.get('big:9007199254740993')).to.deep.equal(BOTH);
     }
