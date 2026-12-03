@@ -413,18 +413,21 @@ const columnNames = (model: Constructor<ModelBase>): string[] => (extractModelDe
 
 /** Why a column of the join `alias` may not be read beside the model's `own` columns, or undefined when it may. */
 function joinedColumnClash(modelName: string, own: Set<string>, alias: string, joinedModel: Constructor<ModelBase> | undefined, c: ColumnStatement, column: string): string | undefined {
-  const named = joinedModel?.name ?? alias;
+  // A join without a model runs no callback, so its columns come from a populate callback, and the populated
+  // relation reads its columns under its own prefix anyway.
+  const populated = (selected: string, read: string) => `The populated relation already reads ${read}; remove ${selected} from the populate callback`;
   if (c.IsWildcard) {
     // without a model the joined table's columns are unknown, so any column of the model may come with it
     const clashes = (joinedModel ? columnNames(joinedModel) : [...own]).filter((name) => own.has(name));
-    return clashes.length === 0
-      ? undefined
-      : `${modelName} query: the join ${alias} selects *, which brings ${clashes.join(', ')} that ${modelName} has too; the row would give ${modelName} the joined values. Select each joined column under another name, such as select('${clashes[0]}', '${named}${clashes[0]}')`;
+    const advice = joinedModel ? `Select each joined column under another name, such as select('${clashes[0]}', '${joinedModel.name}${clashes[0]}')` : populated(`select('*')`, 'its columns');
+    return clashes.length === 0 ? undefined : `${modelName} query: the join ${alias} selects *, which brings ${clashes.join(', ')} that ${modelName} has too; the row would give ${modelName} the joined values. ${advice}`;
   }
 
-  return own.has(c.Alias || column)
-    ? `${modelName} query: the join ${alias} selects ${column}${c.Alias ? ` as ${c.Alias}` : ''}, a column ${modelName} has too; the row would give ${modelName} the joined value. Select it under another name: select('${column}', '${named}${column}')`
-    : undefined;
+  if (!own.has(c.Alias || column)) {
+    return undefined;
+  }
+  const advice = joinedModel ? `Select it under another name: select('${column}', '${joinedModel.name}${column}')` : populated(c.Alias ? `select('${column}', '${c.Alias}')` : `select('${column}')`, column);
+  return `${modelName} query: the join ${alias} selects ${column}${c.Alias ? ` as ${c.Alias}` : ''}, a column ${modelName} has too; the row would give ${modelName} the joined value. ${advice}`;
 }
 
 // tslint:disable-next-line

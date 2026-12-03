@@ -2,7 +2,7 @@ import { DI } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 // Relation and SingleRelation are value imports: the decorators read them from the emitted property types.
 import { BelongsTo, Connection, HasMany, Model, ModelBase, Primary, Relation, SingleRelation } from '@spinajs/orm';
-import type { IWhereBuilder } from '@spinajs/orm';
+import type { ISelectQueryBuilder, IWhereBuilder } from '@spinajs/orm';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import 'mocha';
@@ -144,6 +144,40 @@ describe('a joined column read under a column name of the model is refused', fun
         this.select('Name', 'OwnerName');
       });
     await expect(renamedOntoOwn).to.be.rejectedWith(InvalidArgument, /selects Name as OwnerName, a column JcrItem has too/);
+  });
+
+  it('refuses the column of a second join of the same table', async () => {
+    const query = JcrItem.query()
+      .select('*')
+      .innerJoin({
+        joinModel: JcrOwner,
+        joinTableAlias: 'o1',
+        sourceTablePrimaryKey: 'owner_id',
+        joinTableForeignKey: 'Id',
+        callback: function () {},
+        queryCallback: function (this: ISelectQueryBuilder) {
+          this.select('Name', 'FirstOwnerName');
+        },
+      } as never)
+      .innerJoin({
+        joinModel: JcrOwner,
+        joinTableAlias: 'o2',
+        sourceTablePrimaryKey: 'owner_id',
+        joinTableForeignKey: 'Id',
+        callback: function () {},
+        queryCallback: function (this: ISelectQueryBuilder) {
+          this.select('Id');
+        },
+      } as never);
+    await expect(query).to.be.rejectedWith(InvalidArgument, /the join o2 selects Id/);
+  });
+
+  it('refuses a populate callback that selects a column the model has, and says to remove it', async () => {
+    const query = JcrItem.query().populate('Owner', function () {
+      this.select('Name');
+    });
+
+    await expect(query).to.be.rejectedWith(InvalidArgument, /the join \$Owner\$ selects Name, a column JcrItem has too.*The populated relation already reads Name; remove select\('Name'\) from the populate callback/);
   });
 
   it('refuses before a row is hydrated, so no write can reach another row', async () => {
