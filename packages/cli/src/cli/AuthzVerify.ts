@@ -3,28 +3,11 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { InvalidArgumentError } from 'commander';
 import { CliCommand, Command, Option } from '../index.js';
+import { importVerifyModule } from './verify-module.js';
 
 interface AssertionSet {
   readonly assertions: readonly unknown[];
 }
-
-/**
- * The part of `@spinajs/authz-verify` this command calls. Typed here rather than imported: that package depends on
- * `@spinajs/authz`, which depends on this CLI, so a project reference would be circular.
- */
-interface VerifyResult {
-  readonly verdict: { readonly result: 'holds' | 'violated' | 'unknown'; readonly engine: 'exact' | 'bounded' };
-  readonly diagnostics: readonly { readonly code: string }[];
-}
-
-interface VerifyModule {
-  verifyAssertions(ir: unknown, set: AssertionSet, options: { k: number; requireSolver: boolean }): Promise<VerifyResult[]>;
-  formatResults(results: VerifyResult[], format: 'text' | 'json' | 'github'): string[];
-  summarize(results: VerifyResult[]): { error: number; warning: number; info: number };
-  releaseSolver(): Promise<void>;
-}
-
-const VERIFY_MODULE = '@spinajs/authz-verify';
 
 interface AuthzVerifyOptions {
   ir: string;
@@ -56,7 +39,7 @@ function parseBound(value: string): number {
 export class AuthzVerifyCommand extends CliCommand {
   public async execute(options: AuthzVerifyOptions): Promise<void> {
     // Loaded lazily: @spinajs/authz-verify (and its optional z3-solver) is a development tool and an optional peer.
-    const verify = await (import(VERIFY_MODULE) as Promise<VerifyModule>).catch((err: NodeJS.ErrnoException) => {
+    const verify = await importVerifyModule().catch((err: NodeJS.ErrnoException) => {
       if (err.code === 'ERR_MODULE_NOT_FOUND') throw new Error('install @spinajs/authz-verify to use authz:verify', { cause: err });
       throw err;
     });

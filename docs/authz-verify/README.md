@@ -54,7 +54,7 @@ So an ABAC policy with `principalTypes` is not decided by either engine. Exit co
 | `AZV090` | No `z3-solver`. |
 | `AZV003` | Not decided, or the scenario found is allowed by the base policy too, or the row's holder is `opaque`. |
 
-A permission that newly reaches an opaque part of the policy (an RBAC rule, a model without `toIR`, an undefined name) changes no cell. It still gets a row: `{ holder: 'opaque', after: 'conditional', code: 'AZV003', note: "the head policy reaches rewrite 'stored:rbac:authz_rule' here, which the analysis cannot see" }`. When the policies differ, the result's `note` says that no cell changed, or that the rows are not the whole change: a change that keeps a cell's rating (a caveat edited under the same holder) is not listed. `describeWidening(row)` renders a row as one line: `user:u1 with invoice:i1#owner@user:u1 can now invoice:approve invoice:i1`.
+A permission that newly reaches an opaque part of the policy gets a row of holder `opaque`. What a cell is, how a counterexample is found and checked against the base policy, and what the diff does not see: [Comparing two policies](04-permission-diff.md). `spinajs manifest:diff` shows the rows as its `authz permissions` table.
 
 ## A misspelt permission
 
