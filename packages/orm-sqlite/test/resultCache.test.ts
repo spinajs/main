@@ -261,6 +261,40 @@ describe('QueryResultCache: the port in the select path', function () {
     expect(lookups).to.have.length(0);
   });
 
+  // A cached answer would hide the transaction's own uncommitted writes or predate its snapshot.
+  it('never consults the cache for a select inside a transaction, and does outside it', async () => {
+    answer = (query) => (query.Table === 'uow_client' ? [] : undefined);
+    let inside: string[] = [];
+
+    await sqlite().transaction(async () => {
+      await UowClient.insert({ Name: 'zed' });
+      const clients: UowClient[] = await UowClient.where('Name', 'zed');
+      inside = clients.map((c) => c.Name);
+    });
+
+    expect(inside).to.deep.equal(['zed']);
+    expect(lookups).to.have.length(0);
+
+    const outside: UowClient[] = await UowClient.where('Name', 'zed');
+    expect(outside).to.have.length(0);
+    expect(lookups.map((l) => l.query.Table)).to.deep.equal(['uow_client']);
+  });
+
+  it('consults the cache for a select of an afterCommit callback, which runs once the transaction ended', async () => {
+    let found = -1;
+
+    await sqlite().transaction(async () => {
+      await UowClient.insert({ Name: 'zed' });
+      await sqlite().afterCommit(async () => {
+        const clients: UowClient[] = await UowClient.where('Name', 'zed');
+        found = clients.length;
+      });
+    });
+
+    expect(found).to.eq(1);
+    expect(lookups.map((l) => l.query.Table)).to.deep.equal(['uow_client']);
+  });
+
   // A migration reads the primary and must see the schema it is changing.
   it('never consults the cache for a select of a migration run', async () => {
     const onDb = sinon.spy(sqlite(), 'executeOnDb');

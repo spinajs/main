@@ -25,7 +25,7 @@ cached.
 Never passed to the port: inserts, updates, deletes, schema statements, `executeSql()` fragments, `stream()`, a locking
 read (`forUpdate()`, `forShare()`), a select that called `onPrimary()` before it ran (it asks for the committed rows,
 like the write capture's key reads), the populate selects of such a select or of a locking read (followed through
-to-one populates to the top), and a select of a migration step. Every select that loads the relations of such rows
+to-one populates to the top), a select inside a transaction, and a select of a migration step. Every select that loads the relations of such rows
 on the same connection is kept off too: the select a `@Query` or `@Virtual` relation's callback builds (it has no
 owner), and the populate selects of a clone made after its original ran (after `await q`, the populates of
 `await q.clone().onPrimary()`). A relation whose select runs on another connection is followed only through its owner,
@@ -49,8 +49,9 @@ are passed.
   statement otherwise, because the driver runs the compilation `lookup` was given.
 - That one compile is the compile of an execution, like the driver's own: a `QueryMiddleware.onJoin()` reads
   `executing: true` in it and may refuse the join there.
-- A select inside a transaction is passed too; `query.Driver.CurrentTransaction` tells it apart. So is a select that a
-  middleware's `transactional()` wrapped in a transaction of its own.
+- A select inside a transaction is never passed, nor is a select that a middleware's `transactional()` wrapped in a
+  transaction of its own: a cached answer could hide the transaction's own uncommitted writes or predate its snapshot.
+  A select issued in an `afterCommit()` callback runs once the transaction ended and is passed.
 
 ## Populate queries
 
