@@ -19,6 +19,10 @@ cd packages/orm && npm test
 > After changing `packages/orm/src`, rebuild it (`npm run build` in that package)
 > before running a dependent package's suite, or the dependent will keep testing the old code.
 
+## Telemetry
+
+Spinajs apps send an anonymous usage event at most once a day: a hashed project id and the versions of the `@spinajs/*` packages in use. No paths, host names or IPs. Turn it off with `SPINAJS_USAGE_DISABLED=1`, `DO_NOT_TRACK=1` or `system.usage.enabled: false`. What is sent and why: [docs/usage](docs/usage/README.md).
+
 ## Documentation
 
 - [What is new in 4.x](docs/whats-new-4.0.md): the manifest build, validation from types, generators, the typed client, and the path from `npm run build` to a deployed app.
