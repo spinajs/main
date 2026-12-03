@@ -1,0 +1,109 @@
+# Operations
+
+## Guarantees
+
+| What | Guarantee |
+| --- | --- |
+| `ctx.step` | **at least once**: a crash before the journal row committed runs the body again |
+| `ctx.step(..., { transactional: true })` | **exactly once** for ORM writes on the workflow connection: the body's writes and the journal row commit together |
+| `ctx.emit` | **at-least-once with duplicate suppression**. The outbox row commits exactly once with the journal row, and the relay publishes it at least once, always with the same `MessageId`, provided it can publish within `queue.outbox.maxAge` (default 24 h). After that the row is `dead`: the workflow has gone on and does not emit again, and the message waits for an operator. A consumer sees a duplicate unless it suppresses it by that id: `queue.deduplicateEvents` does this for a subscription with a `subscriptionId`, and it is **off by default** in 4.x ([event deduplication](../queue/12-event-deduplication.md)). A job takes the `MessageId` as its `JobId` when it has none, so `queue.deduplicate` (on by default) skips a delivery of a job that already ended |
+| journal keys | per branch, for sibling calls made in one synchronous turn and for `ctx.all` / `ctx.branch`. **Not** told apart: branches that await non-durable work before their first durable call, tasks of a concurrency limiter, branches wrapped in `AsyncResource.runInAsyncScope` or `bind`, branches that all await one durable promise, and the code after a `Promise.race`. There a replay with other timing either swaps results silently or fails the instance with `non-determinism`, which is not compensated ([what to write instead](01-steps-and-replay.md#when-branches-share-one-count)) |
+| compensations | each journaled once, newest first; effects at least once |
+| `sleep`, `waitForEvent` | a wake time and a consumed signal are journaled once and replayed |
+| instances | one replica runs an instance at a time (fenced row lease); a lost lease stops the activation's writes |
+
+## Running the engine
+
+List the folders that hold your `@Workflow` classes in `system.dirs.workflows`: `WorkflowRegistry` imports their
+files when it resolves, so the classes register, and the build scans the same folders. Resolve `WorkflowWorker` on
+every replica that should run instances; the loop does not start otherwise. Each tick claims due instances up to
+`workflow.concurrency` (1 on SQLite). A crashed replica's instances are taken over when their lease
+(`workflow.leaseTtl`) expires.
+
+| Key | Default | What |
+| --- | --- | --- |
+| `workflow.enabled` | `true` | the worker loop runs |
+| `workflow.tick` | `1000` | ms between ticks |
+| `workflow.concurrency` | `10` | activations per replica |
+| `workflow.leaseTtl` | `60000` | ms a claim holds without a heartbeat |
+| `workflow.shutdownGrace` | `30000` | ms `dispose()` waits for activations |
+| `workflow.maxStepResultBytes` | `262144` | largest journaled result |
+| `workflow.compensateOnCancel` | `false` | a cancel compensates |
+| `workflow.compensationTimeout` | 3 × `leaseTtl` | ms a compensation may run before it is aborted and retried |
+| `workflow.retry` | 3 attempts, exponential 1 s–5 min | default step policy |
+| `workflow.outbox` | `'when-used'` | `'required'`: the engine refuses to boot without the outbox |
+
+## `ctx.emit` and the outbox
+
+`ctx.emit(name, message)` is a transactional step that hands the message to `QueueService.emit()`. Turn on the
+outbox for the workflow connection:
+
+```ts sample
+export default {
+  queue: { outbox: { enabled: true, connections: ['default'] } },
+  db: { Aliases: { workflow: 'default' } },
+};
+```
+
+`queue.outbox.connections` defaults to `['default']`; it may name the workflow connection by its own name or by an
+alias, because the engine compares the connections themselves. Without the outbox on that connection, `ctx.emit`
+fails the instance with `WorkflowOutboxNotConfigured`, or the boot fails under `workflow.outbox: 'required'`. The
+`MessageId` is derived from the instance and the key, replacing one the caller set, so a retried emit carries the same
+id. `ctx.emit` is available wherever the outbox is; see the [outbox docs](../queue/10-outbox.md#supported-databases)
+for the databases it supports. With the outbox enabled, a name in `queue.outbox.connections` that is no ORM connection
+fails the engine's boot, as it already fails the Orm's ([what happens at boot](../queue/10-outbox.md#what-happens-at-boot)).
+
+A replay never emits again: the journal row of an emit is the proof that its outbox row was written. So when the
+relay gives a row up (`dead`, after `queue.outbox.maxAge`), nothing in the workflow retries it. Watch for dead rows
+and re-drive them ([outbox docs](../queue/10-outbox.md)).
+
+`OutboxMessageIdConflict` from `ctx.emit` means the outbox already holds a dead row, or another message, under the
+id this emit derives. The engine cannot cause that: it follows journal rows deleted by hand, or an instance id
+started again after its rows were removed while the outbox still held its messages. The step is retried under its
+policy and then fails the instance, which compensates.
+
+Emit through `ctx.emit`, not through `QueueService.emit()` inside a step. In a `transactional` step the queue sees
+the step's transaction: it writes an outbox row when the outbox covers the workflow connection, and throws
+`OutboxConnectionNotCovered` when the outbox is on but covers another connection. In a plain step it publishes at
+once, and a crash before the journal row commits publishes again under a new `MessageId`.
+
+## Tracing
+
+Activations and step attempts run under OpenTelemetry spans on the provider `@spinajs/tracing` owns.
+
+- **Activations.** Each activation (one claim of an instance by the engine) runs under a root span `workflow <name>`
+  (kind INTERNAL): it runs on the engine loop, long after `start()` returned, so it starts a trace of its own. It
+  carries `spina.workflow.name`, `spina.workflow.instance_id` and `spina.workflow.version`.
+- **The link to the start.** `start()` keeps the `traceparent` of the span it ran in in `__workflow.TraceParent`, and
+  every activation of the instance links to it. An instance started outside a span, or while tracing was disabled,
+  keeps `null` and its activations have no link; so does a malformed stored value, which never fails an activation.
+  The link holds only the span context of the start (trace id, span id, trace flags).
+- **Steps.** Each step attempt whose body runs gets a child span `step <name>` with `spina.workflow.step` and
+  `spina.workflow.step_attempt`; a retry is a new span in a later activation, with the next attempt number. A step
+  answered from the journal on a replay gets no span. An attempt of `ctx.emit` gets a span `emit <name>` with the same
+  attributes, and the queue's `create <Name>` span runs under it. Sleeps, waits, markers and compensations get no
+  span of their own; compensations run inside the activation span.
+- **What marks a span.** A step attempt that throws (its body, a result over `maxStepResultBytes`, a journal write
+  that fails, an abort the body observes) sets `error.type` to the error's class name and an ERROR status with that
+  name as its message. An activation that ends the instance `failed` (an error, `ctx.fail()`, the instance timeout,
+  non-determinism, `compensation-failed`) sets an ERROR status with the fixed word `failed`; an activation that
+  throws inside the engine (a crashed replica, a database error) records the error's class like a step. Every other
+  activation stays UNSET: one that parks, completes, ends `compensated` or `cancelled`, and one that is abandoned
+  (lost lease, failed journal write, shutdown), because none of them ends the instance failed; an abandoned
+  activation replays later.
+- **No message reaches a span.** Error messages, input, step results and events never go onto a span. The error's
+  text is in the instance's `Error` and in the step's journal row.
+- **Names go onto spans verbatim.** The workflow name is in the activation span's name and attributes, a step name in
+  the step span's. A per-item step name (`save:${id}`) puts that id on a span: build step names from identifiers,
+  never from personal data or secrets.
+- **A step whose body never settles** after an abort and the grace period leaves its `step` span open: it is never
+  ended and never exported, while the activation span above it ends.
+
+## Operating instances
+
+`WorkflowService.list`, `get`, `details`, `cancel` and `retry` serve operators. `@spinajs/workflow-http` exposes them
+over HTTP ([docs](../workflow-http/README.md)); there the input, the result and error details of an instance need
+`workflow:read-payload`. `retry()` resumes a failed instance from its failed step, or a `compensation-failed` one
+from its failed compensation; it refuses an instance that is not failed or that passed its deadline with
+`WorkflowNotRetryable`. `WorkflowService.health()` lists the `workflow#version` pairs that unfinished instances use
+and no registered class declares ([Versioning](04-versioning.md)).

@@ -1,0 +1,25 @@
+# @spinajs/workflow-http
+
+The HTTP API of [`@spinajs/workflow`](../workflow/README.md). Install it next to the workflow package; its
+controller mounts at `workflow/instances`.
+
+| Route | Permission | What |
+| --- | --- | --- |
+| `GET /workflow/instances` | `workflow:read` | page of instances; `workflow`, `status=running,waiting`, `limit` (≤ 500), `after`; answers `{ items, next }` |
+| `GET /workflow/instances/:id` | `workflow:read` | the instance, its journal rows and pending signals |
+| `GET /workflow/instances/:id/payload` | `workflow:read-payload` | the same, with the input, the result and every error in full |
+| `POST /workflow/instances` | `workflow:manage` | `{ workflow, input?, id?, version? }`; 201 created, 200 when `id` existed, 409 when `id` belongs to another workflow |
+| `POST /workflow/instances/:id/signals/:name` | `workflow:signal` | `{ payload?, dedupKey? }`; 202 `{ accepted }` |
+| `POST /workflow/instances/:id/cancel` | `workflow:manage` | `{ reason? }`; 202 with the instance |
+| `POST /workflow/instances/:id/retry` | `workflow:manage` | 202 with the instance; 409 when it is not failed or passed its deadline |
+
+Every answer but the payload route's leaves out what the workflow itself carries: the input, the result, and of an
+error everything except its name, its message and the step it came from. Signal payloads are never returned. The
+permissions apply to every workflow; there is no permission per workflow.
+
+A signal is stamped with the caller (`principalKey`). A permissioned wait checks that principal again when it
+consumes the signal ([permissioned waits](../workflow/02-timers-and-signals.md#permissioned-waits)), so a signal can
+need both `workflow:signal` on the route and the wait's own permission. A credential restricted below its identity (a
+scoped token, a delegation, an impersonation, a share link) is refused with 403, because the stamp would carry the
+full identity. So is a `system`, `unattended` or `anonymous` principal. The package config declares the four
+permissions and an `admin.workflow` role for `@spinajs/authz-rbac`.
