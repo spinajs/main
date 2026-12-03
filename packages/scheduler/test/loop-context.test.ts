@@ -113,8 +113,7 @@ describe('the scheduler loop and the context that woke it', () => {
     await s.idle();
 
     expect(seen).to.deep.eq({
-      // the globex run's hooks are called twice: by the check before its claim, and around its body
-      hook: [false, false, false],
+      hook: [false, false],
       body: [false, false],
       events: [false, false, false, false],
       timers: [],

@@ -1,7 +1,7 @@
 import { DI } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
 import type { RunModel } from '../models/RunModel.js';
-import { NoScheduleTenancy, ScheduleTenancy } from '../tenancy.js';
+import { ScheduleTenancy } from '../tenancy.js';
 import { tenantNotEntered } from './tenant-entry.js';
 
 /** The tenant a run belongs to, by id; the scheduler knows nothing else about tenants. */
@@ -41,9 +41,9 @@ export function scheduleRunInfo(run: RunModel): ScheduleRunInfo {
 export async function runScheduleHooks<T>(run: ScheduleRunInfo, work: () => Promise<T>): Promise<T> {
   const registered: ScheduleRunHook[] = (await DI.resolve(Array.ofType(ScheduleRunHook))) ?? [];
   const tenancy = await Promise.resolve(DI.resolve(ScheduleTenancy));
-  // Without a hook nothing enters the tenant: the body would run in whatever scope the loop has. A hook of the
-  // application's own does not enter it either; the tenant source is installed by the import that registers the one that does.
-  if (run.tenant && (registered.length === 0 || tenancy instanceof NoScheduleTenancy)) {
+  // Without a tenant source, or with one whose entering hook is not registered, nothing enters the tenant: the body
+  // would run in whatever scope the loop has. The loop leaves such runs due; this refuses one that got here anyway.
+  if (run.tenant && !tenancy.entersRuns()) {
     throw new InvalidOperation(
       `run ${run.runId} of '${run.schedule}' belongs to tenant '${run.tenant.id}' and no ScheduleRunHook is registered or no tenant source is installed to enter it; import '@spinajs/tenancy/scheduler' in every process that runs the scheduler loop`,
     );

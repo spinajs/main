@@ -275,7 +275,7 @@ describe('@spinajs/tenancy/scheduler: runs of the scheduler loop', function () {
     ]);
   });
 
-  it('starts no body outside its tenant when a hook inside the tenancy hook leaves the scope, and leaves the run queued', async () => {
+  it('refuses a run whose body would start outside its tenant, whatever the hooks claim', async () => {
     await boot();
     DI.register(LeavesTheTenant).as(ScheduleRunHook);
     try {
@@ -283,10 +283,32 @@ describe('@spinajs/tenancy/scheduler: runs of the scheduler loop', function () {
       await queued('observe', 'acme');
       await tick();
 
+      const run = await runOfInstance('observe', 'acme');
       expect(seen).to.deep.eq([]);
-      expect((await runOfInstance('observe', 'acme')).Status).to.eq('queued');
+      expect(run.Status).to.eq('failed');
+      expect(run.Error?.message).to.match(/belongs to tenant 'acme' and its body would start with scope 'none'/);
     } finally {
       DI.unregister(ScheduleRunHook, LeavesTheTenant);
+    }
+  });
+
+  it('leaves tenant runs queued, counts nothing, when its hook is not registered', async () => {
+    await boot();
+    DI.unregister(ScheduleRunHook, TenantScheduleRunHook);
+    try {
+      for (const tenant of ['acme', 'globex']) {
+        await instance('observe', tenant);
+        await queued('observe', tenant);
+      }
+      await tick();
+
+      expect(seen).to.deep.eq([]);
+      for (const tenant of ['acme', 'globex']) {
+        expect((await runOfInstance('observe', tenant)).Status, tenant).to.eq('queued');
+        expect((await ScheduleModel.where({ Name: 'observe', Tenant: tenant }).first()).ConsecutiveFailures, tenant).to.eq(0);
+      }
+    } finally {
+      DI.register(TenantScheduleRunHook).as(ScheduleRunHook);
     }
   });
 

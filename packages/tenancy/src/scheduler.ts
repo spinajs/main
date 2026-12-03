@@ -1,4 +1,4 @@
-import { Injectable } from '@spinajs/di';
+import { DI, Injectable } from '@spinajs/di';
 import { ScheduleRunHook, ScheduleTenancy } from '@spinajs/scheduler';
 import type { ScheduleRunInfo, ScheduleVisibility } from '@spinajs/scheduler';
 import { admitTenant, tenantRegistry, tenantScope, tenantScopeOf } from './index.js'; // the entry registers the registries: a loop process may load nothing else
@@ -39,5 +39,9 @@ export class TenantScheduleTenancy extends ScheduleTenancy {
     const scope = tenantScope();
     if (scope?.kind === 'tenant') return { kind: 'tenant', id: scope.tenant.id };
     return scope?.kind === 'all' ? { kind: 'all' } : { kind: 'none' };
+  }
+
+  public entersRuns(): boolean {
+    return (DI.getRegisteredTypes<ScheduleRunHook>(ScheduleRunHook) ?? []).includes(TenantScheduleRunHook);
   }
 }

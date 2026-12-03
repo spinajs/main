@@ -16,6 +16,9 @@ export abstract class ScheduleTenancy {
 
   /** The calling code's scope: a tenant, no tenant scope (rows of no tenant only), or all tenants (every row). */
   public abstract visibility(): ScheduleVisibility;
+
+  /** Whether this process puts a tenant's run in its tenant: the hook that enters this source's tenants is registered. */
+  public abstract entersRuns(): boolean;
 }
 
 /**
@@ -30,5 +33,9 @@ export class NoScheduleTenancy extends ScheduleTenancy {
 
   public visibility(): ScheduleVisibility {
     return { kind: 'none' };
+  }
+
+  public entersRuns(): boolean {
+    return false;
   }
 }
