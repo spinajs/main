@@ -763,7 +763,7 @@ describe('amqp queue transport - unit', function () {
       const settle = () => clock!.tickAsync(0);
       const retryCopies = (c: TestableAmqpClient) => c.pub.published.filter((p) => p.routingKey === '/queue/job.retry.100');
 
-      it('holds the delivery 1 s, 2 s, 4 s ... at most 60 s before each requeue, runs the handler once per delivery and never acks it', async () => {
+      it('holds the delivery 1 s, 2 s, 4 s ... at most 60 s before each requeue, runs the handler once in all and never acks it', async () => {
         const c = await connected({ retryDelay: 100 });
         const handler = sinon.stub().rejects(new Error('boom'));
         await c.subscribe('/queue/job', handler);
@@ -774,7 +774,7 @@ describe('amqp queue transport - unit', function () {
         for (const [round, wait] of waits.entries()) {
           deliver(c.con, '/queue/job', failingJob({ RetryCount: 3, MessageId: 'm-r' }), { 'x-spinajs-message-id': 'm-r' });
           await settle();
-          expect(handler.callCount).to.equal(round + 1);
+          expect(handler.callCount, 'a redelivery replays the refused decision').to.equal(1);
           await clock.tickAsync(wait - 1);
           expect(c.con.nacked).to.have.length(round);
           await clock.tickAsync(1);
@@ -783,6 +783,28 @@ describe('amqp queue transport - unit', function () {
         expect(c.con.nacked.map((n) => n.requeue)).to.deep.equal(waits.map(() => true));
         expect(c.con.acked).to.have.length(0);
         expect(retryCopies(c)).to.have.length(waits.length);
+      });
+
+      it('retries the redelivery of a refused copy with the stored decision, without running the handler again', async () => {
+        const c = await connected({ retryDelay: 100 });
+        const handler = sinon.stub().rejects(new Error('boom'));
+        await c.subscribe('/queue/job', handler);
+        clock = sinon.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        const id = { 'x-spinajs-message-id': 'm-r' };
+
+        c.pub.failPublishTimes = 1;
+        deliver(c.con, '/queue/job', failingJob({ RetryCount: 3, MessageId: 'm-r' }), id);
+        await settle();
+        await clock.tickAsync(1000);
+        expect(c.con.nacked).to.have.length(1);
+
+        deliver(c.con, '/queue/job', failingJob({ RetryCount: 3, MessageId: 'm-r' }), id);
+        await settle();
+        expect(handler.callCount).to.equal(1);
+        expect(retryCopies(c)).to.have.length(2);
+        const accepted: Options.Publish | undefined = retryCopies(c)[1]?.options;
+        expect(accepted?.headers).to.include({ 'x-retry-count': '1', 'x-error': 'boom' });
+        expect(c.con.acked).to.have.length(1);
       });
 
       it('starts again at 1 s once a retry copy of the delivery was accepted', async () => {
