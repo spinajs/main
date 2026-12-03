@@ -50,6 +50,22 @@ describe('postgres .database() of another database', function () {
     expect(() => d.select().from('users').database('other').leftJoin({ joinTable: 'notes', sourceTablePrimaryKey: 'id', joinTableForeignKey: 'user_id', joinTableDriver: d }).toDB()).to.throw(NotSupported, ".database('other')");
   });
 
+  it('refuses another database on a DDL statement', () => {
+    const d = connection();
+
+    expect(() => d.schema().dropTable('users', 'other').toDB()).to.throw(NotSupported, ".database('other')");
+    expect(() =>
+      d
+        .schema()
+        .createTable('t', (t) => {
+          t.database('other');
+          t.int('id');
+        })
+        .toDB(),
+    ).to.throw(NotSupported, ".database('other')");
+    expect(() => d.truncate('users').database('other').toDB()).to.throw(NotSupported, ".database('other')");
+  });
+
   it('refuses a name with a quote, a dot or a semicolon, and never writes it into the SQL', () => {
     const d = connection();
 
