@@ -1,6 +1,7 @@
 import 'mocha';
 import { expect } from 'chai';
-import { cache } from '@spinajs/cache';
+import sinon from 'sinon';
+import { MemoryCacheStore, cache } from '@spinajs/cache';
 import type { IContainer } from '@spinajs/di';
 import { Forbidden } from '@spinajs/exceptions';
 import { BaseController, BasePath, BasePolicy, CacheControl, Get, Middleware, Ok, Policy, RouteMiddleware } from '@spinajs/http';
@@ -14,6 +15,10 @@ let status = 'open';
 
 /** What /tagged/clock answers; no tag covers it. */
 let now = 1;
+
+/** What /tagged/raced read; a write of another process replaces it while the action runs. */
+let raced = 'open';
+let writeWhileRunning: (() => Promise<void>) | undefined;
 
 const reply = (name: string): Ok => {
   run(name);
@@ -111,6 +116,17 @@ class Tagged extends BaseController {
   public clock() {
     run('clock');
     return new Ok({ now });
+  }
+
+  @Get('raced')
+  @ResponseCache(VALIDATOR)
+  public async raced() {
+    run('raced');
+    const seen = raced;
+    const write = writeWhileRunning;
+    writeWhileRunning = undefined;
+    await write?.();
+    return new Ok({ id: 1, status: seen });
   }
 }
 
@@ -256,5 +272,31 @@ describe('ResponseValidatorMiddleware', function () {
     expect(second).to.not.eq(first);
     await eventually(async () => !(await spared('/tagged/clock', 'kim', first)));
     await eventually(() => spared('/tagged/clock', 'kim', second));
+  });
+
+  it('keeps no ETag for rows a write replaced while the action ran, also when the first versions read answers late', async () => {
+    let late = true;
+    const stub = sinon.stub(MemoryCacheStore.prototype, 'versions');
+    stub.callsFake(async function (this: MemoryCacheStore, tags: readonly string[]) {
+      if (late) {
+        late = false;
+        // a slow or reconnecting store answers the validator's first reading after the write below
+        await settle(100);
+      }
+      return stub.wrappedMethod.call(this, tags);
+    });
+    try {
+      writeWhileRunning = async () => {
+        raced = 'paid';
+        await invalidate(['any:invoice']);
+      };
+      const etag = await etagOf('/tagged/raced', 'lou');
+      await settle(300);
+      const after = await get('/tagged/raced', { 'x-user': 'lou', 'if-none-match': etag });
+      expect([after.status, after.body, runs.get('raced')]).to.deep.eq([200, { id: 1, status: 'paid' }, 2]);
+    } finally {
+      stub.restore();
+      raced = 'open';
+    }
   });
 });

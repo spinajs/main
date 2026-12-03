@@ -62,6 +62,7 @@ export class ResponseValidatorMiddleware extends ResponseCacheMiddleware {
     // inside the request's store, as every cache call of this package
     const reads = this.Storage.run(storage, () => new ResponseReads(this.replies, key, this.options.tags, this.Timeout));
     storage.responseReads = reads;
+    await reads.ready();
     const outcome = await this.run(proceed);
     if (outcome === undefined) return;
     if (shaped) this.refused(reads.refusal());
