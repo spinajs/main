@@ -361,6 +361,7 @@ describe('.acrossTenants()', function () {
         if (!(error instanceof TenantMismatch)) throw error;
       });
       const after = await lines();
+      expect(after.filter((l) => before.includes(l))).to.deep.eq(before);
       expect([[], [`x:t1:${b1.Id}`]].map((rows) => JSON.stringify(rows))).to.include(JSON.stringify(after.filter((l) => !before.includes(l))));
       expect(after.filter((l) => l.includes(':t2:'))).to.deep.eq(before.filter((l) => l.includes(':t2:')));
     });

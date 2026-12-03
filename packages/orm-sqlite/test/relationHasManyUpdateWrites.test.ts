@@ -75,8 +75,8 @@ describe('OneToManyRelationList.update(): what it writes per member', function (
     expect(await items()).to.deep.eq(['1:A:1:1', '2:B:2:1', '3:C:3:2']);
   });
 
-  // Kept as it was: such a key may or may not name a row ("should find intersection in oneToMany" of relation.test.ts).
-  it('a new member that carries a key: an upsert, which takes over the row of that key', async () => {
+  // Pinned so the follow-up flips it; not wanted behaviour. A partly set composite key counts as no key (hasKey()).
+  it("KNOWN DEFECT: a new member that carries another owner's key takes over that row (follow-up v4-td-03h)", async () => {
     const o = await order(1);
     o.Items.add(new UowOrderItem({ Id: 3, Sku: 'X', Qty: 7 }));
     const out = await attempt(() => o.Items.update());
