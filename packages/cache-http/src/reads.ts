@@ -36,6 +36,9 @@ export class ResponseReads {
   private failed = false;
   private fromStore = false;
 
+  // the first reading of the named tags, started here so a hit pays no wait for it
+  private readonly named: Promise<unknown>;
+
   constructor(
     public readonly cache: Cache,
     public readonly key: string,
@@ -43,7 +46,12 @@ export class ResponseReads {
     /** How long record() waits for the store (cache.http.timeout); past it nothing is kept for the response. */
     private readonly timeoutMs: number = RESPONSE_CACHE_DEFAULT_TIMEOUT_MS,
   ) {
-    void this.watch(explicitTags);
+    this.named = Promise.all(this.watch(explicitTags));
+  }
+
+  /** Waits for the versions of the named tags: like a reported select's (H3), they must be read before the action reads anything. */
+  public ready(): Promise<void> {
+    return this.bounded(this.named);
   }
 
   /** Whether the action read anything through the ORM. */
@@ -65,16 +73,7 @@ export class ResponseReads {
     this.principalScoped ||= read.principalScoped;
     this.uncommitted ||= read.uncommitted;
     for (const table of read.untracked) this.untracked.add(table);
-    let timer: NodeJS.Timeout | undefined;
-    const late = new Promise<'late'>((resolve) => {
-      timer = setTimeout(() => resolve('late'), this.timeoutMs);
-    });
-    try {
-      const reading = Promise.all(this.watch(read.tags)).then(() => 'read' as const);
-      if ((await Promise.race([reading, late])) === 'late') this.fail();
-    } finally {
-      clearTimeout(timer);
-    }
+    await this.bounded(Promise.all(this.watch(read.tags)));
   }
 
   public fail(): void {
@@ -124,6 +123,18 @@ export class ResponseReads {
     // a miss, or a stale hit (swr), whose fill stores under the versions this lookup read (plan A, K20)
     await found.fill?.(value);
     return undefined;
+  }
+
+  private async bounded(reading: Promise<unknown>): Promise<void> {
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<'late'>((resolve) => {
+      timer = setTimeout(() => resolve('late'), this.timeoutMs);
+    });
+    try {
+      if ((await Promise.race([reading.then(() => 'read' as const), late])) === 'late') this.fail();
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   private async firstOf(tags: readonly string[]): Promise<string[] | undefined> {

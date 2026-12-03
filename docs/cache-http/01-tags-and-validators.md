@@ -69,3 +69,4 @@ transaction the action opened (`uncommitted`). Without named `tags`, a reported 
 (`opaque`, `untracked`, or a select counted with `selectStarted()` and never recorded) keeps nothing; named `tags` are
 the author's word for those. A tag invalidated between its first report and the moment the `ETag` is kept keeps nothing.
 `record()` waits for the store at most `cache.http.timeout`, then returns, and nothing is kept for that request.
+The versions of the named `tags` are read before the action runs, also bounded by `cache.http.timeout`.

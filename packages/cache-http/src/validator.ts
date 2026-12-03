@@ -63,6 +63,7 @@ export class ResponseValidatorMiddleware extends ResponseCacheMiddleware {
     const reads = this.Storage.run(storage, () => new ResponseReads(this.replies, key, this.options.tags, this.Timeout));
     // set on a shaped route too: the body cache behind this middleware stores under the tags reported here
     storage.responseReads = reads;
+    await reads.ready();
     const outcome = await this.run(proceed);
     if (outcome === undefined) return;
     if (shaped) this.refused(reads.refusal());

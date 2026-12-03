@@ -1,11 +1,12 @@
 import 'mocha';
 import { expect } from 'chai';
-import { cache } from '@spinajs/cache';
+import sinon from 'sinon';
+import { MemoryCacheStore, cache } from '@spinajs/cache';
 import type { IContainer } from '@spinajs/di';
 import { Forbidden } from '@spinajs/exceptions';
-import { BaseController, BasePath, BasePolicy, CacheControl, Get, Middleware, Ok, Policy, RouteMiddleware } from '@spinajs/http';
+import { BaseController, BasePath, BasePolicy, CacheControl, Controllers, Get, Middleware, Ok, Policy, RouteMiddleware } from '@spinajs/http';
 import type { IReplyContext, IRoute, Request } from '@spinajs/http';
-import { ResponseCache } from '../src/index.js';
+import { ResponseCache, ResponseValidatorMiddleware } from '../src/index.js';
 import { collected, eventually, settle } from './support/reads.js';
 import { cacheWarnings, run, runs, useServer } from './support/server.js';
 
@@ -14,6 +15,10 @@ let status = 'open';
 
 /** What /tagged/clock answers; no tag covers it. */
 let now = 1;
+
+/** What /tagged/raced read; a write of another process replaces it while the action runs. */
+let raced = 'open';
+let writeWhileRunning: (() => Promise<void>) | undefined;
 
 const reply = (name: string): Ok => {
   run(name);
@@ -112,6 +117,17 @@ class Tagged extends BaseController {
     run('clock');
     return new Ok({ now });
   }
+
+  @Get('raced')
+  @ResponseCache(VALIDATOR)
+  public async raced() {
+    run('raced');
+    const seen = raced;
+    const write = writeWhileRunning;
+    writeWhileRunning = undefined;
+    await write?.();
+    return new Ok({ id: 1, status: seen });
+  }
 }
 
 @BasePath('gated-controller')
@@ -136,6 +152,16 @@ describe('ResponseValidatorMiddleware', function () {
   });
 
   const invalidate = (tags: string[]): Promise<void> => cache('default', server.app!.container).invalidate(tags);
+
+  /** The key the validator of `method` keeps under for `user`, as another replica would compute it. */
+  async function validatorKey(method: string, url: string, user: string): Promise<string> {
+    const listed = await (await server.app!.resolve(Controllers)).Controllers;
+    const validator = listed.flatMap((c) => (c.instance instanceof BaseController ? c.instance.MountedMiddlewares(method) : [])).find((m) => m instanceof ResponseValidatorMiddleware);
+    const keyOf: unknown = Reflect.get(validator ?? {}, 'keyOf');
+    if (typeof keyOf !== 'function') throw new Error(`no validator on ${method}`);
+    const principal = { type: 'user', id: user, authenticated: true, source: 'test', attributes: {} };
+    return String(Reflect.apply(keyOf, validator, [{ originalUrl: url, headers: { accept: 'application/json' } }, { Principal: principal }]));
+  }
 
   const etagOf = async (path: string, user: string): Promise<string> => String((await get(path, { 'x-user': user })).headers.etag);
 
@@ -256,5 +282,49 @@ describe('ResponseValidatorMiddleware', function () {
     expect(second).to.not.eq(first);
     await eventually(async () => !(await spared('/tagged/clock', 'kim', first)));
     await eventually(() => spared('/tagged/clock', 'kim', second));
+  });
+
+  it('never answers before the action where a filter shapes the reply, also for an entry another replica kept', async () => {
+    const etag = await etagOf('/tagged/gated', 'zed');
+    await cache('default', server.app!.container).set(await validatorKey('gated', '/tagged/gated', 'zed'), { etag }, { ttl: '1m', tags: ['any:invoice'] });
+    FieldGate.narrowed = true;
+    const narrowed = await get('/tagged/gated', { 'x-user': 'zed', 'if-none-match': etag });
+
+    expect([narrowed.status, narrowed.body, runs.get('gated')]).to.deep.eq([200, { id: 1 }, 2]);
+  });
+
+  it('never answers with a kept value that is not an entity-tag', async () => {
+    await etagOf('/tagged/invoices', 'mal');
+    await cache('default', server.app!.container).set(await validatorKey('invoices', '/tagged/invoices', 'mal'), { etag: 'not-quoted' }, { ttl: '1m', tags: ['any:invoice'] });
+    const before = runs.get('invoices') ?? 0;
+    const asked = await get('/tagged/invoices', { 'x-user': 'mal', 'if-none-match': 'not-quoted' });
+
+    expect([asked.status, (runs.get('invoices') ?? 0) - before]).to.deep.eq([200, 1]);
+  });
+
+  it('keeps no ETag for rows a write replaced while the action ran, also when the first versions read answers late', async () => {
+    let late = true;
+    const stub = sinon.stub(MemoryCacheStore.prototype, 'versions');
+    stub.callsFake(async function (this: MemoryCacheStore, tags: readonly string[]) {
+      if (late) {
+        late = false;
+        // a slow or reconnecting store answers the validator's first reading after the write below
+        await settle(100);
+      }
+      return stub.wrappedMethod.call(this, tags);
+    });
+    try {
+      writeWhileRunning = async () => {
+        raced = 'paid';
+        await invalidate(['any:invoice']);
+      };
+      const etag = await etagOf('/tagged/raced', 'lou');
+      await settle(300);
+      const after = await get('/tagged/raced', { 'x-user': 'lou', 'if-none-match': etag });
+      expect([after.status, after.body, runs.get('raced')]).to.deep.eq([200, { id: 1, status: 'paid' }, 2]);
+    } finally {
+      stub.restore();
+      raced = 'open';
+    }
   });
 });
