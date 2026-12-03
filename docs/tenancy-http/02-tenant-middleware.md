@@ -246,7 +246,7 @@ const handle = await runInTenant(tenant, () => issuer.rotate(session.handle));  
 
 ## Rate limits
 
-The package registers `TenantIdempotencyScope`, the `IdempotencyScopePart` that `@Idempotent` and `@ResponseCache` key by, and `@RateLimit` keys by the same parts: every rate-limit key carries the tenant of the request (`tenant:<id>`, `tenant:*` across all tenants), and `by: 'tenant'` counts a whole tenant. `TenantMiddleware` runs before the limit, so the counted tenant is the admitted one; a route that requires a tenant refuses a request without one before it is counted. See [Throttling](../http/18-throttling.md#scope-parts-and-by-tenant). Installing the package restarts every rate-limit counter once, because the keys change.
+The package registers `TenantIdempotencyScope`, the `IdempotencyScopePart` that `@Idempotent` and `@ResponseCache` key by, and `@RateLimit` keys by its tenant part (and by no other registered part): every rate-limit key carries the tenant of the request (`tenant:<id>`, `tenant:*` across all tenants), and `by: 'tenant'` counts a whole tenant. `TenantMiddleware` runs before the limit, so the counted tenant is the admitted one; a route that requires a tenant refuses a request without one before it is counted. See [Throttling](../http/18-throttling.md#scope-parts-and-by-tenant). Installing the package restarts every rate-limit counter once, because the keys change.
 
 ## Related
 

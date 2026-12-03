@@ -234,14 +234,26 @@ describe('@RateLimit of a request in a tenant', function () {
     expect(RecordingThrottleStore.keys[4]).to.match(/:tenant%3A\*$/);
   });
 
-  it("does not split a tenant's budget by another registered part, and splits a limit per address by it", async () => {
+  it("splits no budget by another registered part: not a tenant's, not an address's", async () => {
     expect(await get('/limits/perTenant', '10.0.6.1', { ...host('acme2'), 'x-api-key': 'k1' })).to.equal(200);
     expect(await get('/limits/perTenant', '10.0.6.1', { ...host('acme2'), 'x-api-key': 'k2' })).to.equal(429);
 
     expect(await get('/limits/ip', '10.0.6.2', { ...host('acme2'), 'x-api-key': 'k1' })).to.equal(200);
-    expect(await get('/limits/ip', '10.0.6.2', { ...host('acme2'), 'x-api-key': 'k2' })).to.equal(200);
-    expect(await get('/limits/ip', '10.0.6.2', { ...host('acme2'), 'x-api-key': 'k1' })).to.equal(429);
-    expect(RecordingThrottleStore.keys[2]).to.match(/:apikey%3Ak1:tenant%3Aacme2:ip:10\.0\.6\.2$/);
+    expect(await get('/limits/ip', '10.0.6.2', { ...host('acme2'), 'x-api-key': 'k2' })).to.equal(429);
+    expect(RecordingThrottleStore.keys[2]).to.match(/\/limits\/ip:1\/60:tenant%3Aacme2:ip:10\.0\.6\.2$/);
+  });
+
+  it('gives a client that varies a registered part one budget per address and per principal, and tenants still apart', async () => {
+    const values = ['v1', 'v2', 'v3', 'v4', 'v5', 'v6'];
+    const byAddress: number[] = [];
+    const byPrincipal: number[] = [];
+    for (const value of values) byAddress.push(await get('/limits/ip', '10.0.8.1', { ...host('globex'), 'x-api-key': value }));
+    for (const value of values) byPrincipal.push(await get('/limits/principal', '10.0.8.2', { ...host('acme'), 'x-user': 'carol', 'x-api-key': value }));
+    const tenants = [await get('/limits/ip', '10.0.8.3', host('acme')), await get('/limits/ip', '10.0.8.3', host('acme')), await get('/limits/ip', '10.0.8.3', host('globex'))];
+
+    expect(byAddress).to.deep.equal([200, 429, 429, 429, 429, 429]);
+    expect(byPrincipal).to.deep.equal([200, 429, 429, 429, 429, 429]);
+    expect(tenants).to.deep.equal([200, 429, 200]);
   });
 
   it('counts a principal inside its tenant, and a shared limit once across tenants', async () => {
