@@ -37,7 +37,7 @@ export const nameKey = (name: string): string => name.toLowerCase();
 const PORTABLE = /^(number|string|boolean|bigint|Date)$/;
 const STRING_LITERALS = /^("[^"]*"|'[^']*')( \| ("[^"]*"|'[^']*'))*$/;
 
-export function rowType(text: string): string {
+function rowType(text: string): string {
   return PORTABLE.test(text) || STRING_LITERALS.test(text) ? text : 'unknown';
 }
 

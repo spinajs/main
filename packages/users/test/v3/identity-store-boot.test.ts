@@ -14,7 +14,7 @@ import * as sinon from 'sinon';
 // The package entry does not export the cli commands; the built file is the module `@spinajs/authn-local` resolves to.
 import { SetUserPassword } from '../../../authn-local/lib/cli/SetUserPassword.js';
 
-import { UserPasswordAgeSource, UserPasswordStore } from '../../src/index.js';
+import { UserIdentityStore, UserPasswordAgeSource, UserPasswordStore } from '../../src/index.js';
 import { TEST_USER_UUID } from '../migration/rbac.migration.js';
 import { passwordCalls, resetPasswordCalls } from '../support/password-service.js';
 import { testHasher } from '../support/hasher.js';
@@ -65,6 +65,7 @@ describe('a cli command that resolves only the IdentityStore', function () {
     sinon.restore();
     releaseUsersHost();
     DI.uncache(IdentityStore);
+    DI.uncache(UserIdentityStore);
     DI.uncache(PasswordService);
     DI.uncache(PipedSetUserPassword);
     DI.uncache(PasswordCredentialStore);
@@ -98,9 +99,11 @@ describe('a cli command that resolves only the IdentityStore', function () {
   it('authn:password finds the user and sets the piped password', async () => {
     await migrateUpFirst();
     const command = await DI.resolve(PipedSetUserPassword);
-    expect(DI.get(Orm), 'the command booted the Orm').to.not.be.undefined;
+    // The command resolves its store when it runs, so `--help` builds nothing.
+    expect(DI.get(Orm), 'resolving the command booted the Orm').to.be.undefined;
 
     await command.execute('test@spinajs.pl', {});
+    booted();
 
     expect(passwordCalls.map((c) => [c.method, c.id])).to.deep.eq([['set', { type: 'user', id: TEST_USER_UUID }]]);
     expect(await testHasher.verify((await storedUser(TEST_USER_UUID)).Password, PIPED)).to.eq(true);

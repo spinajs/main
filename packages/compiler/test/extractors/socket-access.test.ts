@@ -1,6 +1,6 @@
 import { expect } from 'chai';
 import type { AuthzSection, ManifestFragment, SocketControllerEntry } from '@spinajs/manifest';
-import { analyzePackage } from '../../src/index.js';
+import { analyzePackage } from '../../src/analyze-package.js';
 import { accessRefs } from '../../src/doctor/rules/authz-entries.js';
 
 describe('socket access in the manifest, as http-socket mounts it', () => {
@@ -25,6 +25,10 @@ describe('socket access in the manifest, as http-socket mounts it', () => {
     const blob = { type: 'SocketAccessPolicy', options: ['doc:share', { unfilteredInput: 'the payload is a signed blob' }] };
     expect(entry('share.blob')?.access).to.deep.equal([[classRule, owner, blob, owner]]);
     expect(entry('share.seen')?.access).to.deep.equal([[classRule, owner, { type: 'SocketAccessPolicy', options: ['doc:read'] }]]);
+  });
+
+  it('reads the unfiltered-input reason under a quoted key, as the runtime does', () => {
+    expect(entry('reason.quoted')?.access).to.deep.equal([[{ type: 'SocketAccessPolicy', options: ['doc:share', { unfilteredInput: 'checked by the issuer' }] }]]);
   });
 
   describe('an unfiltered-input reason that is no inline literal', () => {

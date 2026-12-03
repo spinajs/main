@@ -11,11 +11,15 @@ const cliPackage = fileURLToPath(new URL('..', import.meta.url));
 
 const noStack = (text: string) => expect(text).to.not.match(/^\s+at /m);
 
+// Any suite of this process that booted a Configuration has set WORKSPACE_ROOT_PATH to this repository
+// (ensureWorkspaceRoot); inherited, it makes a cli started outside an application load the whole workspace.
+const childEnv = (): NodeJS.ProcessEnv => ({ ...process.env, WORKSPACE_ROOT_PATH: undefined });
+
 describe('the cli entry point', function () {
   this.timeout(30000);
 
   let cwd: string;
-  const run = (...args: string[]) => spawnSync(process.execPath, [entry, ...args], { cwd, encoding: 'utf8' });
+  const run = (...args: string[]) => spawnSync(process.execPath, [entry, ...args], { cwd, encoding: 'utf8', env: childEnv() });
 
   afterEach(() => {
     rmSync(cwd, { recursive: true, force: true });
@@ -64,7 +68,7 @@ describe('the cli entry point', function () {
     const start = (extra: NodeJS.ProcessEnv = {}) => {
       const tmp = join(cwd, 'tmp');
       mkdirSync(tmp, { recursive: true });
-      const env: NodeJS.ProcessEnv = { ...process.env, TMPDIR: tmp, TMP: tmp, TEMP: tmp, XDG_CACHE_HOME: cacheRoot(), LOCALAPPDATA: cacheRoot(), ...extra };
+      const env: NodeJS.ProcessEnv = { ...childEnv(), TMPDIR: tmp, TMP: tmp, TEMP: tmp, XDG_CACHE_HOME: cacheRoot(), LOCALAPPDATA: cacheRoot(), ...extra };
       if (!('NODE_COMPILE_CACHE' in extra)) delete env.NODE_COMPILE_CACHE;
       if (!('NODE_DISABLE_COMPILE_CACHE' in extra)) delete env.NODE_DISABLE_COMPILE_CACHE;
       return spawnSync(process.execPath, [entry, '--version'], { cwd, encoding: 'utf8', env });

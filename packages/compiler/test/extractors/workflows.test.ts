@@ -1,5 +1,8 @@
 import { expect } from 'chai';
-import { analyzePackage, createContext, createProgramFromTsconfig, extractWorkflows } from '../../src/index.js';
+import { analyzePackage } from '../../src/analyze-package.js';
+import { createContext } from '../../src/context.js';
+import { extractWorkflows } from '../../src/extractors/workflows.js';
+import { createProgramFromTsconfig } from '../../src/program.js';
 
 describe('extractWorkflows', () => {
   const loaded = createProgramFromTsconfig('test/fixtures/pkg-workflow/tsconfig.json');

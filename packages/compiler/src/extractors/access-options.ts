@@ -1,8 +1,7 @@
 import ts from 'typescript';
 import type { SourceRef } from '@spinajs/manifest';
 import type { ExtractorContext } from '../context.js';
-import { findDecorator, identifierName, literalValue } from '../decorators.js';
-import { baseClassOf } from '../schema/framework-members.js';
+import { findDecorator, identifierName, literalValue, propertyInitializer } from '../decorators.js';
 import { classSymbolOf, modelIdOf } from './access-resources.js';
 import { declaredDecorator } from './decorator-origin.js';
 import { memberOf } from './object-literals.js';
@@ -31,9 +30,6 @@ function extractorOf(expr: ts.Expression, ctx: ExtractorContext): AccessOptions[
   const type = at === undefined ? undefined : expr.arguments[at];
   return type && ts.isStringLiteralLike(type) ? { type: type.text } : undefined;
 }
-
-const propertyOf = (options: ts.ObjectLiteralExpression, name: string): ts.Expression | undefined =>
-  options.properties.find((p): p is ts.PropertyAssignment => ts.isPropertyAssignment(p) && p.name.getText() === name)?.initializer;
 
 /** A reason the extractor cannot read still skips the filter at run time, so its source text stands in for it. */
 function unfilteredReasonOf(expr: ts.Expression | undefined, ctx: ExtractorContext): string | undefined {
@@ -69,14 +65,8 @@ export function accessOptionsOf(node: ts.HasDecorators | undefined, ctx: Extract
 
 /** The class-level options as the runtime inherits them: the nearest class of the chain that declares `@Access` / `@SocketAccess`. */
 export function classAccessOptionsOf(cls: ts.ClassDeclaration | undefined, ctx: ExtractorContext): AccessOptions {
-  const symbol = cls?.name && ctx.checker.getSymbolAtLocation(cls.name);
-  let current: ts.Type | undefined = symbol ? ctx.checker.getDeclaredTypeOfSymbol(symbol) : undefined;
-  for (let hops = 0; current && hops < 32; hops++) {
-    const decl = current.getSymbol()?.declarations?.find(ts.isClassDeclaration);
-    if (decl && findDecorator(decl, ...ACCESS_DECORATORS)) return accessOptionsOf(decl, ctx);
-    current = baseClassOf(ctx.checker, current);
-  }
-  return {};
+  const declaring = classChain(ctx.checker, cls).find((decl) => findDecorator(decl, ...ACCESS_DECORATORS));
+  return declaring ? accessOptionsOf(declaring, ctx) : {};
 }
 
 /** The method `name` a class has, its own or inherited. */
@@ -92,28 +82,13 @@ function unfilteredReasonOn(node: ts.HasDecorators | undefined, ctx: ExtractorCo
   return node && unfilteredReasonOf(declaredDecorator(node, AUTHZ_HTTP, ['UnfilteredInput'], ctx)?.decorator.args[0], ctx);
 }
 
-function classChainOf(cls: ts.ClassDeclaration | undefined, ctx: ExtractorContext): ts.ClassDeclaration[] {
-  const chain: ts.ClassDeclaration[] = [];
-  const symbol = cls?.name && ctx.checker.getSymbolAtLocation(cls.name);
-  let current: ts.Type | undefined = symbol ? ctx.checker.getDeclaredTypeOfSymbol(symbol) : undefined;
-  for (let hops = 0; current && hops < 32; hops++) {
-    const decl = current.getSymbol()?.declarations?.find(ts.isClassDeclaration);
-    if (decl) chain.push(decl);
-    current = baseClassOf(ctx.checker, current);
-  }
-  return chain;
-}
-
-const ownMethodOf = (cls: ts.ClassDeclaration, name: string): ts.MethodDeclaration | undefined =>
-  cls.members.find((m): m is ts.MethodDeclaration => ts.isMethodDeclaration(m) && ts.isIdentifier(m.name) && m.name.text === name);
-
 /**
  * `@UnfilteredInput(reason)` of the route, else of the nearest class of the chain that has one (authz-http access/descriptor.ts).
  * A subclass's descriptor starts as a copy of its base's, so a reason on the method in any class of the chain is the route's,
  * also when the subclass overrides the method, and it beats every class-level one.
  */
 export function unfilteredInputOf(method: ts.MethodDeclaration | undefined, cls: ts.ClassDeclaration | undefined, ctx: ExtractorContext): string | undefined {
-  const chain = classChainOf(cls, ctx);
+  const chain = classChain(ctx.checker, cls);
   const name = method && ts.isIdentifier(method.name) ? method.name.text : undefined;
   for (const node of [method, ...chain.map((c) => (name ? ownMethodOf(c, name) : undefined)), ...chain]) {
     const reason = unfilteredReasonOn(node, ctx);
