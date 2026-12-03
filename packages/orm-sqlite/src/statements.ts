@@ -4,11 +4,24 @@ import { IdentifierQuoter, InSetStatement, StartsWithStatement, IQueryStatement,
 import { SqlInStatement, SqlJoinStatement, _columnWrap } from '@spinajs/orm-sql';
 
 /**
- * Adds nothing to the shared statement: the bundled SQLite ( 3.39 and later ) runs RIGHT JOIN too.
- * Kept as the sqlite join token so subclasses have a dialect-specific base.
+ * The bundled SQLite ( 3.39 and later ) runs RIGHT JOIN too, so only the alias of a nested join differs from the
+ * shared statement.
  */
 @NewInstance()
-export class SqlLiteJoinStatement extends SqlJoinStatement {}
+export class SqlLiteJoinStatement extends SqlJoinStatement {
+  /**
+   * A join nested under a populate sits inside that populate's parentheses, and SQLite does not resolve a dotted alias
+   * there from the outer select list ( `no such column: $Order.UowClient$.Name` ): `$Order_UowClient$` instead.
+   */
+  public nestUnder(ownerAlias: string, separator: string): void {
+    if (this._options.joinTableAlias) {
+      return;
+    }
+
+    super.nestUnder(ownerAlias, separator);
+    this._options.joinTableAlias = this._options.joinTableAlias?.replaceAll('.', '_');
+  }
+}
 
 /**
  * Membership test against a delimited `@Set()` column, SQLite dialect.
