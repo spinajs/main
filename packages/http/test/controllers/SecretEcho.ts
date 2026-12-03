@@ -1,5 +1,6 @@
+import { Forbidden } from '@spinajs/exceptions';
 import { Schema } from '@spinajs/validation';
-import { BaseController, BasePath, Body, FromXml, Get, Header, Ok, Post, Query } from '../../src/index.js';
+import { BaseController, BasePath, Body, FromXml, Get, Header, Ok, Param, Post, Query } from '../../src/index.js';
 
 export const SECRET_DTO_SCHEMA = {
   type: 'object',
@@ -77,5 +78,15 @@ export class SecretEcho extends BaseController {
   @Get()
   public bigint(@Query() id: bigint) {
     return new Ok({ id: String(id) });
+  }
+
+  @Get('reset/:token')
+  public resetLink(@Param() token: string) {
+    throw new Forbidden(`reset link of length ${token.length} expired`);
+  }
+
+  @Post('reset/:token')
+  public reset(@Param() token: string, @Body() dto: SecretDto) {
+    return new Ok({ ok: !!token && !!dto });
   }
 }

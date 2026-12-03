@@ -8,6 +8,7 @@ import type { HttpMiddleware, IActionLocalStoregeContext, IFinishContext, IMiddl
 import { markStage, noteRouteError } from './errors/on-error.js';
 import { excludeFromCapture, responseCaptureOf } from './response-capture.js';
 import type { IRouteMatch, RouteIndex } from './route-index.js';
+import { redactUrl, urlPath } from './util/redact-url.js';
 import { guardResponseContract } from './contract.js';
 import type { ContractRoute } from './contract.js';
 
@@ -113,6 +114,26 @@ export function beginRoute(res: express.Response, scope: IRouteScope): void {
 
 export function routeContextOf(res: express.Response): IRouteInvocation | undefined {
   return (res.locals as Record<symbol, IReplyState | undefined> | undefined)?.[STATE]?.route?.context;
+}
+
+/**
+ * The mounted path of the route serving the request (`/reset/:token`): the router's match, else, before routing, the
+ * `RouteIndex` match. Undefined when no route matches.
+ */
+export function routePathOf(req: express.Request): string | undefined {
+  const state = req.res ? (req.res.locals as Record<symbol, IReplyState | undefined> | undefined)?.[STATE] : undefined;
+  const name = state?.route?.context.path ?? state?.routes?.match(req.method, req.path)?.path;
+  return name === undefined ? undefined : name.slice(name.indexOf(' ') + 1);
+}
+
+/**
+ * The request URL for log lines and error messages: {@link redactUrl}, with the path replaced by {@link routePathOf}
+ * when a route matches, as a path parameter can carry a secret (`/reset/:token`). An unmatched path is kept.
+ */
+export function loggableUrl(req: express.Request): string {
+  const url = redactUrl(req.originalUrl);
+  const route = routePathOf(req);
+  return route === undefined ? url : route + url.slice(urlPath(url).length);
 }
 
 /**
@@ -368,7 +389,7 @@ export function sendReply(req: express.Request, res: express.Response, response:
 export function deliverReply(req: express.Request, res: express.Response, response: Response, options: IDeliverOptions = {}): Promise<void> {
   const state = stateOf(res);
   if (state.final) {
-    httpLog().debug({ url: req.originalUrl }, 'A reply for ${url} was dropped: the request was already answered in its place');
+    httpLog().debug({ url: loggableUrl(req) }, 'A reply for ${url} was dropped: the request was already answered in its place');
     return Promise.resolve();
   }
   state.started = true;
@@ -604,12 +625,12 @@ async function turnIntoErrorReply(
 ): Promise<IErrorReply | undefined> {
   const log = httpLog();
   if (state.converted) {
-    log.error({ error: err, middleware: nameOf(entry.middleware), url: req.originalUrl }, 'onAfter of ${middleware} failed on the error reply of an earlier onAfter failure; that reply is sent as it is');
+    log.error({ error: err, middleware: nameOf(entry.middleware), url: loggableUrl(req) }, 'onAfter of ${middleware} failed on the error reply of an earlier onAfter failure; that reply is sent as it is');
     return undefined;
   }
   const errorReply = state.route?.errorReply ?? options.errorReply;
   if (!errorReply) {
-    log.error({ error: err, middleware: nameOf(entry.middleware), url: req.originalUrl }, 'onAfter of ${middleware} failed and no error reply can be made here; the reply is sent as it is');
+    log.error({ error: err, middleware: nameOf(entry.middleware), url: loggableUrl(req) }, 'onAfter of ${middleware} failed and no error reply can be made here; the reply is sent as it is');
     return undefined;
   }
 
