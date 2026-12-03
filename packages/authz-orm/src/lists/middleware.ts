@@ -1,10 +1,11 @@
 import { AccessDenied, AuthzConfigError, FALSE, authz, authzStorage, currentPrincipal } from '@spinajs/authz';
 import type { AuthzService, Decision, DenyReason, Permission, Principal, ResourceType } from '@spinajs/authz';
 import { Injectable } from '@spinajs/di';
-import { DeleteQueryBuilder, QueryMiddleware, SelectQueryBuilder, UpdateQueryBuilder, WhereBuilder, captureReadScope, createQuery, extractModelDescriptor, supportsRowLocks } from '@spinajs/orm';
+import { DeleteQueryBuilder, QueryMiddleware, SelectQueryBuilder, UpdateQueryBuilder, WhereBuilder, captureReadScope, createQuery, extractModelDescriptor, queryOf, supportsRowLocks } from '@spinajs/orm';
 import type { IQueryStatement, IWhereBuilder, QueryBuilder, RelationSyncOrigin } from '@spinajs/orm';
 
 import { auditUnscoped, ormDomain, ormLog } from '../host.js';
+import { SUB_QUERY_ROWS } from '../marker.js';
 import type { AccessMarks } from '../marker.js';
 import type { PlanRow } from '../plan/index.js';
 import { entryOf, nameOf, requireSingleKey } from '../registry.js';
@@ -86,6 +87,33 @@ function syncOf(query: QueryBuilder): { readonly statement: SyncStatement; reado
   return sync === undefined ? undefined : { statement: query, sync };
 }
 
+/** The statement a sub-query is compiled into: the end of its chain of outer queries. */
+function statementOf(sub: SelectQueryBuilder): QueryBuilder {
+  let query: QueryBuilder = sub;
+  for (;;) {
+    const outer = query instanceof SelectQueryBuilder ? query.CorrelationSource : undefined;
+    if (outer === undefined) return query;
+    query = queryOf(outer);
+  }
+}
+
+/** On a sub-query only `.accessible()`, `.within()` and `.unscoped()` mean something: its rows reach nobody. */
+function refuseOnSubQuery(sub: SelectQueryBuilder, marks: AccessMarks): void {
+  if (marks.withAccess !== undefined || marks.withFields !== undefined) {
+    throw new AuthzConfigError(`authz-orm: ${marks.withAccess !== undefined ? '.withAccess()' : '.withFields()'} ${SUB_QUERY_ROWS}`);
+  }
+  if (marks.accessible === undefined && marks.within === undefined) return;
+  // The recursive part of a CTE is built without the where: the mark would filter the start rows only.
+  if (sub.CteRecursive !== undefined) {
+    throw new AuthzConfigError(`authz-orm: an access mark on a recursive sub-query of ${nameOf(sub.Model)} would filter its start rows only, not the rows the walk adds; filter the rows the walk found with their own .accessible() query`);
+  }
+  // A sync() is never partial, and its check after the write runs only for the statement's own marks.
+  const sync = statementOf(sub).Context.relationSync;
+  if (sync !== undefined) {
+    throw new AuthzConfigError(`authz-orm: an access mark on a sub-query of the sync() statement of ${nameOf(sync.owner)}.${sync.relation} would narrow it, and a sync() is never partial; mark the statement itself in the sync() callback`);
+  }
+}
+
 function cloneInto(parent: QueryBuilder, statement: IQueryStatement): IQueryStatement {
   const c = statement.clone(parent);
   c.Boolean = statement.Boolean;
@@ -138,6 +166,9 @@ export class AccessListMiddleware extends QueryMiddleware {
     const entry = entryOf(query.Model);
     if (!entry) return;
     requireSingleKey(query.Model, entry);
+    // The select whose rows reach the caller; a sub-query is filtered and nothing else.
+    const rows = query instanceof SelectQueryBuilder && query.CorrelationSource === undefined ? query : undefined;
+    if (query instanceof SelectQueryBuilder && rows === undefined) refuseOnSubQuery(query, marks);
     const domain = ormDomain();
     const principal = currentPrincipal();
     if (marks.unscoped !== undefined) auditUnscoped(domain, principal, marks.unscoped, entry.type);
@@ -147,13 +178,13 @@ export class AccessListMiddleware extends QueryMiddleware {
     const sync = syncOf(query);
     const { filters, byPlan } = await this.filters(run, row, sync !== undefined);
     // Every condition is compiled before the first change to the query.
-    const access = marks.withAccess !== undefined && query instanceof SelectQueryBuilder ? await this.accessConditions(query, run, row) : undefined;
-    const fields = query instanceof SelectQueryBuilder ? await this.fieldConditions(query, run, row) : undefined;
+    const access = rows !== undefined && marks.withAccess !== undefined ? await this.accessConditions(rows, run, row) : undefined;
+    const fields = rows !== undefined ? await this.fieldConditions(rows, run, row) : undefined;
     if (sync !== undefined && filters.length > 0) this.syncChecks.set(query, { ...sync, run, byPlan, conditions: sync.statement.Statements.map((s) => cloneInto(query, s)) });
     // One restrict: the caller's where becomes one group, ANDed with the plan and every .within().
     if (filters.length > 0) restrictAll(query, filters);
-    if (access !== undefined) this.withAccess(query as SelectQueryBuilder, run, access);
-    if (fields !== undefined) this.withFields(query as SelectQueryBuilder, fields);
+    if (rows !== undefined && access !== undefined) this.withAccess(rows, run, access);
+    if (rows !== undefined && fields !== undefined) this.withFields(rows, fields);
   }
 
   /**

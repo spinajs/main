@@ -74,6 +74,7 @@ The guard has no `authz.orm` keys. It reads the app env; `authz.audit.unscoped` 
 ## Important behaviour
 
 - **Selects, and the write statements of a relation's `sync()`.** Updates and deletes the application builds itself (`Task.update(...)`, `Task.destroy(...)`) are not guarded; mark them with `.accessible()` yourself.
+- **Sub-queries are not guarded.** A query used inside `whereExist()` or `whereIn()` returns no rows to the caller; the guard does not flag it when it has no mark. A mark on it is applied ([Access lists](01-access-lists.md#sub-queries)).
 - **Only `@AccessResource` models are guarded in a `sync()`.** A one-to-many target or a many-to-many junction model that is not an `@AccessResource` is never flagged; authorize the owner with `authz().assert()` before the call.
 - **The inserts of a `sync()` are not covered.** Access lists filter rows that exist; the rows `sync()` inserts or upserts pass neither the guard nor `.accessible()`.
 - **`.within()` and `.withAccess()` alone do not satisfy it.** `.within()` narrows and `.withAccess()` annotates; neither authorizes.

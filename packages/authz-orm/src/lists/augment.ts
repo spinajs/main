@@ -1,10 +1,11 @@
 import { AuthzConfigError, isPermission } from '@spinajs/authz';
 import type { Permission, ResourceRef } from '@spinajs/authz';
 import { Injectable } from '@spinajs/di';
-import { DeleteQueryExtension, RelationType, SelectQueryExtension, UpdateQueryExtension } from '@spinajs/orm';
+import { DeleteQueryExtension, RelationType, SelectQueryBuilder, SelectQueryExtension, UpdateQueryExtension } from '@spinajs/orm';
 import type { QueryBuilder, QueryExtension } from '@spinajs/orm';
 
 import type { AccessMarks } from '../marker.js';
+import { SUB_QUERY_ROWS } from '../marker.js';
 import { entryOf, requireSingleKey } from '../registry.js';
 
 export interface WithAccessOptions {
@@ -127,6 +128,10 @@ function requireOwnQuery(builder: QueryBuilder, what: string): void {
   if (why !== undefined) throw new AuthzConfigError(`${what} ${why}`);
 }
 
+function requireRows(builder: QueryBuilder, what: string): void {
+  if (builder instanceof SelectQueryBuilder && builder.CorrelationSource !== undefined) throw new AuthzConfigError(`${what} ${SUB_QUERY_ROWS}`);
+}
+
 function envOf(opts: WithAccessOptions | undefined, what: string): { env?: Readonly<Record<string, unknown>> } {
   if (opts === undefined || opts.env === undefined) return {};
   if (opts.env === null || typeof opts.env !== 'object' || Array.isArray(opts.env)) throw new AuthzConfigError(`${what}: env must be an object`);
@@ -187,6 +192,7 @@ function withAccess(this: QueryBuilder, permissions: readonly Permission[], opts
   const what = '.withAccess()';
   requireResource(this, what);
   requireOwnQuery(this, what);
+  requireRows(this, what);
   if (!Array.isArray(permissions) || permissions.length === 0 || !permissions.every((p) => isPermission(p))) throw new AuthzConfigError(`${what}: needs a non-empty list of permission names`);
   const marks = this.Context.authz ?? {};
   this.Context.authz = { ...marks, withAccess: Object.freeze([...new Set(permissions)]), ...envOf(opts, what) };
@@ -197,6 +203,7 @@ function withFields(this: QueryBuilder, permission: Permission, opts?: WithAcces
   const what = `.withFields(${JSON.stringify(permission)})`;
   requireResource(this, what);
   requireOwnQuery(this, what);
+  requireRows(this, what);
   if (!isPermission(permission)) throw new AuthzConfigError(`${what}: not a permission name`);
   this.Context.authz = { ...this.Context.authz, withFields: permission, ...envOf(opts, what) };
   return this;

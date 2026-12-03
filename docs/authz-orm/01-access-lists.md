@@ -17,6 +17,7 @@ Use them on every multi-row select, update or delete of an `@AccessResource` mod
 6. For `.withAccess()` on a select, the middleware compiles one condition per permission, each in a where group not yet attached to the query (`none` is `where(false)`, `all` is `where(true)`).
 7. `restrict(query, apply)` first builds every filter in a detached `WhereBuilder`. Only when all of them compiled does it move the caller's where statements into one group and append the filter groups after it; HAVING statements stay last.
 8. `.withAccess()` then adds each condition with `selectCondition('__authz_access_<i>', …)` (and `select('*')` when the query has no column list). `AccessFieldMiddleware` reads each column as a boolean, moves it into `row.$access[permission]` and drops the raw column.
+9. A query that is used as a sub-query (`whereExist()`, `whereNotExists()`, `whereIn()`, `whereNotIn()`) is not a statement, but the ORM runs `beforeQueryExecution` for it when the statement around it executes. `AccessListMiddleware` then reads the sub-query's own marks and writes the same `.accessible()` and `.within()` filters into it, for the principal the statement runs as: the sub-query's conditions become one group, and the filter groups follow it.
 
 ```mermaid
 sequenceDiagram
@@ -112,6 +113,7 @@ restrict(query, (where) => {
   - On PostgreSQL, `FOR SHARE` needs UPDATE privilege on the table. A checked `sync()` needs it already: before a delete of an `@AccessResource` model the write capture's key read is `FOR UPDATE`, and the soft-delete stamp is an UPDATE.
   - Not covered: PostgreSQL under REPEATABLE READ or SERIALIZABLE, where a locking read still returns only the snapshot. There a denied row committed after the transaction's first read is left and the `sync()` resolves, also for a many-to-many `sync()` run on its own. READ COMMITTED, the PostgreSQL default, refuses it. On MSSQL the check reads `WITH (REPEATABLEREAD, ROWLOCK)`.
   - Write observers see the statement before the check runs; what they record in its transaction rolls back with a refusal.
+  - A sub-query attached in the callback (`this.whereIn(column, query)`) must not carry `.accessible()` or `.within()`: it would narrow the statement without the check, so it throws `AuthzConfigError`. Mark the statement itself.
 - **The query changes all at once or not at all.** Every condition, the `.withAccess()` ones included, is compiled in a detached group first. A compiler that throws `AuthzConfigError` leaves the builder as the caller wrote it.
 - **A term must add a condition.** A compiler that adds nothing, or only empty nested groups, fails the query with `AuthzConfigError`: such a group compiles to no condition and would keep every row. `WhereBuilder.hasCondition()` looks through nested groups.
 - **Deny terms are negated with `whereNot()`.** The deny group compiles to `NOT ( … )`. A `NULL` inside it makes the negation `NULL`, which keeps no row.
@@ -121,25 +123,56 @@ restrict(query, (where) => {
 - **Long subject lists are one parameter.** An RBAC term names every subject key of the principal; PostgreSQL, SQLite and MSSQL bind a long `whereIn` list as one parameter ([`@spinajs/orm` query builder](../orm/05-query-builder.md#filtering)).
 - **The runtime guard names the app's line.** In `development`, `AccessGuardMiddleware` warns once per call site about a multi-row select without `.accessible()`, `.unscoped()` or `runAs(SYSTEM)`. The call site is the first stack frame outside `di`, `util`, `orm`, any `orm-<name>` package, `authz` and `authz-orm` (their `src` or `lib` folders). An app folder with one of those names followed by `src` or `lib` counts as internal too ([The runtime guard](07-runtime-guard.md)).
 - **A route's `@Unscoped(reason)` covers its selects.** authz-http stores the reason for the request; the guard lets every select of that request through. `.unscoped(reason)` on one builder is the per-query form.
-- **Relations are not filtered.** `populate()`, joins and sub-queries get no filter, and a mark on a sub-query is refused ([Sub-queries](#sub-queries)). Authorize the aggregate root; a child type that is its own resource calls `.accessible()` inside the populate callback, whose `this` is the relation's query (see the example below). Without `{ onNone: 'empty' }` there, a caller who may read the parent but no child gets `AccessDenied`, which fails the whole load.
+- **Relations and sub-queries are filtered only where you mark them.** `populate()`, joins and sub-queries get no filter by themselves; a mark on a sub-query filters that sub-query ([Sub-queries](#sub-queries)). Authorize the aggregate root; a child type that is its own resource calls `.accessible()` inside the populate callback, whose `this` is the relation's query (see the example below). Without `{ onNone: 'empty' }` there, a caller who may read the parent but no child gets `AccessDenied`, which fails the whole load.
 - **A belongsTo, many-to-many or recursive relation does not filter in a populate callback.** A belongsTo query is merged into the parent query, a many-to-many relation runs its junction query instead, and the recursive part of a `@Recursive` relation's query is built without the where, so its descendants would not be filtered. `.accessible()`, `.within()`, `.withAccess()` and `.withFields()` in such a callback throw `AuthzConfigError` naming the relation; on a hasMany relation they filter. A many-to-many list's own `populate(cb)` (`campaign.tags.populate(...)`) throws too, and names the junction model's belongsTo to the target, because the list loads through its junction model. In a join callback (`leftJoin(relation, on, queryCallback)`) the marks throw as well: the join query is merged into the parent. Filter the parent query instead, populate through a hasMany relation, or load the related rows with their own `.accessible()` query.
-- **A clone keeps the marks.** `SelectQueryBuilder.clone()` copies `.accessible()`, `.within()`, `.withAccess()` and `.unscoped()` to the copy. The marks are `query.Context.authz`, which the ORM copies with the builder.
+- **A clone keeps the marks.** `SelectQueryBuilder.clone()` copies `.accessible()`, `.within()`, `.withAccess()` and `.unscoped()` to the copy, and to the copies of its sub-queries. The marks are `query.Context.authz`, which the ORM copies with the builder. Every execution plans again, for the principal it runs as.
 - **One permission per query.** A second `.accessible()` with another permission throws `AuthzConfigError`; the same permission again is a no-op.
 
 ## Sub-queries
 
-Only a query that executes runs the access list. A select used inside another statement is compiled into that statement's SQL, so a mark on it would not be applied. A statement that embeds a query carrying `.accessible()`, `.within()`, `.withAccess()` or `.withFields()` is therefore refused with `AuthzConfigError` before any SQL is sent: `authz-orm: .accessible("task:read") on a sub-query of Task is not applied on this version: …`. The check covers selects (`first()`, counts, `resultExists()` and pages too), updates and deletes. It looks at every place a select can sit, depth first: `whereIn` / `whereNotIn` / `whereExist` / `whereNotExists` with a query, the relation forms of `whereExist`, nested groups, join callbacks, `selectCondition()` columns and to-one populate callbacks. `.unscoped()` on a sub-query is not refused, and an unmarked sub-query runs as before. A mark on the outer query filters as usual.
+A select used inside another statement is compiled into that statement's SQL, and the ORM runs its query middlewares when the statement executes ([Query builder](../orm/05-query-builder.md#sub-queries)). A mark on it acts there:
 
-```ts
-// Refused: AuthzConfigError, nothing reaches the database
-await Comment.query().whereIn('task_id', Task.query().select('id').accessible('task:read'));
+- **A mark on a sub-query filters the sub-query.** `.accessible()`, `.within()` and `.unscoped()` on a query passed to `whereExist()`, `whereNotExists()`, `whereIn()` or `whereNotIn()`, or set inside a belongsTo or hasMany `whereExist(relation, callback)` callback, act on that sub-query when the outer statement runs, on selects, updates and deletes. A `none` plan there is `AccessDenied` for the whole statement unless the mark says `{ onNone: 'empty' }`, which makes the sub-query match no row. `.unscoped(reason)` on a sub-query is audited.
+- **`.withAccess()` and `.withFields()` belong on the query that returns rows.** On a sub-query they throw `AuthzConfigError`. A route's `fields: 'filter-rows'` adds nothing to a sub-query.
+- **A recursive sub-query cannot be marked.** `.accessible()` or `.within()` on a sub-query with `withRecursive()` throws `AuthzConfigError` when the statement runs: the recursive part of the CTE is built without the where, so the mark would filter the start rows only. Filter the rows the walk found with their own `.accessible()` query.
+- **A sub-query made inside a `Lazy` callback cannot be filtered.** It exists only while the SQL is built; the ORM rejects a statement that executes with one (`InvalidOperation`). In a many-to-many `whereExist(relation, callback)` the callback filters a joined table, not a sub-query: marks are not available there.
+- **In TypeScript, mark a query you pass in.** The callback of `whereExist(relation, callback)` is typed as a where builder, which has no `.accessible()`. `whereIn(column, Model.query().accessible(...).select(key))` and `whereExist(query)` type-check.
 
-// Do: execute the marked query, pass its result as values
-const ids = (await Task.query().select('id').accessible('task:read')).map((t) => t.id);
-const comments = await Comment.query().whereIn('task_id', ids);
+Not seen: SQL text (`RawQuery`, raw joins), a select compiled into a schema statement (a view body, a table-clone filter, an event action: a mark there is refused when it compiles), and a statement sent with `driver.execute(builder)` or `executeStream(builder)`, which run no query middleware.
+
+### List the invoices of customers the caller may read
+
+```ts sample
+import { AccessResource } from '@spinajs/authz-orm';
+import { Model, ModelBase, Primary } from '@spinajs/orm';
+
+@AccessResource('customer')
+@Model('customers')
+export class Customer extends ModelBase<Customer> {
+  @Primary()
+  public id!: number;
+
+  public country!: string;
+}
+
+@AccessResource('invoice')
+@Model('invoices')
+export class Invoice extends ModelBase<Invoice> {
+  @Primary()
+  public id!: number;
+
+  public customer_id!: number;
+}
+
+/** Invoices the caller may read, of Polish customers the caller may read. */
+export async function invoicesOfReadableCustomers(): Promise<Invoice[]> {
+  const customers = Customer.query().accessible('customer:read').where('country', 'PL').select('id');
+  return await Invoice.query().accessible('invoice:read').whereIn('customer_id', customers);
+}
 ```
 
-Not seen by the check: SQL text (`RawQuery`, raw joins), a sub-query attached inside a `Lazy` callback or by a query middleware ordered after 90, a select compiled into a schema statement (a view body, a table-clone filter, an event action), and a statement sent with `driver.execute(builder)` or `executeStream(builder)`, which run no query middleware.
+Both filters end up in one statement: the plan of `invoice:read` on the invoices, the plan of `customer:read` inside the
+`IN ( SELECT ... )`.
 
 ## Best practices
 
