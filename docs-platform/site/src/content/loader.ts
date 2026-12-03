@@ -1,7 +1,9 @@
 import { relative } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { Loader, LoaderContext } from 'astro/loaders';
-import { readSiteSettings, type SiteSettings } from '../env.ts';
+import { readSiteSettings, resolveRepoRef, type SiteSettings } from '../env.ts';
+import { buildLinkIndex, formatLinkProblems, rewriteLinks, type LinkProblem, type LinkTargets } from './links.ts';
+import { listTrackedPaths } from './repo-paths.ts';
 import { removeTitle } from './title.ts';
 import { loadDocsTree, type DocSource } from './tree.ts';
 
@@ -22,11 +24,28 @@ async function loadDocs(context: LoaderContext): Promise<void> {
   const siteDir = fileURLToPath(context.config.root);
   const settings = readSiteSettings(process.env, siteDir);
   const pages = await loadDocsTree(settings.repoRoot);
-  await storePages(context, settings, siteDir, preparePages(pages));
+  await storePages(context, settings, siteDir, await preparePages(pages, settings));
 }
 
-function preparePages(pages: readonly DocSource[]): PreparedPage[] {
-  return pages.map((page) => ({ page, siteMarkdown: page.markdown, llmsMarkdown: removeTitle(page.markdown) }));
+async function preparePages(pages: readonly DocSource[], settings: SiteSettings): Promise<PreparedPage[]> {
+  const [ref, tracked] = await Promise.all([resolveRepoRef(process.env, settings.repoRoot), listTrackedPaths(settings.repoRoot)]);
+  const site: LinkTargets = {
+    pageBase: '',
+    repoBlobBase: `${settings.repoUrl}/blob/${ref}/`,
+    repoRawBase: `${settings.repoUrl}/raw/${ref}/`,
+    repoPathExists: (path) => tracked.has(path),
+  };
+  const llms: LinkTargets = { ...site, pageBase: settings.siteOrigin };
+  const index = buildLinkIndex(pages);
+  const problems: LinkProblem[] = [];
+  const prepared = pages.map((page) => {
+    const forSite = rewriteLinks(page, index, site);
+    problems.push(...forSite.problems);
+    const forLlms = rewriteLinks({ sourcePath: page.sourcePath, markdown: removeTitle(page.markdown) }, index, llms);
+    return { page, siteMarkdown: forSite.markdown, llmsMarkdown: forLlms.markdown };
+  });
+  if (problems.length > 0) throw new Error(formatLinkProblems(problems));
+  return prepared;
 }
 
 async function storePages(context: LoaderContext, settings: SiteSettings, siteDir: string, prepared: readonly PreparedPage[]): Promise<void> {

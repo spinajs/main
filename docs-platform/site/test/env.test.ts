@@ -1,8 +1,13 @@
+import { execFile } from 'node:child_process';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { promisify } from 'node:util';
 import { describe, expect, it } from 'vitest';
-import { readSiteSettings } from '../src/env.ts';
+import { readSiteSettings, resolveRepoRef } from '../src/env.ts';
 
 const siteDir = resolve('/sandbox/repo/docs-platform/site');
+const git = promisify(execFile);
 
 describe('readSiteSettings', () => {
   it('defaults to the repository two folders up and the placeholder origin', () => {
@@ -23,5 +28,24 @@ describe('readSiteSettings', () => {
       siteDir,
     );
     expect(settings).toMatchObject({ repoRoot: resolve('/sandbox/other'), siteOrigin: 'https://docs.test', repoUrl: 'https://git.test/x', editBranch: undefined, outDir: '/sandbox/out' });
+  });
+});
+
+describe('resolveRepoRef', () => {
+  it('prefers DOCS_REPO_REF', async () => {
+    expect(await resolveRepoRef({ DOCS_REPO_REF: 'v4' }, '/sandbox/none')).toBe('v4');
+  });
+
+  it('falls back to the commit at HEAD', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'ds-site-ref-'));
+    try {
+      await writeFile(join(root, 'a.txt'), 'a');
+      await git('git', ['init', '-q'], { cwd: root });
+      await git('git', ['add', 'a.txt'], { cwd: root });
+      await git('git', ['-c', 'user.email=t@t.test', '-c', 'user.name=t', 'commit', '-q', '-m', 'a'], { cwd: root });
+      expect(await resolveRepoRef({}, root)).toMatch(/^[0-9a-f]{40}$/);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   });
 });
