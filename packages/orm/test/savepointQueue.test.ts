@@ -1,6 +1,7 @@
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import 'mocha';
+import { AsyncResource } from 'async_hooks';
 
 import { OrmDriver } from '../src/driver.js';
 import { Builder } from '../src/builders.js';
@@ -19,6 +20,9 @@ class LevelTxDriver extends OrmDriver {
 
   /** The savepoint whose SAVEPOINT statement fails, as on a lost connection. */
   public failSavepoint: string | undefined;
+
+  /** Called as RELEASE is sent, to issue work from the releasing savepoint's own async path. */
+  public onRelease: (name: string) => void = () => undefined;
 
   constructor() {
     super({ Driver: 'level-tx', Name: 'level-tx' });
@@ -76,6 +80,7 @@ class LevelTxDriver extends OrmDriver {
   }
 
   protected async _releaseSavepoint(_ctx: ITransactionContext, name: string): Promise<void> {
+    this.onRelease(name);
     this.calls.push(`release ${name}`);
   }
 
@@ -354,5 +359,26 @@ describe('OrmDriver savepoints take turns', () => {
     await late;
 
     expect(d.calls).to.deep.equal(['begin', 'savepoint sp_1', 'child:start', 'child:end', 'release sp_1', 'outer:start', 'outer:end', 'commit', 'dispose']);
+  });
+
+  it('sends a statement its savepoint path issues while the savepoint ends to the enclosing level', async () => {
+    const d = new LevelTxDriver();
+    let late: () => Promise<void> = () => Promise.resolve();
+    let ran: Promise<void> = Promise.resolve();
+    d.onRelease = (name) => {
+      if (name === 'sp_1') ran = late();
+    };
+
+    await d.transaction(async () => {
+      await Promise.all([
+        d.transaction(async () => {
+          late = AsyncResource.bind(() => d.statement('late', 2));
+        }),
+        d.transaction(() => d.statement('sibling')),
+      ]);
+      await ran;
+    });
+
+    expect(d.calls.indexOf('late:start')).to.be.greaterThan(d.calls.indexOf('release sp_2'));
   });
 });
