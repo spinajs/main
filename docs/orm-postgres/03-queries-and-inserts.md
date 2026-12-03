@@ -69,6 +69,12 @@ When `onDuplicate()` is called without columns on a model query, the conflict ta
 
 `PostgresTableAliasCompiler` writes a table as `"table"` or `"table" as "alias"`, with no database prefix. A PostgreSQL connection is bound to one database, and the prefix position names a schema, so unqualified names resolve through `search_path`.
 
+`.database(name)` (and the schema argument of `insert().into(table, schema)`) is refused with `NotSupported` when `name` is not the connection's own `Database`, in a select, an insert, an update, a delete and a sub-select alike, when the statement compiles. A model query names the connection's own `Database` and compiles unqualified. The schema of a connection is chosen with `Options.Schema`, which sets `search_path` on each client. Before 4.0 another name was dropped without a word, and the statement read or wrote the `search_path` table of the same name.
+
+```ts
+driver.select().from('invoice').database('archive'); // NotSupported when it compiles
+```
+
 `PostgresJoinStatement` replaces the shared `SqlJoinStatement`. A join from a `joinTable` or a model qualifies both tables with `Options.Schema` when it is set (`LEFT JOIN "app"."addresses" as "addresses"`), and otherwise writes them bare (`LEFT JOIN "addresses" as "addresses"`). It never uses `Options.Database`, which PostgreSQL would read as a schema.
 
 ### Response types
