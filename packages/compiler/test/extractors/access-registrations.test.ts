@@ -28,6 +28,21 @@ describe('access resource registrations of one class', () => {
     expect(errors.filter((d) => [33, 34, 48, 49, 51].includes(d.source?.line ?? 0))).to.deep.equal([]);
   });
 
+  describe("under the names of authz-orm's functions, declared by the application", () => {
+    const lookalike = createContext(loaded, 'unit', 'test/fixtures/unit');
+    const files = ['access-registrations-lookalike.ts', 'access-registrations-mixed.ts'].map((name) => loaded.sourceFiles.find((f) => f.fileName.endsWith(name))!);
+    accessResources(lookalike, files, []);
+    const raised = lookalike.diagnostics.filter((d) => d.code === 'AUTHZ012').map((d) => [d.source?.file.split('/').pop(), d.source?.line, d.message]);
+
+    it('are not compared, because the registry never sees them', () => {
+      expect(raised.filter(([file]) => file === 'access-registrations-lookalike.ts')).to.deep.equal([]);
+    });
+
+    it('do not hide a second registration of authz-orm with other options, compared with its first one', () => {
+      expect(raised).to.deep.equal([['access-registrations-mixed.ts', 6, `Mixed is already registered as resource 'mixed' ${REFUSED}`]]);
+    });
+  });
+
   it('notes each registration it does not compare', () => {
     const skipped = ctx.diagnostics.filter((d) => d.code === 'CMP001' && d.message.endsWith('AUTHZ012 does not compare it'));
     expect(skipped.map((d) => [d.severity, d.source?.line])).to.deep.equal([

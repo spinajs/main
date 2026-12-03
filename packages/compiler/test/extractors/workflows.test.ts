@@ -89,4 +89,10 @@ describe('extractWorkflows', () => {
       ['WF007', 'error', `Both: workflow name must not start or end with whitespace, got " both"; ${REFUSED}`, 18],
     ]);
   });
+
+  it('WF007 checks only the @Workflow of @spinajs/workflow: a decorator of the same name is recorded as before, without an error', () => {
+    const { entries, diagnostics } = extractFrom('lookalike.ts');
+    expect(entries.map((e) => `${e.className} ${JSON.stringify(e.name)}@${e.version}`)).to.deep.equal(['OwnZero "zero"@0', 'OwnPadded "padded "@1']);
+    expect(diagnostics).to.deep.equal([]);
+  });
 });

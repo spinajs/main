@@ -2,6 +2,8 @@ import ts from 'typescript';
 import type { WorkflowEntry } from '@spinajs/manifest';
 import { decoratedClasses, type Extractor, type ExtractorContext } from '../context.js';
 import { findDecorator, literalValue } from '../decorators.js';
+import { isAbstractClass } from './abstract.js';
+import { decoratorOrigin } from './decorator-origin.js';
 import { ownMethodOf } from '../symbols.js';
 
 /** The signal name recorded for a `waitForEvent` whose name is not a literal. */
@@ -90,9 +92,9 @@ function nameProblem(name: string): string | undefined {
   return undefined;
 }
 
-type Declared = { name: string; version: number } | { refused: string };
+type Declared = { name: string; version: number; refused?: string };
 
-/** Name and version of a `@Workflow` decorator, why the registry refuses them, or `undefined` when either cannot be read at build time. */
+/** Name and version of a `@Workflow` decorator and why the registry refuses them, or `undefined` when either cannot be read at build time. */
 function declarationOf(args: readonly ts.Expression[], ctx: ExtractorContext): Declared | undefined {
   const name = literalValue(args[0], ctx);
   const options = args[1] === undefined ? {} : literalValue(args[1], ctx);
@@ -100,10 +102,12 @@ function declarationOf(args: readonly ts.Expression[], ctx: ExtractorContext): D
   const version = 'version' in options ? (options as { version?: unknown }).version : 1;
   if (typeof version !== 'number') return undefined;
   const problem = nameProblem(name);
-  if (problem) return { refused: `workflow name ${problem}, got ${JSON.stringify(name.slice(0, 40))}` };
-  if (!Number.isInteger(version) || version < 1) return { refused: `workflow '${name}': version must be an integer >= 1, got ${version}` };
+  if (problem) return { name, version, refused: `workflow name ${problem}, got ${JSON.stringify(name.slice(0, 40))}` };
+  if (!Number.isInteger(version) || version < 1) return { name, version, refused: `workflow '${name}': version must be an integer >= 1, got ${version}` };
   return { name, version };
 }
+
+const WORKFLOW = '@spinajs/workflow';
 
 export const extractWorkflows: Extractor<WorkflowEntry> = (ctx, file) => {
   const out: WorkflowEntry[] = [];
@@ -114,13 +118,15 @@ export const extractWorkflows: Extractor<WorkflowEntry> = (ctx, file) => {
       ctx.warn('WF006', `${st.name.text}: the @Workflow name or version cannot be read at build time; the class is left out of the manifest`, d.node);
       continue;
     }
-    if ('refused' in declared) {
+    const origin = decoratorOrigin(d, ctx);
+    if (declared.refused !== undefined && origin?.name === 'Workflow' && origin.package === WORKFLOW) {
       ctx.error('WF007', `${st.name.text}: ${declared.refused}; the workflow registry refuses it when the application starts, so the class is left out of the manifest`, d.node);
       continue;
     }
     const run = ownMethodOf(st, 'run');
     out.push({
-      ...declared,
+      name: declared.name,
+      version: declared.version,
       className: st.name.text,
       signals: run?.body ? walkRun(run.body, ctx, st.name.text) : [],
       source: ctx.sourceRef(st),
