@@ -48,6 +48,8 @@ Every context carries `action`, `bag` and `depth`. `input` is writable only in `
 
 An action declares which input keys a `before` hook can change (`mutable` in `RunOptions`). The action receives the original input with only those keys taken from `ctx.input`. An assignment to any other key is dropped, and logged as a warning once per hook class. Deleting a mutable key keeps its original value. The action's own documentation lists its mutable keys.
 
+Before the next hook runs, every other key of `ctx.input` is put back to the caller's value, so a later hook (a guard that refuses, say, an admin) decides on what the action will see. If the object refuses that (it is frozen or sealed, the key is a getter or a non-writable property, or a `Proxy` does not write what it reports), the next hook gets a new plain object: the caller's input with the mutable keys the hook changed. A hook that keeps a reference to the old object (one abandoned by its timeout) then no longer reaches the action through it.
+
 The action also checks again the invariants that guard the changed values, so a hook can narrow an action but never widen it. See [Declaring actions](02-declaring-actions.md#security-invariants).
 
 ## Refusing an action
