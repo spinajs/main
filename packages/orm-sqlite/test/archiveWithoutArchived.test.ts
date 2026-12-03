@@ -175,8 +175,8 @@ describe('sqlite: archive() of a model without @Archived() is refused', function
 
   it('keeps a column another write changed since the load: only @Archived is written', async () => {
     await new ArSoftArchived({ Name: 'a' }).insert();
-    const loaded = (await ArSoftArchived.get(1))!;
-    await (await ArSoftArchived.get(1))!.update({ Name: 'b' });
+    const loaded = await ArSoftArchived.get(1);
+    await (await ArSoftArchived.get(1)).update({ Name: 'b' });
 
     const capture = captureStatements();
     await loaded.archive();
@@ -211,8 +211,8 @@ describe('sqlite: archive() of a model without @Archived() is refused', function
 
   it("keeps another instance's update, its @UpdatedAt stamp and a static update made since the load", async () => {
     await new ArStamped({ Name: 'a', Counter: 1 }).insert();
-    const loaded = (await ArStamped.get(1))!;
-    await (await ArStamped.get(1))!.update({ Name: 'b' });
+    const loaded = await ArStamped.get(1);
+    await (await ArStamped.get(1)).update({ Name: 'b' });
     await ArStamped.update({ Counter: 7 }).where('Id', 1);
     const [before] = await rows<{ UpdatedAt: unknown }>('ar_stamped');
 
