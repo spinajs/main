@@ -188,6 +188,14 @@ describe('authz:ancestors-verify / authz:ancestors-rebuild', function () {
       expect(published).to.deep.equal([]);
     });
 
+    it('cuts to * past 1000 resources of one type, not of the whole run', async () => {
+      await insertLinks(db.driver(), Array.from({ length: 1001 }, (_, i) => `task:x${i}>project:p9@1`));
+
+      await rebuild();
+
+      expect(tagsPublished()).to.deep.equal([['scope:project:p1'], ['*']]);
+    });
+
     it('names the resources --prune deletes the rows of', async () => {
       await insertLinks(db.driver(), ['ghost:g1>project:p1@1']);
 

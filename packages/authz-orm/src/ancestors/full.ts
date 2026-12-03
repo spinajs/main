@@ -7,6 +7,7 @@ import { selectFrom } from '../records.js';
 import { classesOf, entryOf, typesAbove } from '../registry.js';
 import { closeOver } from './closure.js';
 import { AncestorRecord } from './record.js';
+import { AUTHZ_RESOURCE_ANCESTOR_TABLE } from './table.js';
 import type { AncestorRow } from './table.js';
 
 const linkKey = (r: AncestorRow): string => `${r.resource_type}:${r.resource_id}>${r.ancestor_type}:${r.ancestor_id}`;
@@ -86,6 +87,11 @@ export async function expectedRows(driver: OrmDriver, type: ResourceType): Promi
 
 export async function actualRows(type: ResourceType): Promise<AncestorRow[]> {
   return await selectFrom(AncestorRecord).where('resource_type', type);
+}
+
+/** The type's stored rows as plain objects: a rebuild holds them next to the expected rows, inside its lock. */
+export async function storedRows(driver: OrmDriver, type: ResourceType): Promise<AncestorRow[]> {
+  return (await driver.select().from(AUTHZ_RESOURCE_ANCESTOR_TABLE).columns(['resource_type', 'resource_id', 'ancestor_type', 'ancestor_id', 'depth']).where('resource_type', type)) as AncestorRow[];
 }
 
 /** The ancestor types the table lists for rows of `type`. */

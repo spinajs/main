@@ -75,7 +75,7 @@ await reparent(Project, ['p1'], 'org-2');
 | An upsert (`InsertOrUpdate`, `onDuplicate().update()`, `orReplace()`) | the rows it updated under another parent. When the capture could not read its rows (see "Important behaviour"), every primary key it names, moved or not |
 | A plain insert, a soft delete or restore | nothing: no row changed its parent |
 | Raw SQL, `driver.update()` (no model), `rebuildFrom()` in your own transaction | nothing: the write capture does not see them |
-| `authz:ancestors-rebuild` | after each type's commit, one change naming every resource whose rows it added, deleted or gave another depth (`*` past 1000); a type whose rows were already right publishes nothing |
+| `authz:ancestors-rebuild` | after each type's commit, one change naming every resource whose rows it added, deleted or gave another depth (`*` past 1000 resources of that type: the cut applies per type, not per run); a type whose rows were already right publishes nothing |
 
 A row counts as moved when its parent value reads as different text before and after the write, the text the table stores. The rows come from the capture's own reads, so publishing adds no query.
 
