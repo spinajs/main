@@ -678,16 +678,16 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
 
     await this._savepoint(active, name);
 
-    // a savepoint ends with its outermost transaction, whose connection is back in the pool by then
+    // a savepoint ends with its outermost transaction: once the COMMIT or ROLLBACK was sent, its end statement could only fail or reach the wrong session
     try {
       const result = await cb(this);
       await this._settle(inner);
-      if (active.ended !== true) await this._releaseSavepoint(active, name);
+      if (active.ended !== true && active.ending !== true) await this._releaseSavepoint(active, name);
       return result;
     } catch (err) {
       await this._settle(inner);
       active.afterCommit?.splice(queued);
-      if (active.ended !== true) await this._rollbackToSavepoint(active, name);
+      if (active.ended !== true && active.ending !== true) await this._rollbackToSavepoint(active, name);
       throw err;
     }
   }
