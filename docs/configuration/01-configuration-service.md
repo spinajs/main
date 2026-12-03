@@ -262,3 +262,17 @@ void main();
 - [Schema validation](06-schema-validation.md): what `validate()` checks.
 - [Replacing the configuration service](09-replacing-the-configuration-service.md): subclasses and custom implementations.
 - [`@spinajs/di`](../di/README.md): `AsyncService`, lifetimes and child containers.
+
+## Anonymous usage data
+
+After the configuration resolves, `FrameworkConfiguration` starts an anonymous usage ping from `@spinajs/usage` once per process: a hashed project id and the installed `@spinajs/*` versions, at most once a day. It never delays startup. Turn it off for one app with:
+
+```js
+export default {
+  system: {
+    usage: { enabled: false },
+  },
+};
+```
+
+or for a process with `SPINAJS_USAGE_DISABLED=1` or `DO_NOT_TRACK=1`. It is already off in CI, when `APP_ENV` is `test` and inside test runners. Details: [docs/usage](../usage/README.md).
