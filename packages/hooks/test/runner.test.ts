@@ -827,6 +827,24 @@ describe('DefaultHooks.run', function () {
       },
     };
 
+    // an accessor that answers the runner's first reads truthfully and lies afterwards: a read-back cannot catch it
+    const lyingAccessor = (switchAfter: number): PropertyDescriptor => {
+      let reads = 0;
+      return { get: () => (++reads > switchAfter ? 'user' : 'admin'), set: () => undefined, enumerable: true, configurable: true };
+    };
+    for (let n = 1; n <= 10; n++) {
+      hiders[`an own accessor that lies after ${n} reads`] = (ctx) => {
+        ctx.input.login = 'renamed';
+        Object.defineProperty(ctx.input, 'role', lyingAccessor(n));
+      };
+      hiders[`a prototype accessor that lies after ${n} reads`] = (ctx) => {
+        const proto = Object.defineProperty({}, 'role', lyingAccessor(n));
+        const { role, ...rest } = ctx.input;
+        void role;
+        ctx.input = Object.assign(Object.create(proto) as Account, { ...rest, login: 'renamed' });
+      };
+    }
+
     for (const [name, hide] of Object.entries(hiders)) {
       it(`shows the next hook the caller's fixed keys after ${name}, keeps the mutable change, and the guard refuses`, async () => {
         const seen: object[] = [];

@@ -276,24 +276,9 @@ export class DefaultHooks extends Hooks {
     if (!isObject(ctx.input)) return;
     readAsTheRunDoes(ctx.input, mutable);
     this.warnDropped(hook, state.action, snapshot, ctx.input, mutable);
-    // a frozen object, a getter or a Proxy can refuse the write: the next hook then gets a copy the runner built
-    if (!this.restoreFixed(ctx.input, state.input as object, mutable)) ctx.input = this.mergeInput(state.input, ctx.input, opts);
+    // a getter or a Proxy can answer a read-back one value and the next hook another: hand on an object the runner built
+    ctx.input = this.mergeInput(state.input, ctx.input, opts);
     state.lastGood = ctx.input;
-  }
-
-  /**
-   * A later before hook must not decide on a value the action will not see. False when `target` refused a write; each
-   * key is read back, because a Proxy trap can report a write it did not make.
-   */
-  private restoreFixed(target: object, original: object, mutable: Set<PropertyKey>): boolean {
-    let restored = true;
-    for (const key of Reflect.ownKeys(target)) {
-      if (!mutable.has(key) && !Object.hasOwn(original, key)) restored = Reflect.deleteProperty(target, key) && !Object.hasOwn(target, key) && restored;
-    }
-    for (const key of Reflect.ownKeys(original)) {
-      if (!mutable.has(key)) restored = Reflect.set(target, key, Reflect.get(original, key)) && Object.is(Reflect.get(target, key), Reflect.get(original, key)) && restored;
-    }
-    return restored;
   }
 
   /** The hooks of `entries` that define `phase`, resolving those not resolved by the before phase; a failed resolution is logged and the hook skipped. */
