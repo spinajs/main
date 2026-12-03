@@ -658,6 +658,26 @@ describe('amqp queue transport - unit', function () {
       expect(c.pub.published.some((p) => p.routingKey.startsWith('/queue/work.retry'))).to.equal(false);
     });
 
+    it('keeps the tenant header on the retry copy and on the dead letter', async () => {
+      const c = await connected({ retryDelay: 100, defaultQueueDeadLetterChannel: '/queue/dlq' });
+      await c.subscribe('/queue/job', sinon.stub().rejects(new Error('boom')));
+      const body = failingJob({ RetryCount: 1, Headers: { 'x-spinajs-tenant': 'acme' } });
+      const bodyOf = (p: { content: Buffer } | undefined): IQueueMessage => JSON.parse(p?.content.toString() ?? '{}') as IQueueMessage;
+      deliver(c.con, '/queue/job', body, { 'x-spinajs-tenant': 'acme' });
+      await tick();
+      const retry = c.pub.published.find((p) => p.routingKey === '/queue/job.retry.100');
+      const retryOptions: Options.Publish | undefined = retry?.options;
+      expect(retryOptions?.headers).to.include({ 'x-spinajs-tenant': 'acme', 'x-retry-count': '1' });
+      expect(bodyOf(retry).Headers).to.include({ 'x-spinajs-tenant': 'acme' });
+
+      deliver(c.con, '/queue/job', body, retryOptions?.headers);
+      await tick();
+      const dead = c.pub.published.find((p) => p.routingKey === '/queue/dlq');
+      const deadOptions: Options.Publish | undefined = dead?.options;
+      expect(deadOptions?.headers).to.include({ 'x-spinajs-tenant': 'acme', 'x-retry-count': '1' });
+      expect(bodyOf(dead).Headers).to.include({ 'x-spinajs-tenant': 'acme' });
+    });
+
     it('leaves a crashed delivery unsettled', async () => {
       const c = await connected();
       await c.subscribe('/queue/work', sinon.stub().rejects(Object.assign(new Error('dead'), { crash: true })));
