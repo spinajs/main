@@ -81,7 +81,8 @@ In the default `'redrive'` mode:
 | A job throws `NonRetryableError` or `PermanentJobFailure` | Left; with `queue.deduplicate` (the default) the redelivered copy finds its row `dead` and is deleted without running | Dead-lettered at once |
 | An event fails | Left, as a job | Deleted (`onEventFailure: 'drop'`, the default), or retried and dead-lettered as a job under `onEventFailure: 'retry'` |
 | The body is not a JSON object | Left, as a job | Dead-lettered as it is; the dead letter keeps the received `x-spinajs-message-id` attribute |
-| `RedeliverLater` (an in-flight or failed dedup claim) | Left; its `delayMs` is not used, the visibility timeout is | Redelivered after `delayMs`, with `x-retry-count` unchanged |
+| The queue's own `RedeliverLater` (an in-flight or failed dedup claim) | Left; its `delayMs` is not used, the visibility timeout is | Redelivered after `delayMs`, with `x-retry-count` unchanged |
+| A `RedeliverLater` the handler throws | Left, as a job | Retried after its `delayMs`, counted against `maxRetries`, and dead-lettered once they are used up, for an event under `onEventFailure: 'drop'` too |
 | `crash: true` | Logged and left as it is: no decision, no delete, no visibility change | The same |
 
 On a standard queue in `'transport'` mode:
@@ -103,7 +104,7 @@ A FIFO queue refuses a per-message delay and drops a re-send whose deduplication
 - **Attempts come from the receive count.** The attempt is `ApproximateReceiveCount - 1`; the handler sees it as `x-retry-count` in `Headers`, as on the other transports.
 - **A retry extends the visibility:** `ChangeMessageVisibility` with `min(ceil(delayMs / 1000), 39600)` seconds. With the default `maxMessages: 1` the order within the message's group holds; a larger batch can hold a later message of the same group, which is handled while the failed one waits. The cap is 11 hours: SQS allows 12 hours of visibility counted from the receive, and the handler has used some of it. A retry carries no `x-error`; only the dead letter does.
 - **A dead letter** goes to the dead-letter queue in the `MessageGroupId` the message was received in, with `MessageDeduplicationId = <MessageId>:dead` (`<SQS message id>:dead` for an unparseable body), then the original is deleted. No `groupBy` is needed.
-- **A `RedeliverLater` and a crash each use one attempt.** Both raise the receive count, where the decision table says "attempt unchanged". Both are rare on FIFO: SQS deduplicates sends and holds a group while one of its messages is in flight.
+- **The queue's own `RedeliverLater` and a crash each use one attempt.** Both raise the receive count, where the decision table says "attempt unchanged". Both are rare on FIFO: SQS deduplicates sends and holds a group while one of its messages is in flight.
 
 **The redrive check at subscribe.** In `'transport'` mode `subscribe()` reads the `RedrivePolicy` of every FIFO URL (`GetQueueAttributes`) before it starts a poll loop. `maxRetries` is the route's value for a message class and 0 for a raw URL.
 

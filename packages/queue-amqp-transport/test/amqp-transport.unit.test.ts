@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
-import { IQueueJob, IQueueMessage, PermanentJobFailure, QueueMessageType, RedeliverLater } from '@spinajs/queue';
+import { IQueueJob, IQueueMessage, PermanentJobFailure, QueueMessageType, RedeliverLater, queueRedelivery } from '@spinajs/queue';
 import { conformanceRouting, deadLetterBody, describeQueueTransportConformance, type TransportHarness } from '@spinajs/queue/testing';
 import type { Options } from 'amqplib';
 import { DateTime } from 'luxon';
@@ -639,7 +639,7 @@ describe('amqp queue transport - unit', function () {
       expect([1, 250, 251, 1000, 30_000].map(forcedDelayBucket)).to.deep.equal([250, 250, 500, 1000, 32_000]);
 
       const c = await connected();
-      await c.subscribe('/topic/default', sinon.stub().rejects(new RedeliverLater(300)));
+      await c.subscribe('/topic/default', sinon.stub().rejects(queueRedelivery(300, new Error('claim failed'))));
       const queue = [...c.con.consumers.keys()][0];
       deliver(c.con, queue, qMessage({ MessageId: 'm-2' }));
       await tick();
@@ -692,7 +692,7 @@ describe('amqp queue transport - unit', function () {
     it('requeues, never drops, a delivery whose retry copy the broker refused', async () => {
       const c = await connected({ retryDelay: 100 });
       await c.subscribe('/queue/job', sinon.stub().rejects(new Error('boom')));
-      await c.subscribe('/topic/default', sinon.stub().rejects(new RedeliverLater(300)), 'sub-a');
+      await c.subscribe('/topic/default', sinon.stub().rejects(queueRedelivery(300, new Error('claim failed'))), 'sub-a');
       c.pub.failPublishTimes = 2;
       deliver(c.con, '/queue/job', failingJob({ RetryCount: 3 }));
       deliver(c.con, 'sub-a', qMessage());
@@ -700,6 +700,22 @@ describe('amqp queue transport - unit', function () {
 
       expect(c.con.acked).to.have.length(0);
       expect(c.con.nacked.map((n) => n.requeue)).to.deep.equal([true, true]);
+    });
+
+    it("retries a handler's own RedeliverLater with its exact delay and counts it, then dead-letters it", async () => {
+      await useRouting({ TestEvent: { maxRetries: 1 } });
+      const c = await connected({ defaultQueueDeadLetterChannel: '/queue/dlq' });
+      await c.subscribe('/topic/default', sinon.stub().rejects(new RedeliverLater(300)), 'sub-a');
+      deliver(c.con, 'sub-a', qMessage({ MessageId: 'm-3' }));
+      await tick();
+      const copy: Options.Publish | undefined = c.pub.published.find((p) => p.routingKey === 'sub-a.retry.300')?.options;
+      expect(copy?.headers).to.include({ 'x-retry-count': '1' });
+
+      deliver(c.con, 'sub-a', qMessage({ MessageId: 'm-3' }), copy?.headers);
+      await tick();
+      const dead: Options.Publish | undefined = c.pub.published.find((p) => p.routingKey === '/queue/dlq')?.options;
+      expect(dead?.headers).to.include({ 'x-retry-count': '1', 'x-original-destination': '/topic/default' });
+      expect(c.con.acked).to.have.length(2);
     });
 
     it('decides a job consumed from a topic as an event: dropped, not retried', async () => {

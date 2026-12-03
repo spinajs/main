@@ -7,7 +7,7 @@ import { QueueHeaders } from './headers.js';
 import { isPermanentJobFailure } from './hooks.js';
 import { QueueMessageType, isJob } from './interfaces.js';
 import type { DeliveryBackoff, IQueueMessage, QueueClient, QueueMessage } from './interfaces.js';
-import { isRedeliverLater } from './redeliver.js';
+import { isQueueRedelivery, isRedeliverLater } from './redeliver.js';
 
 export const DELIVERY_ERROR_MAX_LENGTH = 1024;
 
@@ -68,8 +68,9 @@ export const isNonRetryableFailure = (error: unknown): boolean => isPermanentJob
 
 /**
  * The one retry / dead-letter / drop rule every transport executes. `attempt` is the received copy's `x-retry-count`.
- * Only a `RedeliverLater` itself bypasses the retry count: the queue throws one for an in-flight duplicate, or a claim that
- * failed before the handler ran, and a handler's own failure, an `IdempotencyInFlight` included, goes through the policy.
+ * Only the queue's own `RedeliverLater` (`queueRedelivery()`, for an in-flight duplicate or a claim that failed before the
+ * handler ran) bypasses the retry count. A handler's own failure goes through the policy: a `RedeliverLater` as a counted
+ * retry with its delay, an `IdempotencyInFlight` like any other error.
  */
 export function decideDelivery(message: IQueueMessage, attempt: number, error: unknown, policy: DeliveryPolicy): DeliveryDecision {
   if (isCrash(error)) {
@@ -84,7 +85,13 @@ export function decideDelivery(message: IQueueMessage, attempt: number, error: u
   });
 
   if (isRedeliverLater(error)) {
-    return { action: 'retry', attempt, delayMs: toDelay(error.delayMs), headers: headers(attempt), forced: true };
+    if (isQueueRedelivery(error)) {
+      return { action: 'retry', attempt, delayMs: toDelay(error.delayMs), headers: headers(attempt), forced: true };
+    }
+    // the handler asked for this copy, so onEventFailure: 'drop' does not apply; the retry count does
+    return attempt < policy.maxRetries
+      ? { action: 'retry', attempt: attempt + 1, delayMs: toDelay(error.delayMs), headers: headers(attempt + 1) }
+      : { action: 'dead-letter', channel: policy.deadLetterChannel, reason: 'exhausted', headers: headers(attempt) };
   }
   if (error instanceof UnparseableMessageError) {
     return { action: 'dead-letter', channel: policy.deadLetterChannel, reason: 'unparseable', headers: headers() };

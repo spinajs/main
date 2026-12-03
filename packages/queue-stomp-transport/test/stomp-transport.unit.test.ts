@@ -2,7 +2,7 @@
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { InvalidArgument, UnexpectedServerError } from '@spinajs/exceptions';
-import { Event, IQueueJob, IQueueMessage, PermanentJobFailure, QueueEvent, QueueMessageType, RedeliverLater, readQueueHeaders } from '@spinajs/queue';
+import { Event, IQueueJob, IQueueMessage, PermanentJobFailure, QueueEvent, QueueMessageType, queueRedelivery, readQueueHeaders } from '@spinajs/queue';
 import { conformanceRouting, deadLetterBody, describeQueueTransportConformance, type TransportHarness } from '@spinajs/queue/testing';
 import { DateTime } from 'luxon';
 import * as chai from 'chai';
@@ -1343,7 +1343,7 @@ describe('stomp queue transport - unit', function () {
 
     it('republishes a RedeliverLater on a named subscription of a queue channel, and never nacks it', async () => {
       const c = await virtual();
-      await c.subscribe('/queue/events', sinon.stub().rejects(new RedeliverLater(5000)), 'billing');
+      await c.subscribe('/queue/events', sinon.stub().rejects(queueRedelivery(5000, new Error('claim failed'))), 'billing');
       const frame = brokerMessage(qMessage({ MessageId: 'm-3' }));
       subscriptionOn(c, '/queue/events').callback(frame);
       await tick();
@@ -1411,7 +1411,7 @@ describe('stomp queue transport - unit', function () {
 
     it('republishes a RedeliverLater into the consumer queue with its delay', async () => {
       const c = await virtual();
-      await c.subscribe(ORDERS, sinon.stub().rejects(new RedeliverLater(5000)), 'billing');
+      await c.subscribe(ORDERS, sinon.stub().rejects(queueRedelivery(5000, new Error('claim failed'))), 'billing');
       const frame = brokerMessage(qMessage({ MessageId: 'm-2' }));
       subscriptionOn(c, BILLING_QUEUE).callback(frame);
       await tick();
@@ -1424,7 +1424,7 @@ describe('stomp queue transport - unit', function () {
 
     it('nacks a RedeliverLater on a subscription without a consumer queue, and never acks it', async () => {
       const c = await connected();
-      await c.subscribe('/topic/plain', sinon.stub().rejects(new RedeliverLater(5000)));
+      await c.subscribe('/topic/plain', sinon.stub().rejects(queueRedelivery(5000, new Error('claim failed'))));
       const frame = brokerMessage(qMessage());
       subscriptionOn(c, '/topic/plain').callback(frame);
       await tick();
