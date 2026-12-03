@@ -10,6 +10,8 @@ export interface QueryValue {
   populated: Set<string>;
   scoped: { accessible: boolean; unscoped: boolean };
   shape: 'many' | 'one';
+  /** `.acrossTenants(reason)` was called on the builder. */
+  acrossTenants?: boolean;
 }
 
 /** A query result, or a builder nobody awaited yet (`pending`). */
@@ -93,7 +95,7 @@ export function populatedPaths(call: ts.CallExpression): string[] {
 const fresh = (model: string, node: ts.Node): QueryValue => ({ node, model, populated: new Set(), scoped: { accessible: false, unscoped: false }, shape: 'many' });
 
 function copy(value: QueryValue, node: ts.Node, shape: QueryValue['shape'] = value.shape): QueryValue {
-  return { node, model: value.model, populated: new Set(value.populated), scoped: { ...value.scoped }, shape };
+  return { node, model: value.model, populated: new Set(value.populated), scoped: { ...value.scoped }, shape, ...(value.acrossTenants === true ? { acrossTenants: true } : {}) };
 }
 
 export function memberMarker(checker: ts.TypeChecker, call: ts.CallExpression, role: string): string | undefined {
@@ -114,6 +116,7 @@ export function scopeBy(checker: ts.TypeChecker, value: QueryValue, call: ts.Cal
   const scope = scopeOf(checker, call);
   if (scope === 'accessible') value.scoped.accessible = true;
   else if (scope === 'unscoped') value.scoped.unscoped = true;
+  if (tenantScopeOf(checker, call) === 'all') value.acrossTenants = true;
 }
 
 function applyCalls(checker: ts.TypeChecker, value: QueryValue, calls: Chain['calls']): void {
