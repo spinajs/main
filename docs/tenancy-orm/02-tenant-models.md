@@ -138,9 +138,16 @@ Introspection functions, for tooling and other packages:
 | an upsert (`onDuplicate()`, `orReplace()`, `InsertOrUpdate`, `InsertOrReplace`) on a tenant model | `NotSupported` inside a tenant |
 | an update that writes or increments the tenant column. On a model: any key that is no declared column of the model is refused too. Without a model: the tenant column in another letter case, with accents or with surrounding spaces | `InvalidOperation`, in every scope, also when the update does not go through the model |
 | an update with no condition | `InvalidOperation` inside a tenant; write `.where(true)` to update every row of the tenant |
+| an insert or update of a tenant table that sets the foreign key of a `@BelongsTo` whose target is a tenant model to a value that names no row of the written row's tenant: a row of another tenant, or no row at all (`InvoiceTag.insert({ tag_id: <a tag of t2> })` inside `t1`) | `TenantMismatch`, in every scope, with or without a model, through `update(data)` too. In the all-tenants scope the tenant is the inserted row's, or for an update that of each row it changes. `NULL` is not checked. A raw SQL value for such a key is refused with `InvalidOperation` |
 | `@Tenant({ isolation: 'schema' })` | `NotSupported`: schema placements are not available yet |
 
 `archive()` writes the whole row back; call it inside the row's tenant.
+
+The foreign-key check reads the target table in the statement's transaction before the write: one select per
+`@BelongsTo` key the statement sets, none when it sets no such key. A row inserted earlier in the same transaction
+counts. An update in the all-tenants scope also reads the tenants of the rows it changes first. Inside a tenant the read
+is confined like any other, so a key of another tenant and a key that names no row are refused the same way, without
+telling whether another tenant has that row. A soft-deleted or archived target counts as a row.
 
 ## Statements without a model
 
@@ -180,7 +187,10 @@ It also does not look into:
 - a sub-query attached inside a `Lazy` callback (`where(new Lazy(fn))`, a `Lazy` join callback): it exists only while
   the SQL is built;
 - a sub-query that a query middleware ordered after 80 attaches to the statement;
-- the static `Model.populate(relation, owner)`, which reads through a join the framework builds.
+- the static `Model.populate(relation, owner)`, which reads through a join the framework builds;
+- a foreign-key column with no declared `@BelongsTo` relation, and the foreign keys of a table that is no tenant model
+  (a shared model may name a row of any tenant); the key of a `@HasMany` or many-to-many relation lives on the other
+  table and is checked when that table is a tenant model written with its own `@BelongsTo`.
 
 Put the tenant condition into those by hand. Such a statement reads the rows of every tenant, with or without a tenant
 scope, and nothing throws.
