@@ -461,6 +461,17 @@ export class AmqpQueueClient extends QueueClient {
 
     const owner = _.isString(channelOrMessage) ? undefined : channelOrMessage;
 
+    // every channel is checked before any is registered, so a refused class leaves no handler behind
+    for (const c of channels) {
+      const registered = this.Subscriptions.get(this.subscriptionKey(c, subscriptionId))?.handlers.find((h) => h.owner === owner);
+      if (registered && registered.callback !== callback) {
+        throw new InvalidArgument(
+          `${c} already has a handler on this connection, and a queue channel has one subscription: its consumers share the messages, they do not each get a copy. ` +
+            `Use a topic with one subscriptionId per handler, or call both from one handler`,
+        );
+      }
+    }
+
     for (const c of channels) {
       const key = this.subscriptionKey(c, subscriptionId);
       const existing = this.Subscriptions.get(key);
@@ -469,9 +480,7 @@ export class AmqpQueueClient extends QueueClient {
       // A second broker consumer on the same queue would get a round-robin share of the deliveries
       // and drop the ones meant for the other class, so all handlers share one consumer instead.
       if (existing) {
-        if (existing.handlers.some((h) => h.owner === owner)) {
-          this.Log.warn({ channel: c }, 'Channel ${channel} already subscribed !');
-        } else {
+        if (!existing.handlers.some((h) => h.owner === owner)) {
           existing.handlers.push({ owner, callback });
         }
         continue;
