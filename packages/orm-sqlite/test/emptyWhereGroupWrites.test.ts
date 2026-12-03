@@ -114,6 +114,26 @@ describe('a write whose where group adds no condition', function () {
     expect(await totals()).to.deep.equal([30]);
   });
 
+  it('refuses an empty group ORed inside whereNot(), which would widen the write', async () => {
+    // dropped, `NOT ( Total = 1 OR <nothing> )` would compile to `NOT ( Total = 1 )` and reach Total 2 and 3
+    const refused = 'a where group inside whereNot() added no condition';
+    await expect(
+      UowOrder.destroy().whereNot(function () {
+        this.where('Total', 1).orWhere(nothing);
+      }),
+    ).to.be.rejectedWith(InvalidArgument, `delete of uow_order: ${refused}`);
+    await expect(
+      UowOrder.update({ Total: 9 })
+        .where('Total', '>', 0)
+        .whereNot(function () {
+          this.where(function () {
+            this.where('Total', 1).orWhere(nothing);
+          });
+        }),
+    ).to.be.rejectedWith(InvalidArgument, `update of uow_order: ${refused}`);
+    expect(await totals()).to.deep.equal([1, 2, 3]);
+  });
+
   it('refuses an update whose where holds only an empty group, with and without a model', async () => {
     await expect(UowOrder.update({ Total: 9 }).where(nothing)).to.be.rejectedWith(InvalidArgument, 'update of uow_order: its where groups added no condition');
     await expect(sqlite().update().in('uow_order').update({ Total: 9 }).where(nothing)).to.be.rejectedWith(InvalidArgument, 'update of uow_order: its where groups added no condition');

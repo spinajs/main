@@ -52,6 +52,16 @@ describe('a write in row mode whose where group adds no condition', function () 
     expect((await everywhere(async () => await Memo.query())).map((m) => m.title)).to.deep.equal(['kept']);
   });
 
+  it('refuses a delete with an empty group ORed inside whereNot(), across all tenants and in t1', async () => {
+    const widening = () =>
+      Invoice.destroy().whereNot(function () {
+        this.where('status', 'open').orWhere(nothing);
+      });
+    await expect(everywhere(widening)).to.be.rejectedWith(InvalidArgument, 'delete of invoice: a where group inside whereNot() added no condition');
+    await expect(inTenant('t1', widening)).to.be.rejectedWith(InvalidArgument, 'delete of invoice: a where group inside whereNot() added no condition');
+    expect(await invoices()).to.deep.equal(SEED.map((r) => `${r.code}:${r.status}`).sort());
+  });
+
   it('updates in tenant t1 only the rows a condition names when an empty group sits beside it', async () => {
     await inTenant('t1', () => Invoice.update({ status: 'X' }).where('status', 'open').where(nothing));
     expect(await invoices()).to.deep.equal(['t1-open:X', 't1-paid:paid', 't1-void:void', 't2-open:open', 't2-paid:paid', 't2-void:void']);
