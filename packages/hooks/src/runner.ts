@@ -230,7 +230,7 @@ export class DefaultHooks extends Hooks {
       if (!hook.before) continue;
 
       const previous = ctx.input;
-      const snapshot = Object.assign({}, previous);
+      const snapshot = this.snapshotOf(entry.name, ctx, state, refusable);
       try {
         await this.bounded(state.depth, () => hook.before!(ctx));
         if (!isObject(ctx.input)) throw new InvalidInput();
@@ -242,6 +242,19 @@ export class DefaultHooks extends Hooks {
         if (refusable) throw new ActionHookFailed(state.action, entry.name, reasonOf(error));
       }
       this.settleOrDrop(entry.name, ctx, state, snapshot, mutable, refusable);
+    }
+  }
+
+  /** A copy of the input the next hook starts from. */
+  private snapshotOf<A extends ActionName>(hook: string, ctx: BeforeContext<A>, state: RunState<A>, refusable: boolean): InputOf<A> & object {
+    try {
+      return Object.assign({}, ctx.input);
+    } catch (error) {
+      // the input passed the last settle and broke on a later read
+      this.logFailure(hook, state.action, error);
+      if (refusable) throw new ActionHookFailed(state.action, hook, reasonOf(error));
+      ctx.input = Object.assign({}, state.input);
+      return Object.assign({}, state.input);
     }
   }
 

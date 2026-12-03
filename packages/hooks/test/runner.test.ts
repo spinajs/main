@@ -703,6 +703,54 @@ describe('DefaultHooks.run', function () {
       }
     }
 
+    /** A replacement whose key passes its own hook's checks and throws from the fourth read on: the next hook's snapshot. */
+    class FourthReadThrows extends ActionHook {
+      readonly actions: readonly ActionPattern[] = ['run.account'];
+
+      before(ctx: BeforeContext<'run.account'>): void {
+        let reads = 0;
+        ctx.input = Object.defineProperty({ ...ctx.input }, 'role', {
+          enumerable: true,
+          get(): string {
+            if (++reads > 3) throw new Error(`unreadable ${PASSWORD}`);
+            return 'user';
+          },
+        });
+      }
+    }
+
+    describe('an input that breaks on the next hook\'s read', () => {
+      class Later extends ActionHook<'run.account'> {
+        readonly actions: readonly ActionPattern[] = ['run.account'];
+        before(): void {}
+      }
+      const bootWith = () =>
+        boot({}, (c) => {
+          addHook(c, new FourthReadThrows());
+          addHook(c, new Later());
+        });
+
+      it('fails a refusable action with ActionHookFailed(error) and runs no impl', async () => {
+        const { hooks } = await bootWith();
+        const impl = sinon.spy(created);
+
+        const e = await rejectionOf(hooks.run('run.account', account(), impl, { mutable: ['login'] }));
+
+        expect(e).to.be.instanceOf(ActionHookFailed);
+        expect((e as ActionHookFailed).reason).to.eq('error');
+        expect(impl.called).to.be.false;
+      });
+
+      it('with refusable: false, runs the action on the original input', async () => {
+        const { hooks } = await bootWith();
+        const received: Account[] = [];
+
+        await hooks.run('run.account', account(), async (i) => (received.push({ ...i }), { id: 'u' }), { mutable: ['login'], refusable: false });
+
+        expect(received).to.deep.eq([account()]);
+      });
+    });
+
     for (const Hook of [InPlaceGetter, HiddenMutableGetter, SecondReadThrows]) {
       // SecondReadThrows breaks only when the action's input is built, after every before hook: the run names the last one
       for (const withLater of Hook === SecondReadThrows ? [false] : [false, true]) {
