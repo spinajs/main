@@ -17,6 +17,8 @@ const DEFAULT_TOPIC_PREFIX = '/topic/';
 const FORCED_DELAY_FLOOR_MS = 250;
 const FORCED_DELAY_CEILING_MS = 86_400_000;
 const RETRY_QUEUE_MIN_EXPIRY_MS = 60_000;
+const DEAD_LETTER_REQUEUE_MIN_MS = 1000;
+const DEAD_LETTER_REQUEUE_MAX_MS = 60_000;
 
 /** A forced delay is arbitrary. Rounded up to 250 ms * 2^n, it gives a work queue a handful of retry queues, not one per millisecond. */
 export function forcedDelayBucket(delayMs: number): number {
@@ -100,6 +102,12 @@ interface IPendingEmit {
   reject: (err: unknown) => void;
 }
 
+interface IPendingDeadLetter {
+  dlq: string;
+  headers: Record<string, string>;
+  refusals: number;
+}
+
 @PerInstanceCheck()
 @Injectable(QueueClient)
 export class AmqpQueueClient extends QueueClient {
@@ -135,6 +143,13 @@ export class AmqpQueueClient extends QueueClient {
   // set by the first connect() that completed: from then on the reconnect loop owns the connection until dispose()
   protected HasConnected = false;
   protected ReconnectTimer?: ReturnType<typeof setTimeout>;
+
+  /**
+   * Dead letters the broker refused, by message id. A redelivery of one is dead-lettered again without running the
+   * handler: a job's tracking row is `dead` by then, and the queue would ack it without writing the dead letter.
+   */
+  protected PendingDeadLetters = new Map<string, IPendingDeadLetter>();
+  protected RequeueTimers = new Set<ReturnType<typeof setTimeout>>();
 
   /** Publisher-side resilience: time-bound + retry each publish so transient broker hiccups
    * don't lose an emit. Safe against the resulting duplicates because consumers dedupe by JobId. */
@@ -283,6 +298,9 @@ export class AmqpQueueClient extends QueueClient {
       clearTimeout(this.ReconnectTimer);
       this.ReconnectTimer = undefined;
     }
+    // closing the consume channel hands every held delivery back to the broker
+    this.RequeueTimers.forEach((t) => clearTimeout(t));
+    this.RequeueTimers.clear();
 
     const pending = this.PendingEmits;
     this.PendingEmits = [];
@@ -580,6 +598,13 @@ export class AmqpQueueClient extends QueueClient {
           return;
         }
 
+        const id = this.deliveryIdOf(msg);
+        const pending = id !== undefined ? this.PendingDeadLetters.get(id) : undefined;
+        if (pending) {
+          this.deadLetterRaw(msg, pending.dlq, c, pending.headers, ch);
+          return;
+        }
+
         let qMessage: IQueueMessage;
         try {
           qMessage = this.fromDelivery(JSON.parse(msg.content.toString()) as IQueueMessage, msg);
@@ -681,6 +706,7 @@ export class AmqpQueueClient extends QueueClient {
       return;
     }
 
+    const id = this.deliveryIdOf(msg);
     this.assertQueue(this.ConsumeChannel, dlq)
       .then(() =>
         this.publishWithConfirm('', dlq, msg.content, {
@@ -691,13 +717,34 @@ export class AmqpQueueClient extends QueueClient {
         }),
       )
       .then(() => {
+        if (id !== undefined) this.PendingDeadLetters.delete(id);
         this.settleMessage(consumeChannel, msg, true);
         this.Log.warn({ channel, deadLetterChannel: dlq, reason }, 'Message failed on channel ${channel}, routed to dead-letter ${deadLetterChannel}. ${reason}');
       })
       .catch((dlqErr) => {
-        this.Log.error({ error: dlqErr, deadLetterChannel: dlq }, 'Failed to route message to dead-letter ${deadLetterChannel}, nacking instead');
-        this.settleMessage(consumeChannel, msg, false);
+        const refusals = (id !== undefined ? (this.PendingDeadLetters.get(id)?.refusals ?? 0) : 0) + 1;
+        if (id !== undefined) this.PendingDeadLetters.set(id, { dlq, headers, refusals });
+        const delay = Math.min(DEAD_LETTER_REQUEUE_MIN_MS * 2 ** (refusals - 1), DEAD_LETTER_REQUEUE_MAX_MS);
+        this.Log.error({ error: dlqErr, deadLetterChannel: dlq, delay }, 'Failed to route message to dead-letter ${deadLetterChannel}, requeueing it in ${delay} ms');
+        this.requeueLater(consumeChannel, msg, delay);
       });
+  }
+
+  /**
+   * A nack without requeue would drop the message, and an immediate requeue would spin while the broker keeps refusing,
+   * so the delivery is held for `delay`, which also holds its prefetch slot.
+   */
+  protected requeueLater(channel: Channel, msg: ConsumeMessage, delay: number) {
+    const timer = setTimeout(() => {
+      this.RequeueTimers.delete(timer);
+      this.requeueMessage(channel, msg);
+    }, delay);
+    this.RequeueTimers.add(timer);
+  }
+
+  protected deliveryIdOf(msg: ConsumeMessage): string | undefined {
+    const id: unknown = msg.properties.messageId ?? msg.properties.headers?.[QueueHeaders.MessageId];
+    return typeof id === 'string' && id !== '' ? id : undefined;
   }
 
   /**
