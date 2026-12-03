@@ -2,7 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { diagramHtml, diagramKey, mermaidBlocks, prerenderDiagrams, readDiagram, renameSvgId, type MermaidCache, type RenderBatch } from '../src/markdown/mermaid.ts';
+import { diagramHtml, diagramKey, mermaidAsCode, mermaidBlocks, prerenderDiagrams, readDiagram, renameSvgId, type MermaidCache, type RenderBatch } from '../src/markdown/mermaid.ts';
 
 const dirs: string[] = [];
 async function cache(): Promise<MermaidCache> {
@@ -65,5 +65,10 @@ describe('mermaid helpers', () => {
 
   it('finds mermaid fences only', () => {
     expect(mermaidBlocks('```mermaid\nA->>B\n```\n\n```ts\nx\n```\n')).toEqual(['A->>B']);
+  });
+
+  it('turns the given mermaid fences into plain code and keeps the others', () => {
+    const markdown = 'Intro.\n\n```mermaid\nA->>B: a; b\n```\n\n~~~ mermaid\nC->>D\n~~~\n';
+    expect(mermaidAsCode(markdown, new Set(['A->>B: a; b']))).toBe('Intro.\n\n```text\nA->>B: a; b\n```\n\n~~~ mermaid\nC->>D\n~~~\n');
   });
 });

@@ -2,6 +2,8 @@ import { relative } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { Loader, LoaderContext } from 'astro/loaders';
 import { readSiteSettings, resolveRepoRef, type SiteSettings } from '../env.ts';
+import { mermaidAsCode, mermaidBlocks, mermaidCacheFor, prerenderDiagrams, readDiagram } from '../markdown/mermaid.ts';
+import { playwrightRenderBatch } from '../markdown/mermaid-render.ts';
 import { buildLinkIndex, formatLinkProblems, rewriteLinks, type LinkProblem, type LinkTargets } from './links.ts';
 import { listTrackedPaths } from './repo-paths.ts';
 import { removeTitle } from './title.ts';
@@ -24,7 +26,27 @@ async function loadDocs(context: LoaderContext): Promise<void> {
   const siteDir = fileURLToPath(context.config.root);
   const settings = readSiteSettings(process.env, siteDir);
   const pages = await loadDocsTree(settings.repoRoot);
-  await storePages(context, settings, siteDir, await preparePages(pages, settings));
+  const prepared = await preparePages(pages, settings);
+  const unrendered = settings.mermaid === 'svg' ? await prerenderMermaid(context, pages, settings, siteDir) : new Set<string>();
+  const withFallback = unrendered.size === 0 ? prepared : prepared.map((entry) => ({ ...entry, siteMarkdown: mermaidAsCode(entry.siteMarkdown, unrendered) }));
+  await storePages(context, settings, siteDir, withFallback);
+}
+
+/** Returns the diagrams Mermaid could not render; the build warns and shows them as code. */
+async function prerenderMermaid(context: LoaderContext, pages: readonly DocSource[], settings: SiteSettings, siteDir: string): Promise<Set<string>> {
+  const cache = await mermaidCacheFor(settings, siteDir);
+  const codes = new Set(pages.flatMap((page) => mermaidBlocks(page.markdown)));
+  const failures = await prerenderDiagrams(codes, cache, playwrightRenderBatch());
+  const unrendered = new Set<string>();
+  for (const code of codes) {
+    if ((await readDiagram(code, cache)) === undefined) unrendered.add(code);
+  }
+  if (unrendered.size > 0) {
+    const files = pages.filter((page) => mermaidBlocks(page.markdown).some((code) => unrendered.has(code))).map((page) => `docs/${page.sourcePath}`);
+    const reasons = failures.map((failure) => failure.split('\n', 3).join(' | '));
+    context.logger.warn(`${unrendered.size} Mermaid diagram(s) failed to render and are shown as code:\n  ${files.join('\n  ')}\n  ${reasons.join('\n  ')}`);
+  }
+  return unrendered;
 }
 
 async function preparePages(pages: readonly DocSource[], settings: SiteSettings): Promise<PreparedPage[]> {
@@ -53,7 +75,7 @@ async function storePages(context: LoaderContext, settings: SiteSettings, siteDi
   for (const { page, siteMarkdown, llmsMarkdown } of prepared) {
     ids.add(page.id);
     const input = entryData(page, settings);
-    const digest = context.generateDigest(JSON.stringify([ENTRY_FORMAT, input, siteMarkdown, llmsMarkdown]));
+    const digest = context.generateDigest(JSON.stringify([ENTRY_FORMAT, settings.mermaid, input, siteMarkdown, llmsMarkdown]));
     if (context.store.get(page.id)?.digest === digest) continue;
     const data = await context.parseData({ id: page.id, data: input });
     const rendered = await context.renderMarkdown(siteMarkdown, { fileURL: pathToFileURL(page.absolutePath) });

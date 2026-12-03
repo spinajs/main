@@ -71,4 +71,28 @@ describe('site build over a fixture repository', () => {
     const first = await readDist(fixture, 'alpha/01-first/index.html');
     expect(first).toMatch(/href="\/alpha\/01-first\/"[^>]*aria-current="page"/);
   });
+
+  it('renders mermaid fences as code when DOCS_MERMAID=source', async () => {
+    const html = await readDist(fixture, 'alpha/index.html');
+    expect(html).toContain('data-language="mermaid"');
+    expect(html).not.toContain('mermaid-diagram');
+  });
+});
+
+describe.runIf(process.env.DOCS_TEST_PLAYWRIGHT === '1')('site build with Mermaid SVGs', () => {
+  it('inlines a light and a dark SVG and shows a diagram Mermaid cannot parse as code', async () => {
+    const broken = '# `@spinajs/beta`\n\n```mermaid\nsequenceDiagram\n  A->>B: one; two\n```\n';
+    const svgFixture = await createFixture({ ...FIXTURE_TRACKED, 'docs/beta/README.md': broken });
+    try {
+      const svgResult = await buildSite(svgFixture, { DOCS_MERMAID: 'svg' });
+      expect(svgResult.code, svgResult.output).toBe(0);
+      const html = await readDist(svgFixture, 'alpha/index.html');
+      expect(html).toContain('class="mermaid-diagram"');
+      expect(html.match(/<svg[^>]*id="mmd-/g)).toHaveLength(2);
+      expect(svgResult.output).toContain('docs/beta/README.md');
+      expect(await readDist(svgFixture, 'beta/index.html')).not.toContain('mermaid-diagram');
+    } finally {
+      await removeFixture(svgFixture);
+    }
+  });
 });

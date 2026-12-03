@@ -82,6 +82,21 @@ export function mermaidBlocks(markdown: string): string[] {
   return blocks;
 }
 
+/** Diagrams Mermaid cannot parse stay readable as code instead of failing the whole site build. */
+export function mermaidAsCode(markdown: string, codes: ReadonlySet<string>): string {
+  const starts: number[] = [];
+  visit(parseMarkdown(markdown), 'code', (node) => {
+    const start = node.position?.start.offset;
+    if (node.lang === 'mermaid' && codes.has(node.value) && start !== undefined) starts.push(start);
+  });
+  let out = markdown;
+  for (const start of starts.reverse()) {
+    const at = out.indexOf('mermaid', start);
+    out = `${out.slice(0, at)}text${out.slice(at + 'mermaid'.length)}`;
+  }
+  return out;
+}
+
 export async function rendererVersion(siteDir: string): Promise<string> {
   const [isomorphic, mermaid] = await Promise.all([
     installedVersion(siteDir, ['mermaid-isomorphic']),
