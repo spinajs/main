@@ -56,7 +56,7 @@ export function ctorConcreteOf(cls: ts.ClassDeclaration, ctx: ExtractorContext):
   return inject.args.map((a) => (ts.isIdentifier(a) || ts.isPropertyAccessExpression(a)) && isConcreteClass(ctx.checker.getSymbolAtLocation(a), ctx));
 }
 
-export function tokenOfTypeNode(node: ts.TypeNode | undefined, ctx: ExtractorContext): { token: string; array: boolean } {
+function tokenOfTypeNode(node: ts.TypeNode | undefined, ctx: ExtractorContext): { token: string; array: boolean } {
   if (!node) return { token: 'unknown', array: false };
   if (ts.isArrayTypeNode(node)) return { token: tokenOfTypeNode(node.elementType, ctx).token, array: true };
   if (ts.isTypeReferenceNode(node)) {

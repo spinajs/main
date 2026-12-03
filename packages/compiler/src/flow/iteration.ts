@@ -11,7 +11,7 @@ export interface Iteration {
 }
 
 /** Array methods whose callback runs once per element; `reduce` passes the element second. */
-export const ITERATING_METHODS = new Set(['forEach', 'map', 'flatMap', 'filter', 'some', 'every', 'find', 'findIndex', 'reduce']);
+const ITERATING_METHODS = new Set(['forEach', 'map', 'flatMap', 'filter', 'some', 'every', 'find', 'findIndex', 'reduce']);
 
 export function iterationCallback(call: ts.CallExpression): { callback: ts.ArrowFunction | ts.FunctionExpression; method: ts.PropertyAccessExpression } | undefined {
   const method = call.expression;

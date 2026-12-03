@@ -27,7 +27,7 @@ export function classSymbolOf(expr: ts.Expression, checker: ts.TypeChecker): ts.
   return resolveAlias(checker, checker.getSymbolAtLocation(expr));
 }
 
-export interface ResourceColumns {
+interface ResourceColumns {
   column: string;
   typeColumn?: string;
 }
@@ -35,7 +35,7 @@ export interface ResourceColumns {
 const isOptions = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /** An owner or a named relation as the options state it: a column name, or `{ column, typeColumn? }`. */
-export function columnsOf(value: unknown): ResourceColumns | undefined {
+function columnsOf(value: unknown): ResourceColumns | undefined {
   if (typeof value === 'string') return { column: value };
   if (!isOptions(value) || typeof value.column !== 'string') return undefined;
   return typeof value.typeColumn === 'string' ? { column: value.column, typeColumn: value.typeColumn } : { column: value.column };

@@ -3,7 +3,7 @@ import { isUnresolvedTokenKey } from '../../token-key.js';
 import { diagnostic, type DoctorRule } from '../rule.js';
 import { servicesByToken } from './providers.js';
 
-export function providersOf(manifest: Manifest): Set<string> {
+function providersOf(manifest: Manifest): Set<string> {
   const out = new Set<string>(servicesByToken(manifest).keys());
   for (const v of manifest.values) out.add(v.token);
   return out;

@@ -24,7 +24,7 @@ const SPEC_KEYS = ['family', 'nativeType', 'length', 'precision', 'scale', 'unsi
 const everyMember = (type: ts.Type, flags: ts.TypeFlags): boolean => (type.isUnion() ? type.types : [type]).every((t) => (t.flags & flags) !== 0);
 
 /** D8: the family of a column without `@Column`, from its non-nullable TypeScript type. */
-export function typeFamily(type: ts.Type): ColumnFamily {
+function typeFamily(type: ts.Type): ColumnFamily {
   if (everyMember(type, ts.TypeFlags.NumberLike)) return 'integer';
   if (everyMember(type, ts.TypeFlags.BigIntLike)) return 'bigint';
   if (everyMember(type, ts.TypeFlags.StringLike)) return 'text';
