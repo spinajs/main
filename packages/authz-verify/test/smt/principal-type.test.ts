@@ -74,6 +74,7 @@ describe('the principal in the bounded engine', () => {
     expect(refusal({ not: SERVICES })).to.equal(PRINCIPAL_TYPE);
     expect(refusal({ attr: 'resource.kind', eq: { ref: 'principal.type' } })).to.equal(PRINCIPAL_TYPE);
     expect(refusal(ARCHIVED)).to.equal(NULL_TEST);
+    expect(refusal({ attr: 'resource.archivedAt', null: true })).to.equal(NULL_TEST);
     expect(refusal({ attr: 'actor.attributes.onBehalf', null: true })).to.equal('actor.attributes.onBehalf is not modelled: the reference evaluator has no actor apart from the principal');
     expect(refusal(IS_ADMIN)).to.equal('encoded');
     expect(refusal(OWNER)).to.equal('encoded');
@@ -142,6 +143,14 @@ describe('the principal in the bounded engine', () => {
     // A permission that must be allowed is not affected: a missing attribute never allows what a value would not.
     const allowed = await verifyAssertion(abacIR(), { kind: 'never', holder: 'public', permission: 'doc:delete' }, options);
     expect([allowed.result, allowed.engine]).to.deep.equal(['holds', 'bounded']);
+  });
+
+  it('an implies whose denied permission reads a principal attribute is not decided without a counterexample', async () => {
+    // True for every dept, unknown for a principal without one: the engine then refuses doc:update and allows doc:read.
+    const anyDept: Condition = { any: [{ attr: 'principal.attributes.dept', eq: 'ops' }, { attr: 'principal.attributes.dept', ne: 'ops' }] };
+    const v = await verifyAssertion(updateWhen(anyDept), { kind: 'implies', a: 'doc:read', b: 'doc:update' }, { solver: () => Promise.resolve(unsatisfiable) });
+    expect([v.result, v.engine]).to.deep.equal(['unknown', 'bounded']);
+    expect(v.message).to.equal('no counterexample up to k=3, which proves nothing here: doc:update must be denied, and a request that lacks principal.attributes.dept is not modelled');
   });
 
   describe('with z3', function () {
