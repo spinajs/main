@@ -134,8 +134,7 @@ export function groupsOffSuite(): void {
     expect(differences.join('\n')).to.eq('');
   });
 
-  // OPTIONS is left to the comparison with the group on: Express answers it for a mounted route, not the 405.
-  it('a switched-off route answers the methods its routes do not serve with the 405 and Allow of its route', async () => {
+  it("a switched-off route answers the methods its routes do not serve with the 405 and Allow of its route, and OPTIONS with Express's 200 and Allow", async () => {
     const session = await loggedIn(await seedUser());
     const differences: string[] = [];
     for (const path of OFF_PATHS) {
@@ -144,7 +143,12 @@ export function groupsOffSuite(): void {
         for (const method of METHODS.filter((m) => !methods.includes(m))) {
           const off = await raw(method, path, cookie);
           if (SWITCHED_ON_LATER.includes(path)) wrongMethodAnswers.set(`${method} ${path} ${who(cookie)}`, shape(off, path));
-          if (method === 'OPTIONS') continue;
+          if (method === 'OPTIONS') {
+            const got = { status: off.status, allow: off.headers.allow, body: off.body };
+            const want = { status: 200, allow: methods.join(', '), body: methods.join(', ') };
+            if (JSON.stringify(got) !== JSON.stringify(want)) differences.push(`${method} ${path} ${who(cookie)}: ${JSON.stringify(got)}`);
+            continue;
+          }
           // A HEAD answer has no body to read the title and instance from.
           const body = method === 'HEAD' ? {} : (JSON.parse(off.body) as Record<string, unknown>);
           const got = { status: off.status, allow: off.headers.allow, title: body.title, instance: body.instance };
