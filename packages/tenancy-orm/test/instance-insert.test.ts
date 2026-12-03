@@ -1,7 +1,11 @@
 import 'mocha';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
+import { DI } from '@spinajs/di';
+import type { Class } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
+import { ModelHook } from '@spinajs/orm';
+import type { ModelBase, ModelRowContext } from '@spinajs/orm';
 import type { TestApp } from '@spinajs/testing';
 import { TenantMismatch, TenantRequired } from '@spinajs/tenancy';
 import { bootApp } from './support/app.js';
@@ -87,6 +91,27 @@ describe('TenantInsertHook, model instances', function () {
 
     await everywhere(() => new Invoice({ code: 'C-9', status: 'open', tenant_id: 't3' }).insert());
     expect(await stored()).to.deep.eq(['B-0:t2', 'C-9:t3']);
+  });
+
+  it('runs ahead of application hooks, which see the tenant column set', async () => {
+    const seen: unknown[] = [];
+    class SeesTenant extends ModelHook {
+      public appliesTo(model: Class<ModelBase>): boolean {
+        return model === Invoice;
+      }
+
+      public beforeInsert(ctx: ModelRowContext): void {
+        seen.push(Reflect.get(ctx.instance, 'tenant_id'));
+      }
+    }
+    DI.register(SeesTenant).as(ModelHook);
+    try {
+      await inTenant('t1', () => new Invoice({ code: 'A-1', status: 'open' }).insert());
+    } finally {
+      DI.unregister(SeesTenant);
+    }
+
+    expect(seen).to.deep.eq(['t1']);
   });
 
   it("uses the column the model's @Tenant names", async () => {
