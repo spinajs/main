@@ -59,6 +59,24 @@ describe('WHERE and HAVING conditions', function () {
     });
   });
 
+  it('an aggregate condition next to plain ones in a group throws', () => {
+    withAggregateTotal(() => {
+      const query = UowOrder.where('Id', 1).orWhere({ client_id: 1, Total: 10 });
+
+      expect(() => query.toDB()).to.throw(InvalidArgument, 'a where group cannot hold an aggregate column condition');
+    });
+  });
+
+  it('an OR between a whereExist() and an aggregate condition throws at the call', () => {
+    withAggregateTotal(() => {
+      const query = UowOrder.query().whereExist('Items', function () {
+        this.where('Qty', 1);
+      });
+
+      expect(() => query.orWhere('Total', 10)).to.throw(InvalidArgument, 'an OR between a WHERE condition and an aggregate (HAVING) condition');
+    });
+  });
+
   it('ORs inside one clause and AND across the clauses still compile', () => {
     withAggregateTotal(() => {
       expect(sql(UowOrder.where('Id', 1).where('Total', 10).orWhere('Total', 20))).to.match(/ WHERE `Id` = \? HAVING `Total` = \? OR `Total` = \?$/);
