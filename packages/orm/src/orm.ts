@@ -11,7 +11,7 @@ import { MODEL_STATIC_MIXINS, updateModelDescriptor } from './model.js';
 import type { ModelBase } from './model.js';
 import type { OrmDriver } from './driver.js';
 import { InvalidOperation } from '@spinajs/exceptions';
-import { OrmException, PendingMigrationsException } from './exceptions.js';
+import { OrmConnectionMissing, OrmException, PendingMigrationsException } from './exceptions.js';
 import { DateTime } from 'luxon';
 import { extractModelDescriptor, extractOwnMigrationDescriptor } from './descriptor.js';
 import { buildModelJsonSchema } from './schema.js';
@@ -25,6 +25,7 @@ import { columnDrift, manifestColumns, manifestModelEntry, type IColumnDrift } f
 import { sqlDialectOf } from './sql-dialect.js';
 import { installQueryExtensions, resolveQueryExtensions } from './extension-install.js';
 import { ReplicaRouter } from './replica-router.js';
+import { ConnectionRouter } from './connection-router.js';
 import { OrmMigrator } from './migrator.js';
 import { OrmMigrationGuard } from './migration-guard.js';
 import { requiredTables, unmatchedTables } from './capture/middleware.js';
@@ -141,6 +142,9 @@ export class Orm extends AsyncService {
 
   /** Read replicas per configured connection name, in the order `Replicas` lists them. */
   public Replicas: Map<string, OrmDriver[]> = new Map<string, OrmDriver[]>();
+
+  /** Decides which connection a lookup by name gets: the last `ConnectionRouter` registered when the connections were created. */
+  public Router: ConnectionRouter;
 
   /** The boot check this Orm ran, or skipped when a migration tool resolved it disabled. */
   protected MigrationGuard: OrmMigrationGuard;
@@ -647,13 +651,21 @@ export class Orm extends AsyncService {
 
     // register in container factory func for retrieving db connections
     // it will allow for easy access to it in modules
-    DI.register((_container: IContainer, connectionName: string) => {
-      if (this.Connections.has(connectionName)) {
-        return this.Connections.get(connectionName);
-      }
+    this.Router = this.Container.resolve(ConnectionRouter);
 
-      return null;
-    }).as('OrmConnection');
+    DI.register((_container: IContainer, connectionName: string, model?: Class<ModelBase>) => this.routed(model, connectionName)).as('OrmConnection');
+  }
+
+  /** The driver a lookup of `base` gets. A name the router made up is never answered with the driver of `base`. */
+  protected routed(model: Class<ModelBase> | undefined, base: string): OrmDriver | null {
+    const name = this.Router.route(model, base);
+    const driver = this.Connections.get(name);
+
+    if (!driver && name !== base) {
+      throw new OrmConnectionMissing(`the connection router sent "${base}" to "${name}", and no ORM connection answers to that name`, name);
+    }
+
+    return driver ?? null;
   }
 
   private async createReplicas(primaryOptions: IDriverOptions, primary: OrmDriver): Promise<void> {
