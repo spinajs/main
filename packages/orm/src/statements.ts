@@ -178,6 +178,11 @@ export abstract class WhereQueryStatement extends QueryStatement {
     return this._builder;
   }
 
+  /** True for the group `whereNot(fn)` builds: `NOT ( … )`. */
+  public get Not(): boolean {
+    return this._not;
+  }
+
   public nested(): readonly IQueryStatement[] {
     return this._builder.Statements;
   }
