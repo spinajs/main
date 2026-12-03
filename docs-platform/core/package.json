@@ -13,9 +13,12 @@
     "test": "vitest run"
   },
   "devDependencies": {
-    "@docs-platform/model": "*"
+    "@docs-platform/model": "*",
+    "@modelcontextprotocol/client": "2.4.0"
   },
   "dependencies": {
-    "minisearch": "7.2.0"
+    "@modelcontextprotocol/server": "2.4.0",
+    "minisearch": "7.2.0",
+    "zod": "4.6.7"
   }
 }
