@@ -17,7 +17,7 @@ export interface ResultCacheMiss {
  * anything.
  *
  * Every select that reaches the driver is passed to it, except a stream, a locking read, a select that called
- * `onPrimary()` and a select of a migration step.
+ * `onPrimary()`, a select inside a transaction and a select of a migration step.
  */
 export abstract class QueryResultCache {
   /**
