@@ -18,6 +18,8 @@ The engine and `AuthzAdmin` record what an operator must be able to trace afterw
 | `unscoped` | An adapter runs a list without a filter (`.unscoped(reason)`, `@Unscoped`). | `authz.audit.unscoped`, read by the adapter |
 | `admin` | One per committed `AuthzAdmin` command; carries the permission, the resource, the batch `reason` and the command with secrets removed. | always |
 
+An explain of a denied check writes no `deny` row: a sink or alert that watches denials should also watch `explain` entries with a `reason`.
+
 Entries carry the requesting principal (before delegation), never the `identity` object; an `explain` asked for by another principal carries that principal, and the explained one as `subject`.
 
 ## Configuration
@@ -55,16 +57,16 @@ import { DecisionAudit } from '@spinajs/authz';
 
 type AuditEntry = Parameters<DecisionAudit['record']>[0];
 
-/** Sends denials and admin commands to the SIEM; the rest is dropped. */
+/** Sends denials, explains and admin commands to the SIEM; the rest is dropped. */
 @Singleton()
 @Injectable(DecisionAudit)
 export class SiemDecisionAudit extends DecisionAudit {
   async record(e: AuditEntry): Promise<void> {
-    if (e.kind !== 'deny' && e.kind !== 'admin') return;
+    if (e.kind !== 'deny' && e.kind !== 'explain' && e.kind !== 'admin') return;
     await fetch('https://siem.example.com/events', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ kind: e.kind, principal: e.principal, permission: e.permission, resource: e.resource, reason: e.reason }),
+      body: JSON.stringify({ kind: e.kind, principal: e.principal, subject: e.subject, permission: e.permission, resource: e.resource, reason: e.reason }),
     });
   }
 }
