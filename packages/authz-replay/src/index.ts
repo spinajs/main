@@ -9,3 +9,6 @@ export type { KindLayout, StreamRow } from './layout.js';
 export { RowAttributeContributors, RowContributors, RowSplicers } from './tokens.js';
 export { AuthzChangeReaders, TrailChangeReaders } from './readers.js';
 export { rowKeyState, trailReplay } from './ports.js';
+export { AuthzReplayDetail } from './outcome.js';
+export { AuthzReplayer } from './replayer.js';
+export { AuthzDecisionReplay } from './decision-replay.js';

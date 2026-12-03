@@ -14,6 +14,7 @@
     { "path": "../authz-ir/tsconfig.json" },
     { "path": "../authz-orm/tsconfig.json" },
     { "path": "../di/tsconfig.json" },
+    { "path": "../exceptions/tsconfig.json" },
     { "path": "../orm/tsconfig.json" },
     { "path": "../orm-history/tsconfig.json" },
     { "path": "../replay/tsconfig.json" },
