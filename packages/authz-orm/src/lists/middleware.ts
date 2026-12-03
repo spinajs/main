@@ -103,6 +103,10 @@ function refuseOnSubQuery(sub: SelectQueryBuilder, marks: AccessMarks): void {
     throw new AuthzConfigError(`authz-orm: ${marks.withAccess !== undefined ? '.withAccess()' : '.withFields()'} ${SUB_QUERY_ROWS}`);
   }
   if (marks.accessible === undefined && marks.within === undefined) return;
+  // The recursive part of a CTE is built without the where: the mark would filter the start rows only.
+  if (sub.CteRecursive !== undefined) {
+    throw new AuthzConfigError(`authz-orm: an access mark on a recursive sub-query of ${nameOf(sub.Model)} would filter its start rows only, not the rows the walk adds; filter the rows the walk found with their own .accessible() query`);
+  }
   // A sync() is never partial, and its check after the write runs only for the statement's own marks.
   const sync = statementOf(sub).Context.relationSync;
   if (sync !== undefined) {

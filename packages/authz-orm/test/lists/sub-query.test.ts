@@ -44,6 +44,7 @@ type Q = PromiseLike<ModelBase[]> & {
   innerJoin(relation: string, on: (this: Q) => void): Q;
   selectCondition(alias: string, condition: (this: Q) => void): Q;
   populate(relation: string, callback: (this: Q) => void): Q;
+  withRecursive(foreignKey: string, primaryKey: string): Q;
   take(n: number): Q;
   skip(n: number): Q;
   first(): Promise<ModelBase | undefined>;
@@ -221,15 +222,6 @@ describe('authz-orm: a marked sub-query filters the sub-query', function () {
           bob: ['p2'],
         },
         'an unmarked sub-query holding the marked one': { run: () => Plain.query().whereIn('task_id', taskIds().whereIn('id', readable())), alice: ['p1'], bob: ['p2'] },
-        // The joined task's `id` column overwrites the plain row's: p1 joins t1, p2 joins t2.
-        'a join callback': {
-          run: () =>
-            Plain.query().innerJoin('task', function () {
-              this.whereIn('id', readable());
-            }),
-          alice: ['t1'],
-          bob: ['t2'],
-        },
         'a condition column': {
           run: () =>
             Plain.query()
@@ -276,6 +268,40 @@ describe('authz-orm: a marked sub-query filters the sub-query', function () {
           }
         });
       }
+
+      // `note` is a column of the plain row only: no column of the joined task can overwrite it.
+      it('a join callback: the joined rows are filtered for the principal the statement runs as', async () => {
+        const notes = async (principal: Principal) =>
+          (
+            (await runWithPrincipal(principal, async () =>
+              Plain.query().innerJoin('task', function () {
+                this.whereIn('id', readable());
+              }),
+            )) as unknown as { note: unknown }[]
+          ).map((r) => String(r.note));
+
+        expect(await notes(alice), 'alice').to.deep.equal(['a']);
+        expect(await notes(bob), 'bob').to.deep.equal(['b']);
+      });
+
+      it('a builder streamed twice plans its sub-query for each principal', async () => {
+        const driver = db.driver(dialect) as unknown as { canStreamNatively(): Promise<boolean>; executeStream(b: unknown, o: unknown): AsyncIterable<unknown>; execute(b: unknown): Promise<unknown[]> };
+        // Stream through execute() so that stream() takes the cursor path, as on a server database.
+        sinon.stub(driver, 'canStreamNatively').resolves(true);
+        sinon.stub(driver, 'executeStream').callsFake(async function* (b: unknown) {
+          yield* await driver.execute(b);
+        });
+        const query = Plain.query().whereIn('task_id', readable()) as unknown as { stream(): AsyncIterable<ModelBase> };
+        const streamed = (principal: Principal) =>
+          runWithPrincipal(principal, async () => {
+            const rows: ModelBase[] = [];
+            for await (const row of query.stream()) rows.push(row);
+            return ids(rows);
+          });
+
+        expect(await streamed(alice)).to.deep.equal(['p1']);
+        expect(await streamed(bob)).to.deep.equal([]);
+      });
 
       it('a condition column over a marked sub-query is computed for the principal', async () => {
         const visible = async (principal: Principal) =>
@@ -562,6 +588,39 @@ describe('authz marks on a sub-query', function () {
 
     expect(ids(rows)).to.deep.equal(['i1', 'i2']);
     expect(plan.callCount).to.equal(1);
+  });
+
+  it('a mark on a recursive sub-query is refused: it would filter the start rows only', async () => {
+    // n2 is a red child of the green n1: a filter on the start rows only lets n2, and so r2, through.
+    const Node = (await db.define({
+      name: 'Node',
+      columns: { flag: 'TEXT', parent_id: 'TEXT' },
+      rows: [
+        { id: 'n1', flag: 'green', parent_id: null },
+        { id: 'n2', flag: 'red', parent_id: 'n1' },
+      ],
+      decorate: (c) => AccessResource('node')(c),
+    })) as M;
+    const Ref = (await db.define({
+      name: 'Ref',
+      columns: { node_id: 'TEXT' },
+      rows: [
+        { id: 'r1', node_id: 'n1' },
+        { id: 'r2', node_id: 'n2' },
+      ],
+    })) as M;
+    const executed = sinon.spy(db.driver('sqlite'), 'execute');
+    const forms: Record<string, () => PromiseLike<unknown>> = {
+      'marked before withRecursive()': () => Ref.query().whereIn('node_id', Node.query().select('id').accessible('node:read').withRecursive('parent_id', 'id').where('id', 'n1')),
+      'marked after withRecursive()': () => Ref.query().whereIn('node_id', Node.query().select('id').withRecursive('parent_id', 'id').where('id', 'n1').accessible('node:read')),
+    };
+
+    for (const [form, run] of Object.entries(forms)) {
+      const err = await outcome(alice, run);
+      expect(err, `${form}: ${JSON.stringify(err)}`).to.be.instanceOf(AuthzConfigError);
+      expect((err as Error).message, form).to.match(/recursive sub-query of Node_\d+_\d+ would filter its start rows only/);
+    }
+    expect(executed.callCount).to.equal(0);
   });
 
   it('the filter of a sub-query stays ANDed with a where of the sub-query that ends in an OR', async () => {
