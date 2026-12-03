@@ -115,6 +115,16 @@ describe('OrmDriver.writtenTables', function () {
       expect(driver.writtenTables()).to.deep.equal(['uow_tag']);
     });
   });
+
+  it('lists a table named in upper case in lower case', async () => {
+    let tables: unknown;
+    await sqlite().transaction(async () => {
+      await sqlite().update().in('UOW_TAG').update({ Name: 'x' }).where('Id', 1);
+      tables = sqlite().writtenTables();
+    });
+
+    expect(tables).to.deep.equal(['uow_tag']);
+  });
 });
 
 describe('write hints', function () {
@@ -205,5 +215,26 @@ describe('write hints', function () {
     const hint = onlyHint(seen[0]);
     expect(hint.before).to.include({ Total: 10, client_id: 1 });
     expect(hint.after).to.deep.equal({ Total: 20 });
+  });
+
+  // A hint is read as "these are the rows": one naming too few leaves the others stale.
+  it('names every orphan a save nullifies', async () => {
+    await UowOrder.insert({ Total: 20, client_id: 1 });
+    seen.length = 0;
+    const client: UowClient = await UowClient.where({ Id: 1 }).populate('Orders').first();
+    client.Orders.empty();
+    await client.save();
+
+    expect(seen.map((w) => [w.table, w.hints])).to.deep.equal([['uow_order', [{ id: '1' }, { id: '2' }]]]);
+  });
+
+  it('carries the key and the changed junction column of a keyed junction update', async () => {
+    const order: UowOrder = await UowOrder.where({ Id: 1 }).populate('Tags').first();
+    order.Tags.junction<UowOrderTag>(order.Tags[0])!.Note = 'new';
+    await order.save();
+
+    const hint = onlyHint(seen.find((w) => w.table === 'uow_order_tag'));
+    expect(hint).to.deep.include({ id: '1', after: { Note: 'new' } });
+    expect(hint.before).to.include({ Note: '' });
   });
 });

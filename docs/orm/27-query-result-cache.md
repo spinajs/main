@@ -152,6 +152,11 @@ A query middleware reads `query.Context.writeHints`; code that builds a write by
 An insert's rows are its own values, and a generated key arrives in the driver's answer. No hint costs a query: they
 come from the snapshot taken when the row was loaded.
 
+A statement without hints, and a hint without `before` (an instance that was never loaded) or without the column a
+cache partitions by, cannot name the rows' old values: a cache treats such a write as a write of the whole table.
+`before` and `after` hold the row's values, personal data included: a hint is for invalidation in the process that
+runs the statement; do not log it or keep it.
+
 ## The tables a transaction has written
 
 `OrmDriver.writtenTables()` answers, inside a transaction, the lower-cased tables its statements have written so far
@@ -161,3 +166,6 @@ one. A table is listed before its statement runs, so a statement that
 failed is listed too: a chunked insert inside your transaction runs its chunks without a savepoint, and a failing later
 chunk leaves the earlier ones written. A cache uses the list to know which tables the transaction changed, for
 instance to drop their entries once it commits.
+
+A statement sent to the driver directly (`executeOnDb()`) passes no builder: it is not listed, carries no hint and no
+query middleware sees it. Invalidate what it changed by hand.
