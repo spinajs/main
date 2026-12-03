@@ -632,15 +632,18 @@ describe('Relation set operations against the database', function () {
 
       expect(await compiled('DELETE', () => order.Items.sync()), 'no callback').to.deep.eq(today);
       expect(await compiled('DELETE', () => order.Items.sync(function () {})), 'an empty callback').to.deep.eq(today);
-      expect(
-        await compiled('DELETE', () =>
-          order.Items.sync(function () {
-            this.where(function () {});
-          }),
-        ),
-        'an empty group',
-      ).to.deep.eq(today);
       expect(await items()).to.deep.eq(['1:A', '2:X', '2:Y']);
+    });
+
+    it('refuses a sync() whose callback adds an empty where group, as every write does', async () => {
+      const order = await twoOrders();
+
+      await expect(
+        order.Items.sync(function () {
+          this.where(function () {});
+        }),
+      ).to.be.rejectedWith('delete of uow_order_item: a where group added no condition');
+      expect(await items()).to.deep.eq(['1:A', '1:B', '2:X', '2:Y']);
     });
 
     it('runs the statement the callback marked, with no condition added', async () => {

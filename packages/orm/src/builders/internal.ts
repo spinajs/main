@@ -2,6 +2,7 @@ import { InvalidArgument } from '@spinajs/exceptions';
 import { OrmException } from '../exceptions.js';
 import { QueryMethod } from '../enums.js';
 import type { ISelectQueryBuilder, ISort } from '../interfaces.js';
+import { WhereQueryStatement } from '../statements.js';
 import type { IQueryStatement } from '../statements.js';
 import { QueryBuilder } from './base.js';
 
@@ -19,6 +20,25 @@ export interface IRelationSort extends ISort {
 export function assertNarrowed(statement: string, table: string, statements: IQueryStatement[], floor?: number) {
   if (floor !== undefined && statements.length <= floor) {
     throw new OrmException(`Refusing an unbounded ${statement} on ${table}; narrow it with where(), or use truncate() to clear the table`);
+  }
+}
+
+/**
+ * A where group that ends with no condition compiles to nothing, so a write would reach rows its caller did not mean to
+ * name: a `where(function () {})` delete removed every row. Checked before the query middlewares run, like
+ * {@link assertNarrowed}.
+ */
+export function refuseEmptyGroups(statement: string, table: string, statements: readonly IQueryStatement[]): void {
+  for (const s of statements) {
+    if (!WhereQueryStatement.isGroup(s)) {
+      continue;
+    }
+
+    if (!s.Builder.hasCondition()) {
+      throw new InvalidArgument(`${statement} of ${table}: a where group added no condition; leave the group out or give it one`);
+    }
+
+    refuseEmptyGroups(statement, table, s.Builder.Statements);
   }
 }
 

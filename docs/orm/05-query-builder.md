@@ -343,7 +343,8 @@ function relationSyncOf(query: object): { readonly relation: string; readonly ow
 - An update without a `where()` throws `InvalidArgument` when it compiles, for `Model.update()` and `driver.update()` alike. Add `.where(true)` to update every row on purpose.
 - An update with no column to set (`update({})`, data whose every key is an `@Ignore()` property, or no `update()` and no `increment()` call) throws `InvalidArgument` (`update of <table> sets no column`) when it compiles, as an insert with no column does. Nothing is sent. A model's `update()` and `save()` never build one: they write nothing instead. On a `@Version` model the static `Model.update()` always increments the version column, so `Model.update({})` moves the version instead of throwing.
 - `Model.destroy()` with no keys returns a builder under `requireWhere()`: awaiting it before a `where()` rejects with `OrmException`. `destroy(null)` and `destroy([])` throw `OrmException` synchronously. On a `@SoftDelete` model it builds an `UPDATE` that sets `DeletedAt`; for a hard delete by condition use `createQuery(Model, DeleteQueryBuilder).query`.
-- `requireWhere()` counts statements, not conditions. An empty `where(function () {})` group counts and compiles to no condition, so the statement hits every row; `where(true)` counts too. `driver.del()` does not call `requireWhere()`.
+- `requireWhere()` counts statements, not conditions; `where(true)` counts. `driver.del()` does not call `requireWhere()`: without a `where()` it deletes every row.
+- An update or a delete whose where group ends with no condition (`where(function () {})`, also nested, beside other conditions, or a callback whose conditions all depend on input that was not given) rejects with `InvalidArgument` (`delete of <table>: a where group added no condition; ...`) before `transactional()` and `beforeQueryExecution` run, for model and model-less builders alike. A select drops such a group.
 - The soft-delete and archive filters are added to selects only. Updates and deletes built by `createQuery()` see deleted and archived rows.
 - `insert().into(table, schema)` reaches only the dialects that qualify a table with `database()`: MySQL, MSSQL and SQLite. PostgreSQL leaves every table unqualified, so there the row goes, without an error, to the same-named table of the connection's `search_path`. To alias the insert table, for example for `ON CONFLICT ... DO UPDATE SET a = x.a + 1` on PostgreSQL or SQLite, call `setAlias('x')` after `into()`. The schema argument has no effect on PostgreSQL yet: `v4-ox-21-orm-postgres-schema-argument` waits on an owner decision (refuse the argument, qualify the table, or keep ignoring it).
 - `values()` resets the column list on each call and appends rows. Pass all rows to one `values([...])` call.
@@ -423,7 +424,7 @@ public beforeQueryExecution(query: QueryBuilder) {
 // Don't: the tenant middleware's WHERE does not narrow it; this rejects with OrmException
 await Order.destroy();
 
-// Don't: an empty group counts as narrowed and compiles to no condition, deleting every order
+// Don't: without a status the group is empty and the delete rejects with InvalidArgument
 await Order.destroy().where(function () {
   if (status) this.where('Status', status);
 });
