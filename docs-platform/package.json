@@ -5,6 +5,7 @@
   "workspaces": ["model", "site", "mcp", "deploy"],
   "engines": { "node": ">=22.23.4" },
   "scripts": {
+    "prelint": "npm run sync -w @docs-platform/site",
     "lint": "eslint .",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "npm run test --workspaces --if-present"
