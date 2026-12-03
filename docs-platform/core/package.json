@@ -1,0 +1,21 @@
+{
+  "name": "@docs-platform/core",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./pack": "./src/pack/index.ts",
+    "./store": "./src/store/index.ts",
+    "./server": "./src/server/index.ts",
+    "./testing": "./test/support/fixture-index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.neutral.json",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@docs-platform/model": "*"
+  },
+  "dependencies": {
+    "minisearch": "7.2.0"
+  }
+}
