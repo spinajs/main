@@ -116,7 +116,7 @@ export class DefaultHooks extends Hooks {
 
     await this.runBefore(entries, ctx, state, opts, refusals);
     const descending = [...entries].sort((a, b) => b.order - a.order || a.index - b.index);
-    const merged = this.mergedInput(entries, input, ctx, state, opts);
+    const merged = this.mergedInput(entries, input, state, opts);
 
     let output: OutputOf<A>;
     try {
@@ -232,7 +232,12 @@ export class DefaultHooks extends Hooks {
       const snapshot = this.snapshotOf(entry.name, ctx, state, refusable);
       const previous = ctx.input;
       try {
-        await this.bounded(state.depth, () => hook.before!(ctx));
+        const own: BeforeContext<A> = { action: ctx.action, input: ctx.input, bag: ctx.bag, depth: ctx.depth, refuse: (code, message) => ctx.refuse(code, message) };
+        try {
+          await this.bounded(state.depth, () => hook.before!(own));
+        } finally {
+          ctx.input = own.input;
+        }
         if (!isObject(ctx.input)) throw new InvalidInput();
       } catch (error) {
         if (!isObject(ctx.input)) ctx.input = previous;
@@ -328,9 +333,9 @@ export class DefaultHooks extends Hooks {
    * What the action runs on. A hook abandoned by a timeout, or a getter that throws only on a later read, can leave the
    * settled input unreadable here: a refusable action fails, any other runs on its original input.
    */
-  private mergedInput<A extends ActionName>(entries: HookEntry[], input: InputOf<A>, ctx: BeforeContext<A>, state: RunState<A>, opts: RunOptions<A>): InputOf<A> {
+  private mergedInput<A extends ActionName>(entries: HookEntry[], input: InputOf<A>, state: RunState<A>, opts: RunOptions<A>): InputOf<A> {
     try {
-      return this.mergeInput(input, isObject(ctx.input) ? ctx.input : state.lastGood, opts);
+      return this.mergeInput(input, state.lastGood, opts);
     } catch (error) {
       // the run does not know which hook broke it; the last before hook is the one that could have
       const hook = entries.filter((e) => e.phases.before).at(-1)?.name ?? entries[0].name;

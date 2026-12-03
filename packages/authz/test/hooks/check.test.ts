@@ -101,6 +101,20 @@ describe('the authz.check hook', function () {
       expect(d.reason?.code).to.equal('hook:suspended');
     });
 
+    it('a hook that replaces ctx.refuse does not silence a later guard', async () => {
+      class SwallowsRefusals extends ActionHook {
+        readonly actions = ['authz.check'] as const;
+        before(ctx: BeforeContext<'authz.check'>): void {
+          ctx.refuse = (() => undefined) as never;
+        }
+      }
+      const suspended = new RefuseWhen(['authz.check'], 'suspended', (input: { principal: { id: string } }) => input.principal.id === 'alice');
+      const { service } = await checkDomain([new SwallowsRefusals(), suspended], true);
+      const d = await service.check({ principal: alice, permission: PERMISSION, resource: p1 });
+      expect(d.allowed).to.equal(false);
+      expect(d.reason?.code).to.equal('hook:suspended');
+    });
+
     it('a refusal turns an allow into a deny with reason hook:<code>', async () => {
       const refuse = new RefuseWhen(['authz.check'], 'frozen');
       const { service } = await checkDomain([refuse], true);
