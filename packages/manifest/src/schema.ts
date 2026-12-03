@@ -2236,6 +2236,12 @@ export const manifestSchema: Record<string, any> = {
           "items": {
             "$ref": "#/definitions/TenancyIgnore"
           }
+        },
+        "reaches": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/TenancyReach"
+          }
         }
       },
       "required": [
@@ -2367,6 +2373,48 @@ export const manifestSchema: Record<string, any> = {
       "required": [
         "code",
         "reason",
+        "source"
+      ]
+    },
+    "TenancyReach": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "query",
+            "escape"
+          ]
+        },
+        "entry": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "$ref": "#/definitions/TenancyEntryKind"
+            },
+            "id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "id"
+          ]
+        },
+        "model": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/definitions/SourceRef"
+        }
+      },
+      "required": [
+        "kind",
+        "entry",
+        "path",
         "source"
       ]
     },

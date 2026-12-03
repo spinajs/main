@@ -1,7 +1,7 @@
 import { expect } from 'chai';
 import 'mocha';
 import { DECLARED_ENTRY_TENANCY, hashManifest, mergeFragments, mountsTenantMiddleware, undeclaredTenancy, validateFragment, validateManifest } from '../src/index.js';
-import type { AuthzSection, Manifest, ModelEntry, ModelTenant, TenancyEntryPoint, TenancySection } from '../src/index.js';
+import type { AuthzSection, Manifest, ModelEntry, ModelTenant, TenancyEntryPoint, TenancyReach, TenancySection } from '../src/index.js';
 import { controllerEntry, fragment, routeEntry, src } from './support.js';
 
 const meta = (names: string[]): { app: Manifest['app']; packages: Manifest['packages']; generatedAt: string } => ({
@@ -47,6 +47,16 @@ describe('manifest tenancy section', () => {
   it('accepts an escape of kind mark, a hand-written across-tenants mark, and no other kind', () => {
     expect(validateFragment(fragment('app', { tenancy: section({ escapes: [{ kind: 'mark', source: src() }] }) }))).to.deep.equal([]);
     expect(validateFragment({ ...fragment('app'), tenancy: { ...section(), escapes: [{ kind: 'symbol', source: src() }] } })).to.not.be.empty;
+  });
+
+  it('validates the reaches of the flow pass, concatenates them dependencies first, and leaves the key out when there are none', () => {
+    const reach = (pkg: string, kind: TenancyReach['kind']): TenancyReach => ({ kind, entry: { kind: 'route', id: 'GET /a' }, ...(kind === 'query' ? { model: 'Invoice' } : {}), path: 'A.a -> B.b (injected)', source: src(pkg) });
+    expect(validateFragment(fragment('app', { tenancy: section({ reaches: [reach('app', 'query'), reach('app', 'escape')] }) }))).to.deep.equal([]);
+    expect(validateFragment({ ...fragment('app'), tenancy: { ...section(), reaches: [{ ...reach('app', 'query'), kind: 'read' }] } })).to.not.be.empty;
+    const lib = fragment('lib', { tenancy: section({ reaches: [reach('lib', 'escape')] }) });
+    const app = fragment('app', { tenancy: section({ reaches: [reach('app', 'query')] }) });
+    expect(mergeFragments(app, [lib], meta(['lib', 'app'])).tenancy?.reaches?.map((r) => r.source.package)).to.deep.equal(['lib', 'app']);
+    expect(mergeFragments(fragment('app', { tenancy: section() }), [], meta(['app'])).tenancy).to.not.have.property('reaches');
   });
 
   it('maps what is declared to an entry tenancy, and an entry point that declares nothing to none unless TenantMiddleware is mounted on every route', () => {
