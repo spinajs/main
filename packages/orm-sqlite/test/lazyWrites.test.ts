@@ -14,6 +14,17 @@ const totalTwo = () =>
     this.where('Total', 2);
   });
 
+/** Two conditions joined by OR: Total 2 or Total 3. */
+const totalTwoOrThree = () =>
+  Lazy.oF(function (this: { where(column: string, value: unknown): { orWhere(column: string, value: unknown): unknown } }) {
+    this.where('Total', 2).orWhere('Total', 3);
+  });
+
+const nothing = () =>
+  Lazy.oF(function () {
+    /* adds no condition */
+  });
+
 const totals = async () => (await rows<{ Total: number }>('uow_order')).map((r) => r.Total).sort((a, b) => a - b);
 
 describe('a Lazy condition in an update or a delete', function () {
@@ -52,5 +63,28 @@ describe('a Lazy condition in an update or a delete', function () {
       this.where(totalTwo());
     });
     expect(await totals()).to.deep.equal([1, 3]);
+  });
+
+  it('deletes the rows of every condition the callback adds, with its OR bracketed', async () => {
+    // without the bracket `Total < 3 AND Total = 2 OR Total = 3` would delete Total 3 as well
+    await UowOrder.destroy().where('Total', '<', 3).where(totalTwoOrThree());
+    expect(await totals()).to.deep.equal([1, 3]);
+  });
+
+  it('updates by a callback with two conditions joined by OR', async () => {
+    // both conditions of the callback count: Total 2 and Total 3 change
+    await UowOrder.update({ Total: 20 }).where('Total', '>', 1).where(totalTwoOrThree());
+    expect(await totals()).to.deep.equal([1, 20, 20]);
+  });
+
+  it('refuses a delete and an update whose Lazy adds no condition, and changes no row', async () => {
+    await expect(UowOrder.destroy().where(nothing())).to.be.rejectedWith('a Lazy where callback of an update or a delete added no condition');
+    await expect(UowOrder.update({ Total: 20 }).where('Total', 1).where(nothing())).to.be.rejectedWith('a Lazy where callback of an update or a delete added no condition');
+    expect(await totals()).to.deep.equal([1, 2, 3]);
+  });
+
+  it('deletes only the rows of a Lazy written before an orWhere', async () => {
+    await UowOrder.destroy().where('Total', 1).where(totalTwo()).orWhere('Total', 3);
+    expect(await totals()).to.deep.equal([1, 2]);
   });
 });
