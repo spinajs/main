@@ -24,21 +24,16 @@ export function assertNarrowed(statement: string, table: string, statements: IQu
 }
 
 /**
- * A where group that ends with no condition compiles to nothing, so a write would reach rows its caller did not mean to
- * name: a `where(function () {})` delete removed every row. Checked before the query middlewares run, like
- * {@link assertNarrowed}.
+ * A where group that ends with no condition compiles to nothing. When the caller's where clause holds only such groups
+ * the write would reach every row (`destroy().where(function () {})`), so it is refused; beside a condition the empty
+ * group is dropped as a select drops it, and the write reaches the rows that condition names. A write without any
+ * where statement keeps its own rules. Checked before the query middlewares run, like {@link assertNarrowed}.
  */
-export function refuseEmptyGroups(statement: string, table: string, statements: readonly IQueryStatement[]): void {
-  for (const s of statements) {
-    if (!WhereQueryStatement.isGroup(s)) {
-      continue;
-    }
-
-    if (!s.Builder.hasCondition()) {
-      throw new InvalidArgument(`${statement} of ${table}: a where group added no condition; leave the group out or give it one`);
-    }
-
-    refuseEmptyGroups(statement, table, s.Builder.Statements);
+export function refuseWhereOfEmptyGroups(statement: string, table: string, statements: readonly IQueryStatement[]): void {
+  const groups = statements.some((s) => WhereQueryStatement.isGroup(s));
+  const condition = statements.some((s) => !WhereQueryStatement.isGroup(s) || s.Builder.hasCondition());
+  if (groups && !condition) {
+    throw new InvalidArgument(`${statement} of ${table}: its where groups added no condition, so it would reach every row; give one a condition, or write .where(true) to ${statement} every row`);
   }
 }
 
