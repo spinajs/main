@@ -28,7 +28,7 @@ import '@spinajs/orm-sqlite';
 // Declares IModelDescriptor.FilterableColumns; decorators.ts does not import it itself.
 import '../src/extension.js';
 import { Filterable } from '../src/decorators.js';
-import { FilterableLogicalOperators, IColumnFilter, IFilter } from '../src/interfaces.js';
+import { FilterableLogicalOperators, IColumnFilter, IFilter, IFilterEntry } from '../src/interfaces.js';
 
 // Installs the `filter()` extension onto SelectQueryBuilder.prototype.
 import '../src/builders.js';
@@ -459,6 +459,14 @@ describe('orm-http filter translation vs the per-statement connector (I1/B2)', (
 
     expect(out.expression).to.contain('( `Age` > ? OR ( `author_id` IS NOT NULL AND EXISTS ( SELECT * FROM `filter_regression_author` as `filter_regression_author_exists` WHERE `filter_regression_author_exists`.`Name` = ? AND `filter_regression_author_exists`.`Id` = `filter_regression`.`author_id` ) ) )');
     expect(out.bindings).to.deep.equal([18, 'x']);
+  });
+
+  it('ANDs a relation column inside an and group under an or level', () => {
+    const group: IFilterEntry = { op: FilterableLogicalOperators.And, filters: [f('Age', 'lt', 5), f('Author.Name', 'eq', 'x')] };
+    const out = (FilterRegressionModel.query() as ISelectQueryBuilder<unknown>).filter([f('Age', 'gt', 18), group], FilterableLogicalOperators.Or).toDB() as ICompilerOutput;
+
+    expect(out.expression).to.contain('`Age` > ? OR ( `Age` < ? AND ( `author_id` IS NOT NULL AND EXISTS (');
+    expect(out.bindings).to.deep.equal([18, 5, 'x']);
   });
 
   it('keeps a relation column at an and level on the root query, populated', () => {
