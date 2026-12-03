@@ -5,17 +5,29 @@ import { OrmException } from '../exceptions.js';
 import _ from 'lodash';
 import { WhereBoolean, SqlOperator } from '../enums.js';
 import type { Op } from '../enums.js';
+import { QueryContext } from '../interfaces.js';
 import type { IWhereBuilder, ISelectQueryBuilder, IRelationDescriptor } from '../interfaces.js';
 import { BetweenStatement, ExactlyStatement, ExistsQueryStatement, InQueryStatement, InSetStatement, InStatement, StartsWithStatement, RawQueryStatement, WhereQueryStatement, WhereStatement, Wrap, LazyQueryStatement, ColumnCompareStatement } from '../statements.js';
 import type { ConcatExpression, IQueryStatement, OuterColumn } from '../statements.js';
 import type { ModelDataWithRelationDataSearchable, PickRelations, Unbox, WhereFunction } from '../types.js';
 import type { ModelBase } from '../model.js';
-import { Lazy } from '@spinajs/util';
+import { Lazy, isNullOrWhitespace } from '@spinajs/util';
 import { ExistsRelationHandler } from '../existsRelationHandlers.js';
 import { RawQuery } from './raw.js';
 import type { QueryBuilder } from './base.js';
 import type { SelectQueryBuilder } from './select.js';
 import { isSelectQuery } from './internal.js';
+
+/** Whether the query a where-builder belongs to (the parents of a nested group end at it) is an update or a delete. */
+function inWrite(builder: unknown): boolean {
+  let current = builder;
+  while (current instanceof WhereBuilder && current.Parent !== undefined) {
+    current = current.Parent;
+  }
+
+  const context = typeof current === 'object' && current !== null && 'QueryContext' in current ? current.QueryContext : undefined;
+  return context === QueryContext.Update || context === QueryContext.Delete;
+}
 
 function isWhereOperator(val: any) {
   return _.isString(val) && Object.values(SqlOperator).includes((val as any).toLowerCase());
@@ -232,6 +244,11 @@ export class WhereBuilder<T> implements IWhereBuilder<T> {
     }
 
     if (column instanceof RawQuery) {
+      // It counts as a condition (requireWhere(), hasCondition()) but compiles to none, so the write would reach every row.
+      if (isNullOrWhitespace(column.Query) && inWrite(this)) {
+        throw new InvalidArgument('where(): an empty raw condition in an update or a delete narrows nothing; pass the condition, or where(true) to reach every row');
+      }
+
       this.pushStatement(this._container.resolve<RawQueryStatement>(RawQueryStatement, [column.Query, column.Bindings, self.TableAlias]));
       return this;
     }
