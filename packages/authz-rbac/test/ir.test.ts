@@ -7,7 +7,7 @@ import { GLOBAL_OBJECT, IREvaluator, MemoryTupleSource, canonicalize, mergeFragm
 import type { IRFragment, PolicyIR, Truth } from '@spinajs/authz-ir';
 
 import { compileGrants, compileRoles, rbacToIR } from '../src/index.js';
-import type { GrantDef, RoleDef, RuleDef } from '../src/index.js';
+import type { GrantDef, RbacIROptions, RoleDef, RuleDef } from '../src/index.js';
 
 const expect = chai.expect;
 
@@ -106,5 +106,13 @@ describe('authz-rbac: rbacToIR', () => {
     const f = rbacToIR(graph, grants, reg, { storedRules: 'rules-db' });
     expect(f.opaque).to.deep.include({ kind: 'rewrite', name: storedPolicyName('rbac', 'rules-db') });
     expect(rbacToIR(graph, grants, reg, { storedRules: true }).opaque).to.deep.include({ kind: 'rewrite', name: storedPolicyName('rbac', 'db') });
+  });
+
+  it('writes setsWithin on every role relation that admits a subject set, and only when asked', () => {
+    const roles = [role('org.member', [], { subjectSet: true, scopeTypes: ['org'] }), role('accountant', ['invoice:approve'], { scopeTypes: ['org'] })];
+    const reg = registry(PERMISSIONS);
+    const fragment = (options: RbacIROptions) => rbacToIR(compileRoles(roles), compileGrants(compileRoles(roles), reg), reg, options);
+    expect(fragment({ setsWithin: ['org'] }).types?.org.relations.accountant).to.deep.include({ allowed: ['user', 'org#org.member'], setsWithin: ['org'] });
+    expect(fragment({}).types?.org.relations.accountant).to.not.have.property('setsWithin');
   });
 });

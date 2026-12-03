@@ -21,6 +21,8 @@ export interface RbacIROptions {
    * every permission gets the opaque deny term `stored:<model>:<store>`.
    */
   readonly storedRules?: boolean | string;
+  /** `authz.rbac.setsWithin`: every role relation that admits a subject set states it, as the assignment handler enforces it. */
+  readonly setsWithin?: readonly string[];
 }
 
 const GLOBAL_TYPE = GLOBAL.type;
@@ -85,12 +87,17 @@ class Compiler {
     return [...(this.options.principalTypes ?? ['user']), ...sets];
   }
 
+  private setsWithin(): Pick<RelationDef, 'setsWithin'> {
+    const types = this.options.setsWithin ?? [];
+    return types.length > 0 && this.subjects().some((s) => s.includes('#')) ? { setsWithin: [...types] } : {};
+  }
+
   /** The stored relation at each scope type, and the role's reach (`role` held here or above) everywhere else. */
   role(name: string): void {
     const at = this.at(name);
     if (at.length === 0) return;
     for (const t of at) {
-      this.type(t).relations[name] = { allowed: this.subjects(), source: this.source };
+      this.type(t).relations[name] = { allowed: this.subjects(), source: this.source, ...this.setsWithin() };
       if (t !== GLOBAL_TYPE && at.includes(GLOBAL_TYPE)) this.type(t).permissions[name] = { union: [{ this: true }, reach(name)] };
     }
     if (!at.includes(GLOBAL_TYPE)) this.types[GLOBAL_TYPE].permissions[name] ??= { priority: [] };
