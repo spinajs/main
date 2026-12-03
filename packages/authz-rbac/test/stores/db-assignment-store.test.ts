@@ -8,10 +8,11 @@ import type { Assignment, AssignmentSubject } from '../../src/contracts.js';
 import { testHost } from '@spinajs/authz-testing';
 import { DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
-import { OrmDriver, QueryContext } from '@spinajs/orm';
+import { OrmDriver, QueryContext, WriteObserver } from '@spinajs/orm';
+import type { CaptureInterest, CapturedWrite, WriteStatement } from '@spinajs/orm';
 import { Settings } from 'luxon';
 
-import { ASSIGNMENT_LIST_MAX_LIMIT, AdminAssignmentStore, AssignmentStore, AuthzRbac_2026_10_01_00_00_00, DbAssignmentStore, readVersion, subjectFromColumns, subjectKeyOf } from '../../src/index.js';
+import { ASSIGNMENT_LIST_MAX_LIMIT, AdminAssignmentStore, AssignmentRecord, AssignmentStore, AuthzRbac_2026_10_01_00_00_00, DbAssignmentStore, readVersion, subjectFromColumns, subjectKeyOf } from '../../src/index.js';
 import { bootDb, DB_KINDS, rawQuery, TestDb } from '../support/db.js';
 import { statementsOf } from '../support/statements.js';
 
@@ -65,6 +66,43 @@ async function inZone<T>(zone: string, fn: () => PromiseLike<T>): Promise<T> {
     process.env.TZ = tz ?? system;
     if (tz === undefined) delete process.env.TZ;
     Settings.defaultZone = luxonZone;
+  }
+}
+
+/** Takes every write of the assignment table, as row history in full mode does, so the capture applies its row limit. */
+class AssignmentCapture extends WriteObserver {
+  /** The ids each captured DELETE removed, one list a statement. */
+  public readonly deleted: string[][] = [];
+
+  /** The captured DELETE (1-based) whose observer fails, failing its statement. */
+  public failOn: number | undefined;
+
+  public interest({ model }: WriteStatement): CaptureInterest | undefined {
+    return model === AssignmentRecord ? { columns: '*', transactional: true } : undefined;
+  }
+
+  public observe(write: CapturedWrite): Promise<void> {
+    if (write.kind !== 'delete') return Promise.resolve();
+    this.deleted.push(write.rows.filter((r) => r.after === undefined).map((r) => r.id));
+    return this.deleted.length === this.failOn ? Promise.reject(new Error('refused by the test')) : Promise.resolve();
+  }
+}
+
+/** Runs `work` with {@link AssignmentCapture} registered and a root Configuration whose db.WriteCapture.MaxRows is `limit` (unset for `undefined`). */
+async function captured(limit: number | undefined, work: (capture: AssignmentCapture) => Promise<void>): Promise<void> {
+  DI.register(AssignmentCapture).as(WriteObserver);
+  DI.uncache(Array.ofType(WriteObserver));
+  await testHost.installHost();
+  try {
+    if (limit !== undefined) testHost.config().set(['db', 'WriteCapture', 'MaxRows'], limit);
+    const capture = DI.resolve(Array.ofType(WriteObserver)).find((o) => o instanceof AssignmentCapture);
+    if (!(capture instanceof AssignmentCapture)) throw new Error('AssignmentCapture is not registered');
+    await work(capture);
+  } finally {
+    await testHost.uninstallHost();
+    DI.unregister(AssignmentCapture);
+    DI.uncache(AssignmentCapture);
+    DI.uncache(Array.ofType(WriteObserver));
   }
 }
 
@@ -685,16 +723,73 @@ for (const kind of DB_KINDS) {
         expect(await version()).to.eq('1');
       });
 
-      it('revokeSubjects deletes the rows of hundreds of subjects in one statement', async () => {
+      it('revokeSubjects deletes the rows of hundreds of subjects in one statement per 500 rows', async () => {
         const many = Array.from({ length: 600 }, (_, i) => ({ type: 'user', id: `bulk${i}` }));
         await seed(...many.map((p, i) => row({ id: `bulk-${i}`, subject_id: p.id })));
 
         const { result: gone, statements } = await statementsOf(db.driver, () => inTx((tx) => store.revokeSubjects([...many, alice, bob, g1Members], tx)));
 
         expect(gone).to.have.length(607);
-        expect(statements.filter((s) => s.context === QueryContext.Delete)).to.have.length(1);
+        expect(statements.filter((s) => s.context === QueryContext.Delete)).to.have.length(2);
         expect(await rows()).to.deep.eq([]);
         expect(await version()).to.eq('1');
+      });
+
+      describe('under db.WriteCapture.MaxRows', () => {
+        const users = (prefix: string, n: number) => Array.from({ length: n }, (_, i) => ({ type: 'user', id: `${prefix}${i}` }));
+        const seedFor = (subjects: readonly { id: string }[]) => seed(...subjects.map((p) => row({ id: `id-${p.id}`, subject_id: p.id })));
+        const deletesOn = (all: readonly { sql: string; context: QueryContext }[]) => all.filter((s) => s.context === QueryContext.Delete && /authz_assignment/i.test(s.sql));
+
+        it('keeps every DELETE within db.WriteCapture.MaxRows once the table is captured', async () => {
+          const many = users('cap', 120);
+          await seedFor(many);
+          await captured(50, async (capture) => {
+            const { result: gone, statements } = await statementsOf(db.driver, () => inTx((tx) => store.revokeSubjects(many, tx)));
+            expect(gone).to.have.length(120);
+            expect(deletesOn(statements)).to.have.length(3);
+            expect(capture.deleted.map((ids) => ids.length)).to.deep.eq([50, 50, 20]);
+            expect(capture.deleted.flat().sort()).to.deep.eq(gone.map((a) => a.id).sort());
+            expect(new Set(capture.deleted.flat()).size).to.eq(120);
+          });
+          expect((await rows()).map((r) => r.id)).to.deep.eq(['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'w7']);
+        });
+
+        it('cuts at exactly MaxRows with no row lost or repeated, and sends no DELETE for no row', async () => {
+          await captured(3, async (capture) => {
+            for (const n of [0, 3, 4, 7]) {
+              const subjects = users(`m${n}x`, n);
+              await seedFor(subjects);
+              capture.deleted.length = 0;
+              const { result: gone, statements } = await statementsOf(db.driver, () => inTx((tx) => store.revokeSubjects([...subjects, { type: 'user', id: 'nobody' }], tx)));
+              expect(gone, `${n} rows`).to.have.length(n);
+              expect(deletesOn(statements), `${n} rows`).to.have.length(Math.ceil(n / 3));
+              expect(capture.deleted.flat().sort(), `${n} rows`).to.deep.eq(subjects.map((p) => `id-${p.id}`).sort());
+            }
+          });
+          expect(await rows()).to.have.length(7);
+        });
+
+        it('sends one DELETE of every row when MaxRows is unset', async () => {
+          const many = users('free', 120);
+          await seedFor(many);
+          await captured(undefined, async (capture) => {
+            const { statements } = await statementsOf(db.driver, () => inTx((tx) => store.revokeSubjects(many, tx)));
+            expect(deletesOn(statements)).to.have.length(1);
+            expect(capture.deleted.map((ids) => ids.length)).to.deep.eq([120]);
+          });
+        });
+
+        it('deletes nothing when a later batch fails: the batches share the caller transaction', async () => {
+          const many = users('tx', 120);
+          await seedFor(many);
+          await captured(50, async (capture) => {
+            capture.failOn = 2;
+            await expect(inTx((tx) => store.revokeSubjects(many, tx))).to.be.rejectedWith('refused by the test');
+            expect(capture.deleted.map((ids) => ids.length)).to.deep.eq([50, 50]);
+          });
+          expect(await rows()).to.have.length(127);
+          expect(await version()).to.eq('0');
+        });
       });
 
       it('revokeSubjects with no subjects deletes nothing and still bumps once', async () => {
@@ -708,6 +803,23 @@ for (const kind of DB_KINDS) {
         await expect(store.forgetScope(P1, { driver: db.driver })).to.be.rejectedWith(/transaction/);
         await expect(store.revokeSubjects([alice], { driver: db.driver })).to.be.rejectedWith(/transaction/);
         expect(await rows()).to.have.length(7);
+      });
+    });
+
+    describe('without row history (P5 of the replay lane)', () => {
+      const onAssignments = (all: readonly { sql: string; context: QueryContext }[]): QueryContext[] => all.filter((s) => /authz_assignment/i.test(s.sql)).map((s) => s.context);
+
+      it('sends no capture read and no trail insert for a grant, a tag change and a revoke', async () => {
+        const granted = await statementsOf(db.driver, () => inTx((tx) => store.assign({ subject: alice, role: 'editor', scope: P1 }, root, tx)));
+        const tagged = await statementsOf(db.driver, () => inTx((tx) => store.setTags(granted.result.id, ['x'], tx)));
+        const revoked = await statementsOf(db.driver, () => inTx((tx) => store.revoke(granted.result.id, root, tx)));
+
+        expect([onAssignments(granted.statements), onAssignments(tagged.statements), onAssignments(revoked.statements)]).to.deep.eq([
+          [QueryContext.Select, QueryContext.Insert],
+          [QueryContext.Select, QueryContext.Update],
+          [QueryContext.Select, QueryContext.Delete],
+        ]);
+        expect([...granted.statements, ...tagged.statements, ...revoked.statements].filter((s) => /audit|history/i.test(s.sql))).to.deep.eq([]);
       });
     });
 
