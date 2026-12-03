@@ -40,6 +40,8 @@ export async function page(after: number) {
 
 A read returns `StoredAuditEvent`s: the `AuditEvent` plus `seq`, its position in the table it was read from, and `redacted`, true when an erasure blanked its payload (`data` is then `{}`). The payload is stored as canonical JSON, so its keys come back sorted, whatever order the producer wrote them in. `at` comes back as a `Date` with millisecond precision on every dialect.
 
+`tenant` is the tenant scope the event was written in when `@spinajs/tenancy` is installed: the tenant id, `*` for an event written across all tenants (`runAcrossTenants`), empty with no tenant scope. It is never taken from the event's input or from request data. `AmbientAuditContext` reads it from the shared request store; an application `AuditContext` overrides `tenant()` to name it otherwise.
+
 ## Events on several connections
 
 A transactional event is written on the connection of the audited write, a confirmed or deferred one on the trail's `connection` (or the `connection` the write named). One trail can therefore have a table on several connections, each with its own `seq`. A read covers one of them: `query.source`, else the trail's connection. Pass `source` to read the events written transactionally on another connection; `seq` and `afterSeq` are positions on that connection only.

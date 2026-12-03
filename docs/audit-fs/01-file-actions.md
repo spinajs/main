@@ -50,8 +50,8 @@ schema does not know fails the boot.
 | `data` | `{ fs, path, role, access, ms?, error? }`: `role` is `source` or `destination`, `access` the recorded accesses, `ms` the time from the audit's `before` hook, `error` the class name of the error |
 
 The actor, the impersonator, the tenant, the trace id and the client address are stamped by the audit service from
-the registered `AuditContext`, as for every other event. The tenant is set only when that context's `tenant()`
-answers one: see [The tenant of an event](#the-tenant-of-an-event).
+the registered `AuditContext`, as for every other event. The tenant is the tenancy scope the action ran in: see
+[The tenant of an event](#the-tenant-of-an-event).
 
 A read of `docs/a.pdf` on `archive` by user 42:
 
@@ -82,34 +82,34 @@ error, but the file was written, so the trail says it was.
 The event names the provider the application used and the path it passed: a read through a temporary provider `tmp`
 is recorded as `tmp:<path>`, and the read it makes on its backend is not recorded again. A tenant provider's path is
 the tenant's own path: `uploads:a.txt` of tenant `acme` and `uploads:a.txt` of tenant `globex` are two files with one
-subject. The event's `tenant` tells them apart only when the audit context answers it (next section). A backend used
-by its own name is recorded only when it is listed itself.
+subject. The event's `tenant` tells them apart (next section). A backend used by its own name is recorded only when
+it is listed itself.
 
 ## The tenant of an event
 
-The audit service takes an event's `tenant` from `AuditContext.tenant()` and from nowhere else. Neither the shipped
-contexts nor `@spinajs/tenancy` fill it from the tenancy scope: without a context of the application's own, every
-file event has no tenant, and the events of two tenants for the same path of a tenant provider are told apart by
-actor only.
+The audit service takes an event's `tenant` from `AuditContext.tenant()` and from nowhere else. The shipped
+`AmbientAuditContext` answers the tenancy scope `@spinajs/tenancy` keeps in the request store: the tenant id inside
+`runInTenant`, `*` inside `runAcrossTenants`, nothing outside a scope. A read of `uploads:a.txt` inside
+`runInTenant('acme', ...)` is stored with `tenant: 'acme'`, the same read for `globex` with `tenant: 'globex'`. The
+tenant never comes from the path, a header or the request body.
 
-An application that keeps files per tenant registers a context that answers the current tenant:
+An application that names the tenant otherwise registers a context of its own that overrides `tenant()`:
 
 ```ts sample
 import { AmbientAuditContext, AuditContext } from '@spinajs/audit';
 import { DI } from '@spinajs/di';
-import { currentTenant } from '@spinajs/tenancy';
 
-export class TenantAuditContext extends AmbientAuditContext {
+export class RegionAuditContext extends AmbientAuditContext {
   public override tenant(): string | undefined {
-    return currentTenant()?.id;
+    const tenant = super.tenant();
+    return tenant === undefined ? undefined : `eu:${tenant}`;
   }
 }
 
-DI.register(TenantAuditContext).as(AuditContext);
+DI.register(RegionAuditContext).as(AuditContext);
 ```
 
-It keeps the actor, impersonator, trace id and client address of the ambient context and adds the tenant of the
-current scope, so a read of `uploads:a.txt` inside `runInTenant('acme', ...)` is stored with `tenant: 'acme'`.
+It keeps the actor, impersonator, trace id and client address of the ambient context and changes only the tenant.
 
 ## Failure mode per trail
 

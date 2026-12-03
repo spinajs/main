@@ -59,8 +59,36 @@ describe('AmbientAuditContext', () => {
     expect(run({ ClientIp: '', realIp: '10.0.0.2' }, () => ctx.origin())).to.eq('10.0.0.2');
   });
 
+  it("names the store's tenant scope: the tenant id, * across all tenants, nothing without one or for a malformed one", () => {
+    expect(run({ Tenant: { kind: 'tenant', tenant: { id: 'acme' } } }, () => ctx.tenant())).to.eq('acme');
+    expect(run({ Tenant: { kind: 'all', reason: 'nightly billing' } }, () => ctx.tenant())).to.eq('*');
+    expect(run({}, () => ctx.tenant())).to.eq(undefined);
+    expect(ctx.tenant()).to.eq(undefined);
+    expect(run({ Tenant: { kind: 'tenant', tenant: { id: 'Acme Inc' } } }, () => ctx.tenant())).to.eq(undefined);
+    expect(run({ Tenant: 'acme' }, () => ctx.tenant())).to.eq(undefined);
+    expect(run({ Tenant: { kind: 'all', reason: '' } }, () => ctx.tenant())).to.eq(undefined);
+  });
+
+  it('reads the tenant only from the scope, never from request data under another name', () => {
+    const request = { tenant: 'globex', TenantId: 'globex', headers: { 'x-tenant': 'globex' }, body: { tenant: 'globex' }, params: { tenant: 'globex' } };
+    expect(run(request, () => ctx.tenant())).to.eq(undefined);
+    expect(run({ ...request, Tenant: { kind: 'tenant', tenant: { id: 'acme' } } }, () => ctx.tenant())).to.eq('acme');
+  });
+
+  it('names the scope each read runs in: nested scopes, timers started inside one, and none after one', async () => {
+    const acme = { kind: 'tenant', tenant: { id: 'acme' } };
+    const later = (): Promise<string | undefined> => new Promise((resolve) => setTimeout(() => resolve(ctx.tenant()), 5));
+    const seen = await run({ Tenant: acme }, async () => {
+      const timer = later();
+      const nested = run({ Tenant: { kind: 'all', reason: 'report' } }, () => ctx.tenant());
+      return [ctx.tenant(), nested, await timer, ctx.tenant()];
+    });
+    expect(seen).to.deep.eq(['acme', '*', 'acme', 'acme']);
+    expect(run({}, () => ctx.tenant())).to.eq(undefined);
+  });
+
   it('leaves the links nothing publishes yet empty', () => {
-    expect([ctx.tenant(), ctx.decisionId(), ctx.idempotencyKey()]).to.deep.eq([undefined, undefined, undefined]);
+    expect([ctx.decisionId(), ctx.idempotencyKey()]).to.deep.eq([undefined, undefined]);
   });
 });
 
