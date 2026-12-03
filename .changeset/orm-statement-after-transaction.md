@@ -1,5 +1,5 @@
 ---
-"@spinajs/orm": patch
+"@spinajs/orm": minor
 "@spinajs/orm-postgres": patch
 "@spinajs/orm-mssql": patch
 ---
