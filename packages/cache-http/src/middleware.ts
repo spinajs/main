@@ -186,7 +186,7 @@ export class ResponseCacheMiddleware extends RouteMiddleware {
     const stored = found?.hit === true ? replayableReply(found.value) : undefined;
     // a stale hit is served while another request of this process refreshes the key: the store still holds it valid here
     if (found?.hit === true && stored !== undefined && (!found.stale || this.refreshing.has(key))) {
-      // the action does not run, so the validator in front has nothing to keep
+      // the action does not run: should a replay ever be captured for the validator, it must not keep its ETag
       storage.responseReads?.replayed();
       await sendReply(req, res, new CachedResponse(stored));
       return;
