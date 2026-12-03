@@ -13,6 +13,7 @@
     { "path": "../authz/tsconfig.json" },
     { "path": "../authz-ir/tsconfig.json" },
     { "path": "../authz-orm/tsconfig.json" },
+    { "path": "../authz-rebac/tsconfig.json" },
     { "path": "../di/tsconfig.json" },
     { "path": "../exceptions/tsconfig.json" },
     { "path": "../orm/tsconfig.json" },

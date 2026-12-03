@@ -8,6 +8,17 @@
     ".": {
       "types": "./lib/index.d.ts",
       "import": "./lib/index.js"
+    },
+    "./rebac": {
+      "types": "./lib/rebac/index.d.ts",
+      "import": "./lib/rebac/index.js"
+    }
+  },
+  "typesVersions": {
+    "*": {
+      "rebac": [
+        "lib/rebac/index.d.ts"
+      ]
     }
   },
   "type": "module",
@@ -23,7 +34,7 @@
     "compile": "tsc -b tsconfig.build.json",
     "clean": "rimraf lib/ && rimraf tsconfig.build.tsbuildinfo",
     "pretest": "npm run compile",
-    "test": "ts-mocha -p tsconfig.json",
+    "test": "ts-mocha -p tsconfig.json && ts-mocha -p tsconfig.json --config .mocharc.stores.json",
     "lint": "cd ../.. && npm run lint -- packages/authz-replay"
   },
   "files": [
@@ -59,8 +70,18 @@
     "@spinajs/replay-orm": "3.0.23"
   },
   "devDependencies": {
+    "@spinajs/authz-rebac": "3.0.23",
     "@spinajs/log": "3.0.23",
     "@spinajs/orm-sqlite": "3.0.23",
-    "@spinajs/testing": "3.0.23"
+    "@spinajs/testing": "3.0.23",
+    "fast-check": "^4.10.2"
+  },
+  "peerDependencies": {
+    "@spinajs/authz-rebac": "3.0.23"
+  },
+  "peerDependenciesMeta": {
+    "@spinajs/authz-rebac": {
+      "optional": true
+    }
   }
 }
