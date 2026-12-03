@@ -84,6 +84,18 @@ describe('TenantScopeMiddleware, row mode', function () {
     expect(await allInvoices()).to.have.length(4);
   });
 
+  it('refuses a tenant id no tenant scope can have in the all-tenants scope, and writes nothing', async () => {
+    // Each one is a row no tenant would ever read: a scope holds only ids of a-z, 0-9, "_" and "-".
+    for (const id of [' ', 'T1', 't1 ', '\t', 't​1']) {
+      await expect(everywhere(() => Invoice.insert({ code: 'X', status: 'open', tenant_id: id })), JSON.stringify(id)).to.be.rejectedWith(TenantRequired, `tenancy-orm: insert into invoice in the all-tenants scope sets tenant_id ${JSON.stringify(id)}, which is no tenant id`);
+    }
+    await expect(everywhere(() => Invoice.insert([{ code: 'Y', status: 'open', tenant_id: 't2' }, { code: 'Z', status: 'open', tenant_id: 'T2' }]))).to.be.rejectedWith(TenantRequired);
+    expect(await allInvoices()).to.have.length(3);
+
+    await everywhere(() => Invoice.insert({ code: 'B-3', status: 'open', tenant_id: 't2' }));
+    expect(codes(await inTenant('t2', () => Invoice.query()))).to.deep.eq(['B-1', 'B-2', 'B-3']);
+  });
+
   it('filters a hasMany populate as the query of its own that it is', async () => {
     const [invoice] = await inTenant('t1', () => Invoice.where('code', 'A-1'));
     await inTenant('t1', () => InvoiceLine.insert({ invoice_id: invoice.Id, sku: 'own' }));

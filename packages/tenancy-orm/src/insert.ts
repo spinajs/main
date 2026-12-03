@@ -1,6 +1,6 @@
 import { NotSupported } from '@spinajs/exceptions';
 import type { InsertQueryBuilder } from '@spinajs/orm';
-import { TenantMismatch, TenantRequired } from '@spinajs/tenancy';
+import { TenantMismatch, TenantRequired, isTenantId } from '@spinajs/tenancy';
 import type { TenantScope } from '@spinajs/tenancy';
 
 import type { TenantModelEntry } from './registry.js';
@@ -11,6 +11,9 @@ export function stamp(query: InsertQueryBuilder, entry: TenantModelEntry, scope:
   if (scope.kind === 'all') {
     const named = values.length > 0 && values.every((value) => typeof value === 'string' && value !== '');
     if (!named) throw new TenantRequired(`tenancy-orm: insert into ${entry.table} in the all-tenants scope must set ${entry.column} on every row`);
+    // The check a tenant scope's id passes: a row under any other spelling is one no tenant ever reads.
+    const malformed = values.find((value) => !isTenantId(value));
+    if (malformed !== undefined) throw new TenantRequired(`tenancy-orm: insert into ${entry.table} in the all-tenants scope sets ${entry.column} ${JSON.stringify(malformed)}, which is no tenant id`);
     return;
   }
   // The update half of an upsert changes the row its conflict target finds, in whatever tenant that row is.
