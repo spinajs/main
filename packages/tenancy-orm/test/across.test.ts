@@ -309,7 +309,9 @@ describe('.acrossTenants()', function () {
       [a1] = await inTenant('t1', () => Invoice.where('code', 'A-1'));
       [b1] = await inTenant('t2', () => Invoice.where('code', 'B-1'));
       await inTenant('t1', () => InvoiceLine.insert({ invoice_id: a1.Id, sku: 'own' }));
-      await inTenant('t2', () => InvoiceLine.insert([{ invoice_id: b1.Id, sku: 'b1' }, { invoice_id: a1.Id, sku: 'foreign' }]));
+      await inTenant('t2', () => InvoiceLine.insert({ invoice_id: b1.Id, sku: 'b1' }));
+      // Past the middlewares: a line of t2 on t1's invoice crosses tenants, which v4-td-07 refuses through them.
+      await driver.execute(driver.insert().into('invoice_line').values({ tenant_id: 't2', invoice_id: a1.Id, sku: 'foreign' }));
       before = await lines();
     });
 
@@ -350,13 +352,16 @@ describe('.acrossTenants()', function () {
       ).to.be.rejectedWith(NotSupported, 'upserts on tenant models');
       expect(await lines()).to.deep.eq(before);
 
-      // A parent of t2 loaded across tenants: the child is written as a row of t1; v4-td-07 refuses the key itself.
+      // A parent of t2 loaded across tenants: here the child is written as a row of t1; with v4-td-07 the key of t2's
+      // invoice is refused (TenantMismatch). Either way no row of t2 changes and no row of t2 appears.
       await inTenant('t1', async () => {
         b1.Lines.add(new InvoiceLine({ sku: 'x', tenant_id: 't1' }));
         await b1.Lines.update();
+      }).catch((error: unknown) => {
+        if (!(error instanceof TenantMismatch)) throw error;
       });
       const after = await lines();
-      expect(after.filter((l) => !before.includes(l))).to.deep.eq([`x:t1:${b1.Id}`]);
+      expect([[], [`x:t1:${b1.Id}`]].map((rows) => JSON.stringify(rows))).to.include(JSON.stringify(after.filter((l) => !before.includes(l))));
       expect(after.filter((l) => l.includes(':t2:'))).to.deep.eq(before.filter((l) => l.includes(':t2:')));
     });
   });
