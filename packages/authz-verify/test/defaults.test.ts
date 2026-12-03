@@ -31,6 +31,8 @@ describe('default assertions', () => {
     expect(defaultAssertions(invoicesIR(), defineAssertions(() => []))).to.deep.eq([]);
     const own = defineAssertions(({ isolated }) => [isolated('tenant', { except: ['role:support@$global'] })]);
     expect(defaultAssertions(withTenantRule(), own)).to.deep.eq([]);
+    const otherType = defineAssertions(({ isolated }) => [isolated('invoice')]);
+    expect(defaultAssertions(withTenantRule(), otherType)).to.deep.eq([{ kind: 'isolated', type: 'tenant', except: [] }]);
   });
 
   it('runs the default after the set, unless defaults is false', async () => {

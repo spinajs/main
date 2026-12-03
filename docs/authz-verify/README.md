@@ -62,7 +62,7 @@ A relation with `setsWithin: ['tenant']` (written by `authz-rbac` from `authz.rb
 
 ## Default assertions
 
-`verifyAssertions` (and so `spinajs authz:verify`) adds `isolated('tenant')` after the set's own assertions when the policy states the tenant rule, a relation with `setsWithin` naming `tenant`, and the set has no `isolated` assertion of type `tenant`. `defaultAssertions(ir, set)` returns what is added; `VerifyOptions.defaults: false` turns it off. A policy that only has a type named `tenant` gets no default: without the rule a set of one tenant may hold a role in another, and the assertion would be violated by construction.
+`verifyAssertions` (and so `spinajs authz:verify`) adds `isolated('tenant')` after the set's own assertions when the policy states the tenant rule, a relation with `setsWithin` naming `tenant`, and the set has no `isolated` assertion of type `tenant`. `defaultAssertions(ir, set)` returns what is added; `VerifyOptions.defaults: false` turns it off. A policy that only has a type named `tenant` gets no default: without the rule a set of one tenant may hold a role in another, and the assertion would be violated by construction. `spinajs authz:verify` runs only with an assertions module, so the default applies to an app that has one; the output lists it as `isolated(tenant)` like an own assertion.
 
 ## Names that are not checked
 

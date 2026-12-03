@@ -74,9 +74,13 @@ listed, even by a registry that ignores the state filter.
 ## Member lists stay in their tenant
 
 `@spinajs/tenancy-orm` sets `authz.rbac.setsWithin: ['tenant']`. A subject set whose scope lies in a tenant (the members
-of `tenant:acme`, of a team or a group in acme) can be given a role only at acme or below it. Anywhere else, `$global`
+of `tenant:acme`, or of a model that lies in acme) can be given a role only at acme or below it. Anywhere else, `$global`
 included, `AuthzAdmin` refuses the grant with `forbidden` (field `subject.set.scope`), for every actor including `SYSTEM`.
 A set outside every tenant (a `$global` set) can be given a role in any tenant.
+
+A set whose object authz does not know yet (the row is not written, so it lies under no tenant authz can see) is
+refused too, and so is a grant at an object authz does not know: insert the object first, then grant its set or grant at
+it. `@spinajs/teams` writes a new group's or sub-team's row before it links the member set.
 
 ```ts
 await authz.admin().execute(adminOfGlobex, [{ kind: 'assignment.grant', subject: { set: { role: 'tenant.member', scope: { type: 'tenant', id: 'acme' } } }, role: 'tenant.member', scope: { type: 'tenant', id: 'globex' } }], { reason: 'partner access' });
@@ -92,3 +96,5 @@ configuration gives every app that installs it), `authz:verify` also checks `iso
 roles all sit inside one tenant reaches nothing in another. It holds because of that rule. State your own
 `isolated('tenant', { except: [...] })` in the assertions file to list the holders that may cross (support staff at
 `$global`); it replaces the default. A policy that only has a type named `tenant`, without the rule, gets no default.
+The default runs only for an app that has an assertions file (`authz:verify` needs one to run), and the output does
+not mark the line as a default.
