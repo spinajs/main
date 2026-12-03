@@ -23,6 +23,7 @@ export * from './builders.js';
 export * from './extensions.js';
 export * from './existsRelationHandlers.js';
 export * from './model.js';
+export * from './model-hooks.js';
 export * from './model-extension.js';
 export * from './relations.js';
 export * from './relation-objects.js';
