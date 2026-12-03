@@ -153,6 +153,7 @@ async function buildIdempotency(env: SimEnv, bypass: boolean, store: string): Pr
           const ofKey = [...claims.values()].filter((c) => c.Key === key).sort((a, b) => Number(a.ClaimedAt) - Number(b.ClaimedAt));
           let live: EffectRow | undefined;
           for (const claim of ofKey) {
+            ensure(Number(claim.LeaseUntil) - Number(claim.ClaimedAt) >= LEASE, `a claim on ${key} got a lease shorter than the configured one`, { token: claim.Token });
             ensure(!live || Number(claim.ClaimedAt) >= Number(live.LeaseUntil), `a claim on ${key} started while another claim on it was live`, { live: live?.Token, liveUntil: live?.LeaseUntil, started: claim.Token, at: claim.ClaimedAt });
             if (!live || Number(claim.LeaseUntil) > Number(live.LeaseUntil)) live = claim;
           }

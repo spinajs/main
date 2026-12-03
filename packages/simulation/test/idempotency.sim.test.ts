@@ -1,4 +1,6 @@
 import 'mocha';
+import { rmSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { expect } from 'chai';
 import { Injectable } from '@spinajs/di';
 import { IdempotencyKeyModel, IdempotencyStore, OrmIdempotencyStore, type IdempotencyClaim, type IdempotencyClaimOptions } from '@spinajs/idempotency';
@@ -30,6 +32,8 @@ describe('idempotency suite', function () {
 
   it('catches a claim taken over while its lease is live', async () => {
     const report = await runSuite(idempotencySuite({ store: LiveTakeoverStore.name, faults: [] }), 3, 80);
+    // a failing seed keeps its database folder for a replay; this failure is expected
+    if (report.databaseFile) rmSync(dirname(report.databaseFile), { recursive: true, force: true });
     expect(report.failure?.invariant).to.equal('no-claim-starts-while-another-is-live');
   });
 });
