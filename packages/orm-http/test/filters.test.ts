@@ -28,7 +28,7 @@ import '@spinajs/orm-sqlite';
 // Declares IModelDescriptor.FilterableColumns; decorators.ts does not import it itself.
 import '../src/extension.js';
 import { Filterable } from '../src/decorators.js';
-import { FilterableLogicalOperators, IFilter } from '../src/interfaces.js';
+import { FilterableLogicalOperators, IColumnFilter, IFilter } from '../src/interfaces.js';
 
 // Installs the `filter()` extension onto SelectQueryBuilder.prototype.
 import '../src/builders.js';
@@ -72,6 +72,23 @@ class FilterRegressionModel extends ModelBase {
 
   @BelongsTo(FilterRegressionAuthor)
   @Filterable(FilterRegressionAuthor)
+  public Author: SingleRelation<FilterRegressionAuthor>;
+}
+
+// The belongs-to EXISTS writes `<fk> IS NOT NULL`, and with no table a where condition knows only the columns a decorator declares.
+@Connection('sqlite')
+@Model('filter_regression_book')
+class FilterRegressionBook extends ModelBase {
+  @Primary()
+  public Id: number;
+
+  @Filterable(['gt'])
+  public Age: number;
+
+  @Filterable(['eq'])
+  public author_id: number;
+
+  @BelongsTo(FilterRegressionAuthor)
   public Author: SingleRelation<FilterRegressionAuthor>;
 }
 
@@ -325,6 +342,56 @@ describe('orm-http filter translation vs the per-statement connector (I1/B2)', (
 
     expect(out.expression).to.match(/`Age` = \? OR \(\s*`Role` LIKE \?\s*\)/);
     expect(out.bindings).to.deep.equal([18, '%adm%']);
+  });
+
+  // `Role` is filterable with `eq` only on the model; the third argument of filter() gives it the list operators.
+  const listColumns: IColumnFilter<unknown>[] = [
+    { column: 'Age', operators: ['gt'] },
+    { column: 'Role', operators: ['in', 'nin'] },
+  ];
+
+  it('ORs an in filter as one bracketed condition', () => {
+    const out = (FilterRegressionModel.query() as ISelectQueryBuilder<unknown>).filter([f('Age', 'gt', 18), f('Role', 'in', ['admin', 'owner'])], FilterableLogicalOperators.Or, listColumns).toDB() as ICompilerOutput;
+
+    expect(out.expression).to.contain('( `Age` > ? OR ( `Role` IN (?,?) ) )');
+    expect(out.bindings).to.deep.equal([18, 'admin', 'owner']);
+  });
+
+  it('ORs a nin filter as one bracketed condition', () => {
+    const out = (FilterRegressionModel.query() as ISelectQueryBuilder<unknown>).filter([f('Age', 'gt', 18), f('Role', 'nin', ['guest'])], FilterableLogicalOperators.Or, listColumns).toDB() as ICompilerOutput;
+
+    expect(out.expression).to.contain('( `Age` > ? OR ( `Role` NOT IN (?) ) )');
+    expect(out.bindings).to.deep.equal([18, 'guest']);
+  });
+
+  it('ORs an exists and an n-exists filter as one bracketed condition each', () => {
+    const relationColumns: IColumnFilter<unknown>[] = [
+      { column: 'Age', operators: ['gt'] },
+      { column: 'Author', operators: ['exists', 'n-exists'] },
+    ];
+    const compile = (operator: string) => ((FilterRegressionBook.query() as ISelectQueryBuilder<unknown>).filter([f('Age', 'gt', 18), f('Author', operator)], FilterableLogicalOperators.Or, relationColumns).toDB() as ICompilerOutput).expression;
+
+    expect(compile('exists')).to.contain('( `Age` > ? OR ( `author_id` IS NOT NULL ) )');
+    // whereNotExists() on a belongs-to without a callback compiles the same clause as whereExist() (docs/orm/06-relations.md), a defect of its own: only the bracket is pinned
+    expect(compile('n-exists')).to.contain('( `Age` > ? OR ( `author_id` IS ');
+  });
+
+  it('ORs an in-set and a nin-set filter as one bracketed condition each', () => {
+    const setColumns: IColumnFilter<unknown>[] = [
+      { column: 'Age', operators: ['gt'] },
+      { column: 'Role', operators: ['in-set', 'nin-set'] },
+    ];
+    const compile = (operator: string) => (FilterRegressionModel.query() as ISelectQueryBuilder<unknown>).filter([f('Age', 'gt', 18), f('Role', operator, ['admin'])], FilterableLogicalOperators.Or, setColumns).toDB() as ICompilerOutput;
+
+    // the set predicate's text is dialect-specific: only the bracket and the negation are pinned
+    const inSet = compile('in-set');
+    const notInSet = compile('nin-set');
+    expect(inSet.expression).to.contain('( `Age` > ? OR ( ');
+    expect(inSet.expression).to.not.contain('NOT');
+    expect(notInSet.expression).to.contain('( `Age` > ? OR ( ');
+    expect(notInSet.expression).to.contain('NOT');
+    expect(inSet.bindings).to.have.length(2);
+    expect(notInSet.bindings).to.have.length(2);
   });
 
   it('escapes the LIKE wildcards of a like value and declares the escape character', () => {
