@@ -92,6 +92,11 @@ export class AncestorObserver extends WriteObserver {
     if (!work) return;
     const refsOf = (ids: readonly string[]): ResourceRef[] => ids.map((id) => ({ type: work.entry.type, id }));
     if (write.unknownKeys) {
+      // The row a replace deleted cannot be found to forget its scopes, and a row inserted later with its id would hold
+      // them. The replace's work is transactional, so throwing rolls the statement back.
+      if (write.kind === 'insert' && write.query.Replace) {
+        throw new AuthzConfigError(`authz-orm: an orReplace() of ${nameOf(work.model)} whose rows the write capture cannot read would keep the grants of the row it deletes; replace through the primary key or a single-column unique key, or delete and insert`);
+      }
       const named = write.kind === 'insert' ? refsOf(upsertKeys(write.query, work.entry.idColumn)) : [];
       // The capture read no rows here, and a conflict on another unique key reaches rows whose keys the upsert does not
       // name: which rows it hid or showed is not known.
