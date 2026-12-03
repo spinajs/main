@@ -828,9 +828,7 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
 
   protected async *_streamFromCursor(driver: OrmDriver, batchSize: number): AsyncGenerator<unknown> {
     this._readDriver = driver;
-    for (const middleware of this._queryMiddlewares) {
-      await middleware.beforeQueryExecution(this);
-    }
+    await this._runBeforeHooks(this);
 
     // recorded like `_run`, so the migration tool's dry run sees the tables a stream reads
     const rows = await executeRecorded(driver, () => this.schemaTouches(), () => Promise.resolve(driver.executeStream(this, { batchSize })));

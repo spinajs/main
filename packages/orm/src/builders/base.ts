@@ -38,6 +38,7 @@ export class Builder<T = any> implements IBuilder<T> {
   protected _queryMiddlewares: QueryMiddleware[] = [];
   /** The ones `attachMiddleware()` added: only these can be removed from one builder. */
   protected _attachedQueryMiddlewares: QueryMiddleware[] = [];
+  private _runningBeforeHooks = false;
 
   protected _asRaw: boolean;
 
@@ -89,9 +90,7 @@ export class Builder<T = any> implements IBuilder<T> {
     // decide — an rbac rule whose ownership lives in another table — could otherwise only
     // return a promise into the void, and the query would execute anyway. For a security
     // check that is the difference between enforcing and pretending to.
-    for (const middleware of this._queryMiddlewares) {
-      await middleware.beforeQueryExecution(query);
-    }
+    await this._runBeforeHooks(query);
 
     const result = await executeRecorded(this._driver, () => this.schemaTouches(), () => this._executeOnDriver());
     if (this._nonSelect) {
@@ -103,6 +102,18 @@ export class Builder<T = any> implements IBuilder<T> {
     }
 
     return result;
+  }
+
+  /** Awaits `beforeQueryExecution` of every middleware in order; meanwhile the list is fixed (see `attachMiddleware()`). */
+  protected async _runBeforeHooks(query: QueryBuilder): Promise<void> {
+    this._runningBeforeHooks = true;
+    try {
+      for (const middleware of this._queryMiddlewares) {
+        await middleware.beforeQueryExecution(query);
+      }
+    } finally {
+      this._runningBeforeHooks = false;
+    }
   }
 
   /** The tables this statement changes; the migration runner re-reads the table info of their models only. */
@@ -246,6 +257,7 @@ export class Builder<T = any> implements IBuilder<T> {
    * instance again changes nothing. A `clone()` keeps it.
    */
   public attachMiddleware(middleware: QueryMiddleware): this {
+    this._refuseListChange('attachMiddleware()');
     if (!this._queryMiddlewares.includes(middleware)) {
       this._queryMiddlewares = sortQueryMiddlewares([...this._queryMiddlewares, middleware]);
       this._attachedQueryMiddlewares = [...this._attachedQueryMiddlewares, middleware];
@@ -260,6 +272,7 @@ export class Builder<T = any> implements IBuilder<T> {
    * removed from one: it is what the application relies on for the queries that did not ask (tenant scope, guard).
    */
   public removeMiddleware(middleware: QueryMiddleware | Class<QueryMiddleware>): this {
+    this._refuseListChange('removeMiddleware()');
     const registered = this._queryMiddlewares.find((m) => isMiddleware(m, middleware) && !this._attachedQueryMiddlewares.includes(m));
     if (registered !== undefined) {
       throw new InvalidOperation(`${registered.constructor.name} is registered for every query builder and cannot be removed from one; only a middleware added with attachMiddleware() can`);
@@ -269,6 +282,11 @@ export class Builder<T = any> implements IBuilder<T> {
     this._attachedQueryMiddlewares = this._attachedQueryMiddlewares.filter((m) => !isMiddleware(m, middleware));
 
     return this;
+  }
+
+  // One added during the before hooks would get afterQueryExecution without beforeQueryExecution; one removed, the reverse.
+  private _refuseListChange(what: string): void {
+    if (this._runningBeforeHooks) throw new InvalidOperation(`${what} while the query runs its beforeQueryExecution hooks; change its middlewares before it runs`);
   }
 
   /** Whether this builder's list holds the middleware (that instance, or an instance of the class), registered or attached. */
