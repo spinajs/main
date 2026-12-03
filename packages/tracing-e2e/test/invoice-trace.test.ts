@@ -83,10 +83,13 @@ describe('POST /e2e/invoices trace', function () {
   });
 
   after(async () => {
-    await domain?.dispose();
-    await stopApp();
-    unregisterSource();
-    await resetTracing();
+    try {
+      await domain?.dispose();
+    } finally {
+      await stopApp();
+      unregisterSource();
+      await resetTracing();
+    }
   });
 
   beforeEach(() => {
@@ -130,6 +133,8 @@ describe('POST /e2e/invoices trace', function () {
       await spans.waitFor('POST /e2e/invoices');
       expect(spans.byName('route InvoicesController.create')).to.deep.equal([]);
       expect(spans.byName('publish InvoiceCreated')).to.deep.equal([]);
+      expect(spans.byName('db.query').filter((s) => s.attributes['db.operation.name'] === 'INSERT')).to.deep.equal([]);
+      expect(processed).to.deep.equal([]);
     });
   });
 

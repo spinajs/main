@@ -71,29 +71,34 @@ export async function startApp(opts: { controllers?: Class<BaseController>[]; co
   }
   // One folder per run, so two runs on one machine never share the providers' files.
   const dir = mkdtempSync(join(tmpdir(), 'spinajs-tracing-e2e-'));
-  cfg.set(['fs', 'providers'], [
-    ...(cfg.get<unknown[]>(['fs', 'providers']) ?? []).filter((p) => !(isRecord(p) && p.name === '__fs_controller_cache__')),
-    { service: 'fsNative', name: '__fs_controller_cache__', basePath: join(dir, 'cache') },
-    { service: 'fsNative', name: 'tracing-e2e', basePath: join(dir, 'files') },
-  ]);
-  cfg.set(['fs', 'defaultProvider'], 'tracing-e2e');
-  for (const [path, value] of Object.entries(opts.config ?? {})) cfg.set(path.split('.'), value);
+  try {
+    cfg.set(['fs', 'providers'], [
+      ...(cfg.get<unknown[]>(['fs', 'providers']) ?? []).filter((p) => !(isRecord(p) && p.name === '__fs_controller_cache__')),
+      { service: 'fsNative', name: '__fs_controller_cache__', basePath: join(dir, 'cache') },
+      { service: 'fsNative', name: 'tracing-e2e', basePath: join(dir, 'files') },
+    ]);
+    cfg.set(['fs', 'defaultProvider'], 'tracing-e2e');
+    for (const [path, value] of Object.entries(opts.config ?? {})) cfg.set(path.split('.'), value);
 
-  const before = new Set(DI.getRegisteredTypes(BaseController) ?? []);
-  const controllers = [...(opts.controllers ?? [])];
-  for (const c of controllers) DI.register(c).as(BaseController);
+    const before = new Set(DI.getRegisteredTypes(BaseController) ?? []);
+    const controllers = [...(opts.controllers ?? [])];
+    for (const c of controllers) DI.register(c).as(BaseController);
 
-  await DI.resolve(fsService);
-  await DI.resolve(Controllers);
-  const server = await DI.resolve(HttpServer);
-  await server.start();
+    await DI.resolve(fsService);
+    await DI.resolve(Controllers);
+    const server = await DI.resolve(HttpServer);
+    await server.start();
 
-  const address = server.Server.address();
-  if (address === null || typeof address === 'string') throw new Error('startApp: the http server is not listening on a TCP port');
-  const port = address.port;
-  // Also what http registered itself (the sources), so no controller outlives this app.
-  app = { server, controllers: [...new Set(DI.getRegisteredTypes(BaseController) ?? [])].filter((t) => !before.has(t)), port, dir };
-  return { server, port, request: () => chai.request(`http://127.0.0.1:${port}`) };
+    const address = server.Server.address();
+    if (address === null || typeof address === 'string') throw new Error('startApp: the http server is not listening on a TCP port');
+    const port = address.port;
+    // Also what http registered itself (the sources), so no controller outlives this app.
+    app = { server, controllers: [...new Set(DI.getRegisteredTypes(BaseController) ?? [])].filter((t) => !before.has(t)), port, dir };
+    return { server, port, request: () => chai.request(`http://127.0.0.1:${port}`) };
+  } catch (error) {
+    rmSync(dir, { recursive: true, force: true });
+    throw error;
+  }
 }
 
 /** Stops the server and removes what `startApp` added; never `DI.clearCache()`. */
