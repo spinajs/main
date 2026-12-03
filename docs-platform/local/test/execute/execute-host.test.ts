@@ -67,11 +67,20 @@ describe('ExecuteHost', () => {
     expect(await limited.runnerFor(facade()).run(program('return 2;'))).toMatchObject({ ok: true, json: '2' });
   });
 
-  it('reports out of memory and recycles the worker', async () => {
-    const runner = host({ maxMemoryBytes: 32 * MiB, recycleMemoryBytes: 24 * MiB }).runnerFor(facade());
+  it('reports out of memory and the next run works', async () => {
+    const runner = host({ maxMemoryBytes: 32 * MiB }).runnerFor(facade());
     const out = await runner.run(program('const a = [];\nwhile (true) a.push("x".repeat(1000) + a.length);'));
     expect(out.ok ? '' : out.error.message).toMatch(/out of memory/);
     expect(await runner.run(program('return 3;'))).toMatchObject({ ok: true, json: '3' });
+  });
+
+  it('stops a worker that stayed idle for idleWorkerMs', async () => {
+    const idle = host({ idleWorkerMs: 100 });
+    expect(await idle.runnerFor(facade()).run(program('return 4;'))).toMatchObject({ ok: true, json: '4' });
+    expect(idle.workerCount).toBe(1);
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(idle.workerCount).toBe(0);
+    expect(await idle.runnerFor(facade()).run(program('return 5;'))).toMatchObject({ ok: true, json: '5' });
   });
 
   it('refuses calls beyond the running and waiting limits', async () => {

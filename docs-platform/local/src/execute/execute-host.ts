@@ -19,8 +19,8 @@ export interface ExecuteHostOptions {
   maxConcurrent: number;
   maxQueued: number;
   maxMemoryBytes: number;
-  /** WASM memory never shrinks, so a worker that grew past this is replaced after its run. */
-  recycleMemoryBytes: number;
+  /** Pages a run touched in the sandbox memory stay resident, so a worker idle this long is stopped. */
+  idleWorkerMs: number;
   maxStackBytes: number;
 }
 
@@ -31,18 +31,19 @@ export const DEFAULT_EXECUTE_HOST_OPTIONS: Readonly<ExecuteHostOptions> = {
   maxConcurrent: 2,
   maxQueued: 8,
   maxMemoryBytes: 128 * MiB,
-  recycleMemoryBytes: 64 * MiB,
+  idleWorkerMs: 60_000,
   maxStackBytes: 512 * 1024,
 };
 
 const WORKER_URL = new URL(import.meta.url.endsWith('.ts') ? './worker-entry.ts' : './worker-entry.js', import.meta.url);
 
-type SlotResult = { kind: 'outcome'; outcome: unknown; memoryBytes: number } | { kind: 'failed'; message: string };
+type SlotResult = { kind: 'outcome'; outcome: unknown } | { kind: 'failed'; message: string };
 
 class WorkerSlot {
   readonly worker: Worker;
   readonly ready: Promise<void>;
   docs: DocsCallTarget | undefined;
+  idleTimer: ReturnType<typeof setTimeout> | undefined;
   #nextId = 0;
   #pending: { id: number; settle: (result: SlotResult) => void } | undefined;
   #failure: string | undefined;
@@ -88,7 +89,7 @@ class WorkerSlot {
         const pending = this.#pending;
         if (pending?.id !== message.id) return;
         this.#pending = undefined;
-        pending.settle({ kind: 'outcome', outcome: message.outcome, memoryBytes: message.memoryBytes });
+        pending.settle({ kind: 'outcome', outcome: message.outcome });
       });
       this.worker.on('error', (error: Error) => {
         fail(`the execute worker failed: ${error.message}`);
@@ -136,6 +137,11 @@ export class ExecuteHost {
     this.limits = this.#options.limits;
   }
 
+  /** Running and idle workers. */
+  get workerCount(): number {
+    return this.#slots.size;
+  }
+
   runnerFor(docs: DocsCallTarget): CodeRunner {
     return { run: (program) => this.#run(program, docs) };
   }
@@ -175,6 +181,7 @@ export class ExecuteHost {
 
   async #runOnSlot(program: PreparedProgram, docs: DocsCallTarget): Promise<SandboxOutcome> {
     const slot = this.#idle.pop() ?? this.#spawn();
+    clearTimeout(slot.idleTimer);
     try {
       await slot.ready;
     } catch (error) {
@@ -200,9 +207,17 @@ export class ExecuteHost {
       void this.#discard(slot);
       return hostFailure('SandboxError', result.message);
     }
-    if (!slot.alive || result.memoryBytes > this.#options.recycleMemoryBytes) void this.#discard(slot);
-    else this.#idle.push(slot);
+    if (slot.alive) this.#park(slot);
+    else void this.#discard(slot);
     return parseOutcome(result.outcome);
+  }
+
+  #park(slot: WorkerSlot): void {
+    slot.idleTimer = setTimeout(() => {
+      void this.#discard(slot);
+    }, this.#options.idleWorkerMs);
+    slot.idleTimer.unref();
+    this.#idle.push(slot);
   }
 
   #spawn(): WorkerSlot {
@@ -212,6 +227,7 @@ export class ExecuteHost {
   }
 
   async #discard(slot: WorkerSlot): Promise<void> {
+    clearTimeout(slot.idleTimer);
     this.#slots.delete(slot);
     const index = this.#idle.indexOf(slot);
     if (index !== -1) this.#idle.splice(index, 1);

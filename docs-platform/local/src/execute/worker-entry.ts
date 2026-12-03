@@ -10,7 +10,7 @@ if (parentPort === null || !isWorkerSetup(workerData)) throw new Error('the exec
 
 const port = parentPort;
 const setup = workerData;
-const { quickjs, memory } = await loadQuickJs(variant, { maxMemoryBytes: setup.maxMemoryBytes });
+const { quickjs } = await loadQuickJs(variant, { maxMemoryBytes: setup.maxMemoryBytes });
 const signal = new Int32Array(setup.signal);
 // Thread CPU, so time spent blocked on docs calls does not count against the code.
 const cpuGuard = cpuClockGuard(() => {
@@ -28,7 +28,7 @@ port.on('message', (message: unknown) => {
     limits: message.limits,
     maxStackBytes: setup.maxStackBytes,
   });
-  const reply: WorkerMessage = { kind: 'outcome', id: message.id, outcome: runner.runSync(message.program), memoryBytes: memory.buffer.byteLength };
+  const reply: WorkerMessage = { kind: 'outcome', id: message.id, outcome: runner.runSync(message.program) };
   port.postMessage(reply);
 });
 

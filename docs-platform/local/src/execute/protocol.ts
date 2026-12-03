@@ -16,7 +16,7 @@ export interface RunRequest {
   limits: ExecuteLimits;
 }
 
-export type WorkerMessage = { kind: 'ready' } | { kind: 'outcome'; id: number; outcome: unknown; memoryBytes: number };
+export type WorkerMessage = { kind: 'ready' } | { kind: 'outcome'; id: number; outcome: unknown };
 
 export interface DocsRequest {
   seq: number;
@@ -59,7 +59,7 @@ export function isRunRequest(value: unknown): value is RunRequest {
 export function isWorkerMessage(value: unknown): value is WorkerMessage {
   if (!isRecord(value)) return false;
   if (value['kind'] === 'ready') return true;
-  return value['kind'] === 'outcome' && typeof value['id'] === 'number' && typeof value['memoryBytes'] === 'number';
+  return value['kind'] === 'outcome' && typeof value['id'] === 'number';
 }
 
 export function isDocsRequest(value: unknown): value is DocsRequest {
