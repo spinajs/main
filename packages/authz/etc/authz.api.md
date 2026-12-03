@@ -449,6 +449,8 @@ export interface DecisionRecord {
     durationMs?: number;
     /** Only with `authz.decisionLog.captureInputs`. */
     inputs?: CapturedInputs;
+    /** The tenant scope of the check (`@spinajs/tenancy`): the tenant id, '*' across all tenants; absent with no scope. Not part of `inputsHash`. */
+    tenant?: string;
 }
 /** Where decision records go; writes are batched and a failed write never fails a check. */
 export declare abstract class DecisionLog {

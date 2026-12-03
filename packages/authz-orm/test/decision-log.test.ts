@@ -6,11 +6,12 @@ import type { DecisionRecord, HostLog, Principal } from '@spinajs/authz';
 import { StaticModel, testHost } from '@spinajs/authz-testing';
 import { renderTemplate } from '@spinajs/log-common';
 import { DI } from '@spinajs/di';
-import { MIGRATION_DESCRIPTION_SYMBOL } from '@spinajs/orm';
+import { DefaultMigrationService, MIGRATION_DESCRIPTION_SYMBOL } from '@spinajs/orm';
+import { DateTime } from 'luxon';
 import type { OrmDriver } from '@spinajs/orm';
 import type { IContainer } from '@spinajs/di';
 
-import { AUDIT_CONNECTION, AuthzDecisionLogFacts_2026_11_06_00_00_00, AuthzDecisionLog_2026_11_04_00_00_00, DECISION_LOG_TABLE, DbDecisionLog, readDecisionRecord } from '../src/audit/index.js';
+import { AUDIT_CONNECTION, AuthzDecisionLogFacts_2026_11_06_00_00_00, AuthzDecisionLogTenant_2026_11_26_00_00_00, AuthzDecisionLog_2026_11_04_00_00_00, DECISION_LOG_TABLE, DbDecisionLog, readDecisionRecord } from '../src/audit/index.js';
 import { TestDb } from './support/db.js';
 import type { Dialect } from './support/db.js';
 
@@ -55,7 +56,7 @@ describe('authz-orm DbDecisionLog', function () {
   });
 
   it('the migrations are registered for the authz-audit connection', () => {
-    for (const m of [AuthzDecisionLog_2026_11_04_00_00_00, AuthzDecisionLogFacts_2026_11_06_00_00_00]) {
+    for (const m of [AuthzDecisionLog_2026_11_04_00_00_00, AuthzDecisionLogFacts_2026_11_06_00_00_00, AuthzDecisionLogTenant_2026_11_26_00_00_00]) {
       expect(DI.getRegisteredTypes('__migrations__')).to.include(m);
       expect((m as unknown as Record<symbol, { Connection: string }>)[MIGRATION_DESCRIPTION_SYMBOL].Connection).to.equal(AUDIT_CONNECTION);
     }
@@ -67,12 +68,14 @@ describe('authz-orm DbDecisionLog', function () {
       let driver: OrmDriver;
       const migration = new AuthzDecisionLog_2026_11_04_00_00_00();
       const facts = new AuthzDecisionLogFacts_2026_11_06_00_00_00();
+      const tenantColumn = new AuthzDecisionLogTenant_2026_11_26_00_00_00();
 
       const rows = async (): Promise<Row[]> => (await db.raw(`SELECT * FROM ${DECISION_LOG_TABLE} ORDER BY id`, [], dialect)) as Row[];
       const reset = async () => {
         await migration.down(driver);
         await migration.up(driver);
         await facts.up(driver);
+        await tenantColumn.up(driver);
         await db.orm.reloadTableInfo();
       };
 
@@ -229,6 +232,59 @@ describe('authz-orm DbDecisionLog', function () {
         expect(lines.map((l) => l.level)).to.deep.equal(['error']);
         expect(lines[0].message).to.match(/writing 1 record\(s\) to authz_decision_log failed, they are dropped/);
       });
+
+      it('stores the tenant of a record and reads it back; a record without one has none', async () => {
+        await reset();
+        await new DbDecisionLog().write([record({ tenant: 'acme' }), record({ id: '0192f0c4-7a10-7c3e-9b2a-1f2e3d4c5b6b' })]);
+
+        expect((await readDecisionRecord('0192f0c4-7a10-7c3e-9b2a-1f2e3d4c5b6a'))?.record.tenant).to.equal('acme');
+        expect((await readDecisionRecord('0192f0c4-7a10-7c3e-9b2a-1f2e3d4c5b6b'))?.record).to.not.have.property('tenant');
+      });
     });
   }
+
+  describe('the tenant migration', () => {
+    for (const dialect of ['sqlite', 'pglite', 'postgres', 'mysql'] as const satisfies readonly Dialect[]) {
+      describe(dialect, () => {
+        let db: TestDb;
+        let driver: OrmDriver;
+        const migrations = [new AuthzDecisionLog_2026_11_04_00_00_00(), new AuthzDecisionLogFacts_2026_11_06_00_00_00()];
+        const unit = { name: AuthzDecisionLogTenant_2026_11_26_00_00_00.name, created: DateTime.fromISO('2026-11-26T00:00:00.000Z'), type: AuthzDecisionLogTenant_2026_11_26_00_00_00 };
+
+        before(async function () {
+          const reachable = dialect === 'postgres' ? await TestDb.postgresReachable() : dialect === 'mysql' ? await TestDb.mysqlReachable() : true;
+          if (!reachable) return this.skip();
+          db = await TestDb.open({ postgres: dialect === 'postgres', pglite: dialect === 'pglite', mysql: dialect === 'mysql' });
+          driver = db.driver(dialect);
+          db.orm.Connections.set(AUDIT_CONNECTION, driver);
+        });
+
+        after(async () => {
+          if (!db) return;
+          await migrations[0].down(driver);
+          db.orm.Connections.delete(AUDIT_CONNECTION);
+          await db.close();
+        });
+
+        it('adds a nullable tenant column to a table with rows, which keep null; a second run applies nothing', async () => {
+          for (const m of migrations) await m.up(driver);
+          await db.orm.reloadTableInfo();
+          await new DbDecisionLog().write([record({ durationMs: 3 })]);
+
+          const service = await driver.Container.resolve(DefaultMigrationService, [driver]);
+          expect((await service.up([unit])).map((m) => m.constructor.name)).to.deep.equal([unit.name]);
+          expect(await service.up([unit])).to.deep.equal([]);
+          await db.orm.reloadTableInfo();
+
+          const columns = Object.fromEntries((await driver.tableInfo(DECISION_LOG_TABLE, driver.Options.Database)).map((c) => [c.Name, c.Nullable]));
+          expect(columns).to.include({ tenant: true });
+          const old = await readDecisionRecord(record().id);
+          expect(old?.record).to.deep.equal(record({ durationMs: 3 }));
+
+          await new DbDecisionLog().write([record({ id: '0192f0c4-7a10-7c3e-9b2a-1f2e3d4c5b6f', tenant: 'acme' })]);
+          expect((await readDecisionRecord('0192f0c4-7a10-7c3e-9b2a-1f2e3d4c5b6f'))?.record.tenant).to.equal('acme');
+        });
+      });
+    }
+  });
 });

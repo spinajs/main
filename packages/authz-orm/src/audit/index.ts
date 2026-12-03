@@ -7,3 +7,4 @@ export { DbDecisionLog, readDecisionRecord } from './db-decision-log.js';
 export { AuthzDecisionLogEntry, DECISION_LOG_TABLE } from './decision-log-model.js';
 export { AuthzDecisionLog_2026_11_04_00_00_00 } from './AuthzDecisionLog_2026_11_04_00_00_00.js';
 export { AuthzDecisionLogFacts_2026_11_06_00_00_00 } from './AuthzDecisionLogFacts_2026_11_06_00_00_00.js';
+export { AuthzDecisionLogTenant_2026_11_26_00_00_00 } from './AuthzDecisionLogTenant_2026_11_26_00_00_00.js';
