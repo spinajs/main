@@ -4,6 +4,7 @@ import { pathToFileURL } from 'node:url';
 import { InvalidArgumentError } from 'commander';
 import { CliCommand, Command, Option } from '../index.js';
 import { importVerifyModule } from './verify-module.js';
+import type { VerifyResult } from './verify-module.js';
 
 interface AssertionSet {
   readonly assertions: readonly unknown[];
@@ -29,6 +30,13 @@ function parseBound(value: string): number {
   return Number(value);
 }
 
+/** Whether the run sets exit code 1. Exported for the tests: the command cannot run without z3-solver here, so the AZV090 path is fed by hand. */
+export function failsRun(failOn: AuthzVerifyOptions['failOn'], results: readonly VerifyResult[], s: { readonly error: number; readonly warning: number }): boolean {
+  // Under --fail-on bounded only an exact proof passes: a bounded holds and an undecided verdict both fail.
+  const unproven = results.some((r) => r.verdict.result === 'unknown' || (r.verdict.result === 'holds' && r.verdict.engine === 'bounded'));
+  return s.error > 0 || (failOn === 'warning' && s.warning > 0) || (failOn === 'bounded' && unproven);
+}
+
 @Command('authz:verify', 'Checks the authorization assertions of an app against its policy IR')
 @Option('--ir <path>', false, 'canonical policy IR (JSON)', 'authz.ir.json')
 @Option('-a, --assertions <path>', false, 'module whose default export is defineAssertions(...)', 'authz.assertions.js')
@@ -49,10 +57,7 @@ export class AuthzVerifyCommand extends CliCommand {
     try {
       const results = await verify.verifyAssertions(ir, loaded.default, { k: options.bound, requireSolver: options.requireSolver === true });
       for (const line of verify.formatResults(results, options.format)) this.Print(line);
-      const s = verify.summarize(results);
-      // Under --fail-on bounded only an exact proof passes: a bounded holds and an undecided verdict both fail.
-      const unproven = results.some((r) => r.verdict.result === 'unknown' || (r.verdict.result === 'holds' && r.verdict.engine === 'bounded'));
-      if (s.error > 0 || (options.failOn === 'warning' && s.warning > 0) || (options.failOn === 'bounded' && unproven)) process.exitCode = 1;
+      if (failsRun(options.failOn, results, verify.summarize(results))) process.exitCode = 1;
     } finally {
       await verify.releaseSolver();
     }
