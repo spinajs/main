@@ -113,6 +113,12 @@ describe('authz-orm guard, a select confined by a middleware ahead of it', funct
         await Task.where(function (this: W) {
           this.where('id', 't1');
         }).where('id', 'a'),
+      async () =>
+        await confined(function () {
+          this.where('id', 't1').orWhere(function (this: W) {
+            this.where('id', 't3');
+          });
+        }),
     ];
     for (const [i, attempt] of attempts.entries()) {
       expect(await failureOf(as(attempt)), `attempt ${i}`).to.be.instanceOf(AuthzConfigError);

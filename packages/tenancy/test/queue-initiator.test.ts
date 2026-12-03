@@ -74,6 +74,19 @@ describe('TenantInitiatorQueueHook', () => {
     expect(isPermanentJobFailure(await handledIn('globex', new AsInitiator(), user('alice')))).to.eq(true);
   });
 
+  it('fails a job for good when its tenant is gone by the time the hook asks', async () => {
+    const inner = (await tenantRegistry()).inner;
+    if (!(inner instanceof MemoryTenantRegistry)) throw new Error('expected the memory registry');
+    const err = await runInTenant('acme', () =>
+      runWithPrincipal(user('alice'), async () => {
+        // The outer hook admitted acme; it is deleted before this hook looks it up.
+        inner.get = () => Promise.resolve(undefined);
+        return outcome(hook.aroundHandle(new AsInitiator(), async () => 'ran'));
+      }),
+    );
+    expect(isPermanentJobFailure(err) && (err as Error).message).to.match(/^tenant_forbidden: /);
+  });
+
   it('checks nothing for another runAs, outside a tenant, or for a job SYSTEM emitted', async () => {
     expect(await handledIn('acme', new AsSystem(), user('bob'))).to.eq('ran');
     expect(await outcome(runWithPrincipal(user('bob'), () => hook.aroundHandle(new AsInitiator(), async () => 'ran')))).to.eq('ran');
