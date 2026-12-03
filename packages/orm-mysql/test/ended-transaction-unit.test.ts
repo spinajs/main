@@ -1,6 +1,7 @@
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import 'mocha';
+import { QueryContext } from '@spinajs/orm';
 
 import { MySqlOrmDriver } from '../src/index.js';
 
@@ -112,5 +113,44 @@ describe('MySQL transaction end', () => {
     const [connection] = driver.FakePool.handedOut;
     expect(connection.statements).to.deep.equal(['SET autocommit = 0', 'SET autocommit = 1']);
     expect([connection.released, connection.destroyed]).to.deep.equal([1, 0]);
+  });
+});
+
+describe('MySQL statement after its transaction ended', () => {
+  it('runs a statement issued after its transaction ended on a connection of its own, not on the released one', async () => {
+    const driver = new TestableMySqlDriver();
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    let late: Promise<unknown> = Promise.resolve();
+
+    await driver.transaction(async () => {
+      // a statement the callback forgot to await: it starts after the commit
+      late = gate.then(() => driver.executeOnDb('SELECT 1', [], QueryContext.Select));
+    });
+    release();
+    await late;
+
+    const [transaction, own] = driver.FakePool.handedOut;
+    expect(transaction.statements).to.deep.equal(['SET autocommit = 0', 'SET autocommit = 1']);
+    expect(driver.FakePool.handedOut).to.have.length(2);
+    expect(own.statements).to.deep.equal(['SELECT 1']);
+    expect(own.released).to.equal(1);
+  });
+
+  it('retries a lost connection under a statement issued after its transaction ended, as outside any transaction', async () => {
+    const driver = new TestableMySqlDriver();
+    const lost = Object.assign(new Error('Connection lost: The server closed the connection.'), { code: 'PROTOCOL_CONNECTION_LOST', fatal: true });
+    let retryable: boolean | undefined;
+    let late: Promise<void> = Promise.resolve();
+
+    await driver.transaction(async () => {
+      late = (async () => {
+        await new Promise((resolve) => setImmediate(resolve));
+        retryable = Reflect.apply(Reflect.get(driver, 'isRetryableError') as (err: unknown) => boolean, driver, [lost]);
+      })();
+    });
+    await late;
+
+    expect(retryable).to.equal(true);
   });
 });
