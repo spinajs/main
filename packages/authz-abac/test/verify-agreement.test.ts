@@ -253,6 +253,11 @@ const CASES: readonly Case[] = [
     verdicts: { 'implies(doc:read, doc:update)': 'unknown', [CLOSED]: 'violated' },
   },
   {
+    name: 'a permission that needs a dept of any value is refused a principal without one',
+    policies: [permit('readers', 'doc:read'), permit('any-dept', 'doc:update', { when: { any: [{ attr: 'principal.attributes.dept', eq: 'ops' }, { attr: 'principal.attributes.dept', ne: 'ops' }] } })],
+    verdicts: { 'implies(doc:read, doc:update)': 'unknown' },
+  },
+  {
     name: 'second check: a policy for everyone but services is open for a user',
     policies: [permit('humans', 'doc:update', { when: { not: { attr: 'principal.type', in: ['service'] } } })],
     verdicts: { [CLOSED]: 'unknown' },
@@ -320,6 +325,11 @@ function condition(next: () => number, depth = 0): Condition {
   if (roll === 0) return { all: [condition(next, depth + 1), condition(next, depth + 1)] };
   if (roll === 1) return { any: [condition(next, depth + 1), condition(next, depth + 1)] };
   if (roll === 2) return { not: condition(next, depth + 1) };
+  if (roll === 3) {
+    // True for every value and unknown when the attribute is missing: the shape the absence rule exists for.
+    const c = leaf(next);
+    return { any: [c, { not: c }] };
+  }
   return leaf(next);
 }
 
