@@ -6,7 +6,7 @@
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import '@spinajs/log';
-import { Connection, HasMany, Model, ModelBase, Orm, Primary, Recursive, Relation } from '@spinajs/orm';
+import { Connection, HasMany, Model, ModelBase, Orm, OrmException, Primary, Recursive, Relation } from '@spinajs/orm';
 import { expect } from 'chai';
 import _ from 'lodash';
 import mssql from 'mssql';
@@ -122,6 +122,12 @@ describe('mssql recursive CTE (live server)', function () {
     expect(rows.map((r) => Object.keys(r).sort())).to.deep.eq(rows.map(() => ['Id', 'Name', 'parent_id']));
   });
 
+  it('binds two anchor conditions in order', async () => {
+    const rows = await driver.select().from('rc_category').columns(['Id', 'parent_id']).withRecursive('parent_id', 'Id').where('Id', '>=', 2).where('Id', '<=', 3).asRaw<Array<{ Id: number }>>();
+
+    expect(rows.map((r) => r.Id).sort()).to.deep.eq([2, 3, 4]);
+  });
+
   it('populates a @Recursive() relation', async () => {
     const roots = await RcCategory.query().where('Id', 1).populate('Children');
 
@@ -146,7 +152,7 @@ describe('mssql recursive CTE (live server)', function () {
       (err: Error) => err,
     );
 
-    expect(error, 'a 1002-row chain must fail').to.be.instanceOf(Error);
+    expect(error, 'a 1002-row chain must fail').to.be.instanceOf(OrmException);
     expect(String(error) + String((error as Error & { cause?: unknown }).cause)).to.match(/maximum recursion 1000 has been exhausted before statement completion/);
   });
 });

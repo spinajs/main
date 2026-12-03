@@ -42,6 +42,12 @@ describe('mssql recursive CTE compile', function () {
     expect(result.bindings).to.deep.eq([1]);
   });
 
+  it('keeps the anchor bindings in order', async () => {
+    const result = query(await mssqlDriver()).withRecursive('parent_id', 'Id').from('categories').columns(['Id', 'parent_id']).where('Id', '>=', 2).where('Id', '<=', 3).toDB();
+
+    expect(result.bindings).to.deep.eq([2, 3]);
+  });
+
   it('writes no column list and selects the recursing table only when no column is selected', async () => {
     const result = query(await mssqlDriver()).withRecursive('parent_id', 'Id').from('categories').where('Id', 1).toDB();
 
