@@ -12,7 +12,7 @@ import { entryOf, hasChildTypes, nameOf } from '../registry.js';
 import type { ModelClass, ResourceEntry } from '../registry.js';
 import { cleanupDeleted } from './cleanup.js';
 import { ensureLockRows, lockRows, locksRows } from './lock.js';
-import { publishMoved } from './moved.js';
+import { movedRows, publishMoved } from './moved.js';
 import { AncestorRecord } from './record.js';
 import { lockChain, lockNodes, noLocksHeld, rebuildFrom, removeNodes } from './rebuild.js';
 import type { HeldLocks } from './rebuild.js';
@@ -88,9 +88,13 @@ export class AncestorObserver extends WriteObserver {
     }
     if (work.kind === 'update') {
       await rebuildFrom(write.driver, refsOf(write.rows.map((r) => r.id)), new Set(), work.held);
+      await publishMoved(write.driver, refsOf(movedRows(work.entry, write.rows)));
       return;
     }
-    if (work.kind === 'insert') await this.inserted(write.driver, work, refsOf(write.rows.filter((r) => r.after !== undefined).map((r) => r.id)), !work.upsert);
+    if (work.kind === 'insert') {
+      await this.inserted(write.driver, work, refsOf(write.rows.filter((r) => r.after !== undefined).map((r) => r.id)), !work.upsert);
+      await publishMoved(write.driver, refsOf(movedRows(work.entry, write.rows)));
+    }
     // A delete, or the rows a replace deleted through a unique column.
     const gone = refsOf(write.rows.filter((r) => r.after === undefined).map((r) => r.id));
     await removeNodes(write.driver, gone);
