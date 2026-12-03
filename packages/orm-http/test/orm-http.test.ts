@@ -272,6 +272,16 @@ describe('Http orm tests', function () {
       expect(model.Text).to.eq('hydrated');
     });
 
+    it('a relation of the model given a value of the wrong shape answers 400', async () => {
+      const res = await req()
+        .post('simple/testHydrate')
+        .set('Content-Type', 'application/json')
+        .send('{"model":{"Text":"hydrated","TestsTwos":"x"}}')
+        .set('Accept', 'application/json');
+
+      expect(res).to.have.status(400);
+    });
+
     it('@AsModel(field) reads the named body field', async () => {
       const spy = DI.get(Simple)!.testAsModelField as sinon.SinonSpy;
       await req()
