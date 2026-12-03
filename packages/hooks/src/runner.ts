@@ -229,8 +229,8 @@ export class DefaultHooks extends Hooks {
       state.hooks.set(entry, hook);
       if (!hook.before) continue;
 
-      const previous = ctx.input;
       const snapshot = this.snapshotOf(entry.name, ctx, state, refusable);
+      const previous = ctx.input;
       try {
         await this.bounded(state.depth, () => hook.before!(ctx));
         if (!isObject(ctx.input)) throw new InvalidInput();
