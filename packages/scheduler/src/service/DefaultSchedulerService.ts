@@ -355,7 +355,7 @@ export class DefaultSchedulerService extends SchedulerService {
         params,
       });
       this.wakeLocal();
-      return { result: run.Id, details: { runId: run.Id, forced } };
+      return { result: run.Id, details: { runId: run.Id, forced, tenant: runTenantOf(key) } };
     });
 
     // Outside the hooks: a hook's record of the action must not wait for the run to end.
@@ -451,7 +451,7 @@ export class DefaultSchedulerService extends SchedulerService {
         .whereIn('Status', ['failed', 'dead'])
         .where('FinishedAt', '>=', sinceMs)
         .orderBy('FinishedAt');
-      if (!failed.length) return { result: { runIds: [] }, details: { count: 0, runIds: [] } };
+      if (!failed.length) return { result: { runIds: [] }, details: { count: 0, runIds: [], tenant: runTenantOf(key) } };
 
       const retried = new Set<string>();
       // spinajs-orm-ignore ORM102: deliberate batching, one query per ID_BATCH failed run ids
@@ -486,7 +486,10 @@ export class DefaultSchedulerService extends SchedulerService {
         runIds.push(run.Id);
       }
       if (runIds.length) this.wakeLocal();
-      return { result: { runIds }, details: { count: runIds.length, runIds: runIds.slice(0, 100) } };
+      return {
+        result: { runIds },
+        details: { count: runIds.length, runIds: runIds.slice(0, 100), tenant: runTenantOf(key) },
+      };
     });
   }
 
@@ -500,7 +503,7 @@ export class DefaultSchedulerService extends SchedulerService {
         scheduleRow(key),
       );
       this.audit('pause', o.triggeredBy, { schedule: name, tenant: runTenantOf(key), hard: !!o.hard });
-      return { result: await this.scheduleInfo(key, now), details: {} };
+      return { result: await this.scheduleInfo(key, now), details: { tenant: runTenantOf(key) } };
     });
   }
 
@@ -547,7 +550,7 @@ export class DefaultSchedulerService extends SchedulerService {
         this.Log.warn(err as Error, `could not signal the health of ${name}`);
       }
       this.audit('resume', ctx.triggeredBy, { schedule: name, tenant: runTenantOf(key) });
-      return { result: await this.scheduleInfo(key, now), details: { resumed } };
+      return { result: await this.scheduleInfo(key, now), details: { resumed, tenant: runTenantOf(key) } };
     });
   }
 

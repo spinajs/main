@@ -144,12 +144,12 @@ export class OfficeHoursPrune extends SchedulerActionHook {
 
 | Method | `action` | `request` | details |
 |---|---|---|---|
-| `runNow(name, o)` | `run` | `{ schedule, force, params }` (`params` is `null` when none was given) | `{ runId, forced }` |
+| `runNow(name, o)` | `run` | `{ schedule, force, params }` (`params` is `null` when none was given) | `{ runId, forced, tenant }` |
 | `cancel(runId, ctx)` | `cancel` | `{ runId }` | `{ schedule, tenant, status }`, the status before the cancel |
 | `retry(runId, o)` | `retry` | `{ runId, fromStep, resume, params }` (`null` when not given) | `{ schedule, tenant, retryRunId, resumed }` |
-| `retryFailed(name, since, ctx)` | `retry-failed` | `{ schedule, since }`, `since` as an ISO string when a valid `Date`, else as text | `{ count, runIds }`, the first 100 ids |
-| `pause(name, o)` | `pause` | `{ schedule, hard }` | `{}` |
-| `resume(name, ctx)` | `resume` | `{ schedule }` | `{ resumed }`: a pause was cleared |
+| `retryFailed(name, since, ctx)` | `retry-failed` | `{ schedule, since }`, `since` as an ISO string when a valid `Date`, else as text | `{ count, runIds, tenant }`, the first 100 ids |
+| `pause(name, o)` | `pause` | `{ schedule, hard }` | `{ tenant }` |
+| `resume(name, ctx)` | `resume` | `{ schedule }` | `{ resumed, tenant }`: a pause was cleared |
 | `setErrorStatus(fingerprint, status, ctx)` | `error-status` | `{ fingerprint, status }` | `{ schedule }` |
 | `prune(ctx)` | `prune` | `{}` | `{ orphanedSchedules, runs, logs, errors }` |
 
