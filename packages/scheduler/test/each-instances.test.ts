@@ -127,6 +127,25 @@ describe("tenancy: 'each' in the loop", () => {
     expect(await RunModel.query().where('Schedule', 'close-day').whereNull('Tenant')).to.deep.eq([]);
   });
 
+  it('never fires a row of the other kind that appeared after the sync', async () => {
+    ({ clock } = await boot(10));
+    const s = await scheduler();
+    await tick(s);
+    const row = { Definition: {}, DefinitionHash: 'old', NextRunAt: at('10:01:00'), Paused: false, HardPaused: false };
+    const state = { ConsecutiveFailures: 0, Orphaned: false, UpdatedAt: 0 };
+    await ScheduleModel.create({ Name: 'nightly', Tenant: 'acme', ...row, ...state });
+    await ScheduleModel.create({ Name: 'close-day', Tenant: '', ...row, ...state });
+    clock.set(at('10:01:00'));
+    await tick(s);
+
+    expect(await RunModel.where({ Schedule: 'nightly', Tenant: 'acme' })).to.deep.eq([]);
+    expect(await RunModel.query().where('Schedule', 'close-day').whereNull('Tenant')).to.deep.eq([]);
+    expect(await runsOf('close-day')).to.have.deep.members([
+      ['acme', 'succeeded'],
+      ['globex', 'succeeded'],
+    ]);
+  });
+
   it('creates no instance and runs nothing while the tenant source lists no tenant', async () => {
     resetTestTenancy();
     ({ clock } = await boot(10));
