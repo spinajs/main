@@ -83,6 +83,20 @@ describe("@Logger after Log.clearLoggers()", function () {
     expect(messagesOf("B")).to.deep.eq(["under B"]);
   });
 
+  it("resolves again after a clear also when the property was read while the clear was running", async () => {
+    const worker = new Worker();
+    const before = worker.Log;
+
+    const clearing = Log.clearLoggers();
+    expect(worker.Log).to.eq(before);
+    await clearing;
+    await boot("B");
+
+    expect(worker.Log).to.not.eq(before);
+    worker.Log.info("after a read during the clear");
+    expect(messagesOf("B")).to.deep.eq(["after a read during the clear"]);
+  });
+
   it("returns the logger a resolve of the same name returns, before and after the clear", async () => {
     const worker = new Worker();
     const before = worker.Log;

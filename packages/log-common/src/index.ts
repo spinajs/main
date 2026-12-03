@@ -450,6 +450,8 @@ export function createLogMessageObject(err: Error | string, message: string | an
 
 export const WARN_ONCE_MAX_KEYS = 1024;
 
+let loggersGeneration = 0;
+
 /** Log factory; resolve with `[logName]` to get a logger without importing @spinajs/log. */
 export const LOG = token<Log>("__log__");
 export const LOG_IMPLEMENTATION = token<Log>("__logImplementation__");
@@ -457,9 +459,6 @@ export const LOG_IMPLEMENTATION = token<Log>("__logImplementation__");
 export abstract class Log extends SyncService {
   public static Loggers: Map<string, Log> = new Map();
   public static InternalLoggers: Map<string, Log> = new Map();
-
-  /** @internal Bumped by {@link Log.clearLoggers}; a `@Logger` property resolves again when it changed. */
-  public static LoggersGeneration = 0;
 
   // Shared by every instance of a logger name: loggers are re-resolved per container, the warning is once per process.
   protected static WarnedOnce: Set<string> = new Set();
@@ -572,7 +571,7 @@ export abstract class Log extends SyncService {
       .then(() => Promise.all([...Log.Loggers.values()].map((l) => l.dispose())))
       .then(() => {
         Log.Loggers.clear();
-        Log.LoggersGeneration++;
+        loggersGeneration++;
         Log.WarnedOnce.clear();
       })
       .then(() => {
@@ -719,12 +718,12 @@ export function Logger(name: string, variables?: Record<string, unknown>) {
     let generation = 0;
 
     const getter = () => {
-      if (!logger || generation !== Log.LoggersGeneration) {
+      if (!logger || generation !== loggersGeneration) {
         const allLoggers = DI.get(Array.ofType(Log));
         const found = allLoggers!.find((l) => l.Name === name);
 
         logger = found ?? DI.resolve(Log, [name, variables]);
-        generation = Log.LoggersGeneration;
+        generation = loggersGeneration;
       }
       return logger;
     };
