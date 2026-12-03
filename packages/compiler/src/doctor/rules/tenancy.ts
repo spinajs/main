@@ -187,3 +187,16 @@ export const tenancyMarkWritten: DoctorRule = {
     return withoutTenancyIgnored(manifest, out);
   },
 };
+
+export const schemaModeAccessResource: DoctorRule = {
+  code: 'TEN013',
+  describe: 'No schema-mode tenant model is an @AccessResource: authz keeps one ancestor table for every tenant',
+  run(manifest, ctx) {
+    const out = tenantModels(manifest, ctx).flatMap(({ model, isolation }) =>
+      isolation === 'schema' && model.accessResource !== undefined
+        ? [diagnostic('TEN013', 'error', `${model.className} is a schema-mode tenant model and an @AccessResource('${model.accessResource}'); authz keeps one ancestor table for every tenant and cannot tell its rows from another tenant's rows with the same id. Keep it in row mode`, model.source)]
+        : [],
+    );
+    return withoutTenancyIgnored(manifest, out);
+  },
+};

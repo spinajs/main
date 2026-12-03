@@ -1,7 +1,7 @@
 import 'mocha';
 import { expect } from 'chai';
 import type { EntryTenancy, ModelEntry, ModelTenant, SqlDialectEntry, TenancyEntryPoint, TenancyReach, TenancySection } from '@spinajs/manifest';
-import { acrossTenantsOnSchemaModel, globalTenantMountOptions, schemaModeDialect, tenancyEscapeWithoutReason, tenancyMarkWritten, tenancyUndeclared, tenantUniqueIndex } from '../../src/doctor/rules/tenancy.js';
+import { acrossTenantsOnSchemaModel, globalTenantMountOptions, schemaModeAccessResource, schemaModeDialect, tenancyEscapeWithoutReason, tenancyMarkWritten, tenancyUndeclared, tenantUniqueIndex } from '../../src/doctor/rules/tenancy.js';
 import { flowTenantEscape, flowUnscopedTenantQuery } from '../../src/doctor/rules/tenancy-reaches.js';
 import { fixture, src } from './fixture.js';
 import { APP, column, ctx, manifest, messages, model, tenantModel } from './tenancy-fixture.js';
@@ -239,5 +239,29 @@ describe('doctor: TEN010 and TEN011 what an entry point reaches', () => {
   it('honours an ignore comment above the site', () => {
     const ignores = [{ code: 'TEN010', reason: 'the job enters the tenant itself', source: src('src/services.ts', 9) }];
     expect(flowUnscopedTenantQuery.run(tenancy({ ignores }), ctx())).to.deep.equal([]);
+  });
+});
+
+describe('doctor: TEN013 a schema-mode tenant model that is an access resource', () => {
+  const models = [
+    tenantModel('Vault', { isolation: 'schema' }, { accessResource: 'vault' }),
+    tenantModel('Ledger', { isolation: 'schema' }),
+    tenantModel('Invoice', {}, { accessResource: 'invoice' }),
+    model('Country', { accessResource: 'country' }),
+    tenantModel('Lib', { isolation: 'schema' }, { accessResource: 'lib' }, '@x/lib'),
+  ];
+  const refusal = (name: string, type: string): string =>
+    `${name} is a schema-mode tenant model and an @AccessResource('${type}'); authz keeps one ancestor table for every tenant and cannot tell its rows from another tenant's rows with the same id. Keep it in row mode`;
+
+  it('reports one of any package as an error, from the manifest alone, so with and without the tenancy authz bridge', () => {
+    expect(schemaModeAccessResource.run(manifest(models), ctx()).map((d) => [d.severity, d.message, d.source?.package])).to.deep.equal([
+      ['error', refusal('Vault', 'vault'), 'app'],
+      ['error', refusal('Lib', 'lib'), '@x/lib'],
+    ]);
+  });
+
+  it('takes the isolation from tenancy.orm.isolation where the model states none (--config)', () => {
+    const configured = ctx({ config: { tenancy: { orm: { isolation: 'schema' } } } });
+    expect(messages(schemaModeAccessResource.run(manifest(models), configured))).to.deep.equal([refusal('Vault', 'vault'), refusal('Invoice', 'invoice'), refusal('Lib', 'lib')]);
   });
 });
