@@ -175,7 +175,12 @@ describe('doctor: TEN008 a hand-written across-tenants mark', () => {
   it('reports a mark in every package', () => {
     const found = tenancyMarkWritten.run(m, ctx());
     expect(found.map((d) => [d.severity, d.source?.package])).to.deep.equal([['warning', 'app'], ['warning', '@x/lib']]);
-    expect(found[0].message).to.equal('Writes the across-tenants mark of @spinajs/tenancy-orm by hand: the statement then runs over the rows of every tenant with no reason the manifest can show. Call .acrossTenants(reason) instead');
+    expect(found[0].message).to.equal('Uses the across-tenants mark of @spinajs/tenancy-orm by hand: a statement marked this way runs over the rows of every tenant with no reason the manifest can show. Call .acrossTenants(reason) instead');
+  });
+
+  it('honours an ignore comment above the mark', () => {
+    const ignores = [{ code: 'TEN008', reason: 'migration helper', source: src('src/marks.ts', 2) }];
+    expect(tenancyMarkWritten.run(manifest([tenantModel('Invoice', {})], { escapes: [{ kind: 'mark', source: src('src/marks.ts', 3) }], ignores }), ctx())).to.deep.equal([]);
   });
 
   it('leaves a mark out of TEN005, which is about the declared escapes', () => {
