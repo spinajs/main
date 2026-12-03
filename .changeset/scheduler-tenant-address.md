@@ -1,0 +1,5 @@
+---
+"@spinajs/scheduler": minor
+---
+
+Inside a tenant scope the scheduler service addresses that tenant's instance of a per-tenant schedule (`runNow`, `pause`, `resume`, `retryFailed`, `getSchedule`, `runInline`) and shows only that tenant's instances and runs; error groups, `prune` and schedule-wide event streams are refused there. With no tenant scope it shows and reaches only what belongs to no tenant: the global schedules, their runs and error groups (a tenant's run answers `RunNotFound`), and `prune` deletes orphaned global rows. Across all tenants (`runAcrossTenants(reason, …)`, CLI `--all-tenants "<reason>"`) it shows and reaches every instance and run. A per-tenant schedule named alone outside a tenant scope throws `ScheduleTenantRequired`. These refusals are `SchedulerScopeRefused` (an `InvalidArgument`): error code `tenant-scope`, HTTP 400, CLI exit code 5. `ScheduleInfo.tenant` and `RunInfo.tenant` name the tenant of an instance and of its runs. An application without tenants sees no change.

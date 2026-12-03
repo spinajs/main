@@ -246,6 +246,8 @@ age-based journal deletions. Turn it off with
 `{ name: 'scheduler-retention', enabled: false }`. `scheduler:prune` runs the same
 purge on demand and also removes orphaned schedules.
 
+Per-tenant schedules and what the service shows in each tenant scope: [docs/scheduler](../../docs/scheduler/README.md#per-tenant-schedules).
+
 ## Testing your schedules
 
 `FakeClock` drives both the scheduler's timers and its view of database time:

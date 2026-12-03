@@ -44,6 +44,12 @@ A failed attempt follows the schedule's rules: it is retried under its `retry` p
 
 `TenantScheduleTenancy`, registered by the same import, lists the active tenants of the registry for `@Schedule(name, { tenancy: 'each' })`: each gets its own instance within `scheduler.tenancy.reconcileInterval`, and a suspended or deleted tenant's instance is orphaned until the tenant is active again. A registry that ignores the `states` filter still gives a suspended tenant no instance.
 
+`TenantScheduleTenancy.visibility()` tells the scheduler service the caller's scope:
+
+- inside a tenant (`runInTenant`, a request of the tenant, `--tenant <id>`): that tenant's instances and runs only;
+- with no tenant scope: the global schedules and their runs only; a tenant's run answers `RunNotFound`;
+- across all tenants (`runAcrossTenants(reason, …)`, `--all-tenants "<reason>"`): every instance and run.
+
 ## Related
 
 - [Tenant admission and access](04-admission-and-access.md): what `admitTenant` checks.

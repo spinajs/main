@@ -96,6 +96,18 @@ export class RunLogHook extends ScheduleRunHook {
 - **A tenant suspended between two passes** keeps its instance until the next pass; a run of it in that window is refused by the run hook (see "Run hooks and the tenant of a run") and counts as a failure of the instance.
 - `tenancy: 'each'` cannot be combined with `runOn: 'all'`.
 
+### What the service shows in each scope
+
+What `SchedulerService`, the CLI and `@spinajs/scheduler-http` show and reach depends on the caller's tenant scope (the port's `visibility()`):
+
+- **Inside a tenant** (`spinajs scheduler:pause close-day --tenant acme`, a request of tenant `acme`): that tenant's instances and runs. A schedule named alone is that tenant's instance of a per-tenant schedule; a global schedule is `ScheduleNotFound`. No error groups (`listErrors` answers `[]`), no schedule-wide event streams, no `prune`.
+- **With no tenant scope**: the global schedules, their runs and the error groups of schedules that hold no tenant. A tenant's run is `RunNotFound` for `getRun`, `cancel`, `retry` and `subscribe({ runId })`; `prune` deletes the orphaned global rows (the retention purge runs as before); naming a per-tenant schedule throws `ScheduleTenantRequired`.
+- **Across all tenants** (`runAcrossTenants(reason, …)`, `spinajs scheduler:list --all-tenants "<reason>"`): every instance, listed with its `tenant`, every run and error group; `prune` also deletes the orphaned instances of tenants. A per-tenant schedule named alone still needs a tenant.
+
+`ScheduleInfo.tenant` and `RunInfo.tenant` name the tenant of an instance and of its runs; they are absent for a global schedule. The refusals (`SchedulerScopeRefused`, an `InvalidArgument`, `ScheduleTenantRequired` among them) have the error code `tenant-scope`: HTTP 400, CLI exit code 5. Inline runs (`runInline`) record the instance of the caller's scope.
+
+An application without tenants sees every schedule and run, as before: all of them belong to no tenant. With `scheduler.cli.http` set, the CLI's `--tenant` and `--all-tenants` do not travel to the remote service, which answers in the scope of the HTTP request.
+
 ## Action hooks
 
 A `SchedulerActionHook` wraps every operator action a caller takes through `SchedulerService`: `runNow`, `cancel`, `retry`, `retryFailed`, `pause`, `resume`, `setErrorStatus` and `prune`, their checks included. The CLI and `@spinajs/scheduler-http` call only the service, so a hook sees every action they take. A hook sees who asked for what, can refuse the action, and sees what the action did or the error it failed with. `@spinajs/audit-scheduler` registers one that records each action in the audit trail.

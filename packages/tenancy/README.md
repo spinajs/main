@@ -26,7 +26,7 @@ The scope lives in the request store the framework already shares, so `runAs` ke
 
 `import '@spinajs/tenancy/scheduler'` (needs `@spinajs/scheduler`) registers a run hook: a run of a tenant's schedule instance executes inside that tenant once the registry still knows it as active (an unknown, provisioning, suspended, deleting or deleted tenant fails the attempt with `TenantUnavailable`), and a run of a global schedule executes with no tenant scope. The tenant is the one of the instance the run belongs to, never the scope of the code that drives or wakes the loop; the run starts from an empty request store, so it runs as no principal. `RunContext.tenant` names the tenant inside the task. Import it in every process that runs the scheduler loop: without a run hook the scheduler refuses the runs of tenant instances.
 
-It also lists the active tenants for `@Schedule(name, { tenancy: 'each' })`: every active tenant gets its own instance of such a schedule within `scheduler.tenancy.reconcileInterval`, and a tenant that is suspended or deleted has its instance orphaned until it is active again.
+It also lists the active tenants for `@Schedule(name, { tenancy: 'each' })`: every active tenant gets its own instance of such a schedule within `scheduler.tenancy.reconcileInterval`, and a tenant that is suspended or deleted has its instance orphaned until it is active again. Inside a tenant scope the scheduler service addresses that tenant's instances: `spinajs scheduler:pause close-day --tenant acme`. With no tenant scope it shows only the global schedules and their runs; across all tenants (`runAcrossTenants(reason, …)`, `--all-tenants "<reason>"`) every instance.
 
 ## Queue
 
