@@ -1,7 +1,7 @@
 import { expect } from 'chai';
 import { spawnSync } from 'node:child_process';
 import type { SpawnSyncReturns } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import 'mocha';
@@ -61,11 +61,16 @@ class Slow extends Replayer {
 // The view a replayer gets is the service's wrapper, so the state source is named from the registry: the service uses the only one.
 class Docs extends Replayer {
   domain = 'docs';
-  async replay() {
+  async replay(_recording, view) {
     // since() waits for a recording in flight, so a row the boot of this process wrote is seen here.
     const covered = (await DI.resolve(HistoryCoverage).since('history', 'default', 'rp02_note')) !== undefined;
     const sources = (await DI.resolve(Array.ofType(StateSource))).map((s) => s.constructor.name);
-    return { outcome: 0, missing: [], divergences: [], evidence: 'outcome', tree: { sources, covered } };
+    // Imported here, not at the top: a top-level import of the index would hide a command file that does not load it.
+    const { declareReplayState } = await import('@spinajs/replay-orm');
+    declareReplayState(ReplayCliNote);
+    // One read through the view, on the Orm the command booted as a migration tool.
+    const state = [...(await view.keys('rp02_note', ['1']))];
+    return { outcome: 0, missing: [], divergences: [], evidence: 'outcome', tree: { sources, covered, state } };
   }
 }
 
@@ -134,7 +139,8 @@ describe('spinajs replay in a process of its own', function () {
   const links: string[] = [];
 
   const env = (extra: Record<string, string> = {}): NodeJS.ProcessEnv => {
-    const e: NodeJS.ProcessEnv = { ...process.env, ...extra };
+    // The spinajs bin keeps Node's compile cache in the user's profile; the test writes only inside the repository.
+    const e: NodeJS.ProcessEnv = { ...process.env, NODE_DISABLE_COMPILE_CACHE: '1', ...extra };
     // This process runs under ts-node and may have set the repository as the workspace root; an application has neither.
     delete e.NODE_OPTIONS;
     delete e.WORKSPACE_ROOT_PATH;
@@ -159,6 +165,14 @@ describe('spinajs replay in a process of its own', function () {
     // root, so the configuration looks for package configs in its own node_modules only, as in an application.
     const cache = join(PACKAGES, 'replay-orm', 'node_modules', '.cache');
     mkdirSync(cache, { recursive: true });
+    // A run killed before its `after` left a folder whose junctions reach the repository's packages: unlink them one
+    // by one first, and delete the folder only when none is left. A failed unlink stops the test.
+    for (const stale of readdirSync(cache).filter((n) => n.startsWith('replay-cli-'))) {
+      const scope = join(cache, stale, 'node_modules', '@spinajs');
+      for (const name of existsSync(scope) ? readdirSync(scope) : []) if (lstatSync(join(scope, name)).isSymbolicLink()) unlinkSync(join(scope, name));
+      if (existsSync(scope) && readdirSync(scope).length > 0) throw new Error(`replay-cli: ${scope} still holds entries that are not links; remove them by hand`);
+      rmSync(join(cache, stale), { recursive: true, force: true });
+    }
     app = mkdtempSync(join(cache, 'replay-cli-'));
     mkdirSync(join(app, 'node_modules', '@spinajs'), { recursive: true });
     for (const pkg of installed(['cli', 'orm-sqlite', 'replay-orm'])) {
@@ -184,7 +198,7 @@ describe('spinajs replay in a process of its own', function () {
     expect(covered()).to.deep.equal([]);
     const r = spinajs('docs', 'r1', '--format', 'json');
     expect(r.status, r.stderr).to.equal(0);
-    expect(reportOf(r)).to.deep.equal({ id: 'r1', domain: 'docs', replay: 'faithful', evidence: 'outcome', missing: [], divergences: [], tree: { sources: ['HistoryStateSource'], covered: false } });
+    expect(reportOf(r)).to.deep.equal({ id: 'r1', domain: 'docs', replay: 'faithful', evidence: 'outcome', missing: [], divergences: [], tree: { sources: ['HistoryStateSource'], covered: false, state: [['1', { known: false, reason: 'the rp02_note history starts nowhere (not covered)' }]] } });
     expect(covered()).to.deep.equal([]);
   });
 
