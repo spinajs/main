@@ -1,5 +1,6 @@
 import { DI } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
+import { extractModelDescriptor } from '@spinajs/orm';
 import type { ICompilerOutput } from '@spinajs/orm';
 import { expect } from 'chai';
 import 'mocha';
@@ -37,6 +38,22 @@ describe('where connectors on models', function () {
 
   it('orWhere with an object matches the rows that meet every key of it', async () => {
     expect(skus(await UowOrderItem.where('Sku', 'NOPE').orWhere({ Sku: 'B', Qty: 2 }).order('Id'))).to.deep.equal(['B']);
+  });
+
+  it('orWhere with a relation name ORs its foreign key', () => {
+    expect(sql(UowOrderItem.where('Sku', 'A').orWhere('Order', 2))).to.match(/ WHERE `Sku` = \? OR `order_id` = \?$/);
+  });
+
+  it('orWhere with an object holding an aggregate key is refused, not compiled without that key', () => {
+    const total = extractModelDescriptor(UowOrder)!.Columns.find((c) => c.Name === 'Total')!;
+    total.Aggregate = true;
+    try {
+      const query = UowOrder.where('Id', 1).orWhere({ client_id: 1, Total: 10 });
+
+      expect(() => query.toDB()).to.throw(InvalidArgument, 'a where group cannot hold an aggregate column condition');
+    } finally {
+      total.Aggregate = false;
+    }
   });
 
   it('orWhere on a relation column throws and adds nothing', () => {

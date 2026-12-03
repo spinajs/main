@@ -3,7 +3,7 @@ import 'mocha';
 import '@spinajs/log';
 import { DI } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
-import { Orm, SelectQueryBuilder } from '@spinajs/orm';
+import { Orm, RawQuery, SelectQueryBuilder } from '@spinajs/orm';
 import type { ICompilerOutput } from '@spinajs/orm';
 import { ConnectionConf, FakeSqliteDriver } from './fixture.js';
 
@@ -58,6 +58,25 @@ describe('where connectors carry no pending state', () => {
   it('where and andWhere with an object still AND every key flat', () => {
     expect(sql(sqb().select('*').from('users').where({ a: 1, b: 2 }).orWhere('c', 3)).expression).to.equal('SELECT * FROM `users` WHERE `a` = ? AND `b` = ? OR `c` = ?');
     expect(sql(sqb().select('*').from('users').where('c', 3).andWhere({ a: 1, b: 2 })).expression).to.equal('SELECT * FROM `users` WHERE `c` = ? AND `a` = ? AND `b` = ?');
+  });
+
+  it('every argument form of orWhere() carries its OR', () => {
+    const out = sql(
+      sqb()
+        .select('*')
+        .from('users')
+        .where('a', 1)
+        .orWhere('b', null)
+        .orWhere(true)
+        .orWhere(RawQuery.create('c = 3'))
+        .orWhere('d', 'in', [])
+        .orWhere(function () {
+          this.where('e', 5);
+        }),
+    );
+
+    expect(out.expression).to.equal('SELECT * FROM `users` WHERE `a` = ? OR `b` IS NULL OR 1 = 1 OR c = 3 OR 1 = 0 OR ( `e` = ? )');
+    expect(out.bindings).to.deep.equal([1, 5]);
   });
 
   it('keeps the two- and three-argument forms', () => {
