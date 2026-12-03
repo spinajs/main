@@ -798,6 +798,11 @@ export class ManyToManyRelationList<T extends ModelBase, O extends ModelBase> ex
   }
 }
 
+function hasKey(model: ModelBase, descriptor: IModelDescriptor): boolean {
+  const key: unknown = pkValueOf(model, descriptor);
+  return Array.isArray(key) ? key.every((p) => p !== null && p !== undefined) : key !== null && key !== undefined;
+}
+
 @NewInstance()
 export class OneToManyRelationList<T extends ModelBase, O extends ModelBase> extends Relation<T, O, typeof ModelBase<T>> {
   /**
@@ -941,11 +946,13 @@ export class OneToManyRelationList<T extends ModelBase, O extends ModelBase> ext
     // the key assignment above - or any other write - moved it away from its snapshot.
     const dirty = this.filter((x) => x.IsDirty);
 
-    // Not an upsert: a new member's key that already names a row (of another owner, or another tenant's) fails on the
-    // key instead of overwriting that row, and a loaded member writes only what changed.
+    // A loaded member writes only what changed and a new one without a key is a plain insert: neither is an upsert,
+    // which @spinajs/tenancy-orm refuses inside a tenant. A new member that carries a key may name an existing row, so
+    // it stays an upsert.
     for (const f of dirty) {
-      if (f.IsNew) await f.insert();
-      else await f.update();
+      if (!f.IsNew) await f.update();
+      else if (hasKey(f, this.TargetModelDescriptor!)) await f.insert(InsertBehaviour.InsertOrUpdate);
+      else await f.insert();
     }
   }
 

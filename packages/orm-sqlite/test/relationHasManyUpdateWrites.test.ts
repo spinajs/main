@@ -75,11 +75,15 @@ describe('OneToManyRelationList.update(): what it writes per member', function (
     expect(await items()).to.deep.eq(['1:A:1:1', '2:B:2:1', '3:C:3:2']);
   });
 
-  it("a new member that carries the key of another owner's row: refused by the key, that row kept", async () => {
+  // Kept as it was: such a key may or may not name a row ("should find intersection in oneToMany" of relation.test.ts).
+  it('a new member that carries a key: an upsert, which takes over the row of that key', async () => {
     const o = await order(1);
     o.Items.add(new UowOrderItem({ Id: 3, Sku: 'X', Qty: 7 }));
     const out = await attempt(() => o.Items.update());
-    expect(out).to.deep.eq({ rejected: true, writes: [['INSERT INTO `uow_order_item` (`Id`,`Sku`,`Qty`,`order_id`) VALUES (?,?,?,?)  RETURNING `Id`', [3, 'X', 7, 1]]] });
-    expect(await items()).to.deep.eq(['1:A:1:1', '2:B:2:1', '3:C:3:2']);
+    expect(out).to.deep.eq({
+      rejected: false,
+      writes: [['INSERT INTO `uow_order_item` (`Id`,`Sku`,`Qty`,`order_id`) VALUES (?,?,?,?) ON CONFLICT(`Id`) DO UPDATE SET `Sku` = excluded.`Sku`,`Qty` = excluded.`Qty`,`order_id` = excluded.`order_id` RETURNING *;', [3, 'X', 7, 1]]],
+    });
+    expect(await items()).to.deep.eq(['1:A:1:1', '2:B:2:1', '3:X:7:1']);
   });
 });

@@ -2,7 +2,7 @@ import 'mocha';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import { InvalidArgument, InvalidOperation, NotSupported } from '@spinajs/exceptions';
-import { Orm, OrmException, UniqueViolation } from '@spinajs/orm';
+import { Orm, OrmException } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
 import type { TestApp } from '@spinajs/testing';
 import { TenantMismatch, TenantRequired, TenantSwitchDenied, runAcrossTenants, runInTenant } from '@spinajs/tenancy';
@@ -347,7 +347,7 @@ describe('.acrossTenants()', function () {
           owner.Lines.add(new InvoiceLine({ Id: theirs.Id, sku: 'taken', tenant_id: 't1' }));
           await owner.Lines.update();
         }),
-      ).to.be.rejectedWith(UniqueViolation);
+      ).to.be.rejectedWith(NotSupported, 'upserts on tenant models');
       expect(await lines()).to.deep.eq(before);
 
       // A parent of t2 loaded across tenants: the child is written as a row of t1; v4-td-07 refuses the key itself.

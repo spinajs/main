@@ -2,4 +2,4 @@
 "@spinajs/orm": minor
 ---
 
-`update()` and `sync()` of a has-many relation list write a new member with a plain insert and a loaded member with an update of its changed columns, instead of an upsert of every changed member. Inside a tenant `@spinajs/tenancy-orm` refused that upsert, so `add()` followed by `update()` could not write a child there. A new member that carries the key of an existing row now fails with `UniqueViolation` instead of overwriting the row; load the row and add it to move it to the owner.
+`update()` and `sync()` of a has-many relation list write a loaded member that changed with an update of its changed columns, and a new member without a key value with a plain insert, instead of an upsert of every changed member. Inside a tenant `@spinajs/tenancy-orm` refused that upsert, so `add()` followed by `update()` could not write a child there. A new member that carries a key value is still upserted. A loaded member whose row was deleted since it was loaded is no longer written again.
