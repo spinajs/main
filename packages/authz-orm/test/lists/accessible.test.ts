@@ -6,11 +6,10 @@ import { AccessDenied, AuthzConfigError, DecisionAudit, runWithPrincipal } from 
 import type { AccessPlan, AuthzService, Principal } from '@spinajs/authz';
 import { RecordingAudit, testHost } from '@spinajs/authz-testing';
 import { BelongsTo, HasMany, RawQuery, Relation, SingleRelation } from '@spinajs/orm';
-import type { ModelBase } from '@spinajs/orm';
+import type { BuilderContext, ModelBase } from '@spinajs/orm';
 
 import { AccessResource, PlanTermCompiler } from '../../src/index.js';
 import { AccessListMiddleware } from '../../src/lists/middleware.js';
-import { marksOf } from '../../src/marker.js';
 import { TestDb } from '../support/db.js';
 import type { Dialect } from '../support/db.js';
 import { createAncestorTable, dropAncestorTable } from '../support/ancestors.js';
@@ -21,7 +20,7 @@ const expect = chai.expect;
 const alice: Principal = { type: 'user', id: 'alice', authenticated: true, source: 'test', attributes: {} };
 const green: AccessPlan = { kind: 'filter', permit: [{ op: 'test.flag', args: { flag: 'green' } }], deny: [] };
 
-type Q = Promise<ModelBase[]> & { accessible(p: string, o?: object): Q; unscoped(r: string): Q; where(...a: unknown[]): Q; orWhere(...a: unknown[]): Q; clone(): Q };
+type Q = Promise<ModelBase[]> & { accessible(p: string, o?: object): Q; unscoped(r: string): Q; where(...a: unknown[]): Q; orWhere(...a: unknown[]): Q; clone(): Q; Context: BuilderContext };
 type Conditions = { where(c: string, v: unknown): Conditions; orWhere(c: string, v: unknown): Conditions };
 type M = typeof ModelBase & { query(): Q; where(...a: unknown[]): Q; update(v: object): Promise<{ RowsAffected: number }> & { accessible(p: string, o?: object): Promise<{ RowsAffected: number }> }; destroy(pk?: unknown): Promise<unknown> & { accessible(p: string): Promise<unknown> } };
 
@@ -330,8 +329,8 @@ describe('.accessible() and .unscoped()', function () {
 
       it('a clone keeps the marks', () => {
         const q = Task.query().accessible('task:read');
-        expect(marksOf(q.clone())).to.deep.equal({ accessible: 'task:read' });
-        expect(marksOf(Task.query().accessible('task:read', { onNone: 'empty' }).clone())).to.deep.equal({ accessible: 'task:read', onNone: 'empty' });
+        expect(q.clone().Context.authz).to.deep.equal({ accessible: 'task:read' });
+        expect(Task.query().accessible('task:read', { onNone: 'empty' }).clone().Context.authz).to.deep.equal({ accessible: 'task:read', onNone: 'empty' });
       });
     });
   }
