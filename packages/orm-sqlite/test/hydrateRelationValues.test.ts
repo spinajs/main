@@ -83,6 +83,12 @@ describe('hydrate() refuses a relation value of the wrong shape', function () {
         expect(e.message).to.eq('relation Items of UowOrder takes an array of objects, not an array holding a string');
       });
 
+      it('a has-many relation given an array holding null', async () => {
+        const e = await refusal(() => run(body('{"Items":[{"Sku":"a"},null]}')));
+
+        expect(e.message).to.eq('relation Items of UowOrder takes an array of objects, not an array holding null');
+      });
+
       for (const value of ['"x"', '{}']) {
         it(`a many-to-many relation given ${value}`, async () => {
           const e = await refusal(() => run(body(`{"Tags":${value}}`)));
@@ -127,6 +133,26 @@ describe('hydrate() refuses a relation value of the wrong shape', function () {
         { Id: 1, Total: 10, client_id: 1 },
         { Id: 2, Total: 5, client_id: 3 },
       ]);
+    });
+
+    it('is a new target on a new model that has its key: save() inserts both and links them', async () => {
+      const order = new UowOrder(body('{"Id":7,"Total":5,"Client":{"Name":"z"}}'));
+
+      await order.save();
+
+      // insert() leaves an `auto` key to the database, so the row gets 2, not the body's 7
+      expect(await rows('uow_order')).to.deep.eq([
+        { Id: 1, Total: 10, client_id: 1 },
+        { Id: 2, Total: 5, client_id: 3 },
+      ]);
+    });
+
+    // Pins today's behaviour, which HY2-Q1 decides: a model built from a body is not loaded, so its key-less target
+    // is taken, and update() writes the foreign key as NULL over the explicit client_id. Answer B would refuse it.
+    it('on a model built with its key and updated, update() writes the foreign key as NULL (HY2-Q1)', async () => {
+      const order = new UowOrder(body('{"Id":1,"Total":10,"client_id":1,"Client":{"Name":"z"}}'));
+
+      expect(await writes(() => order.update())).to.deep.eq([['UPDATE `uow_order` SET `Total` = ?,`client_id` = ? WHERE `Id` = ?', [10, null, 1]]]);
     });
 
     it('an empty object leaves the foreign key of a loaded model alone', async () => {
