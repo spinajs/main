@@ -16,4 +16,12 @@ describe('the line comments of a file', () => {
     expect(ignoreCommentsIn([file], ctx, /^\/\/ spinajs-tenancy-ignore (\w+): (.*)$/).map((e) => e.reason)).to.deep.equal(['second']);
     expect(ctx.lineComments.get(file)).to.equal(first);
   });
+
+  it('keeps the ranges of two files of one name apart', () => {
+    const ctx = createContext(createProgramFromTsconfig('test/fixtures/helpers/tsconfig.json'), 'helpers', 'test/fixtures/helpers');
+    const a = ts.createSourceFile('src/same.ts', ['const a = 1;', '// spinajs-tenancy-ignore TEN002: in a'].join('\n'), ts.ScriptTarget.Latest);
+    const b = ts.createSourceFile('src/same.ts', '// spinajs-tenancy-ignore TEN002: in b', ts.ScriptTarget.Latest);
+    const pattern = /^\/\/ spinajs-tenancy-ignore (\w+): (.*)$/;
+    expect(ignoreCommentsIn([a, b], ctx, pattern).map((e) => `${e.reason}@${e.source.line}`)).to.deep.equal(['in a@2', 'in b@1']);
+  });
 });
