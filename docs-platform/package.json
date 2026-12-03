@@ -2,7 +2,7 @@
   "name": "@docs-platform/root",
   "private": true,
   "type": "module",
-  "workspaces": ["model", "site", "mcp"],
+  "workspaces": ["model", "site", "mcp", "deploy"],
   "engines": { "node": ">=22.23.4" },
   "scripts": {
     "lint": "eslint .",
