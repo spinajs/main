@@ -19,6 +19,10 @@ export class RoomSocket extends BaseSocketController {
   @OnEvent('seen')
   @SocketAccess('chat:read')
   public async seen(@Payload() payload: RoomMessage): Promise<void> { void payload; }
+
+  @OnEvent('left')
+  @SocketAccess('chat:read', { allowAnonymous: true })
+  public async onLeave(@Payload() payload: RoomMessage): Promise<void> { void payload; }
 }
 
 export abstract class LobbyBase extends BaseSocketController {

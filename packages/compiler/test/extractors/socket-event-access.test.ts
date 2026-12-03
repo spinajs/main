@@ -17,6 +17,7 @@ describe('socket event access options in the manifest', function () {
     const open = policy('chat:write', { allowAnonymous: true, resource: { type: 'room' } });
     expect(entry('room.join')?.access).to.deep.equal(open);
     expect(entry('room.typing')?.access).to.deep.equal(open);
+    expect(entry('room.left')?.access).to.deep.equal(policy('chat:read', { allowAnonymous: true }));
   });
 
   it('records the unfiltered-input reason of an event, and nothing for an event without options', () => {
@@ -25,13 +26,13 @@ describe('socket event access options in the manifest', function () {
   });
 
   it('lists the events of the listed controllers only, an inherited event under its subclass, not the abstract base', () => {
-    expect(fragment.authz?.entryPoints.map((e) => e.id).sort()).to.deep.equal(['lobby.ping', 'room.join', 'room.relay', 'room.seen', 'room.typing']);
+    expect(fragment.authz?.entryPoints.map((e) => e.id).sort()).to.deep.equal(['lobby.ping', 'room.join', 'room.left', 'room.relay', 'room.seen', 'room.typing']);
     expect(entry('lobby.ping')?.access).to.deep.equal(policy('chat:read', { allowAnonymous: true }));
   });
 
   it('keeps the written socket controller entries without the handler names', () => {
     const room = fragment.socketControllers.find((c) => c.className === 'RoomSocket');
-    expect(room?.events.map((e) => e.name)).to.deep.equal(['typing', 'relay', 'seen']);
+    expect(room?.events.map((e) => e.name)).to.deep.equal(['typing', 'relay', 'seen', 'left']);
     for (const event of room?.events ?? []) expect(event).to.not.have.property('handler');
   });
 });
