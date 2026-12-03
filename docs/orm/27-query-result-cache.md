@@ -22,7 +22,12 @@ cached.
 
 Never passed to the port: inserts, updates, deletes, schema statements, `executeSql()` fragments, `stream()`, a locking
 read (`forUpdate()`, `forShare()`), a select that called `onPrimary()` before it ran (it asks for the committed rows,
-like the write capture's key reads) and a select of a migration step.
+like the write capture's key reads), the populate selects of such a select or of a locking read (followed through
+to-one populates to the top), and a select of a migration step. The populate selects of a stream are passed, and so is
+the select a `@Query` or `@Virtual` relation's callback builds: it is a query of its own with no owner, so nothing
+links it to the select that populates it. A clone made after its original ran shares the original's compiled
+relations, so its populate selects are followed to the original, not to the clone: after `await q`,
+`await q.clone().onPrimary()` reads its own rows on the primary, but its populate selects are passed to the port.
 
 - The ORM catches nothing. A throw from `lookup` or `store` fails the statement; a cache that treats its own failures
   as misses catches them itself.
@@ -30,7 +35,9 @@ like the write capture's key reads) and a select of a migration step.
 - `lookup` must answer a hit with a copy made for that call: the same hooks change the rows of a hit in place, so the
   array and the row objects the cache keeps must not be handed out.
 - `lookup` may call `query.onPrimary()`: the connection is picked after the lookup, so that one execution reads the
-  primary. It must not change the statement otherwise, because the driver runs the compilation `lookup` was given.
+  primary. The flag is cleared when the execution ends, so the populate selects of its rows are still passed to the
+  port (they read the connection the rows came from) and a later clone is routed again. `lookup` must not change the
+  statement otherwise, because the driver runs the compilation `lookup` was given.
 - That one compile is the compile of an execution, like the driver's own: a `QueryMiddleware.onJoin()` reads
   `executing: true` in it and may refuse the join there.
 - A select inside a transaction is passed too; `query.Driver.CurrentTransaction` tells it apart. So is a select that a

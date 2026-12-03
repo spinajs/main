@@ -287,4 +287,49 @@ describe('QueryResultCache: the port in the select path', function () {
       tenantSetting = undefined;
     }
   });
+
+  // The caller asked for the committed rows of the graph it loads, not of its first select only.
+  it('never consults the cache for the populate of a select that asked for the primary', async () => {
+    const clients: UowClient[] = await sel(UowClient.query()).onPrimary().populate('Orders');
+
+    expect(clients[0].Orders.length).to.eq(1);
+    expect(lookups).to.have.length(0);
+  });
+
+  it('never consults the cache for the populate of a locking read', async () => {
+    const clients: UowClient[] = await sel(UowClient.query()).forUpdate().populate('Orders');
+
+    expect(clients[0].Orders.length).to.eq(1);
+    expect(lookups).to.have.length(0);
+  });
+
+  // A to-one populate is a join: its query never runs, so the walk goes past it to the select that asked.
+  it('walks a populate nested in a to-one populate up to the select that asked for the primary', async () => {
+    const onDb = sinon.spy(sqlite(), 'executeOnDb');
+
+    const routed: UowOrder[] = await sel(UowOrder.query()).populate('Client.Orders');
+    expect(lookups.map((l) => l.query.Table)).to.deep.equal(['uow_order', 'uow_order']);
+
+    lookups.length = 0;
+    const primary: UowOrder[] = await sel(UowOrder.query()).onPrimary().populate('Client.Orders');
+
+    expect([routed.length, primary.length]).to.deep.equal([1, 1]);
+    expect(onDb.callCount).to.eq(4);
+    expect(lookups).to.have.length(0);
+  });
+
+  // A cache's replica guard calls onPrimary() inside lookup on a miss: that reads the primary once and caches as usual.
+  it('consults the cache for the populate of a select whose lookup asked for the primary', async () => {
+    answer = (query) => {
+      if (query.Table === 'uow_client') {
+        query.onPrimary();
+      }
+      return undefined;
+    };
+
+    const clients: UowClient[] = await sel(UowClient.query()).populate('Orders');
+
+    expect(clients[0].Orders.length).to.eq(1);
+    expect(lookups.map((l) => l.query.Table)).to.deep.equal(['uow_client', 'uow_order']);
+  });
 });

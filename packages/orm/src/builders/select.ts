@@ -302,15 +302,28 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
   }
 
   /**
-   * None for a stream page, a locking read, a select of a migration step, and a select that asked for the primary
-   * before it ran: its caller needs the committed rows (the write capture's key read, a read of its own write).
+   * None for a stream page, a select of a migration step, and a select whose caller needs the committed rows: it asked
+   * for the primary or locks rows before it ran (the write capture's key read, a read of its own write), or it loads
+   * the relations of a select that did.
    */
   protected resultCache(): QueryResultCache | undefined {
-    if (this._pinnedDriver !== undefined || this._rowLock !== undefined || this._onPrimary || inMigrationRun()) {
+    const cache = this._container.get<QueryResultCache>(QueryResultCache) ?? undefined;
+    if (cache === undefined || this._pinnedDriver !== undefined || inMigrationRun() || this._readsCommittedRows()) {
       return undefined;
     }
 
-    return this._container.get<QueryResultCache>(QueryResultCache) ?? undefined;
+    return cache;
+  }
+
+  /** Up to the select whose populate() created this one, also past the query of a to-one populate, which never runs. */
+  private _readsCommittedRows(): boolean {
+    return this._onPrimary || this._rowLock !== undefined || (this._populatedFrom()?._readsCommittedRows() ?? false);
+  }
+
+  // populatedFrom() of populated-from.ts, which imports this module and so cannot be imported here
+  private _populatedFrom(): SelectQueryBuilder | undefined {
+    const source = this._owner?.SourceQuery;
+    return source instanceof SelectQueryBuilder ? source : undefined;
   }
 
   /** `Builder` calls this between the before and the after hooks, so a hit replaces only the driver round trip. */
@@ -337,6 +350,9 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
       return rows;
     } finally {
       this._executionCompile = undefined;
+      // The flag was unset, or lookup would not have run: an onPrimary() of lookup chose this execution's connection
+      // only, and the populates of these rows and a later clone must not take it for the caller's.
+      this._onPrimary = false;
     }
   }
 
