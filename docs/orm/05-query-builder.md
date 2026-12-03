@@ -283,6 +283,7 @@ db: { Connections: [{ Name: 'main', Driver: 'orm-driver-mysql', AliasSeparator: 
 | `beforeQueryExecution(query)` | Once per builder, before the driver call, for every builder type | Inspect or rewrite the finished query, eg. `forceColumn()` on an insert. May be async; awaited in order. |
 | `afterQueryExecution?(query, result)` | Once per builder, after the driver call | React to the raw result. Awaited in order. |
 | `transactional?(query)` | Before the before-hooks, only when no transaction is in scope | Return `true` to run before-hooks, statement and after-hooks in one `driver.transaction()`. Must answer synchronously. |
+| `onJoin?(join)` | For every table a select joins, each time its SQL is built | Add a condition to that join's `ON` with `join.on(function () { ... })`. Synchronous. |
 
 ```ts sample
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -320,6 +321,57 @@ export class TenantMiddleware extends QueryMiddleware {
 }
 ```
 
+### Conditions on joined tables
+
+`beforeQueryExecution` sees the statement, not the tables it joins. `onJoin` is called for each of them while the SQL
+is built: a to-one populate at any depth, a join you write (`leftJoin(Model)`), a join inside a populate callback and
+the target of a many-to-many relation.
+
+| `join` member | Meaning |
+| --- | --- |
+| `table`, `alias` | The joined table and the alias its columns are read under. |
+| `model` | The model the join names (`leftJoin(Model)`, a join by relation name). `undefined` for a to-one populate and a many-to-many target: read `relation.TargetModel`. |
+| `relation` | The relation the join follows, when it follows one. |
+| `method` | The `JoinMethod`. |
+| `query` | The select whose SQL is being built. |
+| `executing` | `true` when the SQL is built for a statement the driver is about to run, `false` when `toDB()` was called to print it or by `stream()` on its source. |
+| `on(condition)` | ANDs `condition` with the rest of the `ON`, in brackets of its own. `this` is a where builder on the joined table and its model (`model`, else `relation.TargetModel`): a column name is qualified with the join's alias. |
+
+```ts sample
+import { Injectable } from '@spinajs/di';
+import { QueryMiddleware } from '@spinajs/orm';
+import type { IQueryJoin } from '@spinajs/orm';
+
+const REGION_TABLES = new Set(['customer', 'depot']);
+
+export const region = { current: 'eu' };
+
+@Injectable(QueryMiddleware)
+export class RegionJoinMiddleware extends QueryMiddleware {
+  public afterQueryCreation(): void {}
+
+  public beforeQueryExecution(): void {}
+
+  public onJoin(join: IQueryJoin): void {
+    if (!REGION_TABLES.has(join.table)) {
+      return;
+    }
+
+    const current = region.current;
+    join.on(function () {
+      this.where('Region', current);
+    });
+  }
+}
+```
+
+`Invoice.query().populate('Customer')` then compiles to
+`LEFT JOIN customer ... ON <keys> AND ( $Customer$.Region = ? )`: an invoice whose customer is in another region is
+still returned, and its `Customer` relation is empty.
+
+A driver that does not extend `SqlDriver` wraps the compile of every statement it runs in
+`asExecutionBuild(() => builder.toDB())`, or its joins read `executing: false`.
+
 ### Statements of a relation list's `sync()` and `update()`
 
 ```ts
@@ -338,6 +390,13 @@ function relationSyncOf(query: object): { readonly relation: string; readonly ow
 - When a middleware asks for a transaction, a throwing before-hook skips the statement and rolls back; a throwing after-hook rolls the statement back. Without a transaction an after-hook error cannot undo the statement.
 - Inside a caller's `driver.transaction()`, `transactional()` is not asked and no savepoint is taken; the hooks and the statement join the caller's transaction.
 - Query middlewares are resolved from the root DI container, so they apply to every connection.
+- `onJoin` runs every time the SQL is built, so a clone and every page of `stream()` read the middleware again, and nothing is kept on the builder. It also runs when `toDB()` is called only to print a query; `join.executing` tells the two apart.
+- `onJoin` is synchronous. A middleware that needs a database round trip decides in `beforeQueryExecution`, keeps the decision on the builder and writes it in `onJoin`.
+- `onJoin` is not called for a raw join (`innerJoin(RawQuery)`), which is SQL text, nor for the join of a recursive query to itself. A throw from `onJoin` fails the query.
+- A condition in `ON` does not remove rows of the joined side of a `RIGHT` or `FULL OUTER` join. A middleware that must confine those reads `join.method` and throws.
+- The ORM makes two `RIGHT` joins itself, both with `join.relation` set to a many-to-many relation: the target of a relation declared with `JoinMode: 'RightJoin'`, and the target of `whereExist(relation, callback)` on a many-to-many relation. In both the `WHERE` of the junction select drops the target rows the `ON` did not match, so a condition in `ON` confines them.
+- On a recursive query (`withRecursive()`) a join reaches only the recursive member of the CTE, so `join.query` is that member's select, not the builder you hold.
+- A select written into a schema object (a view body, the filter of a table clone with data, an event action) is built with `join.executing` `false`: no query middleware sees it when the statement runs, and it does not run then.
 - `orWhere()` sets the connector of the next statement only. `where(a).where(b).orWhere(c).where(d)` compiles to `a AND b OR c AND d`, which SQL reads as `(a AND b) OR (c AND d)`.
 - `whereIn(column, [])` matches nothing, never everything. `whereObject()` maps an empty array the same way.
 - An update without a `where()` throws `InvalidArgument` when it compiles, for `Model.update()` and `driver.update()` alike. Add `.where(true)` to update every row on purpose.
