@@ -7,7 +7,7 @@ import { Connection, ConnectionSessionSettings, executedStatements, Model, Model
 import type { ICompilerOutput, IQueryJoin, QueryBuilder, ResultCacheMiss, SessionSettings } from '@spinajs/orm';
 import { SqliteOrmDriver } from '../src/index.js';
 import { db, migrations } from './common.js';
-import { bootUow, registerUowConnection, UowClient, UowOrder } from './uowFixture.js';
+import { bootUow, registerUowConnection, UowClient, UowOrder, UowOrderItem } from './uowFixture.js';
 
 chai.use(chaiAsPromised);
 const expect = chai.expect;
@@ -179,6 +179,17 @@ describe('QueryResultCache: the port in the select path', function () {
     expect(clients).to.have.length(2);
     expect(events).to.deep.equal(['before', 'lookup', 'after:2']);
     expect(stored).to.have.length(0);
+  });
+
+  it('fails a select the driver answered when the miss throws', async () => {
+    const failing: ResultCacheMiss = {
+      store: async () => {
+        throw new Error('cannot keep these rows');
+      },
+    };
+    sinon.stub(RecordingResultCache.prototype, 'lookup').resolves(failing);
+
+    await expect(UowClient.query()).to.be.rejectedWith('cannot keep these rows');
   });
 
   // The miss lives in that one execution: nothing keeps it for a later select.
@@ -443,6 +454,26 @@ describe('QueryResultCache: the port in the select path', function () {
     const primary: QueriedClient[] = await sel(QueriedClient.query()).onPrimary().populate('OrdersByQuery');
 
     expect([routed[0].OrdersByQuery.length, primary[0].OrdersByQuery.length]).to.deep.equal([1, 1]);
+    expect(lookups).to.have.length(0);
+  });
+
+  it('never consults the cache for the select a query relation builds below a locking read', async () => {
+    const clients: QueriedClient[] = await sel(QueriedClient.query()).forUpdate().populate('OrdersByQuery');
+
+    expect(clients[0].OrdersByQuery.length).to.eq(1);
+    expect(lookups).to.have.length(0);
+  });
+
+  // The nested populate's own relation loads must not reset the flag its parent's scope set.
+  it('never consults the cache two levels below the populates of a clone that asked for the primary after its original ran', async () => {
+    await UowOrderItem.insert({ Sku: 'a', Qty: 1, order_id: 1 });
+    const original = sel(UowClient.query()).populate('Orders.Items');
+    await original;
+    lookups.length = 0;
+
+    const clients: UowClient[] = await original.clone().onPrimary();
+
+    expect(clients[0].Orders[0].Items.length).to.eq(1);
     expect(lookups).to.have.length(0);
   });
 });
