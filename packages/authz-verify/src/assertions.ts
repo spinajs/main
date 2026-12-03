@@ -167,7 +167,9 @@ function combine(verdicts: Verdict[], ir: PolicyIR): Verdict {
   const pick = verdicts.find((v) => v.result === 'violated') ?? verdicts.find((v) => v.result === 'unknown');
   if (pick !== undefined) return { ...pick, opaque };
   const b = verdicts.find((v) => v.engine === 'bounded');
-  return b === undefined ? { result: 'holds', engine: 'exact', opaque } : { result: 'holds', engine: 'bounded', bound: b.bound, opaque };
+  const notes = verdicts.flatMap((v) => (v.result === 'holds' && v.message !== undefined ? [v.message] : []));
+  const message = notes.length === 0 ? {} : { message: notes.join('; ') };
+  return b === undefined ? { result: 'holds', engine: 'exact', opaque, ...message } : { result: 'holds', engine: 'bounded', bound: b.bound, opaque, ...message };
 }
 
 function permissionsMatching(ir: PolicyIR, glob: string): Permission[] {
@@ -336,7 +338,7 @@ async function isolated(ir: PolicyIR, type: TypeName, except: readonly string[],
       continue;
     }
     verdicts.push(
-      await bounded(ir, { checks: [{ permission, allowed: true }], admit: without, extra: (e, u) => boundary(e, u, type) }, options),
+      await bounded(ir, { checks: [{ permission, allowed: true }], admit: without, extra: (e, u) => boundary(e, u, type), unmet: `${permission}: no ${ir.permissions[permission].type} lies under ${type} up to k=${options.k ?? 3}, so nothing was searched` }, options),
     );
   }
   return combine(verdicts, ir);
@@ -389,16 +391,23 @@ function ceilingNote(assertion: Assertion, v: Verdict, ir: PolicyIR): string | u
   return `holds for principals without a ceiling: a ceiling whose permissions list ${assertion.a} and not ${assertion.b} denies ${assertion.b} where ${assertion.a} stays allowed (implies(a, b, { narrowed: true }) checks it)`;
 }
 
+type VerdictLine = [code: VerifyCode, severity: VerifyDiagnostic['severity'], message: string, counterexample?: Counterexample];
+
+/** The one line every verdict gets. */
+function verdictLine(v: Verdict, options: VerifyOptions): VerdictLine {
+  if (v.result === 'violated') return ['AZV001', 'error', `violated (${v.engine === 'exact' ? 'exact' : `bounded k=${v.bound ?? '?'}`})`, v.counterexample];
+  if (v.result === 'holds' && v.engine === 'exact') return ['AZV002', 'info', 'holds (exact)'];
+  // A bounded holds is no proof: a counterexample with more than k objects of a type can still exist.
+  if (v.result === 'holds') return ['AZV007', 'warning', `holds only up to k=${v.bound ?? '?'} (not proven)${v.message === undefined ? '' : `; ${v.message}`}`];
+  if (v.code === 'AZV090') return ['AZV090', options.requireSolver === true ? 'error' : 'warning', `not verified: ${v.message ?? 'solver unavailable'}`];
+  if (v.code !== undefined) return [v.code, 'error', v.message ?? 'names nothing of the policy'];
+  return ['AZV003', 'warning', `not decided: ${v.message ?? 'outside both engines'}`];
+}
+
 function diagnose(assertion: Assertion, label: string, v: Verdict, ir: PolicyIR, options: VerifyOptions): VerifyDiagnostic[] {
   const out: VerifyDiagnostic[] = [];
   const on = (code: VerifyCode, severity: VerifyDiagnostic['severity'], message: string, counterexample?: Counterexample): number => out.push({ code, severity, assertion: label, message, ...(counterexample === undefined ? {} : { counterexample }) });
-  if (v.result === 'violated') on('AZV001', 'error', `violated (${v.engine === 'exact' ? 'exact' : `bounded k=${v.bound ?? '?'}`})`, v.counterexample);
-  else if (v.result === 'holds' && v.engine === 'exact') on('AZV002', 'info', 'holds (exact)');
-  // A bounded holds is no proof: a counterexample with more than k objects of a type can still exist.
-  else if (v.result === 'holds') on('AZV007', 'warning', `holds only up to k=${v.bound ?? '?'} (not proven)`);
-  else if (v.code === 'AZV090') on('AZV090', options.requireSolver === true ? 'error' : 'warning', `not verified: ${v.message ?? 'solver unavailable'}`);
-  else if (v.code !== undefined) on(v.code, 'error', v.message ?? 'names nothing of the policy');
-  else on('AZV003', 'warning', `not decided: ${v.message ?? 'outside both engines'}`);
+  on(...verdictLine(v, options));
   if (v.opaque.length > 0) on('AZV003', 'warning', `depends on opaque: ${v.opaque.map((o) => `${o.kind} '${o.name}'`).join(', ')}`);
   const note = ceilingNote(assertion, v, ir);
   if (note !== undefined) on('AZV004', 'info', note);

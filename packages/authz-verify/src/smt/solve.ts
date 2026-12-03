@@ -20,6 +20,8 @@ export interface BoundedQuery {
   readonly admit?: (t: WitnessTuple, u: Universe) => boolean;
   /** Further constraints over the encoding, built once the checks are encoded (`isolated`). */
   readonly extra?: (e: Encoder, u: Universe) => Formula[];
+  /** The message of a `holds` where the `extra` constraints alone have no model in any universe: nothing was searched. */
+  readonly unmet?: string;
 }
 
 export interface BoundedOptions {
@@ -73,6 +75,7 @@ export async function bounded(ir: PolicyIR, query: BoundedQuery, options: Bounde
   if (first === undefined || !Object.prototype.hasOwnProperty.call(ir.permissions, first.permission)) return { result: 'unknown', engine: 'bounded', bound: k, opaque: opaqueOf(ir) };
   let opaque = opaqueOf(ir);
   const unproven: string[] = [];
+  const vacuous: boolean[] = [];
   const resourceType = ir.permissions[first.permission].type;
   const searched = universes(ir, k, resourceType);
   if (searched.length === 0) return { result: 'unknown', engine: 'bounded', bound: k, opaque, message: nothingToSearch(ir, resourceType) };
@@ -88,13 +91,14 @@ export async function bounded(ir: PolicyIR, query: BoundedQuery, options: Bounde
     if (found.result === 'gave-up') return { result: 'unknown', engine: 'bounded', bound: k, opaque, message: 'the reference evaluator rejected a model, so the search is not complete' };
     if (found.result !== undefined) return { result: 'violated', engine: 'bounded', bound: k, counterexample: found.result, opaque };
     unproven.push(...found.unproven);
+    vacuous.push(found.vacuous === true);
   }
-  return noCounterexample(query, k, opaque, unproven);
+  return noCounterexample(query, k, opaque, unproven, vacuous.every(Boolean) ? query.unmet : undefined);
 }
 
-/** `holds` up to `k`, unless a permission that must be denied reads a path a request may lack. */
-function noCounterexample(query: BoundedQuery, k: number, opaque: OpaqueRef[], unproven: readonly string[]): Verdict {
-  if (unproven.length === 0) return { result: 'holds', engine: 'bounded', bound: k, opaque };
+/** `holds` up to `k`, unless a permission that must be denied reads a path a request may lack; `unmet` names a search that never ran. */
+function noCounterexample(query: BoundedQuery, k: number, opaque: OpaqueRef[], unproven: readonly string[], unmet: string | undefined): Verdict {
+  if (unproven.length === 0) return { result: 'holds', engine: 'bounded', bound: k, opaque, ...(unmet === undefined ? {} : { message: unmet }) };
   const denied = query.checks.filter((c) => !c.allowed).map((c) => c.permission);
   return { result: 'unknown', engine: 'bounded', bound: k, opaque, message: `no counterexample up to k=${k}, which proves nothing here: ${denied.join(', ')} must be denied, and a request that lacks ${[...new Set(unproven)].sort().join(', ')} is not modelled` };
 }
@@ -104,6 +108,8 @@ interface Found {
   readonly opaque: OpaqueRef[];
   /** Context paths a request may lack, when the query needs a permission denied: without a counterexample they leave the query unproven. */
   readonly unproven: string[];
+  /** The `extra` constraints alone have no model: the goal was never searched in this universe. */
+  readonly vacuous?: boolean;
 }
 
 /**
@@ -153,7 +159,12 @@ async function search(ir: PolicyIR, query: BoundedQuery, u: Universe, solver: Sa
   const unproven = deniedReads(ir, query, options, u);
   for (let i = 0; i < attempts; i++) {
     const model = await solver.solve(encoder.defs, formulas);
-    if (model === undefined) return { result: i === 0 ? undefined : 'gave-up', opaque, unproven };
+    if (model === undefined) {
+      if (i > 0) return { result: 'gave-up', opaque, unproven };
+      // No model may come from the assumptions alone, and then the goal was never searched.
+      const vacuous = extra.length > 0 && (await solver.solve(encoder.defs, [...extra, ...encoder.constraints()])) === undefined;
+      return { result: undefined, opaque, unproven, vacuous };
+    }
     const tuples = [...encoder.tuples.entries()].filter(([name]) => model.holds.has(name));
     const context = encoder.caveats.context(model);
     const placed: Scenario = { principal: { type: u.principal.type, id: u.principal.id }, resource: u.resource, tuples: tuples.map(([, t]) => t), ...(Object.keys(context).length === 0 ? {} : { context }) };
