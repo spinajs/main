@@ -1,11 +1,13 @@
 import { Injectable, NewInstance } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
+import { Perf } from '@spinajs/log-common';
 import { Breaker } from './breaker.js';
 import { CacheStore } from './contracts.js';
 import type { CacheEntry, CacheSettings, CacheStoreRead, CacheStoreReadOptions, TagBump } from './contracts.js';
 import { CacheConfigError } from './errors.js';
 import { cacheLog } from './log.js';
 import { MemoryCacheStore } from './memory-store.js';
+import { CACHE_METRICS } from './metrics.js';
 import { resolveStore } from './settings.js';
 
 // No store answers a version that is empty or contains '|', so the first '|' ends the upper part.
@@ -104,7 +106,10 @@ export class TieredCacheStore extends CacheStore {
   }
 
   private async fromLower<R>(op: string, call: () => Promise<R>): Promise<R | undefined> {
-    if (!this.breaker.allows()) return undefined;
+    if (!this.breaker.allows()) {
+      Perf.count(CACHE_METRICS.skip, 1, { cache: this.cacheName, tier: 'lower', reason: 'breaker' });
+      return undefined;
+    }
     try {
       const result = await call();
       this.breaker.succeeded();
@@ -141,6 +146,7 @@ export class TieredCacheStore extends CacheStore {
   }
 
   private lowerFailed(op: string, error: unknown): void {
+    Perf.count(CACHE_METRICS.error, 1, { cache: this.cacheName, tier: 'lower', op });
     const opened = this.breaker.failed();
     const outcome = opened ? 'it keeps failing and is not called for a while' : 'read as a miss';
     cacheLog.warn({ cache: this.cacheName, op, error }, `cache ${this.cacheName}: lower tier ${op} failed; ${outcome}`);

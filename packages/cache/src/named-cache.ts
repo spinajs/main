@@ -1,14 +1,20 @@
 import type { IContainer } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
+import { Perf } from '@spinajs/log-common';
+import { Breaker } from './breaker.js';
 import { decodeValue, encodeValue } from './codec.js';
 import { Cache } from './contracts.js';
-import type { CacheEntry, CacheHit, CacheLookup, CacheOptions, CacheReadOptions, CacheSettings, CacheStore, CacheStoreRead, TagBump } from './contracts.js';
+import type { CacheEntry, CacheHit, CacheLayer, CacheLookup, CacheOptions, CacheReadOptions, CacheSettings, CacheStore, CacheStoreRead, TagBump } from './contracts.js';
 import { parseDuration } from './duration.js';
 import { CacheConfigError } from './errors.js';
 import { cacheKey } from './keys.js';
 import { cacheLog } from './log.js';
+import { CACHE_METRICS } from './metrics.js';
+import type { CacheErrorOp, CacheMetric, CacheSkipReason } from './metrics.js';
 import { scopeSegments } from './scope.js';
+import { DEFAULT_CACHE } from './settings.js';
 import type { CacheConfig } from './settings.js';
+import { markCacheSpan } from './trace.js';
 
 export interface OpenedStore {
   readonly store: CacheStore;
@@ -21,6 +27,10 @@ export interface CacheHost {
   readonly config: CacheConfig;
   openStore(name: string): Promise<OpenedStore>;
   invalidate(tags: readonly string[]): Promise<void>;
+}
+
+interface Opened extends OpenedStore {
+  readonly breaker: Breaker;
 }
 
 interface Lifetime {
@@ -50,9 +60,12 @@ const readingKey = (tags: readonly string[], reading: Reading): string => JSON.s
 
 const NOTHING_TO_FILL = async (): Promise<void> => undefined;
 
-/** One named cache of a CacheService. A store failure is logged and read as a miss; misuse is thrown. */
+// Perf labels must stay few: a caller's string never becomes one.
+const LAYERS: ReadonlySet<string> = new Set<CacheLayer>(['app', 'orm', 'http']);
+
+/** One named cache of a CacheService. A store failure is counted, logged and read as a miss; misuse is thrown. */
 export class NamedCache extends Cache {
-  private opening: Promise<OpenedStore> | undefined;
+  private opening: Promise<Opened> | undefined;
   private openFailureLogged = false;
   private readonly inFlight = new Map<string, Flight>();
   private flights = 0;
@@ -65,27 +78,27 @@ export class NamedCache extends Cache {
   }
 
   public async get<T>(key: string, options: CacheReadOptions = {}): Promise<T | undefined> {
-    const storeKey = this.key(key);
+    const storeKey = this.key(key, options);
     if (storeKey === null) return undefined;
     const found = await this.read<T>(storeKey, options);
-    return found !== undefined && !found.stale ? found.value : undefined;
+    return this.outcome(found !== undefined && !found.stale ? found : undefined, options, [])?.value;
   }
 
   public async set<T>(key: string, value: T, options: CacheOptions): Promise<void> {
     const life = this.lifetime(options);
     const bytes = encodeValue(value);
-    const storeKey = this.key(key);
+    const storeKey = this.key(key, options);
     if (storeKey === null) return;
     const tags = options.tags ?? [];
-    const reading = await this.versionsOf(tags);
-    if (reading !== undefined) await this.save(storeKey, bytes, tags, reading, life);
+    const reading = await this.versionsOf(tags, options);
+    if (reading !== undefined) await this.save(storeKey, bytes, tags, reading, life, options);
   }
 
   public async wrap<T>(key: string, options: CacheOptions, compute: () => Promise<T>): Promise<T> {
     const life = this.lifetime(options);
-    const storeKey = this.key(key);
+    const storeKey = this.key(key, options);
     if (storeKey === null) return compute();
-    const found = await this.read<T>(storeKey, options);
+    const found = this.outcome(await this.read<T>(storeKey, options), options, options.tags ?? []);
     if (found === undefined) return this.computeOnce(storeKey, options, life, compute);
     if (found.stale) this.refresh(storeKey, options, life, compute);
     return found.value;
@@ -93,57 +106,63 @@ export class NamedCache extends Cache {
 
   public async lookup<T>(key: string, options: CacheOptions): Promise<CacheLookup<T>> {
     const life = this.lifetime(options);
-    const storeKey = this.key(key);
+    const storeKey = this.key(key, options);
     if (storeKey === null) return { hit: false, fill: NOTHING_TO_FILL };
-    const found = await this.read<T>(storeKey, options);
-    if (found !== undefined && !found.stale) return found;
     const tags = options.tags ?? [];
-    const reading = await this.versionsOf(tags);
+    const found = this.outcome(await this.read<T>(storeKey, options), options, tags);
+    if (found !== undefined && !found.stale) return found;
+    const reading = await this.versionsOf(tags, options);
     // Claims nothing: the stale entry stays, and whoever calls fill() stores under the versions read here.
     const fill = async (value: T): Promise<void> => {
       const bytes = encodeValue(value);
-      if (reading !== undefined) await this.save(storeKey, bytes, tags, reading, life);
+      if (reading !== undefined) await this.save(storeKey, bytes, tags, reading, life, options);
     };
     return found === undefined ? { hit: false, fill } : { ...found, fill };
   }
 
-  public async delete(key: string): Promise<void> {
-    const storeKey = this.key(key);
-    if (storeKey !== null) await this.remove(storeKey);
+  public async delete(key: string, options: CacheReadOptions = {}): Promise<void> {
+    const storeKey = this.key(key, options);
+    if (storeKey !== null) await this.remove(storeKey, options);
   }
 
-  public async invalidate(tags: readonly string[]): Promise<void> {
+  public async invalidate(tags: readonly string[], options: CacheReadOptions = {}): Promise<void> {
+    if (tags.length > 0) this.count(CACHE_METRICS.invalidate, options, {}, tags.length);
     await this.host.invalidate(tags);
   }
 
-  public override async versions(tags: readonly string[]): Promise<readonly string[] | undefined> {
-    return tags.length === 0 ? [] : (await this.versionsOf(tags))?.versions;
+  public override async versions(tags: readonly string[], options: CacheReadOptions = {}): Promise<readonly string[] | undefined> {
+    return tags.length === 0 ? [] : (await this.versionsOf(tags, options))?.versions;
   }
 
-  /** Bumps the tags in this cache's store, which it opens when this process has not used the cache yet. Never throws. */
+  /** Bumps the tags in this cache's store, which it opens when this process has not used the cache yet; open breaker or not. Never throws. */
   public async applyBumps(bumps: readonly TagBump[]): Promise<void> {
     if (bumps.length === 0) return;
-    const opened = await this.opened().catch((error: unknown) => (error instanceof CacheConfigError ? this.unopenable(error) : this.failed('bump', error)));
+    const opened = await this.opened().catch((error: unknown) => (error instanceof CacheConfigError ? this.unopenable(error) : this.failed('bump', {}, error)));
     if (opened === undefined) return;
-    await this.guard('bump', undefined, () => opened.store.bump(bumps));
+    // Not through guard(): a bump skipped by an open breaker would leave entries valid that are not.
+    try {
+      await opened.store.bump(bumps);
+    } catch (error) {
+      this.failed('bump', {}, error, opened);
+    }
   }
 
-  private async opened(): Promise<OpenedStore> {
+  private async opened(): Promise<Opened> {
     return this.opening ?? this.open();
   }
 
   /** The opened store, undefined when opening it failed; a configuration error is thrown. */
-  private async usable(): Promise<OpenedStore | undefined> {
+  private async usable(options: CacheReadOptions): Promise<Opened | undefined> {
     try {
       return await this.opened();
     } catch (error) {
       if (error instanceof CacheConfigError) throw error;
-      return this.failed('open', error);
+      return this.failed('open', options, error);
     }
   }
 
-  private open(): Promise<OpenedStore> {
-    const opening = this.host.openStore(this.name);
+  private open(): Promise<Opened> {
+    const opening = this.host.openStore(this.name).then(({ store, settings }): Opened => ({ store, settings, breaker: new Breaker(settings.breakerFailures, settings.breakerResetMs) }));
     this.opening = opening;
     // A failed opening is not kept: the next call opens again.
     void opening.catch(() => {
@@ -152,9 +171,11 @@ export class NamedCache extends Cache {
     return opening;
   }
 
-  private key(key: string): string | null {
+  private key(key: string, options: CacheReadOptions): string | null {
     const segments = scopeSegments(this.host.Container);
-    return segments === null ? null : cacheKey(this.name, key, segments);
+    if (segments !== null) return cacheKey(this.name, key, segments);
+    this.skipped('scope', options);
+    return null;
   }
 
   private lifetime(options: CacheOptions): Lifetime {
@@ -168,35 +189,43 @@ export class NamedCache extends Cache {
 
   /** A valid entry younger than ttl + swr, decoded; undefined otherwise. An undecodable entry is deleted. */
   private async read<T>(storeKey: string, options: CacheReadOptions): Promise<CacheHit<T> | undefined> {
-    const opened = await this.usable();
+    const opened = await this.usable(options);
     if (opened === undefined) return undefined;
     const { store, settings } = opened;
     const consistency = options.consistency ?? settings.consistency;
-    const found = await this.guard<CacheStoreRead | undefined>('get', undefined, () => store.get(storeKey, { consistency }));
+    const found = await this.guard<CacheStoreRead | undefined>(opened, 'get', options, undefined, () => store.get(storeKey, { consistency }));
     if (found === undefined || !found.valid) return undefined;
     const age = Date.now() - found.entry.storedAt;
     if (age >= found.entry.ttlMs + found.entry.swrMs) return undefined;
     try {
       return { hit: true, value: decodeValue<T>(found.entry.value), stale: age >= found.entry.ttlMs };
     } catch (error) {
-      this.failed('decode', error);
-      await this.remove(storeKey);
+      this.failed('decode', options, error);
+      await this.remove(storeKey, options);
       return undefined;
     }
   }
 
+  /** Counts the outcome of a read and marks the active span with it. */
+  private outcome<T>(found: CacheHit<T> | undefined, options: CacheReadOptions, tags: readonly string[]): CacheHit<T> | undefined {
+    const metric: CacheMetric = found === undefined ? CACHE_METRICS.miss : found.stale ? CACHE_METRICS.stale : CACHE_METRICS.hit;
+    this.count(metric, options);
+    markCacheSpan(this.name, found !== undefined, tags);
+    return found;
+  }
+
   /** `reading` was taken before compute(), so a bump during the computation leaves the stored entry invalid. */
   private async produce<T>(storeKey: string, options: CacheOptions, life: Lifetime, compute: () => Promise<T>, reading: Reading | undefined, newest = (): boolean => true): Promise<Produced<T>> {
-    const value = await compute();
+    const value = await Perf.measure(CACHE_METRICS.compute, compute, { labels: this.labels(options) });
     const bytes = encodeValue(value);
     // Only the key's running computation stores: an older one most often read versions a bump has moved since, and its entry would displace a valid one.
-    if (reading !== undefined && newest()) await this.save(storeKey, bytes, options.tags ?? [], reading, life);
+    if (reading !== undefined && newest()) await this.save(storeKey, bytes, options.tags ?? [], reading, life, options);
     return { value, bytes };
   }
 
   /** Joins the running computation of the key when it read the same versions, else starts one; a joiner decodes its own copy. */
   private async computeOnce<T>(storeKey: string, options: CacheOptions, life: Lifetime, compute: () => Promise<T>): Promise<T> {
-    const reading = await this.versionsOf(options.tags ?? []);
+    const reading = await this.versionsOf(options.tags ?? [], options);
     // Without versions nobody can tell whether a running computation began before a bump.
     if (reading === undefined) return (await this.produce(storeKey, options, life, compute, undefined)).value;
     const running = this.joinable(storeKey, options, reading);
@@ -206,11 +235,11 @@ export class NamedCache extends Cache {
 
   /** Starts one background refresh of a stale key; a failure is logged and the stale entry stays until its window ends. */
   private refresh<T>(storeKey: string, options: CacheOptions, life: Lifetime, compute: () => Promise<T>): void {
-    void this.refreshOnce(storeKey, options, life, compute).catch((error: unknown) => this.failed('refresh', error));
+    void this.refreshOnce(storeKey, options, life, compute).catch((error: unknown) => this.failed('refresh', options, error));
   }
 
   private async refreshOnce<T>(storeKey: string, options: CacheOptions, life: Lifetime, compute: () => Promise<T>): Promise<void> {
-    const reading = await this.versionsOf(options.tags ?? []);
+    const reading = await this.versionsOf(options.tags ?? [], options);
     if (reading === undefined || this.joinable(storeKey, options, reading) !== undefined) return;
     await this.launch(storeKey, options, life, compute, reading);
   }
@@ -235,16 +264,16 @@ export class NamedCache extends Cache {
     return done;
   }
 
-  private async versionsOf(tags: readonly string[]): Promise<Reading | undefined> {
-    const opened = await this.usable();
+  private async versionsOf(tags: readonly string[], options: CacheReadOptions): Promise<Reading | undefined> {
+    const opened = await this.usable(options);
     if (opened === undefined) return undefined;
     const at = Date.now();
-    const versions = await this.guard<readonly string[] | undefined>('versions', undefined, () => opened.store.versions(tags));
+    const versions = await this.guard<readonly string[] | undefined>(opened, 'versions', options, undefined, () => opened.store.versions(tags));
     return versions === undefined ? undefined : { versions, at };
   }
 
-  private async save(storeKey: string, bytes: Uint8Array, tags: readonly string[], reading: Reading, life: Lifetime): Promise<void> {
-    const opened = await this.usable();
+  private async save(storeKey: string, bytes: Uint8Array, tags: readonly string[], reading: Reading, life: Lifetime, options: CacheReadOptions): Promise<void> {
+    const opened = await this.usable(options);
     if (opened === undefined) return;
     const now = Date.now();
     // Counted from the reading, so maxTtl bounds every bump a store missed, however long the computation took.
@@ -252,27 +281,44 @@ export class NamedCache extends Cache {
     if (left <= 0) return;
     const ttlMs = Math.min(life.ttlMs, left);
     const entry: CacheEntry = { value: bytes, tags, versions: reading.versions, storedAt: now, ttlMs, swrMs: Math.min(life.swrMs, left - ttlMs) };
-    await this.guard('set', undefined, () => opened.store.set(storeKey, entry));
+    const stored = await this.guard(opened, 'set', options, false, async () => {
+      await opened.store.set(storeKey, entry);
+      return true;
+    });
+    if (stored) this.count(CACHE_METRICS.store, options);
   }
 
-  private async remove(storeKey: string): Promise<void> {
-    const opened = await this.usable();
-    if (opened !== undefined) await this.guard('delete', undefined, () => opened.store.delete(storeKey));
+  private async remove(storeKey: string, options: CacheReadOptions): Promise<void> {
+    const opened = await this.usable(options);
+    if (opened !== undefined) await this.guard(opened, 'delete', options, undefined, () => opened.store.delete(storeKey));
   }
 
-  private async guard<R>(op: string, fallback: R, call: () => Promise<R>): Promise<R> {
+  private async guard<R>(opened: Opened, op: CacheErrorOp, options: CacheReadOptions, fallback: R, call: () => Promise<R>): Promise<R> {
+    if (!opened.breaker.allows()) {
+      this.skipped('breaker', options);
+      return fallback;
+    }
     try {
-      return await call();
+      const result = await call();
+      opened.breaker.succeeded();
+      return result;
     } catch (error) {
-      this.failed(op, error);
+      this.failed(op, options, error, opened);
       return fallback;
     }
   }
 
-  private failed(op: string, error: unknown): undefined {
-    const outcome = op === 'bump' ? 'entries of these tags may still be served from this store until they end' : 'read as a miss';
+  /** `opened` is given for a failure of the store itself, which counts towards its breaker. */
+  private failed(op: CacheErrorOp, options: CacheReadOptions, error: unknown, opened?: Opened): undefined {
+    this.count(CACHE_METRICS.error, options, { op });
+    const opening = opened?.breaker.failed() === true;
+    const outcome = op === 'bump' ? 'entries of these tags may still be served from this store until they end' : opening ? 'its store keeps failing and is skipped for a while' : 'read as a miss';
     cacheLog.warn({ cache: this.name, op, error }, `cache ${this.name}: ${op} failed; ${outcome}`);
     return undefined;
+  }
+
+  private skipped(reason: CacheSkipReason, options: CacheReadOptions): void {
+    this.count(CACHE_METRICS.skip, options, { reason });
   }
 
   /** A store this process cannot open (its package is not imported here) misses every invalidation; said once. */
@@ -282,5 +328,16 @@ export class NamedCache extends Cache {
       cacheLog.warn({ cache: this.name, error }, `cache ${this.name}: its store cannot be opened in this process, so invalidations here do not reach it`);
     }
     return undefined;
+  }
+
+  private labels(options: CacheReadOptions): Record<string, string> {
+    // cache('<anything>') builds a NamedCache before its name is checked against the configuration.
+    const configured = this.name === DEFAULT_CACHE || Object.hasOwn(this.host.config.caches, this.name);
+    const layer = options.layer !== undefined && LAYERS.has(options.layer) ? options.layer : 'app';
+    return { cache: configured ? this.name : 'unconfigured', layer };
+  }
+
+  private count(metric: CacheMetric, options: CacheReadOptions, extra: Record<string, string> = {}, delta = 1): void {
+    Perf.count(metric, delta, { ...this.labels(options), ...extra });
   }
 }

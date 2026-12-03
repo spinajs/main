@@ -12,5 +12,7 @@ export * from './settings.js';
 export * from './scope.js';
 export * from './bumps.js';
 export * from './bus.js';
+export * from './metrics.js';
+export * from './trace.js';
 export * from './named-cache.js';
 export * from './service.js';
