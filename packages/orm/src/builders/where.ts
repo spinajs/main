@@ -403,6 +403,8 @@ export class WhereBuilder<T> implements IWhereBuilder<T> {
         throw new InvalidArgument(`relation column ${column}: ${name} is not a relation of ${model?.name ?? 'the query'}`);
       }
 
+      if (i === 0) this.assertOwnAlias(relation, `relation column ${column}`);
+
       if (relation.Type === RelationType.ManyToMany && i < hops.length - 1) {
         throw new InvalidArgument(`relation column ${column} cannot continue past the many-to-many relation ${name}`);
       }
@@ -415,6 +417,14 @@ export class WhereBuilder<T> implements IWhereBuilder<T> {
       tables.add(table);
       model = relation.TargetModel;
     });
+  }
+
+  /** A relation sub-query is aliased `<table>_exists`: written on a sub-query of that alias it would correlate with itself. */
+  private assertOwnAlias(relation: IRelationDescriptor, path: string): void {
+    const table = extractModelDescriptor(relation.Type === RelationType.ManyToMany ? relation.JunctionModel : relation.TargetModel)?.TableName;
+    if (this.TableAlias === `${table}_exists`) {
+      throw new InvalidArgument(`${path} inside a sub-query of table ${table} would shadow its alias; filter it with whereExist() on a sub-query of your own`);
+    }
   }
 
   /** The form is picked by how many arguments were passed: a three-argument call whose value is undefined must not turn into `column = operator`. */
@@ -551,6 +561,7 @@ export class WhereBuilder<T> implements IWhereBuilder<T> {
 
   /** A related row matching the object exists; for a list, one matching any element. An empty list matches no row. */
   private addRelatedRows(connector: WhereBoolean, relation: IRelationDescriptor, value: object): void {
+    this.assertOwnAlias(relation, `where(): ${relation.Name}`);
     const rows: unknown[] = Array.isArray(value) ? value : [value];
     const conditions = rows.filter((row): row is object => _.isPlainObject(row));
     if (conditions.length !== rows.length) {
