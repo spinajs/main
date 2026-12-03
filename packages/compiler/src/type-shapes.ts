@@ -23,5 +23,5 @@ export function isAsyncIterable(checker: ts.TypeChecker, type: ts.Type): boolean
 /** The members a nullable union adds. */
 export const NULLISH = ts.TypeFlags.Null | ts.TypeFlags.Undefined;
 
-/** A generic instantiation (`Foo<string>`, `T[]`) or any class type: a class has an implicit `this` type parameter. */
+/** A type reference: a generic instantiation (`Foo<string>`, `T[]`), a class, or an interface with an implicit `this` type argument. */
 export const isReference = (type: ts.Type): type is ts.TypeReference => (type.flags & ts.TypeFlags.Object) !== 0 && ((type as ts.ObjectType).objectFlags & ts.ObjectFlags.Reference) !== 0;
