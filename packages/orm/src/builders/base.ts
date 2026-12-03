@@ -139,15 +139,21 @@ export class Builder<T = any> implements IBuilder<T> {
     await this._runBeforeHooks(query);
     this._preparedFor = statement;
 
-    for (const embedded of this._embeddedQueries()) {
-      if (embedded._preparedFor === statement) {
-        continue;
+    // The list stays fixed while the selects this builder embeds run their hooks: one of them may reach this builder.
+    this._runningBeforeHooks = true;
+    try {
+      for (const embedded of this._embeddedQueries()) {
+        if (embedded._preparedFor === statement) {
+          continue;
+        }
+        // A hook that attaches a sub-query to every builder it is given would never end.
+        if (depth >= MAX_EMBEDDED_DEPTH) {
+          throw new InvalidOperation(`sub-queries nested deeper than ${MAX_EMBEDDED_DEPTH} levels: a query middleware keeps attaching one to the sub-query it is given`);
+        }
+        await embedded._beforeExecution(embedded, depth + 1, statement);
       }
-      // A hook that attaches a sub-query to every builder it is given would never end.
-      if (depth >= MAX_EMBEDDED_DEPTH) {
-        throw new InvalidOperation(`sub-queries nested deeper than ${MAX_EMBEDDED_DEPTH} levels: a query middleware keeps attaching one to the sub-query it is given`);
-      }
-      await embedded._beforeExecution(embedded, depth + 1, statement);
+    } finally {
+      this._runningBeforeHooks = false;
     }
   }
 

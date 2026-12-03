@@ -1,6 +1,6 @@
 import { DI } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
-import { QueryMiddleware, SelectQueryBuilder, WriteObserver } from '@spinajs/orm';
+import { QueryMiddleware, SelectQueryBuilder, WriteObserver, queryOf } from '@spinajs/orm';
 import type { CaptureInterest, CapturedWrite, ICompilerOutput, QueryBuilder, WriteStatement } from '@spinajs/orm';
 import { Lazy } from '@spinajs/util';
 import * as chai from 'chai';
@@ -46,6 +46,17 @@ class OnlyTotalTen extends QueryMiddleware {
   public beforeQueryExecution(query: QueryBuilder): void {
     attachedCalls.push(modelName(query));
     if (query instanceof SelectQueryBuilder) query.where('Total', 10);
+  }
+}
+
+const lateCalls: string[] = [];
+
+class LateFilter extends QueryMiddleware {
+  public afterQueryCreation(): void {}
+
+  public beforeQueryExecution(query: QueryBuilder): void {
+    lateCalls.push(modelName(query));
+    if (query instanceof SelectQueryBuilder) query.where('Sku', 'A');
   }
 }
 
@@ -340,6 +351,7 @@ describe('query middlewares and sub-queries', function () {
     expect(sql(outer)).to.contain('IN ( SELECT');
     await expect(sub.execute()).to.be.rejectedWith(InvalidOperation, 'attached to another query');
     await expect(sub.clone().execute()).to.be.rejectedWith(InvalidOperation, 'attached to another query');
+    expect(await sub.clone().correlateWith(undefined)).to.have.length(2);
   });
 
   it('a hook that attaches a sub-query to every builder it is given is stopped', async () => {
@@ -473,5 +485,44 @@ describe('query middlewares and sub-queries', function () {
 
     expect(skus(await UowOrderItem.query().order('Id').whereIn('order_id', orders))).to.deep.equal(['A']);
     expect(attachedCalls).to.deep.equal(['UowOrder']);
+  });
+
+  it('runs each hook once for the statement and once for its sub-query', async () => {
+    const calls = new Map<QueryBuilder, number>();
+    rule = (query) => {
+      calls.set(query, (calls.get(query) ?? 0) + 1);
+    };
+    const orders = asSelect(UowOrder.query().select('Id'));
+    const outer = asSelect(UowOrderItem.query().whereIn('order_id', orders));
+
+    await outer;
+
+    expect([...calls.keys()]).to.deep.equal([outer, orders]);
+    expect([...calls.values()]).to.deep.equal([1, 1]);
+  });
+
+  it('a hook of a statement that embeds a sub-query cannot change the statement middlewares', async () => {
+    lateCalls.length = 0;
+    rule = (query) => {
+      if (embedded(query) === undefined && query.Model === UowOrderItem) query.attachMiddleware(new LateFilter());
+    };
+
+    await expect(itemsOfSomeOrder().execute()).to.be.rejectedWith(InvalidOperation, 'while the query runs its beforeQueryExecution hooks');
+    expect(lateCalls).to.deep.equal([]);
+  });
+
+  it('a hook of a sub-query cannot change the middlewares of the statement around it', async () => {
+    lateCalls.length = 0;
+    rule = (query) => {
+      const source = embedded(query)?.CorrelationSource;
+      if (source !== undefined) queryOf(source).attachMiddleware(new LateFilter());
+    };
+
+    const capture = captureStatements();
+    await expect(UowOrderItem.query().order('Id').whereIn('order_id', UowOrder.query().select('Id')).execute()).to.be.rejectedWith(InvalidOperation, 'while the query runs its beforeQueryExecution hooks');
+    capture.restore();
+
+    expect(capture.statements).to.deep.equal([]);
+    expect(lateCalls).to.deep.equal([]);
   });
 });
