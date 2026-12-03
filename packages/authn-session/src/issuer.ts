@@ -260,6 +260,11 @@ export class DefaultSessionIssuer extends SessionIssuer {
         ...(stored.external ? { external: stored.external } : {}),
       }),
     );
+    const bound = session.Data.get(TENANT_KEY);
+    const ambient = ambientTenant();
+    if (bound !== undefined && ambient !== undefined && ambient !== bound) {
+      throw new InvalidOperation('Unknown or expired session');
+    }
     // No expiration: the store gives the now-active session its initial one.
     return this.moveTo(session, data, { State: 'active', Expiration: undefined });
   }

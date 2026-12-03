@@ -1,7 +1,7 @@
 import { expect } from 'chai';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { DI } from '@spinajs/di';
-import { InvalidArgument } from '@spinajs/exceptions';
+import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
 import { SessionIssuer } from '@spinajs/authn/contracts';
 import type { AuthnFacts, IdentityRef } from '@spinajs/authn/contracts';
 import { DefaultSessionIssuer, MemorySessionStore } from '../src/index.js';
@@ -71,6 +71,21 @@ describe('session tenant binding', () => {
       refused = err;
     }
     expect(refused).to.be.instanceOf(InvalidArgument);
+  });
+
+  it('refuses to elevate a pending session inside another tenant than the one it was issued in', async () => {
+    const issuer = await setup();
+    const h = await inScope(acme, () => issuer.issue(alice, facts(), { pending: { steps: ['totp'] } }));
+
+    let refused: unknown;
+    try {
+      await inScope(globex, () => issuer.elevate(h, { mfa: ['totp'] }));
+    } catch (err) {
+      refused = err;
+    }
+
+    expect(refused).to.be.instanceOf(InvalidOperation);
+    expect((await issuer.restore((await inScope(acme, () => issuer.elevate(h, { mfa: ['totp'] }))).id))!.facts.tenant).to.equal('acme');
   });
 
   it('ignores a malformed scope in the store', async () => {

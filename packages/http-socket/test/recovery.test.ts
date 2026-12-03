@@ -205,6 +205,31 @@ describe('socket connection state recovery and the principal', function () {
       expect(second.id).not.to.equal(id);
       expect(RecoveryGateContext.asked).to.have.length(1);
     });
+
+    it('forces a full handshake when a context fails to check the recovery', async () => {
+      class Failing extends SocketConnectionContext {
+        public establish(): Promise<Readonly<Record<string, unknown>>> {
+          return Promise.resolve({});
+        }
+
+        public restorable(): Promise<boolean> {
+          return Promise.reject(new Error('registry down'));
+        }
+      }
+      RecoveryGateContext.allow = true;
+      DI.register(Failing).as(SocketConnectionContext);
+      try {
+        t = await startServer();
+        const { id, pid, offset } = await dropped({ auth: { token: 'recov-ok' } });
+
+        const { second, replayed } = await reconnect(pid, offset, { token: 'recov-ok' });
+
+        expect([recovered(second), replayed]).to.deep.equal([false, false]);
+        expect(second.id).not.to.equal(id);
+      } finally {
+        DI.unregister(Failing);
+      }
+    });
   });
 
   it('recovers a connection whose principal is still valid, with its missed packets', async () => {
