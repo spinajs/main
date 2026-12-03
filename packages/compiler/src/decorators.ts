@@ -10,17 +10,17 @@ export interface DecoratorInfo {
   node: ts.Decorator;
 }
 
-function calleeName(expr: ts.Expression): string {
+/** The name an identifier or a member access ends in: `Get` of `Get`, `register` of `DI.register`. */
+export function calleeName(expr: ts.Expression): string | undefined {
   if (ts.isIdentifier(expr)) return expr.text;
-  if (ts.isPropertyAccessExpression(expr)) return expr.name.text;
-  return expr.getText();
+  return ts.isPropertyAccessExpression(expr) ? expr.name.text : undefined;
 }
 
 export function decoratorsOf(node: ts.HasDecorators): DecoratorInfo[] {
   return (ts.getDecorators(node) ?? []).map((decorator) => {
     const expr = decorator.expression;
-    if (ts.isCallExpression(expr)) return { name: calleeName(expr.expression), args: expr.arguments, node: decorator };
-    return { name: calleeName(expr), args: [], node: decorator };
+    if (ts.isCallExpression(expr)) return { name: calleeName(expr.expression) ?? expr.expression.getText(), args: expr.arguments, node: decorator };
+    return { name: calleeName(expr) ?? expr.getText(), args: [], node: decorator };
   });
 }
 
@@ -41,20 +41,25 @@ export function isArrayOfType(expr: ts.Expression | undefined): boolean {
 
 export function identifierName(expr: ts.Expression | undefined): string | undefined {
   if (!expr) return undefined;
-  if (ts.isIdentifier(expr)) return expr.text;
-  if (ts.isPropertyAccessExpression(expr)) return expr.name.text;
   if (isArrayOfType(expr)) return identifierName((expr as ts.CallExpression).arguments[0]);
-  return undefined;
+  return calleeName(expr);
 }
 
-function propName(name: ts.PropertyName): string {
+/** The text of a property name; a computed name is its source text. */
+export function propertyNameText(name: ts.PropertyName): string {
   return ts.isIdentifier(name) || ts.isStringLiteral(name) || ts.isNumericLiteral(name) ? name.text : name.getText();
 }
 
 function propertyKey(name: ts.PropertyName, ctx: LiteralContext): string | undefined {
-  if (!ts.isComputedPropertyName(name)) return propName(name);
+  if (!ts.isComputedPropertyName(name)) return propertyNameText(name);
   const key = literalValue(name.expression, ctx);
   return typeof key === 'string' || typeof key === 'number' ? String(key) : undefined;
+}
+
+/** The initializer of `name` in an object literal; shorthand, spread and method members are not read. */
+export function propertyInitializer(object: ts.Expression | undefined, name: string): ts.Expression | undefined {
+  if (object === undefined || !ts.isObjectLiteralExpression(object)) return undefined;
+  return object.properties.find((p): p is ts.PropertyAssignment => ts.isPropertyAssignment(p) && propertyNameText(p.name) === name)?.initializer;
 }
 
 function objectLiteralValue(expr: ts.ObjectLiteralExpression, ctx: LiteralContext): Record<string, unknown> {
