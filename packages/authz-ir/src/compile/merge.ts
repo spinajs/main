@@ -74,7 +74,7 @@ export function mergeFragments(fragments: readonly IRFragment[], options: MergeO
   const keep = keeper(conflicts);
   for (const f of fragments) addFragment(ir, f, keep);
   closeAtGlobal(ir);
-  for (const f of fragments) if (f.defaults !== undefined) addDefaults(ir, f.defaults);
+  for (const f of fragments) if (f.defaults !== undefined) addDefaults(ir, f.defaults, conflicts);
   for (const f of fragments) spreadRoles(ir, f);
   bindPermissions(ir, fragments, options.models ?? fragments.map((f) => f.model), conflicts);
   const compiled = new Set(fragments.map((f) => f.model));
@@ -102,12 +102,20 @@ function addFragment(ir: PolicyIR, f: IRFragment, keep: Keep): void {
   ir.opaque.push(...(f.opaque ?? []));
 }
 
-function addDefaults(ir: PolicyIR, defaults: TypeDef): void {
+function addDefaults(ir: PolicyIR, defaults: TypeDef, conflicts: MergeConflict[]): void {
   const names = [...new Set([...Object.keys(defaults.relations), ...Object.keys(defaults.permissions)])];
   for (const [type, def] of Object.entries(ir.types)) {
     if (type === GLOBAL_TYPE) continue;
     for (const name of names) {
-      if (own(def.relations, name) || own(def.permissions, name)) continue;
+      if (own(def.relations, name) || own(def.permissions, name)) {
+        // A default relation is a role held at any node: a type that defines the name otherwise would hide it silently.
+        const same = own(def.relations, name) && stableStringify(def.relations[name]) === stableStringify(defaults.relations[name]);
+        if (own(defaults.relations, name) && !same) {
+          const path = `types.${type}.relations.${name}`;
+          conflicts.push({ path, message: `${path} is defined differently by two models; the first definition is kept` });
+        }
+        continue;
+      }
       if (own(defaults.relations, name)) def.relations[name] = defaults.relations[name];
       if (own(defaults.permissions, name)) def.permissions[name] = defaults.permissions[name];
     }

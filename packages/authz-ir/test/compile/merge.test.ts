@@ -91,7 +91,7 @@ describe('mergeFragments', () => {
       roles: { helper: [{ type: '$global', relation: 'helper' }] },
     };
     const { ir, conflicts } = mergeFragments([chain, held]);
-    expect(conflicts).to.deep.equal([]);
+    expect(conflicts.map((c) => c.path)).to.deep.equal(['types.team.relations.helper']);
     for (const type of ['org', 'doc']) {
       expect(ir.types[type].relations.helper, type).to.deep.equal({ allowed: ['user'], source: { kind: 'tuples', store: 'authz_assignment' } });
       expect(ir.types[type].permissions.helper, type).to.deep.equal(reach);
@@ -104,6 +104,29 @@ describe('mergeFragments', () => {
       { type: 'doc', relation: 'helper' },
       { type: 'org', relation: 'helper' },
     ]);
+  });
+
+  it('reports a default relation that meets a name another model defines on the type, and keeps a permission default silent', () => {
+    const stored: RelationDef = { allowed: ['user'], source: { kind: 'tuples', store: 'authz_assignment' } };
+    const column: RelationDef = { allowed: ['user'], source: { kind: 'column', model: 'Invoice', column: 'author_id' } };
+    const orm: IRFragment = { model: 'orm', types: { org: { relations: {}, permissions: {} }, invoice: { relations: { owner: column }, permissions: {} } } };
+    const rbac: IRFragment = {
+      model: 'rbac',
+      types: { $global: { relations: { owner: stored }, permissions: {} }, org: { relations: {}, permissions: { can_x: { computed: 'owner' } } } },
+      defaults: { relations: { owner: stored }, permissions: { owner: { union: [{ this: true }, { tupleToUserset: { tupleset: 'parent', computed: 'owner' } }] }, can_x: { tupleToUserset: { tupleset: 'parent', computed: 'can_x' } } } },
+      roles: { owner: [{ type: '$global', relation: 'owner' }] },
+    };
+    const { ir, conflicts } = mergeFragments([orm, rbac]);
+    expect(conflicts.map((c) => [c.path, c.message])).to.deep.equal([['types.invoice.relations.owner', 'types.invoice.relations.owner is defined differently by two models; the first definition is kept']]);
+    expect(ir.types.invoice.relations.owner).to.deep.equal(column);
+    expect(ir.types.org.relations.owner).to.deep.equal(stored);
+    expect(ir.types.org.permissions.can_x).to.deep.equal({ computed: 'owner' });
+    expect(ir.principal.roles.owner).to.deep.equal([
+      { type: '$global', relation: 'owner' },
+      { type: 'org', relation: 'owner' },
+    ]);
+    // The same default relation handed over twice is one definition, not a conflict.
+    expect(mergeFragments([{ model: 'orm', types: { org: { relations: {}, permissions: {} } } }, rbac, { ...rbac, model: 'rbac2' }]).conflicts).to.deep.equal([]);
   });
 
   it('evaluates a $global grant down the closed chain', async () => {
