@@ -49,11 +49,20 @@ declare module '@spinajs/orm' {
   }
 }
 
+/** A merged builder is never sent, so a reason on it would never be read. */
+function refuseMerged(query: QueryBuilder): void {
+  const { execution } = query.state();
+  if (execution.kind !== 'merged') return;
+  const where = execution.into === 'join' ? 'a join callback' : `the populate callback of ${execution.relation.Name}`;
+  throw new InvalidOperation(`.acrossTenants() in ${where}: that query is part of another statement and never runs on its own; call .acrossTenants() on the query that runs`);
+}
+
 function acrossTenants(this: QueryBuilder, reason: string): QueryBuilder {
   if (typeof reason !== 'string' || reason.trim() === '') throw new InvalidArgument('.acrossTenants() needs a reason');
   if (tenantModelOf(this.Model) === undefined) {
     throw new InvalidOperation(`.acrossTenants(): the query is not on a @Tenant model (${this.Model === undefined ? 'no model' : nameOf(this.Model)})`);
   }
+  refuseMerged(this);
   this.Context.tenancy = { across: reason };
   return this;
 }
@@ -66,6 +75,11 @@ const tenantMethods: QueryExtension['methods'] = { acrossTenants };
 export class TenantSelectExtension extends SelectQueryExtension {
   public readonly name = 'tenancy-orm';
   public readonly methods = tenantMethods;
+
+  // .acrossTenants() refuses a merged builder; this catches a reason that reached one past the method.
+  public onMerge(source: QueryBuilder): void {
+    if (source.Context.tenancy !== undefined) throw new InvalidOperation('tenancy-orm: an .acrossTenants() reason on a query that is merged into another statement would be dropped');
+  }
 }
 
 /** `.acrossTenants()` on update builders. */

@@ -9,7 +9,7 @@ import type { TestApp } from '@spinajs/testing';
 import { TenantMismatch, TenantRequired, TenantSwitchDenied, runAcrossTenants, runInTenant } from '@spinajs/tenancy';
 import { register, unregisterTenantModel } from '../src/registry.js';
 import { bootApp } from './support/app.js';
-import { Carrier, Folder, Invoice, InvoiceLine, InvoiceTag, InvoiceView, Orphan, Tag, TenantOwned } from './support/models.js';
+import { Carrier, Depot, Folder, Invoice, InvoiceLine, InvoiceTag, InvoiceView, Orphan, Tag, TenantOwned } from './support/models.js';
 import { everywhere, inTenant } from './support/scope.js';
 
 chai.use(chaiAsPromised);
@@ -303,5 +303,59 @@ describe('.acrossTenants()', function () {
     const query = Invoice.query();
     query.Context.tenancy = { across: ' ' };
     expect(codes(await inTenant('t1', () => query))).to.deep.eq(['A-1']);
+  });
+
+  it('refuses a callback whose query is part of another statement', () => {
+    expect(() =>
+      Depot.query().populate('Invoice', function () {
+        this.acrossTenants('report');
+      }),
+    ).to.throw(InvalidOperation, 'the populate callback of Invoice');
+    expect(() =>
+      Depot.query().leftJoin<Invoice>(
+        Invoice,
+        function () {
+          this.where('status', 'paid');
+        },
+        function () {
+          this.acrossTenants('report');
+        },
+      ),
+    ).to.throw(InvalidOperation, 'a join callback');
+    // The target query of a many-to-many populate is merged into the junction query.
+    expect(() =>
+      Invoice.query().populate('Tags', function () {
+        this.acrossTenants('report');
+      }),
+    ).to.throw(InvalidOperation, 'the populate callback of Tags');
+    expect(() =>
+      Invoice.query().populate('Lines', function () {
+        this.acrossTenants('report');
+      }),
+    ).not.to.throw();
+  });
+
+  it('refuses a reason that reaches a merged query past the method, when the statement runs', async () => {
+    const query = everywhere(() =>
+      Depot.query().populate('Invoice', function () {
+        this.Context.tenancy = { across: 'past the method' };
+      }),
+    );
+    await expect(query).to.be.rejectedWith(InvalidOperation, 'would be dropped');
+  });
+
+  it('widens the statement of a one-to-many populate from its callback, and not the query it was populated on', async () => {
+    const [a1] = await inTenant('t1', () => Invoice.where('code', 'A-1'));
+    await inTenant('t1', () => InvoiceLine.insert({ invoice_id: a1.Id, sku: 'own' }));
+    // A line of t2 that points at t1's invoice: only a widened statement reads it.
+    await inTenant('t2', () => InvoiceLine.insert({ invoice_id: a1.Id, sku: 'theirs' }));
+
+    const loaded = await inTenant('t1', () =>
+      Invoice.query().populate('Lines', function () {
+        this.acrossTenants('report');
+      }),
+    );
+    expect(codes(loaded)).to.deep.eq(['A-1']);
+    expect(Array.from(loaded[0].Lines, (line) => line.sku).sort()).to.deep.eq(['own', 'theirs']);
   });
 });
