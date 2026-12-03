@@ -524,7 +524,8 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
   public mergeBuilder(builder: SelectQueryBuilder, includeStatements = true) {
     // A CTE never crosses a merge: its statement compiles the builder that created it, so adopting it would walk the merged table.
     if (builder._cteStatement) {
-      throw new NotSupported(`withRecursive() is not supported in a belongs-to populate or a join callback: the recursive query of ${builder.Table} cannot be merged into the query of ${this.Table}; run it on its own`);
+      // A join's builder has a model but no FROM.
+      throw new NotSupported(`withRecursive() is not supported in a belongs-to populate or a join callback: the recursive query of ${builder.Table ?? extractModelDescriptor(builder.Model)?.TableName} cannot be merged into the query of ${this.Table}; run it on its own`);
     }
 
     // First, so that a hook which refuses the merge leaves this builder as it was.
