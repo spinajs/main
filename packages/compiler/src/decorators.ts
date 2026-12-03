@@ -1,6 +1,6 @@
 import ts from 'typescript';
 import type { ExtractorContext } from './context.js';
-import { resolveAlias } from './symbols.js';
+import { resolveAlias, unwrapExpression } from './symbols.js';
 
 /** The slice of the extractor context that literal evaluation needs. */
 export type LiteralContext = Pick<ExtractorContext, 'checker' | 'info'>;
@@ -110,7 +110,8 @@ function arrayLiteralValue(expr: ts.ArrayLiteralExpression, ctx: LiteralContext)
 
 /** The expression whose value `expr` has: a wrapper that leaves it unchanged, or `Object.freeze`, which schema constants use. */
 function transparentOperand(expr: ts.Expression): ts.Expression | undefined {
-  if (ts.isParenthesizedExpression(expr) || ts.isAsExpression(expr) || ts.isSatisfiesExpression(expr)) return expr.expression;
+  const inner = unwrapExpression(expr);
+  if (inner !== expr) return inner;
   return ts.isCallExpression(expr) && expr.expression.getText() === 'Object.freeze' ? expr.arguments[0] : undefined;
 }
 

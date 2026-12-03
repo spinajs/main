@@ -4,13 +4,7 @@ import { identifierName } from '../decorators.js';
 import { unresolvedTokenKey } from '../token-key.js';
 import { evaluateKey, type IdentifierResolver } from './key-evaluator.js';
 import { declaredTokenKey } from './declared-token.js';
-import { resolveAlias } from '../symbols.js';
-
-function unwrap(expr: ts.Expression): ts.Expression {
-  let current = expr;
-  while (ts.isParenthesizedExpression(current) || ts.isAsExpression(current) || ts.isSatisfiesExpression(current) || ts.isNonNullExpression(current)) current = current.expression;
-  return current;
-}
+import { resolveAlias, unwrapExpression } from '../symbols.js';
 
 function declarationOf(expr: ts.Expression, ctx: ExtractorContext): ts.VariableDeclaration | undefined {
   if (!ts.isIdentifier(expr) && !ts.isPropertyAccessExpression(expr)) return undefined;
@@ -70,14 +64,14 @@ function programResolver(ctx: ExtractorContext, depth = 0): IdentifierResolver {
  */
 export function tokenConstantKey(expr: ts.Expression | undefined, ctx: ExtractorContext): string | undefined {
   if (!expr) return undefined;
-  const node = unwrap(expr);
+  const node = unwrapExpression(expr);
   if (ts.isPropertyAccessExpression(node) && node.name.text === 'key') {
     const inner = tokenConstantKey(node.expression, ctx);
     if (inner !== undefined) return inner;
   }
   const decl = declarationOf(node, ctx);
   if (!decl) return undefined;
-  const init = decl.initializer && unwrap(decl.initializer);
+  const init = decl.initializer && unwrapExpression(decl.initializer);
   if (!init) return declaredKey(decl, expr, ctx);
   if (!ts.isCallExpression(init) || !isTokenFactory(init.expression, ctx)) return undefined;
   const arg = init.arguments[0];

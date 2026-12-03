@@ -5,6 +5,7 @@ import { decoratorsOf, identifierName, literalValue, type DecoratorInfo } from '
 import { decoratorOrigin, originOf } from './decorator-origin.js';
 import { fieldsOf } from './fields-read.js';
 import { initializerOf, isPlainJson, objectLiteralOf } from './object-literals.js';
+import { unwrapExpression } from '../symbols.js';
 
 const refOf = (expr: ts.Expression | undefined, ctx: ExtractorContext): string => {
   const value = identifierName(expr) ?? literalValue(expr, ctx);
@@ -62,7 +63,8 @@ const propertyInitializer = (object: ts.ObjectLiteralExpression, name: string): 
 function arrayLiteralOf(expr: ts.Expression | undefined, ctx: ExtractorContext): ts.ArrayLiteralExpression | undefined {
   if (!expr) return undefined;
   if (ts.isArrayLiteralExpression(expr)) return expr;
-  if (ts.isParenthesizedExpression(expr) || ts.isAsExpression(expr) || ts.isSatisfiesExpression(expr)) return arrayLiteralOf(expr.expression, ctx);
+  const inner = unwrapExpression(expr);
+  if (inner !== expr) return arrayLiteralOf(inner, ctx);
   return ts.isIdentifier(expr) ? arrayLiteralOf(initializerOf(ctx.checker.getSymbolAtLocation(expr), ctx), ctx) : undefined;
 }
 

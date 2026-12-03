@@ -1,5 +1,6 @@
 import ts from 'typescript';
 import { join, relative } from 'node:path';
+import { unwrapExpression } from '../symbols.js';
 
 /** Manifest sections that discovery fills by scanning a `system.dirs.*` key. */
 export const DIR_SECTIONS = { controllers: 'controllers', socketControllers: 'socketControllers', schedules: 'schedules', cli: 'commands', migrations: 'migrations', workflows: 'workflows' } as const;
@@ -24,14 +25,13 @@ function literalsOf(node: ts.Node, out: string[]): void {
   ts.forEachChild(node, (child) => literalsOf(child, out));
 }
 
-const unwrap = (e: ts.Expression): ts.Expression => (ts.isAsExpression(e) || ts.isParenthesizedExpression(e) || ts.isSatisfiesExpression(e) ? unwrap(e.expression) : e);
-
 function dirsOf(initializer: ts.Expression): string[] | undefined {
   const literals: string[] = [];
   literalsOf(initializer, literals);
   const dirs = literals.map(dirFromLiteral).filter((d) => d !== '');
   // `[]` declares nothing; anything else without a literal (a variable, a call) cannot be read here
-  return dirs.length > 0 || (ts.isArrayLiteralExpression(unwrap(initializer)) && (unwrap(initializer) as ts.ArrayLiteralExpression).elements.length === 0) ? dirs : undefined;
+  const bare = unwrapExpression(initializer);
+  return dirs.length > 0 || (ts.isArrayLiteralExpression(bare) && bare.elements.length === 0) ? dirs : undefined;
 }
 
 const keyName = (name: ts.PropertyName): string | undefined => (ts.isIdentifier(name) || ts.isStringLiteralLike(name) ? name.text : undefined);

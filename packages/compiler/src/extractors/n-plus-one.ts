@@ -1,9 +1,10 @@
 import ts from 'typescript';
 import type { ExtractorContext } from '../context.js';
 import { iterationCallback, iterations, type Iteration } from '../flow/iteration.js';
-import { chainOf, QueryTracer, unwrap, type QueryValue } from '../flow/query-values.js';
+import { chainOf, QueryTracer, type QueryValue } from '../flow/query-values.js';
 import { isRelationType, modelOf, ORM, relationOf } from '../model-members.js';
 import { baseClassOf, extendsFrameworkClass, isDeclaredIn } from '../schema/framework-members.js';
+import { unwrapExpression } from '../symbols.js';
 
 type Code = 'ORM101' | 'ORM102';
 type Report = (code: Code, message: string, node: ts.Node, loop: ts.Node) => void;
@@ -220,7 +221,7 @@ function returnedByAsyncArrow(node: ts.Node): ts.Expression | undefined {
 function checkLoopQueries(checker: ts.TypeChecker, tracer: QueryTracer, body: ts.Node, report: Report): void {
   const visit = (node: ts.Node): void => {
     const operand = ts.isAwaitExpression(node) ? node.expression : returnedByAsyncArrow(node);
-    if (operand && isQuery(checker, tracer, unwrap(operand))) {
+    if (operand && isQuery(checker, tracer, unwrapExpression(operand))) {
       const loop = enclosingLoop(checker, node, body);
       if (loop) report('ORM102', LOOP_QUERY, ts.isAwaitExpression(node) ? node : operand, loop);
     }

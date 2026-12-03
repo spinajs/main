@@ -67,6 +67,11 @@ describe('flow: CallGraph', () => {
     expect(graph.resolve(callsIn('InvoiceService.both')[0])).to.deep.equal({ targets: [], opaque: false, external: false });
   });
 
+  it('a call on a receiver cast to any is resolved through the value the cast wraps', () => {
+    expect(followed('Vocabulary.untypedFirst')).to.deep.equal([]);
+    expect(external('Vocabulary.untypedFirst')).to.include('(q as any).first');
+  });
+
   it('names the program function an argument refers to', () => {
     const [, map] = callsIn('InvoiceService.sweep');
     expect(graph.referenced(map.arguments[0]).map((t) => `${graph.nameOf(t.fn)}:${t.via}`)).to.deep.equal(['InvoiceService.remove:reference']);

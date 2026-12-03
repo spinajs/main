@@ -1,7 +1,8 @@
 import { expect } from 'chai';
 import ts from 'typescript';
-import { calleeName, propertyInitializer, propertyNameText } from '../src/decorators.js';
+import { calleeName, literalValue, propertyInitializer, propertyNameText } from '../src/decorators.js';
 import { servicesByToken } from '../src/doctor/rules/providers.js';
+import { objectLiteralOf, readsConstantsOnly } from '../src/extractors/object-literals.js';
 import { createProgramFromTsconfig } from '../src/program.js';
 import { resolveAlias, unwrapExpression } from '../src/symbols.js';
 import { isReference, NULLISH } from '../src/type-shapes.js';
@@ -75,5 +76,17 @@ describe('shared compiler helpers', () => {
     const byToken = servicesByToken(fixture({ services: [a, b] }));
     expect([...byToken.keys()]).to.deep.equal(['T', 'A']);
     expect(byToken.get('T')).to.deep.equal([a, b]);
+  });
+
+  it('reads a literal through every value-preserving wrapper', () => {
+    const notes: string[] = [];
+    expect(literalValue(initializerOf('asserted'), { checker, info: (code) => notes.push(code) })).to.deep.equal(['a']);
+    expect(notes).to.deep.equal([]);
+  });
+
+  it('reads an options object and a constant through every value-preserving wrapper', () => {
+    const quiet = { checker, info: (): void => undefined };
+    expect(objectLiteralOf(initializerOf('typedOptions'), quiet)?.getText()).to.equal('{ plain: 1 }');
+    expect(readsConstantsOnly(initializerOf('behindBang'), quiet)).to.equal(false);
   });
 });

@@ -1,6 +1,6 @@
 import ts from 'typescript';
 import { literalValue, type LiteralContext } from '../decorators.js';
-import { resolveAlias } from '../symbols.js';
+import { resolveAlias, unwrapExpression } from '../symbols.js';
 
 export function initializerOf(symbol: ts.Symbol | undefined, ctx: LiteralContext): ts.Expression | undefined {
   const decl = resolveAlias(ctx.checker, symbol)?.valueDeclaration;
@@ -11,7 +11,8 @@ export function initializerOf(symbol: ts.Symbol | undefined, ctx: LiteralContext
 /** The object literal `expr` is written as, through wrappers and constants. */
 export function objectLiteralOf(expr: ts.Expression, ctx: LiteralContext): ts.ObjectLiteralExpression | undefined {
   if (ts.isObjectLiteralExpression(expr)) return expr;
-  if (ts.isParenthesizedExpression(expr) || ts.isAsExpression(expr) || ts.isSatisfiesExpression(expr)) return objectLiteralOf(expr.expression, ctx);
+  const inner = unwrapExpression(expr);
+  if (inner !== expr) return objectLiteralOf(inner, ctx);
   if (ts.isCallExpression(expr) && expr.expression.getText() === 'Object.freeze' && expr.arguments[0]) return objectLiteralOf(expr.arguments[0], ctx);
   if (!ts.isIdentifier(expr) && !ts.isPropertyAccessExpression(expr)) return undefined;
   const initializer = initializerOf(ctx.checker.getSymbolAtLocation(ts.isIdentifier(expr) ? expr : expr.name), ctx);
@@ -68,7 +69,8 @@ function memberReadsConstantsOnly(member: ts.ObjectLiteralElementLike, ctx: Lite
  * `literalValue` reads as its name.
  */
 export function readsConstantsOnly(expr: ts.Expression, ctx: LiteralContext): boolean {
-  if (ts.isParenthesizedExpression(expr) || ts.isAsExpression(expr) || ts.isSatisfiesExpression(expr)) return readsConstantsOnly(expr.expression, ctx);
+  const inner = unwrapExpression(expr);
+  if (inner !== expr) return readsConstantsOnly(inner, ctx);
   if (ts.isCallExpression(expr)) return expr.arguments.every((a) => readsConstantsOnly(a, ctx));
   if (ts.isArrayLiteralExpression(expr)) return expr.elements.every((e) => readsConstantsOnly(ts.isSpreadElement(e) ? e.expression : e, ctx));
   if (ts.isObjectLiteralExpression(expr)) return expr.properties.every((member) => memberReadsConstantsOnly(member, ctx));
