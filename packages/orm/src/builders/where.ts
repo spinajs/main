@@ -4,6 +4,7 @@ import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
 import { OrmException } from '../exceptions.js';
 import { WhereBoolean, SqlOperator } from '../enums.js';
 import type { Op } from '../enums.js';
+import { RelationType } from '../interfaces.js';
 import type { IWhereBuilder, ISelectQueryBuilder, IRelationDescriptor, WhereBranch } from '../interfaces.js';
 import { BetweenStatement, ExactlyStatement, ExistsQueryStatement, InQueryStatement, InSetStatement, InStatement, StartsWithStatement, RawQueryStatement, WhereQueryStatement, WhereStatement, Wrap, LazyQueryStatement, ColumnCompareStatement } from '../statements.js';
 import type { ConcatExpression, IQueryStatement, OuterColumn } from '../statements.js';
@@ -31,6 +32,12 @@ const isAggregate = (statement: IQueryStatement): boolean => 'IsAggregate' in st
 /** The select a where call was made on directly, where a relation column can populate: not a group, an update or a delete. */
 function selectOf(builder: unknown): ISelectQueryBuilder | undefined {
   return isSelectQuery(builder) ? builder : undefined;
+}
+
+/** Looks a relation up the way `getRelationDescriptor()` does, ignoring letter case. */
+function findRelation(model: Constructor<ModelBase> | undefined, name: string): IRelationDescriptor | undefined {
+  const relations = model ? extractModelDescriptor(model)?.Relations : undefined;
+  return relations ? [...relations.values()].find((r) => r.Name.toLowerCase() === name.toLowerCase()) : undefined;
 }
 
 /** Calls `where()` with as many arguments as the caller passed: three with an undefined value must throw, not compare (#1395). */
@@ -343,23 +350,58 @@ export class WhereBuilder<T> implements IWhereBuilder<T> {
     return this._model ? extractModelDescriptor(this._model)?.Relations.get(name) : undefined;
   }
 
-  /** On a select, `where('Rel.Col', ...)` populates the relation and filters inside it, which ANDs onto the whole query. */
+  /**
+   * On a select, `where('Rel.Col', ...)` populates the relation and filters inside it, which ANDs onto the whole query;
+   * that meaning is kept there. Anywhere else (an OR, a group, an update or delete, a sub-query) it is an EXISTS.
+   */
   private addRelationColumn(connector: WhereBoolean, column: string, rest: unknown[]): this {
-    if (connector === WhereBoolean.OR) {
-      throw new InvalidArgument(`orWhere(): relation column ${column} cannot be ORed: it populates the relation, which ANDs the condition onto the whole query; use orWhere(function () { this.whereExist(...) })`);
-    }
-
-    const query = selectOf(this);
-    if (query === undefined) {
-      throw new InvalidArgument(`relation column ${column} can be used only at the top of a select, where it populates the relation; use whereExist() here`);
+    const query = connector === WhereBoolean.AND ? selectOf(this) : undefined;
+    if (query === undefined || query.CorrelationSource !== undefined) {
+      return this.addRelationExists(connector, column, rest);
     }
 
     const dot = column.lastIndexOf('.');
     query.populate(column.slice(0, dot), function (this: IWhereBuilder<unknown>) {
       forwardWhere(this, column.slice(dot + 1), rest);
     });
-
     return this;
+  }
+
+  /** One EXISTS per hop; the rest of the path is a condition of the sub-query, so a longer path nests. */
+  private addRelationExists(connector: WhereBoolean, column: string, rest: unknown[]): this {
+    this.assertRelationPath(column);
+    const dot = column.indexOf('.');
+    const remainder = column.slice(dot + 1);
+    return this.pushBuilt(connector, false, (group) =>
+      group.whereExist(column.slice(0, dot), function (this: IWhereBuilder<unknown>) {
+        forwardWhere(this, remainder, rest);
+      }),
+    );
+  }
+
+  /** Each hop's sub-query is aliased `<table>_exists`, so a second hop to the same table would shadow the first. */
+  private assertRelationPath(column: string): void {
+    const hops = column.split('.').slice(0, -1);
+    const tables = new Set<string>();
+    let model: Constructor<ModelBase> | undefined = this._model;
+    hops.forEach((name, i) => {
+      const relation = findRelation(model, name);
+      if (relation === undefined) {
+        throw new InvalidArgument(`relation column ${column}: ${name} is not a relation of ${model?.name ?? 'the query'}`);
+      }
+
+      if (relation.Type === RelationType.ManyToMany && i < hops.length - 1) {
+        throw new InvalidArgument(`relation column ${column} cannot continue past the many-to-many relation ${name}`);
+      }
+
+      const table = relation.TargetModel.getModelDescriptor().TableName;
+      if (tables.has(table)) {
+        throw new InvalidArgument(`relation column ${column} passes table ${table} twice; filter it with whereExist() on sub-queries of your own`);
+      }
+
+      tables.add(table);
+      model = relation.TargetModel;
+    });
   }
 
   /** The form is picked by how many arguments were passed: a three-argument call whose value is undefined must not turn into `column = operator`. */
