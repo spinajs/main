@@ -4,6 +4,11 @@ import { fileURLToPath } from 'node:url';
 
 import { buildDocsIndex, type DocsIndex, type SourceFile } from '@docs-platform/model/build-index';
 
+import { packIndex } from '../../src/pack/pack-index.ts';
+import { inMemoryPackedSource } from '../../src/pack/packed-source.ts';
+import { loadPackedDocs } from '../../src/store/load.ts';
+import type { LoadedDocs } from '../../src/store/memory-store.ts';
+
 export const FIXTURE_DOCS_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'fixtures', 'docs');
 export const FIXTURE_COMMIT = 'fixture0000000000000000000000000000000000';
 export const FIXTURE_SITE_ORIGIN = 'https://docs.example.com';
@@ -25,4 +30,9 @@ export async function fixtureIndex(): Promise<DocsIndex> {
     siteOrigin: FIXTURE_SITE_ORIGIN,
     generatedAt: FIXTURE_GENERATED_AT,
   });
+}
+
+export async function fixtureDocs(): Promise<LoadedDocs> {
+  const { files } = packIndex(await fixtureIndex());
+  return loadPackedDocs(inMemoryPackedSource(files));
 }
