@@ -531,7 +531,7 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
     runMergeHooks(builder, this);
     this._markMerged(builder._columns);
     this._columns = this._columns.concat(builder._columns);
-    this._distinct = builder._distinct;
+    this._distinct = this._distinct || builder._distinct;
     // Fold the merged builder's sorts into this query's sorts (multi-column
     // ORDER BY). If the merged builder has no sorts, this keeps our own.
     // Stamped with the merged builder's alias: a belongsTo relation rides in the parent FROM as a
