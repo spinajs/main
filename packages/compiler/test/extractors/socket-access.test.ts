@@ -27,6 +27,10 @@ describe('socket access in the manifest, as http-socket mounts it', () => {
     expect(entry('share.seen')?.access).to.deep.equal([[classRule, owner, { type: 'SocketAccessPolicy', options: ['doc:read'] }]]);
   });
 
+  it('reads the unfiltered-input reason under a quoted key, as the runtime does', () => {
+    expect(entry('reason.quoted')?.access).to.deep.equal([[{ type: 'SocketAccessPolicy', options: ['doc:share', { unfilteredInput: 'checked by the issuer' }] }]]);
+  });
+
   describe('an unfiltered-input reason that is no inline literal', () => {
     const unfiltered = (id: string): unknown => entry(id)?.access;
     const reason = (text: string) => [[{ type: 'SocketAccessPolicy', options: ['doc:share', { unfilteredInput: text }] }]];

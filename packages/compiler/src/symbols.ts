@@ -24,7 +24,10 @@ export function baseChain(checker: ts.TypeChecker, type: ts.Type): ts.Type[] {
     if (seen.has(current) || symbol === undefined || (symbol.flags & (ts.SymbolFlags.Class | ts.SymbolFlags.Interface)) === 0) return [];
     seen.add(current);
     const declared = checker.getDeclaredTypeOfSymbol(symbol);
-    return declared.isClassOrInterface() ? checker.getBaseTypes(declared).flatMap((base) => [base, ...walk(base)]) : [];
+    if (!declared.isClassOrInterface()) return [];
+    // A class's own base comes first; the bases of an interface merged into it are types only, not its prototype chain.
+    const bases = symbol.flags & ts.SymbolFlags.Class ? checker.getBaseTypes(declared).slice(0, 1) : checker.getBaseTypes(declared);
+    return bases.flatMap((base) => [base, ...walk(base)]);
   };
   return walk(type);
 }
