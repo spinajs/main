@@ -6,7 +6,7 @@ import { isAbstractClass } from './extractors/abstract.js';
 import type { LoadedProgram } from './program.js';
 import { runtimeRefOf, type RuntimeTypeFields } from './runtime-ref.js';
 import { deriveSchema, type DeriveOptions, type JsonSchema } from './schema/derive.js';
-import { baseClassOf, extendsFrameworkClass, isQueueFrameworkMember } from './schema/framework-members.js';
+import { baseClassOf, classNamedInChain, declaringPackage, extendsFrameworkClass, isQueueFrameworkMember } from './schema/framework-members.js';
 import { sanitizeName } from './schema/naming.js';
 import { unwrapTransparent, wrapperName } from './schema/wrappers.js';
 
@@ -103,6 +103,7 @@ export function createContext(loaded: LoadedProgram, packageName: string, packag
     const rel = relative(root, resolve(node.getSourceFile().fileName));
     return !!rel && !rel.startsWith('..') && !isAbsolute(rel) && !rel.split(sep).includes('node_modules');
   };
+  const reportedLookalikes = new Set<string>();
 
   const textOf = (payload: ts.Type): string =>
     wrapperName(checker, payload) ?? checker.typeToString(payload, undefined, ts.TypeFormatFlags.NoTruncation | ts.TypeFormatFlags.UseAliasDefinedOutsideCurrentScope);
@@ -159,9 +160,18 @@ export function createContext(loaded: LoadedProgram, packageName: string, packag
     plainTypeRef: (type) => ({ text: textOf(unwrapTransparent(checker, type)) }),
     runtimeRef: (type, node) => runtimeTypeFields(type, node).ref,
     runtimeTypeFields,
-    isSubclassOf: (classNode, baseName, packageName) => {
+    isSubclassOf: (classNode, baseName, basePackage) => {
       const base = baseClassOf(checker, checker.getTypeAtLocation(classNode));
-      return base !== undefined && extendsFrameworkClass(checker, base, baseName, packageName);
+      if (base === undefined) return false;
+      if (extendsFrameworkClass(checker, base, baseName, basePackage)) return true;
+      // A vendored copy without package.json, an ambient shim or a renamed fork is the framework's class to the runtime.
+      const lookalike = classNamedInChain(checker, base, baseName);
+      const key = `${classNode.getSourceFile().fileName}:${classNode.pos}:${baseName}`;
+      if (lookalike !== undefined && classNode.name !== undefined && inPackage(classNode) && !reportedLookalikes.has(key)) {
+        reportedLookalikes.add(key);
+        info('CMP011', `${classNode.name.text} extends a class named ${baseName} declared in ${declaringPackage(lookalike)}, not the one of ${basePackage}: it is not treated as one`, classNode);
+      }
+      return false;
     },
     info,
     warn: push('warning'),
