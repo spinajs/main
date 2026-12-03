@@ -75,6 +75,9 @@ export class ModelBase<M = unknown> implements IModelBase {
    */
   private __snapshot__: IModelSnapshot | null = null;
 
+  /** The value `setDefaults()` gave each column that no `hydrate()` has set since. Read by `defaultedColumns()`. */
+  private __defaults__ = new Map<string, unknown>();
+
   public static readonly _queryScopes: QueryScope;
 
   /**
@@ -613,7 +616,25 @@ export class ModelBase<M = unknown> implements IModelBase {
    * @param data - data to fill
    */
   public hydrate(data: Partial<this>) {
+    // the hydrators skip an undefined value, so such a column keeps its default
+    for (const [column, value] of Object.entries(data)) {
+      if (value !== undefined) {
+        this.__defaults__.delete(column);
+      }
+    }
+
     this.Container.resolve(Array.ofType(ModelHydrator)).forEach((h) => h.hydrate(this, data));
+  }
+
+  /**
+   * Columns that still hold the value the constructor filled in from the column default, and that the caller did not
+   * set since: not in the constructor's data or a `hydrate()`, not through a relation, not by assigning another value.
+   * An assignment of the very value the default gave is not seen.
+   */
+  public defaultedColumns(): string[] {
+    const throughRelation = effectiveForeignKeys(this);
+
+    return [...this.__defaults__].filter(([column, value]) => !throughRelation.has(column) && Object.is(Reflect.get(this, column), value)).map(([column]) => column);
   }
 
   /**
@@ -704,7 +725,7 @@ export class ModelBase<M = unknown> implements IModelBase {
   public clone(options?: { omit?: string[]; relations?: string[] }): this {
     const descriptor = this.ModelDescriptor!;
     const copy = new (this.constructor as Constructor<this>)();
-    _copyColumns(this, copy, descriptor, options?.omit);
+    _copyColumns(this, copy, descriptor, options?.omit).forEach((column) => copy.__defaults__.delete(column));
 
     const paths = _.groupBy(options?.relations ?? [], (path) => path.split('.')[0]);
     for (const [name, nested] of Object.entries(paths)) {
@@ -902,7 +923,7 @@ export class ModelBase<M = unknown> implements IModelBase {
         query.orIgnore();
         break;
       case InsertBehaviour.InsertOrUpdate:
-        query.onDuplicate(_upsertTarget(this, description)).update(_upsertColumns(query, description, values));
+        query.onDuplicate(_upsertTarget(this, description)).update(_upsertColumns(query, description, values, this));
         break;
       case InsertBehaviour.InsertOrReplace:
         query.orReplace();
@@ -1014,6 +1035,7 @@ export class ModelBase<M = unknown> implements IModelBase {
       }
 
       (this as any)[c.Name] = (model as any)[c.Name];
+      this.__defaults__.delete(c.Name);
     }
 
     // Every column now holds what the database holds - that is the new baseline, not the one
@@ -1040,6 +1062,11 @@ export class ModelBase<M = unknown> implements IModelBase {
         // a server-side expression (postgres `gen_random_uuid()`, `CURRENT_TIMESTAMP`): left unset so the insert takes it
       } else {
         (this as any)[c.Name] = c.DefaultValue;
+      }
+
+      const filled: unknown = Reflect.get(this, c.Name);
+      if (filled !== undefined) {
+        this.__defaults__.set(c.Name, filled);
       }
     });
 
@@ -1140,17 +1167,22 @@ function _upsertTarget(row: any, description: IModelDescriptor): string[] | unde
  * On a conflict `@CreatedAt` keeps its stored value and `@UpdatedAt` takes `DateTime.utc()` through the column's
  * converter, as `update()` writes it. VALUES stays as the model holds it, so a new row is written as a plain insert
  * writes it. With nothing else to update nothing is stamped, and the clause stays DO NOTHING.
+ *
+ * A model's column that still holds the default its constructor filled in (`defaultedColumns()`) is left out as well:
+ * the caller did not set it. The `@SoftDelete()` column stays, so an upsert restores a soft-deleted row it hits.
  */
-function _upsertColumns(query: InsertQueryBuilder, description: IModelDescriptor, values: object): Array<string | RawQuery> {
+function _upsertColumns(query: InsertQueryBuilder, description: IModelDescriptor, values: object, row?: ModelBase): Array<string | RawQuery> {
   const written = new Set(
     Object.entries(values)
       .filter(([, v]) => v !== undefined)
       .map(([k]) => k),
   );
+  const defaulted = new Set(row?.defaultedColumns());
   const { CreatedAt: createdAt, UpdatedAt: updatedAt } = description.Timestamps;
+  const set = (column: string) => !defaulted.has(column) || column === description.SoftDelete.DeletedAt;
 
   const columns = description.Columns.filter(
-    (c) => !c.PrimaryKey && !c.Virtual && !c.Ignore && c.Name !== description.VersionColumn && c.Name !== createdAt && c.Name !== updatedAt && written.has(c.Name),
+    (c) => !c.PrimaryKey && !c.Virtual && !c.Ignore && c.Name !== description.VersionColumn && c.Name !== createdAt && c.Name !== updatedAt && written.has(c.Name) && set(c.Name),
   ).map((c) => c.Name);
 
   if (!updatedAt || columns.length === 0) {
@@ -1160,10 +1192,11 @@ function _upsertColumns(query: InsertQueryBuilder, description: IModelDescriptor
   return [...columns, RawQuery.create(`${quoterOf(query).quote(updatedAt)} = ?`, [columnToDb(description, updatedAt, DateTime.utc())])];
 }
 
-function _copyColumns(source: ModelBase, copy: ModelBase, descriptor: IModelDescriptor, omit: string[] = []): void {
+function _copyColumns(source: ModelBase, copy: ModelBase, descriptor: IModelDescriptor, omit: string[] = []): string[] {
   const skip = [...pkColumns(descriptor), ...omit];
   const values = source as ModelBase & Record<string, unknown>;
   const target = copy as ModelBase & Record<string, unknown>;
+  const copied: string[] = [];
 
   for (const column of descriptor.Columns) {
     // eslint-disable-next-line security/detect-object-injection
@@ -1175,7 +1208,10 @@ function _copyColumns(source: ModelBase, copy: ModelBase, descriptor: IModelDesc
 
     // eslint-disable-next-line security/detect-object-injection
     target[column.Name] = value instanceof DateTime ? value : _.cloneDeep(value);
+    copied.push(column.Name);
   }
+
+  return copied;
 }
 
 function _preparePkWhere(description: IModelDescriptor, query: ISelectQueryBuilder<any>, model: ModelBase) {
@@ -1467,7 +1503,7 @@ export const MODEL_STATIC_MIXINS = staticMixins({
           query.orIgnore();
           break;
         case InsertBehaviour.InsertOrUpdate:
-          query.onDuplicate().update(_upsertColumns(query, description, values));
+          query.onDuplicate().update(_upsertColumns(query, description, values, data instanceof ModelBase ? data : undefined));
           break;
         case InsertBehaviour.InsertOrReplace:
           query.orReplace();
