@@ -6,7 +6,7 @@ import 'mocha';
 // Registers the concrete logger. Without it every `@Logger` field resolves the abstract
 // `Log` from log-common and the first `Log.trace()` in Orm.resolve() throws.
 import '@spinajs/log';
-import { SelectQueryBuilder, SchemaQueryBuilder, DeleteQueryBuilder, InsertQueryBuilder, RawQuery, TableQueryBuilder, Orm, IWhereBuilder, Wrapper, IndexQueryBuilder, ReferentialAction, ICompilerOutput, ISelectQueryBuilder, ModelBase, SortOrder, AlterColumnQueryCompiler, JoinStatement, extractModelDescriptor, trackRawSql } from '@spinajs/orm';
+import { SelectQueryBuilder, SchemaQueryBuilder, DeleteQueryBuilder, InsertQueryBuilder, RawQuery, TableQueryBuilder, Orm, IWhereBuilder, Wrapper, IndexQueryBuilder, ReferentialAction, ICompilerOutput, ISelectQueryBuilder, ModelBase, SortOrder, AlterColumnQueryCompiler, JoinStatement, JoinMethod, extractModelDescriptor, trackRawSql } from '@spinajs/orm';
 import { SqlAlterColumnQueryCompiler } from '../src/compilers.js';
 import { DI } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
@@ -1568,6 +1568,20 @@ describe('Select query builder', () => {
     } finally {
       column.Aggregate = false;
     }
+  });
+
+  it('withRecursion refuses joins before compiling', () => {
+    const message = 'joins (innerJoin / leftJoin / rightJoin / fullOuterJoin / crossJoin / join, or a belongs-to populate) are not supported on a recursive CTE query of roles: load the joined rows with a query of their own';
+    const recursive = () => sqb().withRecursive('parent_id', 'id').from('roles').columns(['id', 'parent_id']);
+    const tags = (q: SelectQueryBuilder) => ({ joinTable: 'tags', joinTableAlias: 't', joinTableForeignKey: 'role_id', sourceTablePrimaryKey: 'id', joinTableDriver: q.Driver });
+
+    for (const method of [JoinMethod.LEFT, JoinMethod.INNER, JoinMethod.RIGHT, JoinMethod.LEFT_OUTER, JoinMethod.RIGHT_OUTER, JoinMethod.FULL_OUTER, JoinMethod.CROSS]) {
+      const q = recursive();
+      expect(() => q.join(method, tags(q)).toDB(), method).to.throw(NotSupported, message);
+    }
+    const q = recursive();
+    expect(() => q.leftJoin(tags(q)).toDB()).to.throw(NotSupported, message);
+    expect(() => recursive().innerJoin(new RawQuery('`tags` ON 1 = 1')).toDB()).to.throw(NotSupported, message);
   });
 
   it('withRecursion refusals report paging first, then ordering, then aggregates', () => {
