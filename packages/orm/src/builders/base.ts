@@ -1,7 +1,7 @@
 import { Container, Inject, NewInstance, DI } from '@spinajs/di';
-import type { Constructor, IContainer } from '@spinajs/di';
+import type { Class, Constructor, IContainer } from '@spinajs/di';
 import { ORM_MODEL_FACTORY } from '../tokens.js';
-import { InvalidArgument, MethodNotImplemented } from '@spinajs/exceptions';
+import { InvalidArgument, InvalidOperation, MethodNotImplemented } from '@spinajs/exceptions';
 import type { QueryMethod } from '../enums.js';
 import { QueryContext, QueryMiddleware } from '../interfaces.js';
 import type { ICompilerOutput, IQueryBuilder, IBuilderMiddleware, IBuilder } from '../interfaces.js';
@@ -22,6 +22,10 @@ function sortQueryMiddlewares(list: QueryMiddleware[]): QueryMiddleware[] {
   return [...list].sort((a, b) => key(a) - key(b));
 }
 
+function isMiddleware(candidate: QueryMiddleware, wanted: QueryMiddleware | Class<QueryMiddleware>): boolean {
+  return typeof wanted === 'function' ? candidate instanceof wanted : candidate === wanted;
+}
+
 @NewInstance()
 @Inject(Container)
 export class Builder<T = any> implements IBuilder<T> {
@@ -32,6 +36,8 @@ export class Builder<T = any> implements IBuilder<T> {
   protected _nonSelect: boolean;
   protected _middlewares: IBuilderMiddleware<T>[] = [];
   protected _queryMiddlewares: QueryMiddleware[] = [];
+  /** The ones `attachMiddleware()` added: only these can be removed from one builder. */
+  protected _attachedQueryMiddlewares: QueryMiddleware[] = [];
 
   protected _asRaw: boolean;
 
@@ -232,6 +238,47 @@ export class Builder<T = any> implements IBuilder<T> {
   /** The result middlewares registered with `middleware()`, in registration order. */
   public get Middlewares(): readonly IBuilderMiddleware<T>[] {
     return this._middlewares;
+  }
+
+  /**
+   * Adds a query middleware to this builder only, next to the registered ones and in their `order`; among equal
+   * orders it runs after them. Its `afterQueryCreation` is not called: the builder exists already. Adding the same
+   * instance again changes nothing. A `clone()` keeps it.
+   */
+  public attachMiddleware(middleware: QueryMiddleware): this {
+    if (!this._queryMiddlewares.includes(middleware)) {
+      this._queryMiddlewares = sortQueryMiddlewares([...this._queryMiddlewares, middleware]);
+      this._attachedQueryMiddlewares = [...this._attachedQueryMiddlewares, middleware];
+    }
+
+    return this;
+  }
+
+  /**
+   * Takes a middleware `attachMiddleware()` added off this builder: that instance, or every attached instance of a
+   * class. One that is not on the builder changes nothing. A middleware registered for every builder cannot be
+   * removed from one: it is what the application relies on for the queries that did not ask (tenant scope, guard).
+   */
+  public removeMiddleware(middleware: QueryMiddleware | Class<QueryMiddleware>): this {
+    const registered = this._queryMiddlewares.find((m) => isMiddleware(m, middleware) && !this._attachedQueryMiddlewares.includes(m));
+    if (registered !== undefined) {
+      throw new InvalidOperation(`${registered.constructor.name} is registered for every query builder and cannot be removed from one; only a middleware added with attachMiddleware() can`);
+    }
+
+    this._queryMiddlewares = this._queryMiddlewares.filter((m) => !isMiddleware(m, middleware));
+    this._attachedQueryMiddlewares = this._attachedQueryMiddlewares.filter((m) => !isMiddleware(m, middleware));
+
+    return this;
+  }
+
+  /** Whether this builder's list holds the middleware (that instance, or an instance of the class), registered or attached. */
+  public checkMiddleware(middleware: QueryMiddleware | Class<QueryMiddleware>): boolean {
+    return this._queryMiddlewares.some((m) => isMiddleware(m, middleware));
+  }
+
+  /** The query middlewares of this builder, in `order`: the registered ones and those `attachMiddleware()` added. */
+  public get QueryMiddlewares(): readonly QueryMiddleware[] {
+    return this._queryMiddlewares;
   }
 
   /**
