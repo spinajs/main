@@ -11,7 +11,7 @@
 | `GET /user/passkeys` | a full session | the caller's passkeys, oldest first |
 | `DELETE /user/passkeys/:id` | a full session | `null`; 404 `passkey_not_found` for any id that is not the caller's; 403 `action_refused` when a hook refuses |
 
-The routes are off (the 404 of a path no route serves) while no `PasskeyService` is registered or `authn.strategies` lists no strategy for `webauthn` credentials. A token or key caller gets 403 `session_required`, an impersonation 403 `impersonating`, a stale session without the password 403 `fresh_auth_required`.
+The routes are off (the 404 of a path no route serves (see [Route groups](../authn-http/07-route-groups.md#how-it-works))) while no `PasskeyService` is registered or `authn.strategies` lists no strategy for `webauthn` credentials. A token or key caller gets 403 `session_required`, an impersonation 403 `impersonating`, a stale session without the password 403 `fresh_auth_required`.
 
 ## Registration
 

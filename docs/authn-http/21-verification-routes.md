@@ -6,7 +6,7 @@
 
 ### `POST /auth/verify/request`
 
-1. The gate `AddressVerificationRegistered` answers the 404 of a path no route serves while no `PasswordService` is registered or it offers no verification.
+1. The gate `AddressVerificationRegistered` answers the 404 of a path no route serves (see [Route groups](07-route-groups.md#how-it-works)) while no `PasswordService` is registered or it offers no verification.
 2. The route needs a session: 401 `unauthenticated` without one or with a pending (pre-MFA) session, 403 `session_required` for a token or key, 403 `impersonating` while impersonating.
 3. `PasswordService.requestVerification(identity, ctx)` runs for the session's account, with purpose `'request'` and the client ip.
 4. It answers `202 { "Ok": true }` with `Cache-Control: no-store`, whether or not a mail goes out. A throttled request answers 429 `throttled` with `Retry-After`. The throttle is the `reset` flow, keyed on the account.
