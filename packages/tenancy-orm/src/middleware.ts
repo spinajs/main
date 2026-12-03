@@ -10,7 +10,7 @@ import { embeddedSelects } from './embedded.js';
 import { stamp } from './insert.js';
 import { hasTenantModels, nameOf } from './registry.js';
 import { acrossTenantsReason } from './marker.js';
-import { keepTenantColumn, refuseJoinedTenantTables, refusePartlyFiltered, refuseTenantTableSpelling, requireCondition } from './shapes.js';
+import { keepTenantColumn, refuseJoinedTenantTables, refuseModellessJoins, refusePartlyFiltered, refuseTenantColumnSpelling, refuseTenantTableSpelling, requireCondition } from './shapes.js';
 import { isStatement, requireColumn, statementName, targetOf } from './target.js';
 import type { TenantTarget } from './target.js';
 import { refuseEscapeUnderRls } from './session.js';
@@ -54,7 +54,10 @@ export class TenantScopeMiddleware extends QueryMiddleware {
     const target = targetOf(query);
     if (target === undefined) {
       refuseTenantTableSpelling(query, scope);
-      if (query instanceof SelectQueryBuilder) refuseJoinedTenantTables(query, scope);
+      if (query instanceof SelectQueryBuilder) {
+        refuseJoinedTenantTables(query, scope);
+        refuseModellessJoins(query, scope);
+      }
       return;
     }
     const name = statementName(query, target.entry);
@@ -79,12 +82,16 @@ export class TenantScopeMiddleware extends QueryMiddleware {
   protected confineStatement(query: QueryBuilder, target: TenantTarget, scope: TenantScope): void {
     requireColumn(target.model, target.entry);
     if (query instanceof InsertQueryBuilder) {
+      if (query.Model === undefined && scope.kind === 'tenant') refuseTenantColumnSpelling(query, target.entry);
       stamp(query, target.entry, scope);
       return;
     }
     if (query instanceof UpdateQueryBuilder) keepTenantColumn(query, target.entry, scope);
     if (scope.kind === 'all') return;
-    if (query instanceof SelectQueryBuilder) refusePartlyFiltered(query, statementName(query, target.entry));
+    if (query instanceof SelectQueryBuilder) {
+      refusePartlyFiltered(query, statementName(query, target.entry));
+      refuseModellessJoins(query, scope);
+    }
     if (query instanceof UpdateQueryBuilder) requireCondition(query, target.entry);
     if (query instanceof SelectQueryBuilder || query instanceof UpdateQueryBuilder || query instanceof DeleteQueryBuilder) confine(query, target.entry.column, scope.tenant.id);
   }

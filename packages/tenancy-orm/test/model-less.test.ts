@@ -5,7 +5,7 @@ import { InvalidOperation, NotSupported } from '@spinajs/exceptions';
 import { Orm } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
 import type { TestApp } from '@spinajs/testing';
-import { TenantRequired } from '@spinajs/tenancy';
+import { TenantMismatch, TenantRequired } from '@spinajs/tenancy';
 import { bootApp } from './support/app.js';
 import { Invoice, Note } from './support/models.js';
 import { everywhere, inTenant } from './support/scope.js';
@@ -101,6 +101,7 @@ describe('TenantScopeMiddleware, statements without a model', function () {
         `tenancy-orm: select on ${spelling} names a table a database may take for tenant table invoice of Invoice; name it invoice, and its schema with .database()`,
       );
       await expect(inTenant('t1', () => driver.del().from(spelling).where(true)), spelling).to.be.rejectedWith(InvalidOperation, 'a database may take for tenant table invoice');
+      await expect(Promise.resolve(driver.insert().into(spelling).values({ code: 'X-1', status: 'open', tenant_id: 't2' })), spelling).to.be.rejectedWith(InvalidOperation, 'a database may take for tenant table invoice');
     }
     expect(await summary()).to.have.length(4);
   });
@@ -129,5 +130,36 @@ describe('TenantScopeMiddleware, statements without a model', function () {
       "tenancy-orm: truncate on tenant table invoice of Invoice would empty the table for every tenant; delete the tenant's rows with a delete inside the tenant, or run it inside runAcrossTenants(reason)",
     );
     expect(await summary()).to.have.length(4);
+  });
+
+  it("stamps an insert with the tenant's id, and refuses another tenant's, a spelling of the column and an upsert", async () => {
+    await inTenant('t1', () => driver.insert().into('invoice').values({ code: 'A-3', status: 'open' }));
+    await expect(inTenant('t1', () => driver.insert().into('invoice').values({ code: 'A-4', status: 'open', tenant_id: 't2' }))).to.be.rejectedWith(
+      TenantMismatch,
+      'tenancy-orm: insert into invoice carries tenant_id "t2" inside tenant "t1"',
+    );
+    await expect(inTenant('t1', () => driver.insert().into('invoice').values({ code: 'A-5', status: 'open', TENANT_ID: 't2' }))).to.be.rejectedWith(
+      InvalidOperation,
+      'tenancy-orm: insert into invoice sets "TENANT_ID", which a database may take for the tenant column tenant_id; name the column tenant_id',
+    );
+    await expect(inTenant('t1', () => driver.insert().into('invoice').values({ code: 'A-6', status: 'open' }).orReplace())).to.be.rejectedWith(NotSupported, 'upserts on tenant models');
+    expect(await summary()).to.deep.eq(['A-1:t1:open', 'A-2:t1:paid', 'A-3:t1:open', 'B-1:t2:open', 'B-2:t2:paid']);
+  });
+
+  it('refuses a select without a model that joins a tenant table inside a tenant, and needs a scope for it', async () => {
+    const fromShared = () => driver.select().from('depot').leftJoin({ joinTable: 'invoice', joinTableAlias: 'inv', sourceTablePrimaryKey: 'invoice_id', joinTableForeignKey: 'Id', joinTableDriver: driver });
+    const fromTenant = () => driver.select().from('invoice_line').innerJoin({ joinTable: 'invoice', joinTableAlias: 'inv', sourceTablePrimaryKey: 'invoice_id', joinTableForeignKey: 'Id', joinTableDriver: driver });
+    await expect(inTenant('t1', fromShared)).to.be.rejectedWith(
+      NotSupported,
+      'tenancy-orm: a select on depot without a model joins tenant table invoice, and a joined table is not filtered by tenant yet (v4-td-03g-tenant-join-by-table); read it with a query of its own, or run it inside runAcrossTenants(reason)',
+    );
+    await expect(inTenant('t1', fromTenant)).to.be.rejectedWith(NotSupported, 'tenancy-orm: a select on invoice_line without a model joins tenant table invoice');
+    const spelled = () => driver.select().from('depot').leftJoin({ joinTable: 'main.Invoice', joinTableAlias: 'inv', sourceTablePrimaryKey: 'invoice_id', joinTableForeignKey: 'Id', joinTableDriver: driver });
+    await expect(inTenant('t1', spelled)).to.be.rejectedWith(NotSupported, 'tenancy-orm: a select on depot without a model joins tenant table main.Invoice');
+    await expect(Promise.resolve(fromShared())).to.be.rejectedWith(TenantRequired, 'tenancy-orm: a select on depot without a model joins tenant table invoice and needs a tenant scope');
+    expect(await everywhere(fromShared)).to.be.an('array');
+    // A shared table joined by name is no tenant table.
+    const shared = () => driver.select<Row[]>().from('invoice').leftJoin({ joinTable: 'carrier', joinTableAlias: 'c', sourceTablePrimaryKey: 'carrier_id', joinTableForeignKey: 'Id', joinTableDriver: driver });
+    expect(codes(await inTenant('t1', shared))).to.deep.eq(['A-1', 'A-2']);
   });
 });
