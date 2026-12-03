@@ -154,6 +154,9 @@ export class OrmModelHistorySource extends ModelHistorySource {
     if (typeof pk !== 'string' && typeof pk !== 'number' && typeof pk !== 'bigint') {
       throw new HistoryConfigError(`orm-history: this ${model.name} has no primary key value yet, so it has no history; save it first`);
     }
+    if (typeof pk === 'number' && Number.isInteger(pk) && !Number.isSafeInteger(pk)) {
+      throw new HistoryConfigError(`orm-history: the key of this ${model.name} is ${String(pk)}, a number outside the safe integer range that may have been rounded by the driver; read the key column as a string or a bigint (@Int64('string') or @Int64('bigint'))`);
+    }
     return { entries: (q) => all.of(pk, q), asOf: (at) => all.asOf(pk, at), forget: () => all.forget(pk) };
   }
 }

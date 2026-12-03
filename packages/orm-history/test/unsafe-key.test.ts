@@ -71,6 +71,23 @@ describe('history of a key above the safe integer range', function () {
     expect(await statuses(BIG)).to.deep.eq(['big']);
   });
 
+  it('refuses a negative number and a large float the same way', async () => {
+    await expect(Ledger.history().forget(-(2 ** 53))).to.be.rejectedWith(HistoryConfigError, refused('-9007199254740992'));
+    await expect(Ledger.history().of(1e21)).to.be.rejectedWith(HistoryConfigError, refused('1e+21'));
+
+    expect(await statuses(NEAR)).to.deep.eq(['near']);
+  });
+
+  it('refuses row.history() of a row whose key arrived as such a number', async () => {
+    const row = await Ledger.get(NEAR);
+    row.id = 2 ** 53;
+
+    expect(() => row.history()).to.throw(
+      HistoryConfigError,
+      "orm-history: the key of this Ledger is 9007199254740992, a number outside the safe integer range that may have been rounded by the driver; read the key column as a string or a bigint (@Int64('string') or @Int64('bigint'))",
+    );
+  });
+
   it('reads the exact row by a string or a bigint key', async () => {
     expect(await statuses(BIG)).to.deep.eq(['big']);
     expect(await statuses(9007199254740993n)).to.deep.eq(['big']);
