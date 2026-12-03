@@ -178,7 +178,7 @@ Available on `SelectQueryBuilder`. `InsertQueryBuilder` shares `columns()` and `
 | `populate(relation, callback?)` | Loads a relation. See [Relations](06-relations.md). |
 | `all()` | Executes; resolves with the full result. Useful for typing after scopes. |
 | `resultExists()` | Executes; `true` for a non-empty array or a non-null value. |
-| `clone()` | Independent copy with its own execution. Query middlewares do not run again. The copy keeps `CorrelationSource`, the query a sub-query is correlated with. A populate not compiled yet is copied too and compiles into the copy alone. A populate that already compiled is shared; narrow it before the original runs. |
+| `clone()` | Independent copy with its own execution. Query middlewares do not run again. The copy keeps `CorrelationSource`, the query a sub-query is correlated with. A populate not compiled yet is copied too and compiles into the copy alone. A populate that already compiled is shared; narrow it before the original runs. The copy gets its own `Context` with the same members, and keeps the builder's query middlewares. |
 | `CorrelationSource` / `correlateWith(builder)` | The outer query this sub-query is correlated with, or `undefined`; set by `whereIn()`, `whereNotIn()`, `whereExist()` and `whereNotExists()`. |
 | `middleware(m)` | Adds an `IBuilderMiddleware`. |
 | `toDB()` | Compiles without executing. Returns `ICompilerOutput` (`expression`, `bindings`). |
@@ -323,10 +323,36 @@ export class TenantMiddleware extends QueryMiddleware {
 ### Statements of a relation list's `sync()` and `update()`
 
 ```ts
-function relationSyncOf(query: object): { readonly relation: string; readonly owner: Constructor<ModelBase> } | undefined;
+query.Context.relationSync; // { readonly relation: string; readonly owner: Constructor<ModelBase> } | undefined
 ```
 
-`relationSyncOf(query)` names the relation list that built a statement: `relation` is the relation's property name on the owner, `owner` the owner's model class. It answers for the statements a [relation list's](06-relations.md) `sync()` or `update()` builds itself: the many-to-many select of existing links, the one-to-many orphan delete or soft-delete stamp and the many-to-many orphan delete of junction rows. It answers `undefined` for every other builder, the member and junction inserts of `sync()` included (members are inserted through `ModelBase.insert`, links through a plain insert on the junction model), and a `clone()` of such a statement, which is another builder. It answers in the `sync()` callback and from `beforeQueryExecution` on, not in `afterQueryCreation`, which runs inside the builder's constructor.
+`query.Context.relationSync` names the relation list that built a statement: `relation` is the relation's property name on the owner, `owner` the owner's model class. It is set on the statements a [relation list's](06-relations.md) `sync()` or `update()` builds itself: the many-to-many select of existing links, the one-to-many orphan delete or soft-delete stamp and the many-to-many orphan delete of junction rows. It is `undefined` on every other builder, the member and junction inserts of `sync()` included (members are inserted through `ModelBase.insert`, links through a plain insert on the junction model). A `clone()` of such a statement carries it, like the rest of the builder's context. It is there in the `sync()` callback (`this.Context.relationSync`) and from `beforeQueryExecution` on, not in `afterQueryCreation`, which runs inside the builder's constructor.
+
+### Builder context
+
+Every builder has a property `Context`: a plain object in which packages and applications keep what they declared on the query. Declare your member once, with its type, then read and write it in place:
+
+```ts
+declare module '@spinajs/orm' {
+  interface BuilderContext {
+    trace?: { readonly label: string };
+  }
+}
+
+const query = Invoice.query();
+query.Context.trace = { label: 'nightly export' };
+query.Context.trace?.label; // 'nightly export'
+```
+
+- Every builder kind has it: select, insert, update, delete and the schema builders. The `this` of a `sync()` callback has it too.
+- `clone()` gives the copy its own `Context` with the same members. The pages of a keyset `stream()` and the copies a statement makes of its sub-queries are clones of that builder; the loads of a hasMany, many-to-many or recursive relation are clones of the relation's own query (the `this` of the populate callback), so they carry its members, not those of the query that populates.
+- The copy is one level deep: a member is the same object on a builder and on its clones. Replace a member (`query.Context.trace = { ...query.Context.trace, label: 'x' }`), never edit it in place, and declare its type `readonly` so the compiler says so.
+- A builder that is merged into another one (`state().execution.kind` is `merged`) hands nothing over; a query extension decides in `onMerge` what a lost member means.
+- A sub-query has a `Context` of its own. The members of the statement around it do not reach it.
+- Name your member after your package or application. Two packages that declare one name with different types do not compile together.
+- Keep what belongs to one execution (rows read before a write, a pending check) in the middleware, not here: a member follows the query to every later clone.
+- `Context` is public: any code that holds the query can read and write it.
+- `builder.QueryContext` is unrelated: it is the kind of statement (`QueryContext.Select`, ...).
 
 ## Important behaviour
 
