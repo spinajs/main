@@ -14,3 +14,7 @@ export {
   type SandboxOutcome,
   type ToolText,
 } from './outcome.ts';
+export { cpuClockGuard, hookCountGuard, type CpuGuard, type CpuGuardFactory } from './cpu-guard.ts';
+export { loadQuickJs, type ImportedSyncVariant, type LoadedQuickJs, type QuickJsModuleOptions } from './quickjs-module.ts';
+export type { CodeRunner } from './runner.ts';
+export { HARNESS_CORE_SOURCE, sandboxParams, type SandboxParams } from './sandbox-source.ts';
