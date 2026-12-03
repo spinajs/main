@@ -52,7 +52,6 @@ export class TracingMiddleware extends ServerMiddleware {
           attributes: {
             [ATTR_HTTP_REQUEST_METHOD]: known ? req.method : HTTP_REQUEST_METHOD_VALUE_OTHER,
             ...(known ? {} : { [ATTR_HTTP_REQUEST_METHOD_ORIGINAL]: req.method }),
-            [ATTR_URL_PATH]: req.path,
             [ATTR_URL_SCHEME]: req.protocol,
           },
         },
@@ -79,7 +78,7 @@ export class TracingMiddleware extends ServerMiddleware {
     }
   }
 
-  public onFinish({ res, path, aborted }: IFinishContext): void {
+  public onFinish({ req, res, path, aborted }: IFinishContext): void {
     const entry = this.spans.get(res);
     if (!entry) {
       return;
@@ -87,12 +86,15 @@ export class TracingMiddleware extends ServerMiddleware {
     this.spans.delete(res);
     const { span, method } = entry;
 
-    if (path) {
-      // `path` is `http:<METHOD> <mounted path>`
-      const template = path.slice(path.indexOf(' ') + 1);
+    // `path` is `http:<METHOD> <mounted path>`
+    const template = path ? path.slice(path.indexOf(' ') + 1) : undefined;
+    if (template !== undefined) {
       span.updateName(`${method} ${template}`);
       span.setAttribute(ATTR_HTTP_ROUTE, template);
     }
+    // semconv asks for the actual path, but a segment can carry a secret (`/reset/:token`): a served request reports its
+    // route. Set here, not at the start, because only here is the route known without a second lookup.
+    span.setAttribute(ATTR_URL_PATH, template ?? req.path);
 
     if (aborted && !res.headersSent) {
       // no status code went out; the unsent default would read as a 200
