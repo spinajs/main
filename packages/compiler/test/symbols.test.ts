@@ -106,8 +106,20 @@ describe('shared compiler helpers', () => {
     expect(classChain(checker, undefined)).to.deep.equal([]);
   });
 
+  it('follows the extends clause of a class, not the bases of an interface merged into it', () => {
+    const mixed = loaded.sourceFiles
+      .find((f) => f.fileName.endsWith('/helpers/mixed.ts'))
+      ?.statements.find((s): s is ts.ClassDeclaration => ts.isClassDeclaration(s) && s.name?.text === 'Mixed');
+    expect(classChain(checker, mixed).map((c) => c.name?.text)).to.deep.equal(['Mixed', 'Root']);
+  });
+
   it('visits every named class of a file, nested ones too, in source order', () => {
     expect(classesIn(base, (node) => node.name.text !== 'Middle').map((c) => c.name.text)).to.deep.equal(['Root', 'Leaf', 'Nested']);
+  });
+
+  it('visits a class that is the default export', () => {
+    const defaulted = loaded.sourceFiles.find((f) => f.fileName.endsWith('/helpers/defaulted.ts'));
+    expect(defaulted && classesIn(defaulted, () => true).map((c) => c.name.text)).to.deep.equal(['Defaulted']);
   });
 
   it('finds a method a class declares itself, not one it inherits or a property', () => {
