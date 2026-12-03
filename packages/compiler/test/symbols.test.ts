@@ -1,7 +1,7 @@
 import { expect } from 'chai';
 import ts from 'typescript';
-import { classesIn } from '../src/context.js';
-import { calleeName, literalValue, propertyInitializer, propertyNameText } from '../src/decorators.js';
+import { classesIn, decoratedClasses } from '../src/context.js';
+import { calleeName, findDecorator, literalValue, propertyInitializer, propertyNameText } from '../src/decorators.js';
 import { servicesByToken } from '../src/doctor/rules/providers.js';
 import { objectLiteralOf, readsConstantsOnly } from '../src/extractors/object-literals.js';
 import { createProgramFromTsconfig } from '../src/program.js';
@@ -138,5 +138,14 @@ describe('shared compiler helpers', () => {
     expect(ownMethodOf(named('Root'), 'describe')?.name.getText()).to.equal('describe');
     expect(ownMethodOf(named('Leaf'), 'describe')).to.equal(undefined);
     expect(ownMethodOf(named('Middle'), 'value')).to.equal(undefined);
+  });
+
+  it('lists the top-level classes a decorator marks, abstract ones only on request', () => {
+    const file = loaded.sourceFiles.find((f) => f.fileName.endsWith('/helpers/decorated.ts'));
+    if (file === undefined) throw new Error('no helpers/decorated.ts');
+    const names = (found: ReturnType<typeof decoratedClasses>): string[] => found.map((f) => `${f.node.name.text}:${f.decorator.name}`);
+    expect(names(decoratedClasses(file, (node) => findDecorator(node, 'Schedule')))).to.deep.equal(['First:Schedule']);
+    expect(names(decoratedClasses(file, (node) => findDecorator(node, 'Schedule'), true))).to.deep.equal(['First:Schedule', 'AbstractOne:Schedule']);
+    expect(names(decoratedClasses(file, (node) => findDecorator(node, 'Job') ?? findDecorator(node, 'Event')))).to.deep.equal(['Both:Job']);
   });
 });
