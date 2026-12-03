@@ -144,6 +144,18 @@ describe('a select compiled into a schema statement', function () {
     expect(folded).to.deep.equal(['fold_users', 'fold_owners', 'fold_roles', 'fold_teams'].map((table) => `${table} -> CreateViewQueryBuilder`));
   });
 
+  it('a select embedded in a condition column of a view body is folded too', () => {
+    compile(
+      view(
+        admins().selectCondition('owned', function () {
+          this.whereExist(ids('fold_owners'));
+        }),
+      ),
+    );
+
+    expect(folded).to.deep.equal(['fold_users -> CreateViewQueryBuilder', 'fold_owners -> CreateViewQueryBuilder']);
+  });
+
   it('a refusal of an embedded select fails the view', () => {
     refused = 'fold_owners';
 
