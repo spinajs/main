@@ -47,3 +47,7 @@ export function toWebUrl(remote: string): string | undefined {
     return undefined;
   }
 }
+
+export async function gitIndexPath(root: string): Promise<string> {
+  return resolve(root, await git(root, 'rev-parse', '--git-path', 'index'));
+}

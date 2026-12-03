@@ -2,17 +2,25 @@
   "name": "@docs-platform/local",
   "private": true,
   "type": "module",
+  "bin": {
+    "spinajs-docs-mcp": "./bin/spinajs-docs-mcp.mjs"
+  },
   "engines": {
     "node": ">=22.23.4"
   },
   "scripts": {
+    "start": "node bin/spinajs-docs-mcp.mjs",
     "build:cache": "node bin/build-docs-cache.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "vitest run"
+    "test": "vitest run",
+    "check:corpus": "node scripts/check-corpus.ts"
   },
   "dependencies": {
     "@docs-platform/core": "*",
     "@docs-platform/model": "*",
+    "@hono/node-server": "2.1.11",
+    "@jitl/quickjs-wasmfile-release-sync": "0.32.0",
+    "@modelcontextprotocol/node": "2.1.2",
     "@modelcontextprotocol/server": "2.4.0"
   },
   "devDependencies": {
