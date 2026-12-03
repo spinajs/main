@@ -2,9 +2,11 @@ import 'mocha';
 import { expect } from 'chai';
 import { runSuite } from '../src/index.js';
 import { idempotencySuite } from '../suites/idempotency.sim.js';
+import { keepNoFailingDatabases } from './support/keep-no-databases.js';
 
 describe('idempotency suite', function () {
   this.timeout(0);
+  keepNoFailingDatabases();
 
   it('reaches idempotency.after-claim and survives a crash there', async () => {
     const report = await runSuite(idempotencySuite({ faults: [{ point: 'idempotency.after-claim', when: { nth: 1 }, effect: 'crash' }] }), 3, 80);
