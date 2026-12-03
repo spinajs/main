@@ -2,10 +2,14 @@
   "name": "@docs-platform/local",
   "private": true,
   "type": "module",
+  "bin": {
+    "spinajs-docs-mcp": "./bin/spinajs-docs-mcp.mjs"
+  },
   "engines": {
     "node": ">=22.23.4"
   },
   "scripts": {
+    "start": "node bin/spinajs-docs-mcp.mjs",
     "build:cache": "node bin/build-docs-cache.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run"
