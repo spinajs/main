@@ -79,7 +79,7 @@ function refuseKeylessDelete(write: CapturedWrite, model: ModelClass): void {
   if (write.keylessRows === 0) return;
   const phrase = write.kind === 'delete' ? 'a delete' : write.kind === 'insert' && write.query.Replace ? 'an orReplace()' : undefined;
   if (phrase === undefined) return;
-  throw new AuthzConfigError(`authz-orm: ${phrase} of ${nameOf(model)} reaches rows whose key the write capture cannot read, so the grants of the rows it deletes could not be forgotten; give the rows of an access resource string or integer keys`);
+  throw new AuthzConfigError(`authz-orm: ${phrase} of ${nameOf(model)} reaches rows whose key the write capture cannot read, so the grants of the rows it deletes could not be forgotten; give the rows of an access resource string, integer or @Uuid() keys`);
 }
 
 /**

@@ -34,7 +34,7 @@ class GrantStore extends ScopeForgetter {
 
 const BOTH = ['user:alice', 'user:bob'];
 const refusal = (model: string, kind: string) =>
-  `authz-orm: ${kind} of ${model} reaches rows whose key the write capture cannot read, so the grants of the rows it deletes could not be forgotten; give the rows of an access resource string or integer keys`;
+  `authz-orm: ${kind} of ${model} reaches rows whose key the write capture cannot read, so the grants of the rows it deletes could not be forgotten; give the rows of an access resource string, integer or @Uuid() keys`;
 
 // A REAL key such as 1.5 has no key text: the write capture counts its row in keylessRows and cannot name it.
 describe('a delete of rows whose key the write capture cannot read', function () {
