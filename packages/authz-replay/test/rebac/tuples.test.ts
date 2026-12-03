@@ -110,6 +110,13 @@ describe('@spinajs/authz-replay/rebac', function () {
     expect((await historyOf(TupleRecord).of(hash(t))).map((e) => e.op)).to.deep.equal(['insert', 'delete']);
   });
 
+  it('reads the current rows of one namespace only, forward and in reverse', async () => {
+    await store.write([viewer('n1', user('alice')), { object: { type: 'folder', id: 'n1' }, relation: 'viewer', subject: user('bob') }], [], ADMIN);
+    const c = new TupleRowContributor();
+    expect((await c.current({ type: 'doc', id: 'n1' }, 'viewer')).map((i) => i.subject)).to.deep.equal([user('alice')]);
+    expect(await c.currentReverse(user('bob'), 'viewer', 'doc')).to.deep.equal([]);
+  });
+
   it('stops the replay at replay.maxKeys when one relation holds more current rows, reading no more than one row past it', async () => {
     app().config.set('replay.maxKeys', 2);
     await store.write(['a', 'b', 'c', 'd', 'e'].map((u) => viewer('big', user(u))), [], ADMIN);
