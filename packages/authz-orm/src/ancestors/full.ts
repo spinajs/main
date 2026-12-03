@@ -94,6 +94,17 @@ export async function storedRows(driver: OrmDriver, type: ResourceType): Promise
   return (await driver.select().from(AUTHZ_RESOURCE_ANCESTOR_TABLE).columns(['resource_type', 'resource_id', 'ancestor_type', 'ancestor_id', 'depth']).where('resource_type', type)) as AncestorRow[];
 }
 
+/**
+ * A read that sees no row computes no links, and the rebuild would then delete every stored one. A type no model of
+ * this process declares computes none by definition: its rows are what --prune deletes.
+ */
+export function refuseEmptyRead(type: ResourceType, expected: readonly AncestorRow[], stored: readonly AncestorRow[], allowEmpty: boolean): void {
+  if (allowEmpty || expected.length > 0 || stored.length === 0 || classesOf(type).length === 0) return;
+  throw new AuthzConfigError(
+    `${type}: the rebuild computed no links from the @Parent columns, but ${AUTHZ_RESOURCE_ANCESTOR_TABLE} holds ${stored.length} ${stored.length === 1 ? 'row' : 'rows'} of this type; nothing of ${type} was changed. A read that sees no row computes nothing (row level security as a role it hides the rows from, a connection to another database). If the type has no links any more, run the rebuild again with --allow-empty`,
+  );
+}
+
 /** The ancestor types the table lists for rows of `type`. */
 export async function ancestorTypesOf(type: ResourceType): Promise<ResourceType[]> {
   return (await selectFrom(AncestorRecord).columns(['ancestor_type']).distinct().where('resource_type', type)).map((r) => r.ancestor_type);
