@@ -21,6 +21,8 @@ export interface GuardRefusal {
 export interface UndecidedAssertion {
   readonly assertion: string;
   readonly was: Verdict['result'];
+  /** Why it is not decided after the write, when that is known: AZV006 names a permission or type the policy does not have (a typo, or a permission no policy permits yet), AZV090 no solver. */
+  readonly code?: 'AZV006' | 'AZV090';
 }
 
 export interface GuardOutcome {
@@ -80,6 +82,8 @@ function refusalOf(label: string, was: Timed, head: Timed, onUndecided: 'reject'
   return { code: now.code === 'AZV090' ? 'AZV090' : 'AZV003', assertion: label, message: `${label} was decided before this write and is not decided after it: ${now.message ?? 'outside both engines'}` };
 }
 
+const undecidedCode = (v: Verdict): Pick<UndecidedAssertion, 'code'> => (v.code === 'AZV006' || v.code === 'AZV090' ? { code: v.code } : {});
+
 /** The admin-write guard's verdict on one policy change (Bet 6 V5): what the change breaks, never what was broken or undecided before it. */
 export async function judgePolicyChange(before: PolicyIR, after: PolicyIR, set: AssertionSet, options: GuardOptions = {}): Promise<GuardOutcome> {
   const ms = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
@@ -94,7 +98,7 @@ export async function judgePolicyChange(before: PolicyIR, after: PolicyIR, set: 
     const refusal = refusalOf(label, was, head, options.onUndecided ?? 'reject');
     if (refusal !== undefined) return { refusal, preexisting, undecided };
     if (head.verdict.result === 'violated') preexisting.push(label);
-    else undecided.push({ assertion: label, was: was.verdict.result });
+    else undecided.push({ assertion: label, was: was.verdict.result, ...undecidedCode(head.verdict) });
   }
   return { preexisting, undecided };
 }

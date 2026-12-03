@@ -62,13 +62,13 @@ describe('judgePolicyChange', () => {
   });
 
   it('lets a write through when the assertion was not decided before it either (RBAC rules are opaque)', async () => {
-    expect(await judgePolicyChange(withRules(), withDelete(withRules()), onlyAccountants, noSolver)).to.deep.equal({ preexisting: [], undecided: [{ assertion: ONLY, was: 'unknown' }] });
+    expect(await judgePolicyChange(withRules(), withDelete(withRules()), onlyAccountants, noSolver)).to.deep.equal({ preexisting: [], undecided: [{ assertion: ONLY, was: 'unknown', code: 'AZV090' }] });
   });
 
   it('refuses a write after which a decided assertion is not decided, and only lists it with onUndecided: allow', async () => {
     const out = await judgePolicyChange(invoicesIR(), withRules(), onlyAccountants, noSolver);
     expect(out.refusal).to.deep.equal({ code: 'AZV090', assertion: ONLY, message: `${ONLY} was decided before this write and is not decided after it: z3-solver is not installed; non-monotone assertions are not verified` });
-    expect(await judgePolicyChange(invoicesIR(), withRules(), onlyAccountants, { ...noSolver, onUndecided: 'allow' })).to.deep.equal({ preexisting: [], undecided: [{ assertion: ONLY, was: 'holds' }] });
+    expect(await judgePolicyChange(invoicesIR(), withRules(), onlyAccountants, { ...noSolver, onUndecided: 'allow' })).to.deep.equal({ preexisting: [], undecided: [{ assertion: ONLY, was: 'holds', code: 'AZV090' }] });
   });
 
   it('refuses every write while an assertion names a holder the policy does not have', async () => {
@@ -81,7 +81,7 @@ describe('judgePolicyChange', () => {
 
   it('lists, and does not refuse, an assertion on a permission the policy binds to nothing (an ABAC permission no policy permits yet)', async () => {
     const unbound = defineAssertions(({ never }) => [never({ holder: 'public', permission: 'invoice:raed' })]);
-    expect(await judgePolicyChange(invoicesIR(), invoicesIR(), unbound, noSolver)).to.deep.equal({ preexisting: [], undecided: [{ assertion: 'never(public, invoice:raed)', was: 'unknown' }] });
+    expect(await judgePolicyChange(invoicesIR(), invoicesIR(), unbound, noSolver)).to.deep.equal({ preexisting: [], undecided: [{ assertion: 'never(public, invoice:raed)', was: 'unknown', code: 'AZV006' }] });
   });
 
   it('gives up on a solver that does not answer in time, and that is not decided', async () => {
@@ -128,7 +128,7 @@ describe('judgePolicyChange', () => {
       const out = await judgePolicyChange(abacIR(), abacIR(), closedDelete, lateBase);
       expect(out.refusal).to.deep.equal({ code: 'AZV003', assertion: DELETE, message: `${DELETE} is not decided after this write, and whether it was decided before it could not be told: not decided within 20 ms` });
       asked = 0;
-      expect(await judgePolicyChange(abacIR(), abacIR(), closedDelete, { ...lateBase, onUndecided: 'allow' })).to.deep.equal({ preexisting: [], undecided: [{ assertion: DELETE, was: 'unknown' }] });
+      expect(await judgePolicyChange(abacIR(), abacIR(), closedDelete, { ...lateBase, onUndecided: 'allow' })).to.deep.equal({ preexisting: [], undecided: [{ assertion: DELETE, was: 'unknown', code: 'AZV090' }] });
     });
   });
 });
