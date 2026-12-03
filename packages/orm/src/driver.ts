@@ -35,6 +35,9 @@ export type TransactionCallback<R = any> = (driver: OrmDriver) => Promise<R>;
 
 const STATE_CHANGE_TEMPLATE = 'connection ${connection} is ${state} (was ${previousState})';
 
+/** Recorded for a write that names no table: a raw fragment, a schema statement that changes the whole connection. */
+const ALL_TABLES = '*';
+
 export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> extends SyncService {
   /**
    * Connection options
@@ -816,6 +819,38 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
     }
 
     (active.afterCommit ??= []).push(cb);
+  }
+
+  /**
+   * Adds what a write changed to the written tables of the transaction in scope; outside one it does nothing. The
+   * builders call it for every write they execute.
+   */
+  public recordWrite(tables: readonly string[] | 'all'): void {
+    const active = this.TransactionStorage.getStore();
+    if (active === undefined) {
+      return;
+    }
+
+    const written = (active.WrittenTables ??= []);
+    if (tables === 'all') {
+      written.push(ALL_TABLES);
+    } else {
+      written.push(...tables.map((t) => t.toLowerCase()));
+    }
+  }
+
+  /**
+   * The tables the transaction in scope has written, lower-cased, in first-write order; `'all'` once a write named no
+   * table; `undefined` outside a transaction. A table stays listed after the savepoint that wrote it rolled back.
+   */
+  public writtenTables(): string[] | 'all' | undefined {
+    const active = this.TransactionStorage.getStore();
+    if (active === undefined) {
+      return undefined;
+    }
+
+    const written = active.WrittenTables ?? [];
+    return written.includes(ALL_TABLES) ? 'all' : [...new Set(written)];
   }
 
   private async _runAfterCommit(callbacks: readonly (() => void | Promise<void>)[]): Promise<void> {
