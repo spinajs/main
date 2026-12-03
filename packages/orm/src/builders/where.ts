@@ -26,6 +26,8 @@ function isWhereFunction<T>(value: unknown): value is WhereFunction<T> {
   return typeof value === 'function';
 }
 
+const isAggregate = (statement: IQueryStatement): boolean => 'IsAggregate' in statement && statement.IsAggregate === true;
+
 /** The select a where call was made on directly, where a relation column can populate: not a group, an update or a delete. */
 function selectOf(builder: unknown): ISelectQueryBuilder | undefined {
   return isSelectQuery(builder) ? builder : undefined;
@@ -174,8 +176,17 @@ export class WhereBuilder<T> implements IWhereBuilder<T> {
   }
 
 
-  /** The connector belongs to the statement, so a call that pushes nothing leaves nothing behind for the next one. */
+  /**
+   * The connector belongs to the statement, so a call that pushes nothing leaves nothing behind for the next one.
+   * WHERE and HAVING are separate clauses that SQL ANDs: an OR between neighbours of different clauses is refused here,
+   * at the call, because a middleware may regroup the list before it is compiled.
+   */
   protected pushStatement(statement: IQueryStatement, connector: WhereBoolean = WhereBoolean.AND): this {
+    const previous = this._statements.at(-1);
+    if (connector === WhereBoolean.OR && previous !== undefined && isAggregate(previous) !== isAggregate(statement)) {
+      throw new InvalidArgument('an OR between a WHERE condition and an aggregate (HAVING) condition cannot be compiled: SQL ANDs the two clauses; write both conditions on aggregate columns, or neither');
+    }
+
     statement.Boolean = connector;
     this._statements.push(statement);
     return this;
