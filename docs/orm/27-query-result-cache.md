@@ -69,6 +69,11 @@ with. Under row-level security they decide which rows a statement sees, so a cac
   a column or a group by; the ORM's own `1 = 1` and `1 = 0` excepted), a lazy statement, a sub-select (`whereExist`,
   `whereIn` with a query), a CTE, a populated `@Query` or `@Virtual` relation, or a statement or relation class
   `readSet` does not know.
+- Conditions a `QueryMiddleware.onJoin()` adds to a join's `ON` are made each time the SQL is built and kept nowhere,
+  so `readSet` does not see them: a condition that reads another table (a sub-select, raw SQL) is missing from the read
+  set. Such a hook and a result cache do not go together yet.
+- A view, a trigger's or a foreign key's cascaded change, and any table a stored function reads are not seen: a model
+  on a view reads as the view's name, which no write names.
 
 ## The text of a value in a tag
 
