@@ -19,7 +19,7 @@ import { serveDocsOverStdio } from './serve-stdio.ts';
 import { DocsWatcher } from './watch.ts';
 
 export const NOT_READY_MESSAGE =
-  'The SpinaJS docs index is still being built (the first start after a docs or builder change takes about 10-20 s). Retry in a few seconds.';
+  'The SpinaJS docs index is still being built (the first start after a docs or builder change takes about 20-30 s). Retry in a few seconds.';
 
 export async function main(argv: readonly string[], env: Readonly<Record<string, string | undefined>>, log: Logger = createLogger()): Promise<number> {
   let options: CliOptions;
