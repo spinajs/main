@@ -158,6 +158,25 @@ describe('HTTP server span', function () {
         expect(server.attributes).to.include({ 'http.route': '/tracing-t2/reset/:token', 'url.path': '/tracing-t2/reset/:token', 'http.response.status_code': 400 });
         expect(exported(ofTraceOf(spans.spans(), server))).to.not.contain(token);
       });
+
+      it('is in no span of a request whose path a route serves with another method', async () => {
+        const token = 'Zq7spanMethodTokenQe4';
+        expect((await req().put(`tracing-t2/reset/${token}`)).status).to.eq(404);
+
+        const server = await spans.waitFor('PUT');
+        expect(server.attributes).to.include({ 'url.path': '/tracing-t2/reset/:token', 'http.response.status_code': 404 });
+        expect(server.attributes).to.not.have.property('http.route');
+        expect(exported(ofTraceOf(spans.spans(), server))).to.not.contain(token);
+      });
+
+      it('is in no span of a request no route serves', async () => {
+        const token = 'Zq7spanNowhereTokenTc6';
+        expect((await req().get(`tracing-t2/nowhere/${token}`)).status).to.eq(404);
+
+        const server = await spans.waitFor('GET');
+        expect(server.attributes).to.include({ 'url.path': '<unmatched>' });
+        expect(exported(ofTraceOf(spans.spans(), server))).to.not.contain(token);
+      });
     });
 
     it('sets ERROR status on a 500', async () => {
@@ -196,7 +215,7 @@ describe('HTTP server span', function () {
       expect((await req().get('tracing-t2/nowhere')).status).to.eq(404);
 
       const server = await spans.waitFor('GET');
-      expect(server.attributes).to.include({ 'url.path': '/tracing-t2/nowhere', 'http.response.status_code': 404 });
+      expect(server.attributes).to.include({ 'url.path': '<unmatched>', 'http.response.status_code': 404 });
       expect(server.attributes).to.not.have.property('http.route');
       expect(server.status.code).to.eq(SpanStatusCode.UNSET);
     });

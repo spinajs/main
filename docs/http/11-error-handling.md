@@ -139,7 +139,7 @@ An error that reaches the error handler answers `Content-Type: application/probl
 | `title` | the exception class name in words |
 | `status` | the mapped response's status |
 | `detail` | `err.message` |
-| `instance` | the path of the route the request matched, with its parameters as declared (`/invoices/:id/lock`), without the query; left out when no route serves the method and path (a 404 for an unknown path, a refusal before routing of such a path) |
+| `instance` | the path of the route the request matched, with its parameters as declared (`/invoices/:id/lock`), without the query; for a path a route serves only with another method, that route's path; left out when no route serves the path with any method (a 404 for an unknown path, a refusal before routing of such a path) |
 | `code` | `err.code` when it is a string and the error is a framework exception (`Exception` subclass) or its class lists `code` in `problemFields`. Never for a library error such as a Postgres SQLSTATE or `EACCES`, and never when `err.syscall` is set. |
 | `errors` | the Ajv errors of `ValidationFailed`; see [validation errors](#validation-errors) |
 
@@ -343,7 +343,7 @@ A name in `http.errors.handlers` that no registered `ErrorHandlerService` has, o
 - Unmapped errors (a plain `Error`, a `TypeError`) answer 500 and log `Error type X dont have assigned http response`.
 - The body carries `stack` only when `http.errors.includeStack` is true and `configuration.isProduction` is not.
 - The map and the configuration are read when each handler is created (controller startup and `HttpServer.start()`). Register mappings before that.
-- A request to an unknown path answers 404 with `Route not found: <METHOD> <path>`.
+- A request to an unknown path answers 404 with `detail: "Route not found"`. The path is not echoed: the caller knows what it sent, and an echo would carry its input (markup, a token) into the body and the error log line. A path that a route serves with another method answers 404 too, with that route's path as `instance`.
 - The error map lives in the DI cache, not in the registry: `DI.clearCache()` (eg. in a test suite) empties it, and every error then answers 500. Uncache only the types you registered.
 
 ## Best practices

@@ -17,6 +17,7 @@ import { SpinaAttr, extractTraceContext, tracer } from '@spinajs/tracing';
 import { ServerMiddleware } from '../interfaces.js';
 import type { IFinishContext, IMiddlewareContext, IRouteOutcome } from '../interfaces.js';
 import { RouteClientGone } from '../exceptions.js';
+import { UNMATCHED_PATH, routePathOf } from '../reply-pipeline.js';
 
 // semconv: any other method is recorded as _OTHER, so a client cannot mint span names
 const KNOWN_METHODS: ReadonlySet<string> = new Set(['CONNECT', 'DELETE', 'GET', 'HEAD', 'OPTIONS', 'PATCH', 'POST', 'PUT', 'QUERY', 'TRACE']);
@@ -94,7 +95,7 @@ export class TracingMiddleware extends ServerMiddleware {
     }
     // semconv asks for the actual path, but a segment can carry a secret (`/reset/:token`): a served request reports its
     // route. Set here, not at the start, because only here is the route known without a second lookup.
-    span.setAttribute(ATTR_URL_PATH, template ?? req.path);
+    span.setAttribute(ATTR_URL_PATH, template ?? routePathOf(req) ?? UNMATCHED_PATH);
 
     if (aborted && !res.headersSent) {
       // no status code went out; the unsent default would read as a 200
