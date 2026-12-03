@@ -1,3 +1,4 @@
+import { AsyncResource } from 'async_hooks';
 import { DI } from '@spinajs/di';
 import { OrmException, QueryContext } from '@spinajs/orm';
 import * as chai from 'chai';
@@ -451,5 +452,72 @@ describe('postgres transaction client (unit)', function () {
       ['BEGIN', 'COMMIT'],
       ['BEGIN', 'SELECT 2', 'COMMIT'],
     ]);
+  });
+
+  it('sends nothing to the client after the COMMIT for a nested call made while its parent savepoint was being released', async () => {
+    for (const fails of [false, true]) {
+      const tx = fakeClient();
+      const own = fakeClient();
+      const clients = [tx.client, own.client];
+      (driver as unknown as { Pool: unknown }).Pool = { connect: () => Promise.resolve(clients.shift()) };
+      const commit = slowCommit(tx);
+
+      let release: () => void = () => undefined;
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      let start: () => Promise<unknown> = () => Promise.resolve();
+      let late: Promise<unknown> = Promise.resolve();
+      const query = tx.client.query;
+      tx.client.query = (sql: string) => {
+        const answer = query(sql);
+        // work the savepoint callback left running reaches the driver while that savepoint's RELEASE is on the wire
+        if (sql === 'RELEASE SAVEPOINT "sp_1"') late = start();
+        return answer;
+      };
+      const outer = driver.transaction(async () => {
+        await driver.transaction(async () => {
+          start = AsyncResource.bind(() =>
+            driver.transaction(async () => {
+              await gate;
+              await driver.executeOnDb('SELECT 1', [], QueryContext.Select);
+              if (fails) throw new Error('late body failed');
+            }),
+          );
+        });
+      });
+      await commit.commitSent;
+      release();
+      await new Promise((resolve) => setImmediate(resolve));
+      commit.finish();
+      await outer;
+      const outcome = await late.then(
+        () => 'resolved',
+        (err: Error) => err.message,
+      );
+
+      expect(outcome).to.equal(fails ? 'late body failed' : 'resolved');
+      expect(tx.statements).to.deep.equal(['BEGIN', 'SAVEPOINT "sp_1"', 'RELEASE SAVEPOINT "sp_1"', 'SAVEPOINT "sp_2"', 'COMMIT']);
+      expect(own.statements).to.deep.equal(['SELECT 1']);
+    }
+  });
+
+  it('runs an afterCommit callback registered after its transaction ended at once', async () => {
+    usePool(fakeClient().client);
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const ran: string[] = [];
+    let late: Promise<void> = Promise.resolve();
+    await driver.transaction(async () => {
+      // a callback registered after an await the transaction callback did not wait for
+      late = (async () => {
+        await gate;
+        await driver.afterCommit(() => {
+          ran.push('late');
+        });
+      })();
+    });
+    release();
+    await late;
+
+    expect(ran).to.deep.equal(['late']);
   });
 });
