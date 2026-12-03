@@ -12,6 +12,7 @@ import { mermaidCacheFor } from './src/markdown/mermaid.ts';
 import { remarkMermaid } from './src/markdown/remark-mermaid.ts';
 import { parseIndexGroups } from './src/navigation/index-groups.ts';
 import { buildSidebar } from './src/navigation/sidebar.ts';
+import { SITE_TITLE, themeComponents, themeCss, themeLogo } from './src/theme/index.ts';
 
 const siteDir = fileURLToPath(new URL('.', import.meta.url));
 const settings = readSiteSettings(process.env, siteDir);
@@ -33,16 +34,17 @@ export default defineConfig({
   },
   integrations: [
     starlight({
-      title: 'SpinaJS',
+      title: SITE_TITLE,
+      logo: themeLogo,
+      customCss: themeCss,
+      components: themeComponents,
       social: [{ icon: 'github', label: 'GitHub', href: settings.repoUrl }],
-      customCss: ['./src/styles/mermaid.css'],
-      components: { PageTitle: './src/components/overrides/PageTitle.astro' },
       sidebar: buildSidebar(pages, indexGroups),
       routeMiddleware: './src/route-middleware.ts',
       markdown: { processedDirs: [processedDocsDir] },
       plugins: [
         starlightLlmsTxt({
-          projectName: 'SpinaJS',
+          projectName: SITE_TITLE,
           description: 'Documentation of the SpinaJS framework packages, one section per package.',
           details: LLMS_DETAILS,
           // entry.body holds the page Markdown with absolute links (see loader); faster and closer to the source than HTML conversion.
