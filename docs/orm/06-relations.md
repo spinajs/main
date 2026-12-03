@@ -72,6 +72,7 @@ await OrderItem.where('Sku', 'B').orWhere('Order.Total', 10);
 - A path that reaches the same table twice, or continues past a many-to-many relation, throws `InvalidArgument`: each sub-query is aliased `<table>_exists`.
 - The `EXISTS` is a group: next to a condition on an aggregate column of the query it follows the `HAVING` rules (an `OR` between them throws at the call). A condition on an aggregate column of the related model goes into the sub-query's own `HAVING`.
 - The sub-query is not filtered by the target's access policy nor by a tenant scope, the same as `whereExist()`; the outer query still is.
+- The object form says the same with objects: `where({ Order: { Total: 10 } })`, `where({ Order: { Client: { Name: 'acme' } } })`, `where({ Items: [{ Sku: 'A' }, { Sku: 'B' }] })`. It is always an `EXISTS`, also at the top of a select, and populates nothing. A list of several objects is a `whereAny()` inside the sub-query, so an element with a key on an aggregate column of the related model throws `InvalidArgument` (a branch on an aggregate column, see [Query builder](05-query-builder.md)).
 
 ## Decorators
 
