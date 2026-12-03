@@ -6,6 +6,7 @@
     "dev": "astro dev",
     "build": "astro build",
     "preview": "astro preview",
+    "sync": "astro sync",
     "typecheck": "astro check",
     "test": "vitest run",
     "test:build": "vitest run --config vitest.build.config.ts",

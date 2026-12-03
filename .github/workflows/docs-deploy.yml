@@ -10,6 +10,9 @@ name: docs-deploy
 # Needs: environments docs-production (deployment branch v4) and docs-preview, each with the secrets
 # CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID; repository variables DOCS_SITE_ORIGIN and
 # DOCS_WORKERS_PLAN (free | paid).
+#
+# Node 22.x everywhere: astro needs >= 22.23.4 and eslint-plugin-astro ^22.22.3 || ^24.16.0, so the
+# latest 22 satisfies both while an early 24 (< 24.16) breaks the site lint.
 
 on:
   push:
@@ -55,6 +58,12 @@ jobs:
 
       - name: install
         run: npm ci
+
+      - name: lint
+        run: npm run lint
+
+      - name: type-check
+        run: npm run typecheck
 
       - name: test deploy scripts
         run: npm test --workspace deploy
@@ -145,7 +154,7 @@ jobs:
 
       - name: smoke production
         working-directory: docs-platform
-        run: node deploy/bin/smoke.ts --origin "$DOCS_SITE_ORIGIN"
+        run: node deploy/bin/smoke.ts --origin "$DOCS_SITE_ORIGIN" --full-site
 
       - name: rollback hint
         if: failure()
@@ -182,6 +191,21 @@ jobs:
         working-directory: docs-platform
         run: npm ci
 
+      - name: detect Playwright
+        id: playwright
+        working-directory: docs-platform
+        run: echo "version=$(node -p "require('playwright-core/package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: cache Playwright browsers
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+
+      - name: install Chromium
+        working-directory: docs-platform
+        run: npx playwright-core install --with-deps chromium
+
       - uses: actions/download-artifact@v4
         with:
           name: site-dist
@@ -201,7 +225,9 @@ jobs:
         working-directory: docs-platform
         env:
           SITE_URL: ${{ steps.site.outputs.preview-url }}
-        run: node deploy/bin/smoke.ts --origin "$SITE_URL"
+        run: |
+          node deploy/bin/smoke.ts --origin "$SITE_URL" --full-site
+          node deploy/bin/csp-check.ts --origin "$SITE_URL"
 
   comment:
     needs: preview
