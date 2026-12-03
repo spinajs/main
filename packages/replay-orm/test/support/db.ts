@@ -5,7 +5,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 
 import { DI } from '@spinajs/di';
 import type { Class, IContainer } from '@spinajs/di';
-import { Connection, Model, ModelBase, Primary } from '@spinajs/orm';
+import { Connection, Model, ModelBase, Primary, SoftDelete } from '@spinajs/orm';
 import type { Orm, OrmDriver } from '@spinajs/orm';
 import { migrateTestDatabase } from '@spinajs/orm/testing';
 import { HistoryCoverage, OrmHistoryCoverage_2026_11_25_00_00_00, OrmHistory_2026_11_16_00_00_00 } from '@spinajs/orm-history';
@@ -77,9 +77,25 @@ export class SqliteNote extends ModelBase {
   public status!: string;
 }
 
+/** A doc whose delete sets `deleted_at`, so history records `soft_delete` and `restore`. */
+@Connection('sqlite')
+@Model('rp_bin_sqlite')
+export class SqliteBin extends ModelBase {
+  @Primary({ generated: 'assigned' })
+  public id!: string;
+
+  public owner!: string;
+
+  public status!: string;
+
+  public deleted_at!: string | null;
+}
+// By hand: the decorator refuses a property whose declared type is not luxon's DateTime, which this package does not use.
+Reflect.apply(SoftDelete(), undefined, [SqliteBin.prototype, 'deleted_at']);
+
 export type DocClass = typeof SqliteDoc;
 export const DOCS: Readonly<Record<Dialect, DocClass>> = { sqlite: SqliteDoc, pglite: PgliteDoc, postgres: PostgresDoc };
-for (const model of [SqliteDoc, PgliteDoc, PostgresDoc, SqliteNote]) registerReplayState(model);
+for (const model of [SqliteDoc, PgliteDoc, PostgresDoc, SqliteNote, SqliteBin]) registerReplayState(model);
 
 export const entityOf = (dialect: Dialect): string => `rp_doc_${dialect}`;
 export const doc = (id: string, owner: string, status = 'draft'): { id: string; owner: string; status: string } => ({ id, owner, status });
@@ -161,14 +177,15 @@ export class ReplayDb {
     await this.table(dialect, entityOf(dialect));
   }
 
-  /** Drops and creates a table of the doc shape on `dialect`. */
-  async table(dialect: Dialect, name: string): Promise<void> {
+  /** Drops and creates a table of the doc shape on `dialect`, with the soft-delete column when asked. */
+  async table(dialect: Dialect, name: string, softDelete = false): Promise<void> {
     const schema = this.driver(dialect).schema();
     await schema.dropTable(name).ifExists();
     await schema.createTable(name, (t) => {
       t.text('id').primaryKey();
       t.text('owner');
       t.text('status');
+      if (softDelete) t.dateTime('deleted_at');
     });
     await this.orm.reloadTableInfo();
   }
