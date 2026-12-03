@@ -217,7 +217,23 @@ export class Memo extends ModelBase<Memo> {
   public ArchivedAt: DateTime;
 }
 
-const TABLES = ['carrier', 'invoice', 'invoice_line', 'note', 'orphan', 'archived_note', 'ledger', 'folder', 'depot', 'tag', 'invoice_tag', 'memo', 'shared_log'];
+// Its code is unique without regard to letter case: the database matches "abc" to "ABC", a text comparison does not.
+@Connection('default')
+@Model('badge')
+@Tenant()
+export class Badge extends ModelBase<Badge> {
+  @Primary()
+  public Id: number;
+
+  @Column({ family: 'text', length: 64 })
+  public tenant_id: string;
+
+  public code: string;
+
+  public label: string;
+}
+
+const TABLES = ['carrier', 'invoice', 'invoice_line', 'note', 'orphan', 'archived_note', 'ledger', 'folder', 'depot', 'tag', 'invoice_tag', 'memo', 'shared_log', 'badge'];
 
 @Migration('default')
 export class TenancyOrmTest_2026_11_16_00_00_00 extends OrmMigration {
@@ -289,6 +305,13 @@ export class TenancyOrmTest_2026_11_16_00_00_00 extends OrmMigration {
       table.dateTime('DeletedAt');
       table.dateTime('ArchivedAt');
     });
+    await connection.schema().createTable('badge', (table) => {
+      table.int('Id').primaryKey().autoIncrement();
+      table.string('tenant_id', 64).notNull();
+      table.string('code', 32).notNull().unique().collation('NOCASE');
+      table.string('label', 32).notNull();
+    });
+    await connection.index().table('badge').name('badge_label_code').unique().columns(['label', 'code']);
     // No model maps it; it has a column named like the tenant column, which nothing reads.
     await connection.schema().createTable('shared_log', (table) => {
       table.int('Id').primaryKey().autoIncrement();

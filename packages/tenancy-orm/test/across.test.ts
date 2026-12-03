@@ -11,7 +11,7 @@ import { acrossTenantsReason } from '../src/index.js';
 import { markAcrossTenants } from '../src/marker.js';
 import { register, unregisterTenantModel } from '../src/registry.js';
 import { bootApp } from './support/app.js';
-import { Carrier, Folder, Invoice, InvoiceLine, InvoiceTag, InvoiceView, Orphan, Tag, TenantOwned } from './support/models.js';
+import { Badge, Carrier, Folder, Invoice, InvoiceLine, InvoiceTag, InvoiceView, Orphan, Tag, TenantOwned } from './support/models.js';
 import { everywhere, inTenant } from './support/scope.js';
 
 chai.use(chaiAsPromised);
@@ -365,6 +365,43 @@ describe('.acrossTenants()', function () {
     it('still refuses an upsert inside a tenant', async () => {
       await expect(inTenant('t1', () => new InvoiceLine({ Id: theirs, invoice_id: a1.Id, sku: 'taken', tenant_id: 't1' }).insert(InsertBehaviour.InsertOrUpdate))).to.be.rejectedWith(NotSupported, 'upserts on tenant models');
       expect(await lines()).to.deep.eq(before);
+    });
+
+    it('reads the conflict rows of a large upsert in one statement the database accepts', async () => {
+      const rows = Array.from({ length: 1500 }, (_, i) => ({ Id: 10_000 + i, invoice_id: a1.Id, sku: `bulk${i}`, tenant_id: 't1' }));
+      await everywhere(() => driver.insert().into('invoice_line').values(rows).onDuplicate('Id').update(['sku']));
+      expect((await everywhere(() => InvoiceLine.query())).length).to.eq(before.length + 1500);
+    });
+
+    const badges = async (): Promise<string[]> => (await everywhere(() => Badge.query())).map((b) => `${b.code}:${b.label}:${b.tenant_id}`);
+
+    it('reads every part of a composite conflict target', async () => {
+      await everywhere(() => Badge.destroy().where('Id', '>', 0));
+      await inTenant('t2', () => Badge.insert({ code: 'C450', label: 'L' }));
+      const rows = Array.from({ length: 500 }, (_, i) => ({ code: `C${i}`, label: 'L', tenant_id: 't1' }));
+      await expect(everywhere(() => driver.insert().into('badge').values(rows).onDuplicate(['label', 'code']).update(['label']))).to.be.rejectedWith(
+        TenantMismatch,
+        'tenancy-orm: insert into badge with onDuplicate() conflicts on label, code "L", "C450" with a row of tenant "t2", written for tenant "t1"',
+      );
+      expect(await badges()).to.deep.eq(['C450:L:t2']);
+    });
+
+    it('refuses a conflict on a key the database matches by its collation, not by text', async () => {
+      await everywhere(() => Badge.destroy().where('Id', '>', 0));
+      await inTenant('t2', () => Badge.insert({ code: 'ABC', label: 'theirs' }));
+      const refused = 'tenancy-orm: insert into badge with onDuplicate() conflicts on code "ABC" with a row of tenant "t2", written for tenant "t1"';
+      await expect(everywhere(() => driver.insert().into('badge').values({ code: 'abc', label: 'mine', tenant_id: 't1' }).onDuplicate('code').update(['label']))).to.be.rejectedWith(TenantMismatch, refused);
+      const model = new Badge({ code: 'abc', label: 'mine', tenant_id: 't1' });
+      await expect(everywhere(() => model.insert(InsertBehaviour.InsertOrUpdate))).to.be.rejectedWith(TenantMismatch, refused);
+      // On the base the model took Id 1, the key of t2's row.
+      expect(model.Id).to.be.oneOf([null, undefined]);
+      // Rows of two tenants: the found row cannot be told apart by tenant.
+      const two = [
+        { code: 'abc', label: 'mine', tenant_id: 't1' },
+        { code: 'xyz', label: 'other', tenant_id: 't2' },
+      ];
+      await expect(everywhere(() => driver.insert().into('badge').values(two).onDuplicate('code').update(['label']))).to.be.rejectedWith(TenantMismatch, 'conflicts on code "ABC" with a row of tenant "t2", written for a key it does not write by that text');
+      expect(await badges()).to.deep.eq(['ABC:theirs:t2']);
     });
 
     it("leaves a row of another tenant written between the read and the upsert", async () => {

@@ -1,6 +1,6 @@
 import { NotSupported } from '@spinajs/exceptions';
 import { IdentifierQuoter, RawQuery, sqlDialectOf } from '@spinajs/orm';
-import type { InsertQueryBuilder, SqlDialectProfile } from '@spinajs/orm';
+import type { InsertQueryBuilder, SelectQueryBuilder, SqlDialectProfile } from '@spinajs/orm';
 import { TenantMismatch } from '@spinajs/tenancy';
 
 import type { TenantModelEntry } from './registry.js';
@@ -55,11 +55,18 @@ export function keepUpsertInItsTenant(query: InsertQueryBuilder, entry: TenantMo
   if (guarded === undefined) {
     throw new NotSupported(`${what} with onDuplicate() across tenants could change a row of another tenant, and this database's upsert cannot be kept to the written row's tenant; update the row inside its tenant`);
   }
+  // Raw from here on: a second pass of this builder through the middleware would be refused as a raw expression (no path does that today).
   duplicate.update(guarded);
   return refuseOtherTenantsConflict(query, duplicate.getColumn(), entry);
 }
 
-/** One read of the rows the conflict target names; with no target (MySQL conflicts on any unique key) nothing is read. */
+// Rows of a composite target per read: one OR group per row, and SQLite refuses an expression deeper than 1000.
+const COMPOSITE_ROWS_PER_READ = 400;
+
+/**
+ * Reads the rows the conflict target names, in as many statements as the driver's binding limit and SQLite's expression
+ * depth need; with no target (MySQL conflicts on any unique key) nothing is read.
+ */
 async function refuseOtherTenantsConflict(query: InsertQueryBuilder, target: readonly string[], entry: TenantModelEntry): Promise<void> {
   const count = query.Values.length;
   const keys = target.map((c) => query.getColumnValues(c));
@@ -69,21 +76,45 @@ async function refuseOtherTenantsConflict(query: InsertQueryBuilder, target: rea
   const tenants = query.getColumnValues(entry.column);
   const written = new Map(Array.from({ length: count }, (_, row) => [keyOf(keys.map((k) => k[row])), String(tenants[row])]));
 
-  const select = query.Driver.select().from(query.Table).columns([...target, entry.column]);
-  if (query.Database) select.database(query.Database);
-  select.where(function () {
-    for (let row = 0; row < count; row += 1) {
-      this.orWhere(function () {
-        target.forEach((column, i) => this.where(column, keys[i][row]));
-      });
+  const maxBindings = Number.isFinite(query.Driver.MaxBindings) ? Math.max(1, query.Driver.MaxBindings) : Number.POSITIVE_INFINITY;
+  const read = async (narrow: (select: SelectQueryBuilder) => void): Promise<Array<Record<string, unknown>>> => {
+    const select = query.Driver.select().from(query.Table).columns([...target, entry.column]);
+    if (query.Database) select.database(query.Database);
+    narrow(select);
+    const rows: unknown = await select;
+    return Array.isArray(rows) ? rows.filter((r): r is Record<string, unknown> => typeof r === 'object' && r !== null) : [];
+  };
+  const found: Array<Record<string, unknown>> = [];
+  if (target.length === 1) {
+    const values = [...new Set(keys[0])];
+    const size = Math.min(values.length, maxBindings);
+    for (let start = 0; start < values.length; start += size) found.push(...(await read((select) => select.whereIn(target[0], values.slice(start, start + size)))));
+  } else {
+    const size = Math.max(1, Math.min(COMPOSITE_ROWS_PER_READ, Math.floor(maxBindings / target.length)));
+    for (let start = 0; start < count; start += size) {
+      const end = Math.min(count, start + size);
+      found.push(
+        ...(await read((select) =>
+          select.where(function () {
+            for (let row = start; row < end; row += 1) {
+              this.orWhere(function () {
+                target.forEach((column, i) => this.where(column, keys[i][row]));
+              });
+            }
+          }),
+        )),
+      );
     }
-  });
-  const rows: unknown = await select;
-  for (const found of Array.isArray(rows) ? rows.filter((r): r is Record<string, unknown> => typeof r === 'object' && r !== null) : []) {
-    const tenant = written.get(keyOf(target.map((c) => found[c])));
-    if (tenant !== undefined && tenant !== String(found[entry.column])) {
+  }
+
+  // A found row whose key matches no written key by text is one the database takes as equal (a collation that ignores
+  // letter case or trailing spaces): it can only be the written row's tenant when the statement writes one tenant.
+  const only = new Set(written.values());
+  for (const row of found) {
+    const tenant = written.get(keyOf(target.map((c) => row[c]))) ?? (only.size === 1 ? [...only][0] : undefined);
+    if (tenant === undefined || tenant !== String(row[entry.column])) {
       throw new TenantMismatch(
-        `${insertInto(entry)} with onDuplicate() conflicts on ${target.join(', ')} ${target.map((c) => JSON.stringify(found[c])).join(', ')} with a row of tenant ${JSON.stringify(String(found[entry.column]))}, written for tenant ${JSON.stringify(tenant)}; an upsert never changes a row of another tenant`,
+        `${insertInto(entry)} with onDuplicate() conflicts on ${target.join(', ')} ${target.map((c) => JSON.stringify(row[c])).join(', ')} with a row of tenant ${JSON.stringify(String(row[entry.column]))}, written for ${tenant === undefined ? 'a key it does not write by that text' : `tenant ${JSON.stringify(tenant)}`}; an upsert never changes a row of another tenant`,
       );
     }
   }
