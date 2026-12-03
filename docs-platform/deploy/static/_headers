@@ -1,6 +1,33 @@
+# Copied into site/dist by deploy/bin/finalize-dist.ts. Cloudflare joins the values of a header that
+# two matching rules both set, so Cache-Control and Content-Type stay out of the /* rule.
+# 'unsafe-inline' scripts: Starlight ships small inline scripts; drop it once the site emits Astro's
+# hash-based CSP. 'wasm-unsafe-eval' and blob: workers: Pagefind. cloudflareinsights: Web Analytics.
+
+/*
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self' https://cloudflareinsights.com; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'; upgrade-insecure-requests
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()
+  Strict-Transport-Security: max-age=31536000
+  Cross-Origin-Opener-Policy: same-origin
+  X-Frame-Options: DENY
+
 /*.md
   Content-Type: text/markdown; charset=utf-8
+  Access-Control-Allow-Origin: *
   X-Robots-Tag: noindex
 
+/llms*
+  Access-Control-Allow-Origin: *
+
 /_astro/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/pagefind/fragment/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/pagefind/index/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/pagefind/filter/*
   Cache-Control: public, max-age=31536000, immutable
