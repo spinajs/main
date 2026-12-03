@@ -82,6 +82,8 @@ interface IReplyState {
   routedServer?: IMiddlewareContext;
   /** Where the server hooks' context looks up the route before routing. */
   routes?: RouteIndex;
+  /** The pattern of the static mount serving the request (`/public/*`), for logs, labels and spans in place of its path. */
+  staticMount?: string;
   /** {@link routePathOf}'s lookup, kept while method and path stay the same: a 404 asks for it from several hooks. */
   routePath?: { readonly key: string; readonly path: string | undefined };
   /** The action handler runs: only its end settles the request. */
@@ -130,6 +132,9 @@ const ROUTE_METHODS = ['GET', 'POST', 'PUT', 'DELETE', 'PATCH'];
  */
 export function routePathOf(req: express.Request): string | undefined {
   const state = req.res ? (req.res.locals as Record<symbol, IReplyState | undefined> | undefined)?.[STATE] : undefined;
+  if (state?.route === undefined && state?.staticMount !== undefined) {
+    return state.staticMount;
+  }
   const name = state?.route?.context.path ?? (state?.routes ? indexedRoutePath(state, state.routes, req) : undefined);
   return name === undefined ? undefined : name.slice(name.indexOf(' ') + 1);
 }
@@ -270,6 +275,11 @@ function settleUnlessActing(state: IReplyState, error: unknown): void {
 /** The chain answered or stopped without the action: settles the request with `error`, unless the action runs. */
 export function endedWithoutAction(res: express.Response, error?: unknown): void {
   settleUnlessActing(stateOf(res), error);
+}
+
+/** Called by `StaticFiles` while a static mount handles the request (`/public/*`), with undefined when it passes it on. */
+export function serveStaticAt(res: express.Response, mount: string | undefined): void {
+  stateOf(res).staticMount = mount;
 }
 
 /** Called by HttpServer's first handler: the server hooks of the request get the route `routes` matches. */
