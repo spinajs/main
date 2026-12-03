@@ -8,7 +8,7 @@ import type { TestApp } from '@spinajs/testing';
 import { TenantMismatch, TenantRequired } from '@spinajs/tenancy';
 import { confine } from '../src/confine.js';
 import { bootApp } from './support/app.js';
-import { Carrier, Folder, Invoice, InvoiceLine, InvoiceView, Ledger } from './support/models.js';
+import { ArchivedNote, Carrier, Folder, Invoice, InvoiceLine, InvoiceView, Ledger } from './support/models.js';
 import { everywhere, inTenant } from './support/scope.js';
 
 chai.use(chaiAsPromised);
@@ -88,22 +88,26 @@ describe('TenantScopeMiddleware, shapes it refuses or must not miss', function (
     expect(await everywhere(() => InvoiceView.query())).to.have.length(2);
   });
 
-  it('refuses a builder on the table of a subclass of a tenant model, and filters the subclass', async () => {
-    await expect(inTenant('t1', () => driver.select().from('ledger'))).to.be.rejectedWith(NotSupported, notOwned('select', 'ledger', 'TenantOwned'));
-    await expect(inTenant('t1', () => driver.select().from('archived_note'))).to.be.rejectedWith(NotSupported, notOwned('select', 'archived_note', 'Note'));
+  it('confines a builder without a model on the table of a subclass of a tenant model, and filters the subclass', async () => {
     await inTenant('t1', () => Ledger.insert({ entry: 'mine' }));
     await inTenant('t2', () => Ledger.insert({ entry: 'theirs' }));
+    const ledger = await inTenant('t1', () => driver.select<Array<Record<string, unknown>>>().from('ledger'));
+    expect(ledger.map((row) => `${String(row.entry)}:${String(row.tenant_id)}`)).to.deep.eq(['mine:t1']);
     expect((await inTenant('t1', () => Ledger.query())).map((row) => `${row.entry}:${row.tenant_id}`)).to.deep.eq(['mine:t1']);
+    await inTenant('t1', () => ArchivedNote.insert({ body: 'mine' }));
+    await inTenant('t2', () => ArchivedNote.insert({ body: 'theirs' }));
+    const notes = await inTenant('t1', () => driver.select<Array<Record<string, unknown>>>().from('archived_note'));
+    expect(notes.map((row) => `${String(row.body)}:${String(row.org)}`)).to.deep.eq(['mine:t1']);
   });
 
   it('matches a tenant table in any letter case', async () => {
-    await expect(inTenant('t1', () => driver.select().from('INVOICE'))).to.be.rejectedWith(NotSupported, notOwned('select', 'invoice', 'Invoice'));
+    expect((await inTenant('t1', () => driver.select<Array<Record<string, unknown>>>().from('INVOICE'))).map((row) => String(row.code))).to.deep.eq(['A-1']);
     await expect(inTenant('t1', () => Carrier.query().from('Invoice'))).to.be.rejectedWith(NotSupported, notOwned('select', 'invoice', 'Invoice'));
     expect((await inTenant('t1', () => Invoice.query().from('INVOICE'))).map((row) => row.code)).to.deep.eq(['A-1']);
   });
 
   it('refuses Model.truncate() inside a tenant', async () => {
-    await expect(inTenant('t1', () => Promise.resolve(Invoice.truncate()))).to.be.rejectedWith(NotSupported, notOwned('truncate', 'invoice', 'Invoice'));
+    await expect(inTenant('t1', () => Promise.resolve(Invoice.truncate()))).to.be.rejectedWith(NotSupported, 'tenancy-orm: truncate on tenant table invoice of Invoice would empty the table for every tenant');
   });
 
   it('checks every row of a bulk insert', async () => {

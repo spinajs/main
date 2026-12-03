@@ -1,11 +1,12 @@
 import { InvalidOperation, NotSupported } from '@spinajs/exceptions';
 import { RelationType, extractModelDescriptor } from '@spinajs/orm';
-import type { ISelectQueryBuilder, SelectQueryBuilder, UpdateQueryBuilder } from '@spinajs/orm';
+import type { ISelectQueryBuilder, QueryBuilder, SelectQueryBuilder, UpdateQueryBuilder } from '@spinajs/orm';
 import { TenantRequired } from '@spinajs/tenancy';
 import type { TenantScope } from '@spinajs/tenancy';
 
-import { nameOf, tenantModelOfTable } from './registry.js';
+import { nameOf, tenantModelOfTable, tenantModels } from './registry.js';
 import type { TenantModelEntry } from './registry.js';
+import { verbOf } from './target.js';
 
 /**
  * Selects the tenant predicate would cover only in part: when the query compiles, after every hook, the ORM merges a
@@ -73,4 +74,23 @@ export function keepTenantColumn(query: UpdateQueryBuilder<unknown>, entry: Tena
 /** The compiler refuses an update with no where clause; the tenant predicate must not stand in for one. */
 export function requireCondition(query: UpdateQueryBuilder<unknown>, entry: TenantModelEntry): void {
   if (!query.hasCondition()) throw new InvalidOperation(`tenancy-orm: update of ${entry.table} has no where clause; add .where(true) to update every row of the tenant`);
+}
+
+/**
+ * A table name that is not a plain identifier is matched to no model, yet a database may still resolve it to a tenant
+ * table: the schema-qualified and quoted spellings, an accent or a trailing space the collation ignores.
+ */
+function tenantTableSpelledAs(table: string): TenantModelEntry | undefined {
+  if (/^[A-Za-z0-9_]+$/.test(table)) return undefined;
+  const bare = folded(table.replace(/["`[\]]/g, '').split('.').pop() ?? '');
+  return tenantModels().find((entry) => entry.table !== '' && folded(entry.table) === bare);
+}
+
+/** A statement on a table that maps no tenant model runs as written, unless its name may be a tenant table's. */
+export function refuseTenantTableSpelling(query: QueryBuilder, scope: TenantScope | undefined): void {
+  const table: unknown = query.Table;
+  if (scope?.kind === 'all' || typeof table !== 'string') return;
+  const entry = tenantTableSpelledAs(table);
+  if (entry === undefined) return;
+  throw new InvalidOperation(`tenancy-orm: ${verbOf(query)} on ${table} names a table a database may take for tenant table ${entry.table} of ${nameOf(entry.model)}; name it ${entry.table}, and its schema with .database()`);
 }

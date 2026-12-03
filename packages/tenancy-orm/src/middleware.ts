@@ -1,6 +1,6 @@
 import { Injectable } from '@spinajs/di';
 import { NotSupported } from '@spinajs/exceptions';
-import { DeleteQueryBuilder, InsertQueryBuilder, QueryMiddleware, SelectQueryBuilder, UpdateQueryBuilder } from '@spinajs/orm';
+import { DeleteQueryBuilder, InsertQueryBuilder, QueryMiddleware, SelectQueryBuilder, TruncateTableQueryBuilder, UpdateQueryBuilder } from '@spinajs/orm';
 import type { QueryBuilder } from '@spinajs/orm';
 import { TenantRequired, tenantScope } from '@spinajs/tenancy';
 import type { TenantScope } from '@spinajs/tenancy';
@@ -10,7 +10,7 @@ import { embeddedSelects } from './embedded.js';
 import { stamp } from './insert.js';
 import { hasTenantModels, nameOf } from './registry.js';
 import { acrossTenantsReason } from './marker.js';
-import { keepTenantColumn, refuseJoinedTenantTables, refusePartlyFiltered, requireCondition } from './shapes.js';
+import { keepTenantColumn, refuseJoinedTenantTables, refusePartlyFiltered, refuseTenantTableSpelling, requireCondition } from './shapes.js';
 import { isStatement, requireColumn, statementName, targetOf } from './target.js';
 import type { TenantTarget } from './target.js';
 import { refuseEscapeUnderRls } from './session.js';
@@ -53,13 +53,18 @@ export class TenantScopeMiddleware extends QueryMiddleware {
     keepOneScopePerTransaction(query, scope);
     const target = targetOf(query);
     if (target === undefined) {
+      refuseTenantTableSpelling(query, scope);
       if (query instanceof SelectQueryBuilder) refuseJoinedTenantTables(query, scope);
       return;
     }
     const name = statementName(query, target.entry);
     if (scope === undefined) throw new TenantRequired(`tenancy-orm: ${name} needs a tenant scope: run it inside runInTenant(), or leave the scope with a declared reason`);
     refuseEscapeUnderRls(query, scope, name);
-    if (!target.owned) {
+    if (query instanceof TruncateTableQueryBuilder && scope.kind === 'tenant') {
+      throw new NotSupported(`tenancy-orm: ${name} would empty the table for every tenant; delete the tenant's rows with a delete inside the tenant, or run it inside runAcrossTenants(reason)`);
+    }
+    // A builder without a model reads the table it names, so inside a tenant it is confined as the model's own query is.
+    if (!target.owned && (scope.kind === 'all' || query.Model !== undefined)) {
       if (query instanceof UpdateQueryBuilder) keepTenantColumn(query, target.entry, scope);
       if (scope.kind === 'all') return;
       throw new NotSupported(`tenancy-orm: ${name} does not go through the model's own query, so it is not filtered by tenant yet (v4-td-03-row-mode-conformance); query ${nameOf(target.entry.model)} itself, or run it inside runAcrossTenants(reason)`);
@@ -67,9 +72,12 @@ export class TenantScopeMiddleware extends QueryMiddleware {
     this.confineStatement(query, target, scope);
   }
 
-  /** A statement built from the tenant model on its own table, in a tenant or the all-tenants scope. */
+  /**
+   * A statement of the tenant model on its own table, in a tenant or the all-tenants scope, and a statement without a
+   * model on a tenant table inside a tenant.
+   */
   protected confineStatement(query: QueryBuilder, target: TenantTarget, scope: TenantScope): void {
-    requireColumn(query, target.entry);
+    requireColumn(target.model, target.entry);
     if (query instanceof InsertQueryBuilder) {
       stamp(query, target.entry, scope);
       return;
