@@ -33,9 +33,16 @@ export class TenantScopeMiddleware extends QueryMiddleware {
 
   beforeQueryExecution(query: QueryBuilder): Promise<void> | undefined {
     if (!hasTenantModels() || !isStatement(query)) return undefined;
-    const pending = this.scopeStatement(query);
+    this.scopeStatement(query);
     this.scopeEmbedded(query);
-    return pending;
+    return this.keepUpsertAcrossTenants(query);
+  }
+
+  /** Across tenants an upsert never changes a row of another tenant; a promise when it reads the conflict rows first. */
+  private keepUpsertAcrossTenants(query: QueryBuilder): Promise<void> | undefined {
+    if (!(query instanceof InsertQueryBuilder) || (!query.Update && !query.Replace) || statementScope(query)?.kind !== 'all') return undefined;
+    const target = targetOf(query);
+    return target === undefined ? undefined : keepUpsertInItsTenant(query, target.entry);
   }
 
   /**
@@ -50,7 +57,7 @@ export class TenantScopeMiddleware extends QueryMiddleware {
     }
   }
 
-  private scopeStatement(query: QueryBuilder): Promise<void> | undefined {
+  private scopeStatement(query: QueryBuilder): void {
     const scope = statementScope(query);
     keepOneScopePerTransaction(query, scope);
     const target = targetOf(query);
@@ -60,25 +67,23 @@ export class TenantScopeMiddleware extends QueryMiddleware {
         refuseJoinedTenantTables(query, scope);
         refuseModellessJoins(query, scope);
       }
-      return undefined;
+      return;
     }
     const name = statementName(query, target.entry);
     if (scope === undefined) throw new TenantRequired(`tenancy-orm: ${name} needs a tenant scope: run it inside runInTenant(), or leave the scope with a declared reason`);
     refuseEscapeUnderRls(query, scope, name);
-    const upsertAcross = (): Promise<void> | undefined => (scope.kind === 'all' && query instanceof InsertQueryBuilder && (query.Update || query.Replace) ? keepUpsertInItsTenant(query, target.entry) : undefined);
     if (query instanceof TruncateTableQueryBuilder && scope.kind === 'tenant') {
       throw new NotSupported(`tenancy-orm: ${name} would empty the table for every tenant; delete the tenant's rows with a delete inside the tenant, or run it inside runAcrossTenants(reason)`);
     }
     // A builder without a model reads the table it names, so inside a tenant it is confined as the model's own query is.
     if (!target.owned && (scope.kind === 'all' || query.Model !== undefined)) {
       if (query instanceof UpdateQueryBuilder) keepTenantColumn(query, target.entry, scope);
-      if (scope.kind === 'all') return upsertAcross();
+      if (scope.kind === 'all') return;
       throw new NotSupported(
         `tenancy-orm: ${verbOf(query)} on ${String(query.Table)} goes through model ${nameOf(query.Model)}, which does not map that table as tenant model ${nameOf(target.entry.model)} of ${target.entry.table}, so the tenant column cannot be shown; query ${nameOf(target.entry.model)} itself, or run it inside runAcrossTenants(reason)`,
       );
     }
     this.confineStatement(query, target, scope);
-    return upsertAcross();
   }
 
   /**
