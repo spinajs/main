@@ -1,5 +1,5 @@
 /* eslint-disable prettier/prettier */
-import type { Constructor } from '@spinajs/di';
+import type { Class, Constructor } from '@spinajs/di';
 import { createQuery, SelectQueryBuilder } from './builders.js';
 import { routedConnection } from './connection-router.js';
 import { extractModelDescriptor } from './descriptor.js';
@@ -93,12 +93,8 @@ export class UnitOfWork {
    * Whether rows of `connection` can be written through `root`'s transaction: it is the root's
    * own connection, or one on the same server ( equal `SharedServer`, same driver ).
    */
-  public static sharesTransaction(root: OrmDriver, connection: string | null): boolean {
-    if (connection === root.Options.Name) {
-      return true;
-    }
-
-    const other = routedConnection(undefined, connection);
+  public static sharesTransaction(root: OrmDriver, connection: string | null, model?: Class<ModelBase>): boolean {
+    const other = routedConnection(model, connection);
     if (other === root) {
       return true;
     }
@@ -125,7 +121,7 @@ export class UnitOfWork {
         continue;
       }
 
-      if (!UnitOfWork.sharesTransaction(driver, descriptor.Connection)) {
+      if (!UnitOfWork.sharesTransaction(driver, descriptor.Connection, model.constructor)) {
         refuse(descriptor.Name, descriptor.Connection);
       }
 
@@ -136,7 +132,7 @@ export class UnitOfWork {
         }
 
         const junction = extractModelDescriptor(relation.JunctionModel);
-        if (junction && !UnitOfWork.sharesTransaction(driver, junction.Connection)) {
+        if (junction && !UnitOfWork.sharesTransaction(driver, junction.Connection, relation.JunctionModel)) {
           refuse(junction.Name, junction.Connection);
         }
       }
@@ -180,7 +176,7 @@ export class UnitOfWork {
 
     for (const [ctor, group] of byConstructor) {
       const descriptor = extractModelDescriptor(ctor)!;
-      const { query } = createQuery(ctor, SelectQueryBuilder, true, descriptor.Connection === root.Options.Name ? undefined : root);
+      const { query } = createQuery(ctor, SelectQueryBuilder, true, routedConnection(ctor, descriptor.Connection) === root ? undefined : root);
 
       const select = (query as SelectQueryBuilder<unknown>).select('*');
       whereAnyPk(select, descriptor, group.map((m) => m.PrimaryKeyValue));

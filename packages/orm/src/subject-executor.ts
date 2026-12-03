@@ -8,6 +8,7 @@ import { columnToDb, hydratedKey } from './column-values.js';
 import { extractModelDescriptor } from './descriptor.js';
 import { junctionRow, settleJunction } from './junction-rows.js';
 import type { OrmDriver } from './driver.js';
+import { routedConnection } from './connection-router.js';
 import { OrmException } from './exceptions.js';
 import { OrphanPolicy, RelationType, ServerResponseMapper } from './interfaces.js';
 import type { ISaveOptions, ISaveResult } from './interfaces.js';
@@ -40,8 +41,8 @@ export class SubjectExecutor {
   constructor(protected options: ISaveOptions, protected root?: OrmDriver) {}
 
   protected query<T extends QueryBuilder>(model: Class<any>, builder: Class<T>) {
-    const connection = extractModelDescriptor(model)?.Connection;
-    return createQuery(model, builder, true, this.root && connection !== this.root.Options.Name ? this.root : undefined);
+    const own = routedConnection(model, extractModelDescriptor(model)?.Connection);
+    return createQuery(model, builder, true, this.root && own !== this.root ? this.root : undefined);
   }
 
   public async execute(plan: ISortedPlan): Promise<ISaveResult> {
