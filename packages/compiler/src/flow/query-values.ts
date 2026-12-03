@@ -105,6 +105,11 @@ export function scopeOf(checker: ts.TypeChecker, call: ts.CallExpression): 'acce
   return marker === 'accessible' || marker === 'unscoped' ? marker : undefined;
 }
 
+/** `@spinajs tenant-scope all` on the member called: the statement runs across tenants. */
+export function tenantScopeOf(checker: ts.TypeChecker, call: ts.CallExpression): 'all' | undefined {
+  return memberMarker(checker, call, 'tenant-scope') === 'all' ? 'all' : undefined;
+}
+
 export function scopeBy(checker: ts.TypeChecker, value: QueryValue, call: ts.CallExpression): void {
   const scope = scopeOf(checker, call);
   if (scope === 'accessible') value.scoped.accessible = true;

@@ -139,6 +139,15 @@ export function isSystemRunAs(call: ts.CallExpression, checker: ts.TypeChecker):
   return symbolMarker(checker, checker.getSymbolAtLocation(ts.isPropertyAccessExpression(first) ? first.name : first), 'system-principal') !== undefined;
 }
 
+/** The tenant scope code runs in: one tenant, or across tenants. */
+export type TenantScopeKind = 'tenant' | 'all';
+
+/** `@spinajs tenant-run <tenant|all>` on the function called: the callbacks it is handed run in that scope. */
+export function tenantRunOf(call: ts.CallExpression, checker: ts.TypeChecker): TenantScopeKind | undefined {
+  const value = declarationMarker(checker.getResolvedSignature(call)?.getDeclaration(), 'tenant-run');
+  return value === 'tenant' || value === 'all' ? value : undefined;
+}
+
 /** A string literal or a template without substitutions, when it is not blank. */
 export function literalReason(expr: ts.Expression | undefined): string | undefined {
   return expr !== undefined && (ts.isStringLiteral(expr) || ts.isNoSubstitutionTemplateLiteral(expr)) && expr.text.trim() !== '' ? expr.text : undefined;
