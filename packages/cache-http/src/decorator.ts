@@ -30,7 +30,8 @@ function resolvedFor(options: ResponseCacheOptions, target: unknown, propertyKey
 const isResponseCache = (m: IMiddlewareDescriptor): boolean => m.Type === ResponseCacheMiddleware || m.Type === ResponseValidatorMiddleware;
 
 function mounted(options: ResolvedResponseCacheOptions): IMiddlewareDescriptor[] {
-  return [{ Type: options.store === 'validator' ? ResponseValidatorMiddleware : ResponseCacheMiddleware, Options: [options] }];
+  const validator = { Type: ResponseValidatorMiddleware, Options: [options] };
+  return options.store === 'validator' ? [validator] : [validator, { Type: ResponseCacheMiddleware, Options: [options] }];
 }
 
 /**
