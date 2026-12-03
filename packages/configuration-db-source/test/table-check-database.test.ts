@@ -47,16 +47,24 @@ describe('configuration table check on a connection with a Database', function (
   let orm: Orm | undefined;
   let bootstrapper: DbConfigSourceBotstrapper;
   let error: sinon.SinonStub;
+  let otherOptions: unknown[] = [];
 
   before(async () => {
     sandbox = mkdtempSync(join(tmpdir(), 'spinajs-config-db-table-check-'));
     await testHost.installHost();
     DI.register(AttachingDriver).as(DRIVER);
     testHost.config().set(['logger'], { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'trace', target: 'Empty' }] });
+    // Every test file of the process registered its options here (@Config at module load), and values survive
+    // DI.dispose(): the sweep would persist them all and arm the watch timer for the watched ones, which only a
+    // DI dispose stops.
+    otherOptions = [...(DI.RootContainer.Registry.getValues(CONFIGURATION_PROPERTY.key) ?? [])];
+    DI.RootContainer.Registry.removeValue(CONFIGURATION_PROPERTY.key);
     DI.register({ path: SLUG, options: { expose: true, exposeOptions: { type: 'string', group: 'table-check' } } }).asValue(CONFIGURATION_PROPERTY.key);
   });
 
   after(async () => {
+    DI.RootContainer.Registry.removeValue(CONFIGURATION_PROPERTY.key);
+    otherOptions.forEach((option) => DI.RootContainer.Registry.registerValue(CONFIGURATION_PROPERTY.key, option));
     DI.unregister(AttachingDriver);
     testHost.config().reset();
     await testHost.uninstallHost();
