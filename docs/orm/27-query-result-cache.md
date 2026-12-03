@@ -179,4 +179,10 @@ another. `@spinajs/authz-orm` adds `'authz'` on every query it filters (`.access
 `.withFields()`), not on `.unscoped()`. The member follows `clone()`, every page of a stream and every populate select
 of the relation query it was set on; a populate select does not get the marks of its parent. A statement that executes
 takes over the marks of the selects it embeds as sub-queries, so a result cache reads them on the statement it is given.
-A tenant filter does not mark: the tenant is part of a cache key's scope.
+Its own marks come before the inherited ones: a cache that builds a key from the list must sort it first.
+
+A query merged into another (`mergeBuilder()`, a to-one populate, a join callback) passes no marks: a package marks the
+query that runs (authz-orm refuses its marks on a merged query). A filter that reaches the database through session
+settings, as row level security does, does not mark either: the settings are part of the key (see "Session
+settings"). A tenant filter does not mark: the tenant is a binding of the statement in row mode and a session setting
+under row level security, and `@spinajs/tenancy-cache` adds it to every cache key.

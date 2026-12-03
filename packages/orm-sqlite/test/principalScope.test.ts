@@ -3,7 +3,7 @@ import { expect } from 'chai';
 import { DI } from '@spinajs/di';
 import { QueryContext, QueryMiddleware, QueryResultCache, SelectQueryBuilder } from '@spinajs/orm';
 import type { QueryBuilder, ResultCacheMiss } from '@spinajs/orm';
-import { bootUow, registerUowConnection, UowClient, UowOrder } from './uowFixture.js';
+import { bootUow, registerUowConnection, UowClient, UowOrder, UowOrderItem } from './uowFixture.js';
 
 /** A model's static query is typed by its interface (`model.ts:522`); `clone()` and `stream()` are members of the class. */
 function sel<Q extends object>(query: Q): Q & SelectQueryBuilder {
@@ -173,6 +173,21 @@ describe('principal-scoped statements at the result cache port', function () {
     const orders: UowOrder[] = await sel(UowOrder.query()).whereIn('client_id', inner);
 
     expect(orders).to.have.length(1);
+    expect(offered).to.deep.equal([['authz']]);
+  });
+
+  it('offers a statement with the marks of a select embedded two levels down', async () => {
+    await UowOrderItem.insert({ Sku: 'A', Qty: 1, order_id: 1 });
+    const clients = sel(UowClient.query());
+    clients.select('Id');
+    clients.Context.principalScopes = ['authz'];
+    const orders = sel(UowOrder.query());
+    orders.select('Id');
+    orders.whereIn('client_id', clients);
+
+    const items: UowOrderItem[] = await sel(UowOrderItem.query()).whereIn('order_id', orders);
+
+    expect(items).to.have.length(1);
     expect(offered).to.deep.equal([['authz']]);
   });
 });
