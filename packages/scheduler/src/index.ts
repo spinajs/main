@@ -10,6 +10,7 @@ export * from './actions.js';
 export * from './time/spec.js';
 export * from './time/occurrences.js';
 export * from './interfaces.js';
+export * from './tenancy.js';
 export * from './errors.js';
 export * from './ScheduledTask.js';
 export * from './models/converters.js';
