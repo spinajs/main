@@ -1,5 +1,6 @@
 import 'mocha';
 import { expect } from 'chai';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { promisify } from 'node:util';
@@ -11,7 +12,7 @@ import '@spinajs/orm-sqlite';
 import type { Principal } from '@spinajs/principal';
 import { Job, QueueJob, SystemTask } from '@spinajs/queue';
 import type { IMessageOptions, QueueMessage } from '@spinajs/queue';
-import { Clock, DbTimeSource, FakeClock, RunModel, ScheduleModel, Scheduler, ScheduledTask, defineSchedule, undefineSchedule } from '@spinajs/scheduler';
+import { Clock, DbTimeSource, FakeClock, RunModel, ScheduleModel, ScheduleRunHook, Scheduler, ScheduledTask, defineSchedule, undefineSchedule } from '@spinajs/scheduler';
 import type { RunContext, ScheduleRunInfo } from '@spinajs/scheduler';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
@@ -185,6 +186,13 @@ class DenyingTenantAccess extends TenantAccess {
   }
 }
 
+// An application's hook at the default order, so inside the tenancy hook, that runs the body in an empty request store.
+class LeavesTheTenant extends ScheduleRunHook {
+  public aroundRun<T>(_run: ScheduleRunInfo, next: () => Promise<T>): Promise<T> {
+    return (DI.resolve(AsyncLocalStorage) as AsyncLocalStorage<object>).run({}, next);
+  }
+}
+
 const user: Principal = { type: 'user', id: 'u1', authenticated: true, source: 'test', attributes: { tenants: ['acme'] } };
 const T0 = '2026-01-05T10:00:00Z';
 const sqlite = (name: string) => ({ Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: name, Migration: { Table: 'orm_migrations', Transaction: { Mode: MigrationTransactionMode.PerMigration } } });
@@ -265,6 +273,21 @@ describe('@spinajs/tenancy/scheduler: runs of the scheduler loop', function () {
       { tenant: 'acme', ctx: 'acme', principal: 'unattended' },
       { tenant: 'globex', ctx: 'globex', principal: 'unattended' },
     ]);
+  });
+
+  it('starts no body outside its tenant when a hook inside the tenancy hook leaves the scope, and leaves the run queued', async () => {
+    await boot();
+    DI.register(LeavesTheTenant).as(ScheduleRunHook);
+    try {
+      await instance('observe', 'acme');
+      await queued('observe', 'acme');
+      await tick();
+
+      expect(seen).to.deep.eq([]);
+      expect((await runOfInstance('observe', 'acme')).Status).to.eq('queued');
+    } finally {
+      DI.unregister(ScheduleRunHook, LeavesTheTenant);
+    }
   });
 
   it('fails a global run that touches tenant data with TenantRequired, even when the loop runs across all tenants', async () => {

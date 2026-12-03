@@ -44,13 +44,13 @@ const seed = (name: string, tenant: string, extra: Partial<ScheduleModel> = {}):
 const rowOf = (name: string, tenant: string): Promise<ScheduleModel> =>
   ScheduleModel.where({ Name: name, Tenant: tenant }).first();
 
-// Stands in for @spinajs/tenancy/scheduler: without a ScheduleRunHook a tenant instance's run is refused.
-class PassThrough extends ScheduleRunHook {
-  public aroundRun<T>(_run: ScheduleRunInfo, next: () => Promise<T>): Promise<T> {
-    return next();
+// Stands in for @spinajs/tenancy/scheduler: a tenant instance's run starts only inside its tenant.
+class EntersTenant extends ScheduleRunHook {
+  public aroundRun<T>(run: ScheduleRunInfo, next: () => Promise<T>): Promise<T> {
+    return testTenancy.enter(run.tenant?.id, next);
   }
 }
-DI.register(PassThrough).as(ScheduleRunHook);
+DI.register(EntersTenant).as(ScheduleRunHook);
 
 let gate = deferred();
 class Quick extends ScheduledTask {

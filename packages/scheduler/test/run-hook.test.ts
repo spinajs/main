@@ -25,20 +25,36 @@ const calls: string[] = [];
 const seen: Array<{ store: string | undefined; tenant: string | undefined }> = [];
 let enabled = false;
 
-// DI keeps a registration for the rest of the process: switched off, both probes only call next().
+// DI keeps a registration for the rest of the process: switched off, both probes only call next(). Switched on, the
+// outer one stands in for the tenancy hook and enters the run's tenant.
 class OuterProbe extends ScheduleRunHook {
   public override readonly order: number = -10;
 
   public aroundRun<T>(run: ScheduleRunInfo, next: () => Promise<T>): Promise<T> {
     if (!enabled) return next();
-    calls.push(`outer ${run.schedule} ${run.tenant?.id ?? '-'}`);
-    return store.run(run.tenant?.id ?? 'global', next);
+    if (run.runId !== '') calls.push(`outer ${run.schedule} ${run.tenant?.id ?? '-'}`);
+    return testTenancy.enter(run.tenant?.id, () => store.run(run.tenant?.id ?? 'global', next));
   }
 }
 
-class InnerProbe extends ScheduleRunHook {
+class EntersGlobex extends ScheduleRunHook {
   public aroundRun<T>(_run: ScheduleRunInfo, next: () => Promise<T>): Promise<T> {
-    if (enabled) calls.push(`inner ${store.getStore() ?? 'none'}`);
+    return testTenancy.enter('globex', next);
+  }
+}
+
+// Enters the tenant on every other call: the first call of a run enters, the next one does not.
+let entersOnceCalls = 0;
+class EntersEveryOtherCall extends ScheduleRunHook {
+  public aroundRun<T>(run: ScheduleRunInfo, next: () => Promise<T>): Promise<T> {
+    return entersOnceCalls++ % 2 === 0 ? testTenancy.enter(run.tenant?.id, next) : next();
+  }
+}
+
+// `calls` records the calls of real runs; the loop's check before it claims a tenant run calls with `runId: ''`.
+class InnerProbe extends ScheduleRunHook {
+  public aroundRun<T>(run: ScheduleRunInfo, next: () => Promise<T>): Promise<T> {
+    if (enabled && run.runId !== '') calls.push(`inner ${store.getStore() ?? 'none'}`);
     return next();
   }
 }
@@ -252,6 +268,93 @@ describe('ScheduleRunHook', () => {
         expect((await RunModel.query().where('Schedule', 'observe').whereNull('Tenant').first()).Status).to.eq(
           'succeeded',
         );
+      });
+    });
+
+    describe('when the hooks do not put the body in its tenant', () => {
+      const dueRows = async (name: string) =>
+        (await ScheduleModel.where('Name', name)).filter((r) => r.Tenant !== '').map((r) => [
+          r.Tenant,
+          r.NextRunAt,
+          r.Paused,
+          r.ConsecutiveFailures,
+        ]);
+
+      beforeEach(() => {
+        defineSchedule(Observe, 'observe-each-p', { every: '1m', tenancy: 'each', pauseAfterFailures: 1 });
+      });
+
+      afterEach(() => undefineSchedule('observe-each-p'));
+
+      it('leaves every tenant instance due, counts no failure and pauses none, when no hook enters the tenant', async () => {
+        testTenancy.tenants = ['acme', 'globex'];
+        const s = await scheduler();
+        await ScheduleModel.update({ Paused: true }).where({ Name: 'observe', Tenant: '' });
+        await instance('observe-each-p', 'acme', Date.parse(T1));
+        await instance('observe-each-p', 'globex', Date.parse(T1));
+        clock.set(T1);
+        await tick(s);
+
+        expect(seen).to.deep.eq([]);
+        expect(await RunModel.where('Schedule', 'observe-each-p')).to.deep.eq([]);
+        expect(await dueRows('observe-each-p')).to.have.deep.members([
+          ['acme', Date.parse(T1), false, 0],
+          ['globex', Date.parse(T1), false, 0],
+        ]);
+      });
+
+      it("leaves a run due whose hooks enter another tenant than the run's", async () => {
+        testTenancy.tenants = ['acme'];
+        DI.register(EntersGlobex).as(ScheduleRunHook);
+        try {
+          const s = await scheduler();
+          await ScheduleModel.update({ Paused: true }).where({ Name: 'observe', Tenant: '' });
+          await instance('observe-each-p', 'acme', Date.parse(T1));
+          clock.set(T1);
+          await tick(s);
+
+          expect(seen).to.deep.eq([]);
+          expect(await RunModel.where('Schedule', 'observe-each-p')).to.deep.eq([]);
+          expect(await dueRows('observe-each-p')).to.deep.eq([['acme', Date.parse(T1), false, 0]]);
+        } finally {
+          DI.unregister(ScheduleRunHook, EntersGlobex);
+        }
+      });
+
+      it('fails the attempt, before the body starts, when the hooks enter the tenant to claim the run but not to run it', async () => {
+        testTenancy.tenants = ['acme'];
+        entersOnceCalls = 0;
+        DI.register(EntersEveryOtherCall).as(ScheduleRunHook);
+        try {
+          const s = await scheduler();
+          await ScheduleModel.update({ Paused: true }).where({ Name: 'observe', Tenant: '' });
+          await instance('observe-each-p', 'acme', Date.parse(T1));
+          clock.set(T1);
+          await tick(s);
+
+          expect(seen).to.deep.eq([]);
+          const acme = await RunModel.where({ Schedule: 'observe-each-p', Tenant: 'acme' }).first();
+          expect(acme.Status).to.eq('failed');
+          expect(acme.Error?.message).to.match(/belongs to tenant 'acme' and its body would start with scope 'none'/);
+        } finally {
+          DI.unregister(ScheduleRunHook, EntersEveryOtherCall);
+        }
+      });
+
+      it('runs each tenant in its own tenant when a hook enters it', async () => {
+        testTenancy.tenants = ['acme', 'globex'];
+        enabled = true;
+        const s = await scheduler();
+        await ScheduleModel.update({ Paused: true }).where({ Name: 'observe', Tenant: '' });
+        await instance('observe-each-p', 'acme', Date.parse(T1));
+        await instance('observe-each-p', 'globex', Date.parse(T1));
+        clock.set(T1);
+        await tick(s);
+
+        expect(seen).to.have.deep.members([
+          { store: 'acme', tenant: 'acme' },
+          { store: 'globex', tenant: 'globex' },
+        ]);
       });
     });
   });

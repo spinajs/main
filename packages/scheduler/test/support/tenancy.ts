@@ -1,12 +1,24 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { DI } from '@spinajs/di';
 import { ScheduleTenancy } from '../../src/index.js';
 import type { ScheduleVisibility } from '../../src/index.js';
 
-/** What the double answers; reset, it answers what NoScheduleTenancy answers. `fail`: the source throws. */
-export const testTenancy: { tenants: string[]; visibility: ScheduleVisibility; fail: boolean } = {
+const entered = new AsyncLocalStorage<string>();
+
+/**
+ * What the double answers; reset, it answers what NoScheduleTenancy answers. `fail`: the source throws. `enter` is what
+ * a stand-in for the tenancy hook calls: inside it `visibility()` answers that tenant, as tenancy's scope would.
+ */
+export const testTenancy: {
+  tenants: string[];
+  visibility: ScheduleVisibility;
+  fail: boolean;
+  enter<T>(tenant: string | undefined, next: () => Promise<T>): Promise<T>;
+} = {
   tenants: [],
   visibility: { kind: 'none' },
   fail: false,
+  enter: (tenant, next) => (tenant === undefined ? next() : entered.run(tenant, next)),
 };
 
 export function resetTestTenancy(): void {
@@ -24,7 +36,8 @@ export class TestScheduleTenancy extends ScheduleTenancy {
   }
 
   public visibility(): ScheduleVisibility {
-    return testTenancy.visibility;
+    const tenant = entered.getStore();
+    return tenant === undefined ? testTenancy.visibility : { kind: 'tenant', id: tenant };
   }
 }
 DI.register(TestScheduleTenancy).as(ScheduleTenancy);

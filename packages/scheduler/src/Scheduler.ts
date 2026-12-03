@@ -17,6 +17,9 @@ import { ScheduleRegistry } from './registry/ScheduleRegistry.js';
 import { abortWaitingRun } from './run/cancel.js';
 import { journalAttemptEnd } from './run/end.js';
 import { ExecutionHandle, RunExecutor } from './run/RunExecutor.js';
+import { runScheduleHooks } from './run/hooks.js';
+import type { ScheduleRunInfo } from './run/hooks.js';
+import { TenantNotEntered } from './run/tenant-entry.js';
 import { InlineRunner } from './run/inline.js';
 import { RunEventWriter } from './run/RunEventWriter.js';
 import { RunFinalizer } from './run/RunFinalizer.js';
@@ -312,10 +315,21 @@ export class Scheduler extends AsyncService implements IInstanceCheck {
     return running < this.config.tenancy.concurrency;
   }
 
-  /** A replica without a tenant source leaves tenant instances and runs due for a replica that can enter their tenant. */
-  protected async mayRunTenant(): Promise<boolean> {
+  /**
+   * A replica that cannot enter the tenant leaves its instances and runs due for one that can: without a tenant source,
+   * or when its hooks, called once around an empty body, would not start that body in the tenant.
+   */
+  protected async mayRunTenant(schedule: string, tenant: string): Promise<boolean> {
     if ((await Promise.resolve(DI.resolve(ScheduleTenancy))) instanceof NoScheduleTenancy) return false;
-    return this.tenantSlotFree();
+    if (!this.tenantSlotFree()) return false;
+    const probe: ScheduleRunInfo = Object.freeze({ runId: '', schedule, tenant: Object.freeze({ id: tenant }) });
+    try {
+      await runScheduleHooks(probe, () => Promise.resolve());
+      return true;
+    } catch (err) {
+      // any other refusal (an inactive tenant, no hook at all) refuses the run as well, which then fails and counts
+      return !(err instanceof TenantNotEntered);
+    }
   }
 
   /** `runOn: 'all'`: every replica fires from its own in-memory next occurrence, without the schedule lease. */
@@ -417,7 +431,7 @@ export class Scheduler extends AsyncService implements IInstanceCheck {
       if ((def.tenancy === 'each') !== (row.Tenant !== GLOBAL_TENANT)) continue;
       if (now < fireTime(def, row.NextRunAt)) continue;
       // a tenant instance waits for a free slot: its row stays due for a later tick or another replica
-      if (row.Tenant !== GLOBAL_TENANT && !(await this.mayRunTenant())) continue;
+      if (row.Tenant !== GLOBAL_TENANT && !(await this.mayRunTenant(row.Name, row.Tenant))) continue;
       await this.fireOccurrence(def, { name: row.Name, tenant: row.Tenant }, row.NextRunAt, now);
     }
   }
@@ -587,7 +601,7 @@ export class Scheduler extends AsyncService implements IInstanceCheck {
       if (tried.has(instance)) return;
       tried.add(instance);
     }
-    if (run.Tenant !== null && !(await this.mayRunTenant())) return;
+    if (run.Tenant !== null && !(await this.mayRunTenant(run.Schedule, run.Tenant))) return;
     if (!this.mayClaimLocally(run)) return;
     const def = this.Registry.find(run.Schedule);
     if (!def) return;

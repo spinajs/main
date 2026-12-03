@@ -17,10 +17,10 @@ import { bootTestEnv } from './support/env.js';
 import { deferred, queuedRun } from './support/fixtures.js';
 import { resetTestTenancy, testTenancy, withoutTenantSource } from './support/tenancy.js';
 
-// Stands in for @spinajs/tenancy/scheduler: without a ScheduleRunHook a tenant instance's run is refused.
-class PassThrough extends ScheduleRunHook {
-  public aroundRun<T>(_run: ScheduleRunInfo, next: () => Promise<T>): Promise<T> {
-    return next();
+// Stands in for @spinajs/tenancy/scheduler: a tenant instance's run starts only inside its tenant.
+class EntersTenant extends ScheduleRunHook {
+  public aroundRun<T>(run: ScheduleRunInfo, next: () => Promise<T>): Promise<T> {
+    return testTenancy.enter(run.tenant?.id, next);
   }
 }
 
@@ -52,9 +52,9 @@ describe("tenancy: 'each' in the loop", () => {
   let clock: FakeClock;
 
   before(() => {
-    DI.register(PassThrough).as(ScheduleRunHook);
+    DI.register(EntersTenant).as(ScheduleRunHook);
   });
-  after(() => DI.unregister(ScheduleRunHook, PassThrough));
+  after(() => DI.unregister(ScheduleRunHook, EntersTenant));
 
   beforeEach(() => {
     testTenancy.tenants = ['acme', 'globex'];
