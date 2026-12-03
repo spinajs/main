@@ -82,10 +82,12 @@ export class NonDbPropertyHydrator extends ModelHydrator {
 // hydrate() is fed request bodies as they are, so a key may name what the model's classes define
 // instead of data: a method, an accessor (PrimaryKeyValue's setter re-keys a loaded model),
 // `constructor`, `__proto__`, or ModelBase's own state (`__snapshot__`, `_container`), which by
-// convention is named with a leading underscore. A setter the model class itself declares is data.
+// convention is named with a leading underscore, or a method a package put on the instance. A setter
+// the model class itself declares is data.
 function namesModelMember(target: ModelBase, key: string): boolean {
-  if (Object.hasOwn(target, key)) {
-    return key.startsWith('_');
+  const own = Object.getOwnPropertyDescriptor(target, key);
+  if (own) {
+    return key.startsWith('_') || !own.enumerable || !('value' in own) || typeof own.value === 'function';
   }
 
   for (let proto: object | null = Object.getPrototypeOf(target); proto !== null; proto = Object.getPrototypeOf(proto)) {

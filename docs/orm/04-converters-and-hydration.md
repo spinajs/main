@@ -18,7 +18,7 @@ A value converter turns one column's database value into a JS value and back: a 
 2. It creates one model per row: the first builder middleware whose `modelCreation()` returns a model wins (see [Discrimination maps](14-discrimination-maps.md)); otherwise `__orm_model_factory__` calls `new Model()`.
 3. `model.hydrate(row)` resolves every `ModelHydrator` from the connection's container and runs them in registration order:
    - `DbPropertyHydrator` sets each key that is a model column, through `column.Converter.fromDB(value, row, options)`.
-   - `NonDbPropertyHydrator` copies every other key unchanged, except a key that names a method or an accessor of the model (a setter the model class declares is assigned), `constructor`, `__proto__`, or an existing property whose name starts with `_`.
+   - `NonDbPropertyHydrator` copies every other key unchanged, except a key that names a method or an accessor of the model (a setter the model class declares is assigned), `constructor`, `__proto__`, an existing property whose name starts with `_`, or an existing own property that is not enumerable, is an accessor or holds a function.
    - `OneToManyRelationHydrator` and `OneToOneRelationHydrator` turn nested relation data into relation objects with hydrated target models. A belongs-to row whose values are all `null` or `undefined` (a `NULL` foreign key) gives a `SingleRelation` with `Value` `undefined` and `Populated` `true`; the rows of belongs-to relations populated under it are checked the same way and do not count as data.
    - `JunctionModelPropertyHydrator` fills `@JunctionTable()` properties from the row's `JunctionModel` data.
 4. The builder calls `takeSnapshot()`, then the `afterHydration()` middlewares.

@@ -173,6 +173,58 @@ describe('hydrate() never writes a member of the model', function () {
     expect((await rows<{ Id: number }>('hy_item')).map((r) => r.Id)).to.deep.equal([1, 2, 3, 4]);
   });
 
+  it('every own property ModelBase creates on a loaded model starts with an underscore', async () => {
+    const item = await loaded();
+    const data = new Set([...item.ModelDescriptor!.Columns.map((c) => c.Name), ...item.ModelDescriptor!.Relations.keys()]);
+    expect(Reflect.ownKeys(item).filter((k) => typeof k === 'string' && !data.has(k) && !k.startsWith('_'))).to.deep.equal([]);
+  });
+
+  describe('a member a package put on the instance', () => {
+    // the way authz-orm's withAccess() overrides dehydrate() on each row it loads
+    it('a non-enumerable method', async () => {
+      const item = await loaded();
+      const dehydrate = item.dehydrate.bind(item);
+      Object.defineProperty(item, 'dehydrate', { configurable: true, writable: true, enumerable: false, value: () => ({ ...dehydrate(), Extra: 1 }) });
+
+      await item.update(body('{"dehydrate":"x","Note":"x"}'));
+
+      expect(JSON.parse(JSON.stringify(item))).to.deep.equal({ Id: 1, Name: 'a', Note: 'x', Extra: 1 });
+    });
+
+    it('a non-enumerable value', async () => {
+      const item = await loaded();
+      Object.defineProperty(item, 'Grants', { configurable: true, writable: true, enumerable: false, value: ['read'] });
+
+      item.hydrate(body('{"Grants":["read","delete"]}'));
+
+      expect(Reflect.get(item, 'Grants')).to.deep.equal(['read']);
+    });
+
+    it('an accessor', async () => {
+      const item = await loaded();
+      let grants = ['read'];
+      Object.defineProperty(item, 'Grants', {
+        configurable: true,
+        enumerable: true,
+        get: () => grants,
+        set: (value: string[]) => (grants = value),
+      });
+
+      item.hydrate(body('{"Grants":["read","delete"]}'));
+
+      expect(grants).to.deep.equal(['read']);
+    });
+
+    it('an enumerable property holding a function', async () => {
+      const item = await loaded();
+      Reflect.set(item, 'describe', () => 'item 1');
+
+      item.hydrate(body('{"describe":"x"}'));
+
+      expect(typeof Reflect.get(item, 'describe')).to.equal('function');
+    });
+  });
+
   describe('data that is not a member still lands', () => {
     it('a key the model has no member for', async () => {
       const item = await loaded();
