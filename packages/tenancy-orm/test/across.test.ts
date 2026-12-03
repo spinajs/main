@@ -2,8 +2,9 @@ import 'mocha';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import { InvalidArgument, InvalidOperation, NotSupported } from '@spinajs/exceptions';
-import { Orm, OrmException } from '@spinajs/orm';
-import type { OrmDriver } from '@spinajs/orm';
+import { DI } from '@spinajs/di';
+import { InsertBehaviour, InsertQueryBuilder, Orm, OrmException, QueryMiddleware } from '@spinajs/orm';
+import type { OrmDriver, QueryBuilder } from '@spinajs/orm';
 import type { TestApp } from '@spinajs/testing';
 import { TenantMismatch, TenantRequired, TenantSwitchDenied, runAcrossTenants, runInTenant } from '@spinajs/tenancy';
 import { acrossTenantsReason } from '../src/index.js';
@@ -17,6 +18,24 @@ chai.use(chaiAsPromised);
 const expect = chai.expect;
 
 const codes = (rows: readonly Invoice[]): string[] => rows.map((row) => row.code).sort();
+
+/** Runs `armed` once, after the tenancy middleware (80) and before the next upsert is sent: a concurrent writer. */
+class BetweenReadAndUpsert extends QueryMiddleware {
+  public order = 85;
+  public armed: (() => Promise<void>) | undefined;
+
+  afterQueryCreation(): void {}
+
+  beforeQueryExecution(query: QueryBuilder): Promise<void> | undefined {
+    const armed = this.armed;
+    if (!(query instanceof InsertQueryBuilder) || !query.Update || armed === undefined) return undefined;
+    this.armed = undefined;
+    return armed();
+  }
+}
+
+// At load, before the ORM boots.
+DI.register(BetweenReadAndUpsert).as(QueryMiddleware);
 
 describe('.acrossTenants()', function () {
   this.timeout(30_000);
@@ -292,5 +311,70 @@ describe('.acrossTenants()', function () {
     const query = Invoice.query();
     markAcrossTenants(query, ' ');
     expect(codes(await inTenant('t1', () => query))).to.deep.eq(['A-1']);
+  });
+
+  describe('an upsert in the all-tenants scope', () => {
+    const lines = async (): Promise<string[]> => (await everywhere(() => InvoiceLine.query())).map((l) => `${l.Id}:${l.sku}:${l.tenant_id}:${l.invoice_id}`).sort();
+    let a1: Invoice;
+    let b1: Invoice;
+    let own: number;
+    let theirs: number;
+    let before: string[];
+
+    // t1 owns the line "own" on A-1, t2 the line "theirs" on B-1: each upsert below names the key of "theirs".
+    beforeEach(async () => {
+      [a1] = await inTenant('t1', () => Invoice.where('code', 'A-1'));
+      [b1] = await inTenant('t2', () => Invoice.where('code', 'B-1'));
+      await inTenant('t1', () => InvoiceLine.insert({ invoice_id: a1.Id, sku: 'own' }));
+      await inTenant('t2', () => InvoiceLine.insert({ invoice_id: b1.Id, sku: 'theirs' }));
+      own = (await everywhere(() => InvoiceLine.where('sku', 'own')))[0].Id;
+      theirs = (await everywhere(() => InvoiceLine.where('sku', 'theirs')))[0].Id;
+      before = await lines();
+    });
+
+    it('refuses an upsert whose conflicting row belongs to another tenant, and leaves that row', async () => {
+      const taken = () => ({ Id: theirs, invoice_id: a1.Id, sku: 'taken', tenant_id: 't1' });
+      const forms: Array<[string, () => PromiseLike<unknown>]> = [
+        ['model', () => new InvoiceLine(taken()).insert(InsertBehaviour.InsertOrUpdate)],
+        ['builder', () => driver.insert().into('invoice_line').values(taken()).onDuplicate('Id').update(['sku', 'invoice_id', 'tenant_id'])],
+        ['builder without the tenant column', () => driver.insert().into('invoice_line').values(taken()).onDuplicate('Id').update(['sku', 'invoice_id'])],
+        ['builder of two rows', () => driver.insert().into('invoice_line').values([{ Id: own, invoice_id: a1.Id, sku: 'renamed', tenant_id: 't1' }, taken()]).onDuplicate('Id').update(['sku'])],
+      ];
+      for (const [name, form] of forms) {
+        await expect(everywhere(form), name).to.be.rejectedWith(
+          TenantMismatch,
+          `tenancy-orm: insert into invoice_line with onDuplicate() conflicts on Id ${theirs} with a row of tenant "t2", written for tenant "t1"; an upsert never changes a row of another tenant`,
+        );
+        expect(await lines(), name).to.deep.eq(before);
+      }
+    });
+
+    it('refuses a replace across tenants', async () => {
+      const taken = () => ({ Id: theirs, invoice_id: a1.Id, sku: 'taken', tenant_id: 't1' });
+      await expect(everywhere(() => new InvoiceLine(taken()).insert(InsertBehaviour.InsertOrReplace))).to.be.rejectedWith(NotSupported, 'tenancy-orm: insert into invoice_line with orReplace() across tenants could replace a row of another tenant');
+      await expect(everywhere(() => driver.insert().into('invoice_line').values(taken()).orReplace())).to.be.rejectedWith(NotSupported, 'orReplace() across tenants');
+      expect(await lines()).to.deep.eq(before);
+    });
+
+    it('updates a row of the same tenant and inserts a new key', async () => {
+      await everywhere(() => new InvoiceLine({ Id: own, invoice_id: a1.Id, sku: 'renamed', tenant_id: 't1' }).insert(InsertBehaviour.InsertOrUpdate));
+      await everywhere(() => driver.insert().into('invoice_line').values({ Id: 900, invoice_id: b1.Id, sku: 'new', tenant_id: 't2' }).onDuplicate('Id').update(['sku', 'tenant_id']));
+      expect(await lines()).to.deep.eq([`${own}:renamed:t1:${a1.Id}`, `${theirs}:theirs:t2:${b1.Id}`, `900:new:t2:${b1.Id}`].sort());
+    });
+
+    it('still refuses an upsert inside a tenant', async () => {
+      await expect(inTenant('t1', () => new InvoiceLine({ Id: theirs, invoice_id: a1.Id, sku: 'taken', tenant_id: 't1' }).insert(InsertBehaviour.InsertOrUpdate))).to.be.rejectedWith(NotSupported, 'upserts on tenant models');
+      expect(await lines()).to.deep.eq(before);
+    });
+
+    it("leaves a row of another tenant written between the read and the upsert", async () => {
+      const race = DI.resolve(Array.ofType(QueryMiddleware)).find((m): m is BetweenReadAndUpsert => m instanceof BetweenReadAndUpsert);
+      if (race === undefined) throw new Error('BetweenReadAndUpsert is not among the query middlewares');
+      race.armed = async () => {
+        await driver.execute(driver.insert().into('invoice_line').values({ Id: 777, invoice_id: b1.Id, sku: 'raced', tenant_id: 't2' }));
+      };
+      await everywhere(() => driver.insert().into('invoice_line').values({ Id: 777, invoice_id: a1.Id, sku: 'taken', tenant_id: 't1' }).onDuplicate('Id').update(['sku', 'invoice_id', 'tenant_id']));
+      expect(await lines()).to.deep.eq([...before, `777:raced:t2:${b1.Id}`].sort());
+    });
   });
 });
