@@ -12,7 +12,7 @@ import { entryOf, hasChildTypes, nameOf } from '../registry.js';
 import type { ModelClass, ResourceEntry } from '../registry.js';
 import { cleanupDeleted } from './cleanup.js';
 import { ensureLockRows, lockRows, locksRows } from './lock.js';
-import { movedRows, publishMoved, softDeleteColumn, visibilityChangedRows } from './moved.js';
+import { movedRows, publishMoved, visibilityChangedRows, visibilityColumns } from './moved.js';
 import { AncestorRecord } from './record.js';
 import { lockChain, lockNodes, noLocksHeld, rebuildFrom, removeNodes } from './rebuild.js';
 import type { HeldLocks } from './rebuild.js';
@@ -37,9 +37,8 @@ function workOf(statement: WriteStatement): Work | undefined {
   if (statement.kind === 'update') {
     const written = Object.keys(statement.query.Value ?? {});
     if (entry.parents.some((p) => written.includes(p.column))) return { kind: 'update', model, entry, transactional: true, upsert: false, held: noLocksHeld() };
-    const deletedAt = softDeleteColumn(entry);
-    // Soft delete and restore change what authz finds; only a publish follows, after the commit or at once.
-    return deletedAt !== undefined && written.includes(deletedAt) ? { kind: 'visibility', model, entry, transactional: false, upsert: false, held: noLocksHeld() } : undefined;
+    // Soft delete, archive and their undo change what authz finds; only a publish follows, after the commit or at once.
+    return visibilityColumns(entry).some((c) => written.includes(c)) ? { kind: 'visibility', model, entry, transactional: false, upsert: false, held: noLocksHeld() } : undefined;
   }
   // An insert of a type that other types name in @Parent links the children already naming the new row.
   if (entry.parents.length === 0 && !hasChildTypes(entry.type)) return undefined;
@@ -61,8 +60,7 @@ export class AncestorObserver extends WriteObserver {
   interest(statement: WriteStatement): CaptureInterest | undefined {
     const work = this.workOf(statement);
     if (!work) return undefined;
-    const deletedAt = softDeleteColumn(work.entry);
-    return { columns: [work.entry.idColumn, ...new Set(work.entry.parents.map((p) => p.column)), ...(deletedAt === undefined ? [] : [deletedAt])], transactional: work.transactional };
+    return { columns: [work.entry.idColumn, ...new Set(work.entry.parents.map((p) => p.column)), ...visibilityColumns(work.entry)], transactional: work.transactional };
   }
 
   prepare(statement: WriteStatement): void | Promise<void> {

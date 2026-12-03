@@ -74,12 +74,12 @@ await reparent(Project, ['p1'], 'org-2');
 | `row.parent_id = x; await row.update()`, a `@BelongsTo` relation's `set()` | the row, when the value changed; an unchanged value writes no statement at all |
 | An upsert (`InsertOrUpdate`, `onDuplicate().update()`, `orReplace()`) | the rows it updated under another parent. When the capture could not read its rows (see "Important behaviour"), every primary key it names, moved or not |
 | A plain insert | nothing: no row changed its parent |
-| A soft delete or restore (`destroy()` of a `@SoftDelete` model, an update of its column) | the rows whose visibility changed |
+| A soft delete, an archive or their undo (`destroy()` of a `@SoftDelete` model, `archive()` of an `@Archived` one, an update of either column) | the rows whose visibility changed |
 | Raw SQL, `driver.update()` (no model), `rebuildFrom()` in your own transaction, `authz:ancestors-rebuild` | nothing: the write capture does not see them |
 
 A row counts as moved when its parent value reads as different text before and after the write, the text the table stores. The rows come from the capture's own reads, so publishing adds no query.
 
-A soft delete and a restore of an `@AccessResource` row (an update of its `@SoftDelete` column) publish the same change for that row: authz stops finding a soft-deleted row and finds a restored one again, so decisions cached either way are dropped. Such a write needs no transaction; the change goes out after its commit, or at once outside one. A write of that column which names no parent column is captured only for this: the write capture reads the rows it reaches before and after it, also for `archive()`, which writes the whole row, and the observer publishes only when a row's visibility changed. An instance `row.update()` writes the column only when it changed.
+A soft delete, an archive and their undo of an `@AccessResource` row (an update of its `@SoftDelete` or `@Archived` column) publish the same change for that row when the row's visibility changes: authz stops finding a soft-deleted or archived row and finds it again once neither column is set, so decisions cached either way are dropped. Archiving a soft-deleted row publishes nothing: authz did not find it before either. Such a write needs no transaction; the change goes out after its commit, or at once outside one. A write of either column which names no parent column is captured only for this: the write capture reads the rows it reaches before and after it, also for `archive()`, which writes the whole row, and the observer publishes only when a row's visibility changed. An instance `row.update()` writes a column only when it changed.
 
 What a move costs. Every process that hears the change drops:
 
