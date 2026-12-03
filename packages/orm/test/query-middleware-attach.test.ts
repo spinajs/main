@@ -5,6 +5,7 @@ import 'mocha';
 import * as sinon from 'sinon';
 import { FakeSqliteDriver, ormApp, registerRelationHydrators } from './misc.js';
 import { QueryMiddleware } from '../src/interfaces.js';
+import type { QueryBuilder } from '../src/builders.js';
 import { Orm } from '../src/orm.js';
 import { Model1 } from './mocks/models/Model1.js';
 import '../src/bootstrap.js';
@@ -38,6 +39,42 @@ class Attached extends Recording {
 
 class AttachedLate extends Recording {
   public order = 100;
+}
+
+class Quiet extends QueryMiddleware {
+  public afterQueryCreation(): void {}
+  public beforeQueryExecution(_query: QueryBuilder): void {}
+}
+
+class AttachesLate extends Quiet {
+  constructor(private readonly late: QueryMiddleware) {
+    super();
+  }
+
+  public beforeQueryExecution(query: QueryBuilder): void {
+    query.attachMiddleware(this.late);
+  }
+}
+
+class RemovesVictim extends Quiet {
+  public order = 10;
+
+  constructor(private readonly victim: QueryMiddleware) {
+    super();
+  }
+
+  public beforeQueryExecution(query: QueryBuilder): void {
+    query.removeMiddleware(this.victim);
+  }
+}
+
+async function rejectionOf(promise: PromiseLike<unknown>): Promise<unknown> {
+  try {
+    await promise;
+  } catch (err) {
+    return err;
+  }
+  throw new Error('expected a rejection');
 }
 
 class AttachedTransactional extends Recording {
@@ -159,6 +196,22 @@ describe('A query middleware attached to one builder', () => {
     expect(query.checkMiddleware(new Attached())).to.equal(false);
     expect(query.checkMiddleware(AttachedLate)).to.equal(false);
     expect(Model1.select().checkMiddleware(Attached)).to.equal(false);
+  });
+
+  it('refuses attachMiddleware() and removeMiddleware() from a hook of the same query', async () => {
+    const attach = await rejectionOf(Model1.select().attachMiddleware(new AttachesLate(new Quiet())));
+    const victim = new Quiet();
+    const remove = await rejectionOf(Model1.select().attachMiddleware(new RemovesVictim(victim)).attachMiddleware(victim));
+
+    expect(attach).to.be.instanceOf(InvalidOperation);
+    expect(remove).to.be.instanceOf(InvalidOperation);
+  });
+
+  it('lets the list change again after the hooks ran', async () => {
+    const query = Model1.select().attachMiddleware(new Quiet());
+    await query;
+
+    expect(() => query.attachMiddleware(new Quiet())).not.to.throw();
   });
 
   it('its transactional() is asked like that of a registered one', async () => {
