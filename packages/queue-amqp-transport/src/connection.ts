@@ -772,7 +772,7 @@ export class AmqpQueueClient extends QueueClient {
     });
   }
 
-  /** 1 s, 2 s, 4 s ... at most 60 s for each refused retry copy of the delivery in a row; forgotten like a refused dead letter. */
+  /** Publishes the retry copy; a refused copy is held, and its redelivery replays this decision. */
   protected executeRetry(msg: ConsumeMessage, qMessage: IQueueMessage, descriptor: ISubscriptionDescriptor, decision: RetryDecision, consumeChannel: Channel = this.ConsumeChannel) {
     this.retryJob(msg, qMessage, descriptor, decision, consumeChannel)
       .then(() => this.forgetRefusedRetry(descriptor, msg))
@@ -783,6 +783,7 @@ export class AmqpQueueClient extends QueueClient {
       });
   }
 
+  /** 1 s, 2 s, 4 s ... at most 60 s for each refused retry copy of the delivery in a row; forgotten like a refused dead letter. */
   protected refusedRetryHold(descriptor: ISubscriptionDescriptor, msg: ConsumeMessage, decision: RetryDecision): number {
     const key = this.pendingDeadLetterKey(descriptor.queue ?? descriptor.channel, msg);
     const refusals = (key !== undefined ? (this.RefusedRetries.get(key)?.refusals ?? 0) : 0) + 1;
