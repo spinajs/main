@@ -14,6 +14,7 @@ const expect = chai.expect;
 const TABLES = new Map<string, IColumnDescriptor[]>([
   ['uwc_owner', [_prepareColumnDesc({ Name: 'id', Type: 'INT', PrimaryKey: true })]],
   ['uwc_owned', [_prepareColumnDesc({ Name: 'id', Type: 'INT', PrimaryKey: true }), _prepareColumnDesc({ Name: 'name', Nullable: true }), _prepareColumnDesc({ Name: 'owner_id', Type: 'INT', Nullable: true, IsForeignKey: true })]],
+  ['uwc_noted', [_prepareColumnDesc({ Name: 'id', Type: 'INT', PrimaryKey: true }), _prepareColumnDesc({ Name: 'name', Nullable: true }), _prepareColumnDesc({ Name: 'note', Nullable: true, DefaultValue: 'd' })]],
   [
     'uwc_stamped',
     [
@@ -51,6 +52,17 @@ class UwcOwned extends ModelBase {
 
   @BelongsTo(UwcOwner, 'owner_id')
   public Owner: SingleRelation<UwcOwner>;
+}
+
+@Connection('postgres')
+@Model('uwc_noted')
+class UwcNoted extends ModelBase {
+  @Primary()
+  public id: number;
+
+  public name: string;
+
+  public note: string;
 }
 
 @Connection('postgres')
@@ -100,6 +112,12 @@ describe('postgres upsert of a model: the conflict clause updates only the colum
     await owned.insert(InsertBehaviour.InsertOrUpdate);
 
     expect(driver.executed.map((e) => e.stmt)).to.deep.eq(['INSERT INTO "uwc_owned" ("id","name") VALUES (?,DEFAULT) ON CONFLICT ("id") DO NOTHING RETURNING *']);
+  });
+
+  it('writes a column default the constructor filled into VALUES only', async () => {
+    await new UwcNoted({ id: 1, name: 'a' }).insert(InsertBehaviour.InsertOrUpdate);
+
+    expect(driver.executed.map((e) => e.stmt)).to.deep.eq(['INSERT INTO "uwc_noted" ("id","name","note") VALUES (?,?,?) ON CONFLICT ("id") DO UPDATE SET "name" = EXCLUDED."name" RETURNING *']);
   });
 
   it('leaves the creation time out and sets the update time to the database clock', async () => {

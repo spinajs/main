@@ -75,6 +75,9 @@ export class ModelBase<M = unknown> implements IModelBase {
    */
   private __snapshot__: IModelSnapshot | null = null;
 
+  /** The value `setDefaults()` gave each column that no `hydrate()` has set since. Read by `defaultedColumns()`. */
+  private __defaults__ = new Map<string, unknown>();
+
   public static readonly _queryScopes: QueryScope;
 
   /**
@@ -613,7 +616,22 @@ export class ModelBase<M = unknown> implements IModelBase {
    * @param data - data to fill
    */
   public hydrate(data: Partial<this>) {
+    for (const column of Object.keys(data)) {
+      this.__defaults__.delete(column);
+    }
+
     this.Container.resolve(Array.ofType(ModelHydrator)).forEach((h) => h.hydrate(this, data));
+  }
+
+  /**
+   * Columns that still hold the value the constructor filled in from the column default, and that the caller did not
+   * set since: not in the constructor's data or a `hydrate()`, not through a relation, not by assigning another value.
+   * An assignment of the very value the default gave is not seen.
+   */
+  public defaultedColumns(): string[] {
+    const throughRelation = effectiveForeignKeys(this);
+
+    return [...this.__defaults__].filter(([column, value]) => !throughRelation.has(column) && Object.is(Reflect.get(this, column), value)).map(([column]) => column);
   }
 
   /**
@@ -902,7 +920,7 @@ export class ModelBase<M = unknown> implements IModelBase {
         query.orIgnore();
         break;
       case InsertBehaviour.InsertOrUpdate:
-        query.onDuplicate(_upsertTarget(this, description)).update(_upsertColumns(query, description, values));
+        query.onDuplicate(_upsertTarget(this, description)).update(_upsertColumns(query, description, values, this));
         break;
       case InsertBehaviour.InsertOrReplace:
         query.orReplace();
@@ -1041,6 +1059,11 @@ export class ModelBase<M = unknown> implements IModelBase {
       } else {
         (this as any)[c.Name] = c.DefaultValue;
       }
+
+      const filled: unknown = Reflect.get(this, c.Name);
+      if (filled !== undefined) {
+        this.__defaults__.set(c.Name, filled);
+      }
     });
 
     // `uuid` primary keys are generated at construction so the value is available to callers
@@ -1140,17 +1163,22 @@ function _upsertTarget(row: any, description: IModelDescriptor): string[] | unde
  * On a conflict `@CreatedAt` keeps its stored value and `@UpdatedAt` takes the database's now. VALUES stays as the model
  * holds it, so a new row is written as a plain insert writes it. With nothing else to update nothing is stamped, and the
  * clause stays DO NOTHING.
+ *
+ * A model's column that still holds the default its constructor filled in (`defaultedColumns()`) is left out as well:
+ * the caller did not set it. The `@SoftDelete()` column stays, so an upsert restores a soft-deleted row it hits.
  */
-function _upsertColumns(query: InsertQueryBuilder, description: IModelDescriptor, values: object): Array<string | RawQuery> {
+function _upsertColumns(query: InsertQueryBuilder, description: IModelDescriptor, values: object, row?: ModelBase): Array<string | RawQuery> {
   const written = new Set(
     Object.entries(values)
       .filter(([, v]) => v !== undefined)
       .map(([k]) => k),
   );
+  const defaulted = new Set(row?.defaultedColumns());
   const { CreatedAt: createdAt, UpdatedAt: updatedAt } = description.Timestamps;
+  const set = (column: string) => !defaulted.has(column) || column === description.SoftDelete.DeletedAt;
 
   const columns = description.Columns.filter(
-    (c) => !c.PrimaryKey && !c.Virtual && !c.Ignore && c.Name !== description.VersionColumn && c.Name !== createdAt && c.Name !== updatedAt && written.has(c.Name),
+    (c) => !c.PrimaryKey && !c.Virtual && !c.Ignore && c.Name !== description.VersionColumn && c.Name !== createdAt && c.Name !== updatedAt && written.has(c.Name) && set(c.Name),
   ).map((c) => c.Name);
 
   if (!updatedAt || columns.length === 0) {
@@ -1467,7 +1495,7 @@ export const MODEL_STATIC_MIXINS = staticMixins({
           query.orIgnore();
           break;
         case InsertBehaviour.InsertOrUpdate:
-          query.onDuplicate().update(_upsertColumns(query, description, values));
+          query.onDuplicate().update(_upsertColumns(query, description, values, data instanceof ModelBase ? data : undefined));
           break;
         case InsertBehaviour.InsertOrReplace:
           query.orReplace();
