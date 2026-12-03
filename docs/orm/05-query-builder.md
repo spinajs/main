@@ -198,7 +198,18 @@ Available on `SelectQueryBuilder`. `InsertQueryBuilder` shares `columns()` and `
 
 With a relation name or model class, the second argument is a where callback whose conditions are appended to the `ON` clause. The third is a callback on a select builder for the joined model, whose columns and sorts are merged into the outer query; it runs only when the second argument is given.
 
-A query with a model, a join and no selected column compiles `SELECT <alias>.*`: the rows carry the model's own columns only, so a hydrated model keeps its own key and values, and `asRaw()` returns the model table's columns. To read a joined table's columns, select each under a name the model does not have: `select('Name', 'ClientName')` in the join's third callback, not `select('Name')`. A joined column read under a model column's name (`select('Id')`, `select('Name')` or `select('*')` in a join callback) overwrites the model's own value when the row is hydrated, its key too, and a later `update()` or `destroy()` then writes another row; branch `v4-ox-jc-orm-joined-column-over-model-column-refused` refuses these shapes. A query without a model (`driver.select().from('t')`) still compiles `SELECT *` and returns every joined column.
+A query with a model, a join and no selected column compiles `SELECT <alias>.*`: the rows carry the model's own columns only, so a hydrated model keeps its own key and values, and `asRaw()` returns the model table's columns. To read a joined table's columns, select each under a name the model does not have, in the join's third callback, and add `select('*')` to keep the model's own columns beside them:
+
+```ts
+const rows = await Order.query()
+  .select('*')
+  .innerJoin('Client', function () {}, function () {
+    this.select('Name', 'ClientName');
+  })
+  .asRaw(); // the order's columns and ClientName
+```
+
+A row holds one value per name, so a joined column read under a column name of the model would replace the model's own value, its key too, and a later `update()` or `destroy()` of that model would write another row. A model query whose join selects such a column (`select('Id')`, `select('Name')`, `select('Name', 'Total')` when the model has `Total`, or `select('*')` of a joined model that shares a column name) is refused with `InvalidArgument` when it compiles, before any row is read: `Order query: the join $Client$ selects Name, a column Order has too; the row would give Order the joined value. Select it under another name: select('Name', 'ClientName')`. A column of the model's own table is never refused, also under another alias (a builder merged into this one); populated relations read their columns under the relation's prefix and are not affected. A query without a model (`driver.select().from('t')`) still compiles `SELECT *` and returns every joined column.
 
 | `IJoinStatementOptions` key | Type | Meaning |
 | --- | --- | --- |
