@@ -5,8 +5,9 @@ import _ from 'lodash';
 import '@spinajs/log';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
-import { BelongsTo, Connection, InsertBehaviour, Model, ModelBase, Orm, OrmDriver, Primary, QueryContext } from '@spinajs/orm';
+import { BelongsTo, Connection, CreatedAt, InsertBehaviour, Model, ModelBase, Orm, OrmDriver, Primary, QueryContext, UpdatedAt } from '@spinajs/orm';
 import type { SingleRelation } from '@spinajs/orm';
+import { DateTime } from 'luxon';
 
 import { MsSqlOrmDriver } from '../src/index.js';
 import { mergeArrays } from './util.js';
@@ -22,6 +23,7 @@ const column = (COLUMN_NAME: string, DATA_TYPE: string, IS_NULLABLE = 'NO'): Col
 const TABLES = new Map<string, ColumnRow[]>([
   ['uwc_owner', [column('Id', 'int')]],
   ['uwc_owned', [column('Id', 'int'), column('Name', 'nvarchar', 'YES'), column('owner_id', 'int', 'YES')]],
+  ['uwc_stamped', [column('Id', 'int'), column('Name', 'nvarchar', 'YES'), column('CreatedAt', 'datetimeoffset', 'YES'), column('UpdatedAt', 'datetimeoffset', 'YES')]],
 ]);
 
 const SENT: string[] = [];
@@ -95,7 +97,22 @@ function defineModels() {
     public Owner: SingleRelation<UwcOwner>;
   }
 
-  return { UwcOwner, UwcOwned };
+  @Connection(CONNECTION)
+  @Model('uwc_stamped')
+  class UwcStamped extends ModelBase<UwcStamped> {
+    @Primary()
+    public Id: number;
+
+    public Name: string;
+
+    @CreatedAt()
+    public CreatedAt: DateTime;
+
+    @UpdatedAt()
+    public UpdatedAt: DateTime;
+  }
+
+  return { UwcOwner, UwcOwned, UwcStamped };
 }
 
 describe('mssql upsert of a model: the conflict clause updates only the columns the insert writes', function () {
@@ -110,6 +127,7 @@ describe('mssql upsert of a model: the conflict clause updates only the columns 
   after(() => {
     DI.unregister(models.UwcOwner);
     DI.unregister(models.UwcOwned);
+    DI.unregister(models.UwcStamped);
     DI.unregister(UpsertConf);
     DI.clearCache();
   });
@@ -142,5 +160,12 @@ describe('mssql upsert of a model: the conflict clause updates only the columns 
     expect(SENT).to.have.length(1);
     expect(SENT[0], SENT[0]).to.contain('ON (target.[Id] = source.[Id]) WHEN NOT MATCHED THEN INSERT');
     expect(SENT[0], SENT[0]).to.not.contain('WHEN MATCHED THEN UPDATE');
+  });
+
+  it('leaves the creation time out and sets the update time to the database clock', async () => {
+    await new models.UwcStamped({ Id: 1, Name: 'a' }).insert(InsertBehaviour.InsertOrUpdate);
+
+    expect(SENT).to.have.length(1);
+    expect(SENT[0], SENT[0]).to.contain('WHEN MATCHED THEN UPDATE SET [Name] = ?,[UpdatedAt] = SYSDATETIMEOFFSET() WHEN NOT MATCHED THEN INSERT');
   });
 });

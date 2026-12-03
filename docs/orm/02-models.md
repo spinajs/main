@@ -139,9 +139,9 @@ are capped at 64 bits. An `unsigned` type raises the upper bound to the unsigned
 | `@Model(tableName)` | class | `tableName: string` | Sets `TableName`, registers the class under `__models__`. Required for the static query API and for table columns. |
 | `@Connection(name)` | class | `name: string` | Sets `Connection`. See [Connections](01-connections.md). |
 | `@Primary(options?)` | property | `generated?: 'auto' \| 'uuid' \| 'assigned'`, default `'auto'` | Adds the property to `PrimaryKey`. Repeat on several properties for a composite key. |
-| `@CreatedAt()` | property | none | Sets `Timestamps.CreatedAt` and a `DatetimeValueConverter`. The constructor stamps it with `DateTime.utc()`. |
-| `@UpdatedAt()` | property | none | Sets `Timestamps.UpdatedAt` and a `DatetimeValueConverter`. `update()` and `save()` stamp it when another column changed. |
-| `@SoftDelete()` | property | none | Sets `SoftDelete.DeletedAt` and a `DatetimeValueConverter`. `destroy()` becomes an `UPDATE` of this column, and selects filter deleted rows out. |
+| `@CreatedAt()` | property | none | Sets `Timestamps.CreatedAt` and a `DatetimeValueConverter`. The constructor stamps it with `DateTime.utc()`. An upsert that hits a stored row leaves it as stored. |
+| `@UpdatedAt()` | property | none | Sets `Timestamps.UpdatedAt` and a `DatetimeValueConverter`. `update()` and `save()` stamp it when another column changed. An upsert that hits a stored row and updates another column sets it to the database's now (`driver.now()`); a new row gets the model's value. |
+| `@SoftDelete()` | property | none | Sets `SoftDelete.DeletedAt` and a `DatetimeValueConverter`. `destroy()` becomes an `UPDATE` of this column, and selects filter deleted rows out. An upsert writes the model's value, so a model that is not deleted restores a soft-deleted row it hits. |
 | `@Archived()` | property | none | Sets `Archived.ArchivedAt` and a `DatetimeValueConverter`. Selects filter archived rows out. `model.archive()` stamps it. |
 | `@Hidden()` | property or relation | none | Adds the name to `Hidden`. `dehydrate()` and `dehydrateWithRelations()` always omit it, and `ResponseSchema` drops it. `Schema` keeps it. |
 | `@Ignore()` | property | none | Sets `Ignore: true` on the column: the property is not persisted. No insert, update, upsert, bulk insert or `save()` writes it, `dehydrate()` omits it, relation queries do not select it, and it is absent from `Schema` and `ResponseSchema`. Throws `InvalidArgument` on a `@Primary()` property. |
@@ -201,7 +201,7 @@ or insert them one at a time.
 | --- | --- |
 | `InsertBehaviour.None` | Plain insert. The default. |
 | `InsertBehaviour.InsertOrIgnore` | Skips the row when the key exists (`orIgnore()`). |
-| `InsertBehaviour.InsertOrUpdate` | Updates every non-key, non-virtual column when the key exists (`onDuplicate()`). |
+| `InsertBehaviour.InsertOrUpdate` | Updates the row when the key exists (`onDuplicate()`): the columns the insert writes, without `@CreatedAt`, and `@UpdatedAt` set to now. See [Insert](03-model-api.md#insert). |
 | `InsertBehaviour.InsertOrReplace` | Replaces the row when the key exists (`orReplace()`). |
 
 `Model.insert()` with an array accepts only `InsertBehaviour.None` and throws
