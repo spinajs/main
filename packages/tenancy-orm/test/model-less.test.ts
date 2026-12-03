@@ -2,8 +2,9 @@ import 'mocha';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import { InvalidOperation, NotSupported } from '@spinajs/exceptions';
-import { Orm } from '@spinajs/orm';
-import type { OrmDriver } from '@spinajs/orm';
+import { DI } from '@spinajs/di';
+import { Orm, WriteObserver } from '@spinajs/orm';
+import type { CaptureInterest, CapturedWrite, OrmDriver, WriteStatement } from '@spinajs/orm';
 import type { TestApp } from '@spinajs/testing';
 import { TenantMismatch, TenantRequired } from '@spinajs/tenancy';
 import { bootApp } from './support/app.js';
@@ -17,6 +18,19 @@ type Row = Record<string, unknown>;
 
 const codes = (rows: readonly Row[]): string[] => rows.map((row) => String(row.code)).sort();
 const summary = async (): Promise<string[]> => (await everywhere(() => Invoice.query())).map((row) => `${row.code}:${row.tenant_id}:${row.status}`).sort();
+
+/** Takes every update of Invoice, as orm-history and authz-orm's observers do: the capture reads the rows without the model. */
+class SeeInvoices extends WriteObserver {
+  public readonly seen: string[][] = [];
+
+  interest(statement: WriteStatement): CaptureInterest | undefined {
+    return statement.model === Invoice ? { columns: ['code', 'tenant_id'], transactional: false } : undefined;
+  }
+
+  async observe(write: CapturedWrite): Promise<void> {
+    this.seen.push(write.rows.map((row) => String(row.after?.code ?? row.before?.code)).sort());
+  }
+}
 
 // t1 owns A-1 (open) and A-2 (paid), t2 owns B-1 (open) and B-2 (paid): every condition below matches a row of t2 too.
 describe('TenantScopeMiddleware, statements without a model', function () {
@@ -161,5 +175,17 @@ describe('TenantScopeMiddleware, statements without a model', function () {
     // A shared table joined by name is no tenant table.
     const shared = () => driver.select<Row[]>().from('invoice').leftJoin({ joinTable: 'carrier', joinTableAlias: 'c', sourceTablePrimaryKey: 'carrier_id', joinTableForeignKey: 'Id', joinTableDriver: driver });
     expect(codes(await inTenant('t1', shared))).to.deep.eq(['A-1', 'A-2']);
+  });
+
+  it('lets a write that a WriteObserver captures run inside a tenant, and hands it the rows of that tenant', async () => {
+    DI.register(SeeInvoices).as(WriteObserver);
+    try {
+      const observer = DI.resolve(Array.ofType(WriteObserver)).find((o): o is SeeInvoices => o instanceof SeeInvoices);
+      await inTenant('t1', () => Invoice.update({ status: 'void' }).where('status', 'open'));
+      expect(observer?.seen).to.deep.eq([['A-1']]);
+      expect(await summary()).to.deep.eq(['A-1:t1:void', 'A-2:t1:paid', 'B-1:t2:open', 'B-2:t2:paid']);
+    } finally {
+      DI.unregister(WriteObserver, SeeInvoices);
+    }
   });
 });
