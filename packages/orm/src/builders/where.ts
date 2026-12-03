@@ -112,20 +112,18 @@ export class WhereBuilder<T> implements IWhereBuilder<T> {
     this._statements = [];
     this._model = parent.Model;
     this._parent = parent;
-    this._tableAlias = parent.TableAlias;
   }
 
   public clone<P extends IWhereBuilder<any>>(_parent: P): WhereBuilder<T> {
     // TODO: fix this cast
     const builder = new WhereBuilder<T>(_parent as any);
 
-    // Model and alias are restored BEFORE the statements are cloned, not after: a cloned
+    // The model is restored BEFORE the statements are cloned, not after: a cloned
     // statement rebinds to `builder` and re-validates its column against `builder.Model`
     // ( see WhereStatement's constructor ). A nested where-builder may carry a different
     // model than the parent it is being re-attached to, and cloning it while `builder`
     // still held the parent's model made the clone throw "column X not exists in model Y".
     builder._model = this._model;
-    builder._tableAlias = this.TableAlias;
 
     builder._statements = this._statements.map((s) => {
       const adopted = this._adopted?.has(s) === true;
@@ -637,10 +635,7 @@ export function queryOf(builder: IWhereBuilder<any>): QueryBuilder {
   return current as QueryBuilder;
 }
 
-/**
- * What a column of `builder` is qualified with: its query's alias, else the table. Read from the query, not
- * the nested group, which copies the alias when it is created and misses a later `setAlias()`.
- */
+/** What a column of `builder` is qualified with: its query's alias, else the table. */
 export function qualifierOf(builder: IWhereBuilder<any>): string {
   const query = queryOf(builder);
   return query.TableAlias || query.Table;
