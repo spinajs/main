@@ -166,7 +166,7 @@ describe('authz-orm runtime guard', function () {
     let executed: sinon.SinonSpy;
 
     beforeEach(async () => {
-      Node = (await db.define({
+      Node = await db.define({
         name: 'Node',
         columns: { parent_id: 'TEXT' },
         rows: [
@@ -178,10 +178,10 @@ describe('authz-orm runtime guard', function () {
           AccessResource('node')(c);
           // What emitDecoratorMetadata records for a `Relation<…>` property.
           Reflect.defineMetadata('design:type', Relation, proto, 'children');
-          HasMany(c, { foreignKey: 'parent_id', primaryKey: 'id' })(proto, 'children');
-          Recursive()(proto, 'children');
+          (HasMany(c, { foreignKey: 'parent_id', primaryKey: 'id' }) as PropertyDecorator)(proto, 'children');
+          (Recursive() as PropertyDecorator)(proto, 'children');
         },
-      })) as typeof Node;
+      });
       executed = sinon.spy(db.driver('sqlite'), 'execute');
       env('test');
     });

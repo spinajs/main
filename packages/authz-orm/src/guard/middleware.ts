@@ -27,6 +27,8 @@ function keyEquality(s: IQueryStatement, entry: ResourceEntry): string | undefin
  * application's own.
  */
 export function isSingleObjectLoad(query: SelectQueryBuilder, entry: ResourceEntry): boolean {
+  // The recursive part of the query drops the key condition: the load is the row and every descendant.
+  if (query.CteRecursive !== undefined) return false;
   const conditions = (query.Statements as IQueryStatement[]).filter((s) => s.Scope !== true || keyEquality(s, entry) !== undefined);
   const bound: string[] = [];
   for (const [i, s] of conditions.entries()) {
@@ -109,10 +111,12 @@ export class AccessGuardMiddleware extends QueryMiddleware {
     if (isSingleObjectLoad(query, entry) && routeDecisionCovers()) return;
     const mode = guardMode();
     if (mode === 'off') return;
-    const message = `authz-orm: a select of ${nameOf(query.Model)} (@AccessResource '${entry.type}') runs without .accessible(permission), .unscoped(reason) or runAs(SYSTEM)`;
+    // .accessible() is refused on a recursive query, so the message does not offer it.
+    const [select, helpers] = query.CteRecursive === undefined ? ['a select', '.accessible(permission), .unscoped(reason) or runAs(SYSTEM)'] : ['a recursive select', '.unscoped(reason) or runAs(SYSTEM)'];
+    const message = `authz-orm: ${select} of ${nameOf(query.Model)} (@AccessResource '${entry.type}') runs without ${helpers}`;
     if (mode === 'throw') throw new AuthzConfigError(message);
     const site = this.sites.get(query) ?? UNKNOWN_SITE;
-    ormLog().warnOnce(`unguarded-select:${site}`,{ model: nameOf(query.Model), resourceType: entry.type, site }, 'authz-orm: a select of ${model} (@AccessResource ${resourceType}) runs without .accessible(permission), .unscoped(reason) or runAs(SYSTEM) (${site})');
+    ormLog().warnOnce(`unguarded-select:${site}`, { select, model: nameOf(query.Model), resourceType: entry.type, helpers, site }, 'authz-orm: ${select} of ${model} (@AccessResource ${resourceType}) runs without ${helpers} (${site})');
   }
 
   /** Only the statements a relation list's sync() builds itself; the app's own updates and deletes stay unguarded. */
