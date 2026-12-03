@@ -130,7 +130,7 @@ export class ContainerCache {
    * same name was resolved first. A value bound under the name is served as it is, whatever its class.
    */
   private noteOtherClassOfName(targetType: string | Class<any> | TypedArray<any>, instance: unknown): void {
-    if (typeof targetType !== 'function' || typeof instance !== 'object' || instance === null || instance instanceof Promise || instance instanceof targetType) {
+    if (typeof targetType !== 'function' || typeof instance !== 'object' || instance === null || instance instanceof targetType) {
       return;
     }
     const name = getTypeName(targetType);
