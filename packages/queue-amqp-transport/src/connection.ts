@@ -856,7 +856,10 @@ export class AmqpQueueClient extends QueueClient {
     }
   }
 
-  /** A TTL queue that dead-letters expired messages back to `workQueue` through the default exchange. One per work queue and delay. */
+  /**
+   * A TTL queue that dead-letters expired messages back to `workQueue` through the default exchange. One per work queue and delay.
+   * `durable` is the work queue's: the retry queue of a non-durable one expires.
+   */
   protected async assertRetryQueue(workQueue: string, delay: number, durable: boolean): Promise<string> {
     // RabbitMQ refuses to declare amq.* names, which a server-named work queue has
     const name = `${workQueue.startsWith('amq.') ? `spinajs.${workQueue}` : workQueue}.retry.${delay}`;
@@ -864,7 +867,8 @@ export class AmqpQueueClient extends QueueClient {
     // an expiring queue is declared before every publish: a redeclare renews its x-expires lease, a publish does not
     if (!durable || !this.AssertedRetryQueues.has(name)) {
       await this.ConsumeChannel.assertQueue(name, {
-        durable,
+        // RabbitMQ 4.3+ refuses transient non-exclusive queues by default; x-expires still removes an unused one
+        durable: true,
         arguments: {
           'x-message-ttl': delay,
           'x-dead-letter-exchange': '',

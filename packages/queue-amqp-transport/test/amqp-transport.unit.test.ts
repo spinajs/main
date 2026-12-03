@@ -614,7 +614,7 @@ describe('amqp queue transport - unit', function () {
       await tick();
 
       const retry = c.con.asserts.find((a) => a.name === 'sub-a.retry.500');
-      expect(retry?.opts).to.deep.equal({ durable: false, arguments: { 'x-message-ttl': 500, 'x-dead-letter-exchange': '', 'x-dead-letter-routing-key': 'sub-a', 'x-expires': 60_000 } });
+      expect(retry?.opts).to.deep.equal({ durable: true, arguments: { 'x-message-ttl': 500, 'x-dead-letter-exchange': '', 'x-dead-letter-routing-key': 'sub-a', 'x-expires': 60_000 } });
       const copy: Options.Publish | undefined = c.pub.published.find((p) => p.routingKey === 'sub-a.retry.500')?.options;
       expect(copy?.persistent).to.equal(false);
       expect(copy?.headers).to.include({ 'x-retry-count': '1', 'x-error': 'a fails', 'x-spinajs-message-id': 'm-1' });

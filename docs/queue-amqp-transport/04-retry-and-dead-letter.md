@@ -56,11 +56,11 @@ A `RedeliverLater` (thrown by the queue for an in-flight duplicate or a failed d
 | Queue | Declared by | Options |
 | --- | --- | --- |
 | `<queue>.retry.<delay>` of a durable queue (every `/queue/…` channel, a durable topic subscription) | `assertRetryQueue()`, once per connection | `durable: true`, `x-message-ttl: <delay>`, `x-dead-letter-exchange: ''`, `x-dead-letter-routing-key: <queue>` |
-| `<queue>.retry.<delay>` of a non-durable topic subscription | `assertRetryQueue()`, before every publish | `durable: false`, the three arguments above, `x-expires: max(2 × delay, 60000)` |
+| `<queue>.retry.<delay>` of a non-durable topic subscription | `assertRetryQueue()`, before every publish | `durable: true`, the three arguments above, `x-expires: max(2 × delay, 60000)` |
 | `spinajs.<queue>.retry.<delay>` of a server-named `amq.*` queue | as above | as above; RabbitMQ refuses to declare `amq.*` names |
 | dead-letter channel | `assertQueue()` | `durable: true` |
 
-The retry queue of a non-durable subscription is non-durable and expires, so a restart no longer leaks it; its copies are not persistent. RabbitMQ deletes a queue with `x-expires` that saw no consumer, no `basic.get` and no redeclare for that long, and a publish does not count. The transport therefore declares an expiring retry queue again before every publish: the redeclare renews the lease, which outlives the message (`x-expires >= 2 × delay`). The redeclare costs one round trip, on the failure path of non-durable subscriptions only.
+Every retry queue is durable, because RabbitMQ 4.3 and later refuse to declare a transient queue that is not exclusive. The retry queue of a non-durable subscription expires instead, so a restart does not leak it; its copies are not persistent. RabbitMQ deletes a queue with `x-expires` that saw no consumer, no `basic.get` and no redeclare for that long, and a publish does not count. The transport therefore declares an expiring retry queue again before every publish: the redeclare renews the lease, which outlives the message (`x-expires >= 2 × delay`). The redeclare costs one round trip, on the failure path of non-durable subscriptions only.
 
 A non-durable subscription queue is deleted when its consumer goes (`autoDelete`, or `exclusive` for a subscription without `subscriptionId`). A retry that expires after that is dropped by the broker, as is every event published to that subscriber meanwhile.
 
