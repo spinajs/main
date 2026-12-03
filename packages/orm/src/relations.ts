@@ -1,5 +1,5 @@
 /* eslint-disable prettier/prettier */
-import { InvalidOperation } from '@spinajs/exceptions';
+import { InvalidOperation, NotSupported } from '@spinajs/exceptions';
 import { RelationType } from './interfaces.js';
 import type { IRelationDescriptor, IModelDescriptor, ForwardRefFunction, ISelectQueryBuilder, IColumnDescriptor } from './interfaces.js';
 import { JoinStatement } from './statements.js';
@@ -271,6 +271,12 @@ export class BelongsToRelation extends NativeOrmRelation {
 @Inject(Container)
 export class BelongsToRecursiveRelation extends NativeOrmRelation {
   constructor(_container: Container, _query: ISelectQueryBuilder<any>, _description: IRelationDescriptor, _parentRelation?: NativeOrmRelation) {
+    // Refused here, not in the decorator: a throw at class definition would break module load for a model that never populates it.
+    // Before super(), which fails first on a @Query or @Virtual relation: it has no target model.
+    if (_description.Type !== RelationType.Many) {
+      throw new NotSupported(`@Recursive() is supported on a has-many relation only: ${_description.Name} of ${_description.SourceModel?.name ?? _query.Table} is not one; a recursive populate loads descendants, so load the parent chain with a query of its own`);
+    }
+
     super(_container, _query, _description, _parentRelation);
 
     this._relationQuery.withRecursive(this._description.ForeignKey, this._description.PrimaryKey).from(this._targetModelDescriptor.TableName, this.Alias);

@@ -118,7 +118,7 @@ describe('TenantScopeMiddleware, what it refuses', function () {
       }))).to.be.rejectedWith(NotSupported, joined('Invoice'));
       // A model that is no tenant model on a tenant table in another letter case, and a @Recursive relation.
       await expect(inTenant('t1', () => Depot.query().populate('View'))).to.be.rejectedWith(NotSupported, joined('View'));
-      await expect(inTenant('t1', () => Depot.query().populate('Folders'))).to.be.rejectedWith(NotSupported, joined('Folders'));
+      await expect(inTenant('t1', () => Depot.query().populate('Folders'))).to.be.rejectedWith(NotSupported, '@Recursive() is supported on a has-many relation only: Folders of Depot');
       await expect(Promise.resolve(Depot.query().populate('Invoice'))).to.be.rejectedWith(
         TenantRequired,
         "tenancy-orm: populate('Invoice') on Depot joins a tenant model and needs a tenant scope: run it inside runInTenant(), or leave the scope with a declared reason",

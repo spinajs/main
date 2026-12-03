@@ -102,8 +102,8 @@ describe('authz marks in a populate callback', function () {
     }
     class TagTree extends ModelBase {
       @Recursive()
-      @BelongsTo(Tag, 'tag_id', 'id')
-      public tag!: SingleRelation<ModelBase>;
+      @HasMany(Tag, { foreignKey: 'tag_id', primaryKey: 'id' })
+      public tag!: Relation<ModelBase, ModelBase>;
     }
     Branch = (await db.define({ base: TagTree, name: 'Branch', columns: { tag_id: 'TEXT' } })) as M;
     const CampaignTag = await db.define({
@@ -232,7 +232,7 @@ describe('authz marks in a populate callback', function () {
     expect(listOf(tags, 'labels')).to.deep.equal([['l1']]);
   });
 
-  it('.accessible() on a recursive belongsTo throws: its descendants would not be filtered', () => {
+  it('.accessible() on a recursive relation throws: its descendants would not be filtered', () => {
     expect(() =>
       Branch.query().populate('tag', function () {
         this.accessible('tag:read');
