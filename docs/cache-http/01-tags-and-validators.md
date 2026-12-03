@@ -44,6 +44,9 @@ stored body takes the tags the action reported besides the named ones, and what 
 as a body either; a route whose action reports nothing keeps its body under its named `tags`, as before. A refresh of
 a stale reply (`swr`) is stored under the tags its own run reported.
 
+The validator costs store calls: on a route with named `tags` a miss makes three more `versions` reads and one more
+`get` than the body cache alone, and every hit one more `versions` read.
+
 ## A reply shaped per caller
 
 A route on which a middleware that shapes the reply per caller is mounted (`static PerPrincipalReply = true`, as the
