@@ -50,6 +50,12 @@ describe('doctor: TEN003 unique index without the tenant column', () => {
   it('reports nothing without a tenancy section', () => {
     expect(tenantUniqueIndex.run(fixture({ app: APP, models: [model('Invoice')] }), ctx())).to.deep.equal([]);
   });
+
+  it('is not silenced by an ignore comment below the finding or two lines above it', () => {
+    const at = (line: number) => [{ code: 'TEN003', reason: 'r', source: src('src/Invoice.ts', line) }];
+    expect(tenantUniqueIndex.run(manifest([invoice({})], { ignores: at(6) }), ctx())).to.have.length(2);
+    expect(tenantUniqueIndex.run(manifest([invoice({})], { ignores: at(3) }), ctx())).to.have.length(2);
+  });
 });
 
 describe('doctor: TEN004 an entry point that declares no tenancy', () => {
@@ -185,7 +191,12 @@ describe('doctor: TEN008 a hand-written across-tenants mark', () => {
   it('reports a mark in every package', () => {
     const found = tenancyMarkWritten.run(m, ctx());
     expect(found.map((d) => [d.severity, d.source?.package])).to.deep.equal([['warning', 'app'], ['warning', '@x/lib']]);
-    expect(found[0].message).to.equal('Writes the across-tenants mark of @spinajs/tenancy-orm by hand: the statement then runs over the rows of every tenant with no reason the manifest can show. Call .acrossTenants(reason) instead');
+    expect(found[0].message).to.equal('Uses the across-tenants mark of @spinajs/tenancy-orm by hand: a statement marked this way runs over the rows of every tenant with no reason the manifest can show. Call .acrossTenants(reason) instead');
+  });
+
+  it('honours an ignore comment above the mark', () => {
+    const ignores = [{ code: 'TEN008', reason: 'migration helper', source: src('src/marks.ts', 2) }];
+    expect(tenancyMarkWritten.run(manifest([tenantModel('Invoice', {})], { escapes: [{ kind: 'mark', source: src('src/marks.ts', 3) }], ignores }), ctx())).to.deep.equal([]);
   });
 
   it('leaves a mark out of TEN005, which is about the declared escapes', () => {
@@ -234,6 +245,13 @@ describe('doctor: TEN010 and TEN011 what an entry point reaches', () => {
       'route GET /scoped runs in one tenant and reaches a call that leaves its scope across tenants; path: C.GET /scoped -> S.s (injected)',
       'schedule close-day runs in one tenant and reaches a call that leaves its scope across tenants; path: C.close-day -> S.s (injected)',
     ]);
+  });
+
+  it('judges no entry point in a scope: an each schedule or an @AllTenants route for TEN010, an @AllTenants route for TEN011', () => {
+    const all = route('GET /all', 'all', { declared: 'AllTenants', reason: 'back office' });
+    const inScope = manifest([tenantModel('Invoice', {})], { entryPoints: [closeDay, all], reaches: [reach('query', closeDay, 30), reach('query', all, 32), reach('escape', all, 34)] });
+    expect(flowUnscopedTenantQuery.run(inScope, ctx())).to.deep.equal([]);
+    expect(flowTenantEscape.run(inScope, ctx())).to.deep.equal([]);
   });
 
   it('honours an ignore comment above the site', () => {
