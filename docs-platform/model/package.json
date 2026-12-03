@@ -4,7 +4,12 @@
   "type": "module",
   "exports": {
     "./content-rules": "./src/content-rules.ts",
-    "./files": "./src/files.ts"
+    "./files": "./src/files.ts",
+    "./build-index": "./src/build-index.ts",
+    "./index-types": "./src/index-types.ts"
+  },
+  "bin": {
+    "docs-build-index": "./bin/build-index.mjs"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",
