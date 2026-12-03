@@ -180,6 +180,7 @@ Available on `SelectQueryBuilder`. `InsertQueryBuilder` shares `columns()` and `
 | `resultExists()` | Executes; `true` for a non-empty array or a non-null value. |
 | `clone()` | Independent copy with its own execution. Query middlewares do not run again. The copy keeps `CorrelationSource`, the query a sub-query is correlated with. A populate not compiled yet is copied too and compiles into the copy alone. A populate that already compiled is shared; narrow it before the original runs. |
 | `CorrelationSource` / `correlateWith(builder)` | The outer query this sub-query is correlated with, or `undefined`; set by `whereIn()`, `whereNotIn()`, `whereExist()` and `whereNotExists()`. |
+| `mergeBuilder(builder, includeStatements = true)` | Takes over `builder`'s columns, sorts and, with `includeStatements`, its conditions and joins; `builder`'s own table is dropped. Its conditions and joins keep reading `builder`'s alias, so when `builder` brings a join and has no alias it takes this query's (this query gets the default `<AliasSeparator><table><AliasSeparator>` first when it has none): the join's `ON` then names the table this query selects from. |
 | `middleware(m)` | Adds an `IBuilderMiddleware`. |
 | `toDB()` | Compiles without executing. Returns `ICompilerOutput` (`expression`, `bindings`). |
 | `execute()` / `then()` / `catch()` / `finally()` | Run the query once; see step 5. |

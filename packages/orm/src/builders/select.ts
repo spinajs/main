@@ -559,6 +559,14 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
 
   public mergeStatements(builder: SelectQueryBuilder, callback?: (statement: IQueryStatement) => boolean) {
     const stms = callback ? builder._statements.filter(callback) : builder._statements;
+    // A join names its source by its builder's alias, and gives an unaliased builder a default one when it compiles.
+    // The merged builder's FROM is gone, so that alias must be the one this query's FROM declares.
+    if (builder._joinStatements.length > 0 && !builder.TableAlias) {
+      if (!this.TableAlias) {
+        this.setAlias();
+      }
+      builder.setAlias(this.TableAlias);
+    }
     this._markMerged(builder._joinStatements);
     this._markMerged(stms);
     this._joinStatements = this._joinStatements.concat(builder._joinStatements);

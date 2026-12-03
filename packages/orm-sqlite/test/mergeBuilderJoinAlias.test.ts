@@ -1,0 +1,85 @@
+import { DI } from '@spinajs/di';
+import { QueryContext } from '@spinajs/orm';
+import type { ICompilerOutput, IWhereBuilder } from '@spinajs/orm';
+import { expect } from 'chai';
+import 'mocha';
+import { SqliteOrmDriver } from '../src/index.js';
+import { db } from './common.js';
+import { bootUow, registerUowConnection, UowClient, UowOrder } from './uowFixture.js';
+
+const ids = (rows: ReadonlyArray<{ Id: number }>) => rows.map((r) => Number(r.Id)).sort((a, b) => a - b);
+
+function sql(query: { toDB(): ICompilerOutput | ICompilerOutput[] }): string {
+  const out = query.toDB();
+  return String((Array.isArray(out) ? out[0] : out).expression);
+}
+
+async function correct(statement: string): Promise<number[]> {
+  const driver = db().Connections.get('sqlite');
+  if (!(driver instanceof SqliteOrmDriver)) throw new Error('the sqlite connection is not registered');
+  const rows = await driver.executeOnDb(statement, [], QueryContext.Select);
+  if (!Array.isArray(rows)) throw new Error('executeOnDb returned no rows');
+  return rows.map((r: { Id: unknown }) => Number(r.Id)).sort((a, b) => a - b);
+}
+
+const acme = function (this: IWhereBuilder<unknown>) {
+  this.where('Name', 'acme');
+};
+
+const ACME_ORDERS_OVER_15 = "SELECT o.Id FROM uow_order o INNER JOIN uow_client c ON o.client_id = c.Id AND c.Name = 'acme' WHERE o.Total > 15";
+
+// Orders 1-4 total 10, 20, 30, 40 (clients acme, globex, acme, globex).
+describe('mergeBuilder() of a builder with a join', function () {
+  this.timeout(30000);
+
+  before(() => registerUowConnection());
+
+  beforeEach(async () => {
+    await bootUow();
+    await UowClient.insert({ Name: 'acme' });
+    await UowClient.insert({ Name: 'globex' });
+    for (const [Total, client_id] of [[10, 1], [20, 2], [30, 1], [40, 2]]) {
+      await UowOrder.insert({ Total, client_id });
+    }
+  });
+
+  afterEach(() => DI.clearCache());
+
+  it('joins from the FROM of the query it is merged into', async () => {
+    const query = UowOrder.where('Total', '>', 15);
+    query.mergeBuilder(UowOrder.query().innerJoin('Client', acme));
+
+    expect(ids(await query))
+      .to.deep.equal([3])
+      .and.to.deep.equal(await correct(ACME_ORDERS_OVER_15));
+    expect(sql(query)).to.eq(
+      'SELECT `$uow_order$`.* FROM `uow_order` as `$uow_order$` INNER JOIN `uow_client` as `$UowClient$` ON `$uow_order$`.`client_id` = `$UowClient$`.`Id` AND ( `$UowClient$`.`Name` = ? ) WHERE `$uow_order$`.`Total` > ?',
+    );
+  });
+
+  it('takes the alias the query already has', async () => {
+    const query = UowOrder.query().setAlias('o').where('Total', '>', 15);
+    query.mergeBuilder(UowOrder.query().innerJoin('Client', acme));
+
+    // Compared with the same query written without a merge: with an explicit alias both select `*`, so the
+    // hydrated Id is the client's, a separate matter.
+    const direct = UowOrder.query().setAlias('o').where('Total', '>', 15).innerJoin('Client', acme);
+    expect(ids(await query)).to.deep.equal(ids(await direct));
+    expect(sql(query))
+      .to.eq(sql(direct))
+      .and.to.contain('FROM `uow_order` as `o` INNER JOIN `uow_client` as `$UowClient$` ON `o`.`client_id` = `$UowClient$`.`Id`');
+  });
+
+  it("qualifies the merged builder's own conditions with that alias", async () => {
+    const query = UowOrder.query();
+    query.mergeBuilder(UowOrder.where('Total', '>', 15).innerJoin('Client', acme));
+
+    // `Id` is a column of both tables: unqualified, or qualified with an undeclared alias, it fails
+    query.where('Id', '>', 0);
+    expect(ids(await query)).to.deep.equal(await correct(ACME_ORDERS_OVER_15));
+
+    const byId = UowOrder.query();
+    byId.mergeBuilder(UowOrder.where('Id', 3).innerJoin('Client', acme));
+    expect(ids(await byId)).to.deep.equal([3]);
+  });
+});
