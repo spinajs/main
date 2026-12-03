@@ -12,7 +12,8 @@
     "start": "node bin/spinajs-docs-mcp.mjs",
     "build:cache": "node bin/build-docs-cache.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "vitest run"
+    "test": "vitest run",
+    "check:corpus": "node scripts/check-corpus.ts"
   },
   "dependencies": {
     "@docs-platform/core": "*",
