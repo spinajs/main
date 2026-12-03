@@ -1,4 +1,3 @@
-import { AsyncResource } from 'async_hooks';
 import { DI } from '@spinajs/di';
 import { OrmException, QueryContext } from '@spinajs/orm';
 import * as chai from 'chai';
@@ -454,7 +453,7 @@ describe('postgres transaction client (unit)', function () {
     ]);
   });
 
-  it('sends nothing to the client after the COMMIT for a nested call made while its parent savepoint was being released', async () => {
+  it("sends nothing to the client after the COMMIT for a nested call started on its parent savepoint's RELEASE path", async () => {
     for (const fails of [false, true]) {
       const tx = fakeClient();
       const own = fakeClient();
@@ -469,19 +468,18 @@ describe('postgres transaction client (unit)', function () {
       const query = tx.client.query;
       tx.client.query = (sql: string) => {
         const answer = query(sql);
-        // work the savepoint callback left running reaches the driver while that savepoint's RELEASE is on the wire
+        // started on the end statement's own path (driver code), not from the savepoint callback: no drain waits for it
         if (sql === 'RELEASE SAVEPOINT "sp_1"') late = start();
         return answer;
       };
       const outer = driver.transaction(async () => {
         await driver.transaction(async () => {
-          start = AsyncResource.bind(() =>
+          start = () =>
             driver.transaction(async () => {
               await gate;
               await driver.executeOnDb('SELECT 1', [], QueryContext.Select);
               if (fails) throw new Error('late body failed');
-            }),
-          );
+            });
         });
       });
       await commit.commitSent;
