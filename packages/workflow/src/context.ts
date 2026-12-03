@@ -244,12 +244,16 @@ export class ActivationContext implements WorkflowContext {
    */
   public emit(name: string, message: QueueEvent | QueueJob): Promise<void> {
     return this.begin('emit', name, (op) => {
-      message.MessageId = uuidv5(`${this.instanceId}:${op.key}`, WORKFLOW_NAMESPACE);
+      // a copy: one message object handed to two parallel emits would otherwise be published once, under the last id
+      const outgoing: QueueEvent | QueueJob = Object.assign(Object.create(Object.getPrototypeOf(message) as object), message, {
+        MessageId: uuidv5(`${this.instanceId}:${op.key}`, WORKFLOW_NAMESPACE),
+        Headers: message.Headers === undefined ? undefined : { ...message.Headers },
+      });
       return this.runStep<void>(
         op,
         async () => {
           if (!this.init.outboxReady) throw new WorkflowOutboxNotConfigured();
-          await (await DI.resolve(QueueService)).emit(message);
+          await (await DI.resolve(QueueService)).emit(outgoing);
         },
         { transactional: true, persistResult: false },
         this.retryPolicy(undefined),
