@@ -1,4 +1,4 @@
-import { ORM_DB_VALUE_CONVERTERS, IQueryStatement, JoinMethod, LazyQueryStatement, QueryBuilder, SelectQueryBuilder, WhereBuilder, ModelBase, SqlOperator, BetweenStatement, JoinStatement, ColumnStatement, ColumnRawStatement, InStatement, InQueryStatement, InSetStatement, StartsWithStatement, ExactlyStatement, IQueryStatementResult, RawQueryStatement, WhereStatement, ExistsQueryStatement, ColumnMethodStatement, WhereQueryStatement, WithRecursiveStatement, GroupByStatement, RawQuery, DateWrapper, DateTimeWrapper, TextWrapper, Wrap, ColumnCompareStatement, ColumnConditionStatement, IWhereBuilder, OuterColumn, outerBuilder, qualifierOf, WrapStatement, ValueConverter, extractModelDescriptor, escapeLikeValue, IdentifierQuoter, LIKE_ESCAPE_CHARACTER, SET_DELIMITER, IJoinStatementOptions, OrmDriver, ConcatExpression, SqlExpressions, LikeLiteral } from '@spinajs/orm';
+import { ORM_DB_VALUE_CONVERTERS, IQueryStatement, JoinMethod, LazyQueryStatement, QueryBuilder, SelectQueryBuilder, WhereBuilder, ModelBase, SqlOperator, BetweenStatement, JoinStatement, ColumnStatement, ColumnRawStatement, InStatement, InQueryStatement, InSetStatement, StartsWithStatement, ExactlyStatement, IQueryStatementResult, RawQueryStatement, WhereStatement, ExistsQueryStatement, ColumnMethodStatement, WhereQueryStatement, WithRecursiveStatement, GroupByStatement, RawQuery, DateWrapper, DateTimeWrapper, TextWrapper, Wrap, ColumnCompareStatement, ColumnConditionStatement, IWhereBuilder, OuterColumn, outerBuilder, qualifierOf, queryOf, WrapStatement, ValueConverter, extractModelDescriptor, escapeLikeValue, IdentifierQuoter, LIKE_ESCAPE_CHARACTER, SET_DELIMITER, IJoinStatementOptions, OrmDriver, ConcatExpression, SqlExpressions, LikeLiteral } from '@spinajs/orm';
 /* eslint-disable prettier/prettier */
 import { SqlWhereCompiler } from './compilers.js';
 import { Autoinject, Constructor, IContainer, NewInstance } from '@spinajs/di';
@@ -88,6 +88,10 @@ export class SqlLazyQueryStatement extends LazyQueryStatement {
   }
 
   build(): IQueryStatementResult {
+    if (!(queryOf(this.context as IWhereBuilder<unknown>) instanceof SelectQueryBuilder)) {
+      return this.buildInGroup();
+    }
+
     const context = (this.context as SelectQueryBuilder).clone();
 
     // Propagate the alias ONLY when there is one. `SelectQueryBuilder.setAlias()` cannot express
@@ -126,6 +130,30 @@ export class SqlLazyQueryStatement extends LazyQueryStatement {
     return {
       Bindings: inner.bindings,
       Statements: [context.Statements.length > 1 ? `( ${inner.expression} )` : inner.expression],
+    };
+  }
+
+  /**
+   * An update or a delete has no select to clone (its `clone()` builds a bare where-builder without a parent): the
+   * callback writes its conditions into a group of the builder the statement sits in, as `where(function)` does.
+   */
+  private buildInGroup(): IQueryStatementResult {
+    const group = new WhereBuilder<unknown>(this.context as WhereBuilder<unknown>);
+    this.callback?.call(group);
+
+    // An update or a delete has no HAVING, and a callback that adds nothing would leave it with fewer conditions than it was written with.
+    if (group.Statements.some((s) => s instanceof WhereStatement && s.IsAggregate)) {
+      throw new InvalidArgument('a Lazy where callback of an update or a delete cannot add an aggregate column condition');
+    }
+
+    const inner = new SqlWhereCompiler().where(group);
+    if (!inner.expression) {
+      throw new InvalidArgument('a Lazy where callback of an update or a delete added no condition');
+    }
+
+    return {
+      Bindings: inner.bindings,
+      Statements: [group.Statements.length > 1 ? `( ${inner.expression} )` : inner.expression],
     };
   }
 }
