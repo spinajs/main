@@ -281,7 +281,9 @@ describe('users-http v3: admin session routes on the SessionIssuer', function ()
 
     const res = await (await app.signIn(sessionAdmin.Uuid)).del(`/users/security/sessions/${t.Uuid}`);
 
-    expect(res.status, res.text).to.eq(404);
+    // the path still lists the user's sessions (GET), so the method is refused, not the path
+    expect(res.status, res.text).to.eq(405);
+    expect(res.headers.allow).to.eq('GET, HEAD');
     expect(await isLive(victim, t.Uuid)).to.eq(true);
   });
 
