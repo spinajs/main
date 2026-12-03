@@ -1,5 +1,7 @@
 import 'mocha';
 import { expect } from 'chai';
+import { DI } from '@spinajs/di';
+import { ArtifactSource, RecordingSource } from '@spinajs/replay';
 
 import * as api from '../src/index.js';
 import authzReplay from '../src/config/authz-replay.js';
@@ -7,7 +9,23 @@ import { TEST_CONFIG } from './support/db.js';
 
 describe('the package index', () => {
   it('exports the public surface and nothing else', () => {
-    expect(Object.keys(api).sort()).to.deep.equal(['AUTHZ_POLICY_ARTIFACT', 'AUTHZ_REPLAY_DOMAIN', 'AUTHZ_STATE_HISTORY', 'AUTHZ_STATE_TRAIL']);
+    expect(Object.keys(api).sort()).to.deep.equal([
+      'AUTHZ_POLICY_ARTIFACT',
+      'AUTHZ_REPLAY_DOMAIN',
+      'AUTHZ_STATE_HISTORY',
+      'AUTHZ_STATE_TRAIL',
+      'AuthzStateCoverage_2026_11_25_01_00_01',
+      'AuthzStateTrail_2026_11_25_01_00_00',
+      'DecisionRecording',
+      'DecisionRecordingSource',
+      'PolicyArtifactSource',
+    ]);
+  });
+
+  it('registers the decision recordings and the policy artifacts with @spinajs/replay', () => {
+    // getRegisteredTypes answers null for a token nothing is registered under, and chai's include passes on null.
+    expect(DI.getRegisteredTypes(RecordingSource) ?? []).to.include(api.DecisionRecordingSource);
+    expect(DI.getRegisteredTypes(ArtifactSource) ?? []).to.include(api.PolicyArtifactSource);
   });
 
   it('names the domain, the artifact and the trail the store subpaths share', () => {
