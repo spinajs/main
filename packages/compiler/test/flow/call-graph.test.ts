@@ -1,6 +1,7 @@
 import { expect } from 'chai';
 import ts from 'typescript';
-import { CallGraph, createProgramFromTsconfig } from '../../src/index.js';
+import { CallGraph } from '../../src/flow/call-graph.js';
+import { createProgramFromTsconfig } from '../../src/program.js';
 
 describe('flow: CallGraph', () => {
   const loaded = createProgramFromTsconfig('test/fixtures/authz-flow/tsconfig.json');

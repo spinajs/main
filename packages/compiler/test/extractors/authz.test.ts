@@ -1,7 +1,7 @@
 import { expect } from 'chai';
 import ts from 'typescript';
 import type { AuthzSection, ManifestFragment } from '@spinajs/manifest';
-import { analyzePackage } from '../../src/index.js';
+import { analyzePackage } from '../../src/analyze-package.js';
 import { AUTHZ_IGNORE, combineScopes } from '../../src/extractors/authz.js';
 import { ignoreCommentsOf } from '../../src/extractors/ignore-comments.js';
 
