@@ -74,7 +74,7 @@ await reparent(Project, ['p1'], 'org-2');
 | `row.parent_id = x; await row.update()`, a `@BelongsTo` relation's `set()` | the row, when the value changed; an unchanged value writes no statement at all |
 | An upsert (`InsertOrUpdate`, `onDuplicate().update()`, `orReplace()`) | the rows it updated under another parent. When the capture could not read its rows (see "Important behaviour"), every primary key it names, moved or not |
 | A plain insert | nothing: no row changed its parent |
-| A soft delete, an archive or their undo (`destroy()` of a `@SoftDelete` model, `archive()` of an `@Archived` one, an update of either column, an upsert that updates either column or replaces the row) | the rows that existed before the write and whose visibility changed; a row an upsert inserts publishes nothing, as a plain insert. When the capture could not read an upsert's rows, every primary key it names |
+| A soft delete, an archive or their undo (`destroy()` of a `@SoftDelete` model, `archive()` of an `@Archived` one, an update of either column, an upsert that updates either column or replaces the row) | the rows that existed before the write and whose visibility changed; a row an upsert inserts publishes nothing, as a plain insert. When the capture could not read an upsert's rows, every decision of the domain (`*`): the row it reached may be one it does not name |
 | Raw SQL, `driver.update()` (no model), `rebuildFrom()` in your own transaction, `authz:ancestors-rebuild` | nothing: the write capture does not see them |
 
 A row counts as moved when its parent value reads as different text before and after the write, the text the table stores. The rows come from the capture's own reads, so publishing adds no query.
@@ -85,7 +85,7 @@ What a move costs. Every process that hears the change drops:
 
 - every cached decision on a moved row and on every resource below it, at any depth;
 - every cached type-level decision of the domain and of its child domains;
-- past 1000 moved rows in one write (or 1000 keys of an upsert the capture could not read), every cached decision of the domain and of its child domains.
+- past 1000 moved rows in one write (or 1000 keys of an upsert the capture could not read), and for an upsert the capture could not read that writes the `@SoftDelete` or `@Archived` column, every cached decision of the domain and of its child domains.
 
 Decisions on resources outside the moved subtrees stay. A bulk move of N rows is one message with N tags (one with `*` past 1000), so moving many rows with one statement or `reparent()` costs one publish; a loop of single-row updates costs one per statement.
 

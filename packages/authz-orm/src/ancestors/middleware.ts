@@ -91,16 +91,18 @@ export class AncestorObserver extends WriteObserver {
     const refsOf = (ids: readonly string[]): ResourceRef[] => ids.map((id) => ({ type: work.entry.type, id }));
     if (write.unknownKeys) {
       const named = write.kind === 'insert' ? refsOf(upsertKeys(write.query, work.entry.idColumn)) : [];
-      // The capture read no rows here, so a move or a visibility change cannot be told from an unchanged row.
+      // The capture read no rows here, and a conflict on another unique key reaches rows whose keys the upsert does not
+      // name: which rows it hid or showed is not known.
       if (work.kind === 'visibility') {
-        await publishMoved(write.driver, named);
+        await publishMoved(write.driver, '*');
         return;
       }
       this.insertWithoutIds(work);
       // An upsert still names the keys of rows it may have moved under another parent; access must not keep the old one.
       if (write.kind === 'insert') {
         await this.inserted(write.driver, work, named);
-        if ((work.entry.parents.length > 0 && (write.query.Update || write.query.Replace)) || upsertWritesVisibility(write.query, work.entry)) await publishMoved(write.driver, named);
+        if (upsertWritesVisibility(write.query, work.entry)) await publishMoved(write.driver, '*');
+        else if (work.entry.parents.length > 0 && (write.query.Update || write.query.Replace)) await publishMoved(write.driver, named);
       }
       return;
     }

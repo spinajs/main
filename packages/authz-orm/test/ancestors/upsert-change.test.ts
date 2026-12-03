@@ -5,7 +5,7 @@ import { AuthorizationModel, ChangeBus } from '@spinajs/authz';
 import type { AuthzChange, AuthzService } from '@spinajs/authz';
 import { FakeRbacModel, RecordingChangeBus, testHost, userPrincipal } from '@spinajs/authz-testing';
 import { DI } from '@spinajs/di';
-import { Archived, createQuery, extractModelDescriptor, InsertBehaviour, InsertQueryBuilder, QueryMiddleware, SelectQueryBuilder, SoftDelete } from '@spinajs/orm';
+import { Archived, createQuery, extractModelDescriptor, InsertBehaviour, InsertQueryBuilder, QueryMiddleware, RawQuery, SelectQueryBuilder, SoftDelete, WriteCaptureLimitExceeded } from '@spinajs/orm';
 import type { ModelBase, QueryBuilder } from '@spinajs/orm';
 
 import { AccessResource, Parent } from '../../src/index.js';
@@ -191,16 +191,42 @@ describe('an upsert that hides or shows a resource', function () {
     expect(tags()).to.deep.equal([['scope:memo:m1']]);
   });
 
-  it('publishes every key an upsert the capture cannot key names, when it writes either column', async () => {
+  it('drops every decision for an upsert the capture cannot key that writes either column: it may reach a row it does not name', async () => {
     for (const m of [Memo, Note]) await db.raw(`CREATE UNIQUE INDEX "ux_${db.table(m)}" ON "${db.table(m)}" ("code", "kind")`);
-    // A target of two columns: the capture cannot read the rows and reports unknown keys.
+    // A target of two columns: the capture cannot read the rows. The values name m9 and n9; the conflicts hide m1 and n1.
     const memo = createQuery(Memo, InsertQueryBuilder).query;
-    await memo.values({ id: 'm1', code: 'k', kind: 'a', deleted_at: STAMP }).onDuplicate(['code', 'kind']).update(['deleted_at']);
+    await memo.values({ id: 'm9', code: 'k', kind: 'a', deleted_at: STAMP }).onDuplicate(['code', 'kind']).update(['deleted_at']);
     const note = createQuery(Note, InsertQueryBuilder).query;
-    await note.values({ id: 'n1', code: 'k', kind: 'a', archived_at: STAMP }).onDuplicate(['code', 'kind']).update(['archived_at']);
+    await note.values({ id: 'n9', code: 'k', kind: 'a', archived_at: STAMP }).onDuplicate(['code', 'kind']).update(['archived_at']);
     await ticks();
 
-    expect(tags()).to.deep.equal([['scope:memo:m1'], ['scope:note:n1']]);
+    expect(tags()).to.deep.equal([['*'], ['*']]);
+  });
+
+  it('publishes a row an upsert soft-deletes through a raw update column', async () => {
+    const memo = createQuery(Memo, InsertQueryBuilder).query;
+    await memo.values({ id: 'm1', title: 'a', deleted_at: STAMP }).onDuplicate('id').update([RawQuery.create('"deleted_at" = excluded."deleted_at"')]);
+    await ticks();
+
+    expect(tags()).to.deep.equal([['scope:memo:m1']]);
+  });
+
+  it('refuses an upsert of either column over more rows than db.WriteCapture.MaxRows, before it writes', async () => {
+    setConfig(['db', 'WriteCapture', 'MaxRows'], 1);
+    const memo = createQuery(Memo, InsertQueryBuilder).query;
+    const refused = await memo
+      .values([{ id: 'm1', deleted_at: STAMP }, { id: 'm2', deleted_at: STAMP }])
+      .onDuplicate('id')
+      .update(['deleted_at'])
+      .then(
+        () => undefined,
+        (err: unknown) => err,
+      );
+    await ticks();
+
+    expect(refused).to.be.instanceOf(WriteCaptureLimitExceeded);
+    expect(await canRead('memo', 'm1')).to.equal(true);
+    expect(published).to.deep.equal([]);
   });
 
   it('publishes nothing for an upsert that inserts a new row, hidden or not, as a plain insert does', async () => {
