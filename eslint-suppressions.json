@@ -3921,7 +3921,7 @@
   },
   "packages/http-socket/test/authz/socket-harness.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 6
+      "count": 5
     },
     "@typescript-eslint/no-unsafe-call": {
       "count": 5
