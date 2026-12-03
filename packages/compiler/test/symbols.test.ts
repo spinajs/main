@@ -120,6 +120,13 @@ describe('shared compiler helpers', () => {
     expect(classChain(checker, plain).map((c) => c.name?.text)).to.deep.equal(['Plain']);
   });
 
+  it('takes an implements clause for no base', () => {
+    const implemented = loaded.sourceFiles
+      .find((f) => f.fileName.endsWith('/helpers/implemented.ts'))
+      ?.statements.find((s): s is ts.ClassDeclaration => ts.isClassDeclaration(s) && s.name?.text === 'Implemented');
+    expect(classChain(checker, implemented).map((c) => c.name?.text)).to.deep.equal(['Implemented']);
+  });
+
   it('visits every named class of a file, nested ones too, in source order', () => {
     expect(classesIn(base, (node) => node.name.text !== 'Middle').map((c) => c.name.text)).to.deep.equal(['Root', 'Leaf', 'Nested']);
   });
