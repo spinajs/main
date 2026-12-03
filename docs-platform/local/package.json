@@ -19,6 +19,7 @@
     "@docs-platform/core": "*",
     "@docs-platform/model": "*",
     "@hono/node-server": "2.1.11",
+    "@jitl/quickjs-wasmfile-release-sync": "0.32.0",
     "@modelcontextprotocol/node": "2.1.2",
     "@modelcontextprotocol/server": "2.4.0"
   },
