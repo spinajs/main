@@ -538,6 +538,14 @@ export class SqlSelectQueryCompiler extends SqlQueryCompiler<SelectQueryBuilder>
     const model = this._builder.Model;
     if (this._builder.JoinStatements.length > 0 && model) {
       this.refuseJoinedColumnsOverModel(model);
+      // a raw join sets no alias, so the model's own `*` would compile bare and bring the joined columns too
+      if (!this._builder.TableAlias) {
+        for (const c of this._builder.getColumns()) {
+          if (c instanceof ColumnStatement && c.IsWildcard && !c.TableAlias) {
+            c.TableAlias = this._builder.Table;
+          }
+        }
+      }
     }
 
     const columns = this.columns(this._builder);
