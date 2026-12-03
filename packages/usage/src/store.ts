@@ -1,16 +1,18 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 
 export interface UsageState {
   machineId?: string;
   noticeShown?: boolean;
-  disabled?: boolean;
+  /** Hand-edited: any truthy value disables, not only `true`. */
+  disabled?: unknown;
   lastSent?: Record<string, string>;
 }
 
 export function defaultStoreDir(env: Record<string, string | undefined>, platform: string, home: string): string {
   if (platform === 'win32' && env.APPDATA) return join(env.APPDATA, 'spinajs');
-  return join(env.XDG_CONFIG_HOME ?? join(home, '.config'), 'spinajs');
+  const xdg = env.XDG_CONFIG_HOME;
+  return join(xdg !== undefined && isAbsolute(xdg) ? xdg : join(home, '.config'), 'spinajs');
 }
 
 export class UsageStore {
@@ -20,12 +22,13 @@ export class UsageStore {
     this.file = join(dir, 'usage.json');
   }
 
-  public async read(): Promise<UsageState> {
+  /** `{}` when there is no file; undefined when a file exists but cannot be used, so a broken opt-out fails closed. */
+  public async read(): Promise<UsageState | undefined> {
     try {
       const value = JSON.parse(await readFile(this.file, 'utf8')) as unknown;
-      return value !== null && typeof value === 'object' && !Array.isArray(value) ? value : {};
-    } catch {
-      return {};
+      return value !== null && typeof value === 'object' && !Array.isArray(value) ? value : undefined;
+    } catch (error) {
+      return (error as NodeJS.ErrnoException).code === 'ENOENT' ? {} : undefined;
     }
   }
 

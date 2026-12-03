@@ -1,6 +1,6 @@
 import 'mocha';
 import { expect } from 'chai';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -26,12 +26,17 @@ describe('usage store', () => {
     expect(await store.read()).to.deep.equal(state);
   });
 
-  it('reads corrupt or non-object JSON as empty', async () => {
+  it('answers undefined for a present file that is corrupt, not an object or unreadable', async () => {
     const store = new UsageStore(tmp);
     await writeFile(store.file, '{oops');
-    expect(await store.read()).to.deep.equal({});
+    expect(await store.read()).to.equal(undefined);
     await writeFile(store.file, '[1,2]');
-    expect(await store.read()).to.deep.equal({});
+    expect(await store.read()).to.equal(undefined);
+    await writeFile(store.file, 'null');
+    expect(await store.read()).to.equal(undefined);
+    await rm(store.file);
+    await mkdir(store.file);
+    expect(await store.read()).to.equal(undefined);
   });
 
   it('answers false when the directory cannot be created', async () => {
@@ -44,5 +49,11 @@ describe('usage store', () => {
     expect(defaultStoreDir({ XDG_CONFIG_HOME: '/x' }, 'linux', '/home/u')).to.equal(join('/x', 'spinajs'));
     expect(defaultStoreDir({}, 'linux', '/home/u')).to.equal(join('/home/u', '.config', 'spinajs'));
     expect(defaultStoreDir({}, 'win32', 'C:/Users/u')).to.equal(join('C:/Users/u', '.config', 'spinajs'));
+  });
+
+  it('ignores an empty or relative XDG_CONFIG_HOME', () => {
+    expect(defaultStoreDir({ XDG_CONFIG_HOME: '' }, 'linux', '/home/u')).to.equal(join('/home/u', '.config', 'spinajs'));
+    expect(defaultStoreDir({ XDG_CONFIG_HOME: 'rel' }, 'linux', '/home/u')).to.equal(join('/home/u', '.config', 'spinajs'));
+    expect(defaultStoreDir({ APPDATA: '' }, 'win32', 'C:/Users/u')).to.equal(join('C:/Users/u', '.config', 'spinajs'));
   });
 });

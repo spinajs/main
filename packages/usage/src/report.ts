@@ -4,7 +4,7 @@ import { homedir } from 'node:os';
 import { buildEvent } from './event.js';
 import { gitOriginUrl, projectId, type GitRunner } from './identity.js';
 import { spinajsPackages } from './packages.js';
-import { defaultStoreDir, UsageStore } from './store.js';
+import { defaultStoreDir, UsageStore, type UsageState } from './store.js';
 import { disabledBy, runsUnderTestRunner, truthy } from './switches.js';
 import { createTransport, POSTHOG_ENDPOINT, POSTHOG_PROJECT_KEY, type Transport } from './transport.js';
 
@@ -46,35 +46,63 @@ function defaultDeps(options: UsageOptions): UsageDeps {
   };
 }
 
+// A timestamp in the future (the clock moved back) counts as stale, or it would block pings until that date.
+function isRecent(at: string, now: Date): boolean {
+  const age = now.getTime() - Date.parse(at);
+  return age >= 0 && age < DAY_MS;
+}
+
 function recentOnly(sent: Record<string, string> | undefined, now: Date): Record<string, string> {
-  return Object.fromEntries(Object.entries(sent ?? {}).filter(([, at]) => now.getTime() - Date.parse(at) < DAY_MS));
+  return Object.fromEntries(Object.entries(sent ?? {}).filter(([, at]) => isRecent(at, now)));
+}
+
+function sentRecently(state: UsageState, project: string, now: Date): boolean {
+  const last = state.lastSent?.[project];
+  return last !== undefined && isRecent(last, now);
+}
+
+// Fails closed: a hand-edited value that is neither clearly true nor clearly false (null, an object) disables.
+function storeDisabled(state: UsageState): boolean {
+  const flag = state.disabled;
+  if (typeof flag === 'string' || typeof flag === 'number' || typeof flag === 'boolean') return truthy(String(flag));
+  return flag !== undefined;
+}
+
+function machineIdOf(state: UsageState): string {
+  if (typeof state.machineId !== 'string' || state.machineId === '') state.machineId = randomUUID();
+  return state.machineId;
+}
+
+async function noticeRecorded(state: UsageState, deps: UsageDeps): Promise<boolean> {
+  if (state.noticeShown === true) return true;
+  deps.stderr(USAGE_NOTICE);
+  state.noticeShown = true;
+  // A machine that cannot remember the notice would see it on every start and be tracked without it on record.
+  return deps.store.write(state);
 }
 
 export async function runUsage(options: UsageOptions, overrides: Partial<UsageDeps> = {}): Promise<UsageOutcome> {
   const deps = { ...defaultDeps(options), ...overrides };
   const state = await deps.store.read();
-  const reason = disabledBy({ env: options.env, enabled: options.enabled, environment: options.environment, storeDisabled: state.disabled === true, testRunner: deps.testRunner });
+  if (state === undefined) return 'skipped';
+  const reason = disabledBy({ env: options.env, enabled: options.enabled, environment: options.environment, storeDisabled: storeDisabled(state), testRunner: deps.testRunner });
   if (reason !== undefined) return 'skipped';
 
   const now = deps.now();
-  state.machineId ??= randomUUID();
-  if (state.noticeShown !== true) {
-    deps.stderr(USAGE_NOTICE);
-    state.noticeShown = true;
-    // A machine that cannot remember the notice would see it on every start and be tracked without it on record.
-    if (!(await deps.store.write(state))) return 'skipped';
-  }
+  const machineId = machineIdOf(state);
+  if (!(await noticeRecorded(state, deps))) return 'skipped';
+
+  const debug = truthy(options.env.SPINAJS_USAGE_DEBUG);
+  if (!debug && deps.projectKey === '') return 'skipped';
 
   const project = await projectId(options.cwd, deps.git);
-  const last = state.lastSent?.[project];
-  if (last !== undefined && now.getTime() - Date.parse(last) < DAY_MS) return 'skipped';
+  if (!debug && sentRecently(state, project, now)) return 'skipped';
 
-  const event = buildEvent({ projectKey: deps.projectKey, projectId: project, machineId: state.machineId, packages: await spinajsPackages(options.cwd, deps.packagesRoot), environment: options.environment });
-  if (truthy(options.env.SPINAJS_USAGE_DEBUG)) {
+  const event = buildEvent({ projectKey: deps.projectKey, projectId: project, machineId, packages: await spinajsPackages(options.cwd, deps.packagesRoot), environment: options.environment });
+  if (debug) {
     deps.stderr(JSON.stringify(event));
     return 'printed';
   }
-  if (deps.projectKey === '') return 'skipped';
 
   // Recorded before the request: an app in a crash loop must not send on every restart.
   state.lastSent = { ...recentOnly(state.lastSent, now), [project]: now.toISOString() };

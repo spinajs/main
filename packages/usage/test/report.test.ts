@@ -1,7 +1,7 @@
 import 'mocha';
 import { expect } from 'chai';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -59,9 +59,9 @@ describe('usage report', () => {
     expect(body.api_key).to.equal('phc_test');
     expect(body.properties.packages).to.deep.equal({ '@spinajs/orm': '4.0.3' });
     const state = await h.store.read();
-    expect(state.noticeShown).to.equal(true);
-    expect(state.machineId).to.equal(body.properties.machineId);
-    expect(Object.keys(state.lastSent ?? {})).to.have.length(1);
+    expect(state?.noticeShown).to.equal(true);
+    expect(state?.machineId).to.equal(body.properties.machineId);
+    expect(Object.keys(state?.lastSent ?? {})).to.have.length(1);
   });
 
   it('sends at most once per 24 hours per project', async () => {
@@ -112,13 +112,69 @@ describe('usage report', () => {
     expect(await runUsage(options({ env: { SPINAJS_USAGE_DEBUG: '1' } }), h.deps)).to.equal('printed');
     expect(h.sent).to.deep.equal([]);
     expect(h.lines[1]).to.include('"event":"spinajs_app_start"');
-    expect((await h.store.read()).lastSent).to.equal(undefined);
+    expect((await h.store.read())?.lastSent).to.equal(undefined);
   });
 
   it('skips the ping while the PostHog key is empty', async () => {
-    const h = harness({ projectKey: '' });
+    let gitCalls = 0;
+    const h = harness({
+      projectKey: '',
+      git: () => {
+        gitCalls++;
+        return Promise.resolve('git@github.com:acme/shop.git');
+      },
+    });
     expect(await runUsage(options(), h.deps)).to.equal('skipped');
     expect(h.sent).to.deep.equal([]);
+    expect(gitCalls).to.equal(0);
+  });
+
+  it('leaves an unparseable store untouched and sends nothing', async () => {
+    const h = harness();
+    const content = '{"disabled": true,}';
+    await mkdir(join(tmp, 'state'), { recursive: true });
+    await writeFile(h.store.file, content);
+    expect(await runUsage(options(), h.deps)).to.equal('skipped');
+    expect(h.sent).to.deep.equal([]);
+    expect(h.lines).to.deep.equal([]);
+    expect(await readFile(h.store.file, 'utf8')).to.equal(content);
+  });
+
+  it('honours a lenient store flag', async () => {
+    for (const disabled of ['true', 1]) {
+      const h = harness();
+      await mkdir(join(tmp, 'state'), { recursive: true });
+      await writeFile(h.store.file, JSON.stringify({ disabled }));
+      expect(await runUsage(options(), h.deps)).to.equal('skipped');
+      expect(h.sent).to.deep.equal([]);
+    }
+  });
+
+  it('treats a last send in the future as stale', async () => {
+    const h = harness();
+    await h.store.write({ noticeShown: true });
+    await runUsage(options({ env: { SPINAJS_USAGE_DEBUG: '1' } }), h.deps);
+    const project = (JSON.parse(h.lines[0]) as { distinct_id: string }).distinct_id;
+    await h.store.write({ noticeShown: true, lastSent: { [project]: '2026-12-03T11:00:00.000Z' } });
+    expect(await runUsage(options(), h.deps)).to.equal('sent');
+    expect((await h.store.read())?.lastSent).to.deep.equal({ [project]: '2026-12-03T10:00:00.000Z' });
+  });
+
+  it('replaces a machine id that is not a string', async () => {
+    const h = harness();
+    await mkdir(join(tmp, 'state'), { recursive: true });
+    await writeFile(h.store.file, JSON.stringify({ machineId: 12345, noticeShown: true }));
+    expect(await runUsage(options(), h.deps)).to.equal('sent');
+    const body = JSON.parse(h.sent[0].body) as { properties: { machineId: unknown } };
+    expect(body.properties.machineId).to.be.a('string');
+  });
+
+  it('prints the event in debug mode even when the throttle would skip', async () => {
+    const h = harness();
+    expect(await runUsage(options(), h.deps)).to.equal('sent');
+    h.advanceHours(1);
+    expect(await runUsage(options({ env: { SPINAJS_USAGE_DEBUG: '1' } }), h.deps)).to.equal('printed');
+    expect(h.lines[1]).to.include('"event":"spinajs_app_start"');
   });
 
   it('records the send before the request, so a failed request is not retried at once', async () => {
