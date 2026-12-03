@@ -1,6 +1,7 @@
 import ts from 'typescript';
 import type { ExtractorContext } from '../context.js';
 import { resolveAlias } from '../symbols.js';
+import { calleeName } from '../decorators.js';
 
 export interface RegisterChain {
   target: ts.Expression;
@@ -15,7 +16,7 @@ export function registerChainOf(expr: ts.Expression): RegisterChain | undefined 
     const name = current.expression.name.text;
     if (name === 'register') {
       const owner = current.expression.expression;
-      const ownerName = ts.isIdentifier(owner) ? owner.text : ts.isPropertyAccessExpression(owner) ? owner.name.text : '';
+      const ownerName = calleeName(owner) ?? '';
       if (!['DI', 'container', 'RootContainer'].includes(ownerName) && !ownerName.endsWith('Container')) return undefined;
       return current.arguments[0] ? { target: current.arguments[0], calls: calls.reverse() } : undefined;
     }

@@ -1,10 +1,10 @@
 import type { Diagnostic, Manifest } from '@spinajs/manifest';
 import { isUnresolvedTokenKey } from '../../token-key.js';
 import { diagnostic, type DoctorRule } from '../rule.js';
+import { servicesByToken } from './providers.js';
 
 export function providersOf(manifest: Manifest): Set<string> {
-  const out = new Set<string>();
-  for (const s of manifest.services) for (const key of s.registeredAs) out.add(key);
+  const out = new Set<string>(servicesByToken(manifest).keys());
   for (const v of manifest.values) out.add(v.token);
   return out;
 }

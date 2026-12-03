@@ -1,5 +1,6 @@
 import ts from 'typescript';
 import { resolveAlias } from './symbols.js';
+import { isReference } from './type-shapes.js';
 
 /** The JSDoc tag a framework package writes on its own declarations: `@spinajs <role> [value]`. */
 export const MARKER_TAG = 'spinajs';
@@ -43,8 +44,6 @@ export interface MarkedType extends Marked {
   /** The type arguments the asked type gives the carrier, mapped through the base chain. */
   readonly typeArguments: readonly ts.Type[];
 }
-
-const isReference = (t: ts.Type): t is ts.TypeReference => (t.flags & ts.TypeFlags.Object) !== 0 && ((t as ts.ObjectType).objectFlags & ts.ObjectFlags.Reference) !== 0;
 
 /** The arguments of a reference without the trailing `this` argument the checker adds to a base class reference. */
 function argumentsOf(checker: ts.TypeChecker, type: ts.Type): readonly ts.Type[] {

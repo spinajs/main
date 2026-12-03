@@ -1,7 +1,7 @@
 import ts from 'typescript';
 import type { GlobalMiddlewareRef, MiddlewareRef, PolicyRef } from '@spinajs/manifest';
 import type { ExtractorContext } from '../context.js';
-import { decoratorsOf, identifierName, literalValue, type DecoratorInfo } from '../decorators.js';
+import { decoratorsOf, identifierName, literalValue, propertyInitializer, type DecoratorInfo } from '../decorators.js';
 import { decoratorOrigin, originOf } from './decorator-origin.js';
 import { fieldsOf } from './fields-read.js';
 import { initializerOf, isPlainJson, objectLiteralOf } from './object-literals.js';
@@ -34,8 +34,8 @@ function accessOptions(arg: ts.Expression | undefined, ctx: ExtractorContext): F
   if (!arg) return { also: [], fieldsFilter: false, unreadFields: undefined };
   const fields = fieldsFilterOf(arg, ctx);
   if (!ts.isObjectLiteralExpression(arg)) return { also: [], ...fields };
-  const alsoProp = arg.properties.find((p): p is ts.PropertyAssignment => ts.isPropertyAssignment(p) && p.name.getText() === 'also');
-  const also = alsoProp && ts.isArrayLiteralExpression(alsoProp.initializer) ? alsoProp.initializer.elements.map((e) => refOf(e, ctx)) : [];
+  const alsoInit = propertyInitializer(arg, 'also');
+  const also = alsoInit && ts.isArrayLiteralExpression(alsoInit) ? alsoInit.elements.map((e) => refOf(e, ctx)) : [];
   // read once with notes, as before: fieldsFilterOf reads quietly so that nothing is noted twice
   literalValue(arg, ctx);
   return { also, ...fields };
@@ -55,9 +55,6 @@ export function accessOf(node: ts.HasDecorators, ctx: ExtractorContext): AccessI
 }
 
 const HTTP_SOCKET = '@spinajs/http-socket';
-
-const propertyInitializer = (object: ts.ObjectLiteralExpression, name: string): ts.Expression | undefined =>
-  object.properties.find((p): p is ts.PropertyAssignment => ts.isPropertyAssignment(p) && p.name.getText() === name)?.initializer;
 
 /** The array literal `expr` is written as, through wrappers and constants. */
 function arrayLiteralOf(expr: ts.Expression | undefined, ctx: ExtractorContext): ts.ArrayLiteralExpression | undefined {

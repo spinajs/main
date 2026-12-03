@@ -1,6 +1,7 @@
 import ts from 'typescript';
 import { join, relative } from 'node:path';
 import { unwrapExpression } from '../symbols.js';
+import { propertyNameText } from '../decorators.js';
 
 /** Manifest sections that discovery fills by scanning a `system.dirs.*` key. */
 export const DIR_SECTIONS = { controllers: 'controllers', socketControllers: 'socketControllers', schedules: 'schedules', cli: 'commands', migrations: 'migrations', workflows: 'workflows' } as const;
@@ -34,12 +35,10 @@ function dirsOf(initializer: ts.Expression): string[] | undefined {
   return dirs.length > 0 || (ts.isArrayLiteralExpression(bare) && bare.elements.length === 0) ? dirs : undefined;
 }
 
-const keyName = (name: ts.PropertyName): string | undefined => (ts.isIdentifier(name) || ts.isStringLiteralLike(name) ? name.text : undefined);
-
 function collect(node: ts.Node, found: DeclaredDirs): void {
-  if (ts.isPropertyAssignment(node) && keyName(node.name) === 'dirs' && ts.isObjectLiteralExpression(node.initializer)) {
+  if (ts.isPropertyAssignment(node) && propertyNameText(node.name) === 'dirs' && ts.isObjectLiteralExpression(node.initializer)) {
     for (const prop of node.initializer.properties) {
-      const key = ts.isPropertyAssignment(prop) ? keyName(prop.name) : undefined;
+      const key = ts.isPropertyAssignment(prop) ? propertyNameText(prop.name) : undefined;
       const section = key ? DIR_SECTIONS[key as keyof typeof DIR_SECTIONS] : undefined;
       if (!section || !ts.isPropertyAssignment(prop)) continue;
       const dirs = dirsOf(prop.initializer);
