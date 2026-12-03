@@ -219,10 +219,12 @@ collation treats as the tenant column is not caught there.
 - `relation.sync()` runs its select and orphan delete on the target or junction model, so inside a tenant they are
   confined like any other statement of the model.
 - In the all-tenants scope an upsert never moves or overwrites a row of another tenant:
-  - Before the write one select reads the rows its conflict target names (`onDuplicate(columns)`, or the key for a
-    model's `InsertOrUpdate`). A row of another tenant than the row written with that key throws `TenantMismatch`
-    ("... conflicts on Id 2 with a row of tenant "t2", written for tenant "t1"; an upsert never changes a row of another
-    tenant") and nothing is written.
+  - Before the write a select reads the rows its conflict target names (`onDuplicate(columns)`, or the key for a
+    model's `InsertOrUpdate`), in parts for a large statement. A row of another tenant than the row written with that
+    key throws `TenantMismatch` ("... conflicts on Id 2 with a row of tenant "t2", written for tenant "t1"; an upsert
+    never changes a row of another tenant") and nothing is written. A row the database matched by its collation but not
+    by text (`COLLATE NOCASE`, trailing spaces) is refused the same way, unless the statement writes one tenant and the
+    row is of that tenant.
   - The update half is rewritten to apply only to a row of the written row's tenant, so a row of another tenant written
     after that select keeps every column; the upsert then changes nothing for that row and reports no error. SQLite and
     PostgreSQL: `col = CASE WHEN <table>.tenant_id = excluded.tenant_id THEN excluded.col ELSE <table>.col END`;
