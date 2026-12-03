@@ -45,6 +45,15 @@ describe('queue process span and redelivery signals', () => {
     expect(process.status.code).to.equal(SpanStatusCode.UNSET);
     expect(process.attributes).to.include({ 'spina.queue.redelivery': true });
     expect(process.attributes).to.not.have.property('error.type');
+    expect(process.events).to.deep.equal([]);
+  });
+
+  it('marks a look-alike without the queue mark ERROR', async () => {
+    await rejection(Object.assign(new Error('redeliver in 10 ms'), { name: 'RedeliverLater', delayMs: 10 }));
+
+    const [process] = spans.byName('process TracedPing');
+    expect(process.status.code).to.equal(SpanStatusCode.ERROR);
+    expect(process.attributes).to.not.have.property('spina.queue.redelivery');
   });
 
   it('still marks any other failure ERROR by its class', async () => {
