@@ -126,6 +126,7 @@ export interface AuditFilter {
   readonly source?: string;
   readonly kinds?: readonly AuditKind[];
   readonly actions?: readonly string[];
+  /** Compares `type` and `id` exactly, trailing spaces and case included; `@spinajs/orm-history` refuses a reader that does not. */
   readonly subject?: AuditSubject;
   readonly subjectType?: string;
   readonly actor?: string;
@@ -268,6 +269,7 @@ export interface AuditQuery {
 export interface AuditTrail {
   readonly config: TrailConfig;
   byActor(actor: string, query?: AuditQuery): Promise<readonly StoredAuditEvent[]>;
+  /** The events of exactly this subject: `type` and `id` compare exactly, trailing spaces and case included. */
   of(subject: AuditSubject, query?: AuditQuery): Promise<readonly StoredAuditEvent[]>;
   byTrace(traceId: string, query?: AuditQuery): Promise<readonly StoredAuditEvent[]>;
   since(seq: number, query?: AuditQuery): Promise<readonly StoredAuditEvent[]>;
