@@ -1,5 +1,4 @@
 /* eslint-disable prettier/prettier */
-import { RelationType } from './interfaces.js';
 import type { IRelationDescriptor, IModelDescriptor, IBuilderMiddleware, ISelectQueryBuilder } from './interfaces.js';
 import type { ModelBase } from './model.js';
 import _ from 'lodash';
@@ -106,41 +105,31 @@ export class BelongsToRelationRecursiveMiddleware implements IBuilderMiddleware 
       async afterHydration(relationData: ModelBase[]) {
         relationData.forEach((d) => ((d as any).__relationKey__ = self._description.Name));
 
-        function buildRelationTree(_d: any[], parent?: any): unknown[] {
-          const branch: unknown[] = [];
+        // TODO: implement a RecursiveRelation list to allow for manipulation of the recursive data
+        const children = (node: ModelBase, rows: ModelBase[]) => new OneToManyRelationList(node, { ...self._description, Recursive: false }, rows);
+        const valueOf = (model: ModelBase, column: string): unknown => Reflect.get(model, column);
 
-          _d.forEach((d) => {
-            if (d[fKey] === parent) {
-              const children = buildRelationTree(_d, d[key]);
-              if (children) {
-                // TODO:
-                // implement RecursiveRelation list to allow for
-                // manipulation of the recursive data
-                d[name] = new OneToManyRelationList(
-                  d,
-                  {
-                    Name: name,
-                    Type: RelationType.Many,
-                    TargetModelType: d.Model,
-                    TargetModel: d.Model,
-                    SourceModel: d.Model,
-                    ForeignKey: fKey,
-                    PrimaryKey: key,
-                    Recursive: false,
-                  },
-                  children as ModelBase<unknown>[],
-                );
-              }
-              branch.push(d);
-            }
-          });
-          return branch;
+        // The walk starts at every owner and the CTE is a UNION ALL, so a node under two owners comes back once per owner.
+        const nodes = new Map<unknown, ModelBase>();
+        for (const row of relationData) {
+          if (!nodes.has(valueOf(row, key))) nodes.set(valueOf(row, key), row);
+        }
+        const byParent = new Map<unknown, ModelBase[]>();
+        for (const node of nodes.values()) {
+          const siblings = byParent.get(valueOf(node, fKey));
+          if (siblings) siblings.push(node);
+          else byParent.set(valueOf(node, fKey), [node]);
+        }
+        const lists = new Map<unknown, OneToManyRelationList<ModelBase, ModelBase>>();
+        for (const [id, node] of nodes) {
+          const list = children(node, byParent.get(id) ?? []);
+          lists.set(id, list);
+          Reflect.set(node, name, list);
         }
 
-        const result = buildRelationTree(relationData, null);
-        data.forEach((d: any) => {
-          d[name] = (result.find((r: any) => r[key] === d[key]) as any)[name];
-        });
+        for (const owner of data) {
+          Reflect.set(owner, name, lists.get(valueOf(owner, key)) ?? children(owner, []));
+        }
       },
     };
 

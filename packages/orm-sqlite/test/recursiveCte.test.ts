@@ -352,3 +352,45 @@ describe('sqlite recursive CTE without selected columns on the main database', f
     expect(rows.map((r) => Object.keys(r).sort())).to.deep.eq(rows.map(() => TABLE_COLUMNS));
   });
 });
+
+describe('sqlite @Recursive() populate of owners that are not roots', function () {
+  this.timeout(25000);
+
+  beforeEach(async () => {
+    const booted = await bootWithTree(undefined);
+    await booted.orm.reloadTableInfo({ models: [RcCategory] });
+  });
+
+  afterEach(() => {
+    sinon.restore();
+    DI.clearCache();
+  });
+
+  /** `root → [a → [a1], b]`, children sorted by name: the order of a recursive walk is the server's. */
+  const shape = (category: { Name: string; Children: Iterable<unknown> }): string => {
+    const children = [...category.Children].map((c) => shape(c as typeof category)).sort();
+    return children.length ? `${category.Name} → [${children.join(', ')}]` : category.Name;
+  };
+
+  it('gives an owner with a parent its own subtree', async () => {
+    const owners = await RcCategory.query().where('Id', 2).populate('Children');
+
+    expect(owners.map(shape)).to.deep.eq(['a → [a1]']);
+  });
+
+  it('gives every owner of a whole table its own subtree', async () => {
+    const owners = await RcCategory.query().populate('Children');
+
+    expect(owners.map(shape).sort()).to.deep.eq(['a → [a1]', 'a1', 'b', 'other root', 'root → [a → [a1], b]']);
+  });
+
+  it('gives an owner whose own row the callback filters out an empty list', async () => {
+    const [a] = await RcCategory.query()
+      .where('Id', 2)
+      .populate('Children', function () {
+        this.where('Name', '!=', 'a');
+      });
+
+    expect([...a.Children]).to.deep.eq([]);
+  });
+});
