@@ -5,7 +5,7 @@ import sinon from 'sinon';
 import { DecisionAudit, runWithPrincipal } from '@spinajs/authz';
 import type { AccessPlan, Principal } from '@spinajs/authz';
 import { RecordingAudit, testHost } from '@spinajs/authz-testing';
-import { DataException, SelectQueryBuilder } from '@spinajs/orm';
+import { DataException, InvalidCursor, SelectQueryBuilder } from '@spinajs/orm';
 import type { ModelBase } from '@spinajs/orm';
 
 import { AccessResource, PlanTermCompiler } from '../../src/index.js';
@@ -99,5 +99,36 @@ describe('the keyset probe of a marked page', function () {
     expect(probe.Context.authz).to.deep.equal({ accessible: 'task:read' });
     const compiled = probe.toDB();
     expect(compiled.bindings).to.include('green');
+  });
+
+  it("carries the list middleware the page's mark attached: it passes the guard, reads with the plan, and a refused cursor is InvalidCursor", async () => {
+    const { next } = await as(() =>
+      select(Task)
+        .accessible('task:read')
+        .paginate({ orderBy: [['id', 'asc']], limit: 1 }),
+    );
+    if (next === null) throw new Error('the first page has a next cursor');
+    const driver = db.driver('sqlite');
+    const read = driver.execute.bind(driver);
+    let probed: unknown;
+    const execute = sinon.stub(driver, 'execute');
+    execute.onFirstCall().rejects(new DataException('conversion failed'));
+    execute.onSecondCall().callsFake(async (probe) => {
+      probed = await read(probe);
+      throw new DataException('conversion failed');
+    });
+
+    const err = await rejectionOf(
+      as(() =>
+        select(Task)
+          .accessible('task:read')
+          .paginate({ orderBy: [['id', 'asc']], limit: 1, after: next }),
+      ),
+    );
+
+    expect(err).to.be.instanceOf(InvalidCursor);
+    expect(execute.callCount).to.equal(2);
+    // t2, the red task after the cursor, is the row an unfiltered probe would have read
+    expect((probed as { id: unknown }[]).map((r) => String(r.id))).to.deep.equal(['t3']);
   });
 });

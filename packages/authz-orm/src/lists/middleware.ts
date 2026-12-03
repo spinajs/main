@@ -151,8 +151,8 @@ export interface ListRun {
   readonly marks: AccessMarks;
 }
 
-/** Plans `.accessible()` / `.withAccess()` at execution, for the principal the query runs as. */
-@Injectable(QueryMiddleware)
+/** Plans `.accessible()` / `.withAccess()` at execution, for the principal the query runs as. Attached by the mark methods, not registered for every builder. */
+@Injectable()
 export class AccessListMiddleware extends QueryMiddleware {
   public order = 100;
 
