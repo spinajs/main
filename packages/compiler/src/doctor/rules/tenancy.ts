@@ -177,11 +177,11 @@ export const globalTenantMountOptions: DoctorRule = {
 
 export const tenancyMarkWritten: DoctorRule = {
   code: 'TEN008',
-  describe: 'No code outside @spinajs/tenancy-orm writes the across-tenants mark of a query by hand',
+  describe: 'No code outside @spinajs/tenancy-orm uses the across-tenants mark of a query by hand',
   run(manifest) {
     const out = (manifest.tenancy?.escapes ?? []).flatMap((escape) =>
       escape.kind === 'mark'
-        ? [diagnostic('TEN008', 'warning', 'Writes the across-tenants mark of @spinajs/tenancy-orm by hand: the statement then runs over the rows of every tenant with no reason the manifest can show. Call .acrossTenants(reason) instead', escape.source)]
+        ? [diagnostic('TEN008', 'warning', 'Uses the across-tenants mark of @spinajs/tenancy-orm by hand: a statement marked this way runs over the rows of every tenant with no reason the manifest can show. Call .acrossTenants(reason) instead', escape.source)]
         : [],
     );
     return withoutTenancyIgnored(manifest, out);
@@ -213,7 +213,9 @@ export const rlsWithoutPostgres: DoctorRule = {
       const connection = facts.model.connection ?? 'default';
       const dialect = dialectFor(connection, manifest, ctx);
       if (dialect === undefined || POSTGRES_DIALECTS.has(dialect.name)) continue;
-      out.push(diagnostic('TEN014', 'warning', `${facts.model.tableName} is on connection ${connection}, which is not PostgreSQL; row level security needs PostgreSQL or PGlite, set rls: false on its model (tenant:rls refuses it; on ${dialect.name} the flag only keeps a transaction in the scope of its first statement)`, facts.model.source));
+      // A dependency's model the app registered is reported at the registration: an ignore comment has to be in the app.
+      const at = isOwn(manifest, facts.model.source) ? facts.model.source : facts.registered;
+      out.push(diagnostic('TEN014', 'warning', `${facts.model.tableName} is on connection ${connection}, which is not PostgreSQL; row level security needs PostgreSQL or PGlite, set rls: false on its model (tenant:rls refuses it; on ${dialect.name} the flag only keeps a transaction in the scope of its first statement)`, at));
     }
     return withoutTenancyIgnored(manifest, out);
   },

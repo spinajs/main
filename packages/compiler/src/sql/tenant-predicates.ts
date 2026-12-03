@@ -12,7 +12,7 @@ interface TableRef {
   alias: string;
 }
 
-const STATEMENTS: ReadonlySet<string> = new Set(['select', 'insert', 'replace', 'update', 'delete']);
+const STATEMENTS: ReadonlySet<string> = new Set(['select', 'insert', 'replace', 'update', 'delete', 'truncate']);
 const CONFINING: ReadonlySet<string> = new Set(['=', 'IN']);
 
 /** `a AND (b AND c)` gives a, b and c; an OR, a NOT or anything else is one term. */
@@ -28,6 +28,8 @@ function tableItems(node: SqlNode): unknown[] {
   if (node.type === 'select') return asArray(node.from);
   if (node.type === 'update') return [...asArray(node.table), ...asArray(node.from)];
   if (node.type === 'delete') return asArray(node.from ?? node.table);
+  // A TRUNCATE has no WHERE, so its tables are never confined.
+  if (node.type === 'truncate') return asArray(node.name);
   return asArray(node.table);
 }
 
