@@ -1,7 +1,7 @@
 import type { PrincipalRef, ResourceRef, ResourceType } from '@spinajs/authz';
 
 import { TupleCaveatConflict, TupleStore } from '../contracts.js';
-import type { Tuple, TupleCaveat, TuplePage, TupleQuery, TupleSubject } from '../contracts.js';
+import type { Tuple, TupleCaveat, TuplePage, TupleQuery, TupleReadOptions, TupleSubject } from '../contracts.js';
 import { caveatKey, isSubjectSet, readTuple, sameCaveat, sameRef, sortKey, subjectKey, tupleKey } from '../keys.js';
 
 /** What one write changed: the tuples it actually added and removed. */
@@ -26,14 +26,24 @@ export class MemoryTupleStore extends TupleStore {
     }
   }
 
-  async read(object: ResourceRef, relation: string): Promise<readonly Tuple[]> {
-    return [...this.tuples.values()].filter((t) => t.relation === relation && sameRef(t.object, object)).map(copy);
+  async read(object: ResourceRef, relation: string, options?: TupleReadOptions): Promise<readonly Tuple[]> {
+    const limit = options?.limit ?? Infinity;
+    const out: Tuple[] = [];
+    for (const t of this.tuples.values()) {
+      if (out.length >= limit) break;
+      if (t.relation === relation && sameRef(t.object, object)) out.push(copy(t));
+    }
+    return out;
   }
 
-  async reverse(subject: TupleSubject, relation: string, objectType: ResourceType): Promise<readonly ResourceRef[]> {
+  async reverse(subject: TupleSubject, relation: string, objectType: ResourceType, options?: TupleReadOptions): Promise<readonly ResourceRef[]> {
+    const limit = options?.limit ?? Infinity;
     const key = subjectKey(subject);
     const out = new Map<string, ResourceRef>();
-    for (const t of this.tuples.values()) if (t.relation === relation && t.object.type === objectType && subjectKey(t.subject) === key) out.set(t.object.id!, { type: t.object.type, id: t.object.id });
+    for (const t of this.tuples.values()) {
+      if (out.size >= limit) break;
+      if (t.relation === relation && t.object.type === objectType && subjectKey(t.subject) === key) out.set(t.object.id!, { type: t.object.type, id: t.object.id });
+    }
     return [...out.values()];
   }
 

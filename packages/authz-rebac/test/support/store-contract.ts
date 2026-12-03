@@ -4,7 +4,7 @@ import 'mocha';
 import { TupleCaveatConflict } from '../../src/index.js';
 import type { TupleStore } from '../../src/index.js';
 import { subjectKey } from '../../src/keys.js';
-import { d1, d2, f1, ref, set, tuple, user } from './world.js';
+import { d1, d2, d3, f1, ref, set, tuple, user } from './world.js';
 
 const expect = chai.expect;
 
@@ -36,6 +36,34 @@ export function tupleStoreContract(name: string, make: () => Promise<TupleStore>
       expect(ids(await store.reverse(user('alice'), 'viewer', 'folder'))).to.deep.equal([]);
       expect(ids(await store.reverseMany([user('alice'), user('bob'), set('group', 'eng', 'member')], 'viewer', 'doc'))).to.deep.equal(['d1', 'd2']);
       expect(await store.reverseMany([], 'viewer', 'doc')).to.deep.equal([]);
+    });
+
+    it('read honours a limit: at most that many tuples of object#relation, every one when fewer exist, none for 0', async () => {
+      await store.write([tuple(d1, 'viewer', user('carol'))], [], ADMIN);
+      const all = await store.read(d1, 'viewer');
+      expect(all).to.have.length(3);
+
+      const two = await store.read(d1, 'viewer', { limit: 2 });
+      expect(two).to.have.length(2);
+      for (const t of two) expect(all).to.deep.include(t);
+      expect(new Set(two.map((t) => subjectKey(t.subject))).size).to.equal(2);
+      expect(await store.read(d1, 'viewer', { limit: 3 })).to.have.deep.members(all);
+      expect(await store.read(d1, 'viewer', { limit: 10 })).to.have.deep.members(all);
+      expect(await store.read(d1, 'viewer', { limit: 0 })).to.deep.equal([]);
+      expect(await store.read(d1, 'owner', { limit: 5 })).to.deep.equal([tuple(d1, 'owner', user('bob'))]);
+    });
+
+    it('reverse honours a limit: at most that many distinct objects the subject reaches, none for 0', async () => {
+      await store.write([tuple(d3, 'viewer', user('alice')), tuple(d3, 'viewer', user('carol'))], [], ADMIN);
+      expect(ids(await store.reverse(user('alice'), 'viewer', 'doc'))).to.deep.equal(['d1', 'd2', 'd3']);
+
+      const two = ids(await store.reverse(user('alice'), 'viewer', 'doc', { limit: 2 }));
+      expect(two).to.have.length(2);
+      expect(new Set(two).size).to.equal(2);
+      for (const id of two) expect(['d1', 'd2', 'd3']).to.include(id);
+      expect(ids(await store.reverse(user('alice'), 'viewer', 'doc', { limit: 5 }))).to.deep.equal(['d1', 'd2', 'd3']);
+      expect(await store.reverse(user('alice'), 'viewer', 'doc', { limit: 0 })).to.deep.equal([]);
+      expect(ids(await store.reverse(user('carol'), 'viewer', 'doc', { limit: 1 }))).to.deep.equal(['d3']);
     });
 
     it('writes idempotently and removes before it adds', async () => {

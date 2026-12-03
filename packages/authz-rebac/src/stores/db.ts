@@ -13,7 +13,7 @@ import type { OrmDriver } from '@spinajs/orm';
 import { DateTime } from 'luxon';
 
 import { TupleCaveatConflict, TupleStore } from '../contracts.js';
-import type { Tuple, TupleCaveat, TuplePage, TupleQuery, TupleSubject } from '../contracts.js';
+import type { Tuple, TupleCaveat, TuplePage, TupleQuery, TupleReadOptions, TupleSubject } from '../contracts.js';
 import { CAVEAT_CONTEXT_MAX, caveatKey, isSubjectSet, readTuple, sameCaveat, subjectKey, tupleKey } from '../keys.js';
 import type { NamespaceSchema } from '../namespace/compile.js';
 
@@ -265,14 +265,19 @@ export class DbTupleStore extends TupleStore {
     return () => this.schemas.delete(entry);
   }
 
-  async read(object: ResourceRef, relation: string): Promise<readonly Tuple[]> {
-    if (object.id == null) return [];
-    const rows = await TupleRecord.query().where({ namespace: object.type, object_id: object.id, relation });
-    return rows.map(tupleOf);
+  async read(object: ResourceRef, relation: string, options?: TupleReadOptions): Promise<readonly Tuple[]> {
+    if (object.id == null || options?.limit === 0) return [];
+    const query = TupleRecord.query().where({ namespace: object.type, object_id: object.id, relation });
+    if (options?.limit !== undefined) query.take(options.limit);
+    return (await query).map(tupleOf);
   }
 
-  async reverse(subject: TupleSubject, relation: string, objectType: ResourceType): Promise<readonly ResourceRef[]> {
-    return this.reverseMany([subject], relation, objectType);
+  async reverse(subject: TupleSubject, relation: string, objectType: ResourceType, options?: TupleReadOptions): Promise<readonly ResourceRef[]> {
+    if (options?.limit === undefined) return this.reverseMany([subject], relation, objectType);
+    if (options.limit === 0) return [];
+    // One subject key: a tuple is unique per object, relation and subject, so each row is a distinct object.
+    const rows = await TupleRecord.query().where({ namespace: objectType, relation, subject_key: subjectKey(subject) }).take(options.limit);
+    return rows.map((r) => ({ type: objectType, id: r.object_id }));
   }
 
   async reverseMany(subjects: readonly TupleSubject[], relation: string, objectType: ResourceType): Promise<readonly ResourceRef[]> {

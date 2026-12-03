@@ -104,12 +104,17 @@ export interface TuplePage {
     readonly limit: number;
     readonly offset: number;
 }
+/** Options of `TupleStore.read` and `reverse`. */
+export interface TupleReadOptions {
+    /** At most this many tuples (read) or objects (reverse); fewer only when no more exist; 0 returns none. Which ones is unspecified: ask `limit + 1` to learn whether there are more. */
+    readonly limit?: number;
+}
 export declare abstract class TupleStore {
     abstract readonly name: string;
-    /** The tuples of `object#relation`. */
-    abstract read(object: ResourceRef, relation: string): Promise<readonly Tuple[]>;
+    /** The tuples of `object#relation`. A store written before `options` existed may return more than `limit`. */
+    abstract read(object: ResourceRef, relation: string, options?: TupleReadOptions): Promise<readonly Tuple[]>;
     /** The objects of `objectType` holding a tuple `#relation@subject`, conditional or not, the subject matched exactly. */
-    abstract reverse(subject: TupleSubject, relation: string, objectType: ResourceType): Promise<readonly ResourceRef[]>;
+    abstract reverse(subject: TupleSubject, relation: string, objectType: ResourceType, options?: TupleReadOptions): Promise<readonly ResourceRef[]>;
     /** Removes, then adds; writing a stored tuple or removing a missing one changes nothing. Returns a new opaque version. */
     abstract write(add: readonly Tuple[], remove: readonly Tuple[], actor: PrincipalRef): Promise<string>;
     /** Ordered by object, relation and subject key. */
