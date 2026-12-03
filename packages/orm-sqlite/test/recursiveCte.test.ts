@@ -383,4 +383,14 @@ describe('sqlite @Recursive() populate of owners that are not roots', function (
 
     expect(owners.map(shape).sort()).to.deep.eq(['a → [a1]', 'a1', 'b', 'other root', 'root → [a → [a1], b]']);
   });
+
+  it('gives an owner whose own row the callback filters out an empty list', async () => {
+    const [a] = await RcCategory.query()
+      .where('Id', 2)
+      .populate('Children', function () {
+        this.where('Name', '!=', 'a');
+      });
+
+    expect([...a.Children]).to.deep.eq([]);
+  });
 });
