@@ -54,4 +54,21 @@ describe('site build over a fixture repository', () => {
     expect(await readDist(fixture, 'alpha/index.html')).toContain('href="/alpha/01-first/#configuration-1"');
     expect(await readDist(fixture, 'whats-new-4.0/index.html')).toContain('href="/upgrading/4.0/#breaking-changes"');
   });
+
+  it('groups the sidebar like docs/README.md and puts unlisted folders into Other', async () => {
+    const html = await readDist(fixture, 'beta/index.html');
+    expect(html).toContain('Start here');
+    expect(html).toContain('Core');
+    expect(html).toContain('Other');
+    expect(html).toContain('href="/beta/"');
+  });
+
+  it('expands only the current package in the sidebar', async () => {
+    // whats-new-4.0's prev/next links (Home, upgrading) do not point into alpha, so any alpha page link would come from the sidebar.
+    const news = await readDist(fixture, 'whats-new-4.0/index.html');
+    expect(news).toContain('href="/alpha/"');
+    expect(news).not.toContain('href="/alpha/01-first/"');
+    const first = await readDist(fixture, 'alpha/01-first/index.html');
+    expect(first).toMatch(/href="\/alpha\/01-first\/"[^>]*aria-current="page"/);
+  });
 });
