@@ -1,5 +1,5 @@
 /* eslint-disable no-console */
-import '../register-schema.js';
+import '@spinajs/authn/register-schema';
 import { Autoinject, Container } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { CliCommand, Command } from '@spinajs/cli';
@@ -27,7 +27,8 @@ export class AuthnCheckConfig extends CliCommand {
     // Loaded here, not at module load: the cli dir ships scanned, and the @spinajs/authn root registers its services in
     // every process that imports it.
     await import('@spinajs/authn');
-    // The authn.session schema, so the check covers that subtree too.
+    // The authn.http and authn.session schemas, so the check covers those subtrees too.
+    await import('../register-schema.js');
     await import('@spinajs/authn-session/register-schema');
     const { checkAuthnConfig } = await import('@spinajs/authn/boot');
     const findings = await checkAuthnConfig(this.Container);
