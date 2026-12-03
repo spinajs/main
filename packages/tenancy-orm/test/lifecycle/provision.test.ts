@@ -6,7 +6,7 @@ import { DI } from '@spinajs/di';
 import { DbTimeSource, SqlDbTimeSource } from '@spinajs/durable';
 import { ConcurrencyConflict, InvalidArgument, InvalidOperation, NotSupported, ResourceDuplicated } from '@spinajs/exceptions';
 import type { TestApp } from '@spinajs/testing';
-import { TenantSwitchDenied, TenantUnavailable, currentTenant, runAcrossTenants, runInTenant, tenantRegistry } from '@spinajs/tenancy';
+import { TenancyServices, TenantSwitchDenied, TenantUnavailable, currentTenant, runAcrossTenants, runInTenant, tenantRegistry } from '@spinajs/tenancy';
 
 import { DefaultTenantLifecycle, LIFECYCLE_LEASE_MS, TenantLifecycle, TenantModel, TenantSeeder } from '../../src/index.js';
 import { inTenant } from '../../src/lifecycle/announce.js';
@@ -288,6 +288,16 @@ describe('entering a tenant for a lifecycle step', function () {
 
     await expect(lifecycle.provision({ id: 'paused', slug: 'paused', name: 'paused', settings: { shop: { currency: 'CHF' } } })).to.be.rejectedWith(InvalidOperation, 'only a provisioning that did not finish');
     expect(Currency.seen).to.deep.eq([]);
+    expect((await app.resolve(TenancyServices)).settings.settingsOf('paused')).to.eq(undefined);
+  });
+
+  it('reads the settings again on every entry, so a later step sees a change', async () => {
+    await seedTenant({ id: 'stark', state: 'provisioning', settings: { shop: { currency: 'EUR' } } });
+    expect(await inTenant('stark', () => Promise.resolve(currency()))).to.eq('EUR');
+
+    await TenantModel.update({ settings: { shop: { currency: 'JPY' } } }).where('id', 'stark');
+
+    expect(await inTenant('stark', () => Promise.resolve(currency()))).to.eq('JPY');
   });
 
   it("gives a tenant entered inside another its own settings and the outer tenant's back afterwards", async () => {
