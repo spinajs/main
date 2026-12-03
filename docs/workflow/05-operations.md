@@ -48,10 +48,11 @@ export default {
 `queue.outbox.connections` defaults to `['default']`; it may name the workflow connection by its own name or by an
 alias, because the engine compares the connections themselves. Without the outbox on that connection, `ctx.emit`
 fails the instance with `WorkflowOutboxNotConfigured`, or the boot fails under `workflow.outbox: 'required'`. The
-`MessageId` is derived from the instance and the key, replacing one the caller set, so a retried emit carries the same
-id. `ctx.emit` is available wherever the outbox is; see the [outbox docs](../queue/10-outbox.md#supported-databases)
-for the databases it supports. With the outbox enabled, a name in `queue.outbox.connections` that is no ORM connection
-fails the engine's boot, as it already fails the Orm's ([what happens at boot](../queue/10-outbox.md#what-happens-at-boot)).
+published message carries a `MessageId` derived from the instance and the key (one the caller set is replaced; the
+object you hand to `ctx.emit` is not changed), so a retried emit carries the same id. `ctx.emit` is available wherever
+the outbox is; see the [outbox docs](../queue/10-outbox.md#supported-databases) for the databases it supports. With
+the outbox enabled, a name in `queue.outbox.connections` that is no ORM connection fails the boot: the Orm refuses it
+first, and the engine checks it again ([what happens at boot](../queue/10-outbox.md#what-happens-at-boot)).
 
 A replay never emits again: the journal row of an emit is the proof that its outbox row was written. So when the
 relay gives a row up (`dead`, after `queue.outbox.maxAge`), nothing in the workflow retries it. Watch for dead rows
@@ -60,7 +61,9 @@ and re-drive them ([outbox docs](../queue/10-outbox.md)).
 `OutboxMessageIdConflict` from `ctx.emit` means the outbox already holds a dead row, or another message, under the
 id this emit derives. The engine cannot cause that: it follows journal rows deleted by hand, or an instance id
 started again after its rows were removed while the outbox still held its messages. The step is retried under its
-policy and then fails the instance, which compensates.
+policy and then fails the instance, which compensates. An instance id started again after its outbox rows are gone
+derives the same ids: a consumer that still remembers them (`queue.deduplicateEvents`) drops those messages, so do not
+reuse instance ids.
 
 Emit through `ctx.emit`, not through `QueueService.emit()` inside a step. In a `transactional` step the queue sees
 the step's transaction: it writes an outbox row when the outbox covers the workflow connection, and throws
