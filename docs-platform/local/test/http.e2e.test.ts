@@ -53,7 +53,7 @@ describe('HTTP server end to end', () => {
     const client = new Client({ name: 'local-http-test', version: '1.0.0' });
     await client.connect(new StreamableHTTPClientTransport(url));
     await waitUntilReady(client);
-    expect((await client.listTools()).tools).toHaveLength(4);
+    expect((await client.listTools()).tools).toHaveLength(5);
     const text = textOf(await client.callTool({ name: 'get_page', arguments: { id: 'di/04-lifetimes' } }));
     expect(text).toContain('File: docs/di/04-lifetimes.md');
     await client.close();
