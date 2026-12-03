@@ -100,7 +100,7 @@ export class SubjectExecutor {
     const descriptor = subject.Descriptor;
     const model: any = subject.Model;
 
-    const hooks = rowHooks('insert', 'unit-of-work', this.driverOf(model.constructor), [subject.Model]);
+    const hooks = rowHooks('insert', 'unit-of-work', this.driverOf(subject.Model.constructor), [subject.Model]);
     // Before the key checks and the conversion, as in ModelBase.insert(): a hook may supply either.
     await hooks?.before();
 

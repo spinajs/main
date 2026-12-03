@@ -24,6 +24,7 @@ import { registerModelBase } from './model-registry.js';
 import { columnToDb, hydratedKey } from './column-values.js';
 import { assertUpdateKey, effectiveForeignKeys, updateValues, writeBackRelationKeys } from './relation-keys.js';
 import { rowHooks, withRowHooks } from './model-hook-runner.js';
+import type { RowHooks } from './model-hook-runner.js';
 import { modelDriver } from './model-driver.js';
 
 import { DI, isConstructor, isClass, getInheritedDescriptor } from '@spinajs/di';
@@ -1280,6 +1281,28 @@ function _rowsOf(data: unknown): unknown[] {
   return Array.isArray(data) ? data : [data];
 }
 
+/**
+ * Runs the before-insert hooks of a static insert, ahead of the key strategies and the conversion as in
+ * ModelBase.insert(): a hook may supply a key or a NOT NULL column. Runs none and answers false when a hook asks for a
+ * transaction and none is open: the insert then enters itself again inside one. Never a savepoint.
+ */
+async function _beforeStaticInsert(hooks: RowHooks | undefined, driver: OrmDriver): Promise<boolean> {
+  if (hooks === undefined) return true;
+  if (hooks.transactional && driver.CurrentTransaction === undefined) return false;
+  await hooks.before();
+  return true;
+}
+
+/** With hooks the statement runs here: the after-insert hooks need the keys it backfills. */
+function _afterStaticInsert(query: InsertQueryBuilder, hooks: RowHooks | undefined): InsertQueryBuilder | Promise<IUpdateResult> {
+  if (hooks === undefined) return query;
+  return (async () => {
+    const result = await query;
+    await hooks.after();
+    return result;
+  })();
+}
+
 /** Bound to each model class at registration (orm.ts), so `this` is the class. */
 const staticMixins = <M>(mixins: M & ThisType<typeof ModelBase>): M => mixins;
 
@@ -1480,12 +1503,9 @@ export const MODEL_STATIC_MIXINS = staticMixins({
 
     const instances = _rowsOf(data).filter((row): row is ModelBase => row instanceof ModelBase);
     const hooks = rowHooks('insert', 'static', query.Driver, instances, insertBehaviour);
-    if (hooks?.transactional === true && query.Driver.CurrentTransaction === undefined) {
-      // Entered again inside the transaction, where the hooks below run around the statement. Never a savepoint.
+    if (!(await _beforeStaticInsert(hooks, query.Driver))) {
       return await query.Driver.transaction(async () => await this.insert(data, insertBehaviour));
     }
-    // Before the key strategies and the conversion, as in ModelBase.insert(): a hook may supply a key or a NOT NULL column.
-    await hooks?.before();
 
     const converter = container.resolve(ObjectToSqlConverter);
     const sResponseMapper = query.Container.resolve(ServerResponseMapper);
@@ -1592,14 +1612,7 @@ export const MODEL_STATIC_MIXINS = staticMixins({
 
     query.middleware(iMidleware);
 
-    if (hooks === undefined) {
-      return query;
-    }
-
-    // Executed here instead of by the caller's await: the after-insert hooks need the keys the statement backfills.
-    const result = await query;
-    await hooks.after();
-    return result;
+    return _afterStaticInsert(query, hooks);
   },
 
   async find<T extends typeof ModelBase>(this: T, pks: any[]): Promise<Array<InstanceType<T>>> {

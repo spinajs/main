@@ -121,7 +121,8 @@ describe('ModelBase.save - connections on one server', function () {
   });
 
   it('gives a row hook the connection the save writes through, with its transaction', async () => {
-    const root = (UowOrder as any).driver() as OrmDriver;
+    const model: { driver(): OrmDriver } = UowOrder as any;
+    const root = model.driver();
     const seen: string[] = [];
     class SharedHook extends ModelHook {
       public appliesTo(model: Class<ModelBase>): boolean {
