@@ -120,10 +120,10 @@ describe('postgres upsert of a model: the conflict clause updates only the colum
     expect(driver.executed.map((e) => e.stmt)).to.deep.eq(['INSERT INTO "uwc_noted" ("id","name","note") VALUES (?,?,?) ON CONFLICT ("id") DO UPDATE SET "name" = EXCLUDED."name" RETURNING *']);
   });
 
-  it('leaves the creation time out and sets the update time to the database clock', async () => {
+  it('leaves the creation time out and sets the update time as update() writes it', async () => {
     await new UwcStamped({ id: 1, name: 'a' }).insert(InsertBehaviour.InsertOrUpdate);
 
     expect(driver.executed).to.have.length(1);
-    expect(driver.executed[0].stmt).to.match(/ ON CONFLICT \("id"\) DO UPDATE SET "name" = EXCLUDED\."name","updated_at" = CURRENT_TIMESTAMP RETURNING \*$/);
+    expect(driver.executed[0].stmt).to.match(/ ON CONFLICT \("id"\) DO UPDATE SET "name" = EXCLUDED\."name","updated_at" = \? RETURNING \*$/);
   });
 });

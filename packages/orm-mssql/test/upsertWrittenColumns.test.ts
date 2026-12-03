@@ -162,10 +162,10 @@ describe('mssql upsert of a model: the conflict clause updates only the columns 
     expect(SENT[0], SENT[0]).to.not.contain('WHEN MATCHED THEN UPDATE');
   });
 
-  it('leaves the creation time out and sets the update time to the database clock', async () => {
+  it('leaves the creation time out and sets the update time as update() writes it', async () => {
     await new models.UwcStamped({ Id: 1, Name: 'a' }).insert(InsertBehaviour.InsertOrUpdate);
 
     expect(SENT).to.have.length(1);
-    expect(SENT[0], SENT[0]).to.contain('WHEN MATCHED THEN UPDATE SET [Name] = ?,[UpdatedAt] = SYSDATETIMEOFFSET() WHEN NOT MATCHED THEN INSERT');
+    expect(SENT[0], SENT[0]).to.contain('WHEN MATCHED THEN UPDATE SET [Name] = ?,[UpdatedAt] = ? WHEN NOT MATCHED THEN INSERT');
   });
 });
