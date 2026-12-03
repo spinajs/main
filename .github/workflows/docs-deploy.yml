@@ -143,6 +143,19 @@ jobs:
           packageManager: npm
           command: deploy --message "${{ github.sha }}"
 
+      - name: smoke production
+        working-directory: docs-platform
+        run: node deploy/bin/smoke.ts --origin "$DOCS_SITE_ORIGIN"
+
+      - name: rollback hint
+        if: failure()
+        run: |
+          {
+            echo "### Production deploy or smoke failed"
+            echo ""
+            echo "Roll back: Actions -> docs-rollback -> Run workflow (branch v4), worker site, empty version id for the previous version."
+          } >> "$GITHUB_STEP_SUMMARY"
+
   preview:
     needs: build
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
@@ -183,6 +196,12 @@ jobs:
           workingDirectory: docs-platform/site
           packageManager: npm
           command: preview --name ${{ env.PREVIEW_NAME }} --message "${{ github.event.pull_request.head.sha }}"
+
+      - name: smoke site preview
+        working-directory: docs-platform
+        env:
+          SITE_URL: ${{ steps.site.outputs.preview-url }}
+        run: node deploy/bin/smoke.ts --origin "$SITE_URL"
 
   comment:
     needs: preview

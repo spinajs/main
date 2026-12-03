@@ -1,0 +1,30 @@
+name: docs-smoke
+
+# Smoke test of the production docs. Called every six hours by docs-smoke-schedule.yml on master
+# (GitHub runs schedules only from the default branch) and runnable by hand.
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: v4
+          sparse-checkout: docs-platform/deploy
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+
+      - name: smoke production
+        env:
+          DOCS_SITE_ORIGIN: ${{ vars.DOCS_SITE_ORIGIN }}
+        run: node docs-platform/deploy/bin/smoke.ts --origin "$DOCS_SITE_ORIGIN"
