@@ -6,7 +6,8 @@
     "./pack": "./src/pack/index.ts",
     "./store": "./src/store/index.ts",
     "./server": "./src/server/index.ts",
-    "./testing": "./test/support/fixture-index.ts"
+    "./testing": "./test/support/fixture-index.ts",
+    "./codemode": "./src/codemode/index.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.neutral.json",
