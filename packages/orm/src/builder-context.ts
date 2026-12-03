@@ -1,0 +1,22 @@
+import type { Constructor } from '@spinajs/di';
+import type { ModelBase } from './model.js';
+
+/** The relation list whose `sync()` or `update()` built a statement: the relation's property name on the owner, and the owner's model class. */
+export interface RelationSyncOrigin {
+  readonly relation: string;
+  readonly owner: Constructor<ModelBase>;
+}
+
+/**
+ * What a query builder carries besides its statements: `builder.Context`. A package adds its member with
+ * `declare module '@spinajs/orm' { interface BuilderContext { name?: T } }` and reads and writes it in place.
+ * `clone()` copies the object one level deep, so a member is shared with a clone: replace it, never edit it, and
+ * declare its type `readonly`.
+ */
+export interface BuilderContext {
+  /**
+   * Set on the statements a relation list's `sync()` or `update()` builds itself. It is there in the `sync()` callback
+   * and from `beforeQueryExecution` on, not in `afterQueryCreation`: that hook runs inside the builder's constructor.
+   */
+  relationSync?: RelationSyncOrigin;
+}

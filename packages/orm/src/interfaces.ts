@@ -7,8 +7,9 @@ import type { ConcatExpression, IQueryStatement, OuterColumn, Wrap } from './sta
 import type { ModelData, ModelDataWithRelationData, ModelDataWithRelationDataSearchable, PartialArray, PickRelations, Unbox, WhereFunction } from './types.js';
 import type { IOrmRelation } from './relations.js';
 import type { OrmDriver } from './driver.js';
+import type { BuilderContext } from './builder-context.js';
 import { NewInstance, Singleton } from '@spinajs/di';
-import type { Constructor, IContainer } from '@spinajs/di';
+import type { Class, Constructor, IContainer } from '@spinajs/di';
 import type { ModelBase } from './model.js';
 import { MethodNotImplemented } from '@spinajs/exceptions';
 import { columnToDb } from './column-values.js';
@@ -1515,6 +1516,22 @@ export interface IBuilder<T> extends PromiseLike<T> {
 
   /** The result middlewares registered with `middleware()`, in registration order. */
   readonly Middlewares: readonly IBuilderMiddleware<T>[];
+
+  /** What packages keep on this builder; see `Builder.Context`. */
+  Context: BuilderContext;
+
+  /** Adds a query middleware to this builder only; see `Builder.attachMiddleware()`. */
+  attachMiddleware(middleware: QueryMiddleware): this;
+
+  /** Takes an attached query middleware off this builder; see `Builder.removeMiddleware()`. */
+  removeMiddleware(middleware: QueryMiddleware | Class<QueryMiddleware>): this;
+
+  /** Whether this builder's list holds the middleware, registered or attached. */
+  checkMiddleware(middleware: QueryMiddleware | Class<QueryMiddleware>): boolean;
+
+  /** The query middlewares of this builder, in `order`. */
+  readonly QueryMiddlewares: readonly QueryMiddleware[];
+
   toDB(): ICompilerOutput | ICompilerOutput[];
 
   /**
@@ -1539,6 +1556,9 @@ export interface IDeleteQueryBuilder<T> extends IWhereBuilder<T>, ILimitBuilder<
 
 /** The statement a relation list's `sync()` hands to its callback: its orphan delete or soft-delete stamp. Packages add methods to it by declaration merging, as they do for the update and delete builders. */
 export interface IRelationSyncStatement extends IWhereBuilder<unknown> {
+  /** The statement's context; `Context.relationSync` names the relation list that built it. */
+  readonly Context: BuilderContext;
+
   // Keeps the interface non-empty (no-empty-object-type); never set.
   readonly __relationSyncStatement?: never;
 }
