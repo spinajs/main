@@ -96,9 +96,11 @@ describe('the authz bridge refuses a whole-table authz command inside a tenant',
       .map((r) => `${String(r.resource_type)}:${String(r.resource_id)}>${String(r.ancestor_type)}:${String(r.ancestor_id)}@${Number(r.depth)}`)
       .sort();
 
-  // What the Cli runs for `spinajs <name> <type> [options]`: the hooks around the command, outermost first.
-  const spinajs = (command: CliRunClass, name: string, options: Record<string, unknown>, type: string): Promise<void> =>
-    runCliHooks([DI.resolve(TenantCliHook), DI.resolve(AuthzRebuildTenantGuard)], { name, options }, () => Object.assign(new command(), { Orm: orm }).execute(type));
+  // What the Cli runs for `spinajs <name> <type> [options]`: the hooks around the command, sorted by order as the Cli sorts them.
+  const spinajs = (command: CliRunClass, name: string, options: Record<string, unknown>, type: string): Promise<void> => {
+    const hooks = [DI.resolve(AuthzRebuildTenantGuard), DI.resolve(TenantCliHook)].sort((a, b) => a.order - b.order);
+    return runCliHooks(hooks, { name, options }, () => Object.assign(new command(), { Orm: orm }).execute(type));
+  };
 
   before(async () => {
     ({ orm } = await authzStack());
