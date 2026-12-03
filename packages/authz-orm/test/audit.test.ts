@@ -193,9 +193,10 @@ describe('authz-orm DbDecisionAudit', function () {
 
         await reset();
         const astral = '\u{1F600}';
-        await audit.record({ kind: 'deny', principal: { type: 'user', id: 'u'.repeat(200) }, permission: 'p'.repeat(300), resource: { type: 'doc', id: astral.repeat(300) }, reason: 'r'.repeat(300) });
+        await audit.record({ kind: 'deny', principal: { type: 'user', id: 'u'.repeat(200) }, subject: { type: 'user', id: 'x'.repeat(150) }, permission: 'p'.repeat(300), resource: { type: 'doc', id: astral.repeat(300) }, reason: 'r'.repeat(300) });
         const [long] = await rows();
         expect(long.principal).to.equal(`user:${'u'.repeat(95)}`);
+        expect(long.subject).to.have.length(100);
         expect(long.permission).to.equal('p'.repeat(160));
         expect(long.resource).to.equal(`doc:${astral.repeat(251)}`);
         expect(long.reason).to.equal('r'.repeat(255));
