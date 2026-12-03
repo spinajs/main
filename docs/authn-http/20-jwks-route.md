@@ -4,7 +4,7 @@
 
 ## How it works
 
-1. The controller carries the gate `JwsSignerRegistered` (a `ServiceGate`): `404 { "error": "not_found" }` while no `JwsSigner` is registered.
+1. The controller carries the gate `JwsSignerRegistered` (a `ServiceGate`): the 404 of a path no route serves while no `JwsSigner` is registered.
 2. The handler resolves the `JwsSigner` per request and maps `publicKeys()` to `{ keys: [...] }`.
 3. Each key is written as `{ kty, crv, x, y?, kid, alg, use: "sig" }`. Members are copied one by one, so a private member can never reach the wire.
 4. The answer is `200` with `Content-Type: application/jwk-set+json` and `Cache-Control: public, max-age=300`. It needs no credentials and does not negotiate on `Accept`.
