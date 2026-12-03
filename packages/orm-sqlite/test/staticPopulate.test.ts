@@ -1,8 +1,8 @@
 /* eslint-disable prettier/prettier */
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { DI } from '@spinajs/di';
-import { BelongsTo, Connection, Model, ModelBase, Primary, QueryMiddleware, SelectQueryBuilder, SoftDelete, ValueConverter, extractModelDescriptor } from '@spinajs/orm';
-import type { QueryBuilder, SingleRelation } from '@spinajs/orm';
+import { BelongsTo, Connection, HasManyToMany, Model, ModelBase, Primary, QueryMiddleware, SelectQueryBuilder, SoftDelete, ValueConverter, extractModelDescriptor } from '@spinajs/orm';
+import type { QueryBuilder, Relation, SingleRelation } from '@spinajs/orm';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import { DateTime } from 'luxon';
@@ -43,6 +43,36 @@ class SpRevOwner extends ModelBase {
 
   @BelongsTo(SpRevTarget, 'target_id', 'Id')
   public Target: SingleRelation<SpRevTarget>;
+}
+
+@Connection('sqlite')
+@Model('sp_revm_tag')
+class SpRevmTag extends ModelBase {
+  @Primary()
+  public Id: number;
+
+  public Name: string;
+}
+
+@Connection('sqlite')
+@Model('sp_revm_link')
+class SpRevmLink extends ModelBase {
+  @Primary()
+  public Id: number;
+
+  public owner_id: number;
+
+  public tag_id: number;
+}
+
+@Connection('sqlite')
+@Model('sp_revm_owner')
+class SpRevmOwner extends ModelBase {
+  @Primary()
+  public Id: number;
+
+  @HasManyToMany(SpRevmLink, SpRevmTag, { targetModelPKey: 'Id', sourceModelPKey: 'Id', junctionModelTargetPk: 'tag_id', junctionModelSourcePk: 'owner_id' })
+  public Tags: Relation<SpRevmTag, SpRevmOwner>;
 }
 
 @Connection('sqlite')
@@ -286,6 +316,29 @@ describe('static Model.populate', function () {
     } finally {
       extractModelDescriptor(SpRevTarget)!.Converters.delete('Id');
       extractModelDescriptor(SpRevOwner)!.Converters.delete('target_id');
+      DI.unregister(ReversedDigits);
+    }
+  });
+
+  // The link stores 21 for tag 12, and the tag row is stored as 21 too: a junction key read raw (21) and converted
+  // again by whereIn() becomes 12, which no tag row holds.
+  it('brings a junction key read raw to its model form before it filters the target', async () => {
+    const sqlite = db().Connections.get('sqlite')!;
+    await sqlite.schema().raw('CREATE TABLE sp_revm_tag (Id INTEGER PRIMARY KEY, Name TEXT)');
+    await sqlite.schema().raw('CREATE TABLE sp_revm_link (Id INTEGER PRIMARY KEY, owner_id INTEGER, tag_id INTEGER)');
+    await sqlite.schema().raw('CREATE TABLE sp_revm_owner (Id INTEGER PRIMARY KEY)');
+    DI.register(ReversedDigits).asSelf();
+    extractModelDescriptor(SpRevmTag)!.Converters.set('Id', { Class: ReversedDigits });
+    extractModelDescriptor(SpRevmLink)!.Converters.set('tag_id', { Class: ReversedDigits });
+    await db().reloadTableInfo();
+    await sqlite.schema().raw("INSERT INTO sp_revm_tag VALUES (21, 'reversed'), (12, 'raw')");
+    await sqlite.schema().raw('INSERT INTO sp_revm_owner VALUES (1)');
+    await sqlite.schema().raw('INSERT INTO sp_revm_link VALUES (1, 1, 21)');
+    try {
+      expect((await SpRevmOwner.populate<typeof SpRevmTag>('Tags', 1)).map((t) => t.Name)).to.deep.equal(['reversed']);
+    } finally {
+      extractModelDescriptor(SpRevmTag)!.Converters.delete('Id');
+      extractModelDescriptor(SpRevmLink)!.Converters.delete('tag_id');
       DI.unregister(ReversedDigits);
     }
   });
