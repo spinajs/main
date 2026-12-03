@@ -120,6 +120,8 @@ process do not reach it.
 
 See [Tag bus and tiered stores](01-bus-and-tiers.md) for invalidation across processes and a shared store.
 
+See [Recipes](recipes/README.md) for task-first guides.
+
 ## Configuration
 
 ```json
