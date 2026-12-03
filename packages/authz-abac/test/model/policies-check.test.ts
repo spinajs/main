@@ -272,6 +272,23 @@ describe('authz-abac: the store check when a version cannot be read', () => {
     expect(await permits(m), 'after the second').to.equal(false);
   });
 
+  it('checks policies loaded while only the version failed once the version reads again: a later delete stops granting at the next check', async () => {
+    const store = new MemoryPolicyStore([open]);
+    const m = await initialised(store);
+    const version = store.version.bind(store);
+    store.version = () => Promise.reject(new Error('db down'));
+    await clock.tickAsync(2 * CHECK_MS);
+    await settle();
+    expect(await permits(m), 'reloaded without store versions').to.equal(true);
+    store.version = version;
+    await clock.tickAsync(CHECK_MS);
+    await settle();
+    store.delete('open');
+    await clock.tickAsync(CHECK_MS);
+    await settle();
+    expect(await permits(m)).to.equal(false);
+  });
+
   it('names the store and the error class in its warning, never the error message, which can quote a policy', async () => {
     const store = new MemoryPolicyStore([open]);
     await initialised(store);
@@ -285,9 +302,67 @@ describe('authz-abac: the store check when a version cannot be read', () => {
   });
 });
 
+/** A Log whose warning cannot be written, as a logger that fails at its sink. */
+class ThrowingLog extends TestLog {
+  override warn(): never {
+    throw new Error('log down');
+  }
+}
+
+describe('authz-abac: the store check when its warning cannot be written', () => {
+  let clock: sinon.SinonFakeTimers;
+
+  before(() => DI.register(ThrowingLog).as(Log));
+  after(() => {
+    DI.uncache(ThrowingLog);
+    DI.unregister(ThrowingLog);
+  });
+  beforeEach(() => {
+    clock = sinon.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  });
+  afterEach(() => clock.restore());
+
+  it('counts the failed read all the same: the second in a row still fails closed', async () => {
+    const store = new MemoryPolicyStore([open]);
+    const state = outage(store);
+    const m = new AbacModel({ stores: [store] });
+    await m.init(fakeModelInitContext({ permissions: REGISTRY, config: {} }));
+    try {
+      state.down = true;
+      await clock.tickAsync(2 * CHECK_MS);
+      await settle();
+      expect(await decided(m)).to.equal('refused');
+    } finally {
+      await m.dispose();
+    }
+  });
+});
+
 describe('authz-abac: a version read that never settles', () => {
   let clock: sinon.SinonFakeTimers;
   afterEach(() => clock.restore());
+
+  it('stops serving the loaded policies within two and a half intervals', async () => {
+    clock = sinon.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] });
+    const store = new MemoryPolicyStore([open]);
+    const m = new AbacModel({ stores: [store] });
+    await m.init(fakeModelInitContext({ permissions: REGISTRY, config: {} }));
+    try {
+      store.version = () => new Promise(() => undefined);
+      store.delete('open');
+
+      await clock.tickAsync(2.5 * CHECK_MS);
+      await settle();
+      // Answered from the old policies, or held for the reload that the second failed read started.
+      const answer = permits(m);
+      await clock.tickAsync(CHECK_MS / 2);
+      await settle();
+
+      expect(await answer).to.equal(false);
+    } finally {
+      await m.dispose();
+    }
+  });
 
   it('counts a version read that has not settled within an interval as a failed read, and does not let it hold the load', async () => {
     clock = sinon.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] });
