@@ -181,6 +181,17 @@ describe('QueryResultCache: the port in the select path', function () {
     expect(stored).to.have.length(0);
   });
 
+  it('fails a select the driver answered when the miss throws', async () => {
+    const failing: ResultCacheMiss = {
+      store: async () => {
+        throw new Error('cannot keep these rows');
+      },
+    };
+    sinon.stub(RecordingResultCache.prototype, 'lookup').resolves(failing);
+
+    await expect(UowClient.query()).to.be.rejectedWith('cannot keep these rows');
+  });
+
   // The miss lives in that one execution: nothing keeps it for a later select.
   it('hands a miss nothing when the driver throws, and the next select stores only its own rows', async () => {
     const failing = sqlite().select().from('uow_no_such_table');
