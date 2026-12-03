@@ -6,7 +6,7 @@ import { DI } from '@spinajs/di';
 import { ConnectionSessionSettings, executedStatements, populatedFrom, QueryMiddleware, QueryResultCache, RawQuery, ReplicaRouter, SelectQueryBuilder, setStatementRecording } from '@spinajs/orm';
 import type { ICompilerOutput, IQueryJoin, QueryBuilder, SessionSettings } from '@spinajs/orm';
 import { SqliteOrmDriver } from '../src/index.js';
-import { db } from './common.js';
+import { db, migrations } from './common.js';
 import { bootUow, registerUowConnection, UowClient, UowOrder } from './uowFixture.js';
 
 chai.use(chaiAsPromised);
@@ -212,6 +212,16 @@ describe('QueryResultCache: the port in the select path', function () {
     await sel(UowClient.query()).onPrimary();
 
     expect(onDb.callCount).to.eq(1);
+    expect(lookups).to.have.length(0);
+  });
+
+  // A migration reads the primary and must see the schema it is changing.
+  it('never consults the cache for a select of a migration run', async () => {
+    const onDb = sinon.spy(sqlite(), 'executeOnDb');
+
+    await (await migrations()).up();
+
+    expect(onDb.called).to.eq(true);
     expect(lookups).to.have.length(0);
   });
 
