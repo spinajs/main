@@ -51,6 +51,21 @@ const KIT: AssertionKit = {
   never: ({ holder, permission }) => ({ kind: 'never', holder, permission }),
 };
 
+const TENANT_TYPE = 'tenant';
+
+/** Some relation keeps its subject sets under the objects of `type` that hold them (`RelationDef.setsWithin`). */
+const keepsSetsWithin = (ir: PolicyIR, type: TypeName): boolean => Object.values(ir.types).some((t) => Object.values(t.relations).some((r) => r.setsWithin?.includes(type) === true));
+
+/**
+ * What `verifyAssertions` adds to an app's set: `isolated('tenant')` when the policy states the tenant rule
+ * (`authz.rbac.setsWithin: ['tenant']`) and the set states no `isolated` assertion of that type.
+ */
+export function defaultAssertions(ir: PolicyIR, set: AssertionSet): Assertion[] {
+  if (!Object.prototype.hasOwnProperty.call(ir.types, TENANT_TYPE) || !keepsSetsWithin(ir, TENANT_TYPE)) return [];
+  if (set.assertions.some((a) => a.kind === 'isolated' && a.type === TENANT_TYPE)) return [];
+  return [KIT.isolated(TENANT_TYPE)];
+}
+
 /** The default export of an app's `authz.assertions.ts`. */
 export function defineAssertions(define: (kit: AssertionKit) => Assertion[]): AssertionSet {
   return { assertions: define(KIT) };
@@ -381,6 +396,8 @@ export interface AssertionResult {
 export interface VerifyOptions extends BoundedOptions {
   /** `AZV090` is an error instead of a warning (`--require-solver`). */
   readonly requireSolver?: boolean;
+  /** `false`: only the set's own assertions, without {@link defaultAssertions}. */
+  readonly defaults?: boolean;
 }
 
 /** What a ceiling does to a holding `implies`, unless the assertion already asked for narrowed principals. */
@@ -408,7 +425,8 @@ function diagnose(assertion: Assertion, label: string, v: Verdict, ir: PolicyIR,
 /** Runs every assertion: the exact engine where it decides, the bounded engine elsewhere. */
 export async function verifyAssertions(ir: PolicyIR, set: AssertionSet, options: VerifyOptions = {}): Promise<AssertionResult[]> {
   const out: AssertionResult[] = [];
-  for (const assertion of set.assertions) {
+  const assertions = options.defaults === false ? set.assertions : [...set.assertions, ...defaultAssertions(ir, set)];
+  for (const assertion of assertions) {
     const label = describeAssertion(assertion);
     const verdict = await verifyAssertion(ir, assertion, options);
     out.push({ assertion, label, verdict, diagnostics: diagnose(assertion, label, verdict, ir, options) });

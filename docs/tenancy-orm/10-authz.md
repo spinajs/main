@@ -70,3 +70,25 @@ const tenants = await tenantsOf(principal);   // the active tenants it may enter
 
 `tenantsOf` checks every active tenant of the registry, 100 per `checkAll` call. A tenant that is not active is never
 listed, even by a registry that ignores the state filter.
+
+## Member lists stay in their tenant
+
+`@spinajs/tenancy-orm` sets `authz.rbac.setsWithin: ['tenant']`. A subject set whose scope lies in a tenant (the members
+of `tenant:acme`, of a team or a group in acme) can be given a role only at acme or below it. Anywhere else, `$global`
+included, `AuthzAdmin` refuses the grant with `forbidden` (field `subject.set.scope`), for every actor including `SYSTEM`.
+A set outside every tenant (a `$global` set) can be given a role in any tenant.
+
+```ts
+await authz.admin().execute(adminOfGlobex, [{ kind: 'assignment.grant', subject: { set: { role: 'tenant.member', scope: { type: 'tenant', id: 'acme' } } }, role: 'tenant.member', scope: { type: 'tenant', id: 'globex' } }], { reason: 'partner access' });
+// [{ ok: false, error: { code: 'forbidden', field: 'subject.set.scope', … } }]
+```
+
+To let people of a partner tenant in, give them the role one by one, or use a set at `$global`.
+
+## `authz:verify`
+
+When the policy states the rule above (`setsWithin: ['tenant']` on the role relations, which this package's
+configuration gives every app that installs it), `authz:verify` also checks `isolated('tenant')`: a principal whose
+roles all sit inside one tenant reaches nothing in another. It holds because of that rule. State your own
+`isolated('tenant', { except: [...] })` in the assertions file to list the holders that may cross (support staff at
+`$global`); it replaces the default. A policy that only has a type named `tenant`, without the rule, gets no default.
