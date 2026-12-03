@@ -124,6 +124,8 @@ So on such a broker a retry republish the broker refused, or the queue's own `Re
 </policyEntry>
 ```
 
+The reference configuration is the broker of this repository's integration tests, not a hardened production configuration: take the two dead-letter settings from it, not its users, connectors or limits.
+
 ## Decorators
 
 | Decorator | Target | Options | Effect |
