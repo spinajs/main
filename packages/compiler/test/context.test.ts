@@ -1,6 +1,7 @@
 import { expect } from 'chai';
 import ts from 'typescript';
-import { createProgramFromTsconfig, createContext } from '../src/index.js';
+import { createContext } from '../src/context.js';
+import { createProgramFromTsconfig } from '../src/program.js';
 
 const loaded = createProgramFromTsconfig('test/fixtures/unit/tsconfig.json');
 const ctx = createContext(loaded, 'unit', 'test/fixtures/unit');

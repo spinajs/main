@@ -1,5 +1,6 @@
 import { expect } from 'chai';
-import { createContext, createProgramFromTsconfig } from '../../src/index.js';
+import { createContext } from '../../src/context.js';
+import { createProgramFromTsconfig } from '../../src/program.js';
 import { accessResources } from '../../src/extractors/access-resources.js';
 
 const REFUSED = 'with other options; authz-orm refuses the second registration when the application starts';

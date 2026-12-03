@@ -411,6 +411,9 @@
     },
     {
       "path": "packages/cache-http/tsconfig.build.json"
+    },
+    {
+      "path": "packages/usage/tsconfig.build.json"
     }
   ]
 }
