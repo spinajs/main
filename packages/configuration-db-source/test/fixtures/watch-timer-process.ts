@@ -1,7 +1,7 @@
 // Run as a child process by watch-timer-unref.test.ts: boots the db source with one watched exposed option, prints
-// "armed" once the sweep started the watch timer, and returns without disposing anything.
+// "armed" once the sweep started the watch timer, works on for ten polls, and returns without disposing anything.
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
-import { CONFIGURATION_PROPERTY } from '@spinajs/configuration-common';
+import { CONFIGURATION_PROPERTY, CONFIG_WATCH_INTERVAL } from '@spinajs/configuration-common';
 import { DI } from '@spinajs/di';
 import '@spinajs/log';
 import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
@@ -22,6 +22,7 @@ class ChildConfiguration extends FrameworkConfiguration {
 }
 
 DI.register(ChildConfiguration).as(Configuration);
+DI.register({ value: 50 }).asValue(CONFIG_WATCH_INTERVAL.key);
 DI.register(SqliteOrmDriver).as('orm-driver-sqlite');
 DI.register({ path: SLUG, options: { expose: true, exposeOptions: { type: 'string', group: 'watch-timer', watch: true } } }).asValue(CONFIGURATION_PROPERTY.key);
 
@@ -38,3 +39,5 @@ while (!(await asSystem(() => DbConfig.where('Slug', SLUG).first(), 'root'))) {
 }
 
 process.stdout.write('armed\n');
+// still working for ten polls, so the re-armed timers are what is left when the work ends
+setTimeout(() => undefined, 500);
