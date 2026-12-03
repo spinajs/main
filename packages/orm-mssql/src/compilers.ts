@@ -1,6 +1,6 @@
 import { Autoinject, Container, IContainer, Inject, NewInstance } from '@spinajs/di';
 import { MethodNotImplemented, NotSupported } from '@spinajs/exceptions';
-import { TableExistsCompiler, TableExistsQueryBuilder, ICompilerOutput, ColumnQueryCompiler, ForeignKeyQueryCompiler, ColumnQueryBuilder, TableAliasCompiler, IQueryBuilder, ColumnStatement, RawQuery, InsertQueryBuilder, OrmException, IdentifierQuoter, CreateDatabaseCompiler, CreateDatabaseQueryBuilder, DropDatabaseCompiler, DropDatabaseQueryBuilder, CreateViewQueryBuilder, IOrderByBuilder, AlterColumnQueryBuilder, AlterColumnQueryCompiler, ColumnAlterationType } from '@spinajs/orm';
+import { TableExistsCompiler, TableExistsQueryBuilder, ICompilerOutput, ColumnQueryCompiler, ForeignKeyQueryCompiler, ColumnQueryBuilder, TableAliasCompiler, IQueryBuilder, ColumnStatement, RawQuery, InsertQueryBuilder, OrmException, IdentifierQuoter, CreateDatabaseCompiler, CreateDatabaseQueryBuilder, DropDatabaseCompiler, DropDatabaseQueryBuilder, CreateViewQueryBuilder, IOrderByBuilder, IWithRecursiveBuilder, AlterColumnQueryBuilder, AlterColumnQueryCompiler, ColumnAlterationType } from '@spinajs/orm';
 import type { IColumnDescriptor } from '@spinajs/orm';
 import { SqlColumnQueryCompiler, SqlDeleteQueryCompiler, SqlSelectQueryCompiler, SqlInsertQueryCompiler, SqlLimitQueryCompiler, SqlOrderByQueryCompiler, SqlTableQueryCompiler, SqlOnDuplicateQueryCompiler, assertCharsetName, SqlCreateViewQueryCompiler, SqlDefaultValueBuilder, SqlAlterTableQueryCompiler, SqlAlterColumnQueryCompiler } from '@spinajs/orm-sql';
 import _ from 'lodash';
@@ -419,6 +419,24 @@ export class MsSqlSelectQueryCompiler extends SqlSelectQueryCompiler {
     const lock = this._builder.RowLock;
     if (lock === undefined) return super.from();
     return `${super.from()} ${lock === 'update' ? 'WITH (UPDLOCK, ROWLOCK)' : 'WITH (REPEATABLEREAD, ROWLOCK)'}`;
+  }
+
+  /**
+   * T-SQL has no `RECURSIVE` keyword, and stops a recursive CTE after 100 levels unless the statement sets a limit.
+   * 1000 is MySQL's limit: a cycle in the data fails at the server instead of running until a timeout.
+   */
+  public recursive(builder: IWithRecursiveBuilder): ICompilerOutput {
+    if (this._builder.IsDistinct) {
+      throw new NotSupported(`distinct() is not supported on a recursive CTE query of ${this._builder.Table} on SQL Server, which forbids DISTINCT in the recursive member: remove duplicate rows in code`);
+    }
+
+    const statement = builder.CteRecursive!.build();
+    const columnList = statement.Statements[0] ? `(${statement.Statements[0]})` : '';
+
+    return {
+      bindings: statement.Bindings,
+      expression: `WITH recursive_cte${columnList} AS ( ${statement.Statements[1]} UNION ALL ${statement.Statements[2]} ) SELECT * FROM recursive_cte OPTION (MAXRECURSION 1000)`,
+    };
   }
 }
 
