@@ -21,7 +21,7 @@ Publishing and receiving:
 
 1. `AuthzAdmin` publishes an `AuthzChange` (`domain?`, `tags`, `actor?`, `at`) after each commit.
 2. `QueueChangeBus.publish(change)` delivers it to this node's subscribers at once.
-3. It emits an `AuthzChangeEvent` with `Node` (this bus's random id) and `Change` (a copy of the change). A change marked `local: true` stops after step 2: it re-syncs this node only and is never sent.
+3. It emits an `AuthzChangeEvent` with `Node` (this bus's random id) and `Change` (a copy of the change).
 4. On every node, the consumer skips an event whose `Node` is its own: the publisher already heard it.
 5. `reviveChange()` rebuilds the change from JSON. A malformed one is dropped with a warning log.
 6. The bus calls each subscriber. The authz domain then invalidates its decision caches by the change's tags.

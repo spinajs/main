@@ -130,11 +130,12 @@ describe('WebhookChangeSink', function () {
     stops.push(sink.start(bus));
 
     await bus.publish({ tags: ['*'], at: new Date('2030-01-01T00:00:00.000Z'), local: true });
-    await bus.publish({ domain: 'root', tags: ['subject:user:alice'], at: new Date('2030-01-01T00:00:01.000Z') });
+    // A published `*` must still go out: a sink that drops every `*` would fail here.
+    await bus.publish({ domain: 'root', tags: ['*'], at: new Date('2030-01-01T00:00:01.000Z') });
     await rx.arrived(1);
     await new Promise((resolve) => setTimeout(resolve, 50));
 
-    expect(rx.hits.map((h) => (JSON.parse(h.body) as { tags: string[] }).tags)).to.deep.eq([['subject:user:alice']]);
+    expect(rx.hits.map((h) => JSON.parse(h.body) as { domain?: string; tags: string[] })).to.deep.eq([{ kind: 'authz.changed', domain: 'root', tags: ['*'], at: '2030-01-01T00:00:01.000Z' }]);
   });
 
   it('posts one request per publish and per target, each signed with its own secret', async () => {

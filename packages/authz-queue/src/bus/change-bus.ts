@@ -47,7 +47,7 @@ export function reviveChange(raw: unknown): AuthzChange | undefined {
 /**
  * A ChangeBus that carries changes to the other nodes over the queue (design §14.2).
  * Select it with `authz.bus.service: 'QueueChangeBus'`. Subscribers on this node hear a change at once;
- * the copy that comes back from the broker is skipped. A change marked `local` is not sent.
+ * the copy that comes back from the broker is skipped.
  */
 @Singleton()
 @Injectable(ChangeBus)
@@ -68,7 +68,6 @@ export class QueueChangeBus extends ChangeBus {
 
   async publish(change: AuthzChange): Promise<void> {
     this.deliver(change);
-    if (change.local === true) return;
     const queue = await this.start();
     const event = new AuthzChangeEvent();
     event.Node = this.node;
