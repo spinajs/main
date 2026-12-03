@@ -1,4 +1,4 @@
-import { entryTenancies } from '@spinajs/manifest';
+import { entryTenancies, mountsTenantMiddlewareWithOptions } from '@spinajs/manifest';
 import type { Diagnostic, EntryTenancy, Manifest, SourceRef, TenancyReach } from '@spinajs/manifest';
 import { diagnostic, type DoctorRule } from '../rule.js';
 import { entryName } from './authz-entries.js';
@@ -30,14 +30,23 @@ function bySite(code: string, found: ReadonlyArray<{ source: SourceRef; message:
   return [...sites.values()].map(({ source, message, more }) => diagnostic(code, 'warning', more === 0 ? message : `${message}, and ${more} more entry point${more === 1 ? '' : 's'}`, source));
 }
 
+/** Under a TenantMiddleware mounted with options a route that declares nothing has the scope its options give, which the build does not record. */
+function unscopedQuery(reach: TenancyReach, model: string, mountOptions: boolean): string {
+  const entry = entryName(reach.entry);
+  return mountOptions
+    ? `${entry} has no tenant scope the manifest can show (TenantMiddleware in http.routes.middlewares has options the build does not record) and reaches a query on tenant model ${model}; path: ${reach.path}`
+    : `${entry} runs with no tenant scope and reaches a query on tenant model ${model}, which throws TenantRequired; path: ${reach.path}`;
+}
+
 export const flowUnscopedTenantQuery: DoctorRule = {
   code: 'TEN010',
   describe: 'No entry point that runs with no tenant scope reaches a query on a tenant model outside runInTenant(), forEachTenant(), runAcrossTenants() or .acrossTenants(reason), across helpers and injected services',
   run(manifest) {
     const tenantClasses = new Set(manifest.models.filter((m) => m.tenant !== undefined).map((m) => m.className));
+    const optioned = mountsTenantMiddlewareWithOptions(manifest.globalRouteMiddlewares);
     const found = ownReaches(manifest).flatMap(({ reach, tenancy }) =>
       reach.kind === 'query' && tenancy === 'none' && reach.model !== undefined && tenantClasses.has(reach.model)
-        ? [{ source: reach.source, message: `${entryName(reach.entry)} runs with no tenant scope and reaches a query on tenant model ${reach.model}, which throws TenantRequired; path: ${reach.path}` }]
+        ? [{ source: reach.source, message: unscopedQuery(reach, reach.model, optioned && reach.entry.kind === 'route') }]
         : [],
     );
     return withoutTenancyIgnored(manifest, bySite('TEN010', found));
