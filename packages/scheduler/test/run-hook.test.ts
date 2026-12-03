@@ -18,7 +18,7 @@ import {
 import type { FakeClock, ScheduleRunInfo } from '../src/index.js';
 import { bootTestEnv } from './support/env.js';
 import { deferred, queuedRun, untilAborted } from './support/fixtures.js';
-import { resetTestTenancy, testTenancy } from './support/tenancy.js';
+import { resetTestTenancy, testTenancy, withoutTenantSource } from './support/tenancy.js';
 
 const store = new AsyncLocalStorage<string>();
 const calls: string[] = [];
@@ -200,6 +200,22 @@ describe('ScheduleRunHook', () => {
 
       expect(inside).to.eq('caller');
       expect(calls).to.deep.eq([]);
+    });
+
+    it('refuses a tenant run that only hooks of the application wrap when no tenant source is installed', async () => {
+      // a replica without @spinajs/tenancy/scheduler, firing an instance the reconciler of another replica wrote
+      await withoutTenantSource(async () => {
+        const s = await scheduler();
+        await tick(s);
+        await instance('observe-each', 'acme', Date.parse(T1));
+        clock.set(T1);
+        await tick(s);
+
+        const acme = await RunModel.where({ Schedule: 'observe-each', Tenant: 'acme' }).first();
+        expect(acme.Status).to.eq('failed');
+        expect(acme.Error?.message).to.match(/belongs to tenant 'acme' and no ScheduleRunHook is registered or no tenant source/);
+        expect(seen).to.deep.eq([{ store: undefined, tenant: undefined }]);
+      });
     });
 
     describe('with no hook registered', () => {
