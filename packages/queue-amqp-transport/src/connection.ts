@@ -598,10 +598,10 @@ export class AmqpQueueClient extends QueueClient {
           return;
         }
 
-        const id = this.deliveryIdOf(msg);
-        const pending = id !== undefined ? this.PendingDeadLetters.get(id) : undefined;
+        const pendingKey = this.pendingDeadLetterKey(queue, msg);
+        const pending = pendingKey !== undefined ? this.PendingDeadLetters.get(pendingKey) : undefined;
         if (pending) {
-          this.deadLetterRaw(msg, pending.dlq, c, pending.headers, ch);
+          this.deadLetterRaw(msg, pending.dlq, c, pending.headers, ch, queue);
           return;
         }
 
@@ -662,7 +662,7 @@ export class AmqpQueueClient extends QueueClient {
         });
         return;
       case 'dead-letter':
-        this.deadLetterRaw(msg, decision.channel, descriptor.channel, { ...decision.headers, [QueueHeaders.OriginalDestination]: descriptor.channel }, consumeChannel);
+        this.deadLetterRaw(msg, decision.channel, descriptor.channel, { ...decision.headers, [QueueHeaders.OriginalDestination]: descriptor.channel }, consumeChannel, descriptor.queue ?? descriptor.channel);
         return;
     }
   }
@@ -697,7 +697,7 @@ export class AmqpQueueClient extends QueueClient {
    * Publishes the message to the dead-letter queue and acks the original once the broker confirmed. Without a
    * dead-letter queue the message is dropped ( acked ) with a warning: a poison message is never nack-looped.
    */
-  protected deadLetterRaw(msg: ConsumeMessage, dlq: string | undefined, channel: string, headers: Record<string, string>, consumeChannel: Channel = this.ConsumeChannel) {
+  protected deadLetterRaw(msg: ConsumeMessage, dlq: string | undefined, channel: string, headers: Record<string, string>, consumeChannel: Channel = this.ConsumeChannel, queue: string = channel) {
     const reason = headers[QueueHeaders.Error];
 
     if (!dlq) {
@@ -706,7 +706,7 @@ export class AmqpQueueClient extends QueueClient {
       return;
     }
 
-    const id = this.deliveryIdOf(msg);
+    const key = this.pendingDeadLetterKey(queue, msg);
     this.assertQueue(this.ConsumeChannel, dlq)
       .then(() =>
         this.publishWithConfirm('', dlq, msg.content, {
@@ -717,14 +717,14 @@ export class AmqpQueueClient extends QueueClient {
         }),
       )
       .then(() => {
-        if (id !== undefined) this.PendingDeadLetters.delete(id);
+        if (key !== undefined) this.PendingDeadLetters.delete(key);
         this.settleMessage(consumeChannel, msg, true);
         this.Log.warn({ channel, deadLetterChannel: dlq, reason }, 'Message failed on channel ${channel}, routed to dead-letter ${deadLetterChannel}. ${reason}');
       })
       .catch((dlqErr) => {
-        const refusals = (id !== undefined ? (this.PendingDeadLetters.get(id)?.refusals ?? 0) : 0) + 1;
-        if (id !== undefined) this.PendingDeadLetters.set(id, { dlq, headers, refusals });
+        const refusals = (key !== undefined ? (this.PendingDeadLetters.get(key)?.refusals ?? 0) : 0) + 1;
         const delay = Math.min(DEAD_LETTER_REQUEUE_MIN_MS * 2 ** (refusals - 1), DEAD_LETTER_REQUEUE_MAX_MS);
+        if (key !== undefined) this.rememberDeadLetter(key, { dlq, headers, refusals }, delay);
         this.Log.error({ error: dlqErr, deadLetterChannel: dlq, delay }, 'Failed to route message to dead-letter ${deadLetterChannel}, requeueing it in ${delay} ms');
         this.requeueLater(consumeChannel, msg, delay);
       });
@@ -735,11 +735,31 @@ export class AmqpQueueClient extends QueueClient {
    * so the delivery is held for `delay`, which also holds its prefetch slot.
    */
   protected requeueLater(channel: Channel, msg: ConsumeMessage, delay: number) {
+    this.later(delay, () => this.requeueMessage(channel, msg));
+  }
+
+  /** Forgotten when the requeued delivery has not come back within the longest hold: another consumer took it, or it is gone. */
+  protected rememberDeadLetter(key: string, entry: IPendingDeadLetter, delay: number) {
+    this.PendingDeadLetters.set(key, entry);
+    this.later(delay + DEAD_LETTER_REQUEUE_MAX_MS, () => {
+      if (this.PendingDeadLetters.get(key) === entry) this.PendingDeadLetters.delete(key);
+    });
+  }
+
+  /** A held delivery must not keep alive a process that exits without dispose(); dispose() clears these timers. */
+  protected later(delay: number, run: () => void) {
     const timer = setTimeout(() => {
       this.RequeueTimers.delete(timer);
-      this.requeueMessage(channel, msg);
+      run();
     }, delay);
+    timer.unref?.();
     this.RequeueTimers.add(timer);
+  }
+
+  /** Per queue: a topic hands the same message id to every subscription's queue. */
+  protected pendingDeadLetterKey(queue: string, msg: ConsumeMessage): string | undefined {
+    const id = this.deliveryIdOf(msg);
+    return id === undefined ? undefined : `${queue}\u0000${id}`;
   }
 
   protected deliveryIdOf(msg: ConsumeMessage): string | undefined {
