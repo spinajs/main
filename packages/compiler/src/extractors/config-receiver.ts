@@ -1,18 +1,16 @@
 import ts from 'typescript';
 import { isClassOrInterfaceType, type ExtractorContext } from '../context.js';
+import { baseChain } from '../symbols.js';
 
 export const CONFIG_TYPES = new Set(['Configuration', 'FrameworkConfiguration']);
 
-function matches(type: ts.Type, ctx: ExtractorContext, seen: Set<ts.Type>): boolean {
-  if (seen.has(type)) return false;
-  seen.add(type);
-  if (type.isUnion()) return type.types.some((t) => matches(t, ctx, seen));
-  if (CONFIG_TYPES.has(type.getSymbol()?.name ?? '')) return true;
-  if (!isClassOrInterfaceType(type)) return false;
-  return ctx.checker.getBaseTypes(type as ts.InterfaceType).some((b) => matches(b, ctx, seen));
+function matches(type: ts.Type, ctx: ExtractorContext): boolean {
+  if (type.isUnion()) return type.types.some((t) => matches(t, ctx));
+  const named = (t: ts.Type): boolean => CONFIG_TYPES.has(t.getSymbol()?.name ?? '');
+  return named(type) || (isClassOrInterfaceType(type) && baseChain(ctx.checker, type).some(named));
 }
 
 /** True for Configuration, FrameworkConfiguration, their subclasses and nullable unions of them. */
 export function isConfigurationReceiver(type: ts.Type, ctx: ExtractorContext): boolean {
-  return matches(ctx.checker.getNonNullableType(type), ctx, new Set());
+  return matches(ctx.checker.getNonNullableType(type), ctx);
 }

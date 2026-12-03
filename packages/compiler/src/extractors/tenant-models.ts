@@ -5,10 +5,10 @@ import type { ModelEntry, ModelTenant, TenancyModel } from '@spinajs/manifest';
 import type { ExtractorContext } from '../context.js';
 import { literalValue } from '../decorators.js';
 import { owningPackage, type OwningPackage } from '../owning-package.js';
-import { baseClassOf } from '../schema/framework-members.js';
 import { classSymbolOf, modelIdOf, otherPackageOf } from './access-resources.js';
 import { declaredDecorator, isFunctionOf, programDeclares } from './decorator-origin.js';
 import { modelDeclarationOf } from './models.js';
+import { baseChain } from '../symbols.js';
 
 export const TENANCY_ORM = '@spinajs/tenancy-orm';
 
@@ -85,15 +85,14 @@ function dependencyTenants(): (symbol: ts.Symbol) => ModelTenant | undefined {
 }
 
 function nearestTenant(symbol: ts.Symbol, registrations: Map<ts.Symbol, Registration>, dependency: (symbol: ts.Symbol) => ModelTenant | undefined, checker: ts.TypeChecker): Found | undefined {
-  let current: ts.Type | undefined = checker.getDeclaredTypeOfSymbol(symbol);
-  for (let hops = 0; current && hops < 32; hops++) {
+  const declared = checker.getDeclaredTypeOfSymbol(symbol);
+  for (const current of [declared, ...baseChain(checker, declared)]) {
     const owner = current.getSymbol();
     if (!owner) return undefined;
     const registration = registrations.get(owner);
     if (registration) return { tenant: registration.tenant, registration };
     const inherited = dependency(owner);
     if (inherited) return { tenant: inherited };
-    current = baseClassOf(checker, current);
   }
   return undefined;
 }

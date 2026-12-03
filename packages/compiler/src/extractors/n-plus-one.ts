@@ -3,8 +3,8 @@ import type { ExtractorContext } from '../context.js';
 import { iterationCallback, iterations, type Iteration } from '../flow/iteration.js';
 import { chainOf, QueryTracer, type QueryValue } from '../flow/query-values.js';
 import { isRelationType, modelOf, ORM, relationOf } from '../model-members.js';
-import { baseClassOf, extendsFrameworkClass, isDeclaredIn } from '../schema/framework-members.js';
-import { unwrapExpression } from '../symbols.js';
+import { extendsFrameworkClass, isDeclaredIn } from '../schema/framework-members.js';
+import { baseChain, unwrapExpression } from '../symbols.js';
 
 type Code = 'ORM101' | 'ORM102';
 type Report = (code: Code, message: string, node: ts.Node, loop: ts.Node) => void;
@@ -69,7 +69,7 @@ function relationMember(checker: ts.TypeChecker, owner: ts.Type, name: string): 
 
 /** The `Relation` or `SingleRelation` class of `@spinajs/orm` that `type` is or extends. */
 function relationClassOf(checker: ts.TypeChecker, type: ts.Type): ts.ClassDeclaration | undefined {
-  for (let current: ts.Type | undefined = type, hops = 0; current && hops < 32; current = baseClassOf(checker, current), hops++) {
+  for (const current of [type, ...baseChain(checker, type)]) {
     const declaration = current.getSymbol()?.declarations?.find(ts.isClassDeclaration);
     if (declaration?.name && RELATION_CLASSES.has(declaration.name.text) && isDeclaredIn(declaration, ORM)) return declaration;
   }

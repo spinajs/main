@@ -2,10 +2,11 @@ import ts from 'typescript';
 import { declarationFileClass, isModelType, isRelationType, modelMembers, ORM, type ModelMember } from '../../model-members.js';
 import type { DeriveContext, JsonSchema, TypeHandler } from '../derive.js';
 import { diagnose } from '../diagnose.js';
-import { baseClassOf, declaringPackage, extendsFrameworkClass } from '../framework-members.js';
+import { declaringPackage, extendsFrameworkClass } from '../framework-members.js';
 import { jsdocConstraints } from '../jsdoc.js';
 import { ormModelDataArgument } from '../wrappers.js';
 import { isReference } from '../../type-shapes.js';
+import { baseChain } from '../../symbols.js';
 
 const MODEL_DATA = new Set(['ModelData', 'ModelDataWithRelationData', 'ModelDataWithRelationDataSearchable']);
 
@@ -17,7 +18,7 @@ function firstTypeArgument(checker: ts.TypeChecker, type: ts.Type): ts.Type | un
 
 /** A relation class without type parameters (`class Picks extends Relation<Book, Shelf>`) names its target on a base. */
 function relationTarget(checker: ts.TypeChecker, type: ts.Type): ts.Type | undefined {
-  for (let current: ts.Type | undefined = type, hops = 0; current && hops < 32; current = baseClassOf(checker, current), hops++) {
+  for (const current of [type, ...baseChain(checker, type)]) {
     const target = firstTypeArgument(checker, current);
     if (target) return target;
   }

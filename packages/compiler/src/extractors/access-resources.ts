@@ -6,11 +6,11 @@ import type { ExtractorContext } from '../context.js';
 import { findDecorator, literalValue, type DecoratorInfo } from '../decorators.js';
 import { modelMembers, type ModelMember } from '../model-members.js';
 import { owningPackage } from '../owning-package.js';
-import { baseClassOf, declaringPackage } from '../schema/framework-members.js';
+import { declaringPackage } from '../schema/framework-members.js';
 import { compareCodeUnits } from '../sort.js';
 import { modelDeclarationOf } from './models.js';
 import { constantValueOf, isPlainJson, memberOf, objectLiteralOf, readsConstantsOnly, type MemberRead } from './object-literals.js';
-import { resolveAlias } from '../symbols.js';
+import { baseChain, resolveAlias } from '../symbols.js';
 
 type Resource = AuthzSection['resources'][number];
 type ResourceRelation = Resource['relations'][number];
@@ -140,15 +140,14 @@ function dependencyType(symbol: ts.Symbol): string | undefined {
 
 /** The nearest registered class of the chain, as authz-orm's `entryOf` looks it up. */
 function registrationOf(symbol: ts.Symbol, registrations: Map<ts.Symbol, Registration>, checker: ts.TypeChecker): { type: string; registration?: Registration } | undefined {
-  let current: ts.Type | undefined = checker.getDeclaredTypeOfSymbol(symbol);
-  for (let hops = 0; current && hops < 32; hops++) {
+  const declared = checker.getDeclaredTypeOfSymbol(symbol);
+  for (const current of [declared, ...baseChain(checker, declared)]) {
     const s = current.getSymbol();
     if (!s) return undefined;
     const registration = registrations.get(s);
     if (registration) return { type: registration.type, registration };
     const inherited = dependencyType(s);
     if (inherited) return { type: inherited };
-    current = baseClassOf(checker, current);
   }
   return undefined;
 }

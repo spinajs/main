@@ -1,5 +1,6 @@
 import ts from 'typescript';
 import { dirname, join } from 'node:path';
+import { baseChain } from '../symbols.js';
 
 const FRAMEWORK_BASES = new Set(['QueueMessage', 'QueueEvent', 'QueueJob']);
 const packageNames = new Map<string, string | undefined>();
@@ -49,12 +50,10 @@ export function baseClassOf(checker: ts.TypeChecker, type: ts.Type): ts.Type | u
 
 /** `type` is the class `className` of `packageName` or extends it; matched by declaring package so a user class of the same name does not count. */
 export function extendsFrameworkClass(checker: ts.TypeChecker, type: ts.Type, className: string, packageName: string): boolean {
-  let current: ts.Type | undefined = type;
-  for (let hops = 0; current && hops < 32; hops++) {
+  for (const current of [type, ...baseChain(checker, type)]) {
     const symbol = current.getSymbol();
     if (!symbol || !(symbol.flags & ts.SymbolFlags.Class)) return false;
     if (symbol.name === className && isDeclaredIn(symbol.declarations?.[0], packageName)) return true;
-    current = baseClassOf(checker, current);
   }
   return false;
 }
