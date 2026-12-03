@@ -40,16 +40,21 @@ describe('a write in row mode whose where group adds no condition', function () 
   const invoices = () => everywhere(async () => (await Invoice.query()).map((r) => `${r.code}:${r.status}`).sort());
 
   it('refuses a delete in tenant t1 and leaves the rows of both tenants', async () => {
-    await expect(inTenant('t1', () => Invoice.destroy().where(nothing))).to.be.rejectedWith(InvalidArgument, 'delete of invoice: a where group added no condition');
+    await expect(inTenant('t1', () => Invoice.destroy().where(nothing))).to.be.rejectedWith(InvalidArgument, 'delete of invoice: its where groups added no condition');
     expect(await invoices()).to.deep.equal(SEED.map((r) => `${r.code}:${r.status}`).sort());
   });
 
   it('refuses an update and a soft delete in tenant t1', async () => {
-    await expect(inTenant('t1', () => Invoice.update({ status: 'X' }).where(nothing))).to.be.rejectedWith(InvalidArgument, 'update of invoice: a where group added no condition');
+    await expect(inTenant('t1', () => Invoice.update({ status: 'X' }).where(nothing))).to.be.rejectedWith(InvalidArgument, 'update of invoice: its where groups added no condition');
     await everywhere(() => Memo.insert({ tenant_id: 't1', title: 'kept' }));
-    await expect(inTenant('t1', () => Memo.destroy().where(nothing))).to.be.rejectedWith(InvalidArgument, 'update of memo: a where group added no condition');
+    await expect(inTenant('t1', () => Memo.destroy().where(nothing))).to.be.rejectedWith(InvalidArgument, 'update of memo: its where groups added no condition');
     expect(await invoices()).to.deep.equal(SEED.map((r) => `${r.code}:${r.status}`).sort());
     expect((await everywhere(async () => await Memo.query())).map((m) => m.title)).to.deep.equal(['kept']);
+  });
+
+  it('updates in tenant t1 only the rows a condition names when an empty group sits beside it', async () => {
+    await inTenant('t1', () => Invoice.update({ status: 'X' }).where('status', 'open').where(nothing));
+    expect(await invoices()).to.deep.equal(['t1-open:X', 't1-paid:paid', 't1-void:void', 't2-open:open', 't2-paid:paid', 't2-void:void']);
   });
 
   it('deletes in tenant t1 only the rows of a group that adds a condition', async () => {

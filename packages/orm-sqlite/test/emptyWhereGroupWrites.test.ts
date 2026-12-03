@@ -8,7 +8,7 @@ import { DateTime } from 'luxon';
 import 'mocha';
 import { SqliteOrmDriver } from '../src/index.js';
 import { db } from './common.js';
-import { bootUow, registerUowConnection, rows, UowOrder } from './uowFixture.js';
+import { bootUow, captureStatements, registerUowConnection, rows, UowOrder } from './uowFixture.js';
 
 chai.use(chaiAsPromised);
 const expect = chai.expect;
@@ -60,40 +60,68 @@ describe('a write whose where group adds no condition', function () {
 
   after(() => DI.clearCache());
 
-  it('refuses a model delete with an empty where group and deletes no row', async () => {
-    await expect(UowOrder.destroy().where(nothing)).to.be.rejectedWith(InvalidArgument, 'delete of uow_order: a where group added no condition');
+  it('refuses a model delete whose where holds only an empty group and deletes no row', async () => {
+    await expect(UowOrder.destroy().where(nothing)).to.be.rejectedWith(InvalidArgument, 'delete of uow_order: its where groups added no condition');
     expect(await totals()).to.deep.equal([1, 2, 3]);
   });
 
-  it('refuses a delete without a model with an empty where group', async () => {
-    await expect(sqlite().del().from('uow_order').where(nothing)).to.be.rejectedWith(InvalidArgument, 'delete of uow_order: a where group added no condition');
+  it('refuses a delete without a model whose where holds only an empty group', async () => {
+    await expect(sqlite().del().from('uow_order').where(nothing)).to.be.rejectedWith(InvalidArgument, 'delete of uow_order: its where groups added no condition');
     expect(await totals()).to.deep.equal([1, 2, 3]);
   });
 
-  it('refuses an empty group nested in a group, and one beside a condition', async () => {
+  it('refuses a delete whose groups are all empty: nested, orWhere alone, where({}) and when(false) inside', async () => {
+    const refused = 'delete of uow_order: its where groups added no condition';
     await expect(
       UowOrder.destroy().where(function () {
         this.where(nothing);
       }),
-    ).to.be.rejectedWith(InvalidArgument, 'a where group added no condition');
-    await expect(UowOrder.destroy().where('Total', 1).where(nothing)).to.be.rejectedWith(InvalidArgument, 'a where group added no condition');
+    ).to.be.rejectedWith(InvalidArgument, refused);
+    await expect(UowOrder.destroy().orWhere(nothing)).to.be.rejectedWith(InvalidArgument, refused);
+    await expect(UowOrder.destroy().whereNot(nothing)).to.be.rejectedWith(InvalidArgument, refused);
     await expect(
       UowOrder.destroy().where(function () {
-        this.where('Total', 1).orWhere(nothing);
+        this.where({});
       }),
-    ).to.be.rejectedWith(InvalidArgument, 'a where group added no condition');
+    ).to.be.rejectedWith(InvalidArgument, refused);
+    await expect(
+      UowOrder.destroy().where(function () {
+        this.when(false, function () {
+          this.where('Total', 1);
+        });
+      }),
+    ).to.be.rejectedWith(InvalidArgument, refused);
     expect(await totals()).to.deep.equal([1, 2, 3]);
   });
 
-  it('refuses an update with an empty where group, with and without a model', async () => {
-    await expect(UowOrder.update({ Total: 9 }).where(nothing)).to.be.rejectedWith(InvalidArgument, 'update of uow_order: a where group added no condition');
-    await expect(sqlite().update().in('uow_order').update({ Total: 9 }).where(nothing)).to.be.rejectedWith(InvalidArgument, 'update of uow_order: a where group added no condition');
-    await expect(UowOrder.update({ Total: 9 }).where('Total', 1).where(nothing)).to.be.rejectedWith(InvalidArgument, 'update of uow_order: a where group added no condition');
+  it('runs a write with an empty group beside a condition and changes only the rows the condition names', async () => {
+    const capture = captureStatements();
+    await UowOrder.destroy().where('Total', 1).where(nothing);
+    await UowOrder.destroy().where('Total', 2).orWhere(nothing);
+    await UowOrder.update({ Total: 30 })
+      .where(function () {
+        this.where('Total', 3).orWhere(nothing);
+      })
+      .where(nothing);
+    capture.restore();
+
+    // an ANDed empty group leaves the rows of the other conditions, an ORed one adds none
+    expect(capture.statements.map((s) => [s.expression, s.bindings])).to.deep.equal([
+      ['DELETE FROM `uow_order` WHERE `Total` = ?', [1]],
+      ['DELETE FROM `uow_order` WHERE `Total` = ?', [2]],
+      ['UPDATE `uow_order` SET `Total` = ? WHERE ( `Total` = ? )', [30, 3]],
+    ]);
+    expect(await totals()).to.deep.equal([30]);
+  });
+
+  it('refuses an update whose where holds only an empty group, with and without a model', async () => {
+    await expect(UowOrder.update({ Total: 9 }).where(nothing)).to.be.rejectedWith(InvalidArgument, 'update of uow_order: its where groups added no condition');
+    await expect(sqlite().update().in('uow_order').update({ Total: 9 }).where(nothing)).to.be.rejectedWith(InvalidArgument, 'update of uow_order: its where groups added no condition');
     expect(await totals()).to.deep.equal([1, 2, 3]);
   });
 
-  it('refuses the soft delete of a model with an empty where group', async () => {
-    await expect(EwNote.destroy().where(nothing)).to.be.rejectedWith(InvalidArgument, 'update of ew_note: a where group added no condition');
+  it('refuses the soft delete of a model whose where holds only an empty group', async () => {
+    await expect(EwNote.destroy().where(nothing)).to.be.rejectedWith(InvalidArgument, 'update of ew_note: its where groups added no condition');
     expect(await notesLeft()).to.deep.equal([1, 2]);
   });
 

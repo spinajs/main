@@ -81,8 +81,8 @@ describe('TenantScopeMiddleware, what it refuses', function () {
   it('keeps the rule that an update names its rows', async () => {
     const refused = 'tenancy-orm: update of invoice has no where clause; add .where(true) to update every row of the tenant';
     await expect(inTenant('t1', () => Invoice.update({ status: 'void' }))).to.be.rejectedWith(InvalidOperation, refused);
-    // The ORM refuses an empty group before the tenant middleware runs.
-    await expect(inTenant('t1', () => Invoice.update({ status: 'void' }).where(function () {}))).to.be.rejectedWith(InvalidArgument, 'update of invoice: a where group added no condition');
+    // The ORM refuses a where clause of empty groups before the tenant middleware runs.
+    await expect(inTenant('t1', () => Invoice.update({ status: 'void' }).where(function () {}))).to.be.rejectedWith(InvalidArgument, 'update of invoice: its where groups added no condition');
     await inTenant('t1', () => Invoice.update({ status: 'void' }).where(true));
     expect(await summary()).to.deep.eq(['A-1:t1:void', 'B-1:t2:open']);
   });
