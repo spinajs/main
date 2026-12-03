@@ -27,6 +27,13 @@ class Elsewhere extends ModelBase<Elsewhere> {
   public Id: number;
 }
 
+@Connection('sqlite')
+@Model('shared_beside')
+class SharedBeside extends ModelBase<SharedBeside> {
+  @Primary()
+  public Id: number;
+}
+
 class KeepsElsewhere extends ConnectionRouter {
   public route(_model: Class<ModelBase> | undefined, base: string): string {
     return base;
@@ -54,6 +61,20 @@ const COLUMN = { Name: 'Total', Type: 'int', NativeType: 'int' } as IColumnDescr
 /** `tableInfo` of the sqlite fake: the table exists only in schema `t_acme`. */
 function onlyInTenantSchema(): sinon.SinonStub {
   return sinon.stub(sqlite(), 'tableInfo').callsFake((_table: string, schema?: string) => Promise.resolve(schema === 't_acme' ? [COLUMN] : (null as unknown as IColumnDescriptor[])));
+}
+
+const column = (name: string) => ({ Name: name, Type: 'int', NativeType: 'int' }) as IColumnDescriptor;
+
+/** `tables[table][schema]`: the columns `tableInfo` answers (`own` for the connection's own schema); a schema not listed holds no such table. */
+function tableInfoFrom(tables: Record<string, Record<string, string[]>>): sinon.SinonStub {
+  const driver = sqlite();
+  const original = driver.tableInfo.bind(driver);
+  return sinon.stub(driver, 'tableInfo').callsFake((table: string, schema?: string) => {
+    const found = tables[table];
+    if (!found) return original(table, schema);
+    const names = found[schema === 't_acme' ? 't_acme' : 'own'];
+    return Promise.resolve(names ? names.map(column) : (null as unknown as IColumnDescriptor[]));
+  });
 }
 
 describe('table read and the connection router', () => {
@@ -95,6 +116,36 @@ describe('table read and the connection router', () => {
       // a later read that names no schema keeps what the schema read found
       await orm().reloadTableInfo({ models: [Elsewhere] });
       expect(extractModelDescriptor(Elsewhere)?.Columns.map((c) => c.Name)).to.include('Total');
+    });
+  });
+
+  describe('a strict schema read and the models an earlier read found missing', () => {
+    useTestApp(() => ormApp({ register: (c) => c.register(KeepsElsewhere).as(ConnectionRouter), resolve: [Orm] }));
+
+    it('re-reads an ordinary model from its own connection, not from the named schema', async () => {
+      tableInfoFrom({ shared_beside: {} });
+      await orm().reloadTableInfo({ models: [SharedBeside] });
+      expect(extractModelDescriptor(SharedBeside)?.TableMissing).to.equal(true);
+      sinon.restore();
+
+      // created since on its own connection; the tenant schema has a table of the same name with other columns
+      const tableInfo = tableInfoFrom({ shared_beside: { own: ['Shared'], t_acme: ['TenantOnly'] }, placed_elsewhere: { t_acme: ['Amount'] } });
+      await orm().reloadTableInfo({ models: [Elsewhere], schema: 't_acme', strict: true });
+
+      expect(tableInfo.calledWith('shared_beside', 't_acme')).to.equal(false);
+      const names = extractModelDescriptor(SharedBeside)?.Columns.map((c) => c.Name);
+      expect(names).to.include('Shared');
+      expect(names).to.not.include('TenantOnly');
+    });
+
+    it('still fails the strict read when the ordinary table is missing on its own connection, even if the named schema has one', async () => {
+      tableInfoFrom({ shared_beside: {} });
+      await orm().reloadTableInfo({ models: [SharedBeside] });
+      sinon.restore();
+
+      tableInfoFrom({ shared_beside: { t_acme: ['TenantOnly'] }, placed_elsewhere: { t_acme: ['Amount'] } });
+      await expect(orm().reloadTableInfo({ models: [Elsewhere], schema: 't_acme', strict: true })).to.be.rejectedWith(OrmException, 'shared_beside');
+      expect(extractModelDescriptor(SharedBeside)?.TableMissing).to.equal(true);
     });
   });
 });

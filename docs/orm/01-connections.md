@@ -206,9 +206,13 @@ export class ReportsRouter extends ConnectionRouter {
 - `hasOwnTable(model)` (default `true`) tells the boot table read that a model's table is not on its own connection;
   the model then keeps its declared columns, is not reported missing, and is read only by
   `orm.reloadTableInfo({ models: [Model], schema: 'name' })` from the schema that holds the table. A later read that
-  names no schema keeps the columns that read found.
-- A unit of work's `save()` treats a member as on the root's connection when the member's connection lookup answers the
-  root's driver, so a model whose `@Connection` is an alias of the root connection is saved, not refused.
+  names no schema keeps the columns that read found. `schema` is the name `tableInfo()` takes: a schema on PostgreSQL,
+  a database on MySQL and SQL Server.
+- A unit of work's `save()` treats a member as on the root's connection when the router answers the root's driver for
+  that member's model, so a model whose `@Connection` is an alias of the root connection is saved, not refused.
+- A connection the router answers is another session: inside a transaction opened on the base connection, a
+  statement routed elsewhere runs outside it and commits on its own. A router that must keep one transaction refuses
+  in `route()` when the base connection has `CurrentTransaction` set.
 
 ## Important behaviour
 

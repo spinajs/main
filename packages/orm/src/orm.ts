@@ -46,8 +46,9 @@ export interface IReloadTableInfoOptions {
   strict?: boolean;
 
   /**
-   * Read the tables from this schema of each model's connection instead of the connection's own. Needs `models`
-   * whose tables are there; a model the connection router keeps off its own connection is read only this way.
+   * Read the tables of `models` from this schema instead of the connection's own: the name `tableInfo()` takes, a schema
+   * on PostgreSQL, a database on MySQL and SQL Server. A model the connection router keeps off its own connection is
+   * read only this way.
    */
   schema?: string;
 }
@@ -196,7 +197,7 @@ export class Orm extends AsyncService {
       // another process ), so the driver is asked again rather than the record trusted
       const unread = options.models ? this.Models.filter((m) => (this.MissingTables.has(m.type) || this.Drift.has(m.type)) && !options.models!.includes(m.type)).map((m) => m.type as Class<ModelBase>) : [];
       if (unread.length > 0) {
-        await this.readTableInfo(unread, options.schema);
+        await this.readTableInfo(unread);
       }
 
       const all = this.Models.filter((m) => this.MissingTables.has(m.type)).map((m) => this.MissingTables.get(m.type)!);
