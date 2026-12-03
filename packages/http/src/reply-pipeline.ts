@@ -147,6 +147,22 @@ function indexedRoutePath(state: IReplyState, routes: RouteIndex, req: express.R
   return state.routePath.path;
 }
 
+// Sorted, as Express sorts the `Allow` list of its automatic OPTIONS answer.
+const ALLOW_CANDIDATES = ['DELETE', 'GET', 'HEAD', 'PATCH', 'POST', 'PUT'];
+
+/**
+ * The methods the routes of the request's path are served with, as Express's automatic OPTIONS answer lists them (HEAD
+ * with GET); undefined when no route serves the path, or when one serves it with the request's own method.
+ */
+export function allowedMethodsOf(req: express.Request): string[] | undefined {
+  const routes = req.res ? stateOf(req.res).routes : undefined;
+  if (!routes || routePathOf(req) === undefined) {
+    return undefined;
+  }
+  const allowed = ALLOW_CANDIDATES.filter((method) => routes.match(method, req.path) !== undefined);
+  return allowed.length === 0 || allowed.includes(req.method) ? undefined : allowed;
+}
+
 /**
  * The request URL for log lines and error messages: {@link redactUrl}, with the path replaced by {@link routePathOf},
  * as a path parameter can carry a secret (`/reset/:token`), or by {@link UNMATCHED_PATH} when no route matches.
