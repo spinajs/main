@@ -178,7 +178,8 @@ export class UnitOfWork {
       const descriptor = extractModelDescriptor(ctor)!;
       const { query } = createQuery(ctor, SelectQueryBuilder, true, descriptor.Connection === root.Options.Name ? undefined : root);
 
-      const select = (query as SelectQueryBuilder<unknown>).select('*');
+      // The row decides between an update and an insert: no result cache may answer for it.
+      const select = (query as SelectQueryBuilder<unknown>).select('*').onPrimary();
       whereAnyPk(select, descriptor, group.map((m) => m.PrimaryKeyValue));
 
       const fresh = (await select.asRaw<Record<string, unknown>[]>()) as Record<string, unknown>[];

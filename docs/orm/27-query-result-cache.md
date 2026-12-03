@@ -31,6 +31,12 @@ links it to the select that populates it. A clone made after its original ran sh
 relations, so its populate selects are followed to the original, not to the clone: after `await q`,
 `await q.clone().onPrimary()` reads its own rows on the primary, but its populate selects are passed to the port.
 
+The ORM's own reads that feed a write or a write observer ask for the committed rows the same way and are never
+passed: the write capture's key select and its before and after row reads (a `WriteObserver` records the rows the
+database holds), the junction read of a relation's `sync()`, and the row re-read of `UnitOfWork.save(model, { reload:
+true })` (a row it did not find turns the update into an insert). `refresh()` and `fresh()` are ordinary selects and
+are passed.
+
 - The ORM catches nothing. A throw from `lookup` or from a miss's `store` fails the statement; a cache that treats its
   own failures as misses catches them itself. A miss whose select failed in the driver is never called.
 - A miss's `store` gets the array the caller then gets, and must copy the rows before it resolves: the after hooks and
