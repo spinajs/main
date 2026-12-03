@@ -77,6 +77,12 @@ describe('site build over a fixture repository', () => {
     expect(html).toContain('data-language="mermaid"');
     expect(html).not.toContain('mermaid-diagram');
   });
+
+  it('serves every page verbatim at its rawUrl', async () => {
+    expect(await readDist(fixture, 'alpha/01-first.md')).toBe(FIXTURE_TRACKED['docs/alpha/01-first.md']);
+    expect(await readDist(fixture, 'README.md')).toBe(FIXTURE_TRACKED['docs/README.md']);
+    expect(await readDist(fixture, 'upgrading/4.0.md')).toBe(FIXTURE_TRACKED['docs/upgrading/4.0.md']);
+  });
 });
 
 describe.runIf(process.env.DOCS_TEST_PLAYWRIGHT === '1')('site build with Mermaid SVGs', () => {
