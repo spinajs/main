@@ -390,6 +390,7 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
     builder._first = this._first;
     builder._nonSelect = this._nonSelect;
     builder._queryMiddlewares = [...this._queryMiddlewares];
+    builder.Context = { ...this.Context };
     builder._database = this._database;
     builder._onPrimary = this._onPrimary;
 
@@ -942,6 +943,7 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
     // with the model's row filters: on a database that refuses a value per row, rows the caller may not read must not decide
     const probe = new SelectQueryBuilder<T>(this._container, this._driver, this._model);
     // a row filter can be switched on by a per-query mark (authz-orm's accessible/within, tenancy-orm's acrossTenants)
+    probe.Context = { ...this.Context };
     runCloneHooks(this, probe);
     // where the page read, as a stream pins its pages: a lagging replica or the round robin's next one holds other rows
     probe._pinnedDriver = this._readDriver ?? this.executionDriver();

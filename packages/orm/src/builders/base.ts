@@ -12,6 +12,7 @@ import { executeRecorded } from '../schema-touches.js';
 import type { SchemaTouch } from '../schema-touches.js';
 import { markWrite } from '../replica-router.js';
 import type { BuilderExecution, BuilderState } from '../extensions.js';
+import type { BuilderContext } from '../builder-context.js';
 
 const OWN: BuilderExecution = Object.freeze({ kind: 'own' });
 
@@ -35,6 +36,9 @@ export class Builder<T = any> implements IBuilder<T> {
   protected _asRaw: boolean;
 
   public QueryContext: QueryContext;
+
+  /** What packages keep on this builder, one member each; see `BuilderContext`. */
+  public Context: BuilderContext = {};
 
   public get Driver(): OrmDriver {
     return this._driver;
