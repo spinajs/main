@@ -63,6 +63,11 @@ describe('authz.rbac.setsWithin', function () {
     expect(failure(await d.admin.execute(SYSTEM, [grant(unknown, 'org.admin', O1)]))).to.deep.include({ at: 0, code: 'forbidden', field: 'subject.set.scope' });
   });
 
+  it('refuses the members of an org a role at an object authz does not know', async () => {
+    await domainWith(['org']);
+    expect(failure(await d.admin.execute(SYSTEM, [grant(ORG_MEMBERS, 'plain', { type: 'project', id: 'gone' })]))).to.deep.include({ at: 0, code: 'forbidden', field: 'subject.set.scope' });
+  });
+
   it('lets a set under no org hold a role anywhere', async () => {
     await domainWith(['org']);
     ok(await d.admin.execute(alice, [grant(GROUP_MEMBERS, 'org.admin', O2)]));
