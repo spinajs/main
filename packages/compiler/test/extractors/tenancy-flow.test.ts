@@ -1,6 +1,7 @@
 import { expect } from 'chai';
-import type { ManifestFragment } from '@spinajs/manifest';
+import { mergeFragments, type ManifestFragment } from '@spinajs/manifest';
 import { analyzePackage } from '../../src/index.js';
+import { flowTenantEscape, flowUnscopedTenantQuery } from '../../src/doctor/rules/tenancy-reaches.js';
 
 const at = (line: number, col: number) => ({ file: 'src/services.ts', line, col, package: 'tenancy-flow' });
 
@@ -20,5 +21,21 @@ describe('tenancy flow: what the entry points reach', () => {
 
   it('keeps the authz flow coverage of the same pass', () => {
     expect(fragment.authz?.flow.entryPoints).to.equal(6);
+  });
+
+  it('lets the doctor decide by the tenancy each entry point has in the merged manifest', () => {
+    const ctx = { cwd: '.', fileExists: () => true, fragmentMtime: () => undefined, libMtime: () => undefined };
+    const meta = { app: { name: 'tenancy-flow', version: '1.0.0', root: '.', outDir: 'lib' }, packages: [], generatedAt: '2026-01-01T00:00:00.000Z' };
+    const plain = mergeFragments(fragment, [], meta);
+    expect(flowUnscopedTenantQuery.run(plain, ctx).map((d) => d.message)).to.deep.equal([
+      'route GET /invoices/open runs with no tenant scope and reaches a query on tenant model Invoice, which throws TenantRequired; path: InvoicesController.open -> InvoiceService.open (injected)',
+    ]);
+    expect(flowTenantEscape.run(plain, ctx)).to.deep.equal([]);
+    const mounted = mergeFragments(fragment, [], { ...meta, globalRouteMiddlewares: [{ type: 'TenantMiddleware' }] });
+    expect(flowUnscopedTenantQuery.run(mounted, ctx)).to.deep.equal([]);
+    expect(flowTenantEscape.run(mounted, ctx).map((d) => d.message)).to.deep.equal([
+      'route GET /invoices/everywhere runs in one tenant and reaches a call that leaves its scope across tenants; path: InvoicesController.everywhere -> InvoiceService.everywhere (injected)',
+      'route GET /invoices/rollup runs in one tenant and reaches a call that leaves its scope across tenants; path: InvoicesController.rollup -> InvoiceService.rollup (injected)',
+    ]);
   });
 });

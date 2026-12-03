@@ -1,7 +1,8 @@
 import 'mocha';
 import { expect } from 'chai';
-import type { ModelEntry, ModelTenant, SqlDialectEntry, TenancyEntryPoint } from '@spinajs/manifest';
+import type { EntryTenancy, ModelEntry, ModelTenant, SqlDialectEntry, TenancyEntryPoint, TenancyReach, TenancySection } from '@spinajs/manifest';
 import { acrossTenantsOnSchemaModel, globalTenantMountOptions, schemaModeDialect, tenancyEscapeWithoutReason, tenancyMarkWritten, tenancyUndeclared, tenantUniqueIndex } from '../../src/doctor/rules/tenancy.js';
+import { flowTenantEscape, flowUnscopedTenantQuery } from '../../src/doctor/rules/tenancy-reaches.js';
 import { fixture, src } from './fixture.js';
 import { APP, column, ctx, manifest, messages, model, tenantModel } from './tenancy-fixture.js';
 
@@ -174,5 +175,54 @@ describe('doctor: TEN008 a hand-written across-tenants mark', () => {
 
   it('leaves a mark out of TEN005, which is about the declared escapes', () => {
     expect(tenancyEscapeWithoutReason.run(m, ctx())).to.deep.equal([]);
+  });
+});
+
+describe('doctor: TEN010 and TEN011 what an entry point reaches', () => {
+  const route = (id: string, tenancy: EntryTenancy, over: Partial<TenancyEntryPoint> = {}): TenancyEntryPoint => ({ kind: 'route', id, tenancy, source: src('src/controllers.ts', 3), ...over });
+  const open = route('GET /open', 'none');
+  const other = route('GET /other', 'none');
+  const scoped = route('GET /scoped', 'required', { declared: 'TenantRoute' });
+  const closeDay: TenancyEntryPoint = { kind: 'schedule', id: 'close-day', tenancy: 'each', declared: 'each', source: src('src/tasks.ts', 3) };
+  const cli: TenancyEntryPoint = { kind: 'cli', id: 'billing:sync', tenancy: 'none', source: src('src/tasks.ts', 9) };
+  const dep = route('GET /dep', 'none', { source: src('lib/c.js', 1, '@x/lib') });
+  const reach = (kind: TenancyReach['kind'], entry: TenancyEntryPoint, line: number, over: Partial<TenancyReach> = {}): TenancyReach => ({
+    kind,
+    entry: { kind: entry.kind, id: entry.id },
+    ...(kind === 'query' ? { model: 'Invoice' } : {}),
+    path: `C.${entry.id} -> S.s (injected)`,
+    source: src('src/services.ts', line),
+    ...over,
+  });
+  const reaches = [
+    reach('query', open, 10),
+    reach('query', other, 10),
+    reach('query', scoped, 12),
+    reach('query', open, 14, { model: 'Country' }),
+    reach('query', cli, 16),
+    reach('query', dep, 18, { source: src('lib/s.js', 18, '@x/lib') }),
+    reach('escape', scoped, 20),
+    reach('escape', closeDay, 22),
+    reach('escape', open, 24),
+    reach('escape', cli, 26),
+  ];
+  const tenancy = (over: Partial<TenancySection> = {}) => manifest([tenantModel('Invoice', {}), model('Country')], { entryPoints: [open, other, scoped, closeDay, cli, dep], reaches, ...over });
+
+  it('TEN010: a query on a tenant model that an entry point with no tenant scope reaches, once per site; not from a CLI command', () => {
+    expect(messages(flowUnscopedTenantQuery.run(tenancy(), ctx()))).to.deep.equal([
+      'route GET /open runs with no tenant scope and reaches a query on tenant model Invoice, which throws TenantRequired; path: C.GET /open -> S.s (injected), and 1 more entry point',
+    ]);
+  });
+
+  it('TEN011: an escape that an entry point running in one tenant reaches; not from a CLI command', () => {
+    expect(messages(flowTenantEscape.run(tenancy(), ctx()))).to.deep.equal([
+      'route GET /scoped runs in one tenant and reaches a call that leaves its scope across tenants; path: C.GET /scoped -> S.s (injected)',
+      'schedule close-day runs in one tenant and reaches a call that leaves its scope across tenants; path: C.close-day -> S.s (injected)',
+    ]);
+  });
+
+  it('honours an ignore comment above the site', () => {
+    const ignores = [{ code: 'TEN010', reason: 'the job enters the tenant itself', source: src('src/services.ts', 9) }];
+    expect(flowUnscopedTenantQuery.run(tenancy({ ignores }), ctx())).to.deep.equal([]);
   });
 });
