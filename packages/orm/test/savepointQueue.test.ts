@@ -93,6 +93,32 @@ class LevelTxDriver extends OrmDriver {
   }
 }
 
+/** Sends RELEASE and ROLLBACK TO through withSessionSettings, as sqlite's executeOnDb does. */
+class EndThroughSessionDriver extends LevelTxDriver {
+  public readonly endStartedAtOnce: boolean[] = [];
+
+  public onEnd: () => void = () => undefined;
+
+  protected _releaseSavepoint(_ctx: ITransactionContext, name: string): Promise<void> {
+    return this._end(`release ${name}`);
+  }
+
+  protected _rollbackToSavepoint(_ctx: ITransactionContext, name: string): Promise<void> {
+    return this._end(`rollback to ${name}`);
+  }
+
+  private _end(label: string): Promise<void> {
+    let started = false;
+    const sent = this.withSessionSettings(async () => {
+      started = true;
+      this.calls.push(label);
+    });
+    this.endStartedAtOnce.push(started);
+    this.onEnd();
+    return sent;
+  }
+}
+
 describe('OrmDriver savepoints take turns', () => {
   it('runs two savepoints started together one after the other', async () => {
     const d = new LevelTxDriver();
@@ -380,5 +406,48 @@ describe('OrmDriver savepoints take turns', () => {
     });
 
     expect(d.calls.indexOf('late:start')).to.be.greaterThan(d.calls.indexOf('release sp_2'));
+  });
+
+  it('sends the end statement of a savepoint at once, not behind the turn its own savepoint holds', async () => {
+    const d = new EndThroughSessionDriver();
+    const firstEnd = new Promise<void>((resolve) => (d.onEnd = resolve));
+
+    const done = d.transaction(async () => {
+      await d.transaction(() => d.statement('a'));
+      await d
+        .transaction(async () => {
+          await d.statement('b');
+          throw new Error('b fails');
+        })
+        .catch(() => undefined);
+    });
+    // asserted before awaiting the transaction: an end statement queued behind its own savepoint never runs
+    await firstEnd;
+    expect(d.endStartedAtOnce).to.deep.equal([true]);
+    await done;
+
+    expect(d.endStartedAtOnce).to.deep.equal([true, true]);
+    expect(d.calls).to.deep.equal(['begin', 'savepoint sp_1', 'a:start', 'a:end', 'release sp_1', 'savepoint sp_2', 'b:start', 'b:end', 'rollback to sp_2', 'commit', 'dispose']);
+  });
+
+  it('never runs a statement of the savepoint path beside its end statement, however late after the last one it arrives', async () => {
+    const overlaps: number[] = [];
+    for (let k = 0; k < 30; k++) {
+      const d = new LevelTxDriver();
+      await d.transaction(async () => {
+        await d.transaction(async () => {
+          void d.statement('a').then(async () => {
+            for (let i = 0; i < k; i++) await Promise.resolve();
+            return d.statement('late');
+          });
+        });
+        for (let i = 0; i < 4; i++) await tick();
+      });
+      const start = d.calls.indexOf('late:start');
+      const release = d.calls.indexOf('release sp_1');
+      if (start < release && release < d.calls.indexOf('late:end')) overlaps.push(k);
+    }
+
+    expect(overlaps).to.deep.equal([]);
   });
 });
