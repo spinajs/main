@@ -4,7 +4,7 @@ import 'mocha';
 import { AuthzConfigError, ChangeBus, ScopeForgetter, resourceKey } from '@spinajs/authz';
 import type { AuthzChange, AuthzEvent, ResourceRef } from '@spinajs/authz';
 import { RecordingChangeBus, testHost } from '@spinajs/authz-testing';
-import { DeleteQueryBuilder, InsertBehaviour, SoftDelete, createQuery } from '@spinajs/orm';
+import { DeleteQueryBuilder, InsertBehaviour, SoftDelete, Uuid, createQuery } from '@spinajs/orm';
 import type { ModelBase } from '@spinajs/orm';
 
 import { AccessResource } from '../../src/index.js';
@@ -208,5 +208,144 @@ describe('a delete of rows whose key the write capture cannot read', function ()
       expect(kept).to.have.length(2);
       expect(store.grants.get('big:9007199254740993')).to.deep.equal(BOTH);
     }
+  });
+});
+
+type U = M & { get(id: unknown): Promise<ModelBase> };
+
+// @Uuid() stores the key as 16 bytes; the write capture names such a row by its dashed uuid, the text the grants use.
+describe('a delete of an access resource with a @Uuid() key', function () {
+  this.timeout(60000);
+  const U1 = '0b9a4d2e-1c3f-4a5b-8c7d-9e0f1a2b3c4d';
+  const U2 = '0b9a4d2e-1c3f-4a5b-8c7d-9e0f1a2b3c4e';
+  const U3 = '0b9a4d2e-1c3f-4a5b-8c7d-9e0f1a2b3c4f';
+  let db: TestDb;
+  let store: GrantStore;
+  let Uu: U;
+  let UuSoft: U;
+  let Bytes: M;
+  const published: AuthzChange[] = [];
+  const undo: (() => void)[] = [];
+
+  const codes = async (model: M) => (await db.rows(model)).map((r) => r.code);
+  const del = (model: M) => createQuery(model, DeleteQueryBuilder).query;
+  const outcome = async (write: () => PromiseLike<unknown>) => {
+    try {
+      await write();
+      return undefined;
+    } catch (e) {
+      return e;
+    }
+  };
+  const tags = () => published.map((p) => [...p.tags].sort());
+  const forgotten = (type: string, id: string) => [[`grants:${type}:${id}`, `scope:${type}:${id}`]];
+
+  before(async () => {
+    await testHost.resetRoot();
+    db = await TestDb.open();
+  });
+
+  after(async () => {
+    await db?.close();
+  });
+
+  beforeEach(async () => {
+    const bus = new RecordingChangeBus();
+    store = new GrantStore();
+    published.length = 0;
+    undo.push(testHost.registerInRoot(ChangeBus, testHost.instance(bus)));
+    undo.push(testHost.registerInRoot(ScopeForgetter, testHost.instance(store)));
+    await createAncestorTable(db, 'sqlite');
+    Uu = (await db.define({
+      name: 'Uu',
+      columns: { id: 'BLOB', code: 'TEXT UNIQUE' },
+      decorate: (c, proto) => {
+        AccessResource('uu')(c);
+        (Uuid() as PropertyDecorator)(proto, 'id');
+      },
+    })) as U;
+    UuSoft = (await db.define({
+      name: 'UuSoft',
+      columns: { id: 'BLOB', code: 'TEXT', deleted_at: 'TEXT' },
+      decorate: (c, proto) => {
+        AccessResource('uusoft')(c);
+        (Uuid() as PropertyDecorator)(proto, 'id');
+        (SoftDelete() as PropertyDecorator)(proto, 'deleted_at');
+      },
+    })) as U;
+    // Bytes without a converter that names them: still refused.
+    Bytes = (await db.define({ name: 'Bytes', columns: { id: 'BLOB', code: 'TEXT' }, decorate: (c) => AccessResource('bytes')(c) })) as M;
+    await (await testHost.domains()).service('root');
+    bus.subscribe((change) => published.push(change));
+    await Uu.insert([{ id: U1, code: 'x' }, { id: U2, code: 'y' }]);
+    await UuSoft.insert([{ id: U1, code: 'x' }, { id: U2, code: 'y' }]);
+    await db.raw(`INSERT INTO "${db.table(Bytes)}" (id, code) VALUES (x'aa01', 'x'), (x'aa02', 'y')`);
+    for (const key of [`uu:${U1}`, `uu:${U2}`, `uu:${U3}`, `uusoft:${U1}`, `uusoft:${U2}`, 'bytes:aa01']) store.grants.set(key, BOTH);
+    await ticks();
+    published.length = 0;
+  });
+
+  afterEach(async () => {
+    for (const fn of undo.splice(0).reverse()) fn();
+    await testHost.resetRoot();
+    await db.clear();
+    await dropAncestorTable(db, 'sqlite');
+  });
+
+  const deletes: [string, () => PromiseLike<unknown>][] = [
+    [
+      'an instance destroy()',
+      async () => {
+        await (await Uu.get(U1)).destroy();
+      },
+    ],
+    ['a static destroy()', () => Uu.destroy(U1)],
+    ['a where-delete', () => del(Uu).where('code', 'x')],
+  ];
+  for (const [title, write] of deletes) {
+    it(`runs ${title}: the deleted row's grants are forgotten, the other row keeps its own`, async () => {
+      await write();
+      await ticks();
+
+      expect(await codes(Uu)).to.deep.equal(['y']);
+      expect(store.grants.has(`uu:${U1}`)).to.equal(false);
+      expect(store.grants.get(`uu:${U2}`)).to.deep.equal(BOTH);
+      expect(tags()).to.deep.equal(forgotten('uu', U1));
+    });
+  }
+
+  it('runs an orReplace() that deletes a row through a unique column, and forgets that row only', async () => {
+    await Uu.insert({ id: U3, code: 'x' }, InsertBehaviour.InsertOrReplace);
+    await ticks();
+
+    expect(await codes(Uu)).to.deep.equal(['y', 'x']);
+    expect(store.grants.has(`uu:${U1}`)).to.equal(false);
+    expect(store.grants.get(`uu:${U2}`)).to.deep.equal(BOTH);
+    expect(tags()).to.deep.equal(forgotten('uu', U1));
+  });
+
+  it('runs an orReplace() of a row under its own uuid, which deletes nothing', async () => {
+    await Uu.insert({ id: U1, code: 'x' }, InsertBehaviour.InsertOrReplace);
+    await ticks();
+
+    expect(await codes(Uu)).to.deep.equal(['y', 'x']);
+    expect(store.grants.get(`uu:${U1}`)).to.deep.equal(BOTH);
+    expect(tags()).to.deep.equal([]);
+  });
+
+  it('publishes a soft delete for that row, not for every decision', async () => {
+    await UuSoft.destroy(U1);
+    await ticks();
+
+    expect(store.grants.get(`uusoft:${U1}`)).to.deep.equal(BOTH);
+    expect(published.map((p) => p.tags)).to.deep.equal([[`scope:uusoft:${U1}`]]);
+  });
+
+  it('still refuses a delete of bytes that no converter names', async () => {
+    const error = await outcome(() => del(Bytes).where('code', 'x'));
+
+    expect(error).to.be.instanceOf(AuthzConfigError).with.property('message', refusal(Bytes.name, 'a delete'));
+    expect(await codes(Bytes)).to.deep.equal(['x', 'y']);
+    expect(store.grants.get('bytes:aa01')).to.deep.equal(BOTH);
   });
 });
