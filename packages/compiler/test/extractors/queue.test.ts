@@ -1,7 +1,33 @@
 import { expect } from 'chai';
 import { createContext } from '../../src/context.js';
+import { extractCommands } from '../../src/extractors/commands.js';
+import { extractMigrations } from '../../src/extractors/migrations.js';
 import { extractQueueMessages } from '../../src/extractors/queue.js';
+import { extractSchedules } from '../../src/extractors/schedules.js';
+import { extractWorkflows } from '../../src/extractors/workflows.js';
 import { createProgramFromTsconfig } from '../../src/program.js';
+
+describe('the decorated classes each extractor lists', () => {
+  const loaded = createProgramFromTsconfig('test/fixtures/decorated-shapes/tsconfig.json');
+  const ctx = createContext(loaded, 'decorated-shapes', 'test/fixtures/decorated-shapes');
+  const shapes = loaded.sourceFiles.find((f) => f.fileName.endsWith('/shapes.ts'));
+  if (shapes === undefined) throw new Error('no decorated-shapes/src/shapes.ts');
+
+  it('a class with both @Event and @Job is one job; abstract jobs and events are listed', () => {
+    expect(extractQueueMessages(ctx, shapes).map((m) => [m.className, m.kind])).to.deep.equal([
+      ['EventThenJob', 'job'],
+      ['AbstractJob', 'job'],
+      ['AbstractEvent', 'event'],
+    ]);
+  });
+
+  it('abstract schedules, migrations, commands and workflows are skipped', () => {
+    expect(extractSchedules(ctx, shapes).map((s) => s.className)).to.deep.equal(['KeptSchedule']);
+    expect(extractMigrations(ctx, shapes).map((m) => m.className)).to.deep.equal(['KeptMigration']);
+    expect(extractCommands(ctx, shapes).map((c) => c.className)).to.deep.equal(['KeptCommand']);
+    expect(extractWorkflows(ctx, shapes).map((w) => w.className)).to.deep.equal(['KeptFlow']);
+  });
+});
 
 describe('extractQueueMessages', () => {
   const loaded = createProgramFromTsconfig('test/fixtures/pkg-basic/tsconfig.json');
