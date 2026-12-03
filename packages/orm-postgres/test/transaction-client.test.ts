@@ -332,4 +332,124 @@ describe('postgres transaction client (unit)', function () {
       expect(fake.release.args).to.deep.equal([[true]]);
     });
   }
+
+  it('runs a statement issued after its transaction ended on a client of its own, not on the released one', async () => {
+    const tx = fakeClient();
+    const own = fakeClient();
+    const clients = [tx.client, own.client];
+    (driver as unknown as { Pool: unknown }).Pool = { connect: () => Promise.resolve(clients.shift()) };
+
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    let late: Promise<unknown> = Promise.resolve();
+    await driver.transaction(async () => {
+      // a statement the callback forgot to await: it starts after the commit
+      late = gate.then(() => driver.executeOnDb('SELECT 1', [], QueryContext.Select));
+    });
+    release();
+    await late;
+
+    expect(tx.statements).to.deep.equal(['BEGIN', 'COMMIT']);
+    expect(own.statements).to.deep.equal(['SELECT 1']);
+  });
+
+  it('answers no current transaction once the transaction ended', async () => {
+    usePool(fakeClient().client);
+    let seen: unknown = 'not read';
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    let late: Promise<void> = Promise.resolve();
+    await driver.transaction(async () => {
+      late = (async () => {
+        await gate;
+        seen = driver.CurrentTransaction;
+      })();
+    });
+    release();
+    await late;
+
+    expect(seen).to.equal(undefined);
+  });
+
+  /** Holds the client's COMMIT until `finish()`: work the transaction started can reach the driver while it is in flight. */
+  const slowCommit = (fake: ReturnType<typeof fakeClient>) => {
+    const query = fake.client.query;
+    let sent: () => void = () => undefined;
+    let finish: () => void = () => undefined;
+    const commitSent = new Promise<void>((resolve) => (sent = resolve));
+    const done = new Promise<void>((resolve) => (finish = resolve));
+    fake.client.query = (sql: string) => {
+      const answer = query(sql);
+      if (sql !== 'COMMIT') return answer;
+      sent();
+      return done.then(() => answer);
+    };
+    return { commitSent, finish: () => finish() };
+  };
+
+  it('sends no savepoint statement to the released client when a nested transaction outlives its outermost one', async () => {
+    for (const fails of [false, true]) {
+      const tx = fakeClient();
+      const own = fakeClient();
+      const clients = [tx.client, own.client];
+      (driver as unknown as { Pool: unknown }).Pool = { connect: () => Promise.resolve(clients.shift()) };
+      const commit = slowCommit(tx);
+
+      let release: () => void = () => undefined;
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      let late: Promise<unknown> = Promise.resolve();
+      const outer = driver.transaction(async () => {
+        // started inside the transaction, it reaches the driver while the COMMIT is in flight
+        late = commit.commitSent.then(() =>
+          driver.transaction(async () => {
+            await gate;
+            await driver.executeOnDb('SELECT 1', [], QueryContext.Select);
+            if (fails) throw new Error('late body failed');
+          }),
+        );
+      });
+      await commit.commitSent;
+      await new Promise((resolve) => setImmediate(resolve));
+      commit.finish();
+      await outer;
+      release();
+      const outcome = await late.then(
+        () => 'resolved',
+        (err: Error) => err.message,
+      );
+
+      expect(outcome).to.equal(fails ? 'late body failed' : 'resolved');
+      expect(tx.statements).to.deep.equal(['BEGIN', 'COMMIT']);
+      expect(own.statements).to.deep.equal(['BEGIN', 'SELECT 1', fails ? 'ROLLBACK' : 'COMMIT']);
+    }
+  });
+
+  it('runs a nested transaction whose turn comes after its outermost one ended as a transaction of its own', async () => {
+    const tx = fakeClient();
+    const first = fakeClient();
+    const second = fakeClient();
+    const clients = [tx.client, first.client, second.client];
+    (driver as unknown as { Pool: unknown }).Pool = { connect: () => Promise.resolve(clients.shift()) };
+    const commit = slowCommit(tx);
+
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    let late: Promise<unknown> = Promise.resolve();
+    const outer = driver.transaction(async () => {
+      // two nested transactions started while the COMMIT is in flight: each runs as a transaction of its own
+      late = commit.commitSent.then(() => Promise.all([driver.transaction(() => gate), driver.transaction(() => driver.executeOnDb('SELECT 2', [], QueryContext.Select))]));
+    });
+    await commit.commitSent;
+    await new Promise((resolve) => setImmediate(resolve));
+    commit.finish();
+    await outer;
+    release();
+    await late;
+
+    expect(tx.statements).to.deep.equal(['BEGIN', 'COMMIT']);
+    expect([first.statements, second.statements]).to.have.deep.members([
+      ['BEGIN', 'COMMIT'],
+      ['BEGIN', 'SELECT 2', 'COMMIT'],
+    ]);
+  });
 });

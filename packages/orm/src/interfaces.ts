@@ -2293,6 +2293,12 @@ export interface ITransactionContext {
 
   /** The outermost level of this transaction, created by `OrmDriver` on first use. */
   level?: ITransactionLevel;
+
+  /** Set when the outermost transaction ended. Promises started inside it keep this context; it no longer names a transaction. */
+  ended?: boolean;
+
+  /** Set as the outermost COMMIT or ROLLBACK is sent; work that reaches the driver from then on is late. */
+  ending?: boolean;
 }
 
 export type RowLockMode = 'update' | 'share';

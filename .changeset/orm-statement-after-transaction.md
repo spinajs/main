@@ -1,0 +1,7 @@
+---
+"@spinajs/orm": patch
+"@spinajs/orm-postgres": patch
+"@spinajs/orm-mssql": patch
+---
+
+PostgreSQL: a statement issued from a transaction's async context after that transaction ended (a promise the callback did not await) now runs outside any transaction, on a pooled connection of its own, with its own session settings. Before, it ran on the connection the transaction had released, which another request could be using inside its own transaction and session settings. `OrmDriver.CurrentTransaction` answers `undefined` in such a context, so an operation there that requires a transaction now refuses, and `ITransactionContext` has the new optional members `ended` and `ending`. A driver keeps such work on the ended transaction with the protected `ReroutesEndedTransaction = false`. SQL Server was never affected and keeps refusing such a statement (`mssql` answers `ENOTBEGUN`); `@spinajs/orm-mssql` only sets that member so the refusal stands. MySQL and SQLite still send a plain statement of that context where they did before; their own releases fix it. A nested `transaction()` or a statement that reaches the driver, or whose turn in a transaction's savepoint queue comes, once that transaction's `COMMIT` or `ROLLBACK` was sent runs as one issued after the end: it no longer sends `SAVEPOINT`, `RELEASE SAVEPOINT` or `ROLLBACK TO SAVEPOINT` to the released connection, where a `ROLLBACK TO SAVEPOINT sp_1` could undo part of another request's transaction, and on SQLite a `SAVEPOINT` sent after the `COMMIT` no longer leaves a transaction open on the writer.

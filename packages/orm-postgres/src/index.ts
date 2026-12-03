@@ -243,7 +243,7 @@ export class PostgresOrmDriver extends SqlDriver {
   protected isRetryableError(err: unknown): boolean {
     // Inside a transaction the connection carried uncommitted state. Reconnecting and
     // replaying one statement would silently apply it OUTSIDE the transaction.
-    if (this.TransactionStorage.getStore()) {
+    if (this.CurrentTransaction) {
       return false;
     }
 
@@ -277,8 +277,8 @@ export class PostgresOrmDriver extends SqlDriver {
     const finalQuery = toDriverStatement(stmt, params);
 
     // The context comes from the base driver; only this driver's `_begin` ever populates
-    // it, and it always puts a PoolClient in.
-    const txContext = this.TransactionStorage.getStore() as IPostgresTransactionContext | undefined;
+    // it, and it always puts a PoolClient in. An ended transaction's context is none.
+    const txContext = this.CurrentTransaction as IPostgresTransactionContext | undefined;
 
     try {
       let result: pg.QueryResult;
