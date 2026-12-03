@@ -83,6 +83,16 @@ describe('QueueChangeBus', () => {
     expect(a.heard).to.have.length(1);
   });
 
+  it('a local change reaches the subscribers of its own node only, and never the queue', async () => {
+    const [a, b] = [await start(), await start()];
+
+    await a.bus.publish(change({ tags: ['*'], local: true }));
+    await a.bus.publish(change());
+
+    expect(a.heard.map((c) => c.tags)).to.deep.equal([['*'], ['subject:user:alice']]);
+    expect(b.heard.map((c) => c.tags)).to.deep.equal([['subject:user:alice']]);
+  });
+
   it('an unsubscribed function hears nothing more', async () => {
     const [a, b] = [await start(), await start()];
     const extra: AuthzChange[] = [];

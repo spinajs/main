@@ -123,6 +123,20 @@ describe('WebhookChangeSink', function () {
     expect(warn.callCount).to.equal(0);
   });
 
+  it('posts nothing for a local change, which only re-syncs this process', async () => {
+    const rx = await listen();
+    const { sink } = sinkFor([target(rx.url)]);
+    const bus = new InProcessChangeBus();
+    stops.push(sink.start(bus));
+
+    await bus.publish({ tags: ['*'], at: new Date('2030-01-01T00:00:00.000Z'), local: true });
+    await bus.publish({ domain: 'root', tags: ['subject:user:alice'], at: new Date('2030-01-01T00:00:01.000Z') });
+    await rx.arrived(1);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    expect(rx.hits.map((h) => (JSON.parse(h.body) as { tags: string[] }).tags)).to.deep.eq([['subject:user:alice']]);
+  });
+
   it('posts one request per publish and per target, each signed with its own secret', async () => {
     const a = await listen();
     const b = await listen();
