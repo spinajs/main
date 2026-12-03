@@ -213,7 +213,9 @@ export const rlsWithoutPostgres: DoctorRule = {
       const connection = facts.model.connection ?? 'default';
       const dialect = dialectFor(connection, manifest, ctx);
       if (dialect === undefined || POSTGRES_DIALECTS.has(dialect.name)) continue;
-      out.push(diagnostic('TEN014', 'warning', `${facts.model.tableName} is on connection ${connection}, which is not PostgreSQL; row level security needs PostgreSQL or PGlite, set rls: false on its model (tenant:rls refuses it; on ${dialect.name} the flag only keeps a transaction in the scope of its first statement)`, facts.model.source));
+      // A dependency's model the app registered is reported at the registration: an ignore comment has to be in the app.
+      const at = isOwn(manifest, facts.model.source) ? facts.model.source : facts.registered;
+      out.push(diagnostic('TEN014', 'warning', `${facts.model.tableName} is on connection ${connection}, which is not PostgreSQL; row level security needs PostgreSQL or PGlite, set rls: false on its model (tenant:rls refuses it; on ${dialect.name} the flag only keeps a transaction in the scope of its first statement)`, at));
     }
     return withoutTenancyIgnored(manifest, out);
   },

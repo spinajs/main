@@ -315,6 +315,15 @@ describe('doctor: TEN014 rls on a connection that is not PostgreSQL', () => {
     ]);
   });
 
+  it('reports a model of another package the app registers at the registration, where an ignore comment can go', () => {
+    const lib = tenantModel('Lib', {}, {}, '@x/lib');
+    const registered = { models: [{ model: lib.id, tenant: {}, source: src('src/register.ts', 4) }] };
+    const configured = ctx({ sqlDialects: dialects, config: { tenancy: { orm: { rls: true } } } });
+    expect(rlsWithoutPostgres.run(manifest([lib], registered, installed), configured).map((d) => [d.message, d.source])).to.deep.equal([[refused('libs', 'default', 'mysql'), src('src/register.ts', 4)]]);
+    const ignores = [{ code: 'TEN014', reason: 'rls for its transaction rule', source: src('src/register.ts', 3) }];
+    expect(rlsWithoutPostgres.run(manifest([lib], { ...registered, ignores }, installed), configured)).to.deep.equal([]);
+  });
+
   it('takes rls from tenancy.orm.rls where the model states none (--config), for the models of the app only', () => {
     const configured = ctx({ sqlDialects: dialects, config: { tenancy: { orm: { rls: true } } } });
     expect(messages(rlsWithoutPostgres.run(manifest(models, {}, installed), configured))).to.deep.equal([
@@ -324,4 +333,28 @@ describe('doctor: TEN014 rls on a connection that is not PostgreSQL', () => {
       refused('ledgers', 'default', 'mysql'),
     ]);
   });
+});
+
+describe('doctor: TEN006, TEN007, TEN013 and TEN014 honour an ignore comment of their code on the line above the finding', () => {
+  const installed = {
+    sqlDialects: [{ drivers: ['orm-driver-mysql'], profile: { name: 'mysql', grammar: 'MySQL', placeholders: 'question', families: {}, count: 'string', sum: {}, avg: {}, predicates: 'boolean' }, source: src('src/dialect.ts', 1, '@spinajs/orm-mysql') }] satisfies SqlDialectEntry[],
+  };
+  const vault = tenantModel('Vault', { isolation: 'schema' }, { accessResource: 'vault' });
+  const note = tenantModel('Note', { rls: true });
+  const escapes = [{ kind: 'acrossTenants' as const, reason: 'r', model: 'Vault', source: src('src/escapes.ts', 3) }];
+  const cases = [
+    { rule: schemaModeDialect, models: [vault], above: src('src/Vault.ts', 4) },
+    { rule: acrossTenantsOnSchemaModel, models: [vault], above: src('src/escapes.ts', 2) },
+    { rule: schemaModeAccessResource, models: [vault], above: src('src/Vault.ts', 4) },
+    { rule: rlsWithoutPostgres, models: [note], above: src('src/Note.ts', 4) },
+  ];
+
+  for (const { rule, models, above } of cases) {
+    it(rule.code, () => {
+      const at = ctx({ sqlDialects: { default: 'mysql' } });
+      expect(rule.run(manifest(models, { escapes }, installed), at)).to.have.length(1);
+      const ignores = [{ code: rule.code, reason: 'known', source: above }];
+      expect(rule.run(manifest(models, { escapes, ignores }, installed), at)).to.deep.equal([]);
+    });
+  }
 });
