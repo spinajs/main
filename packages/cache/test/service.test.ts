@@ -322,6 +322,18 @@ describe('cache()', () => {
     expect(await cache('flaky').get('k')).to.eq(undefined);
   });
 
+  // Fails when a bump that comes while others are kept is only sent: its refusal loses it, and the store serves the
+  // entry of that tag once it answers.
+  it('keeps a second bump the store refuses while the first is kept', async () => {
+    await cache('flaky').set('a', 1, { ttl: '1m', tags: ['any:a'] });
+    await cache('flaky').set('b', 2, { ttl: '1m', tags: ['any:b'] });
+    FlakyStore.refuseBumps = true;
+    await cache('flaky').invalidate(['any:a']);
+    await cache('flaky').invalidate(['any:b']);
+    FlakyStore.refuseBumps = false;
+    expect([await cache('flaky').get('a'), await cache('flaky').get('b')]).to.deep.eq([undefined, undefined]);
+  });
+
   // Fails when a bump that came while the store could not be opened is lost: the store, opened later, serves the old entry.
   it('sends a bump that came while its store could not be opened before the store is used', async () => {
     await cache('late').set('k', 1, { ttl: '1m', tags: ['any:t'] });

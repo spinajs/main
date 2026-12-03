@@ -136,7 +136,7 @@ export class TieredCacheStore extends CacheStore {
   private lowerFailed(op: string, error: unknown): void {
     Perf.count(CACHE_METRICS.error, 1, { cache: this.cacheName, tier: 'lower', op });
     const opened = this.breaker.failed();
-    const outcome = opened ? 'it keeps failing and is not called for a while' : 'read as a miss';
+    const outcome = op === 'bump' ? 'kept; the lower tier is not used until it is sent' : opened ? 'it keeps failing and is not called for a while' : 'read as a miss';
     cacheLog.warn({ cache: this.cacheName, op, error }, `cache ${this.cacheName}: lower tier ${op} failed; ${outcome}`);
   }
 }
