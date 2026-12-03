@@ -149,6 +149,7 @@ function accessible(this: QueryBuilder, permission: Permission, opts?: Accessibl
   if (marks.unscoped !== undefined) throw new AuthzConfigError(`${what}: .accessible() and .unscoped() exclude each other`);
   if (marks.accessible !== undefined && marks.accessible !== permission) throw new AuthzConfigError(`${what}: the query is already .accessible(${JSON.stringify(marks.accessible)}); a query lists by one permission`);
   this.Context.authz = { ...marks, accessible: permission, ...envOf(opts, what), ...onNoneOf(opts, what) };
+  if (!this.Context.principalScopes?.includes('authz')) this.Context.principalScopes = [...(this.Context.principalScopes ?? []), 'authz'];
   return this;
 }
 
@@ -180,6 +181,7 @@ function within(this: QueryBuilder, ref: ResourceRef | readonly ResourceRef[]): 
   const refs = refsOf(ref);
   const marks = this.Context.authz ?? {};
   this.Context.authz = { ...marks, within: Object.freeze([...(marks.within ?? []), refs]) };
+  if (!this.Context.principalScopes?.includes('authz')) this.Context.principalScopes = [...(this.Context.principalScopes ?? []), 'authz'];
   return this;
 }
 
@@ -190,6 +192,7 @@ function withAccess(this: QueryBuilder, permissions: readonly Permission[], opts
   if (!Array.isArray(permissions) || permissions.length === 0 || !permissions.every((p) => isPermission(p))) throw new AuthzConfigError(`${what}: needs a non-empty list of permission names`);
   const marks = this.Context.authz ?? {};
   this.Context.authz = { ...marks, withAccess: Object.freeze([...new Set(permissions)]), ...envOf(opts, what) };
+  if (!this.Context.principalScopes?.includes('authz')) this.Context.principalScopes = [...(this.Context.principalScopes ?? []), 'authz'];
   return this;
 }
 
@@ -199,6 +202,7 @@ function withFields(this: QueryBuilder, permission: Permission, opts?: WithAcces
   requireOwnQuery(this, what);
   if (!isPermission(permission)) throw new AuthzConfigError(`${what}: not a permission name`);
   this.Context.authz = { ...this.Context.authz, withFields: permission, ...envOf(opts, what) };
+  if (!this.Context.principalScopes?.includes('authz')) this.Context.principalScopes = [...(this.Context.principalScopes ?? []), 'authz'];
   return this;
 }
 
