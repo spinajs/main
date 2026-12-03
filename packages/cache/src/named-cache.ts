@@ -11,6 +11,7 @@ import { cacheKey } from './keys.js';
 import { cacheLog } from './log.js';
 import { CACHE_METRICS } from './metrics.js';
 import type { CacheErrorOp, CacheMetric, CacheSkipReason } from './metrics.js';
+import { RefusedBumps } from './refused-bumps.js';
 import { scopeSegments } from './scope.js';
 import { DEFAULT_CACHE } from './settings.js';
 import type { CacheConfig } from './settings.js';
@@ -69,12 +70,15 @@ export class NamedCache extends Cache {
   private openFailureLogged = false;
   private readonly inFlight = new Map<string, Flight>();
   private flights = 0;
+  // On the cache, not on its opened store: a bump that came while the store could not be opened is owed to the next one.
+  private readonly refused: RefusedBumps;
 
   constructor(
     public readonly name: string,
     private readonly host: CacheHost,
   ) {
     super();
+    this.refused = new RefusedBumps(host.config.maxTtlMs);
   }
 
   public async get<T>(key: string, options: CacheReadOptions = {}): Promise<T | undefined> {
@@ -137,12 +141,25 @@ export class NamedCache extends Cache {
   /** Bumps the tags in this cache's store, which it opens when this process has not used the cache yet; open breaker or not. Never throws. */
   public async applyBumps(bumps: readonly TagBump[]): Promise<void> {
     if (bumps.length === 0) return;
-    const opened = await this.opened().catch((error: unknown) => (error instanceof CacheConfigError ? this.unopenable(error) : this.failed('bump', {}, error)));
-    if (opened === undefined) return;
+    let opened: Opened;
+    try {
+      opened = await this.opened();
+    } catch (error) {
+      if (error instanceof CacheConfigError) return this.unopenable(error);
+      this.refused.keep(bumps);
+      return this.failed('bump', {}, error);
+    }
     // Not through guard(): a bump skipped by an open breaker would leave entries valid that are not.
+    if (this.refused.pending) {
+      this.refused.keep(bumps);
+      await this.replayed(opened, {});
+      return;
+    }
+    // Kept only once refused: reads while this bump is on its way still use the store.
     try {
       await opened.store.bump(bumps);
     } catch (error) {
+      this.refused.keep(bumps);
       this.failed('bump', {}, error, opened);
     }
   }
@@ -298,6 +315,10 @@ export class NamedCache extends Cache {
       this.skipped('breaker', options);
       return fallback;
     }
+    if (this.refused.pending && !(await this.replayed(opened, options))) {
+      this.skipped('refused', options);
+      return fallback;
+    }
     try {
       const result = await call();
       opened.breaker.succeeded();
@@ -308,11 +329,21 @@ export class NamedCache extends Cache {
     }
   }
 
+  /** True once every bump the store refused was sent; until then the store is neither read nor written. */
+  private async replayed(opened: Opened, options: CacheReadOptions): Promise<boolean> {
+    try {
+      return await this.refused.replay((bumps) => opened.store.bump(bumps));
+    } catch (error) {
+      this.failed('bump', options, error, opened);
+      return false;
+    }
+  }
+
   /** `opened` is given for a failure of the store itself, which counts towards its breaker. */
   private failed(op: CacheErrorOp, options: CacheReadOptions, error: unknown, opened?: Opened): undefined {
     this.count(CACHE_METRICS.error, options, { op });
     const opening = opened?.breaker.failed() === true;
-    const outcome = op === 'bump' ? 'entries of these tags may still be served from this store until they end' : opening ? 'its store keeps failing and is skipped for a while' : 'read as a miss';
+    const outcome = op === 'bump' ? 'kept; this store is not used until it is sent' : opening ? 'its store keeps failing and is skipped for a while' : 'read as a miss';
     cacheLog.warn({ cache: this.name, op, error }, `cache ${this.name}: ${op} failed; ${outcome}`);
     return undefined;
   }

@@ -9,7 +9,7 @@ Every cache counts through `Perf`, so the numbers reach every registered `PerfSi
 | `cache.stale` | counter | `cache`, `layer` | a stale value was served while a refresh runs |
 | `cache.miss` | counter | `cache`, `layer` | nothing usable was found |
 | `cache.store` | counter | `cache`, `layer` | an entry was written |
-| `cache.skip` | counter | `cache`, `layer`, `reason` (`scope`, `breaker`) | caching was off for the call, or the store is skipped after failures |
+| `cache.skip` | counter | `cache`, `layer`, `reason` (`scope`, `breaker`, `refused`) | caching was off for the call, the store is skipped after failures, or it refused bumps that are not sent yet |
 | `cache.invalidate` | counter, by tags | `cache`, `layer` | `invalidate(tags)` |
 | `cache.error` | counter | `cache`, `layer`, `op` | a store call failed (`op`: `get`, `set`, `delete`, `versions`, `bump`, `decode`, `refresh`, `open`); `op: 'publish'` alone for the bus |
 | `cache.compute` | span (ms) | `cache`, `layer` | the computation of `wrap` |

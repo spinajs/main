@@ -6,6 +6,7 @@ export * from './keys.js';
 export * from './tags.js';
 export * from './memory-store.js';
 export * from './breaker.js';
+export * from './refused-bumps.js';
 export * from './tiered-store.js';
 export * from './schema.js';
 export * from './settings.js';
