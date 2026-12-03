@@ -49,7 +49,7 @@ Every method below is bound by `Orm`. Before `Orm` resolves, or on a class witho
 | `newest(callback?)` / `oldest(callback?)` | `Promise<model>` | First row by `@CreatedAt` descending / ascending. Throws `OrmException` when the model has no `@CreatedAt`. |
 | `count(callback?)` | `Promise<number>` | `COUNT(*)` as a `number` on every driver (PostgreSQL's `bigint` count text is converted); `0` when nothing matches. |
 | `exists(pk)` | `Promise<boolean>` | Selects only the key columns of the row with this key. With `pk === null` it checks whether the table has any row. |
-| `insert(data, behaviour?)` | `Promise<IInsertResult>` | Inserts one model, one plain object or an array. See [Insert](#insert). |
+| `insert(data, behaviour?)` | `Promise<IInsertResult>` | Inserts one model, one plain object or an array. See [Insert](#insert). Throws `OrmException` (`insert of relation <name> of <Model> needs the owner's key value (<foreign key>)`) before any query when a model in `data` has a belongs-to holding a target without its join-column value; no element of an array is stamped with a key or a version then. |
 | `update(data)` | update builder | `UPDATE ... SET data`. Every value whose column has a converter (`@Json`, `@DateTime`, `@Int64`, `@Set`, `@Uuid`, ...) is converted the way `insert()` converts it; `null`, `undefined` and keys without a column are bound as they are. A `@DateTime` column accepts ISO 8601 and SQL-format (`YYYY-MM-DD HH:mm:ss`) strings; any other string makes `update(data)` throw `InvalidArgument` synchronously, before a builder exists. Chain a `where()`: an update without one throws `InvalidArgument` too, but that rejects when the builder is awaited. Throws `OrmException` when `data` is a `ModelBase`. |
 | `destroy(pk? \| pk[])` | delete builder; update builder on a `@SoftDelete` model | `DELETE` by key, or `UPDATE ... SET DeletedAt = now` on a `@SoftDelete` model. Without a key, a builder to narrow with `where()`; executing it un-narrowed rejects with `OrmException`, a WHERE added by a query middleware does not count. Throws `OrmException` for `null` or `[]`. |
 | `truncate()` | truncate builder | Clears the table. |
@@ -106,7 +106,7 @@ A scope is a reusable set of conditions you call on a builder: `Invoice.query().
 | Function | Behaviour |
 | --- | --- |
 | `getEntity(idOrEntity, Model, fresh?)` | A number loads with `Model.get()`; a model is returned as-is, or through `fresh()` when `fresh` is true. |
-| `insertModel(model \| model[], behaviour?)` | Inserts; throws `NoRowsAffected` when `RowsAffected <= 0`. An array goes through static `insert()`. |
+| `insertModel(model \| model[], behaviour?)` | Inserts; throws `NoRowsAffected` when `RowsAffected <= 0`. An array goes through static `insert()`. Both forms refuse a belongs-to target without its key, as `insert()` does. |
 | `updateModel(model, data?)` | `model.update(data)`; resolves the model, also when nothing changed. |
 | `insertOrUpdateModel(model)` | `model.insertOrUpdate()`; resolves the model. |
 | `deleteModel(model)` | `model.destroy()`; throws `NoRowsAffected` when `RowsAffected <= 0`. |

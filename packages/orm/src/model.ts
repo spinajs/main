@@ -1447,6 +1447,13 @@ export const MODEL_STATIC_MIXINS = staticMixins({
         throw new OrmException(`insert behaviour is not supported with arrays`);
       }
 
+      // A pass of its own, so a refused element leaves no element with a generated key or a version.
+      for (const d of data) {
+        if (d instanceof ModelBase) {
+          refuseTargetWithoutKey(d, 'insert');
+        }
+      }
+
       // Run the key strategies over every element BEFORE any SQL is built, so a missing
       // `assigned` key fails with a clear message instead of a NOT NULL violation.
       (data as Array<InstanceType<T>>).forEach((d) => {
@@ -1464,6 +1471,9 @@ export const MODEL_STATIC_MIXINS = staticMixins({
         }),
       );
     } else {
+      if (data instanceof ModelBase) {
+        refuseTargetWithoutKey(data, 'insert');
+      }
       generateClientSideKeys(data, description);
       assertAssignedKeys(data, description);
       startVersionOf(description, data, data instanceof ModelBase);
