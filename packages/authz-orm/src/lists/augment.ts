@@ -1,12 +1,13 @@
 import { AuthzConfigError, isPermission } from '@spinajs/authz';
 import type { Permission, ResourceRef } from '@spinajs/authz';
-import { Injectable } from '@spinajs/di';
+import { DI, Injectable } from '@spinajs/di';
 import { DeleteQueryExtension, RelationType, SelectQueryBuilder, SelectQueryExtension, UpdateQueryExtension } from '@spinajs/orm';
 import type { QueryBuilder, QueryExtension } from '@spinajs/orm';
 
 import type { AccessMarks } from '../marker.js';
 import { SUB_QUERY_ROWS } from '../marker.js';
 import { entryOf, requireSingleKey } from '../registry.js';
+import { AccessListMiddleware } from './middleware.js';
 
 export interface WithAccessOptions {
   /** Request env for the plan (ABAC env facts); none unless given. */
@@ -145,6 +146,8 @@ function onNoneOf(opts: AccessibleOptions | undefined, what: string): { onNone?:
   throw new AuthzConfigError(`${what}: onNone must be 'deny' or 'empty', got ${JSON.stringify(v)}`);
 }
 
+// Each mark method attaches the list middleware before it writes its mark. Attaching the instance the builder already
+// carries changes nothing, but is refused while the builder runs its before hooks, when the list has read the marks.
 function accessible(this: QueryBuilder, permission: Permission, opts?: AccessibleOptions): QueryBuilder {
   const what = `.accessible(${JSON.stringify(permission)})`;
   requireResource(this, what);
@@ -153,6 +156,7 @@ function accessible(this: QueryBuilder, permission: Permission, opts?: Accessibl
   const marks = this.Context.authz ?? {};
   if (marks.unscoped !== undefined) throw new AuthzConfigError(`${what}: .accessible() and .unscoped() exclude each other`);
   if (marks.accessible !== undefined && marks.accessible !== permission) throw new AuthzConfigError(`${what}: the query is already .accessible(${JSON.stringify(marks.accessible)}); a query lists by one permission`);
+  this.attachMiddleware(this.QueryMiddlewares.find((m) => m instanceof AccessListMiddleware) ?? DI.resolve(AccessListMiddleware));
   this.Context.authz = { ...marks, accessible: permission, ...envOf(opts, what), ...onNoneOf(opts, what) };
   return this;
 }
@@ -163,6 +167,7 @@ function unscoped(this: QueryBuilder, reason: string): QueryBuilder {
   if (typeof reason !== 'string' || reason.trim() === '') throw new AuthzConfigError('.unscoped() needs a reason');
   const marks = this.Context.authz ?? {};
   if (marks.accessible !== undefined) throw new AuthzConfigError(`${what}: .accessible() and .unscoped() exclude each other`);
+  this.attachMiddleware(this.QueryMiddlewares.find((m) => m instanceof AccessListMiddleware) ?? DI.resolve(AccessListMiddleware));
   this.Context.authz = { ...marks, unscoped: reason };
   return this;
 }
@@ -184,6 +189,7 @@ function within(this: QueryBuilder, ref: ResourceRef | readonly ResourceRef[]): 
   requireOwnQuery(this, '.within()');
   const refs = refsOf(ref);
   const marks = this.Context.authz ?? {};
+  this.attachMiddleware(this.QueryMiddlewares.find((m) => m instanceof AccessListMiddleware) ?? DI.resolve(AccessListMiddleware));
   this.Context.authz = { ...marks, within: Object.freeze([...(marks.within ?? []), refs]) };
   return this;
 }
@@ -195,6 +201,7 @@ function withAccess(this: QueryBuilder, permissions: readonly Permission[], opts
   requireRows(this, what);
   if (!Array.isArray(permissions) || permissions.length === 0 || !permissions.every((p) => isPermission(p))) throw new AuthzConfigError(`${what}: needs a non-empty list of permission names`);
   const marks = this.Context.authz ?? {};
+  this.attachMiddleware(this.QueryMiddlewares.find((m) => m instanceof AccessListMiddleware) ?? DI.resolve(AccessListMiddleware));
   this.Context.authz = { ...marks, withAccess: Object.freeze([...new Set(permissions)]), ...envOf(opts, what) };
   return this;
 }
@@ -205,6 +212,7 @@ function withFields(this: QueryBuilder, permission: Permission, opts?: WithAcces
   requireOwnQuery(this, what);
   requireRows(this, what);
   if (!isPermission(permission)) throw new AuthzConfigError(`${what}: not a permission name`);
+  this.attachMiddleware(this.QueryMiddlewares.find((m) => m instanceof AccessListMiddleware) ?? DI.resolve(AccessListMiddleware));
   this.Context.authz = { ...this.Context.authz, withFields: permission, ...envOf(opts, what) };
   return this;
 }

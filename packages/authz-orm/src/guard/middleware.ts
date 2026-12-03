@@ -4,6 +4,7 @@ import { DeleteQueryBuilder, InStatement, QueryMiddleware, SelectQueryBuilder, S
 import type { IQueryStatement, QueryBuilder } from '@spinajs/orm';
 
 import { ormLog, storageUnscoped } from '../host.js';
+import { AccessListMiddleware } from '../lists/middleware.js';
 import { entryOf, nameOf } from '../registry.js';
 import type { ResourceEntry } from '../registry.js';
 import { guardMode } from './env.js';
@@ -97,6 +98,10 @@ export class AccessGuardMiddleware extends QueryMiddleware {
   }
 
   beforeQueryExecution(query: QueryBuilder): void {
+    // A mark is applied by the list middleware its method attached; a marked builder without it would run unfiltered.
+    if (query.Context.authz !== undefined && !query.checkMiddleware(AccessListMiddleware)) {
+      throw new AuthzConfigError(`authz-orm: a query of ${nameOf(query.Model)} carries access marks but not the middleware that applies them; set marks with .accessible(), .within(), .unscoped(), .withAccess() or .withFields()`);
+    }
     if (query instanceof SelectQueryBuilder) this.guardSelect(query);
     else if (query instanceof UpdateQueryBuilder || query instanceof DeleteQueryBuilder) this.guardSync(query);
   }

@@ -6,11 +6,13 @@ import { AuthzConfigError, SYSTEM, ScopeForgetter, TRUE, authzStorage, changeLog
 import type { AccessPlan, AdminContext, AuthzEvent, AuthzTx, Decision, Principal, ResourceRef } from '@spinajs/authz';
 import { StaticModel, testHost } from '@spinajs/authz-testing';
 import type { IContainer } from '@spinajs/di';
+import { DI } from '@spinajs/di';
 import { ModelBase, Primary } from '@spinajs/orm';
 
 import { OrmResourceAdapter } from '../src/adapter.js';
 import { AuthzOrmContributor } from '../src/contributor.js';
 import { AccessResource, Owner, entryOf, registerAccessResource } from '../src/index.js';
+import { AccessListMiddleware } from '../src/lists/middleware.js';
 import { ormRelations } from '../src/relations.js';
 import { rlsResources } from '../src/rls/index.js';
 import { createAncestorTable, dropAncestorTable } from './support/ancestors.js';
@@ -206,6 +208,7 @@ describe('authz-orm: a subclass of a resource that adds a key column', function 
         it('the list middleware refuses it too, for a mark that reached the query past .accessible()', async () => {
           const query = Late.query();
           query.Context.authz = { accessible: 'late:read' };
+          query.attachMiddleware(DI.resolve(AccessListMiddleware));
           expect(await settle(() => runWithPrincipal(alice, async () => await query))).to.be.instanceOf(AuthzConfigError).with.property('message', compositeRefusal(Late, 'late'));
         });
       });

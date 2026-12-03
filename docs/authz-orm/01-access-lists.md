@@ -6,8 +6,8 @@ Use them on every multi-row select, update or delete of an `@AccessResource` mod
 
 ## How it works
 
-1. `Task.where(...).accessible('task:read')` (and `.within()`, `.withAccess()`, `.unscoped()`) only marks the builder. The method throws `AuthzConfigError` when the model is not an `@AccessResource` model, when the model has a composite primary key (a class registered after the domain boot, which the boot check never saw), when the permission is not a permission name, or when `.accessible()` and `.unscoped()` meet on one builder.
-2. On `await`, `AccessListMiddleware.beforeQueryExecution(query)` (a `QueryMiddleware`, order 100) reads the marks. It picks the domain from `authz.orm.domain` and the principal from `currentPrincipal()`. A `.unscoped(reason)` query writes an `unscoped` audit entry and gets no filter.
+1. `Task.where(...).accessible('task:read')` (and `.within()`, `.withAccess()`, `.withFields()`, `.unscoped()`) writes the mark to `query.Context.authz` and attaches `AccessListMiddleware` to the builder with `builder.attachMiddleware()`. A builder without a mark does not carry the middleware. The method throws `AuthzConfigError` when the model is not an `@AccessResource` model, when the model has a composite primary key (a class registered after the domain boot, which the boot check never saw), when the permission is not a permission name, or when `.accessible()` and `.unscoped()` meet on one builder.
+2. On `await`, `AccessListMiddleware.beforeQueryExecution(query)` (a `QueryMiddleware`, order 100, so after the tenant filter and the runtime guard) reads the marks. It picks the domain from `authz.orm.domain` and the principal from `currentPrincipal()`. A `.unscoped(reason)` query writes an `unscoped` audit entry and gets no filter.
 3. `planRow(query, entry)` builds the `PlanRow` the plan terms compile against: the row's type, its id column cast to text, its `owner` / `self` columns, the ancestor table, the database's `now()` and `from()` for sub-queries on the query's connection.
 4. For `.accessible()`, `AuthzService.accessPlan(principal, permission, type, env)` returns the plan, and `planFilter(plan, row)` turns it into one of three answers:
    - `none`: `AccessDenied` with the plan's deny reason, or `where(false)` with `{ onNone: 'empty' }`;
@@ -78,7 +78,7 @@ export default {
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `AccessListMiddleware` | `QueryMiddleware`, registered by `@Injectable(QueryMiddleware)` when `@spinajs/authz-orm` is imported; order 100 | `AccessListMiddleware` | none | Not meant to be replaced; extend lists with a plan term compiler. |
+| `AccessListMiddleware` | `QueryMiddleware`, order 100; attached to a builder by the mark methods, not registered for every builder | `AccessListMiddleware` | none | Not meant to be replaced; extend lists with a plan term compiler. A subclass is registered with `DI.register(MyList).as(AccessListMiddleware)`. |
 | `AccessGuardMiddleware` | `QueryMiddleware`, registered the same way; order 95 | `AccessGuardMiddleware` | none | Not meant to be replaced; `guardMode()` picks throw, warn or off from the env. |
 | Plan term compilers | `PlanTermCompiler`, resolved as `Array.ofType(PlanTermCompiler)` from the DI root | `RelationOwnerTerm`, `RelationSelfTerm` | authz-rbac's `RbacAssignmentTerm` | Register one per op: [Plan term compilers](02-plan-term-compilers.md). |
 | `restrict(query, apply)` | exported function | | | Use it in a query middleware of your own that must AND a condition with the caller's where. |
