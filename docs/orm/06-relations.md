@@ -169,6 +169,7 @@ Setting the foreign-key column to `null` on a model whose relation holds nothing
 - A model with a `@JunctionTable()` property cannot be hydrated outside a many-to-many populate. `JunctionModelPropertyHydrator` hydrates the junction model from `values.JunctionModel`, which is then missing.
 - `Populated` separates "loaded and empty" from "never loaded". `save()` skips relations that were never loaded. See [Unit of work](./07-unit-of-work.md).
 - Lists built by a `@Recursive()` populate are plain `OneToManyRelationList` objects without `Populated` set.
+- The recursive query of a `@Recursive()` populate selects the target's columns without aliases, so its rows are keyed by column name.
 - `SingleRelation.populate()` uses `firstOrFail()` when the owner's foreign key column is not nullable, so a missing target throws.
 - `OneToManyRelationList.populate()` sets each child's back-reference relation (the child relation with the same `ForeignKey`) to the owner. It does not mark the owner dirty.
 - The `populate()` of a has-many, many-to-many or metadata list whose owner has no join value (its relation source column, the key by default, is `null` or `undefined`: a model never saved, or a saved one whose non-key source column is NULL) resolves with an empty, populated list and sends no statement. `0` and `''` are join values. Querying `<foreign key> IS NULL` instead would load every row of the table that belongs to no owner. The batched `populate()` of a query finds no rows for such an owner either, and `SingleRelation.populate()` (belongs-to) is unchanged.
