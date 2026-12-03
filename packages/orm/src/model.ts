@@ -18,6 +18,7 @@ import { SingleRelation } from './relation-objects.js';
 import type { Relation } from './relation-objects.js';
 import { baselineValue, createSnapshot, snapshotEquals, snapshotValue } from './snapshot.js';
 import type { IModelChange, IModelSnapshot } from './snapshot.js';
+import { modelWriteHints } from './write-hints.js';
 import { UnitOfWork } from './unit-of-work.js';
 import { quoterOf } from './quoting.js';
 import { registerModelBase } from './model-registry.js';
@@ -763,6 +764,7 @@ export class ModelBase<M = unknown> implements IModelBase {
 
     const lock = versionLock(this);
     const query = (this.constructor as typeof ModelBase).destroy(pk) as unknown as DeleteQueryBuilder<ModelBase> | UpdateQueryBuilder<ModelBase>;
+    query.Context.writeHints = modelWriteHints(this);
     if (lock && query instanceof UpdateQueryBuilder) {
       query.update(withVersion(lock, query.Value));
     }
@@ -868,6 +870,7 @@ export class ModelBase<M = unknown> implements IModelBase {
 
     const { query } = this.createUpdateQuery();
     query.update(values);
+    query.Context.writeHints = modelWriteHints(this, changed);
     wherePk(query, this.ModelDescriptor!, this.PrimaryKeyValue);
     whereVersion(lock, query);
 

@@ -1,10 +1,36 @@
 import 'mocha';
 import { expect } from 'chai';
 import { DI } from '@spinajs/di';
-import { executeSql, sql } from '@spinajs/orm';
+import { executeSql, QueryContext, QueryMiddleware, sql } from '@spinajs/orm';
+import type { QueryBuilder, WriteHint } from '@spinajs/orm';
 import { SqliteOrmDriver } from '../src/index.js';
 import { db } from './common.js';
-import { bootUow, registerUowConnection, UowClient, UowTag } from './uowFixture.js';
+import { bootUow, captureStatements, registerUowConnection, UowClient, UowOrder, UowOrderItem, UowOrderTag, UowTag } from './uowFixture.js';
+
+interface ISeenWrite {
+  table: string;
+  hints: readonly WriteHint[] | undefined;
+}
+
+const seen: ISeenWrite[] = [];
+
+class HintProbe extends QueryMiddleware {
+  public afterQueryCreation(): void {}
+
+  public beforeQueryExecution(): void {}
+
+  public afterQueryExecution(query: QueryBuilder): void {
+    if (query.QueryContext !== QueryContext.Select) {
+      seen.push({ table: query.Table, hints: query.Context.writeHints });
+    }
+  }
+}
+
+function onlyHint(write: ISeenWrite | undefined): WriteHint {
+  expect(write?.hints).to.have.length(1);
+  const [hint] = write?.hints ?? [];
+  return hint;
+}
 
 function sqlite(): SqliteOrmDriver {
   const driver = db().Connections.get('sqlite');
@@ -88,5 +114,96 @@ describe('OrmDriver.writtenTables', function () {
       expect(failed).to.eq(true);
       expect(driver.writtenTables()).to.deep.equal(['uow_tag']);
     });
+  });
+});
+
+describe('write hints', function () {
+  this.timeout(10000);
+
+  before(() => {
+    registerUowConnection();
+    DI.register(HintProbe).as(QueryMiddleware);
+  });
+
+  after(() => {
+    DI.unregister(HintProbe);
+  });
+
+  beforeEach(async () => {
+    await bootUow();
+    await UowClient.insert({ Name: 'ann' });
+    await UowOrder.insert({ Total: 10, client_id: 1 });
+    await UowOrderItem.insert([
+      { Sku: 'A', Qty: 1, order_id: 1 },
+      { Sku: 'B', Qty: 2, order_id: 1 },
+    ]);
+    await UowTag.insert({ Name: 'red' });
+    await UowOrderTag.insert({ order_id: 1, tag_id: 1, Note: '' });
+    seen.length = 0;
+  });
+
+  afterEach(() => DI.clearCache());
+
+  it('carries the key, the loaded row and the written columns of an instance update', async () => {
+    const client: UowClient = await UowClient.getOrFail(1);
+    client.Name = 'amy';
+    await client.update();
+
+    const hint = onlyHint(seen[0]);
+    expect(hint.id).to.eq('1');
+    expect(hint.before).to.include({ Id: 1, Name: 'ann' });
+    expect(hint.after).to.deep.equal({ Name: 'amy' });
+  });
+
+  it('carries the key and the loaded row of an instance destroy', async () => {
+    const client: UowClient = await UowClient.getOrFail(1);
+    await client.destroy();
+
+    const hint = onlyHint(seen[0]);
+    expect(hint.id).to.eq('1');
+    expect(hint.before).to.include({ Id: 1, Name: 'ann' });
+    expect(hint.after).to.eq(undefined);
+  });
+
+  it('has no old values for an instance that was never loaded', async () => {
+    await new UowClient({ Id: 1, Name: 'zed' }).update();
+
+    const hint = onlyHint(seen[0]);
+    expect(hint.id).to.eq('1');
+    expect(hint.before).to.eq(undefined);
+    expect(hint.after).to.deep.equal({ Name: 'zed' });
+  });
+
+  it('attaches none to an insert or to a statement written by hand', async () => {
+    await new UowClient({ Name: 'bob' }).insert();
+    await UowClient.update({ Name: 'cyd' }).where('Id', 2);
+    await UowClient.destroy(2);
+
+    expect(seen.map((w) => w.hints)).to.deep.equal([undefined, undefined, undefined]);
+  });
+
+  it('carries hints on the statements of a graph save that know their rows, and adds no statement', async () => {
+    const order: UowOrder = await UowOrder.where({ Id: 1 }).populate('Items').populate('Tags').first();
+    order.Total = 20;
+    order.Items.empty();
+    order.Tags.empty();
+
+    const { statements, restore } = captureStatements();
+    try {
+      await order.save();
+    } finally {
+      restore();
+    }
+
+    expect(statements.map((s) => s.context)).to.deep.equal([QueryContext.Update, QueryContext.Delete, QueryContext.Delete]);
+    expect(seen.map((w) => [w.table, w.hints?.map((h) => h.id)])).to.deep.equal([
+      ['uow_order', ['1']],
+      ['uow_order_tag', undefined],
+      ['uow_order_item', ['1', '2']],
+    ]);
+
+    const hint = onlyHint(seen[0]);
+    expect(hint.before).to.include({ Total: 10, client_id: 1 });
+    expect(hint.after).to.deep.equal({ Total: 20 });
   });
 });

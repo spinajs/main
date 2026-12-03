@@ -132,3 +132,32 @@ column. Leading whitespace is kept, as every database compares it.
 
 The texts are shared by every process that reads or writes the tags. A change of `tagValue` is a change of the tag
 format: during a rolling deploy the old and the new processes would miss each other's writes until the TTL.
+
+## What a write changed
+
+The member `writeHints` of a write builder's `Context` lists the rows the statement changes when the code that built it
+held them, as `WriteHint { id, before?, after? }`: `id` is `rowTagKey` of the row's key, `before` every column of the
+row as it was loaded, `after` the columns the statement writes. A column missing from `before` has an unknown old value.
+A query middleware reads `query.Context.writeHints`; code that builds a write by hand may set it; nothing in the ORM reads it.
+
+| Statement | Hints |
+|---|---|
+| instance `update()` | `id`, `before` (if the instance was loaded), `after` |
+| instance `destroy()`, hard or soft | `id`, `before` (if loaded) |
+| `save()`: the update of a model | `id`, `before`, `after` |
+| `save()`: a junction update by the junction's own key | `id`, `before`, `after` |
+| `save()`: orphan updates and deletes | one `{ id }` per key |
+| every insert; a junction update by the pair; a junction delete; `archive()`; statements written by hand | none |
+
+An insert's rows are its own values, and a generated key arrives in the driver's answer. No hint costs a query: they
+come from the snapshot taken when the row was loaded.
+
+## The tables a transaction has written
+
+`OrmDriver.writtenTables()` answers, inside a transaction, the lower-cased tables its statements have written so far
+(`'all'` after a write that named no table, such as an `executeSql()` fragment), and `undefined` outside one. A
+savepoint that rolls back leaves its tables listed: the list may name a table nothing committed wrote, never miss
+one. A table is listed before its statement runs, so a statement that
+failed is listed too: a chunked insert inside your transaction runs its chunks without a savepoint, and a failing later
+chunk leaves the earlier ones written. A cache uses the list to know which tables the transaction changed, for
+instance to drop their entries once it commits.
