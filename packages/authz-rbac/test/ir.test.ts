@@ -68,6 +68,14 @@ describe('authz-rbac: rbacToIR', () => {
     expect(['owner', 'team.member', 'team_member', 'Stock editor', 'role__owner', 'can_invoice_read'].map(roleRelation)).to.deep.equal(['role__owner', 'role__team.member', 'role__team_member', 'role__Stock editor', 'role__role__owner', 'role__can_invoice_read']);
   });
 
+  it('admits the wildcard of every principal type on a role relation', () => {
+    const roles = [role('reader', ['invoice:read'])];
+    const reg = registry(PERMISSIONS);
+    const graph = compileRoles(roles);
+    const ir = rbacToIR(graph, compileGrants(graph, reg), reg, { principalTypes: ['user', 'service'] });
+    expect(ir.types?.$global.relations[roleRelation('reader')].allowed).to.deep.equal(['user', 'service', 'user:*', 'service:*']);
+  });
+
   it('compiles the §3.3 roles to the golden IR', () => {
     const file = new URL('./fixtures/invoice.ir.json', import.meta.url);
     const actual = `${JSON.stringify(JSON.parse(canonicalize(compile(ROLES))), null, 2)}\n`;

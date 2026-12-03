@@ -44,7 +44,7 @@ The command exits 1. Every engine has nothing to search for a name the policy do
 
 A holder is a string, written in the same letter case as the policy, in one of these forms; anything else is `AZV005`:
 
-- `public`: the wildcard subject. Every RBAC role relation admits `<type>:*` for each principal type, as the engine honours an assignment to `user:*`, so `never(public, P)` is violated for every permission an assignable RBAC role grants;
+- `public`: the wildcard subject. Every RBAC role relation admits `<type>:*` for each principal type, as the engine honours an assignment to `user:*`, so `never(public, P)` is violated for every permission an assignable RBAC role grants without an `owner`, `self` or `@Relation` intersection;
 - `role:<role>`: a role the IR lists in `principal.roles` (RBAC lists the roles that can be assigned), on any type;
 - `role:<role>@<type>`: such a role with a grant on that type (`role:clerk@org` is `AZV005` when clerk is granted only on `$global`);
 - `<type>#<relation>` or `public:<type>#<relation>`: a stored relation of the type, not a permission. A role that `rbacToIR` compiled is the relation `role__<role>` (`org#role__accountant`); select it as `role:<role>` or `role:<role>@<type>`;
