@@ -253,6 +253,18 @@ describe('query middleware conditions on joins', function () {
     expect(sql(itemsWithOrder())).to.contain('`$Order$`.`Total` BETWEEN ? AND ?');
   });
 
+  it('a condition on a to-one populate is read with the target model: a relation name stands for its foreign key', () => {
+    rule = (join) => {
+      if (join.table === 'uow_order') {
+        join.on(function () {
+          this.where('Client', 2);
+        });
+      }
+    };
+
+    expect(sql(itemsWithOrder())).to.contain('AND ( `$Order$`.`client_id` = ? )');
+  });
+
   it('a throw in onJoin rejects the query', async () => {
     rule = () => {
       throw new Error('join refused');
