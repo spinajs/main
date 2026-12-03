@@ -29,7 +29,6 @@ import { isRelationGroup, markRelationGroup, runCloneHooks, runMergeHooks } from
 import { embeddedIn, selectStatements } from './embedded.js';
 import type { BuilderExecution, BuilderState } from '../extensions.js';
 import { QueryBuilder } from './base.js';
-import type { Builder } from './base.js';
 import { LimitBuilder } from './limit.js';
 import { OrderByBuilder } from './order-by.js';
 import { ColumnsBuilder } from './columns.js';
@@ -759,12 +758,12 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
     return this._compileStatement(this._correlationSource !== undefined, () => compiler.compile());
   }
 
-  protected async _beforeExecution(query: QueryBuilder, depth = 0, statement: Builder = this): Promise<void> {
+  protected async _beforeExecution(query: QueryBuilder, depth = 0, execution: object = {}): Promise<void> {
     // Middlewares treat an attached query as one whose rows reach nobody; run on its own it would return them.
     if (depth === 0 && this._correlationSource !== undefined) {
       throw new InvalidOperation('this query is attached to another query as a sub-query and cannot run as a statement of its own; build a second query, or clone() it before it is attached');
     }
-    await super._beforeExecution(query, depth, statement);
+    await super._beforeExecution(query, depth, execution);
   }
 
   protected _embeddedQueries(): QueryBuilder[] {
