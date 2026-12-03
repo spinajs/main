@@ -101,8 +101,11 @@ export interface PolicyRef { type: string; options?: unknown[] }
  */
 export interface MiddlewareRef { type: string; options?: unknown[]; decoratorArgs?: unknown[] }
 
-/** An `http.routes.middlewares` entry by its type name; `fromClass` when the entry is the class itself, which needs no registration. */
-export interface GlobalMiddlewareRef { type: string; fromClass?: true }
+/**
+ * An `http.routes.middlewares` entry by its type name; `fromClass` when the entry is the class itself, which needs no
+ * registration; `withOptions` when it passes constructor options, whose values are never recorded.
+ */
+export interface GlobalMiddlewareRef { type: string; fromClass?: true; withOptions?: true }
 
 /**
  * `arg` is the `ParamEntry.name` of the route argument, the code name, not the wire key: read how the value travels from
@@ -385,7 +388,7 @@ export interface TenancyEntryPoint {
   /** The `id` of the same entry point in `authz.entryPoints`. */
   id: string;
   tenancy: EntryTenancy;
-  /** Absent: the entry point declares nothing. `tenancy` is then `none`, or `required` for a route when `TenantMiddleware` is mounted on every route. */
+  /** Absent: the entry point declares nothing. `tenancy` is then `none`, or `required` for a route when `TenantMiddleware` is mounted on every route without options. */
   declared?: TenancyDeclaration;
   /** Of `@AllTenants(reason)`; absent when the argument is not a string literal. */
   reason?: string;
@@ -467,8 +470,8 @@ export interface Manifest extends Omit<ManifestFragment, 'package'> {
   schemaDerivation?: false;
   /**
    * `http.routes.middlewares` of the build's configuration, by type name, in config order: mounted on every route before the
-   * controller's and the route's own, unless one of those declares the same type. Never their options: config values may hold
-   * secrets or objects that do not serialize. Omitted by a build without configuration or with none.
+   * controller's and the route's own, unless one of those declares the same type. Never the values of their options (config
+   * values may hold secrets or objects that do not serialize), only `withOptions`. Omitted by a build without configuration or with none.
    */
   globalRouteMiddlewares?: GlobalMiddlewareRef[];
   /** Version of `@spinajs/compiler` that built the manifest; `manifest:diff` warns when base and head differ. Absent in manifests older than the field. */

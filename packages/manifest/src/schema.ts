@@ -2427,6 +2427,10 @@ export const manifestSchema: Record<string, any> = {
         "fromClass": {
           "type": "boolean",
           "const": true
+        },
+        "withOptions": {
+          "type": "boolean",
+          "const": true
         }
       },
       "required": [
