@@ -7,7 +7,7 @@ import { ReplayHistory } from '@spinajs/replay';
 import type { ReplayChange } from '@spinajs/replay';
 
 import { HistoryChangeReader, ReplayReadInTransaction, declareReplayState, registerReplayState } from '../src/index.js';
-import { DIALECTS, DOCS, ReplayDb, SqliteDoc, SqliteNote, WINDOW, doc, entityOf, failure, world } from './support/db.js';
+import { DIALECTS, DOCS, ReplayDb, SqliteBin, SqliteDoc, SqliteNote, WINDOW, doc, entityOf, failure, pause, world } from './support/db.js';
 
 function one(changes: ReadonlyMap<string, ReplayChange>, key: string): ReplayChange {
   const change = changes.get(key);
@@ -88,8 +88,33 @@ describe('HistoryChangeReader', function () {
         const refused = await failure(db.driver(dialect).transaction(() => reader.coveredSince(entity)));
         expect(refused).to.be.instanceOf(ReplayReadInTransaction).with.property('message', `replay-orm: refused to read ${entity} inside a transaction open on the connection ${dialect}; replay outside it`);
       });
+
+      it('refuses a history read under another entity than the model is tracked under', async () => {
+        declareReplayState(model, { entity: `${entity}_alias` });
+        expect(await failure(reader.afterInstant(`${entity}_alias`, t, { limit: 100 })))
+          .to.be.instanceOf(InvalidOperation)
+          .with.property('message')
+          .that.includes('declareReplayState names another entity than the model is tracked under');
+      });
     });
   }
+
+  it('maps a soft delete and a restore to puts that carry the whole row before them', async () => {
+    await db.reset('sqlite');
+    await db.table('sqlite', 'rp_bin_sqlite', true);
+    await db.cover(SqliteBin);
+    await SqliteBin.insert(doc('b1', 'ann'));
+    await pause();
+    const t = new Date();
+    await pause();
+    await SqliteBin.update({ deleted_at: '2026-12-03T10:00:00.000Z' }).where('id', 'b1');
+    await SqliteBin.update({ deleted_at: null }).where('id', 'b1');
+    const [removed, restored] = await reader.afterInstant('rp_bin_sqlite', t, { limit: 100 });
+    expect([removed?.op, restored?.op]).to.deep.equal(['put', 'put']);
+    expect(removed.before).to.deep.include({ ...doc('b1', 'ann'), deleted_at: null });
+    expect(restored.before).to.deep.equal(removed.image);
+    expect(restored.image).to.deep.include({ deleted_at: null });
+  });
 
   it('keeps one model per entity', () => {
     class Other extends ModelBase {}
@@ -116,6 +141,18 @@ describe('a trail that cannot vouch for a state', function () {
       expect(await new HistoryChangeReader().coveredSince('rp_note_sqlite')).to.equal(undefined);
     } finally {
       registerReplayState(SqliteNote);
+      await db.close();
+    }
+  });
+
+  // A check that reads only after-image masks would answer a masked before-image as the state at T.
+  it('has no coverage: a trail that masks only the before-image', async () => {
+    const db = await ReplayDb.open({ config: { audit: { trails: { history: { mask: ['data.before.status'] } } } } });
+    try {
+      await db.reset('sqlite');
+      await db.cover(SqliteDoc);
+      expect(await new HistoryChangeReader().coveredSince('rp_doc_sqlite')).to.equal(undefined);
+    } finally {
       await db.close();
     }
   });
