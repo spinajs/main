@@ -17,8 +17,8 @@ const DEFAULT_TOPIC_PREFIX = '/topic/';
 const FORCED_DELAY_FLOOR_MS = 250;
 const FORCED_DELAY_CEILING_MS = 86_400_000;
 const RETRY_QUEUE_MIN_EXPIRY_MS = 60_000;
-const DEAD_LETTER_REQUEUE_MIN_MS = 1000;
-const DEAD_LETTER_REQUEUE_MAX_MS = 60_000;
+const REFUSED_COPY_HOLD_MIN_MS = 1000;
+const REFUSED_COPY_HOLD_MAX_MS = 60_000;
 
 /** A forced delay is arbitrary. Rounded up to 250 ms * 2^n, it gives a work queue a handful of retry queues, not one per millisecond. */
 export function forcedDelayBucket(delayMs: number): number {
@@ -150,6 +150,9 @@ export class AmqpQueueClient extends QueueClient {
    */
   protected PendingDeadLetters = new Map<string, IPendingDeadLetter>();
   protected RequeueTimers = new Set<ReturnType<typeof setTimeout>>();
+
+  /** Refused retry copies in a row, by queue and message id: the hold before the next requeue grows with them. */
+  protected RefusedRetries = new Map<string, number>();
 
   /** Publisher-side resilience: time-bound + retry each publish so transient broker hiccups
    * don't lose an emit. Safe against the resulting duplicates because consumers dedupe by JobId. */
@@ -665,10 +668,14 @@ export class AmqpQueueClient extends QueueClient {
         this.settleMessage(consumeChannel, msg, true);
         return;
       case 'retry':
-        this.retryJob(msg, qMessage, descriptor, decision, consumeChannel).catch((retryErr) => {
-          this.Log.error({ error: retryErr, messageName: qMessage.Name, channel: descriptor.channel }, 'Failed to reschedule ${messageName} on ${channel}, requeueing it');
-          this.requeueMessage(consumeChannel, msg);
-        });
+        this.retryJob(msg, qMessage, descriptor, decision, consumeChannel).then(
+          () => this.forgetRefusedRetry(descriptor, msg),
+          (retryErr) => {
+            const delay = this.refusedRetryHold(descriptor, msg);
+            this.Log.error({ error: retryErr, messageName: qMessage.Name, channel: descriptor.channel, delay }, 'Failed to reschedule ${messageName} on ${channel}, requeueing it in ${delay} ms');
+            this.requeueLater(consumeChannel, msg, delay);
+          },
+        );
         return;
       case 'dead-letter':
         this.deadLetterRaw(msg, decision.channel, descriptor.channel, { ...decision.headers, [QueueHeaders.OriginalDestination]: descriptor.channel }, consumeChannel, descriptor.queue ?? descriptor.channel);
@@ -732,7 +739,7 @@ export class AmqpQueueClient extends QueueClient {
       })
       .catch((dlqErr) => {
         const refusals = (key !== undefined ? (this.PendingDeadLetters.get(key)?.refusals ?? 0) : 0) + 1;
-        const delay = Math.min(DEAD_LETTER_REQUEUE_MIN_MS * 2 ** (refusals - 1), DEAD_LETTER_REQUEUE_MAX_MS);
+        const delay = Math.min(REFUSED_COPY_HOLD_MIN_MS * 2 ** (refusals - 1), REFUSED_COPY_HOLD_MAX_MS);
         if (key !== undefined) this.rememberDeadLetter(key, { dlq, headers, refusals }, delay);
         this.Log.error({ error: dlqErr, deadLetterChannel: dlq, delay }, 'Failed to route message to dead-letter ${deadLetterChannel}, requeueing it in ${delay} ms');
         this.requeueLater(consumeChannel, msg, delay);
@@ -750,9 +757,28 @@ export class AmqpQueueClient extends QueueClient {
   /** Forgotten when the requeued delivery has not come back within the longest hold: another consumer took it, or it is gone. */
   protected rememberDeadLetter(key: string, entry: IPendingDeadLetter, delay: number) {
     this.PendingDeadLetters.set(key, entry);
-    this.later(delay + DEAD_LETTER_REQUEUE_MAX_MS, () => {
+    this.later(delay + REFUSED_COPY_HOLD_MAX_MS, () => {
       if (this.PendingDeadLetters.get(key) === entry) this.PendingDeadLetters.delete(key);
     });
+  }
+
+  /** 1 s, 2 s, 4 s ... at most 60 s for each refused retry copy of the delivery in a row; forgotten like a refused dead letter. */
+  protected refusedRetryHold(descriptor: ISubscriptionDescriptor, msg: ConsumeMessage): number {
+    const key = this.pendingDeadLetterKey(descriptor.queue ?? descriptor.channel, msg);
+    const refusals = (key !== undefined ? (this.RefusedRetries.get(key) ?? 0) : 0) + 1;
+    const delay = Math.min(REFUSED_COPY_HOLD_MIN_MS * 2 ** (refusals - 1), REFUSED_COPY_HOLD_MAX_MS);
+    if (key !== undefined) {
+      this.RefusedRetries.set(key, refusals);
+      this.later(delay + REFUSED_COPY_HOLD_MAX_MS, () => {
+        if (this.RefusedRetries.get(key) === refusals) this.RefusedRetries.delete(key);
+      });
+    }
+    return delay;
+  }
+
+  protected forgetRefusedRetry(descriptor: ISubscriptionDescriptor, msg: ConsumeMessage) {
+    const key = this.pendingDeadLetterKey(descriptor.queue ?? descriptor.channel, msg);
+    if (key !== undefined) this.RefusedRetries.delete(key);
   }
 
   /** A held delivery must not keep alive a process that exits without dispose(); dispose() clears these timers. */

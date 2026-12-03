@@ -507,12 +507,16 @@ describe('amqp queue transport - unit', function () {
       const c = await connected({ retryDelay: 100 });
       await c.subscribe('/queue/job', sinon.stub().rejects(new Error('boom')));
       c.pub.failPublishTimes = 1;
+      const clock = sinon.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      try {
+        deliver(c.con, '/queue/job', jobMessage({ RetryCount: 3 } as any));
+        await clock.tickAsync(1000);
 
-      deliver(c.con, '/queue/job', jobMessage({ RetryCount: 3 } as any));
-      await tick();
-
-      expect(c.con.acked.length).to.eq(0);
-      expect(c.con.nacked.length).to.eq(1);
+        expect(c.con.acked.length).to.eq(0);
+        expect(c.con.nacked.length).to.eq(1);
+      } finally {
+        clock.restore();
+      }
     });
 
     it('retries up to the routing maxRetries when the job carries no RetryCount, then dead-letters', async () => {
@@ -696,13 +700,20 @@ describe('amqp queue transport - unit', function () {
       const c = await connected({ retryDelay: 100 });
       await c.subscribe('/queue/job', sinon.stub().rejects(new Error('boom')));
       await c.subscribe('/topic/default', sinon.stub().rejects(queueRedelivery(300, new Error('claim failed'))), 'sub-a');
-      c.pub.failPublishTimes = 2;
-      deliver(c.con, '/queue/job', failingJob({ RetryCount: 3 }));
-      deliver(c.con, 'sub-a', qMessage());
-      await tick();
+      const clock = sinon.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      try {
+        c.pub.failPublishTimes = 2;
+        deliver(c.con, '/queue/job', failingJob({ RetryCount: 3 }));
+        deliver(c.con, 'sub-a', qMessage());
+        await clock.tickAsync(0);
+        expect(c.con.nacked, 'held before the requeue').to.have.length(0);
+        await clock.tickAsync(1000);
 
-      expect(c.con.acked).to.have.length(0);
-      expect(c.con.nacked.map((n) => n.requeue)).to.deep.equal([true, true]);
+        expect(c.con.acked).to.have.length(0);
+        expect(c.con.nacked.map((n) => n.requeue)).to.deep.equal([true, true]);
+      } finally {
+        clock.restore();
+      }
     });
 
     it('writes x-forced-count, one above the received count, on a forced retry copy', async () => {
@@ -739,6 +750,66 @@ describe('amqp queue transport - unit', function () {
       await tick();
       expect(c.con.acked).to.have.length(1);
       expect(c.pub.published.some((p) => p.routingKey.includes('.retry.'))).to.equal(false);
+    });
+
+    describe('a retry copy the broker refused', () => {
+      let clock: sinon.SinonFakeTimers | undefined;
+
+      afterEach(() => {
+        clock?.restore();
+        clock = undefined;
+      });
+
+      const settle = () => clock!.tickAsync(0);
+      const retryCopies = (c: TestableAmqpClient) => c.pub.published.filter((p) => p.routingKey === '/queue/job.retry.100');
+
+      it('holds the delivery 1 s, 2 s, 4 s ... at most 60 s before each requeue, runs the handler once per delivery and never acks it', async () => {
+        const c = await connected({ retryDelay: 100 });
+        const handler = sinon.stub().rejects(new Error('boom'));
+        await c.subscribe('/queue/job', handler);
+        clock = sinon.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        c.pub.failPublishTimes = 1_000;
+
+        const waits = [1000, 2000, 4000, 8000, 16_000, 32_000, 60_000, 60_000];
+        for (const [round, wait] of waits.entries()) {
+          deliver(c.con, '/queue/job', failingJob({ RetryCount: 3, MessageId: 'm-r' }), { 'x-spinajs-message-id': 'm-r' });
+          await settle();
+          expect(handler.callCount).to.equal(round + 1);
+          await clock.tickAsync(wait - 1);
+          expect(c.con.nacked).to.have.length(round);
+          await clock.tickAsync(1);
+          expect(c.con.nacked).to.have.length(round + 1);
+        }
+        expect(c.con.nacked.map((n) => n.requeue)).to.deep.equal(waits.map(() => true));
+        expect(c.con.acked).to.have.length(0);
+        expect(retryCopies(c)).to.have.length(waits.length);
+      });
+
+      it('starts again at 1 s once a retry copy of the delivery was accepted', async () => {
+        const c = await connected({ retryDelay: 100 });
+        await c.subscribe('/queue/job', sinon.stub().rejects(new Error('boom')));
+        clock = sinon.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        const job = () => failingJob({ RetryCount: 3, MessageId: 'm-r' });
+        const id = { 'x-spinajs-message-id': 'm-r' };
+
+        c.pub.failPublishTimes = 1;
+        deliver(c.con, '/queue/job', job(), id);
+        await settle();
+        await clock.tickAsync(1000);
+        expect(c.con.nacked).to.have.length(1);
+
+        deliver(c.con, '/queue/job', job(), id);
+        await settle();
+        expect(c.con.acked).to.have.length(1);
+
+        c.pub.failPublishTimes = 1;
+        deliver(c.con, '/queue/job', job(), id);
+        await settle();
+        await clock.tickAsync(999);
+        expect(c.con.nacked).to.have.length(1);
+        await clock.tickAsync(1);
+        expect(c.con.nacked).to.have.length(2);
+      });
     });
 
     describe('a dead letter the broker refused', () => {
