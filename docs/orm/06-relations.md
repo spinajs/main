@@ -52,7 +52,7 @@ Filtering with `whereExist()`:
    - `OneExistsRelationHandler` (belongs-to) always adds `<ForeignKey> IS NOT NULL`. Only with a callback does it add an `EXISTS` on the target table, correlated on `<target>.<PrimaryKey> = <source>.<ForeignKey>`.
    - `ManyExistsRelationHandler` (has-many) correlates the target table on `<target>.<ForeignKey> = <source>.<primary key>`. The callback filters the target.
    - `ManyToManyExistsRelationHandler` correlates the junction table on its source column. With a callback it right-joins the target table and applies the callback there.
-5. The sub-query alias is `<table>_exists`. The outer alias is read at compile time, so a later `setAlias()` and `clone()` stay correct.
+5. The sub-query alias is `<table>_exists`. A sub-query nested in one that already reads under that alias (a self relation written inside its own `whereExist()` callback: `Parent` inside `Parent`) takes the first free `<table>_exists2`, `<table>_exists3`, ... along the queries it is nested in, and a many-to-many target joined inside a join of the same model joins as `$Model2$`; each level then correlates with its own parent. The outer alias is read at compile time, so a later `setAlias()` and `clone()` stay correct.
 6. The belongs-to and has-many correlation stays outside an `OR` of the callback: `whereExist('Items', function () { this.where('Sku', 'B').orWhere('Sku', 'Q') })` compiles `WHERE ( Sku = ? OR Sku = ? ) AND order_id = <outer>.Id`; a soft-delete or archive filter of the target comes first.
 
 ### Relation columns in conditions
