@@ -122,6 +122,25 @@ Results cite `File: docs/<path>` (open it to edit) and `GitHub: https://github.c
 
 Delete `docs-platform/local/.cache/` to force a rebuild.
 
+## execute (Code Mode)
+
+The local server also offers `execute({ code })`: the agent sends JavaScript that runs against the docs and gets back only the value the code returns. The tool description carries the `docs` API.
+
+The code runs in QuickJS (WebAssembly) on a worker thread: no network, no file system, no environment, no Node APIs. Only the `docs` object reaches the server.
+
+| Limit | Value |
+|---|---|
+| CPU | 1,000 ms per call |
+| Wall time | 10 s per call (the worker is stopped and replaced) |
+| docs calls | 50 per call |
+| Result / console | 24,000 / 4,000 characters |
+| Sandbox memory | 128 MiB per worker; a worker idle for 60 s is stopped |
+| Concurrency | 2 calls run at once, 8 wait, more are refused |
+
+Turn it off with `--no-execute` or `DOCS_MCP_EXECUTE=off`; the flag wins over the variable. With the `claude mcp add` registration above, re-add the server with `--no-execute` after the bin path, or add `--env DOCS_MCP_EXECUTE=off` before the `--`.
+
+`node scripts/check-execute-corpus.mjs` runs two whole-corpus calls against the current docs and prints their time.
+
 ## Development
 
 ```bash

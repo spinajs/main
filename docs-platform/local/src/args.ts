@@ -11,6 +11,8 @@ export interface CliOptions {
   siteOrigin: string | undefined;
   repoUrl: string | undefined;
   watch: boolean;
+  /** undefined: neither flag given, the environment decides. */
+  execute: boolean | undefined;
   printConfig: boolean;
   help: boolean;
 }
@@ -29,6 +31,7 @@ export const USAGE = [
   '  --site-origin <url>   docs site origin for "Source:" links (default: env DOCS_SITE_ORIGIN, else none)',
   '  --repo-url <url>      web URL for "GitHub:" links (default: the origin remote)',
   '  --no-watch            do not rebuild the index when docs/ changes',
+  '  --no-execute          do not offer the execute (Code Mode) tool; or DOCS_MCP_EXECUTE=off',
   '  --print-config        print client configuration snippets and exit',
   '  --help                print this text',
 ].join('\n');
@@ -42,6 +45,8 @@ const OPTIONS = {
   'site-origin': { type: 'string' },
   'repo-url': { type: 'string' },
   'no-watch': { type: 'boolean' },
+  execute: { type: 'boolean' },
+  'no-execute': { type: 'boolean' },
   'print-config': { type: 'boolean' },
   help: { type: 'boolean' },
 } as const;
@@ -58,6 +63,7 @@ export function parseCliArgs(argv: readonly string[], env: Readonly<Record<strin
     siteOrigin: siteOrigin?.replace(/\/+$/, ''),
     repoUrl: values['repo-url'],
     watch: values['no-watch'] !== true && values.index === undefined,
+    execute: values['no-execute'] === true ? false : values.execute,
     printConfig: values['print-config'] ?? false,
     help: values.help ?? false,
   };

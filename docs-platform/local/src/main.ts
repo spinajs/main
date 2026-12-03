@@ -8,6 +8,7 @@ import { childCacheBuilder } from './child-builder.ts';
 import { localCitations } from './citations.ts';
 import { builderFingerprint } from './content-key.ts';
 import { createLocalContext } from './context.ts';
+import { executeEnabled, localExecute } from './execute/index.ts';
 import { DEFAULT_CACHE_DIR, IndexCache } from './index-cache.ts';
 import { loadIndexFile } from './index-file.ts';
 import { createLogger, type Logger } from './log.ts';
@@ -42,8 +43,13 @@ export async function main(argv: readonly string[], env: Readonly<Record<string,
   const repo = await readRepoInfo(options.repo ?? DEFAULT_REPO_ROOT, options.repoUrl);
   const live = new LiveDocs({ commit: repo.head, siteOrigin: options.siteOrigin ?? CACHE_SITE_ORIGIN, message: NOT_READY_MESSAGE });
   const citations = localCitations({ siteOrigin: options.siteOrigin, webUrl: repo.webUrl, ref: repo.ref });
-  const context = createLocalContext(live, citations, log, repo.root);
-  const closers: (() => void)[] = [];
+  const execute = localExecute(executeEnabled(options.execute, env));
+  const context = createLocalContext(live, citations, log, repo.root, execute);
+  const closers: (() => void)[] = [
+    () => {
+      void execute.close();
+    },
+  ];
 
   if (options.index !== undefined) {
     live.replace(await loadIndexFile(options.index, { siteOrigin: options.siteOrigin }));

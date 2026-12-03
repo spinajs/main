@@ -30,9 +30,9 @@ describe('stdio server end to end', () => {
     expect(version?.version).toContain(repo.git('rev-parse', 'HEAD').trim().slice(0, 12));
   });
 
-  it('lists the four tools and the docs:// resources', async () => {
+  it('lists the four read tools, execute and the docs:// resources', async () => {
     const { tools } = await session.client.listTools();
-    expect(tools.map((tool) => tool.name).sort()).toEqual(['get_page', 'get_section', 'list_packages', 'search_docs']);
+    expect(tools.map((tool) => tool.name).sort()).toEqual(['execute', 'get_page', 'get_section', 'list_packages', 'search_docs']);
     const { resources } = await session.client.listResources();
     expect(resources).toHaveLength(9);
   });

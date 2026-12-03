@@ -19,3 +19,4 @@ export { loadQuickJs, type ImportedSyncVariant, type LoadedQuickJs, type QuickJs
 export type { CodeRunner } from './runner.ts';
 export { HARNESS_CORE_SOURCE, sandboxParams, type SandboxParams } from './sandbox-source.ts';
 export { DEFAULT_MAX_STACK_BYTES, QuickJsRunner, type QuickJsRunnerOptions } from './quickjs-runner.ts';
+export { createExecuteFeature, type ExecuteFeatureOptions } from './execute-feature.ts';
