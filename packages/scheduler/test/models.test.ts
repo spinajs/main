@@ -40,7 +40,11 @@ describe('scheduler models', () => {
         Result,
       });
     // create() hydrates its input through the column converter, which reads a string as JSON text
-    await expect(run('raw', 'ok')).to.be.rejectedWith(SyntaxError);
+    // when it parses and keeps it as it is otherwise
+    await run('raw-text', 'ok');
+    expect((await RunModel.where('Id', 'raw-text').first()).Result).to.eq('ok');
+    await run('raw-digits', '123');
+    expect((await RunModel.where('Id', 'raw-digits').first()).Result).to.eq(123);
     for (const [id, value] of [
       ['text', 'ok'],
       ['digits', '123'],

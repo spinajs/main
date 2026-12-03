@@ -1,5 +1,5 @@
 import { UnexpectedServerError, InvalidArgument } from '@spinajs/exceptions';
-import { IQueueMessage, IQueueJob, QueueClient, QueueHeaders, QueueMessage, QueueMessageType, UnparseableMessageError, decideDelivery, isCrash, isJob, readQueueHeaders, resolveDeliveryPolicy, retryCountOf, unparseableMessage, withoutTransportHeaders, type DeliveryDecision } from '@spinajs/queue';
+import { IQueueMessage, IQueueJob, QueueClient, QueueHeaders, QueueJob, QueueMessage, QueueMessageType, UnparseableMessageError, decideDelivery, isCrash, isJob, readQueueHeaders, resolveDeliveryPolicy, retryCountOf, unparseableMessage, withoutTransportHeaders, type DeliveryDecision } from '@spinajs/queue';
 import Stomp from '@stomp/stompjs';
 import _ from 'lodash';
 import { Constructor, Injectable, PerInstanceCheck } from '@spinajs/di';
@@ -232,7 +232,8 @@ export class StompQueueClient extends StompConnection {
       }
     }
 
-    if (!_.isString(channelOrMessage) && this.getRouteOption(channelOrMessage, 'onEventFailure') === 'retry') {
+    // a job is retried through its own queue, never through a topic subscription's consumer queue
+    if (!_.isString(channelOrMessage) && !(channelOrMessage.prototype instanceof QueueJob) && this.getRouteOption(channelOrMessage, 'onEventFailure') === 'retry') {
       const stranded = topics.filter((c) => !this.consumerQueueOf(c, subscriptionId));
       if (stranded.length > 0) {
         throw new InvalidArgument(

@@ -1,4 +1,5 @@
 /* eslint-disable no-console */
+import '@spinajs/authn/register-schema';
 import { Autoinject, Container } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { CliCommand, Command } from '@spinajs/cli';
@@ -47,7 +48,7 @@ export class AuthnCheckConfig extends CliCommand {
     if (!realIpOverrideFinding(this.Container, undefined)) return undefined;
     let authnTrust: unknown;
     try {
-      authnTrust = ((await this.Container.resolve(Configuration)) as Configuration).get('authn.http.trustProxy');
+      authnTrust = (await this.Container.resolve<Configuration>(Configuration)).get('authn.http.trustProxy');
     } catch {
       // A configuration the schema refuses is reported as schema findings; the override is then reported as a warning.
     }

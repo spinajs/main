@@ -87,7 +87,8 @@ export class CacheService extends AsyncService implements CacheHost {
     let named = this.caches.get(name);
     if (named === undefined) {
       named = new NamedCache(name, this);
-      this.caches.set(name, named);
+      // An unlisted name throws on first use; kept, a name built per request would grow this map for good.
+      if (name === DEFAULT_CACHE || Object.hasOwn(this.config.caches, name)) this.caches.set(name, named);
     }
     return named;
   }
