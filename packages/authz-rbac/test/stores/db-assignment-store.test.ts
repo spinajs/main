@@ -730,7 +730,7 @@ for (const kind of DB_KINDS) {
         const { result: gone, statements } = await statementsOf(db.driver, () => inTx((tx) => store.revokeSubjects([...many, alice, bob, g1Members], tx)));
 
         expect(gone).to.have.length(607);
-        expect(statements.filter((s) => s.context === QueryContext.Delete)).to.have.length(2);
+        expect(statements.filter((s) => s.context === QueryContext.Delete).map((s) => (s.sql.match(/\?|\$\d+/g) ?? []).length)).to.deep.eq([500, 107]);
         expect(await rows()).to.deep.eq([]);
         expect(await version()).to.eq('1');
       });
