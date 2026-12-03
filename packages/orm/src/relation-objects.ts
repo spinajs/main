@@ -941,8 +941,11 @@ export class OneToManyRelationList<T extends ModelBase, O extends ModelBase> ext
     // the key assignment above - or any other write - moved it away from its snapshot.
     const dirty = this.filter((x) => x.IsDirty);
 
+    // Not an upsert: a new member's key that already names a row (of another owner, or another tenant's) fails on the
+    // key instead of overwriting that row, and a loaded member writes only what changed.
     for (const f of dirty) {
-      await f.insert(InsertBehaviour.InsertOrUpdate);
+      if (f.IsNew) await f.insert();
+      else await f.update();
     }
   }
 
