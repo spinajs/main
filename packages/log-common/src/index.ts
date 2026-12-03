@@ -458,6 +458,9 @@ export abstract class Log extends SyncService {
   public static Loggers: Map<string, Log> = new Map();
   public static InternalLoggers: Map<string, Log> = new Map();
 
+  /** @internal Bumped by {@link Log.clearLoggers}; a `@Logger` property resolves again when it changed. */
+  public static LoggersGeneration = 0;
+
   // Shared by every instance of a logger name: loggers are re-resolved per container, the warning is once per process.
   protected static WarnedOnce: Set<string> = new Set();
 
@@ -569,6 +572,7 @@ export abstract class Log extends SyncService {
       .then(() => Promise.all([...Log.Loggers.values()].map((l) => l.dispose())))
       .then(() => {
         Log.Loggers.clear();
+        Log.LoggersGeneration++;
         Log.WarnedOnce.clear();
       })
       .then(() => {
@@ -711,19 +715,16 @@ export abstract class Log extends SyncService {
  */
 export function Logger(name: string, variables?: Record<string, unknown>) {
   return (target: any, key: string): any => {
-    let logger: Log;
+    let logger: Log | undefined;
+    let generation = 0;
 
-    // property getter
     const getter = () => {
-      if (!logger) {
+      if (!logger || generation !== Log.LoggersGeneration) {
         const allLoggers = DI.get(Array.ofType(Log));
         const found = allLoggers!.find((l) => l.Name === name);
 
-        if (found) {
-          logger = found;
-        } else {
-          logger = DI.resolve(Log, [name, variables]);
-        }
+        logger = found ?? DI.resolve(Log, [name, variables]);
+        generation = Log.LoggersGeneration;
       }
       return logger;
     };
