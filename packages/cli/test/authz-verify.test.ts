@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import '@spinajs/log';
-import { AuthzVerifyCommand } from '../src/cli/AuthzVerify.js';
+import { AuthzVerifyCommand, failsRun } from '../src/cli/AuthzVerify.js';
 import { Cli, CommanderError } from '../src/index.js';
 
 const fixture = (name: string) => resolve(process.cwd(), 'test/fixtures/authz-verify', name);
@@ -210,6 +210,13 @@ describe('spinajs authz:verify', function () {
     await run('opaque.assertions.js', { ir: 'opaque.ir.json', failOn: 'warning' });
     expect(lines).to.deep.equal(['ok   AZV002 never(public, tenant:enter)  holds (exact)', "warn AZV003 never(public, tenant:enter)  depends on opaque: model 'legacy'", '0 error(s), 1 warning(s), 1 info']);
     expect(process.exitCode).to.equal(1);
+  });
+
+  it('--fail-on bounded fails on an assertion that had no solver (AZV090)', () => {
+    // The command cannot run without z3-solver in this repository, so the rule is fed a hand-built result.
+    const noSolver = { verdict: { result: 'unknown', engine: 'bounded' }, diagnostics: [{ code: 'AZV090' }] } as const;
+    expect(failsRun('bounded', [noSolver], { error: 0, warning: 1 })).to.equal(true);
+    expect(failsRun('error', [noSolver], { error: 0, warning: 1 })).to.equal(false);
   });
 
   it('refuses a module whose default export is not an assertion set', async () => {
