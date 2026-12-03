@@ -188,6 +188,9 @@ export abstract class WhereQueryStatement extends QueryStatement {
     if (this._builder.TableAlias === alias) {
       this._builder.Statements.forEach((s) => (s.TableAlias = alias));
     }
+  /** True for the group `whereNot(fn)` builds: `NOT ( … )`. */
+  public get Not(): boolean {
+    return this._not;
   }
 
   public nested(): readonly IQueryStatement[] {

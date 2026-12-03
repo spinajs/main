@@ -3921,7 +3921,7 @@
   },
   "packages/http-socket/test/authz/socket-harness.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 6
+      "count": 5
     },
     "@typescript-eslint/no-unsafe-call": {
       "count": 5
@@ -5514,7 +5514,7 @@
   },
   "packages/orm-mysql/test/transaction-unit.test.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 4
+      "count": 1
     },
     "@typescript-eslint/no-unsafe-call": {
       "count": 2
