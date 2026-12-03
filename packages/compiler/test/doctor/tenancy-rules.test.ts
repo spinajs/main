@@ -49,6 +49,12 @@ describe('doctor: TEN003 unique index without the tenant column', () => {
   it('reports nothing without a tenancy section', () => {
     expect(tenantUniqueIndex.run(fixture({ app: APP, models: [model('Invoice')] }), ctx())).to.deep.equal([]);
   });
+
+  it('is not silenced by an ignore comment below the finding or two lines above it', () => {
+    const at = (line: number) => [{ code: 'TEN003', reason: 'r', source: src('src/Invoice.ts', line) }];
+    expect(tenantUniqueIndex.run(manifest([invoice({})], { ignores: at(6) }), ctx())).to.have.length(2);
+    expect(tenantUniqueIndex.run(manifest([invoice({})], { ignores: at(3) }), ctx())).to.have.length(2);
+  });
 });
 
 describe('doctor: TEN004 an entry point that declares no tenancy', () => {
