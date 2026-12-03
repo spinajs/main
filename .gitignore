@@ -145,6 +145,7 @@ graphify-out/
 !/docs/configuration-db-source/
 !/docs/configuration-fs-protocol/
 !/docs/configuration-http/
+!/docs/create-spinajs/
 !/docs/di/
 !/docs/durable/
 !/docs/electron/
