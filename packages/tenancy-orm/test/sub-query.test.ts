@@ -22,10 +22,7 @@ const required = 'tenancy-orm: select on tenant table invoice of Invoice needs a
 const tenancy = new TenantScopeMiddleware();
 async function compiled(tenant: string, query: ISelectQueryBuilder<unknown>): Promise<string> {
   if (!(query instanceof SelectQueryBuilder)) throw new Error('not a select builder');
-  await runInTenant(tenant, () => {
-    tenancy.beforeQueryExecution(query);
-    return Promise.resolve();
-  });
+  await runInTenant(tenant, () => tenancy.beforeQueryExecution(query));
   const { expression, bindings } = query.toDB();
   return `${expression ?? ''} [${(bindings ?? []).join(', ')}]`;
 }
