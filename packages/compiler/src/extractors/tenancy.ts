@@ -10,6 +10,8 @@ import { decoratorOrigin, originOf, programDeclares } from './decorator-origin.j
 import { ignoreCommentsIn } from './ignore-comments.js';
 import { literalText } from './string-arg.js';
 import { escapesIn } from './tenancy-escapes.js';
+import type { FlowPass } from './authz-flow.js';
+import { tenancyReachesOf } from './tenancy-flow.js';
 
 export const TENANCY_HTTP = '@spinajs/tenancy-http';
 
@@ -29,6 +31,8 @@ export interface TenancyInputs {
   queueMessages: QueueMessageEntry[];
   authz: AuthzSection | undefined;
   models: TenancyModel[];
+  /** The flow pass of the `authz` section; without it the section lists no reaches. */
+  flow?: FlowPass;
 }
 
 /** A hand-written `@Middleware(TenantMiddleware, ...)`: it decides the route at run time, but the build reads no declaration from it (M21). */
@@ -141,7 +145,9 @@ function entryPointsOf(inputs: TenancyInputs, files: readonly ts.SourceFile[], c
 export function tenancySectionOf(ctx: ExtractorContext, files: readonly ts.SourceFile[], inputs: TenancyInputs): TenancySection | undefined {
   const section: TenancySection = { models: inputs.models, entryPoints: entryPointsOf(inputs, files, ctx), escapes: escapesIn(files, ctx), ignores: ignoreCommentsIn(files, ctx, IGNORE) };
   const declares = section.models.length > 0 || section.entryPoints.some((e) => e.declared !== undefined) || section.escapes.length > 0 || section.ignores.length > 0;
-  return declares ? section : undefined;
+  if (!declares) return undefined;
+  const reaches = inputs.flow === undefined ? [] : tenancyReachesOf(inputs.flow, ctx, inputs.models);
+  return reaches.length > 0 ? { ...section, reaches } : section;
 }
 
 /** The `tenancy` member of a fragment, to spread into it: `analyzePackage` has no room for another branch. */

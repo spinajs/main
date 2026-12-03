@@ -21,7 +21,7 @@ import { extractCommands } from './extractors/commands.js';
 import { extractQueueMessages } from './extractors/queue.js';
 import { accessResources } from './extractors/access-resources.js';
 import { authzSectionOf, type AuthzInputs } from './extractors/authz.js';
-import { authzFlowOf } from './extractors/authz-flow.js';
+import { authzFlowOf, flowPassOf, type FlowPass } from './extractors/authz-flow.js';
 import { tenantModelsOf, withTenants } from './extractors/tenant-models.js';
 import { tenancyOf } from './extractors/tenancy.js';
 import { extractWorkflows } from './extractors/workflows.js';
@@ -88,13 +88,14 @@ export function configFilesOf(packageRoot: string): string[] {
   return out.sort(compareCodeUnits);
 }
 
-/** The extractors' authz facts, with the findings and coverage of the flow pass. */
-function authzOf(ctx: ExtractorContext, files: readonly ts.SourceFile[], inputs: AuthzInputs, handlers: Pick<AuthzInputs, 'controllers' | 'socketControllers'>, models: readonly ModelEntry[]): AuthzSection | undefined {
+/** The extractors' authz facts with the findings and coverage of the flow pass, and the pass, which the tenancy section reads too. */
+function authzOf(ctx: ExtractorContext, files: readonly ts.SourceFile[], inputs: AuthzInputs, handlers: Pick<AuthzInputs, 'controllers' | 'socketControllers'>, models: readonly ModelEntry[]): { authz?: AuthzSection; flow?: FlowPass } {
   const facts = authzSectionOf(ctx, files, inputs);
-  if (facts === undefined) return undefined;
-  const flow = authzFlowOf(ctx, files, facts, handlers, new Set(models.map((m) => m.className)));
+  if (facts === undefined) return {};
+  const flow = flowPassOf(ctx, files, facts.entryPoints, handlers);
+  const found = authzFlowOf(ctx, files, facts, handlers, new Set(models.map((m) => m.className)), flow);
   // Key order as the fragments on disk have it: findings before ignores.
-  return { resources: facts.resources, permissions: facts.permissions, entryPoints: facts.entryPoints, findings: flow.findings, ignores: facts.ignores, flow: flow.flow };
+  return { authz: { resources: facts.resources, permissions: facts.permissions, entryPoints: facts.entryPoints, findings: found.findings, ignores: facts.ignores, flow: found.flow }, flow };
 }
 
 export function analyzePackage(options: AnalyzeOptions): Promise<ManifestFragment> {
@@ -143,7 +144,7 @@ export function analyzePackage(options: AnalyzeOptions): Promise<ManifestFragmen
   const models = withTenants(typedModels, tenantModels);
   // The written socket entries drop each event's `handler` (`withoutRetypingHints`); the flow pass starts there.
   const socketHandlers = effectiveSockets.slice(0, ownSockets.length).filter((c) => isListed('socketControllers', c));
-  const authz = authzOf(ctx, files, { controllers, socketControllers, schedules, commands, resources }, { controllers, socketControllers: socketHandlers }, models);
+  const { authz, flow } = authzOf(ctx, files, { controllers, socketControllers, schedules, commands, resources }, { controllers, socketControllers: socketHandlers }, models);
 
   const sqlQueries = run(extractSqlQueries);
   const sqlDialects = run(extractSqlDialects);
@@ -178,7 +179,7 @@ export function analyzePackage(options: AnalyzeOptions): Promise<ManifestFragmen
     ...(sqlQueries.length ? { sqlQueries } : {}),
     ...(sqlDialects.length ? { sqlDialects } : {}),
     ...(authz ? { authz } : {}),
-    ...tenancyOf(ctx, files, { controllers, schedules, queueMessages, authz, models: tenantModels }),
+    ...tenancyOf(ctx, files, { controllers, schedules, queueMessages, authz, models: tenantModels, flow }),
     schemas: Object.fromEntries([...Object.entries(ctx.schemas), ...ctx.schemaRegistry].sort(([a], [b]) => compareCodeUnits(a, b))),
     diagnostics: sortDiagnostics(ctx.diagnostics),
   };
