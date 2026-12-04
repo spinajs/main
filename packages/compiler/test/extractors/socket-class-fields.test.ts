@@ -2,7 +2,10 @@ import 'mocha';
 import { expect } from 'chai';
 import { readFileSync } from 'node:fs';
 import { hashManifest, mergeFragments, type ManifestFragment, type SocketControllerEntry } from '@spinajs/manifest';
-import { analyzePackage, createContext, createProgramFromTsconfig, extractSocketControllers } from '../../src/index.js';
+import { analyzePackage } from '../../src/analyze-package.js';
+import { createContext } from '../../src/context.js';
+import { extractSocketControllers } from '../../src/extractors/socket.js';
+import { createProgramFromTsconfig } from '../../src/program.js';
 import { NO_EXTERNAL_BASES } from '../../src/extractors/inherited-routes.js';
 import { withInheritedHandlers } from '../../src/extractors/inherited-sockets.js';
 

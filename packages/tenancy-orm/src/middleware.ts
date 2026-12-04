@@ -29,8 +29,6 @@ export class TenantScopeMiddleware extends QueryMiddleware {
   // Ahead of the authz middlewares (90 to 100): their filter then wraps a statement that is already confined.
   public order = 80;
 
-  afterQueryCreation(_query: QueryBuilder): void {}
-
   beforeQueryExecution(query: QueryBuilder): Promise<void> | undefined {
     if (!hasTenantModels() || !isStatement(query)) return undefined;
     this.scopeStatement(query);
