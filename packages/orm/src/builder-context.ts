@@ -29,4 +29,7 @@ export interface BuilderContext {
    * when none did. A result cache must not serve what such a statement returned for one principal to another.
    */
   principalScopes?: readonly string[];
+
+  /** Set by the ORM on the statement of an instance write, which runs row hooks instead of the bulk pair. */
+  instanceWrite?: true;
 }

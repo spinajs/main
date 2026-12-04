@@ -130,8 +130,6 @@ export class AccessListMiddleware extends QueryMiddleware {
 
   private readonly syncChecks = new WeakMap<QueryBuilder, SyncCheck>();
 
-  afterQueryCreation(_query: QueryBuilder): void {}
-
   async beforeQueryExecution(query: QueryBuilder): Promise<void> {
     const marks = query.Context.authz;
     if (marks === undefined) return;
@@ -218,7 +216,7 @@ export class AccessListMiddleware extends QueryMiddleware {
         this.Statements.push(...condition.Statements);
       });
     }
-    query.middleware(fields.middleware);
+    query.attachMiddleware(fields.middleware);
   }
 
   /** One condition per `.withAccess()` permission, in order. */
@@ -239,6 +237,6 @@ export class AccessListMiddleware extends QueryMiddleware {
         this.Statements.push(...condition.Statements);
       });
     }
-    query.middleware(new AccessFieldMiddleware(permissions, accessField()));
+    query.attachMiddleware(new AccessFieldMiddleware(permissions, accessField()));
   }
 }

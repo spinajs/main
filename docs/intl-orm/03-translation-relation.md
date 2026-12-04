@@ -21,7 +21,7 @@
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | `IntlModelRelation` | Class token `IntlModelRelation`, `@NewInstance()`: one per `translate()` call. `@Inject(Container)`. The package registers nothing; it resolves the class itself. | `IntlModelRelation` | none | `DI.register(MyRelation).as(IntlModelRelation)` before the first translated query. Override `compile()` to install another middleware. |
-| `IntlModelMiddleware` | Not in DI: `new`-ed in `IntlModelRelation.compile()`; implements `IBuilderMiddleware` | `IntlModelMiddleware` | none | Subclass it and construct your subclass from an overridden `compile()`. Override `afterHydration()`. |
+| `IntlModelMiddleware` | Not in DI: `new`-ed in `IntlModelRelation.compile()`; implements `IQueryMiddleware` | `IntlModelMiddleware` | none | Subclass it and construct your subclass from an overridden `compile()`. Override `afterHydration()`. |
 
 Constructor and members:
 
@@ -32,7 +32,6 @@ Constructor and members:
 | `IntlModelRelation.translate(lang)` | no | Empty. |
 | `IntlModelMiddleware(lang, relationQuery, modelDescriptor, owner)` | extend, keep the signature | Stored as protected `_lang`, `_relationQuery`, `_description`, `_owner`. |
 | `IntlModelMiddleware.afterHydration(models)` | yes | Loads and assigns translations as in step 6. |
-| `afterQuery(data)`, `modelCreation()`, `afterQueryCreation()` | rarely | Pass-through, `null` (default model creation), no-op. |
 
 ### `IntlModelRelation`: custom implementation with a fallback language
 
@@ -81,7 +80,7 @@ export class FallbackIntlModelRelation extends IntlModelRelation {
       return;
     }
 
-    this._query.middleware(new FallbackIntlModelMiddleware(this._lang, this._relationQuery, this._mDescriptor, this.parentRelation!));
+    this._query.attachMiddleware(new FallbackIntlModelMiddleware(this._lang, this._relationQuery, this._mDescriptor, this.parentRelation!));
     this._compiled = true;
   }
 }
@@ -110,5 +109,5 @@ export function useFallbackTranslations(): void {
 
 - [Query translation](02-query-translation.md): `translate(lang)`, which resolves this relation.
 - [Relations](../orm/06-relations.md): `NativeOrmRelation` and the relation lifecycle.
-- [Query builder](../orm/05-query-builder.md): `IBuilderMiddleware` hooks.
+- [Query builder](../orm/05-query-builder.md): `IQueryMiddleware` hooks.
 - [Lifetimes](../di/04-lifetimes.md): `@NewInstance()`.

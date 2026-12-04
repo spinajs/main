@@ -19,6 +19,10 @@ cd packages/orm && npm test
 > After changing `packages/orm/src`, rebuild it (`npm run build` in that package)
 > before running a dependent package's suite, or the dependent will keep testing the old code.
 
+## Telemetry
+
+Spinajs apps send an anonymous usage event at most once a day: a hashed project id and the versions of the `@spinajs/*` packages in use. No paths, host names or IPs. Turn it off with `SPINAJS_USAGE_DISABLED=1`, `DO_NOT_TRACK=1` or `system.usage.enabled: false`. What is sent and why: [docs/usage](docs/usage/README.md).
+
 ## Documentation
 
 - [What is new in 4.x](docs/whats-new-4.0.md): the manifest build, validation from types, generators, the typed client, and the path from `npm run build` to a deployed app.
@@ -39,6 +43,11 @@ npm run check:packages   # publint + are-the-types-wrong on what each package pu
 `lint` and `deps` fail only on new findings. Existing ones are recorded in `eslint-suppressions.json`
 and `.dependency-cruiser-known-violations.json`. After fixing old findings, shrink the baselines with
 `npm run lint:prune` and `npm run deps:baseline`. Do not regenerate them to make a new finding pass.
+
+`npm run lint` and `npm run lint:prune` run ESLint in three processes, one per group of packages by first
+letter (`scripts/lint.mjs`), because the TypeScript programs of every package together do not fit one
+8 GB heap. When one group grows past its heap, move a letter boundary in `LINT_GROUPS`. Naming files
+(`npm run lint -- packages/x`) lints them in one process.
 
 ## Manifest generators
 

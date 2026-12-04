@@ -6,6 +6,7 @@ import { DeleteQueryCompiler, QueryContext } from '../interfaces.js';
 import type { ICompilerOutput, IQueryLimit, IUpdateResult, IDeleteQueryBuilder } from '../interfaces.js';
 import type { IQueryStatement } from '../statements.js';
 import type { OrmDriver } from '../driver.js';
+import type { ModelBulkOperation } from '../model-hooks.js';
 import { assertNarrowed } from './internal.js';
 import { embeddedIn } from './embedded.js';
 import { QueryBuilder } from './base.js';
@@ -46,7 +47,7 @@ export class DeleteQueryBuilder<T> extends QueryBuilder<IUpdateResult> {
     // Query middlewares (e.g. rbac ownership enforcement) must run for deletes
     // too, not only selects — otherwise :own permission constraints are never
     // applied and any row can be deleted.
-    this._queryMiddlewares.forEach((x) => x.afterQueryCreation(this));
+    this._runCreationHooks();
   }
 
   protected _whereFloor?: number;
@@ -55,6 +56,10 @@ export class DeleteQueryBuilder<T> extends QueryBuilder<IUpdateResult> {
   public requireWhere(): this {
     this._whereFloor = this._statements.length;
     return this;
+  }
+
+  protected bulkOperation(): ModelBulkOperation {
+    return 'delete';
   }
 
   protected async _run(): Promise<IUpdateResult> {

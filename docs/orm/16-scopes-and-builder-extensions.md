@@ -6,7 +6,7 @@ Add your own methods to query builders. A **scope** adds methods to the builders
 | --- | --- |
 | Conditions reused for one model (status, tenant, ownership) | [Query scope](#query-scopes) |
 | A method on every select builder, also in `populate()` callbacks and `driver.select()` | [Query extension](#query-extensions) |
-| Logic on every query without calling a method (tenant filter, audit) | [`QueryMiddleware`](05-query-builder.md#querymiddleware-hooks) |
+| Logic on every query without calling a method (tenant filter, audit) | [`QueryMiddleware`](05-query-builder.md#query-middleware-hooks) |
 | Different SQL for a statement | [Compiler or statement override](12-architecture.md) |
 
 ## How it works

@@ -181,6 +181,16 @@ function customAnswerDoc(answer: unknown, closed: boolean, headers: boolean): Re
   return { [String(doc.status)]: { description: doc.description, ...(doc.type !== undefined ? { type: doc.type } : {}), ...(Object.keys(sent).length > 0 ? { headers: sent } : {}) } };
 }
 
+/** A configured value as written: a string quoted, so `"48"` does not read as the number 48. */
+function shown(value: unknown): string {
+  if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'bigint') return String(value);
+  try {
+    return JSON.stringify(value) ?? typeof value;
+  } catch {
+    return typeof value;
+  }
+}
+
 const defined = (settings: Partial<IRateLimitSettings>): Partial<IRateLimitSettings> => Object.fromEntries(Object.entries(settings).filter(([, v]) => v !== undefined));
 
 /** The declaration `@RateLimit({ config: false })`. */
@@ -264,7 +274,7 @@ export class RateLimitMiddleware extends RouteMiddleware {
 
     const prefix = this.Ipv6Prefix ?? DEFAULT_IPV6_PREFIX;
     if (!Number.isInteger(prefix) || (prefix as number) < 16 || (prefix as number) > 128) {
-      throw new InvalidOption(`http.throttle.ipv6Prefix must be an integer in 16..128, got ${String(prefix)}`);
+      throw new InvalidOption(`http.throttle.ipv6Prefix must be an integer in 16..128, got ${shown(prefix)}`);
     }
     this.prefix = prefix as number;
 
