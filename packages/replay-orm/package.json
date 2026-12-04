@@ -8,6 +8,10 @@
     ".": {
       "types": "./lib/index.d.ts",
       "import": "./lib/index.js"
+    },
+    "./cli": {
+      "types": "./lib/cli/base.d.ts",
+      "import": "./lib/cli/base.js"
     }
   },
   "type": "module",
@@ -47,6 +51,7 @@
   "homepage": "https://github.com/spinajs/main#readme",
   "dependencies": {
     "@spinajs/audit": "3.0.23",
+    "@spinajs/cli": "3.0.23",
     "@spinajs/di": "3.0.23",
     "@spinajs/exceptions": "3.0.23",
     "@spinajs/orm": "3.0.23",
