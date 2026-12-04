@@ -29,6 +29,10 @@ describe('tenant models', () => {
 
   it('marks a model by its own @Tenant, its nearest tenant base class, a literal registerTenantModel call or the fragment of a dependency', () => {
     expect(fragment.models.map((m) => [m.className, m.tenant])).to.deep.equal([
+      ['CastAs', {}],
+      ['CastParen', {}],
+      ['CastSatisfies', {}],
+      ['CastNonNull', {}],
       ['Fake', undefined],
       ['Ledger', { isolation: 'schema', column: false }],
       ['Invoice', {}],
@@ -52,6 +56,27 @@ describe('tenant models', () => {
     expect(plain.models).to.have.length(3);
     expect(plain.models.filter((m) => 'tenant' in m)).to.deep.equal([]);
   });
+
+  it('reads a class registered through a cast, parentheses, satisfies or a non-null assertion, and warns nothing for it', () => {
+    expect(fragment.models.filter((m) => m.className.startsWith('Cast')).map((m) => [m.className, m.tenant])).to.deep.equal([
+      ['CastAs', {}],
+      ['CastParen', {}],
+      ['CastSatisfies', {}],
+      ['CastNonNull', {}],
+    ]);
+    expect(fragment.diagnostics.filter((d) => d.code === 'TEN016').map((d) => d.source?.file)).to.deep.equal(['src/loop.ts']);
+  });
+
+  it('warns TEN016 at a registerTenantModel call whose argument names no class, and registers nothing for it', () => {
+    expect(fragment.diagnostics.filter((d) => d.code === 'TEN016')).to.deep.equal([
+      {
+        code: 'TEN016',
+        severity: 'warning',
+        message: 'registerTenantModel() is called with an argument that names no class, so the build cannot tell which model it makes a tenant model: the manifest does not list it and no tenancy rule checks it. Call registerTenantModel once per class, with the class',
+        source: { file: 'src/loop.ts', line: 4, col: 51, package: 'tenancy-pkg' },
+      },
+    ]);
+  });
 });
 
 describe('tenancy entry points', () => {
@@ -66,6 +91,10 @@ describe('tenancy entry points', () => {
 
   it('lists the tenant models of the package with where each is declared, then a model of another package it registers, from its declarations or its sources', () => {
     expect(tenancy.models.map((m) => [m.model, m.tenant, m.source.line])).to.deep.equal([
+      ['tenancy-pkg:CastAs', {}, 24],
+      ['tenancy-pkg:CastParen', {}, 25],
+      ['tenancy-pkg:CastSatisfies', {}, 26],
+      ['tenancy-pkg:CastNonNull', {}, 27],
       ['tenancy-pkg:Ledger', { isolation: 'schema', column: false }, 6],
       ['tenancy-pkg:Invoice', {}, 14],
       ['tenancy-pkg:Payment', { column: 'org_id', rls: true }, 22],
