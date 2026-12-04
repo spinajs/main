@@ -182,7 +182,7 @@ Then `table.date('Day').default().date()` writes `[Day] DATE DEFAULT CAST(GETDAT
 
 ## Important behaviour
 
-- **Unregistered schema tokens fail on first use** with a `TypeError`, not at connect: `cloneTable()` and `withRecursive()` reach an abstract compiler with no `compile()`. The driver leaves them out so MySQL syntax is never sent to SQL Server.
+- **An unregistered schema token fails on first use** with a `TypeError`, not at connect: `cloneTable()` reaches an abstract compiler with no `compile()`. The driver leaves it out so MySQL syntax is never sent to SQL Server. `withRecursive()` is not one of these: it compiles to the T-SQL form ([Query dialect](05-query-dialect.md#recursive-queries)).
 - **`ALTER COLUMN` changes only type, collation and nullability.** Restate `notNull()`, or the column becomes nullable. SQL Server keeps defaults, identity and keys as constraints, and refuses to alter a column a `PRIMARY KEY` depends on; drop and re-create the constraint with raw statements. Dropping a column that has a default needs its default constraint dropped first.
 - **The `sp_rename` arguments are literals.** The new name is not bracketed, because brackets in it would become part of the name; a `database()` prefix calls `[database].sys.sp_rename`.
 - **`temporary()` on `createTable` throws** `NotSupported`. Create the table with a `#` name through a `RawQuery` instead.
