@@ -4,6 +4,7 @@ import { expect } from 'chai';
 import { ROOT_DOMAIN } from '@spinajs/authz';
 import type { PolicyIR, RelationDef, TypeDef } from '@spinajs/authz-ir';
 import { compileDomainPolicy } from '@spinajs/authz-orm';
+import { roleRelation } from '@spinajs/authz-rbac';
 import { defineAssertions, releaseSolver, verifyAssertions } from '@spinajs/authz-verify';
 import type { AssertionResult } from '@spinajs/authz-verify';
 
@@ -34,8 +35,8 @@ describe('isolated(tenant) on the policy the booted stack compiles', function ()
   after(() => releaseSolver());
 
   it('states the tenant rule on the role relations', () => {
-    expect(ir.types.tenant.relations['tenant.member'].allowed).to.include('tenant#tenant.member');
-    expect(ir.types.tenant.relations['tenant.member'].setsWithin).to.deep.eq(['tenant']);
+    expect(ir.types.tenant.relations[roleRelation('tenant.member')].allowed).to.include(`tenant#${roleRelation('tenant.member')}`);
+    expect(ir.types.tenant.relations[roleRelation('tenant.member')].setsWithin).to.deep.eq(['tenant']);
   });
 
   it('holds: a principal whose grants all sit in one tenant reaches nothing in another', () => {
