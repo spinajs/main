@@ -15,10 +15,6 @@ const expect = chai.expect;
 let rule: ((join: IQueryJoin) => void) | undefined;
 
 class JoinRule extends QueryMiddleware {
-  public afterQueryCreation(): void {}
-
-  public beforeQueryExecution(): void {}
-
   public onJoin(join: IQueryJoin): void {
     rule?.(join);
   }
