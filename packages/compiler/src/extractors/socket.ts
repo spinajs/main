@@ -1,17 +1,17 @@
 import { isAbstractClass } from './abstract.js';
 import ts from 'typescript';
-import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import type { MiddlewareRef, PolicyRef, SocketCommandEntry, SocketContractEntry, SocketControllerEntry, SocketEventEntry, TypeRef } from '@spinajs/manifest';
-import type { Extractor, ExtractorContext } from '../context.js';
-import { decoratorsOf, findDecorator, identifierName, literalValue, type DecoratorInfo } from '../decorators.js';
+import { classesIn, type Extractor, type ExtractorContext, type NamedClass } from '../context.js';
+import { decoratorsOf, findDecorator, identifierName, literalValue, propertyInitializer, type DecoratorInfo } from '../decorators.js';
 import { decoratorOrigin, isFunctionOf } from './decorator-origin.js';
 import { fieldsOf } from './fields-read.js';
 import { literalArgs, policyGroupsOf } from './policies.js';
-import { owningPackage } from '../owning-package.js';
+import { owningPackage } from '../schema/framework-members.js';
+import { resolveAlias } from '../symbols.js';
+import { isReference } from '../type-shapes.js';
+import { fragmentOf } from '../dependency-bases.js';
 
 type NamedMethod = ts.MethodDeclaration & { name: ts.Identifier };
-type NamedClass = ts.ClassDeclaration & { name: ts.Identifier };
 
 function socketAccessOf(m: ts.HasDecorators, ctx: ExtractorContext): string[] | undefined {
   const d = findDecorator(m, 'SocketAccess');
@@ -49,9 +49,8 @@ function payloadOf(m: NamedMethod, className: string, ctx: ExtractorContext): { 
 const STREAM_TYPES = new Set(['AsyncIterable', 'AsyncIterableIterator', 'AsyncGenerator']);
 
 export function streamItemOf(type: ts.Type, ctx: ExtractorContext): ts.Type | undefined {
-  const isReference = type.flags & ts.TypeFlags.Object && (type as ts.ObjectType).objectFlags & ts.ObjectFlags.Reference;
-  if (!isReference || !STREAM_TYPES.has(type.getSymbol()?.name ?? '')) return undefined;
-  return ctx.checker.getTypeArguments(type as ts.TypeReference)[0];
+  if (!isReference(type) || !STREAM_TYPES.has(type.getSymbol()?.name ?? '')) return undefined;
+  return ctx.checker.getTypeArguments(type)[0];
 }
 
 function resultOf(m: NamedMethod, className: string, ctx: ExtractorContext): Pick<SocketCommandEntry, 'result' | 'stream'> {
@@ -78,7 +77,7 @@ const HTTP_GUARDS = [
 function alsoOf(node: ts.HasDecorators): string[] {
   const options = findDecorator(node, 'SocketAccess')?.args[1];
   if (!options || !ts.isObjectLiteralExpression(options)) return [];
-  const also = options.properties.find((p): p is ts.PropertyAssignment => ts.isPropertyAssignment(p) && p.name.getText() === 'also')?.initializer;
+  const also = propertyInitializer(options, 'also');
   return also && ts.isArrayLiteralExpression(also) ? also.elements.map((e) => identifierName(e) ?? 'unknown') : [];
 }
 
@@ -150,10 +149,8 @@ function contractIdOf(decl: ts.VariableDeclaration & { name: ts.Identifier }, ca
 /** A contract declared in a dependency is only a `.d.ts` here; its id lives in the dependency's manifest fragment, found by package and export name. */
 function dependencyContractId(decl: ts.VariableDeclaration & { name: ts.Identifier }): string | undefined {
   const owner = decl.getSourceFile().isDeclarationFile ? owningPackage(decl.getSourceFile().fileName) : undefined;
-  const fragment = owner?.fragment ? join(owner.root, owner.fragment) : undefined;
-  if (!owner || !fragment || !existsSync(fragment)) return undefined;
-
-  const { socketContracts = [] } = JSON.parse(readFileSync(fragment, 'utf8')) as { socketContracts?: SocketContractEntry[] };
+  if (!owner) return undefined;
+  const socketContracts = fragmentOf(owner).fragment?.socketContracts ?? [];
   const exported = decl.name.text;
   return (socketContracts.find((c) => c.exportName === exported) ?? socketContracts.find((c) => c.id === `${owner.name}:${exported}`))?.id;
 }
@@ -166,8 +163,7 @@ function boundContractOf(sc: DecoratorInfo, ctx: ExtractorContext): string | und
   const expr = property && (ts.isPropertyAssignment(property) ? property.initializer : (property as ts.ShorthandPropertyAssignment).name);
   if (!expr) return undefined;
 
-  let symbol = ctx.checker.getSymbolAtLocation(expr);
-  if (symbol && symbol.flags & ts.SymbolFlags.Alias) symbol = ctx.checker.getAliasedSymbol(symbol);
+  const symbol = resolveAlias(ctx.checker, ctx.checker.getSymbolAtLocation(expr));
   const decl = symbol?.valueDeclaration;
   if (decl && ts.isVariableDeclaration(decl) && ts.isIdentifier(decl.name)) {
     const named = decl as ts.VariableDeclaration & { name: ts.Identifier };
@@ -228,20 +224,11 @@ const declarations = new WeakMap<SocketControllerEntry, NamedClass>();
 export const socketDeclarationOf = (entry: SocketControllerEntry): NamedClass | undefined => declarations.get(entry);
 
 function socketControllersIn(file: ts.SourceFile, ctx: ExtractorContext, wanted: (node: ts.ClassDeclaration, sc: DecoratorInfo | undefined) => boolean): SocketControllerEntry[] {
-  const out: SocketControllerEntry[] = [];
-  const visit = (node: ts.Node): void => {
-    if (ts.isClassDeclaration(node) && node.name) {
-      const sc = findDecorator(node, 'SocketController');
-      if (wanted(node, sc)) {
-        const entry = controllerOf(node as NamedClass, sc, ctx);
-        declarations.set(entry, node as NamedClass);
-        out.push(entry);
-      }
-    }
-    ts.forEachChild(node, visit);
-  };
-  visit(file);
-  return out;
+  return classesIn(file, (node) => wanted(node, findDecorator(node, 'SocketController'))).map((node) => {
+    const entry = controllerOf(node, findDecorator(node, 'SocketController'), ctx);
+    declarations.set(entry, node);
+    return entry;
+  });
 }
 
 export const extractSocketControllers: Extractor<SocketControllerEntry> = (ctx, file) => socketControllersIn(file, ctx, (node, sc) => !!sc && !isAbstractClass(node));

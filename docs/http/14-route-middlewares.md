@@ -400,6 +400,8 @@ a subclass: a middleware that does not shape the reply per caller is a separate 
 register a route with `scope: 'tenant'` or `'shared'` that mounts such a middleware on the route or on its controller.
 A `DataTransformer` may declare it too: `AuthzFieldTransformer` (`x-data-transform: authz-fields`) does, and a request
 that names such a transformer runs uncached, whatever the route's scope. Nothing in `@spinajs/http` reads the member.
+On a route that mounts such a middleware, the validator of `@ResponseCache` never answers 304 before the action
+([Tags and validators](../cache-http/01-tags-and-validators.md)).
 
 ### State between stages
 

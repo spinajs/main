@@ -177,8 +177,9 @@ describe('write capture after-read on mysql (integration)', function () {
       transactional = true;
     }
     const outside = sent.filter((s) => s.startsWith('SELECT'));
+    const table = `\`${DATABASE}\`.\`snap_item\``;
 
-    expect(outside, 'outside a transaction').to.deep.eq([`SELECT \`Id\` FROM \`${DATABASE}\`.\`snap_item\` WHERE \`Id\` = ?`, 'SELECT * FROM `snap_item` WHERE `Id` IN (?)', 'SELECT * FROM `snap_item` WHERE `Id` IN (?)']);
-    expect(inside, 'inside a transaction').to.deep.eq([`SELECT \`Id\` FROM \`${DATABASE}\`.\`snap_item\` WHERE \`Id\` = ? FOR UPDATE`, 'SELECT * FROM `snap_item` WHERE `Id` IN (?) FOR UPDATE', 'SELECT * FROM `snap_item` WHERE `Id` IN (?) FOR UPDATE']);
+    expect(outside, 'outside a transaction').to.deep.eq([`SELECT \`Id\` FROM ${table} WHERE \`Id\` = ?`, `SELECT * FROM ${table} WHERE \`Id\` IN (?)`, `SELECT * FROM ${table} WHERE \`Id\` IN (?)`]);
+    expect(inside, 'inside a transaction').to.deep.eq([`SELECT \`Id\` FROM ${table} WHERE \`Id\` = ? FOR UPDATE`, `SELECT * FROM ${table} WHERE \`Id\` IN (?) FOR UPDATE`, `SELECT * FROM ${table} WHERE \`Id\` IN (?) FOR UPDATE`]);
   });
 });

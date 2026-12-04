@@ -289,7 +289,8 @@ describe("authz-orm guard: a relation list's sync()", function () {
       before: ['d1', 'd2', 'd3'],
       synced: ['d1', 'd9', '~d2', '~d3'],
       syncedKeepingRed: ['d1', 'd3', 'd9', '~d2'],
-      statements: ['insert', 'insert', 'update'],
+      // The select is the write capture's read of the rows the soft delete reaches: hiding a resource publishes an authz change.
+      statements: ['insert', 'insert', 'select', 'update'],
       lateRow: { id: 'd5', post_id: 'p1', flag: 'red' },
     },
   ];
