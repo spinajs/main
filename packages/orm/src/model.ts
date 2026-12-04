@@ -948,7 +948,7 @@ export class ModelBase<M = unknown> implements IModelBase {
         query.orIgnore();
         break;
       case InsertBehaviour.InsertOrUpdate:
-        query.onDuplicate(_upsertTarget(this, description)).update(_upsertColumns(description, values));
+        query.onDuplicate(_upsertTarget(this, description)).update(_upsertColumns(query, description, values));
         break;
       case InsertBehaviour.InsertOrReplace:
         query.orReplace();
@@ -1201,15 +1201,28 @@ function _upsertTarget(row: any, description: IModelDescriptor): string[] | unde
  * otherwise get its DEFAULT over the stored value. A written conflict-target column stays, though it changes nothing:
  * without it the clause can become DO NOTHING, which returns no row, and a row found by a unique column would not come
  * back with its key.
+ *
+ * On a conflict `@CreatedAt` keeps its stored value and `@UpdatedAt` takes `DateTime.utc()` through the column's
+ * converter, as `update()` writes it. VALUES stays as the model holds it, so a new row is written as a plain insert
+ * writes it. With nothing else to update nothing is stamped, and the clause stays DO NOTHING.
  */
-function _upsertColumns(description: IModelDescriptor, values: object): string[] {
+function _upsertColumns(query: InsertQueryBuilder, description: IModelDescriptor, values: object): Array<string | RawQuery> {
   const written = new Set(
     Object.entries(values)
       .filter(([, v]) => v !== undefined)
       .map(([k]) => k),
   );
+  const { CreatedAt: createdAt, UpdatedAt: updatedAt } = description.Timestamps;
 
-  return description.Columns.filter((c) => !c.PrimaryKey && !c.Virtual && !c.Ignore && c.Name !== description.VersionColumn && written.has(c.Name)).map((c) => c.Name);
+  const columns = description.Columns.filter(
+    (c) => !c.PrimaryKey && !c.Virtual && !c.Ignore && c.Name !== description.VersionColumn && c.Name !== createdAt && c.Name !== updatedAt && written.has(c.Name),
+  ).map((c) => c.Name);
+
+  if (!updatedAt || columns.length === 0) {
+    return columns;
+  }
+
+  return [...columns, RawQuery.create(`${quoterOf(query).quote(updatedAt)} = ?`, [columnToDb(description, updatedAt, DateTime.utc())])];
 }
 
 function _copyColumns(source: ModelBase, copy: ModelBase, descriptor: IModelDescriptor, omit: string[] = []): void {
@@ -1569,7 +1582,7 @@ export const MODEL_STATIC_MIXINS = staticMixins({
           query.orIgnore();
           break;
         case InsertBehaviour.InsertOrUpdate:
-          query.onDuplicate().update(_upsertColumns(description, values));
+          query.onDuplicate().update(_upsertColumns(query, description, values));
           break;
         case InsertBehaviour.InsertOrReplace:
           query.orReplace();

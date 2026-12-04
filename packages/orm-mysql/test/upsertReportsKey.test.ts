@@ -2,7 +2,7 @@ import 'mocha';
 import { expect } from 'chai';
 
 import { DI } from '@spinajs/di';
-import { extractModelDescriptor, InsertQueryBuilder, Model, ModelBase, Primary } from '@spinajs/orm';
+import { extractModelDescriptor, InsertQueryBuilder, Model, ModelBase, Primary, RawQuery } from '@spinajs/orm';
 import type { IColumnDescriptor } from '@spinajs/orm';
 
 import { MySqlOrmDriver } from '../src/index.js';
@@ -76,7 +76,7 @@ describe('mysql upsert of a model with an AUTO_INCREMENT key', function () {
     DI.clearCache();
   });
 
-  async function upsertOf(model: typeof ModelBase | undefined, row: Record<string, unknown>, update: string[], conflict?: string) {
+  async function upsertOf(model: typeof ModelBase | undefined, row: Record<string, unknown>, update: Array<string | RawQuery>, conflict?: string) {
     const driver = await DI.resolve(MySqlOrmDriver, [{ Name: 'mysql-upsert-key-test', Driver: 'orm-driver-mysql' }]);
     const insert = driver.Container.resolve(InsertQueryBuilder, [driver, model]).into('t').values(row);
     insert.onDuplicate(conflict).update(update);
@@ -93,6 +93,13 @@ describe('mysql upsert of a model with an AUTO_INCREMENT key', function () {
 
     it('as the whole clause when the update list is empty', async () => {
       expect((await upsertOf(UpsertAutoKey, { Name: 'n' }, [], 'Name')).expression).to.eq('INSERT INTO `t` (`Name`) VALUES (?) ON DUPLICATE KEY UPDATE `Id` = LAST_INSERT_ID(`Id`)');
+    });
+
+    it("before a mixed list, as a model's upsert sends it with the update time bound as update() writes it", async () => {
+      const result = await upsertOf(AutoKey, { Name: 'n' }, ['Name', RawQuery.create('`UpdatedAt` = ?', ['2026-12-03 00:00:00.000'])]);
+
+      expect(result.expression).to.eq('INSERT INTO `t` (`Name`) VALUES (?) ON DUPLICATE KEY UPDATE `Id` = LAST_INSERT_ID(`Id`),`Name` = VALUES(`Name`),`UpdatedAt` = ?');
+      expect(result.bindings).to.deep.eq(['n', '2026-12-03 00:00:00.000']);
     });
 
     it('also when the row carries its key: the conflict is then on that key', async () => {
