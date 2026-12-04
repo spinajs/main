@@ -178,6 +178,6 @@ export async function buildEnglishFeed(): Promise<string[]> {
 ## Related
 
 - [Query translation](02-query-translation.md): the `translate()` call this middleware makes.
-- [Query builder](../orm/05-query-builder.md#querymiddleware-hooks): `QueryMiddleware` hooks and ordering.
+- [Query builder](../orm/05-query-builder.md#query-middleware-hooks): `QueryMiddleware` hooks and ordering.
 - [Multiple implementations](../di/06-multiple-implementations.md): `Array.ofType`, `DI.unregister()` and list resolution.
 - `@spinajs/intl-http`: `IntHttpMiddleware` fills `language` in the request store.
