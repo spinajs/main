@@ -186,3 +186,39 @@ describe('sqlite recursive CTE with a belongs-to populate or a join callback', f
     expect(root.Owner.Value?.Name).to.eq('ann');
   });
 });
+
+describe('sqlite recursive CTE compiled more than once', function () {
+  this.timeout(25000);
+
+  beforeEach(async () => {
+    await bootWithTree();
+  });
+
+  afterEach(() => {
+    sinon.restore();
+    DI.clearCache();
+  });
+
+  const recursive = () => RjCategory.query().withRecursive('parent_id', 'Id').where('Id', 1);
+  const ids = (rows: RjCategory[]) => rows.map((r) => r.Id).sort();
+
+  it('runs a recursive query after toDB()', async () => {
+    const query = recursive();
+    query.toDB();
+
+    expect(ids(await query)).to.deep.eq([1, 2, 3, 4]);
+  });
+
+  it('runs a clone of a compiled recursive query', async () => {
+    const query = recursive();
+    query.toDB();
+
+    expect(ids(await query.clone())).to.deep.eq([1, 2, 3, 4]);
+  });
+
+  it('still populates the tree', async () => {
+    const [root] = await RjCategory.query().where('Id', 1).populate('Children');
+
+    expect(shape(root)).to.eq(TREE);
+  });
+});
