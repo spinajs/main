@@ -1,7 +1,7 @@
 import 'mocha';
 import { expect } from 'chai';
 import type { EntryTenancy, ModelEntry, ModelTenant, SqlDialectEntry, TenancyEntryPoint, TenancyReach, TenancySection } from '@spinajs/manifest';
-import { acrossTenantsOnSchemaModel, globalTenantMountOptions, schemaModeDialect, tenancyEscapeWithoutReason, tenancyMarkWritten, tenancyUndeclared, tenantUniqueIndex } from '../../src/doctor/rules/tenancy.js';
+import { acrossTenantsOnSchemaModel, globalTenantMountOptions, rlsWithoutPostgres, schemaModeAccessResource, schemaModeDialect, tenancyEscapeWithoutReason, tenancyMarkWritten, tenancyUndeclared, tenantUniqueIndex } from '../../src/doctor/rules/tenancy.js';
 import { flowTenantEscape, flowUnscopedTenantQuery } from '../../src/doctor/rules/tenancy-reaches.js';
 import { fixture, src } from './fixture.js';
 import { APP, column, ctx, manifest, messages, model, tenantModel } from './tenancy-fixture.js';
@@ -258,4 +258,103 @@ describe('doctor: TEN010 and TEN011 what an entry point reaches', () => {
     const ignores = [{ code: 'TEN010', reason: 'the job enters the tenant itself', source: src('src/services.ts', 9) }];
     expect(flowUnscopedTenantQuery.run(tenancy({ ignores }), ctx())).to.deep.equal([]);
   });
+});
+
+describe('doctor: TEN013 a schema-mode tenant model that is an access resource', () => {
+  const models = [
+    tenantModel('Vault', { isolation: 'schema' }, { accessResource: 'vault' }),
+    tenantModel('Ledger', { isolation: 'schema' }),
+    tenantModel('Invoice', {}, { accessResource: 'invoice' }),
+    model('Country', { accessResource: 'country' }),
+    tenantModel('Lib', { isolation: 'schema' }, { accessResource: 'lib' }, '@x/lib'),
+  ];
+  const refusal = (name: string, type: string): string =>
+    `${name} is a schema-mode tenant model and an @AccessResource('${type}'); authz keeps one ancestor table for every tenant and cannot tell its rows from another tenant's rows with the same id. Keep it in row mode`;
+
+  it('reports one of any package as an error, from the manifest alone, so with and without the tenancy authz bridge', () => {
+    expect(schemaModeAccessResource.run(manifest(models), ctx()).map((d) => [d.severity, d.message, d.source?.package])).to.deep.equal([
+      ['error', refusal('Vault', 'vault'), 'app'],
+      ['error', refusal('Lib', 'lib'), '@x/lib'],
+    ]);
+  });
+
+  it('takes the isolation from tenancy.orm.isolation where the model states none (--config)', () => {
+    const configured = ctx({ config: { tenancy: { orm: { isolation: 'schema' } } } });
+    expect(messages(schemaModeAccessResource.run(manifest(models), configured))).to.deep.equal([refusal('Vault', 'vault'), refusal('Invoice', 'invoice'), refusal('Lib', 'lib')]);
+  });
+});
+
+describe('doctor: TEN014 rls on a connection that is not PostgreSQL', () => {
+  const profile = (name: string): SqlDialectEntry => ({
+    drivers: [`orm-driver-${name}`],
+    profile: { name, grammar: 'PostgresQL', placeholders: 'dollar', families: {}, count: 'string', sum: {}, avg: {}, predicates: 'boolean' },
+    source: src('src/dialect.ts', 1, `@spinajs/orm-${name}`),
+  });
+  const installed = { sqlDialects: [profile('mysql'), profile('postgresql'), profile('sqlite')] };
+  const dialects = { default: 'mysql', reports: 'postgresql', local: 'sqlite' };
+  const models = [
+    tenantModel('Invoice', { rls: true }),
+    tenantModel('Payment', { rls: true }, { connection: 'reports' }),
+    tenantModel('Note', { rls: true }, { connection: 'local' }),
+    tenantModel('Draft', {}),
+    tenantModel('Vault', { isolation: 'schema', rls: true }),
+    tenantModel('Plain', { rls: true, column: false }),
+    tenantModel('Lost', { rls: true }, { connection: 'unknown' }),
+    // A dependency's model is judged by the rls it states itself, not by the app's tenancy.orm.rls.
+    tenantModel('Ledger', { rls: true }, {}, '@x/lib'),
+    tenantModel('Lib', {}, {}, '@x/lib'),
+  ];
+  const refused = (table: string, connection: string, dialect: string): string =>
+    `${table} is on connection ${connection}, which is not PostgreSQL; row level security needs PostgreSQL or PGlite, set rls: false on its model (tenant:rls refuses it; on ${dialect} the flag only keeps a transaction in the scope of its first statement)`;
+
+  it('reports a row-mode model with rls on another dialect; not on PostgreSQL, not without rls, not in schema mode, without a column or on an unknown connection', () => {
+    expect(rlsWithoutPostgres.run(manifest(models, {}, installed), ctx({ sqlDialects: dialects })).map((d) => [d.severity, d.message])).to.deep.equal([
+      ['warning', refused('invoices', 'default', 'mysql')],
+      ['warning', refused('notes', 'local', 'sqlite')],
+      ['warning', refused('ledgers', 'default', 'mysql')],
+    ]);
+  });
+
+  it('reports a model of another package the app registers at the registration, where an ignore comment can go', () => {
+    const lib = tenantModel('Lib', {}, {}, '@x/lib');
+    const registered = { models: [{ model: lib.id, tenant: {}, source: src('src/register.ts', 4) }] };
+    const configured = ctx({ sqlDialects: dialects, config: { tenancy: { orm: { rls: true } } } });
+    expect(rlsWithoutPostgres.run(manifest([lib], registered, installed), configured).map((d) => [d.message, d.source])).to.deep.equal([[refused('libs', 'default', 'mysql'), src('src/register.ts', 4)]]);
+    const ignores = [{ code: 'TEN014', reason: 'rls for its transaction rule', source: src('src/register.ts', 3) }];
+    expect(rlsWithoutPostgres.run(manifest([lib], { ...registered, ignores }, installed), configured)).to.deep.equal([]);
+  });
+
+  it('takes rls from tenancy.orm.rls where the model states none (--config), for the models of the app only', () => {
+    const configured = ctx({ sqlDialects: dialects, config: { tenancy: { orm: { rls: true } } } });
+    expect(messages(rlsWithoutPostgres.run(manifest(models, {}, installed), configured))).to.deep.equal([
+      refused('invoices', 'default', 'mysql'),
+      refused('notes', 'local', 'sqlite'),
+      refused('drafts', 'default', 'mysql'),
+      refused('ledgers', 'default', 'mysql'),
+    ]);
+  });
+});
+
+describe('doctor: TEN006, TEN007, TEN013 and TEN014 honour an ignore comment of their code on the line above the finding', () => {
+  const installed = {
+    sqlDialects: [{ drivers: ['orm-driver-mysql'], profile: { name: 'mysql', grammar: 'MySQL', placeholders: 'question', families: {}, count: 'string', sum: {}, avg: {}, predicates: 'boolean' }, source: src('src/dialect.ts', 1, '@spinajs/orm-mysql') }] satisfies SqlDialectEntry[],
+  };
+  const vault = tenantModel('Vault', { isolation: 'schema' }, { accessResource: 'vault' });
+  const note = tenantModel('Note', { rls: true });
+  const escapes = [{ kind: 'acrossTenants' as const, reason: 'r', model: 'Vault', source: src('src/escapes.ts', 3) }];
+  const cases = [
+    { rule: schemaModeDialect, models: [vault], above: src('src/Vault.ts', 4) },
+    { rule: acrossTenantsOnSchemaModel, models: [vault], above: src('src/escapes.ts', 2) },
+    { rule: schemaModeAccessResource, models: [vault], above: src('src/Vault.ts', 4) },
+    { rule: rlsWithoutPostgres, models: [note], above: src('src/Note.ts', 4) },
+  ];
+
+  for (const { rule, models, above } of cases) {
+    it(rule.code, () => {
+      const at = ctx({ sqlDialects: { default: 'mysql' } });
+      expect(rule.run(manifest(models, { escapes }, installed), at)).to.have.length(1);
+      const ignores = [{ code: rule.code, reason: 'known', source: above }];
+      expect(rule.run(manifest(models, { escapes, ignores }, installed), at)).to.deep.equal([]);
+    });
+  }
 });

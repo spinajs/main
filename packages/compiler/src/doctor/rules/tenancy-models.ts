@@ -1,5 +1,5 @@
 import { entryTenancies } from '@spinajs/manifest';
-import type { Diagnostic, Manifest, ModelEntry, SourceRef, TenancyEntryPoint } from '@spinajs/manifest';
+import type { Diagnostic, Manifest, ModelEntry, ModelTenant, SourceRef, TenancyEntryPoint } from '@spinajs/manifest';
 import { configAt, type DoctorContext } from '../rule.js';
 import { withoutIgnoredBy } from './authz-entries.js';
 
@@ -14,14 +14,18 @@ export interface TenantFacts {
   readonly isolation: Isolation;
   /** `false`: the model has no tenant column. */
   readonly column: string | false;
+  /** The model's own `rls`, else `tenancy.orm.rls`. */
+  readonly rls: boolean;
+  /** What the model's `@Tenant` or registration states itself, before the configuration fills in. */
+  readonly stated: ModelTenant;
   /** Its `@Tenant`, its tenant base class or the `registerTenantModel` call that made it a tenant model. */
   readonly registered: SourceRef;
 }
 
-function configured(ctx: DoctorContext): { isolation: Isolation; column: string | false } {
+function configured(ctx: DoctorContext): Pick<TenantFacts, 'isolation' | 'column' | 'rls'> {
   const isolation = configAt(ctx.config, 'tenancy.orm.isolation');
   const column = configAt(ctx.config, 'tenancy.orm.column');
-  return { isolation: isolation === 'schema' ? 'schema' : 'row', column: typeof column === 'string' || column === false ? column : DEFAULT_COLUMN };
+  return { isolation: isolation === 'schema' ? 'schema' : 'row', column: typeof column === 'string' || column === false ? column : DEFAULT_COLUMN, rls: configAt(ctx.config, 'tenancy.orm.rls') === true };
 }
 
 /** The tenant models the merged manifest lists, once each, in the order of `tenancy.models`; a row without a model entry is skipped. */
@@ -32,7 +36,7 @@ export function tenantModels(manifest: Manifest, ctx: DoctorContext): TenantFact
   for (const row of manifest.tenancy?.models ?? []) {
     const model = byId.get(row.model);
     if (model === undefined || out.has(row.model)) continue;
-    out.set(row.model, { model, isolation: row.tenant.isolation ?? defaults.isolation, column: row.tenant.column ?? defaults.column, registered: row.source });
+    out.set(row.model, { model, isolation: row.tenant.isolation ?? defaults.isolation, column: row.tenant.column ?? defaults.column, rls: row.tenant.rls ?? defaults.rls, stated: row.tenant, registered: row.source });
   }
   return [...out.values()];
 }
