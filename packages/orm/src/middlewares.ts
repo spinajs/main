@@ -305,11 +305,7 @@ export class BelongsToPopulateDataMiddleware implements IBuilderMiddleware {
     // read from it once. A Set, because a middleware object registered twice must still run once.
     const middlewares = this._relationQuery.Relations.length === 0 ? [] : [...new Set(this._relationQuery.Middlewares)];
 
-    return Promise.all(
-      middlewares.map((x) => {
-        return x.afterHydration(relData as ModelBase[]);
-      }),
-    );
+    return Promise.all(middlewares.map((x) => x.afterHydration?.(relData as ModelBase[])));
   }
 }
 

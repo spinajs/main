@@ -4,7 +4,7 @@ import { ORM_MODEL_FACTORY } from '../tokens.js';
 import { InvalidArgument, InvalidOperation, MethodNotImplemented } from '@spinajs/exceptions';
 import type { QueryMethod } from '../enums.js';
 import { QueryContext, QueryMiddleware } from '../interfaces.js';
-import type { ICompilerOutput, IQueryBuilder, IBuilderMiddleware, IBuilder } from '../interfaces.js';
+import type { ICompilerOutput, IQueryBuilder, IQueryMiddleware, IBuilder } from '../interfaces.js';
 import type { OrmDriver } from '../driver.js';
 import type { ModelBase } from '../model.js';
 import { isNullOrWhitespace } from '@spinajs/util';
@@ -13,16 +13,17 @@ import type { SchemaTouch } from '../schema-touches.js';
 import { markWrite } from '../replica-router.js';
 import type { BuilderExecution, BuilderState } from '../extensions.js';
 import type { BuilderContext } from '../builder-context.js';
+import { hasExecutionHooks } from './execution-hooks.js';
 
 const OWN: BuilderExecution = Object.freeze({ kind: 'own' });
 
-/** Stable: Array.prototype.sort keeps the DI order of equal keys. A non-finite order counts as 0. */
-function sortQueryMiddlewares(list: QueryMiddleware[]): QueryMiddleware[] {
-  const key = (m: QueryMiddleware) => (Number.isFinite(m.order) ? m.order : 0);
+/** Stable: Array.prototype.sort keeps the DI order of equal keys. A missing or non-finite order counts as 0. */
+function sortQueryMiddlewares(list: IQueryMiddleware[]): IQueryMiddleware[] {
+  const key = (m: IQueryMiddleware) => (m.order !== undefined && Number.isFinite(m.order) ? m.order : 0);
   return [...list].sort((a, b) => key(a) - key(b));
 }
 
-function isMiddleware(candidate: QueryMiddleware, wanted: QueryMiddleware | Class<QueryMiddleware>): boolean {
+function isMiddleware(candidate: IQueryMiddleware, wanted: IQueryMiddleware | Class<IQueryMiddleware>): boolean {
   return typeof wanted === 'function' ? candidate instanceof wanted : candidate === wanted;
 }
 
@@ -34,10 +35,9 @@ export class Builder<T = any> implements IBuilder<T> {
   protected _model?: Constructor<ModelBase>;
 
   protected _nonSelect: boolean;
-  protected _middlewares: IBuilderMiddleware<T>[] = [];
-  protected _queryMiddlewares: QueryMiddleware[] = [];
-  /** The ones `attachMiddleware()` added: only these can be removed from one builder. */
-  protected _attachedQueryMiddlewares: QueryMiddleware[] = [];
+  protected _queryMiddlewares: IQueryMiddleware[] = [];
+  /** The ones `attachMiddleware()` added, in attach order: only these can be removed from one builder. */
+  protected _attachedQueryMiddlewares: IQueryMiddleware[] = [];
   private _runningBeforeHooks = false;
 
   protected _asRaw: boolean;
@@ -97,9 +97,7 @@ export class Builder<T = any> implements IBuilder<T> {
       markWrite(this._driver);
     }
 
-    for (const middleware of this._queryMiddlewares) {
-      await middleware.afterQueryExecution?.(query, result);
-    }
+    await this._runAfterHooks(query, result);
 
     return result;
   }
@@ -109,10 +107,27 @@ export class Builder<T = any> implements IBuilder<T> {
     this._runningBeforeHooks = true;
     try {
       for (const middleware of this._queryMiddlewares) {
-        await middleware.beforeQueryExecution(query);
+        await middleware.beforeQueryExecution?.(query);
       }
     } finally {
       this._runningBeforeHooks = false;
+    }
+  }
+
+  /** Called by the select, insert, update and delete constructors; registered middlewares only. */
+  protected _runCreationHooks(): void {
+    const query = this as unknown as QueryBuilder;
+    this._queryMiddlewares.forEach((m) => m.afterQueryCreation?.(query));
+  }
+
+  protected _wantsTransaction(): boolean {
+    const query = this as unknown as QueryBuilder;
+    return this._queryMiddlewares.some((m) => m.transactional?.(query) === true);
+  }
+
+  protected async _runAfterHooks(query: QueryBuilder, result: unknown): Promise<void> {
+    for (const middleware of this._queryMiddlewares) {
+      await middleware.afterQueryExecution?.(query, result);
     }
   }
 
@@ -140,7 +155,7 @@ export class Builder<T = any> implements IBuilder<T> {
    * inside the memo.
    */
   protected async _run(): Promise<T> {
-    const wrap = this._driver.CurrentTransaction === undefined && this._queryMiddlewares.some((m) => m.transactional?.(this as unknown as QueryBuilder) === true);
+    const wrap = this._driver.CurrentTransaction === undefined && this._wantsTransaction();
     const result = wrap ? await this._driver.transaction(() => this._executeWithQueryMiddlewares()) : await this._executeWithQueryMiddlewares();
 
     return this._materialize(result);
@@ -148,14 +163,11 @@ export class Builder<T = any> implements IBuilder<T> {
 
   /** Result middlewares, hydration and post-hydration middlewares over one driver result. `stream()` runs it once per batch. */
   protected async _materialize(result: T): Promise<T> {
-    // Snapshot the pipeline once, *after* the driver call: compiling the query is what
-    // registers the relation middlewares (the driver calls `toDB()`), so this is the first
-    // point at which the list is complete. Everything below runs against this immutable copy,
-    // so a middleware registered later cannot change the pipeline mid-flight, and — crucially —
-    // we never call `Array.prototype.reverse()` on `this._middlewares`, which mutates in place
-    // and used to flip `modelCreation` resolution order on every execution ( B8 ).
-    const middlewares = [...this._middlewares];
-    const creationOrder = [...middlewares].reverse();
+    // Read once, after the driver call: compiling the query attaches the relation middlewares, so the list is complete
+    // only now. A copy, so nothing reverses or extends the builder's own list mid-flight.
+    const middlewares = [...this._queryMiddlewares];
+    // Only the ones with the hook: the list now holds every registered middleware, and this is asked once per row.
+    const creationOrder = middlewares.filter((m) => m.modelCreation !== undefined).reverse();
 
     if (this._asRaw) {
       return result;
@@ -163,19 +175,20 @@ export class Builder<T = any> implements IBuilder<T> {
 
     const transformedResult = result;
 
-    // if we have something to transform ...
     if (transformedResult) {
       middlewares.forEach((m) => {
-        Object.assign(transformedResult, m.afterQuery(transformedResult));
+        if (m.afterQuery) {
+          Object.assign(transformedResult, m.afterQuery(transformedResult));
+        }
       });
     }
 
     if (this._model && !this._nonSelect) {
       // TODO: rething this casting
       const models = (transformedResult as unknown as any[]).map((r) => {
-        let model = null;
+        let model: ModelBase | null = null;
         for (const middleware of creationOrder) {
-          model = middleware.modelCreation(r);
+          model = middleware.modelCreation?.(r) ?? null;
           if (model !== null) {
             break;
           }
@@ -206,8 +219,9 @@ export class Builder<T = any> implements IBuilder<T> {
         return model;
       });
 
-      if (middlewares.length > 0) {
-        await Promise.all(middlewares.map((m) => m.afterHydration(models)));
+      const hydrating = middlewares.filter((m) => m.afterHydration !== undefined);
+      if (hydrating.length > 0) {
+        await Promise.all(hydrating.map((m) => m.afterHydration!(models)));
       }
 
       return models as unknown as T;
@@ -241,14 +255,17 @@ export class Builder<T = any> implements IBuilder<T> {
     return this.execute().finally(onfinally);
   }
 
-  public middleware(middleware: IBuilderMiddleware<T>) {
-    this._middlewares.push(middleware);
-    return this;
+  /** @deprecated since 4.0: use `attachMiddleware()`. */
+  public middleware(middleware: IQueryMiddleware<T>): this;
+  /** @deprecated since 4.0: use `attachMiddleware()`. */
+  public middleware(middleware: IQueryMiddleware): this;
+  public middleware(middleware: IQueryMiddleware): this {
+    return this.attachMiddleware(middleware);
   }
 
-  /** The result middlewares registered with `middleware()`, in registration order. */
-  public get Middlewares(): readonly IBuilderMiddleware<T>[] {
-    return this._middlewares;
+  /** The middlewares attached to this builder, in attach order. */
+  public get Middlewares(): readonly IQueryMiddleware[] {
+    return this._attachedQueryMiddlewares;
   }
 
   /**
@@ -256,8 +273,12 @@ export class Builder<T = any> implements IBuilder<T> {
    * orders it runs after them. Its `afterQueryCreation` is not called: the builder exists already. Adding the same
    * instance again changes nothing. A `clone()` keeps it.
    */
-  public attachMiddleware(middleware: QueryMiddleware): this {
-    this._refuseListChange('attachMiddleware()');
+  public attachMiddleware(middleware: IQueryMiddleware<T>): this;
+  public attachMiddleware(middleware: IQueryMiddleware): this;
+  public attachMiddleware(middleware: IQueryMiddleware): this {
+    if (hasExecutionHooks(middleware)) {
+      this._refuseListChange('attachMiddleware()');
+    }
     if (!this._queryMiddlewares.includes(middleware)) {
       this._queryMiddlewares = sortQueryMiddlewares([...this._queryMiddlewares, middleware]);
       this._attachedQueryMiddlewares = [...this._attachedQueryMiddlewares, middleware];
@@ -271,7 +292,7 @@ export class Builder<T = any> implements IBuilder<T> {
    * class. One that is not on the builder changes nothing. A middleware registered for every builder cannot be
    * removed from one: it is what the application relies on for the queries that did not ask (tenant scope, guard).
    */
-  public removeMiddleware(middleware: QueryMiddleware | Class<QueryMiddleware>): this {
+  public removeMiddleware(middleware: IQueryMiddleware | Class<IQueryMiddleware>): this {
     this._refuseListChange('removeMiddleware()');
     const registered = this._queryMiddlewares.find((m) => isMiddleware(m, middleware) && !this._attachedQueryMiddlewares.includes(m));
     if (registered !== undefined) {
@@ -290,12 +311,12 @@ export class Builder<T = any> implements IBuilder<T> {
   }
 
   /** Whether this builder's list holds the middleware (that instance, or an instance of the class), registered or attached. */
-  public checkMiddleware(middleware: QueryMiddleware | Class<QueryMiddleware>): boolean {
+  public checkMiddleware(middleware: IQueryMiddleware | Class<IQueryMiddleware>): boolean {
     return this._queryMiddlewares.some((m) => isMiddleware(m, middleware));
   }
 
   /** The query middlewares of this builder, in `order`: the registered ones and those `attachMiddleware()` added. */
-  public get QueryMiddlewares(): readonly QueryMiddleware[] {
+  public get QueryMiddlewares(): readonly IQueryMiddleware[] {
     return this._queryMiddlewares;
   }
 
