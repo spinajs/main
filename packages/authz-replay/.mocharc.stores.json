@@ -3,7 +3,8 @@
     "ts"
   ],
   "spec": [
-    "test/rebac/*.test.ts"
+    "test/rebac/*.test.ts",
+    "test/abac/*.test.ts"
   ],
   "node-option": [
     "experimental-specifier-resolution=node",

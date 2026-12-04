@@ -74,3 +74,22 @@ Each statement of the store is one capture of its rows, and the store keeps ever
 A replay that reads one relation holding more current tuples than `replay.maxKeys` (or `replay.domains.authz.maxKeys`), or more objects of one subject in a relation, is `unreplayable` with `history-budget`. The read of the current tuples fetches at most one row past that budget.
 
 The tests of each store subpath run in a mocha process of their own (`.mocharc.stores.json`): a subpath registers its row part for the whole process.
+
+## ABAC policies: `@spinajs/authz-replay/abac`
+
+```ts
+import '@spinajs/authz-replay';
+import '@spinajs/authz-replay/abac';
+```
+
+The subpath records `authz_policy` (`PolicyRecord` of `@spinajs/authz-abac`) on the `authz-state` trail in full mode and registers `PolicyRowSplicer`, the row part of the `policy` kind: a decision that read the stored policies of `DbPolicyStore` replays them as they were at its instant. Install `@spinajs/authz-abac` with it; it is an optional peer of this package. Policies of other stores (config, memory) keep no history: a decision that read them is `unreplayable` on their placeholder.
+
+Every write of `DbPolicyStore` is a model write of `PolicyRecord`, so `authz_policy` can be added to the tables that must be observed. `db.WriteCapture.Required` is one list: add the name to the list your application already has, in the one configuration source that sets it. A second source that sets the key replaces the whole list, and the tables of the first are no longer checked. A builder without a model and `PolicyRecord.truncate()` on a listed table are refused too; raw SQL still writes the table unrecorded. The replay names such a change as a gap only when the trail holds an earlier event of the row; a row the trail never saw is taken as it stands now.
+
+```ts
+export default { db: { WriteCapture: { Required: [/* the tables listed already, */ 'authz_policy'] } } };
+```
+
+`DbPolicyStore.put` replaces a policy by a delete and an insert inside the admin transaction, so a replacement is two events of the policy's id a few milliseconds apart, and two changes against `replay.maxChanges`. No decision saw the table between the two statements. A decision taken closer to them than the ambiguity window reads the policy as a gap, as it does for any change that close; keep `replay.commitLagMs` above the longest admin transaction, as for every store. A replay that reads a store holding more policies than `replay.maxKeys` (or `replay.domains.authz.maxKeys`) is `unreplayable` with `history-budget`, and the read of the current rows fetches at most one row past that budget; one whose current row no longer parses makes the whole store a gap (`policy:db`).
+
+What replays. The stored policies are rebuilt from the table as it was at the decision's instant, not from the set the deciding process held in memory: the ABAC model reloads its database policies when a change is announced to it, so a decision of a process that had not reloaded yet can replay as `divergent`. A policy's `when` is evaluated with what the decision record holds: `env.now` is the decision's own instant; other `env.*` values, `scope.*` and principal attributes only when `authz.decisionLog.captureInputs` logged them; `resource.*` and application condition functions never. A policy with an `expiresAt` or a scope other than `$global` is an unknown term. A decision whose outcome depends on one of these is `unreplayable`, never `faithful`: nothing is read again from a live source. List decisions (no resource id) are not replayed.
