@@ -401,12 +401,28 @@ export interface TenancyEscape { kind: 'acrossTenants' | 'runAcrossTenants' | 'm
 
 export interface TenancyIgnore { code: string; reason: string; source: SourceRef }
 
+/**
+ * What an entry point of the package reaches, found by the flow pass: `query`, a statement on a tenant model outside every
+ * tenant scope; `escape`, an `.acrossTenants()` or `runAcrossTenants()` call. Whether it is a finding depends on the entry
+ * point's tenancy in the merged manifest (TEN010, TEN011). `model` is a class name, as in `TenancyEscape`.
+ */
+export interface TenancyReach {
+  kind: 'query' | 'escape';
+  entry: { kind: TenancyEntryKind; id: string };
+  model?: string;
+  /** The call path from the entry point's handler: `InvoicesController.open -> InvoiceService.open (injected)`. */
+  path: string;
+  source: SourceRef;
+}
+
 /** Tenancy facts. `entryPoints` lists every entry point the section covers: of the package in a fragment, of every package in a manifest. */
 export interface TenancySection {
   models: TenancyModel[];
   entryPoints: TenancyEntryPoint[];
   escapes: TenancyEscape[];
   ignores: TenancyIgnore[];
+  /** Omitted when empty. */
+  reaches?: TenancyReach[];
 }
 
 export interface ManifestFragment {

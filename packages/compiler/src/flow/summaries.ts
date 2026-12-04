@@ -4,7 +4,7 @@ import type { AuthzEffect, BuilderKind, EffectScope, EscapeRun, FunctionSummary,
 import { isFunctionLike, parametersOf } from './call-graph.js';
 import type { CallGraph, CallTarget, FunctionLike } from './call-graph.js';
 import { FlowTracer, alternatives } from './flow-tracer.js';
-import { chainOf, modelShape, tenantScopeOf } from './query-values.js';
+import { chainOf, modelShape, tenantScopeOf, unwrap } from './query-values.js';
 import type { QueryValue } from './query-values.js';
 import { unwrapExpression } from '../symbols.js';
 

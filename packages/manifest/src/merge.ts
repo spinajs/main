@@ -101,11 +101,13 @@ function fragmentEntryPoints(fragment: ManifestFragment, globalMount: boolean): 
 function mergeTenancy(fragments: ManifestFragment[], globals: Manifest['globalRouteMiddlewares']): TenancySection | undefined {
   const globalMount = mountsTenantMiddleware(globals);
   if (!globalMount && !fragments.some((f) => f.tenancy)) return undefined;
+  const reaches = fragments.flatMap((f) => f.tenancy?.reaches ?? []);
   return {
     models: fragments.flatMap((f) => f.tenancy?.models ?? []),
     entryPoints: fragments.flatMap((f) => fragmentEntryPoints(f, globalMount)),
     escapes: fragments.flatMap((f) => f.tenancy?.escapes ?? []),
     ignores: fragments.flatMap((f) => f.tenancy?.ignores ?? []),
+    ...(reaches.length > 0 ? { reaches } : {}),
   };
 }
 
