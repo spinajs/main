@@ -26,6 +26,8 @@ A hook implements any of `before`, `after` and `failed`; a phase it does not imp
 
 Every context carries `action`, `bag` and `depth`. `input` is writable only in `before`; in `after` and `failed` it is `Readonly`.
 
+Each `before` call gets a context of its own. What the hook leaves in `ctx.input` when it returns is what the runner takes; a write through the context after that, or a replaced `ctx.refuse`, reaches no other hook and not the action. Do not keep a context past the call. The `bag` is the one channel shared by all hooks of a run, on purpose: a guard that reads it trusts the hooks that ran before it.
+
 ## Action patterns
 
 `actions` takes three forms:
@@ -146,7 +148,7 @@ export default {
 - The `before` hook gets a **shallow** copy of the input, and `after` hooks get the live output. Only top-level keys are protected: a hook can still change nested data inside a non-mutable key (`ctx.input.user.Email = ...`) or inside the output, by reference. Do not mutate nested non-mutable data.
 - `depth` and `hooks.maxDepth` count runs started from inside a hook. A run started by an action's own `impl` adds no level: it runs at that action's depth (`1` for a top-level action).
 - Factory registrations (`register(() => hook).as(ActionHook)`) are called when `Hooks` boots, so a factory must not resolve services that inject `Hooks`. Class registrations are resolved lazily.
-- With `refusable: false`, a `before` hook that times out is abandoned but still holds its `ctx`. Edits it makes to the object it was given no longer reach the action; a replacement of `ctx.input` after the timeout still can; if it replaces `ctx.input` with a non-object, the runner uses the last valid input. Keep `before` hooks fast and cancel their own work.
+- With `refusable: false`, a `before` hook that times out is abandoned: what it writes to its context or its input afterwards reaches no other hook and not the action. Keep `before` hooks fast and cancel their own work.
 - Hooks with a `before` are resolved one by one in `before` order. If a later hook fails to resolve, the `before` of earlier hooks has already run. Hooks with only `after` or `failed` are resolved when that phase reaches them, so a refused run never resolves them.
 - A refusal counts only when made through `ctx.refuse` in that run. An `ActionRefused` thrown any other way (built by hand, or coming from a nested run) is treated as a hook error.
 - With no matching hook, an action pays a lookup: `impl` gets the same input object and no context is built.

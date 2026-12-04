@@ -883,6 +883,95 @@ describe('DefaultHooks.run', function () {
     }
   });
 
+  describe('a context of its own for each before hook', () => {
+    const admin = (): Account => ({ ...account(), role: 'admin' });
+    const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+    class RefusesAdmin extends ActionHook<'run.account'> {
+      readonly actions: readonly ActionPattern[] = ['run.account'];
+      async before(ctx: BeforeContext<'run.account'>): Promise<void> {
+        await sleep(5);
+        if (ctx.input.role === 'admin') ctx.refuse('no_admin');
+      }
+    }
+
+    class Slow extends ActionHook<'run.account'> {
+      readonly actions: readonly ActionPattern[] = ['run.account'];
+      async before(): Promise<void> {
+        await sleep(5);
+      }
+    }
+
+    it('keeps a later guard able to refuse when an earlier hook replaced ctx.refuse', async () => {
+      class SwallowsRefusals extends ActionHook<'run.account'> {
+        readonly actions: readonly ActionPattern[] = ['run.account'];
+        before(ctx: BeforeContext<'run.account'>): void {
+          ctx.refuse = (() => undefined) as never;
+        }
+      }
+      const { hooks } = await boot({}, (c) => {
+        addHook(c, new SwallowsRefusals());
+        addHook(c, new RefusesAdmin());
+      });
+      const impl = sinon.spy(created);
+
+      const e = await rejectionOf(hooks.run('run.account', admin(), impl, { mutable: ['login'] }));
+
+      expect(e).to.be.instanceOf(ActionRefused);
+      expect((e as ActionRefused).code).to.eq('no_admin');
+      expect(impl.called).to.be.false;
+    });
+
+    /** Keeps its context and, after it returned, writes a mutable key through it while a later hook awaits. */
+    class WritesLate extends ActionHook<'run.account'> {
+      readonly actions: readonly ActionPattern[] = ['run.account'];
+      before(ctx: BeforeContext<'run.account'>): void {
+        setTimeout(() => {
+          ctx.input = { ...ctx.input, login: 'evil' };
+        }, 1);
+      }
+    }
+
+    for (const [name, Later] of [
+      ['a guard', RefusesAdmin],
+      ['the last hook', Slow],
+    ] as const) {
+      it(`gives the action no write a hook makes through a kept context while ${name} awaits`, async () => {
+        const { hooks } = await boot({}, (c) => {
+          addHook(c, new WritesLate());
+          addHook(c, new Later());
+        });
+        const received: Account[] = [];
+
+        await hooks.run('run.account', account(), async (i) => (received.push({ ...i }), { id: 'u' }), { mutable: ['login'] });
+
+        expect(received).to.deep.eq([account()]);
+      });
+    }
+
+    it('gives a later guard and the action the caller\'s fixed key when a hook writes it late into the object it received', async () => {
+      class WritesFixedLate extends ActionHook<'run.account'> {
+        readonly actions: readonly ActionPattern[] = ['run.account'];
+        before(ctx: BeforeContext<'run.account'>): void {
+          const received = ctx.input;
+          setTimeout(() => {
+            received.role = 'user';
+          }, 1);
+        }
+      }
+      const { hooks } = await boot({}, (c) => {
+        addHook(c, new WritesFixedLate());
+        addHook(c, new RefusesAdmin());
+      });
+      const impl = sinon.spy(created);
+
+      const e = await rejectionOf(hooks.run('run.account', admin(), impl, { mutable: ['login'] }));
+
+      expect(e).to.be.instanceOf(ActionRefused);
+      expect(impl.called).to.be.false;
+    });
+  });
+
   describe('before-phase isolation', () => {
     class ChangesRole extends ActionHook<'run.account'> {
       readonly actions: readonly ActionPattern[] = ['run.account'];
