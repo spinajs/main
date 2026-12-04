@@ -109,12 +109,24 @@ such a controller ("contract of X is not in the manifest").
 
 ### AUTHZ001-AUTHZ009 details
 
-The `AUTHZ` rules other than AUTHZ003 report the entry points and findings of the app's own package: a dependency's are its
-maintainers' to fix. AUTHZ003 covers every package, since the server denies an unguarded socket entry wherever it is declared.
+The `AUTHZ` rules other than AUTHZ003 report the entry points and findings of the app's own packages: the app, and the
+packages `spinajs.doctor.ownPackages` lists. Any other dependency's are its maintainers' to fix. AUTHZ003 covers every
+package, since the server denies an unguarded socket entry wherever it is declared.
 A `// spinajs-authz-ignore <code>: <reason>` comment on the reported line, or on the line above it, silences that code there
 and nothing else; the reason is required. AUTHZ001, AUTHZ002 and AUTHZ006 read the findings the compiler's flow pass writes
 to `authz.findings` at build time ([Authz flow findings](authz-flow.md)); an ignored finding stays in the manifest and is
 left out of the report. `spinajs doctor --fail-on warning` makes them fail a CI run.
+
+A workspace app lists its own libraries in its `package.json`, so their findings are reported as the app's:
+
+```json
+{ "spinajs": { "doctor": { "ownPackages": ["@acme/*", "acme-tools"] } } }
+```
+
+An entry is a package name; `*` stands for any run of characters other than `/`, so `@acme/*` takes every package of
+the scope. The list must be an array of package names; anything else is ignored. `*` alone or `@*/*` takes every
+unscoped or every scoped package, the framework's included. A library is reported only when it ships a manifest fragment (`spinajs build` of the library), since the
+findings come from the fragments merged into the app manifest.
 
 ### SQL001-SQL011 details
 
