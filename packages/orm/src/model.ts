@@ -810,10 +810,12 @@ export class ModelBase<M = unknown> implements IModelBase {
     const previous: unknown = Reflect.get(this, archivedAt);
     Reflect.set(this, archivedAt, DateTime.utc());
 
-    // Never written back: instance destroy() leaves this instance's soft-delete column unset, and writing it
-    // would restore a soft-deleted row.
+    // The change set, as update() writes it: a column another write changed since the load is not reverted.
+    // Never the soft-delete column: instance destroy() leaves the property unset, and without a snapshot
+    // every column is pending.
     const deletedAt = this.ModelDescriptor!.SoftDelete?.DeletedAt;
-    const values = Object.fromEntries(Object.entries(this.toSql()).filter(([column]) => column !== deletedAt));
+    const columns = [...new Set([...this.pendingColumns(), archivedAt])].filter((column) => column !== deletedAt);
+    const values = updateValues(this, columns);
 
     const lock = versionLock(this);
     const { query } = this.createUpdateQuery();
@@ -831,7 +833,7 @@ export class ModelBase<M = unknown> implements IModelBase {
       throw err;
     }
 
-    // The whole model is in the database now - that is the baseline for the next update().
+    // The written columns are in the database now - that is the baseline for the next update().
     this.writeBackRelationKeys();
     this.takeSnapshot();
 
