@@ -1,5 +1,6 @@
 import { resourceKey } from '@spinajs/authz';
 import type { ResourceRef } from '@spinajs/authz';
+import { extractModelDescriptor } from '@spinajs/orm';
 import type { OrmDriver, RowChange } from '@spinajs/orm';
 
 import { changeBusOf, ormDomain } from '../host.js';
@@ -15,6 +16,20 @@ const MOVE_TAG_LIMIT = 1000;
 export function movedRows(entry: ResourceEntry, rows: readonly RowChange[]): string[] {
   const moved = ({ before, after }: RowChange): boolean => before !== undefined && after !== undefined && entry.parents.some((p) => idText(before[p.column]) !== idText(after[p.column]));
   return rows.filter(moved).map((r) => r.id);
+}
+
+/** The `@SoftDelete` column of a resource model, if it has one. */
+export function softDeleteColumn(entry: ResourceEntry): string | undefined {
+  const column = extractModelDescriptor(entry.registered)?.SoftDelete?.DeletedAt;
+  return column ? column : undefined;
+}
+
+/** Ids of the rows a write soft-deleted or restored: authz finds them, or stops finding them, from now on. */
+export function visibilityChangedRows(entry: ResourceEntry, rows: readonly RowChange[]): string[] {
+  const column = softDeleteColumn(entry);
+  if (column === undefined) return [];
+  const hidden = (row: Readonly<Record<string, unknown>>): boolean => row[column] !== null && row[column] !== undefined;
+  return rows.filter(({ before, after }) => before !== undefined && after !== undefined && hidden(before) !== hidden(after)).map((r) => r.id);
 }
 
 /**

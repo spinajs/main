@@ -12,14 +12,14 @@ import { entryOf, hasChildTypes, nameOf } from '../registry.js';
 import type { ModelClass, ResourceEntry } from '../registry.js';
 import { cleanupDeleted } from './cleanup.js';
 import { ensureLockRows, lockRows, locksRows } from './lock.js';
-import { movedRows, publishMoved } from './moved.js';
+import { movedRows, publishMoved, softDeleteColumn, visibilityChangedRows } from './moved.js';
 import { AncestorRecord } from './record.js';
 import { lockChain, lockNodes, noLocksHeld, rebuildFrom, removeNodes } from './rebuild.js';
 import type { HeldLocks } from './rebuild.js';
 import { readChildrenNaming } from './store.js';
 
 interface Work {
-  readonly kind: 'insert' | 'update' | 'delete';
+  readonly kind: 'insert' | 'update' | 'delete' | 'visibility';
   readonly model: ModelClass;
   readonly entry: ResourceEntry;
   readonly transactional: boolean;
@@ -34,16 +34,19 @@ function workOf(statement: WriteStatement): Work | undefined {
   const entry = entryOf(model);
   if (!entry) return undefined;
   if (statement.kind === 'delete') return { kind: 'delete', model, entry, transactional: true, upsert: false, held: noLocksHeld() };
-  // An insert of a type that other types name in @Parent links the children already naming the new row.
-  if (entry.parents.length === 0 && (statement.kind !== 'insert' || !hasChildTypes(entry.type))) return undefined;
-  if (statement.kind === 'insert') {
-    const { query } = statement;
-    const upsert = query.Ignore === true || query.Replace || query.Update;
-    // Row locks end with their statement outside a transaction: an insert that takes them must hold them until it commits.
-    return { kind: 'insert', model, entry, upsert, transactional: upsert || locksRows(query.Driver), held: noLocksHeld() };
+  if (statement.kind === 'update') {
+    const written = Object.keys(statement.query.Value ?? {});
+    if (entry.parents.some((p) => written.includes(p.column))) return { kind: 'update', model, entry, transactional: true, upsert: false, held: noLocksHeld() };
+    const deletedAt = softDeleteColumn(entry);
+    // Soft delete and restore change what authz finds; only a publish follows, after the commit or at once.
+    return deletedAt !== undefined && written.includes(deletedAt) ? { kind: 'visibility', model, entry, transactional: false, upsert: false, held: noLocksHeld() } : undefined;
   }
-  const written = Object.keys(statement.query.Value ?? {});
-  return entry.parents.some((p) => written.includes(p.column)) ? { kind: 'update', model, entry, transactional: true, upsert: false, held: noLocksHeld() } : undefined;
+  // An insert of a type that other types name in @Parent links the children already naming the new row.
+  if (entry.parents.length === 0 && !hasChildTypes(entry.type)) return undefined;
+  const { query } = statement;
+  const upsert = query.Ignore === true || query.Replace || query.Update;
+  // Row locks end with their statement outside a transaction: an insert that takes them must hold them until it commits.
+  return { kind: 'insert', model, entry, upsert, transactional: upsert || locksRows(query.Driver), held: noLocksHeld() };
 }
 
 /**
@@ -57,7 +60,9 @@ export class AncestorObserver extends WriteObserver {
 
   interest(statement: WriteStatement): CaptureInterest | undefined {
     const work = this.workOf(statement);
-    return work ? { columns: [work.entry.idColumn, ...new Set(work.entry.parents.map((p) => p.column))], transactional: work.transactional } : undefined;
+    if (!work) return undefined;
+    const deletedAt = softDeleteColumn(work.entry);
+    return { columns: [work.entry.idColumn, ...new Set(work.entry.parents.map((p) => p.column)), ...(deletedAt === undefined ? [] : [deletedAt])], transactional: work.transactional };
   }
 
   prepare(statement: WriteStatement): void | Promise<void> {
@@ -86,9 +91,13 @@ export class AncestorObserver extends WriteObserver {
       }
       return;
     }
+    if (work.kind === 'visibility') {
+      await publishMoved(write.driver, refsOf(visibilityChangedRows(work.entry, write.rows)));
+      return;
+    }
     if (work.kind === 'update') {
       await rebuildFrom(write.driver, refsOf(write.rows.map((r) => r.id)), new Set(), work.held);
-      await publishMoved(write.driver, refsOf(movedRows(work.entry, write.rows)));
+      await publishMoved(write.driver, refsOf([...new Set([...movedRows(work.entry, write.rows), ...visibilityChangedRows(work.entry, write.rows)])]));
       return;
     }
     if (work.kind === 'insert') {
