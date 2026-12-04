@@ -148,7 +148,7 @@ void acme();
 - `DI.register(X).as(Cli)` must happen before the first `DI.resolve(Cli)`. The `spinajs` bin resolves `Cli` right after the configuration, before any of your code is imported, so a `Cli` replacement needs your own entry point.
 - Errors reach the caller of `DI.resolve(Cli)` as rejections; `Cli` never calls `process.exit()`.
 - Commander's messages are logged through `Log.error()` of the `CLI` logger. With a log configuration that filters `error` for `CLI`, parse errors are silent.
-- `Commands` lists the files once per `Cli` instance; the promise is cached.
+- `Commands` lists the files once per process for each manifest and manifest setting (`system.manifest` mode and path), not once per `Cli` instance: the cached promise is shared by every `Cli`, also after `DI.clearCache()` or with another `Configuration`. A second boot in the same process with other `system.dirs.cli` gets the first listing unless it registers a manifest of its own, see [Scan services](../reflection/03-scan-services.md#best-practices).
 
 ## Best practices
 

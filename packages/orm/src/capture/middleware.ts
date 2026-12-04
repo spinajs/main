@@ -323,8 +323,6 @@ export class WriteCaptureMiddleware extends QueryMiddleware {
   private readonly plans = new WeakMap<object, Plan | null>();
   private readonly pending = new WeakMap<object, Pending>();
 
-  afterQueryCreation(_query: QueryBuilder): void {}
-
   transactional(query: QueryBuilder): boolean {
     return this.plan(query)?.watches.some((w) => w.interest.transactional) === true;
   }
@@ -372,8 +370,6 @@ export class WriteCaptureMiddleware extends QueryMiddleware {
 @Injectable(QueryMiddleware)
 export class WriteCaptureConfinement extends QueryMiddleware {
   public order = Number.MAX_SAFE_INTEGER;
-
-  afterQueryCreation(_query: QueryBuilder): void {}
 
   beforeQueryExecution(query: QueryBuilder): void {
     const confinement = confinedKeys.get(query);

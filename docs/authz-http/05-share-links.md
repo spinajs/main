@@ -97,6 +97,7 @@ DI.register(() => new DocumentLinkResolver(async (token) => links.get(token))).a
 ## Important behaviour
 
 - **A link replaces the session principal.** A signed-in user who opens a link acts as the link principal, with the user as companion. Checks see the link's ceiling, not the user's roles.
+- **Companions refused.** With `authz.principals.companions: 'refuse'` at the root the link source asks the resolver without the session principal: the link principal carries no companion and gives the link's own access, a signed-in user's included. A domain that refuses companions while the root allows them denies a link principal that carries one (`companions_refused`). The link source reads the root's setting only: with `'refuse'` at the root and `'allow'` in a domain, the link principal carries no companion in that domain either, so it gets the link's own access there too. A `LinkResolver` of your own receives `undefined` as the companion under `'refuse'`; one that decides by the companion (a link valid for named users only) then refuses the link.
 - **A token always yields a principal.** A bad token, or a missing resolver, gives a principal that is denied everything, never a fallback to the user's own rights.
 - **The missing-resolver warning is logged once** per source instance, so requests with tokens cannot flood the log.
 - **No link section, no links.** When `authz.http.links` never went through the schema (not an object), no token is read.

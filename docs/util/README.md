@@ -42,6 +42,10 @@ The crypto helpers need `node:crypto`, so they live in the Node-only subpath `@s
 | [Endpoints in logs](16-endpoints-in-logs.md) | `loggableEndpoint`, `loggableReason`, `loggableHost`, `redactSecrets`, `isHostName`, `hasBrokenUserinfo`: servers in log lines and errors without their credentials, and hosts refused before a DNS lookup |
 | [Crypto helpers](14-crypto.md) | `@spinajs/util/crypto`: `sha256`, `hmacSha256`, `taggedHash`, constant-time comparison, strict base64url/base64/base32, `randomToken`, `processSecret`, `parseKeyMaterial` |
 
+## Recipes
+
+Step-by-step guides for common tasks, from validating settings and calling flaky services to login throttling and graceful shutdown: [util recipes](recipes/README.md).
+
 ## Quick start
 
 Validate a port from the environment, then call a flaky service with a per-attempt timeout and exponential retries.
