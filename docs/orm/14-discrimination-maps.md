@@ -31,7 +31,7 @@ sequenceDiagram
   participant Driver as OrmDriver
   participant Disc as DiscriminationMapMiddleware
   Caller->>Builder: Payment.where('CustomerId', 7)
-  Builder->>Builder: middleware(new DiscriminationMapMiddleware(descriptor))
+  Builder->>Builder: attachMiddleware(new DiscriminationMapMiddleware(descriptor))
   Builder->>Driver: execute()
   Driver-->>Builder: rows
   loop each row
@@ -77,31 +77,26 @@ The map lives on the descriptor as `IDiscriminationMap`:
 
 | Service | Role | Default implementation | How to override |
 | --- | --- | --- | --- |
-| `DiscriminationMapMiddleware` | `IBuilderMiddleware` that picks the class per row in `modelCreation()`. `afterQuery()` and `afterHydration()` do nothing. | Constructed with the model descriptor by `createQuery()` and the relation loaders. It is not resolved from DI. | Add your own `IBuilderMiddleware` with `query.middleware()`. It is registered later, so its `modelCreation()` runs first; return `null` to fall through to the map. |
+| `DiscriminationMapMiddleware` | A query middleware with only `modelCreation()`, picking the class per row. | Constructed with the model descriptor by `createQuery()` and the relation loaders. It is not resolved from DI. | Attach your own with `query.attachMiddleware()`. It is attached later, so its `modelCreation()` runs first; return `null` to fall through to the map. |
 
 ```ts
-import { IBuilderMiddleware, ModelBase } from '@spinajs/orm';
+import { ModelBase, QueryMiddleware } from '@spinajs/orm';
 
 // Legacy rows store the method upper-cased ('CARD'), which the map does not match.
-class LegacyPaymentMethodMiddleware implements IBuilderMiddleware {
-  public afterQuery(data: any[]): any[] {
-    return data;
-  }
-
-  public modelCreation(row: any): ModelBase | null {
-    if (typeof row.Method === 'string' && row.Method.toLowerCase() === 'card') {
+class LegacyPaymentMethodMiddleware extends QueryMiddleware {
+  public modelCreation(row: unknown): ModelBase | null {
+    const method = (row as { Method?: unknown }).Method;
+    if (typeof method === 'string' && method.toLowerCase() === 'card') {
       const payment = new CardPayment();
-      payment.hydrate(row);
+      payment.hydrate(row as Partial<CardPayment>);
       return payment;
     }
 
     return null;
   }
-
-  public async afterHydration(_data: ModelBase[]): Promise<void> {}
 }
 
-const payments = await Payment.where('CustomerId', customerId).middleware(new LegacyPaymentMethodMiddleware());
+const payments = await Payment.where('CustomerId', customerId).attachMiddleware(new LegacyPaymentMethodMiddleware());
 ```
 
 ## Important behaviour
