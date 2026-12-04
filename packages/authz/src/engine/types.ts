@@ -67,6 +67,8 @@ export interface AuthorizerOptions {
     readonly explain?: boolean;
     readonly cacheTtlSeconds?: number;
     readonly auditDenials?: boolean;
+    /** 'refuse': a principal that carries companions, or acts for one that does, is denied `companions_refused` before any model runs. */
+    readonly companions?: 'allow' | 'refuse';
   };
 }
 
@@ -82,6 +84,7 @@ export interface EngineConfig {
   readonly explain: boolean;
   readonly cacheTtlSeconds: number;
   readonly auditDenials: boolean;
+  readonly companions: 'allow' | 'refuse';
 }
 
 export interface Run {
@@ -104,6 +107,8 @@ export interface Run {
   readonly nested: Nested;
   /** explain(): the whole call tree runs live, without the caches. */
   readonly bypass: boolean;
+  /** explain(): who asked, named by the explain audit entry; set only by Authorizer.explain(). */
+  readonly askedBy?: PrincipalRef;
   /** summary() and covers(): not an access attempt, so nothing is audited. */
   readonly quiet?: boolean;
   /** covers() on the holder: no cache reads, since a cached decision has no `firmFields`; stores as usual. */

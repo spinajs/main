@@ -1,5 +1,6 @@
-import type { AuthzSection, Diagnostic, Manifest, PolicyRef, SourceRef } from '@spinajs/manifest';
-import { configAt } from '../rule.js';
+import type { AuthzSection, Diagnostic, Manifest, PolicyRef } from '@spinajs/manifest';
+import { configAt, type DoctorContext } from '../rule.js';
+import { ownPackage } from '../own-packages.js';
 
 export type EntryPoint = AuthzSection['entryPoints'][number];
 
@@ -17,8 +18,11 @@ export const permissionsOf = (ref: PolicyRef): string[] => (ref.options ?? []).f
 export const extrasOf = (ref: PolicyRef): AccessExtras | undefined => (ref.options ?? []).find((o): o is AccessExtras => typeof o === 'object' && o !== null);
 export const resourceOf = (permission: string): string => permission.slice(0, Math.max(0, permission.indexOf(':')));
 
-/** Entry points the app declares itself; the framework's own carry their declarations in the 5.0 program. */
-export const ownEntries = (manifest: Manifest): EntryPoint[] => (manifest.authz?.entryPoints ?? []).filter((e) => e.source.package === manifest.app.name);
+/** Entry points of the app and of the packages `spinajs.doctor.ownPackages` lists; the framework's own carry their declarations in the 5.0 program. */
+export const ownEntries = (manifest: Manifest, ctx: Pick<DoctorContext, 'ownPackages'>): EntryPoint[] => {
+  const own = ownPackage(manifest, ctx);
+  return (manifest.authz?.entryPoints ?? []).filter((e) => own(e.source.package));
+};
 
 export type PermissionConfig = { fields?: boolean; types?: string[] };
 

@@ -6,6 +6,7 @@ import type { CallGraph, CallTarget, FunctionLike } from './call-graph.js';
 import { FlowTracer, alternatives } from './flow-tracer.js';
 import { chainOf, modelShape, tenantScopeOf, unwrap } from './query-values.js';
 import type { QueryValue } from './query-values.js';
+import { unwrapExpression } from '../symbols.js';
 
 export interface FlowSummaries {
   readonly summaries: ReadonlyMap<FunctionLike, FunctionSummary>;
@@ -31,7 +32,7 @@ const isAsync = (fn: FunctionLike): boolean => (ts.getCombinedModifierFlags(fn) 
 
 /** The expressions that may leave through `e`: what a literal holds, the operands of a choice, or the expression itself. */
 function parts(e: ts.Expression): readonly ts.Expression[] {
-  const inner = unwrap(e);
+  const inner = unwrapExpression(e);
   if (ts.isArrayLiteralExpression(inner)) return inner.elements.flatMap(parts);
   if (ts.isObjectLiteralExpression(inner)) return inner.properties.flatMap((p) => (ts.isPropertyAssignment(p) ? parts(p.initializer) : ts.isShorthandPropertyAssignment(p) ? [p.name] : []));
   return alternatives(inner)?.flatMap(parts) ?? [e];
@@ -287,7 +288,7 @@ class FunctionAnalysis {
 
   /** The pending builder `expr` runs by a call on it whose result shows the query ran (`q.first()`, `q.stream()`). */
   private memberExecution(expr: ts.Expression): QueryValue | undefined {
-    const e = unwrap(expr);
+    const e = unwrapExpression(expr);
     if (!ts.isCallExpression(e) || !ts.isPropertyAccessExpression(e.expression)) return undefined;
     const receiver = this.tracer.traced(e.expression.expression);
     return receiver?.pending === true && runsQuery(this.checker, e) ? receiver.value : undefined;

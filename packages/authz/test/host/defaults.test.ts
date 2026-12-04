@@ -136,6 +136,15 @@ describe('LogDecisionAudit', () => {
     expect(text).to.not.contain('steps');
   });
 
+  it('prints the subject of an explain asked for by another principal, and none without one', () => {
+    const log = new FakeLog();
+    const audit = new LogDecisionAudit(log);
+    audit.record({ kind: 'explain', principal: { type: 'user', id: 'bob' }, subject: { type: 'user', id: 'u1' }, permission: 'doc.read' });
+    audit.record({ kind: 'explain', principal, permission: 'doc.read' });
+    expect(log.lines[0].message).to.contain('principal=user:bob').and.to.contain('subject=user:u1');
+    expect(log.lines[1].message).to.not.contain('subject=');
+  });
+
   it('keeps raw newlines out of the line', () => {
     const log = new FakeLog();
     const audit = new LogDecisionAudit(log as never);

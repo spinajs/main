@@ -51,7 +51,7 @@ export interface AnalyzeOptions extends Partial<AppDirs> {
 
 const compareSource = (a: SourceRef, b: SourceRef): number => compareCodeUnits(a.file, b.file) || a.line - b.line || a.col - b.col;
 
-export function sortBySource<T extends { source: SourceRef }>(entries: T[]): T[] {
+function sortBySource<T extends { source: SourceRef }>(entries: T[]): T[] {
   return [...entries].sort((a, b) => compareSource(a.source, b.source));
 }
 
@@ -62,7 +62,7 @@ function sortDiagnostics(diagnostics: Diagnostic[]): Diagnostic[] {
   });
 }
 
-export function outDirOf(rootDir: string, outDir: string | undefined): string {
+function outDirOf(rootDir: string, outDir: string | undefined): string {
   return outDir ? relative(rootDir, outDir).split(sep).join('/') || '.' : 'lib';
 }
 
@@ -142,7 +142,8 @@ export function analyzePackage(options: AnalyzeOptions): Promise<ManifestFragmen
   const tenantModels = tenantModelsOf(ctx, files, extracted);
   const { models: typedModels, resources } = accessResources(ctx, files, extracted);
   const models = withTenants(typedModels, tenantModels);
-  // The written socket entries drop each event's `handler` (`withoutRetypingHints`); the flow pass starts there.
+  // The written socket entries drop each event's `handler` (`withoutRetypingHints`); the authz section and the flow pass
+  // read the handler's own decorators, so both start from the unstripped entries.
   const socketHandlers = effectiveSockets.slice(0, ownSockets.length).filter((c) => isListed('socketControllers', c));
   const { authz, flow } = authzOf(ctx, files, { controllers, socketControllers, schedules, commands, resources }, { controllers, socketControllers: socketHandlers }, models);
 

@@ -9,15 +9,15 @@ import { registerChainOf } from './register-chain.js';
 import { tokenKey } from './injections.js';
 import { SCHEMA_REGISTRARS } from './values.js';
 import { isConfigurationReceiver } from './config-receiver.js';
-import { owningPackage } from '../owning-package.js';
+import { owningPackage } from '../schema/framework-members.js';
+import { resolveAlias } from '../symbols.js';
 
 export const extractConfigModules: Extractor<ConfigModuleEntry> = (ctx, file) => {
   const out: ConfigModuleEntry[] = [];
   // A variable of a dependency's `.d.ts` has no initializer to read; when that package ships a fragment, its own build
   // recorded the schema. A member of a declared type is a value of this package and still warns.
   const declaredByDependency = (expr: ts.Expression): boolean => {
-    let symbol = ctx.checker.getSymbolAtLocation(ts.isPropertyAccessExpression(expr) ? expr.name : expr);
-    if (symbol && symbol.flags & ts.SymbolFlags.Alias) symbol = ctx.checker.getAliasedSymbol(symbol);
+    const symbol = resolveAlias(ctx.checker, ctx.checker.getSymbolAtLocation(ts.isPropertyAccessExpression(expr) ? expr.name : expr));
     return (
       symbol?.declarations?.some((d) => {
         const file = d.getSourceFile();

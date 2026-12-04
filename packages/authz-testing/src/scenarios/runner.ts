@@ -127,6 +127,14 @@ function parseAssertions(test: Raw, where: string, at: Contexts): ScenarioAssert
   return out;
 }
 
+/** The evaluator never reads a tuple on a relation the policy lacks, so a check that expects `false` over it tests nothing. */
+function refuseUnknownRelations(ir: PolicyIR, tuples: readonly ScenarioTuple[], where: string): void {
+  for (const t of tuples) {
+    const def = Object.prototype.hasOwnProperty.call(ir.types, t.object.type) ? ir.types[t.object.type] : undefined;
+    if (def === undefined || !Object.prototype.hasOwnProperty.call(def.relations, t.relation)) throw new Error(`${where}: ${t.object.type}#${t.relation} is not a relation of the policy, so the tuple would never be read`);
+  }
+}
+
 /**
  * Reads an OpenFGA `.fga.yaml` test file (`model` or `model_file`, `tuples`, `tests` with `check` and `list_objects`)
  * or a native `.authz.yaml` one (`ir` or `ir_file` holding a PolicyIR, assertions keyed by permission).
@@ -140,6 +148,8 @@ export async function readScenario(path: string): Promise<Scenario> {
   const shared = parseTuples(raw.tuples, `${path} tuples`, at);
   const columns = ((raw.columns as Raw[] | undefined) ?? []).map((c, i) => ({ object: parseRef(c.object, `${path} columns[${i}]`), model: String(c.model), column: String(c.column), value: parseRef(c.value, `${path} columns[${i}]`) }));
   const tests = ((raw.tests as Raw[] | undefined) ?? []).map((t, i) => ({ name: typeof t.name === 'string' ? t.name : `test ${i + 1}`, tuples: [...shared, ...parseTuples(t.tuples, `${path} tests[${i}].tuples`, at)], assertions: parseAssertions(t, `${path} tests[${i}]`, at) }));
+  refuseUnknownRelations(ir, shared, `${path} tuples`);
+  tests.forEach((t, i) => refuseUnknownRelations(ir, t.tuples.slice(shared.length), `${path} tests[${i}].tuples`));
   return { name: typeof raw.name === 'string' ? raw.name : path, ir, columns, asks: native ? 'permission' : 'relation', tests };
 }
 

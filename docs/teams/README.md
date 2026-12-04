@@ -17,6 +17,10 @@ npm install @spinajs/teams
 | [Invitations](01-invitations.md) | Link and email invitations into a team or group: create, revoke, resend, and accept once per user under a use limit. |
 | [Teams and tenancy](#teams-and-tenancy) | With `@spinajs/tenancy` the app must set `teams.tenancy`; in this release only `false` boots, and teams stay global. |
 
+## Recipes
+
+Step-by-step guides for common tasks, from creating a team and inviting people to team-owned resources and purging teams: [teams recipes](recipes/README.md).
+
 ## Quick start
 
 ```ts sample

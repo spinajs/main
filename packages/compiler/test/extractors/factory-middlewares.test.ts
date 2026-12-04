@@ -1,7 +1,10 @@
 import 'mocha';
 import { expect } from 'chai';
 import { hashManifest, type ControllerEntry } from '@spinajs/manifest';
-import { createContext, createProgramFromTsconfig, extractControllerBases, extractControllers, FACTORY_MIDDLEWARES, globalRouteMiddlewaresOf } from '../../src/index.js';
+import { createContext } from '../../src/context.js';
+import { extractControllerBases, extractControllers } from '../../src/extractors/controllers.js';
+import { FACTORY_MIDDLEWARES, globalRouteMiddlewaresOf } from '../../src/extractors/policies.js';
+import { createProgramFromTsconfig } from '../../src/program.js';
 import { fixture } from '../doctor/fixture.js';
 
 describe('middlewares mounted by factory decorators', () => {

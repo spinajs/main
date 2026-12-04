@@ -17,6 +17,9 @@ export const SpinaAttr = {
   AuthnReason: 'spina.authn.reason',
   QueryFingerprint: 'spina.db.fingerprint',
   QueryConnection: 'spina.db.connection',
+  CacheHit: 'spina.cache.hit',
+  CacheName: 'spina.cache.name',
+  CacheTags: 'spina.cache.tags',
   RunId: 'spina.scheduler.run_id',
   Schedule: 'spina.scheduler.schedule',
   Step: 'spina.scheduler.step',
@@ -31,4 +34,5 @@ export const SpinaAttr = {
   WorkflowVersion: 'spina.workflow.version',
   WorkflowStep: 'spina.workflow.step',
   WorkflowStepAttempt: 'spina.workflow.step_attempt',
+  QueueRedelivery: 'spina.queue.redelivery',
 } as const;
