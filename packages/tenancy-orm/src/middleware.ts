@@ -7,6 +7,7 @@ import type { TenantScope } from '@spinajs/tenancy';
 
 import { confine } from './confine.js';
 import { embeddedSelects } from './embedded.js';
+import { refuseForeignTenantKeys } from './foreign-keys.js';
 import { stamp } from './insert.js';
 import { hasTenantModels, nameOf } from './registry.js';
 import { acrossTenantsReason } from './marker.js';
@@ -28,10 +29,11 @@ export class TenantScopeMiddleware extends QueryMiddleware {
   // Ahead of the authz middlewares (90 to 100): their filter then wraps a statement that is already confined.
   public order = 80;
 
-  beforeQueryExecution(query: QueryBuilder): void {
+  async beforeQueryExecution(query: QueryBuilder): Promise<void> {
     if (!hasTenantModels() || !isStatement(query)) return;
-    this.scopeStatement(query);
+    const confined = this.scopeStatement(query);
     this.scopeEmbedded(query);
+    if (confined !== undefined) await refuseForeignTenantKeys(query, confined.target, confined.scope);
   }
 
   /**
@@ -46,7 +48,8 @@ export class TenantScopeMiddleware extends QueryMiddleware {
     }
   }
 
-  private scopeStatement(query: QueryBuilder): void {
+  /** The tenant table and scope of a statement that runs on one, else undefined. */
+  private scopeStatement(query: QueryBuilder): { target: TenantTarget; scope: TenantScope } | undefined {
     const scope = statementScope(query);
     keepOneScopePerTransaction(query, scope);
     const target = targetOf(query);
@@ -56,7 +59,7 @@ export class TenantScopeMiddleware extends QueryMiddleware {
         refuseJoinedTenantTables(query, scope);
         refuseModellessJoins(query, scope);
       }
-      return;
+      return undefined;
     }
     const name = statementName(query, target.entry);
     if (scope === undefined) throw new TenantRequired(`tenancy-orm: ${name} needs a tenant scope: run it inside runInTenant(), or leave the scope with a declared reason`);
@@ -67,12 +70,14 @@ export class TenantScopeMiddleware extends QueryMiddleware {
     // A builder without a model reads the table it names, so inside a tenant it is confined as the model's own query is.
     if (!target.owned && (scope.kind === 'all' || query.Model !== undefined)) {
       if (query instanceof UpdateQueryBuilder) keepTenantColumn(query, target.entry, scope);
-      if (scope.kind === 'all') return;
+      // another model's relations do not describe this table; a builder without a model reads it through the class that maps it
+      if (scope.kind === 'all') return query.Model === undefined ? { target, scope } : undefined;
       throw new NotSupported(
         `tenancy-orm: ${verbOf(query)} on ${String(query.Table)} goes through model ${nameOf(query.Model)}, which does not map that table as tenant model ${nameOf(target.entry.model)} of ${target.entry.table}, so the tenant column cannot be shown; query ${nameOf(target.entry.model)} itself, or run it inside runAcrossTenants(reason)`,
       );
     }
     this.confineStatement(query, target, scope);
+    return { target, scope };
   }
 
   /**

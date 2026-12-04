@@ -88,7 +88,8 @@ describe('TenantScopeMiddleware, row mode', function () {
     const [invoice] = await inTenant('t1', () => Invoice.where('code', 'A-1'));
     await inTenant('t1', () => InvoiceLine.insert({ invoice_id: invoice.Id, sku: 'own' }));
     // A row of another tenant that points at this invoice: only a tenant predicate on the relation query keeps it out.
-    await inTenant('t2', () => InvoiceLine.insert({ invoice_id: invoice.Id, sku: 'foreign' }));
+    // The foreign-key check refuses to write it through the middlewares, so it goes straight to the driver.
+    await driver.execute(driver.insert().into('invoice_line').values({ tenant_id: 't2', invoice_id: invoice.Id, sku: 'foreign' }));
 
     const [loaded] = await inTenant('t1', () => Invoice.where('code', 'A-1').populate('Lines'));
     expect(Array.from(loaded.Lines, (line) => line.sku)).to.deep.eq(['own']);

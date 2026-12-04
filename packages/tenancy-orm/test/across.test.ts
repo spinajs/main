@@ -102,7 +102,8 @@ describe('.acrossTenants()', function () {
   it('widens the orphan delete of a sync() only when its callback says so', async () => {
     const [a1] = await inTenant('t1', () => Invoice.where('code', 'A-1'));
     await inTenant('t1', () => InvoiceLine.insert({ invoice_id: a1.Id, sku: 'own' }));
-    await inTenant('t2', () => InvoiceLine.insert({ invoice_id: a1.Id, sku: 'theirs' }));
+    // t2's line on a1 of t1 crosses tenants, which a statement through the middlewares refuses.
+    await driver.execute(driver.insert().into('invoice_line').values({ tenant_id: 't2', invoice_id: a1.Id, sku: 'theirs' }));
     const [b1] = await inTenant('t2', () => Invoice.where('code', 'B-1'));
     await inTenant('t2', () => InvoiceLine.insert({ invoice_id: b1.Id, sku: 'other invoice' }));
     const skus = async (): Promise<string[]> => (await everywhere(() => InvoiceLine.query())).map((line) => line.sku).sort();
@@ -141,7 +142,9 @@ describe('.acrossTenants()', function () {
         ['t2', a1, dropped],
         ['t2', b1, dropped],
       ] as const) {
-        await inTenant(tenant, () => InvoiceTag.insert({ invoice_id: invoice.Id, tag_id: tag.Id }));
+        // A link of t2 to a1 or to a tag of t1 crosses tenants, which a statement through the middlewares refuses.
+        if (tenant === 't1') await inTenant(tenant, () => InvoiceTag.insert({ invoice_id: invoice.Id, tag_id: tag.Id }));
+        else await driver.execute(driver.insert().into('invoice_tag').values({ tenant_id: tenant, invoice_id: invoice.Id, tag_id: tag.Id }));
       }
       a1.Tags.push(kept);
     });
@@ -221,12 +224,13 @@ describe('.acrossTenants()', function () {
         expect(await links()).to.deep.eq(['t1 A-1 fresh', 't1 A-1 kept', 't2 A-1 dropped', 't2 A-1 kept', 't2 B-1 dropped']);
       });
 
-      it('gets a link in the current tenant when it is linked only in another, and leaves that row', async () => {
+      // A link of t1 to B-1 of t2 would name another tenant's invoice: the foreign-key check refuses it.
+      it('refuses a link in the current tenant to an invoice of another tenant, and leaves the rows', async () => {
         const [b1] = await inTenant('t2', () => Invoice.where('code', 'B-1'));
         b1.Tags.push(...(await inTenant('t1', () => Tag.where('name', 'dropped'))));
 
-        await inTenant('t1', () => b1.Tags.sync());
-        expect(await links()).to.deep.eq([...everyLink, 't1 B-1 dropped'].sort());
+        await expect(inTenant('t1', () => b1.Tags.sync())).to.be.rejectedWith(TenantMismatch, `sets invoice_id ${b1.Id}, which names no row of invoice in tenant "t1"`);
+        expect(await links()).to.deep.eq(everyLink);
       });
 
       it('refuses junction data of another tenant inside a tenant and writes nothing', async () => {
@@ -253,10 +257,16 @@ describe('.acrossTenants()', function () {
         await expect(runAcrossTenants('invoice merge', () => a1.Tags.sync())).to.be.rejectedWith(TenantRequired, 'must set tenant_id on every row');
         expect(await links()).to.deep.eq(everyLink);
 
+        // a link row of t2 would name A-1 and a tag of t1: the foreign-key check refuses it in this scope too
         a1.Tags.remove(fresh);
         a1.Tags.add(fresh, { tenant_id: 't2' });
+        await expect(runAcrossTenants('invoice merge', () => a1.Tags.sync())).to.be.rejectedWith(TenantMismatch, 'which names no row of invoice in tenant "t2"');
+        expect(await links()).to.deep.eq(everyLink);
+
+        a1.Tags.remove(fresh);
+        a1.Tags.add(fresh, { tenant_id: 't1' });
         await runAcrossTenants('invoice merge', () => a1.Tags.sync());
-        expect(await links()).to.deep.eq(['t1 A-1 kept', 't2 A-1 fresh', 't2 A-1 kept', 't2 B-1 dropped']);
+        expect(await links()).to.deep.eq(['t1 A-1 fresh', 't1 A-1 kept', 't2 A-1 kept', 't2 B-1 dropped']);
       });
     });
   });

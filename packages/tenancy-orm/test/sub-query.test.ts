@@ -22,10 +22,7 @@ const required = 'tenancy-orm: select on tenant table invoice of Invoice needs a
 const tenancy = new TenantScopeMiddleware();
 async function compiled(tenant: string, query: ISelectQueryBuilder<unknown>): Promise<string> {
   if (!(query instanceof SelectQueryBuilder)) throw new Error('not a select builder');
-  await runInTenant(tenant, () => {
-    tenancy.beforeQueryExecution(query);
-    return Promise.resolve();
-  });
+  await runInTenant(tenant, () => tenancy.beforeQueryExecution(query));
   const { expression, bindings } = query.toDB();
   return `${expression ?? ''} [${(bindings ?? []).join(', ')}]`;
 }
@@ -63,9 +60,12 @@ describe('TenantScopeMiddleware, a tenant select inside another statement', func
     const id = (code: string): number => all.find((row) => row.code === code)?.Id ?? 0;
     a1 = all.find((row) => row.code === 'A-1') ?? a1;
     await inTenant('t1', () => InvoiceLine.insert({ invoice_id: id('A-1'), sku: 'own' }));
-    await inTenant('t2', () => InvoiceLine.insert([{ invoice_id: id('A-1'), sku: 'foreign' }, { invoice_id: id('B-1'), sku: 'b1' }]));
+    // t2's line on A-1 of t1 crosses tenants, which a statement through the middlewares refuses.
+    await driver.execute(driver.insert().into('invoice_line').values({ tenant_id: 't2', invoice_id: id('A-1'), sku: 'foreign' }));
+    await inTenant('t2', () => InvoiceLine.insert({ invoice_id: id('B-1'), sku: 'b1' }));
     await inTenant('t2', () => Tag.insert({ Id: 1, name: 'secret' }));
-    await inTenant('t2', () => InvoiceTag.insert({ invoice_id: id('A-1'), tag_id: 1 }));
+    // t2's link to A-1 of t1 crosses tenants, which a statement through the middlewares refuses.
+    await driver.execute(driver.insert().into('invoice_tag').values({ tenant_id: 't2', invoice_id: id('A-1'), tag_id: 1 }));
     await Carrier.insert(['A-1', 'B-1', 'B-2', 'none'].map((name) => ({ name })));
     // Each depot is its own parent, so a join to the parent reads the depot's own invoice.
     await Depot.insert([

@@ -174,12 +174,21 @@ export class Folder extends ModelBase<Folder> {
   @Recursive()
   @BelongsTo(Folder, 'parent_id')
   public Parent: SingleRelation<Folder>;
+
+  // the same key as Parent, declared from the other side
+  @HasMany(Folder, { foreignKey: 'parent_id', primaryKey: 'Id' })
+  public Children: Relation<Folder, Folder>;
 }
 
 // A subclass of a tenant model with a table of its own.
 @Connection('default')
 @Model('archived_note')
 export class ArchivedNote extends Note {}
+
+// A subclass of a tenant model with a table of its own that inherits its @HasMany.
+@Connection('default')
+@Model('archived_invoice')
+export class ArchivedInvoice extends Invoice {}
 
 // No table of its own: the tables of its subclasses are tenant tables. Row level security makes their connection keep
 // one tenant scope per transaction.
@@ -217,7 +226,7 @@ export class Memo extends ModelBase<Memo> {
   public ArchivedAt: DateTime;
 }
 
-const TABLES = ['carrier', 'invoice', 'invoice_line', 'note', 'orphan', 'archived_note', 'ledger', 'folder', 'depot', 'tag', 'invoice_tag', 'memo', 'shared_log'];
+const TABLES = ['carrier', 'invoice', 'invoice_line', 'note', 'orphan', 'archived_note', 'ledger', 'folder', 'depot', 'tag', 'invoice_tag', 'memo', 'shared_log', 'archived_invoice'];
 
 @Migration('default')
 export class TenancyOrmTest_2026_11_16_00_00_00 extends OrmMigration {
@@ -227,6 +236,13 @@ export class TenancyOrmTest_2026_11_16_00_00_00 extends OrmMigration {
       table.string('name', 64).notNull();
     });
     await connection.schema().createTable('invoice', (table) => {
+      table.int('Id').primaryKey().autoIncrement();
+      table.string('tenant_id', 64).notNull();
+      table.string('code', 32).notNull();
+      table.string('status', 16).notNull();
+      table.int('carrier_id');
+    });
+    await connection.schema().createTable('archived_invoice', (table) => {
       table.int('Id').primaryKey().autoIncrement();
       table.string('tenant_id', 64).notNull();
       table.string('code', 32).notNull();
