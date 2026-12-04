@@ -5,6 +5,9 @@ import { FIELD_NAME_PATTERN } from '@spinajs/http';
 /** Who shares a stored reply: the principal that asked (default), every principal of the tenant, or everyone. */
 export type ResponseCacheScope = 'principal' | 'tenant' | 'shared';
 
+/** What a route keeps: its reply ('body', the default) or only the ETag of the reply ('validator'). */
+export type ResponseCacheStore = 'body' | 'validator';
+
 export interface ResponseCacheOptions {
   /** How long a stored reply is served: milliseconds or a duration such as '5m'; above 0, capped by cache.maxTtl. */
   readonly ttl: number | string;
@@ -19,6 +22,8 @@ export interface ResponseCacheOptions {
   readonly tags?: readonly string[];
   /** The named cache that keeps the replies (cache.caches.<name>); 'default' when absent. */
   readonly cache?: string;
+  /** 'validator' keeps only the ETag of the reply; see docs/cache-http/01-tags-and-validators.md. */
+  readonly store?: ResponseCacheStore;
 }
 
 export interface ResolvedResponseCacheOptions {
@@ -32,9 +37,11 @@ export interface ResolvedResponseCacheOptions {
   readonly vary: readonly string[];
   readonly tags: readonly string[];
   readonly cache: string;
+  /** Absent means 'body'. */
+  readonly store?: ResponseCacheStore;
 }
 
-const OPTIONS: ReadonlySet<string> = new Set(['ttl', 'swr', 'scope', 'sharedBecause', 'vary', 'tags', 'cache']);
+const OPTIONS: ReadonlySet<string> = new Set(['ttl', 'swr', 'scope', 'sharedBecause', 'vary', 'tags', 'cache', 'store']);
 const SCOPES: ReadonlySet<unknown> = new Set(['principal', 'tenant', 'shared']);
 
 const isText = (value: unknown): value is string => typeof value === 'string' && value !== '';
@@ -54,6 +61,12 @@ function aboveZero(ttl: unknown): boolean {
 
 function notBelowZero(swr: unknown): boolean {
   return swr === undefined || ((typeof swr === 'number' || typeof swr === 'string') && parseDuration(swr, '@ResponseCache swr') >= 0);
+}
+
+function storeOf(store: unknown): { store?: ResponseCacheStore } {
+  if (store === undefined) return {};
+  if (store === 'body' || store === 'validator') return { store };
+  throw new InvalidArgument(`@ResponseCache store must be 'body' or 'validator', got ${JSON.stringify(store)}`);
 }
 
 /** The trimmed reason of a tenant or shared scope; a wider scope without one, or a reason on the default scope, throws. */
@@ -102,5 +115,5 @@ export function resolveResponseCacheOptions(options: ResponseCacheOptions): Reso
   if (!isText(cache)) {
     throw new InvalidArgument(`@ResponseCache cache must be the name of a cache, got ${JSON.stringify(cache)}`);
   }
-  return Object.freeze({ ttl, ...(swr === undefined ? {} : { swr }), scope, ...(sharedBecause === undefined ? {} : { sharedBecause }), vary, tags: texts(options.tags, 'tags'), cache });
+  return Object.freeze({ ttl, ...(swr === undefined ? {} : { swr }), ...storeOf(options.store), scope, ...(sharedBecause === undefined ? {} : { sharedBecause }), vary, tags: texts(options.tags, 'tags'), cache });
 }

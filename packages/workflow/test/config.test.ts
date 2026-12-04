@@ -16,6 +16,7 @@ describe('workflow configuration', () => {
       maxStepResultBytes: 262_144,
       compensateOnCancel: false,
       retry: { attempts: 3, backoff: 'exponential', delay: '1s', maxDelay: '5m' },
+      outbox: 'when-used',
     });
   });
 

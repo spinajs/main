@@ -35,6 +35,15 @@ ruleTester.run('require-accessible', requireAccessible, {
     code("return Task.where('id', id).first();"),
     code("return await Task.where('id', id);"),
     code("return SubTask.where('id', id).firstOrFail();"),
+    code("return Task.where('id', id).stream();"),
+    // the four executing members below are scoped, or the promise is not a query builder
+    code("for await (const row of Task.where('a', 1).accessible('Task:read').stream()) return row;\nreturn undefined;"),
+    code("return Task.where('a', 1).unscoped('nightly export').paginate(1);"),
+    code("return Task.all().accessible('Task:read').catch(() => []);"),
+    code("return Task.query().accessible('Task:read').finally(() => undefined);"),
+    code('return Task.get(id).catch(() => undefined);'),
+    code('return Task.create({ id: 1 }).finally(() => undefined);'),
+    code('return Promise.resolve([]).catch(() => []);'),
   ],
   invalid: [
     { code: code("return Task.where('a', 1).first();"), errors: [{ messageId: 'unscopedQuery', data: { model: 'Task', call: '.first()' } }] },
@@ -59,6 +68,11 @@ ruleTester.run('require-accessible', requireAccessible, {
     // G11: a runAs of another principal still reads only what that principal may
     { code: code("const user = { type: 'user', id: '7' };\nreturn runAs(user, 'job', async () => Task.where('a', 1).first());"), errors: [{ messageId: 'unscopedQuery', data: { model: 'Task', call: '.first()' } }] },
     { code: code("return authz().runAs({ type: 'user', id: '7' }, 'job', async () => Task.count());"), errors: [{ messageId: 'unscopedShortcut', data: { model: 'Task', call: 'count' } }] },
+    // stream(), paginate(), catch() and finally() run the query as first() does
+    { code: code("for await (const row of Task.where('a', 1).stream()) return row;\nreturn undefined;"), errors: [{ messageId: 'unscopedQuery', data: { model: 'Task', call: '.stream()' } }] },
+    { code: code("return Task.where('a', 1).paginate(1);"), errors: [{ messageId: 'unscopedQuery', data: { model: 'Task', call: '.paginate()' } }] },
+    { code: code('return Task.all().catch(() => []);'), errors: [{ messageId: 'unscopedQuery', data: { model: 'Task', call: '.catch()' } }] },
+    { code: code('return Task.query().finally(() => undefined);'), errors: [{ messageId: 'unscopedQuery', data: { model: 'Task', call: '.finally()' } }] },
   ],
 });
 

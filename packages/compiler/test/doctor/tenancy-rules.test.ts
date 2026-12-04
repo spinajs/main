@@ -1,0 +1,189 @@
+import 'mocha';
+import { expect } from 'chai';
+import type { ModelEntry, ModelTenant, SqlDialectEntry, TenancyEntryPoint } from '@spinajs/manifest';
+import { acrossTenantsOnSchemaModel, globalTenantMountOptions, schemaModeDialect, tenancyEscapeWithoutReason, tenancyMarkWritten, tenancyUndeclared, tenantUniqueIndex } from '../../src/doctor/rules/tenancy.js';
+import { fixture, src } from './fixture.js';
+import { APP, column, ctx, manifest, messages, model, tenantModel } from './tenancy-fixture.js';
+
+describe('doctor: TEN003 unique index without the tenant column', () => {
+  const invoice = (tenant: ModelTenant, pkg = 'app'): ModelEntry =>
+    tenantModel(
+      'Invoice',
+      tenant,
+      {
+        columns: [column('Id', { primary: true }), column('Number'), column('Code', { sql: { family: 'text', unique: true } }), column('tenant_id')],
+        indexes: [{ columns: ['Number'], unique: true }, { columns: ['tenant_id', 'Number'], unique: true }, { columns: ['Id'], unique: true }, { columns: ['Number'], unique: false }],
+      },
+      pkg,
+    );
+  const leaves = (columns: string, tenantColumn = 'tenant_id'): string =>
+    `Unique index (${columns}) of tenant model Invoice does not include its tenant column ${tenantColumn}: two tenants cannot hold the same value. Add ${tenantColumn} to the index`;
+
+  it('reports a unique index and a unique column without the tenant column; not the primary key, a plain index or one that has it', () => {
+    expect(messages(tenantUniqueIndex.run(manifest([invoice({})]), ctx()))).to.deep.equal([leaves('Number'), leaves('Code')]);
+  });
+
+  it('takes the column the model states, else tenancy.orm.column of the configuration', () => {
+    expect(messages(tenantUniqueIndex.run(manifest([invoice({ column: 'Number' })]), ctx()))).to.deep.equal([leaves('Code', 'Number')]);
+    const configured = ctx({ config: { tenancy: { orm: { column: 'Code' } } } });
+    expect(messages(tenantUniqueIndex.run(manifest([invoice({})]), configured))).to.deep.equal([leaves('Number', 'Code'), leaves('tenant_id, Number', 'Code')]);
+  });
+
+  it('skips a schema-mode model, stated or by tenancy.orm.isolation, and a model with no tenant column', () => {
+    expect(tenantUniqueIndex.run(manifest([invoice({ isolation: 'schema' })]), ctx())).to.deep.equal([]);
+    expect(tenantUniqueIndex.run(manifest([invoice({})]), ctx({ config: { tenancy: { orm: { isolation: 'schema' } } } }))).to.deep.equal([]);
+    expect(tenantUniqueIndex.run(manifest([invoice({ column: false })]), ctx())).to.deep.equal([]);
+  });
+
+  it('leaves out a tenant model of a dependency that the app does not register, and honours an ignore comment above the class', () => {
+    expect(tenantUniqueIndex.run(manifest([invoice({}, '@x/lib')]), ctx())).to.deep.equal([]);
+    const ignored = manifest([invoice({})], { ignores: [{ code: 'TEN003', reason: 'invoice numbers are global', source: src('src/Invoice.ts', 4) }] });
+    expect(tenantUniqueIndex.run(ignored, ctx())).to.deep.equal([]);
+    // A dependency's model the app registers is reported at the registration, where the app can ignore it.
+    const registered = { models: [{ model: '@x/lib:Invoice', tenant: {}, source: src('src/tenants.ts', 8) }] };
+    expect(tenantUniqueIndex.run(manifest([invoice({}, '@x/lib')], registered), ctx()).map((d) => d.source)).to.deep.equal([src('src/tenants.ts', 8), src('src/tenants.ts', 8)]);
+    const byDesign = [{ code: 'TEN003', reason: 'tokens are global ids', source: src('src/tenants.ts', 7) }];
+    expect(tenantUniqueIndex.run(manifest([invoice({}, '@x/lib')], { ...registered, ignores: byDesign }), ctx())).to.deep.equal([]);
+  });
+
+  it('reports nothing without a tenancy section', () => {
+    expect(tenantUniqueIndex.run(fixture({ app: APP, models: [model('Invoice')] }), ctx())).to.deep.equal([]);
+  });
+
+  it('is not silenced by an ignore comment below the finding or two lines above it', () => {
+    const at = (line: number) => [{ code: 'TEN003', reason: 'r', source: src('src/Invoice.ts', line) }];
+    expect(tenantUniqueIndex.run(manifest([invoice({})], { ignores: at(6) }), ctx())).to.have.length(2);
+    expect(tenantUniqueIndex.run(manifest([invoice({})], { ignores: at(3) }), ctx())).to.have.length(2);
+  });
+});
+
+describe('doctor: TEN004 an entry point that declares no tenancy', () => {
+  const entry = (kind: TenancyEntryPoint['kind'], id: string, over: Partial<TenancyEntryPoint> = {}): TenancyEntryPoint => ({ kind, id, tenancy: 'none', source: src('src/entries.ts', 10), ...over });
+  const entries = [
+    entry('route', 'GET /a'),
+    entry('route', 'GET /b', { tenancy: 'required', declared: 'TenantRoute' }),
+    entry('route', 'GET /c', { tenancy: 'required' }),
+    entry('route', 'GET /d', { declared: 'NoTenant' }),
+    entry('schedule', 'close-day'),
+    entry('queue-handler', 'job:Send'),
+    entry('queue-handler', 'event:Paid'),
+    entry('socket-command', 'chat.send'),
+    entry('cli', 'billing:sync'),
+    { ...entry('route', 'GET /dep'), source: src('src/x.ts', 1, '@x/lib') },
+  ];
+
+  it('reports the routes, schedules and jobs of the app that declare nothing and are not required by the global mount', () => {
+    expect(messages(tenancyUndeclared.run(manifest([tenantModel('Invoice', {})], { entryPoints: entries }), ctx()))).to.deep.equal([
+      'route GET /a declares no tenancy while the app has tenant models, so it runs with no tenant scope: declare it with @TenantRoute(), @NoTenant() or @AllTenants(reason)',
+      "schedule close-day declares no tenancy while the app has tenant models, so it runs with no tenant scope: declare it with tenancy: 'each' or tenancy: 'none' in @Schedule",
+      "queue handler job:Send declares no tenancy while the app has tenant models, so it runs with no tenant scope: declare it with tenancy: 'carry', 'required' or 'none' in @Job",
+    ]);
+  });
+
+  it('reports nothing while the app has no tenant model', () => {
+    expect(tenancyUndeclared.run(manifest([model('Note')], { entryPoints: entries }), ctx())).to.deep.equal([]);
+  });
+});
+
+describe('doctor: TEN005 an escape without a literal reason', () => {
+  const at = (line: number, pkg = 'app') => src('src/escapes.ts', line, pkg);
+
+  it('reports an acrossTenants, a runAcrossTenants and an @AllTenants of the app whose reason is no literal', () => {
+    const m = manifest([tenantModel('Invoice', {})], {
+      escapes: [
+        { kind: 'acrossTenants', model: 'Invoice', source: at(3) },
+        { kind: 'runAcrossTenants', reason: 'usage rollup', source: at(5) },
+        { kind: 'runAcrossTenants', source: at(7) },
+        { kind: 'runAcrossTenants', source: at(9, '@x/lib') },
+      ],
+      entryPoints: [
+        { kind: 'route', id: 'POST /r', tenancy: 'all', declared: 'AllTenants', source: at(11) },
+        { kind: 'route', id: 'POST /s', tenancy: 'all', declared: 'AllTenants', reason: 'monthly report', source: at(13) },
+      ],
+      ignores: [{ code: 'TEN005', reason: 'the reason comes from the job', source: at(6) }],
+    });
+    expect(messages(tenancyEscapeWithoutReason.run(m, ctx()))).to.deep.equal([
+      '.acrossTenants(reason) has no literal reason: the manifest cannot show why it leaves the tenant scope. Pass a string literal',
+      'route POST /r: @AllTenants(reason) has no literal reason: the manifest cannot show why it runs across tenants. Pass a string literal',
+    ]);
+  });
+});
+
+describe('doctor: TEN006 and TEN007 schema mode', () => {
+  const profile = (name: string): SqlDialectEntry => ({
+    drivers: [`orm-driver-${name}`],
+    profile: { name, grammar: 'PostgresQL', placeholders: 'dollar', families: {}, count: 'string', sum: {}, avg: {}, predicates: 'boolean' },
+    source: src('src/dialect.ts', 1, `@spinajs/orm-${name}`),
+  });
+  const installed = { sqlDialects: [profile('mysql'), profile('postgresql'), profile('pglite')] };
+  const dialects = { default: 'mysql', reports: 'postgresql', local: 'pglite', shared: 'pglite' };
+  const models = [
+    tenantModel('Vault', { isolation: 'schema' }),
+    tenantModel('Ledger', { isolation: 'schema' }, { connection: 'reports' }),
+    tenantModel('Note', { isolation: 'schema' }, { connection: 'local' }),
+    tenantModel('Memo', { isolation: 'schema' }, { connection: 'shared' }),
+    tenantModel('Invoice', {}),
+    tenantModel('Draft', {}, { connection: 'unknown' }),
+  ];
+  const connections = { db: { Connections: [{ Name: 'local', Driver: 'orm-driver-pglite', Options: {} }, { Name: 'shared', Driver: 'orm-driver-pglite', Options: { Shared: 'app' } }] } };
+
+  it('TEN006: a schema-mode model on a connection that is not PostgreSQL or PGlite', () => {
+    const found = schemaModeDialect.run(manifest(models, {}, installed), ctx({ sqlDialects: dialects }));
+    expect(found.map((d) => [d.severity, d.message])).to.deep.equal([['error', 'Vault: schema isolation needs PostgreSQL or PGlite, and connection default uses mysql']]);
+  });
+
+  it('TEN006 with --config: a PGlite connection without Options.Shared, and a model in schema mode by tenancy.orm.isolation', () => {
+    const configured = ctx({ sqlDialects: dialects, config: { ...connections, tenancy: { orm: { isolation: 'schema' } } } });
+    expect(messages(schemaModeDialect.run(manifest(models, {}, installed), configured))).to.deep.equal([
+      'Vault: schema isolation needs PostgreSQL or PGlite, and connection default uses mysql',
+      'Note: schema isolation on PGlite needs Options.Shared on connection local: an instance of its own cannot be opened a second time',
+      'Invoice: schema isolation needs PostgreSQL or PGlite, and connection default uses mysql',
+    ]);
+  });
+
+  it('TEN007: .acrossTenants() on a schema-mode model, not on a row-mode one or on a builder of no known model', () => {
+    const at = (line: number) => src('src/escapes.ts', line);
+    const escapes = [
+      { kind: 'acrossTenants' as const, reason: 'r', model: 'Vault', source: at(3) },
+      { kind: 'acrossTenants' as const, reason: 'r', model: 'Invoice', source: at(4) },
+      { kind: 'acrossTenants' as const, reason: 'r', source: at(5) },
+      { kind: 'runAcrossTenants' as const, reason: 'r', source: at(6) },
+    ];
+    expect(acrossTenantsOnSchemaModel.run(manifest(models, { escapes }, installed), ctx()).map((d) => [d.severity, d.message])).to.deep.equal([
+      ['error', '.acrossTenants() on Vault: a schema-mode tenant model has no rows of other tenants in its schema, so the call throws. Run the query inside forEachTenant() instead'],
+    ]);
+  });
+});
+
+describe('doctor: TEN009 TenantMiddleware mounted with options', () => {
+  it('reports, with --config, a mount whose tenancy is not required', () => {
+    const middlewares = ['RequestId', 'TenantMiddleware', { service: 'TenantMiddleware', options: [{ tenancy: 'none' }] }, { service: 'TenantMiddleware', options: [{ tenancy: 'required' }] }, { service: 'Audit', options: [{ tenancy: 'none' }] }, { service: 'TenantMiddleware', options: [{ tenancy: 'all', reason: 'back office' }] }];
+    expect(messages(globalTenantMountOptions.run(manifest([]), ctx({ config: { http: { routes: { middlewares } } } })))).to.deep.equal([
+      'http.routes.middlewares[2] mounts TenantMiddleware with tenancy "none", which the build does not record: the manifest lists every route that declares nothing as tenancy required. Mount it without options and declare the routes with @NoTenant() or @AllTenants(reason)',
+      'http.routes.middlewares[5] mounts TenantMiddleware with tenancy "all", which the build does not record: the manifest lists every route that declares nothing as tenancy required. Mount it without options and declare the routes with @NoTenant() or @AllTenants(reason)',
+    ]);
+  });
+
+  it('reports nothing without --config', () => {
+    expect(globalTenantMountOptions.run(manifest([]), ctx())).to.deep.equal([]);
+  });
+});
+
+describe('doctor: TEN008 a hand-written across-tenants mark', () => {
+  const m = manifest([tenantModel('Invoice', {})], { escapes: [{ kind: 'mark', source: src('src/marks.ts', 3) }, { kind: 'mark', source: src('lib/x.ts', 7, '@x/lib') }] });
+
+  it('reports a mark in every package', () => {
+    const found = tenancyMarkWritten.run(m, ctx());
+    expect(found.map((d) => [d.severity, d.source?.package])).to.deep.equal([['warning', 'app'], ['warning', '@x/lib']]);
+    expect(found[0].message).to.equal('Uses the across-tenants mark of @spinajs/tenancy-orm by hand: a statement marked this way runs over the rows of every tenant with no reason the manifest can show. Call .acrossTenants(reason) instead');
+  });
+
+  it('honours an ignore comment above the mark', () => {
+    const ignores = [{ code: 'TEN008', reason: 'migration helper', source: src('src/marks.ts', 2) }];
+    expect(tenancyMarkWritten.run(manifest([tenantModel('Invoice', {})], { escapes: [{ kind: 'mark', source: src('src/marks.ts', 3) }], ignores }), ctx())).to.deep.equal([]);
+  });
+
+  it('leaves a mark out of TEN005, which is about the declared escapes', () => {
+    expect(tenancyEscapeWithoutReason.run(m, ctx())).to.deep.equal([]);
+  });
+});
