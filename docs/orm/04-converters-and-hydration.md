@@ -14,14 +14,14 @@ A value converter turns one column's database value into a JS value and back: a 
 
 ### Reading a row
 
-1. The builder runs the driver query and the `afterQuery()` result middlewares.
-2. It creates one model per row: the first builder middleware whose `modelCreation()` returns a model wins (see [Discrimination maps](14-discrimination-maps.md)); otherwise `__orm_model_factory__` calls `new Model()`.
+1. The builder runs the driver query, then the `afterQuery()` hooks of its query middlewares. A builder has one middleware list, the registered and the attached ones ordered by `order`; `afterQuery()` runs in that pipeline order.
+2. It creates one model per row: the middlewares are asked for `modelCreation()` in reverse pipeline order (highest `order` first, among equal orders the last attached first), and the first that returns a model wins (see [Discrimination maps](14-discrimination-maps.md)); otherwise `__orm_model_factory__` calls `new Model()`.
 3. `model.hydrate(row)` resolves every `ModelHydrator` from the connection's container and runs them in registration order:
    - `DbPropertyHydrator` sets each key that is a model column, through `column.Converter.fromDB(value, row, options)`.
    - `NonDbPropertyHydrator` copies every other key unchanged.
    - `OneToManyRelationHydrator` and `OneToOneRelationHydrator` turn nested relation data into relation objects with hydrated target models. A belongs-to row whose values are all `null` or `undefined` (a `NULL` foreign key) gives a `SingleRelation` with `Value` `undefined` and `Populated` `true`; the rows of belongs-to relations populated under it are checked the same way and do not count as data.
    - `JunctionModelPropertyHydrator` fills `@JunctionTable()` properties from the row's `JunctionModel` data.
-4. The builder calls `takeSnapshot()`, then the `afterHydration()` middlewares.
+4. The builder calls `takeSnapshot()`, then, once all rows are models, the `afterHydration()` hooks of all middlewares in parallel.
 
 ```mermaid
 sequenceDiagram

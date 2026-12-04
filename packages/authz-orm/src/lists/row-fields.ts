@@ -1,6 +1,6 @@
 import { attachRowFields } from '@spinajs/authz';
 import type { AccessPlan, AuthzService, DenyReason, Permission, PlanTerm, Principal, ResourceType } from '@spinajs/authz';
-import type { IBuilderMiddleware, IWhereBuilder, ModelBase } from '@spinajs/orm';
+import type { IQueryMiddleware, IWhereBuilder, ModelBase } from '@spinajs/orm';
 
 import type { PlanRow, PlanTermCompiler } from '../plan/index.js';
 import { planFilter } from './render.js';
@@ -55,7 +55,7 @@ interface RowKey {
 }
 
 /** Groups the rows by the `__authz_fields_<i>` columns and gives each group the field set of one batched decision. */
-export class RowFieldsMiddleware implements IBuilderMiddleware {
+export class RowFieldsMiddleware implements IQueryMiddleware {
   private readonly keys: (RowKey | undefined)[] = [];
 
   constructor(private readonly columns: number, private readonly request: RowFieldsRequest) {}
@@ -78,10 +78,6 @@ export class RowFieldsMiddleware implements IBuilderMiddleware {
       this.keys.push({ mask, ...(typeof id === 'string' || typeof id === 'number' || typeof id === 'bigint' ? { id: String(id) } : {}) });
     }
     return data;
-  }
-
-  modelCreation(): ModelBase | null {
-    return null;
   }
 
   async afterHydration(models: ModelBase[]): Promise<void> {

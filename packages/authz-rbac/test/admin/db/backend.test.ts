@@ -161,6 +161,22 @@ describe('DbAuthzAdminBackend on SQLite', function () {
       expect(await versionOf(other)).to.equal(1);
     });
 
+    it('reads the version outside a transaction and inside one, before its own bump', async () => {
+      expect(await backend.readVersion(dom)).to.equal(0);
+      await backend.transaction(dom, (tx) => backend.bumpVersion(dom, tx));
+      expect(await backend.readVersion(dom)).to.equal(1);
+      const inside = await backend.transaction(dom, async (tx) => {
+        const before = await backend.readVersion(dom, tx);
+        await backend.bumpVersion(dom, tx);
+        return [before, await backend.readVersion(dom, tx)];
+      });
+      expect(inside).to.deep.equal([1, 2]);
+    });
+
+    it('reads the version inside a transaction only through that transaction', async () => {
+      expect(await rejection(backend.readVersion(dom, { driver: {} }))).to.be.instanceOf(AuthzConfigError).with.property('message').that.matches(/DbAuthzAdminBackend\.readVersion/);
+    });
+
     it('creates the version row at 0 before the first transaction of a domain', async () => {
       expect(await versionOf(dom)).to.equal(undefined);
       await backend.transaction(dom, async () => undefined);

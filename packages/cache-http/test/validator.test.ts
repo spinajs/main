@@ -1,0 +1,330 @@
+import 'mocha';
+import { expect } from 'chai';
+import sinon from 'sinon';
+import { MemoryCacheStore, cache } from '@spinajs/cache';
+import type { IContainer } from '@spinajs/di';
+import { Forbidden } from '@spinajs/exceptions';
+import { BaseController, BasePath, BasePolicy, CacheControl, Controllers, Get, Middleware, Ok, Policy, RouteMiddleware } from '@spinajs/http';
+import type { IReplyContext, IRoute, Request } from '@spinajs/http';
+import { ResponseCache, ResponseValidatorMiddleware } from '../src/index.js';
+import { collected, eventually, settle } from './support/reads.js';
+import { cacheWarnings, run, runs, useServer } from './support/server.js';
+
+/** The body of most routes below; a test changes it, then invalidates the tag a write through the ORM would bump. */
+let status = 'open';
+
+/** What /tagged/clock answers; no tag covers it. */
+let now = 1;
+
+/** What /tagged/raced read; a write of another process replaces it while the action runs. */
+let raced = 'open';
+let writeWhileRunning: (() => Promise<void>) | undefined;
+
+const reply = (name: string): Ok => {
+  run(name);
+  return new Ok({ id: 1, status });
+};
+
+/** Stands in for authz-http's field filter: while `narrowed` the caller has lost the field `status`. */
+class FieldGate extends RouteMiddleware {
+  public static readonly PerPrincipalReply = true;
+
+  public static narrowed = false;
+
+  public onAfter({ response }: IReplyContext): void {
+    if (FieldGate.narrowed) response.data = { id: 1 };
+  }
+}
+
+/** The same filter for every route through http.routes.middlewares, enabled on one. */
+class GlobalFieldGate extends FieldGate {
+  public isEnabled(route: IRoute): boolean {
+    return route.Method === 'globally';
+  }
+}
+
+class DenyOnHeader extends BasePolicy {
+  public isEnabled(): boolean {
+    return true;
+  }
+
+  public execute(req: Request): Promise<void> {
+    return req.headers['x-deny'] === undefined ? Promise.resolve() : Promise.reject(new Forbidden('denied'));
+  }
+}
+
+const VALIDATOR = { ttl: '1m', store: 'validator', tags: ['any:invoice'] } as const;
+
+@BasePath('tagged')
+class Tagged extends BaseController {
+  @Get('invoices')
+  @ResponseCache(VALIDATOR)
+  @Middleware(CacheControl, 60)
+  @Policy(DenyOnHeader)
+  public invoices() {
+    return reply('invoices');
+  }
+
+  @Get('gated')
+  @ResponseCache(VALIDATOR)
+  @Middleware(FieldGate) // below: entered before the validator, as the docs ask of the field filter
+  public gated() {
+    return reply('gated');
+  }
+
+  @Get('globally')
+  @ResponseCache(VALIDATOR)
+  public globally() {
+    return reply('globally');
+  }
+
+  @Get('above')
+  @Middleware(FieldGate) // above: mounted after the validator
+  @ResponseCache(VALIDATOR)
+  public above() {
+    return reply('above');
+  }
+
+  @Get('brief')
+  @ResponseCache({ ...VALIDATOR, ttl: '300ms' })
+  public brief() {
+    return reply('brief');
+  }
+
+  @Get('untagged')
+  @ResponseCache({ ttl: '1m', store: 'validator' })
+  public untagged() {
+    return reply('untagged');
+  }
+
+  @Get('reported')
+  @ResponseCache({ ttl: '1m', store: 'validator' })
+  public async reported() {
+    await collected({ tags: ['row:invoice:1'] });
+    return reply('reported');
+  }
+
+  @Get('scoped')
+  @ResponseCache(VALIDATOR)
+  public async scoped() {
+    await collected({ tags: ['row:invoice:1'], principalScoped: true });
+    return reply('scoped');
+  }
+
+  @Get('clock')
+  @ResponseCache(VALIDATOR)
+  public clock() {
+    run('clock');
+    return new Ok({ now });
+  }
+
+  @Get('raced')
+  @ResponseCache(VALIDATOR)
+  public async raced() {
+    run('raced');
+    const seen = raced;
+    const write = writeWhileRunning;
+    writeWhileRunning = undefined;
+    await write?.();
+    return new Ok({ id: 1, status: seen });
+  }
+}
+
+@BasePath('gated-controller')
+@Middleware(FieldGate)
+class GatedController extends BaseController {
+  @Get('onController')
+  @ResponseCache(VALIDATOR)
+  public onController() {
+    return reply('onController');
+  }
+}
+
+describe('ResponseValidatorMiddleware', function () {
+  this.timeout(60000);
+
+  const { server, get } = useServer([Tagged, GatedController], (c: IContainer) => void c.register(GlobalFieldGate).as(RouteMiddleware), ['GlobalFieldGate']);
+
+  beforeEach(() => {
+    status = 'open';
+    now = 1;
+    FieldGate.narrowed = false;
+  });
+
+  const invalidate = (tags: string[]): Promise<void> => cache('default', server.app!.container).invalidate(tags);
+
+  /** The key the validator of `method` keeps under for `user`, as another replica would compute it. */
+  async function validatorKey(method: string, url: string, user: string): Promise<string> {
+    const listed = await (await server.app!.resolve(Controllers)).Controllers;
+    const validator = listed.flatMap((c) => (c.instance instanceof BaseController ? c.instance.MountedMiddlewares(method) : [])).find((m) => m instanceof ResponseValidatorMiddleware);
+    const keyOf: unknown = Reflect.get(validator ?? {}, 'keyOf');
+    if (typeof keyOf !== 'function') throw new Error(`no validator on ${method}`);
+    const principal = { type: 'user', id: user, authenticated: true, source: 'test', attributes: {} };
+    return String(Reflect.apply(keyOf, validator, [{ originalUrl: url, headers: { accept: 'application/json' } }, { Principal: principal }]));
+  }
+
+  const etagOf = async (path: string, user: string): Promise<string> => String((await get(path, { 'x-user': user })).headers.etag);
+
+  /** A 304 without a run of the action; Express answers 304 too, but after the action. */
+  async function spared(path: string, user: string, ifNoneMatch: string, more: Record<string, string> = {}): Promise<boolean> {
+    const name = path.replace(/\?.*$/, '').split('/').pop() ?? '';
+    const before = runs.get(name) ?? 0;
+    const answer = await get(path, { 'x-user': user, 'if-none-match': ifNoneMatch, ...more });
+    return answer.status === 304 && (runs.get(name) ?? 0) === before;
+  }
+
+  it("answers 304 before the action with the reply's own ETag, after the policy, while its tags keep their versions", async () => {
+    const first = await get('/tagged/invoices', { 'x-user': 'ann' });
+    const etag = String(first.headers.etag);
+    expect(first.status).to.eq(200);
+    expect(etag).to.match(/^W\/"[0-9a-f]+-/);
+
+    await eventually(() => spared('/tagged/invoices', 'ann', etag));
+    const again = await get('/tagged/invoices', { 'x-user': 'ann', 'if-none-match': etag });
+    expect([again.status, again.headers.etag, again.headers['cache-control']]).to.deep.eq([304, etag, 'max-age=60']);
+    expect((await get('/tagged/invoices', { 'x-user': 'ann', 'if-none-match': etag, 'x-deny': '1' })).status).to.eq(403);
+  });
+
+  it('gives one body one ETag whatever the key and the tag versions, and a new body another', async () => {
+    const first = await etagOf('/tagged/invoices?page=1', 'bea');
+    const other = await etagOf('/tagged/invoices?page=2', 'bea');
+    await invalidate(['any:invoice']);
+    const same = await etagOf('/tagged/invoices?page=1', 'bea');
+    status = 'paid';
+    await invalidate(['any:invoice']);
+    const changed = await etagOf('/tagged/invoices?page=1', 'bea');
+
+    expect([other, same]).to.deep.eq([first, first]);
+    expect(changed).to.not.eq(first);
+  });
+
+  it('answers with the new body once a tag of the kept ETag is invalidated', async () => {
+    const etag = await etagOf('/tagged/invoices', 'cid');
+    await eventually(() => spared('/tagged/invoices', 'cid', etag));
+    status = 'paid';
+    await invalidate(['any:invoice']);
+    const after = await get('/tagged/invoices', { 'x-user': 'cid', 'if-none-match': etag });
+
+    expect([after.status, after.body]).to.deep.eq([200, { id: 1, status: 'paid' }]);
+    expect(after.headers.etag).to.not.eq(etag);
+  });
+
+  it('answers before the action only an If-None-Match that names the kept ETag, as Express compares them', async () => {
+    const etag = await etagOf('/tagged/invoices', 'dee');
+    await eventually(() => spared('/tagged/invoices', 'dee', etag));
+    const answers: boolean[] = [];
+    for (const ask of [etag.replace(/^W\//, ''), `"other", ${etag}`, '*', 'W/"other"']) answers.push(await spared('/tagged/invoices', 'dee', ask));
+    answers.push(await spared('/tagged/invoices', 'dee', etag, { 'cache-control': 'no-cache' }));
+
+    expect(answers).to.deep.eq([true, true, true, false, false]);
+  });
+
+  it('keeps the ETag again from a 304 Express answered after the action, once the kept one ended (CH3-D8)', async () => {
+    const etag = await etagOf('/tagged/brief', 'eve');
+    await eventually(() => spared('/tagged/brief', 'eve', etag));
+    await settle(400);
+    const before = runs.get('brief') ?? 0;
+    const late = await get('/tagged/brief', { 'x-user': 'eve', 'if-none-match': etag });
+
+    expect([late.status, late.headers.etag, runs.get('brief')]).to.deep.eq([304, etag, before + 1]);
+    await eventually(() => spared('/tagged/brief', 'eve', etag));
+  });
+
+  it('never answers before the action where a filter shapes the reply per caller, wherever it is mounted', async () => {
+    for (const path of ['/tagged/gated', '/tagged/globally', '/gated-controller/onController', '/tagged/above']) {
+      FieldGate.narrowed = false;
+      const etag = await etagOf(path, 'fay');
+      // long enough for an entry kept after the response finished, had the validator kept one
+      await settle(200);
+      const unchanged = await get(path, { 'x-user': 'fay', 'if-none-match': etag });
+      FieldGate.narrowed = true;
+      const narrowed = await get(path, { 'x-user': 'fay', 'if-none-match': etag });
+
+      // the first 304 is Express's, after the action: the action ran for all three requests
+      expect([unchanged.status, narrowed.status, narrowed.body, runs.get(path.split('/').pop() ?? '')], path).to.deep.eq([304, 200, { id: 1 }, 3]);
+    }
+  });
+
+  it('still answers before the action on a route without such a filter', async () => {
+    const etag = await etagOf('/tagged/invoices', 'gus');
+    await eventually(() => spared('/tagged/invoices', 'gus', etag));
+  });
+
+  it('keeps nothing for a route that names no tags and reports no read (CH3-D7)', async () => {
+    const etag = await etagOf('/tagged/untagged', 'hal');
+    await settle(200);
+
+    expect([await spared('/tagged/untagged', 'hal', etag), await spared('/tagged/untagged', 'hal', etag), runs.get('untagged')]).to.deep.eq([false, false, 3]);
+  });
+
+  it('keeps nothing when the action read rows filtered per caller, also under named tags, and says so once', async () => {
+    const etag = await etagOf('/tagged/scoped', 'ivy');
+    await settle(200);
+
+    expect([await spared('/tagged/scoped', 'ivy', etag), await spared('/tagged/scoped', 'ivy', etag)]).to.deep.eq([false, false]);
+    expect(cacheWarnings().filter((text) => text.includes('/tagged/scoped') && text.includes('filtered by who is asking'))).to.have.length(1);
+  });
+
+  it('keeps the ETag under the tags the action reports, and drops it when one of them is invalidated', async () => {
+    const etag = await etagOf('/tagged/reported', 'jay');
+    await eventually(() => spared('/tagged/reported', 'jay', etag));
+    await invalidate(['row:invoice:1']);
+
+    expect(await spared('/tagged/reported', 'jay', etag)).to.eq(false);
+  });
+
+  it('drops a kept ETag that a run of the action contradicts', async () => {
+    const first = await etagOf('/tagged/clock', 'kim');
+    await eventually(() => spared('/tagged/clock', 'kim', first));
+    now = 2;
+    const second = await etagOf('/tagged/clock', 'kim');
+
+    expect(second).to.not.eq(first);
+    await eventually(async () => !(await spared('/tagged/clock', 'kim', first)));
+    await eventually(() => spared('/tagged/clock', 'kim', second));
+  });
+
+  it('never answers before the action where a filter shapes the reply, also for an entry another replica kept', async () => {
+    const etag = await etagOf('/tagged/gated', 'zed');
+    await cache('default', server.app!.container).set(await validatorKey('gated', '/tagged/gated', 'zed'), { etag }, { ttl: '1m', tags: ['any:invoice'] });
+    FieldGate.narrowed = true;
+    const narrowed = await get('/tagged/gated', { 'x-user': 'zed', 'if-none-match': etag });
+
+    expect([narrowed.status, narrowed.body, runs.get('gated')]).to.deep.eq([200, { id: 1 }, 2]);
+  });
+
+  it('never answers with a kept value that is not an entity-tag', async () => {
+    await etagOf('/tagged/invoices', 'mal');
+    await cache('default', server.app!.container).set(await validatorKey('invoices', '/tagged/invoices', 'mal'), { etag: 'not-quoted' }, { ttl: '1m', tags: ['any:invoice'] });
+    const before = runs.get('invoices') ?? 0;
+    const asked = await get('/tagged/invoices', { 'x-user': 'mal', 'if-none-match': 'not-quoted' });
+
+    expect([asked.status, (runs.get('invoices') ?? 0) - before]).to.deep.eq([200, 1]);
+  });
+
+  it('keeps no ETag for rows a write replaced while the action ran, also when the first versions read answers late', async () => {
+    let late = true;
+    const stub = sinon.stub(MemoryCacheStore.prototype, 'versions');
+    stub.callsFake(async function (this: MemoryCacheStore, tags: readonly string[]) {
+      if (late) {
+        late = false;
+        // a slow or reconnecting store answers the validator's first reading after the write below
+        await settle(100);
+      }
+      return stub.wrappedMethod.call(this, tags);
+    });
+    try {
+      writeWhileRunning = async () => {
+        raced = 'paid';
+        await invalidate(['any:invoice']);
+      };
+      const etag = await etagOf('/tagged/raced', 'lou');
+      await settle(300);
+      const after = await get('/tagged/raced', { 'x-user': 'lou', 'if-none-match': etag });
+      expect([after.status, after.body, runs.get('raced')]).to.deep.eq([200, { id: 1, status: 'paid' }, 2]);
+    } finally {
+      stub.restore();
+      raced = 'open';
+    }
+  });
+});

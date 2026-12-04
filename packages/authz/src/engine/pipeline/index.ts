@@ -43,7 +43,7 @@ type RunGate = Extract<Gate, { readonly kind: 'run' }>;
 export function* pipeline(engine: Engine, input: CheckInput, run: Run, resolved?: Resolved): Pipeline<Checked> {
   const reads = engine.taps.length === 0 || run.depth > 0 || run.quiet === true ? undefined : new ReadRecorder();
   const head = yield* prepare(engine, input, reads ? { ...run, reads } : run, resolved);
-  const gate = principalGate(input.principal);
+  const gate = principalGate(input.principal, engine.config.companions);
   if (gate.kind !== 'run') return settled(engine, input, head, reads, gateExit(engine, head, gate));
   const admitted = yield* admit(engine, head, input, gate);
   if ('decision' in admitted) return settled(engine, input, head, reads, admitted);

@@ -1,0 +1,75 @@
+# Tags and validators
+
+A route marked `@ResponseCache` can keep the `ETag` of its reply and answer a request that already holds that reply
+with `304 Not Modified` before the action runs. `store: 'validator'` keeps only that `ETag`, not the reply.
+
+## The ETag and 304 before the action
+
+A JSON reply carries the `ETag` Express computes from its bytes (`http.etag`, weak by default), or one the route sets
+itself. A route marked `@ResponseCache({ store: 'validator', tags })` keeps that `ETag` under its `tags`, a few hundred
+bytes per key. A later request whose `If-None-Match` names it is answered 304 before the action runs, while none of
+those tags was invalidated and the `ttl` has not ended. The policies run first, on every request, and the 304 goes out
+through the reply pipeline: the `onAfter` hooks of the middlewares entered before it run on it (`CacheControl` sets its
+header).
+
+```ts
+@Get(':id/report')
+@ResponseCache({ ttl: '10m', store: 'validator', tags: ['any:report'] })   // keeps only the ETag
+@Middleware(CacheControl, 0)
+public async report(@Param() id: number) { /* a large body */ }
+```
+
+A client is told 304 only for the bytes the route sent under the same key while its tags kept their versions. Anything
+else the reply depends on (the clock, a header not in `vary`, a check the action makes itself) is answered 304 for at
+most the `ttl`, as a stored reply is served; when a run of the action gives another `ETag` than the kept one, the kept
+one is dropped. The same body has the same `ETag` on every replica and after a restart.
+
+`If-None-Match` is compared as Express compares it: the weak and the strong form of a tag match, a list matches when one
+of its tags does, and `*` matches any kept `ETag`. A request with `Cache-Control: no-cache` always runs the action. When
+nothing is kept for the key (after the `ttl`, a restart, on another replica) the action runs, Express answers the 304
+after it, and the `ETag` is kept for the next request. Nothing is kept, and only Express's 304 after the action remains,
+for a route that names no `tags` and reports no read (below), with `http.etag: false` and no `ETag` of the route's own,
+for an `ETag` that is not a well-formed entity-tag, and for a reply the response cache would not store
+([What is stored](README.md#what-is-stored)): with `@spinajs/authn-http`, a signed-in caller's reply says
+`Cache-Control: no-store` unless the route sets its own, and the route logs one warning. The key is the stored reply's
+([The key](README.md#the-key)) under a prefix of its own; a request that gets no stored reply gets no `ETag` kept either.
+
+## Stored bodies
+
+A route without `store: 'validator'` keeps its JSON reply, and from this version the validator runs in front of it: a
+client that holds the current `ETag` gets 304 without the stored body being read, except on a route on which a
+middleware with an `onAfter` hook is mounted (a per-caller filter, `CacheControl`, audit-http's `Audit`): there the
+stored body is replayed through those hooks and Express answers the 304 from it, still without running the action. The
+stored body takes the tags the action reported besides the named ones, and what keeps no `ETag` (below) is not stored
+as a body either; a route whose action reports nothing keeps its body under its named `tags`, as before. A refresh of
+a stale reply (`swr`) is stored under the tags its own run reported.
+
+The validator costs store calls: on a route with named `tags` a miss makes three more `versions` reads and one more
+`get` than the body cache alone, and every hit one more `versions` read.
+
+## A reply shaped per caller
+
+A route on which a middleware that shapes the reply per caller is mounted (`static PerPrincipalReply = true`, as the
+field filter of `@Access(…, { fields: 'filter' })` declares), on the route, on its controller or in
+`http.routes.middlewares`, is never answered 304 before the action, and no `ETag` is kept for it: the action and the
+filter run, and Express answers 304 after them only when the caller's bytes did not change. A caller who lost a field
+gets the reply without it at once. Written above `@ResponseCache`, such a middleware keeps the route from being answered
+early at all ([A stored reply on its way out](README.md#a-stored-reply-on-its-way-out)).
+
+A middleware of the application that rewrites the reply in `onAfter` from something outside the key and the tags
+declares the same member; otherwise its callers are told 304 for a body it would now rewrite, for at most the `ttl`,
+and nothing is logged. A server middleware of the application that does so declares the member too; the validator then
+answers no route before the action. One that does not declare it is not seen: wherever the validator answers before the
+action, its callers are told 304 for a body it would now rewrite, for at most the `ttl`, and nothing is logged.
+
+## Reads the action reports
+
+`req.storage.responseReads` holds the reads of the running request (`ResponseReads`), set before the action runs. Code
+inside the action that knows what the reply read reports it with `record({ tags, untracked, opaque, principalScoped,
+uncommitted })`, and the `ETag` is kept under those tags too. A reported read filtered by who is asking
+(`principalScoped`) keeps nothing, also when the route names `tags`, and the route logs one warning; so does a read in a
+transaction the action opened (`uncommitted`). Without named `tags`, a reported read the reporter could not describe
+(`opaque`, `untracked`, or a select counted with `selectStarted()` and never recorded) keeps nothing; named `tags` are
+the author's word for those. A tag invalidated between its first report and the moment the `ETag` is kept keeps nothing.
+`record()` waits for the store at most `cache.http.timeout`, then returns, and nothing is kept for that request.
+The versions of the named `tags` are read before the action runs, also bounded by `cache.http.timeout`.

@@ -1,5 +1,8 @@
 import { expect } from 'chai';
-import { analyzePackage, createContext, createProgramFromTsconfig, extractWorkflows } from '../../src/index.js';
+import { analyzePackage } from '../../src/analyze-package.js';
+import { createContext } from '../../src/context.js';
+import { extractWorkflows } from '../../src/extractors/workflows.js';
+import { createProgramFromTsconfig } from '../../src/program.js';
 
 describe('extractWorkflows', () => {
   const loaded = createProgramFromTsconfig('test/fixtures/pkg-workflow/tsconfig.json');
@@ -85,5 +88,11 @@ describe('extractWorkflows', () => {
       ['WF007', 'error', `Lone: workflow name must not contain unpaired surrogates, got "lone\\ud800"; ${REFUSED}`, 13],
       ['WF007', 'error', `Both: workflow name must not start or end with whitespace, got " both"; ${REFUSED}`, 18],
     ]);
+  });
+
+  it('WF007 checks only the @Workflow of @spinajs/workflow: a decorator of the same name is recorded as before, without an error', () => {
+    const { entries, diagnostics } = extractFrom('lookalike.ts');
+    expect(entries.map((e) => `${e.className} ${JSON.stringify(e.name)}@${e.version}`)).to.deep.equal(['OwnZero "zero"@0', 'OwnPadded "padded "@1']);
+    expect(diagnostics).to.deep.equal([]);
   });
 });

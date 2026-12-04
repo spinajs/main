@@ -23,6 +23,7 @@ share one table and a tenant column tells the rows apart.
 8. In the all-tenants scope an insert must set the tenant column on every row (`TenantRequired` otherwise); other
    statements get no tenant predicate, but an update that writes the tenant column, or sets a key that is no declared
    column of the model, still throws `InvalidOperation`.
+9. Before the ORM converts a model instance for an insert (`create()`, `getOrCreate()`, `new Model().insert()`, `Model.insert(instance)`, `save()`), `TenantInsertHook`, a `ModelHook` of `@spinajs/orm` with `order = -100`, applies step 7 and 8 to the instance: in a tenant scope it sets an empty tenant column to the tenant and throws `TenantMismatch` for another tenant's id; with no scope it throws `TenantRequired`; in the all-tenants scope the instance must name its tenant. The middleware then checks the statement as for any insert.
 
 On a connection with tenant settings, step 4 also applies the [one scope per transaction](04-transactions.md) rule.
 
@@ -109,6 +110,7 @@ tenant.
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | `TenantScopeMiddleware` | `QueryMiddleware`, registered with `@Injectable(QueryMiddleware)` at import | `TenantScopeMiddleware` | none | Subclass it and override `confineStatement(query, target, scope)`, which runs for a statement of the tenant model on its own table, and inside a tenant for a statement without a model (`driver.select()`, `insert()`, `update()`, `del()`) on a tenant table. Every registered `QueryMiddleware` runs, so register the subclass with `DI.register(MyMiddleware).as(QueryMiddleware)` after `DI.unregister(TenantScopeMiddleware)`, before the first query is built, or both run |
+| `TenantInsertHook` | `ModelHook`, registered with `@Injectable(ModelHook)` at import | `TenantInsertHook` | none | Subclass it and override `beforeInsert(ctx)`; register the subclass with `DI.register(MyHook).as(ModelHook)` after `DI.unregister(TenantInsertHook)`, or both run |
 
 `order = 80` puts it ahead of the authz query middlewares (90 to 100), so their filter wraps a statement that is
 already confined.
@@ -138,9 +140,43 @@ Introspection functions, for tooling and other packages:
 | an upsert (`onDuplicate()`, `orReplace()`, `InsertOrUpdate`, `InsertOrReplace`) on a tenant model | `NotSupported` inside a tenant |
 | an update that writes or increments the tenant column. On a model: any key that is no declared column of the model is refused too. Without a model: the tenant column in another letter case, with accents or with surrounding spaces | `InvalidOperation`, in every scope, also when the update does not go through the model |
 | an update with no condition | `InvalidOperation` inside a tenant; write `.where(true)` to update every row of the tenant |
+| an insert or update of a tenant table that sets a foreign key to a tenant model (declared by a `@BelongsTo` on the written model or a `@HasMany` on the target) to a value that names no row of the written row's tenant: a row of another tenant, or no row at all (`InvoiceTag.insert({ tag_id: <a tag of t2> })` inside `t1`) | `TenantMismatch`, in every scope, with or without a model, through `update(data)` too. In the all-tenants scope the tenant is the inserted row's, or for an update that of each row it changes. `NULL` is not checked. A raw SQL value for such a key, and an `increment()` of it, are refused with `InvalidOperation` |
 | `@Tenant({ isolation: 'schema' })` | `NotSupported`: schema placements are not available yet |
 
-`archive()` writes the whole row back; call it inside the row's tenant.
+`archive()` writes `@Archived` and the instance's pending changes (every column for an instance never loaded or saved); call it inside the row's tenant.
+
+## Statements without a model
+
+Inside a tenant scope, a builder made without a model is confined like the model's own query when the table it names
+is a tenant table: the table name, in any letter case, finds the tenant model that maps it and that model's tenant
+column.
+
+```ts
+await runInTenant('acme', async () => {
+  await driver.select().from('invoice').where('status', 'open'); // WHERE ( status = ? ) AND tenant_id = ?
+  await driver.update().in('invoice').update({ status: 'void' }).where('Id', 7); // acme's row 7 only
+  await driver.del().from('invoice').where('status', 'void'); // acme's rows only
+  await driver.insert().into('invoice').values({ code: 'A-9' }); // tenant_id = 'acme'
+});
+```
+
+The same rules apply as for the model: an update needs a condition and never writes the tenant column, an insert of
+another tenant's id throws `TenantMismatch`, an upsert is refused. A column name in an insert that a database may take
+for the tenant column (`TENANT_ID`, `tenant_id ` with a trailing space) is refused. With no scope these statements
+throw `TenantRequired`; across tenants they run as written. A table that no tenant model maps is shared: nothing is
+added to a statement on it, also when it has a column named like the tenant column. A view over a tenant table is
+such a table: inside a tenant it returns every tenant's rows. To find the tables of your schema that no tenant model
+maps, compare them with `tenantModels()`. SQL text (`driver.execute('...')`,
+`sql` templates) is not a builder and is not confined.
+
+The foreign keys checked are those a `@BelongsTo` declares on the written model and those a tenant model's `@HasMany`
+declares on it: `InvoiceLine.insert({ invoice_id: <an invoice of t2> })` inside `t1` is refused although only
+`Invoice` declares `@HasMany(InvoiceLine)`. A `@HasMany` counts on the class that declares it, not on a subclass that
+inherits it. When two models declare `@HasMany` on the same column, the value must name a row of each. The check reads the target table in the statement's transaction before the
+write: one select per such key the statement sets, none when it sets no such key. A row inserted earlier in the same transaction
+counts. An update in the all-tenants scope also reads the tenants of the rows it changes first. Inside a tenant the read
+is confined like any other, so a key of another tenant and a key that names no row are refused the same way, without
+telling whether another tenant has that row. A soft-deleted or archived target counts as a row.
 
 ## Statements without a model
 
@@ -180,7 +216,13 @@ It also does not look into:
 - a sub-query attached inside a `Lazy` callback (`where(new Lazy(fn))`, a `Lazy` join callback): it exists only while
   the SQL is built;
 - a sub-query that a query middleware ordered after 80 attaches to the statement;
-- the static `Model.populate(relation, owner)`, which reads through a join the framework builds.
+- the static `Model.populate(relation, owner)`, which reads through a join the framework builds;
+- a foreign-key column that no relation declares, neither a `@BelongsTo` on its own model nor a `@HasMany` on the
+  model it names, and the foreign keys of a table that is no tenant model (a shared model may name a row of any
+  tenant). The keys of a many-to-many junction table are checked only when the junction is a tenant model that
+  declares `@BelongsTo` to both sides;
+- whether the named row still exists when the transaction commits: the check takes no lock. Declare a FOREIGN KEY in
+  the schema for the database to hold it.
 
 Put the tenant condition into those by hand. Such a statement reads the rows of every tenant, with or without a tenant
 scope, and nothing throws.
@@ -203,23 +245,34 @@ collation treats as the tenant column is not caught there.
   before its first run when it runs in more than one scope.
 - A builder executes once: awaiting it again returns the first result, in whatever scope, with no query and no
   middleware.
-- The model instance does not get the tenant written back after an insert; read it again when you need the value.
-- Only a plain-object insert (`Model.insert({...})`) gets the tenant column from the middleware. A model instance
-  (`new Model(...).insert()`, `Model.create()`, `getOrCreate()`, `Model.insert(instance)`) needs the tenant column set on
-  it, on every driver: the ORM checks not-null columns when it converts the instance, before the middleware runs.
+- A model instance gets the tenant column set before the ORM converts it, so it holds the tenant id after the insert and reads clean. A plain object (`Model.insert({...})`) gets the column from the middleware and is not changed.
 - `relation.update()` and `relation.sync()` of a one-to-many list write their changed members as upserts, so on a tenant
   target model they throw `NotSupported` inside a tenant. A many-to-many list inserts an unsaved member the same way.
 - A many-to-many list's `update()` and `sync()` write the link of a saved member as a plain insert on the junction
   model, so a tenant junction model gets the tenant column from the middleware: inside a tenant the link is written for
   that tenant, also when the member is linked only in another tenant (that tenant's row is left as it is). Junction data
   of another tenant (`add(tag, { tenant_id: 't2' })` inside `t1`) throws `TenantMismatch` and nothing is written.
-- Junction data given to `add(member, data)` becomes a junction model instance, so it needs the tenant column too:
+- Junction data given to `add(member, data)` becomes a junction model instance that the list writes with a statement of
+  its own, not through `insert()`: `TenantInsertHook` does not run for it, so set the tenant column on it by hand.
   `add(tag, { note: 'urgent' })` makes `sync()` throw `OrmException: Field tenant_id cannot be null`; write
   `add(tag, { note: 'urgent', tenant_id: 't1' })`, or add the member without junction data.
 - `relation.sync()` runs its select and orphan delete on the target or junction model, so inside a tenant they are
   confined like any other statement of the model.
-- In the all-tenants scope an upsert is not refused: its update half can rewrite the tenant column, and `orReplace()` can
-  replace another tenant's row.
+- In the all-tenants scope an upsert never moves or overwrites a row of another tenant:
+  - Before the write a select reads the rows its conflict target names (`onDuplicate(columns)`, or the key for a
+    model's `InsertOrUpdate`), in parts for a large statement. A row of another tenant than the row written with that
+    key throws `TenantMismatch` ("... conflicts on Id 2 with a row of tenant "t2", written for tenant "t1"; an upsert
+    never changes a row of another tenant") and nothing is written. A row the database matched by its collation but not
+    by text (`COLLATE NOCASE`, trailing spaces) is refused the same way, unless the statement writes one tenant and the
+    row is of that tenant.
+  - The update half is rewritten to apply only to a row of the written row's tenant, so a row of another tenant written
+    after that select keeps every column; the upsert then changes nothing for that row and reports no error. SQLite and
+    PostgreSQL: `col = CASE WHEN <table>.tenant_id = excluded.tenant_id THEN excluded.col ELSE <table>.col END`;
+    MySQL: `col = IF(tenant_id = VALUES(tenant_id), VALUES(col), col)`. The tenant column itself is never updated.
+  - On MySQL an `onDuplicate()` without columns conflicts on any unique key, so no select is made and a conflict with
+    another tenant's row only leaves it unchanged.
+  - Refused with `NotSupported`: an upsert on SQL Server (its `MERGE` cannot be kept to the tenant here), an update half
+    with raw expressions, and every `orReplace()` / `InsertOrReplace` (a replace deletes the conflicting row).
 - Import the package before the Orm resolves: the Orm adds `.acrossTenants()` and registers `TenantModel` and its
   migration only then. The middleware applies to every builder created after the import.
 
@@ -235,11 +288,12 @@ const customer = await Customer.where('Id', invoice.customer_id).first();
 ```
 
 ```ts
-// Don't: a model instance is checked for not-null columns before the middleware sets the tenant
-await new Invoice({ status: 'open' }).insert();
+// Don't: name another tenant on an instance; it throws TenantMismatch before anything is written
+await runInTenant('t1', () => new Invoice({ status: 'open', tenant_id: 't2' }).insert());
 
-// Do: insert a plain object, or set the column on the instance yourself
-await Invoice.insert({ status: 'open' });
+// Do: insert the instance in its tenant scope; the tenant column is set on it
+const invoice = await runInTenant('t1', () => Invoice.create({ status: 'open' }));
+invoice.tenant_id; // 't1'
 ```
 
 ## Examples
@@ -271,6 +325,7 @@ import { runAcrossTenants, runInTenant } from '@spinajs/tenancy';
 await runInTenant('t1', async () => {
   await Invoice.where({ status: 'open' });           // WHERE (status = 'open') AND tenant_id = 't1'
   await Invoice.insert({ status: 'open' });          // tenant_id is set to 't1'
+  await Invoice.create({ status: 'open' });          // the instance gets tenant_id 't1'
   await Invoice.update({ status: 'void' }).where('Id', 7);
 });
 
