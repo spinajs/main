@@ -22,7 +22,7 @@ import { UnitOfWork } from './unit-of-work.js';
 import { quoterOf } from './quoting.js';
 import { registerModelBase } from './model-registry.js';
 import { columnToDb, hydratedKey } from './column-values.js';
-import { assertUpdateKey, effectiveForeignKeys, updateValues, writeBackRelationKeys } from './relation-keys.js';
+import { assertUpdateKey, effectiveForeignKeys, refuseTargetWithoutKey, updateValues, writeBackRelationKeys } from './relation-keys.js';
 import { rowHooks, withRowHooks } from './model-hook-runner.js';
 import type { RowHooks } from './model-hook-runner.js';
 import { modelDriver } from './model-driver.js';
@@ -1144,25 +1144,6 @@ registerModelBase(ModelBase);
 function lacksKey(model: ModelBase): boolean {
   const current: unknown = model.PrimaryKeyValue;
   return Array.isArray(current) ? current.some((v) => v === null || v === undefined) : !current;
-}
-
-/**
- * Refuses a write whose belongs-to relation holds a target without its join-column value: the row would point at no owner. Not
- * part of toSql(): save() serializes a deferred self-reference before its target has a key.
- */
-function refuseTargetWithoutKey(model: ModelBase, write: 'insert' | 'update'): void {
-  for (const relation of model.ModelDescriptor!.Relations.values()) {
-    const holder: unknown = Reflect.get(model, relation.Name);
-    const target = relation.Type === RelationType.One && holder instanceof SingleRelation ? holder.Value : undefined;
-    if (target === null || target === undefined) {
-      continue;
-    }
-
-    const value: unknown = Reflect.get(target, relation.PrimaryKey);
-    if (value === null || value === undefined) {
-      throw new OrmException(`${write} of relation ${relation.Name} of ${model.constructor.name} needs the owner's key value (${relation.ForeignKey})`);
-    }
-  }
 }
 
 /**
