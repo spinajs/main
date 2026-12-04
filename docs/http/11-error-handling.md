@@ -19,7 +19,7 @@ Errors reach the handler from two places:
 
 1. **Body-parser failures.** Invalid JSON answers 400 with `request body is not valid JSON`. A `verify` hook failure answers with the response mapped for the thrown class, or 400 `request body was refused` when it is not mapped. Both log at `warn` and never echo the request body.
 2. **Error body.** A [problem document](#problem-bodies) (`application/problem+json`): `type`, `title`, `status`, `detail` (the message), `instance`, and `code` or `errors` when the exception has them. Other fields of the exception are dropped unless listed in `http.errors.includeFields`. `stack` is added only when `http.errors.includeStack` is true outside production.
-3. It logs the error at `error` with method and URL; query values in the URL are replaced by `[redacted]`.
+3. It logs the error at `error` with method and URL: the path of the matched route (`/reset/:token`, not the token) and the query with every value replaced by `[redacted]`.
 4. **Lookup.** It walks from the exception's class up its prototype chain and takes the first class **name** found in the map. No match: it logs a warning and uses `ServerError` (500).
 5. It runs `new ResponseClass(body).execute(req, res)`: JSON, HTML or XML by [content negotiation](10-responses.md#content-negotiation).
 6. **Last resort.** When that fails, it logs at `fatal`, answers 500 with `http.FatalTemplate` (HTML clients, when HTML is enabled) or the JSON error body.
@@ -139,7 +139,7 @@ An error that reaches the error handler answers `Content-Type: application/probl
 | `title` | the exception class name in words |
 | `status` | the mapped response's status |
 | `detail` | `err.message` |
-| `instance` | the request path, without the query |
+| `instance` | the path of the route the request matched, with its parameters as declared (`/invoices/:id/lock`), without the query; for a path a route serves only with other methods (the 405), that route's path; left out when no route serves the path with any method (a 404 for an unknown path, a refusal before routing of such a path) |
 | `code` | `err.code` when it is a string and the error is a framework exception (`Exception` subclass) or its class lists `code` in `problemFields`. Never for a library error such as a Postgres SQLSTATE or `EACCES`, and never when `err.syscall` is set. |
 | `errors` | the Ajv errors of `ValidationFailed`; see [validation errors](#validation-errors) |
 
@@ -205,7 +205,7 @@ For an error built on the spot, `withProblemFields(new Forbidden('no'), { error:
 `details` goes through `res.json()`, so it must survive `JSON.stringify`: no cycles, no `BigInt`. When it does not, the coded answer fails and one of the error handler's fallbacks answers 500 instead, which is not the coded body and, outside production, can carry a `stack`.
 
 ```json
-{ "type": "about:blank", "title": "Coded Http Exception", "status": 409, "detail": "The invoice is sent and cannot change", "instance": "/invoices/42/lock", "code": "invoice.locked", "details": { "invoice": "2026-0042" } }
+{ "type": "about:blank", "title": "Coded Http Exception", "status": 409, "detail": "The invoice is sent and cannot change", "instance": "/invoices/:id/lock", "code": "invoice.locked", "details": { "invoice": "2026-0042" } }
 ```
 
 Narrow the code with one subclass per app. It inherits the mapping, because the lookup walks the prototype chain:
@@ -343,7 +343,8 @@ A name in `http.errors.handlers` that no registered `ErrorHandlerService` has, o
 - Unmapped errors (a plain `Error`, a `TypeError`) answer 500 and log `Error type X dont have assigned http response`.
 - The body carries `stack` only when `http.errors.includeStack` is true and `configuration.isProduction` is not.
 - The map and the configuration are read when each handler is created (controller startup and `HttpServer.start()`). Register mappings before that.
-- A request to an unknown path answers 404 with `Route not found: <METHOD> <path>`.
+- A request to an unknown path answers 404 with `detail: "Route not found"`. The path is not echoed: the caller knows what it sent, and an echo would carry its input (markup, a token) into the body and the error log line.
+- A method the path is not served with answers 405 with an `Allow` header: the methods the routes of that path take, the list Express's automatic `OPTIONS` answer gives for it (`Allow: GET, HEAD, POST`; HEAD comes with GET). The body is a problem document: `title: "Method Not Allowed"`, `status: 405`, `detail: "Method not allowed"`, and the route's path as `instance` (`/reset/:token`). Route policies do not run for it, as they do not for `OPTIONS`: the 405 tells a caller without credentials only what `OPTIONS` already tells. A HEAD request is served by a GET route. `NotFoundMiddleware.reply()` sends it; a replacement of that class answers what it chooses.
 - The error map lives in the DI cache, not in the registry: `DI.clearCache()` (eg. in a test suite) empties it, and every error then answers 500. Uncache only the types you registered.
 
 ## Best practices
