@@ -9,6 +9,7 @@ import { confine } from './confine.js';
 import { embeddedSelects } from './embedded.js';
 import { refuseForeignTenantKeys } from './foreign-keys.js';
 import { stamp } from './insert.js';
+import { keepUpsertInItsTenant } from './upsert.js';
 import { hasTenantModels, nameOf } from './registry.js';
 import { acrossTenantsReason } from './marker.js';
 import { keepTenantColumn, refuseJoinedTenantTables, refuseModellessJoins, refusePartlyFiltered, refuseTenantColumnSpelling, refuseTenantTableSpelling, requireCondition } from './shapes.js';
@@ -34,6 +35,14 @@ export class TenantScopeMiddleware extends QueryMiddleware {
     const confined = this.scopeStatement(query);
     this.scopeEmbedded(query);
     if (confined !== undefined) await refuseForeignTenantKeys(query, confined.target, confined.scope);
+    await this.keepUpsertAcrossTenants(query);
+  }
+
+  /** Across tenants an upsert never changes a row of another tenant; a promise when it reads the conflict rows first. */
+  private keepUpsertAcrossTenants(query: QueryBuilder): Promise<void> | undefined {
+    if (!(query instanceof InsertQueryBuilder) || (!query.Update && !query.Replace) || statementScope(query)?.kind !== 'all') return undefined;
+    const target = targetOf(query);
+    return target === undefined ? undefined : keepUpsertInItsTenant(query, target.entry);
   }
 
   /**

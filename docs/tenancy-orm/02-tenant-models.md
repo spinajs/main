@@ -258,8 +258,21 @@ collation treats as the tenant column is not caught there.
   `add(tag, { note: 'urgent', tenant_id: 't1' })`, or add the member without junction data.
 - `relation.sync()` runs its select and orphan delete on the target or junction model, so inside a tenant they are
   confined like any other statement of the model.
-- In the all-tenants scope an upsert is not refused: its update half can rewrite the tenant column, and `orReplace()` can
-  replace another tenant's row.
+- In the all-tenants scope an upsert never moves or overwrites a row of another tenant:
+  - Before the write a select reads the rows its conflict target names (`onDuplicate(columns)`, or the key for a
+    model's `InsertOrUpdate`), in parts for a large statement. A row of another tenant than the row written with that
+    key throws `TenantMismatch` ("... conflicts on Id 2 with a row of tenant "t2", written for tenant "t1"; an upsert
+    never changes a row of another tenant") and nothing is written. A row the database matched by its collation but not
+    by text (`COLLATE NOCASE`, trailing spaces) is refused the same way, unless the statement writes one tenant and the
+    row is of that tenant.
+  - The update half is rewritten to apply only to a row of the written row's tenant, so a row of another tenant written
+    after that select keeps every column; the upsert then changes nothing for that row and reports no error. SQLite and
+    PostgreSQL: `col = CASE WHEN <table>.tenant_id = excluded.tenant_id THEN excluded.col ELSE <table>.col END`;
+    MySQL: `col = IF(tenant_id = VALUES(tenant_id), VALUES(col), col)`. The tenant column itself is never updated.
+  - On MySQL an `onDuplicate()` without columns conflicts on any unique key, so no select is made and a conflict with
+    another tenant's row only leaves it unchanged.
+  - Refused with `NotSupported`: an upsert on SQL Server (its `MERGE` cannot be kept to the tenant here), an update half
+    with raw expressions, and every `orReplace()` / `InsertOrReplace` (a replace deletes the conflicting row).
 - Import the package before the Orm resolves: the Orm adds `.acrossTenants()` and registers `TenantModel` and its
   migration only then. The middleware applies to every builder created after the import.
 
