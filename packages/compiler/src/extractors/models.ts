@@ -1,10 +1,11 @@
 import ts from 'typescript';
 import type { ModelEntry } from '@spinajs/manifest';
 import type { Extractor, ExtractorContext } from '../context.js';
-import { findDecorator, identifierName, literalValue } from '../decorators.js';
+import { findDecorator, identifierName, literalValue, propertyInitializer } from '../decorators.js';
 import { modelMembers } from '../model-members.js';
-import { columnSqlSpec, modelIndexes, optionOf, relationKeys } from './model-sql.js';
+import { columnSqlSpec, modelIndexes, relationKeys } from './model-sql.js';
 import { stringArg } from './string-arg.js';
+import { NULLISH } from '../type-shapes.js';
 
 type Relation = ModelEntry['relations'][number];
 type Column = ModelEntry['columns'][number];
@@ -15,7 +16,6 @@ const RELATIONS: Record<string, { kind: Relation['kind']; targetArg: number }> =
   HasMany: { kind: 'hasMany', targetArg: 0 },
   HasManyToMany: { kind: 'hasManyToMany', targetArg: 1 },
 };
-const NULLISH = ts.TypeFlags.Null | ts.TypeFlags.Undefined;
 // the ORM leaves these empty until an update, a soft delete or an archive, so an insert writes NULL whatever the TS type says
 const FILLED_LATER = new Set(['UpdatedAt', 'SoftDelete', 'Archived']);
 
@@ -75,7 +75,7 @@ function modelExtras(node: ts.ClassDeclaration, options: ts.Expression | undefin
   const version = columns.find((c) => c.sql?.version)?.name;
   if (indexes.length > 0) extras.indexes = indexes;
   if (version) extras.version = version;
-  if (stringArg(optionOf(options, 'columns'), ctx) === 'exhaustive') extras.exhaustive = true;
+  if (stringArg(propertyInitializer(options, 'columns'), ctx) === 'exhaustive') extras.exhaustive = true;
   return extras;
 }
 

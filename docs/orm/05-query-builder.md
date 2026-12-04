@@ -7,7 +7,7 @@ Fluent builders that compose `SELECT`, `INSERT`, `UPDATE` and `DELETE` statement
 1. An entry point creates a builder:
    - Model statics call `createQuery(model, BuilderClass)`. It resolves the model's connection through the `OrmConnection` factory and resolves the builder from that connection's `driver.Container`, passing the driver and the model class.
    - `OrmDriver.select<T>()`, `insert()`, `update<T>()` and `del<T>()` resolve a builder with no model.
-2. The builder constructor sets `QueryContext` and resolves every registered `QueryMiddleware` from the root container, sorted by `order`. `SelectQueryBuilder`, `InsertQueryBuilder`, `UpdateQueryBuilder` and `DeleteQueryBuilder` call `afterQueryCreation(query)` on each of them.
+2. The builder constructor sets `QueryContext` and resolves every registered `QueryMiddleware` from the root container, sorted by `order`. `SelectQueryBuilder`, `InsertQueryBuilder`, `UpdateQueryBuilder` and `DeleteQueryBuilder` call `afterQueryCreation(query)` on each registered one that defines it.
 3. `createQuery()` then finishes the builder:
    1. Binds the methods of the model's `_queryScopes` object to a select, update or delete builder. See [Scopes and builder extensions](16-scopes-and-builder-extensions.md).
    2. Adds a `DiscriminationMapMiddleware`. See [Discrimination maps](14-discrimination-maps.md).
@@ -21,8 +21,8 @@ Fluent builders that compose `SELECT`, `INSERT`, `UPDATE` and `DELETE` statement
 8. `driver.execute(builder)` compiles the builder with `toDB()` and sends the SQL. See [Architecture](12-architecture.md). Then `afterQueryExecution(query, result)` of every query middleware is awaited, in order, with the raw driver result.
 9. The result is post-processed:
    - `asRaw()` returns the raw driver result here.
-   - Otherwise every builder middleware's `afterQuery(data)` transforms the result.
-   - For a select with a model, each row becomes a model instance: the first builder middleware whose `modelCreation(row)` returns a non-null value wins, otherwise the model factory creates one. The instance is hydrated and snapshotted, then `afterHydration(models)` of every builder middleware runs in parallel.
+   - Otherwise every middleware's `afterQuery(data)` transforms the result, in the builder's order.
+   - For a select with a model, each row becomes a model instance: the first middleware, in reverse pipeline order (highest `order` first, among equal orders the last attached first), whose `modelCreation(row)` returns a non-null value wins, otherwise the model factory creates one. The instance is hydrated and snapshotted, then `afterHydration(models)` of every middleware that defines it runs in parallel.
    - `takeFirst()` / `first()` unwrap the first row, or `undefined` for an empty result.
 10. A middleware that throws, a sort on an unknown column (checked in `toDB()`), or a driver error rejects the promise.
 
@@ -32,7 +32,7 @@ sequenceDiagram
   participant Builder as SelectQueryBuilder
   participant QM as QueryMiddleware
   participant Driver as OrmDriver
-  participant BM as IBuilderMiddleware
+  participant BM as QueryMiddleware result hooks
   App->>Builder: Order.where('Status', 'unpaid')
   Builder->>QM: afterQueryCreation(query)
   App->>Builder: await
@@ -95,7 +95,7 @@ Insert, update, delete and truncate builders resolve with whatever the dialect d
 | `hasCondition()` | | `false` when the builder holds no statement, or only groups with nothing inside, at any depth: it compiles to no condition. Groups are told apart with `WhereQueryStatement.isGroup(statement)`, a `Symbol.for` brand, so a group built by a second loaded copy of `@spinajs/orm` (its CJS and ESM builds side by side) counts too. |
 | `whereNull(column)` / `whereNotNull(column)` | `IS NULL` / `IS NOT NULL` | `column` is a name or a `Wrap`: `whereNull(Wrapper.Date('ClosedAt'))` tests the wrapped expression. |
 | `whereNot(column, value)` | `column != ?` | |
-| `whereNot(function () { ... })` | `NOT ( ... )` | `this` inside the callback is a new nested `WhereBuilder`, as for `where(function)`. A `NULL` inside the group makes the negation `NULL`, which keeps no row. An empty group compiles to `1 = 0`. |
+| `whereNot(function () { ... })` | `NOT ( ... )` | `this` inside the callback is a new nested `WhereBuilder`, as for `where(function)`. A `NULL` inside the group makes the negation `NULL`, which keeps no row. An empty group compiles to `1 = 0`. The group's `WhereQueryStatement.Not` is `true`; a query middleware reads it to tell `NOT ( ... )` from `( ... )`. |
 | `whereIn(column, values \| subQuery)` / `whereNotIn(...)` | `IN (?, ...)` / `IN ( SELECT ... )` | An empty array emits `1 = 0` (`whereIn`) or `1 = 1` (`whereNotIn`). A non-array, non-builder value throws `InvalidArgument`, and so does a `NaN` anywhere in the array (`value cannot be NaN`, as `where()`): a driver would bind it as `NULL`, and `NOT IN (..., NULL)` matches no row. `Model.find()` and `Model.destroy()` with a list of keys go through the same check. On a plain column, values are converted like `where()` values: the declared converter, else by the value's class, both with the model's column. PostgreSQL, SQLite and MSSQL bind a long list as one parameter; see [`@spinajs/orm-sql` statements](../orm-sql/03-statements.md). |
 | `whereBetween(column, [from, to])` / `whereNotBetween(...)` | `BETWEEN ? AND ?` | Converts each bound as `where(column, 'between', [from, to])` does: through the column's declared converter, else by the value's class (`Date`, `DateTime`, `boolean`, `TimeSpan`), also on a builder without a model; numbers, strings and bigints are bound as given. The column is qualified with the alias the query had when the call was made, and `setAlias()` re-stamps it. A dialect's `BetweenStatement` gets the container and the model as its optional fifth constructor argument. Anything but an array of exactly two values, none of them `null`, `undefined`, `NaN` or a `RawQuery`, throws `InvalidArgument`; for a raw range use `where(column, 'between', RawQuery)`. |
 | `whereExist(subQuery \| relation, callback?)` / `whereNotExists(...)` | `EXISTS ( ... )` / `NOT EXISTS ( ... )` | A relation name dispatches to the `ExistsRelationHandler` of its type. See [Relations](06-relations.md). A ready sub-query is correlated with the builder the call is made on (its `CorrelationSource`) unless it has one; `whereIn()` / `whereNotIn()` with a sub-query do the same. A sub-query already correlated with another query throws `InvalidArgument`. `clone()` keeps the correlation, so clone the sub-query before its first attach and give each query its own copy. |
@@ -140,7 +140,7 @@ Available on `SelectQueryBuilder`. `InsertQueryBuilder` shares `columns()` and `
 | `min` / `max` / `sum` / `avg(column, as?)` | Adds an aggregate column. On an aliased query the column is qualified with the alias (``SUM(`u`.`age`)``). |
 | `count(column = '*', as = 'count')` | Replaces the column list with `COUNT(column) AS as`. A belongs-to populate stays as its LEFT JOIN, so its callback conditions narrow the count as they narrow the rows; other populated relations (one-to-many, many-to-many) load in selects of their own and are dropped, so their callback conditions do not narrow it. Use `whereExist()` to count owners that have a matching child. |
 | `selectCount(column?, as?)` | Runs `count()` + `takeFirst()` + `asRaw()` and resolves with the count as a `number` on every driver, or `0`. |
-| `asRaw<T>()` | Executes and resolves with the driver rows, skipping builder middlewares and hydration. |
+| `asRaw<T>()` | Executes and resolves with the driver rows, skipping the middlewares' result hooks and hydration. |
 | `getColumns()` | The column statements. |
 
 ### Sorting, grouping and limits
@@ -171,16 +171,17 @@ Available on `SelectQueryBuilder`. `InsertQueryBuilder` shares `columns()` and `
 | Member | Effect |
 | --- | --- |
 | `from(table, alias?)` / `setTable(table, alias?)` | Sets the table. A blank table throws `InvalidArgument`. |
-| `setAlias(alias?)` | Sets the table alias and re-stamps it on existing statements. A blank alias generates `<AliasSeparator><table><AliasSeparator>`. |
+| `setAlias(alias?)` | Sets the table alias and re-stamps it on existing statements, including the conditions of where groups and `selectCondition()` columns at any depth. A sub-query of `whereExist()` / `whereIn()` keeps its own alias, and the conditions a belongs-to populate merged in keep the relation's alias. A blank alias generates `<AliasSeparator><table><AliasSeparator>`. |
 | `database(name)` | Sets the schema / database qualifier. |
 | `withDeleted()` / `withArchived()` | Removes the default `DeletedAt IS NULL` / `ArchivedAt IS NULL` filter. |
 | `withRecursive(rcKeyName, pkName)` / `clearRecursive()` | Compiles the query as a recursive CTE that walks descendants: rows whose `rcKeyName` matches the `pkName` of a row already found. Paging is refused: `take()`, `skip()`, `first()`, `selectCount()` and `paginate()` on a recursive query reject with `NotSupported` before anything is sent; filter the anchor rows instead. Ordering is refused too (`orderBy()`, `orderByDescending()`, `order()`): sort the rows in code. Aggregates and grouping are refused too (`count()`, `min()`, `max()`, `sum()`, `avg()`, `groupBy()`, `having`): aggregate the rows in code. |
 | `populate(relation, callback?)` | Loads a relation. See [Relations](06-relations.md). |
 | `all()` | Executes; resolves with the full result. Useful for typing after scopes. |
 | `resultExists()` | Executes; `true` for a non-empty array or a non-null value. |
-| `clone()` | Independent copy with its own execution. Query middlewares do not run again. The copy keeps `CorrelationSource`, the query a sub-query is correlated with. A populate not compiled yet is copied too and compiles into the copy alone. A populate that already compiled is shared; narrow it before the original runs. |
+| `clone()` | Independent copy with its own execution. Query middlewares do not run again. The copy keeps `CorrelationSource`, the query a sub-query is correlated with. A populate not compiled yet is copied too and compiles into the copy alone. A populate that already compiled is shared; narrow it before the original runs. The copy gets its own `Context` with the same members, and keeps the builder's query middlewares. |
 | `CorrelationSource` / `correlateWith(builder)` | The outer query this sub-query is correlated with, or `undefined`; set by `whereIn()`, `whereNotIn()`, `whereExist()` and `whereNotExists()`. |
-| `middleware(m)` | Adds an `IBuilderMiddleware`. |
+| `middleware(m)` | Deprecated alias of `attachMiddleware(m)`. |
+| `Middlewares` | The middlewares attached to this builder, in attach order. It also lists the ones the ORM attaches itself: the discrimination middleware `createQuery()` attaches to every model query, and the relation middlewares once the query compiled. |
 | `toDB()` | Compiles without executing. Returns `ICompilerOutput` (`expression`, `bindings`). |
 | `execute()` / `then()` / `catch()` / `finally()` | Run the query once; see step 5. |
 | `Statements`, `Relations`, `IsDistinct`, `Table`, `TableAlias`, `Database`, `Model`, `Driver`, `Container`, `QueryContext` | Read-only state, used by middlewares. |
@@ -268,21 +269,27 @@ db: { Connections: [{ Name: 'main', Driver: 'orm-driver-mysql', AliasSeparator: 
 
 | Service | Role | Default implementation | How to override |
 | --- | --- | --- | --- |
-| `QueryMiddleware` | Hooks every builder: `afterQueryCreation`, `beforeQueryExecution`, optional `afterQueryExecution` and `transactional`, ordered by `order`. | none | Extend it and register with `@Injectable(QueryMiddleware)` or `DI.register(MyMiddleware).as(QueryMiddleware)`. |
-| `IBuilderMiddleware` | Per-builder result pipeline: `afterQuery`, `modelCreation`, `afterHydration`. | Relation and discrimination middlewares added by the ORM | `builder.middleware(new MyMiddleware())`. |
+| `QueryMiddleware` | Hooks a builder: execution hooks `afterQueryCreation`, `transactional`, `beforeQueryExecution`, `afterQueryExecution` and result hooks `afterQuery`, `modelCreation`, `afterHydration`, all optional, ordered by `order`. `IQueryMiddleware` is its shape; `IBuilderMiddleware` is a deprecated alias. | Relation, discrimination and boolean-column middlewares, attached by the ORM | Extend it and register it for every builder, or attach an instance or a plain object to one builder with `builder.attachMiddleware(m)`. |
 | `ExistsRelationHandler` | Builds `whereExist` / `whereNotExists` for a relation name, one per `RelationType`. | `OneExistsRelationHandler`, `ManyExistsRelationHandler`, `ManyToManyExistsRelationHandler` | See [Relations](06-relations.md). |
-| `ModelMiddleware` | Abstract class with `onInsert`, `onUpdate`, `onDelete`, `onSelect`. | none | Nothing in `@spinajs/orm` resolves or calls it. |
+| `ModelHook` | Model lifecycle hooks: before and after insert, update and delete, and after load, per model or app-wide. | none | Extend it and register with `@Injectable(ModelHook)`, attach it to a model with `@ModelHooks()`, or decorate a model method with `@BeforeInsert()` and its siblings. See [Model hooks](26-model-hooks.md). |
 | Statements and compilers | Turn builder state into SQL. | `@spinajs/orm-sql` | See [Architecture](12-architecture.md). |
 
-### `QueryMiddleware` hooks
+### Query middleware hooks
 
 | Member | Called | Use it to |
 | --- | --- | --- |
-| `order` | | Position in the pipeline. Default `0`; lower runs first; ties and non-finite values keep registration order. `authz-orm`'s access guard uses `95`, `intl-orm` uses `1000`. |
-| `afterQueryCreation(query)` | From the select, insert, update and delete constructors | Add constraints (`where`). The model and `QueryContext` are set; the table name, the caller's conditions and the insert payload are not. |
-| `beforeQueryExecution(query)` | Once per builder, before the driver call, for every builder type | Inspect or rewrite the finished query, eg. `forceColumn()` on an insert. May be async; awaited in order. |
+| `order?` | | Position in the pipeline. Default `0`; lower runs first; ties and missing or non-finite values keep registration order. `authz-orm`'s access guard uses `95`, `intl-orm` uses `1000`. |
+| `afterQueryCreation?(query)` | From the select, insert, update and delete constructors, for registered middlewares | Add constraints (`where`). The model and `QueryContext` are set; the table name, the caller's conditions and the insert payload are not. |
+| `beforeQueryExecution?(query)` | Once per builder, before the driver call, for every builder type | Inspect or rewrite the finished query, eg. `forceColumn()` on an insert. May be async; awaited in order. |
 | `afterQueryExecution?(query, result)` | Once per builder, after the driver call | React to the raw result. Awaited in order. |
 | `transactional?(query)` | Before the before-hooks, only when no transaction is in scope | Return `true` to run before-hooks, statement and after-hooks in one `driver.transaction()`. Must answer synchronously. |
+| `afterQuery?(data)` | After the driver call, unless `asRaw()`; once per stream batch | Transform the raw rows. |
+| `modelCreation?(row)` | Per row of a model select; reverse pipeline order | Return the model instance for the row, or `null` to fall through. |
+| `afterHydration?(models)` | After hydration; all middlewares in parallel | Load or attach related data. |
+
+`builder.attachMiddleware(middleware)` adds a query middleware to that builder only. It is sorted into the builder's list by `order` and, among equal orders, runs after the registered ones. `beforeQueryExecution`, `afterQueryExecution` and `transactional` are called for it like for a registered one; `afterQueryCreation` is not, because the builder exists already. The same instance is added once. `clone()` of a select keeps it. `builder.QueryMiddlewares` reads the list. `builder.removeMiddleware(middleware)` takes an attached one off again, by instance or by class; a middleware registered for every builder cannot be removed from one query and throws `InvalidOperation`. `builder.checkMiddleware(middleware)` answers whether the list holds it, registered or attached. Register a middleware for every builder when callers must not be able to forget it; attach it when a builder method is what asks for it. The list cannot change while the builder runs its `beforeQueryExecution` hooks: `removeMiddleware()`, and `attachMiddleware()` of a middleware with an execution hook, then throw `InvalidOperation`; a middleware with result hooks only can be attached then (a relation is attached when the query compiles). A clone holds the same middleware instance, so state the instance keeps is shared by the clone and its source. A builder merged into another one by a belongs-to `populate()` (one that is not `@Recursive()`, which runs a query of its own) or by a join callback hands over its SQL only (columns, conditions, sorts): the middlewares attached to it stay with it and do not run, and its `Context` stays too. The one exception is the `afterHydration` of a middleware attached to a belongs-to populate's query (the `this` of the populate callback): it runs over the joined models when that query populates relations of its own. The junction query of a many-to-many `populate()` takes over the middlewares attached to the populate's query that have result hooks only; one with an execution hook is dropped and does not run. The loads of a to-many relation run the relation's own query, not the populating one, so they do not get the middlewares attached to the populating query.
+
+`writeStatementOf(query)` tells a middleware or a bulk hook whether the builder writes rows of a model: it returns `{ kind, query, model }` for an insert, update or delete built on a model (`kind` is `'insert'`, `'update'` or `'delete'` and narrows `query` to that builder) and `undefined` for a select, a schema builder or a builder without a model. A soft delete is an `'update'`. `query.Context.instanceWrite` is `true` on the statement of an instance write; only the ORM sets it. See [Bulk hooks](26-model-hooks.md#bulk-hooks).
 
 ```ts sample
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -323,10 +330,36 @@ export class TenantMiddleware extends QueryMiddleware {
 ### Statements of a relation list's `sync()` and `update()`
 
 ```ts
-function relationSyncOf(query: object): { readonly relation: string; readonly owner: Constructor<ModelBase> } | undefined;
+query.Context.relationSync; // { readonly relation: string; readonly owner: Constructor<ModelBase> } | undefined
 ```
 
-`relationSyncOf(query)` names the relation list that built a statement: `relation` is the relation's property name on the owner, `owner` the owner's model class. It answers for the statements a [relation list's](06-relations.md) `sync()` or `update()` builds itself: the many-to-many select of existing links, the one-to-many orphan delete or soft-delete stamp and the many-to-many orphan delete of junction rows. It answers `undefined` for every other builder, the member and junction inserts of `sync()` included (members are inserted through `ModelBase.insert`, links through a plain insert on the junction model), and a `clone()` of such a statement, which is another builder. It answers in the `sync()` callback and from `beforeQueryExecution` on, not in `afterQueryCreation`, which runs inside the builder's constructor.
+`query.Context.relationSync` names the relation list that built a statement: `relation` is the relation's property name on the owner, `owner` the owner's model class. It is set on the statements a [relation list's](06-relations.md) `sync()` or `update()` builds itself: the many-to-many select of existing links, the one-to-many orphan delete or soft-delete stamp and the many-to-many orphan delete of junction rows. It is `undefined` on every other builder, the member and junction inserts of `sync()` included (members are inserted through `ModelBase.insert`, links through a plain insert on the junction model). A `clone()` of such a statement carries it, like the rest of the builder's context. It is there in the `sync()` callback (`this.Context.relationSync`) and from `beforeQueryExecution` on, not in `afterQueryCreation`, which runs inside the builder's constructor.
+
+### Builder context
+
+Every builder has a property `Context`: a plain object in which packages and applications keep what they declared on the query. Declare your member once, with its type, then read and write it in place:
+
+```ts
+declare module '@spinajs/orm' {
+  interface BuilderContext {
+    trace?: { readonly label: string };
+  }
+}
+
+const query = Invoice.query();
+query.Context.trace = { label: 'nightly export' };
+query.Context.trace?.label; // 'nightly export'
+```
+
+- Every builder kind has it: select, insert, update, delete and the schema builders. The `this` of a `sync()` callback has it too.
+- `clone()` gives the copy its own `Context` with the same members. The pages of a keyset `stream()` and the copies a statement makes of its sub-queries are clones of that builder; the loads of a hasMany, many-to-many or recursive relation are clones of the relation's own query (the `this` of the populate callback), so they carry its members, not those of the query that populates.
+- The copy is one level deep: a member is the same object on a builder and on its clones. Replace a member (`query.Context.trace = { ...query.Context.trace, label: 'x' }`), never edit it in place, and declare its type `readonly` so the compiler says so.
+- A builder that is merged into another one (`state().execution.kind` is `merged`) hands none of its `Context` members over; a query extension decides in `onMerge` what a lost member means. What happens to its middlewares is under [Query middleware hooks](#query-middleware-hooks).
+- A sub-query has a `Context` of its own. The members of the statement around it do not reach it.
+- Name your member after your package or application. Two packages that declare one name with different types do not compile together.
+- Keep what belongs to one execution (rows read before a write, a pending check) in the middleware, not here: a member follows the query to every later clone.
+- `Context` is public: any code that holds the query can read and write it.
+- `builder.QueryContext` is unrelated: it is the kind of statement (`QueryContext.Select`, ...).
 
 ## Important behaviour
 
@@ -338,6 +371,7 @@ function relationSyncOf(query: object): { readonly relation: string; readonly ow
 - When a middleware asks for a transaction, a throwing before-hook skips the statement and rolls back; a throwing after-hook rolls the statement back. Without a transaction an after-hook error cannot undo the statement.
 - Inside a caller's `driver.transaction()`, `transactional()` is not asked and no savepoint is taken; the hooks and the statement join the caller's transaction.
 - Query middlewares are resolved from the root DI container, so they apply to every connection.
+- A registered middleware with result hooks sees every builder. Its `afterQuery` gets the result of every statement that executes, a write result and a schema query included, so it must return what it does not recognise unchanged. Its `modelCreation` and `afterHydration` run on every model select that executes, a relation loaded by its own query included; a belongs-to populated through a join is not such a query. Its models are handed to no registered middleware, only to the `afterHydration` of middlewares attached to the relation query (the `this` of the populate callback), and those only when the relation query populates relations of its own.
 - `orWhere()` sets the connector of the next statement only. `where(a).where(b).orWhere(c).where(d)` compiles to `a AND b OR c AND d`, which SQL reads as `(a AND b) OR (c AND d)`.
 - `whereIn(column, [])` matches nothing, never everything. `whereObject()` maps an empty array the same way.
 - An update without a `where()` throws `InvalidArgument` when it compiles, for `Model.update()` and `driver.update()` alike. Add `.where(true)` to update every row on purpose.

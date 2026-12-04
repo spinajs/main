@@ -6,9 +6,8 @@ import { Logger, Log } from '@spinajs/log';
 import { HTTP_STATUS_CODE, RouteMiddleware, ServerMiddleware } from '../interfaces.js';
 import type { IFinishContext, IMiddlewareContext } from '../interfaces.js';
 import { Middleware } from '../decorators.js';
-import { replyStarted, sendReplyInPlace } from '../reply-pipeline.js';
+import { loggableUrl, replyStarted, sendReplyInPlace } from '../reply-pipeline.js';
 import { RawJsonResponse } from '../response-methods/rawJson.js';
-import { redactUrl } from '../util/redact-url.js';
 
 export interface IDeadlineConfiguration {
   enabled?: boolean;
@@ -58,9 +57,9 @@ function expire({ req, res }: IMiddlewareContext, deadline: IDeadline, log: Log)
     return;
   }
 
-  log.warn({ method: req.method, url: redactUrl(req.originalUrl) }, '${method} ${url} answered 504: nothing was sent by its deadline');
+  log.warn({ method: req.method, url: loggableUrl(req) }, '${method} ${url} answered 504: nothing was sent by its deadline');
   sendReplyInPlace(req, res, new RawJsonResponse(HTTP_STATUS_CODE.GATEWAY_TIMEOUT, DEADLINE_BODY), { error: reason }).catch((error: unknown) => {
-    log.error({ error, url: redactUrl(req.originalUrl) }, 'The 504 for ${url} could not be sent');
+    log.error({ error, url: loggableUrl(req) }, 'The 504 for ${url} could not be sent');
     if (!res.writableEnded) {
       res.destroy();
     }
