@@ -23,7 +23,7 @@ Applying:
 1. `query.filter(filters, op?, columns?)` returns the builder unchanged for `undefined`, `null` or `[]`.
 2. More than 100 top-level entries throw `InvalidArgument` (`400`).
 3. `columns` defaults to the model's `filterColumns()`.
-4. Inside one `andWhere(function () { ... })` group, each entry is checked (object, `Column`, known `Operator`, filterable column, operator allowed; a failed check throws `InvalidArgument`) and applied with `andWhere` (op `and` or absent) or `orWhere` (op `or`).
+4. Inside one `andWhere(function () { ... })` group, each entry is checked (object, `Column`, known `Operator`, filterable column, operator allowed; a failed check throws `InvalidArgument`) and applied with `andWhere` (op `and` or absent) or `orWhere` (op `or`). Under op `or`, an `in`, `nin`, `in-set`, `nin-set`, `exists` or `n-exists` entry is one bracketed condition: `Age > 18 OR Role in [admin, owner]` compiles to `` ( `Age` > ? OR ( `Role` IN (?,?) ) ) ``.
 5. A nested group `{ op, filters }` becomes one bracketed condition with its own operator.
 6. A column with a custom `query` calls it instead of the built-in operator, as one bracketed condition joined like any other entry; see [Custom filter columns](07-custom-filter-columns.md).
 7. A relation column (`Author.Name`) or an aggregate column is applied on the query itself, outside the group, so `populate()` and `HAVING` work. That only keeps its meaning while the condition is ANDed with everything else; under an `or` level with other entries it throws `InvalidArgument`.
