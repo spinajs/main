@@ -59,6 +59,12 @@ spinajs doctor --manifest dist/app.manifest.json
 | SQL006 | error | an INSERT whose VALUES row has more or fewer values than its column list |
 | SQL010 | info | a dynamic `sql` statement (it interpolates a fragment or `sql.raw`), which is not checked |
 | SQL011 | warning | a connection with `sql` templates has no dialect, or names one no installed driver declares; its templates are checked with the generic mysql grammar and driver-dependent columns are typed `unknown` |
+| TEN003 | warning | a unique index, or a unique column, of a row-mode tenant model the app declares or registers that does not include the tenant column: two tenants could not hold the same value. The primary key is not reported |
+| TEN004 | warning | a route, schedule or job of the app that declares no tenancy while the app has tenant models (`@TenantRoute()`, `@NoTenant()`, `@AllTenants(reason)`, `@Schedule(name, { tenancy })`, `@Job({ tenancy })`); a route that `TenantMiddleware` in `http.routes.middlewares` covers is not reported |
+| TEN005 | warning | an `.acrossTenants(reason)`, `runAcrossTenants(reason, fn)` or `@AllTenants(reason)` of the app whose reason is not a string literal |
+| TEN006 | error | a schema-mode tenant model on a connection whose dialect is neither `postgresql` nor `pglite`, or (`--config`) on a PGlite connection without `Options.Shared` |
+| TEN007 | error | `.acrossTenants()` on a schema-mode tenant model |
+| TEN009 | warning | `TenantMiddleware` in `http.routes.middlewares` with options that declare another tenancy than `required` (`--config`): the manifest cannot record them |
 
 The HTTP rules read the routes a controller inherits from its entry, as the runtime serves them. A report on an inherited route names the base (`AppUploads.create (inherited from @spinajs/upload:UploadController)`) and points at the subclass, the code the app can change. A subclass of a guard-less base, such as `UploadController`, fails HTTP002 unless the subclass has `@Access`, `@Policy`, `@AllowAnonymous` or `@Public`. HTTP001 skips a controller a subclass replaces with an unconditional `DI.register(Sub).as(Base)`, as the runtime mounts only the subclass.
 
@@ -145,6 +151,24 @@ one profile name, the one built last wins; for PostgreSQL and T-SQL the `?` rewr
 quoted names and comments (and keeps the jsonb `?|` and `?&` operators) but not a tagged `$tag$…$tag$` string; and
 the PostgreSQL grammar does not parse
 `DELETE … USING`.
+
+### TEN002-TEN011 details
+
+The tenancy rules read the `tenancy` section of the manifest, which `@spinajs/tenancy`, `@spinajs/tenancy-orm` and `@spinajs/tenancy-http` give an app; an app without it gets none of them. A `// spinajs-tenancy-ignore <code>: <reason>` comment on the reported line, or on the line above it, silences that code there; the reason is required. TEN003, TEN004 and TEN005 report the app's own package; TEN006 and TEN007 every package, since the run time refuses them wherever they are.
+
+A model states its isolation and its tenant column in `@Tenant(options)` or `registerTenantModel(Model, options)`; what it leaves out comes from `tenancy.orm.isolation` and `tenancy.orm.column`, which the doctor reads with `--config`. Without it the doctor assumes the defaults, `row` and `tenant_id`.
+
+TEN004 covers the entry points that have a declaration to add: routes, schedules and jobs. A route that declares nothing is not reported when `TenantMiddleware` is in `http.routes.middlewares` of the configuration `spinajs build` ran with. TEN009 reports that entry when it carries options: the build records the mount by its name only, so the manifest treats it as requiring a tenant on every route that declares nothing.
+
+TEN006 and TEN007 report what `@spinajs/tenancy-orm` throws at run time for a schema-mode model: it needs a PostgreSQL or PGlite connection (PGlite with `Options.Shared`, checked with `--config`), and the rows of the other tenants are in other schemas, so `.acrossTenants()` is refused; `forEachTenant()` visits every tenant.
+
+TEN003 reports a model the app declares at its class, and a model of another package the app made a tenant model at the `registerTenantModel()` call; the ignore comment goes above that line. A tenant model a dependency declares or registers itself is its maintainers' to fix and is not reported.
+
+#### What the tenancy rules do not see
+
+A tenancy rule that reports nothing has found nothing in what the build could read; it is not a proof that the code is isolated. The rules know a tenant model by `@Tenant()`, by a tenant base class and by a `registerTenantModel(Model, …)` call whose first argument names the class; a model registered through a variable (a loop over classes) is unknown to all of them. TEN009 needs `--config`: without it a `TenantMiddleware` mount with options is not reported, and the manifest lists every route that declares nothing as requiring a tenant whatever the options say. `tenancy.escapes` of the manifest lists the `.acrossTenants()` and `runAcrossTenants()` calls written as a direct call; one made through an alias variable, `.call()` or an element access is not listed. A class of the app that extends `TenantMiddleware` and is mounted by hand (`@Middleware(MyTenantGuard, …)`) is not read as the route's tenancy: the manifest lists the route as declaring nothing.
+
+TEN003 reads the unique indexes the model declares: `@Index(columns, { unique: true })` with the options written in place, and `@Column({ unique: true })`. A unique index a migration creates, options held in a constant and a decorator imported under another name are not read. TEN004 does not read a declaration made through a function of the app that returns `TenantRoute()`, `NoTenant()` or `AllTenants()`: the route is listed as declaring nothing and reported. TEN006 judges a connection only when the doctor can resolve its dialect (from `package.json#spinajs.orm.dialects`, or from the configured driver with `--config`); another connection is not judged. TEN007 judges an `.acrossTenants()` on a builder whose model the function shows, not one on a builder passed in as a parameter, and it matches the schema-mode model by its class name: a row-mode model that has the class name of a schema-mode model of another package is reported too.
 
 ## Output formats
 
