@@ -784,6 +784,15 @@ export class ModelBase<M = unknown> implements IModelBase {
     const result: unknown = await query;
     settleVersion(lock, result, this);
 
+    const deletedAt = this.ModelDescriptor?.SoftDelete?.DeletedAt;
+    if (deletedAt && query instanceof UpdateQueryBuilder) {
+      const written: unknown = Reflect.get(query.Value, deletedAt);
+      Reflect.set(this, deletedAt, written);
+      // The row holds it now, so it is no change a later update() would write.
+      const column = this.snapshotColumns().find((c) => c.Name === deletedAt);
+      this.__snapshot__?.Columns.set(deletedAt, snapshotValue(written, column?.Converter));
+    }
+
     return result;
   }
 
