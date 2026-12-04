@@ -28,6 +28,9 @@ import { workflowDuplicateVersion } from './workflow-duplicate-version.js';
 import { workflowSignalWithoutAuthorizer } from './workflow-signal-without-authorizer.js';
 import { workflowTooManyVersions } from './workflow-too-many-versions.js';
 import { sqlAmbiguousColumn, sqlDynamic, sqlInsertValueCount, sqlNoDialect, sqlParseError, sqlRowMismatch, sqlUnknownColumn, sqlUnknownTable } from './sql-queries.js';
+import { acrossTenantsOnSchemaModel, globalTenantMountOptions, rlsWithoutPostgres, schemaModeAccessResource, schemaModeDialect, tenancyEscapeWithoutReason, tenancyMarkWritten, tenancyUndeclared, tenantUniqueIndex } from './tenancy.js';
+import { tenancyRawSql } from './tenancy-sql.js';
+import { flowTenantEscape, flowUnscopedTenantQuery } from './tenancy-reaches.js';
 
 export const DEFAULT_RULES: DoctorRule[] = [
   unresolvedInjection,
@@ -68,6 +71,18 @@ export const DEFAULT_RULES: DoctorRule[] = [
   sqlInsertValueCount,
   sqlDynamic,
   sqlNoDialect,
+  tenancyRawSql,
+  tenantUniqueIndex,
+  tenancyUndeclared,
+  tenancyEscapeWithoutReason,
+  schemaModeDialect,
+  acrossTenantsOnSchemaModel,
+  tenancyMarkWritten,
+  globalTenantMountOptions,
+  flowUnscopedTenantQuery,
+  flowTenantEscape,
+  schemaModeAccessResource,
+  rlsWithoutPostgres,
 ];
 
 export {
@@ -84,4 +99,27 @@ export {
   flowUnscopedRead,
   flowUnscopedWrite,
   flowSystemWithoutReason,
+  workflowDuplicateVersion,
+  workflowSignalWithoutAuthorizer,
+  workflowTooManyVersions,
+  sqlParseError,
+  sqlUnknownTable,
+  sqlUnknownColumn,
+  sqlAmbiguousColumn,
+  sqlRowMismatch,
+  sqlInsertValueCount,
+  sqlDynamic,
+  sqlNoDialect,
+  tenancyRawSql,
+  tenantUniqueIndex,
+  tenancyUndeclared,
+  tenancyEscapeWithoutReason,
+  schemaModeDialect,
+  acrossTenantsOnSchemaModel,
+  tenancyMarkWritten,
+  globalTenantMountOptions,
+  flowUnscopedTenantQuery,
+  flowTenantEscape,
+  schemaModeAccessResource,
+  rlsWithoutPostgres,
 };

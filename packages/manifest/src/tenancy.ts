@@ -14,9 +14,17 @@ export const DECLARED_ENTRY_TENANCY: Readonly<Record<TenancyDeclaration, EntryTe
   each: 'each',
 };
 
-/** `http.routes.middlewares` holds `TenantMiddleware`, which then requires a tenant on every route that does not declare otherwise. */
+const tenantMounts = (globals: readonly GlobalMiddlewareRef[] | undefined): GlobalMiddlewareRef[] => (globals ?? []).filter((m) => m.type === TENANT_MIDDLEWARE);
+
+/** `http.routes.middlewares` holds `TenantMiddleware` without options, which then requires a tenant on every route that does not declare otherwise. */
 export function mountsTenantMiddleware(globals: readonly GlobalMiddlewareRef[] | undefined): boolean {
-  return (globals ?? []).some((m) => m.type === TENANT_MIDDLEWARE);
+  const mounts = tenantMounts(globals);
+  return mounts.length > 0 && mounts.every((m) => m.withOptions !== true);
+}
+
+/** A `TenantMiddleware` entry passes options: they declare the tenancy of the routes that declare nothing, and the build does not record them. */
+export function mountsTenantMiddlewareWithOptions(globals: readonly GlobalMiddlewareRef[] | undefined): boolean {
+  return tenantMounts(globals).some((m) => m.withOptions === true);
 }
 
 /** Nothing gives an entry point that declares nothing a scope, except the global mount on a route. */

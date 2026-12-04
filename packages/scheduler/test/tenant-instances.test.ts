@@ -20,6 +20,7 @@ import {
 import type { FakeClock, ScheduleRunInfo } from '../src/index.js';
 import { bootTestEnv } from './support/env.js';
 import { deferred, makeDef, queuedRun } from './support/fixtures.js';
+import { resetTestTenancy, testTenancy } from './support/tenancy.js';
 
 const T = Date.parse('2026-01-05T10:00:00Z');
 const MIN = 60_000;
@@ -43,12 +44,13 @@ const seed = (name: string, tenant: string, extra: Partial<ScheduleModel> = {}):
 const rowOf = (name: string, tenant: string): Promise<ScheduleModel> =>
   ScheduleModel.where({ Name: name, Tenant: tenant }).first();
 
-// Stands in for @spinajs/tenancy/scheduler: without a ScheduleRunHook a tenant instance's run is refused.
-class PassThrough extends ScheduleRunHook {
-  public aroundRun<T>(_run: ScheduleRunInfo, next: () => Promise<T>): Promise<T> {
-    return next();
+// Stands in for @spinajs/tenancy/scheduler: a tenant instance's run starts only inside its tenant.
+class EntersTenant extends ScheduleRunHook {
+  public aroundRun<T>(run: ScheduleRunInfo, next: () => Promise<T>): Promise<T> {
+    return testTenancy.enter(run.tenant?.id, next);
   }
 }
+DI.register(EntersTenant).as(ScheduleRunHook);
 
 let gate = deferred();
 class Quick extends ScheduledTask {
@@ -147,15 +149,19 @@ describe('schedule instances', () => {
       expect(await RunModel.where({ Schedule: 'a', Tenant: '' })).to.have.length(0);
     });
 
-    it('syncs definitions into the global rows only and leaves the tenant rows alone', async () => {
+    it('syncs a global definition into the global row and orphans a tenant row of it', async () => {
       const sync = DI.resolve(DefinitionSync);
       await sync.sync([makeDef('a', { every: '5m' }, Quick)], T);
-      expect(await rowOf('a', 'acme')).to.include({ DefinitionHash: 'h', Orphaned: false });
       expect((await rowOf('a', '')).DefinitionHash).to.not.eq('h');
+      expect(await rowOf('a', 'acme')).to.include({ DefinitionHash: 'h', Orphaned: true });
+    });
 
-      await sync.sync([], T);
-      expect(await rowOf('a', '')).to.include({ Orphaned: true });
+    it('rewrites the tenant rows of a per-tenant definition and orphans its global row', async () => {
+      const sync = DI.resolve(DefinitionSync);
+      await sync.sync([makeDef('a', { every: '5m', tenancy: 'each' }, Quick)], T);
       expect(await rowOf('a', 'acme')).to.include({ Orphaned: false });
+      expect((await rowOf('a', 'acme')).DefinitionHash).to.not.eq('h');
+      expect(await rowOf('a', '')).to.include({ DefinitionHash: 'h', Orphaned: true });
     });
   });
 
@@ -181,30 +187,32 @@ describe('schedule instances', () => {
       gate = deferred();
       defineSchedule(Quick, 'per-instance', { every: '1m' });
       defineSchedule(Held, 'held', { every: '1m' });
+      defineSchedule(Quick, 'per-tenant', { every: '1m', tenancy: 'each' });
+      defineSchedule(Held, 'held-each', { every: '1m', tenancy: 'each' });
+      testTenancy.tenants = ['acme'];
       ({ clock } = await bootTestEnv({ now: '2026-01-05T10:00:30Z' }));
     });
 
     afterEach(() => {
       gate.resolve();
-      ['per-instance', 'held'].forEach(undefineSchedule);
+      resetTestTenancy();
+      ['per-instance', 'held', 'per-tenant', 'held-each'].forEach(undefineSchedule);
     });
 
-    it('fires every due instance of a schedule, each run naming its tenant', async () => {
+    it('fires the due instance of a per-tenant schedule, its run naming its tenant, beside the global schedule', async () => {
       // the global `held` instance is due at 10:01 too; with the gate open its run ends and idle() returns
       gate.resolve();
       const s = await scheduler();
-      await seed('per-instance', 'acme', { NextRunAt: at('10:01') });
+      await seed('per-tenant', 'acme', { NextRunAt: at('10:01') });
       clock.set('2026-01-05T10:01:00Z');
 
       await s.tickOnce();
       await s.idle();
 
-      expect(await runsOfSchedule('per-instance')).to.have.deep.members([
-        [null, 'succeeded'],
-        ['acme', 'succeeded'],
-      ]);
-      const acme = await RunModel.where({ Schedule: 'per-instance', Tenant: 'acme' }).first();
-      expect(await rowOf('per-instance', 'acme')).to.include({
+      expect(await runsOfSchedule('per-instance')).to.deep.eq([[null, 'succeeded']]);
+      expect(await runsOfSchedule('per-tenant')).to.deep.eq([['acme', 'succeeded']]);
+      const acme = await RunModel.where({ Schedule: 'per-tenant', Tenant: 'acme' }).first();
+      expect(await rowOf('per-tenant', 'acme')).to.include({
         NextRunAt: at('10:02'),
         LastStatus: 'succeeded',
         LastRunId: acme.Id,
@@ -212,20 +220,22 @@ describe('schedule instances', () => {
     });
 
     it('starts one instance while another instance of the schedule is still running', async () => {
+      testTenancy.tenants = ['acme', 'globex'];
       const s = await scheduler();
       await ScheduleModel.update({ Paused: true }).where({ Name: 'held', Tenant: '' });
-      await seed('held', 'acme', { NextRunAt: at('10:01') });
+      await seed('held-each', 'acme', { NextRunAt: at('10:01') });
+      await seed('held-each', 'globex', { NextRunAt: at('10:02'), Paused: true });
       clock.set('2026-01-05T10:01:00Z');
       await s.tickOnce();
 
-      await ScheduleModel.update({ Paused: false, NextRunAt: at('10:02') }).where({ Name: 'held', Tenant: '' });
+      await ScheduleModel.update({ Paused: false }).where({ Name: 'held-each', Tenant: 'globex' });
       clock.set('2026-01-05T10:02:00Z');
       await s.tickOnce();
 
-      expect(await runsOfSchedule('held')).to.have.deep.members([
+      expect(await runsOfSchedule('held-each')).to.have.deep.members([
         ['acme', 'running'],
         ['acme', 'skipped'],
-        [null, 'running'],
+        ['globex', 'running'],
       ]);
       gate.resolve();
       await s.idle();
@@ -245,8 +255,9 @@ describe('schedule instances', () => {
       expect(await rowOf('per-instance', '')).to.include({ Paused: false });
       expect(await rowOf('per-instance', 'acme')).to.include({ Paused: true, PausedReason: 'manual' });
 
-      expect((await service.prune(by)).orphanedSchedules).to.eq(2);
-      expect(await ScheduleModel.where('Name', 'gone')).to.have.length(0);
+      // with no tenant scope prune deletes only the orphaned global row (BET7-E-R3)
+      expect((await service.prune(by)).orphanedSchedules).to.eq(1);
+      expect((await ScheduleModel.where('Name', 'gone')).map((r) => r.Tenant)).to.deep.eq(['acme']);
     });
 
     it('stores a run of the global instance with a NULL tenant whatever encoding it was given', async () => {

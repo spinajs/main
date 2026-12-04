@@ -71,7 +71,8 @@
       "relations": {
         "role__clerk": {
           "allowed": [
-            "user"
+            "user",
+            "user:*"
           ],
           "source": {
             "kind": "tuples",
@@ -154,7 +155,8 @@
         },
         "role__clerk": {
           "allowed": [
-            "user"
+            "user",
+            "user:*"
           ],
           "source": {
             "kind": "tuples",
@@ -230,7 +232,8 @@
         },
         "role__accountant": {
           "allowed": [
-            "user"
+            "user",
+            "user:*"
           ],
           "source": {
             "kind": "tuples",
@@ -239,7 +242,8 @@
         },
         "role__clerk": {
           "allowed": [
-            "user"
+            "user",
+            "user:*"
           ],
           "source": {
             "kind": "tuples",
@@ -294,7 +298,8 @@
         },
         "role__clerk": {
           "allowed": [
-            "user"
+            "user",
+            "user:*"
           ],
           "source": {
             "kind": "tuples",
