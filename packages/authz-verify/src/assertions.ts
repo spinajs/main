@@ -321,6 +321,9 @@ function holderAdmits(ir: PolicyIR, selectors: readonly string[], mode: 'without
   };
 }
 
+/** The `unmet` of an `isolated` search: `bounded` answers it as the message of a holds that searched nothing. */
+const UNSEARCHED = 'nothing was searched';
+
 /**
  * `isolated(type)`, bounded: two objects t1, t2 of `type`; the resource lies under t2 and not t1, and every tuple
  * naming the principal sits on an object under t1 and not t2. Any permission allowed then crosses the boundary.
@@ -330,16 +333,22 @@ async function isolated(ir: PolicyIR, type: TypeName, except: readonly string[],
   if (!Object.prototype.hasOwnProperty.call(ir.types, type)) return { result: 'unknown', engine: 'bounded', opaque: opaqueOf(ir), message: `no type ${type}` };
   const without = holderAdmits(ir, except, 'without');
   const verdicts: Verdict[] = [];
+  // Resource type to the permissions on it that were never searched, named once per type in the verdict's message.
+  const unsearched = new Map<TypeName, string[]>();
   for (const permission of Object.keys(ir.permissions).sort()) {
     if (listsAnyone(ir, permission, except)) {
       verdicts.push({ result: 'unknown', engine: 'bounded', opaque: [], message: `isolated(${type}): ${ANYONE_LISTED}` });
       continue;
     }
-    verdicts.push(
-      await bounded(ir, { checks: [{ permission, allowed: true }], admit: without, extra: (e, u) => boundary(e, u, type) }, options),
-    );
+    const { message, ...v } = await bounded(ir, { checks: [{ permission, allowed: true }], admit: without, extra: (e, u) => boundary(e, u, type), unmet: UNSEARCHED }, options);
+    const resourceType = ir.permissions[permission].type;
+    if (message === UNSEARCHED) unsearched.set(resourceType, [...(unsearched.get(resourceType) ?? []), permission]);
+    verdicts.push(message === undefined || message === UNSEARCHED ? v : { ...v, message });
   }
-  return combine(verdicts, ir);
+  const verdict = combine(verdicts, ir);
+  if (verdict.result !== 'holds' || unsearched.size === 0) return verdict;
+  const notes = [...unsearched].map(([resourceType, permissions]) => `${permissions.join(', ')}: no ${resourceType} lies under ${type} up to k=${options.k ?? 3}, so nothing was searched`);
+  return { ...verdict, message: notes.join('; ') };
 }
 
 /** The object of `type` the principal's grants sit under, and the one the resource lies under: a resource of `type` is its own. */
@@ -389,16 +398,23 @@ function ceilingNote(assertion: Assertion, v: Verdict, ir: PolicyIR): string | u
   return `holds for principals without a ceiling: a ceiling whose permissions list ${assertion.a} and not ${assertion.b} denies ${assertion.b} where ${assertion.a} stays allowed (implies(a, b, { narrowed: true }) checks it)`;
 }
 
+type VerdictLine = [code: VerifyCode, severity: VerifyDiagnostic['severity'], message: string, counterexample?: Counterexample];
+
+/** The one line every verdict gets. */
+function verdictLine(v: Verdict, options: VerifyOptions): VerdictLine {
+  if (v.result === 'violated') return ['AZV001', 'error', `violated (${v.engine === 'exact' ? 'exact' : `bounded k=${v.bound ?? '?'}`})`, v.counterexample];
+  if (v.result === 'holds' && v.engine === 'exact') return ['AZV002', 'info', 'holds (exact)'];
+  // A bounded holds is no proof: a counterexample with more than k objects of a type can still exist.
+  if (v.result === 'holds') return ['AZV007', 'warning', `holds only up to k=${v.bound ?? '?'} (not proven)${v.message === undefined ? '' : `; ${v.message}`}`];
+  if (v.code === 'AZV090') return ['AZV090', options.requireSolver === true ? 'error' : 'warning', `not verified: ${v.message ?? 'solver unavailable'}`];
+  if (v.code !== undefined) return [v.code, 'error', v.message ?? 'names nothing of the policy'];
+  return ['AZV003', 'warning', `not decided: ${v.message ?? 'outside both engines'}`];
+}
+
 function diagnose(assertion: Assertion, label: string, v: Verdict, ir: PolicyIR, options: VerifyOptions): VerifyDiagnostic[] {
   const out: VerifyDiagnostic[] = [];
   const on = (code: VerifyCode, severity: VerifyDiagnostic['severity'], message: string, counterexample?: Counterexample): number => out.push({ code, severity, assertion: label, message, ...(counterexample === undefined ? {} : { counterexample }) });
-  if (v.result === 'violated') on('AZV001', 'error', `violated (${v.engine === 'exact' ? 'exact' : `bounded k=${v.bound ?? '?'}`})`, v.counterexample);
-  else if (v.result === 'holds' && v.engine === 'exact') on('AZV002', 'info', 'holds (exact)');
-  // A bounded holds is no proof: a counterexample with more than k objects of a type can still exist.
-  else if (v.result === 'holds') on('AZV007', 'warning', `holds only up to k=${v.bound ?? '?'} (not proven)`);
-  else if (v.code === 'AZV090') on('AZV090', options.requireSolver === true ? 'error' : 'warning', `not verified: ${v.message ?? 'solver unavailable'}`);
-  else if (v.code !== undefined) on(v.code, 'error', v.message ?? 'names nothing of the policy');
-  else on('AZV003', 'warning', `not decided: ${v.message ?? 'outside both engines'}`);
+  on(...verdictLine(v, options));
   if (v.opaque.length > 0) on('AZV003', 'warning', `depends on opaque: ${v.opaque.map((o) => `${o.kind} '${o.name}'`).join(', ')}`);
   const note = ceilingNote(assertion, v, ir);
   if (note !== undefined) on('AZV004', 'info', note);
