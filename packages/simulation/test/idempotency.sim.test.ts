@@ -6,6 +6,7 @@ import { Injectable } from '@spinajs/di';
 import { IdempotencyKeyModel, IdempotencyStore, OrmIdempotencyStore, type IdempotencyClaim, type IdempotencyClaimOptions } from '@spinajs/idempotency';
 import { runSuite, type FaultRule } from '../src/index.js';
 import { idempotencySuite } from '../suites/idempotency.sim.js';
+import { keepNoFailingDatabases } from './support/keep-no-databases.js';
 
 /** Takes a running claim over before its lease ends: it ends every running lease of the key, then claims. */
 @Injectable(IdempotencyStore)
@@ -26,6 +27,7 @@ class ReleaseAnyStore extends OrmIdempotencyStore {
 
 describe('idempotency suite', function () {
   this.timeout(0);
+  keepNoFailingDatabases();
 
   it('reaches idempotency.after-claim and survives a crash there', async () => {
     const report = await runSuite(idempotencySuite({ faults: [{ point: 'idempotency.after-claim', when: { nth: 1 }, effect: 'crash' }] }), 3, 80);
