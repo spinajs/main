@@ -52,7 +52,8 @@ sequenceDiagram
     apply-->>Glue: throw TenantSwitchDenied
   else other change
     apply->>Guards: guard(from, to)
-    apply->>Store: delete Tenant, AuthzCache; write Tenant
+    apply->>Store: delete Tenant, AuthzCache
+    apply->>Store: write Tenant
   end
 ```
 

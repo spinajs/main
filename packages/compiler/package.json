@@ -69,7 +69,6 @@
     "@spinajs/tenancy": "3.0.23",
     "@spinajs/tenancy-orm": "3.0.23",
     "@spinajs/users": "3.0.23",
-    "@spinajs/validation": "3.0.23",
     "@types/luxon": "^3.6.1",
     "@types/node": "^22.14.1",
     "luxon": "^3.6.1",

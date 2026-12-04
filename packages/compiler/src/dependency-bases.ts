@@ -4,15 +4,15 @@ import type ts from 'typescript';
 import { MANIFEST_VERSION, validateFragment, type ControllerEntry, type ManifestFragment, type SocketControllerEntry, type SourceRef } from '@spinajs/manifest';
 import type { ExtractorContext } from './context.js';
 import type { ExternalBases } from './extractors/inherited-routes.js';
-import { owningPackage, type OwningPackage } from './owning-package.js';
+import { owningPackage, type OwningPackage } from './schema/framework-members.js';
 
-interface Located {
+export interface LocatedFragment {
   owner: OwningPackage;
   fragment?: ManifestFragment;
   problem?: string;
 }
 
-function readable(path: string): ManifestFragment | undefined {
+function readFragment(path: string): ManifestFragment | undefined {
   let value: unknown;
   try {
     value = JSON.parse(readFileSync(path, 'utf8'));
@@ -23,10 +23,10 @@ function readable(path: string): ManifestFragment | undefined {
   return version === MANIFEST_VERSION && validateFragment(value).length === 0 ? (value as ManifestFragment) : undefined;
 }
 
-function load(owner: OwningPackage): Located {
+export function fragmentOf(owner: OwningPackage): LocatedFragment {
   const path = owner.fragment ? join(owner.root, owner.fragment) : undefined;
   if (!path || !existsSync(path)) return { owner, problem: 'ships no manifest fragment' };
-  const fragment = readable(path);
+  const fragment = readFragment(path);
   return fragment ? { owner, fragment } : { owner, problem: 'has a manifest fragment this compiler cannot read' };
 }
 
@@ -36,7 +36,7 @@ const stem = (file: string): string => file.replace(/\.d\.[mc]?ts$|\.[mc]?[jt]s$
  * The entry for `declarationFile` among same-named ones: `lib/x/y.d.ts` of the dependency against `src/x/y.ts` in its
  * fragment. Only the outDir and rootDir differ, so of the sources ending in `x/y` the shortest is the module itself.
  */
-function inModuleOf<T extends { source: SourceRef }>(entries: T[], declarationFile: string, located: Located): T | undefined {
+function inModuleOf<T extends { source: SourceRef }>(entries: T[], declarationFile: string, located: LocatedFragment): T | undefined {
   const outDir = located.fragment?.package.outDir ?? 'lib';
   const rel = stem(relative(located.owner.root, declarationFile).replaceAll('\\', '/'));
   const tail = rel.startsWith(`${outDir}/`) ? rel.slice(outDir.length + 1) : rel;
@@ -49,19 +49,19 @@ function inModuleOf<T extends { source: SourceRef }>(entries: T[], declarationFi
  * come from the owning package's manifest fragment; `withInheritedRoutes` re-types them through the checker as for a local base.
  */
 export function dependencyBases(ctx: ExtractorContext): ExternalBases {
-  const byRoot = new Map<string, Located>();
-  const byFile = new Map<string, Located | undefined>();
+  const byRoot = new Map<string, LocatedFragment>();
+  const byFile = new Map<string, LocatedFragment | undefined>();
   const reported = new Set<string>();
 
-  const locateFile = (file: string): Located | undefined => {
+  const locateFile = (file: string): LocatedFragment | undefined => {
     const owner = owningPackage(file);
     if (!owner || owner.name === ctx.packageName) return undefined;
-    const located = byRoot.get(owner.root) ?? load(owner);
+    const located = byRoot.get(owner.root) ?? fragmentOf(owner);
     byRoot.set(owner.root, located);
     return located;
   };
 
-  const locate = (file: string): Located | undefined => {
+  const locate = (file: string): LocatedFragment | undefined => {
     if (!byFile.has(file)) byFile.set(file, locateFile(file));
     return byFile.get(file);
   };
