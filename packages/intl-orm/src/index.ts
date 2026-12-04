@@ -1,6 +1,6 @@
 import { Container, DI, Inject, Injectable, NewInstance } from '@spinajs/di';
-import { SelectQueryBuilder as SQB, extractModelDescriptor, IModelDescriptor, ModelBase, RelationType, SelectQueryBuilder, QueryBuilder, QueryMiddleware, IBuilderMiddleware, IOrmRelation, ISelectQueryBuilder, NativeOrmRelation, SelectQueryExtension } from '@spinajs/orm';
-import type { IModelStatic } from '@spinajs/orm';
+import { SelectQueryBuilder as SQB, extractModelDescriptor, IModelDescriptor, ModelBase, RelationType, SelectQueryBuilder, QueryBuilder, QueryMiddleware, IOrmRelation, ISelectQueryBuilder, NativeOrmRelation, SelectQueryExtension } from '@spinajs/orm';
+import type { IModelStatic, IQueryMiddleware } from '@spinajs/orm';
 import type { Constructor } from '@spinajs/di';
 import { TranslationSource, guessLanguage, defaultLanguage, IIntlAsyncStorage } from '@spinajs/intl';
 import _ from 'lodash';
@@ -71,7 +71,7 @@ export class IntlModelRelation extends NativeOrmRelation {
       return;
     }
 
-    this._query.middleware(new IntlModelMiddleware(this._lang, this._relationQuery, this._mDescriptor, this.parentRelation!));
+    this._query.attachMiddleware(new IntlModelMiddleware(this._lang, this._relationQuery, this._mDescriptor, this.parentRelation!));
 
     this._compiled = true;
   }
@@ -81,17 +81,9 @@ export class IntlModelRelation extends NativeOrmRelation {
   }
 }
 
-export class IntlModelMiddleware implements IBuilderMiddleware {
+export class IntlModelMiddleware implements IQueryMiddleware {
   constructor(protected _lang: string, protected _relationQuery: ISelectQueryBuilder, protected _description: IModelDescriptor, protected _owner: IOrmRelation) {}
 
-  public afterQueryCreation(_query: QueryBuilder<any>): void {}
-
-  public afterQuery(data: any[]): any[] {
-    return data;
-  }
-  public modelCreation(_: any): ModelBase {
-    return null as any;
-  }
   public async afterHydration(data: ModelBase[]): Promise<any[]> {
     const self = this;
     const pks = data.map((d) => {
@@ -100,12 +92,6 @@ export class IntlModelMiddleware implements IBuilderMiddleware {
     });
 
     const hydrateMiddleware = {
-      afterQuery(data: any[]) {
-        return data;
-      },
-      modelCreation(): ModelBase {
-        return null as any;
-      },
       async afterHydration(relationData: ModelBase[]) {
         data.forEach((d) => {
           let val = d as any;
@@ -128,7 +114,7 @@ export class IntlModelMiddleware implements IBuilderMiddleware {
       query.whereIn('ResourceId', pks);
       query.where('Resource', this._description.Name);
       query.where('Lang', this._lang);
-      query.middleware(hydrateMiddleware);
+      query.attachMiddleware(hydrateMiddleware);
       return (await query) as SelectQueryBuilder;
     }
 
@@ -247,7 +233,6 @@ export class IntlQueryMiddleware extends QueryMiddleware {
       }
     }
   }
-  afterQueryCreation(_builder: QueryBuilder) {}
 }
 
 @Injectable(TranslationSource)

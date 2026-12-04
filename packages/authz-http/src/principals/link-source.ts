@@ -41,6 +41,9 @@ export class LinkPrincipalSource extends PrincipalSource {
   @Config('authz.http.links')
   protected Links: LinksConfig;
 
+  @Config('authz.principals.companions', { defaultValue: 'allow' })
+  protected Companions: 'allow' | 'refuse';
+
   // Warned once: any request can carry a token, so a warning per request would let anyone flood the log.
   private warned = false;
 
@@ -50,7 +53,8 @@ export class LinkPrincipalSource extends PrincipalSource {
       return null;
     }
 
-    const companion = req.storage?.Principal;
+    // The engine denies a principal with companions under 'refuse': the link then gives its own access only.
+    const companion = this.Companions === 'refuse' ? undefined : req.storage?.Principal;
     // No link store holds a longer token, so the resolver is not asked.
     if (!(await isValidInput(AUTHZ_FIELD_SCHEMAS.linkToken, token))) {
       return deadLinkPrincipal(companion);

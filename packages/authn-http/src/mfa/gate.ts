@@ -2,11 +2,11 @@ import { Config } from '@spinajs/configuration';
 import '@spinajs/authn/register-schema';
 import { Autoinject, Container } from '@spinajs/di';
 import type { Class, IContainer } from '@spinajs/di';
-import { BasePolicy } from '@spinajs/http';
 import type { IController, IRoute, Request } from '@spinajs/http';
 import { MfaEnrolmentService } from '@spinajs/authn/contracts';
 
 import { notFound } from '../policies/v3/errors.js';
+import { GroupGate } from '../policies/v3/groups.js';
 
 /**
  * True while `container` registers an MfaEnrolmentService and login asks for its step (authn-totp's TotpService:
@@ -24,16 +24,12 @@ export async function mfaEnrolmentOn(container: IContainer, policyService: strin
 }
 
 /** The first policy of the MFA enrolment controller: 404 `not_found` unless `mfaEnrolmentOn`. */
-export class TotpEnrolmentOn extends BasePolicy {
+export class TotpEnrolmentOn extends GroupGate {
   @Autoinject(Container)
   protected Container!: IContainer;
 
   @Config('authn.mfa.policy.service')
   protected MfaPolicyService: string;
-
-  public isEnabled(_action: IRoute, _instance: IController): boolean {
-    return true;
-  }
 
   public async execute(_req: Request, _action: IRoute, _instance: IController): Promise<void> {
     if (!(await mfaEnrolmentOn(this.Container, this.MfaPolicyService))) throw notFound('not_found', 'the MFA enrolment routes are off');

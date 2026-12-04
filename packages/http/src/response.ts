@@ -2,9 +2,8 @@
 import Express from 'express';
 
 import { ResourceNotFound } from '@spinajs/exceptions';
-import { redactUrl } from './util/redact-url.js';
 import type { IContainer } from '@spinajs/di';
-import { deliverReply, repliedInPlace, replyErrorOf } from './reply-pipeline.js';
+import { deliverReply, loggableUrl, repliedInPlace, replyErrorOf } from './reply-pipeline.js';
 
 /**
  * Express middleware sending the reply set in res.locals.response (the action's, an `onBefore` answer or an `@OnError`
@@ -21,7 +20,7 @@ export function __handle_response__(container: IContainer) {
             if (res.headersSent) {
                 return;
             }
-            next(new ResourceNotFound(`Resource not found ${req.method}:${redactUrl(req.originalUrl)}`));
+            next(new ResourceNotFound(`Resource not found ${req.method}:${loggableUrl(req)}`));
             return;
         }
 

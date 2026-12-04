@@ -130,7 +130,7 @@ See [Module loading](../di/13-module-loading.md) for the loader contract.
 ## Best practices
 
 - Resolve `Configuration` at the start of boot, before any service with a scanned property is read; the framework's bootstrap does this.
-- In tests, call `DI.clearCache()` and register the test configuration in each `beforeEach`, then `await DI.resolve(Configuration)`.
+- In tests, give each suite that scans its own directories a manifest of its own in `off` mode: `createTestApp({ configuration: TestConf, register: withManifest(testManifest(), 'off') })` from `@spinajs/testing`, with the `testManifest()` created once per suite. `off` still scans `system.dirs`, and the new manifest object gives the suite its own listing. The listing is cached for the process per manifest and manifest setting, not per `Configuration`: after `DI.clearCache()` and a new `Configuration`, a suite without a manifest of its own gets the listing of an earlier suite that booted with the same manifest settings, whatever directories it configures.
 - Import `@spinajs/log` before the first scan when you want scan messages filtered by `logger.rules`.
 
 ## Related

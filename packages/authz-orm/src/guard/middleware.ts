@@ -140,7 +140,7 @@ export class AccessGuardMiddleware extends QueryMiddleware {
 
   /** Only the statements a relation list's sync() builds itself; the app's own updates and deletes stay unguarded. */
   protected guardSync(query: UpdateQueryBuilder<unknown> | DeleteQueryBuilder<unknown>): void {
-    const sync = relationSyncOf(query);
+    const sync = query.Context.relationSync;
     const entry = sync !== undefined ? entryOf(query.Model) : undefined;
     if (sync === undefined || !entry || authorized(query)) return;
     const mode = guardMode();
