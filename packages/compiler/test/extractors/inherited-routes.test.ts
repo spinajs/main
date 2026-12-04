@@ -3,7 +3,7 @@ import { expect } from 'chai';
 import { cpSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ControllerEntry, ManifestFragment } from '@spinajs/manifest';
-import { analyzePackage } from '../../src/index.js';
+import { analyzePackage } from '../../src/analyze-package.js';
 
 const OPTIONS = { tsconfig: 'test/fixtures/inherited/tsconfig.json', packageRoot: 'test/fixtures/inherited' };
 

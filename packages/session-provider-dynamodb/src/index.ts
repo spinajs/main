@@ -219,7 +219,7 @@ export class DynamoDbSessionProvider extends SessionProvider {
       ':data': { S: encodeSessionData(renewed.Data) },
       ':cr': read.item.Creation,
     };
-    const names: Record<string, string> = { '#id': 'SessionId', '#state': 'State', '#exp': 'Expiration', '#data': 'Data' };
+    const names: Record<string, string> = { '#id': 'SessionId', '#state': 'State', '#exp': 'Expiration', '#data': 'Data', '#cr': 'Creation' };
     let update = 'SET #data = :data REMOVE #exp';
     if (renewed.State === 'pending') {
       // A pending session keeps the expiration it was issued with (A09).
@@ -230,7 +230,7 @@ export class DynamoDbSessionProvider extends SessionProvider {
     }
 
     // The caller read these as readable; a rewrite since (an unreadable value the revocations cannot match) is not renewed.
-    let condition = 'attribute_exists(#id) AND #state = :state AND (attribute_not_exists(#exp) OR #exp > :now)';
+    let condition = 'attribute_exists(#id) AND #state = :state AND (attribute_not_exists(#exp) OR #exp > :now) AND #cr = :cr';
     if (session.Impersonator) {
       names['#imp'] = 'ImpersonatorId';
       values[':imp'] = { S: principalKey(session.Impersonator) };

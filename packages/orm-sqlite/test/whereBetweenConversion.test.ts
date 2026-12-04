@@ -1,6 +1,6 @@
 import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
-import { Connection, DateTime as DateTimeColumn, ICompilerOutput, Json, Model, ModelBase, ISelectQueryBuilder, Orm, Primary } from '@spinajs/orm';
+import { Connection, DateTime as DateTimeColumn, IBuilder, ICompilerOutput, IWhereBuilder, Json, Model, ModelBase, Orm, Primary } from '@spinajs/orm';
 import { expect } from 'chai';
 import { DateTime, Settings } from 'luxon';
 import 'mocha';
@@ -62,7 +62,9 @@ async function inZone<T>(zone: string, fn: () => PromiseLike<T>): Promise<T> {
 const from = () => DateTime.fromISO('2026-01-01T00:00:00Z');
 const to = () => DateTime.fromISO('2026-02-01T00:00:00Z');
 
-type Query = ISelectQueryBuilder<unknown>;
+// Not ISelectQueryBuilder: other files of the package import @spinajs/orm-http, whose augmentation adds filter() to it in
+// the one program ts-mocha checks, and a driver's SelectQueryBuilder has none.
+type Query = IWhereBuilder<unknown> & IBuilder<unknown>;
 
 /** whereBetween() / whereNotBetween() compile exactly what where(column, 'between' | 'not between') compiles. */
 function expectLikeWhere(query: () => Query, column: string, pair: () => unknown[]) {
