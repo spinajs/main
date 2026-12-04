@@ -1,8 +1,8 @@
 import { AccessDenied, AuthzConfigError, FALSE, authz, authzStorage, currentPrincipal } from '@spinajs/authz';
 import type { AuthzService, Decision, DenyReason, Permission, Principal, ResourceType } from '@spinajs/authz';
 import { Injectable } from '@spinajs/di';
-import { DeleteQueryBuilder, QueryMiddleware, SelectQueryBuilder, UpdateQueryBuilder, WhereBuilder, captureReadScope, createQuery, extractModelDescriptor, relationSyncOf, supportsRowLocks } from '@spinajs/orm';
-import type { IQueryStatement, IWhereBuilder, QueryBuilder } from '@spinajs/orm';
+import { DeleteQueryBuilder, QueryMiddleware, SelectQueryBuilder, UpdateQueryBuilder, WhereBuilder, captureReadScope, createQuery, extractModelDescriptor, supportsRowLocks } from '@spinajs/orm';
+import type { IQueryStatement, IWhereBuilder, QueryBuilder, RelationSyncOrigin } from '@spinajs/orm';
 
 import { auditUnscoped, ormDomain, ormLog } from '../host.js';
 import { marksOf } from '../marker.js';
@@ -18,7 +18,7 @@ import { planRow } from './row.js';
 type Where = IWhereBuilder<unknown>;
 type Statements = { _statements: IQueryStatement[] };
 type Filter = (where: Where) => void;
-type Sync = NonNullable<ReturnType<typeof relationSyncOf>>;
+type Sync = RelationSyncOrigin;
 type SyncStatement = UpdateQueryBuilder<unknown> | DeleteQueryBuilder<unknown>;
 
 interface ListFilters {
@@ -83,7 +83,7 @@ function restrictAll(query: QueryBuilder, filters: readonly Filter[]): void {
 /** The update or delete a relation list's sync() built itself, undefined for any other builder. */
 function syncOf(query: QueryBuilder): { readonly statement: SyncStatement; readonly sync: Sync } | undefined {
   if (!(query instanceof UpdateQueryBuilder || query instanceof DeleteQueryBuilder)) return undefined;
-  const sync = relationSyncOf(query);
+  const sync = query.Context.relationSync;
   return sync === undefined ? undefined : { statement: query, sync };
 }
 

@@ -21,6 +21,7 @@ export * from './decorators.js';
 export * from './sql-dialect.js';
 export * from './builders.js';
 export * from './extensions.js';
+export * from './builder-context.js';
 export * from './existsRelationHandlers.js';
 export * from './model.js';
 export * from './model-extension.js';
