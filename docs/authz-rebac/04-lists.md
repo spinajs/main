@@ -49,6 +49,10 @@ A caveat reads only the request, so a list plan decides each distinct `(caveat, 
 
 A row whose proof lies past `maxDepth` is refused by the check and absent from the plan, so positive rewrites agree. Under a subtraction that breaks: a subtracted proof past the limit would vanish from the plan and list a row the check refuses. Such permissions stay on the residual path.
 
+### Kept plans
+
+`RebacModel.listPlanCacheable(permission, type)` answers `true` when the permission targets `type` and reaches no caveat: such a plan reads tuples only, whose changes publish `rebac:<namespace>`, so a list cache may keep it. A permission that reaches a caveat is decided with the request's env and is never kept. `rebac.tuples` names no tag of its own (`cacheTags` gives `[]`) and refuses args with a conditional group (`undefined`).
+
 ## Edge cases
 
 - The subject lists grow with the groups and folders the principal reaches; very wide graphs make long IN lists.

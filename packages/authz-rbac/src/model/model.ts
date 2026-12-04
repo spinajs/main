@@ -204,6 +204,11 @@ export class RbacModel extends AuthorizationModel {
     return rbacListPlan(rbacState(input, 'cap'));
   }
 
+  /** Plans read stored roles, assignments, sets and links, whose changes this package announces, and the principal's state; time only through validUntil. */
+  listPlanCacheable(): boolean {
+    return true;
+  }
+
   /**
    * A live rule, config or stored, that can match `permission` on `type` narrows checks a
    * plan cannot follow, so the list fails closed. Rules stored before the permission became `list: true`

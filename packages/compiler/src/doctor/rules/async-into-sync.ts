@@ -1,10 +1,14 @@
 import type { Diagnostic, Manifest, ServiceEntry } from '@spinajs/manifest';
 import { isUnresolvedTokenKey } from '../../token-key.js';
 import { diagnostic, type DoctorRule } from '../rule.js';
+import { servicesByToken } from './providers.js';
 
 function asyncProviders(manifest: Manifest): Map<string, ServiceEntry> {
   const out = new Map<string, ServiceEntry>();
-  for (const s of manifest.services) if (s.async) for (const key of s.registeredAs) if (key !== 'Configuration') out.set(key, s);
+  for (const [key, services] of servicesByToken(manifest)) {
+    const last = services.filter((s) => s.async).at(-1);
+    if (last && key !== 'Configuration') out.set(key, last);
+  }
   return out;
 }
 
