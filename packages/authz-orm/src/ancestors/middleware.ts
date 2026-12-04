@@ -43,6 +43,8 @@ function workOf(statement: WriteStatement): Work | undefined {
   const { query } = statement;
   // An insert of a type that other types name in @Parent links the children already naming the new row.
   if (entry.parents.length === 0 && !hasChildTypes(entry.type)) {
+    // A replace deletes the rows a unique column of it reaches: their scopes are forgotten in its transaction, as a delete's.
+    if (query.Replace) return { kind: 'visibility', model, entry, transactional: true, upsert: true, held: noLocksHeld() };
     return upsertWritesVisibility(query, entry) ? { kind: 'visibility', model, entry, transactional: false, upsert: true, held: noLocksHeld() } : undefined;
   }
   const upsert = query.Ignore === true || query.Replace || query.Update;
@@ -108,7 +110,7 @@ export class AncestorObserver extends WriteObserver {
     }
     if (work.kind === 'visibility') {
       await publishMoved(write.driver, refsOf(visibilityChangedRows(work.entry, write.rows)));
-      return;
+      if (write.kind !== 'insert') return;
     }
     if (work.kind === 'update') {
       await rebuildFrom(write.driver, refsOf(write.rows.map((r) => r.id)), new Set(), work.held);
