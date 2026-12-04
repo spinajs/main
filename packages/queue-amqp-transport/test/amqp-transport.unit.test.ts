@@ -1,7 +1,9 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
-import { IQueueMessage, PermanentJobFailure, QueueMessageType } from '@spinajs/queue';
+import { IQueueJob, IQueueMessage, PermanentJobFailure, QueueMessageType, RedeliverLater } from '@spinajs/queue';
+import { conformanceRouting, deadLetterBody, describeQueueTransportConformance, type TransportHarness } from '@spinajs/queue/testing';
+import type { Options } from 'amqplib';
 import { DateTime } from 'luxon';
 import * as chai from 'chai';
 import { expect } from 'chai';
@@ -9,7 +11,7 @@ import chaiAsPromised from 'chai-as-promised';
 import * as sinon from 'sinon';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { EventEmitter } from 'events';
-import { AmqpQueueClient } from '../src/connection.js';
+import { AmqpQueueClient, forcedDelayBucket } from '../src/connection.js';
 
 chai.use(chaiAsPromised);
 
@@ -169,6 +171,21 @@ function qMessage(extra: Partial<IQueueMessage> = {}): IQueueMessage {
 }
 function jobMessage(extra: Partial<IQueueMessage> = {}): IQueueMessage {
   return qMessage({ Name: 'TestJob', Type: QueueMessageType.Job, Persistent: true, ...extra });
+}
+function failingJob(extra: Partial<IQueueJob> = {}): IQueueJob {
+  return { ...jobMessage(), RetryCount: 0, ...extra };
+}
+
+async function useRouting(routing: Record<string, unknown>): Promise<void> {
+  DI.clearCache();
+  DI.register(
+    class extends FrameworkConfiguration {
+      protected onLoad(): unknown {
+        return { queue: { routing }, logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'trace', target: 'Empty' }] } };
+      }
+    },
+  ).as(Configuration);
+  await DI.resolve(Configuration);
 }
 function deliver(ch: FakeChannel, queue: string, body: unknown, headers: Record<string, any> = {}, priority?: number) {
   const onMsg = ch.consumers.get(queue)!;
@@ -592,7 +609,7 @@ describe('amqp queue transport - unit', function () {
 
       const sent = c.pub.published.find((s) => s.exchange === '' && s.routingKey === retryQ);
       expect(sent, 'message sent to retry queue').to.exist;
-      expect(sent!.options.headers['x-retry-count']).to.eq(1);
+      expect(sent!.options.headers['x-retry-count']).to.eq('1');
       expect(c.con.acked.length).to.eq(1); // original acked
     });
 
@@ -617,7 +634,7 @@ describe('amqp queue transport - unit', function () {
 
       const retry = c.pub.published.find((s) => s.exchange === '' && s.routingKey === '/queue/retry-src.retry.100');
       expect(retry, 'first failure is retried').to.exist;
-      expect(retry!.options.headers['x-retry-count']).to.eq(1);
+      expect(retry!.options.headers['x-retry-count']).to.eq('1');
       expect(c.pub.published.some((s) => s.routingKey === '/queue/retry-dlq')).to.be.false;
 
       deliver(c.con, '/queue/retry-src', jobMessage({ Name: 'RetryRoutedJob' }), { 'x-retry-count': '1' });
@@ -698,4 +715,198 @@ describe('amqp queue transport - unit', function () {
       expect(c.con.acked.length).to.eq(1);
     });
   });
+
+  describe('delivery decision', () => {
+    const RETRIED = { RetriedEvent: { maxRetries: 1, onEventFailure: 'retry', backoff: { kind: 'fixed', delayMs: 500 } } };
+
+    it('retries a failed event into the failing subscriber queue only, when its route says onEventFailure retry', async () => {
+      await useRouting(RETRIED);
+      const c = await connected();
+      await c.subscribe('/topic/default', sinon.stub().rejects(new Error('a fails')), 'sub-a');
+      deliver(c.con, 'sub-a', qMessage({ Name: 'RetriedEvent', MessageId: 'm-1' }));
+      await tick();
+
+      const retry = c.con.asserts.find((a) => a.name === 'sub-a.retry.500');
+      expect(retry?.opts).to.deep.equal({ durable: true, arguments: { 'x-message-ttl': 500, 'x-dead-letter-exchange': '', 'x-dead-letter-routing-key': 'sub-a', 'x-expires': 60_000 } });
+      const copy: Options.Publish | undefined = c.pub.published.find((p) => p.routingKey === 'sub-a.retry.500')?.options;
+      expect(copy?.persistent).to.equal(false);
+      expect(copy?.headers).to.include({ 'x-retry-count': '1', 'x-error': 'a fails', 'x-spinajs-message-id': 'm-1' });
+      expect(c.con.acked).to.have.length(1);
+    });
+
+    it('declares an expiring retry queue again before every publish, and a durable one once', async () => {
+      await useRouting(RETRIED);
+      const c = await connected({ retryDelay: 100 });
+      await c.subscribe('/topic/default', sinon.stub().rejects(new Error('a fails')), 'sub-a');
+      await c.subscribe('/queue/job', sinon.stub().rejects(new Error('boom')));
+      for (let i = 0; i < 2; i++) {
+        deliver(c.con, 'sub-a', qMessage({ Name: 'RetriedEvent', MessageId: `e-${i}` }));
+        deliver(c.con, '/queue/job', failingJob({ RetryCount: 3, MessageId: `j-${i}` }));
+        await tick();
+      }
+      expect(c.con.asserts.filter((a) => a.name === 'sub-a.retry.500')).to.have.length(2);
+      expect(c.con.asserts.filter((a) => a.name === '/queue/job.retry.100')).to.have.length(1);
+    });
+
+    it('rounds a forced delay up to a bucket and names the retry queue of a server-named queue outside amq.*', async () => {
+      expect([1, 250, 251, 1000, 30_000].map(forcedDelayBucket)).to.deep.equal([250, 250, 500, 1000, 32_000]);
+
+      const c = await connected();
+      await c.subscribe('/topic/default', sinon.stub().rejects(new RedeliverLater(300)));
+      const queue = [...c.con.consumers.keys()][0];
+      deliver(c.con, queue, qMessage({ MessageId: 'm-2' }));
+      await tick();
+      expect(queue.startsWith('amq.')).to.equal(true);
+      expect(c.con.asserts.map((a) => a.name)).to.include(`spinajs.${queue}.retry.500`);
+      expect(c.con.acked).to.have.length(1);
+    });
+
+    it('dead-letters a NonRetryableError at once with x-original-destination', async () => {
+      const c = await connected({ defaultQueueDeadLetterChannel: '/queue/dlq' });
+      await c.subscribe('/queue/work', sinon.stub().rejects(Object.assign(new Error('no'), { name: 'NonRetryableError' })));
+      deliver(c.con, '/queue/work', failingJob({ RetryCount: 5 }));
+      await tick();
+      const dead: Options.Publish | undefined = c.pub.published.find((p) => p.routingKey === '/queue/dlq')?.options;
+      expect(dead?.headers).to.include({ 'x-error': 'no', 'x-retry-count': '0', 'x-original-destination': '/queue/work' });
+      expect(c.pub.published.some((p) => p.routingKey.startsWith('/queue/work.retry'))).to.equal(false);
+    });
+
+    it('keeps the tenant and trace headers on the retry copy and on the dead letter', async () => {
+      const c = await connected({ retryDelay: 100, defaultQueueDeadLetterChannel: '/queue/dlq' });
+      await c.subscribe('/queue/job', sinon.stub().rejects(new Error('boom')));
+      const body = failingJob({ RetryCount: 1, Headers: { 'x-spinajs-tenant': 'acme' } });
+      const bodyOf = (p: { content: Buffer } | undefined): IQueueMessage => JSON.parse(p?.content.toString() ?? '{}') as IQueueMessage;
+      const frame = { 'x-spinajs-tenant': 'acme', traceparent: '00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01', tracestate: 'vendor=1' };
+      deliver(c.con, '/queue/job', body, frame);
+      await tick();
+      const retry = c.pub.published.find((p) => p.routingKey === '/queue/job.retry.100');
+      const retryOptions: Options.Publish | undefined = retry?.options;
+      expect(retryOptions?.headers).to.include({ ...frame, 'x-retry-count': '1' });
+      expect(bodyOf(retry).Headers).to.include({ 'x-spinajs-tenant': 'acme' });
+
+      deliver(c.con, '/queue/job', body, retryOptions?.headers);
+      await tick();
+      const dead = c.pub.published.find((p) => p.routingKey === '/queue/dlq');
+      const deadOptions: Options.Publish | undefined = dead?.options;
+      expect(deadOptions?.headers).to.include({ ...frame, 'x-retry-count': '1' });
+      expect(bodyOf(dead).Headers).to.include({ 'x-spinajs-tenant': 'acme' });
+    });
+
+    it('leaves a crashed delivery unsettled', async () => {
+      const c = await connected();
+      await c.subscribe('/queue/work', sinon.stub().rejects(Object.assign(new Error('dead'), { crash: true })));
+      deliver(c.con, '/queue/work', failingJob({ RetryCount: 3 }));
+      await tick();
+      expect(c.con.acked).to.have.length(0);
+      expect(c.con.nacked).to.have.length(0);
+      expect(c.pub.published).to.have.length(0);
+    });
+
+    it('requeues, never drops, a delivery whose retry copy the broker refused', async () => {
+      const c = await connected({ retryDelay: 100 });
+      await c.subscribe('/queue/job', sinon.stub().rejects(new Error('boom')));
+      await c.subscribe('/topic/default', sinon.stub().rejects(new RedeliverLater(300)), 'sub-a');
+      c.pub.failPublishTimes = 2;
+      deliver(c.con, '/queue/job', failingJob({ RetryCount: 3 }));
+      deliver(c.con, 'sub-a', qMessage());
+      await tick();
+
+      expect(c.con.acked).to.have.length(0);
+      expect(c.con.nacked.map((n) => n.requeue)).to.deep.equal([true, true]);
+    });
+
+    it('decides a job consumed from a topic as an event: dropped, not retried', async () => {
+      const c = await connected({ retryDelay: 100 });
+      await c.subscribe('/topic/default', sinon.stub().rejects(new Error('boom')), 'sub-a');
+      deliver(c.con, 'sub-a', failingJob({ RetryCount: 3 }));
+      await tick();
+      expect(c.con.acked).to.have.length(1);
+      expect(c.pub.published.some((p) => p.routingKey.includes('.retry.'))).to.equal(false);
+    });
+
+    it('declares RedeliversFailedEvents', async () => {
+      expect((await connected()).RedeliversFailedEvents).to.equal(true);
+    });
+  });
+});
+
+interface FakeDelivery {
+  content: Buffer;
+  properties: { headers: Record<string, unknown>; messageId?: string; priority?: number };
+  fields: Record<string, never>;
+}
+
+function fakeBrokerHarness(c: TestableAmqpClient): TransportHarness {
+  let now = 0;
+  const pending: { queue: string; msg: FakeDelivery; at: number }[] = [];
+  const delivered: { queue: string; msg: FakeDelivery }[] = [];
+
+  const argumentsOf = (queue: string): Record<string, unknown> => {
+    const opts: Options.AssertQueue | undefined = c.con.asserts.filter((a) => a.name === queue).pop()?.opts;
+    const args: Record<string, unknown> = opts?.arguments ?? {};
+    return args;
+  };
+
+  const route = (exchange: string, key: string, content: Buffer, options: Options.Publish) => {
+    const headers: Record<string, unknown> = options.headers ?? {};
+    const msg: FakeDelivery = { content, properties: { headers, messageId: options.messageId, priority: options.priority }, fields: {} };
+    if (exchange !== '') {
+      for (const b of c.con.binds.filter((x) => x.exchange === exchange)) pending.push({ queue: b.queue, msg, at: now });
+      return;
+    }
+    const args = argumentsOf(key);
+    const ttl = args['x-message-ttl'];
+    const target = args['x-dead-letter-routing-key'];
+    pending.push({ queue: typeof target === 'string' ? target : key, msg, at: now + (typeof ttl === 'number' ? ttl : 0) });
+  };
+
+  const publish = c.pub.publish.bind(c.pub);
+  c.pub.publish = (exchange, routingKey, content, options, cb) => {
+    route(exchange, routingKey, content, options);
+    return publish(exchange, routingKey, content, options, cb);
+  };
+
+  return {
+    client: c,
+    async deliverAll() {
+      const due = pending.filter((p) => p.at <= now);
+      for (const d of due) {
+        pending.splice(pending.indexOf(d), 1);
+        delivered.push(d);
+        c.con.consumers.get(d.queue)?.(d.msg);
+        await tick();
+        await tick();
+      }
+    },
+    async advance(ms) {
+      now += ms;
+    },
+    // what a closed channel does on a broker: every delivery that was neither acked nor nacked goes back to its queue
+    async redeliverUnsettled() {
+      const settled = new Set<unknown>(c.con.acked);
+      for (const n of c.con.nacked) settled.add(n.msg);
+      for (const d of delivered.filter((x) => !settled.has(x.msg))) pending.push({ queue: d.queue, msg: d.msg, at: now });
+    },
+    async deadLetters(channel) {
+      return c.pub.published
+        .filter((p) => p.exchange === '' && p.routingKey === channel)
+        .map((p) => {
+          const options: Options.Publish = p.options;
+          const headers: Record<string, unknown> = options.headers ?? {};
+          return { message: deadLetterBody(p.content.toString()), headers: Object.fromEntries(Object.entries(headers).map(([name, value]) => [name, String(value)])) };
+        });
+    },
+    async injectRaw(channel, body) {
+      const msg: FakeDelivery = { content: Buffer.from(body), properties: { headers: {} }, fields: {} };
+      pending.push({ queue: channel, msg, at: now });
+    },
+    async dispose() {
+      await c.dispose();
+    },
+  };
+}
+
+describeQueueTransportConformance('amqp (fake broker)', async () => {
+  await useRouting(conformanceRouting());
+  return fakeBrokerHarness(await connected({ defaultQueueDeadLetterChannel: '/queue/dlq' }));
 });
