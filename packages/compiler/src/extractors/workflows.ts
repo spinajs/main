@@ -2,7 +2,6 @@ import ts from 'typescript';
 import type { WorkflowEntry } from '@spinajs/manifest';
 import { decoratedClasses, type Extractor, type ExtractorContext } from '../context.js';
 import { findDecorator, literalValue } from '../decorators.js';
-import { isAbstractClass } from './abstract.js';
 import { decoratorOrigin } from './decorator-origin.js';
 import { ownMethodOf } from '../symbols.js';
 

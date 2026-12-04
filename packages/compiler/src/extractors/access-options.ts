@@ -5,6 +5,7 @@ import { findDecorator, identifierName, literalValue, propertyInitializer } from
 import { classSymbolOf, modelIdOf } from './access-resources.js';
 import { declaredDecorator } from './decorator-origin.js';
 import { memberOf } from './object-literals.js';
+import { classChain, ownMethodOf } from '../symbols.js';
 
 /** What an access ref of an entry point carries after its permissions. */
 export interface AccessOptions {
@@ -57,9 +58,9 @@ export function accessOptionsOf(node: ts.HasDecorators | undefined, ctx: Extract
   const unfilteredInput = decorator.name === 'SocketAccess' ? socketUnfilteredInputOf(options, ctx) : undefined;
   const unfiltered = unfilteredInput !== undefined ? { unfilteredInput } : {};
   if (!ts.isObjectLiteralExpression(options)) return unfiltered;
-  const resourceExpr = propertyOf(options, 'resource');
+  const resourceExpr = propertyInitializer(options, 'resource');
   const resource = resourceExpr && extractorOf(resourceExpr, ctx);
-  const anonymous = propertyOf(options, 'allowAnonymous')?.kind === ts.SyntaxKind.TrueKeyword;
+  const anonymous = propertyInitializer(options, 'allowAnonymous')?.kind === ts.SyntaxKind.TrueKeyword;
   return { ...(anonymous ? { allowAnonymous: true as const } : {}), ...(resource ? { resource } : {}), ...unfiltered };
 }
 
