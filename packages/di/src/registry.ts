@@ -16,7 +16,21 @@ export class Registry {
   /** Plain values bound with asValue / asMapValue. They are registrations, not resolved instances, so clearCache leaves them. */
   protected values: Map<string, unknown[]> = new Map<string, unknown[]>();
 
+  /** Class names `warnSameName` reported already: once per name, not per registration or resolve. */
+  protected sameNameWarned = new Set<string>();
+
   constructor(protected container: IContainer) { }
+
+  /**
+   * A second class with the name of a registered or cached one is served as the first (keys are names, see the docs on
+   * registering services); that cannot be refused, since a child container replaces an ancestor class by name on
+   * purpose, so it is made visible instead.
+   */
+  public warnSameName(key: string, className: string): void {
+    if (this.sameNameWarned.has(className)) return;
+    this.sameNameWarned.add(className);
+    process.emitWarning(`DI: another class named ${className} is already registered or cached under '${key}'; the second class is served the first one's registration and instance. Give one of them another name`, { code: 'SPINAJS_DI_SAME_NAME' });
+  }
 
   public clear() {
     this.registry.clear();
@@ -142,6 +156,11 @@ export class Registry {
     } else if (options?.replace) {
       value.splice(index, 1);
       value.push(type);
+    } else {
+      const registered: unknown = value.at(index);
+      if (registered !== type && isConstructor(type) && isConstructor(registered)) {
+        this.warnSameName(tname, getTypeName(type));
+      }
     }
   }
 

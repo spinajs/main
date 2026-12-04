@@ -2,7 +2,9 @@ import 'mocha';
 import { expect } from 'chai';
 import type { ParamEntry } from '@spinajs/manifest';
 import { ambiguousBody, doubleSlashPath, shadowedRoute } from '../../src/doctor/rules/index.js';
-import { createProgramFromTsconfig, createContext, extractControllers } from '../../src/index.js';
+import { createContext } from '../../src/context.js';
+import { extractControllers } from '../../src/extractors/controllers.js';
+import { createProgramFromTsconfig } from '../../src/program.js';
 import { fixture, controller, route, src } from './fixture.js';
 
 const ctx = { cwd: '/fixture', fileExists: () => true, fragmentMtime: () => undefined, libMtime: () => undefined };

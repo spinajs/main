@@ -43,7 +43,7 @@ sequenceDiagram
   alt handler resolves
     C->>B: ACK
   else crash: true
-    Note over C,B: unsettled; see Crash
+    Note over C,B: unsettled, see Crash
   else decision: ack (event dropped)
     C->>B: ACK
   else decision: retry
@@ -87,7 +87,7 @@ It is off by default because it changes what a named topic subscription is. To m
 
 A retry decision goes into the subscription's consumer queue, for events and jobs alike. Without one, a `/queue/...` channel is its own retry target, because a queue hands a republished copy to one consumer. On a topic without a consumer queue a job is republished to the topic, as before, and an event has nowhere to go:
 
-- `onEventFailure: 'retry'` on a message class whose subscription is a topic without a consumer queue (a plain topic, an unnamed subscription, or a connection without `options.virtualTopics`) throws `InvalidArgument` from `subscribe()`, so `QueueService.consume()` fails at boot. A route to a `/queue/...` channel is accepted;
+- `onEventFailure: 'retry'` on an event class whose subscription is a topic without a consumer queue (a plain topic, an unnamed subscription, or a connection without `options.virtualTopics`) throws `InvalidArgument` from `subscribe()`, so `QueueService.consume()` fails at boot. A route to a `/queue/...` channel is accepted. A job class (one that extends `QueueJob`) on such a route subscribes: the option applies to events only, and a failed job is republished as above;
 - a raw `subscribe('/topic/...', …)` does not know the message class; if it meets a retry decision for an event, the transport logs an error and acks the event;
 - the queue's own `RedeliverLater` (an in-flight duplicate or a failed claim of event deduplication) is republished into the consumer queue or the `/queue/...` channel with its delay, an unchanged `x-retry-count` and `x-forced-count` one higher, and is never acked. On a topic subscription without a consumer queue it is logged as an error and nacked; a NACK is never a redelivery on ActiveMQ (see [NACK on ActiveMQ](#nack-on-activemq)), so a default, non-persistent event is lost there. Event deduplication never meets that case: it needs a consumer queue. A `RedeliverLater` the handler throws is a counted retry, decided like any failure whatever `onEventFailure` says: republished with its delay and `x-retry-count + 1` where there is a retry target, logged and acked on a topic without one, and dead-lettered once `maxRetries` is used up.
 

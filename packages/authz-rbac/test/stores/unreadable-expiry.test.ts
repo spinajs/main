@@ -4,6 +4,7 @@ import 'mocha';
 
 import { AuthzConfigError, GLOBAL, PermissionRegistryImpl, TRUE, changeLog } from '@spinajs/authz';
 import type { PrincipalRef, ResourceRef } from '@spinajs/authz';
+import { StoreUnreadable } from '@spinajs/authz-ir';
 import { FakeScopeResolver, fakeEvaluationContext, fakeModelInitContext, userPrincipal } from '@spinajs/authz-testing';
 import { QueryContext } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
@@ -148,8 +149,11 @@ for (const { kind, unreadable, also } of DIALECTS) {
       await insertUnreadable('authz_rule', { id: 'rp', kind: 'cap', scope_type: 'project', scope_id: 'p5', definition: JSON.stringify({ ladder: 'project', maxRole: 'editor', assignments: { scopeTypes: ['file'] } }), created_at: '2026-09-30 08:15:30' });
       const invalid = (image: unknown) => expect(image).to.have.property('expiresAt').that.satisfies((d: unknown) => d instanceof Date && Number.isNaN(d.getTime()));
       const contributor = new AssignmentHistoryContributor();
-      invalid((await contributor.current({ type: 'project', id: 'p1' }, 'editor')).find((i) => i.key === 'pa1')?.image);
-      invalid((await contributor.currentReverse(paul, 'editor', 'project')).find((i) => i.key === 'pa1')?.image);
+      const current = (await contributor.current({ type: 'project', id: 'p1' }, 'role__editor')).find((i) => i.key === 'pa1');
+      invalid(current?.image);
+      invalid((await contributor.currentReverse(paul, 'role__editor', 'project')).find((i) => i.key === 'pa1')?.image);
+      // The key is a gap at any instant: a grant is not live and a deny not lifted on a guess.
+      expect(() => contributor.subjectAt(current?.image, AT)).to.throw(StoreUnreadable);
       invalid((await new RuleSplicer().current(DB_RULE_STORE_NAME)).find((i) => i.key === 'rp')?.image);
     });
 
