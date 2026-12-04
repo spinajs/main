@@ -43,7 +43,7 @@ sequenceDiagram
   alt handler resolves
     C->>B: ACK
   else crash: true
-    Note over C,B: unsettled; see Crash
+    Note over C,B: unsettled, see Crash
   else decision: ack (event dropped)
     C->>B: ACK
   else decision: retry
