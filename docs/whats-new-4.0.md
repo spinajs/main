@@ -137,6 +137,15 @@ npm i -D @spinajs/codemods
 npx spinajs upgrade --to 4 --dry-run
 ```
 
+### Durable workflows
+
+`@spinajs/workflow` runs durable workflows on the app's own database: journaled steps, sleeps, signals with
+permissions, sagas and `ctx.emit` through the transactional outbox. Steps run at least once; transactional steps run
+exactly once on the workflow connection; emits are delivered at-least-once with duplicate suppression (a stable
+`MessageId`, and `queue.deduplicateEvents` on the consumer). Journal keys are counted per branch, and `ctx.all` names
+the branches of a fan-out. `@spinajs/workflow-http` and `@spinajs/authz-workflow` add the operator API and authorized
+signals. See [the workflow docs](workflow/README.md).
+
 ## From build to a running app
 
 For a new app, after installing the packages you use (`@spinajs/di`, `@spinajs/http` and so on) and `@spinajs/cli` and `@spinajs/compiler` as dev dependencies:
@@ -224,3 +233,4 @@ A pipeline that builds, checks the wiring and fails when committed generated fil
 | Testing | [`@spinajs/testing`](testing/README.md) |
 | Configuration | [`@spinajs/configuration`](configuration/README.md) |
 | DI | [`@spinajs/di`](di/README.md) |
+| Durable workflows | [`@spinajs/workflow`](workflow/README.md), [guarantees](workflow/05-operations.md#guarantees) |

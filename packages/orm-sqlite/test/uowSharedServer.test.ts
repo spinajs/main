@@ -1,11 +1,13 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
+import type { Class } from '@spinajs/di';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import 'mocha';
 import _ from 'lodash';
-import { Builder, OrmDriver, QueryContext } from '@spinajs/orm';
+import { Builder, ModelBase, ModelHook, OrmDriver, QueryContext } from '@spinajs/orm';
+import type { ModelRowContext } from '@spinajs/orm';
 import { SqliteOrmDriver } from '../src/index.js';
 import { TEST_MIGRATION_TABLE_NAME } from './common.js';
 import { mergeArrays } from './util.js';
@@ -116,6 +118,41 @@ describe('ModelBase.save - connections on one server', function () {
 
     expect(await rows('uow_order')).to.have.length(0);
     expect(await rows('uow_order_item')).to.have.length(0);
+  });
+
+  it('gives a row hook the connection the save writes through, with its transaction', async () => {
+    const model: { driver(): OrmDriver } = UowOrder as any;
+    const root = model.driver();
+    const seen: string[] = [];
+    class SharedHook extends ModelHook {
+      public appliesTo(model: Class<ModelBase>): boolean {
+        return model === UowOrderItem;
+      }
+
+      public beforeInsert(ctx: ModelRowContext): void {
+        seen.push(`${ctx.event}:${String(ctx.driver === root)}:${String(ctx.driver.CurrentTransaction !== undefined)}`);
+      }
+
+      public beforeUpdate(ctx: ModelRowContext): void {
+        this.beforeInsert(ctx);
+      }
+    }
+    const item = new UowOrderItem({ Sku: 'A', Qty: 1 });
+    const order = new UowOrder({ Total: 1 });
+    order.attach(item);
+
+    DI.register(SharedHook).as(ModelHook);
+    try {
+      await itemsOn('sqlite-shared', async () => {
+        await order.save();
+        item.Sku = 'B';
+        await order.save();
+      });
+    } finally {
+      DI.unregister(SharedHook);
+    }
+
+    expect(seen).to.deep.eq(['beforeInsert:true:true', 'beforeUpdate:true:true']);
   });
 
   it('still refuses a connection that declares no shared server', async () => {

@@ -567,6 +567,7 @@ export class DefaultAuthzService extends AuthzService {
         explain: cfg.engine.explain,
         cacheTtlSeconds: cfg.cache.ttlSeconds,
         auditDenials: cfg.audit.denials,
+        companions: cfg.principals.companions,
       },
     });
 

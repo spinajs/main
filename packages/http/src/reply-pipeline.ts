@@ -8,6 +8,7 @@ import type { HttpMiddleware, IActionLocalStoregeContext, IFinishContext, IMiddl
 import { markStage, noteRouteError } from './errors/on-error.js';
 import { excludeFromCapture, responseCaptureOf } from './response-capture.js';
 import type { IRouteMatch, RouteIndex } from './route-index.js';
+import { redactUrl, urlPath } from './util/redact-url.js';
 import { guardResponseContract } from './contract.js';
 import type { ContractRoute } from './contract.js';
 
@@ -81,6 +82,10 @@ interface IReplyState {
   routedServer?: IMiddlewareContext;
   /** Where the server hooks' context looks up the route before routing. */
   routes?: RouteIndex;
+  /** The pattern of the static mount serving the request (`/public/*`), for logs, labels and spans in place of its path. */
+  staticMount?: string;
+  /** {@link routePathOf}'s lookup, kept while method and path stay the same: a 404 asks for it from several hooks. */
+  routePath?: { readonly key: string; readonly path: string | undefined };
   /** The action handler runs: only its end settles the request. */
   acting?: boolean;
   settlement?: Settlement;
@@ -113,6 +118,63 @@ export function beginRoute(res: express.Response, scope: IRouteScope): void {
 
 export function routeContextOf(res: express.Response): IRouteInvocation | undefined {
   return (res.locals as Record<symbol, IReplyState | undefined> | undefined)?.[STATE]?.route?.context;
+}
+
+/** Stands for the path of a request no route serves, wherever the path would be logged, labelled or traced. */
+export const UNMATCHED_PATH = '<unmatched>';
+
+// The methods a controller route is declared with (`RouteType`); HEAD is served by GET routes.
+const ROUTE_METHODS = ['GET', 'POST', 'PUT', 'DELETE', 'PATCH'];
+
+/**
+ * The mounted path of the route serving the request (`/reset/:token`): the router's match, else, before routing or for
+ * a 404, the `RouteIndex` match, for the request's method first, then for any other. Undefined when no route matches.
+ */
+export function routePathOf(req: express.Request): string | undefined {
+  const state = req.res ? (req.res.locals as Record<symbol, IReplyState | undefined> | undefined)?.[STATE] : undefined;
+  if (state?.route === undefined && state?.staticMount !== undefined) {
+    return state.staticMount;
+  }
+  const name = state?.route?.context.path ?? (state?.routes ? indexedRoutePath(state, state.routes, req) : undefined);
+  return name === undefined ? undefined : name.slice(name.indexOf(' ') + 1);
+}
+
+function indexedRoutePath(state: IReplyState, routes: RouteIndex, req: express.Request): string | undefined {
+  const key = `${req.method} ${req.path}`;
+  if (state.routePath?.key !== key) {
+    let match = routes.match(req.method, req.path);
+    for (const method of ROUTE_METHODS) {
+      if (match) break;
+      if (method !== req.method) match = routes.match(method, req.path);
+    }
+    state.routePath = { key, path: match?.path };
+  }
+  return state.routePath.path;
+}
+
+// Sorted, as Express sorts the `Allow` list of its automatic OPTIONS answer.
+const ALLOW_CANDIDATES = ['DELETE', 'GET', 'HEAD', 'PATCH', 'POST', 'PUT'];
+
+/**
+ * The methods the routes of the request's path are served with, as Express's automatic OPTIONS answer lists them (HEAD
+ * with GET); undefined when no route serves the path, or when one serves it with the request's own method.
+ */
+export function allowedMethodsOf(req: express.Request): string[] | undefined {
+  const routes = req.res ? stateOf(req.res).routes : undefined;
+  if (!routes || routePathOf(req) === undefined) {
+    return undefined;
+  }
+  const allowed = ALLOW_CANDIDATES.filter((method) => routes.match(method, req.path) !== undefined);
+  return allowed.length === 0 || allowed.includes(req.method) ? undefined : allowed;
+}
+
+/**
+ * The request URL for log lines and error messages: {@link redactUrl}, with the path replaced by {@link routePathOf},
+ * as a path parameter can carry a secret (`/reset/:token`), or by {@link UNMATCHED_PATH} when no route matches.
+ */
+export function loggableUrl(req: express.Request): string {
+  const url = redactUrl(req.originalUrl);
+  return (routePathOf(req) ?? UNMATCHED_PATH) + url.slice(urlPath(url).length);
 }
 
 /**
@@ -213,6 +275,11 @@ function settleUnlessActing(state: IReplyState, error: unknown): void {
 /** The chain answered or stopped without the action: settles the request with `error`, unless the action runs. */
 export function endedWithoutAction(res: express.Response, error?: unknown): void {
   settleUnlessActing(stateOf(res), error);
+}
+
+/** Called by `StaticFiles` while a static mount handles the request (`/public/*`), with undefined when it passes it on. */
+export function serveStaticAt(res: express.Response, mount: string | undefined): void {
+  stateOf(res).staticMount = mount;
 }
 
 /** Called by HttpServer's first handler: the server hooks of the request get the route `routes` matches. */
@@ -368,7 +435,7 @@ export function sendReply(req: express.Request, res: express.Response, response:
 export function deliverReply(req: express.Request, res: express.Response, response: Response, options: IDeliverOptions = {}): Promise<void> {
   const state = stateOf(res);
   if (state.final) {
-    httpLog().debug({ url: req.originalUrl }, 'A reply for ${url} was dropped: the request was already answered in its place');
+    httpLog().debug({ url: loggableUrl(req) }, 'A reply for ${url} was dropped: the request was already answered in its place');
     return Promise.resolve();
   }
   state.started = true;
@@ -604,12 +671,12 @@ async function turnIntoErrorReply(
 ): Promise<IErrorReply | undefined> {
   const log = httpLog();
   if (state.converted) {
-    log.error({ error: err, middleware: nameOf(entry.middleware), url: req.originalUrl }, 'onAfter of ${middleware} failed on the error reply of an earlier onAfter failure; that reply is sent as it is');
+    log.error({ error: err, middleware: nameOf(entry.middleware), url: loggableUrl(req) }, 'onAfter of ${middleware} failed on the error reply of an earlier onAfter failure; that reply is sent as it is');
     return undefined;
   }
   const errorReply = state.route?.errorReply ?? options.errorReply;
   if (!errorReply) {
-    log.error({ error: err, middleware: nameOf(entry.middleware), url: req.originalUrl }, 'onAfter of ${middleware} failed and no error reply can be made here; the reply is sent as it is');
+    log.error({ error: err, middleware: nameOf(entry.middleware), url: loggableUrl(req) }, 'onAfter of ${middleware} failed and no error reply can be made here; the reply is sent as it is');
     return undefined;
   }
 
