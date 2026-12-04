@@ -139,10 +139,6 @@ export class ReadAuditMiddleware extends QueryMiddleware {
   // By rule and table: two rules may meet one table, and one rule several tables.
   private readonly checked = new WeakMap<ReadRule, Set<string>>();
 
-  public afterQueryCreation(_query: QueryBuilder): void {}
-
-  public beforeQueryExecution(_query: QueryBuilder): void {}
-
   public override async afterQueryExecution(query: QueryBuilder, result: unknown): Promise<void> {
     if (!hasAuditReads() || !(query instanceof SelectQueryBuilder) || !Array.isArray(result)) return;
 

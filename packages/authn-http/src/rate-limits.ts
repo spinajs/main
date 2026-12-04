@@ -1,3 +1,4 @@
+import './register-schema.js';
 import { createHmac } from 'node:crypto';
 import { DI } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
