@@ -413,6 +413,9 @@
       "path": "packages/cache-http/tsconfig.build.json"
     },
     {
+      "path": "packages/tenancy-cache/tsconfig.build.json"
+    },
+    {
       "path": "packages/replay-orm/tsconfig.build.json"
     },
     {
@@ -420,6 +423,9 @@
     },
     {
       "path": "packages/usage/tsconfig.build.json"
+    },
+    {
+      "path": "packages/create-spinajs/tsconfig.build.json"
     }
   ]
 }

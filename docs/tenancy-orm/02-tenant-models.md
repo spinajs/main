@@ -143,7 +143,31 @@ Introspection functions, for tooling and other packages:
 | an insert or update of a tenant table that sets a foreign key to a tenant model (declared by a `@BelongsTo` on the written model or a `@HasMany` on the target) to a value that names no row of the written row's tenant: a row of another tenant, or no row at all (`InvoiceTag.insert({ tag_id: <a tag of t2> })` inside `t1`) | `TenantMismatch`, in every scope, with or without a model, through `update(data)` too. In the all-tenants scope the tenant is the inserted row's, or for an update that of each row it changes. `NULL` is not checked. A raw SQL value for such a key, and an `increment()` of it, are refused with `InvalidOperation` |
 | `@Tenant({ isolation: 'schema' })` | `NotSupported`: schema placements are not available yet |
 
-`archive()` writes the whole row back; call it inside the row's tenant.
+`archive()` writes `@Archived` and the instance's pending changes (every column for an instance never loaded or saved); call it inside the row's tenant.
+
+## Statements without a model
+
+Inside a tenant scope, a builder made without a model is confined like the model's own query when the table it names
+is a tenant table: the table name, in any letter case, finds the tenant model that maps it and that model's tenant
+column.
+
+```ts
+await runInTenant('acme', async () => {
+  await driver.select().from('invoice').where('status', 'open'); // WHERE ( status = ? ) AND tenant_id = ?
+  await driver.update().in('invoice').update({ status: 'void' }).where('Id', 7); // acme's row 7 only
+  await driver.del().from('invoice').where('status', 'void'); // acme's rows only
+  await driver.insert().into('invoice').values({ code: 'A-9' }); // tenant_id = 'acme'
+});
+```
+
+The same rules apply as for the model: an update needs a condition and never writes the tenant column, an insert of
+another tenant's id throws `TenantMismatch`, an upsert is refused. A column name in an insert that a database may take
+for the tenant column (`TENANT_ID`, `tenant_id ` with a trailing space) is refused. With no scope these statements
+throw `TenantRequired`; across tenants they run as written. A table that no tenant model maps is shared: nothing is
+added to a statement on it, also when it has a column named like the tenant column. A view over a tenant table is
+such a table: inside a tenant it returns every tenant's rows. To find the tables of your schema that no tenant model
+maps, compare them with `tenantModels()`. SQL text (`driver.execute('...')`,
+`sql` templates) is not a builder and is not confined.
 
 The foreign keys checked are those a `@BelongsTo` declares on the written model and those a tenant model's `@HasMany`
 declares on it: `InvoiceLine.insert({ invoice_id: <an invoice of t2> })` inside `t1` is refused although only
