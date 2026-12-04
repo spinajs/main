@@ -35,12 +35,14 @@ const USERS = ['u1', 'u2'];
 const PERMISSIONS = ['doc:read', 'doc:update'];
 const EVERYWHERE = ['$global', 'org', 'project', 'doc'];
 
-// Where each role may be held; undefined is $global. Every role lists its scope types: rbacToIR stores a role without them at $global only (G21), so an assignment of one at a node is outside what the IR sees.
+// Where each role may be held; undefined is $global. `guest` and the deny role `shunned` list no scope types: they may be held anywhere.
 const HELD_AT: ReadonlyArray<readonly [string, readonly (Node | undefined)[]]> = [
   ['reader', [undefined, O1, O2, P1, P2, D1, D2]],
   ['writer', [O1, O2, P1, P2]],
   ['staff', [undefined]],
+  ['guest', [undefined, O1, O2, P1, P2, D1, D2]],
   ['banned', [undefined, O1, O2, P1, P2, D1, D2]],
+  ['shunned', [undefined, O1, O2, P1, P2, D1, D2]],
 ];
 const ROLE_NAMES = HELD_AT.map(([name]) => name);
 
@@ -51,19 +53,21 @@ interface Held {
 }
 
 interface Drawn {
-  readonly grants: { readonly reader: readonly string[]; readonly writer: readonly string[]; readonly staff: readonly string[]; readonly banned: readonly string[] };
+  readonly grants: { readonly reader: readonly string[]; readonly writer: readonly string[]; readonly staff: readonly string[]; readonly guest: readonly string[]; readonly banned: readonly string[]; readonly shunned: readonly string[] };
   readonly held: readonly Held[];
   readonly ceilings: ReadonlyArray<readonly string[]>;
 }
 
 const role = (name: string, grants: readonly string[], extra: Partial<RoleDef>): RoleDef => ({ name, extends: [], assignable: true, source: 'test', ...extra, grants: grants.map((permission) => ({ permission })) });
 
-/** `writer` extends `reader`; `banned` is a deny role: its grants are what it denies. */
+/** `writer` extends `reader`; `banned` and `shunned` are deny roles: their grants are what they deny. */
 const rolesOf = (g: Drawn['grants']): RoleDef[] => [
   role('reader', g.reader, { scopeTypes: EVERYWHERE }),
   role('writer', g.writer, { extends: ['reader'], scopeTypes: ['org', 'project'] }),
   role('staff', g.staff, { scopeTypes: ['$global'] }),
+  role('guest', g.guest, {}),
   role('banned', g.banned, { scopeTypes: EVERYWHERE, deny: true }),
+  role('shunned', g.shunned, { deny: true }),
 ];
 
 /** The scope chain as the ORM and the adapter would compile it; `mergeFragments` roots `org` at `$global`. */
@@ -91,7 +95,7 @@ function registry(): PermissionRegistryImpl {
 const held: fc.Arbitrary<Held> = fc.oneof(...HELD_AT.map(([name, at]) => fc.record({ user: fc.constantFrom(...USERS), role: fc.constant(name), at: fc.constantFrom(...at) })));
 
 const drawn: fc.Arbitrary<Drawn> = fc.record({
-  grants: fc.record({ reader: fc.subarray(PERMISSIONS), writer: fc.subarray(PERMISSIONS), staff: fc.subarray(PERMISSIONS), banned: fc.subarray(PERMISSIONS, { minLength: 1 }) }),
+  grants: fc.record({ reader: fc.subarray(PERMISSIONS), writer: fc.subarray(PERMISSIONS), staff: fc.subarray(PERMISSIONS), guest: fc.subarray(PERMISSIONS), banned: fc.subarray(PERMISSIONS, { minLength: 1 }), shunned: fc.subarray(PERMISSIONS, { minLength: 1 }) }),
   // One row per subject, role and scope: a second one is a store error.
   held: fc.uniqueArray(held, { maxLength: 8, selector: (h) => JSON.stringify([h.user, h.role, h.at ?? null]) }),
   ceilings: fc.array(fc.subarray(ROLE_NAMES), { maxLength: 2 }),
@@ -130,7 +134,7 @@ async function build(w: Drawn): Promise<AgreementWorld> {
 
 /** u1 reads through `reader` at o1 and is banned at p1, the project of d1; u2 reads through `reader` at o1 only. */
 const PINNED: Drawn = {
-  grants: { reader: ['doc:read'], writer: [], staff: [], banned: ['doc:read'] },
+  grants: { reader: ['doc:read'], writer: [], staff: [], guest: [], banned: ['doc:read'], shunned: ['doc:update'] },
   held: [
     { user: 'u1', role: 'reader', at: O1 },
     { user: 'u1', role: 'banned', at: P1 },

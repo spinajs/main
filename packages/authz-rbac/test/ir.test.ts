@@ -1,13 +1,14 @@
 import * as chai from 'chai';
 import 'mocha';
-import { readFileSync } from 'node:fs';
-import { PermissionRegistryImpl } from '@spinajs/authz';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { GLOBAL, PermissionRegistryImpl } from '@spinajs/authz';
 import type { PermissionInput } from '@spinajs/authz';
 import { GLOBAL_OBJECT, IREvaluator, MemoryTupleSource, canonicalize, mergeFragments, storedPolicyName, validateIR } from '@spinajs/authz-ir';
 import type { IRFragment, PolicyIR, Truth } from '@spinajs/authz-ir';
+import { FakeScopeResolver, fakeEvaluationContext, fakeModelInitContext, userPrincipal, voteTruth } from '@spinajs/authz-testing';
 
-import { compileGrants, compileRoles, rbacToIR } from '../src/index.js';
-import type { GrantDef, RoleDef, RuleDef } from '../src/index.js';
+import { MemoryAssignmentStore, MemoryRoleStore, RbacModel, compileGrants, compileRoles, rbacToIR } from '../src/index.js';
+import type { Assignment, GrantDef, RoleDef, RuleDef } from '../src/index.js';
 
 const expect = chai.expect;
 
@@ -63,8 +64,10 @@ async function truth(ir: PolicyIR, who: string, permission: string, source = wor
 
 describe('authz-rbac: rbacToIR', () => {
   it('compiles the §3.3 roles to the golden IR', () => {
-    const golden = readFileSync(new URL('./fixtures/invoice.ir.json', import.meta.url), 'utf8');
-    expect(`${JSON.stringify(JSON.parse(canonicalize(compile(ROLES))), null, 2)}\n`).to.equal(golden);
+    const file = new URL('./fixtures/invoice.ir.json', import.meta.url);
+    const actual = `${JSON.stringify(JSON.parse(canonicalize(compile(ROLES))), null, 2)}\n`;
+    if (process.env.UPDATE_GOLDEN === '1') writeFileSync(file, actual);
+    expect(actual).to.equal(readFileSync(file, 'utf8'));
   });
 
   it('reaches scoped roles down the scope chain, global roles everywhere, relation grants only with the relation', async () => {
@@ -80,7 +83,12 @@ describe('authz-rbac: rbacToIR', () => {
   it('subtracts deny roles and maps roles for ceilings', async () => {
     const ir = compile([...ROLES, role('frozen', ['invoice:read'], { deny: true, scopeTypes: ['project'] })]);
     expect(ir.principal.roles.accountant).to.deep.equal([{ type: 'org', relation: 'accountant' }]);
-    expect(ir.principal.roles.clerk).to.deep.equal([{ type: '$global', relation: 'clerk' }]);
+    expect(ir.principal.roles.clerk).to.deep.equal([
+      { type: '$global', relation: 'clerk' },
+      { type: 'invoice', relation: 'clerk' },
+      { type: 'org', relation: 'clerk' },
+      { type: 'project', relation: 'clerk' },
+    ]);
     const source = world(ir).add({ type: 'project', id: 'p1' }, 'frozen', user('ann'));
     expect(await truth(ir, 'ann', 'invoice:read', source)).to.equal('deny');
     expect(await truth(ir, 'ann', 'invoice:approve', source)).to.equal('allow');
@@ -88,6 +96,40 @@ describe('authz-rbac: rbacToIR', () => {
     expect(await narrowed(['accountant'])).to.equal('deny');
     expect(await narrowed(['accountant', 'frozen'])).to.equal('deny');
     expect(await narrowed(['frozen'])).to.equal('deny');
+  });
+
+  it('reads a role without scopeTypes wherever it is held, a deny role included, as the engine does', async () => {
+    const o1 = { type: 'org', id: 'o1' };
+    const o2 = { type: 'org', id: 'o2' };
+    const p1 = { type: 'project', id: 'p1' };
+    const roles = [role('auditor', ['invoice:read']), role('barred', ['invoice:read'], { deny: true })];
+    // i1 is in p1, p1 in o1; undefined is $global. dan (o1) and eve (p1) hold auditor above i1, fay (o2) does not.
+    // gus and hal hold it at $global; barred denies gus from p1 and hal from nowhere above i1 (o2).
+    const held: ReadonlyArray<readonly [string, string, { type: string; id: string } | undefined]> = [
+      ['dan', 'auditor', o1],
+      ['eve', 'auditor', p1],
+      ['fay', 'auditor', o2],
+      ['gus', 'auditor', undefined],
+      ['gus', 'barred', p1],
+      ['hal', 'auditor', undefined],
+      ['hal', 'barred', o2],
+    ];
+    const assignments = held.map(([who, name, at], i): Assignment => ({ id: `a${i}`, subject: { type: 'user', id: who }, role: name, scope: at ?? GLOBAL, source: 'test' }));
+
+    const model = new RbacModel({ roles: new MemoryRoleStore(roles), assignments: new MemoryAssignmentStore(assignments), log: { warn: () => undefined } });
+    await model.init(fakeModelInitContext({ model: 'rbac', permissions: registry(PERMISSIONS) }));
+    model.grantIndex();
+    const scopes = new FakeScopeResolver({ types: ['org', 'project', 'invoice'], nodes: [{ ref: o1 }, { ref: o2 }, { ref: p1, parent: o1 }, { ref: i1, parent: p1 }] });
+    const engine = async (who: string): Promise<Truth> => voteTruth(await model.evaluate({ principal: userPrincipal(who), permission: 'invoice:read', resource: i1 }, fakeEvaluationContext({ scopeResolvers: [scopes] })));
+
+    const ir = compile(roles);
+    const source = world(ir);
+    for (const [who, name, at] of held) source.add(at ?? GLOBAL_OBJECT, name, user(who));
+
+    const answers: Record<string, readonly [Truth, Truth]> = {};
+    for (const who of ['dan', 'eve', 'fay', 'gus', 'hal']) answers[who] = [await engine(who), await truth(ir, who, 'invoice:read', source)];
+    // [engine, IR]
+    expect(answers).to.deep.equal({ dan: ['allow', 'allow'], eve: ['allow', 'allow'], fay: ['deny', 'deny'], gus: ['deny', 'deny'], hal: ['allow', 'allow'] });
   });
 
   it('makes what it cannot express opaque, so the answer is unknown instead of a guess', async () => {

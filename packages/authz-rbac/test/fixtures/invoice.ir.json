@@ -39,6 +39,18 @@
         {
           "relation": "clerk",
           "type": "$global"
+        },
+        {
+          "relation": "clerk",
+          "type": "invoice"
+        },
+        {
+          "relation": "clerk",
+          "type": "org"
+        },
+        {
+          "relation": "clerk",
+          "type": "project"
         }
       ]
     }
@@ -89,10 +101,17 @@
           }
         },
         "clerk": {
-          "tupleToUserset": {
-            "computed": "clerk",
-            "tupleset": "parent"
-          }
+          "union": [
+            {
+              "this": true
+            },
+            {
+              "tupleToUserset": {
+                "computed": "clerk",
+                "tupleset": "parent"
+              }
+            }
+          ]
         },
         "rbac_invoice_read": {
           "union": [
@@ -113,6 +132,15 @@
         }
       },
       "relations": {
+        "clerk": {
+          "allowed": [
+            "user"
+          ],
+          "source": {
+            "kind": "tuples",
+            "store": "authz_assignment"
+          }
+        },
         "owner": {
           "allowed": [
             "user"
@@ -164,14 +192,30 @@
           ]
         },
         "clerk": {
-          "tupleToUserset": {
-            "computed": "clerk",
-            "tupleset": "parent"
-          }
+          "union": [
+            {
+              "this": true
+            },
+            {
+              "tupleToUserset": {
+                "computed": "clerk",
+                "tupleset": "parent"
+              }
+            }
+          ]
         }
       },
       "relations": {
         "accountant": {
+          "allowed": [
+            "user"
+          ],
+          "source": {
+            "kind": "tuples",
+            "store": "authz_assignment"
+          }
+        },
+        "clerk": {
           "allowed": [
             "user"
           ],
@@ -212,13 +256,29 @@
           }
         },
         "clerk": {
-          "tupleToUserset": {
-            "computed": "clerk",
-            "tupleset": "parent"
-          }
+          "union": [
+            {
+              "this": true
+            },
+            {
+              "tupleToUserset": {
+                "computed": "clerk",
+                "tupleset": "parent"
+              }
+            }
+          ]
         }
       },
       "relations": {
+        "clerk": {
+          "allowed": [
+            "user"
+          ],
+          "source": {
+            "kind": "tuples",
+            "store": "authz_assignment"
+          }
+        },
         "parent": {
           "allowed": [
             "org"
