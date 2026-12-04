@@ -71,6 +71,7 @@ The guard has no `authz.orm` keys. It reads the app env; `authz.audit.unscoped` 
 | --- | --- | --- | --- | --- |
 | `AccessGuardMiddleware` | `QueryMiddleware`, registered by `@Injectable(QueryMiddleware)` on import; order 95 | `AccessGuardMiddleware` | none | Not meant to be replaced. Pick its mode through the env. |
 | `guardMode(config?)` | exported function | | | Read the mode the guard uses, for example in a test setup. |
+| `GuardConfinement` | abstract class, every registration is asked (`Array.ofType`) | none | `TenantGuardConfinement` of `@spinajs/tenancy-orm/authz` | Register a subclass with `@Injectable(GuardConfinement)` when a query middleware ahead of the guard confines selects ([below](#a-middleware-that-confines-selects)). |
 
 ## Important behaviour
 
@@ -124,6 +125,25 @@ export async function overdueReport() {
   return await authz().runAs(SYSTEM, 'nightly overdue report', async () => await Task.where('status', 'overdue'));
 }
 ```
+
+## A middleware that confines selects
+
+A query middleware that runs before the guard (order below 95) and rewrites a select into
+`(what the caller wrote) AND column = value` turns a load by key into a shape the guard does not accept. Register a
+`GuardConfinement` that names the predicate it added; the guard then accepts exactly one group, not negated, holding
+the key comparison joined by AND, followed by that predicate. The ORM's own scopes (soft delete, archive, a keyset
+page) beside or inside the group do not count, as for a plain load by key.
+
+```ts
+@Injectable(GuardConfinement)
+export class RegionConfinement extends GuardConfinement {
+  public confinedTo(query: SelectQueryBuilder): Confinement | undefined {
+    return query.Model === Shipment ? { column: 'region', value: currentRegion() } : undefined;
+  }
+}
+```
+
+`@spinajs/tenancy-orm/authz` registers one for the tenant column of tenant models.
 
 ## Related
 

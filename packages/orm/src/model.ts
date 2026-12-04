@@ -1,14 +1,13 @@
 import type { ModelData, ModelDataWithRelationData, ModelDataWithRelationDataSearchable, PartialArray, PickRelations } from './types.js';
 import { SortOrder } from './enums.js';
 import { MODEL_DESCTRIPTION_SYMBOL } from './symbols.js';
-import { ORM_MODEL_FACTORY } from './tokens.js';
+import { ORM_CONNECTION, ORM_MODEL_FACTORY } from './tokens.js';
 import { RelationType, InsertBehaviour, ModelToSqlConverter, ObjectToSqlConverter, ServerResponseMapper } from './interfaces.js';
 import type { IModelDescriptor, IInsertResult, IUpdateResult, IOrderByBuilder, ISelectQueryBuilder, IWhereBuilder, QueryScope, IModelBase, IColumnDescriptor, IRelationDescriptor, IDehydrateOptions, ISaveOptions, ISaveResult, ITransactionOptions } from './interfaces.js';
 import type { WhereFunction } from './types.js';
 import type { LiteralColumn, OrmStrict, WhereCatchAllColumn, WhereColumn, WhereOperator, WhereValue } from './typing.js';
 import { RawQuery, UpdateQueryBuilder, TruncateTableQueryBuilder, SelectQueryBuilder, DeleteQueryBuilder, InsertQueryBuilder, createQuery, _descriptor } from './builders.js';
 import type { Op, SqlOperator } from './enums.js';
-import type { Orm } from './orm.js';
 import { ModelHydrator } from './hydrators.js';
 import { OrmException } from './exceptions.js';
 import { StandardModelDehydrator, StandardModelWithRelationsDehydrator } from './dehydrators.js';
@@ -22,7 +21,7 @@ import { UnitOfWork } from './unit-of-work.js';
 import { quoterOf } from './quoting.js';
 import { registerModelBase } from './model-registry.js';
 import { columnToDb, hydratedKey } from './column-values.js';
-import { assertUpdateKey, effectiveForeignKeys, updateValues, writeBackRelationKeys } from './relation-keys.js';
+import { assertUpdateKey, effectiveForeignKeys, refuseTargetWithoutKey, updateValues, writeBackRelationKeys } from './relation-keys.js';
 import { rowHooks, withRowHooks } from './model-hook-runner.js';
 import type { RowHooks } from './model-hook-runner.js';
 import { modelDriver } from './model-driver.js';
@@ -93,7 +92,7 @@ export class ModelBase<M = unknown> implements IModelBase {
    */
   public get Container() {
     if (!this._container) {
-      const driver = DI.resolve<OrmDriver>('OrmConnection', [this.ModelDescriptor!.Connection!]);
+      const driver = DI.resolve(ORM_CONNECTION, [this.ModelDescriptor!.Connection, this.constructor]);
       if (!driver) {
         throw new Error(`model ${this.constructor.name} have invalid connection ${this.ModelDescriptor!.Connection}, please check your db config file or model connection name`);
       }
@@ -350,9 +349,7 @@ export class ModelBase<M = unknown> implements IModelBase {
   }
 
   public driver(): OrmDriver {
-    const orm = DI.get<Orm>('Orm')!;
-    const driver = orm.Connections.get(this.ModelDescriptor!.Connection!);
-    return driver!;
+    return DI.resolve(ORM_CONNECTION, [this.ModelDescriptor!.Connection, this.constructor])!;
   }
 
   /**
@@ -791,8 +788,9 @@ export class ModelBase<M = unknown> implements IModelBase {
    * If model can be in achived state - sets archived at date and saves it to db
    */
   public async archive() {
-    if (!this.ModelDescriptor!.Archived) {
-      throw new OrmException('archived at column not exists in model');
+    // The descriptor default is `{ ArchivedAt: '' }`, so only the column name tells an @Archived() model.
+    if (!this.ModelDescriptor!.Archived?.ArchivedAt) {
+      throw new OrmException(`archive() of ${this.ModelDescriptor!.Name}: the model declares no @Archived() column`);
     }
     refuseWriteOfMissingTable(this.ModelDescriptor!);
 
@@ -809,10 +807,17 @@ export class ModelBase<M = unknown> implements IModelBase {
     const previous: unknown = Reflect.get(this, archivedAt);
     Reflect.set(this, archivedAt, DateTime.utc());
 
+    // The change set, as update() writes it: a column another write changed since the load is not reverted.
+    // Never the soft-delete column: instance destroy() leaves the property unset, and without a snapshot
+    // every column is pending.
+    const deletedAt = this.ModelDescriptor!.SoftDelete?.DeletedAt;
+    const columns = [...new Set([...this.pendingColumns(), archivedAt])].filter((column) => column !== deletedAt);
+    const values = updateValues(this, columns);
+
     const lock = versionLock(this);
     const { query } = this.createUpdateQuery();
     query.Context.instanceWrite = true;
-    query.update(withVersion(lock, this.toSql()));
+    query.update(withVersion(lock, values));
     wherePk(query, this.ModelDescriptor!, this.PrimaryKeyValue);
     whereVersion(lock, query);
 
@@ -825,7 +830,7 @@ export class ModelBase<M = unknown> implements IModelBase {
       throw err;
     }
 
-    // The whole model is in the database now - that is the baseline for the next update().
+    // The written columns are in the database now - that is the baseline for the next update().
     this.writeBackRelationKeys();
     this.takeSnapshot();
 
@@ -1139,25 +1144,6 @@ function lacksKey(model: ModelBase): boolean {
 }
 
 /**
- * Refuses a write whose belongs-to relation holds a target without its join-column value: the row would point at no owner. Not
- * part of toSql(): save() serializes a deferred self-reference before its target has a key.
- */
-function refuseTargetWithoutKey(model: ModelBase, write: 'insert' | 'update'): void {
-  for (const relation of model.ModelDescriptor!.Relations.values()) {
-    const holder: unknown = Reflect.get(model, relation.Name);
-    const target = relation.Type === RelationType.One && holder instanceof SingleRelation ? holder.Value : undefined;
-    if (target === null || target === undefined) {
-      continue;
-    }
-
-    const value: unknown = Reflect.get(target, relation.PrimaryKey);
-    if (value === null || value === undefined) {
-      throw new OrmException(`${write} of relation ${relation.Name} of ${model.constructor.name} needs the owner's key value (${relation.ForeignKey})`);
-    }
-  }
-}
-
-/**
  * Whether `insert()` would write every key column as given. It generates or refuses `null`, `undefined` and `''` (an
  * `auto` key is left to the database, an empty `uuid` replaced, an empty `assigned` refused) and an AUTO_INCREMENT `0`,
  * for which MySQL generates a key unless NO_AUTO_VALUE_ON_ZERO is set.
@@ -1352,8 +1338,7 @@ export const MODEL_STATIC_MIXINS = staticMixins({
 
   driver(): OrmDriver {
     const dsc = this.getModelDescriptor();
-    const orm = DI.get<Orm>('Orm')!;
-    const driver = orm.Connections.get(dsc.Connection!);
+    const driver = DI.resolve(ORM_CONNECTION, [dsc.Connection, this]);
 
     if (!driver) {
       throw new Error(`model ${this.name} have invalid connection ${dsc.Connection}, please check your db config file or model connection name`);
@@ -1871,7 +1856,9 @@ export const MODEL_STATIC_MIXINS = staticMixins({
   },
 
   async transaction<T extends typeof ModelBase, R>(this: T, callback: (trx: OrmDriver) => Promise<R>, options?: ITransactionOptions): Promise<R> {
-    return this.getModelDescriptor().Driver!.transaction(callback, options);
+    const dsc = this.getModelDescriptor();
+    // the descriptor's driver answers for a model bound by hand, with no Orm behind it
+    return (DI.resolve(ORM_CONNECTION, [dsc.Connection, this]) ?? dsc.Driver!).transaction(callback, options);
   }
 });
 

@@ -6,11 +6,18 @@ import { IdentityRegistrar, ImpersonationGuard, JwsSigner, PrincipalFactory, Rol
 
 import { notFound } from './errors.js';
 
-// Design §22.11: a route group is on only while its service is registered. As the first policy scope of the controller
-// it answers 404 before any authentication policy, so a group that is off looks like no route at all.
+// Design §22.11: a route group is on only while its service is registered. SwitchedOffGroups answers a request for a
+// group that is off before routing, as a path no route serves; the gate's own 404 only answers when it is not mounted.
+
+/** A route group gate: refuses with `ResourceNotFound` while its group (or route) is off. */
+export abstract class GroupGate extends BasePolicy {
+  public isEnabled(_action: IRoute, _instance: IController): boolean {
+    return true;
+  }
+}
 
 /** A route group gate over the container it resolves from: 404 `not_found` with `offMessage` unless `service` is registered. */
-export class ServiceGate extends BasePolicy {
+export class ServiceGate extends GroupGate {
   @Autoinject(Container)
   protected Container!: IContainer;
 
@@ -19,10 +26,6 @@ export class ServiceGate extends BasePolicy {
     protected readonly offMessage: string,
   ) {
     super();
-  }
-
-  public isEnabled(_action: IRoute, _instance: IController): boolean {
-    return true;
   }
 
   public async execute(_req: Request, _action: IRoute, _instance: IController): Promise<void> {
