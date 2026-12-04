@@ -1,5 +1,5 @@
 import { GLOBAL } from '@spinajs/authz';
-import type { Permission, PermissionRegistry, ResourceType } from '@spinajs/authz';
+import type { IRCompileContext, Permission, PermissionRegistry, ResourceType } from '@spinajs/authz';
 import { storedPolicyName } from '@spinajs/authz-ir';
 import type { FragmentBinding, IRFragment, RelationDef, Rewrite, TypeDef } from '@spinajs/authz-ir';
 
@@ -240,4 +240,17 @@ function dedupe(terms: Rewrite[]): Rewrite[] {
     seen.add(k);
     return true;
   });
+}
+
+/**
+ * Rules compile to opaque deny terms, so a pending rule write changes no IR. Whoever compiles "as if committed"
+ * is told, so that its reply can say the write was not checked. A scope.forget deletes the rules stored at its node
+ * (RbacScopeForgetter), which is a rule write too.
+ */
+export function reportRuleWrites(pending: IRCompileContext['pending']): void {
+  if (pending === undefined) return;
+  for (const c of pending.commands) {
+    if (c.kind === 'rule.put' || c.kind === 'rule.delete') pending.unchecked(c, 'rule writes');
+    else if (c.kind === 'scope.forget') pending.unchecked(c, 'rules at the forgotten node');
+  }
 }

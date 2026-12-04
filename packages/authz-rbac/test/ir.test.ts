@@ -1,14 +1,14 @@
 import * as chai from 'chai';
 import 'mocha';
-import { readFileSync, writeFileSync } from 'node:fs';
-import { GLOBAL, PermissionRegistryImpl } from '@spinajs/authz';
-import type { PermissionInput } from '@spinajs/authz';
+import { readFileSync } from 'node:fs';
+import { PermissionRegistryImpl } from '@spinajs/authz';
+import type { AuthzCommand, PendingCommands, PermissionInput } from '@spinajs/authz';
 import { GLOBAL_OBJECT, IREvaluator, MemoryTupleSource, canonicalize, mergeFragments, storedPolicyName, validateIR } from '@spinajs/authz-ir';
 import type { IRFragment, PolicyIR, Truth } from '@spinajs/authz-ir';
 import { FakeScopeResolver, fakeEvaluationContext, fakeModelInitContext, userPrincipal, voteTruth } from '@spinajs/authz-testing';
 
-import { MemoryAssignmentStore, MemoryRoleStore, ROLE_RELATION_PREFIX, RbacModel, compileGrants, compileRoles, rbacToIR, roleRelation } from '../src/index.js';
-import type { Assignment, GrantDef, RoleDef, RuleDef } from '../src/index.js';
+import { compileGrants, compileRoles, rbacToIR, reportRuleWrites } from '../src/index.js';
+import type { GrantDef, RoleDef, RuleDef } from '../src/index.js';
 
 const expect = chai.expect;
 
@@ -274,6 +274,17 @@ describe('authz-rbac: rbacToIR', () => {
     expect(rbacToIR(graph, grants, reg, { storedRules: true }).opaque).to.deep.include({ kind: 'rewrite', name: storedPolicyName('rbac', 'db') });
   });
 
+  it('reports pending rule writes as unchecked: rules are opaque in the IR', () => {
+    const seen: string[] = [];
+    const rule: AuthzCommand = { kind: 'rule.delete', id: 'cap-1' };
+    const other: AuthzCommand = { kind: 'assignment.revoke', id: 'a1' };
+    const forget: AuthzCommand = { kind: 'scope.forget', scope: { type: 'org', id: 'o1' } };
+    const pending: PendingCommands = { commands: [rule, other, forget], applied: (c) => void seen.push(`applied ${c.kind}`), unchecked: (c, what) => void seen.push(`unchecked ${c.kind}: ${what}`) };
+    reportRuleWrites(pending);
+    reportRuleWrites(undefined);
+    expect(seen).to.deep.equal(['unchecked rule.delete: rule writes', 'unchecked scope.forget: rules at the forgotten node']);
+  });
+  
   it('keeps a role apart from an ORM relation of the same name: carl wrote i1 and holds no role (the z-25 case)', async () => {
     const o1 = { type: 'org', id: 'o1' };
     const p1 = { type: 'project', id: 'p1' };

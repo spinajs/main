@@ -25,7 +25,7 @@ import { RbacSubjectResolver, WILDCARD_ID, groupPrincipalConfig } from './sets/r
 import { SetsExtension } from './sets/extension.js';
 import type { AssignmentProblem, CompileRolesOptions, RoleGraph } from './roles.js';
 import { isTokenRoleExtension, tokenRoleExtension } from '../token/extension.js';
-import { rbacToIR } from '../ir.js';
+import { rbacToIR, reportRuleWrites } from '../ir.js';
 
 export interface RbacModelOptions {
   readonly roles: RoleStore;
@@ -171,7 +171,8 @@ export class RbacModel extends AuthorizationModel {
   }
 
   /** This model's part of the policy IR, from the roles and grants of `init` and the config rules. @throws AuthzConfigError before `init` */
-  toIR(_ctx: IRCompileContext): IRFragment {
+  toIR(ctx: IRCompileContext): IRFragment {
+    reportRuleWrites(ctx.pending);
     const { config, db } = ruleStoreParts(this.opts.rules);
     return rbacToIR(this.roleGraph(), this.grantIndex(), this.permissions(), { model: this.name, rules: config?.all() ?? [], storedRules: db?.name });
   }
