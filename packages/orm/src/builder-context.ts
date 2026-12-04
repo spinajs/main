@@ -23,4 +23,7 @@ export interface BuilderContext {
 
   /** The rows this write changes, set by the code that holds them before the statement runs; undefined when nobody did. */
   writeHints?: readonly WriteHint[];
+
+  /** Set by the ORM on the statement of an instance write, which runs row hooks instead of the bulk pair. */
+  instanceWrite?: true;
 }

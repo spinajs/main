@@ -2,11 +2,12 @@ import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import 'mocha';
 import { audit } from '@spinajs/audit';
-import type { AuditInput } from '@spinajs/audit';
+import type { AuditInput, AuditQuery, AuditSubject, AuditTrail, AuditVerifyReport, StoredAuditEvent, TrailConfig } from '@spinajs/audit';
 import { rowsOf } from '@spinajs/audit-orm';
 
 import { HistoryConfigError, registerHistory } from '../src/index.js';
 import type { HistoryEntry } from '../src/index.js';
+import { latestOf } from '../src/latest.js';
 import { HistoryDb } from './support/db.js';
 import type { TrackedClass } from './support/db.js';
 import { counted } from './support/statements.js';
@@ -24,6 +25,16 @@ const event = (type: string, id: string, action: string, at: Date, status = Stri
 });
 const summary = (found: ReadonlyMap<string, HistoryEntry>): unknown[] => [...found].map(([id, e]) => [id, e.op, e.at.getUTCMinutes()]);
 const statusOf = (found: ReadonlyMap<string, HistoryEntry>, id: string): unknown => found.get(id)?.after?.status;
+const triples = (found: ReadonlyMap<string, HistoryEntry>): unknown[] => [...found].map(([id, e]) => [id, e.id, e.after?.status]);
+
+// Written: k at T(10), 'k ' at T(20), 'm ' at T(10), m at T(20); 'n ' never.
+const ASKED = ['k', 'k ', 'm', 'm ', 'n '];
+const OWN = [
+  ['k', 'k', 'k'],
+  ['k ', 'k ', 'k '],
+  ['m', 'm', 'm'],
+  ['m ', 'm ', 'm '],
+];
 
 describe('the last entries of many rows', function () {
   this.timeout(60000);
@@ -145,28 +156,15 @@ describe('the last entries of many rows', function () {
       await db.clear();
     });
 
-    it('answers each id with its own entry, never the entry of an id that differs by trailing spaces', async () => {
+    it('reads each id exactly through the shipped reader: its own entry, in one read, even under a PAD SPACE column', async () => {
       await write([event('invoice', 'k', 'insert', T(10), 'k'), event('invoice', 'k ', 'insert', T(20), 'k '), event('invoice', 'm ', 'insert', T(10), 'm '), event('invoice', 'm', 'insert', T(20), 'm')]);
-      expect((await Invoice.history().of('k')).map((e) => e.id), 'the trail collides').to.deep.eq(['k', 'k ']);
-      const asked = ['k', 'k ', 'm', 'm ', 'n '];
-      const own = [
-        ['k', 'k', 'k'],
-        ['k ', 'k ', 'k '],
-        ['m', 'm', 'm'],
-        ['m ', 'm ', 'm '],
-      ];
-      const triples = (found: ReadonlyMap<string, HistoryEntry>): unknown[] => [...found].map(([id, e]) => [id, e.id, e.after?.status]);
-      expect(triples(await Invoice.history().latest(asked))).to.deep.eq(own);
-      expect(triples(await Invoice.history().latestBefore(asked, T(20)))).to.deep.eq(own);
-      expect(triples(await Invoice.history().latestBefore(['k', 'm '], T(15)))).to.deep.eq([['k', 'k', 'k'], ['m ', 'm ', 'm ']]);
-    });
-
-    it('reads one page past the other id, and refuses when a full page holds no entry of the asked one', async () => {
-      await write([event('invoice', 'k', 'insert', T(10), 'own'), ...Array.from({ length: 999 }, () => event('invoice', 'k ', 'update', T(20), 'other'))]);
-      expect(statusOf(await Invoice.history().latest(['k']), 'k')).to.eq('own');
-      await write([event('invoice', 'k ', 'update', T(30), 'other')]);
-      await expect(Invoice.history().latest(['k'])).to.be.rejectedWith(HistoryConfigError, `orm-history: the trail's subject_id comparison takes "k " for "k" of invoice, and the last 1000 entries it matches are not "k"'s; ask the other ids without "k": history cannot tell its last entry until the trail compares subject_id exactly, trailing spaces included`);
-      expect(statusOf(await Invoice.history().latestBefore(['k'], T(10)), 'k')).to.eq('own');
+      const column = rowsOf(await db.driver('sqlite').select().from('orm_history').where('subject_id', 'k'));
+      expect(column, 'the column compares k and "k " alike').to.have.length(2);
+      expect((await Invoice.history().of('k')).map((e) => e.id)).to.deep.eq(['k']);
+      expect(triples(await Invoice.history().latest(ASKED))).to.deep.eq(OWN);
+      expect(triples(await Invoice.history().latestBefore(ASKED, T(20)))).to.deep.eq(OWN);
+      const one = await counted(db.driver('sqlite'), () => Invoice.history().latest(['k']));
+      expect([triples(one.result), one.statements]).to.deep.eq([[['k', 'k', 'k']], 1]);
     });
 
     it('answers an id no row can have as absent, without a read, among the ids it answers', async () => {
@@ -178,5 +176,68 @@ describe('the last entries of many rows', function () {
         expect([[...found.result.keys()], found.statements]).to.deep.eq([['2', '1'], 2]);
       }
     });
+  });
+});
+
+/** A third-party trail whose subject filter ignores trailing spaces, as a reader over a PAD SPACE store may. */
+class PadSpaceTrail implements AuditTrail {
+  private readonly events: StoredAuditEvent[] = [];
+
+  public get config(): TrailConfig {
+    throw new Error('not read by latest()');
+  }
+
+  public add(id: string, at: Date, status: string): this {
+    const seq = this.events.length + 1;
+    this.events.push({ id: `e${seq}`, seq, at, kind: 'data', action: 'update', subject: { type: 'invoice', id }, outcome: 'ok', actor: 'user:u1', data: { after: { id, status } }, redacted: false });
+    return this;
+  }
+
+  public async of(subject: AuditSubject, query: AuditQuery = {}): Promise<readonly StoredAuditEvent[]> {
+    const to = query.to;
+    const matching = this.events.filter((e) => e.subject?.type === subject.type && e.subject.id.trimEnd() === subject.id.trimEnd() && (to === undefined || e.at <= to));
+    const ordered = query.order === 'desc' ? [...matching].reverse() : matching;
+    return ordered.slice(0, query.limit ?? 100);
+  }
+
+  public byActor(): Promise<readonly StoredAuditEvent[]> {
+    throw new Error('not read by latest()');
+  }
+
+  public byTrace(): Promise<readonly StoredAuditEvent[]> {
+    throw new Error('not read by latest()');
+  }
+
+  public since(): Promise<readonly StoredAuditEvent[]> {
+    throw new Error('not read by latest()');
+  }
+
+  public forget(): Promise<number> {
+    throw new Error('not read by latest()');
+  }
+
+  public verify(): Promise<AuditVerifyReport> {
+    throw new Error('not read by latest()');
+  }
+}
+
+describe('the last entries of many rows, through a reader that ignores trailing spaces', () => {
+  const latest = (trail: AuditTrail, ids: readonly string[], to?: Date) => latestOf(trail, 'invoice', 'sqlite', ids, to);
+
+  it('answers each id with its own entry, never the entry of an id that differs by trailing spaces', async () => {
+    const trail = new PadSpaceTrail().add('k', T(10), 'k').add('m ', T(10), 'm ').add('k ', T(20), 'k ').add('m', T(20), 'm');
+    expect((await trail.of({ type: 'invoice', id: 'k' })).map((e) => e.subject?.id), 'the trail collides').to.deep.eq(['k', 'k ']);
+    expect(triples(await latest(trail, ASKED))).to.deep.eq(OWN);
+    expect(triples(await latest(trail, ASKED, T(20)))).to.deep.eq(OWN);
+    expect(triples(await latest(trail, ['k', 'm '], T(15)))).to.deep.eq([['k', 'k', 'k'], ['m ', 'm ', 'm ']]);
+  });
+
+  it('reads one page past the other id, and refuses when a full page holds no entry of the asked one', async () => {
+    const trail = new PadSpaceTrail().add('k', T(10), 'own');
+    for (let i = 0; i < 999; i++) trail.add('k ', T(20), 'other');
+    expect(statusOf(await latest(trail, ['k']), 'k')).to.eq('own');
+    trail.add('k ', T(30), 'other');
+    await expect(latest(trail, ['k'])).to.be.rejectedWith(HistoryConfigError, `orm-history: the trail's subject_id comparison takes "k " for "k" of invoice, and the last 1000 entries it matches are not "k"'s; ask the other ids without "k": history cannot tell its last entry until the trail compares subject_id exactly, trailing spaces included`);
+    expect(statusOf(await latest(trail, ['k'], T(10)), 'k')).to.eq('own');
   });
 });

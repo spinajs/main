@@ -1,8 +1,9 @@
 import 'mocha';
+import { readFileSync } from 'node:fs';
 import { expect } from 'chai';
 import { ROOT_CONTEXT, SpanStatusCode, context, propagation, trace } from '@opentelemetry/api';
 
-import { DEFAULT_TRACING_OPTIONS, activeTraceIds, childTraceIds, ensureTracing, extractTraceContext, injectTraceContext, traceparentOf, tracer, withSpan } from '../src/index.js';
+import { DEFAULT_TRACING_OPTIONS, VERSION, activeTraceIds, childTraceIds, ensureTracing, extractTraceContext, injectTraceContext, traceparentOf, tracer, withSpan } from '../src/index.js';
 import { ID_ONLY_TRACE_FLAGS, resetTracing, useInMemorySpans } from '../src/testing.js';
 
 const TRACE_ID = '4bf92f3577b34da6a3ce929d0e0e4736';
@@ -14,6 +15,11 @@ const HEX32 = /^[0-9a-f]{32}$/;
 const ID_ONLY_SAMPLED = ID_ONLY_TRACE_FLAGS === '01';
 
 describe('tracing api', () => {
+  it('names its own package version as VERSION when its package.json is beside it', () => {
+    const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string };
+    expect(VERSION).to.eq(pkg.version);
+  });
+
   describe('without a registered provider', () => {
     before(() => resetTracing());
 

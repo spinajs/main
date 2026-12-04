@@ -5,10 +5,11 @@ import { Autoinject, Container, Inject, Injectable, PerChildInstance } from '@sp
 import type { IContainer } from '@spinajs/di';
 import { Orm, UniqueViolation } from '@spinajs/orm';
 import type { IWhereBuilder } from '@spinajs/orm';
-import { compareStrings, uniqueBy } from '@spinajs/util';
+import { chunk, compareStrings, uniqueBy } from '@spinajs/util';
 
 import { AdminRuleStore } from '../admin/ports.js';
 import type { ListResult, Page } from '../admin/ports.js';
+import { DELETE_CHUNK, capped } from './capture-limit.js';
 import { scopeFromColumns, scopeToColumns, subjectFromColumns, subjectToColumns } from './columns.js';
 import type { ScopeRefColumns } from './columns.js';
 import { requireTransaction } from './context.js';
@@ -164,8 +165,8 @@ export class DbRuleStore extends withDbRbacStore(AdminRuleStore) {
 
     const ruleRows = await withExpirySet(RuleRecord.query().where(columns).orderBy('id'));
     const rules = await this.rulesOf(ruleRows);
-    if (ruleRows.length > 0) {
-      const ids = ruleRows.map((r) => r.id);
+    // spinajs-orm-ignore ORM102: deliberate batching, two statements per DELETE_CHUNK rules
+    for (const ids of chunk(ruleRows.map((r) => r.id), capped(DELETE_CHUNK))) {
       await RuleSubjectRecord.destroy().whereIn('rule_id', ids);
       await RuleRecord.destroy().whereIn('id', ids);
     }

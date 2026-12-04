@@ -26,6 +26,7 @@ Pick the driver package for your database.
 | [Optimistic locking](22-optimistic-locking.md) | `@Version()`: update, destroy and save match the version the model was read at, `OptimisticLockError` (HTTP 409) otherwise |
 | [Read replicas](24-read-replicas.md) | `Replicas` per connection: model selects on healthy replicas, writes and transactions on the primary, read-your-writes per request |
 | [Write capture](25-write-capture.md) | `WriteObserver`: the rows an insert, update or delete reaches, read once before and once after the statement for every observer that asks, in one transaction; `db.WriteCapture.MaxRows` |
+| [Model hooks](26-model-hooks.md) | Code before and after a model's inserts, updates, archives and deletes and after its loads: method decorators, `@ModelHooks()`, app-wide `ModelHook` |
 | [Query result cache seams](27-query-result-cache.md) | What a query cache plugs into: the `QueryResultCache` port, the select a populate came from, the session settings in scope, what a select reads, the text of a value in a tag, what a write changed, the tables a transaction has written |
 | [Typed queries](18-typed-queries.md) | Checks column names, values and result shapes at compile time; strict mode is opt-in per package |
 | [Scopes and builder extensions](16-scopes-and-builder-extensions.md) | Adds your own methods to query builders: per-model scopes, prototype extensions, builder subclasses |
