@@ -4,7 +4,6 @@ import { Injectable } from '@spinajs/di';
 import type { SelectQueryBuilder } from '@spinajs/orm';
 import { currentTenant } from '@spinajs/tenancy';
 
-import { acrossTenantsReason } from '../marker.js';
 import { tenantModelOf } from '../registry.js';
 
 /** The predicate TenantScopeMiddleware ANDs to a select of a row-mode tenant model inside a tenant, unless `.acrossTenants()` lifted it. */
@@ -14,7 +13,8 @@ export class TenantGuardConfinement extends GuardConfinement {
     const tenant = currentTenant();
     const entry = tenantModelOf(query.Model);
     if (tenant === undefined || entry === undefined || entry.isolation !== 'row' || entry.column === '') return undefined;
-    if (acrossTenantsReason(query) !== undefined) return undefined;
+    // A blank reason is no mark, as in TenantScopeMiddleware.
+    if (query.Context.tenancy?.across.trim()) return undefined;
     return { column: entry.column, value: tenant.id };
   }
 }

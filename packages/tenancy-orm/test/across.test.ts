@@ -4,12 +4,10 @@ import chaiAsPromised from 'chai-as-promised';
 import sinon from 'sinon';
 import { InvalidArgument, InvalidOperation, NotSupported } from '@spinajs/exceptions';
 import { DI } from '@spinajs/di';
-import { InsertBehaviour, InsertQueryBuilder, Orm, OrmException, QueryMiddleware } from '@spinajs/orm';
+import { DataException, InsertBehaviour, InsertQueryBuilder, Orm, OrmException, QueryMiddleware } from '@spinajs/orm';
 import type { OrmDriver, QueryBuilder } from '@spinajs/orm';
 import type { TestApp } from '@spinajs/testing';
 import { TenantMismatch, TenantRequired, TenantSwitchDenied, runAcrossTenants, runInTenant } from '@spinajs/tenancy';
-import { acrossTenantsReason } from '../src/index.js';
-import { markAcrossTenants } from '../src/marker.js';
 import { register, unregisterTenantModel } from '../src/registry.js';
 import { bootApp } from './support/app.js';
 import { Badge, Carrier, Folder, Invoice, InvoiceLine, InvoiceTag, InvoiceView, Orphan, Tag, TenantOwned } from './support/models.js';
@@ -73,12 +71,35 @@ describe('.acrossTenants()', function () {
 
   it('keeps the reason on the builder, on a clone and on the pages of a stream', async () => {
     const query = Invoice.query().orderBy('Id').acrossTenants('export');
-    expect(acrossTenantsReason(query)).to.eq('export');
+    expect(query.Context.tenancy).to.deep.eq({ across: 'export' });
     expect(codes(await inTenant('t1', () => query.clone()))).to.deep.eq(['A-1', 'B-1']);
 
     const streamed: string[] = [];
     for await (const row of Invoice.query().orderBy('Id').acrossTenants('export').stream({ batchSize: 1 })) streamed.push(row.code);
     expect(streamed).to.deep.eq(['A-1', 'B-1']);
+  });
+
+  it('keeps the reason on the probe that judges a refused keyset cursor', async () => {
+    const first = await inTenant('t1', () => Invoice.query().acrossTenants('export').paginate({ orderBy: [['Id', 'asc']], limit: 1 }));
+    if (first.next === null) throw new Error('the first page has a next cursor');
+    const after = first.next;
+    const execute = sinon.stub(driver, 'execute').callThrough();
+    execute.onFirstCall().rejects(new DataException('conversion failed'));
+    try {
+      await expect(inTenant('t1', () => Invoice.query().acrossTenants('export').paginate({ orderBy: [['Id', 'asc']], limit: 1, after }))).to.be.rejectedWith(DataException);
+    } finally {
+      execute.restore();
+    }
+
+    expect(execute.callCount).to.eq(2);
+    expect(execute.secondCall.args[0].Context.tenancy).to.deep.eq({ across: 'export' });
+  });
+
+  it('keeps the reason as a plain member of the context: nothing hidden is left on the builder', () => {
+    const query = Invoice.query().acrossTenants('export');
+
+    expect(Object.keys(query.Context)).to.include('tenancy');
+    expect(Object.getOwnPropertySymbols(query).map((s) => s.description)).to.not.include('@spinajs/tenancy-orm:across');
   });
 
   it('confines every page of a stream that has no escape, also inside a transaction', async () => {
@@ -109,7 +130,7 @@ describe('.acrossTenants()', function () {
     const query = Invoice.query();
     const earlier = query.clone();
     query.acrossTenants('report');
-    expect(acrossTenantsReason(earlier)).to.eq(undefined);
+    expect(earlier.Context.tenancy).to.eq(undefined);
     expect(codes(await inTenant('t1', () => earlier))).to.deep.eq(['A-1']);
     expect(codes(await inTenant('t1', () => Invoice.query()))).to.deep.eq(['A-1']);
 
@@ -307,20 +328,9 @@ describe('.acrossTenants()', function () {
     expect(() => driver.select().from('invoice').acrossTenants('why')).to.throw(InvalidOperation, '(no model)');
   });
 
-  it('ignores a mark written on a builder class prototype', async () => {
-    const prototype = Reflect.getPrototypeOf(Invoice.query());
-    if (prototype === null) throw new Error('no prototype');
-    markAcrossTenants(prototype, 'every builder');
-    try {
-      expect(codes(await inTenant('t1', () => Invoice.query()))).to.deep.eq(['A-1']);
-    } finally {
-      Reflect.deleteProperty(prototype, Symbol.for('@spinajs/tenancy-orm:across'));
-    }
-  });
-
-  it('takes a blank mark written past the method as no mark', async () => {
+  it('takes a blank reason written past the method as no mark', async () => {
     const query = Invoice.query();
-    markAcrossTenants(query, ' ');
+    query.Context.tenancy = { across: ' ' };
     expect(codes(await inTenant('t1', () => query))).to.deep.eq(['A-1']);
   });
 

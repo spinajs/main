@@ -3,7 +3,6 @@ import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
 import { DeleteQueryExtension, SelectQueryExtension, UpdateQueryExtension } from '@spinajs/orm';
 import type { QueryBuilder, QueryExtension } from '@spinajs/orm';
 
-import { acrossTenantsReason, markAcrossTenants } from './marker.js';
 import { nameOf, tenantModelOf } from './registry.js';
 
 /** What this package adds to select, update and delete builders. */
@@ -14,6 +13,11 @@ export interface TenantQueryMethods {
 
 /** `B` itself. `_Row` is the row type a merged builder declaration has to repeat. */
 export type SameQuery<B, _Row> = B;
+
+/** What `.acrossTenants(reason)` declared on a builder: `query.Context.tenancy`. */
+export interface TenantQueryContext {
+  readonly across: string;
+}
 
 declare module '@spinajs/orm' {
   interface ISelectQueryBuilder<T> {
@@ -50,6 +54,10 @@ declare module '@spinajs/orm' {
      */
     acrossTenants(reason: string): this;
   }
+  interface BuilderContext {
+    /** Set by `.acrossTenants(reason)`. */
+    tenancy?: TenantQueryContext;
+  }
 }
 
 function acrossTenants(this: QueryBuilder, reason: string): QueryBuilder {
@@ -57,7 +65,7 @@ function acrossTenants(this: QueryBuilder, reason: string): QueryBuilder {
   if (tenantModelOf(this.Model) === undefined) {
     throw new InvalidOperation(`.acrossTenants(): the query is not on a @Tenant model (${this.Model === undefined ? 'no model' : nameOf(this.Model)})`);
   }
-  markAcrossTenants(this, reason);
+  this.Context.tenancy = { across: reason };
   return this;
 }
 
@@ -69,12 +77,6 @@ const tenantMethods: QueryExtension['methods'] = { acrossTenants };
 export class TenantSelectExtension extends SelectQueryExtension {
   public readonly name = 'tenancy-orm';
   public readonly methods = tenantMethods;
-
-  // A clone is the same query: it keeps the declared escape (clone() runs no middleware).
-  public onClone(source: QueryBuilder, clone: QueryBuilder): void {
-    const reason = acrossTenantsReason(source);
-    if (reason !== undefined) markAcrossTenants(clone, reason);
-  }
 }
 
 /** `.acrossTenants()` on update builders. */
