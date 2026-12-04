@@ -12,9 +12,9 @@ export function runAsOf(manifest: Manifest, entry: EntryPoint): unknown {
 export const systemWithoutReason: DoctorRule = {
   code: 'AUTHZ009',
   describe: "Every schedule, CLI command and runAs: 'system' job of the app says why it runs as SYSTEM with @SystemTask(reason)",
-  run(manifest) {
+  run(manifest, ctx) {
     const out: Diagnostic[] = [];
-    for (const e of ownEntries(manifest)) {
+    for (const e of ownEntries(manifest, ctx)) {
       if (e.system !== undefined) continue;
       // A system job without access is AUTHZ004, which names both fixes.
       const systemJob = e.kind === 'queue-handler' && runAsOf(manifest, e) === 'system' && accessRefs(e).length > 0;

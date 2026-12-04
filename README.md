@@ -44,6 +44,11 @@ npm run check:packages   # publint + are-the-types-wrong on what each package pu
 and `.dependency-cruiser-known-violations.json`. After fixing old findings, shrink the baselines with
 `npm run lint:prune` and `npm run deps:baseline`. Do not regenerate them to make a new finding pass.
 
+`npm run lint` and `npm run lint:prune` run ESLint in three processes, one per group of packages by first
+letter (`scripts/lint.mjs`), because the TypeScript programs of every package together do not fit one
+8 GB heap. When one group grows past its heap, move a letter boundary in `LINT_GROUPS`. Naming files
+(`npm run lint -- packages/x`) lints them in one process.
+
 ## Manifest generators
 
 Each generator reads `app.manifest.json` (built by `spinajs build`) and is a thin `spinajs` command over a pure function.

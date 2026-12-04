@@ -27,7 +27,6 @@ describe('generateClientFiles: how the generated files import each other', funct
     [{ importExtension: 'none' }, '.ts', ''],
     [{ fileExtension: '.mts' }, '.mts', '.mjs'],
     [{ fileExtension: '.mts', importExtension: 'ts' }, '.mts', '.mts'],
-    [{ fileExtension: '.mts', importExtension: 'none' }, '.mts', ''],
   ];
 
   for (const [options, fileExtension, importExtension] of cases) {
@@ -43,6 +42,16 @@ describe('generateClientFiles: how the generated files import each other', funct
       }
     });
   }
+
+  it('refuses .mts files with extensionless imports, which TypeScript never resolves to .mts', async () => {
+    for (const targets of [EVERY_TARGET, {}]) {
+      const refusal = await files({ fileExtension: '.mts', importExtension: 'none' }, targets).then(
+        () => 'generated',
+        (err: Error) => err.message,
+      );
+      expect(refusal).to.equal("generateClientFiles: importExtension 'none' needs fileExtension '.ts'; TypeScript does not resolve an extensionless import to .mts");
+    }
+  });
 
   it('writes the same files as before when nothing is set', async () => {
     expect(await files({ importExtension: 'js', fileExtension: '.ts' })).to.deep.equal(await files({}));
