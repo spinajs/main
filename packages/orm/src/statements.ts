@@ -1,4 +1,4 @@
-import type { IJoinStatementOptions, IJoinedTable } from './interfaces.js';
+import type { IJoinBuilder, IJoinStatementOptions, IJoinedTable } from './interfaces.js';
 import type { SelectQueryBuilder, WhereBuilder, RawQuery, QueryBuilder } from './builders.js';
 import { ColumnMethods, SqlOperator, WhereBoolean } from './enums.js';
 import { NewInstance, Container, Inject } from '@spinajs/di';
@@ -391,7 +391,8 @@ export abstract class JoinStatement extends QueryStatement {
     }
   }
 
-  public abstract build(): IQueryStatementResult;
+  /** `into` is the builder whose SQL this join is part of; its query middlewares may add to the ON. */
+  public abstract build(into?: IJoinBuilder): IQueryStatementResult;
 
   /** What this join reads, named as `SqlJoinStatement.build()` names it; a raw join names nothing. */
   public get Joined(): IJoinedTable {

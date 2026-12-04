@@ -183,6 +183,7 @@ export class ManyToManyExistsRelationHandler extends ExistsRelationHandler {
         joinTableForeignKey: rel.PrimaryKey,
         sourceTablePrimaryKey: rel.JunctionModelTargetModelFKey_Name,
         callback: callback,
+        relation: rel,
       });
     }
 

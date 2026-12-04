@@ -245,6 +245,7 @@ export class BelongsToRelation extends NativeOrmRelation {
       joinTableDriver: this._targetModelDescriptor.Driver!,
       onStatements: onStatements.length ? onStatements : undefined,
       nestedJoins: nestedJoins.length ? nestedJoins : undefined,
+      relation: this._description,
     });
 
     this._relationQuery.Relations.forEach((r) => r.compile());
@@ -478,6 +479,7 @@ export class ManyToManyRelation extends NativeOrmRelation {
         joinTableDatabase: this._targetModelDescriptor.Driver?.Options.Database,
         joinTableForeignKey: this._description.PrimaryKey,
         joinTableDriver: this._targetModelDescriptor.Driver!,
+        relation: this._description,
       }
     )
 
