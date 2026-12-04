@@ -51,3 +51,26 @@ It is not the registered `DecisionReplay` yet: `DbDecisionReplay` of `@spinajs/a
 A replay stopped at `timeoutMs` is reported `unreplayable` with the missing input `timeout`. Its `reads` are empty and its `limits.changes` and `limits.keys` are 0: the report is rebuilt after the stop and does not say what had been read. Rows the replay cannot read where it runs (a tenant model outside its tenant) are reported the same way, with the missing input `state`.
 
 A change is placed by the instant of its statement: a write transaction open longer than `clockSkewMs + commitLagMs` (6 s by default) plus the decision's own duration can be counted on the wrong side of the decision. Raise `replay.domains.authz.commitLagMs` when writes to authz or resource tables run in long transactions.
+
+## ReBAC tuples: `@spinajs/authz-replay/rebac`
+
+```ts
+import '@spinajs/authz-replay';
+import '@spinajs/authz-replay/rebac';
+```
+
+The subpath records `authz_rebac_tuple` on the `authz-state` trail in full mode and registers `TupleRowContributor`, the row part of the `tuple` kind: a decision that read tuples replays from the trail. Install `@spinajs/authz-rebac` with it; it is an optional peer of this package.
+
+Every write of `DbTupleStore` is a model write of `TupleRecord`, so the table can be listed among the tables that must be observed. A process that loads this configuration without the import then fails on its first tuple write instead of writing unrecorded:
+
+```ts
+export default { db: { WriteCapture: { Required: ['authz_rebac_tuple'] } } };
+```
+
+`db.WriteCapture.Required` is one list for the whole application. Add `authz_rebac_tuple` to the list you already have, in one configuration source: a second source that sets the key replaces the list of the first, and the tables of the first then leave the check without a word. Your own code that writes the table through a builder without a model, the ORM's bulk helpers or `TupleRecord.truncate()` is refused too; raw SQL is neither recorded nor refused, and a replay then answers from a state that is not the one at the decision's instant.
+
+Each statement of the store is one capture of its rows, and the store keeps every statement within `db.WriteCapture.MaxRows` when you set it, so the limit never refuses a tuple write.
+
+A replay that reads one relation holding more current tuples than `replay.maxKeys` (or `replay.domains.authz.maxKeys`), or more objects of one subject in a relation, is `unreplayable` with `history-budget`. The read of the current tuples fetches at most one row past that budget.
+
+The tests of each store subpath run in a mocha process of their own (`.mocharc.stores.json`): a subpath registers its row part for the whole process.
