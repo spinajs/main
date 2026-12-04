@@ -414,6 +414,9 @@
     },
     {
       "path": "packages/replay-orm/tsconfig.build.json"
+    },
+    {
+      "path": "packages/usage/tsconfig.build.json"
     }
   ]
 }

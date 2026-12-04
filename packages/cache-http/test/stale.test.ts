@@ -174,7 +174,7 @@ describe('@ResponseCache with concurrent and stale requests', function () {
     const listed = await (await server.app!.resolve(Controllers)).Controllers;
     const slow = listed.map((c) => c.instance).find((c) => c instanceof Slow);
     if (slow === undefined) throw new Error('Slow is not mounted');
-    middlewares = [...slow.Routes.keys()].flatMap((method) => slow.MountedMiddlewares(method)).filter((m) => m instanceof ResponseCacheMiddleware);
+    middlewares = [...slow.Routes.keys()].flatMap((method) => slow.MountedMiddlewares(method)).filter((m): m is ResponseCacheMiddleware => m.constructor === ResponseCacheMiddleware);
   });
 
   after(() => {
@@ -464,7 +464,7 @@ describe('@ResponseCache waits when the application is disposed', function () {
     process.on('warning', onWarning);
     const listed = await (await server.app!.resolve(Controllers)).Controllers;
     const stuck = listed.map((c) => c.instance).find((c) => c instanceof Stuck);
-    const middleware = stuck?.MountedMiddlewares('forever').find((m) => m instanceof ResponseCacheMiddleware);
+    const middleware = stuck?.MountedMiddlewares('forever').find((m) => m.constructor === ResponseCacheMiddleware);
     const waiting = (): number => sizeOf(Reflect.get(middleware ?? {}, 'Waits'), 'pending');
     const timers = (): number => process.getActiveResourcesInfo().filter((type) => type === 'Timeout').length;
     const listeners = (): number => server.app!.container.listenerCount('di.dispose');

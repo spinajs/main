@@ -37,6 +37,9 @@ One folder per package under `docs/`. Each package page lists its features and l
 | [`@spinajs/tenancy`](tenancy/README.md) | Tenant scope, tenant registry, entering a tenant, running code for every tenant |
 | [`@spinajs/idempotency`](idempotency/README.md) | Run a call once per key, replay its reply, take over a dead replica's claim |
 | [`@spinajs/idempotency-scheduler`](idempotency-scheduler/README.md) | The builtin `idempotency.sweep` schedule: deletes expired idempotency replies and abandoned claims |
+| [`@spinajs/workflow`](workflow/README.md) | Durable workflows: journaled steps, timers, signals, sagas, `ctx.emit`; [guarantees](workflow/05-operations.md#guarantees) |
+| [`@spinajs/workflow-http`](workflow-http/README.md) | HTTP API to list, inspect, start, signal, cancel and retry workflow instances |
+| [`@spinajs/authz-workflow`](authz-workflow/README.md) | Authorizes permissioned workflow signals with `@spinajs/authz` |
 | [`@spinajs/cache`](cache/README.md) | Named caches whose entries live while the versions of their tags do |
 | [`@spinajs/intl`](intl/README.md) | Translations |
 | [`@spinajs/internal-logger`](internal-logger/README.md) | Logger for code that runs before the real one |
@@ -113,6 +116,7 @@ One folder per package under `docs/`. Each package page lists its features and l
 | --- | --- |
 | [`@spinajs/log`](log/README.md), [`log-common`](log-common/README.md), [`log-otlp`](log-otlp/README.md), [`log-source-graphana-loki`](log-source-graphana-loki/README.md) | Logging and targets |
 | [`@spinajs/telemetry`](telemetry/README.md), [`telemetry-common`](telemetry-common/README.md), [`telemetry-otel`](telemetry-otel/README.md) | Metrics and tracing |
+| [`@spinajs/usage`](usage/README.md) | Anonymous usage ping: which @spinajs packages a project runs (opt-out) |
 | [`@spinajs/tracing`](tracing/README.md) | OpenTelemetry bootstrap; span attribute keys |
 | [`@spinajs/tenancy-tracing`](tenancy-tracing/README.md) | The tenant of the current scope on every span |
 | [`@spinajs/electron`](electron/README.md) | Services in the Electron main process |

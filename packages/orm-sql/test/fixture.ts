@@ -47,6 +47,36 @@ export class FakeServerResponseMapper extends ServerResponseMapper {
   }
 }
 
+/**
+ * TestTable2 as UuidModel's insert cases need it: FakeSqliteDriver.tableInfo() reports every table missing, and the Orm
+ * refuses a model write to a table it read as missing.
+ */
+export function testTable2Info(): IColumnDescriptor[] {
+  return [
+    {
+      Type: 'VARCHAR',
+      MaxLength: 36,
+      Comment: '',
+      DefaultValue: null,
+      NativeType: 'VARCHAR',
+      Unsigned: false,
+      Nullable: false,
+      PrimaryKey: true,
+      AutoIncrement: false,
+      Name: 'Id',
+      Converter: null,
+      Schema: 'sqlite',
+      Unique: false,
+      Uuid: true,
+      Ignore: false,
+      IsForeignKey: false,
+      ForeignKeyDescription: null,
+      Aggregate: false,
+      Virtual: false,
+    },
+  ];
+}
+
 export class FakeSqliteDriver extends SqlDriver {
   public supportedFeatures() {
     return {

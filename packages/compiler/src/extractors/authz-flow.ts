@@ -8,7 +8,7 @@ import type { FunctionLike } from '../flow/call-graph.js';
 import { summarize } from '../flow/summaries.js';
 import { compareCodeUnits } from '../sort.js';
 import { classesBySource, methodOf } from './access-options.js';
-import type { AuthzInputs } from './authz.js';
+import { sourceKey, type AuthzInputs } from './authz.js';
 
 type Entry = AuthzSection['entryPoints'][number];
 type Handlers = Pick<AuthzInputs, 'controllers' | 'socketControllers'>;
@@ -30,7 +30,6 @@ interface Found {
 }
 
 const WHAT: Readonly<Record<'read-many' | 'update' | 'delete', string>> = { 'read-many': 'multi-row read', update: 'update', delete: 'delete' };
-const sourceKey = (s: SourceRef): string => `${s.file}:${s.line}:${s.col}`;
 const entryKey = (kind: Entry['kind'], id: string): string => `${kind} ${id}`;
 
 /** `InvoicesController.overdue -> InvoiceService.overdue (injected)`: the root, then each hop with its edge when it is not a plain call. */
