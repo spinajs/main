@@ -227,6 +227,23 @@ describe('Query builder clone() statement rebinding', () => {
     expect(sql(query.clone())).to.equal(sql(query));
   });
 
+  it('a whereNot(fn) group says Not, on the clone too', () => {
+    const query = sqb()
+      .select('*')
+      .from('users')
+      .whereNot(function () {
+        this.where('id', 1);
+      })
+      .where(function () {
+        this.where('id', 2);
+      });
+    const groups = (q: SelectQueryBuilder) => q.Statements.map((s) => (WhereQueryStatement.isGroup(s) ? s.Not : undefined));
+
+    expect(groups(query)).to.deep.equal([true, false]);
+    expect(groups(query.clone())).to.deep.equal([true, false]);
+    expect(sql(query.clone())).to.equal('SELECT * FROM `users` WHERE NOT ( `id` = ? ) AND ( `id` = ? )');
+  });
+
   describe('a group of statements adopted from another builder', () => {
     function groupedInto(target: SelectQueryBuilder, source: SelectQueryBuilder) {
       const group = new WhereBuilder<unknown>(target as unknown as WhereBuilder<unknown>).adopt(source.Statements.splice(0));

@@ -24,7 +24,6 @@ const calls: string[] = [];
 const seen: Array<{ store: string | undefined; tenant: string | undefined }> = [];
 let enabled = false;
 
-// DI keeps a registration for the rest of the process: switched off, both probes only call next().
 class OuterProbe extends ScheduleRunHook {
   public override readonly order: number = -10;
 
@@ -46,7 +45,10 @@ const registerProbes = (): void => {
   DI.register(InnerProbe).as(ScheduleRunHook);
   DI.register(OuterProbe).as(ScheduleRunHook);
 };
-registerProbes();
+const unregisterProbes = (): void => {
+  DI.unregister(ScheduleRunHook, InnerProbe);
+  DI.unregister(ScheduleRunHook, OuterProbe);
+};
 
 class Observe extends ScheduledTask {
   public execute(ctx: RunContext) {
@@ -118,6 +120,9 @@ const instance = (name: string, tenant: string, nextRunAt: number | null) =>
 
 describe('ScheduleRunHook', () => {
   let clock: FakeClock;
+
+  before(registerProbes);
+  after(unregisterProbes);
 
   afterEach(() => {
     enabled = false;
@@ -197,11 +202,7 @@ describe('ScheduleRunHook', () => {
     });
 
     describe('with no hook registered', () => {
-      beforeEach(() => {
-        DI.unregister(ScheduleRunHook, InnerProbe);
-        DI.unregister(ScheduleRunHook, OuterProbe);
-      });
-
+      beforeEach(unregisterProbes);
       afterEach(registerProbes);
 
       it('refuses the run of a tenant instance instead of running it unscoped, and runs the global one', async () => {
