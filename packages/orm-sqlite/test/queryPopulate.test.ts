@@ -1,6 +1,6 @@
 import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
-import { BelongsTo, Builder, Connection, ICompilerOutput, Model, ModelBase, Orm, Primary, Recursive, SingleRelation } from '@spinajs/orm';
+import { BelongsTo, Builder, Connection, ICompilerOutput, IWhereBuilder, Model, ModelBase, Orm, Primary, Recursive, SingleRelation } from '@spinajs/orm';
 import { expect } from 'chai';
 import 'mocha';
 import '@spinajs/log';
@@ -217,5 +217,86 @@ describe('sqlite query().populate() of a belongsTo', function () {
   // ( "multiple references to recursive table" ), independently of the owner columns.
   it('query().populate() of a recursive belongsTo keeps the owner columns', () => {
     expect(expression(QpNode.query().populate('Parent').toDB())).to.match(/^SELECT \* FROM `qp_node`/);
+  });
+});
+
+@Connection('sqlite')
+@Model('qd_item')
+class QdItem extends ModelBase {
+  @Primary()
+  public Id: number;
+
+  public owner_id: number | null;
+
+  @BelongsTo(QpTarget, 'owner_id', 'Id')
+  public Owner: SingleRelation<QpTarget>;
+}
+
+describe('sqlite distinct() with a belongs-to populate or a join callback', function () {
+  this.timeout(10000);
+
+  beforeEach(async () => {
+    DI.register(ConnectionConf).as(Configuration);
+    DI.register(SqliteOrmDriver).as('orm-driver-sqlite');
+    await DI.resolve(Orm);
+    const schema = () => driver().schema();
+    await schema().createTable('qp_target', (t) => {
+      t.int('Id').primaryKey().autoIncrement();
+      t.string('Label');
+    });
+    await schema().createTable('qd_item', (t) => {
+      t.int('Id').primaryKey().autoIncrement();
+      t.int('owner_id');
+    });
+    await db().reloadTableInfo();
+
+    await driver().insert().into('qp_target').values([{ Id: 1, Label: 'target-1' }, { Id: 2, Label: 'target-2' }]);
+    await driver().insert().into('qd_item').values([{ owner_id: 1 }, { owner_id: 1 }, { owner_id: null }, { owner_id: 2 }, { owner_id: 2 }]);
+  });
+
+  afterEach(() => {
+    DI.clearCache();
+  });
+
+  const onlyFirst = function (this: IWhereBuilder<QpTarget>) {
+    this.where('Label', 'target-1');
+  };
+
+  it('keeps distinct() when a belongs-to populate is added after it', async () => {
+    const rows = await QdItem.query().columns(['owner_id']).distinct().populate('Owner');
+
+    expect(rows).to.have.length(3);
+  });
+
+  it('keeps distinct() when a join callback is added after it', async () => {
+    const rows = await QdItem.query().columns(['owner_id']).distinct().leftJoin('Owner', onlyFirst);
+
+    expect(rows).to.have.length(3);
+  });
+
+  it('still keeps distinct() added after a join callback', async () => {
+    const rows = await QdItem.query().columns(['owner_id']).leftJoin('Owner', onlyFirst).distinct();
+
+    expect(rows).to.have.length(3);
+  });
+
+  it('still adopts distinct() from a belongs-to populate callback', () => {
+    const query = QdItem.query()
+      .columns(['owner_id'])
+      .populate('Owner', function () {
+        this.distinct();
+      });
+
+    expect(expression(query.toDB())).to.match(/^SELECT DISTINCT /);
+  });
+
+  it('still compiles a populate without distinct() to the same text', () => {
+    expect(expression(QdItem.query().columns(['owner_id']).populate('Owner').toDB())).to.equal(
+      'SELECT `$QdItem$`.`owner_id`,`$Owner$`.`Id` as `$Owner$.Id`,`$Owner$`.`Label` as `$Owner$.Label` FROM `qd_item` as `$QdItem$` LEFT JOIN `qp_target` as `$Owner$` ON `$QdItem$`.`owner_id` = `$Owner$`.`Id`',
+    );
+  });
+
+  it('still counts a query with a belongs-to populate', async () => {
+    expect(await QdItem.query().populate('Owner').selectCount()).to.equal(5);
   });
 });
