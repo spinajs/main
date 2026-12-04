@@ -25,13 +25,21 @@ const calls: string[] = [];
 const seen: Array<{ store: string | undefined; tenant: string | undefined }> = [];
 let enabled = false;
 
+// DI keeps a registration for the rest of the process: switched off, both probes only call next(). Switched on, the
+// outer one stands in for the tenancy hook and enters the run's tenant.
 class OuterProbe extends ScheduleRunHook {
   public override readonly order: number = -10;
 
   public aroundRun<T>(run: ScheduleRunInfo, next: () => Promise<T>): Promise<T> {
     if (!enabled) return next();
     calls.push(`outer ${run.schedule} ${run.tenant?.id ?? '-'}`);
-    return store.run(run.tenant?.id ?? 'global', next);
+    return testTenancy.enter(run.tenant?.id, () => store.run(run.tenant?.id ?? 'global', next));
+  }
+}
+
+class EntersGlobex extends ScheduleRunHook {
+  public aroundRun<T>(_run: ScheduleRunInfo, next: () => Promise<T>): Promise<T> {
+    return testTenancy.enter('globex', next);
   }
 }
 
@@ -236,10 +244,16 @@ describe('ScheduleRunHook', () => {
     });
 
     describe('with no hook registered', () => {
-      beforeEach(unregisterProbes);
+      beforeEach(() => {
+        DI.unregister(ScheduleRunHook, InnerProbe);
+        DI.unregister(ScheduleRunHook, OuterProbe);
+        // as @spinajs/tenancy's source answers while its hook is not registered
+        testTenancy.entersRuns = false;
+      });
+
       afterEach(registerProbes);
 
-      it('refuses the run of a tenant instance instead of running it unscoped, and runs the global one', async () => {
+      it('leaves the tenant instance due instead of running it unscoped, and runs the global one', async () => {
         testTenancy.tenants = ['acme'];
         const s = await scheduler();
         await instance('observe-each', 'acme', Date.parse(T1));
@@ -247,12 +261,106 @@ describe('ScheduleRunHook', () => {
         await tick(s);
 
         expect(seen).to.deep.eq([{ store: undefined, tenant: undefined }]);
-        const acme = await RunModel.where({ Schedule: 'observe-each', Tenant: 'acme' }).first();
-        expect(acme.Status).to.eq('failed');
-        expect(acme.Error?.message).to.match(/belongs to tenant 'acme' and no ScheduleRunHook is registered/);
+        expect(await RunModel.where({ Schedule: 'observe-each', Tenant: 'acme' })).to.deep.eq([]);
+        expect(await ScheduleModel.where({ Name: 'observe-each', Tenant: 'acme' }).first()).to.include({
+          NextRunAt: Date.parse(T1),
+          Paused: false,
+          ConsecutiveFailures: 0,
+        });
         expect((await RunModel.query().where('Schedule', 'observe').whereNull('Tenant').first()).Status).to.eq(
           'succeeded',
         );
+      });
+
+      it('refuses a tenant run that reaches the hooks while the tenant source says its hook is not registered', async () => {
+        const outcome = await runScheduleHooks({ runId: 'r1', schedule: 'observe-each', tenant: { id: 'acme' } }, () =>
+          Promise.resolve('ran'),
+        ).then(String, (err: Error) => err.message);
+
+        expect(outcome).to.match(/belongs to tenant 'acme' and no ScheduleRunHook is registered or no tenant source/);
+      });
+    });
+
+    describe('when the hooks do not put the body in its tenant', () => {
+      const dueRows = async (name: string) =>
+        (await ScheduleModel.where('Name', name)).filter((r) => r.Tenant !== '').map((r) => [
+          r.Tenant,
+          r.NextRunAt,
+          r.Paused,
+          r.ConsecutiveFailures,
+        ]);
+
+      beforeEach(() => {
+        defineSchedule(Observe, 'observe-each-p', { every: '1m', tenancy: 'each', pauseAfterFailures: 1 });
+      });
+
+      afterEach(() => undefineSchedule('observe-each-p'));
+
+      it('leaves every tenant instance due, counts no failure and pauses none, when the tenant source says its hook is not registered', async () => {
+        testTenancy.tenants = ['acme', 'globex'];
+        testTenancy.entersRuns = false;
+        const s = await scheduler();
+        await ScheduleModel.update({ Paused: true }).where({ Name: 'observe', Tenant: '' });
+        await instance('observe-each-p', 'acme', Date.parse(T1));
+        await instance('observe-each-p', 'globex', Date.parse(T1));
+        clock.set(T1);
+        await tick(s);
+
+        expect(seen).to.deep.eq([]);
+        expect(await RunModel.where('Schedule', 'observe-each-p')).to.deep.eq([]);
+        expect(await dueRows('observe-each-p')).to.have.deep.members([
+          ['acme', Date.parse(T1), false, 0],
+          ['globex', Date.parse(T1), false, 0],
+        ]);
+      });
+
+      it("fails the attempt, before the body starts, when the hooks enter another tenant than the run's", async () => {
+        testTenancy.tenants = ['acme'];
+        DI.register(EntersGlobex).as(ScheduleRunHook);
+        try {
+          const s = await scheduler();
+          await ScheduleModel.update({ Paused: true }).where({ Name: 'observe', Tenant: '' });
+          await instance('observe-each-p', 'acme', Date.parse(T1));
+          clock.set(T1);
+          await tick(s);
+
+          expect(seen).to.deep.eq([]);
+          const acme = await RunModel.where({ Schedule: 'observe-each-p', Tenant: 'acme' }).first();
+          expect(acme.Status).to.eq('failed');
+          expect(acme.Error?.message).to.match(/belongs to tenant 'acme' and its body would start in tenant 'globex'/);
+        } finally {
+          DI.unregister(ScheduleRunHook, EntersGlobex);
+        }
+      });
+
+      it('fails the attempt, before the body starts, when no hook enters the tenant', async () => {
+        testTenancy.tenants = ['acme'];
+        const s = await scheduler();
+        await ScheduleModel.update({ Paused: true }).where({ Name: 'observe', Tenant: '' });
+        await instance('observe-each-p', 'acme', Date.parse(T1));
+        clock.set(T1);
+        await tick(s);
+
+        expect(seen).to.deep.eq([]);
+        const acme = await RunModel.where({ Schedule: 'observe-each-p', Tenant: 'acme' }).first();
+        expect(acme.Status).to.eq('failed');
+        expect(acme.Error?.message).to.match(/belongs to tenant 'acme' and its body would start with scope 'none'/);
+      });
+
+      it('runs each tenant in its own tenant when a hook enters it', async () => {
+        testTenancy.tenants = ['acme', 'globex'];
+        enabled = true;
+        const s = await scheduler();
+        await ScheduleModel.update({ Paused: true }).where({ Name: 'observe', Tenant: '' });
+        await instance('observe-each-p', 'acme', Date.parse(T1));
+        await instance('observe-each-p', 'globex', Date.parse(T1));
+        clock.set(T1);
+        await tick(s);
+
+        expect(seen).to.have.deep.members([
+          { store: 'acme', tenant: 'acme' },
+          { store: 'globex', tenant: 'globex' },
+        ]);
       });
     });
   });

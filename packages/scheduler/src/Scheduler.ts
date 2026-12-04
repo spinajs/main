@@ -23,7 +23,7 @@ import { RunFinalizer } from './run/RunFinalizer.js';
 import { SchedulerSignals } from './signals.js';
 import { DefinitionSync } from './store/DefinitionSync.js';
 import { ScheduleInstances } from './store/ScheduleInstances.js';
-import { NoScheduleTenancy, ScheduleTenancy } from './tenancy.js';
+import { ScheduleTenancy } from './tenancy.js';
 import { LeaseStore, OccurrenceInput, RunExpiry } from './store/LeaseStore.js';
 import {
   GLOBAL_TENANT,
@@ -312,9 +312,12 @@ export class Scheduler extends AsyncService implements IInstanceCheck {
     return running < this.config.tenancy.concurrency;
   }
 
-  /** A replica without a tenant source leaves tenant instances and runs due for a replica that can enter their tenant. */
+  /**
+   * A replica that cannot put a tenant's run in its tenant leaves tenant instances and runs due for one that can: no
+   * tenant source, or the source says the hook that enters its tenants is not registered.
+   */
   protected async mayRunTenant(): Promise<boolean> {
-    if ((await Promise.resolve(DI.resolve(ScheduleTenancy))) instanceof NoScheduleTenancy) return false;
+    if (!(await Promise.resolve(DI.resolve(ScheduleTenancy))).entersRuns()) return false;
     return this.tenantSlotFree();
   }
 

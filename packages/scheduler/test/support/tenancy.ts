@@ -1,18 +1,34 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { DI } from '@spinajs/di';
 import { ScheduleTenancy } from '../../src/index.js';
 import type { ScheduleVisibility } from '../../src/index.js';
 
-/** What the double answers; reset, it answers what NoScheduleTenancy answers. `fail`: the source throws. */
-export const testTenancy: { tenants: string[]; visibility: ScheduleVisibility; fail: boolean } = {
+const entered = new AsyncLocalStorage<string>();
+
+/**
+ * What the double answers; reset, it answers what NoScheduleTenancy answers. `fail`: the source throws. `enter` is what
+ * a stand-in for the tenancy hook calls: inside it `visibility()` answers that tenant, as tenancy's scope would.
+ * `entersRuns`: whether the source says the hook that enters its tenants is registered.
+ */
+export const testTenancy: {
+  tenants: string[];
+  visibility: ScheduleVisibility;
+  fail: boolean;
+  entersRuns: boolean;
+  enter<T>(tenant: string | undefined, next: () => Promise<T>): Promise<T>;
+} = {
   tenants: [],
   visibility: { kind: 'none' },
   fail: false,
+  entersRuns: true,
+  enter: (tenant, next) => (tenant === undefined ? next() : entered.run(tenant, next)),
 };
 
 export function resetTestTenancy(): void {
   testTenancy.tenants = [];
   testTenancy.visibility = { kind: 'none' };
   testTenancy.fail = false;
+  testTenancy.entersRuns = true;
 }
 
 // DI keeps a registration for the rest of the process and the last one wins: every file that needs a tenant source
@@ -24,7 +40,12 @@ export class TestScheduleTenancy extends ScheduleTenancy {
   }
 
   public visibility(): ScheduleVisibility {
-    return testTenancy.visibility;
+    const tenant = entered.getStore();
+    return tenant === undefined ? testTenancy.visibility : { kind: 'tenant', id: tenant };
+  }
+
+  public entersRuns(): boolean {
+    return testTenancy.entersRuns;
   }
 }
 DI.register(TestScheduleTenancy).as(ScheduleTenancy);
