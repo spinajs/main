@@ -59,7 +59,7 @@ export const tenancyUndeclared: DoctorRule = {
   },
 };
 
-const ESCAPE_CALLS: Readonly<Record<TenancyEscape['kind'], string>> = { acrossTenants: '.acrossTenants(reason)', runAcrossTenants: 'runAcrossTenants(reason, fn)' };
+const ESCAPE_CALLS: Readonly<Record<Exclude<TenancyEscape['kind'], 'mark'>, string>> = { acrossTenants: '.acrossTenants(reason)', runAcrossTenants: 'runAcrossTenants(reason, fn)' };
 
 export const tenancyEscapeWithoutReason: DoctorRule = {
   code: 'TEN005',
@@ -67,7 +67,7 @@ export const tenancyEscapeWithoutReason: DoctorRule = {
   run(manifest) {
     const out: Diagnostic[] = [];
     for (const escape of manifest.tenancy?.escapes ?? []) {
-      if (escape.reason !== undefined || !isOwn(manifest, escape.source)) continue;
+      if (escape.kind === 'mark' || escape.reason !== undefined || !isOwn(manifest, escape.source)) continue;
       out.push(diagnostic('TEN005', 'warning', `${ESCAPE_CALLS[escape.kind]} has no literal reason: the manifest cannot show why it leaves the tenant scope. Pass a string literal`, escape.source));
     }
     for (const entry of ownTenancyEntries(manifest)) {
@@ -158,5 +158,18 @@ export const globalTenantMountOptions: DoctorRule = {
       out.push(diagnostic('TEN009', 'warning', `${MOUNTS}[${i}] mounts TenantMiddleware with tenancy ${JSON.stringify(tenancy)}, which the build does not record: the manifest lists every route that declares nothing as tenancy required. Mount it without options and declare the routes with @NoTenant() or @AllTenants(reason)`));
     });
     return out;
+  },
+};
+
+export const tenancyMarkWritten: DoctorRule = {
+  code: 'TEN008',
+  describe: 'No code outside @spinajs/tenancy-orm uses the across-tenants mark of a query by hand',
+  run(manifest) {
+    const out = (manifest.tenancy?.escapes ?? []).flatMap((escape) =>
+      escape.kind === 'mark'
+        ? [diagnostic('TEN008', 'warning', 'Uses the across-tenants mark of @spinajs/tenancy-orm by hand: a statement marked this way runs over the rows of every tenant with no reason the manifest can show. Call .acrossTenants(reason) instead', escape.source)]
+        : [],
+    );
+    return withoutTenancyIgnored(manifest, out);
   },
 };

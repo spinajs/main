@@ -7,6 +7,8 @@ export declare function registerTenantModel(model: Constructor<ModelBase>, optio
 
 export interface TenantQueryMethods { acrossTenants(reason: string): this }
 export type SameQuery<B, _Row> = B;
+export interface TenantQueryContext { readonly across: string }
+export interface TenantQueryHolder { Context: { tenancy?: TenantQueryContext } }
 
 declare module '@spinajs/orm' {
   interface ISelectQueryBuilder<T> { acrossTenants(reason: string): SameQuery<this, T> }
