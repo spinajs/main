@@ -1,6 +1,7 @@
 import 'mocha';
 import { expect } from 'chai';
-import { analyzePackage, NoAppDirs } from '../src/index.js';
+import { analyzePackage } from '../src/analyze-package.js';
+import { NoAppDirs } from '../src/extractors/effective-dirs.js';
 
 const OPTIONS = { tsconfig: 'test/fixtures/dirs-pkg/tsconfig.json', packageRoot: 'test/fixtures/dirs-pkg' };
 

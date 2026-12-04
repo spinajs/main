@@ -1,5 +1,5 @@
 import { DI } from '@spinajs/di';
-import { BelongsToRelationRecursiveMiddleware, HasManyRelationMiddleware, HasManyToManyRelationMiddleware, IBuilderMiddleware, ModelBase } from '@spinajs/orm';
+import { BelongsToRelationRecursiveMiddleware, HasManyRelationMiddleware, HasManyToManyRelationMiddleware, IQueryMiddleware, ModelBase } from '@spinajs/orm';
 import type { Constructor } from '@spinajs/di';
 import { expect } from 'chai';
 import 'mocha';
@@ -8,10 +8,9 @@ import './migrations/TestMigration_2022_02_08_01_13_00.js';
 import { Category } from './models/Category.js';
 import { bootUow, registerUowConnection, UowOrder, UowOrderItem } from './uowFixture.js';
 
-function relationMiddleware(query: object, type: Constructor<IBuilderMiddleware>): IBuilderMiddleware {
-  (query as { toDB(): unknown }).toDB();
-  const middlewares = (query as { _middlewares: IBuilderMiddleware[] })._middlewares;
-  const found = middlewares.find((m) => m instanceof type);
+function relationMiddleware(query: { toDB(): unknown; readonly Middlewares: readonly IQueryMiddleware[] }, type: Constructor<IQueryMiddleware>): IQueryMiddleware {
+  query.toDB();
+  const found = query.Middlewares.find((m) => m instanceof type);
   if (!found) {
     throw new Error(`the populate registered no ${type.name}`);
   }
@@ -19,10 +18,10 @@ function relationMiddleware(query: object, type: Constructor<IBuilderMiddleware>
 }
 
 /** Hands the middleware the owners with keys 1 and 2, one batch each. */
-async function twoBatches<M extends ModelBase>(middleware: IBuilderMiddleware, find: (id: number) => Promise<M>): Promise<[M, M]> {
+async function twoBatches<M extends ModelBase>(middleware: IQueryMiddleware, find: (id: number) => Promise<M>): Promise<[M, M]> {
   const owners: [M, M] = [await find(1), await find(2)];
   for (const owner of owners) {
-    await middleware.afterHydration([owner]);
+    await middleware.afterHydration?.([owner]);
   }
   return owners;
 }

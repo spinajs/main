@@ -1,5 +1,7 @@
 import { expect } from 'chai';
-import { createProgramFromTsconfig, createContext, extractSocketControllers, extractSocketContracts } from '../../src/index.js';
+import { createContext } from '../../src/context.js';
+import { extractSocketControllers, extractSocketContracts } from '../../src/extractors/socket.js';
+import { createProgramFromTsconfig } from '../../src/program.js';
 
 describe('socket extractors', () => {
   const loaded = createProgramFromTsconfig('test/fixtures/pkg-basic/tsconfig.json');

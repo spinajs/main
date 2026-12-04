@@ -51,7 +51,7 @@ export interface AnalyzeOptions extends Partial<AppDirs> {
 
 const compareSource = (a: SourceRef, b: SourceRef): number => compareCodeUnits(a.file, b.file) || a.line - b.line || a.col - b.col;
 
-export function sortBySource<T extends { source: SourceRef }>(entries: T[]): T[] {
+function sortBySource<T extends { source: SourceRef }>(entries: T[]): T[] {
   return [...entries].sort((a, b) => compareSource(a.source, b.source));
 }
 
@@ -62,7 +62,7 @@ function sortDiagnostics(diagnostics: Diagnostic[]): Diagnostic[] {
   });
 }
 
-export function outDirOf(rootDir: string, outDir: string | undefined): string {
+function outDirOf(rootDir: string, outDir: string | undefined): string {
   return outDir ? relative(rootDir, outDir).split(sep).join('/') || '.' : 'lib';
 }
 

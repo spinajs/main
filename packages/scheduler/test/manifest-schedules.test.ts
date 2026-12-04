@@ -3,6 +3,7 @@ import { expect } from 'chai';
 import sinon from 'sinon';
 import glob from 'glob';
 import { basename, extname, join } from 'node:path';
+import { DI } from '@spinajs/di';
 import type { ClassInfo } from '@spinajs/di';
 import { createTestApp, disposeTestApps, sourceRef, testManifest, withManifest } from '@spinajs/testing';
 import '@spinajs/log';
@@ -34,6 +35,10 @@ const bootRegistry = async (mode: 'off' | 'require', dirs: string[]) => {
 };
 
 describe('ScheduleRegistry with a manifest', () => {
+  // A bootTestEnv() file disposes the root only when it boots again, so its singleton ScheduleRegistry is still cached
+  // there and a root app would resolve it instead of building one from this manifest.
+  before(() => DI.dispose());
+
   afterEach(async () => {
     sinon.restore();
     await disposeTestApps();

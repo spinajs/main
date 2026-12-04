@@ -5,6 +5,7 @@ import { DefaultConditionCompiler } from '@spinajs/authz';
 import { mergeFragments } from '@spinajs/authz-ir';
 import type { EvalInput } from '@spinajs/authz-ir';
 import { fakeEvaluationContext, fakeModelInitContext, irAgreement, userPrincipal, voteTruth } from '@spinajs/authz-testing';
+import type { AgreementWorld } from '@spinajs/authz-testing';
 
 import { MemoryTupleStore, NamespaceSchema, RebacModel, rebacTupleSource, rebacToIR } from '../src/index.js';
 import type { CaveatConfig, NamespaceConfig, Rewrite, Tuple, TupleCaveat } from '../src/index.js';
@@ -77,7 +78,7 @@ describe('authz-rebac: IR agreement (Z6)', function () {
   it('RebacModel and IREvaluator agree on random namespaces, tuples and requests', async () => {
     // Votes that read a caveat (not cacheable, or caveat_unknown), by outcome: the property must not hold vacuously.
     const throughCaveat = { permit: 0, deny: 0, unknown: 0 };
-    await irAgreement(fc.record({ namespaces, tuples: fc.array(tuple, { maxLength: 12 }) }), async ({ namespaces: ns, tuples }) => {
+    const world = async ({ namespaces: ns, tuples }: { namespaces: NamespaceConfig; tuples: Tuple[] }): Promise<AgreementWorld> => {
       const schema = NamespaceSchema.compile(ns, PERMISSIONS, CAVEATS);
       const store = new MemoryTupleStore(tuples.filter((t) => schema.problem(t) === undefined));
       const model = new RebacModel({ store, namespaces: ns, permissions: PERMISSIONS, caveats: CAVEATS, limit: LIMIT });
@@ -95,7 +96,15 @@ describe('authz-rebac: IR agreement (Z6)', function () {
           return truth;
         },
       };
-    }, LIMIT);
+    };
+    await irAgreement(fc.record({ namespaces, tuples: fc.array(tuple, { maxLength: 12 }) }), world, LIMIT);
+    // The 50 random worlds of a mutation run never reach an unknown. This world reaches all three outcomes through
+    // c_ip (env {} unknown, ip 'a' permit, ip 'b' deny), so the checks below hold, and are checked, at any run count.
+    const pinned = {
+      namespaces: { user: {}, a: { relations: RELATIONS.a, permissions: { p0: 'r0', p1: 'r1' } }, b: { relations: RELATIONS.b, permissions: { p0: 'r0', p1: 'r1' } } },
+      tuples: [{ object: ref('a', '1'), relation: 'r0', subject: { type: 'user', id: 'u1' }, caveat: { name: 'c_ip' } }],
+    };
+    await irAgreement(fc.constant(pinned), world, { ...LIMIT, numRuns: 1 });
     expect(throughCaveat.permit, JSON.stringify(throughCaveat)).to.be.greaterThan(0);
     expect(throughCaveat.deny, JSON.stringify(throughCaveat)).to.be.greaterThan(0);
     expect(throughCaveat.unknown, JSON.stringify(throughCaveat)).to.be.greaterThan(0);
