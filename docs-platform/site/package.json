@@ -1,0 +1,32 @@
+{
+  "name": "@docs-platform/site",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview",
+    "sync": "astro sync",
+    "typecheck": "astro check",
+    "test": "vitest run",
+    "test:build": "vitest run --config vitest.build.config.ts",
+    "measure": "node scripts/measure-build.ts"
+  },
+  "dependencies": {
+    "@astrojs/markdown-remark": "^7.3.10",
+    "@astrojs/starlight": "^0.43.2",
+    "@docs-platform/model": "*",
+    "astro": "^7.4.14",
+    "mdast-util-to-string": "^4.0.0",
+    "mermaid-isomorphic": "^3.1.0",
+    "playwright": "^1.65.2",
+    "starlight-llms-txt": "^0.12.0",
+    "unist-util-visit": "^5.2.0",
+    "unist-util-visit-parents": "^6.1.0"
+  },
+  "devDependencies": {
+    "@astrojs/check": "^0.9.12",
+    "@types/hast": "^3.0.5",
+    "@types/mdast": "^4.0.4"
+  }
+}

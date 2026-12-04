@@ -233,6 +233,7 @@ graphify-out/
 !/docs/threading/
 !/docs/tracing/
 !/docs/upload/
+!/docs/usage/
 !/docs/users/
 !/docs/users-http/
 !/docs/util/

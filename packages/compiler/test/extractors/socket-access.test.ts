@@ -1,6 +1,6 @@
 import { expect } from 'chai';
 import type { AuthzSection, ManifestFragment, SocketControllerEntry } from '@spinajs/manifest';
-import { analyzePackage } from '../../src/index.js';
+import { analyzePackage } from '../../src/analyze-package.js';
 import { accessRefs } from '../../src/doctor/rules/authz-entries.js';
 
 describe('socket access in the manifest, as http-socket mounts it', () => {
@@ -27,6 +27,10 @@ describe('socket access in the manifest, as http-socket mounts it', () => {
     expect(entry('share.seen')?.access).to.deep.equal([[classRule, owner, { type: 'SocketAccessPolicy', options: ['doc:read'] }]]);
   });
 
+  it('reads the unfiltered-input reason under a quoted key, as the runtime does', () => {
+    expect(entry('reason.quoted')?.access).to.deep.equal([[{ type: 'SocketAccessPolicy', options: ['doc:share', { unfilteredInput: 'checked by the issuer' }] }]]);
+  });
+
   describe('an unfiltered-input reason that is no inline literal', () => {
     const unfiltered = (id: string): unknown => entry(id)?.access;
     const reason = (text: string) => [[{ type: 'SocketAccessPolicy', options: ['doc:share', { unfilteredInput: text }] }]];
@@ -45,6 +49,39 @@ describe('socket access in the manifest, as http-socket mounts it', () => {
 
     it('is kept as its source text when it cannot be read, because the runtime still skips the filter', () => {
       expect(unfiltered('reason.computed')).to.deep.equal(reason('reasonOf()'));
+    });
+  });
+
+  describe('options that are no inline literal, which the runtime reads all the same', () => {
+    const reason = (text: string) => [[{ type: 'SocketAccessPolicy', options: ['doc:share', { unfilteredInput: text }] }]];
+
+    it('are read through a const', () => {
+      expect(entry('options.constant')?.access).to.deep.equal(reason('the payload is a signed blob'));
+    });
+
+    it('are read through a spread', () => {
+      expect(entry('options.spread')?.access).to.deep.equal(reason('the payload is a signed blob'));
+    });
+
+    it('are read with a quoted key', () => {
+      expect(entry('options.quoted')?.access).to.deep.equal(reason('checked by the issuer'));
+    });
+
+    it('are read on the class', () => {
+      expect(entry('signed.upload')?.access).to.deep.equal(reason('the payload is a signed blob'));
+    });
+
+    it('are kept as their source text and noted when they cannot be read, because the runtime may still skip the filter', () => {
+      expect(entry('options.computed')?.access).to.deep.equal(reason('optionsOf()'));
+      const notes = fragment.diagnostics.filter((d) => d.code === 'CMP001' && d.source?.file === 'src/socket-access-options.ts').map((d) => [d.message, d.source?.line]);
+      expect(notes).to.deep.include([
+        'the unfilteredInput option of @SocketAccess cannot be read (optionsOf()): recorded as skipping the input field filter, with this text as the reason',
+        24,
+      ]);
+    });
+
+    it('are not read from the options of @Access, which skips no filter', () => {
+      expect(entry('GET /options/computed')?.access).to.deep.equal([[{ type: 'AccessPolicy', options: ['doc:share'] }]]);
     });
   });
 

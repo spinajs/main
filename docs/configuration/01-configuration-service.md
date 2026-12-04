@@ -256,6 +256,20 @@ async function main() {
 void main();
 ```
 
+## Anonymous usage data
+
+After the configuration resolves, `FrameworkConfiguration` starts an anonymous usage ping from `@spinajs/usage` once per process: a hashed project id and the installed `@spinajs/*` versions, at most once a day. It never delays startup. Turn it off for one app with:
+
+```js
+export default {
+  system: {
+    usage: { enabled: false },
+  },
+};
+```
+
+or for a process with `SPINAJS_USAGE_DISABLED=1` or `DO_NOT_TRACK=1`. It is already off in CI, when `APP_ENV` is `test`, or `NODE_ENV` is `test` and `APP_ENV` is unset, and inside test runners. Details: [docs/usage](../usage/README.md).
+
 ## Related
 
 - [Config files](03-config-files.md): where the file sources look and in which order.
