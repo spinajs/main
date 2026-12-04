@@ -16,6 +16,8 @@ export default defineConfig(
       '**/lib/**',
       '**/*.d.ts',
       '**/test/fixtures/**',
+      // An npm project of its own with its own eslint.config.mjs; its dependencies are not in the root install.
+      'docs-platform/**',
       // The Next.js fixture's build output and generated client.
       'fixtures/*/.next/**',
       'fixtures/*/generated/**',

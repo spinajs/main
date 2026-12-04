@@ -1,6 +1,7 @@
 import { expect } from 'chai';
 import ts from 'typescript';
-import { CallGraph, createProgramFromTsconfig } from '../../src/index.js';
+import { CallGraph } from '../../src/flow/call-graph.js';
+import { createProgramFromTsconfig } from '../../src/program.js';
 
 describe('flow: CallGraph', () => {
   const loaded = createProgramFromTsconfig('test/fixtures/authz-flow/tsconfig.json');
@@ -65,6 +66,11 @@ describe('flow: CallGraph', () => {
     expect(external('resolvedOverdue')).to.deep.equal(['DI.resolve']);
     expect(external('InvoiceService.both')).to.deep.equal(['Invoice.where', "Invoice.where('Status', 'paid').accessible", 'Invoice.where']);
     expect(graph.resolve(callsIn('InvoiceService.both')[0])).to.deep.equal({ targets: [], opaque: false, external: false });
+  });
+
+  it('a call on a receiver cast to any is resolved through the value the cast wraps', () => {
+    expect(followed('Vocabulary.untypedFirst')).to.deep.equal([]);
+    expect(external('Vocabulary.untypedFirst')).to.include('(q as any).first');
   });
 
   it('names the program function an argument refers to', () => {

@@ -25,7 +25,10 @@ export interface IRFragment {
   types?: Record<TypeName, TypeDef>;
   permissions?: Record<Permission, FragmentBinding>;
   caveats?: Record<CaveatName, CaveatDef>;
-  /** Relations and permissions every type but `$global` gets when no fragment defines them (`can_P: parent->can_P`). */
+  /**
+   * Relations and permissions every type but `$global` gets when no fragment defines the name (`can_P: parent->can_P`).
+   * A relation and a permission of one name go on together: a role stored on every type and held here or above.
+   */
   defaults?: TypeDef;
   roles?: PrincipalNarrowing['roles'];
   opaque?: OpaqueRef[];
@@ -71,7 +74,8 @@ export function mergeFragments(fragments: readonly IRFragment[], options: MergeO
   const keep = keeper(conflicts);
   for (const f of fragments) addFragment(ir, f, keep);
   closeAtGlobal(ir);
-  for (const f of fragments) if (f.defaults !== undefined) addDefaults(ir, f.defaults);
+  for (const f of fragments) if (f.defaults !== undefined) addDefaults(ir, f.defaults, f.types ?? {}, conflicts);
+  for (const f of fragments) spreadRoles(ir, f);
   bindPermissions(ir, fragments, options.models ?? fragments.map((f) => f.model), conflicts);
   const compiled = new Set(fragments.map((f) => f.model));
   for (const m of options.models ?? []) if (!compiled.has(m)) ir.opaque.push({ kind: 'model', name: m });
@@ -98,11 +102,42 @@ function addFragment(ir: PolicyIR, f: IRFragment, keep: Keep): void {
   ir.opaque.push(...(f.opaque ?? []));
 }
 
-function addDefaults(ir: PolicyIR, defaults: TypeDef): void {
+function addDefaults(ir: PolicyIR, defaults: TypeDef, mine: Record<TypeName, TypeDef>, conflicts: MergeConflict[]): void {
+  const names = [...new Set([...Object.keys(defaults.relations), ...Object.keys(defaults.permissions)])];
   for (const [type, def] of Object.entries(ir.types)) {
     if (type === GLOBAL_TYPE) continue;
-    for (const [name, rel] of Object.entries(defaults.relations)) if (!own(def.relations, name) && !own(def.permissions, name)) def.relations[name] = rel;
-    for (const [name, rw] of Object.entries(defaults.permissions)) if (!own(def.relations, name) && !own(def.permissions, name)) def.permissions[name] = rw;
+    for (const name of names) {
+      if (own(def.relations, name) || own(def.permissions, name)) {
+        if (hidesDefault(def, defaults, own(mine, type) ? mine[type] : undefined, name)) {
+          const path = `types.${type}.relations.${name}`;
+          conflicts.push({ path, message: `${path} is defined differently by two models; the first definition is kept` });
+        }
+        continue;
+      }
+      if (own(defaults.relations, name)) def.relations[name] = defaults.relations[name];
+      if (own(defaults.permissions, name)) def.permissions[name] = defaults.permissions[name];
+    }
+  }
+}
+
+/** A default relation is a role held at any node, a default permission a role's reach: a name another model defines otherwise would stand in for it silently. */
+function hidesDefault(def: TypeDef, defaults: TypeDef, mine: TypeDef | undefined, name: string): boolean {
+  const same = own(def.relations, name) && stableStringify(def.relations[name]) === stableStringify(defaults.relations[name]);
+  const ours = mine !== undefined && (own(mine.relations, name) || own(mine.permissions, name));
+  return (own(defaults.relations, name) && !same) || (!ours && !own(defaults.relations, name) && own(defaults.permissions, name) && own(def.relations, name));
+}
+
+/** A role whose relation a fragment hands to every type through `defaults` is held wherever that relation landed, so a ceiling's `roles` reach it there. */
+function spreadRoles(ir: PolicyIR, f: IRFragment): void {
+  const everywhere = f.defaults?.relations ?? {};
+  for (const [role, relations] of Object.entries(f.roles ?? {})) {
+    for (const { relation } of relations) {
+      if (!own(everywhere, relation)) continue;
+      const types = Object.keys(ir.types)
+        .filter((type) => type !== GLOBAL_TYPE && ir.types[type].relations[relation] === everywhere[relation])
+        .sort();
+      ir.principal.roles[role] = [...ir.principal.roles[role], ...types.map((type) => ({ type, relation }))];
+    }
   }
 }
 

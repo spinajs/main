@@ -171,6 +171,12 @@ export class RebacModel extends AuthorizationModel {
     return rebacListPlan({ schema: this.schema(), store: this.store(), principal: { type: req.principal.type, id: req.principal.id }, permission: req.permission.name, type: req.type, maxDepth: this.limits.maxDepth, caveat, now: ctx.now });
   }
 
+  /** A plan reads tuples, whose changes this package announces; one that reaches a caveat is decided with the request's env. */
+  listPlanCacheable(permission: PermissionDef, type: ResourceType): boolean {
+    const target = this.schema().targets.get(permission.name);
+    return target !== undefined && target.type === type && this.schema().caveatsReachable(target.type, target.name).length === 0;
+  }
+
   /** Tuple changes (`rebac`, `rebac:<namespace>`, `model:<name>`, the host's `*`) move the version. */
   invalidate(tags: readonly string[]): void {
     if (tags.some((t) => t === '*' || t === 'rebac' || t.startsWith('rebac:') || t === `model:${this.name}`)) this.generation++;
