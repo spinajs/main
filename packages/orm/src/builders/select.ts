@@ -4,7 +4,7 @@ import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
 import { use } from 'typescript-mix';
 import { ColumnMethods, QueryMethod, WhereBoolean, SortOrder } from '../enums.js';
 import { SelectQueryCompiler, QueryContext, RelationType, BooleanValueConverter } from '../interfaces.js';
-import type { IKeysetPageOptions, IModelDescriptor, IStreamOptions, KeysetPage, RowLockMode, ICompilerOutput, ILimitBuilder, IQueryLimit, ISort, IWhereBuilder, IJoinBuilder, IBuilderMiddleware, IWithRecursiveBuilder, ITypedColumnsBuilder } from '../interfaces.js';
+import type { IKeysetPageOptions, IModelDescriptor, IStreamOptions, KeysetPage, RowLockMode, ICompilerOutput, ILimitBuilder, IQueryLimit, ISort, IWhereBuilder, IJoinBuilder, IQueryMiddleware, IWithRecursiveBuilder, ITypedColumnsBuilder } from '../interfaces.js';
 import { ColumnMethodStatement, WhereStatement, WhereQueryStatement, ColumnRawStatement, ColumnConditionStatement, ColumnStatement, JoinStatement } from '../statements.js';
 import type { IQueryStatement } from '../statements.js';
 import type { Unbox, WhereFunction } from '../types.js';
@@ -49,7 +49,7 @@ const DEFAULT_STREAM_BATCH = 500;
 const isAggregate = (s: IQueryStatement): boolean => 'IsAggregate' in s && s.IsAggregate === true;
 
 /** Reads the driver's value of a selectCondition() column as a boolean. */
-class BooleanColumnMiddleware implements IBuilderMiddleware<any> {
+class BooleanColumnMiddleware implements IQueryMiddleware {
   constructor(
     private readonly alias: string,
     private readonly converter: BooleanValueConverter,
@@ -67,12 +67,6 @@ class BooleanColumnMiddleware implements IBuilderMiddleware<any> {
 
     return data;
   }
-
-  public modelCreation(): ModelBase | null {
-    return null;
-  }
-
-  public async afterHydration(): Promise<void> {}
 }
 
 /** @spinajs query select */
@@ -743,7 +737,7 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
     const builder = new WhereBuilder<T>(this as unknown as WhereBuilder<T>);
     condition.call(builder);
     this._columns.push(this._container.resolve<ColumnConditionStatement>(ColumnConditionStatement, [builder, alias]));
-    this.middleware(new BooleanColumnMiddleware(alias, this._container.resolve<BooleanValueConverter>(BooleanValueConverter)));
+    this.attachMiddleware(new BooleanColumnMiddleware(alias, this._container.resolve<BooleanValueConverter>(BooleanValueConverter)));
     return this;
   }
 
