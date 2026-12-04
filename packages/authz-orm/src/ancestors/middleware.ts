@@ -62,6 +62,16 @@ function upsertWritesVisibility(query: InsertQueryBuilder, entry: ResourceEntry)
 }
 
 /**
+ * The row a replace deleted cannot be found to forget its scopes, and a row inserted later with its id would hold them.
+ * A replace's work is transactional, so throwing rolls the statement back.
+ */
+function refuseUnreadReplace(write: CapturedWrite, model: ModelClass): void {
+  if (write.kind === 'insert' && write.query.Replace) {
+    throw new AuthzConfigError(`authz-orm: an orReplace() of ${nameOf(model)} whose rows the write capture cannot read would keep the grants of the row it deletes; replace through the primary key or a single-column unique key, or delete and insert`);
+  }
+}
+
+/**
  * Keeps authz_resource_ancestor right for writes of `@AccessResource` models (design §6.4). It never changes a query:
  * the ORM write capture reads the rows a write reaches, and this writes the table in the write's own transaction.
  */
@@ -92,6 +102,7 @@ export class AncestorObserver extends WriteObserver {
     if (!work) return;
     const refsOf = (ids: readonly string[]): ResourceRef[] => ids.map((id) => ({ type: work.entry.type, id }));
     if (write.unknownKeys) {
+      refuseUnreadReplace(write, work.model);
       const named = write.kind === 'insert' ? refsOf(upsertKeys(write.query, work.entry.idColumn)) : [];
       // The capture read no rows here, and a conflict on another unique key reaches rows whose keys the upsert does not
       // name: which rows it hid or showed is not known.

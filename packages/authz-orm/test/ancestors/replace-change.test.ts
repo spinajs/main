@@ -1,7 +1,7 @@
 import * as chai from 'chai';
 import 'mocha';
 
-import { ChangeBus, ScopeForgetter, resourceKey } from '@spinajs/authz';
+import { AuthzConfigError, ChangeBus, ScopeForgetter, resourceKey } from '@spinajs/authz';
 import type { AdminContext, AuthzChange, AuthzEvent, AuthzTx, ResourceRef } from '@spinajs/authz';
 import { RecordingChangeBus, testHost } from '@spinajs/authz-testing';
 import { InsertBehaviour, OrmDriver, SoftDelete } from '@spinajs/orm';
@@ -154,11 +154,16 @@ describe('a replace that deletes a resource row', function () {
     expect(published).to.deep.equal([]);
   });
 
-  it('drops every decision for a replace whose deleted row the capture cannot key, and forgets nothing', async () => {
-    await Pair.insert({ id: 'r5', code: 'k', kind: 'a' }, InsertBehaviour.InsertOrReplace);
+  it('refuses a replace whose deleted row the capture cannot key (unkeyable-replace.test.ts)', async () => {
+    const error = await Pair.insert({ id: 'r5', code: 'k', kind: 'a' }, InsertBehaviour.InsertOrReplace).then(
+      () => undefined,
+      (e: unknown) => e,
+    );
     await ticks();
 
+    expect(error).to.be.instanceOf(AuthzConfigError);
+
     expect(Object.keys(store.held())).to.have.length(7);
-    expect(tags()).to.deep.equal([['*']]);
+    expect(published).to.deep.equal([]);
   });
 });
