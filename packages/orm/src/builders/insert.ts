@@ -95,7 +95,7 @@ export class InsertQueryBuilder extends QueryBuilder<IUpdateResult> {
     // Inserts get the same middleware pass as the other three builders. Note that a
     // middleware which needs to see or amend the row payload must use
     // `beforeQueryExecution` instead — at construction time `values()` has not been called.
-    this._queryMiddlewares.forEach((x) => x.afterQueryCreation(this));
+    this._runCreationHooks();
   }
 
   /**

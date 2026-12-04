@@ -27,7 +27,7 @@ import { ConnectionState } from '../resilience.js';
 import type { IRelationSort } from './internal.js';
 import { isRelationGroup, markRelationGroup, runCloneHooks, runMergeHooks } from './internal.js';
 import type { BuilderExecution, BuilderState } from '../extensions.js';
-import { QueryBuilder } from './base.js';
+import { hasExecutionHooks, QueryBuilder } from './base.js';
 import { LimitBuilder } from './limit.js';
 import { OrderByBuilder } from './order-by.js';
 import { ColumnsBuilder } from './columns.js';
@@ -230,7 +230,7 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
     this.QueryContext = QueryContext.Select;
 
     if (applyMiddlewares) {
-      this._queryMiddlewares.forEach((x) => x.afterQueryCreation(this));
+      this._runCreationHooks();
     }
   }
 
@@ -374,7 +374,6 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
     builder._groupStatements = this._groupStatements.map(copy);
 
     builder._relations = this._relations.map((r) => r.cloneFor?.(builder, owner) ?? r);
-    builder._middlewares = [...this._middlewares];
 
     /**
      * ------------------------------------------------------------------
@@ -556,7 +555,12 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
 
   public mergeRelations(builder: SelectQueryBuilder) {
     this._relations = this._relations.concat(builder._relations);
-    this._middlewares = this._middlewares.concat(builder._middlewares);
+    // what `_middlewares` carried: the result middlewares; attached execution middlewares stay with their builder
+    for (const middleware of builder._attachedQueryMiddlewares) {
+      if (!hasExecutionHooks(middleware)) {
+        this.attachMiddleware(middleware);
+      }
+    }
   }
 
   public mergeStatements(builder: SelectQueryBuilder, callback?: (statement: IQueryStatement) => boolean) {
@@ -689,14 +693,15 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
   private _joinBelongsToForCount(): void {
     const belongsTo = relationOf(RelationType.One);
     const joined = this._relations.filter((r) => r instanceof belongsTo);
-    const kept = { middlewares: this._middlewares.length, sorts: this._sorts, distinct: this._distinct, cte: this._cteStatement };
+    const kept = { all: this._queryMiddlewares, attached: this._attachedQueryMiddlewares, sorts: this._sorts, distinct: this._distinct, cte: this._cteStatement };
 
     this._relations = [];
     for (const relation of joined) {
       relation.compile();
     }
 
-    this._middlewares = this._middlewares.slice(0, kept.middlewares);
+    this._queryMiddlewares = kept.all;
+    this._attachedQueryMiddlewares = kept.attached;
     this._sorts = kept.sorts;
     this._distinct = kept.distinct;
     this._cteStatement = kept.cte;
@@ -821,11 +826,6 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
     yield* this._streamByKeyset(batchSize, driver);
   }
 
-  /** Same test as `Builder._run`: a query middleware (authz-orm's row filter) that needs a transaction gets one per page. */
-  private _wantsTransaction(): boolean {
-    return this._queryMiddlewares.some((m) => m.transactional?.(this) === true);
-  }
-
   protected async *_streamFromCursor(driver: OrmDriver, batchSize: number): AsyncGenerator<unknown> {
     this._readDriver = driver;
     await this._runBeforeHooks(this);
@@ -848,9 +848,7 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
   }
 
   private async _streamBatch(rows: unknown[]): Promise<unknown[]> {
-    for (const middleware of this._queryMiddlewares) {
-      await middleware.afterQueryExecution?.(this, rows);
-    }
+    await this._runAfterHooks(this, rows);
 
     return (await this._materialize(rows as unknown as T)) as unknown as unknown[];
   }

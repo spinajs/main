@@ -45,7 +45,7 @@ export class DeleteQueryBuilder<T> extends QueryBuilder<IUpdateResult> {
     // Query middlewares (e.g. rbac ownership enforcement) must run for deletes
     // too, not only selects — otherwise :own permission constraints are never
     // applied and any row can be deleted.
-    this._queryMiddlewares.forEach((x) => x.afterQueryCreation(this));
+    this._runCreationHooks();
   }
 
   protected _whereFloor?: number;
