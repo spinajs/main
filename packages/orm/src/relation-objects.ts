@@ -20,16 +20,6 @@ import { OrmException } from './exceptions.js';
 import { routedConnection } from './connection-router.js';
 import type { IQueryStatement } from './statements.js';
 
-const relationSyncs = new WeakMap<object, { readonly relation: string; readonly owner: Constructor<ModelBase> }>();
-
-/**
- * What built this statement, when a relation list's `sync()` or `update()` did. It answers in the `sync()` callback and
- * from `beforeQueryExecution` on, not in `afterQueryCreation`: that hook runs inside the builder's constructor.
- */
-export function relationSyncOf(query: object): { readonly relation: string; readonly owner: Constructor<ModelBase> } | undefined {
-  return relationSyncs.get(query);
-}
-
 /**
  * Runs a `sync()` callback on the statement itself, so marks other packages put on it stay on it. The where statements
  * the list built, and their connectors, are restored afterwards whatever the callback did to them; the ones it added become one
@@ -249,9 +239,9 @@ export abstract class Relation<R extends ModelBase<R>, O extends ModelBase<O>, Q
     }
   }
 
-  /** Makes `relationSyncOf` name this relation for a statement the list built itself. */
-  protected ownStatement<B extends object>(query: B): B {
-    relationSyncs.set(query, Object.freeze({ relation: this.Relation.Name, owner: this.Owner.constructor as Constructor<ModelBase> }));
+  /** Names this relation on a statement the list built itself. */
+  protected ownStatement<B extends QueryBuilder>(query: B): B {
+    query.Context.relationSync = { relation: this.Relation.Name, owner: this.Owner.constructor as Constructor<ModelBase> };
     return query;
   }
 
