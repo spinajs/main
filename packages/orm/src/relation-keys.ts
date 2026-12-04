@@ -40,8 +40,6 @@ export function effectiveForeignKeys(model: ModelBase): Map<string, unknown> {
   return new Map(heldTargets(model, (relation) => !relation.Recursive).map(({ relation, target }) => [relation.ForeignKey, Reflect.get(target, relation.PrimaryKey)]));
 }
 
-const lacksValue = (value: unknown): boolean => value === null || value === undefined;
-
 /**
  * Refuses a write whose belongs-to holds a target without its join-column value: the row would point at no owner. A
  * `@Recursive` relation is checked only when its raw foreign-key column holds no value, because `toSql()` writes that
@@ -49,8 +47,8 @@ const lacksValue = (value: unknown): boolean => value === null || value === unde
  * target has a key.
  */
 export function refuseTargetWithoutKey(model: ModelBase, write: 'insert' | 'update'): void {
-  for (const { relation, target } of heldTargets(model, (r) => !r.Recursive || lacksValue(Reflect.get(model, r.ForeignKey)))) {
-    if (lacksValue(Reflect.get(target, relation.PrimaryKey))) {
+  for (const { relation, target } of heldTargets(model, (r) => !r.Recursive || _.isNil(Reflect.get(model, r.ForeignKey)))) {
+    if (_.isNil(Reflect.get(target, relation.PrimaryKey))) {
       throw new OrmException(`${write} of relation ${relation.Name} of ${model.constructor.name} needs the owner's key value (${relation.ForeignKey})`);
     }
   }

@@ -91,9 +91,7 @@ describe('sqlite: a @Recursive() belongs-to is checked for its target key only w
       const out = await attempt(() => leaf.insert());
 
       expect(out.error).to.eq(undefined);
-      expect(out.writes).to.have.length(1);
-      expect(out.writes[0][0]).to.match(/^INSERT INTO `zz_guard_node`/);
-      expect(out.writes[0][1]).to.include(1);
+      expect(out.writes).to.deep.eq([['INSERT INTO `zz_guard_node` (`Name`,`parent_id`) VALUES (?,?)  RETURNING `Id`', ['leaf', 1]]]);
       expect(await nodes()).to.deep.eq([
         ['root', null],
         ['child', 1],
@@ -109,6 +107,8 @@ describe('sqlite: a @Recursive() belongs-to is checked for its target key only w
       const out = await attempt(() => child.update());
 
       expect(out.error).to.eq(undefined);
+      // parent_id did not change, and the @Recursive relation's target does not count as a change of it
+      expect(out.writes).to.deep.eq([['UPDATE `zz_guard_node` SET `Name` = ? WHERE `Id` = ?', ['renamed', 2]]]);
       expect(await nodes()).to.deep.eq([
         ['root', null],
         ['renamed', 1],
@@ -122,6 +122,7 @@ describe('sqlite: a @Recursive() belongs-to is checked for its target key only w
       const out = await attempt(() => GuardNode.insert(leaf));
 
       expect(out.error).to.eq(undefined);
+      expect(out.writes).to.deep.eq([['INSERT INTO `zz_guard_node` (`Name`,`parent_id`) VALUES (?,?)  RETURNING `Id`', ['leaf', 1]]]);
       expect((await nodes()).at(-1)).to.deep.eq(['leaf', 1]);
     });
   });
