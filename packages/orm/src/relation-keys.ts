@@ -5,14 +5,11 @@ import type { IModelDescriptor, IRelationDescriptor } from './interfaces.js';
 import type { ModelBase } from './model.js';
 import { pkColumns } from './primary-keys.js';
 
-/**
- * The target each @BelongsTo holds while it owns its foreign key. A @Recursive relation owns nothing: `toSql()` writes
- * its raw column whatever it holds.
- */
-function heldTargets(model: ModelBase): Array<{ relation: IRelationDescriptor; target: object }> {
+/** The target each `@BelongsTo` accepted by `accepts` holds. */
+function heldTargets(model: ModelBase, accepts: (relation: IRelationDescriptor) => boolean): Array<{ relation: IRelationDescriptor; target: object }> {
   const held: Array<{ relation: IRelationDescriptor; target: object }> = [];
   for (const [, relation] of model.ModelDescriptor?.Relations ?? []) {
-    if (relation.Type !== RelationType.One || !relation.ForeignKey || relation.Recursive) {
+    if (relation.Type !== RelationType.One || !relation.ForeignKey || !accepts(relation)) {
       continue;
     }
 
@@ -40,17 +37,20 @@ function heldTargets(model: ModelBase): Array<{ relation: IRelationDescriptor; t
  * can never read the question differently.
  */
 export function effectiveForeignKeys(model: ModelBase): Map<string, unknown> {
-  return new Map(heldTargets(model).map(({ relation, target }) => [relation.ForeignKey, Reflect.get(target, relation.PrimaryKey)]));
+  return new Map(heldTargets(model, (relation) => !relation.Recursive).map(({ relation, target }) => [relation.ForeignKey, Reflect.get(target, relation.PrimaryKey)]));
 }
 
+const lacksValue = (value: unknown): boolean => value === null || value === undefined;
+
 /**
- * Refuses a write whose belongs-to holds a target without its join-column value: the row would point at no owner. Not
- * part of toSql(): save() serializes a deferred self-reference before its target has a key.
+ * Refuses a write whose belongs-to holds a target without its join-column value: the row would point at no owner. A
+ * `@Recursive` relation is checked only when its raw foreign-key column holds no value, because `toSql()` writes that
+ * column whatever the relation holds. Not part of toSql(): save() serializes a deferred self-reference before its
+ * target has a key.
  */
 export function refuseTargetWithoutKey(model: ModelBase, write: 'insert' | 'update'): void {
-  for (const { relation, target } of heldTargets(model)) {
-    const value: unknown = Reflect.get(target, relation.PrimaryKey);
-    if (value === null || value === undefined) {
+  for (const { relation, target } of heldTargets(model, (r) => !r.Recursive || lacksValue(Reflect.get(model, r.ForeignKey)))) {
+    if (lacksValue(Reflect.get(target, relation.PrimaryKey))) {
       throw new OrmException(`${write} of relation ${relation.Name} of ${model.constructor.name} needs the owner's key value (${relation.ForeignKey})`);
     }
   }

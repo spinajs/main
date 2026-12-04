@@ -1,14 +1,12 @@
 import { DI } from '@spinajs/di';
-import { BelongsTo, Connection, Model, ModelBase, Primary, QueryContext, Recursive, SingleRelation } from '@spinajs/orm';
+import { BelongsTo, Connection, Model, ModelBase, OrmException, Primary, QueryContext, Recursive, SingleRelation } from '@spinajs/orm';
 import * as chai from 'chai';
-import chaiAsPromised from 'chai-as-promised';
 import 'mocha';
 import { SqliteOrmDriver } from '../src/index.js';
 import { db } from './common.js';
 import { bootUow, captureStatements, registerUowConnection } from './uowFixture.js';
 import type { ICapturedStatement } from './uowFixture.js';
 
-chai.use(chaiAsPromised);
 const expect = chai.expect;
 
 @Connection('sqlite')
@@ -57,7 +55,16 @@ async function attempt(fn: () => PromiseLike<unknown>) {
   }
 }
 
-describe('sqlite: a @Recursive() belongs-to is not checked for its target key', function () {
+function loaded<T extends ModelBase>(model: T): T {
+  model.takeSnapshot();
+  return model;
+}
+
+const nodes = async () => (await rowsOf('zz_guard_node')).map((r) => [r.Name, r.parent_id]);
+const unsaved = () => new GuardNode({ Name: 'unsaved' });
+const message = (write: string) => `${write} of relation Parent of GuardNode needs the owner's key value (parent_id)`;
+
+describe('sqlite: a @Recursive() belongs-to is checked for its target key only when its raw column holds no value', function () {
   this.timeout(30000);
 
   before(async () => {
@@ -69,23 +76,109 @@ describe('sqlite: a @Recursive() belongs-to is not checked for its target key', 
 
   beforeEach(async () => {
     await run('DELETE FROM zz_guard_node');
-    await run("INSERT INTO zz_guard_node (Id, Name, parent_id) VALUES (1, 'root', NULL)");
+    await run("INSERT INTO zz_guard_node (Id, Name, parent_id) VALUES (1, 'root', NULL), (2, 'child', 1)");
   });
 
   after(() => {
     DI.clearCache();
   });
 
-  it('a @Recursive() belongs-to writes its raw column, whatever its relation holds', async () => {
-    const leaf = new GuardNode({ Name: 'leaf', parent_id: 1 });
-    leaf.Parent.Value = new GuardNode({ Name: 'unsaved' });
+  describe('the raw column holds a value: it is what is written', () => {
+    it('a @Recursive() belongs-to writes its raw column, whatever its relation holds', async () => {
+      const leaf = new GuardNode({ Name: 'leaf', parent_id: 1 });
+      leaf.Parent.Value = unsaved();
 
-    const out = await attempt(() => leaf.insert());
+      const out = await attempt(() => leaf.insert());
+
+      expect(out.error).to.eq(undefined);
+      expect(out.writes).to.have.length(1);
+      expect(out.writes[0][0]).to.match(/^INSERT INTO `zz_guard_node`/);
+      expect(out.writes[0][1]).to.include(1);
+      expect(await nodes()).to.deep.eq([
+        ['root', null],
+        ['child', 1],
+        ['leaf', 1],
+      ]);
+    });
+
+    it('update()', async () => {
+      const child = loaded(new GuardNode({ Id: 2, Name: 'child', parent_id: 1 }));
+      child.Parent.Value = unsaved();
+      child.Name = 'renamed';
+
+      const out = await attempt(() => child.update());
+
+      expect(out.error).to.eq(undefined);
+      expect(await nodes()).to.deep.eq([
+        ['root', null],
+        ['renamed', 1],
+      ]);
+    });
+
+    it('the static insert()', async () => {
+      const leaf = new GuardNode({ Name: 'leaf', parent_id: 1 });
+      leaf.Parent.Value = unsaved();
+
+      const out = await attempt(() => GuardNode.insert(leaf));
+
+      expect(out.error).to.eq(undefined);
+      expect((await nodes()).at(-1)).to.deep.eq(['leaf', 1]);
+    });
+  });
+
+  describe('the raw column holds no value: a target without its key is refused', () => {
+    it('insert()', async () => {
+      const leaf = new GuardNode({ Name: 'leaf' });
+      leaf.Parent.Value = unsaved();
+
+      const out = await attempt(() => leaf.insert());
+
+      expect(out.error).to.be.instanceOf(OrmException).and.have.property('message', message('insert'));
+      expect(out.writes).to.deep.eq([]);
+      expect(await nodes()).to.have.length(2);
+    });
+
+    it('update()', async () => {
+      const root = new GuardNode({ Id: 1, Name: 'root' });
+      Reflect.set(root, 'parent_id', null);
+      loaded(root);
+      root.Parent.Value = unsaved();
+      root.Name = 'renamed';
+
+      const out = await attempt(() => root.update());
+
+      expect(out.error).to.be.instanceOf(OrmException).and.have.property('message', message('update'));
+      expect(out.writes).to.deep.eq([]);
+      expect((await nodes())[0]).to.deep.eq(['root', null]);
+    });
+
+    it('the static insert()', async () => {
+      const leaf = new GuardNode({ Name: 'leaf' });
+      leaf.Parent.Value = unsaved();
+
+      const out = await attempt(() => GuardNode.insert(leaf));
+
+      expect(out.error).to.be.instanceOf(OrmException).and.have.property('message', message('insert'));
+      expect(out.writes).to.deep.eq([]);
+      expect(await nodes()).to.have.length(2);
+    });
+  });
+
+  it('save() of a new child whose @Recursive() relation holds a new parent inserts the parent first', async () => {
+    const parent = new GuardNode({ Name: 'parent' });
+    const child = new GuardNode({ Name: 'leaf' });
+    child.Parent.Value = parent;
+
+    const out = await attempt(() => child.save());
 
     expect(out.error).to.eq(undefined);
-    expect((await rowsOf('zz_guard_node')).map((r) => [r.Name, r.parent_id])).to.deep.eq([
+    const rows = await rowsOf('zz_guard_node');
+    expect(rows.map((r) => [r.Name, r.parent_id])).to.deep.eq([
       ['root', null],
-      ['leaf', 1],
+      ['child', 1],
+      ['parent', null],
+      ['leaf', rows.find((r) => r.Name === 'parent')?.Id],
     ]);
+    expect(child.parent_id).to.eq(parent.Id);
   });
 });
