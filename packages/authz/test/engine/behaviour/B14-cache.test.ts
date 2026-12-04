@@ -150,6 +150,23 @@ describe('B14: decision caches (L1 per request, L2 across requests)', () => {
       expect(m.calls.map((c) => c.req.principal.id)).to.deep.equal(['alice', 'bob', 'alice']);
     });
 
+    it('B14: a change to the wildcard subject of the principal type, or of a companion type, drops its decisions; another type keeps them', async () => {
+      const m = new StaticModel('m', { vote: permit() });
+      const { a, cache } = setup([m]);
+      const service = principal('service', 's1');
+      const agent = principal('agent', 'x1', { companions: [{ type: 'team', id: 't1' }] });
+      for (const p of [alice, service, agent]) await a.check(read(p, D1), fresh());
+      expect(cache.sets.map((s) => s.tags.filter((t) => t.startsWith('subject:') && t.endsWith(':*')))).to.deep.equal([['subject:user:*'], ['subject:service:*'], ['subject:agent:*', 'subject:team:*']]);
+
+      // AuthzAdmin publishes subject:user:* for a grant revoked from, or a deny assigned to, { type: 'user', id: '*' }.
+      a.invalidate(['subject:user:*']);
+      for (const p of [alice, service, agent]) await a.check(read(p, D1), fresh());
+      a.invalidate(['subject:team:*']);
+      for (const p of [alice, service, agent]) await a.check(read(p, D1), fresh());
+
+      expect(m.calls.map((c) => c.req.principal.id)).to.deep.equal(['alice', 's1', 'x1', 'alice', 'x1']);
+    });
+
     it('B14: invalidation by scope drops entries under that node and every type-level entry', async () => {
       const m = new StaticModel('m', { vote: permit() });
       const { a, cache } = setup([m]);
