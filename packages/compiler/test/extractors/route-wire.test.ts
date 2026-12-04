@@ -1,7 +1,9 @@
 import { expect } from 'chai';
 import type { ParamWire } from '@spinajs/manifest';
 import { ContentDigestArg, ParameterType, RequestStreamArg } from '@spinajs/http';
-import { createProgramFromTsconfig, createContext, extractControllers } from '../../src/index.js';
+import { createContext } from '../../src/context.js';
+import { extractControllers } from '../../src/extractors/controllers.js';
+import { createProgramFromTsconfig } from '../../src/program.js';
 import { PARAM_KINDS } from '../../src/extractors/controllers.js';
 import { hasWireRule } from '../../src/extractors/wire.js';
 

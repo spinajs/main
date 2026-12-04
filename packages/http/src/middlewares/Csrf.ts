@@ -6,6 +6,7 @@ import { Logger, Log } from '@spinajs/log';
 import { HTTP_STATUS_CODE, ServerMiddleware, Request as sRequest } from '../interfaces.js';
 import type { IMiddlewareContext, Response } from '../interfaces.js';
 import { RawJsonResponse } from '../response-methods/rawJson.js';
+import { loggableUrl } from '../reply-pipeline.js';
 import { isCsrfExempt } from '../decorators.js';
 import { RouteIndex, RoutePathMatcher } from '../route-index.js';
 import { parseOrigin } from './Cors.js';
@@ -115,7 +116,7 @@ export class CsrfGuard extends SameOriginGuard {
 
   /** The answer to a refused request: 403 with {@link CSRF_REFUSED_BODY} by default. */
   protected refuse(reason: OriginRefusal, req: sRequest): Response {
-    this.Log?.debug({ reason, method: req.method, path: req.path }, 'CsrfGuard refused ${method} ${path}: ${reason}');
+    this.Log?.debug({ reason, method: req.method, path: loggableUrl(req) }, 'CsrfGuard refused ${method} ${path}: ${reason}');
     return new RawJsonResponse(HTTP_STATUS_CODE.FORBIDDEN, CSRF_REFUSED_BODY);
   }
 
