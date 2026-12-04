@@ -390,6 +390,7 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
     builder._first = this._first;
     builder._nonSelect = this._nonSelect;
     builder._queryMiddlewares = [...this._queryMiddlewares];
+    builder._attachedQueryMiddlewares = [...this._attachedQueryMiddlewares];
     builder.Context = { ...this.Context };
     builder._database = this._database;
     builder._onPrimary = this._onPrimary;
@@ -827,9 +828,7 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
 
   protected async *_streamFromCursor(driver: OrmDriver, batchSize: number): AsyncGenerator<unknown> {
     this._readDriver = driver;
-    for (const middleware of this._queryMiddlewares) {
-      await middleware.beforeQueryExecution(this);
-    }
+    await this._runBeforeHooks(this);
 
     // recorded like `_run`, so the migration tool's dry run sees the tables a stream reads
     const rows = await executeRecorded(driver, () => this.schemaTouches(), () => Promise.resolve(driver.executeStream(this, { batchSize })));
@@ -944,6 +943,7 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
     const probe = new SelectQueryBuilder<T>(this._container, this._driver, this._model);
     // a row filter can be switched on by a per-query mark (authz-orm's accessible/within, tenancy-orm's acrossTenants)
     probe.Context = { ...this.Context };
+    for (const middleware of this._attachedQueryMiddlewares) probe.attachMiddleware(middleware);
     runCloneHooks(this, probe);
     // where the page read, as a stream pins its pages: a lagging replica or the round robin's next one holds other rows
     probe._pinnedDriver = this._readDriver ?? this.executionDriver();

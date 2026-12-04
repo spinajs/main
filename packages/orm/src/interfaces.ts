@@ -9,7 +9,7 @@ import type { IOrmRelation } from './relations.js';
 import type { OrmDriver } from './driver.js';
 import type { BuilderContext } from './builder-context.js';
 import { NewInstance, Singleton } from '@spinajs/di';
-import type { Constructor, IContainer } from '@spinajs/di';
+import type { Class, Constructor, IContainer } from '@spinajs/di';
 import type { ModelBase } from './model.js';
 import { MethodNotImplemented } from '@spinajs/exceptions';
 import { columnToDb } from './column-values.js';
@@ -1516,6 +1516,18 @@ export interface IBuilder<T> extends PromiseLike<T> {
 
   /** What packages keep on this builder; see `Builder.Context`. */
   Context: BuilderContext;
+
+  /** Adds a query middleware to this builder only; see `Builder.attachMiddleware()`. */
+  attachMiddleware(middleware: QueryMiddleware): this;
+
+  /** Takes an attached query middleware off this builder; see `Builder.removeMiddleware()`. */
+  removeMiddleware(middleware: QueryMiddleware | Class<QueryMiddleware>): this;
+
+  /** Whether this builder's list holds the middleware, registered or attached. */
+  checkMiddleware(middleware: QueryMiddleware | Class<QueryMiddleware>): boolean;
+
+  /** The query middlewares of this builder, in `order`. */
+  readonly QueryMiddlewares: readonly QueryMiddleware[];
 
   toDB(): ICompilerOutput | ICompilerOutput[];
 
