@@ -441,12 +441,49 @@ describe('stomp queue transport - unit', function () {
       expect(c.fake.subscriptions.some((s) => s.destination === '/queue/early')).to.be.true;
     });
 
-    it('does not subscribe the same channel twice', async () => {
+    it('does not subscribe the same channel twice for the same handler', async () => {
       const c = await connected();
-      await c.subscribe('/queue/dup', sinon.stub().resolves());
-      await c.subscribe('/queue/dup', sinon.stub().resolves());
+      const handler = sinon.stub().resolves();
+      await c.subscribe('/queue/dup', handler);
+      await c.subscribe('/queue/dup', handler);
 
-      expect(c.fake.subscriptions.filter((s) => s.destination === '/queue/dup')).to.have.length(1);
+      const subs = c.fake.subscriptions.filter((s) => s.destination === '/queue/dup');
+      expect(subs).to.have.length(1);
+      subs[0].callback(brokerMessage(qMessage()));
+      await tick();
+      expect(handler.calledOnce).to.be.true;
+    });
+
+    it('refuses a second, different handler for a channel, and keeps the first one', async () => {
+      const c = await connected();
+      const first = sinon.stub().resolves();
+      const second = sinon.stub().resolves();
+      await c.subscribe('/queue/dup', first);
+      await expect(c.subscribe('/queue/dup', second)).to.be.rejectedWith(InvalidArgument, /already has a handler/);
+
+      const subs = c.fake.subscriptions.filter((s) => s.destination === '/queue/dup');
+      expect(subs).to.have.length(1);
+      subs[0].callback(brokerMessage(qMessage()));
+      await tick();
+      expect(first.calledOnce).to.be.true;
+      expect(second.called).to.be.false;
+    });
+
+    it('refuses a second, different handler for a message class, and keeps the first one', async () => {
+      class EventA {}
+      const c = await connected();
+      const first = sinon.stub().resolves();
+      const second = sinon.stub().resolves();
+      await c.subscribe(EventA as any, first);
+      await c.subscribe(EventA as any, first);
+      await expect(c.subscribe(EventA as any, second)).to.be.rejectedWith(InvalidArgument, /already has a handler/);
+
+      const subs = c.fake.subscriptions.filter((s) => s.destination === '/topic/default');
+      expect(subs).to.have.length(1);
+      subs[0].callback(brokerMessage(qMessage({ Name: 'EventA' })));
+      await tick();
+      expect(first.calledOnce).to.be.true;
+      expect(second.called).to.be.false;
     });
 
     it('delivers to every message class routed to the same channel and keeps the subscription until the last one leaves', async () => {
@@ -1193,17 +1230,19 @@ describe('stomp queue transport - unit', function () {
       expect(c.fake.subscriptions.map((s) => s.id)).to.deep.equal(['billing@/topic/a', 'billing@/topic/b']);
     });
 
-    it('subscribes a channel and subscription id once, whoever asks again', async () => {
+    it('subscribes a channel and subscription id once, and refuses another handler for them', async () => {
       const c = await connected();
-      await c.subscribe('/topic/shared', sinon.stub().resolves(), 'sub-a');
-      await c.subscribe('/topic/shared', sinon.stub().resolves(), 'sub-a');
+      const handler = sinon.stub().resolves();
+      await c.subscribe('/topic/shared', handler, 'sub-a');
+      await c.subscribe('/topic/shared', handler, 'sub-a');
+      await expect(c.subscribe('/topic/shared', sinon.stub().resolves(), 'sub-a')).to.be.rejectedWith(InvalidArgument, /already has a handler/);
       expect(c.fake.subscriptions.filter((s) => s.destination === '/topic/shared')).to.have.length(1);
     });
 
-    it('keeps one broker subscription for two subscription ids on a queue, so they do not split its messages', async () => {
+    it('keeps one broker subscription on a queue, and refuses a second handler under another subscription id', async () => {
       const c = await connected();
       await c.subscribe('/queue/work', sinon.stub().resolves(), 'sub-a');
-      await c.subscribe('/queue/work', sinon.stub().resolves(), 'sub-b');
+      await expect(c.subscribe('/queue/work', sinon.stub().resolves(), 'sub-b')).to.be.rejectedWith(InvalidArgument, /one subscriptionId per handler/);
 
       expect(c.fake.subscriptions.filter((s) => s.destination === '/queue/work')).to.have.length(1);
     });
