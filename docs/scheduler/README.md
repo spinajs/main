@@ -98,6 +98,18 @@ export class RunLogHook extends ScheduleRunHook {
 - **Cost of a fan-out.** Every tick reads every due row; with 10,000 tenants due at once and `concurrency` 10, the backlog is read again on each tick until it drains (about 10 million row reads for one fan-out when a run lasts a tick).
 - `tenancy: 'each'` cannot be combined with `runOn: 'all'`.
 
+### What the service shows in each scope
+
+What `SchedulerService`, the CLI and `@spinajs/scheduler-http` show and reach depends on the caller's tenant scope (the port's `visibility()`):
+
+- **Inside a tenant** (`spinajs scheduler:pause close-day --tenant acme`, a request of tenant `acme`): that tenant's instances and runs. A schedule named alone is that tenant's instance of a per-tenant schedule; a global schedule is `ScheduleNotFound`. No error groups (`listErrors` answers `[]`), no schedule-wide event streams, no `prune`.
+- **With no tenant scope**: the global schedules, their runs and the error groups of schedules that hold no tenant. A tenant's run is `RunNotFound` for `getRun`, `cancel`, `retry` and `subscribe({ runId })`; `prune` deletes the orphaned global rows (the retention purge runs as before); naming a per-tenant schedule throws `ScheduleTenantRequired`.
+- **Across all tenants** (`runAcrossTenants(reason, …)`, `spinajs scheduler:list --all-tenants "<reason>"`): every instance, listed with its `tenant`, every run and error group; `prune` also deletes the orphaned instances of tenants. A per-tenant schedule named alone still needs a tenant.
+
+`ScheduleInfo.tenant` and `RunInfo.tenant` name the tenant of an instance and of its runs; they are absent for a global schedule. The refusals (`SchedulerScopeRefused`, an `InvalidArgument`, `ScheduleTenantRequired` among them) have the error code `tenant-scope`: HTTP 400, CLI exit code 5. Inline runs (`runInline`) record the instance of the caller's scope.
+
+An application without tenants sees every schedule and run, as before: all of them belong to no tenant. With `scheduler.cli.http` set, the CLI's `--tenant` and `--all-tenants` do not travel to the remote service, which answers in the scope of the HTTP request.
+
 ## Action hooks
 
 A `SchedulerActionHook` wraps every operator action a caller takes through `SchedulerService`: `runNow`, `cancel`, `retry`, `retryFailed`, `pause`, `resume`, `setErrorStatus` and `prune`, their checks included. The CLI and `@spinajs/scheduler-http` call only the service, so a hook sees every action they take. A hook sees who asked for what, can refuse the action, and sees what the action did or the error it failed with. `@spinajs/audit-scheduler` registers one that records each action in the audit trail.
@@ -132,12 +144,12 @@ export class OfficeHoursPrune extends SchedulerActionHook {
 
 | Method | `action` | `request` | details |
 |---|---|---|---|
-| `runNow(name, o)` | `run` | `{ schedule, force, params }` (`params` is `null` when none was given) | `{ runId, forced }` |
+| `runNow(name, o)` | `run` | `{ schedule, force, params }` (`params` is `null` when none was given) | `{ runId, forced, tenant }` |
 | `cancel(runId, ctx)` | `cancel` | `{ runId }` | `{ schedule, tenant, status }`, the status before the cancel |
 | `retry(runId, o)` | `retry` | `{ runId, fromStep, resume, params }` (`null` when not given) | `{ schedule, tenant, retryRunId, resumed }` |
-| `retryFailed(name, since, ctx)` | `retry-failed` | `{ schedule, since }`, `since` as an ISO string when a valid `Date`, else as text | `{ count, runIds }`, the first 100 ids |
-| `pause(name, o)` | `pause` | `{ schedule, hard }` | `{}` |
-| `resume(name, ctx)` | `resume` | `{ schedule }` | `{ resumed }`: a pause was cleared |
+| `retryFailed(name, since, ctx)` | `retry-failed` | `{ schedule, since }`, `since` as an ISO string when a valid `Date`, else as text | `{ count, runIds, tenant }`, the first 100 ids |
+| `pause(name, o)` | `pause` | `{ schedule, hard }` | `{ tenant }` |
+| `resume(name, ctx)` | `resume` | `{ schedule }` | `{ resumed, tenant }`: a pause was cleared |
 | `setErrorStatus(fingerprint, status, ctx)` | `error-status` | `{ fingerprint, status }` | `{ schedule }` |
 | `prune(ctx)` | `prune` | `{}` | `{ orphanedSchedules, runs, logs, errors }` |
 
