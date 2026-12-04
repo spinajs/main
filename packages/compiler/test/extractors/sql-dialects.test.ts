@@ -1,6 +1,8 @@
 import { expect } from 'chai';
 import ts from 'typescript';
-import { createContext, createProgramFromTsconfig, extractSqlDialects } from '../../src/index.js';
+import { createContext } from '../../src/context.js';
+import { extractSqlDialects } from '../../src/extractors/sql-dialects.js';
+import { createProgramFromTsconfig } from '../../src/program.js';
 
 describe('extractSqlDialects', () => {
   const loaded = createProgramFromTsconfig('test/fixtures/pkg-sql-dialect/tsconfig.json');

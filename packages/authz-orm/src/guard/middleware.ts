@@ -1,6 +1,6 @@
 import { AuthzConfigError, SYSTEM, authzStorage, currentPrincipal } from '@spinajs/authz';
 import { Injectable } from '@spinajs/di';
-import { DeleteQueryBuilder, InStatement, QueryMiddleware, SelectQueryBuilder, SqlOperator, UpdateQueryBuilder, WhereBoolean, WhereStatement, relationSyncOf } from '@spinajs/orm';
+import { DeleteQueryBuilder, InStatement, QueryMiddleware, SelectQueryBuilder, SqlOperator, UpdateQueryBuilder, WhereBoolean, WhereStatement } from '@spinajs/orm';
 import type { IQueryStatement, QueryBuilder } from '@spinajs/orm';
 
 import { ormLog, storageUnscoped } from '../host.js';
@@ -107,7 +107,7 @@ export class AccessGuardMiddleware extends QueryMiddleware {
   protected guardSelect(query: SelectQueryBuilder): void {
     const entry = entryOf(query.Model);
     // The read sync() and update() use to tell existing junction rows from missing ones; its rows never reach the caller.
-    if (!entry || relationSyncOf(query) !== undefined || authorized(query)) return;
+    if (!entry || query.Context.relationSync !== undefined || authorized(query)) return;
     if (isSingleObjectLoad(query, entry) && routeDecisionCovers()) return;
     const mode = guardMode();
     if (mode === 'off') return;
@@ -121,7 +121,7 @@ export class AccessGuardMiddleware extends QueryMiddleware {
 
   /** Only the statements a relation list's sync() builds itself; the app's own updates and deletes stay unguarded. */
   protected guardSync(query: UpdateQueryBuilder<unknown> | DeleteQueryBuilder<unknown>): void {
-    const sync = relationSyncOf(query);
+    const sync = query.Context.relationSync;
     const entry = sync !== undefined ? entryOf(query.Model) : undefined;
     if (sync === undefined || !entry || authorized(query)) return;
     const mode = guardMode();

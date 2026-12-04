@@ -9,7 +9,8 @@
     "binaries"
   ],
   "ignore": [
-    "packages/*/lib/**"
+    "packages/*/lib/**",
+    "docs-platform/**"
   ],
   "typedoc": false,
   "rules": {
