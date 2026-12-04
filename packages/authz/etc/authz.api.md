@@ -133,6 +133,7 @@ export type AuthzCommandResult = {
     readonly token?: string;
     readonly affected: number;
     readonly consistency?: string;
+    readonly notes?: readonly string[];
 } | {
     readonly ok: false;
     readonly kind: AuthzCommand["kind"];
@@ -142,6 +143,8 @@ export interface AuthzAdminError {
     readonly code: string;
     readonly message: string;
     readonly field?: string;
+    /** Structured facts about the refusal, such as the counterexample of a policy write guard. */
+    readonly detail?: Readonly<Record<string, unknown>>;
 }
 /** Thrown by write handlers, AdminGuard and ListSupportGuard; AuthzAdmin reports it as an AuthzAdminError. */
 export declare class AuthzAdminFailure extends Exception {
@@ -449,6 +452,8 @@ export interface DecisionRecord {
     durationMs?: number;
     /** Only with `authz.decisionLog.captureInputs`. */
     inputs?: CapturedInputs;
+    /** The tenant scope of the check (`@spinajs/tenancy`): the tenant id, '*' across all tenants; absent with no scope. Not part of `inputsHash`. */
+    tenant?: string;
 }
 /** Where decision records go; writes are batched and a failed write never fails a check. */
 export declare abstract class DecisionLog {
@@ -772,6 +777,7 @@ import type { DecisionRequest, Decision, FieldSet, TraceStep, Vote } from "./dec
 import type { RelationResolver } from "./adapter.js";
 import type { ListPlanRequest, ListSupport, ListSupportContext, ModelListPlan } from "./plan.js";
 import type { ConditionCompiler } from "../conditions/contracts.js";
+import type { AuthzCommand } from "./admin.js";
 export declare abstract class NativeFilter {
     abstract readonly op: `native:${string}`;
     abstract matches(args: unknown, subject: unknown, ref: ResourceRef, ctx: EvaluationContext): boolean | Promise<boolean>;
@@ -832,6 +838,8 @@ export declare abstract class AuthorizationModel {
     invalidate?(tags: readonly string[]): void;
     version?(): string;
     dispose?(): Promise<void>;
+    /** Re-reads what the model holds from its stores and resolves when it is current; rejects when the read fails. A model that reads only config has none. */
+    refresh?(): Promise<void>;
     /** The model's part of the policy IR (an `IRFragment` of `@spinajs/authz-ir`, which owns the shape). A model without it is opaque to analysis. */
     toIR?(ctx: IRCompileContext): unknown;
 }
@@ -841,6 +849,16 @@ export interface IRCompileContext {
     readonly permissions?: PermissionRegistry;
     /** How policy held in database stores is compiled: 'include' (default) compiles what the model loaded, 'opaque' puts a `stored:<model>:<store>` term in its place, as the policy hash requires. */
     readonly stored?: "include" | "opaque";
+    /** A model applies the commands it owns, reports each through `pending.applied` or `pending.unchecked`, and ignores the rest. */
+    readonly pending?: PendingCommands;
+}
+/** Admin commands a model is asked to compile as if they had committed (a policy write guard). */
+export interface PendingCommands {
+    readonly commands: readonly AuthzCommand[];
+    /** The model's fragment reflects `command`. */
+    applied(command: AuthzCommand): void;
+    /** `command` changes policy the model compiles to an opaque term, so no analysis sees it; `what` names it in the caller's reply ("rule writes"). */
+    unchecked(command: AuthzCommand, what: string): void;
 }
 export interface ModelSummary {
     readonly model: string;
@@ -1128,6 +1146,11 @@ import type { Decision, DecisionRequest, FieldSet, Trace } from "./decision.js";
 import type { AuthzAdmin } from "./admin.js";
 import type { AuthorizationModel, IRCompileContext, ModelSummary } from "./model.js";
 import type { AccessPlan } from "./plan.js";
+/** Options of `AuthzService.explain()`. */
+export interface ExplainOptions {
+    /** Who asked for the explanation: the `explain` audit entry names this principal, and the explained one as `subject`. */
+    readonly askedBy?: PrincipalRef;
+}
 export declare abstract class AuthzService extends AsyncService {
     abstract readonly domain: string;
     abstract current(): Principal;
@@ -1146,7 +1169,7 @@ export declare abstract class AuthzService extends AsyncService {
     abstract accessPlan(principal: Principal, permission: Permission, type: ResourceType, env?: Readonly<Record<string, unknown>>): Promise<AccessPlan>;
     abstract filter(principal: Principal, permission: Permission, type: ResourceType): Promise<ResourceFilter>;
     abstract filterNow(principal: Principal, permission: Permission, type: ResourceType): ResourceFilter | undefined;
-    abstract explain(req: CheckInput): Promise<Decision>;
+    abstract explain(req: CheckInput, options?: ExplainOptions): Promise<Decision>;
     abstract summary(principal: Principal, at?: ResourceRef): Promise<AccessSummary>;
     /** The path a check of `ref` walks: `[ref, ...ancestors, GLOBAL]`; null for an unknown resource. Optional: test doubles may leave it out. */
     ancestors?(ref: ResourceRef): Promise<readonly ResourceRef[] | null>;
@@ -1207,6 +1230,12 @@ export interface AuthzChange {
     readonly tags: readonly string[];
     readonly actor?: PrincipalRef;
     readonly at: Date;
+    /**
+     * Set on a change a bus delivers to its own process only, because that process may have missed changes (it could not
+     * listen yet, or its transport lost deliveries). It was never published: a subscriber that forwards changes out of the
+     * process skips it.
+     */
+    readonly local?: true;
 }
 export declare abstract class ChangeBus {
     abstract publish(change: AuthzChange): Promise<void>;
@@ -1231,6 +1260,7 @@ export declare abstract class DecisionAudit {
     abstract record(e: {
         kind: "deny" | "runAs" | "unscoped" | "explain" | "system" | "admin";
         principal: PrincipalRef;
+        subject?: PrincipalRef;
         permission?: Permission;
         resource?: ResourceRef;
         reason?: string;

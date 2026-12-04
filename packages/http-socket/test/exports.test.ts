@@ -74,6 +74,7 @@ const PUBLIC_API = [
   'SocketCommandContext',
   'SocketConfigBootstrapper',
   'SocketConnection',
+  'SocketConnectionContext',
   'SocketController',
   'SocketDispatcher',
   'SocketErrorMapper',

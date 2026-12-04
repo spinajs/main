@@ -401,6 +401,22 @@ describe('RateLimitMiddleware', () => {
       expect((error as Error)?.message).to.contain('ipv6Prefix');
     });
 
+    it('names a refused http.throttle.ipv6Prefix that is not a number as it was given', async () => {
+      const { container } = await createTestApp({ scope: 'child', bootstrap: false, config: {} });
+      const messages: string[] = [];
+      for (const prefix of [{ bits: 64 }, '48', 8]) {
+        const mw = await wired(new RateLimitMiddleware(1, 60), container);
+        Object.defineProperty(mw, 'Ipv6Prefix', { value: prefix });
+        messages.push((await registrationError(mw))?.message ?? '');
+      }
+
+      expect(messages).to.deep.equal([
+        'http.throttle.ipv6Prefix must be an integer in 16..128, got {"bits":64}',
+        'http.throttle.ipv6Prefix must be an integer in 16..128, got "48"',
+        'http.throttle.ipv6Prefix must be an integer in 16..128, got 8',
+      ]);
+    });
+
     it('is named in http.routes.middlewares with its options', () => {
       const cfg = { get: (path: string, fallback?: unknown) => (path === 'http.routes.middlewares' ? [{ service: 'RateLimitMiddleware', options: [600, 60] }] : fallback) } as unknown as Configuration;
       expect(globalRouteMiddlewareDescriptors(cfg, DI.RootContainer)).to.deep.eq([{ Type: RateLimitMiddleware, Options: [600, 60] }]);

@@ -35,8 +35,12 @@ export function finish(engine: Engine, f: Finish, o: Outcome): Decision {
   if (audits(f.run)) {
     const base = { principal: f.requester, permission: f.def.name, resource: f.ref };
     if (f.system) record(engine, { kind: 'system', ...base });
-    if (!allowed && engine.config.auditDenials) record(engine, { kind: 'deny', ...base, reason: decision.reason!.code });
-    if (f.explain) record(engine, allowed ? { kind: 'explain', ...base, trace } : { kind: 'explain', ...base, reason: decision.reason!.code, trace });
+    // An explain is not an access attempt: its own row carries the deny code.
+    if (!allowed && engine.config.auditDenials && !f.explain) record(engine, { kind: 'deny', ...base, reason: decision.reason!.code });
+    if (f.explain) {
+      const asked = f.run.askedBy ? { ...base, principal: f.run.askedBy, subject: f.requester } : base;
+      record(engine, allowed ? { kind: 'explain', ...asked, trace } : { kind: 'explain', ...asked, reason: decision.reason!.code, trace });
+    }
   }
   return decision;
 }
