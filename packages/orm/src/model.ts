@@ -2,11 +2,12 @@ import type { ModelData, ModelDataWithRelationData, ModelDataWithRelationDataSea
 import { SortOrder } from './enums.js';
 import { MODEL_DESCTRIPTION_SYMBOL } from './symbols.js';
 import { ORM_MODEL_FACTORY } from './tokens.js';
-import { RelationType, InsertBehaviour, ModelToSqlConverter, ObjectToSqlConverter, ServerResponseMapper } from './interfaces.js';
+import { RelationType, InsertBehaviour, ModelToSqlConverter, ObjectToSqlConverter, QueryMiddleware, ServerResponseMapper } from './interfaces.js';
 import type { IModelDescriptor, IInsertResult, IUpdateResult, IOrderByBuilder, ISelectQueryBuilder, IWhereBuilder, QueryScope, IModelBase, IColumnDescriptor, IRelationDescriptor, IDehydrateOptions, ISaveOptions, ISaveResult, ITransactionOptions } from './interfaces.js';
 import type { WhereFunction } from './types.js';
 import type { LiteralColumn, OrmStrict, WhereCatchAllColumn, WhereColumn, WhereOperator, WhereValue } from './typing.js';
 import { RawQuery, UpdateQueryBuilder, TruncateTableQueryBuilder, SelectQueryBuilder, DeleteQueryBuilder, InsertQueryBuilder, createQuery, _descriptor } from './builders.js';
+import type { QueryBuilder } from './builders.js';
 import type { Op, SqlOperator } from './enums.js';
 import type { Orm } from './orm.js';
 import { ModelHydrator } from './hydrators.js';
@@ -19,13 +20,12 @@ import type { Relation } from './relation-objects.js';
 import { baselineValue, createSnapshot, snapshotEquals, snapshotValue } from './snapshot.js';
 import type { IModelChange, IModelSnapshot } from './snapshot.js';
 import { UnitOfWork } from './unit-of-work.js';
-import { quoterOf } from './quoting.js';
 import { registerModelBase } from './model-registry.js';
-import { columnToDb, hydratedKey } from './column-values.js';
+import { columnToDb, hydratedKey, hydratedValue } from './column-values.js';
 import { assertUpdateKey, effectiveForeignKeys, updateValues, writeBackRelationKeys } from './relation-keys.js';
 
 import { DI, isConstructor, isClass, getInheritedDescriptor } from '@spinajs/di';
-import type { IContainer, Constructor } from '@spinajs/di';
+import type { IContainer, Constructor, Class } from '@spinajs/di';
 
 import { DateTime } from 'luxon';
 import _ from 'lodash';
@@ -1216,6 +1216,53 @@ function _toColumnValues(data: Record<string, unknown>, descriptor: IModelDescri
   return values;
 }
 
+/** One column of the rows a select returns, in its model form, nulls left out: `whereIn()` converts each value for the target column again. */
+async function _columnValues(query: SelectQueryBuilder, descriptor: IModelDescriptor, column: string): Promise<unknown[]> {
+  const rows = await query.asRaw<Record<string, unknown>[]>();
+  return rows.filter((row) => row[column] !== null && row[column] !== undefined).map((row) => hydratedValue(descriptor, column, row));
+}
+
+/** `column` of the owner row, read by an executed select of the owner's model, so its query middlewares confine it. */
+function _ownerColumn(model: typeof ModelBase, descriptor: IModelDescriptor, ownerKey: unknown, column: string): Promise<unknown[]> {
+  const { query } = createQuery(model, SelectQueryBuilder);
+  query.clearColumns();
+  query.select(column);
+  wherePk(query, descriptor, ownerKey);
+  return _columnValues(query, descriptor, column);
+}
+
+/** Restricts the select it is attached to to the keys `keys()` reads when the select runs. */
+class TargetKeysMiddleware extends QueryMiddleware {
+  // After the authz guard (95), which would judge one key as a single-object load; the caller's conditions are
+  // grouped before the key is ANDed, so the place among the later middlewares does not matter.
+  public order = 96;
+
+  constructor(
+    private readonly key: string,
+    private readonly keys: () => Promise<unknown[]>,
+  ) {
+    super();
+  }
+
+  public afterQueryCreation(): void {
+    // Attached after the builder exists: never called.
+  }
+
+  public async beforeQueryExecution(query: QueryBuilder): Promise<void> {
+    if (!(query instanceof SelectQueryBuilder)) return;
+    const keys = await this.keys();
+    // The caller's conditions become one group first, so an orWhere() among them cannot leave the key condition.
+    query.groupWhere().whereIn(this.key, keys);
+  }
+}
+
+/** A select of `target` limited to the keys `keys()` reads when it runs: the owner's and junction's own queries, never a sub-select inside it, which their middlewares would not confine. */
+function _targetsWhereKeyIn(target: Class<ModelBase>, key: string, keys: () => Promise<unknown[]>): SelectQueryBuilder {
+  const { query } = createQuery(target, SelectQueryBuilder);
+  query.attachMiddleware(new TargetKeysMiddleware(key, keys));
+  return query;
+}
+
 /** Bound to each model class at registration (orm.ts), so `this` is the class. */
 const staticMixins = <M>(mixins: M & ThisType<typeof ModelBase>): M => mixins;
 
@@ -1264,87 +1311,55 @@ export const MODEL_STATIC_MIXINS = staticMixins({
     return driver;
   },
 
-  // Every branch now returns a builder or throws, so the `| undefined` is gone — it only ever
-  // described the unimplemented ManyToMany case. This matches ModelBase.populate's static stub.
-  populate(this: ModelBase, relation: string, owner: ModelBase | number | string): SelectQueryBuilder {
-    //TODO: fix cast
-    const modelDescriptor = (this as any).getModelDescriptor() as IModelDescriptor;
+  populate(relation: string, owner: ModelBase | number | string): SelectQueryBuilder {
+    const modelDescriptor = this.getModelDescriptor();
+    const relationDescriptor = modelDescriptor.Relations.get(relation);
 
-    if (!modelDescriptor) {
-      throw new OrmException(`Model ${this.constructor.name} has no descriptor`);
+    if (!relationDescriptor) {
+      throw new OrmException(`Model ${this.name} has no relation ${relation}`);
     }
 
-    if (!modelDescriptor.Relations.has(relation)) {
-      throw new OrmException(`Model ${this.constructor.name} has no relation ${relation}`);
-    }
+    const ownerKey = owner instanceof ModelBase ? owner.PrimaryKeyValue : owner;
 
-    const relationDescriptor = modelDescriptor.Relations.get(relation)!;
-
-    const hydrateMiddleware = {
-      afterQuery(data: any[]) {
-        return data;
-      },
-      modelCreation(_: any): ModelBase {
-        return DI.resolve(ORM_MODEL_FACTORY, [relationDescriptor.TargetModel]);
-      },
-      async afterHydration(_relationData: ModelBase[]) { },
-    };
-
+    // belongsTo and many-to-many build the target model's query, so query middlewares (authz-orm access marks,
+    // tenancy, soft delete) apply the rules of the rows it returns.
     switch (relationDescriptor.Type) {
       case RelationType.One: {
-        const { query: JoinQuery } = createQuery(relationDescriptor.SourceModel!, SelectQueryBuilder);
+        const foreignKey = relationDescriptor.ForeignKey;
+        // A loaded owner already passed its own scope, so its key is not read again. A column the instance was not
+        // loaded with reads null as well, so a null key is read from the owner instead.
+        const loaded: unknown = owner instanceof ModelBase ? Reflect.get(owner, foreignKey) : undefined;
+        if (loaded !== undefined && loaded !== null) {
+          return _targetsWhereKeyIn(relationDescriptor.TargetModel, relationDescriptor.PrimaryKey, () => Promise.resolve([loaded]));
+        }
 
-        // NOTE: we could use simple right join, but we use LEFT JOIN
-        // becouse sqlite does not support right join
-
-        // UPDATE: newest sqlite engine does support right join
-        // but nodejs drivers use older version of sqlite
-
-        JoinQuery.leftJoin({
-          joinModel: relationDescriptor.TargetModel,
-          queryCallback: function () {
-            this.select(new RawQuery(`${quoterOf(this).quote(this.TableAlias)}.*`));
-          },
-          // Both were omitted, so the join compiled to `$source$.undefined`. A belongsTo
-          // joins the owner's ForeignKey to the target's PrimaryKey — the same derivation
-          // SelectQueryBuilder uses for RelationType.One.
-          sourceTablePrimaryKey: relationDescriptor.ForeignKey,
-          joinTableForeignKey: relationDescriptor.PrimaryKey,
-        } as any);
-
-        // `wherePk`, not `where(descriptor.PrimaryKey, ...)`: PrimaryKey is a string[] since
-        // composite keys landed, and passing the array as a column name compiled to
-        // `column 0 not exists in model ...`.
-        wherePk(JoinQuery, relationDescriptor.SourceModel!.getModelDescriptor(), owner instanceof ModelBase ? owner.PrimaryKeyValue : owner);
-        JoinQuery.middleware(hydrateMiddleware);
-        return JoinQuery;
+        // `this`, not the descriptor's SourceModel: a relation declared on a base class names the base.
+        return _targetsWhereKeyIn(relationDescriptor.TargetModel, relationDescriptor.PrimaryKey, () => _ownerColumn(this, modelDescriptor, ownerKey, foreignKey));
       }
 
       case RelationType.ManyToMany: {
-        // Was a bare `break`, so this returned undefined and every caller crashed on the
-        // result. Read the junction table, join the target, and project the target's columns
-        // — the same shape ManyToManyRelation.compile() builds. A sub-query would be more
-        // direct but `whereIn` takes value arrays only.
-        if (!relationDescriptor.JunctionModel) {
+        const junctionModel = relationDescriptor.JunctionModel;
+        const junctionDescriptor = junctionModel ? extractModelDescriptor(junctionModel) : undefined;
+        if (!junctionModel || !junctionDescriptor) {
           throw new OrmException(`relation ${relation} on ${modelDescriptor.Name} has no junction model`);
         }
 
-        const { query: junctionQuery } = createQuery(relationDescriptor.JunctionModel, SelectQueryBuilder);
+        const sourceKey = relationDescriptor.PrimaryKey;
+        const junctionSourceKey = relationDescriptor.JunctionModelSourceModelFKey_Name!;
+        const junctionTargetKey = relationDescriptor.JunctionModelTargetModelFKey_Name!;
+        const linkedKeys = async (): Promise<unknown[]> => {
+          const owners = await _ownerColumn(this, modelDescriptor, ownerKey, sourceKey);
+          if (owners.length === 0) {
+            return [];
+          }
 
-        junctionQuery.clearColumns();
-        junctionQuery.leftJoin({
-          joinModel: relationDescriptor.TargetModel,
-          queryCallback: function () {
-            this.select(new RawQuery(`${quoterOf(this).quote(this.TableAlias)}.*`));
-          },
-          sourceTablePrimaryKey: relationDescriptor.JunctionModelTargetModelFKey_Name,
-          joinTableForeignKey: relationDescriptor.ForeignKey,
-        } as any);
-
-        junctionQuery.where(relationDescriptor.JunctionModelSourceModelFKey_Name!, owner instanceof ModelBase ? owner.PrimaryKeyValue : owner);
-        junctionQuery.middleware(hydrateMiddleware);
-
-        return junctionQuery;
+          const { query: links } = createQuery(junctionModel, SelectQueryBuilder);
+          links.clearColumns();
+          links.select(junctionTargetKey);
+          links.whereIn(junctionSourceKey, owners);
+          return _columnValues(links, junctionDescriptor, junctionTargetKey);
+        };
+        return _targetsWhereKeyIn(relationDescriptor.TargetModel, relationDescriptor.ForeignKey, linkedKeys);
       }
 
       case RelationType.Virtual:
@@ -1353,7 +1368,7 @@ export const MODEL_STATIC_MIXINS = staticMixins({
 
       case RelationType.Many: {
         const { query } = createQuery(relationDescriptor.TargetModel, SelectQueryBuilder);
-        query.where(relationDescriptor.ForeignKey, owner instanceof ModelBase ? owner.PrimaryKeyValue : owner);
+        query.where(relationDescriptor.ForeignKey, ownerKey);
         return query;
       }
 
