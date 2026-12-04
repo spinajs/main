@@ -25,6 +25,12 @@ const phasesOf = (hook: ActionHook) => ({ before: typeof hook.before === 'functi
 const reasonOf = (error: unknown) => (error instanceof HookTimeout ? 'timeout' : 'error');
 const isObject = (value: unknown): value is object => typeof value === 'object' && value !== null;
 
+/** Reads an input as the rest of the run will (a spread, and each mutable key it holds), so a broken one fails while its hook is known. */
+function readAsTheRunDoes(input: object, mutable: Set<PropertyKey>): void {
+  void { ...input };
+  for (const key of mutable) if (Object.hasOwn(input, key)) Reflect.get(input, key);
+}
+
 interface HookEntry {
   readonly type: Class<ActionHook> | Factory<ActionHook>;
   readonly patterns: readonly ActionPattern[];
@@ -110,7 +116,7 @@ export class DefaultHooks extends Hooks {
 
     await this.runBefore(entries, ctx, state, opts, refusals);
     const descending = [...entries].sort((a, b) => b.order - a.order || a.index - b.index);
-    const merged = this.mergeInput(input, isObject(ctx.input) ? ctx.input : state.lastGood, opts);
+    const merged = this.mergedInput(entries, input, ctx, state, opts);
 
     let output: OutputOf<A>;
     try {
@@ -223,8 +229,8 @@ export class DefaultHooks extends Hooks {
       state.hooks.set(entry, hook);
       if (!hook.before) continue;
 
+      const snapshot = this.snapshotOf(entry.name, ctx, state, refusable);
       const previous = ctx.input;
-      const snapshot = { ...(previous as object) };
       try {
         await this.bounded(state.depth, () => hook.before!(ctx));
         if (!isObject(ctx.input)) throw new InvalidInput();
@@ -235,16 +241,32 @@ export class DefaultHooks extends Hooks {
         this.logFailure(entry.name, state.action, error);
         if (refusable) throw new ActionHookFailed(state.action, entry.name, reasonOf(error));
       }
-      this.settleOrDrop(entry.name, ctx, state, previous, snapshot, mutable, refusable);
+      this.settleOrDrop(entry.name, ctx, state, snapshot, mutable, refusable);
     }
   }
 
-  /** A replacement input that cannot be read (a throwing getter, a Proxy) is dropped like a non-object one. */
-  private settleOrDrop<A extends ActionName>(hook: string, ctx: BeforeContext<A>, state: RunState<A>, previous: BeforeContext<A>['input'], snapshot: object, mutable: Set<PropertyKey>, refusable: boolean): void {
+  /** A copy of the input the next hook starts from. */
+  private snapshotOf<A extends ActionName>(hook: string, ctx: BeforeContext<A>, state: RunState<A>, refusable: boolean): InputOf<A> & object {
+    try {
+      return Object.assign({}, ctx.input);
+    } catch (error) {
+      // the input passed the last settle and broke on a later read
+      this.logFailure(hook, state.action, error);
+      if (refusable) throw new ActionHookFailed(state.action, hook, reasonOf(error));
+      ctx.input = Object.assign({}, state.input);
+      return Object.assign({}, state.input);
+    }
+  }
+
+  /**
+   * An input that cannot be read (a throwing getter, a Proxy) is dropped like a non-object one. The input goes back to
+   * a copy of the one before the hook: a hook that broke the object in place leaves nothing readable to go back to.
+   */
+  private settleOrDrop<A extends ActionName>(hook: string, ctx: BeforeContext<A>, state: RunState<A>, snapshot: InputOf<A> & object, mutable: Set<PropertyKey>, refusable: boolean): void {
     try {
       this.settleInput(hook, ctx, state, snapshot, mutable);
     } catch (error) {
-      ctx.input = previous;
+      ctx.input = Object.assign({}, snapshot);
       this.logFailure(hook, state.action, error);
       if (refusable) throw new ActionHookFailed(state.action, hook, reasonOf(error));
     }
@@ -252,6 +274,7 @@ export class DefaultHooks extends Hooks {
 
   private settleInput<A extends ActionName>(hook: string, ctx: BeforeContext<A>, state: RunState<A>, snapshot: object, mutable: Set<PropertyKey>): void {
     if (!isObject(ctx.input)) return;
+    readAsTheRunDoes(ctx.input, mutable);
     this.warnDropped(hook, state.action, snapshot, ctx.input, mutable);
     this.restoreFixed(ctx.input, state.input as object, mutable);
     state.lastGood = ctx.input;
@@ -303,6 +326,22 @@ export class DefaultHooks extends Hooks {
       } catch (e) {
         this.logFailure(entry.name, state.action, e);
       }
+    }
+  }
+
+  /**
+   * What the action runs on. A hook abandoned by a timeout, or a getter that throws only on a later read, can leave the
+   * settled input unreadable here: a refusable action fails, any other runs on its original input.
+   */
+  private mergedInput<A extends ActionName>(entries: HookEntry[], input: InputOf<A>, ctx: BeforeContext<A>, state: RunState<A>, opts: RunOptions<A>): InputOf<A> {
+    try {
+      return this.mergeInput(input, isObject(ctx.input) ? ctx.input : state.lastGood, opts);
+    } catch (error) {
+      // the run does not know which hook broke it; the last before hook is the one that could have
+      const hook = entries.filter((e) => e.phases.before).at(-1)?.name ?? entries[0].name;
+      this.logFailure(hook, state.action, error);
+      if (opts.refusable !== false) throw new ActionHookFailed(state.action, hook, reasonOf(error));
+      return input;
     }
   }
 

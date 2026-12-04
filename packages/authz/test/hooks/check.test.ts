@@ -248,6 +248,28 @@ describe('the authz.check hook', function () {
       expect(JSON.stringify([span.attributes, span.status, span.events])).to.not.contain('secret-hook-text');
     });
 
+    it('denies with hook_error when a hook makes the input unreadable in place, and a later hook does not decide', async () => {
+      class BreaksInPlace extends ActionHook {
+        readonly actions = ['authz.check'] as const;
+        before(ctx: BeforeContext<'authz.check'>): void {
+          Object.defineProperty(ctx.input, 'principal', {
+            enumerable: true,
+            get(): never {
+              throw new Error('secret-hook-text');
+            },
+          });
+        }
+      }
+      const later = new RecordingActionHook(['authz.check']);
+      const { service } = await checkDomain([new BreaksInPlace(), later], true);
+      const decision = await service.check({ principal: alice, permission: PERMISSION, resource: p1 });
+
+      expect(decision.allowed).to.equal(false);
+      const [span] = spans.byName('authz.check');
+      expect(span.attributes).to.include({ 'spina.authz.allowed': false, 'spina.authz.reason': 'hook_error' });
+      expect(JSON.stringify([span.attributes, span.status, span.events])).to.not.contain('secret-hook-text');
+    });
+
     it('runs the hook inside the span', async () => {
       let seen: string | undefined;
       const watch = new RefuseWhen(['authz.check'], 'never', () => {
