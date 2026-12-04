@@ -1,10 +1,12 @@
 import * as chai from 'chai';
 import 'mocha';
 
+import { AuthzConfigError } from '@spinajs/authz';
+
 import { TupleCaveatConflict } from '../../src/index.js';
-import type { TupleStore } from '../../src/index.js';
+import type { TupleReadOptions, TupleStore } from '../../src/index.js';
 import { subjectKey } from '../../src/keys.js';
-import { d1, d2, f1, ref, set, tuple, user } from './world.js';
+import { d1, d2, d3, f1, ref, set, tuple, user } from './world.js';
 
 const expect = chai.expect;
 
@@ -36,6 +38,56 @@ export function tupleStoreContract(name: string, make: () => Promise<TupleStore>
       expect(ids(await store.reverse(user('alice'), 'viewer', 'folder'))).to.deep.equal([]);
       expect(ids(await store.reverseMany([user('alice'), user('bob'), set('group', 'eng', 'member')], 'viewer', 'doc'))).to.deep.equal(['d1', 'd2']);
       expect(await store.reverseMany([], 'viewer', 'doc')).to.deep.equal([]);
+    });
+
+    it('read honours a limit: at most that many tuples of object#relation, every one when fewer exist, none for 0', async () => {
+      await store.write([tuple(d1, 'viewer', user('carol'))], [], ADMIN);
+      const all = await store.read(d1, 'viewer');
+      expect(all).to.have.length(3);
+
+      const two = await store.read(d1, 'viewer', { limit: 2 });
+      expect(two).to.have.length(2);
+      for (const t of two) expect(all).to.deep.include(t);
+      expect(new Set(two.map((t) => subjectKey(t.subject))).size).to.equal(2);
+      expect(await store.read(d1, 'viewer', { limit: 3 })).to.have.deep.members(all);
+      expect(await store.read(d1, 'viewer', { limit: 10 })).to.have.deep.members(all);
+      expect(await store.read(d1, 'viewer', { limit: 0 })).to.deep.equal([]);
+      expect(await store.read(d1, 'owner', { limit: 5 })).to.deep.equal([tuple(d1, 'owner', user('bob'))]);
+    });
+
+    it('reverse honours a limit: at most that many distinct objects the subject reaches, none for 0', async () => {
+      // alice also views folder f1: an object of another type that a limited reverse must not return as a doc.
+      await store.write([tuple(d3, 'viewer', user('alice')), tuple(d3, 'viewer', user('carol')), tuple(f1, 'viewer', user('alice'))], [], ADMIN);
+      expect(ids(await store.reverse(user('alice'), 'viewer', 'doc'))).to.deep.equal(['d1', 'd2', 'd3']);
+
+      const two = ids(await store.reverse(user('alice'), 'viewer', 'doc', { limit: 2 }));
+      expect(two).to.have.length(2);
+      expect(new Set(two).size).to.equal(2);
+      for (const id of two) expect(['d1', 'd2', 'd3']).to.include(id);
+      expect(ids(await store.reverse(user('alice'), 'viewer', 'doc', { limit: 5 }))).to.deep.equal(['d1', 'd2', 'd3']);
+      expect(await store.reverse(user('alice'), 'viewer', 'doc', { limit: 0 })).to.deep.equal([]);
+      expect(ids(await store.reverse(user('carol'), 'viewer', 'doc', { limit: 1 }))).to.deep.equal(['d3']);
+    });
+
+    it('refuses a limit that is no whole number of 0 or more, in read and reverse alike', async () => {
+      // '2' as a value a caller could take from a query string unparsed.
+      const invalid: TupleReadOptions[] = [{ limit: -1 }, { limit: 1.5 }, { limit: Number.NaN }, { limit: Number.POSITIVE_INFINITY }, JSON.parse('{"limit":"2"}') as TupleReadOptions];
+      const refusal = async (call: () => Promise<unknown>): Promise<string> => {
+        try {
+          await call();
+        } catch (e) {
+          return e instanceof AuthzConfigError ? e.message : `not an AuthzConfigError: ${String(e)}`;
+        }
+        return 'no error';
+      };
+      const messages: string[] = [];
+      for (const options of invalid) {
+        messages.push(await refusal(() => store.read(d1, 'viewer', options)));
+        messages.push(await refusal(() => store.reverse(user('alice'), 'viewer', 'doc', options)));
+      }
+      expect(messages).to.have.length(10);
+      for (const m of messages) expect(m).to.match(/^TupleStore: limit must be a whole number, 0 or more, got /);
+      expect(await store.read(d1, 'viewer', { limit: 0 })).to.deep.equal([]);
     });
 
     it('writes idempotently and removes before it adds', async () => {

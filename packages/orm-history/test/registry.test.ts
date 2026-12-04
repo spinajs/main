@@ -127,6 +127,6 @@ describe('history spec of a model', () => {
       d.Converters.set('id', { Class: UuidConverter });
     });
     registerHistory(Device);
-    expect(() => historySpecOf(Device)).to.throw(HistoryConfigError, '@History on Device: its primary key id is stored as bytes by @Uuid(), which has no text for a subject id; history needs a string or integer key');
+    expect(() => historySpecOf(Device)).to.throw(HistoryConfigError, '@History on Device: its primary key id is stored as bytes by @Uuid(), and history does not track @Uuid() byte keys yet; history needs a string or integer key');
   });
 });

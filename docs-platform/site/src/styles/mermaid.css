@@ -1,0 +1,18 @@
+.mermaid-diagram {
+  margin-block: 1.5rem;
+  overflow-x: auto;
+}
+
+.mermaid-diagram svg {
+  max-width: 100%;
+  height: auto;
+}
+
+.mermaid-dark,
+:root[data-theme='dark'] .mermaid-light {
+  display: none;
+}
+
+:root[data-theme='dark'] .mermaid-dark {
+  display: block;
+}

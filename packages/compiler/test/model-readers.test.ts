@@ -1,6 +1,8 @@
 import { expect } from 'chai';
 import ts from 'typescript';
-import { buildersOf, createProgramFromTsconfig, modelShape } from '../src/index.js';
+import { buildersOf } from '../src/flow/authz-effects.js';
+import { modelShape } from '../src/flow/query-values.js';
+import { createProgramFromTsconfig } from '../src/program.js';
 import { isModelType, modelOf, relationOf } from '../src/model-members.js';
 import { extendsFrameworkClass } from '../src/schema/framework-members.js';
 

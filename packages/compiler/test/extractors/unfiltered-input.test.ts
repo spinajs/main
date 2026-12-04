@@ -1,6 +1,6 @@
 import { expect } from 'chai';
 import type { ManifestFragment, PolicyRef } from '@spinajs/manifest';
-import { analyzePackage } from '../../src/index.js';
+import { analyzePackage } from '../../src/analyze-package.js';
 
 describe('@UnfilteredInput on a route', () => {
   let fragment: ManifestFragment;

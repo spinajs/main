@@ -16,13 +16,8 @@ import pg from 'pg';
 import { randomUUID } from 'node:crypto';
 
 import { PostgresOrmDriver } from '../../src/index.js';
+import { adminQuery, PG_SERVER, requirePostgres } from './support.js';
 
-const SERVER = {
-  Host: process.env.ORM_TEST_POSTGRES_HOST ?? '127.0.0.1',
-  Port: Number(process.env.ORM_TEST_POSTGRES_PORT ?? 15432),
-  User: process.env.ORM_TEST_POSTGRES_USER ?? 'postgres',
-  Password: process.env.ORM_TEST_POSTGRES_PASSWORD ?? 'postgres',
-};
 const DATABASE = `v4_ox_72_${randomUUID().slice(0, 8)}`;
 
 @Connection('snapshot')
@@ -52,19 +47,9 @@ class SnapshotConf extends FrameworkConfiguration {
   public async resolve(): Promise<void> {
     await super.resolve();
     this.Config.logger = { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] };
-    this.Config.db = { ...(this.Config.db as object), Migration: { Startup: false }, StrictTableCheck: false, DefaultConnection: 'snapshot', Connections: [{ Driver: 'orm-driver-postgres', Name: 'snapshot', ...SERVER, Database: DATABASE }] };
+    this.Config.db = { ...(this.Config.db as object), Migration: { Startup: false }, StrictTableCheck: false, DefaultConnection: 'snapshot', Connections: [{ Driver: 'orm-driver-postgres', Name: 'snapshot', ...PG_SERVER, Database: DATABASE }] };
   }
 }
-
-const maintenance = async (statement: string): Promise<void> => {
-  const client = new pg.Client({ host: SERVER.Host, port: SERVER.Port, user: SERVER.User, password: SERVER.Password, database: 'postgres', connectionTimeoutMillis: 3000 });
-  await client.connect();
-  try {
-    await client.query(statement);
-  } finally {
-    await client.end();
-  }
-};
 
 const driver = () => DI.get(Orm)!.Connections.get('snapshot')!;
 const sql = async (statement: string): Promise<void> => {
@@ -75,19 +60,21 @@ const otherNames = async (): Promise<string[]> => ((await driver().select().from
 describe('write capture after-read on postgres (integration)', function () {
   this.timeout(60000);
 
+  let orm: Orm | undefined;
   let other: pg.Client;
   let sent: string[] = [];
   let created = false;
 
-  before(async () => {
-    await maintenance(`CREATE DATABASE "${DATABASE}"`);
+  before(async function () {
+    await requirePostgres(this);
+    await adminQuery(`CREATE DATABASE "${DATABASE}"`);
     created = true;
 
     DI.clearCache();
     DI.register(SnapshotConf).as(Configuration);
     DI.register(PostgresOrmDriver).as('orm-driver-postgres');
     DI.register(Recorder).as(WriteObserver);
-    await DI.resolve(Orm);
+    orm = await DI.resolve(Orm);
     await sql('CREATE TABLE snap_item ("Id" INT PRIMARY KEY, "Name" VARCHAR(64))');
     await sql('CREATE TABLE snap_other ("Id" INT PRIMARY KEY, "Name" VARCHAR(64))');
     await DI.get(Orm)!.reloadTableInfo();
@@ -107,7 +94,7 @@ describe('write capture after-read on postgres (integration)', function () {
     await sql(`INSERT INTO snap_other ("Id", "Name") VALUES (1, 'old')`);
     writes.length = 0;
     sent = [];
-    other = new pg.Client({ host: SERVER.Host, port: SERVER.Port, user: SERVER.User, password: SERVER.Password, database: DATABASE, connectionTimeoutMillis: 3000 });
+    other = new pg.Client({ host: PG_SERVER.Host, port: PG_SERVER.Port, user: PG_SERVER.User, password: PG_SERVER.Password, database: DATABASE, connectionTimeoutMillis: 3000 });
     await other.connect();
   });
 
@@ -117,11 +104,13 @@ describe('write capture after-read on postgres (integration)', function () {
 
   after(async () => {
     try {
-      await DI.get(Orm)?.Connections.get('snapshot')?.disconnect();
-      DI.unregister(Recorder);
-      DI.clearCache();
+      await orm?.dispose();
     } finally {
-      if (created) await maintenance(`DROP DATABASE IF EXISTS "${DATABASE}"`);
+      DI.unregister(Recorder);
+      // DI resolves the last registration of a token, and the harness's configuration was registered before this one.
+      DI.unregister(SnapshotConf);
+      DI.clearCache();
+      if (created) await adminQuery(`DROP DATABASE IF EXISTS "${DATABASE}" WITH (FORCE)`);
     }
   });
 

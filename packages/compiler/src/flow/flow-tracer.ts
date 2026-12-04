@@ -4,8 +4,9 @@ import { builderOf, buildersOf, staticKind } from './authz-effects.js';
 import type { BuilderKind, BuilderVariant, FunctionSummary, ReturnedBuilder } from './authz-effects.js';
 import { parametersOf } from './call-graph.js';
 import type { CallGraph, FunctionLike } from './call-graph.js';
-import { QueryTracer, chainOf, memberMarker, scopeBy, unwrap } from './query-values.js';
+import { QueryTracer, chainOf, memberMarker, scopeBy } from './query-values.js';
 import type { Chain, QueryValue, Traced } from './query-values.js';
+import { unwrapExpression } from '../symbols.js';
 
 const CHOICES: ReadonlySet<ts.SyntaxKind> = new Set([ts.SyntaxKind.QuestionQuestionToken, ts.SyntaxKind.BarBarToken, ts.SyntaxKind.AmpersandAmpersandToken]);
 /** `q ??= x` may keep the old value or take the new one, as `q = x` does in code the tracer reads without its control flow. */
@@ -236,7 +237,7 @@ export class FlowTracer extends QueryTracer {
   }
 
   public override traced(expr: ts.Expression): Traced | undefined {
-    const e = unwrap(expr);
+    const e = unwrapExpression(expr);
     const operands = alternatives(e);
     if (operands !== undefined) return this.either(e, operands);
     // `x as Q` with `x: any`: the cast, not the operand, has the builder type.
@@ -261,7 +262,7 @@ export class FlowTracer extends QueryTracer {
     for (const operand of operands) {
       const traced = this.traced(operand);
       if (traced?.pending === true) pending.push(traced.value);
-      else if (traced === undefined) untyped ||= (this.checker.getTypeAtLocation(unwrap(operand)).flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) !== 0;
+      else if (traced === undefined) untyped ||= (this.checker.getTypeAtLocation(unwrapExpression(operand)).flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) !== 0;
     }
     const [first] = pending;
     if (first === undefined) return undefined;
@@ -284,7 +285,7 @@ export class FlowTracer extends QueryTracer {
   /** `helper(q).accessible(p)`: the builder the outermost followed call of the chain hands back, then the calls chained on it. */
   private fromCallee(e: ts.CallExpression): Traced | undefined {
     const chain: ts.CallExpression[] = [];
-    for (let current: ts.Expression = e; ts.isCallExpression(current); current = ts.isPropertyAccessExpression(current.expression) ? unwrap(current.expression.expression) : current.expression) chain.push(current);
+    for (let current: ts.Expression = e; ts.isCallExpression(current); current = ts.isPropertyAccessExpression(current.expression) ? unwrapExpression(current.expression.expression) : current.expression) chain.push(current);
     for (const [index, call] of chain.entries()) {
       const value = this.returnedBy(call);
       if (value === undefined) continue;
@@ -336,7 +337,7 @@ export class FlowTracer extends QueryTracer {
 
 /** The names a destructuring assignment target writes to. */
 function assignedNames(target: ts.Expression): ts.Identifier[] {
-  const e = unwrap(target);
+  const e = unwrapExpression(target);
   if (ts.isIdentifier(e)) return [e];
   if (ts.isArrayLiteralExpression(e)) return e.elements.flatMap(assignedNames);
   if (ts.isSpreadElement(e)) return assignedNames(e.expression);

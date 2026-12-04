@@ -1,7 +1,9 @@
 import { expect } from 'chai';
 import { cpSync, mkdirSync, rmSync, symlinkSync, writeFileSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { analyzePackage, buildAppManifest, locateFragments } from '../src/index.js';
+import { analyzePackage } from '../src/analyze-package.js';
+import { buildAppManifest } from '../src/build-app.js';
+import { locateFragments } from '../src/fragments.js';
 import { hashManifest } from '@spinajs/manifest';
 
 const OUT_DIR = 'test/fixtures/.tmp-out';

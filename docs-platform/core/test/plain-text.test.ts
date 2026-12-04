@@ -1,0 +1,21 @@
+import { describe, expect, it } from 'vitest';
+
+import { toPlainText } from '../src/text/plain-text.ts';
+
+describe('toPlainText', () => {
+  it('drops code fences, link targets, html and decoration', () => {
+    const markdown = [
+      '## How it works',
+      '',
+      'Use `DI.register()` and [Lifetimes](04-lifetimes.md#x).',
+      '',
+      '```ts',
+      'const secret = 1;',
+      '```',
+      '',
+      '| a | b |',
+      '<br/>**bold** snake_case',
+    ].join('\n');
+    expect(toPlainText(markdown)).toBe('How it works Use DI.register() and Lifetimes. a b bold snake_case');
+  });
+});

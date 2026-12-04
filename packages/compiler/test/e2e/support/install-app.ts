@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { cpSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import ts from 'typescript';
-import { buildAppManifest } from '../../../src/index.js';
+import { buildAppManifest } from '../../../src/build-app.js';
 
 export const WORKSPACE = resolve('../..');
 

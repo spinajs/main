@@ -11,14 +11,14 @@ import { MIGRATION_DESCRIPTION_SYMBOL } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
 import { DateTime } from 'luxon';
 
-import { AUDIT_CONNECTION, AUDIT_TABLE, AuthzAuditEntry, AuthzAudit_2026_10_01_00_00_00, DbDecisionAudit } from '../src/audit/index.js';
+import { AUDIT_CONNECTION, AUDIT_TABLE, AuthzAuditEntry, AuthzAuditSubject_2026_12_03_00_00_00, AuthzAudit_2026_10_01_00_00_00, DbDecisionAudit } from '../src/audit/index.js';
 import { TestDb } from './support/db.js';
 import type { Dialect } from './support/db.js';
 import { asSystem } from './support/system.js';
 
 const expect = chai.expect;
 
-type Row = { id: string; at: unknown; kind: string; principal: string; permission: string | null; resource: string | null; reason: string | null; trace: string | null };
+type Row = { id: string; at: unknown; kind: string; principal: string; subject: string | null; permission: string | null; resource: string | null; reason: string | null; trace: string | null };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
@@ -59,12 +59,14 @@ describe('authz-orm DbDecisionAudit', function () {
       let db: TestDb;
       let driver: OrmDriver;
       const migration = new AuthzAudit_2026_10_01_00_00_00();
+      const subjectMigration = new AuthzAuditSubject_2026_12_03_00_00_00();
       const undo: (() => void | Promise<void>)[] = [];
 
       const rows = async (): Promise<Row[]> => (await db.raw(`SELECT * FROM ${AUDIT_TABLE} ORDER BY at, id`, [], dialect)) as Row[];
       const reset = async () => {
         await migration.down(driver);
         await migration.up(driver);
+        await subjectMigration.up(driver);
         await db.orm.reloadTableInfo();
       };
 
@@ -99,6 +101,47 @@ describe('authz-orm DbDecisionAudit', function () {
         expect(await driver.schema().tableExists(AUDIT_TABLE)).to.equal(false);
         const left = dialect === 'sqlite' ? await db.raw(`SELECT name FROM sqlite_master WHERE name = 'authz_audit_at'`) : await db.raw(`SELECT indexname FROM pg_indexes WHERE indexname = 'authz_audit_at'`, [], dialect);
         expect(left).to.have.length(0);
+      });
+
+      it('stores the subject of an explain asked for by another principal; other records leave it null', async () => {
+        await reset();
+        const audit = new DbDecisionAudit(recordingLog().log);
+        await audit.record({ kind: 'explain', principal: { type: 'user', id: 'bob' }, subject: { type: 'user', id: 'alice' }, permission: 'doc:read', resource: { type: 'doc', id: 'd1' }, reason: 'no_access' });
+        await audit.record({ kind: 'explain', principal: { type: 'user', id: 'carol' }, permission: 'doc:read' });
+        await audit.record({ kind: 'deny', principal: { type: 'user', id: 'dave' }, permission: 'doc:read' });
+
+        const byPrincipal = Object.fromEntries((await rows()).map((r) => [r.principal, r]));
+        expect(byPrincipal['user:bob']).to.include({ kind: 'explain', subject: 'user:alice' });
+        expect(byPrincipal['user:carol'].subject).to.equal(null);
+        expect(byPrincipal['user:dave'].subject).to.equal(null);
+      });
+
+      it('the subject migration adds a nullable subject column; down drops it', async () => {
+        await migration.down(driver);
+        await migration.up(driver);
+        await subjectMigration.up(driver);
+        const nullable = Object.fromEntries((await driver.tableInfo(AUDIT_TABLE, driver.Options.Database)).map((c) => [c.Name, c.Nullable]));
+        expect(nullable.subject).to.equal(true);
+
+        await subjectMigration.down(driver);
+        const names = (await driver.tableInfo(AUDIT_TABLE, driver.Options.Database)).map((c) => c.Name);
+        expect(names).to.not.include('subject');
+      });
+
+      it('without the subject migration every record is still written, and the subject is not stored', async () => {
+        await migration.down(driver);
+        await migration.up(driver);
+        await db.orm.reloadTableInfo();
+        const log = recordingLog();
+        const audit = new DbDecisionAudit(log.log);
+        await audit.record({ kind: 'explain', principal: { type: 'user', id: 'carol' }, permission: 'doc:read' });
+        await audit.record({ kind: 'explain', principal: { type: 'user', id: 'bob' }, subject: { type: 'user', id: 'alice' }, permission: 'doc:read' });
+        // The model writes the columns the table has: the explain row stays, who it explained is lost until the migration runs.
+        expect((await rows()).map((r) => [r.principal, r.subject])).to.have.deep.members([
+          ['user:carol', undefined],
+          ['user:bob', undefined],
+        ]);
+        expect(log.lines.filter((l) => l.level === 'error')).to.deep.equal([]);
       });
 
       it('a record round trip: one row per record, read back through the model', async () => {
@@ -150,9 +193,10 @@ describe('authz-orm DbDecisionAudit', function () {
 
         await reset();
         const astral = '\u{1F600}';
-        await audit.record({ kind: 'deny', principal: { type: 'user', id: 'u'.repeat(200) }, permission: 'p'.repeat(300), resource: { type: 'doc', id: astral.repeat(300) }, reason: 'r'.repeat(300) });
+        await audit.record({ kind: 'deny', principal: { type: 'user', id: 'u'.repeat(200) }, subject: { type: 'user', id: 'x'.repeat(150) }, permission: 'p'.repeat(300), resource: { type: 'doc', id: astral.repeat(300) }, reason: 'r'.repeat(300) });
         const [long] = await rows();
         expect(long.principal).to.equal(`user:${'u'.repeat(95)}`);
+        expect(long.subject).to.have.length(100);
         expect(long.permission).to.equal('p'.repeat(160));
         expect(long.resource).to.equal(`doc:${astral.repeat(251)}`);
         expect(long.reason).to.equal('r'.repeat(255));
