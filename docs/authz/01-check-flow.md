@@ -23,7 +23,7 @@ A check answers one question: may this principal do this action on this resource
 2. **Permission.** `Authorizer.pipeline()` looks the permission up in the domain's registry. An unregistered name throws `UnknownPermission`. `fresh: true` on the input, or `consistency: 'fresh'` on the permission, marks the check fresh.
 3. **Resource.** No resource means the type-level ref `{ type: <resource part of the permission> }`. An object goes to the first `ResourceAdapter` whose `accepts()` is true; its `refOf()` gives the ref and the object becomes the subject. A `{ type, id? }` object is used as the ref. A type outside the permission's `types` (other than `$global`) throws `AuthzConfigError`.
 4. **Route.** The route table gives the combining algorithm and the models for `(permission, type)`, from `authz.combine`. A pair with no route runs `deny-overrides` over no model, so it denies `no_access`.
-5. **Principal gate.** `SYSTEM` (the exported object itself) is allowed at once: no model runs, every field except `neverRead` is granted, and the check is audited as `system`. A non-object, `UNATTENDED`, or any principal of type `system` or `unattended` that is not the singleton is denied `unattended`.
+5. **Principal gate.** `SYSTEM` (the exported object itself) is allowed at once: no model runs, every field except `neverRead` is granted, and the check is audited as `system`. A non-object, `UNATTENDED`, or any principal of type `system` or `unattended` that is not the singleton is denied `unattended`. With `authz.principals.companions: 'refuse'` a principal that carries `companions`, or acts through `onBehalfOf` for one that does, is denied `companions_refused` here; the request's own `actor` is not read for companions.
 6. **Delegation.** A principal with `onBehalfOf` is resolved with `resolveDelegation()`. `intersect` (the default) also runs the delegate's own check later and ANDs it in; `inherit` runs the models as the delegate with the agent as the actor. A chain longer than `authz.engine.maxDelegation`, or a cycle, throws `AuthzConfigError`; a forbidden delegate denies `delegate`.
 7. **Ancestors.** A ref with an `id` asks its adapter, else its `ScopeResolver`, for `ancestors(ref)`: `[self, parent, ..., GLOBAL]`. `null` denies `unknown_resource`. A type with neither gets `[ref, GLOBAL]`. A read that fails, or takes longer than `authz.engine.modelTimeoutMs`, throws out of the check; what the adapter answers after the timeout is dropped.
 8. **Cache.** Without a subject, outside `explain` and when not fresh, the engine reads the L1 map, then the L2 `DecisionCache` ([Caching and change propagation](06-caching-and-change-propagation.md)). A hit ends the check.
@@ -107,6 +107,7 @@ The decision reports one reason: the lowest `priority`, then the lowest `sortKey
 | --- | --- | --- |
 | `unknown_resource` | 0 | Core: `ancestors()` answered `null`; `checkAll` found no row. |
 | `unattended` | 0 | Core: the principal gate. |
+| `companions_refused` | 500 (unlisted; the gate denies with this reason alone) | Core: the principal gate, under `authz.principals.companions: 'refuse'`. |
 | `anonymous` | 0 | <!-- TODO(docs-hook): verify which package raises 'anonymous' --> |
 | `role_denied` | 150 | RBAC deny roles. |
 | `ceiling` | 200 | Core: the principal's ceiling. |

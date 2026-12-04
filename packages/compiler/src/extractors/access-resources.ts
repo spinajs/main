@@ -1,15 +1,15 @@
 import ts from 'typescript';
-import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import type { AuthzSection, ModelEntry } from '@spinajs/manifest';
 import type { ExtractorContext } from '../context.js';
 import { findDecorator, literalValue, type DecoratorInfo } from '../decorators.js';
 import { modelMembers, type ModelMember } from '../model-members.js';
-import { owningPackage } from '../owning-package.js';
-import { baseClassOf, declaringPackage } from '../schema/framework-members.js';
+import { declaringPackage, owningPackage } from '../schema/framework-members.js';
 import { compareCodeUnits } from '../sort.js';
+import { decoratorOrigin, isFunctionOf } from './decorator-origin.js';
 import { modelDeclarationOf } from './models.js';
 import { constantValueOf, isPlainJson, memberOf, objectLiteralOf, readsConstantsOnly, type MemberRead } from './object-literals.js';
+import { baseChain, resolveAlias } from '../symbols.js';
+import { fragmentOf } from '../dependency-bases.js';
 
 type Resource = AuthzSection['resources'][number];
 type ResourceRelation = Resource['relations'][number];
@@ -20,16 +20,19 @@ interface Registration {
   node: ts.Node;
   /** What authz-orm compares two registrations of one class by; absent when the build cannot read every option. */
   key?: string;
+  /** Made by authz-orm's own decorator or function, not one of the same name: only those reach the registry that refuses a second one. */
+  byAuthzOrm: boolean;
 }
+
+const AUTHZ_ORM = '@spinajs/authz-orm';
 
 const RELATION_DECORATORS: Record<string, ResourceRelation['kind']> = { Parent: 'parent', Owner: 'owner', Self: 'self', Relation: 'relation' };
 
 export function classSymbolOf(expr: ts.Expression, checker: ts.TypeChecker): ts.Symbol | undefined {
-  const symbol = checker.getSymbolAtLocation(expr);
-  return symbol && symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
+  return resolveAlias(checker, checker.getSymbolAtLocation(expr));
 }
 
-export interface ResourceColumns {
+interface ResourceColumns {
   column: string;
   typeColumn?: string;
 }
@@ -37,7 +40,7 @@ export interface ResourceColumns {
 const isOptions = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /** An owner or a named relation as the options state it: a column name, or `{ column, typeColumn? }`. */
-export function columnsOf(value: unknown): ResourceColumns | undefined {
+function columnsOf(value: unknown): ResourceColumns | undefined {
   if (typeof value === 'string') return { column: value };
   if (!isOptions(value) || typeof value.column !== 'string') return undefined;
   return typeof value.typeColumn === 'string' ? { column: value.column, typeColumn: value.typeColumn } : { column: value.column };
@@ -89,7 +92,8 @@ function registrationCall(node: ts.Node, ctx: ExtractorContext): [ts.Symbol, Reg
   const type = literalValue(node.arguments[1], ctx);
   if (!symbol || typeof type !== 'string') return undefined;
   const { options, readable } = optionsOf(node.arguments[2], ctx);
-  return [symbol, { type, node, ...(options ? { options } : {}), ...(readable ? { key: registrationKey(type, options ?? {}) } : {}) }];
+  const byAuthzOrm = isFunctionOf(node.expression, 'registerAccessResource', AUTHZ_ORM, ctx.checker);
+  return [symbol, { type, node, byAuthzOrm, ...(options ? { options } : {}), ...(readable ? { key: registrationKey(type, options ?? {}) } : {}) }];
 }
 
 function registrationDecorator(node: ts.Node, ctx: ExtractorContext): [ts.Symbol, Registration] | undefined {
@@ -101,19 +105,24 @@ function registrationDecorator(node: ts.Node, ctx: ExtractorContext): [ts.Symbol
   const { options, readable } = optionsOf(decorator?.args[1], ctx);
   // The decorator hands the registry these two options only (authz-orm decorators.ts).
   const passed = { changelog: options?.changelog, rls: options?.rls };
-  return [symbol, { type, node, ...(readable ? { key: registrationKey(type, passed) } : {}) }];
+  const origin = decorator && decoratorOrigin(decorator, ctx);
+  const byAuthzOrm = origin?.name === 'AccessResource' && origin.package === AUTHZ_ORM;
+  return [symbol, { type, node, byAuthzOrm, ...(readable ? { key: registrationKey(type, passed) } : {}) }];
 }
 
 /**
  * `@AccessResource(type)` classes and literal `registerAccessResource(Model, type, options?)` calls. The first one of a
- * class is kept; a later one with another key is the registration authz-orm refuses at startup.
+ * class is kept; a later one of authz-orm with another key than authz-orm's first is the registration it refuses at startup.
  */
 function registrationsIn(files: readonly ts.SourceFile[], ctx: ExtractorContext): Map<ts.Symbol, Registration> {
   const out = new Map<ts.Symbol, Registration>();
+  const firstInRegistry = new Map<ts.Symbol, Registration>();
   const add = (symbol: ts.Symbol, registration: Registration): void => {
-    const first = out.get(symbol);
+    if (!out.has(symbol)) out.set(symbol, registration);
+    if (!registration.byAuthzOrm) return;
+    const first = firstInRegistry.get(symbol);
     if (!first) {
-      out.set(symbol, registration);
+      firstInRegistry.set(symbol, registration);
     } else if (first.key !== undefined && registration.key !== undefined && first.key !== registration.key) {
       ctx.error('AUTHZ012', `${symbol.name} is already registered as resource '${first.type}' with other options; authz-orm refuses the second registration when the application starts`, registration.node);
     }
@@ -131,24 +140,20 @@ function registrationsIn(files: readonly ts.SourceFile[], ctx: ExtractorContext)
 function dependencyType(symbol: ts.Symbol): string | undefined {
   const file = symbol.declarations?.[0]?.getSourceFile();
   const owner = file?.isDeclarationFile ? owningPackage(file.fileName) : undefined;
-  const fragment = owner?.fragment ? join(owner.root, owner.fragment) : undefined;
-  if (!fragment || !existsSync(fragment)) return undefined;
-  const { models = [] } = JSON.parse(readFileSync(fragment, 'utf8')) as { models?: ModelEntry[] };
-  const type = models.find((m) => m.className === symbol.name)?.accessResource;
+  const type = owner && fragmentOf(owner).fragment?.models.find((m) => m.className === symbol.name)?.accessResource;
   return typeof type === 'string' ? type : undefined;
 }
 
 /** The nearest registered class of the chain, as authz-orm's `entryOf` looks it up. */
 function registrationOf(symbol: ts.Symbol, registrations: Map<ts.Symbol, Registration>, checker: ts.TypeChecker): { type: string; registration?: Registration } | undefined {
-  let current: ts.Type | undefined = checker.getDeclaredTypeOfSymbol(symbol);
-  for (let hops = 0; current && hops < 32; hops++) {
+  const declared = checker.getDeclaredTypeOfSymbol(symbol);
+  for (const current of [declared, ...baseChain(checker, declared)]) {
     const s = current.getSymbol();
     if (!s) return undefined;
     const registration = registrations.get(s);
     if (registration) return { type: registration.type, registration };
     const inherited = dependencyType(s);
     if (inherited) return { type: inherited };
-    current = baseClassOf(checker, current);
   }
   return undefined;
 }

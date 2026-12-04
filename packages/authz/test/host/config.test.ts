@@ -137,7 +137,7 @@ describe('readDomainConfig', () => {
     expect(c.cache).to.deep.equal({ maxEntries: 10000, ttlSeconds: 60 });
     expect(c.audit).to.deep.equal({ denials: true, runAs: true, unscoped: true });
     expect(c.bus).to.deep.equal({});
-    expect(c.principals).to.deep.equal({ anonymousEnabled: true });
+    expect(c.principals).to.deep.equal({ anonymousEnabled: true, companions: 'allow' });
   });
 
   it('reads root-only values', () => {
@@ -149,7 +149,7 @@ describe('readDomainConfig', () => {
     expect(c.cache).to.deep.equal({ maxEntries: 0, ttlSeconds: 0.5 });
     expect(c.audit).to.deep.equal({ denials: true, runAs: false, unscoped: true, service: 'MyAudit' });
     expect(c.bus).to.deep.equal({ service: 'MyBus' });
-    expect(c.principals).to.deep.equal({ anonymousEnabled: false });
+    expect(c.principals).to.deep.equal({ anonymousEnabled: false, companions: 'allow' });
     expect(c.disable).to.deep.equal([]);
   });
 
@@ -162,7 +162,7 @@ describe('readDomainConfig', () => {
     expect(c.cache).to.deep.equal({ maxEntries: 0, ttlSeconds: 5 });
     expect(c.audit).to.deep.equal({ denials: false, runAs: false, unscoped: true, service: 'MyAudit' });
     expect(c.bus).to.deep.equal({ service: 'MyBus' });
-    expect(c.principals).to.deep.equal({ anonymousEnabled: false });
+    expect(c.principals).to.deep.equal({ anonymousEnabled: false, companions: 'allow' });
   });
 
   it('lets a grandchild inherit the parent override', () => {
@@ -226,11 +226,11 @@ describe('readDomainConfig', () => {
     }
   });
 
-  it('ignores bus and principals set at domain level', () => {
+  it('ignores bus and principals.anonymous set at domain level', () => {
     const authz = { domains: { fs: { bus: { service: 'X' }, principals: { anonymous: { enabled: false } } } } };
     const c = readDomainConfig(authz, ['root', 'fs']);
     expect(c.bus).to.deep.equal({});
-    expect(c.principals).to.deep.equal({ anonymousEnabled: true });
+    expect(c.principals).to.deep.equal({ anonymousEnabled: true, companions: 'allow' });
   });
 
   it('returns a deeply frozen result', () => {

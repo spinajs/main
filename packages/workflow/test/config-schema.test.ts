@@ -52,4 +52,10 @@ describe('workflow configuration through the registered schema', function () {
       expect(err.message).to.contain('workflow.retry.delay');
     });
   }
+
+  it("refuses a workflow.outbox other than 'when-used' or 'required' when the configuration loads", async () => {
+    const err = await rejects(bootTestEnv({ bootstrap: true, workflow: { outbox: 'always' } }));
+    expect(err).to.be.instanceOf(InvalidConfiguration);
+    expect(err.message).to.contain('workflow.outbox');
+  });
 });
