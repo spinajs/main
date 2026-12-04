@@ -1,7 +1,7 @@
 import { expect } from 'chai';
 import 'mocha';
-import { DECLARED_ENTRY_TENANCY, hashManifest, mergeFragments, mountsTenantMiddleware, undeclaredTenancy, validateFragment, validateManifest } from '../src/index.js';
-import type { AuthzSection, Manifest, ModelEntry, ModelTenant, TenancyEntryPoint, TenancySection } from '../src/index.js';
+import { DECLARED_ENTRY_TENANCY, hashManifest, mergeFragments, mountsTenantMiddleware, mountsTenantMiddlewareWithOptions, undeclaredTenancy, validateFragment, validateManifest } from '../src/index.js';
+import type { AuthzSection, Manifest, ModelEntry, ModelTenant, TenancyEntryPoint, TenancyReach, TenancySection } from '../src/index.js';
 import { controllerEntry, fragment, routeEntry, src } from './support.js';
 
 const meta = (names: string[]): { app: Manifest['app']; packages: Manifest['packages']; generatedAt: string } => ({
@@ -42,6 +42,21 @@ describe('manifest tenancy section', () => {
     expect(invalid({ ...section(), models: [{ model: 'app:A', tenant: { isolation: 'database' }, source: src() }] })).to.not.be.empty;
     expect(invalid({ ...section(), entryPoints: [{ ...route('GET /a'), tenancy: 'optional' }] })).to.not.be.empty;
     expect(invalid({ ...section(), entryPoints: [{ ...route('GET /a'), declared: 'Tenant' }] })).to.not.be.empty;
+  });
+
+  it('accepts an escape of kind mark, a hand-written across-tenants mark, and no other kind', () => {
+    expect(validateFragment(fragment('app', { tenancy: section({ escapes: [{ kind: 'mark', source: src() }] }) }))).to.deep.equal([]);
+    expect(validateFragment({ ...fragment('app'), tenancy: { ...section(), escapes: [{ kind: 'symbol', source: src() }] } })).to.not.be.empty;
+  });
+
+  it('validates the reaches of the flow pass, concatenates them dependencies first, and leaves the key out when there are none', () => {
+    const reach = (pkg: string, kind: TenancyReach['kind']): TenancyReach => ({ kind, entry: { kind: 'route', id: 'GET /a' }, ...(kind === 'query' ? { model: 'Invoice' } : {}), path: 'A.a -> B.b (injected)', source: src(pkg) });
+    expect(validateFragment(fragment('app', { tenancy: section({ reaches: [reach('app', 'query'), reach('app', 'escape')] }) }))).to.deep.equal([]);
+    expect(validateFragment({ ...fragment('app'), tenancy: { ...section(), reaches: [{ ...reach('app', 'query'), kind: 'read' }] } })).to.not.be.empty;
+    const lib = fragment('lib', { tenancy: section({ reaches: [reach('lib', 'escape')] }) });
+    const app = fragment('app', { tenancy: section({ reaches: [reach('app', 'query')] }) });
+    expect(mergeFragments(app, [lib], meta(['lib', 'app'])).tenancy?.reaches?.map((r) => r.source.package)).to.deep.equal(['lib', 'app']);
+    expect(mergeFragments(fragment('app', { tenancy: section() }), [], meta(['app'])).tenancy).to.not.have.property('reaches');
   });
 
   it('maps what is declared to an entry tenancy, and an entry point that declares nothing to none unless TenantMiddleware is mounted on every route', () => {
@@ -89,6 +104,23 @@ describe('manifest tenancy section', () => {
       escapes: [],
       ignores: [],
     });
+  });
+
+  it('gives a route that declares nothing no tenancy under a TenantMiddleware mounted with options, whose declaration the build does not record, and still has a section', () => {
+    expect(mountsTenantMiddleware([{ type: 'TenantMiddleware', withOptions: true }])).to.equal(false);
+    expect(mountsTenantMiddleware([{ type: 'TenantMiddleware' }, { type: 'TenantMiddleware', withOptions: true }])).to.equal(false);
+    expect(mountsTenantMiddleware([{ type: 'RouteTiming', withOptions: true }, { type: 'TenantMiddleware' }])).to.equal(true);
+    expect(mountsTenantMiddlewareWithOptions([{ type: 'RouteTiming', withOptions: true }, { type: 'TenantMiddleware' }])).to.equal(false);
+    expect(mountsTenantMiddlewareWithOptions([{ type: 'TenantMiddleware', withOptions: true }])).to.equal(true);
+    expect(mountsTenantMiddlewareWithOptions(undefined)).to.equal(false);
+    const dep = fragment('dep', { authz: authz({ kind: 'route', id: 'GET /dep', access: [], source: src('dep') }) });
+    const app = fragment('app', { tenancy: section({ entryPoints: [route('GET /a'), route('GET /status', { declared: 'NoTenant' })] }) });
+    const optioned = { ...meta(['dep', 'app']), globalRouteMiddlewares: [{ type: 'TenantMiddleware', withOptions: true as const }] };
+    const merged = mergeFragments(app, [dep], optioned);
+    expect(merged.tenancy?.entryPoints.map((e) => [e.id, e.tenancy])).to.deep.equal([['GET /dep', 'none'], ['GET /a', 'none'], ['GET /status', 'none']]);
+    expect(merged.globalRouteMiddlewares).to.deep.equal([{ type: 'TenantMiddleware', withOptions: true }]);
+    expect(validateManifest(merged)).to.deep.equal([]);
+    expect(mergeFragments(fragment('app'), [dep], optioned).tenancy?.entryPoints).to.deep.equal([{ kind: 'route', id: 'GET /dep', tenancy: 'none', source: src('dep') }]);
   });
 
   it('keeps an undeclared route that mounts TenantMiddleware itself, or through its controller, at none under the global mount', () => {

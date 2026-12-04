@@ -21,7 +21,7 @@ import { copySummary } from './entries.js';
 
 /** The principal gate lets `p` run models and its onBehalfOf chain resolves without a denial or a throw. */
 export function admitted(engine: Engine, p: unknown): boolean {
-  const gate = principalGate(p);
+  const gate = principalGate(p, engine.config.companions);
   if (gate.kind !== 'run') return false;
   try {
     return delegationOf(engine, gate.principal, undefined, engine.config.maxDelegation).denial === undefined;

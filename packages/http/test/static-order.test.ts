@@ -6,8 +6,10 @@ import type { TestApp } from '@spinajs/testing';
 import { dir, httpApp, req, TestConfiguration } from './common.js';
 import { BaseController, BasePath, Controllers, Get, HttpServer, Ok, ServerMiddleware } from '../src/index.js';
 import type { IFinishContext, IMiddlewareContext } from '../src/index.js';
+import { loggableUrl } from '../src/reply-pipeline.js';
 
 const calls: string[] = [];
+const labels: string[] = [];
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -26,8 +28,9 @@ class BeforeStatic extends ServerMiddleware {
     calls.push('4:before');
   }
 
-  public onFinish(_ctx: IFinishContext): void {
+  public onFinish(ctx: IFinishContext): void {
     calls.push('4:finish');
+    labels.push(loggableUrl(ctx.req));
   }
 }
 
@@ -177,6 +180,17 @@ describe('Static files at http.static.order', function () {
 
       expect([missing.status, dotfile.status]).to.deep.eq([404, 403]);
       expect(calls).to.not.include('5:before');
+    });
+
+    it('logs the refusal of a mount with Options.fallthrough: false under the mount, not the file name', async () => {
+      app = await boot({ Static: [{ Route: '/public', Path: dir('/public'), Options: { fallthrough: false, dotfiles: 'deny' } }] });
+      labels.length = 0;
+
+      expect((await req().get('public/Zq7missingFileVb3.txt')).status).to.eq(404);
+      expect((await req().get('public/.Zq7hiddenFileTr6')).status).to.eq(403);
+      await until(() => labels.length === 2);
+
+      expect(labels).to.deep.eq(['/public/*', '/public/*']);
     });
 
     it('serves nothing with http.static.enabled: false', async () => {
