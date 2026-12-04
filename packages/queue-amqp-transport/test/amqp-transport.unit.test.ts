@@ -136,6 +136,9 @@ class TestableAmqpClient extends AmqpQueueClient {
   public get subsMap() {
     return this.Subscriptions;
   }
+  public get pendingDeadLetters() {
+    return this.PendingDeadLetters;
+  }
 }
 
 class ConnectionConf extends FrameworkConfiguration {
@@ -822,6 +825,134 @@ describe('amqp queue transport - unit', function () {
       await tick();
       expect(c.con.acked).to.have.length(1);
       expect(c.pub.published.some((p) => p.routingKey.includes('.retry.'))).to.equal(false);
+    });
+
+    describe('a dead letter the broker refused', () => {
+      const NON_RETRYABLE = () => Object.assign(new Error('no'), { name: 'NonRetryableError' });
+      const ID = { 'x-spinajs-message-id': 'm-dl' };
+      let clock: sinon.SinonFakeTimers | undefined;
+
+      afterEach(() => {
+        clock?.restore();
+        clock = undefined;
+      });
+
+      const settle = () => clock!.tickAsync(0);
+      const toDlq = (c: TestableAmqpClient) => c.pub.published.filter((p) => p.routingKey === '/queue/dlq');
+
+      it('holds the delivery, requeues it after a delay, and dead-letters the redelivery without running the handler again', async () => {
+        const c = await connected({ defaultQueueDeadLetterChannel: '/queue/dlq' });
+        const handler = sinon.stub().rejects(NON_RETRYABLE());
+        await c.subscribe('/queue/work', handler);
+        clock = sinon.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        c.pub.failPublishTimes = 1;
+
+        deliver(c.con, '/queue/work', failingJob({ RetryCount: 5, MessageId: 'm-dl' }), ID);
+        await settle();
+        expect(toDlq(c)).to.have.length(1);
+        await clock.tickAsync(999);
+        expect(c.con.nacked).to.have.length(0);
+        expect(c.con.acked).to.have.length(0);
+        await clock.tickAsync(1);
+        expect(c.con.nacked.map((n) => n.requeue)).to.deep.equal([true]);
+
+        deliver(c.con, '/queue/work', failingJob({ RetryCount: 5, MessageId: 'm-dl' }), ID);
+        await settle();
+        expect(handler.callCount).to.equal(1);
+        expect(toDlq(c)).to.have.length(2);
+        const dead: Options.Publish | undefined = toDlq(c)[1]?.options;
+        expect(dead?.headers).to.include({ 'x-error': 'no', 'x-original-destination': '/queue/work' });
+        expect(c.con.acked).to.have.length(1);
+
+        // once written, the same id is an ordinary delivery again
+        deliver(c.con, '/queue/work', failingJob({ RetryCount: 5, MessageId: 'm-dl' }), ID);
+        await settle();
+        expect(handler.callCount).to.equal(2);
+      });
+
+      it('keeps a delivery whose dead letter is always refused, requeueing it after 1 s, 2 s, 4 s ... at most 60 s, and never acking it', async () => {
+        const c = await connected({ defaultQueueDeadLetterChannel: '/queue/dlq' });
+        await c.subscribe('/queue/work', sinon.stub().rejects(NON_RETRYABLE()));
+        clock = sinon.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        c.pub.failPublishTimes = 1_000;
+
+        const waits = [1000, 2000, 4000, 8000, 16_000, 32_000, 60_000, 60_000];
+        for (const [round, wait] of waits.entries()) {
+          deliver(c.con, '/queue/work', failingJob({ RetryCount: 5, MessageId: 'm-dl' }), ID);
+          await settle();
+          await clock.tickAsync(wait - 1);
+          expect(c.con.nacked).to.have.length(round);
+          await clock.tickAsync(1);
+          expect(c.con.nacked).to.have.length(round + 1);
+        }
+        expect(c.con.nacked.map((n) => n.requeue)).to.deep.equal(waits.map(() => true));
+        expect(c.con.acked).to.have.length(0);
+        expect(toDlq(c)).to.have.length(waits.length);
+      });
+
+      it('dead-letters a refused copy again only on its own queue: another subscription of the same event runs its handler', async () => {
+        await useRouting({ RetriedEvent: { maxRetries: 0, onEventFailure: 'retry' } });
+        const c = await connected({ defaultQueueDeadLetterChannel: '/queue/dlq' });
+        const b = sinon.stub().resolves();
+        await c.subscribe('/topic/default', sinon.stub().rejects(new Error('a fails')), 'sub-a');
+        await c.subscribe('/topic/default', b, 'sub-b');
+        clock = sinon.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        c.pub.failPublishTimes = 1;
+        const ev = qMessage({ Name: 'RetriedEvent', MessageId: 'm-fan' });
+        deliver(c.con, 'sub-a', ev, { 'x-spinajs-message-id': 'm-fan' });
+        await settle();
+        deliver(c.con, 'sub-b', ev, { 'x-spinajs-message-id': 'm-fan' });
+        await settle();
+        expect(b.callCount).to.equal(1);
+        expect(toDlq(c)).to.have.length(1);
+      });
+
+      it('dead-letters the redelivery of a refused copy on a topic subscription without running its handler', async () => {
+        await useRouting({ RetriedEvent: { maxRetries: 0, onEventFailure: 'retry' } });
+        const c = await connected({ defaultQueueDeadLetterChannel: '/queue/dlq' });
+        const a = sinon.stub().rejects(new Error('a fails'));
+        await c.subscribe('/topic/default', a, 'sub-a');
+        clock = sinon.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        c.pub.failPublishTimes = 1;
+        const ev = qMessage({ Name: 'RetriedEvent', MessageId: 'm-t' });
+        deliver(c.con, 'sub-a', ev, { 'x-spinajs-message-id': 'm-t' });
+        await settle();
+        await clock.tickAsync(1000);
+        deliver(c.con, 'sub-a', ev, { 'x-spinajs-message-id': 'm-t' });
+        await settle();
+        expect(a.callCount).to.equal(1);
+        expect(toDlq(c)).to.have.length(2);
+      });
+
+      it('forgets a refused dead letter whose delivery does not come back within 60 s of its requeue', async () => {
+        const c = await connected({ defaultQueueDeadLetterChannel: '/queue/dlq' });
+        await c.subscribe('/queue/work', sinon.stub().rejects(NON_RETRYABLE()));
+        clock = sinon.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        c.pub.failPublishTimes = 1;
+
+        deliver(c.con, '/queue/work', failingJob({ RetryCount: 5, MessageId: 'm-dl' }), ID);
+        await settle();
+        expect(c.pendingDeadLetters.size).to.equal(1);
+        await clock.tickAsync(1000 + 60_000 - 1);
+        expect(c.pendingDeadLetters.size, 'kept while its redelivery may still come').to.equal(1);
+        await clock.tickAsync(1);
+        expect(c.pendingDeadLetters.size).to.equal(0);
+      });
+
+      it('requeues nothing after dispose: the closed channel hands the delivery back', async () => {
+        const c = await connected({ defaultQueueDeadLetterChannel: '/queue/dlq' });
+        await c.subscribe('/queue/work', sinon.stub().rejects(NON_RETRYABLE()));
+        clock = sinon.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        c.pub.failPublishTimes = 1;
+        const consume = c.con;
+
+        deliver(consume, '/queue/work', failingJob({ RetryCount: 5, MessageId: 'm-dl' }), ID);
+        await settle();
+        await c.dispose();
+        await clock.tickAsync(60_000);
+        expect(consume.nacked).to.have.length(0);
+        expect(consume.acked).to.have.length(0);
+      });
     });
 
     it('declares RedeliversFailedEvents', async () => {
