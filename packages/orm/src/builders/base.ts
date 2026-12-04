@@ -13,6 +13,7 @@ import type { SchemaTouch } from '../schema-touches.js';
 import { markWrite } from '../replica-router.js';
 import type { BuilderExecution, BuilderState } from '../extensions.js';
 import type { BuilderContext } from '../builder-context.js';
+import { hasExecutionHooks } from './execution-hooks.js';
 
 const OWN: BuilderExecution = Object.freeze({ kind: 'own' });
 
@@ -24,11 +25,6 @@ function sortQueryMiddlewares(list: IQueryMiddleware[]): IQueryMiddleware[] {
 
 function isMiddleware(candidate: IQueryMiddleware, wanted: IQueryMiddleware | Class<IQueryMiddleware>): boolean {
   return typeof wanted === 'function' ? candidate instanceof wanted : candidate === wanted;
-}
-
-/** One added during the before hooks would get its after hook without its before hook. */
-export function hasExecutionHooks(middleware: IQueryMiddleware): boolean {
-  return middleware.beforeQueryExecution !== undefined || middleware.afterQueryExecution !== undefined || middleware.transactional !== undefined;
 }
 
 @NewInstance()
@@ -168,7 +164,7 @@ export class Builder<T = any> implements IBuilder<T> {
   /** Result middlewares, hydration and post-hydration middlewares over one driver result. `stream()` runs it once per batch. */
   protected async _materialize(result: T): Promise<T> {
     // Read once, after the driver call: compiling the query attaches the relation middlewares, so the list is complete
-    // only now. A copy, so nothing reverses or extends the builder's own list mid-flight ( B8 ).
+    // only now. A copy, so nothing reverses or extends the builder's own list mid-flight.
     const middlewares = [...this._queryMiddlewares];
     // Only the ones with the hook: the list now holds every registered middleware, and this is asked once per row.
     const creationOrder = middlewares.filter((m) => m.modelCreation !== undefined).reverse();
@@ -261,6 +257,7 @@ export class Builder<T = any> implements IBuilder<T> {
 
   /** @deprecated since 4.0: use `attachMiddleware()`. */
   public middleware(middleware: IQueryMiddleware<T>): this;
+  /** @deprecated since 4.0: use `attachMiddleware()`. */
   public middleware(middleware: IQueryMiddleware): this;
   public middleware(middleware: IQueryMiddleware): this {
     return this.attachMiddleware(middleware);

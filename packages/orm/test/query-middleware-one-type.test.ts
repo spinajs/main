@@ -25,6 +25,11 @@ class RegisteredRows extends QueryMiddleware {
     return rows;
   }
 
+  public modelCreation(_row: unknown): ModelBase | null {
+    CALLS.push('modelCreation:RegisteredRows');
+    return null;
+  }
+
   public async afterHydration(_models: ModelBase[]): Promise<void> {
     CALLS.push('afterHydration:RegisteredRows');
   }
@@ -32,9 +37,14 @@ class RegisteredRows extends QueryMiddleware {
 
 class NoHooks extends QueryMiddleware {}
 
-class CompilesInBeforeHook extends QueryMiddleware {
+class AttachesInBeforeHook extends QueryMiddleware {
   public beforeQueryExecution(query: QueryBuilder): void {
-    query.middleware({ afterQuery: (rows: unknown) => rows });
+    query.middleware({
+      afterQuery: (rows: unknown) => {
+        CALLS.push('afterQuery:AttachedInBeforeHook');
+        return rows;
+      },
+    });
   }
 }
 
@@ -94,7 +104,27 @@ describe('One query middleware type', () => {
   it('modelCreation is asked of the last attached first', async () => {
     await Model1.select().middleware(recording('First')).middleware(recording('Second'));
 
-    expect(own('modelCreation')).to.eql(['Second', 'First']);
+    expect(own('modelCreation')).to.eql(['RegisteredRows', 'Second', 'First']);
+  });
+
+  it('result hooks follow order across registered and attached middlewares', async () => {
+    await Model1.select()
+      .attachMiddleware({ order: 5, ...recording('Early') })
+      .attachMiddleware({ order: 20, ...recording('Late') });
+
+    expect(own('afterQuery')).to.eql(['Early', 'RegisteredRows', 'Late']);
+    expect(own('modelCreation')).to.eql(['Late', 'RegisteredRows', 'Early']);
+  });
+
+  it('mergeRelations() hands over attached result-only middlewares, not attached execution middlewares', () => {
+    const rows = recording('Merged');
+    const execution: IQueryMiddleware = { beforeQueryExecution: () => undefined };
+    const merged = Model1.select().attachMiddleware(rows).attachMiddleware(execution);
+    const query = Model1.select();
+
+    query.mergeRelations(merged);
+
+    expect(query.Middlewares).to.include(rows).and.not.to.include(execution);
   });
 
   it('Middlewares lists the attached middlewares only, in attach order', () => {
@@ -125,7 +155,9 @@ describe('One query middleware type', () => {
   });
 
   it('a QueryMiddleware instance can be attached to a typed builder', async () => {
-    await Model1.select().attachMiddleware(new CompilesInBeforeHook());
+    await Model1.select().attachMiddleware(new AttachesInBeforeHook());
+
+    expect(own('afterQuery')).to.include('AttachedInBeforeHook');
   });
 
   it('a middleware with an execution hook is still refused while the before hooks run', async () => {

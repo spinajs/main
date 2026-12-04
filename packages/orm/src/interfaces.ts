@@ -1511,6 +1511,7 @@ export interface IJoinBuilder {
 export interface IBuilder<T> extends PromiseLike<T> {
   /** @deprecated since 4.0: use `attachMiddleware()`. */
   middleware(middleware: IQueryMiddleware<T>): this;
+  /** @deprecated since 4.0: use `attachMiddleware()`. */
   middleware(middleware: IQueryMiddleware): this;
 
   /** The middlewares attached to this builder, in attach order. */
@@ -1902,7 +1903,8 @@ export abstract class RawSchemaQueryCompiler implements IQueryCompiler {
  *   orders the last attached first), `null` falls through.
  * - `afterHydration` runs over the hydrated models, all middlewares in parallel.
  *
- * Relation middlewares are attached while the query compiles, after the before hooks: they never get one.
+ * Relation middlewares are attached when the query compiles, normally after the before hooks; they have result hooks
+ * only, so there is no before hook for them to miss.
  * A middleware that throws from any hook aborts the query.
  */
 export interface IQueryMiddleware<T = unknown> {

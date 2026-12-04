@@ -27,7 +27,8 @@ import { ConnectionState } from '../resilience.js';
 import type { IRelationSort } from './internal.js';
 import { isRelationGroup, markRelationGroup, runCloneHooks, runMergeHooks } from './internal.js';
 import type { BuilderExecution, BuilderState } from '../extensions.js';
-import { hasExecutionHooks, QueryBuilder } from './base.js';
+import { QueryBuilder } from './base.js';
+import { hasExecutionHooks } from './execution-hooks.js';
 import { LimitBuilder } from './limit.js';
 import { OrderByBuilder } from './order-by.js';
 import { ColumnsBuilder } from './columns.js';
@@ -555,7 +556,7 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
 
   public mergeRelations(builder: SelectQueryBuilder) {
     this._relations = this._relations.concat(builder._relations);
-    // what `_middlewares` carried: the result middlewares; attached execution middlewares stay with their builder
+    // result-only middlewares follow the merge; an attached execution middleware stays with its builder
     for (const middleware of builder._attachedQueryMiddlewares) {
       if (!hasExecutionHooks(middleware)) {
         this.attachMiddleware(middleware);
