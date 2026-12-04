@@ -89,6 +89,10 @@ fail AZV005 never(role:clrek, invoice:read)  role:clrek names no role or relatio
 
 Without this check `never` of a misspelt holder would read `holds (exact)`: no path reaches a holder the policy does not have. An assertions file is plain JavaScript, so it can also hold a value that is not a string, such as `holder: ['role:accountant']`. Such a holder is `AZV005`, and such a permission or `isolated` type is `AZV006`; the value is printed as JSON (`never(["role:accountant"], invoice:read)`). An assertion that names both an unknown permission and an unknown holder reports only `AZV006`; the holder is checked once the permission is fixed.
 
+## Subject sets kept inside an object
+
+A relation with `setsWithin: ['tenant']` (written by `authz-rbac` from `authz.rbac.setsWithin`) keeps its subject sets inside the objects of that type: the bounded engine lets a tuple `object#relation@set#member` stand only where every `tenant` above the set lies above `object` too. Without the field, a set of one tenant can be given a role in another, and `isolated('tenant')` finds that path.
+
 ## Names that are not checked
 
 `AZV006` covers permission names and the type of `isolated`, `AZV005` the holders. These names are not checked yet:
