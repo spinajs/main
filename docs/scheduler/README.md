@@ -73,11 +73,30 @@ export class RunLogHook extends ScheduleRunHook {
 
 ### Important behaviour
 
-- **A tenant run needs a hook.** A run of a tenant's instance is refused while no `ScheduleRunHook` is registered: the attempt fails with `InvalidOperation` (`… belongs to tenant 'acme' and no ScheduleRunHook is registered to enter it …`) and the task does not run. Every process that runs the scheduler loop imports `@spinajs/tenancy/scheduler`. A run of the global instance needs none and runs as before.
+- **A tenant run needs a hook and a tenant source.** A run of a tenant's instance is refused while no `ScheduleRunHook` is registered, or while no `ScheduleTenancy` other than the default `NoScheduleTenancy` is (a hook of the application's own enters no tenant): the attempt fails with `InvalidOperation` (`… belongs to tenant 'acme' and no ScheduleRunHook is registered or no tenant source is installed to enter it …`) and the task does not run. The loop of a process without a tenant source does not even fire or claim such a run (see "Per-tenant schedules"); this refusal is the backstop. Every process that runs the scheduler loop imports `@spinajs/tenancy/scheduler`. A run of the global instance needs none and runs as before.
 - **`RunContext.tenant`** is the tenant of the run's instance, read from the run row; a task changing it changes nothing for the hooks, the next attempt or the next run.
 - **Abort listeners run inside the hooks.** A listener a task adds to `ctx.signal` runs in the async context of the task's body, not in that of the timer, heartbeat, shutdown or caller (`cancel`) that aborted the run.
 - **Inline runs are not wrapped.** `runInline` runs `fn` in the scope of the code that called it.
 - **What runs outside the hooks**: the claim, the journal, the heartbeat, the finalizers and the `ScheduleRun*` events of the run; they run with no request store, no trace parent and no transaction, whoever woke the loop (`runNow`, `retry` and `retryFailed` wake it from inside a request, a command or a transaction, and every later tick of its timer too). A loop resolved inside a transaction keeps that one: resolve the `Scheduler` at boot.
+
+## Per-tenant schedules
+
+`@Schedule(name, { tenancy: 'each' })` (or `tenancy: 'each'` on a configured schedule) gives every active tenant its own instance of the schedule: its own next run, lease, pause, failure count and misfire handling. The default `tenancy: 'none'` is the one global instance. The tenants come from the port `ScheduleTenancy`; `@spinajs/tenancy/scheduler` implements it on the tenant registry.
+
+### How it works
+
+1. Every `scheduler.tenancy.reconcileInterval` (60 s) the loop asks `ScheduleTenancy.activeTenants()`: a tenant without an instance gets one, starting at the next occurrence (no catch-up), the instance of a tenant that is no longer active is orphaned, and an orphaned instance of a tenant that is active again is revived with the next occurrence after that moment, its pause and failure count kept. One pass writes at most 500 rows; a longer pass goes on at the next tick.
+2. A due instance runs like a global schedule, inside its tenant (see "Run hooks and the tenant of a run").
+3. One replica runs at most `scheduler.tenancy.concurrency` (10) runs of tenant instances at once; a due instance beyond it stays due for a later tick or another replica.
+
+### Important behaviour
+
+- **Without a tenant source** a per-tenant schedule has no instance and never runs; the registry logs an error naming `@spinajs/tenancy/scheduler` at boot. Import it in every process that runs the scheduler loop: a replica without it leaves the instances the other replicas created alone and neither fires nor claims them: they stay due for a replica that has it; the error the registry logs at boot is the only sign.
+- **A schedule is global or per tenant, not both.** Changing `tenancy` orphans the rows of the other kind at the next boot, and the loop never fires such a row; `scheduler:prune` deletes them. The rule is checked when an occurrence fires, not when a queued run is claimed: a queued run written before the change still runs once.
+- **A tenant suspended between two passes** keeps its instance until the next pass; a run of it in that window is refused by the run hook (see "Run hooks and the tenant of a run") and counts as a failure of the instance. With `pauseAfterFailures` that failure can pause the instance, and the pause stays after the tenant is active again: resume it inside the tenant.
+- **A tenant source that fails** changes nothing in that pass (the error is logged, the pass is tried again after `reconcileInterval`). **One that answers an empty list** cannot be told from "no tenant is active": every instance is orphaned and a warning names the moment. A prune across all tenants in that window deletes the instances, and with them their pause state and failure count; they come back fresh once the tenants are listed again.
+- **Cost of a fan-out.** Every tick reads every due row; with 10,000 tenants due at once and `concurrency` 10, the backlog is read again on each tick until it drains (about 10 million row reads for one fan-out when a run lasts a tick).
+- `tenancy: 'each'` cannot be combined with `runOn: 'all'`.
 
 ## Action hooks
 
