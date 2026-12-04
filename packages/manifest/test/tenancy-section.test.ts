@@ -1,6 +1,6 @@
 import { expect } from 'chai';
 import 'mocha';
-import { DECLARED_ENTRY_TENANCY, hashManifest, mergeFragments, mountsTenantMiddleware, undeclaredTenancy, validateFragment, validateManifest } from '../src/index.js';
+import { DECLARED_ENTRY_TENANCY, hashManifest, mergeFragments, mountsTenantMiddleware, mountsTenantMiddlewareWithOptions, undeclaredTenancy, validateFragment, validateManifest } from '../src/index.js';
 import type { AuthzSection, Manifest, ModelEntry, ModelTenant, TenancyEntryPoint, TenancyReach, TenancySection } from '../src/index.js';
 import { controllerEntry, fragment, routeEntry, src } from './support.js';
 
@@ -104,6 +104,23 @@ describe('manifest tenancy section', () => {
       escapes: [],
       ignores: [],
     });
+  });
+
+  it('gives a route that declares nothing no tenancy under a TenantMiddleware mounted with options, whose declaration the build does not record, and still has a section', () => {
+    expect(mountsTenantMiddleware([{ type: 'TenantMiddleware', withOptions: true }])).to.equal(false);
+    expect(mountsTenantMiddleware([{ type: 'TenantMiddleware' }, { type: 'TenantMiddleware', withOptions: true }])).to.equal(false);
+    expect(mountsTenantMiddleware([{ type: 'RouteTiming', withOptions: true }, { type: 'TenantMiddleware' }])).to.equal(true);
+    expect(mountsTenantMiddlewareWithOptions([{ type: 'RouteTiming', withOptions: true }, { type: 'TenantMiddleware' }])).to.equal(false);
+    expect(mountsTenantMiddlewareWithOptions([{ type: 'TenantMiddleware', withOptions: true }])).to.equal(true);
+    expect(mountsTenantMiddlewareWithOptions(undefined)).to.equal(false);
+    const dep = fragment('dep', { authz: authz({ kind: 'route', id: 'GET /dep', access: [], source: src('dep') }) });
+    const app = fragment('app', { tenancy: section({ entryPoints: [route('GET /a'), route('GET /status', { declared: 'NoTenant' })] }) });
+    const optioned = { ...meta(['dep', 'app']), globalRouteMiddlewares: [{ type: 'TenantMiddleware', withOptions: true as const }] };
+    const merged = mergeFragments(app, [dep], optioned);
+    expect(merged.tenancy?.entryPoints.map((e) => [e.id, e.tenancy])).to.deep.equal([['GET /dep', 'none'], ['GET /a', 'none'], ['GET /status', 'none']]);
+    expect(merged.globalRouteMiddlewares).to.deep.equal([{ type: 'TenantMiddleware', withOptions: true }]);
+    expect(validateManifest(merged)).to.deep.equal([]);
+    expect(mergeFragments(fragment('app'), [dep], optioned).tenancy?.entryPoints).to.deep.equal([{ kind: 'route', id: 'GET /dep', tenancy: 'none', source: src('dep') }]);
   });
 
   it('keeps an undeclared route that mounts TenantMiddleware itself, or through its controller, at none under the global mount', () => {

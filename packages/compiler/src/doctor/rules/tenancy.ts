@@ -1,4 +1,4 @@
-import { TENANT_MIDDLEWARE, type Diagnostic, type Manifest, type ModelEntry, type TenancyEntryPoint, type TenancyEscape } from '@spinajs/manifest';
+import { mountsTenantMiddlewareWithOptions, TENANT_MIDDLEWARE, type Diagnostic, type Manifest, type ModelEntry, type TenancyEntryPoint, type TenancyEscape } from '@spinajs/manifest';
 import { configAt, diagnostic, type DoctorContext, type DoctorRule } from '../rule.js';
 import { entryName } from './authz-entries.js';
 import { dialectFor } from './sql-queries.js';
@@ -48,12 +48,16 @@ export const tenancyUndeclared: DoctorRule = {
   describe: 'Every route, schedule and job of an app with tenant models declares the tenant scope it runs in',
   run(manifest) {
     if ((manifest.tenancy?.models.length ?? 0) === 0) return [];
+    const optioned = mountsTenantMiddlewareWithOptions(manifest.globalRouteMiddlewares);
     const out: Diagnostic[] = [];
     for (const entry of ownTenancyEntries(manifest)) {
       const how = declarationOf(entry);
-      // An undeclared route that is `required` is covered by TenantMiddleware in http.routes.middlewares.
+      // An undeclared route that is `required` is covered by TenantMiddleware mounted without options in http.routes.middlewares.
       if (how === undefined || entry.declared !== undefined || entry.tenancy !== 'none') continue;
-      out.push(diagnostic('TEN004', 'warning', `${entryName(entry)} declares no tenancy while the app has tenant models, so it runs with no tenant scope: declare it with ${how}`, entry.source));
+      const optionedRoute = optioned && entry.kind === 'route';
+      const why = optionedRoute ? ', and TenantMiddleware in http.routes.middlewares has options the build does not record, so the manifest cannot show its tenant scope' : ', so it runs with no tenant scope';
+      const remedy = optionedRoute ? ", or, if the options are [{ tenancy: 'required' }], delete them: required is the constructor default, so the run time does not change" : '';
+      out.push(diagnostic('TEN004', 'warning', `${entryName(entry)} declares no tenancy while the app has tenant models${why}: declare it with ${how}${remedy}`, entry.source));
     }
     return withoutTenancyIgnored(manifest, out);
   },
@@ -144,18 +148,28 @@ function serviceName(service: unknown): string | undefined {
 
 export const globalTenantMountOptions: DoctorRule = {
   code: 'TEN009',
-  describe: 'TenantMiddleware in http.routes.middlewares declares no tenancy other than required, which the manifest cannot record',
-  run(_manifest, ctx) {
+  describe: 'TenantMiddleware in http.routes.middlewares is mounted with options, whose declaration the manifest cannot record',
+  run(manifest, ctx) {
+    const unrecorded = "which the build does not record: every route that declares nothing, a dependency's included, has no tenancy in the manifest, and TEN004 reports the app's own";
+    const requiredIsDefault = 'required is the constructor default, so the run time does not change';
+    // Without --config the flag is the only trace of the mount, and the only finding for a dependency's undeclared routes.
+    if (ctx.config === undefined) {
+      return (manifest.globalRouteMiddlewares ?? []).flatMap((m, i) =>
+        m.type === TENANT_MIDDLEWARE && m.withOptions === true
+          ? [diagnostic('TEN009', 'warning', `TenantMiddleware in ${MOUNTS} has options (globalRouteMiddlewares[${i}] of the manifest), ${unrecorded}; this mount may leave the tenant scope. Mount it without options or declare the routes; if the options are [{ tenancy: 'required' }], delete them: ${requiredIsDefault}. spinajs doctor --config names the tenancy they declare`)]
+          : [],
+      );
+    }
     const mounts = configAt(ctx.config, MOUNTS);
     if (!Array.isArray(mounts)) return [];
     const entries: unknown[] = mounts;
     const out: Diagnostic[] = [];
     entries.forEach((entry, i) => {
-      if (!isRecord(entry) || serviceName(entry.service) !== TENANT_MIDDLEWARE || !Array.isArray(entry.options)) return;
+      if (!isRecord(entry) || serviceName(entry.service) !== TENANT_MIDDLEWARE || !Array.isArray(entry.options) || entry.options.length === 0) return;
       const [first]: unknown[] = entry.options;
-      const tenancy = isRecord(first) ? first.tenancy : undefined;
-      if (tenancy === undefined || tenancy === 'required') return;
-      out.push(diagnostic('TEN009', 'warning', `${MOUNTS}[${i}] mounts TenantMiddleware with tenancy ${JSON.stringify(tenancy)}, which the build does not record: the manifest lists every route that declares nothing as tenancy required. Mount it without options and declare the routes with @NoTenant() or @AllTenants(reason)`));
+      const tenancy = isRecord(first) && typeof first.tenancy === 'string' ? first.tenancy : undefined;
+      const fix = tenancy === 'required' ? `Delete the options: tenancy ${requiredIsDefault}` : 'Mount it without options and declare the routes with @TenantRoute(), @NoTenant() or @AllTenants(reason)';
+      out.push(diagnostic('TEN009', 'warning', `${MOUNTS}[${i}] mounts TenantMiddleware with options (tenancy ${tenancy === undefined ? 'not stated' : JSON.stringify(tenancy)}), ${unrecorded}. ${fix}`));
     });
     return out;
   },

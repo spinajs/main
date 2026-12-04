@@ -81,6 +81,15 @@ describe('doctor: TEN004 an entry point that declares no tenancy', () => {
     ]);
   });
 
+  it('says why a route has no tenancy the manifest can show under a TenantMiddleware mounted with options', () => {
+    const optioned = manifest([tenantModel('Invoice', {})], { entryPoints: entries }, { globalRouteMiddlewares: [{ type: 'TenantMiddleware', withOptions: true }] });
+    expect(messages(tenancyUndeclared.run(optioned, ctx()))).to.deep.equal([
+      "route GET /a declares no tenancy while the app has tenant models, and TenantMiddleware in http.routes.middlewares has options the build does not record, so the manifest cannot show its tenant scope: declare it with @TenantRoute(), @NoTenant() or @AllTenants(reason), or, if the options are [{ tenancy: 'required' }], delete them: required is the constructor default, so the run time does not change",
+      "schedule close-day declares no tenancy while the app has tenant models, so it runs with no tenant scope: declare it with tenancy: 'each' or tenancy: 'none' in @Schedule",
+      "queue handler job:Send declares no tenancy while the app has tenant models, so it runs with no tenant scope: declare it with tenancy: 'carry', 'required' or 'none' in @Job",
+    ]);
+  });
+
   it('reports nothing while the app has no tenant model', () => {
     expect(tenancyUndeclared.run(manifest([model('Note')], { entryPoints: entries }), ctx())).to.deep.equal([]);
   });
@@ -157,15 +166,21 @@ describe('doctor: TEN006 and TEN007 schema mode', () => {
 });
 
 describe('doctor: TEN009 TenantMiddleware mounted with options', () => {
-  it('reports, with --config, a mount whose tenancy is not required', () => {
-    const middlewares = ['RequestId', 'TenantMiddleware', { service: 'TenantMiddleware', options: [{ tenancy: 'none' }] }, { service: 'TenantMiddleware', options: [{ tenancy: 'required' }] }, { service: 'Audit', options: [{ tenancy: 'none' }] }, { service: 'TenantMiddleware', options: [{ tenancy: 'all', reason: 'back office' }] }];
-    expect(messages(globalTenantMountOptions.run(manifest([]), ctx({ config: { http: { routes: { middlewares } } } })))).to.deep.equal([
-      'http.routes.middlewares[2] mounts TenantMiddleware with tenancy "none", which the build does not record: the manifest lists every route that declares nothing as tenancy required. Mount it without options and declare the routes with @NoTenant() or @AllTenants(reason)',
-      'http.routes.middlewares[5] mounts TenantMiddleware with tenancy "all", which the build does not record: the manifest lists every route that declares nothing as tenancy required. Mount it without options and declare the routes with @NoTenant() or @AllTenants(reason)',
+  const unrecorded = "which the build does not record: every route that declares nothing, a dependency's included, has no tenancy in the manifest, and TEN004 reports the app's own";
+  const flaggedManifest = manifest([], {}, { globalRouteMiddlewares: [{ type: 'RequestId', withOptions: true }, { type: 'TenantMiddleware' }, { type: 'TenantMiddleware', withOptions: true }] });
+
+  it('reports, with --config, every mount with options of the configuration, required included and with its remedy; not one without options, another middleware, or the manifest flag again', () => {
+    const middlewares = ['RequestId', 'TenantMiddleware', { service: 'TenantMiddleware', options: [{ tenancy: 'none' }] }, { service: 'TenantMiddleware', options: [{ tenancy: 'required' }] }, { service: 'Audit', options: [{ tenancy: 'none' }] }, { service: 'TenantMiddleware', options: [] }];
+    expect(messages(globalTenantMountOptions.run(flaggedManifest, ctx({ config: { http: { routes: { middlewares } } } })))).to.deep.equal([
+      `http.routes.middlewares[2] mounts TenantMiddleware with options (tenancy "none"), ${unrecorded}. Mount it without options and declare the routes with @TenantRoute(), @NoTenant() or @AllTenants(reason)`,
+      `http.routes.middlewares[3] mounts TenantMiddleware with options (tenancy "required"), ${unrecorded}. Delete the options: tenancy required is the constructor default, so the run time does not change`,
     ]);
   });
 
-  it('reports nothing without --config', () => {
+  it('reports, without --config, each TenantMiddleware entry the manifest flags withOptions, once', () => {
+    expect(messages(globalTenantMountOptions.run(flaggedManifest, ctx()))).to.deep.equal([
+      `TenantMiddleware in http.routes.middlewares has options (globalRouteMiddlewares[2] of the manifest), ${unrecorded}; this mount may leave the tenant scope. Mount it without options or declare the routes; if the options are [{ tenancy: 'required' }], delete them: required is the constructor default, so the run time does not change. spinajs doctor --config names the tenancy they declare`,
+    ]);
     expect(globalTenantMountOptions.run(manifest([]), ctx())).to.deep.equal([]);
   });
 });
