@@ -35,6 +35,10 @@ class DetachedJob extends QueueJob {
 @Event()
 class TenantPing extends QueueEvent {}
 
+// A failed event is dropped unless its route says retry.
+@Event()
+class RetriedTenantPing extends QueueEvent {}
+
 const TENANT = QueueHeaders.Tenant;
 const ACME: TenantScope = { kind: 'tenant', tenant: { id: 'acme' } };
 const BILLING: TenantScope = { kind: 'all', reason: 'nightly billing; run 7\nżółć' };
@@ -95,7 +99,7 @@ describe('TenantQueueHook', () => {
         logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget', layout: '{message}' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] },
         queue: {
           default: 'memory',
-          routing: {},
+          routing: { RetriedTenantPing: { onEventFailure: 'retry', maxRetries: 1, backoff: { kind: 'fixed', delayMs: 0 } } },
           connections: [{ service: 'MemoryQueueClient', name: 'memory', defaultQueueChannel: '/queue/memory', defaultTopicChannel: '/topic/memory', defaultQueueDeadLetterChannel: '/queue/memory.dlq', options: { broker: BROKER, deferred: true } }],
         },
         tenancy: { registry: 'FlakyTenantRegistry' },
@@ -295,12 +299,12 @@ describe('TenantQueueHook', () => {
 
     it('handles a message in the tenant it was emitted in, also when it is delivered again', async () => {
       const seen: (string | undefined)[] = [];
-      await queue.consume(TenantPing, async () => {
+      await queue.consume(RetriedTenantPing, async () => {
         seen.push(currentTenant()?.id);
         if (seen.length === 1) throw new Error('the first delivery fails');
       });
 
-      await runInTenant('acme', () => TenantPing.emit({}));
+      await runInTenant('acme', () => RetriedTenantPing.emit({}));
       expect(client.published[0].Headers?.[TENANT]).to.eq('acme');
 
       await client.deliverAll();

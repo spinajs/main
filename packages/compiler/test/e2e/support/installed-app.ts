@@ -4,7 +4,7 @@ import { dirname, join, resolve } from 'node:path';
 import ts from 'typescript';
 import type { BootedManifest } from '@spinajs/configuration';
 import type { Manifest } from '@spinajs/manifest';
-import { buildAppManifest } from '../../../src/index.js';
+import { buildAppManifest } from '../../../src/build-app.js';
 
 const WORKSPACE = resolve('../..');
 const APP = resolve('test/fixtures/app-basic');

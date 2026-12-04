@@ -394,9 +394,11 @@ describe('User model tests', function () {
 
     await deleteUser(user);
 
-    user = await User.query().whereAnything('test@spinajs.pl').first();
+    expect(await User.query().whereAnything('test@spinajs.pl').first()).to.be.undefined;
 
-    expect(user).to.be.not.null;
+    user = await User.query().withDeleted().whereAnything('test@spinajs.pl').first();
+
+    expect(user).to.be.not.undefined;
     expect(user.DeletedAt).to.be.not.null;
 
     expect(eStub.callCount).to.eq(2);

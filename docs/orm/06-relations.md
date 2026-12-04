@@ -34,7 +34,7 @@ sequenceDiagram
   QB->>Rel: _getRelationInstance('Lines').execute(callback)
   App->>QB: await
   QB->>Rel: compile()
-  Rel->>QB: middleware(HasManyRelationMiddleware)
+  Rel->>QB: attachMiddleware(HasManyRelationMiddleware)
   QB->>Db: SELECT orders
   Db-->>QB: rows hydrated into Order models
   QB->>MW: afterHydration(orders)
@@ -176,7 +176,7 @@ Setting the foreign-key column to `null` on a model whose relation holds nothing
 - Set operations without a comparator compare by primary key. A model without primary key columns throws `OrmException` (`set operation compares by primary key, but the model declares no primary key columns ...`). Unsaved models are equal only to themselves.
 - `slice()`, `filter()`, `map()` and `splice()` on a relation return a plain `Array`, not a relation.
 - `OneToManyRelationList.sync()` deletes the target rows that point at the owner but are missing from the list. A `@SoftDelete` target is stamped instead. It does **not** read the orphan policy; only `save()` does.
-- `sync()` needs a saved owner. When the owner's value in the relation's source column is `null` or `undefined` (a model never saved has the key `null`), `sync()` and `update()` of either list, a metadata relation's `update()` and `delete(key)`, `save()` of a new, changed or removed many-to-many link (a changed link with its own key excepted), and `save()` of a has-many child or a belongs-to whose owner has no key throw `OrmException` (`<sync | update | insert | delete> of relation <name> of <Owner> needs the owner's key value (<column>)`) before any statement: `WHERE <foreign key> IS NULL` would reach every row of the table that belongs to no owner. `0` and `''` are keys. Insert or `save()` the owner first.
+- `sync()` needs a saved owner. When the owner's value in the relation's source column is `null` or `undefined` (a model never saved has the key `null`), `sync()` and `update()` of either list, a metadata relation's `update()` and `delete(key)`, `save()` of a new, changed or removed many-to-many link (a changed link with its own key excepted), `save()` of a has-many child or a belongs-to whose owner has no key, and `insert()` / `update()` of a model whose belongs-to holds a target without its join-column value throw `OrmException` (`<sync | update | insert | delete> of relation <name> of <Owner> needs the owner's key value (<column>)`) before any statement: `WHERE <foreign key> IS NULL` would reach every row of the table that belongs to no owner. `0` and `''` are keys. Insert or `save()` the owner first.
 - `sync(callback)` applies `callback`, with the builder as `this`, to every update and delete statement it builds itself, after the statement is built and before it runs: the one-to-many orphan delete (the soft-delete stamp, an update, for a `@SoftDelete` target) and the many-to-many orphan delete of junction rows. It is not applied to the many-to-many select of existing links or to the inserts. A condition it adds narrows what the statement removes (see [Replace an order's tags](#replace-an-orders-tags)). `update()` takes no callback.
   - The callback's conditions are one group, ANDed with the owner key and the kept members: `WHERE order_id = ? AND Id NOT IN (?) AND ( <the callback's conditions> )`. An `orWhere()` is an alternative inside that group, so a callback that uses the typed where API narrows what `sync()` removes and never widens it past the owner. The owner key and the kept members hold even when the callback removes or reorders the statement's where statements or changes their `Boolean` connector. A callback that adds no condition leaves the statement as it was.
   - A raw condition (`this.where(RawQuery.create(...))`) is emitted verbatim inside the group, so its parentheses must balance; an unbalanced one can close the group early.
@@ -658,7 +658,7 @@ public Invoices: RecentInvoices;
 - [Models](./02-models.md): `@Primary`, `@Hidden`, `@SoftDelete` and descriptor inheritance that relations read.
 - [Model API](./03-model-api.md): `where()`, `query()`, `getOrFail()`, `attach()` and `dehydrateWithRelations()`.
 - [Converters and hydration](./04-converters-and-hydration.md): `OneToOneRelationHydrator`, `OneToManyRelationHydrator`, `JunctionModelPropertyHydrator`.
-- [Query builder](./05-query-builder.md): joins, `whereOnJoin()`, builder middleware (`IBuilderMiddleware`).
+- [Query builder](./05-query-builder.md): joins, `whereOnJoin()`, query middleware (`QueryMiddleware`, `IQueryMiddleware`).
 - [Unit of work](./07-unit-of-work.md): how `save()` persists relation changes and applies `OrphanPolicy`.
 - [Transactions](./08-transactions.md): the transaction `sync()`, `update()` and `SingleRelation.set()` run in.
 - [JSON schema](./11-json-schema.md): how relations appear in a model's schema.
