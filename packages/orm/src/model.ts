@@ -791,8 +791,9 @@ export class ModelBase<M = unknown> implements IModelBase {
    * If model can be in achived state - sets archived at date and saves it to db
    */
   public async archive() {
-    if (!this.ModelDescriptor!.Archived) {
-      throw new OrmException('archived at column not exists in model');
+    // The descriptor default is `{ ArchivedAt: '' }`, so only the column name tells an @Archived() model.
+    if (!this.ModelDescriptor!.Archived?.ArchivedAt) {
+      throw new OrmException(`archive() of ${this.ModelDescriptor!.Name}: the model declares no @Archived() column`);
     }
     refuseWriteOfMissingTable(this.ModelDescriptor!);
 
@@ -809,10 +810,15 @@ export class ModelBase<M = unknown> implements IModelBase {
     const previous: unknown = Reflect.get(this, archivedAt);
     Reflect.set(this, archivedAt, DateTime.utc());
 
+    // Never written back: instance destroy() leaves this instance's soft-delete column unset, and writing it
+    // would restore a soft-deleted row.
+    const deletedAt = this.ModelDescriptor!.SoftDelete?.DeletedAt;
+    const values = Object.fromEntries(Object.entries(this.toSql()).filter(([column]) => column !== deletedAt));
+
     const lock = versionLock(this);
     const { query } = this.createUpdateQuery();
     query.Context.instanceWrite = true;
-    query.update(withVersion(lock, this.toSql()));
+    query.update(withVersion(lock, values));
     wherePk(query, this.ModelDescriptor!, this.PrimaryKeyValue);
     whereVersion(lock, query);
 
