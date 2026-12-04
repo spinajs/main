@@ -16,7 +16,7 @@ const expect = chai.expect;
 const summary = async (): Promise<string[]> => (await everywhere(() => Invoice.query())).map((row) => `${row.code}:${row.tenant_id}:${row.status}`).sort();
 const moved = 'tenancy-orm: update of invoice writes the tenant column tenant_id; a row never changes its tenant';
 const joined = (path: string): string =>
-  `tenancy-orm: populate('${path}') on Depot joins a tenant model on the same statement, and a joined table is not filtered by tenant yet (v4-td-03-row-mode-conformance); load it with a query of its own`;
+  `tenancy-orm: populate('${path}') on Depot joins a tenant model on the same statement, and a joined table is not filtered by tenant yet (v4-td-03a-to-one-join-tenant); load it with a query of its own`;
 
 describe('TenantScopeMiddleware, what it refuses', function () {
   this.timeout(30_000);
@@ -87,7 +87,7 @@ describe('TenantScopeMiddleware, what it refuses', function () {
   });
 
   it('refuses an upsert on a tenant model inside a tenant and takes an insert-or-ignore', async () => {
-    const refused = 'tenancy-orm: insert into invoice with onDuplicate() or orReplace() could change a row of another tenant; upserts on tenant models land with v4-td-03-row-mode-conformance';
+    const refused = 'tenancy-orm: insert into invoice with onDuplicate() or orReplace() could change a row of another tenant; upserts on tenant models land with v4-td-03c-row-mode-writes';
     const [b1] = await inTenant('t2', () => Invoice.where('code', 'B-1'));
     await expect(inTenant('t1', () => Invoice.insert({ code: 'A-9', status: 'open' }, InsertBehaviour.InsertOrUpdate))).to.be.rejectedWith(NotSupported, refused);
     await expect(inTenant('t1', () => Invoice.insert({ Id: b1.Id, code: 'A-9', status: 'open' }, InsertBehaviour.InsertOrReplace))).to.be.rejectedWith(NotSupported, refused);

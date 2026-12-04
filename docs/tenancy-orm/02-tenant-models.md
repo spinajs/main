@@ -13,9 +13,10 @@ share one table and a tenant column tells the rows apart.
    [Across tenants](03-across-tenants.md)), else `tenantScope()` of `@spinajs/tenancy`.
 4. It finds the tenant model the statement targets. A statement that touches no tenant table passes unchanged.
 5. With no scope it throws `TenantRequired`.
-6. A statement that does not go through the tenant model's own query on its own table is refused inside a tenant and
-   passes in the all-tenants scope, except an update that writes the tenant column, which throws `InvalidOperation` in
-   every scope (see [What is refused](#what-is-refused)).
+6. A statement of another model on a tenant table, or of a tenant model on another table, is refused inside a tenant
+   and passes in the all-tenants scope, except an update that writes the tenant column, which throws
+   `InvalidOperation` in every scope (see [What is refused](#what-is-refused)). A statement without a model on a tenant
+   table is confined (see [Statements without a model](#statements-without-a-model)).
 7. In a tenant scope:
    - an insert gets the tenant column set on every row; a row that carries another tenant throws `TenantMismatch`;
    - a select, update or delete gets `AND <column> = '<tenant>'` after the caller's conditions, which are grouped first.
@@ -108,7 +109,7 @@ tenant.
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `TenantScopeMiddleware` | `QueryMiddleware`, registered with `@Injectable(QueryMiddleware)` at import | `TenantScopeMiddleware` | none | Subclass it and override `confineStatement(query, target, scope)`, which runs for a statement of the tenant model on its own table. Every registered `QueryMiddleware` runs, so register the subclass with `DI.register(MyMiddleware).as(QueryMiddleware)` after `DI.unregister(TenantScopeMiddleware)`, before the first query is built, or both run |
+| `TenantScopeMiddleware` | `QueryMiddleware`, registered with `@Injectable(QueryMiddleware)` at import | `TenantScopeMiddleware` | none | Subclass it and override `confineStatement(query, target, scope)`, which runs for a statement of the tenant model on its own table, and inside a tenant for a statement without a model (`driver.select()`, `insert()`, `update()`, `del()`) on a tenant table. Every registered `QueryMiddleware` runs, so register the subclass with `DI.register(MyMiddleware).as(QueryMiddleware)` after `DI.unregister(TenantScopeMiddleware)`, before the first query is built, or both run |
 | `TenantInsertHook` | `ModelHook`, registered with `@Injectable(ModelHook)` at import | `TenantInsertHook` | none | Subclass it and override `beforeInsert(ctx)`; register the subclass with `DI.register(MyHook).as(ModelHook)` after `DI.unregister(TenantInsertHook)`, or both run |
 
 `order = 80` puts it ahead of the authz query middlewares (90 to 100), so their filter wraps a statement that is
@@ -130,7 +131,10 @@ Introspection functions, for tooling and other packages:
 | Statement | Error |
 |---|---|
 | with no tenant scope: any statement on a tenant table, or one that holds a [sub-query](#sub-queries) on a tenant model | `TenantRequired` |
-| a builder that does not go through the tenant model: no model (`driver.select().from('invoice')`, `truncate`), a model that is no tenant model on a tenant table, a tenant model on another table, a many-to-many populate that involves a tenant model; table names match in any letter case | `NotSupported` inside a tenant; allowed in the all-tenants scope |
+| a builder that goes through another model: a model that is no tenant model on a tenant table, a tenant model on another table, a many-to-many populate that involves a tenant model; table names match in any letter case | `NotSupported` inside a tenant; allowed in the all-tenants scope |
+| `truncate` of a tenant table (`driver.truncate('invoice')`, `Model.truncate()`) | `NotSupported` inside a tenant: it would empty the table for every tenant; allowed in the all-tenants scope |
+| a select without a model that joins a tenant table by name or model (`driver.select().from('depot').leftJoin({ joinTable: 'invoice', ... })`) | `NotSupported` inside a tenant, `TenantRequired` with no scope; allowed in the all-tenants scope |
+| a builder whose table name maps no model but may name a tenant table for some database: schema-qualified or quoted in the name (`'dbo.invoice'`, `'"invoice"'`), with an accent or a trailing space | `InvalidOperation` inside a tenant and with no scope; name the table as the model does: the connection's schema (on MySQL and SQLite, `.database()`) decides where it is |
 | in a select of a tenant model, `populate()` of any to-one relation, and a recursive query (`withRecursive()`, a `@Recursive` relation) | `NotSupported` inside a tenant: the ORM merges a to-one relation's conditions into the statement after the middleware ran, and builds the recursive part without them |
 | in a select of a model that is no tenant model, `populate()` of a to-one relation whose target is a tenant model, at any depth of to-one relations | `NotSupported` inside a tenant; load it with a query of its own |
 | an upsert (`onDuplicate()`, `orReplace()`, `InsertOrUpdate`, `InsertOrReplace`) on a tenant model | `NotSupported` inside a tenant |
@@ -140,6 +144,30 @@ Introspection functions, for tooling and other packages:
 
 `archive()` writes `@Archived` and the instance's pending changes (every column for an instance never loaded or saved); call it inside the row's tenant.
 
+## Statements without a model
+
+Inside a tenant scope, a builder made without a model is confined like the model's own query when the table it names
+is a tenant table: the table name, in any letter case, finds the tenant model that maps it and that model's tenant
+column.
+
+```ts
+await runInTenant('acme', async () => {
+  await driver.select().from('invoice').where('status', 'open'); // WHERE ( status = ? ) AND tenant_id = ?
+  await driver.update().in('invoice').update({ status: 'void' }).where('Id', 7); // acme's row 7 only
+  await driver.del().from('invoice').where('status', 'void'); // acme's rows only
+  await driver.insert().into('invoice').values({ code: 'A-9' }); // tenant_id = 'acme'
+});
+```
+
+The same rules apply as for the model: an update needs a condition and never writes the tenant column, an insert of
+another tenant's id throws `TenantMismatch`, an upsert is refused. A column name in an insert that a database may take
+for the tenant column (`TENANT_ID`, `tenant_id ` with a trailing space) is refused. With no scope these statements
+throw `TenantRequired`; across tenants they run as written. A table that no tenant model maps is shared: nothing is
+added to a statement on it, also when it has a column named like the tenant column. A view over a tenant table is
+such a table: inside a tenant it returns every tenant's rows. To find the tables of your schema that no tenant model
+maps, compare them with `tenantModels()`. SQL text (`driver.execute('...')`,
+`sql` templates) is not a builder and is not confined.
+
 ## What is not checked
 
 The middleware sees query builders, not SQL text. It does not see `sql` templates, `driver.execute` with SQL text, raw
@@ -148,8 +176,9 @@ middlewares, so a builder run that way is not confined either.
 
 It also does not look into:
 
-- a join you write yourself (`leftJoin(Model)`), including the target table a many-to-many `whereExist('relation')`
-  joins to its junction select (the junction select itself is confined);
+- a join you write yourself on a model's select (`leftJoin(Model)`), including the target table a many-to-many
+  `whereExist('relation')` joins to its junction select (the junction select itself is confined); a select without a
+  model that joins a tenant table is refused instead (see above);
 - a sub-query attached inside a `Lazy` callback (`where(new Lazy(fn))`, a `Lazy` join callback): it exists only while
   the SQL is built;
 - a sub-query that a query middleware ordered after 80 attaches to the statement;
@@ -163,8 +192,8 @@ statement to the tenant in scope: see [Row level security](06-row-level-security
 
 Schema builders are not checked: a view over a tenant table, a table clone with data, or an event action carries every
 tenant's rows, also through a select compiled into it.
-An update without a model (all-tenants scope only) is checked by the spelling of its keys, so a name that only the
-database's collation treats as the tenant column is not caught there.
+An update or insert without a model is checked by the spelling of its keys, so a name that only the database's
+collation treats as the tenant column is not caught there.
 
 ## Important behaviour
 

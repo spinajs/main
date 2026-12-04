@@ -1,7 +1,6 @@
 import 'mocha';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
-import { NotSupported } from '@spinajs/exceptions';
 import { Orm, SelectQueryBuilder } from '@spinajs/orm';
 import type { IQueryStatement, ISelectQueryBuilder, OrmDriver } from '@spinajs/orm';
 import type { TestApp } from '@spinajs/testing';
@@ -261,9 +260,9 @@ describe('TenantScopeMiddleware, a tenant select inside another statement', func
       });
     });
 
-    it('refuses a sub-query that reads a tenant table without the model inside a tenant', async () => {
+    it('confines a sub-query that reads a tenant table without the model inside a tenant', async () => {
       const raw = () => Carrier.query().whereIn('name', driver.select().select('code').from('invoice'));
-      await expect(inTenant('t1', raw)).to.be.rejectedWith(NotSupported, "select on tenant table invoice of Invoice does not go through the model's own query");
+      expect(names(await inTenant('t1', raw))).to.deep.eq(['A-1']);
       expect(names(await everywhere(raw))).to.deep.eq(['A-1', 'B-1', 'B-2']);
     });
   });

@@ -217,7 +217,7 @@ export class Memo extends ModelBase<Memo> {
   public ArchivedAt: DateTime;
 }
 
-const TABLES = ['carrier', 'invoice', 'invoice_line', 'note', 'orphan', 'archived_note', 'ledger', 'folder', 'depot', 'tag', 'invoice_tag', 'memo'];
+const TABLES = ['carrier', 'invoice', 'invoice_line', 'note', 'orphan', 'archived_note', 'ledger', 'folder', 'depot', 'tag', 'invoice_tag', 'memo', 'shared_log'];
 
 @Migration('default')
 export class TenancyOrmTest_2026_11_16_00_00_00 extends OrmMigration {
@@ -288,6 +288,12 @@ export class TenancyOrmTest_2026_11_16_00_00_00 extends OrmMigration {
       table.string('title', 32).notNull();
       table.dateTime('DeletedAt');
       table.dateTime('ArchivedAt');
+    });
+    // No model maps it; it has a column named like the tenant column, which nothing reads.
+    await connection.schema().createTable('shared_log', (table) => {
+      table.int('Id').primaryKey().autoIncrement();
+      table.string('tenant_id', 64);
+      table.string('line', 32).notNull();
     });
     await connection.index().table('invoice').name('invoice_tenant').columns(['tenant_id']);
   }
