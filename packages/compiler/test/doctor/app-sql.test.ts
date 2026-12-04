@@ -2,7 +2,9 @@ import 'mocha';
 import { expect } from 'chai';
 import { resolve } from 'node:path';
 import { MANIFEST_VERSION, mergeFragments, type ManifestFragment } from '@spinajs/manifest';
-import { analyzePackage, createDoctorContext, formatDiagnostics, runDoctor } from '../../src/index.js';
+import { analyzePackage } from '../../src/analyze-package.js';
+import { formatDiagnostics } from '../../src/doctor/format.js';
+import { createDoctorContext, runDoctor } from '../../src/doctor/index.js';
 import { SQLITE } from '../sql/profiles.js';
 
 const sqliteDriver: ManifestFragment = {

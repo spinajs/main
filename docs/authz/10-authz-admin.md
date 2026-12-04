@@ -12,10 +12,11 @@ The core owns the bus, scope attributes and `scope.forget`. The models own their
 2. **Batch.** A batch longer than `authz.admin.maxBatch` fails with `invalid_batch`. Each command is deep-copied and frozen, so the command checked is the command applied, audited and evented. The [`authz.admin.batch` hook](15-action-hooks.md#admin-commands) runs next, before any command is validated; a refusal fails the batch with `hook:<code>`.
 3. **Idempotency.** With `idempotencyKey`, a batch the backend already committed under `(domain, actor, key)` within 24 hours returns its stored results, unchanged.
 4. **Phase A, outside the transaction.** For each command: the `AuthzWriteHandler` of its kind runs `validate()`, then the handler's `permission()` names the permission and resource. `authz.admin.permissions` may map it to another permission. The actor must be allowed **unconditionally** and **fresh** (no cache), else `forbidden`. Then the [`authz.admin.command` hooks](15-action-hooks.md#admin-commands) run: your product rules, then the built-in `ListSupportHook`, which runs the `ListSupportGuard`s on a `policy.put` or `rule.put`. A command a hook changed goes through `validate()` and the permission check again.
-5. **Phase B, one transaction.** For each command (the one the hook left) the guard runs (`SYSTEM` skips it), then the handler's `apply()`. The guard sees the batch's own earlier writes. Then the backend bumps the domain's version and, with a key, stores the results.
-6. **Failure.** The first `AuthzAdminFailure` rolls the batch back. The results list `ok: true, affected: 0` for the commands before it and the failure with its `code`, `message` and `field` at its index. Nothing is published. Any other error propagates.
-7. **Dry run.** `dryRun: true` validates, guards and applies, then rolls back.
-8. **After the commit.** It publishes one `AuthzChange` with the handlers' tags on the `ChangeBus` (caches drop their entries), sends the events to every `AuthzEventSink`, and writes one `admin` audit entry per command. Failures here are logged, never thrown: the batch is committed.
+5. **Policy write guards.** Every registered [`PolicyWriteGuard`](#policy-write-guards) sees the whole batch once, after every command passed phase A and before the transaction; a dry run reaches them too. A refusal fails the batch at the command it names, before anything is applied. Without a registered guard nothing happens here.
+6. **Phase B, one transaction.** For each command (the one the hook left) the guard runs (`SYSTEM` skips it), then the handler's `apply()`. The guard sees the batch's own earlier writes. Then the backend bumps the domain's version and, with a key, stores the results. When a policy write guard judged the batch, the transaction first reads the domain's version again and fails the batch with `conflict` if another batch committed since the guard pinned it.
+7. **Failure.** The first `AuthzAdminFailure` rolls the batch back. The results list `ok: true, affected: 0` for the commands before it and the failure with its `code`, `message`, `field` and, for a policy write guard's refusal, `detail` at its index. Nothing is published. Any other error propagates.
+8. **Dry run.** `dryRun: true` validates, guards and applies, then rolls back.
+9. **After the commit.** It publishes one `AuthzChange` with the handlers' tags on the `ChangeBus` (caches drop their entries), sends the events to every `AuthzEventSink`, and writes one `admin` audit entry per command. Failures here are logged, never thrown: the batch is committed.
 
 ```mermaid
 sequenceDiagram
@@ -124,6 +125,7 @@ The guard's rules (escalation, self-lockout, last holder, system roles) and `kee
 | `AuthzAdminReader` | `AuthzAdminReader`, every registration; one per query kind | `ScopeAttributeReader` (`attributes`) | RBAC and ABAC readers | Answers `list()` for its kinds. |
 | `ScopeForgetter` | `ScopeForgetter`, every registration | none in the core | RBAC and ABAC forgetters | Deletes a model's data at a node inside the `scope.forget` transaction. |
 | `ListSupportGuard` | `ListSupportGuard`, every registration | none in the core | RBAC (rules), ABAC (policies) | Refuses a `rule.put` or `policy.put` that would make a `list: true` permission depend on the row (`not_list_filterable`). `ListSupportHook` runs them. |
+| `PolicyWriteGuard` | `PolicyWriteGuard`, every registration | none | your own | Judges the policy a whole batch would leave, before the transaction; refuses with `PolicyWriteRefused` ([Policy write guards](#policy-write-guards)). |
 | `WritableScopeAttributeStore` | `WritableScopeAttributeStore`, the domain's registration | none | `DbScopeAttributeStore` (authz-orm), `MemoryScopeAttributeStore` | Register one instance under this token and `ScopeAttributeStore`. |
 
 `forgetScopesInTx(container, scopes, tx, { actor, reason })` runs the `scope.forget` writes inside a transaction the caller owns, with no permission check, guard, version bump, publish or audit; authz-orm calls it when a resource row is deleted.
@@ -186,6 +188,45 @@ export class QuotaHandler extends AuthzWriteHandler {
 - A query works the same way: augment `AuthzAdminQueryMap` and register an `AuthzAdminReader` whose `kinds` lists it. `list()` accepts any kind a registered reader claims. The first-party kinds stay known without their reader and answer `not_found` instead of `invalid_query`.
 - The guard, the `authz.admin.command` hooks, permission mapping (`authz.admin.permissions`), audit, events and idempotency treat the new kind like a built-in one. `DefaultAdminGuard` checks only the RBAC kinds, so it lets another model's commands through.
 - For the HTTP admin routes, register an `AuthzCommandSchemaSource` that describes the kind; see [OpenAPI documentation](../authz-http-admin/06-openapi-documentation.md).
+
+### Policy write guards
+
+A `PolicyWriteGuard` judges the policy a batch would leave before anything is applied. Nothing registers one by default. Every guard registered along the domain's container lineage runs once per batch, after every command passed validation, its permission check and the `authz.admin.command` hooks, and before the transaction. An actor who may not write a command never reaches a guard, so a refusal tells nothing about the policy to someone who could not change it.
+
+```ts
+import { PolicyWriteGuard, PolicyWriteRefused } from '@spinajs/authz';
+import type { AdminContext, AuthzCommand, PolicyWriteVerdict } from '@spinajs/authz';
+
+export class NoPublicDeletes extends PolicyWriteGuard {
+  async checkBatch(commands: readonly AuthzCommand[], ctx: AdminContext, pin: () => Promise<void>): Promise<PolicyWriteVerdict> {
+    const index = commands.findIndex((c) => c.kind === 'policy.put');
+    if (index < 0) return { judged: false, notes: [] }; // judges nothing: no pin, no read
+    await pin(); // reads the domain's version and makes every model re-read its stores
+    const verdict = await judge(commands, ctx); // compiles each model's IR with IRCompileContext.pending
+    if (verdict.violated) throw new PolicyWriteRefused(index, 'AZV001', verdict.message, undefined, { counterexample: verdict.counterexample });
+    return { judged: true, notes: verdict.unchecked.map((text) => ({ index, text })) };
+  }
+}
+```
+
+- **`pin()`** reads the domain's version (the counter `bumpVersion` increments) and calls `refresh()` on every model, so the guard judges what is committed at that version, not a snapshot this node loaded earlier. A second call in the same batch does nothing. A guard that answers `judged: true` must have called it, or the batch throws `AuthzConfigError`.
+- **`judged: true`** means the answer rests on what was read at the pinned version, "this batch changes no policy" included. The transaction then reads the version again as its first statement. Batches of one domain run one at a time there (`DbAuthzAdminBackend` holds the row lock of `authz_version`, `MemoryAuthzAdminBackend` queues them), so an unchanged version means nothing committed in between. A changed one fails the batch with `conflict` (HTTP 409); send it again.
+- **A refusal** is `PolicyWriteRefused(index, code, message, field?, detail?)`. The batch fails at that index with `{ code, message, field?, detail? }`; `detail` carries structured facts such as the assertion and its counterexample. The sugar methods (`putPolicy`, ...) throw an `AuthzAdminFailure` with the code, message and field, without `detail`: read it from `execute()`.
+- **Notes.** What a guard did not or could not check comes back as `notes: string[]` on the ok result of the command a note names, or of the first command when the note has no index. A result without notes has no `notes` key.
+- **The cost of `pin()`.** For ABAC, `refresh()` invalidates the loaded policies, so the model's `version()` moves and the host recompiles its routes and drops its L2 cache once per judged batch, a refused or dry-run one included. `AbacModel.refresh()` refuses inside an ORM transaction (`AuthzConfigError`): judge admin batches outside one.
+- **The memory backend reads in place.** Memory stores write in place (see [Important behaviour](#important-behaviour)), so under `MemoryAuthzAdminBackend` `pin()` can read a write of a batch that then rolls back, which leaves the version as it was. The version check is exact on `DbAuthzAdminBackend`, where a read sees committed rows only.
+- **A backend of your own** implements `readVersion(domain, tx?)`: the committed version, or with `tx` the one that transaction sees. It is abstract: a backend that cannot report its version cannot carry a judged batch.
+
+A guard that compiles the policy "as if committed" passes the batch to every model's `toIR` in `IRCompileContext.pending` ([Writing a model](08-writing-a-model.md#compiling-pending-admin-commands)). What each command kind means for it:
+
+| Kind | Changes what a model compiles? | What the models report |
+| --- | --- | --- |
+| `policy.put`, `policy.delete` | Yes: the ABAC policies | ABAC applies it. When the old or the new policy has a non-global `scope` or an `expiresAt`, ABAC also reports it unchecked ("policy scope and expiry"): both compile to an opaque term named by the policy id alone, so a wider scope compiles to the same IR. |
+| `scope.forget` | Yes: it deletes the stored ABAC policies scoped at the node and the RBAC rules stored at it | ABAC applies it (drops those policies, also one an earlier command of the batch put there) and reports "policy scope and expiry" for what it dropped. RBAC reports it unchecked ("rules at the forgotten node"). The assignments, links, tuples and scope attributes it also deletes are data. |
+| `rule.put`, `rule.delete` | Yes, but only as an opaque deny term | RBAC reports it unchecked ("rule writes"). |
+| `assignment.*`, `set.*`, `link.*`, `tuple.write`, `tuple.delete`, `scope.setAttributes`, `scope.replaceAttributes` | No: who holds a role, set members, links, tuples and attributes are data the assertions quantify over | Nothing. |
+
+What changes the compiled policy without a command is configuration (roles, the ReBAC schema, config policies): a deployment, judged by `authz:verify` in CI, not by a guard.
 
 ### Product rules on commands: a before hook on `authz.admin.command`
 

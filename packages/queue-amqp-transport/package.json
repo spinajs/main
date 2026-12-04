@@ -54,7 +54,8 @@
   "devDependencies": {
     "@types/amqplib": "^0.10.8",
     "@types/luxon": "^3.6.1",
-    "@types/node": "^18.11.18"
+    "@types/node": "^18.11.18",
+    "luxon": "^3.6.1"
   },
   "dependencies": {
     "@spinajs/configuration": "3.0.23",
@@ -63,7 +64,8 @@
     "@spinajs/log": "3.0.23",
     "@spinajs/queue": "3.0.23",
     "amqplib": "^0.10.9",
-    "@spinajs/util": "3.0.23"
+    "@spinajs/util": "3.0.23",
+    "lodash": "^4.17.21"
   },
   "types": "./lib/index.d.ts",
   "spinajs": {
