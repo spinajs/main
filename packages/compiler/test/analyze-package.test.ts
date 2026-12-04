@@ -1,6 +1,6 @@
 import { expect } from 'chai';
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
-import { analyzePackage } from '../src/index.js';
+import { analyzePackage } from '../src/analyze-package.js';
 
 describe('analyzePackage', () => {
   it('queue events used as route returns and socket payloads share one schema without the framework envelope', async () => {

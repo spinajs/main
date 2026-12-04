@@ -8,7 +8,7 @@ import { inspect } from 'node:util';
 import { expect } from 'chai';
 import { Configuration, FrameworkConfiguration, Config } from '@spinajs/configuration';
 import { DI, Injectable } from '@spinajs/di';
-import { ICommonTargetOptions, ILogEntry, ISerializedError, LogTarget } from '@spinajs/log';
+import { ICommonTargetOptions, ILogEntry, ISerializedError, Log, Logger, LogTarget } from '@spinajs/log';
 import { IRenderProgress, RenderPhase } from '@spinajs/templates';
 import { Page } from 'puppeteer';
 
@@ -50,8 +50,9 @@ const PLANTED = [
 
 const captured: ILogEntry[] = [];
 
+// DI knows a class by its name: page-log.test.ts, loaded into the same process, has its own capture target.
 @Injectable('PuppeteerRenderErrorCapture')
-export class CaptureTarget extends LogTarget<ICommonTargetOptions> {
+export class RenderErrorCaptureTarget extends LogTarget<ICommonTargetOptions> {
   public write(entry: ILogEntry): void {
     captured.push(entry);
   }
@@ -67,6 +68,11 @@ function rethrowAs(reason: unknown): never {
 class NavigatingRenderer extends PuppeteerRenderer {
   @Config('templates.puppeteerRenderErrorTest')
   protected Options: IPuppeteerRendererOptions;
+
+  // The @Logger of PuppeteerRenderer keeps, for the whole process, the logger of the first suite that rendered, with
+  // that suite's targets; nothing resets it. A property of this class resolves the logger of this suite's configuration.
+  @Logger('puppeteer-templates')
+  protected Log: Log;
 
   public get Type() {
     return 'puppeteer-render-error-test';
@@ -315,6 +321,8 @@ describe('PuppeteerRenderer render errors', function () {
 
   after(async () => {
     await DI.dispose();
+    // the renderer's logger outlives the container, keeping this suite's capture target for the next suite
+    await Log.clearLoggers();
     await close(emptyServer);
     await close(silentServer);
     await close(pageServer);

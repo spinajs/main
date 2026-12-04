@@ -106,6 +106,6 @@ export class TenantScope extends QueryMiddleware {
 
 ## Related
 
-- [`QueryMiddleware` hooks](../orm/05-query-builder.md#querymiddleware-hooks): the full contract and ordering.
+- [Query middleware hooks](../orm/05-query-builder.md#query-middleware-hooks): the full contract and ordering.
 - [Route arguments](02-route-args.md): `@FromModel()` lookups pass through `QueryMiddleware`.
 - [Custom route arguments and hydrators](08-custom-route-args-and-hydrators.md): per-route-argument rules when `QueryMiddleware` is too broad.

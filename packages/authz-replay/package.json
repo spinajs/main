@@ -1,0 +1,99 @@
+{
+  "name": "@spinajs/authz-replay",
+  "version": "3.0.23",
+  "description": "Replay of logged SpinaJS authorization decisions over the row history of authz state",
+  "main": "./lib/index.js",
+  "types": "./lib/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./lib/index.d.ts",
+      "import": "./lib/index.js"
+    },
+    "./rebac": {
+      "types": "./lib/rebac/index.d.ts",
+      "import": "./lib/rebac/index.js"
+    },
+    "./abac": {
+      "types": "./lib/abac/index.d.ts",
+      "import": "./lib/abac/index.js"
+    }
+  },
+  "typesVersions": {
+    "*": {
+      "rebac": [
+        "lib/rebac/index.d.ts"
+      ],
+      "abac": [
+        "lib/abac/index.d.ts"
+      ]
+    }
+  },
+  "type": "module",
+  "private": false,
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "build": "npm run clean && npm run compile",
+    "compile": "tsc -b tsconfig.build.json",
+    "clean": "rimraf lib/ && rimraf tsconfig.build.tsbuildinfo",
+    "pretest": "npm run compile",
+    "test": "ts-mocha -p tsconfig.json && ts-mocha -p tsconfig.json --config .mocharc.stores.json",
+    "lint": "cd ../.. && npm run lint -- packages/authz-replay"
+  },
+  "files": [
+    "lib/**/*"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/spinajs/main.git"
+  },
+  "keywords": [
+    "spinajs",
+    "authz",
+    "replay",
+    "history"
+  ],
+  "author": "SpinaJS <spinajs@coderush.pl> (https://github.com/spinajs/main)",
+  "license": "MIT",
+  "bugs": {
+    "url": "https://github.com/spinajs/main/issues"
+  },
+  "homepage": "https://github.com/spinajs/main#readme",
+  "dependencies": {
+    "@spinajs/audit": "3.0.23",
+    "@spinajs/audit-orm": "3.0.23",
+    "@spinajs/authz": "3.0.23",
+    "@spinajs/authz-ir": "3.0.23",
+    "@spinajs/authz-orm": "3.0.23",
+    "@spinajs/di": "3.0.23",
+    "@spinajs/exceptions": "3.0.23",
+    "@spinajs/orm": "3.0.23",
+    "@spinajs/orm-history": "3.0.23",
+    "@spinajs/replay": "3.0.23",
+    "@spinajs/replay-orm": "3.0.23"
+  },
+  "devDependencies": {
+    "@spinajs/authz-abac": "3.0.23",
+    "@spinajs/authz-rebac": "3.0.23",
+    "@spinajs/log": "3.0.23",
+    "@spinajs/orm-sqlite": "3.0.23",
+    "@spinajs/testing": "3.0.23",
+    "fast-check": "^4.10.2"
+  },
+  "peerDependencies": {
+    "@spinajs/authz-abac": "3.0.23",
+    "@spinajs/authz-rebac": "3.0.23"
+  },
+  "peerDependenciesMeta": {
+    "@spinajs/authz-abac": {
+      "optional": true
+    },
+    "@spinajs/authz-rebac": {
+      "optional": true
+    }
+  }
+}

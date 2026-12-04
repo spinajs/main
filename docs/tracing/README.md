@@ -29,6 +29,10 @@ export async function renderInvoice(invoiceId: number): Promise<void> {
 }
 ```
 
+## Bundled applications
+
+In a bundle (esbuild and similar) the tracer's version is `'unknown'`: the bundle ships no `package.json` of `@spinajs/tracing`. Every span then carries `'unknown'` as its instrumentation scope version; the tracer name stays `@spinajs`.
+
 ## Related packages
 
 - [`@spinajs/tenancy`](../tenancy/README.md): the tenant scope whose id `SpinaAttr.Tenant` names.
