@@ -1,5 +1,8 @@
 import { expect } from 'chai';
-import { createContext, createProgramFromTsconfig, extractConfigUsages, extractServices } from '../../src/index.js';
+import { createContext } from '../../src/context.js';
+import { extractConfigUsages } from '../../src/extractors/config.js';
+import { extractServices } from '../../src/extractors/services.js';
+import { createProgramFromTsconfig } from '../../src/program.js';
 
 describe('named-service injections', () => {
   const loaded = createProgramFromTsconfig('test/fixtures/unit/tsconfig.json');

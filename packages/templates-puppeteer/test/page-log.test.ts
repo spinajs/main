@@ -7,7 +7,7 @@ import { inspect } from 'node:util';
 import { expect } from 'chai';
 import { Configuration, FrameworkConfiguration, Config } from '@spinajs/configuration';
 import { DI, Injectable } from '@spinajs/di';
-import { ICommonTargetOptions, ILogEntry, LogTarget } from '@spinajs/log';
+import { ICommonTargetOptions, ILogEntry, Log, LogTarget } from '@spinajs/log';
 import { Page } from 'puppeteer';
 
 import { PuppeteerRenderer, IPuppeteerRendererOptions } from '../src/index.js';
@@ -25,8 +25,9 @@ const PLANTED = [SIGNED_PATH_SEGMENT, RESPONSE_TOKEN, FAILED_TOKEN, SCRIPT_TOKEN
 
 const captured: ILogEntry[] = [];
 
+// DI knows a class by its name: render-error-log.test.ts, loaded into the same process, has its own capture target.
 @Injectable('PuppeteerLogCapture')
-export class CaptureTarget extends LogTarget<ICommonTargetOptions> {
+export class PageLogCaptureTarget extends LogTarget<ICommonTargetOptions> {
   public write(entry: ILogEntry): void {
     captured.push(entry);
   }
@@ -122,6 +123,8 @@ describe('PuppeteerRenderer page logs', function () {
 
   after(async () => {
     await DI.dispose();
+    // the renderer's logger outlives the container, keeping this suite's capture target for the next suite
+    await Log.clearLoggers();
     fs.rmSync(sandbox, { recursive: true, force: true });
   });
 

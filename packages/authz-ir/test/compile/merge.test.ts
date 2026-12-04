@@ -73,6 +73,62 @@ describe('mergeFragments', () => {
     expect(ir.types.doc.permissions.member).to.deep.equal({ computed: 'viewer' });
   });
 
+  it('puts a default relation and a default permission of one name on a type together, and holds the role there', () => {
+    const stored: RelationDef = { allowed: ['user'], source: { kind: 'tuples', store: 'authz_assignment' } };
+    const reach: Rewrite = { union: [{ this: true }, { tupleToUserset: { tupleset: 'parent', computed: 'helper' } }] };
+    const chain: IRFragment = {
+      model: 'orm',
+      types: {
+        org: { relations: {}, permissions: {} },
+        doc: { relations: { parent: { allowed: ['org'], source: { kind: 'ancestor', via: 'adapter' } } }, permissions: {} },
+        team: { relations: {}, permissions: { helper: { priority: [] } } },
+      },
+    };
+    const held: IRFragment = {
+      model: 'rbac',
+      types: { $global: { relations: { helper: stored }, permissions: {} } },
+      defaults: { relations: { helper: stored }, permissions: { helper: reach } },
+      roles: { helper: [{ type: '$global', relation: 'helper' }] },
+    };
+    const { ir, conflicts } = mergeFragments([chain, held]);
+    expect(conflicts.map((c) => c.path)).to.deep.equal(['types.team.relations.helper']);
+    for (const type of ['org', 'doc']) {
+      expect(ir.types[type].relations.helper, type).to.deep.equal({ allowed: ['user'], source: { kind: 'tuples', store: 'authz_assignment' } });
+      expect(ir.types[type].permissions.helper, type).to.deep.equal(reach);
+    }
+    expect(ir.types.team.relations.helper).to.equal(undefined);
+    expect(ir.types.team.permissions.helper).to.deep.equal({ priority: [] });
+    expect(ir.types.$global.permissions.helper).to.equal(undefined);
+    expect(ir.principal.roles.helper).to.deep.equal([
+      { type: '$global', relation: 'helper' },
+      { type: 'doc', relation: 'helper' },
+      { type: 'org', relation: 'helper' },
+    ]);
+  });
+
+  it('reports a default relation that meets a name another model defines on the type, and keeps a permission default silent', () => {
+    const stored: RelationDef = { allowed: ['user'], source: { kind: 'tuples', store: 'authz_assignment' } };
+    const column: RelationDef = { allowed: ['user'], source: { kind: 'column', model: 'Invoice', column: 'author_id' } };
+    const orm: IRFragment = { model: 'orm', types: { org: { relations: {}, permissions: {} }, invoice: { relations: { owner: column }, permissions: {} } } };
+    const rbac: IRFragment = {
+      model: 'rbac',
+      types: { $global: { relations: { owner: stored }, permissions: {} }, org: { relations: {}, permissions: { can_x: { computed: 'owner' } } } },
+      defaults: { relations: { owner: stored }, permissions: { owner: { union: [{ this: true }, { tupleToUserset: { tupleset: 'parent', computed: 'owner' } }] }, can_x: { tupleToUserset: { tupleset: 'parent', computed: 'can_x' } } } },
+      roles: { owner: [{ type: '$global', relation: 'owner' }] },
+    };
+    const { ir, conflicts } = mergeFragments([orm, rbac]);
+    expect(conflicts.map((c) => [c.path, c.message])).to.deep.equal([['types.invoice.relations.owner', 'types.invoice.relations.owner is defined differently by two models; the first definition is kept']]);
+    expect(ir.types.invoice.relations.owner).to.deep.equal(column);
+    expect(ir.types.org.relations.owner).to.deep.equal(stored);
+    expect(ir.types.org.permissions.can_x).to.deep.equal({ computed: 'owner' });
+    expect(ir.principal.roles.owner).to.deep.equal([
+      { type: '$global', relation: 'owner' },
+      { type: 'org', relation: 'owner' },
+    ]);
+    // The same default relation handed over twice is one definition, not a conflict.
+    expect(mergeFragments([{ model: 'orm', types: { org: { relations: {}, permissions: {} } } }, rbac, { ...rbac, model: 'rbac2' }]).conflicts).to.deep.equal([]);
+  });
+
   it('evaluates a $global grant down the closed chain', async () => {
     const { ir } = mergeFragments([rbac, rebac]);
     const data = new MemoryTupleSource(ir).add(GLOBAL_OBJECT, 'admin', { type: 'user', id: 'a' }).setColumn('Doc', 'org_id', { type: 'doc', id: 'd1' }, { type: 'org', id: 'o1' });
