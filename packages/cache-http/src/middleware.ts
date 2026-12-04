@@ -153,7 +153,8 @@ export class ResponseCacheMiddleware extends RouteMiddleware {
     if (route.Type !== RouteType.GET && route.Type !== RouteType.HEAD) {
       throw new InvalidArgument(`@ResponseCache caches GET and HEAD routes, not a ${String(route.Type).toUpperCase()} route`);
     }
-    const own = route.Middlewares.findIndex((m) => m.Type === ResponseCacheMiddleware);
+    // also ResponseValidatorMiddleware's entry: a CacheControl must be entered before either
+    const own = route.Middlewares.findIndex((m) => m.Type === this.constructor);
     if (route.Middlewares.some((m, i) => m.Type === CacheControl && i > own)) {
       throw new InvalidArgument('@Middleware(CacheControl, ...) is mounted after @ResponseCache, so a stored reply would go out without its Cache-Control: write it below @ResponseCache, or on the controller');
     }
@@ -185,6 +186,8 @@ export class ResponseCacheMiddleware extends RouteMiddleware {
     const stored = found?.hit === true ? replayableReply(found.value) : undefined;
     // a stale hit is served while another request of this process refreshes the key: the store still holds it valid here
     if (found?.hit === true && stored !== undefined && (!found.stale || this.refreshing.has(key))) {
+      // the action does not run: should a replay ever be captured for the validator, it must not keep its ETag
+      storage.responseReads?.replayed();
       await sendReply(req, res, new CachedResponse(stored));
       return;
     }
@@ -245,23 +248,31 @@ export class ResponseCacheMiddleware extends RouteMiddleware {
     return this.inStore(storage, 'lookup', () => this.replies.lookup<CapturedJsonReply>(key, this.cacheOptions()));
   }
 
-  protected async runAndStore(found: CacheLookup<CapturedJsonReply> | undefined, res: HttpResponse, storage: IActionLocalStoregeContext, proceed: () => Promise<IRouteOutcome>): Promise<void> {
+  protected async runAndStore(key: string, found: CacheLookup<CapturedJsonReply> | undefined, res: HttpResponse, storage: IActionLocalStoregeContext, proceed: () => Promise<IRouteOutcome>): Promise<void> {
+    // the validator in front read the versions of the named tags; the action must not read before they are known (H3)
+    await storage.responseReads?.ready();
     const outcome = await runRoute(proceed);
     const reply = outcome === undefined ? undefined : this.storableReply(outcome, res);
     if (outcome !== undefined && reply === undefined && /\bno-store\b/i.test(String(res.getHeader('cache-control') ?? ''))) {
       this.uncached('a reply that says Cache-Control: no-store is not stored; @spinajs/authn-http sets it on every request it signs in, so for a signed-in caller only a route that sets its own Cache-Control is stored');
     }
-    if (found !== undefined && reply !== undefined) {
-      // a miss; a fresh hit runs only when its value could not be sent, and has no fill
-      await this.inStore(storage, 'store', async () => found.fill?.(reply));
+    if (found === undefined || reply === undefined) return;
+    const reads = storage.responseReads;
+    if (reads?.seen === true) {
+      // the tags the action read are known only now: keep() looks the key up again under all of them and fills only
+      // when none moved since its first reading (H4)
+      await this.inStore(storage, 'store', () => reads.keep(key, { ttl: this.options.ttl, swr: this.options.swr }, reply));
+      return;
     }
+    // a miss; a fresh hit runs only when its value could not be sent, and has no fill
+    await this.inStore(storage, 'store', async () => found.fill?.(reply));
   }
 
   /** The first stale hit of a key in this process runs the route again and fills through the hit (plan A, K20). */
   private async refresh(key: string, found: CacheLookup<CapturedJsonReply>, res: HttpResponse, storage: IActionLocalStoregeContext, proceed: () => Promise<IRouteOutcome>): Promise<void> {
     this.refreshing.add(key);
     try {
-      await this.runAndStore(found, res, storage, proceed);
+      await this.runAndStore(key, found, res, storage, proceed);
     } finally {
       this.refreshing.delete(key);
     }
@@ -269,7 +280,7 @@ export class ResponseCacheMiddleware extends RouteMiddleware {
 
   /** A miss runs the route; a miss of the same key meanwhile waits for it in find(). */
   private async runOnce(key: string, found: CacheLookup<CapturedJsonReply> | undefined, res: HttpResponse, storage: IActionLocalStoregeContext, proceed: () => Promise<IRouteOutcome>): Promise<void> {
-    const flight = this.runAndStore(found, res, storage, proceed);
+    const flight = this.runAndStore(key, found, res, storage, proceed);
     const settled = flight.then(
       () => undefined,
       () => undefined,

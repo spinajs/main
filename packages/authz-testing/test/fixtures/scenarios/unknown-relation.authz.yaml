@@ -1,0 +1,13 @@
+name: a tuple on a relation the policy does not have
+ir_file: ../../../../authz-ir/test/fixtures/impact-3-3.ir.json
+tuples:
+  - user: user:ann
+    relation: auditor
+    object: org:o1
+tests:
+  - name: would pass without testing anything
+    check:
+      - user: user:ann
+        object: invoice:i1
+        assertions:
+          invoice:read: false

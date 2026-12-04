@@ -67,6 +67,8 @@ export interface AuthorizerOptions {
     readonly explain?: boolean;
     readonly cacheTtlSeconds?: number;
     readonly auditDenials?: boolean;
+    /** 'refuse': a principal that carries companions, or acts for one that does, is denied `companions_refused` before any model runs. */
+    readonly companions?: 'allow' | 'refuse';
   };
 }
 
@@ -82,6 +84,7 @@ export interface EngineConfig {
   readonly explain: boolean;
   readonly cacheTtlSeconds: number;
   readonly auditDenials: boolean;
+  readonly companions: 'allow' | 'refuse';
 }
 
 export interface Run {

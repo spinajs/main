@@ -117,6 +117,8 @@ const audit = (root: boolean) => ({
   },
 });
 
+const companions = { type: 'string', enum: ['allow', 'refuse'] };
+
 const decisionLog = {
   type: 'object',
   default: {},
@@ -199,6 +201,7 @@ export const AUTHZ_CONFIGURATION_SCHEMA = {
           fields: fields(false),
           cache: cache(false),
           audit: audit(false),
+          principals: { type: 'object', properties: { companions } },
         },
       },
     },
@@ -207,6 +210,8 @@ export const AUTHZ_CONFIGURATION_SCHEMA = {
       properties: {
         // No default: readers take unset and null as true.
         anonymous: { type: 'object', properties: { enabled: { type: 'boolean' } } },
+        // No default: readers take unset as 'allow', and a domain's unset key inherits its parent's.
+        companions,
         roleSwitch: {
           type: 'object',
           properties: {
