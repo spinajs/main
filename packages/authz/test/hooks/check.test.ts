@@ -87,6 +87,20 @@ describe('the authz.check hook', function () {
   });
 
   describe('on', () => {
+    it('a hook that hides the principal from a later guard in a frozen copy does not get the check past it', async () => {
+      class HidesPrincipal extends ActionHook {
+        readonly actions = ['authz.check'] as const;
+        before(ctx: BeforeContext<'authz.check'>): void {
+          ctx.input = Object.freeze({ ...ctx.input, principal: bob });
+        }
+      }
+      const suspended = new RefuseWhen(['authz.check'], 'suspended', (input: { principal: { id: string } }) => input.principal.id === 'alice');
+      const { service } = await checkDomain([new HidesPrincipal(), suspended], true);
+      const d = await service.check({ principal: alice, permission: PERMISSION, resource: p1 });
+      expect(d.allowed).to.equal(false);
+      expect(d.reason?.code).to.equal('hook:suspended');
+    });
+
     it('a refusal turns an allow into a deny with reason hook:<code>', async () => {
       const refuse = new RefuseWhen(['authz.check'], 'frozen');
       const { service } = await checkDomain([refuse], true);

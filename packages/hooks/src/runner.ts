@@ -241,7 +241,7 @@ export class DefaultHooks extends Hooks {
         this.logFailure(entry.name, state.action, error);
         if (refusable) throw new ActionHookFailed(state.action, entry.name, reasonOf(error));
       }
-      this.settleOrDrop(entry.name, ctx, state, snapshot, mutable, refusable);
+      this.settleOrDrop(entry.name, ctx, state, snapshot, opts, mutable);
     }
   }
 
@@ -262,28 +262,23 @@ export class DefaultHooks extends Hooks {
    * An input that cannot be read (a throwing getter, a Proxy) is dropped like a non-object one. The input goes back to
    * a copy of the one before the hook: a hook that broke the object in place leaves nothing readable to go back to.
    */
-  private settleOrDrop<A extends ActionName>(hook: string, ctx: BeforeContext<A>, state: RunState<A>, snapshot: InputOf<A> & object, mutable: Set<PropertyKey>, refusable: boolean): void {
+  private settleOrDrop<A extends ActionName>(hook: string, ctx: BeforeContext<A>, state: RunState<A>, snapshot: InputOf<A> & object, opts: RunOptions<A>, mutable: Set<PropertyKey>): void {
     try {
-      this.settleInput(hook, ctx, state, snapshot, mutable);
+      this.settleInput(hook, ctx, state, snapshot, opts, mutable);
     } catch (error) {
       ctx.input = Object.assign({}, snapshot);
       this.logFailure(hook, state.action, error);
-      if (refusable) throw new ActionHookFailed(state.action, hook, reasonOf(error));
+      if (opts.refusable !== false) throw new ActionHookFailed(state.action, hook, reasonOf(error));
     }
   }
 
-  private settleInput<A extends ActionName>(hook: string, ctx: BeforeContext<A>, state: RunState<A>, snapshot: object, mutable: Set<PropertyKey>): void {
+  private settleInput<A extends ActionName>(hook: string, ctx: BeforeContext<A>, state: RunState<A>, snapshot: object, opts: RunOptions<A>, mutable: Set<PropertyKey>): void {
     if (!isObject(ctx.input)) return;
     readAsTheRunDoes(ctx.input, mutable);
     this.warnDropped(hook, state.action, snapshot, ctx.input, mutable);
-    this.restoreFixed(ctx.input, state.input as object, mutable);
+    // a getter or a Proxy can answer a read-back one value and the next hook another: hand on an object the runner built
+    ctx.input = this.mergeInput(state.input, ctx.input, opts);
     state.lastGood = ctx.input;
-  }
-
-  /** A later before hook must not decide on a value the action will not see. */
-  private restoreFixed(target: object, original: object, mutable: Set<PropertyKey>): void {
-    for (const key of Reflect.ownKeys(target)) if (!mutable.has(key) && !Object.hasOwn(original, key)) Reflect.deleteProperty(target, key);
-    for (const key of Reflect.ownKeys(original)) if (!mutable.has(key)) Reflect.set(target, key, Reflect.get(original, key));
   }
 
   /** The hooks of `entries` that define `phase`, resolving those not resolved by the before phase; a failed resolution is logged and the hook skipped. */

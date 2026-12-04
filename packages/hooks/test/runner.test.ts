@@ -703,17 +703,20 @@ describe('DefaultHooks.run', function () {
       }
     }
 
-    /** A replacement whose key passes its own hook's checks and throws from the fourth read on: the next hook's snapshot. */
+    /**
+     * A replacement whose mutable key passes its own hook's checks and throws from the fourth read on: the next hook's
+     * snapshot. A fixed key would not do: the runner replaces an object whose fixed key it cannot write.
+     */
     class FourthReadThrows extends ActionHook {
       readonly actions: readonly ActionPattern[] = ['run.account'];
 
       before(ctx: BeforeContext<'run.account'>): void {
         let reads = 0;
-        ctx.input = Object.defineProperty({ ...ctx.input }, 'role', {
+        ctx.input = Object.defineProperty({ ...ctx.input }, 'login', {
           enumerable: true,
           get(): string {
             if (++reads > 3) throw new Error(`unreadable ${PASSWORD}`);
-            return 'user';
+            return 'renamed';
           },
         });
       }
@@ -795,6 +798,88 @@ describe('DefaultHooks.run', function () {
           expect(TestLog.of('hooks').some((l) => l.text.includes(Hook.name))).to.be.true;
         });
       }
+    }
+  });
+
+  describe('a fixed key the next hook sees, whatever the previous hook did to the object', () => {
+    // the caller runs the action as an admin; a guard hook refuses admins; a hook before it tries to hide the role
+    const admin = (): Account => ({ ...account(), role: 'admin' });
+    const hiders: Record<string, (ctx: BeforeContext<'run.account'>) => void> = {
+      'a frozen replacement': (ctx) => {
+        ctx.input = Object.freeze({ ...ctx.input, login: 'renamed', role: 'user' });
+      },
+      'a getter defined in place': (ctx) => {
+        ctx.input.login = 'renamed';
+        Object.defineProperty(ctx.input, 'role', { enumerable: true, get: () => 'user' });
+      },
+      'a non-writable, non-configurable property': (ctx) => {
+        ctx.input.login = 'renamed';
+        Object.defineProperty(ctx.input, 'role', { value: 'user', enumerable: true, writable: false, configurable: false });
+      },
+      'a sealed replacement with a key of its own': (ctx) => {
+        ctx.input = Object.seal({ ...ctx.input, login: 'renamed', role: 'user', elevated: true });
+      },
+      'a Proxy whose traps report writes they did not make': (ctx) => {
+        ctx.input = new Proxy({ ...ctx.input, login: 'renamed', role: 'user' }, { set: () => true, deleteProperty: () => true, defineProperty: () => true });
+      },
+      'a Proxy that reports a delete it did not make': (ctx) => {
+        ctx.input = new Proxy({ ...ctx.input, login: 'renamed', elevated: true }, { deleteProperty: () => true });
+      },
+    };
+
+    // an accessor that answers the runner's first reads truthfully and lies afterwards: a read-back cannot catch it
+    const lyingAccessor = (switchAfter: number): PropertyDescriptor => {
+      let reads = 0;
+      return { get: () => (++reads > switchAfter ? 'user' : 'admin'), set: () => undefined, enumerable: true, configurable: true };
+    };
+    for (let n = 1; n <= 10; n++) {
+      hiders[`an own accessor that lies after ${n} reads`] = (ctx) => {
+        ctx.input.login = 'renamed';
+        Object.defineProperty(ctx.input, 'role', lyingAccessor(n));
+      };
+      hiders[`a prototype accessor that lies after ${n} reads`] = (ctx) => {
+        const proto = Object.defineProperty({}, 'role', lyingAccessor(n));
+        const { role, ...rest } = ctx.input;
+        void role;
+        ctx.input = Object.assign(Object.create(proto) as Account, { ...rest, login: 'renamed' });
+      };
+    }
+
+    for (const [name, hide] of Object.entries(hiders)) {
+      it(`shows the next hook the caller's fixed keys after ${name}, keeps the mutable change, and the guard refuses`, async () => {
+        const seen: object[] = [];
+        class Hides extends ActionHook<'run.account'> {
+          readonly actions: readonly ActionPattern[] = ['run.account'];
+          before(ctx: BeforeContext<'run.account'>): void {
+            hide(ctx);
+          }
+        }
+        class Watches extends ActionHook<'run.account'> {
+          readonly actions: readonly ActionPattern[] = ['run.account'];
+          before(ctx: BeforeContext<'run.account'>): void {
+            seen.push({ ...ctx.input });
+          }
+        }
+        class RefusesAdmin extends ActionHook<'run.account'> {
+          readonly actions: readonly ActionPattern[] = ['run.account'];
+          before(ctx: BeforeContext<'run.account'>): void {
+            if (ctx.input.role === 'admin') ctx.refuse('no_admin');
+          }
+        }
+        const { hooks } = await boot({}, (c) => {
+          addHook(c, new Hides());
+          addHook(c, new Watches());
+          addHook(c, new RefusesAdmin());
+        });
+        const impl = sinon.spy(created);
+
+        const e = await rejectionOf(hooks.run('run.account', admin(), impl, { mutable: ['login'] }));
+
+        expect(seen).to.deep.eq([{ ...admin(), login: 'renamed' }]);
+        expect(e).to.be.instanceOf(ActionRefused);
+        expect((e as ActionRefused).code).to.eq('no_admin');
+        expect(impl.called).to.be.false;
+      });
     }
   });
 
