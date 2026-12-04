@@ -3,7 +3,7 @@ import 'mocha';
 import { expect } from 'chai';
 import { DI } from '@spinajs/di';
 import type { Class } from '@spinajs/di';
-import { fixtureDsl, userPrincipal } from '@spinajs/authz-testing';
+import { fixtureDsl, testHost, userPrincipal } from '@spinajs/authz-testing';
 import type { HarnessSession, QueueMessage, SetupContext, World } from '@spinajs/authz-testing';
 import type { AuthzService, Principal } from '@spinajs/authz';
 import { QueueHeaders, QueueMessageHook } from '@spinajs/queue';
@@ -146,6 +146,8 @@ describe('AuthzQueueHook in the hook chain', () => {
     DI.unregister(AuthzQueueHook);
     for (const hook of chain) DI.register(hook).as(QueueMessageHook);
     DI.uncache(Array.ofType(QueueMessageHook));
+    // The tenant hook admits a message only for a tenant the registry knows as active.
+    testHost.config().set(['tenancy', 'tenants'], [{ id: 'acme' }]);
 
     try {
       const message = await runInTenant('acme', () => emitAsAlice('orderedAsInitiator'));

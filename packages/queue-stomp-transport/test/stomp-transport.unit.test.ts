@@ -2,7 +2,7 @@
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { InvalidArgument, UnexpectedServerError } from '@spinajs/exceptions';
-import { Event, IQueueJob, IQueueMessage, PermanentJobFailure, QueueEvent, QueueMessageType, queueRedelivery, readQueueHeaders } from '@spinajs/queue';
+import { Event, IQueueJob, IQueueMessage, Job, PermanentJobFailure, QueueEvent, QueueJob, QueueMessageType, queueRedelivery, readQueueHeaders } from '@spinajs/queue';
 import { conformanceRouting, deadLetterBody, describeQueueTransportConformance, type TransportHarness } from '@spinajs/queue/testing';
 import { DateTime } from 'luxon';
 import * as chai from 'chai';
@@ -214,6 +214,13 @@ async function useRouting(routing: Record<string, unknown>): Promise<void> {
 
 @Event()
 class OrderShipped extends QueueEvent {}
+
+@Job()
+class OrderPacked extends QueueJob {
+  public execute(): Promise<void> {
+    return Promise.resolve();
+  }
+}
 
 const ORDERS = '/topic/VirtualTopic.orders';
 const BILLING_QUEUE = '/queue/Consumer.billing.VirtualTopic.orders';
@@ -1447,6 +1454,13 @@ describe('stomp queue transport - unit', function () {
       const named = await virtual();
       await named.subscribe(OrderShipped, sinon.stub().resolves(), 'billing');
       expect(named.fake.subscriptions.map((s) => s.destination)).to.deep.equal([BILLING_QUEUE]);
+    });
+
+    it('subscribes a job class to a plain topic whose route retries events: a job is retried through its own queue', async () => {
+      await useRouting({ OrderPacked: { channel: '/topic/plain', maxRetries: 1, onEventFailure: 'retry' } });
+      const plain = await connected();
+      await plain.subscribe(OrderPacked, sinon.stub().resolves());
+      expect(plain.fake.subscriptions.map((s) => s.destination)).to.deep.equal(['/topic/plain']);
     });
 
     it('drops, with nothing republished, an event whose retry meets a raw subscription without a consumer queue', async () => {

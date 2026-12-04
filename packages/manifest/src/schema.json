@@ -2331,7 +2331,8 @@
           "type": "string",
           "enum": [
             "acrossTenants",
-            "runAcrossTenants"
+            "runAcrossTenants",
+            "mark"
           ]
         },
         "reason": {

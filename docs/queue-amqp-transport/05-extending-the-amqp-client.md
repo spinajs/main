@@ -142,7 +142,7 @@ export const config = {
 
 ### A retry schedule of your own
 
-`retryBackoff(attempt)` is gone. A subclass that still defines it compiles, unless it marks the method `override`, but nothing calls it: its schedule is silently replaced by the route's `backoff`. A `fixed` or `exponential` backoff, capped with `maxDelayMs`, covers most schedules in configuration. For any other schedule, override `retryJob()` and change the delay of a counted retry. Leave a forced one (`decision.forced`, a `RedeliverLater`) as it is: its delay is the one the queue asked for.
+`retryBackoff(attempt)` is gone. A subclass that still defines it compiles, unless it marks the method `override`, but nothing calls it: its schedule is silently replaced by the route's `backoff`. A `fixed` or `exponential` backoff, capped with `maxDelayMs`, covers most schedules in configuration. For any other schedule, override `retryJob()` and change the delay of a counted retry. Leave a forced one (`decision.forced`, the queue's own `RedeliverLater`) as it is: its delay is the one the queue asked for.
 
 ```ts sample
 import { Injectable, NewInstance } from '@spinajs/di';
