@@ -291,6 +291,22 @@ describe('delivery routing', function () {
     expect(() => registerConfigurationSchema(QUEUE_ROUTING_CONFIGURATION_SCHEMA, DI.RootContainer)).to.throw(InvalidConfiguration);
   });
 
+  for (const groupBy of [true, false, 5, null]) {
+    it(`refuses a groupBy of ${JSON.stringify(groupBy)} by the schema instead of storing it as a string`, async () => {
+      await configure({ Shipped: { groupBy } });
+      expect(() => registerConfigurationSchema(QUEUE_ROUTING_CONFIGURATION_SCHEMA, DI.RootContainer)).to.throw(InvalidConfiguration);
+      await configure({ Shipped: [{ channel: '/topic/s', groupBy }] });
+      expect(() => registerConfigurationSchema(QUEUE_ROUTING_CONFIGURATION_SCHEMA, DI.RootContainer)).to.throw(InvalidConfiguration);
+    });
+  }
+
+  it('keeps a groupBy that names a field through the schema', async () => {
+    const configuration = await configure({ Shipped: { groupBy: 'CustomerId' }, Paid: [{ channel: '/topic/p', groupBy: ' x ' }] });
+    registerConfigurationSchema(QUEUE_ROUTING_CONFIGURATION_SCHEMA, DI.RootContainer);
+    expect(configuration.get('queue.routing.Shipped')).to.deep.equal({ groupBy: 'CustomerId' });
+    expect(configuration.get('queue.routing.Paid')).to.deep.equal([{ channel: '/topic/p', groupBy: ' x ' }]);
+  });
+
   it('subscribes nothing when the route is invalid on a later connection', async () => {
     subscribed.length = 0;
     await configure(

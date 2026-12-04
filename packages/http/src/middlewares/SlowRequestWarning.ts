@@ -4,7 +4,7 @@ import { Logger, Log } from '@spinajs/log';
 
 import { ServerMiddleware } from '../interfaces.js';
 import type { IFinishContext, IMiddlewareContext } from '../interfaces.js';
-import { redactUrl } from '../util/redact-url.js';
+import { loggableUrl } from '../reply-pipeline.js';
 
 const STARTED = Symbol('slowRequestStarted');
 
@@ -55,7 +55,7 @@ export class SlowRequestWarning extends ServerMiddleware {
     this.Log.warn(
       {
         method: req.method,
-        path: redactUrl(req.originalUrl),
+        path: loggableUrl(req),
         route: path,
         ms,
         threshold,
