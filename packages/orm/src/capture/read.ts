@@ -39,7 +39,8 @@ export async function readRows(driver: OrmDriver, model: Constructor<ModelBase>,
   // spinajs-orm-ignore ORM102: deliberate batching, one query per IN_CHUNK keys
   for (let i = 0; i < values.length; i += IN_CHUNK) {
     // A builder without a model: table, key and columns are run-time names, and it always runs on the primary.
-    const select = driver.select<CapturedRow[]>().from(table);
+    // onPrimary() also keeps a result cache from answering: the capture records the rows as the database holds them.
+    const select = driver.select<CapturedRow[]>().from(table).onPrimary();
     if (database) select.database(database);
     if (columns !== '*') select.columns([...new Set([pk, ...columns])]);
     if (lock) select.forUpdate();
