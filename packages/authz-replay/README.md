@@ -37,3 +37,17 @@ class TupleRowContributor extends RowContributors {
 ```
 
 The change reader of a replay comes from `AuthzChangeReaders` (`TrailChangeReaders`: the trails of the models registered with `registerReplayState`, through `@spinajs/replay-orm`).
+
+## Replaying a decision
+
+`AuthzReplayer` (registered for the domain `authz`) runs the replay of `@spinajs/authz-ir` over the row history of the registered parts; `ReplayService.replay('authz', id)` answers the generic report. `AuthzDecisionReplay` answers the `DecisionReplay` port of `@spinajs/authz` with its report, its `ReplayBusy` and its `ReplayInTransaction`:
+
+```ts
+const report = await new AuthzDecisionReplay().replay(decisionId);
+```
+
+It is not the registered `DecisionReplay` yet: `DbDecisionReplay` of `@spinajs/authz-orm/replay` serves the route and the command until the dual run of both stacks.
+
+A replay stopped at `timeoutMs` is reported `unreplayable` with the missing input `timeout`. Its `reads` are empty and its `limits.changes` and `limits.keys` are 0: the report is rebuilt after the stop and does not say what had been read. Rows the replay cannot read where it runs (a tenant model outside its tenant) are reported the same way, with the missing input `state`.
+
+A change is placed by the instant of its statement: a write transaction open longer than `clockSkewMs + commitLagMs` (6 s by default) plus the decision's own duration can be counted on the wrong side of the decision. Raise `replay.domains.authz.commitLagMs` when writes to authz or resource tables run in long transactions.

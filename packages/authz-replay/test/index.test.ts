@@ -1,7 +1,8 @@
 import 'mocha';
 import { expect } from 'chai';
+import { DecisionReplay } from '@spinajs/authz';
 import { DI } from '@spinajs/di';
-import { ArtifactSource, RecordingSource } from '@spinajs/replay';
+import { ArtifactSource, RecordingSource, Replayer } from '@spinajs/replay';
 import { HistoryChangeReader } from '@spinajs/replay-orm';
 
 import * as api from '../src/index.js';
@@ -16,6 +17,9 @@ describe('the package index', () => {
       'AUTHZ_STATE_HISTORY',
       'AUTHZ_STATE_TRAIL',
       'AuthzChangeReaders',
+      'AuthzDecisionReplay',
+      'AuthzReplayDetail',
+      'AuthzReplayer',
       'AuthzStateCoverage_2026_11_25_01_00_01',
       'AuthzStateTrail_2026_11_25_01_00_00',
       'DecisionRecording',
@@ -53,5 +57,10 @@ describe('the package index', () => {
     expect(DI.resolve(api.AuthzChangeReaders).reader()).to.be.instanceOf(HistoryChangeReader);
     const layout = api.oneEntity('tuple', 'authz_rebac_tuple');
     expect([layout.entities(), layout.keyOf('authz_rebac_tuple', 'k1'), layout.rowOf('k1'), layout.coverageOf(undefined)]).to.deep.equal([['authz_rebac_tuple'], 'k1', { entity: 'authz_rebac_tuple', id: 'k1' }, ['authz_rebac_tuple']]);
+  });
+
+  it('registers the authz replayer, and not yet its DecisionReplay (R-03d does)', () => {
+    expect(DI.getRegisteredTypes(Replayer) ?? []).to.include(api.AuthzReplayer);
+    expect(DI.getRegisteredTypes(DecisionReplay) ?? []).to.not.include(api.AuthzDecisionReplay);
   });
 });
