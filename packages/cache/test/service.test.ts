@@ -5,7 +5,7 @@ import { Injectable, NewInstance } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
-import { CacheConfigError, CacheScope, CacheStore, CacheValueNotSerializable, MemoryCacheStore, cache } from '../src/index.js';
+import { CacheConfigError, CacheScope, CacheService, CacheStore, CacheValueNotSerializable, MemoryCacheStore, cache } from '../src/index.js';
 import type { CacheEntry, CacheStoreRead, TagBump } from '../src/index.js';
 
 @NewInstance()
