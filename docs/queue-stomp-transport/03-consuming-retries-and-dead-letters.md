@@ -107,9 +107,24 @@ The transport does not close the connection for you, and heartbeats keep it up. 
 The transport nacks a frame when a retry or dead-letter publish throws or gets no receipt within `ReceiptTimeout`, and for the queue's own `RedeliverLater` on a topic subscription without a consumer queue. ActiveMQ never redelivers a NACKed frame; it hands it to the destination's dead-letter strategy:
 
 - a persistent message (every job, and an event emitted with `Persistent: true`) goes to `DLQ.<queue>` for a queue or a consumer queue (the reference config's `individualDeadLetterStrategy`), and to the shared `ActiveMQ.DLQ` for a topic;
-- a non-persistent message, which is every event emitted without `Persistent: true`, is discarded, because the dead-letter strategies default to `processNonPersistent="false"`.
+- a non-persistent message, which is every event emitted without `Persistent: true`, is discarded by a broker with ActiveMQ's defaults, because the dead-letter strategies default to `processNonPersistent="false"`.
 
-So a retry republish the broker refused, or the queue's own `RedeliverLater` on a plain topic, loses a default event. To keep such events, emit them with `Persistent: true`, or set `processNonPersistent="true"` on the broker's `deadLetterStrategy` and give the `topic=">"` policy entry a `deadLetterStrategy` too.
+So on such a broker a retry republish the broker refused, or the queue's own `RedeliverLater` on a plain topic, loses a default event. The reference configuration (`scripts/docker/activemq/activemq.xml`, the broker the integration tests run against) keeps them: its queue strategy sets `processNonPersistent="true"`, and its `topic=">"` policy entry has a `sharedDeadLetterStrategy` with `processNonPersistent="true"`, so a refused default event lands in `DLQ.<queue>` or `ActiveMQ.DLQ` like a persistent one. On your own broker, make the same two changes, or emit the events with `Persistent: true`:
+
+```xml
+<policyEntry queue=">">
+    <deadLetterStrategy>
+        <individualDeadLetterStrategy queuePrefix="DLQ." useQueueForQueueMessages="true" processNonPersistent="true"/>
+    </deadLetterStrategy>
+</policyEntry>
+<policyEntry topic=">">
+    <deadLetterStrategy>
+        <sharedDeadLetterStrategy processNonPersistent="true"/>
+    </deadLetterStrategy>
+</policyEntry>
+```
+
+The reference configuration is the broker of this repository's integration tests, not a hardened production configuration: take the two dead-letter settings from it, not its users, connectors or limits.
 
 ## Decorators
 
