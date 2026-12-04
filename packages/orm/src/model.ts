@@ -785,6 +785,7 @@ export class ModelBase<M = unknown> implements IModelBase {
     refuseWriteOfMissingTable(this.ModelDescriptor!);
 
     assertUpdateKey(this.ModelDescriptor!, this);
+    refuseTargetWithoutKey(this, 'update');
 
     const archivedAt = this.ModelDescriptor!.Archived.ArchivedAt;
     const previous: unknown = Reflect.get(this, archivedAt);
