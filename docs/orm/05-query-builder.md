@@ -271,7 +271,7 @@ db: { Connections: [{ Name: 'main', Driver: 'orm-driver-mysql', AliasSeparator: 
 | --- | --- | --- | --- |
 | `QueryMiddleware` | Hooks a builder: execution hooks `afterQueryCreation`, `transactional`, `beforeQueryExecution`, `afterQueryExecution` and result hooks `afterQuery`, `modelCreation`, `afterHydration`, all optional, ordered by `order`. `IQueryMiddleware` is its shape; `IBuilderMiddleware` is a deprecated alias. | Relation, discrimination and boolean-column middlewares, attached by the ORM | Extend it and register it for every builder, or attach an instance or a plain object to one builder with `builder.attachMiddleware(m)`. |
 | `ExistsRelationHandler` | Builds `whereExist` / `whereNotExists` for a relation name, one per `RelationType`. | `OneExistsRelationHandler`, `ManyExistsRelationHandler`, `ManyToManyExistsRelationHandler` | See [Relations](06-relations.md). |
-| `ModelMiddleware` | Abstract class with `onInsert`, `onUpdate`, `onDelete`, `onSelect`. | none | Nothing in `@spinajs/orm` resolves or calls it. |
+| `ModelHook` | Model lifecycle hooks: before and after insert, update and delete, per model or app-wide. | none | Extend it and register with `@Injectable(ModelHook)`, attach it to a model with `@ModelHooks()`, or decorate a model method with `@BeforeInsert()` and its siblings. |
 | Statements and compilers | Turn builder state into SQL. | `@spinajs/orm-sql` | See [Architecture](12-architecture.md). |
 
 ### Query middleware hooks

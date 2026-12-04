@@ -23,6 +23,8 @@ import { quoterOf } from './quoting.js';
 import { registerModelBase } from './model-registry.js';
 import { columnToDb, hydratedKey } from './column-values.js';
 import { assertUpdateKey, effectiveForeignKeys, updateValues, writeBackRelationKeys } from './relation-keys.js';
+import { rowHooks, withRowHooks } from './model-hook-runner.js';
+import { modelDriver } from './model-driver.js';
 
 import { DI, isConstructor, isClass, getInheritedDescriptor } from '@spinajs/di';
 import type { IContainer, Constructor } from '@spinajs/di';
@@ -761,15 +763,23 @@ export class ModelBase<M = unknown> implements IModelBase {
       return;
     }
 
-    const lock = versionLock(this);
     const query = (this.constructor as typeof ModelBase).destroy(pk) as unknown as DeleteQueryBuilder<ModelBase> | UpdateQueryBuilder<ModelBase>;
+    const operation = this.ModelDescriptor!.SoftDelete?.DeletedAt ? 'soft-delete' : 'delete';
+
+    // `any` as before: the early return above resolves to undefined, which IModelBase.destroy() does not declare
+    const result: any = await withRowHooks(rowHooks(operation, 'instance', query.Driver, [this]), query.Driver, () => this.destroyRow(query));
+
+    return result;
+  }
+
+  private async destroyRow(query: DeleteQueryBuilder<ModelBase> | UpdateQueryBuilder<ModelBase>): Promise<unknown> {
+    const lock = versionLock(this);
     if (lock && query instanceof UpdateQueryBuilder) {
       query.update(withVersion(lock, query.Value));
     }
     whereVersion(lock, query);
 
-    // `any` as before: the early return above resolves to undefined, which IModelBase.destroy() does not declare
-    const result: any = await query;
+    const result: unknown = await query;
     settleVersion(lock, result, this);
 
     return result;
@@ -785,6 +795,12 @@ export class ModelBase<M = unknown> implements IModelBase {
     refuseWriteOfMissingTable(this.ModelDescriptor!);
 
     assertUpdateKey(this.ModelDescriptor!, this);
+
+    const driver = modelDriver(this.constructor as typeof ModelBase);
+    return await withRowHooks(rowHooks('archive', 'instance', driver, [this]), driver, () => this.archiveRow());
+  }
+
+  private async archiveRow(): Promise<IUpdateResult> {
     refuseTargetWithoutKey(this, 'update');
 
     const archivedAt = this.ModelDescriptor!.Archived.ArchivedAt;
@@ -829,28 +845,44 @@ export class ModelBase<M = unknown> implements IModelBase {
     // before the change set: without the table's columns it is empty and the update would resolve writing nothing
     refuseWriteOfMissingTable(this.ModelDescriptor!);
 
+    if (data) {
+      this.hydrate(data);
+    }
+
+    // Nothing to write: no statement and no hook. Checked against the diff, so re-assigning a column its current
+    // value produces no UPDATE.
+    if (this.pendingColumns().length === 0) {
+      return { RowsAffected: 0, LastInsertId: 0 };
+    }
+
+    assertUpdateKey(this.ModelDescriptor!, this);
+
+    const driver = modelDriver(this.constructor as typeof ModelBase);
+    return await withRowHooks(rowHooks('update', 'instance', driver, [this]), driver, () => this.updateRow());
+  }
+
+  /** The changed columns but the key and the version column. */
+  private pendingColumns(): string[] {
+    const lock = versionLock(this);
+    const keyColumns = this.ModelDescriptor!.PrimaryKey ?? [];
+    return this.changeSet()
+      .map((c) => c.Column)
+      .filter((c) => !keyColumns.includes(c) && c !== lock?.column);
+  }
+
+  private async updateRow() {
     const result = {
       RowsAffected: 0,
       LastInsertId: 0,
     };
 
-    if (data) {
-      this.hydrate(data);
-    }
-
     const lock = versionLock(this);
-    const keyColumns = this.ModelDescriptor!.PrimaryKey ?? [];
-    const changed = this.changeSet()
-      .map((c) => c.Column)
-      .filter((c) => !keyColumns.includes(c) && c !== lock?.column);
-
-    // Nothing to write. Checked against the diff, so re-assigning a column its current value
-    // no longer produces an UPDATE that sets it to what it already was.
+    // Read again after the before-update hooks: a column they changed is written too.
+    const changed = this.pendingColumns();
     if (changed.length === 0) {
       return result;
     }
 
-    assertUpdateKey(this.ModelDescriptor!, this);
     refuseTargetWithoutKey(this, 'update');
 
     const updatedAt = this.ModelDescriptor!.Timestamps.UpdatedAt;
@@ -887,10 +919,16 @@ export class ModelBase<M = unknown> implements IModelBase {
    * primary key exists
    */
   public async insert(insertBehaviour: InsertBehaviour = InsertBehaviour.None) {
-    // Both run BEFORE the query is built, so an `assigned` key that was never supplied fails
-    // without touching the database.
     refuseWriteOfMissingTable(this.ModelDescriptor!);
     refuseReplace(this.ModelDescriptor!, insertBehaviour);
+    const driver = modelDriver(this.constructor as typeof ModelBase);
+    return await withRowHooks(rowHooks('insert', 'instance', driver, [this], insertBehaviour), driver, () => this.insertRow(insertBehaviour));
+  }
+
+  /** Runs after the before-insert hooks, so a key or a NOT NULL column a hook sets is there for the checks and the conversion. */
+  private async insertRow(insertBehaviour: InsertBehaviour) {
+    // Both run BEFORE the query is built, so an `assigned` key that was never supplied fails
+    // without touching the database.
     generateClientSideKeys(this, this.ModelDescriptor!);
     assertAssignedKeys(this, this.ModelDescriptor!);
     refuseTargetWithoutKey(this, 'insert');

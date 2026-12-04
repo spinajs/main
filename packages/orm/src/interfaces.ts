@@ -1935,13 +1935,6 @@ export abstract class QueryMiddleware implements IQueryMiddleware {
   afterHydration?(models: ModelBase[]): Promise<unknown[] | void>;
 }
 
-export abstract class ModelMiddleware {
-  abstract onDelete(model: ModelBase): Promise<void>;
-  abstract onUpdate(model: ModelBase): Promise<void>;
-  abstract onInsert(model: ModelBase): Promise<void>;
-  abstract onSelect(model: ModelBase): Promise<void>;
-}
-
 function notConverting(converter: ValueConverter, method: 'toDB' | 'fromDB'): MethodNotImplemented {
   const name = converter.constructor.name;
   return new MethodNotImplemented(`${name}.${method}() is not implemented: ${name} converts nothing itself; extend the driver's implementation of its base class instead, or implement both toDB() and fromDB()`);
