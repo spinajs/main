@@ -2,6 +2,7 @@ import 'mocha';
 import { expect } from 'chai';
 import { DI } from '@spinajs/di';
 import { ArtifactSource, RecordingSource } from '@spinajs/replay';
+import { HistoryChangeReader } from '@spinajs/replay-orm';
 
 import * as api from '../src/index.js';
 import authzReplay from '../src/config/authz-replay.js';
@@ -14,11 +15,19 @@ describe('the package index', () => {
       'AUTHZ_REPLAY_DOMAIN',
       'AUTHZ_STATE_HISTORY',
       'AUTHZ_STATE_TRAIL',
+      'AuthzChangeReaders',
       'AuthzStateCoverage_2026_11_25_01_00_01',
       'AuthzStateTrail_2026_11_25_01_00_00',
       'DecisionRecording',
       'DecisionRecordingSource',
       'PolicyArtifactSource',
+      'RowAttributeContributors',
+      'RowContributors',
+      'RowSplicers',
+      'TrailChangeReaders',
+      'oneEntity',
+      'rowKeyState',
+      'trailReplay',
     ]);
   });
 
@@ -37,5 +46,12 @@ describe('the package index', () => {
   it('configures the authz-state trail on the authz connection with lane L retention', () => {
     expect(authzReplay).to.deep.equal({ audit: { trails: { 'authz-state': { table: 'authz_state_history', connection: 'authz', retentionDays: 400 } } } });
     expect(TEST_CONFIG.audit).to.deep.equal(authzReplay.audit);
+  });
+
+  it('reads row history through the trails unless another change reader is registered', () => {
+    expect(DI.resolve(api.AuthzChangeReaders)).to.be.instanceOf(api.TrailChangeReaders);
+    expect(DI.resolve(api.AuthzChangeReaders).reader()).to.be.instanceOf(HistoryChangeReader);
+    const layout = api.oneEntity('tuple', 'authz_rebac_tuple');
+    expect([layout.entities(), layout.keyOf('authz_rebac_tuple', 'k1'), layout.rowOf('k1'), layout.coverageOf(undefined)]).to.deep.equal([['authz_rebac_tuple'], 'k1', { entity: 'authz_rebac_tuple', id: 'k1' }, ['authz_rebac_tuple']]);
   });
 });
