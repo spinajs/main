@@ -10,7 +10,7 @@ import { BetweenStatement, ExactlyStatement, ExistsQueryStatement, InQueryStatem
 import type { ConcatExpression, IQueryStatement, OuterColumn } from '../statements.js';
 import type { ModelDataWithRelationDataSearchable, PickRelations, Unbox, WhereFunction } from '../types.js';
 import type { ModelBase } from '../model.js';
-import { Lazy } from '@spinajs/util';
+import { Lazy, isNullOrWhitespace } from '@spinajs/util';
 import { ExistsRelationHandler } from '../existsRelationHandlers.js';
 import { RawQuery } from './raw.js';
 import type { QueryBuilder } from './base.js';
@@ -230,6 +230,11 @@ export class WhereBuilder<T> implements IWhereBuilder<T> {
     }
 
     if (column instanceof RawQuery) {
+      // It counts as a condition (requireWhere(), hasCondition()) but compiles to none: a write, or a sub-select narrowing one, would reach every row.
+      if (isNullOrWhitespace(column.Query)) {
+        throw new InvalidArgument('where(): an empty raw condition narrows nothing; pass the condition, or where(true) to reach every row');
+      }
+
       this.pushStatement(this._container.resolve<RawQueryStatement>(RawQueryStatement, [column.Query, column.Bindings, self.TableAlias]));
       return this;
     }
