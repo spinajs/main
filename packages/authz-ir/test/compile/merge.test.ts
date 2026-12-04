@@ -2,8 +2,8 @@ import 'mocha';
 import { expect } from 'chai';
 import type { AuthorizationModel } from '@spinajs/authz';
 
-import { GLOBAL_OBJECT, IREvaluator, MemoryTupleSource, compileModels, mergeFragments, validateIR } from '../../src/index.js';
-import type { IRFragment, RelationDef, Rewrite } from '../../src/index.js';
+import { GLOBAL_OBJECT, IREvaluator, MemoryTupleSource, compileModels, mergeFragments, policyHash, validateIR } from '../../src/index.js';
+import type { IRFragment } from '../../src/index.js';
 
 const tuples = { kind: 'tuples', store: 't' } as const;
 const source = { origin: 'test' };
@@ -149,5 +149,18 @@ describe('compileModels', () => {
     expect(seen).to.deep.equal(['rebac.x']);
     expect(ir.permissions['doc:read'].relation).to.equal('view');
     expect(ir.opaque).to.deep.equal([{ kind: 'model', name: 'legacy' }]);
+  });
+});
+
+describe('principal narrowing: companions', () => {
+  it("records companions: 'refuse', and leaves the principal section and the hash as they were otherwise", () => {
+    const plain = mergeFragments([rebac]).ir;
+    const allowed = mergeFragments([rebac], { principal: { companions: 'allow' } }).ir;
+    const refused = mergeFragments([rebac], { principal: { companions: 'refuse' } }).ir;
+    expect(plain.principal).to.deep.equal({ ceiling: true, delegation: true, ancestry: 'parent', roles: {} });
+    expect(policyHash(allowed)).to.equal(policyHash(plain));
+    expect(refused.principal).to.deep.equal({ ceiling: true, delegation: true, ancestry: 'parent', roles: {}, companions: 'refuse' });
+    expect(policyHash(refused)).to.not.equal(policyHash(plain));
+    expect(validateIR(refused)).to.deep.equal([]);
   });
 });
