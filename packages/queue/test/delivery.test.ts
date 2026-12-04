@@ -13,6 +13,7 @@ import {
   BlackHoleQueueClient,
   decideDelivery,
   Event,
+  forcedCountOf,
   isNonRetryableFailure,
   isQueueRedelivery,
   PermanentJobFailure,
@@ -28,6 +29,8 @@ import {
   retryCountOf,
   UnparseableMessageError,
   unparseableMessage,
+  withoutTransportHeaders,
+  type DeliveryDecision,
   type DeliveryPolicy,
   type IQueueConnectionOptions,
   type IQueueJob,
@@ -263,6 +266,27 @@ describe('decideDelivery', () => {
       }
     }
     expect(decideDelivery(job(), 0, new CardExpired(), policy())).to.include({ action: 'dead-letter', reason: 'non-retryable' });
+  });
+  it('writes x-forced-count on a forced retry, one above the received count, and 0 on any other decision of a copy that carried it', () => {
+    const forced = queueRedelivery(1000, new Error('claim failed'));
+    const carried = event({ Headers: { [QueueHeaders.ForcedCount]: '4' } });
+    const retrying = policy({ onEventFailure: 'retry' });
+    const countOf = (d: DeliveryDecision) => (d.action === 'ack' ? undefined : d.headers[QueueHeaders.ForcedCount]);
+    expect(countOf(decideDelivery(event(), 0, forced, policy()))).to.equal('1');
+    expect(countOf(decideDelivery(carried, 0, forced, policy()))).to.equal('5');
+    expect(countOf(decideDelivery(carried, 0, new Error('boom'), retrying))).to.equal('0');
+    expect(countOf(decideDelivery(carried, 2, new Error('boom'), retrying))).to.equal('0');
+    expect(countOf(decideDelivery(carried, 0, new RedeliverLater(10), policy()))).to.equal('0');
+    expect(countOf(decideDelivery(event(), 0, new Error('boom'), retrying))).to.equal(undefined);
+  });
+
+  it('reads x-forced-count as a whole number, 0 when missing or malformed, and never re-emits it', () => {
+    expect(forcedCountOf({ [QueueHeaders.ForcedCount]: '3' })).to.equal(3);
+    expect(forcedCountOf({ [QueueHeaders.ForcedCount]: 'x' })).to.equal(0);
+    expect(forcedCountOf({ [QueueHeaders.ForcedCount]: '-1' })).to.equal(0);
+    expect(forcedCountOf({ [QueueHeaders.ForcedCount]: '1.5' })).to.equal(0);
+    expect(forcedCountOf(undefined)).to.equal(0);
+    expect(withoutTransportHeaders({ [QueueHeaders.ForcedCount]: '2', [QueueHeaders.TraceParent]: 't' })).to.deep.equal({ [QueueHeaders.TraceParent]: 't' });
   });
 });
 

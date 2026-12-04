@@ -1429,6 +1429,15 @@ describe('stomp queue transport - unit', function () {
       expect(frame.ack.calledOnce).to.equal(true);
     });
 
+    it('writes x-forced-count, one above the received count, on a forced republish', async () => {
+      const c = await virtual();
+      await c.subscribe(ORDERS, sinon.stub().rejects(queueRedelivery(4000, new Error('claim failed'))), 'billing');
+      subscriptionOn(c, BILLING_QUEUE).callback(brokerMessage(qMessage({ MessageId: 'm-5' }), { 'x-forced-count': '2' }));
+      await tick();
+
+      expect(c.fake.published[0].headers).to.include({ 'x-forced-count': '3', AMQ_SCHEDULED_DELAY: '4000' });
+    });
+
     it('nacks a RedeliverLater on a subscription without a consumer queue, and never acks it', async () => {
       const c = await connected();
       await c.subscribe('/topic/plain', sinon.stub().rejects(queueRedelivery(5000, new Error('claim failed'))));

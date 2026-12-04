@@ -178,7 +178,8 @@ describe('queue: event deduplication by MessageId', function () {
     const message = new PaymentCaptured({ PaymentId: 'p4', MessageId: '44444444-4444-4444-8444-444444444444' });
     const first = env.client.deliver(wireCopy(message));
     await running.promise;
-    await env.client.deliver(wireCopy(message)).catch((e: unknown) => errors.push(e));
+    // a forced count from earlier redeliveries does not stretch the wait: the holder's lease decides it
+    await env.client.deliver({ ...wireCopy(message), Headers: { [QueueHeaders.ForcedCount]: '3' } }).catch((e: unknown) => errors.push(e));
     blocked.resolve();
     await first;
     expect(calls).to.equal(1);
@@ -384,5 +385,54 @@ describe('queue: event deduplication by MessageId', function () {
     await env.client.emit(wireCopy(message));
     await env.client.deliverAll();
     expect(handled).to.deep.equal(['p9', 'p10', 'p10']);
+  });
+  it('backs a failing claim off 1 s, 2 s, 4 s ... up to 64 s, and starts again at 1 s after a claim that succeeded', async () => {
+    const env = await boot({ store: FlakyIdempotencyStore.name, ...RETRIED });
+    const forcedCounts: (string | undefined)[] = [];
+    await env.queue.consume<PaymentCaptured>(
+      PaymentCaptured,
+      async (m) => {
+        forcedCounts.push(m.Headers?.[QueueHeaders.ForcedCount]);
+        if (forcedCounts.length === 1) throw new Error('the handler fails once');
+      },
+      'ledger',
+    );
+    await env.queue.emit(new PaymentCaptured({ PaymentId: 'p14' }));
+    claims = 0;
+    storeFailures.claim = new Error('database unavailable');
+    await env.client.deliverAll();
+    expect(claims).to.equal(1);
+
+    // every step arms one more failure, so each claim the clock lets through fails; a wait ends at the next claim
+    const waits: number[] = [];
+    let waited = 0;
+    for (let step = 0; step < 400 && waits.length < 8; step++) {
+      const before = claims;
+      storeFailures.claim = new Error('database unavailable');
+      await env.clock.advance(1000);
+      waited += 1000;
+      await env.client.deliverAll();
+      if (claims > before) {
+        waits.push(waited);
+        waited = 0;
+      }
+    }
+    storeFailures.claim = undefined;
+    expect(waits).to.deep.equal([1000, 2000, 4000, 8000, 16_000, 32_000, 64_000, 64_000]);
+
+    // the claim succeeds and the handler fails: its counted retry carries x-forced-count 0
+    await env.clock.advance(64_000);
+    await env.client.deliverAll();
+    expect(forcedCounts).to.deep.equal(['9']);
+    const before = claims;
+    storeFailures.claim = new Error('database unavailable');
+    await env.client.deliverAll();
+    expect(claims, 'the retry is due at once, and its claim fails').to.equal(before + 1);
+    await env.clock.advance(CLAIM_FAILURE_REDELIVERY_MS - 1);
+    await env.client.deliverAll();
+    expect(claims, 'the first delay again').to.equal(before + 1);
+    await env.clock.advance(1);
+    await env.client.deliverAll();
+    expect(forcedCounts).to.deep.equal(['9', '1']);
   });
 });

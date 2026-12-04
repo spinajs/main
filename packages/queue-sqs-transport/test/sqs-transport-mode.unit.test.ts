@@ -87,6 +87,14 @@ describe('sqs transport: retryMode', () => {
     expect(c.deleted).to.deep.equal(['rh-1']);
   });
 
+  it('standard queue: a forced re-send carries x-forced-count, one above the received count', async () => {
+    const c = await transport(STANDARD, DLQ);
+    await c.receive(STANDARD, job(), { attributes: { [QueueHeaders.ForcedCount]: '2' }, handler: fails(queueRedelivery(4000, new Error('claim failed'))) });
+
+    expect(c.sent[0].MessageAttributes?.[QueueHeaders.ForcedCount]?.StringValue).to.equal('3');
+    expect(c.sent[0].MessageBody).to.contain('"x-forced-count":"3"');
+  });
+
   it('deletes a failed event, the 4.x default', async () => {
     const c = await transport(STANDARD, DLQ);
     await c.receive(STANDARD, event(), { handler: fails(new Error('boom')) });

@@ -49,7 +49,7 @@ A failed event is dropped by default. Routed with `onEventFailure: 'retry'`, it 
 
 ### `RedeliverLater`
 
-The queue's own `RedeliverLater` (an in-flight duplicate or a failed dedup claim, `isQueueRedelivery()`) is a forced retry: it is not counted, and `x-retry-count` stays as received. Its delay is arbitrary, so `forcedDelayBucket(delayMs)` rounds it up to `250 ms × 2^n`. That gives a work queue at most 20 retry queues for forced delays, and the last bucket is 131 072 000 ms, about 36 hours. A forced redelivery can therefore arrive up to twice as late as asked, never earlier for a delay up to that last bucket. A longer delay comes back after about 36 hours.
+The queue's own `RedeliverLater` (an in-flight duplicate or a failed dedup claim, `isQueueRedelivery()`) is a forced retry: it is not counted, and `x-retry-count` stays as received. Its delay is arbitrary, so `forcedDelayBucket(delayMs)` rounds it up to `250 ms × 2^n`. That gives a work queue at most 20 retry queues for forced delays, and the last bucket is 131 072 000 ms, about 36 hours. A forced redelivery can therefore arrive up to twice as late as asked, never earlier for a delay up to that last bucket. A longer delay comes back after about 36 hours. A failed claim waits 1 s, 2 s, 4 s ... up to 64 s, each an exact bucket, and every forced copy carries `x-forced-count`.
 
 A `RedeliverLater` a handler throws is a counted retry: it goes through `<queue>.retry.<delayMs>` with the handler's exact delay, raises `x-retry-count`, and is dead-lettered once the route's `maxRetries` is used up, for an event under `onEventFailure: 'drop'` too.
 
@@ -71,6 +71,7 @@ A non-durable subscription queue is deleted when its consumer goes (`autoDelete`
 | Header | Set on | Value |
 | --- | --- | --- |
 | `x-retry-count` | retry copies and dead letters | the next attempt for a retry, the last attempt for a dead letter, as a string; absent for an unparseable body |
+| `x-forced-count` | forced retry copies, and the next other copy | the received count plus one on a forced retry; `0` on the next decision that is not one |
 | `x-error` | retry copies and dead letters | the error message; for an unparseable body it starts with `unparseable message body:` |
 | `x-spinajs-message-id` | retry copies and dead letters | the message's `MessageId`, when it has one |
 | `x-original-destination` | dead letters | the subscribed channel |
