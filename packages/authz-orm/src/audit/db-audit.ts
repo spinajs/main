@@ -49,6 +49,7 @@ export class DbDecisionAudit extends DecisionAudit {
       at: DateTime.utc(),
       kind: fit(String(e.kind), 16),
       principal: fit(resourceKey({ type: e.principal.type, id: e.principal.id }), 100),
+      ...(e.subject ? { subject: fit(resourceKey({ type: e.subject.type, id: e.subject.id }), 100) } : {}),
       permission: optional(e.permission, 160),
       resource: e.resource === undefined || e.resource === null ? null : fit(resourceKey(e.resource), 255),
       reason: optional(e.reason, 255),

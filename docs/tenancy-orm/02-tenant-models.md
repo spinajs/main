@@ -142,7 +142,7 @@ Introspection functions, for tooling and other packages:
 | an update with no condition | `InvalidOperation` inside a tenant; write `.where(true)` to update every row of the tenant |
 | `@Tenant({ isolation: 'schema' })` | `NotSupported`: schema placements are not available yet |
 
-`archive()` writes the whole row back; call it inside the row's tenant.
+`archive()` writes `@Archived` and the instance's pending changes (every column for an instance never loaded or saved); call it inside the row's tenant.
 
 ## Statements without a model
 

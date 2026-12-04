@@ -7,6 +7,7 @@ import { ScheduleNotFound } from '../contract.js';
 import { getBuiltinDeclarations, getScheduleDeclarations } from '../decorators.js';
 import { resolveSchedulerConfig, ScheduleDefinition, SchedulerConfig } from '../interfaces.js';
 import { buildDefinitions } from './definitions.js';
+import { NoScheduleTenancy, ScheduleTenancy } from '../tenancy.js';
 import { blackHoleConnections, type QueueRoutingConfig } from '../emit/routing.js';
 // the built-in retention schedule, also in processes that never load the index (CLI)
 import '../retention/SchedulerRetentionTask.js';
@@ -51,7 +52,13 @@ export class ScheduleRegistry extends AsyncService {
     });
 
     this.definitions = new Map(defs.map((d) => [d.name, d]));
+    const tenancy = await Promise.resolve(DI.resolve(ScheduleTenancy));
     for (const d of defs) {
+      if (d.tenancy === 'each' && tenancy instanceof NoScheduleTenancy) {
+        this.Log.error(
+          `schedule ${d.name}: tenancy 'each' runs once per active tenant and no tenant source is installed (import '@spinajs/tenancy/scheduler'); it has no instance and never runs`,
+        );
+      }
       if (d.runOn === 'all' && d.retry) {
         this.Log.warn(
           `schedule ${d.name}: retry is ignored for runOn 'all'; a failed local run waits for the next occurrence`,
