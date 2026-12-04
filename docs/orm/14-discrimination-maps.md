@@ -10,12 +10,13 @@ and bank-transfer payments in a `payments` table.
    `descriptor.DiscriminationMap.Field` to `fieldName` and fills `DiscriminationMap.Models` with
    one `Key -> Value` pair per entry.
 2. Every query builder created for a model (`createQuery()`, behind `Payment.where()`,
-   `Payment.all()`, `Payment.get()`, ...) registers a `DiscriminationMapMiddleware` built from that
-   model's descriptor. Relation loaders for `@HasMany`, `@HasManyToMany` and recursive `@BelongsTo`
-   register one built from the target model's descriptor.
+   `Payment.all()`, `Payment.get()`, ...) has a `DiscriminationMapMiddleware` built from that
+   model's descriptor attached to it. Relation loaders for `@HasMany`, `@HasManyToMany` and
+   recursive `@BelongsTo` attach one built from the target model's descriptor to their query.
 3. The driver executes the query and returns raw rows.
-4. For each row, the builder calls `modelCreation(row)` on its middlewares in reverse registration
-   order. The first non-`null` result is the instance.
+4. For each row, the builder calls `modelCreation(row)` on its middlewares in reverse pipeline
+   order: highest `order` first, among equal orders the last attached first. The first non-`null`
+   result is the instance.
 5. `DiscriminationMapMiddleware.modelCreation()` reads `row[Field]`. When the value is truthy and is
    a key of `Models`, it creates `new Value()`, calls `hydrate(row)` and returns it. Otherwise it
    returns `null`.
@@ -224,7 +225,7 @@ export async function recordCardPayment(customerId: number, amount: number, last
 ## Related
 
 - [Models](02-models.md): `@Model()`, descriptor inheritance and why each mapped class needs its own decorators.
-- [Query builder](05-query-builder.md): query middleware and `IBuilderMiddleware`.
+- [Query builder](05-query-builder.md): query middleware, `QueryMiddleware` and `IQueryMiddleware`.
 - [Relations](06-relations.md): which relation loaders apply the target's map.
 - [Unit of work](07-unit-of-work.md): identity map keyed by table.
 - [Converters and hydration](04-converters-and-hydration.md): the hydrators that build nested relation rows.
