@@ -19,7 +19,7 @@ The package exports the pieces `require-accessible` is built from. Use them to w
 | `PRIMARY_KEY_READS` | `ReadonlySet<string>` | Static reads of one primary-key value: `get`, `getOrFail`. |
 | `KEY_LIST_READS` | `ReadonlySet<string>` | Static reads of a primary-key list: `find`, `findOrFail`. |
 | `READ_SHORTCUTS` | `ReadonlySet<string>` | Other static reads that return a promise at once: `getOrNew`, `getOrCreate`, `first`, `last`, `newest`, `oldest`, `count`, `exists`. |
-| `EXECUTING_MEMBERS` | `ReadonlySet<string>` | Builder members that run the query: `first`, `firstOrFail`, `firstOrThrow`, `orThrow`, `all`, `execute`, `asRaw`, `resultExists`, `selectCount`, `then`. |
+| `EXECUTING_MEMBERS` | `ReadonlySet<string>` | Builder members that run the query: `first`, `firstOrFail`, `firstOrThrow`, `orThrow`, `all`, `execute`, `asRaw`, `resultExists`, `selectCount`, `then`, `catch`, `finally`, `stream`, `paginate`. |
 | `SCOPING_MEMBERS` | `ReadonlySet<string>` | `accessible`, `unscoped`. |
 | `requireAccessible` | rule module | The `require-accessible` rule, built with `ESLintUtils.RuleCreator`. |
 | `RequireAccessibleOptions` | interface | `{ resources?: readonly string[] }`. |

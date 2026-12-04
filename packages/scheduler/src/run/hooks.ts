@@ -1,6 +1,7 @@
 import { DI } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
 import type { RunModel } from '../models/RunModel.js';
+import { NoScheduleTenancy, ScheduleTenancy } from '../tenancy.js';
 
 /** The tenant a run belongs to, by id; the scheduler knows nothing else about tenants. */
 export interface ScheduleTenant {
@@ -38,10 +39,11 @@ export function scheduleRunInfo(run: RunModel): ScheduleRunInfo {
 // Resolved on every call, as the queue's hooks are: a hook registered after the loop started still applies.
 export async function runScheduleHooks<T>(run: ScheduleRunInfo, work: () => Promise<T>): Promise<T> {
   const registered: ScheduleRunHook[] = (await DI.resolve(Array.ofType(ScheduleRunHook))) ?? [];
-  // Without a hook nothing enters the tenant: the body would run in whatever scope the loop has.
-  if (run.tenant && registered.length === 0) {
+  // Without a hook nothing enters the tenant: the body would run in whatever scope the loop has. A hook of the
+  // application's own does not enter it either; the tenant source is installed by the import that registers the one that does.
+  if (run.tenant && (registered.length === 0 || (await Promise.resolve(DI.resolve(ScheduleTenancy))) instanceof NoScheduleTenancy)) {
     throw new InvalidOperation(
-      `run ${run.runId} of '${run.schedule}' belongs to tenant '${run.tenant.id}' and no ScheduleRunHook is registered to enter it; import '@spinajs/tenancy/scheduler' in every process that runs the scheduler loop`,
+      `run ${run.runId} of '${run.schedule}' belongs to tenant '${run.tenant.id}' and no ScheduleRunHook is registered or no tenant source is installed to enter it; import '@spinajs/tenancy/scheduler' in every process that runs the scheduler loop`,
     );
   }
   // Array.prototype.sort is stable, so hooks of one order keep their registration order.

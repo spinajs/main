@@ -22,6 +22,8 @@ import { RunEventWriter } from './run/RunEventWriter.js';
 import { RunFinalizer } from './run/RunFinalizer.js';
 import { SchedulerSignals } from './signals.js';
 import { DefinitionSync } from './store/DefinitionSync.js';
+import { ScheduleInstances } from './store/ScheduleInstances.js';
+import { NoScheduleTenancy, ScheduleTenancy } from './tenancy.js';
 import { LeaseStore, OccurrenceInput, RunExpiry } from './store/LeaseStore.js';
 import {
   GLOBAL_TENANT,
@@ -113,6 +115,9 @@ export class Scheduler extends AsyncService implements IInstanceCheck {
   @Autoinject(InlineRunner)
   protected Inline: InlineRunner;
 
+  @Autoinject(ScheduleInstances)
+  protected Instances: ScheduleInstances;
+
   public readonly ReplicaId: string;
   public Leases: LeaseStore;
   protected Executor: RunExecutor;
@@ -130,6 +135,8 @@ export class Scheduler extends AsyncService implements IInstanceCheck {
   protected lastTickAt: number | undefined;
   /** Next occurrence of each `runOn: 'all'` schedule on this replica. */
   protected localNext = new Map<string, number | null>();
+  /** Database time of the last finished reconcile pass. */
+  protected reconciledAt: number | undefined;
 
   constructor(public readonly Options: SchedulerInstanceOptions = {}) {
     super();
@@ -275,11 +282,40 @@ export class Scheduler extends AsyncService implements IInstanceCheck {
     if (this.stopping) return;
     const now = await this.Clock.sync();
     this.lastTickAt = now;
+    await this.reconcile(now);
     await this.reapExpired(now);
     await this.fireDue(now);
     await this.claimQueued(now);
     await this.fireLocal(now);
     await this.Mirror.sync(now);
+  }
+
+  /** Per-tenant instances follow the active tenants every `reconcileInterval`; a pass stopped by its write budget continues on the next tick. */
+  protected async reconcile(now: number): Promise<void> {
+    if (this.Options.syncOwner === false) return;
+    if (this.reconciledAt !== undefined && now - this.reconciledAt < this.config.tenancy.reconcileInterval) return;
+    try {
+      if (await this.Instances.reconcile(this.Registry.all(), now)) this.reconciledAt = now;
+    } catch (err) {
+      this.reconciledAt = now;
+      this.Log.error(
+        err as Error,
+        'scheduler: the instances of per-tenant schedules could not follow the tenants; they stay as they are',
+      );
+    }
+  }
+
+  /** Runs of tenant instances on this replica stay below `scheduler.tenancy.concurrency`. */
+  protected tenantSlotFree(): boolean {
+    let running = 0;
+    for (const h of this.active.values()) if (h.tenant !== GLOBAL_TENANT) running += 1;
+    return running < this.config.tenancy.concurrency;
+  }
+
+  /** A replica without a tenant source leaves tenant instances and runs due for a replica that can enter their tenant. */
+  protected async mayRunTenant(): Promise<boolean> {
+    if ((await Promise.resolve(DI.resolve(ScheduleTenancy))) instanceof NoScheduleTenancy) return false;
+    return this.tenantSlotFree();
   }
 
   /** `runOn: 'all'`: every replica fires from its own in-memory next occurrence, without the schedule lease. */
@@ -377,7 +413,11 @@ export class Scheduler extends AsyncService implements IInstanceCheck {
       if (this.stopping) return;
       const def = this.Registry.find(row.Name);
       if (!def || !def.enabled || def.runOn !== 'leader' || row.NextRunAt === null) continue;
+      // a row of the other kind is orphaned by the next sync; until then it must not fire
+      if ((def.tenancy === 'each') !== (row.Tenant !== GLOBAL_TENANT)) continue;
       if (now < fireTime(def, row.NextRunAt)) continue;
+      // a tenant instance waits for a free slot: its row stays due for a later tick or another replica
+      if (row.Tenant !== GLOBAL_TENANT && !(await this.mayRunTenant())) continue;
       await this.fireOccurrence(def, { name: row.Name, tenant: row.Tenant }, row.NextRunAt, now);
     }
   }
@@ -520,41 +560,57 @@ export class Scheduler extends AsyncService implements IInstanceCheck {
   protected async claimQueued(now: number): Promise<void> {
     // oldest first, one claim attempt per instance per tick keeps queued runs in order
     const tried = new Set<string>();
-    // each page skips the schedules already paged, so one schedule's long queue cannot hide the others
+    // a page skips the global schedules already paged, so one schedule's long queue cannot hide the others; the
+    // cursor moves past the runs that stayed queued (a held lease, a full replica), so no page is read twice
     const paged: string[] = [];
+    let after: RunModel | undefined;
     for (;;) {
-      const page = await this.dueRuns(now, paged);
+      const page = await this.dueRuns(now, paged, after);
       for (const run of page) {
         if (this.stopping) return;
-        // a handle still in its grace period ends the attempt itself first
-        if (run.CancelRequested && !this.active.has(run.Id)) {
-          await this.endCancelled(run, this.Registry.find(run.Schedule), now);
-          continue;
-        }
-        if (!run.Forced) {
-          const instance = instanceId(runScheduleKey(run));
-          if (tried.has(instance)) continue;
-          tried.add(instance);
-        }
-        if (!this.mayClaimLocally(run)) continue;
-        const def = this.Registry.find(run.Schedule);
-        if (!def) continue;
-        if (await this.Leases.claimRun(run, now)) this.launch(run, def);
+        await this.tryClaimQueued(run, now, tried);
       }
       if (page.length < CLAIM_PAGE_SIZE) return;
-      for (const run of page) if (!paged.includes(run.Schedule)) paged.push(run.Schedule);
+      for (const run of page) if (run.Tenant === null && !paged.includes(run.Schedule)) paged.push(run.Schedule);
+      after = page[page.length - 1];
     }
   }
 
-  protected async dueRuns(now: number, skipSchedules: string[]): Promise<RunModel[]> {
+  protected async tryClaimQueued(run: RunModel, now: number, tried: Set<string>): Promise<void> {
+    // a handle still in its grace period ends the attempt itself first
+    if (run.CancelRequested && !this.active.has(run.Id)) {
+      await this.endCancelled(run, this.Registry.find(run.Schedule), now);
+      return;
+    }
+    if (!run.Forced) {
+      const instance = instanceId(runScheduleKey(run));
+      if (tried.has(instance)) return;
+      tried.add(instance);
+    }
+    if (run.Tenant !== null && !(await this.mayRunTenant())) return;
+    if (!this.mayClaimLocally(run)) return;
+    const def = this.Registry.find(run.Schedule);
+    if (!def) return;
+    if (await this.Leases.claimRun(run, now)) this.launch(run, def);
+  }
+
+  protected async dueRuns(now: number, skipSchedules: string[], after?: RunModel): Promise<RunModel[]> {
     const due = RunModel.query()
       .whereIn('Status', ['queued', 'retrying'])
       .where(function (this: IWhereBuilder<unknown>) {
         // a cancelled retry ends now, not when its backoff is over
         this.whereNull('NextAttemptAt').orWhere('NextAttemptAt', '<=', now).orWhere('CancelRequested', true);
       });
-    const query = skipSchedules.length ? due.whereNotIn('Schedule', skipSchedules) : due;
-    return await query.orderBy('CreatedAt').take(CLAIM_PAGE_SIZE);
+    if (skipSchedules.length) due.whereNotIn('Schedule', skipSchedules);
+    if (after) {
+      const { CreatedAt, Id } = after;
+      due.where(function (this: IWhereBuilder<unknown>) {
+        this.where('CreatedAt', '>', CreatedAt).orWhere(function (this: IWhereBuilder<unknown>) {
+          this.where('CreatedAt', CreatedAt).where('Id', '>', Id);
+        });
+      });
+    }
+    return await due.orderBy('CreatedAt').orderBy('Id').take(CLAIM_PAGE_SIZE);
   }
 
   /**
