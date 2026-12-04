@@ -1,6 +1,10 @@
 import * as chai from 'chai';
 import 'mocha';
 
+import { ChangeBus } from '@spinajs/authz';
+import type { AuthzChange } from '@spinajs/authz';
+import { RecordingChangeBus, testHost } from '@spinajs/authz-testing';
+
 import { AncestorsRebuildCommand } from '../../src/cli/commands/ancestors-rebuild.js';
 import { AncestorsVerifyCommand } from '../../src/cli/commands/ancestors-verify.js';
 import { AccessResource, Parent } from '../../src/index.js';
@@ -139,5 +143,65 @@ describe('authz:ancestors-verify / authz:ancestors-rebuild', function () {
     expect(io.err[0]).to.contain(`map to one table '${db.table(Ticket)}'`);
     expect(io.code()).to.equal(1);
     expect(await ancestorLinks(db.driver())).to.deep.equal([]);
+  });
+
+  describe('the change a rebuild publishes', () => {
+    let published: { change: AuthzChange; inTx: boolean }[];
+    let undo: () => void;
+
+    beforeEach(() => {
+      const bus = new RecordingChangeBus();
+      published = [];
+      bus.subscribe((change) => published.push({ change, inTx: db.driver().CurrentTransaction !== undefined }));
+      undo = testHost.registerInRoot(ChangeBus, testHost.instance(bus));
+    });
+
+    afterEach(() => undo());
+
+    const tagsPublished = () => published.map((p) => [...p.change.tags].sort());
+
+    it('names each resource whose links the rebuild changed, after the commit', async () => {
+      // t1: only a wrong depth; t2: a link to a parent it no longer has
+      await insertLinks(db.driver(), ['task:t1>project:p1@1', 'task:t1>org:o1@3', 'task:t2>project:p9@1']);
+
+      await rebuild('task');
+
+      expect(io.err).to.deep.equal([]);
+      expect(tagsPublished()).to.deep.equal([['scope:task:t1', 'scope:task:t2']]);
+      expect(published[0].change.domain).to.equal('root');
+      expect(published[0].inTx, 'published after the commit').to.equal(false);
+    });
+
+    it('names the resources a rebuild links for the first time', async () => {
+      await rebuild('task');
+
+      expect(tagsPublished()).to.deep.equal([['scope:task:t1']]);
+    });
+
+    it('publishes nothing when every row is already right', async () => {
+      await rebuild();
+      published.length = 0;
+
+      await rebuild();
+
+      expect(io.out.slice(-2)).to.deep.equal(['project: 1 rows', 'task: 2 rows']);
+      expect(published).to.deep.equal([]);
+    });
+
+    it('cuts to * past 1000 resources of one type, not of the whole run', async () => {
+      await insertLinks(db.driver(), Array.from({ length: 1001 }, (_, i) => `task:x${i}>project:p9@1`));
+
+      await rebuild();
+
+      expect(tagsPublished()).to.deep.equal([['scope:project:p1'], ['*']]);
+    });
+
+    it('names the resources --prune deletes the rows of', async () => {
+      await insertLinks(db.driver(), ['ghost:g1>project:p1@1']);
+
+      await Object.assign(new AncestorsRebuildCommand(), { Orm: db.orm }).execute('ghost', { prune: true });
+
+      expect(tagsPublished()).to.deep.equal([['scope:ghost:g1']]);
+    });
   });
 });

@@ -7,6 +7,7 @@ import { selectFrom } from '../records.js';
 import { classesOf, entryOf, typesAbove } from '../registry.js';
 import { closeOver } from './closure.js';
 import { AncestorRecord } from './record.js';
+import { AUTHZ_RESOURCE_ANCESTOR_TABLE } from './table.js';
 import type { AncestorRow } from './table.js';
 
 const linkKey = (r: AncestorRow): string => `${r.resource_type}:${r.resource_id}>${r.ancestor_type}:${r.ancestor_id}`;
@@ -88,6 +89,11 @@ export async function actualRows(type: ResourceType): Promise<AncestorRow[]> {
   return await selectFrom(AncestorRecord).where('resource_type', type);
 }
 
+/** The type's stored rows as plain objects: a rebuild holds them next to the expected rows, inside its lock. */
+export async function storedRows(driver: OrmDriver, type: ResourceType): Promise<AncestorRow[]> {
+  return (await driver.select().from(AUTHZ_RESOURCE_ANCESTOR_TABLE).columns(['resource_type', 'resource_id', 'ancestor_type', 'ancestor_id', 'depth']).where('resource_type', type)) as AncestorRow[];
+}
+
 /** The ancestor types the table lists for rows of `type`. */
 export async function ancestorTypesOf(type: ResourceType): Promise<ResourceType[]> {
   return (await selectFrom(AncestorRecord).columns(['ancestor_type']).distinct().where('resource_type', type)).map((r) => r.ancestor_type);
@@ -129,6 +135,18 @@ export function diffRows(expected: readonly AncestorRow[], actual: readonly Ance
   }
   for (const [k, r] of have) if (!want.has(k)) extra.push(`${k}@${r.depth}`);
   return { missing: missing.sort(), extra: extra.sort(), depth: depth.sort() };
+}
+
+/** The resources whose rows differ between `a` and `b`, depth included. */
+export function changedResources(a: readonly AncestorRow[], b: readonly AncestorRow[]): ResourceRef[] {
+  const rowKey = (r: AncestorRow): string => `${linkKey(r)}@${r.depth}`;
+  const inA = new Set(a.map(rowKey));
+  const inB = new Set(b.map(rowKey));
+  const changed = new Map<string, ResourceRef>();
+  for (const [rows, other] of [[a, inB], [b, inA]] as const) {
+    for (const r of rows) if (!other.has(rowKey(r))) changed.set(`${r.resource_type}:${r.resource_id}`, { type: r.resource_type, id: r.resource_id });
+  }
+  return [...changed.values()];
 }
 
 export function requireType(type: string): ResourceType {
