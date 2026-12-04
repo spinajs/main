@@ -16,7 +16,7 @@ spinajs manifest:diff base.manifest.json head.manifest.json --fail-on breaking -
 | --- | --- | --- |
 | `<base>`, `<head>` | required | Manifest files. Each is read and validated; a file that fails validation, or whose `manifestVersion` is not the supported one (2), makes the command throw |
 | `--format <format>` | `markdown` | `markdown` renders the report below; `json` prints the diff object |
-| `--fail-on <level>` | none | `breaking`: exit code 1 when the diff holds a breaking change. Without it the exit code is `0` whatever the diff holds |
+| `--fail-on <level>` | none | `breaking`: exit code 1 when the diff holds a breaking change. `widening`: that, and access that widened or could not be compared (see [Exit codes](#exit-codes)). Without it the exit code is `0` whatever the diff holds |
 | `-o, --out <path>` | stdout | Write the report to a file. The bin also logs to stdout, so a script that reads the report should always use `--out` |
 
 Both manifests are cut down to what the runtime loads before they are compared (the same cut `generate:openapi` and `generate:client` make): an entry with `mountedBy` is left out. A route that only a registration serves, and that you move out of the scanned directories, therefore shows as a removed route. See [The app's own classes](README.md#the-apps-own-classes).
@@ -201,13 +201,38 @@ The `authz` section compares the manifest `authz` sections: entry-point access, 
 
 A route is listed here only when its change widens access or lies where the `permissions` section does not look (an options object, `Public`, `AllowAnonymous`); added and removed routes stay in `routes`. A widening row reads `(widening)` after its detail. When any row widens, the report's second line is `Access: widened, or a widening could not be ruled out (see authz)`. A widening alone never fails `--fail-on breaking`.
 
+### Authz permissions
+
+When the two manifests carry different policy IRs (`authz.ir`, which `spinajs build` records from a committed IR file, see `--authz-ir`) and `@spinajs/authz-verify` is installed, the report gains a table of the holder x permission cells whose rating changed. Each widening row carries a verdict and, when one was found, the counterexample the head policy allows and the base does not (see [Comparing two policies](../authz-verify/04-permission-diff.md)). For the invoices policy, a new `invoice:delete` bound to the accountant's relation gives:
+
+```md
+### authz permissions
+
+> **authz:** the rows are the cells whose rating changed; a change that keeps a cell's rating is not listed
+
+| Holder | Permission | Before | After | Verdict | Counterexample |
+| --- | --- | --- | --- | --- | --- |
+| `group#member` | `invoice:delete` | never | always | AZV010 exact | user:u1 with invoice:i1#parent@project:p1, project:p1#parent@org:o1, org:o1#accountant@group:g1#member, group:g1#member@user:u1 can now invoice:delete invoice:i1 |
+| `role:accountant@org` | `invoice:delete` | never | always | AZV010 exact | user:u1 with invoice:i1#parent@project:p1, project:p1#parent@org:o1, org:o1#accountant@user:u1 can now invoice:delete invoice:i1 |
+```
+
+A row whose rating dropped (`always` to `never`) reads `narrowing (breaking for clients)` and makes the diff breaking. Instead of rows the block holds a note when the head manifest has no IR and the base has one, when the base has none, when the package is not installed, or when the policies differ but no cell does. The same IR on both sides, or none on either, adds no block.
+
 ## Exit codes
 
-| Situation | Exit code |
-| --- | --- |
-| No `--fail-on`, or no breaking change | `0` |
-| `--fail-on breaking` and the diff is breaking | `1`, the report is written |
-| A manifest cannot be read, or the report cannot be written | The command throws; the bin logs the message and exits with `-1`, and no report is written |
+`--fail-on widening` fails on everything `--fail-on breaking` fails on, and more:
+
+| The diff holds | `--fail-on breaking` | `--fail-on widening` |
+| --- | --- | --- |
+| A breaking change of any section, or a holder that loses a permission (a narrowing row) | 1 | 1 |
+| A head manifest without the policy IR its base has: no narrowing can be seen any more | 1 | 1 |
+| A holder that gains a permission, with a counterexample (`AZV010`) or without one (`AZV002`, `AZV003`, `AZV007`, `AZV090`, a row of holder `opaque`) | 0 | 1 |
+| An entry point whose access changes other than by a pure strengthening, one anonymous callers start reaching, or a removed access resource | 0 | 1 |
+| Both manifests have an IR and `@spinajs/authz-verify` is not installed | 0 | 1 |
+| The two IRs differ and no cell does | 0 | 1 |
+| A head with an IR whose base has none (the app adopts the IR), neither has one, or nothing changed | 0 | 0 |
+
+Without `--fail-on` the exit code is `0`. A manifest that cannot be read, or a report that cannot be written, makes the command throw: the bin logs the message, exits with `-1` and writes no report. Since `authz permissions` exists, `--fail-on breaking` also fails on a narrowing row and on a head that lost its policy IR, so a pipeline that passed before can fail.
 
 A CI step that has to tell "breaking" from "failed" checks both the code and the report file, as the workflow below does.
 
@@ -215,6 +240,8 @@ A CI step that has to tell "breaking" from "failed" checks both the code and the
 
 - The diff compares manifests, so it is only as exact as the derived types. A type the build emits as `{}` (`any`, a function) hides every change to it; the `SCH001` and `SCH002` warnings of `spinajs build` report those.
 - `buildEnv` is part of the manifest hash. Build both sides under the same `APP_ENV`, or the hashes differ for that reason alone.
+- The permission table needs `authz.ir` in both manifests and `@spinajs/authz-verify` installed. A cell that only a condition reaches needs `z3-solver`; without it its row is `AZV090`. A counterexample of the bounded engine is minimised, but the solver may return another one on another run.
+- The matrix does not see a change that keeps a cell's rating (a caveat edited under the same holder), the opaque parts of a policy (RBAC rules, a non-global ABAC scope, `expiresAt`, condition functions, models without `toIR`), or principal narrowing (ceilings, delegation). A permission that newly reaches an opaque part is a row of holder `opaque`. See [Comparing two policies](../authz-verify/04-permission-diff.md).
 
 ## The PR comment workflow
 
