@@ -49,7 +49,9 @@ A failed event is dropped by default. Routed with `onEventFailure: 'retry'`, it 
 
 ### `RedeliverLater`
 
-A `RedeliverLater` (thrown by the queue for an in-flight duplicate or a failed dedup claim) is a forced retry: it is not counted, and `x-retry-count` stays as received. Its delay is arbitrary, so `forcedDelayBucket(delayMs)` rounds it up to `250 ms × 2^n`. That gives a work queue at most 20 retry queues for forced delays, and the last bucket is 131 072 000 ms, about 36 hours. A forced redelivery can therefore arrive up to twice as late as asked, never earlier for a delay up to that last bucket. A longer delay comes back after about 36 hours; a handler that still wants to wait throws `RedeliverLater` again.
+The queue's own `RedeliverLater` (an in-flight duplicate or a failed dedup claim, `isQueueRedelivery()`) is a forced retry: it is not counted, and `x-retry-count` stays as received. Its delay is arbitrary, so `forcedDelayBucket(delayMs)` rounds it up to `250 ms × 2^n`. That gives a work queue at most 20 retry queues for forced delays, and the last bucket is 131 072 000 ms, about 36 hours. A forced redelivery can therefore arrive up to twice as late as asked, never earlier for a delay up to that last bucket. A longer delay comes back after about 36 hours.
+
+A `RedeliverLater` a handler throws is a counted retry: it goes through `<queue>.retry.<delayMs>` with the handler's exact delay, raises `x-retry-count`, and is dead-lettered once the route's `maxRetries` is used up, for an event under `onEventFailure: 'drop'` too.
 
 ### Retry queues
 

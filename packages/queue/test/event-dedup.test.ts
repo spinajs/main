@@ -10,7 +10,7 @@ import { MigrationTransactionMode } from '@spinajs/orm';
 import { migrateTestDatabase } from '@spinajs/orm/testing';
 import '@spinajs/orm-sqlite';
 import { resetTracing } from '@spinajs/tracing/testing';
-import { CLAIM_FAILURE_REDELIVERY_MS, decideDelivery, Event, QUEUE_CONFIGURATION_SCHEMA, QueueEvent, QueueHeaders, QueueService, isRedeliverLater, resolveDeliveryPolicy } from '../src/index.js';
+import { CLAIM_FAILURE_REDELIVERY_MS, decideDelivery, Event, QUEUE_CONFIGURATION_SCHEMA, QueueEvent, QueueHeaders, QueueService, isQueueRedelivery, isRedeliverLater, resolveDeliveryPolicy } from '../src/index.js';
 import { MemoryBroker, wireCopy } from '../src/testing/index.js';
 import { deferred, memoryClientOf, RecordingFaults, faultsHit, T0 } from './support/outbox-env.js';
 
@@ -184,6 +184,7 @@ describe('queue: event deduplication by MessageId', function () {
     expect(calls).to.equal(1);
     expect(errors).to.have.length(1);
     expect(isRedeliverLater(errors[0])).to.equal(true);
+    expect(isQueueRedelivery(errors[0]), 'the queue marks its own RedeliverLater').to.equal(true);
     // the route has no retries and drops a failed event, and still the duplicate is redelivered, its count unchanged
     const policy = resolveDeliveryPolicy(env.client, message);
     expect(policy).to.include({ maxRetries: 0, onEventFailure: 'drop' });
@@ -219,6 +220,7 @@ describe('queue: event deduplication by MessageId', function () {
     expect(handled).to.have.length(1);
     expect(errors).to.have.length(1);
     expect(isRedeliverLater(errors[0])).to.equal(true);
+    expect(isQueueRedelivery(errors[0]), 'the queue marks its own RedeliverLater').to.equal(true);
 
     // the redelivery to the consumer that lost is acked without running the handler
     for (const s of consumers) await s.callback(wireCopy(message));
@@ -241,6 +243,7 @@ describe('queue: event deduplication by MessageId', function () {
     expect(errors).to.have.length(1);
     expect(errors[0]).to.be.instanceOf(IdempotencyInFlight);
     expect(isRedeliverLater(errors[0])).to.equal(false);
+    expect(isQueueRedelivery(errors[0])).to.equal(false);
     // a handler failure: dropped by the default policy, and under retries it is counted and ends in the dead-letter channel
     const policy = resolveDeliveryPolicy(env.client, message);
     expect(decideDelivery(message, 0, errors[0], policy)).to.include({ action: 'ack', dropped: true });

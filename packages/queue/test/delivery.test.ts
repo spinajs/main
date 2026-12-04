@@ -14,6 +14,7 @@ import {
   decideDelivery,
   Event,
   isNonRetryableFailure,
+  isQueueRedelivery,
   PermanentJobFailure,
   QueueClient,
   QUEUE_ROUTING_CONFIGURATION_SCHEMA,
@@ -21,6 +22,7 @@ import {
   QueueHeaders,
   QueueMessageType,
   QueueService,
+  queueRedelivery,
   RedeliverLater,
   resolveDeliveryPolicy,
   retryCountOf,
@@ -123,10 +125,33 @@ describe('decideDelivery', () => {
     expect(decideDelivery(event(), 2, new Error('boom'), policy({ onEventFailure: 'retry' }))).to.include({ action: 'dead-letter', reason: 'exhausted', channel: '/queue/dlq' });
   });
 
-  it('forces a retry for RedeliverLater whatever the policy, attempt unchanged', () => {
-    const d = decideDelivery(event(), 3, new RedeliverLater(5000), policy({ maxRetries: 0 }));
-    expect(d).to.include({ action: 'retry', attempt: 3, delayMs: 5000, forced: true });
-    expect(d.action === 'retry' && d.headers[QueueHeaders.RetryCount]).to.equal('3');
+  it("forces a retry for the queue's own RedeliverLater whatever the policy, attempt unchanged", () => {
+    const d = decideDelivery(event(), 99, queueRedelivery(5000, new Error('claim failed')), policy({ maxRetries: 0 }));
+    expect(d).to.include({ action: 'retry', attempt: 99, delayMs: 5000, forced: true });
+    expect(d.action === 'retry' && d.headers[QueueHeaders.RetryCount]).to.equal('99');
+  });
+
+  it("counts a handler's own RedeliverLater as a retry with its delay, whatever onEventFailure says", () => {
+    const own = new RedeliverLater(5000);
+    expect(isQueueRedelivery(own)).to.equal(false);
+    expect(decideDelivery(event(), 0, own, policy())).to.deep.equal({ action: 'retry', attempt: 1, delayMs: 5000, headers: { [QueueHeaders.MessageId]: 'm-1', [QueueHeaders.Error]: 'redeliver in 5000 ms', [QueueHeaders.RetryCount]: '1' } });
+    expect(decideDelivery(event(), 2, own, policy())).to.deep.equal({ action: 'dead-letter', channel: '/queue/dlq', reason: 'exhausted', headers: { [QueueHeaders.MessageId]: 'm-1', [QueueHeaders.Error]: 'redeliver in 5000 ms', [QueueHeaders.RetryCount]: '2' } });
+    // a route without maxRetries dead-letters the first throw, under the default drop too
+    expect(decideDelivery(event(), 0, own, policy({ maxRetries: 0 }))).to.include({ action: 'dead-letter', reason: 'exhausted' });
+    // a job counts it as its tracking row does
+    expect(decideDelivery(job(), 1, own, policy())).to.include({ action: 'retry', attempt: 2, delayMs: 5000 });
+    expect(decideDelivery(job(), 2, own, policy())).to.include({ action: 'dead-letter', reason: 'exhausted' });
+  });
+
+  it('tells the queue-owned RedeliverLater by its source, also one made by another copy of the package', () => {
+    expect(isQueueRedelivery(queueRedelivery(0, undefined))).to.equal(true);
+    expect(queueRedelivery(0, undefined).source).to.equal('queue');
+    expect(new RedeliverLater(10).source).to.equal('handler');
+    expect(isQueueRedelivery(new RedeliverLater(10))).to.equal(false);
+    // another copy's subclass: the class marker of RedeliverLater and a source of 'queue'
+    expect(isQueueRedelivery(Object.assign(new RedeliverLater(10), { source: 'queue' }))).to.equal(true);
+    // a lookalike without the class marker
+    expect(isQueueRedelivery(Object.assign(new Error('redeliver in 10 ms'), { name: 'RedeliverLater', delayMs: 10, source: 'queue' }))).to.equal(false);
   });
 
   it("decides a handler's own IdempotencyInFlight by the retry policy, never as a forced redelivery", () => {

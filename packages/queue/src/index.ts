@@ -12,7 +12,7 @@ import { runAroundHandle, runBeforeEmit, tracked } from './hook-runner.js';
 import { assertDeliveryRouting, isNonRetryableFailure } from './delivery.js';
 import { OutboxRelay } from './outbox/relay.js';
 import { OutboxWriter } from './outbox/writer.js';
-import { CLAIM_FAILURE_REDELIVERY_MS, RedeliverLater } from './redeliver.js';
+import { CLAIM_FAILURE_REDELIVERY_MS, queueRedelivery } from './redeliver.js';
 import { isCrash } from './crash.js';
 import { context } from '@opentelemetry/api';
 import { markOutboxCreate, withConsumerSpan, withProducerSpan } from './tracing.js';
@@ -442,7 +442,7 @@ export class DefaultQueueService extends QueueService {
     } catch (error) {
       // run() rethrows the handler's own errors. Before the handler started, the dedup layer cannot tell whether the event
       // was handled (another copy holds the key, or the claim failed), so it comes again; a crash stays a crash, unsettled
-      if (!started && !isCrash(error)) throw new RedeliverLater(error instanceof inFlight ? error.retryAfterMs : CLAIM_FAILURE_REDELIVERY_MS, error);
+      if (!started && !isCrash(error)) throw queueRedelivery(error instanceof inFlight ? error.retryAfterMs : CLAIM_FAILURE_REDELIVERY_MS, error);
       throw error;
     }
   }

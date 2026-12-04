@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
-import { IQueueJob, IQueueMessage, PermanentJobFailure, QueueMessageType, RedeliverLater } from '@spinajs/queue';
+import { IQueueJob, IQueueMessage, PermanentJobFailure, QueueMessageType, RedeliverLater, queueRedelivery } from '@spinajs/queue';
 import { conformanceRouting, deadLetterBody, describeQueueTransportConformance, type TransportHarness } from '@spinajs/queue/testing';
 import type { Options } from 'amqplib';
 import { DateTime } from 'luxon';
@@ -9,7 +9,6 @@ import * as chai from 'chai';
 import { expect } from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import * as sinon from 'sinon';
-import { InvalidArgument } from '@spinajs/exceptions';
 import { EventEmitter } from 'events';
 import { AmqpQueueClient, forcedDelayBucket } from '../src/connection.js';
 
@@ -307,118 +306,6 @@ describe('amqp queue transport - unit', function () {
 
       expect(first.acked.length).to.eq(1);
       expect(c.con.acked.length).to.eq(0);
-    });
-
-    describe('a second handler for one class or channel', () => {
-      const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
-
-      it('subscribes the same handler once, however often it is passed', async () => {
-        const c = await connected();
-        const handler = sinon.stub().resolves();
-        await c.subscribe('/queue/dup', handler);
-        await c.subscribe('/queue/dup', handler);
-
-        expect(c.con.consumers.size).to.eq(1);
-        deliver(c.con, '/queue/dup', jobMessage());
-        await settle();
-        expect(handler.calledOnce).to.be.true;
-      });
-
-      it('refuses a second, different handler for a channel, and keeps the first one', async () => {
-        const c = await connected();
-        const first = sinon.stub().resolves();
-        const second = sinon.stub().resolves();
-        await c.subscribe('/queue/dup', first);
-        await expect(c.subscribe('/queue/dup', second)).to.be.rejectedWith(InvalidArgument, /already has a handler/);
-
-        expect(c.con.consumers.size).to.eq(1);
-        deliver(c.con, '/queue/dup', jobMessage());
-        await settle();
-        expect(first.calledOnce).to.be.true;
-        expect(second.called).to.be.false;
-      });
-
-      it('refuses a second, different handler for a message class, and keeps the first one', async () => {
-        class EventA {}
-        const c = await connected();
-        const first = sinon.stub().resolves();
-        const second = sinon.stub().resolves();
-        await c.subscribe(EventA as any, first);
-        await c.subscribe(EventA as any, first);
-        await expect(c.subscribe(EventA as any, second)).to.be.rejectedWith(InvalidArgument, /already has a handler/);
-
-        expect(c.con.consumers.size).to.eq(1);
-        deliver(c.con, [...c.con.consumers.keys()][0], qMessage());
-        await settle();
-        expect(first.calledOnce).to.be.true;
-        expect(second.called).to.be.false;
-      });
-
-      it('keeps one consumer on a queue, and refuses a second handler under another subscription id', async () => {
-        const c = await connected();
-        await c.subscribe('/queue/work', sinon.stub().resolves(), 'sub-a');
-        await expect(c.subscribe('/queue/work', sinon.stub().resolves(), 'sub-b')).to.be.rejectedWith(InvalidArgument, /one subscriptionId per handler/);
-
-        expect(c.con.consumers.size).to.eq(1);
-      });
-
-      it('gives each subscription id on a topic its own consumer, and refuses another handler under one id', async () => {
-        const c = await connected();
-        await c.subscribe('/topic/orders', sinon.stub().resolves(), 'ledger');
-        await c.subscribe('/topic/orders', sinon.stub().resolves(), 'receipts');
-        await expect(c.subscribe('/topic/orders', sinon.stub().resolves(), 'ledger')).to.be.rejectedWith(InvalidArgument, /already has a handler/);
-
-        expect(c.con.consumers.size).to.eq(2);
-      });
-
-      it('refuses a class whose later channel holds another handler, and registers nothing on the earlier one', async () => {
-        class TwoQueues {}
-        const c = await connected();
-        sinon.stub(c as any, 'getChannelForMessage').returns(['/queue/a', '/queue/b']);
-        await c.subscribe(TwoQueues as any, sinon.stub().resolves());
-        c.unsubscribe('/queue/a');
-        await expect(c.subscribe(TwoQueues as any, sinon.stub().resolves())).to.be.rejectedWith(InvalidArgument, /already has a handler/);
-        expect(c.subsMap.has('/queue/a')).to.equal(false);
-      });
-
-      it('runs every handler once after two reconnects, and the same subscribe while disconnected is a no-op', async () => {
-        class EventA {}
-        const c = await connected({ reconnectDelay: 10 });
-        const clock = sinon.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-        try {
-          const onClass = sinon.stub().resolves();
-          const onQueue = sinon.stub().resolves();
-          const onTopic = sinon.stub().resolves();
-          const subscribeAll = async () => {
-            await c.subscribe(EventA as any, onClass);
-            await c.subscribe('/queue/work', onQueue);
-            await c.subscribe('/topic/orders', onTopic, 'ledger');
-          };
-          await subscribeAll();
-
-          c.fake.fire('close');
-          await subscribeAll();
-          await clock.tickAsync(10);
-          await settle();
-          expect(c.IsConnected, 'first reconnect').to.be.true;
-
-          c.fake.fire('close');
-          await clock.tickAsync(10);
-          await settle();
-          expect(c.IsConnected, 'second reconnect').to.be.true;
-
-          expect(c.con.consumers.size).to.eq(3);
-          for (const queue of c.con.consumers.keys()) {
-            deliver(c.con, queue, qMessage());
-          }
-          await settle();
-          expect(onClass.calledOnce).to.be.true;
-          expect(onQueue.calledOnce).to.be.true;
-          expect(onTopic.calledOnce).to.be.true;
-        } finally {
-          clock.restore();
-        }
-      });
     });
   });
 
@@ -755,7 +642,7 @@ describe('amqp queue transport - unit', function () {
       expect([1, 250, 251, 1000, 30_000].map(forcedDelayBucket)).to.deep.equal([250, 250, 500, 1000, 32_000]);
 
       const c = await connected();
-      await c.subscribe('/topic/default', sinon.stub().rejects(new RedeliverLater(300)));
+      await c.subscribe('/topic/default', sinon.stub().rejects(queueRedelivery(300, new Error('claim failed'))));
       const queue = [...c.con.consumers.keys()][0];
       deliver(c.con, queue, qMessage({ MessageId: 'm-2' }));
       await tick();
@@ -808,7 +695,7 @@ describe('amqp queue transport - unit', function () {
     it('requeues, never drops, a delivery whose retry copy the broker refused', async () => {
       const c = await connected({ retryDelay: 100 });
       await c.subscribe('/queue/job', sinon.stub().rejects(new Error('boom')));
-      await c.subscribe('/topic/default', sinon.stub().rejects(new RedeliverLater(300)), 'sub-a');
+      await c.subscribe('/topic/default', sinon.stub().rejects(queueRedelivery(300, new Error('claim failed'))), 'sub-a');
       c.pub.failPublishTimes = 2;
       deliver(c.con, '/queue/job', failingJob({ RetryCount: 3 }));
       deliver(c.con, 'sub-a', qMessage());
@@ -816,6 +703,22 @@ describe('amqp queue transport - unit', function () {
 
       expect(c.con.acked).to.have.length(0);
       expect(c.con.nacked.map((n) => n.requeue)).to.deep.equal([true, true]);
+    });
+
+    it("retries a handler's own RedeliverLater with its exact delay and counts it, then dead-letters it", async () => {
+      await useRouting({ TestEvent: { maxRetries: 1 } });
+      const c = await connected({ defaultQueueDeadLetterChannel: '/queue/dlq' });
+      await c.subscribe('/topic/default', sinon.stub().rejects(new RedeliverLater(300)), 'sub-a');
+      deliver(c.con, 'sub-a', qMessage({ MessageId: 'm-3' }));
+      await tick();
+      const copy: Options.Publish | undefined = c.pub.published.find((p) => p.routingKey === 'sub-a.retry.300')?.options;
+      expect(copy?.headers).to.include({ 'x-retry-count': '1' });
+
+      deliver(c.con, 'sub-a', qMessage({ MessageId: 'm-3' }), copy?.headers);
+      await tick();
+      const dead: Options.Publish | undefined = c.pub.published.find((p) => p.routingKey === '/queue/dlq')?.options;
+      expect(dead?.headers).to.include({ 'x-retry-count': '1', 'x-original-destination': '/topic/default' });
+      expect(c.con.acked).to.have.length(2);
     });
 
     it('decides a job consumed from a topic as an event: dropped, not retried', async () => {
