@@ -2,8 +2,8 @@ import 'mocha';
 import { expect } from 'chai';
 
 import type { PolicyIR } from '@spinajs/authz-ir';
-import { bounded, releaseSolver } from '../../src/index.js';
-import type { BoundedQuery, SatSolver, Verdict } from '../../src/index.js';
+import { and, bounded, not, or, releaseSolver } from '../../src/index.js';
+import type { BoundedQuery, Formula, SatSolver, Verdict } from '../../src/index.js';
 import { z3Solver } from '../../src/smt/z3.js';
 import { foldersIR, invoicesIR } from '../fixtures/invoices.js';
 
@@ -80,6 +80,39 @@ describe('bounded engine', function () {
     expect(lies).to.equal(1);
     lies = 0;
     expect((await run(invoicesIR(), implies('invoice:read', 'invoice:approve'), { solver: () => Promise.resolve(liar), attempts: 1 })).result).to.equal('unknown');
+  });
+});
+
+/** n + 1 pigeons in n holes, at most one per hole: unsatisfiable, and exponential for the search z3 runs on it. */
+function pigeonhole(n: number): Formula[] {
+  const at = (p: number, h: number): Formula => ({ var: `p${p}h${h}` });
+  const out: Formula[] = [];
+  for (let p = 0; p <= n; p++) out.push(or(...Array.from({ length: n }, (_, h) => at(p, h))));
+  for (let h = 0; h < n; h++) {
+    for (let p = 0; p <= n; p++) for (let q = p + 1; q <= n; q++) out.push(not(and(at(p, h), at(q, h))));
+  }
+  return out;
+}
+
+describe('the z3 adapter', function () {
+  this.timeout(20_000);
+  let limited: SatSolver | undefined;
+
+  before(async function () {
+    limited = await z3Solver(200);
+    if (limited === undefined) {
+      console.log('    z3-solver is not installed: z3 adapter tests skipped');
+      this.skip();
+    }
+  });
+
+  after(() => releaseSolver());
+
+  it('gives up on a query that outlasts its time limit, and the verdict is not decided', async () => {
+    const hard = pigeonhole(14);
+    const solver: SatSolver = { solve: () => limited!.solve(new Map(), hard) };
+    const v = await bounded(invoicesIR(), implies('invoice:read', 'invoice:approve'), { k: 2, solver: () => Promise.resolve(solver) });
+    expect(v).to.deep.include({ result: 'unknown', engine: 'bounded', message: 'z3 answered unknown: timeout' });
   });
 });
 

@@ -69,10 +69,10 @@ class TestGuard extends CsrfGuard {
   }
 }
 
-async function guardWith(csrf: Record<string, unknown> = {}, http: Record<string, unknown> = {}): Promise<TestGuard> {
+async function guardWith(csrf: Record<string, unknown> = {}, http: Record<string, unknown> = {}, log: typeof noopLog = noopLog): Promise<TestGuard> {
   const { container: child } = await createTestApp({ scope: 'child', bootstrap: false, schemas: [HTTP_CONFIGURATION_SCHEMA], config: { http: { csrf, ...http } } });
   const guard = readingFrom(new TestGuard(), child);
-  Object.defineProperty(guard, 'Log', { value: noopLog });
+  Object.defineProperty(guard, 'Log', { value: log });
   return guard;
 }
 
@@ -234,6 +234,16 @@ describe('CsrfGuard (X1-X3)', function () {
     const exemptFirst = await guardWith();
     exemptFirst.mount([controller(CsrfHooksController), controller(CsrfShadowController)]);
     refused(await send(exemptFirst, 'post', '/hooks/inbound/42', { Origin: EVIL }));
+  });
+
+  it('logs a refusal with the route path, not the path parameter the request carries', async () => {
+    const lines: unknown[][] = [];
+    const guard = await guardWith({}, {}, { ...noopLog, debug: (...args: unknown[]) => void lines.push(args) });
+    guard.mount([controller(CsrfShadowController)]);
+    refused(await send(guard, 'post', '/hooks/inbound/Zq7csrfTokenPv3', { Origin: EVIL }));
+    const logged = JSON.stringify(lines);
+    expect(logged).to.include('/hooks/inbound/:id');
+    expect(logged).to.not.include('Zq7csrfTokenPv3');
   });
 
   it('picks up a controller added after the server started', async () => {
