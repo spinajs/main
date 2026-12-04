@@ -65,6 +65,11 @@ class Held extends ScheduledTask {
 }
 
 describe('schedule instances', () => {
+  before(() => {
+    DI.register(PassThrough).as(ScheduleRunHook);
+  });
+  after(() => DI.unregister(ScheduleRunHook, PassThrough));
+
   describe('LeaseStore and HealthTracker', () => {
     let r1: LeaseStore;
     let r2: LeaseStore;

@@ -54,7 +54,10 @@ const registerProbes = (): void => {
   DI.register(InnerProbe).as(ScheduleRunHook);
   DI.register(OuterProbe).as(ScheduleRunHook);
 };
-registerProbes();
+const unregisterProbes = (): void => {
+  DI.unregister(ScheduleRunHook, InnerProbe);
+  DI.unregister(ScheduleRunHook, OuterProbe);
+};
 
 class Observe extends ScheduledTask {
   public execute(ctx: RunContext) {
@@ -126,6 +129,9 @@ const instance = (name: string, tenant: string, nextRunAt: number | null) =>
 
 describe('ScheduleRunHook', () => {
   let clock: FakeClock;
+
+  before(registerProbes);
+  after(unregisterProbes);
 
   afterEach(() => {
     enabled = false;

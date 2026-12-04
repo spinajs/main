@@ -41,7 +41,6 @@ class OtherPackageHook extends ScheduleRunHook {
     return testTenancy.enter(run.tenant?.id, next);
   }
 }
-DI.register(OtherPackageHook).as(ScheduleRunHook);
 
 class Observe extends ScheduledTask {
   public execute() {
@@ -63,6 +62,11 @@ describe('the scheduler loop and the context that woke it', () => {
   let clock: FakeClock;
   let spans: InMemorySpans;
   let detachProcessor: () => Promise<void>;
+
+  before(() => {
+    DI.register(OtherPackageHook).as(ScheduleRunHook);
+  });
+  after(() => DI.unregister(ScheduleRunHook, OtherPackageHook));
 
   beforeEach(async () => {
     Object.values(seen).forEach((list) => (list.length = 0));

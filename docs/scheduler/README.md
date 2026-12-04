@@ -2,6 +2,10 @@
 
 The package reference is [`packages/scheduler/README.md`](../../packages/scheduler/README.md) and its [configuration page](../../packages/scheduler/docs/configuration.md). This folder documents what was added in 4.x.
 
+## Recipes
+
+Step-by-step guides for common tasks, from recurring jobs and resumable retries to emit mode, alerts and tests with a fake clock: [scheduler recipes](recipes/README.md).
+
 ## Inline runs
 
 `SchedulerService.runInline(schedule, fn, opts?)` runs `fn` now, in the calling process, as a `manual` run of `schedule`, and resolves with what `fn` returns. It is how app code starts tracked work itself.

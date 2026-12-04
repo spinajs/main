@@ -29,6 +29,10 @@ Import the package barrel once (`import '@spinajs/telemetry'`). The import regis
 | [Custom access policies](11-custom-access-policies.md) | Name your own `BasePolicy` in a slot, and guard your own routes with `@TelemetryAccess()` |
 | [Scrape token](12-scrape-token.md) | `telemetry.auth.token` as the service principal `service:telemetry`, and the RBAC role it gets |
 
+## Recipes
+
+Step-by-step guides for common tasks, from scraping with Prometheus to readiness checks and guarded ops routes: [telemetry recipes](recipes/README.md).
+
 ## Quick start
 
 ```ts sample
