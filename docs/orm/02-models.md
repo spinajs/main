@@ -318,8 +318,6 @@ updateModelDescriptor(Invoice, (d) => {
   (`select *` on a table that has one) still hydrates it. Changing an `@Ignore()` property does not
   make the model dirty, so `update()` and `save()` write nothing for it alone. A new instance gets no
   table default for it, and `refresh()` keeps its value when the row has no such column.
-- `model.archive()` does not check that `@Archived()` was declared. Call it only on models that
-  declare it.
 - A model that never got `@Model()` is not in `Orm.Models`. Its static methods (`get`, `where`,
   `select`, ...) throw `Not implemented`, and it receives no table columns.
 - Model class names are unique in a process. DI registers a model under its class name, so `@Model()` throws

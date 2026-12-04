@@ -28,6 +28,8 @@ npm install @spinajs/fs
 | [Streams](12-streams.md) | `DigestStream` and `ByteLimitStream`: hash or cap the bytes on their way to a provider |
 | [Wrapping providers](13-wrapping-providers.md) | `fsWrapper`: a provider that keeps its files on another provider; the `ReadOnly` and `ScopedPaths` capabilities; `fsReadOnly` and `ReadOnlyFsGuard` |
 
+Task-first guides: [Recipes](recipes/README.md).
+
 ## Extension points at a glance
 
 | Extension point | DI token and lifetime | Default | Page |

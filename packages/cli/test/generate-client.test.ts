@@ -153,6 +153,14 @@ describe('generate:client', function () {
       expect(await rejection('--out', join(dir, 'client.ts'), '--socket-hooks')).to.equal('--socket-hooks needs --hooks');
     });
 
+    it('refuses --import-extension none with an .mts --out and writes nothing', async () => {
+      const out = join(dir, 'client.mts');
+      expect(await rejection('--out', out, '--zod', '--import-extension', 'none')).to.equal(
+        "generateClientFiles: importExtension 'none' needs fileExtension '.ts'; TypeScript does not resolve an extensionless import to .mts",
+      );
+      expect(await readdir(dir)).to.deep.equal([]);
+    });
+
     it('writes an available target', async () => {
       const out = join(dir, 'client.ts');
       await run('--out', out, '--zod');

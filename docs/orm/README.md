@@ -70,6 +70,10 @@ export async function latestUnpaidInvoices(): Promise<Invoice[]> {
 
 Boot `Orm` and configure the `sqlite` connection first: see [Connections](01-connections.md).
 
+## Recipes
+
+Step-by-step solutions for common tasks, from a first model to migrations: see [orm recipes](recipes/README.md).
+
 ## Related packages
 
 - [`@spinajs/orm-sql`](../orm-sql/README.md): dialect-neutral SQL statements, compilers and the `SqlDriver` base class.

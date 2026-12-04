@@ -122,6 +122,13 @@ export class SqlLazyQueryStatement extends LazyQueryStatement {
   }
 }
 
+/** A selected column's name in the anchor's output; undefined when only its SQL text knows it. */
+function _outputName(column: IQueryStatement): string | undefined {
+  if (column instanceof ColumnConditionStatement) return column.Alias;
+  if (column instanceof ColumnStatement && typeof column.Column === 'string' && !column.IsWildcard) return column.Alias || column.Column;
+  return undefined;
+}
+
 /** Join text the compiler wrote from quoted identifiers; unlike a caller's `RawQuery` it does not mark the compile as holding raw SQL. */
 class CompiledJoinText extends RawQuery {
   constructor(private readonly text: string) {
@@ -178,9 +185,9 @@ export class SqlWithRecursiveStatement extends WithRecursiveStatement {
       recursiveMember.select('*');
     }
     const additionalQuery = recursiveMember.toDB();
-    const selected = this._query.getColumns().map((c) => c as ColumnStatement);
-    // `*` names no column: the CTE then takes the anchor's columns, as with no column selected
-    const cte_columns = selected.some((c) => c.Column === '*') ? '' : selected.map((c) => (typeof c.Column === 'string' ? this.Quoter.quote(c.Column) : c.Column.Query)).join(',');
+    const names = this._query.getColumns().map(_outputName);
+    // Without a list the CTE takes the anchor's output names: a raw column names itself only in its SQL, and `*` names none.
+    const cte_columns = names.every((n): n is string => n !== undefined) ? names.map((n) => this.Quoter.quote(n)).join(',') : '';
 
     return {
       Bindings: initialQuery.bindings!.concat(additionalQuery.bindings!),

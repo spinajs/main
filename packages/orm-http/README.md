@@ -81,7 +81,7 @@ Full documentation lives in **[docs/](../../docs/orm-http/)**.
 | 03 | [Filtering](../../docs/orm-http/03-filtering.md) |
 | 04 | [DTO relations](../../docs/orm-http/04-dto-relations.md) |
 | 05 | [Pagination and ordering](../../docs/orm-http/05-pagination-and-order.md) |
-| 06 | [Repository middleware](../../docs/orm-http/06-repository-middleware.md) |
+| 06 | [Query middleware on routes](../../docs/orm-http/06-repository-middleware.md) |
 | 07 | [Custom filter columns](../../docs/orm-http/07-custom-filter-columns.md) |
 | 08 | [Custom route arguments and hydrators](../../docs/orm-http/08-custom-route-args-and-hydrators.md) |
 | 09 | [Not-found response](../../docs/orm-http/09-not-found-response.md) |
@@ -89,9 +89,6 @@ Full documentation lives in **[docs/](../../docs/orm-http/)**.
 
 ## Known issues
 
-- `RepositoryMiddleware` is defined in `src/middleware.ts` but re-exported from neither
-  `src/index.ts` nor the `exports` map, so it is currently unreachable. Use `QueryMiddleware`
-  from the core instead — see [docs/06](../../docs/orm-http/06-repository-middleware.md).
 - `npm test` fails during bootstrap with `No __file_provider_instance__ registered`: the test
   harness does not register `@spinajs/fs`. That is a test-configuration gap, not a defect in the
   package.

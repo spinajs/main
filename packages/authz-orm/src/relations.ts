@@ -1,9 +1,10 @@
 import { RelationResolver, resourceKey } from '@spinajs/authz';
-import type { Principal, ResourceRef, ResourceType } from '@spinajs/authz';
+import type { Principal, PrincipalRef, ResourceRef, ResourceType } from '@spinajs/authz';
 import { ModelBase } from '@spinajs/orm';
 
 import { idText } from './ids.js';
 import { classesOf, entryOf, namedRelation, registeredTypes, requireSingleKey } from './registry.js';
+import type { ResourceEntry } from './registry.js';
 import { findRows } from './rows.js';
 
 type Row = ModelBase & Record<string, unknown>;
@@ -26,16 +27,22 @@ class ColumnRelation extends RelationResolver {
     super();
   }
 
+  /** The principal or one of its companions is in the column, as the list and row-level security terms match them. */
   async holds(principal: Principal, ref: ResourceRef, subject?: unknown): Promise<boolean> {
     if (typeof principal?.type !== 'string' || typeof principal.id !== 'string') return false;
     const row = await rowFor(this.type, ref, subject);
     if (row === null) return false;
     const entry = entryOf(row.constructor)!;
-    if (this.relation === 'self') return principal.type === 'user' && entry.self !== undefined && idText(row[entry.self.column]) === principal.id;
+    return [principal, ...(principal.companions ?? [])].some((p) => this.holdsFor(p, row, entry));
+  }
+
+  private holdsFor(p: PrincipalRef, row: Row, entry: ResourceEntry): boolean {
+    if (typeof p?.type !== 'string' || typeof p.id !== 'string') return false;
+    if (this.relation === 'self') return p.type === 'user' && entry.self !== undefined && idText(row[entry.self.column]) === p.id;
     const columns = this.relation === 'owner' ? entry.owner : namedRelation(entry, this.relation);
-    if (columns === undefined || idText(row[columns.column]) !== principal.id) return false;
+    if (columns === undefined || idText(row[columns.column]) !== p.id) return false;
     // Without a type column the column holds user ids.
-    return columns.typeColumn === undefined ? principal.type === 'user' : row[columns.typeColumn] === principal.type;
+    return columns.typeColumn === undefined ? p.type === 'user' : row[columns.typeColumn] === p.type;
   }
 }
 
