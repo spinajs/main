@@ -9,3 +9,11 @@ The ORM state source of `@spinajs/replay`: the state of registered models at an 
 - A read inside a transaction is refused with `ReplayReadInTransaction`.
 - An entity has no coverage, so every key of it is a gap, when its trail is not kept in a table (a shipping trail is read from an archive behind the writes) or masks, omits or hashes a path of the event payload.
 - A model tracked in column mode, or with `exclude` columns or `@Hidden()` columns (unless `hidden: 'record'`), is replayed from its recorded columns: an image has no member for any other column, and a replayer must not read one.
+
+`spinajs replay <domain> <id> [-f text|json] [--max-changes <n>] [--fail-on divergent|unreplayable|never]` replays one recording of any domain whose package is loaded in the process and exits 1 at or past `--fail-on` (default `divergent`); it waits while the domain's `concurrency` replays run. A domain's alias of it extends `ReplayCliCommand` of `@spinajs/replay-orm/cli`; it needs no import of the package index, because the Cli loads the `replay` command file, which imports it, in every process where the package is installed.
+
+While the domain is busy (`ReplayBusy`) it says so once on stderr and asks again, for at most twice the domain's `timeoutMs`; a replay abandoned at its timeout keeps its slot until its replayer settles, so a replayer that ignores its signal ends the wait with exit code 1. A replay that ran past `timeoutMs` is `unreplayable` with the missing input `timeout`, which says nothing of the recording: raise `replay.domains.<domain>.timeoutMs` and run it again. The `spinajs` bin ends the process after the report, so the reads of a replayer abandoned at its timeout do not keep it running.
+
+It boots the ORM as a migration tool does, with the pending-migration and table checks of an application's boot, so no part of its process records a `history_coverage` row; the command itself writes nothing.
+
+The command is an operator's tool: it runs with no principal and asks no permission, with the application's own database access. It prints what the domain's replayer reports (`tree`, the recorded and replayed text of a divergence, the keys named in a gap) as it is; no trail mask is applied to it. A replayer must not put a value into its report that an operator may not see.
