@@ -49,7 +49,7 @@ Filtering with `whereExist()`:
 2. A ready sub-query (an `ISelectQueryBuilder`) becomes an `ExistsQueryStatement` directly. It is correlated with the builder the call is made on, so `whereColumn(column, '=', outer(column))` inside it names that builder; a sub-query already correlated with another query throws `InvalidArgument`. See [Query builder](05-query-builder.md#filtering).
 3. A relation name resolves the relation descriptor with `getRelationDescriptor()`, then the `ExistsRelationHandler` whose `Type` matches. No handler throws `OrmException` (`no ExistsRelationHandler registered for relation type ...`). Query and Virtual relations have none.
 4. The handler returns a correlated sub-query, which the builder wraps in `EXISTS` / `NOT EXISTS`:
-   - `OneExistsRelationHandler` (belongs-to) always adds `<ForeignKey> IS NOT NULL`. Only with a callback does it add an `EXISTS` on the target table, correlated on `<target>.<PrimaryKey> = <source>.<ForeignKey>`.
+   - `OneExistsRelationHandler` (belongs-to) without a callback adds `<ForeignKey> IS NOT NULL` (`whereExist`) or `<ForeignKey> IS NULL` (`whereNotExists`) and no sub-query. With a callback it returns a sub-query on the target table, correlated on `<target>.<PrimaryKey> = <source>.<ForeignKey>`; `whereExist` also adds `<ForeignKey> IS NOT NULL`, `whereNotExists` adds nothing beside its `NOT EXISTS`, so a row with a NULL key is kept. The handler learns which of the two it builds from the optional last argument `negated` of `ExistsRelationHandler.apply()`.
    - `ManyExistsRelationHandler` (has-many) correlates the target table on `<target>.<ForeignKey> = <source>.<primary key>`. The callback filters the target.
    - `ManyToManyExistsRelationHandler` correlates the junction table on its source column. With a callback it right-joins the target table and applies the callback there.
 5. The sub-query alias is `<table>_exists`. The outer alias is read at compile time, so a later `setAlias()` and `clone()` stay correct.
@@ -201,7 +201,7 @@ Setting the foreign-key column to `null` on a model whose relation holds nothing
   - An unsaved member is still inserted with `InsertBehaviour.InsertOrUpdate` before its link.
 - `ManyQueryRelationList` is read-only. `remove()`, `set()`, `union()`, `diff()`, `intersection()`, `sync()`, `update()` and `populate()` throw `OrmException` synchronously.
 - `ModelBase.attach(model)` adds the model to **every** relation whose target is the model's class. With two relations to the same model, push into the specific relation instead.
-- `whereNotExists()` on a belongs-to relation without a callback adds `<ForeignKey> IS NOT NULL`, the same clause as `whereExist()`.
+- `whereNotExists()` on a belongs-to relation keeps the rows without a parent: `<ForeignKey> IS NULL` without a callback, `NOT EXISTS (...)` with one (a row with a NULL key has no parent to match). Without a callback only the key is tested: a key pointing at a missing, soft-deleted or filtered-out parent counts as a parent. With a callback the target's soft-delete, archive and query-middleware conditions stay inside the sub-query, so such a row counts as without a parent.
 - The builder method is `whereExist()`; the static model method is `whereExists()`.
 - Without an explicit `orphan`, `save()` nullifies a removed child's foreign key. When that column is reflected as `NOT NULL`, it throws `OrmException` instead of deleting. `OrphanPolicy`: `Nullify` (`'nullify'`), `Delete` (`'delete'`), `SoftDelete` (`'soft-delete'`), `Disable` (`'disable'`). See [Unit of work](./07-unit-of-work.md).
 - `@Hidden()` on a relation property drops it from `dehydrateWithRelations()` and from the response schema. See [Models](./02-models.md) and [JSON schema](./11-json-schema.md).
@@ -276,11 +276,12 @@ await order.Items.sync();
 ```
 
 ```ts
-// Don't: on a belongs-to relation this compiles to "customer_id IS NOT NULL"
+// Don't: without a callback only the key is tested, so an order whose customer row
+// was soft-deleted is not an orphan here
 const orphans = await Order.query().whereNotExists('Customer');
 
-// Do: test the foreign key column
-const orphans = await Order.query().whereNull('customer_id');
+// Do: a callback reads the customer through its model's query
+const orphans = await Order.query().whereNotExists('Customer', function () {});
 ```
 
 ## Examples

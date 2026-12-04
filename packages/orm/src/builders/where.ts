@@ -473,7 +473,7 @@ export class WhereBuilder<T> implements IWhereBuilder<T> {
       throw new OrmException(`no ExistsRelationHandler registered for relation type ${rel.Type} (relation ${query} on ${this.constructor.name})`);
     }
 
-    const subquery = handler.apply(this, rel, query, callback);
+    const subquery = handler.apply(this, rel, query, callback, negated);
     if (subquery) {
       this.pushStatement(this._container.resolve<ExistsQueryStatement>(ExistsQueryStatement, [subquery, negated]));
     }

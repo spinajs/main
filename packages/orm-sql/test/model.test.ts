@@ -447,7 +447,7 @@ describe('model generated queries', () => {
         })
         .toDB() as ICompilerOutput;
 
-      expect(q.expression).to.equal('SELECT * FROM `RelationTable` WHERE `group_id` IS NOT NULL AND NOT EXISTS ( SELECT * FROM `RelationTable3` as `RelationTable3_exists` WHERE `RelationTable3_exists`.`RelationProperty3` = ? AND `RelationTable3_exists`.`Id` = `RelationTable`.`group_id` )');
+      expect(q.expression).to.equal('SELECT * FROM `RelationTable` WHERE NOT EXISTS ( SELECT * FROM `RelationTable3` as `RelationTable3_exists` WHERE `RelationTable3_exists`.`RelationProperty3` = ? AND `RelationTable3_exists`.`Id` = `RelationTable`.`group_id` )');
     });
 
     it('emits no sub-query without a callback', async () => {
