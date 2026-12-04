@@ -1,7 +1,7 @@
 import { join, normalize, resolve } from 'path';
 import { expect } from 'chai';
 import { restore, spy } from 'sinon';
-import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import { FrameworkConfiguration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { createTestApp, disposeTestApps, sourceRef, testManifest, withManifest } from '@spinajs/testing';
 import '@spinajs/log';
@@ -66,12 +66,22 @@ const outcome = (work: Promise<unknown>): Promise<unknown> =>
     (err: unknown) => err,
   );
 
+// The command listing is cached for the process per manifest, not per Configuration: without a manifest of its own
+// ('off' still scans the dirs) this suite would get the listing of an earlier suite that booted with other dirs.
+const ownListing = testManifest();
+
 async function run(argv: string[]): Promise<unknown> {
+  await disposeTestApps();
   DI.clearCache();
-  DI.register(HookConf).as(Configuration);
-  await DI.resolve(Configuration);
-  DI.register(() => ['node', 'script.js', ...argv]).as('__cli_argv_provider__');
-  return outcome(Promise.resolve(DI.resolve(Cli)));
+  const app = await createTestApp({
+    configuration: HookConf,
+    bootstrap: false,
+    register: (c) => {
+      withManifest(ownListing, 'off')(c);
+      c.register(() => ['node', 'script.js', ...argv]).as('__cli_argv_provider__');
+    },
+  });
+  return outcome(app.resolve(Cli));
 }
 
 describe('CliCommandHook', function () {
@@ -139,6 +149,7 @@ describe('CliCommandHook', function () {
     hooking = true;
 
     expect(await run(['parent-cmd', 'child-cmd', '--zone', 'eu'])).to.eq('ran');
+    await disposeTestApps();
     DI.clearCache();
 
     const manifest = testManifest({

@@ -1,7 +1,9 @@
 import { expect } from 'chai';
 import { mergeFragments, type ControllerEntry, type Manifest, type ManifestFragment, type MiddlewareRef, type RouteEntry } from '@spinajs/manifest';
 import ts from 'typescript';
-import { analyzePackage, createContext, createProgramFromTsconfig } from '../../src/index.js';
+import { analyzePackage } from '../../src/analyze-package.js';
+import { createContext } from '../../src/context.js';
+import { createProgramFromTsconfig } from '../../src/program.js';
 import { programDeclares } from '../../src/extractors/decorator-origin.js';
 import { isDeclaredIn } from '../../src/schema/framework-members.js';
 import { escapesIn } from '../../src/extractors/tenancy-escapes.js';
