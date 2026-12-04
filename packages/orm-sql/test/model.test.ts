@@ -116,8 +116,8 @@ describe('model generated queries', () => {
       })
       .toDB() as ICompilerOutput;
 
-    expect(result.expression).to.equal('SELECT * FROM `TestTable3` as `$TestTable3$` INNER JOIN `TestTable4` as `$Model4$` ON `$TestTable3$`.`Id` = `$Model4$`.`model3_id` AND ( `$Model4$`.`Bar` = ? )');
-    expect(result2.expression).to.equal('SELECT * FROM `TestTable3` as `$TestTable3$` LEFT JOIN `TestTable4` as `$Model4$` ON `$TestTable3$`.`Id` = `$Model4$`.`model3_id` AND ( `$Model4$`.`Bar` = ? )');
+    expect(result.expression).to.equal('SELECT `$TestTable3$`.* FROM `TestTable3` as `$TestTable3$` INNER JOIN `TestTable4` as `$Model4$` ON `$TestTable3$`.`Id` = `$Model4$`.`model3_id` AND ( `$Model4$`.`Bar` = ? )');
+    expect(result2.expression).to.equal('SELECT `$TestTable3$`.* FROM `TestTable3` as `$TestTable3$` LEFT JOIN `TestTable4` as `$Model4$` ON `$TestTable3$`.`Id` = `$Model4$`.`model3_id` AND ( `$Model4$`.`Bar` = ? )');
   });
 
   it('model should execute scope function', async () => {
@@ -351,7 +351,7 @@ describe('model generated queries', () => {
       this.where('Id', 1);
     }).toDB() as ICompilerOutput;
 
-    expect(q.expression).to.equal('SELECT * FROM `RelationTable3` WHERE EXISTS ( SELECT * FROM `JoinTable` as `JoinTable_exists` RIGHT JOIN `RelationTable4` as `$RelationModel4$` ON `JoinTable_exists`.`target_id` = `$RelationModel4$`.`Id` AND ( `$RelationModel4$`.`Id` = ? ) WHERE `JoinTable_exists`.`owner_id` = `RelationTable3`.`Id` )');
+    expect(q.expression).to.equal('SELECT * FROM `RelationTable3` WHERE EXISTS ( SELECT `JoinTable_exists`.* FROM `JoinTable` as `JoinTable_exists` RIGHT JOIN `RelationTable4` as `$RelationModel4$` ON `JoinTable_exists`.`target_id` = `$RelationModel4$`.`Id` AND ( `$RelationModel4$`.`Id` = ? ) WHERE `JoinTable_exists`.`owner_id` = `RelationTable3`.`Id` )');
     expect(q.bindings![0]).to.eq(1);
   });
 
@@ -466,7 +466,7 @@ describe('model generated queries', () => {
       const q = RelationModel.select();
       ownedByGroupMember.call(q);
 
-      expect((q.toDB() as ICompilerOutput).expression).to.equal('SELECT * FROM `RelationTable` WHERE `group_id` IS NOT NULL AND EXISTS ( SELECT * FROM `RelationTable3` as `RelationTable3_exists` WHERE EXISTS ( SELECT * FROM `JoinTable` as `JoinTable_exists` RIGHT JOIN `RelationTable4` as `$RelationModel4$` ON `JoinTable_exists`.`target_id` = `$RelationModel4$`.`Id` AND ( `$RelationModel4$`.`Id` = ? ) WHERE `JoinTable_exists`.`owner_id` = `RelationTable3_exists`.`Id` ) AND `RelationTable3_exists`.`Id` = `RelationTable`.`group_id` )');
+      expect((q.toDB() as ICompilerOutput).expression).to.equal('SELECT * FROM `RelationTable` WHERE `group_id` IS NOT NULL AND EXISTS ( SELECT * FROM `RelationTable3` as `RelationTable3_exists` WHERE EXISTS ( SELECT `JoinTable_exists`.* FROM `JoinTable` as `JoinTable_exists` RIGHT JOIN `RelationTable4` as `$RelationModel4$` ON `JoinTable_exists`.`target_id` = `$RelationModel4$`.`Id` AND ( `$RelationModel4$`.`Id` = ? ) WHERE `JoinTable_exists`.`owner_id` = `RelationTable3_exists`.`Id` ) AND `RelationTable3_exists`.`Id` = `RelationTable`.`group_id` )');
     });
 
     it('compiles the same chain on a DELETE builder', async () => {
@@ -477,7 +477,7 @@ describe('model generated queries', () => {
       ownedByGroupMember.call(q);
       await q;
 
-      expect(spy.returnValues[0].expression).to.equal('DELETE FROM `RelationTable` WHERE `Id` IN (?,?) AND `group_id` IS NOT NULL AND EXISTS ( SELECT * FROM `RelationTable3` as `RelationTable3_exists` WHERE EXISTS ( SELECT * FROM `JoinTable` as `JoinTable_exists` RIGHT JOIN `RelationTable4` as `$RelationModel4$` ON `JoinTable_exists`.`target_id` = `$RelationModel4$`.`Id` AND ( `$RelationModel4$`.`Id` = ? ) WHERE `JoinTable_exists`.`owner_id` = `RelationTable3_exists`.`Id` ) AND `RelationTable3_exists`.`Id` = `RelationTable`.`group_id` )');
+      expect(spy.returnValues[0].expression).to.equal('DELETE FROM `RelationTable` WHERE `Id` IN (?,?) AND `group_id` IS NOT NULL AND EXISTS ( SELECT * FROM `RelationTable3` as `RelationTable3_exists` WHERE EXISTS ( SELECT `JoinTable_exists`.* FROM `JoinTable` as `JoinTable_exists` RIGHT JOIN `RelationTable4` as `$RelationModel4$` ON `JoinTable_exists`.`target_id` = `$RelationModel4$`.`Id` AND ( `$RelationModel4$`.`Id` = ? ) WHERE `JoinTable_exists`.`owner_id` = `RelationTable3_exists`.`Id` ) AND `RelationTable3_exists`.`Id` = `RelationTable`.`group_id` )');
     });
 
     it('compiles the same chain on an UPDATE builder', async () => {
@@ -488,7 +488,7 @@ describe('model generated queries', () => {
       ownedByGroupMember.call(q);
       await q;
 
-      expect(spy.returnValues[0].expression).to.equal('UPDATE `RelationTable` SET `fK_Id` = ? WHERE `group_id` IS NOT NULL AND EXISTS ( SELECT * FROM `RelationTable3` as `RelationTable3_exists` WHERE EXISTS ( SELECT * FROM `JoinTable` as `JoinTable_exists` RIGHT JOIN `RelationTable4` as `$RelationModel4$` ON `JoinTable_exists`.`target_id` = `$RelationModel4$`.`Id` AND ( `$RelationModel4$`.`Id` = ? ) WHERE `JoinTable_exists`.`owner_id` = `RelationTable3_exists`.`Id` ) AND `RelationTable3_exists`.`Id` = `RelationTable`.`group_id` )');
+      expect(spy.returnValues[0].expression).to.equal('UPDATE `RelationTable` SET `fK_Id` = ? WHERE `group_id` IS NOT NULL AND EXISTS ( SELECT * FROM `RelationTable3` as `RelationTable3_exists` WHERE EXISTS ( SELECT `JoinTable_exists`.* FROM `JoinTable` as `JoinTable_exists` RIGHT JOIN `RelationTable4` as `$RelationModel4$` ON `JoinTable_exists`.`target_id` = `$RelationModel4$`.`Id` AND ( `$RelationModel4$`.`Id` = ? ) WHERE `JoinTable_exists`.`owner_id` = `RelationTable3_exists`.`Id` ) AND `RelationTable3_exists`.`Id` = `RelationTable`.`group_id` )');
     });
   });
 

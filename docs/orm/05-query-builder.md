@@ -199,6 +199,8 @@ Available on `SelectQueryBuilder`. `InsertQueryBuilder` shares `columns()` and `
 
 With a relation name or model class, the second argument is a where callback whose conditions are appended to the `ON` clause. The third is a callback on a select builder for the joined model, whose columns and sorts are merged into the outer query; it runs only when the second argument is given.
 
+A query with a model, a join and no selected column compiles `SELECT <alias>.*`: the rows carry the model's own columns only, so a hydrated model keeps its own key and values, and `asRaw()` returns the model table's columns. To read a joined table's columns, select each under a name the model does not have: `select('Name', 'ClientName')` in the join's third callback, not `select('Name')`. A joined column read under a model column's name (`select('Id')`, `select('Name')` or `select('*')` in a join callback) overwrites the model's own value when the row is hydrated, its key too, and a later `update()` or `destroy()` then writes another row; branch `v4-ox-jc-orm-joined-column-over-model-column-refused` refuses these shapes. A query without a model (`driver.select().from('t')`) still compiles `SELECT *` and returns every joined column.
+
 | `IJoinStatementOptions` key | Type | Meaning |
 | --- | --- | --- |
 | `joinModel` | `Constructor<ModelBase>` | Joined model; its table, alias and driver are read from its descriptor. |
