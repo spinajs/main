@@ -7,6 +7,7 @@ import * as fs from 'fs';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import { DI } from '@spinajs/di';
+import { Log } from '@spinajs/log';
 import { PuppeteerRenderer, IPuppeteerRendererOptions } from '../src/index.js';
 
 const expect = chai.expect;
@@ -124,6 +125,8 @@ describe('PuppeteerRenderer engine', function () {
     }
     // dispose so the pooled browser is closed and the process can exit
     await DI.dispose();
+    // the renderer's logger outlives the container, keeping this suite's targets for the next suite
+    await Log.clearLoggers();
   });
 
   it('should render a page to a file', async () => {
