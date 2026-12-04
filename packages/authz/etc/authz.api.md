@@ -133,6 +133,7 @@ export type AuthzCommandResult = {
     readonly token?: string;
     readonly affected: number;
     readonly consistency?: string;
+    readonly notes?: readonly string[];
 } | {
     readonly ok: false;
     readonly kind: AuthzCommand["kind"];
@@ -142,6 +143,8 @@ export interface AuthzAdminError {
     readonly code: string;
     readonly message: string;
     readonly field?: string;
+    /** Structured facts about the refusal, such as the counterexample of a policy write guard. */
+    readonly detail?: Readonly<Record<string, unknown>>;
 }
 /** Thrown by write handlers, AdminGuard and ListSupportGuard; AuthzAdmin reports it as an AuthzAdminError. */
 export declare class AuthzAdminFailure extends Exception {
@@ -772,6 +775,7 @@ import type { DecisionRequest, Decision, FieldSet, TraceStep, Vote } from "./dec
 import type { RelationResolver } from "./adapter.js";
 import type { ListPlanRequest, ListSupport, ListSupportContext, ModelListPlan } from "./plan.js";
 import type { ConditionCompiler } from "../conditions/contracts.js";
+import type { AuthzCommand } from "./admin.js";
 export declare abstract class NativeFilter {
     abstract readonly op: `native:${string}`;
     abstract matches(args: unknown, subject: unknown, ref: ResourceRef, ctx: EvaluationContext): boolean | Promise<boolean>;
@@ -832,6 +836,8 @@ export declare abstract class AuthorizationModel {
     invalidate?(tags: readonly string[]): void;
     version?(): string;
     dispose?(): Promise<void>;
+    /** Re-reads what the model holds from its stores and resolves when it is current; rejects when the read fails. A model that reads only config has none. */
+    refresh?(): Promise<void>;
     /** The model's part of the policy IR (an `IRFragment` of `@spinajs/authz-ir`, which owns the shape). A model without it is opaque to analysis. */
     toIR?(ctx: IRCompileContext): unknown;
 }
@@ -841,6 +847,16 @@ export interface IRCompileContext {
     readonly permissions?: PermissionRegistry;
     /** How policy held in database stores is compiled: 'include' (default) compiles what the model loaded, 'opaque' puts a `stored:<model>:<store>` term in its place, as the policy hash requires. */
     readonly stored?: "include" | "opaque";
+    /** A model applies the commands it owns, reports each through `pending.applied` or `pending.unchecked`, and ignores the rest. */
+    readonly pending?: PendingCommands;
+}
+/** Admin commands a model is asked to compile as if they had committed (a policy write guard). */
+export interface PendingCommands {
+    readonly commands: readonly AuthzCommand[];
+    /** The model's fragment reflects `command`. */
+    applied(command: AuthzCommand): void;
+    /** `command` changes policy the model compiles to an opaque term, so no analysis sees it; `what` names it in the caller's reply ("rule writes"). */
+    unchecked(command: AuthzCommand, what: string): void;
 }
 export interface ModelSummary {
     readonly model: string;
@@ -1207,6 +1223,12 @@ export interface AuthzChange {
     readonly tags: readonly string[];
     readonly actor?: PrincipalRef;
     readonly at: Date;
+    /**
+     * Set on a change a bus delivers to its own process only, because that process may have missed changes (it could not
+     * listen yet, or its transport lost deliveries). It was never published: a subscriber that forwards changes out of the
+     * process skips it.
+     */
+    readonly local?: true;
 }
 export declare abstract class ChangeBus {
     abstract publish(change: AuthzChange): Promise<void>;

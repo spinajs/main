@@ -24,4 +24,8 @@ export class OpenController extends BaseController {
   @Get('typed/:id')
   @Access('report:run', { resource: typedExtractor('report', () => ({ type: 'report' })) })
   public async typed(): Promise<void> {}
+
+  @Get('quoted/:id')
+  @Access('doc:read', { 'allowAnonymous': true, 'resource': fromParam('id', 'doc') })
+  public async quoted(): Promise<void> {}
 }
