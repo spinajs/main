@@ -1,10 +1,12 @@
 import { AuthzAdminFailure, changeLog, principalKey } from '@spinajs/authz';
 import type { AuthzTx, PrincipalRef, ResourceRef } from '@spinajs/authz';
 import type { Assignment, AssignmentSubject } from '../contracts.js';
-import { Autoinject, Container, Inject, Injectable, PerChildInstance } from '@spinajs/di';
+import { Configuration } from '@spinajs/configuration';
+import { Autoinject, Container, DI, Inject, Injectable, PerChildInstance } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { Orm, UniqueViolation } from '@spinajs/orm';
 import type { IWhereBuilder } from '@spinajs/orm';
+import { chunk } from '@spinajs/util';
 import type { DateTime } from 'luxon';
 import { randomUUID } from 'node:crypto';
 
@@ -44,6 +46,16 @@ export type AssignmentKey = Pick<AssignmentFields, 'subject_type' | 'subject_id'
 export const ASSIGNMENT_LIST_MAX_LIMIT = 1000;
 
 const TAG_RETRIES = 5;
+
+// One statement is one capture of its rows once row history tracks the table: the capture reads 500 keys at a time
+// and refuses a statement of more rows than db.WriteCapture.MaxRows.
+const DELETE_CHUNK = 500;
+
+/** `size`, or `db.WriteCapture.MaxRows` when that is lower; read as the capture reads it. */
+function capped(size: number): number {
+  const limit = DI.get(Configuration)?.get<unknown>('db.WriteCapture.MaxRows', 0);
+  return typeof limit === 'number' && limit > 0 ? Math.min(size, limit) : size;
+}
 
 /**
  * `AssignmentStore` over `authz_assignment`, on the `authz` connection. Writes run on the `AuthzTx`
@@ -307,12 +319,8 @@ export class DbAssignmentStore extends withDbRbacStore(AdminAssignmentStore) {
   }
 
   private async deleteRows(tx: AuthzTx, where: string, rows: readonly AssignmentRecord[]): Promise<readonly Assignment[]> {
-    if (rows.length > 0) {
-      await AssignmentRecord.destroy().whereIn(
-        'id',
-        rows.map((r) => r.id),
-      );
-    }
+    // spinajs-orm-ignore ORM102: deliberate batching, one statement per DELETE_CHUNK rows
+    for (const ids of chunk(rows.map((r) => r.id), capped(DELETE_CHUNK))) await AssignmentRecord.destroy().whereIn('id', ids);
 
     await bumpVersion(tx, this.domain(), where);
     const gone = rows.map(rowToAssignment);

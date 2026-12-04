@@ -346,6 +346,21 @@ for (const kind of DB_KINDS) {
       });
     });
 
+    describe('without row history (P5 of the replay lane)', () => {
+      it('sends no capture read and no trail insert for a rule put and delete', async () => {
+        // authz_rule_subject also starts with the name: \b keeps it out.
+        const onRules = (all: readonly { sql: string; context: QueryContext }[]): QueryContext[] => all.filter((s) => /\bauthz_rule\b/i.test(s.sql)).map((s) => s.context);
+        const put = await statementsOf(db.driver, () => inTx((tx) => store.put({ id: 'p5', kind: 'restrict', scope: P1, allow: [] }, root, tx)));
+        const gone = await statementsOf(db.driver, () => inTx((tx) => store.remove('p5', tx)));
+
+        expect([onRules(put.statements), onRules(gone.statements)]).to.deep.eq([
+          [QueryContext.Select, QueryContext.Insert],
+          [QueryContext.Select, QueryContext.Delete],
+        ]);
+        expect([...put.statements, ...gone.statements].filter((s) => /audit|history/i.test(s.sql))).to.deep.eq([]);
+      });
+    });
+
     describe('forgetScope', () => {
       it('deletes the rules at the scope (expired too) with their subject rows, and allow entries naming a set there', async () => {
         await put(restrict('at-g1', G1, { allow: [alice] }));
