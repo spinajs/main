@@ -11,7 +11,8 @@ import { isNullOrWhitespace } from '@spinajs/util';
 import { executeRecorded } from '../schema-touches.js';
 import type { SchemaTouch } from '../schema-touches.js';
 import { markWrite } from '../replica-router.js';
-import { rowHooks } from '../model-hook-runner.js';
+import { bulkHooks, rowHooks, withBulkHooks } from '../model-hook-runner.js';
+import type { ModelBulkOperation } from '../model-hooks.js';
 import type { BuilderExecution, BuilderState } from '../extensions.js';
 import type { BuilderContext } from '../builder-context.js';
 import { hasExecutionHooks } from './execution-hooks.js';
@@ -132,6 +133,11 @@ export class Builder<T = any> implements IBuilder<T> {
     }
   }
 
+  /** The operation a model write statement reports to its bulk hooks; undefined for every other builder. */
+  protected bulkOperation(): ModelBulkOperation | undefined {
+    return undefined;
+  }
+
   /** The tables this statement changes; the migration runner re-reads the table info of their models only. */
   protected schemaTouches(): SchemaTouch {
     return this.QueryContext === QueryContext.Schema ? 'all' : [];
@@ -156,10 +162,19 @@ export class Builder<T = any> implements IBuilder<T> {
    * inside the memo.
    */
   protected async _run(): Promise<T> {
-    const wrap = this._driver.CurrentTransaction === undefined && this._wantsTransaction();
-    const result = wrap ? await this._driver.transaction(() => this._executeWithQueryMiddlewares()) : await this._executeWithQueryMiddlewares();
+    const query = this as unknown as QueryBuilder;
+    // Every model write that is not the statement of an instance write: no site binds this.
+    const bulk = bulkHooks(query, this.bulkOperation());
+    const result = bulk === undefined ? await this._runStatement() : await withBulkHooks(bulk, this._driver, () => this._runStatement());
 
     return this._materialize(result);
+  }
+
+  /** The query middlewares and the driver call, in one transaction when a middleware asks and none is open. */
+  private async _runStatement(): Promise<T> {
+    // Asked after beforeBulk: a middleware decides on the statement the hooks left.
+    const wrap = this._driver.CurrentTransaction === undefined && this._wantsTransaction();
+    return wrap ? await this._driver.transaction(() => this._executeWithQueryMiddlewares()) : await this._executeWithQueryMiddlewares();
   }
 
   /** Result middlewares, hydration and post-hydration middlewares over one driver result. `stream()` runs it once per batch. */

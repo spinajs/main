@@ -1,6 +1,8 @@
 import type { Class, Constructor } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 
+import type { QueryBuilder } from './builders/base.js';
+import type { RelationSyncOrigin } from './builder-context.js';
 import type { OrmDriver } from './driver.js';
 import type { InsertBehaviour } from './interfaces.js';
 import type { ModelBase } from './model.js';
@@ -26,6 +28,25 @@ export interface ModelRowContext<M extends ModelBase = ModelBase> {
 
 export type ModelRowHook<M extends ModelBase = ModelBase> = (ctx: ModelRowContext<M>) => void | Promise<void>;
 
+/** A soft delete is an update of a `@SoftDelete` model that gives its deleted-at column a value. */
+export type ModelBulkOperation = 'insert' | 'update' | 'delete' | 'soft-delete';
+
+export type ModelBulkEvent = 'beforeBulk' | 'afterBulk';
+
+export type ModelHookEvent = ModelRowEvent | ModelBulkEvent;
+
+export interface ModelBulkContext {
+  readonly event: ModelBulkEvent;
+  readonly operation: ModelBulkOperation;
+  readonly model: Constructor<ModelBase>;
+  /** The statement, complete; `writeStatementOf(ctx.query)` narrows it to its builder. */
+  readonly query: QueryBuilder;
+  /** The statement's connection; a transaction open on it in this async context is the one the statement joins. */
+  readonly driver: OrmDriver;
+  /** `query.Context.relationSync`: the relation list whose `sync()` built this update or delete. */
+  readonly relation: RelationSyncOrigin | undefined;
+}
+
 /**
  * A model lifecycle hook. Registered with `@Injectable(ModelHook)` it runs for every model `appliesTo` accepts;
  * attached with `@ModelHooks()` it runs for that model and its subclasses.
@@ -49,6 +70,10 @@ export abstract class ModelHook {
   public beforeDelete?(ctx: ModelRowContext): void | Promise<void>;
   public afterDelete?(ctx: ModelRowContext): void | Promise<void>;
   public afterLoad?(ctx: ModelRowContext): void | Promise<void>;
+  /** Before a model write that has no instance, ahead of every query middleware. May change `ctx.query`; a throw aborts the statement. */
+  public beforeBulk?(ctx: ModelBulkContext): void | Promise<void>;
+  /** After that write and after every query middleware. `result` is what the driver returned, never rows. */
+  public afterBulk?(ctx: ModelBulkContext, result: unknown): void | Promise<void>;
 }
 
 export interface ModelHookMethodOptions {
