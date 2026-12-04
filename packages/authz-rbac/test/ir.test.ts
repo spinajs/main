@@ -168,6 +168,55 @@ describe('authz-rbac: rbacToIR', () => {
     expect(answers).to.deep.equal({ ann: ['deny', 'deny'], dee: ['allow', 'allow'], eve: ['deny', 'deny'], carl: ['unknown', 'allow'], gil: ['deny', 'deny'] });
   });
 
+  it('reads a subject set as the engine does: members at exactly its scope, through the role or one that holds it', async () => {
+    const o1 = { type: 'org', id: 'o1' };
+    const o2 = { type: 'org', id: 'o2' };
+    const p1 = { type: 'project', id: 'p1' };
+    const roles = [
+      role('crew', [], { subjectSet: true, scopeTypes: ['$global', 'org'] }),
+      role('chief', [], { extends: ['crew'], scopeTypes: ['org'] }),
+      role('guild', [{ permission: 'invoice:read', relation: 'owner' }], { subjectSet: true, scopeTypes: ['org', 'project'] }),
+      role('reader', ['invoice:read'], { scopeTypes: ['project'] }),
+    ];
+    // i1 is in p1, p1 in o1, and carl wrote it; undefined is $global. The crew of o1 holds reader at p1.
+    // uma is crew at $global, vic at o1, xan at o2; wes is chief at o1; carl holds guild at o1.
+    const held: ReadonlyArray<readonly [string, string, { type: string; id: string } | undefined]> = [
+      ['uma', 'crew', undefined],
+      ['vic', 'crew', o1],
+      ['xan', 'crew', o2],
+      ['wes', 'chief', o1],
+      ['carl', 'guild', o1],
+    ];
+    const assignments: Assignment[] = [
+      ...held.map(([who, name, at], i): Assignment => ({ id: `a${i}`, subject: { type: 'user', id: who }, role: name, scope: at ?? GLOBAL, source: 'test' })),
+      { id: 'crew-reads', subject: { set: { role: 'crew', scope: o1 } }, role: 'reader', scope: p1, source: 'test' },
+    ];
+
+    const model = new RbacModel({ roles: new MemoryRoleStore(roles), assignments: new MemoryAssignmentStore(assignments), log: { warn: () => undefined } });
+    await model.init(fakeModelInitContext({ model: 'rbac', permissions: registry(PERMISSIONS) }));
+    model.grantIndex();
+    const scopes = new FakeScopeResolver({ types: ['org', 'project', 'invoice'], nodes: [{ ref: o1 }, { ref: o2 }, { ref: p1, parent: o1 }, { ref: i1, parent: p1 }] });
+    const engine = async (who: string): Promise<Truth> => voteTruth(await model.evaluate({ principal: userPrincipal(who), permission: 'invoice:read', resource: i1 }, fakeEvaluationContext({ scopeResolvers: [scopes] })));
+
+    const ir = compile(roles);
+    const source = world(ir).add(p1, 'reader', { ...o1, relation: 'crew' });
+    for (const [who, name, at] of held) source.add(at ?? GLOBAL_OBJECT, name, user(who));
+
+    const answers: Record<string, readonly [Truth, Truth]> = {};
+    for (const who of ['uma', 'vic', 'xan', 'wes', 'carl']) answers[who] = [await engine(who), await truth(ir, who, 'invoice:read', source)];
+    // [engine, IR]. The model leaves carl's `owner` relation to the engine (`unknown`: permitted where it holds); the IR reads it from the column.
+    expect(answers).to.deep.equal({ uma: ['deny', 'deny'], vic: ['allow', 'allow'], xan: ['deny', 'deny'], wes: ['allow', 'allow'], carl: ['unknown', 'allow'] });
+
+    expect(ir.types.org.permissions.crew).to.deep.equal({ union: [{ this: true }, { computed: 'chief' }] });
+    expect(ir.types.$global.permissions.crew).to.equal(undefined);
+    expect(ir.types.org.permissions.chief).to.equal(undefined);
+    expect(ir.types.project.permissions.rbac_held_guild).to.deep.equal({ union: [{ computed: 'guild' }, { tupleToUserset: { tupleset: 'parent', computed: 'rbac_held_guild' } }] });
+    expect(ir.principal.roles.crew).to.deep.equal([
+      { type: '$global', relation: 'crew' },
+      { type: 'org', relation: 'crew' },
+    ]);
+  });
+
   it('makes what it cannot express opaque, so the answer is unknown instead of a guess', async () => {
     const ir = compile([...ROLES, role('auditor', [{ permission: 'invoice:approve', on: [{ type: 'invoice', id: 'q*' }] }])], [{ id: 'r1', kind: 'threshold', scope: { type: '$global' }, permissions: ['invoice:read'], minRole: 'x', source: 'config' }]);
     expect(ir.opaque.map((o) => o.name).sort()).to.deep.equal(['rbac grant on of role auditor', 'rbac rule r1']);
