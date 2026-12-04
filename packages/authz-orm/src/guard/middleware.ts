@@ -4,7 +4,6 @@ import { DeleteQueryBuilder, InStatement, QueryMiddleware, SelectQueryBuilder, S
 import type { IQueryStatement, QueryBuilder } from '@spinajs/orm';
 
 import { ormLog, storageUnscoped } from '../host.js';
-import { marksOf } from '../marker.js';
 import { entryOf, nameOf } from '../registry.js';
 import type { ResourceEntry } from '../registry.js';
 import { guardMode } from './env.js';
@@ -79,7 +78,7 @@ function routeDecisionCovers(): boolean {
 
 /** Marked on the builder, run as SYSTEM, or in a route marked `@Unscoped(reason)`. */
 function authorized(query: QueryBuilder): boolean {
-  const marks = marksOf(query);
+  const marks = query.Context.authz;
   if (marks?.accessible !== undefined || marks?.unscoped !== undefined) return true;
   return currentPrincipal() === SYSTEM || storageUnscoped() !== undefined;
 }
@@ -103,6 +102,8 @@ export class AccessGuardMiddleware extends QueryMiddleware {
   }
 
   protected guardSelect(query: SelectQueryBuilder): void {
+    // A sub-query returns no rows to the caller, and the ORM refuses to run it on its own: the statement around it is judged.
+    if (query.CorrelationSource !== undefined) return;
     const entry = entryOf(query.Model);
     // The read sync() and update() use to tell existing junction rows from missing ones; its rows never reach the caller.
     if (!entry || query.Context.relationSync !== undefined || authorized(query)) return;

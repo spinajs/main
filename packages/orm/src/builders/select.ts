@@ -28,6 +28,7 @@ import { readRouteOf, withReadRoute } from '../read-route.js';
 import { ConnectionState } from '../resilience.js';
 import type { IRelationSort } from './internal.js';
 import { isRelationGroup, markRelationGroup, runCloneHooks, runMergeHooks } from './internal.js';
+import { embeddedIn, selectStatements } from './embedded.js';
 import type { BuilderExecution, BuilderState } from '../extensions.js';
 import { QueryBuilder } from './base.js';
 import { hasExecutionHooks } from './execution-hooks.js';
@@ -452,6 +453,7 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
     builder._database = this._database;
     builder._onPrimary = this._onPrimary;
 
+    this._carryPrepared(builder);
     runCloneHooks(this, builder);
 
     return builder as any;
@@ -807,6 +809,9 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
   public selectCount(column?: DeclaredColumn<Unbox<T>>, as?: string): Promise<number>;
   public selectCount<C extends ColumnRef<Unbox<T>>>(column?: LiteralColumn<Unbox<T>, C>, as?: string): Promise<number>;
   public selectCount(column?: string, as?: string) {
+    // Refused before count() changes the query, which the statement it is attached to still compiles.
+    const refused = this._attachedRefusal();
+    if (refused !== undefined) return Promise.reject(refused);
     const a = as ?? 'count';
 
     // postgres returns COUNT(*) as a bigint string
@@ -864,7 +869,22 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
 
     this.validateSorts();
     const compiler = this._container.resolve<SelectQueryCompiler>(SelectQueryCompiler, [this]);
-    return compiler.compile();
+    return this._compileStatement(this._correlationSource !== undefined, () => compiler.compile());
+  }
+
+  protected async _beforeExecution(query: QueryBuilder, depth = 0, execution: object = {}): Promise<void> {
+    const refused = depth === 0 ? this._attachedRefusal() : undefined;
+    if (refused !== undefined) throw refused;
+    await super._beforeExecution(query, depth, execution);
+  }
+
+  // Middlewares treat an attached query as one whose rows reach nobody; run on its own it would return them.
+  private _attachedRefusal(): InvalidOperation | undefined {
+    return this._correlationSource === undefined ? undefined : new InvalidOperation(`a query on ${this.Table} is attached to another query as a sub-query and cannot run as a statement of its own; run query.clone().correlateWith(undefined) for its own rows, or clone() it before it is attached`);
+  }
+
+  protected _embeddedQueries(): QueryBuilder[] {
+    return embeddedIn(selectStatements(this));
   }
 
   /**
@@ -934,7 +954,7 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
 
   protected async *_streamFromCursor(driver: OrmDriver, batchSize: number): AsyncGenerator<unknown> {
     this._readDriver = driver;
-    await this._runBeforeHooks(this);
+    await this._beforeExecution(this);
 
     // recorded like `_run`, so the migration tool's dry run sees the tables a stream reads
     const rows = await executeRecorded(driver, () => this.schemaTouches(), () => Promise.resolve(driver.executeStream(this, { batchSize })));
@@ -1004,6 +1024,8 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
   }
 
   public async paginate(options: IKeysetPageOptions<Unbox<T>>): Promise<KeysetPage<Unbox<T>>> {
+    const refused = this._attachedRefusal();
+    if (refused !== undefined) throw refused;
     this._assertPageable(options);
 
     const descriptor = extractModelDescriptor(this._model) ?? undefined;

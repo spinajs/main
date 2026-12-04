@@ -13,6 +13,7 @@ import type { ModelBulkOperation } from '../model-hooks.js';
 import { extractModelDescriptor } from '../descriptor.js';
 import { isNullOrWhitespace } from '@spinajs/util';
 import { assertNarrowed } from './internal.js';
+import { embeddedIn } from './embedded.js';
 import { QueryBuilder } from './base.js';
 import { WhereBuilder } from './where.js';
 
@@ -107,6 +108,10 @@ export class UpdateQueryBuilder<T> extends QueryBuilder<IUpdateResult> {
   }
 
   public toDB(): ICompilerOutput {
-    return this._container.resolve<UpdateQueryCompiler>(UpdateQueryCompiler, [this]).compile();
+    return this._compileStatement(false, () => this._container.resolve<UpdateQueryCompiler>(UpdateQueryCompiler, [this]).compile());
+  }
+
+  protected _embeddedQueries(): QueryBuilder[] {
+    return embeddedIn(this._statements);
   }
 }

@@ -19,6 +19,12 @@ import { hasExecutionHooks } from './execution-hooks.js';
 
 const OWN: BuilderExecution = Object.freeze({ kind: 'own' });
 
+const MAX_EMBEDDED_DEPTH = 16;
+
+// The statement whose SQL is being built and the execution its before hooks ran for. A compile is synchronous from
+// start to end, so one slot is enough.
+let compiling: { readonly table: string; readonly preparedFor: object | undefined } | undefined;
+
 /** Stable: Array.prototype.sort keeps the DI order of equal keys. A missing or non-finite order counts as 0. */
 function sortQueryMiddlewares(list: IQueryMiddleware[]): IQueryMiddleware[] {
   const key = (m: IQueryMiddleware) => (m.order !== undefined && Number.isFinite(m.order) ? m.order : 0);
@@ -48,6 +54,9 @@ export class Builder<T = any> implements IBuilder<T> {
 
   /** What packages keep on this builder, one member each; see `BuilderContext`. */
   public Context: BuilderContext = {};
+
+  /** The execution that ran this builder's before hooks; any other execution, of the same statement too, runs them again. */
+  protected _preparedFor: object | undefined;
 
   public get Driver(): OrmDriver {
     return this._driver;
@@ -92,7 +101,7 @@ export class Builder<T = any> implements IBuilder<T> {
     // decide — an rbac rule whose ownership lives in another table — could otherwise only
     // return a promise into the void, and the query would execute anyway. For a security
     // check that is the difference between enforcing and pretending to.
-    await this._runBeforeHooks(query);
+    await this._beforeExecution(query);
 
     if (this._nonSelect) {
       // Before the driver: a statement that fails part way may already have written (a chunked insert has no savepoint).
@@ -146,6 +155,53 @@ export class Builder<T = any> implements IBuilder<T> {
   /** The tables this statement changes; the migration runner re-reads the table info of their models only. */
   protected schemaTouches(): SchemaTouch {
     return this.QueryContext === QueryContext.Schema ? 'all' : [];
+  }
+
+  /**
+   * The before hooks of this builder, then of every select it embeds as a sub-query, depth first. Its own hooks run
+   * first: they may attach sub-queries (an access filter does), and the reads some of them make with a copy of this
+   * builder's conditions (the write capture's key read) must copy sub-queries that no hook has changed yet.
+   */
+  protected async _beforeExecution(query: QueryBuilder, depth = 0, execution: object = {}): Promise<void> {
+    await this._runBeforeHooks(query);
+    this._preparedFor = execution;
+
+    // The list stays fixed while the selects this builder embeds run their hooks: one of them may reach this builder.
+    const embeddedQueries = this._embeddedQueries();
+    this._runningBeforeHooks = true;
+    try {
+      for (const embedded of embeddedQueries) {
+        if (embedded._preparedFor === execution) {
+          continue;
+        }
+        // A hook that attaches a sub-query to every builder it is given would never end.
+        if (depth >= MAX_EMBEDDED_DEPTH) {
+          throw new InvalidOperation(`sub-queries nested deeper than ${MAX_EMBEDDED_DEPTH} levels: a query middleware keeps attaching one to the sub-query it is given`);
+        }
+        await embedded._beforeExecution(embedded, depth + 1, execution);
+      }
+    } finally {
+      this._runningBeforeHooks = false;
+    }
+
+    // What an embedded select returns depends on who is asking, so what this statement returns does too.
+    const inherited = embeddedQueries.flatMap((embedded) => embedded.Context.principalScopes ?? []);
+    if (inherited.length > 0) {
+      this.Context.principalScopes = [...new Set([...(this.Context.principalScopes ?? []), ...inherited])];
+    }
+  }
+
+  /** The selects this builder compiles into its own SQL as sub-queries. A builder with conditions overrides it. */
+  protected _embeddedQueries(): QueryBuilder[] {
+    return [];
+  }
+
+  // Only a copy made while the SQL is built (a member of a recursive CTE) stands for its source. A copy made before
+  // that is part of another statement, whose own execution runs its hooks.
+  protected _carryPrepared(copy: Builder): void {
+    if (compiling !== undefined) {
+      copy._preparedFor = this._preparedFor;
+    }
   }
 
   /** What a write of this builder changed, for the written tables of the transaction in scope. */
@@ -373,6 +429,29 @@ export class QueryBuilder<T = any> extends Builder<T> implements IQueryBuilder {
 
   constructor(container: IContainer, driver: OrmDriver, model?: Constructor<ModelBase>) {
     super(container, driver, model);
+  }
+
+  /**
+   * Runs `compile`, the SQL of this builder. The outermost builder of a compile is the statement. A select attached to
+   * another query (`attached`) that reaches the SQL of a statement whose hooks ran, without its own hooks having run
+   * for that execution, was attached while the SQL was being built: no query middleware saw it, so the statement is
+   * refused.
+   */
+  protected _compileStatement<C>(attached: boolean, compile: () => C): C {
+    if (compiling !== undefined) {
+      const { table, preparedFor } = compiling;
+      if (attached && preparedFor !== undefined && this._preparedFor !== preparedFor) {
+        throw new InvalidOperation(`a sub-query on ${this.Table} was attached while the SQL was being built (inside a Lazy callback) of a statement on ${table} that executes, so its query middlewares could not run; attach the sub-query before the statement runs`);
+      }
+      return compile();
+    }
+
+    compiling = { table: this.Table, preparedFor: this._preparedFor };
+    try {
+      return compile();
+    } finally {
+      compiling = undefined;
+    }
   }
 
   /**
