@@ -16,6 +16,10 @@ npm install @spinajs/tracing
 | --- | --- |
 | [Span attribute names](01-span-attributes.md) | `SpinaAttr`: the `spina.*` attribute keys, with the packages that set each; `spina.tenant.id` is set by `@spinajs/tenancy-tracing` |
 
+## Recipes
+
+Step-by-step guides for common tasks, from spans around your own code to sampling, exporters, trace propagation and span assertions in tests: [tracing recipes](recipes/README.md).
+
 ## Quick start
 
 ```ts sample
@@ -28,6 +32,10 @@ export async function renderInvoice(invoiceId: number): Promise<void> {
   });
 }
 ```
+
+## Bundled applications
+
+In a bundle (esbuild and similar) the tracer's version is `'unknown'`: the bundle ships no `package.json` of `@spinajs/tracing`. Every span then carries `'unknown'` as its instrumentation scope version; the tracer name stays `@spinajs`.
 
 ## Related packages
 

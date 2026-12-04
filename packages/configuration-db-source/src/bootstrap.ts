@@ -334,7 +334,8 @@ export class DbConfigSourceBotstrapper extends Bootstrapper {
       if (disposed) {
         return;
       }
-      timer = setTimeout(() => void run(), intervalMs);
+      // A poll is no reason to stay alive: a server keeps its process running on its own, a script ends.
+      timer = setTimeout(() => void run(), intervalMs).unref();
     };
 
     const arm = () => {

@@ -1,5 +1,6 @@
 import type { ControllerEntry, Diagnostic, RouteEntry } from '@spinajs/manifest';
 import { diagnostic, type DoctorRule } from '../rule.js';
+import { ownPackage } from '../own-packages.js';
 import { configPermissions, withoutIgnored } from './authz-entries.js';
 import { reportedAt, routeName } from './inherited.js';
 
@@ -18,8 +19,9 @@ export const fieldsWithoutFilter: DoctorRule = {
       if (permission === undefined || filters(c) || filters(r)) return;
       out.push(diagnostic('AUTHZ008', 'warning', `${routeName(c, r)} checks ${permission}, declared with fields: true, but returns every field: add { fields: 'filter' } to its @Access.`, reportedAt(c, r)));
     };
+    const own = ownPackage(manifest, ctx);
     for (const c of manifest.controllers) {
-      if (c.source.package === manifest.app.name) for (const r of c.routes) check(c, r);
+      if (own(c.source.package)) for (const r of c.routes) check(c, r);
     }
     return withoutIgnored(manifest, out);
   },

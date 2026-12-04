@@ -25,6 +25,10 @@ npm install @spinajs/tenancy
 | [Configuration overrides per tenant](08-configuration-overrides.md) | Inside a tenant, the configuration reads the branch `tenant:<id>`: the tenant's settings at the paths of `tenancy.config.overridable`; `loadTenantSettings`, `checkTenantSettings` |
 | [Files per tenant](09-files-per-tenant.md) | `fsTenant` of `@spinajs/tenancy/fs`: each tenant's files under its prefix of a backend, or on a provider of its own; `TenantFsGuard` and the storage rules checked at boot |
 
+## Recipes
+
+Step-by-step guides for common tasks, from running work inside a tenant to per-tenant jobs, settings and files: [tenancy recipes](recipes/README.md).
+
 ## Quick start
 
 Two tenants listed in the configuration; a host name is admitted, and the work runs inside that tenant.

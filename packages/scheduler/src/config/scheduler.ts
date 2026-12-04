@@ -71,6 +71,7 @@ const scheduler = {
     retention: { enabled: true, schedule: '30 3 * * *', runs: '30d', logs: '7d', errors: '90d' },
     events: { pollInterval: 1000 },
     cli: {},
+    tenancy: { reconcileInterval: 60000, concurrency: 10 },
     schedules: [] as unknown[],
   },
 };

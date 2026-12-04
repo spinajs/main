@@ -89,6 +89,12 @@ export interface AuthzChange {
   readonly tags: readonly string[];
   readonly actor?: PrincipalRef;
   readonly at: Date;
+  /**
+   * Set on a change a bus delivers to its own process only, because that process may have missed changes (it could not
+   * listen yet, or its transport lost deliveries). It was never published: a subscriber that forwards changes out of the
+   * process skips it.
+   */
+  readonly local?: true;
 }
 
 export abstract class ChangeBus {
