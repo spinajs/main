@@ -1,7 +1,7 @@
 import 'mocha';
 import { expect } from 'chai';
 import type { ControllerEntry, ManifestFragment } from '@spinajs/manifest';
-import { analyzePackage } from '../../src/index.js';
+import { analyzePackage } from '../../src/analyze-package.js';
 
 const OPTIONS = { tsconfig: 'test/fixtures/inherited/tsconfig.json', packageRoot: 'test/fixtures/inherited' };
 

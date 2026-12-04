@@ -53,7 +53,7 @@ A key can hold many registrations. A single resolve takes the last one; a list r
 | --- | --- | --- | --- | --- |
 | A plugin list under an abstract base, eg. `Bootstrapper`, `ConfigurationSource` (`@spinajs/configuration`), `ControllerSource` (`@spinajs/http`) | The base class name; each element keeps its own lifetime | What the installed packages register | Your class | Add one: `@Injectable(Base)` or `DI.register(MyImpl).as(Base)`. Remove one: `DI.unregister(Impl)` before the first list resolve |
 | A scope-specific addition | The same base in a child container | The parent's elements | Your class in the child | `child.register(MyImpl).as(Base)`; consumers must resolve `Array.chainOf(Base)` to see both |
-| A scope-specific replacement of one element | A class with the **same name** registered in the child | The ancestor's class | Your class | Register a child class with the ancestor class's name; `Array.chainOf` puts it in the ancestor's slot |
+| A scope-specific replacement of one element | A class with the **same name** registered in the child | The ancestor's class | Your class | Register a child class with the ancestor class's name; `Array.chainOf` puts it in the ancestor's slot. In the child, not in the ancestor's container: there a second class of the name is left out and warns `SPINAJS_DI_SAME_NAME` |
 
 ### Adding a plugin
 

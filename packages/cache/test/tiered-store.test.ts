@@ -3,7 +3,7 @@ import 'mocha';
 import sinon from 'sinon';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
-import { Breaker, CacheConfigError, CacheScope, MemoryCacheStore, TieredCacheStore, cache } from '../src/index.js';
+import { Breaker, CacheConfigError, CacheScope, MemoryCacheStore, REFUSED_BUMPS_CAP, TieredCacheStore, cache } from '../src/index.js';
 import type { CacheEntry, CacheStoreRead, CacheStoreReadOptions, TagBump } from '../src/index.js';
 import { SharedTier, drain, startProcess, wire } from './support/processes.js';
 
@@ -95,8 +95,8 @@ describe('TieredCacheStore', () => {
     const refused = sinon.stub(shared, 'bump').rejects(new Error('down'));
     await b.bump(bumps('any:t'));
     refused.restore();
-    // B took the bump the shared tier refused; A did not, and still reads the old entry there (the known gap).
-    expect([valueOf(await b.get('k', EVENTUAL)), valueOf(await b.get('k', STRICT)), valueOf(await a.get('k', STRICT))]).to.deep.eq([undefined, undefined, 7]);
+    // B sends the refused bump before its own next read of the shared tier, so A misses too.
+    expect([valueOf(await b.get('k', EVENTUAL)), valueOf(await b.get('k', STRICT)), valueOf(await a.get('k', STRICT))]).to.deep.eq([undefined, undefined, undefined]);
     await b.bump(bumps('any:t'));
     await put(a, 'k', ['any:t'], 8);
     expect(valueOf(await b.get('k', STRICT))).to.eq(8);
@@ -117,19 +117,38 @@ describe('TieredCacheStore', () => {
     expect(valueOf(await a.get('k', STRICT))).to.eq(undefined);
   });
 
-  // Fails when the distrust never ends (every later read of the tag misses) or ends before maxTtl.
-  it('trusts the shared tier again cache.maxTtl after the bump it refused, when every entry read before it has ended', async () => {
+  // Fails when a bump acknowledged late clears a newer bump of its tag that the shared tier refused meanwhile: A
+  // would read B's entry, which is valid there because the newer bump never reached the shared tier.
+  it('does not read the shared tier while a newer bump of a tag is kept, though an older one was acknowledged late', async () => {
+    const { shared, a, b } = replicas();
+    let ack = (): void => undefined;
+    const bump = shared.bump.bind(shared);
+    const lower = sinon.stub(shared, 'bump').rejects(new Error('down'));
+    await a.bump(bumps('any:t'));
+    lower.callsFake(async (applied: readonly TagBump[]) => bump(applied).then(() => new Promise<void>((resolve) => (ack = resolve))));
+    // Sent with the bump kept before it, and acknowledged late.
+    const first = a.bump(bumps('any:t'));
+    lower.rejects(new Error('down'));
+    await a.bump(bumps('any:t'));
+    ack();
+    await first;
+    await put(b, 'k', ['any:t'], 7);
+    expect(valueOf(await a.get('k', STRICT))).to.eq(undefined);
+  });
+
+  // Fails when the tier forgets a bump it could not keep before maxTtl, or ignores the maxTtl it was given.
+  it('past the cap of kept bumps does not use the shared tier until cache.maxTtl after the last bump it dropped', async () => {
     const clock = sinon.useFakeTimers({ now: 1_000_000, toFake: ['Date'] });
     const shared = new MemoryCacheStore();
     const tier = new TieredCacheStore().useTiers(new MemoryCacheStore(), shared, new Breaker(5, 10_000), 'shared', 600_000);
-    sinon.stub(shared, 'bump').rejects(new Error('down'));
-    await tier.bump(bumps('any:t'));
+    const refuse = sinon.stub(shared, 'bump').rejects(new Error('down'));
+    await tier.bump(bumps(...Array.from({ length: REFUSED_BUMPS_CAP + 1 }, (_, i) => `t${i}`)));
+    refuse.restore();
     clock.tick(599_999);
     shared.write('k', entryOf(7, ['any:t'], shared.versionsNow(['any:t'])));
     expect(valueOf(await tier.get('k', STRICT))).to.eq(undefined);
     clock.tick(1);
-    shared.write('k', entryOf(8, ['any:t'], shared.versionsNow(['any:t'])));
-    expect(valueOf(await tier.get('k', STRICT))).to.eq(8);
+    expect(valueOf(await tier.get('k', STRICT))).to.eq(7);
   });
 
   // Fails when a tier is written under versions read at the write: it would hold the value as valid after the bump.
@@ -188,6 +207,7 @@ describe('TieredCacheStore', () => {
     await tier.bump(bumps('any:other'));
     now = 999;
     expect([valueOf(await tier.get('k', STRICT)), lowerGet.callCount, lowerBump.callCount]).to.deep.eq([undefined, 0, 1]);
+    lowerBump.restore();
     now = 1000;
     expect([valueOf(await tier.get('k', STRICT)), valueOf(await tier.get('k', STRICT)), lowerGet.callCount]).to.deep.eq([7, 7, 2]);
   });
@@ -226,6 +246,18 @@ describe('TieredCacheStore', () => {
       [{ caches: { s: { store: 'TieredCacheStore', lower: '' } } }, 'caches.s.lower'],
     ];
     for (const [section, key] of wrong) expect(String(await rejection(createTestApp({ config: { cache: section } })))).to.contain(key);
+  });
+
+  // Fails without the replay: b, which never saw the bump, reads the shared entry as valid.
+  it('reads its shared tier only after the bumps that tier refused were sent', async () => {
+    const { shared, a, b } = replicas();
+    await put(b, 'k', ['any:t'], 7);
+    const refuse = sinon.stub(shared, 'bump').rejects(new Error('down'));
+    await a.bump(bumps('any:t'));
+    expect(valueOf(await a.get('k', STRICT))).to.eq(undefined);
+    refuse.restore();
+    expect(valueOf(await a.get('k', STRICT))).to.eq(undefined);
+    expect(valueOf(await b.get('k', STRICT))).to.eq(undefined);
   });
 });
 

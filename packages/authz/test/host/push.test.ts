@@ -159,6 +159,15 @@ describe('AccessChangeRouter', function () {
       expect(AUTHZ_CHANGED_EVENT).to.equal('authz.changed');
     });
 
+    it("routes a local change to this process's own sessions, which are the ones that may have missed a change", async () => {
+      const t = new RecordingTransport('sse');
+      registerInRoot(AccessPushTransport, instance(t));
+      await rootService();
+      await (await DI.resolve(ChangeBus)).publish({ tags: ['*'], at: new Date(0), local: true });
+      await tick();
+      expect(t.pushes).to.deep.equal([{ principals: '*', event: {} }]);
+    });
+
     it('a child domain does not route the same change again', async () => {
       const t = new RecordingTransport('sse');
       registerInRoot(AccessPushTransport, instance(t));
