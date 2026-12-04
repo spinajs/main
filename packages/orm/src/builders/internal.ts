@@ -2,6 +2,7 @@ import { InvalidArgument } from '@spinajs/exceptions';
 import { OrmException } from '../exceptions.js';
 import { QueryMethod } from '../enums.js';
 import type { ISelectQueryBuilder, ISort } from '../interfaces.js';
+import { WhereQueryStatement } from '../statements.js';
 import type { IQueryStatement } from '../statements.js';
 import { QueryBuilder } from './base.js';
 
@@ -20,6 +21,29 @@ export function assertNarrowed(statement: string, table: string, statements: IQu
   if (floor !== undefined && statements.length <= floor) {
     throw new OrmException(`Refusing an unbounded ${statement} on ${table}; narrow it with where(), or use truncate() to clear the table`);
   }
+}
+
+/**
+ * A where group that ends with no condition compiles to nothing. When the caller's where clause holds only such groups
+ * the write would reach every row (`destroy().where(function () {})`), so it is refused; beside a condition the empty
+ * group is dropped as a select drops it, and the write reaches the rows that condition names. A write without any
+ * where statement keeps its own rules. Checked before the query middlewares run, like {@link assertNarrowed}.
+ */
+export function refuseWhereOfEmptyGroups(statement: string, table: string, statements: readonly IQueryStatement[]): void {
+  const groups = statements.some((s) => WhereQueryStatement.isGroup(s));
+  const condition = statements.some((s) => !WhereQueryStatement.isGroup(s) || s.Builder.hasCondition());
+  if (groups && !condition) {
+    throw new InvalidArgument(`${statement} of ${table}: its where groups added no condition, so it would reach every row; give one a condition, or write .where(true) to ${statement} every row`);
+  }
+
+  if (emptyUnderNegation(statements, false)) {
+    throw new InvalidArgument(`${statement} of ${table}: a where group inside whereNot() added no condition; give it one or leave it out`);
+  }
+}
+
+/** NOT of a group whose OR-ed empty branch was dropped reaches rows NOT of the whole group would not. */
+function emptyUnderNegation(statements: readonly IQueryStatement[], negated: boolean): boolean {
+  return statements.some((s) => WhereQueryStatement.isGroup(s) && ((negated && !s.Builder.hasCondition()) || emptyUnderNegation(s.Builder.Statements, negated || s.Not)));
 }
 
 // These reach the SQL text unquoted, so a value outside the list is refused, not interpolated.
