@@ -145,6 +145,11 @@ export abstract class NativeOrmRelation extends OrmRelation {
     return this._description;
   }
 
+  /** The query that selects the related rows: merged into the owning select for a to-one relation, run on its own otherwise. */
+  public get RelationQuery(): ISelectQueryBuilder {
+    return this._relationQuery;
+  }
+
   get Alias(): string {
     return this.parentRelation ? `${this.parentRelation.Alias}.${this._separator}${this._description.Name}${this._separator}` : `${this._separator}${this._description.Name}${this._separator}`;
   }
@@ -398,10 +403,6 @@ export class ManyToManyRelation extends NativeOrmRelation {
 
   public get TableJoinQuery() {
     return this._joinQuery;
-  }
-
-  public get RelationQuery() {
-    return this._relationQuery;
   }
 
   protected relationQueryExecution(): BuilderExecution {

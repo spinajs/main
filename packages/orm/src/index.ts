@@ -72,3 +72,5 @@ export * from './replica-router.js';
 export * from './capture/index.js';
 export * from './result-cache.js';
 export * from './populated-from.js';
+export * from './tag-value.js';
+export * from './read-set.js';
