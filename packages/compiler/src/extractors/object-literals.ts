@@ -1,8 +1,9 @@
 import ts from 'typescript';
 import { literalValue, type LiteralContext } from '../decorators.js';
+import { resolveAlias, unwrapExpression } from '../symbols.js';
 
 export function initializerOf(symbol: ts.Symbol | undefined, ctx: LiteralContext): ts.Expression | undefined {
-  const decl = symbol && (symbol.flags & ts.SymbolFlags.Alias ? ctx.checker.getAliasedSymbol(symbol) : symbol).valueDeclaration;
+  const decl = resolveAlias(ctx.checker, symbol)?.valueDeclaration;
   // a let or var may be reassigned before the decorator runs, so only a const is held to its initializer
   return decl && ts.isVariableDeclaration(decl) && ts.getCombinedNodeFlags(decl) & ts.NodeFlags.Const ? decl.initializer : undefined;
 }
@@ -10,7 +11,8 @@ export function initializerOf(symbol: ts.Symbol | undefined, ctx: LiteralContext
 /** The object literal `expr` is written as, through wrappers and constants. */
 export function objectLiteralOf(expr: ts.Expression, ctx: LiteralContext): ts.ObjectLiteralExpression | undefined {
   if (ts.isObjectLiteralExpression(expr)) return expr;
-  if (ts.isParenthesizedExpression(expr) || ts.isAsExpression(expr) || ts.isSatisfiesExpression(expr)) return objectLiteralOf(expr.expression, ctx);
+  const inner = unwrapExpression(expr);
+  if (inner !== expr) return objectLiteralOf(inner, ctx);
   if (ts.isCallExpression(expr) && expr.expression.getText() === 'Object.freeze' && expr.arguments[0]) return objectLiteralOf(expr.arguments[0], ctx);
   if (!ts.isIdentifier(expr) && !ts.isPropertyAccessExpression(expr)) return undefined;
   const initializer = initializerOf(ctx.checker.getSymbolAtLocation(ts.isIdentifier(expr) ? expr : expr.name), ctx);
@@ -48,7 +50,7 @@ export function memberOf(options: ts.Expression, key: string, ctx: LiteralContex
 }
 
 function symbolReadsConstantsOnly(symbol: ts.Symbol | undefined, ctx: LiteralContext): boolean {
-  const decl = symbol && (symbol.flags & ts.SymbolFlags.Alias ? ctx.checker.getAliasedSymbol(symbol) : symbol).valueDeclaration;
+  const decl = resolveAlias(ctx.checker, symbol)?.valueDeclaration;
   if (decl && ts.isClassDeclaration(decl)) return false;
   if (!decl || !ts.isVariableDeclaration(decl)) return true;
   const initializer = initializerOf(symbol, ctx);
@@ -67,7 +69,8 @@ function memberReadsConstantsOnly(member: ts.ObjectLiteralElementLike, ctx: Lite
  * `literalValue` reads as its name.
  */
 export function readsConstantsOnly(expr: ts.Expression, ctx: LiteralContext): boolean {
-  if (ts.isParenthesizedExpression(expr) || ts.isAsExpression(expr) || ts.isSatisfiesExpression(expr)) return readsConstantsOnly(expr.expression, ctx);
+  const inner = unwrapExpression(expr);
+  if (inner !== expr) return readsConstantsOnly(inner, ctx);
   if (ts.isCallExpression(expr)) return expr.arguments.every((a) => readsConstantsOnly(a, ctx));
   if (ts.isArrayLiteralExpression(expr)) return expr.elements.every((e) => readsConstantsOnly(ts.isSpreadElement(e) ? e.expression : e, ctx));
   if (ts.isObjectLiteralExpression(expr)) return expr.properties.every((member) => memberReadsConstantsOnly(member, ctx));

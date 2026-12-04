@@ -3,7 +3,7 @@ import { expect } from 'chai';
 import { existsSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { readManifest } from '@spinajs/manifest';
-import { generateConfigDeclarations } from '../../src/index.js';
+import { generateConfigDeclarations } from '../../src/generate/config-declarations.js';
 import { installApp, runProbe, WORKSPACE } from './support/install-app.js';
 
 const APP = resolve('test/fixtures/orm-manifest-app');
