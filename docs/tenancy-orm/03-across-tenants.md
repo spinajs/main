@@ -91,6 +91,8 @@ A clone and the pages of `stream()` carry it; a blank reason written past the me
 - A to-many populate runs as a statement of its own in the scope around it: inside a tenant, the other tenants' rows
   come back with empty related lists.
 - An insert has no `.acrossTenants()`: in `runAcrossTenants()` the caller sets the tenant column on every row.
+- An upsert in `runAcrossTenants()` never moves or overwrites a row of another tenant: a conflict with one throws
+  `TenantMismatch`, and a replace is refused (see [Tenant models](02-tenant-models.md)).
 - An update still may not write the tenant column, in any scope.
 - On a connection with tenant settings, the first statement of a transaction pins its scope: a widened statement after
   one that ran in a tenant throws `TenantSwitchDenied`, and so does a tenant statement after a widened one (see

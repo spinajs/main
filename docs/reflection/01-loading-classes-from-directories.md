@@ -88,7 +88,7 @@ export default {
 
 ## Important behaviour
 
-- **The scan is lazy and runs once per decoration.** The cached `Promise` lives in the decorator closure, so all instances of the class, and all subclasses, share one result.
+- **The scan is lazy and runs once per decoration for each manifest and manifest setting** (`system.manifest` mode and path). The cached `Promise` lives in the decorator closure, so all instances of the class, and all subclasses, share one result per manifest setting, also across `DI.clearCache()` and a new `Configuration`; see [Scan services](03-scan-services.md#best-practices).
 - **The property is always a `Promise`,** even with no directories. Await it before iterating.
 - **One `ClassInfo` per exported class.** A file exporting a command and a helper class yields both; filter the list by what you need (a decorator's metadata, a base class). Constants and arrow functions are never listed; a plain exported `function` is, and `@ResolveFromFiles` resolves every entry it lists.
 - **Config and resolution use the root container.** `DI.get(Configuration)` and `DI.resolve(type)` go to the root, even when the decorated object came from a child container.

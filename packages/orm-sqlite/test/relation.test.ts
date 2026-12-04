@@ -165,7 +165,8 @@ describe('Sqlite - relations test', function () {
     sb.spy(ModelBase.prototype);
 
     const set = await DataSet.where({ Id: 1 }).populate('Dataset').first();
-    const spy = set.Dataset[0].insert as any as sinon.SinonSpy;
+    // A loaded member is written with update(); a new one with insert().
+    const spy = set.Dataset[0].update as any as sinon.SinonSpy;
     await set.Dataset.sync();
     expect(spy.called).to.be.false;
     expect(spy.callCount).to.eq(0);
