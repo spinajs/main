@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { AUTHZ_CONNECTION, AuthorizationModel, AuthzConfigError, AuthzContributor, BUILTIN_CONDITION_FUNCTIONS, ConditionFunction, DefaultConditionCompiler, compareDenyReasons, FALSE, GLOBAL, TRUE, and, or, registeredFunctions, subtractFieldGlobs, unionFieldGlobs } from '@spinajs/authz';
+import { AUTHZ_CONNECTION, AuthorizationModel, AuthzConfigError, AuthzContributor, BUILTIN_CONDITION_FUNCTIONS, ConditionFunction, DefaultConditionCompiler, compareDenyReasons, engineLog, FALSE, GLOBAL, TRUE, and, or, registeredFunctions, subtractFieldGlobs, unionFieldGlobs } from '@spinajs/authz';
 import type { AuthzContribution, CompiledCondition, ConditionPath, DecisionRequest, DenyReason, EvaluationContext, FieldSet, IRCompileContext, ListPlanRequest, ListSupport, ModelCapabilities, ModelListPlan, ModelInitContext, ModelSummary, ParsedCondition, PermissionDef, PermissionRegistry, Principal, ResourceFilter, ResourceRef, ResourceType, Vote } from '@spinajs/authz';
 import type { IRFragment } from '@spinajs/authz-ir';
 import { Injectable, PerChildInstance } from '@spinajs/di';
@@ -10,7 +10,7 @@ import { PolicyStore } from '../contracts.js';
 import { notListFilterable, rowDependence } from './list.js';
 import { PolicyIndex, loadPolicy, scopeFilter, targets, targetsPrincipal } from './policies.js';
 import type { LoadedPolicy } from './policies.js';
-import { ABAC_DEFAULT_STORES, ABAC_STORE_NAMES } from './schema.js';
+import { ABAC_DEFAULT_STORES, ABAC_STORE_NAMES, DEFAULT_POLICIES_CHECK_SECONDS } from './schema.js';
 import { AbacContributor } from './contributor.js';
 import { ConfigPolicyStore } from './stores/config.js';
 import { abacToIR } from '../ir.js';
@@ -32,6 +32,21 @@ export interface AbacModelOptions {
 }
 
 const MAX_RETRY_MS = 60_000;
+// A longer delay makes setInterval fire after 1 ms.
+const MAX_TIMER_MS = 2_147_483_647;
+/** CZ1-D9 = C (a proposal): this many store checks in a row that cannot read a version reload the stores. */
+const UNREADABLE_CHECKS_BEFORE_RELOAD = 2;
+
+type VersionsRead = { readonly versions: string } | { readonly failure: string };
+
+/** The class (and code) of a store error, never its message: a parse error can quote a policy row. */
+function errorKind(e: unknown): string {
+  if (!(e instanceof Error)) return typeof e;
+  return 'code' in e && typeof e.code === 'string' ? `${e.name} ${e.code}` : e.name;
+}
+
+/** A policy whose scope or expiry `abacToIR` compiles to an opaque term named by the policy id alone, so no analysis sees a change of either. */
+const hidden = (p: LoadedPolicy): boolean => p.expiresAt !== undefined || (p.policy.scope !== undefined && !(p.policy.scope.type === GLOBAL.type && p.policy.scope.id === undefined));
 
 const RESIDUALS = Object.freeze(['true', 'false', 'and', 'or', 'not', 'cmp', 'under'] as const);
 
@@ -50,6 +65,8 @@ class PolicySnapshot {
     /** The store each loaded policy id came from (`validate`). */
     readonly storeOf: ReadonlyMap<string, string>,
     readonly versions: string,
+    /** The stores' own versions, read before this snapshot (the store check compares them); undefined when not read. */
+    readonly storeVersions?: string,
   ) {}
 
   index(registry: PermissionRegistry): PolicyIndex {
@@ -86,6 +103,14 @@ export class AbacModel extends AuthorizationModel {
   private retryDelay: number;
   private retryTimer: ReturnType<typeof setTimeout> | undefined;
   private disposed = false;
+  private checkMs = 0;
+  private checkTimer: ReturnType<typeof setInterval> | undefined;
+  private checking = false;
+  /** Store checks in a row that could not read a version. */
+  private failedChecks = 0;
+  /** Set from the first check that cannot read the versions to the next one that can: one warning per outage. */
+  private versionsUnreadable = false;
+  private readonly log = engineLog('authz-abac');
 
   constructor(options: AbacModelOptions = {}) {
     super();
@@ -108,15 +133,25 @@ export class AbacModel extends AuthorizationModel {
   }
 
   async init(ctx: ModelInitContext): Promise<void> {
+    // The host initialises a model it released again when a later domain lists it: start as a new instance. `generation`
+    // is kept, so version() never repeats an older value; adopting the read below resets the reload's failure and backoff.
+    this.disposed = false;
+    this.versionsUnreadable = false;
+    this.failedChecks = 0;
     refuseConnectionKey(this.name, ctx);
     ctx.container.register(() => new AbacContributor(this)).as(AuthzContributor);
     this.registry = ctx.permissions;
     if (!this.functions) this.parser = new DefaultConditionCompiler(await registeredFunctions(ctx.container));
     this.stores ??= storesFromConfig(this.name, ctx);
+    this.checkMs = policiesCheckMs(this.name, ctx);
     // DbPolicyStore is built with `new`, so it cannot inject the Orm that binds its records.
     if (this.stores.some((s) => s instanceof DbPolicyStore)) await ctx.container.resolve(Orm);
     // The registry is complete only after every model's init, so the index waits for the first applies().
-    this.policies = await this.read(false);
+    const generation = this.generation;
+    const snapshot = await this.readLabelled(false);
+    // As startLoad's guard: a reload an invalidation during this init started, or a later init, may have landed meanwhile.
+    if (generation >= this.loadedGeneration) this.adopt(snapshot, generation);
+    this.startChecks();
   }
 
   /**
@@ -127,10 +162,53 @@ export class AbacModel extends AuthorizationModel {
     const registry = this.registry ?? ctx.permissions;
     if (registry === undefined) throw new AuthzConfigError(`${this.name}: toIR needs the permission registry; call it after init`);
     const { loaded, storeOf } = this.policies;
-    if (ctx.stored !== 'opaque') return abacToIR(loaded, registry, { model: this.name });
+    if (ctx.stored !== 'opaque') return abacToIR(this.withPending(ctx.pending), registry, { model: this.name });
+    if (ctx.pending !== undefined) throw new AuthzConfigError(`${this.name}: pending commands need stored: 'include'; a stored-policy placeholder cannot absorb them`);
     const stored = new Set((this.stores ?? []).filter((s) => !(s instanceof ConfigPolicyStore)).map((s) => s.name));
     const config = loaded.filter((p) => !stored.has(storeOf.get(p.policy.id) ?? ''));
     return abacToIR(config, registry, { model: this.name, storedStores: [...stored].sort() });
+  }
+
+  /**
+   * The loaded policies after the pending commands that change them, in batch order: policy.put (loaded as `validate`
+   * loads it), policy.delete, and scope.forget, which deletes what AbacScopeForgetter deletes: the policies of the
+   * writable stores whose scope is exactly the node.
+   */
+  private withPending(pending: IRCompileContext['pending']): readonly LoadedPolicy[] {
+    const { loaded, storeOf } = this.policies;
+    if (pending === undefined) return loaded;
+    const writable = new Set((this.stores ?? []).filter((s) => !(s instanceof ConfigPolicyStore)).map((s) => s.name));
+    // Ids an earlier command of the batch put: they are in the writable store by the time a later one runs.
+    const put = new Set<string>();
+    let out: readonly LoadedPolicy[] = loaded;
+    for (const c of pending.commands) {
+      let touched: readonly LoadedPolicy[];
+      if (c.kind === 'policy.put' || c.kind === 'policy.delete') {
+        const id = c.kind === 'policy.put' ? c.policy.id : c.id;
+        const added = c.kind === 'policy.put' ? [loadPolicy({ ...c.policy, source: 'db' }, 0, { source: 'db' }, (cond, where) => this.parser.parse(cond, where))] : [];
+        touched = [...out.filter((p) => p.policy.id === id), ...added];
+        out = [...out.filter((p) => p.policy.id !== id), ...added];
+        if (added.length > 0) put.add(id);
+        else put.delete(id);
+      } else if (c.kind === 'scope.forget' && writable.size > 0) {
+        const node = c.scope;
+        const gone = out.filter((p) => (put.has(p.policy.id) || writable.has(storeOf.get(p.policy.id) ?? '')) && typeof node.id === 'string' && p.policy.scope?.type === node.type && p.policy.scope.id === node.id);
+        touched = gone;
+        out = out.filter((p) => !gone.includes(p));
+      } else continue;
+      // Applied also when a forget finds nothing here: this node's copy may be behind, and an applied command makes the guard read the committed policies.
+      pending.applied(c);
+      if (touched.some(hidden)) pending.unchecked(c, 'policy scope and expiry');
+    }
+    return out;
+  }
+
+  /** Re-reads the stores, so `toIR` compiles what is committed now; rejects when the load fails. */
+  async refresh(): Promise<void> {
+    // A read inside an ORM transaction may see rows it then rolls back, so it is never adopted.
+    if (this.knownInside()) throw new AuthzConfigError(`${this.name}: refresh() inside an ORM transaction cannot read committed policies; judge the admin batch outside one`);
+    this.invalidate(['policy']);
+    await this.upTo(this.generation);
   }
 
   /**
@@ -222,6 +300,10 @@ export class AbacModel extends AuthorizationModel {
   invalidate(tags: readonly string[]): void {
     if (this.disposed || !this.registry || (this.stores ?? []).every((s) => s instanceof ConfigPolicyStore)) return;
     if (!tags.some((t) => t === '*' || t === 'policy' || t.startsWith('policy:') || t === `model:${this.name}`)) return;
+    this.changed();
+  }
+
+  private changed(): void {
     this.generation++;
     this.failed = false;
     // Inside a transaction a load would read that transaction (rows it may roll back, an older snapshot); the next check outside one starts it.
@@ -453,7 +535,7 @@ export class AbacModel extends AuthorizationModel {
     this.retryDelay = this.retryMs;
   }
 
-  private async read(index: boolean): Promise<PolicySnapshot> {
+  private async read(index: boolean, storeVersions?: string): Promise<PolicySnapshot> {
     const stores = this.stores ?? [];
     const lists = await Promise.all(stores.map(async (s) => ({ store: s, policies: await s.load() })));
     const loaded: LoadedPolicy[] = [];
@@ -471,9 +553,18 @@ export class AbacModel extends AuthorizationModel {
       .update(JSON.stringify(loaded.map((p) => p.policy)))
       .digest('hex')
       .slice(0, 16);
-    const snapshot = new PolicySnapshot(loaded, storeOf, versions);
+    const snapshot = new PolicySnapshot(loaded, storeOf, versions, storeVersions);
     if (index) snapshot.index(this.registry!);
     return snapshot;
+  }
+
+  /**
+   * A read that may be adopted: the stores' versions first, so a write during the load is loaded at the next check (RBAC's
+   * role check does the same). The versions travel on the snapshot, so a read that is never adopted labels nothing.
+   */
+  private async readLabelled(index: boolean): Promise<PolicySnapshot> {
+    const read = this.checkMs > 0 ? await this.storeVersionsWithin() : undefined;
+    return this.read(index, read !== undefined && 'versions' in read ? read.versions : undefined);
   }
 
   /**
@@ -484,7 +575,7 @@ export class AbacModel extends AuthorizationModel {
     const generation = this.generation;
     if (this.retryTimer) clearTimeout(this.retryTimer);
     this.retryTimer = undefined;
-    const run = this.read(true).then(
+    const run = this.readLabelled(true).then(
       (snapshot) => {
         // A check's own read may have landed a newer generation meanwhile.
         if (generation > this.loadedGeneration) this.adopt(snapshot, generation);
@@ -517,10 +608,73 @@ export class AbacModel extends AuthorizationModel {
     this.retryTimer.unref?.();
   }
 
+  /** Every `cache.policiesCheckSeconds` the stores' versions are compared with those of the served policies, so a change no invalidation announced is loaded too. */
+  private startChecks(): void {
+    if (this.checkTimer) clearInterval(this.checkTimer);
+    this.checkTimer = undefined;
+    if (this.checkMs <= 0 || this.disposed || (this.stores ?? []).every((s) => s instanceof ConfigPolicyStore)) return;
+    // The check itself has run when this rejects: only the warning can throw, when no Log is registered.
+    this.checkTimer = setInterval(() => void this.checkStores().catch(() => undefined), Math.min(this.checkMs, MAX_TIMER_MS));
+    this.checkTimer.unref?.();
+  }
+
+  private async checkStores(): Promise<void> {
+    // A load in flight labels its own snapshot; after a failed one the retry timer loads again.
+    if (this.checking || this.reload || this.failed || this.disposed) return;
+    this.checking = true;
+    let read: VersionsRead;
+    try {
+      read = await this.storeVersionsWithin();
+    } finally {
+      this.checking = false;
+    }
+    if (this.disposed) return;
+    if ('versions' in read) {
+      this.failedChecks = 0;
+      this.versionsUnreadable = false;
+      // A snapshot whose own version read failed carries none, so it is loaded again.
+      if (read.versions !== this.policies.storeVersions) this.changed();
+      return;
+    }
+    // Fail closed after a blip: the reload decides, and a store that is down makes the model's pairs indeterminate.
+    if (++this.failedChecks >= UNREADABLE_CHECKS_BEFORE_RELOAD) this.changed();
+    if (!this.versionsUnreadable) {
+      this.versionsUnreadable = true;
+      const stores = (this.stores ?? []).filter((s) => !(s instanceof ConfigPolicyStore)).map((s) => s.name);
+      this.log.warn({ model: this.name, stores: stores.join(', '), failure: read.failure, checks: UNREADABLE_CHECKS_BEFORE_RELOAD }, 'abac model ${model}: the version of policy store ${stores} cannot be read (${failure}); after ${checks} checks in a row that cannot read it, every check reloads the stores until it can');
+    }
+  }
+
+  /** The stores' versions, or why they could not be read within half a check interval, so a hung read neither ends the check nor holds a load. */
+  private storeVersionsWithin(): Promise<VersionsRead> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // Half: a hung read fails before the next tick, which would find `checking` set and skip a whole interval.
+    const limit = Math.min(this.checkMs, MAX_TIMER_MS) / 2;
+    const late = new Promise<VersionsRead>((resolve) => {
+      timer = setTimeout(() => resolve({ failure: `no answer within ${limit} ms` }), limit);
+      timer.unref?.();
+    });
+    const read = this.storeVersionsNow().then(
+      (versions): VersionsRead => ({ versions }),
+      (e: unknown): VersionsRead => ({ failure: errorKind(e) }),
+    );
+    return Promise.race([read, late]).finally(() => clearTimeout(timer));
+  }
+
+  private async storeVersionsNow(): Promise<string> {
+    const changing = (this.stores ?? []).filter((s) => !(s instanceof ConfigPolicyStore));
+    return JSON.stringify(await Promise.all(changing.map((s) => s.version())));
+  }
+
   async dispose(): Promise<void> {
     this.disposed = true;
+    // A load or an init of this life that lands later is below the next life's generation: the guards drop it.
+    this.generation++;
+    this.loadedGeneration = this.generation;
     if (this.retryTimer) clearTimeout(this.retryTimer);
     this.retryTimer = undefined;
+    if (this.checkTimer) clearInterval(this.checkTimer);
+    this.checkTimer = undefined;
   }
 }
 
@@ -592,6 +746,14 @@ export function storesFromConfig(model: string, ctx: Pick<ModelInitContext, 'con
     // AUTHZ_ABAC_CONFIGURATION_SCHEMA covers authz.abac only; a model under another name reads an unchecked section.
     throw new AuthzConfigError(`authz.${model}.stores names ${JSON.stringify(name)}, which is not a policy store (${ABAC_STORE_NAMES.join(', ')})`);
   });
+}
+
+/** `authz.<model>.cache.policiesCheckSeconds` in milliseconds; 0 or less: no check. */
+function policiesCheckMs(model: string, ctx: Pick<ModelInitContext, 'config'>): number {
+  const seconds = ctx.config<number>('cache.policiesCheckSeconds', DEFAULT_POLICIES_CHECK_SECONDS);
+  // A model under another name reads an unchecked section, and a runtime set skips the schema: NaN or a string would never check.
+  if (!Number.isFinite(seconds)) throw new AuthzConfigError(`authz.${model}.cache.policiesCheckSeconds must be a finite number of seconds`);
+  return seconds * 1000;
 }
 
 /** db.Aliases.authz replaced `authz.<model>.connection`; a key left set fails, so policies never move database unnoticed. */

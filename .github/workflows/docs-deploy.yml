@@ -1,0 +1,295 @@
+name: docs-deploy
+
+# Builds the documentation platform once and deploys it to Cloudflare Workers: production on a push
+# to v4, one Worker Preview per same-repository pull request. Deploys run only from this workflow.
+#
+# The build job runs PR code without secrets, so fork PRs are built but never deployed. The preview
+# job holds the Cloudflare token (same-repository PRs only); the comment job holds the PR write token
+# and checks out nothing.
+#
+# Needs: environments docs-production (deployment branch v4) and docs-preview, each with the secrets
+# CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID; repository variables DOCS_SITE_ORIGIN and
+# DOCS_WORKERS_PLAN (free | paid).
+#
+# Node 22.x everywhere: astro needs >= 22.23.4 and eslint-plugin-astro ^22.22.3 || ^24.16.0, so the
+# latest 22 satisfies both while an early 24 (< 24.16) breaks the site lint.
+
+on:
+  push:
+    branches: [v4]
+    paths:
+      - "docs/**"
+      - "docs-platform/**"
+      - ".github/workflows/docs-*.yml"
+  pull_request:
+    types: [opened, synchronize, reopened, closed]
+    paths:
+      - "docs/**"
+      - "docs-platform/**"
+      - ".github/workflows/docs-*.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  DOCS_SITE_ORIGIN: ${{ vars.DOCS_SITE_ORIGIN || 'https://docs.example.com' }}
+  PREVIEW_NAME: pr-${{ github.event.pull_request.number }}
+
+jobs:
+  build:
+    if: github.event.action != 'closed'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency:
+      group: docs-build-${{ github.ref }}
+      cancel-in-progress: true
+    defaults:
+      run:
+        working-directory: docs-platform
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+          cache: npm
+          cache-dependency-path: docs-platform/package-lock.json
+
+      - name: install
+        run: npm ci
+
+      - name: lint
+        run: npm run lint
+
+      - name: type-check
+        run: npm run typecheck
+
+      - name: test deploy scripts
+        run: npm test --workspace deploy
+
+      # The site build may render Mermaid with Chromium; browsers are cached per Playwright version.
+      - name: detect Playwright
+        id: playwright
+        run: echo "version=$(node -p "try { require('playwright-core/package.json').version } catch { '' }")" >> "$GITHUB_OUTPUT"
+
+      - name: cache Playwright browsers
+        if: steps.playwright.outputs.version != ''
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+
+      - name: install Chromium
+        if: steps.playwright.outputs.version != ''
+        run: npx playwright-core install --with-deps chromium
+
+      - name: build model
+        run: npm run build --workspace model --if-present
+
+      - name: build site
+        run: |
+          if [ -f site/package.json ]; then npm run build --workspace site --if-present; fi
+          if [ ! -f site/dist/index.html ]; then
+            echo "::notice::the site build produced no dist/index.html, deploying the placeholder"
+            mkdir -p site/dist
+            cp -R deploy/placeholder/. site/dist/
+          fi
+
+      - name: finalize dist
+        env:
+          MODE: ${{ github.event_name == 'pull_request' && 'preview' || 'production' }}
+        run: node deploy/bin/finalize-dist.ts --dist site/dist --mode "$MODE" --origin "$DOCS_SITE_ORIGIN"
+
+      - name: asset budget
+        env:
+          PLAN: ${{ vars.DOCS_WORKERS_PLAN || 'free' }}
+        run: node deploy/bin/check-assets.ts --dist site/dist --plan "$PLAN"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: site-dist
+          path: docs-platform/site/dist/
+          retention-days: 7
+          if-no-files-found: error
+
+  deploy-production:
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/v4'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: docs-production
+      url: ${{ vars.DOCS_SITE_ORIGIN }}
+    # Deploys queue and are never cancelled: a cancelled deploy is left half applied.
+    concurrency:
+      group: docs-deploy-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+          cache: npm
+          cache-dependency-path: docs-platform/package-lock.json
+
+      - name: install
+        working-directory: docs-platform
+        run: npm ci
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: site-dist
+          path: docs-platform/site/dist
+
+      - name: deploy site Worker
+        uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: docs-platform/site
+          packageManager: npm
+          command: deploy --message "${{ github.sha }}"
+
+      - name: smoke production
+        working-directory: docs-platform
+        run: node deploy/bin/smoke.ts --origin "$DOCS_SITE_ORIGIN" --full-site
+
+      - name: rollback hint
+        if: failure()
+        run: |
+          {
+            echo "### Production deploy or smoke failed"
+            echo ""
+            echo "Roll back: Actions -> docs-rollback -> Run workflow (branch v4), worker site, empty version id for the previous version."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  preview:
+    needs: build
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: docs-preview
+      url: ${{ steps.site.outputs.preview-url }}
+    concurrency:
+      group: docs-preview-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    outputs:
+      site-url: ${{ steps.site.outputs.preview-url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+          cache: npm
+          cache-dependency-path: docs-platform/package-lock.json
+
+      - name: install
+        working-directory: docs-platform
+        run: npm ci
+
+      - name: detect Playwright
+        id: playwright
+        working-directory: docs-platform
+        run: echo "version=$(node -p "require('playwright-core/package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: cache Playwright browsers
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+
+      - name: install Chromium
+        working-directory: docs-platform
+        run: npx playwright-core install --with-deps chromium
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: site-dist
+          path: docs-platform/site/dist
+
+      - name: site preview
+        id: site
+        uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: docs-platform/site
+          packageManager: npm
+          command: preview --name ${{ env.PREVIEW_NAME }} --message "${{ github.event.pull_request.head.sha }}"
+
+      - name: smoke site preview
+        working-directory: docs-platform
+        env:
+          SITE_URL: ${{ steps.site.outputs.preview-url }}
+        run: |
+          node deploy/bin/smoke.ts --origin "$SITE_URL" --full-site
+          node deploy/bin/csp-check.ts --origin "$SITE_URL"
+
+  comment:
+    needs: preview
+    if: ${{ !cancelled() && needs.preview.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
+        env:
+          SITE_URL: ${{ needs.preview.outputs.site-url }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        with:
+          script: |
+            const marker = '<!-- spinajs-docs-preview -->';
+            const body = [
+              marker,
+              '## Docs preview',
+              '',
+              `Site: ${process.env.SITE_URL}`,
+              '',
+              `Built from ${process.env.HEAD_SHA}. The preview is deleted when this pull request closes.`,
+            ].join('\n');
+            const { owner, repo } = context.repo;
+            const issue_number = context.issue.number;
+            const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number });
+            const existing = comments.find((c) => c.user && c.user.type === 'Bot' && c.body && c.body.includes(marker));
+            if (existing) await github.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body });
+            else await github.rest.issues.createComment({ owner, repo, issue_number, body });
+
+  preview-cleanup:
+    if: github.event.action == 'closed' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: docs-preview
+    concurrency:
+      group: docs-preview-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+          cache: npm
+          cache-dependency-path: docs-platform/package-lock.json
+
+      - name: install
+        working-directory: docs-platform
+        run: npm ci
+
+      # A pull request closed before its first preview has nothing to delete.
+      - name: delete site preview
+        continue-on-error: true
+        uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: docs-platform/site
+          packageManager: npm
+          command: preview delete --name ${{ env.PREVIEW_NAME }} --skip-confirmation

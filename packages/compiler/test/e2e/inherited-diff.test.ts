@@ -3,7 +3,7 @@ import { expect } from 'chai';
 import { cpSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { diffManifest, hashManifest, mergeFragments, type Manifest } from '@spinajs/manifest';
-import { analyzePackage } from '../../src/index.js';
+import { analyzePackage } from '../../src/analyze-package.js';
 
 const TMP = resolve('test/fixtures/.tmp-inherited-diff');
 

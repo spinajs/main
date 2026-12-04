@@ -19,6 +19,8 @@ export interface WorkflowConfig {
   compensationTimeout: number;
   /** Step retry policy when neither the step nor the `@Workflow` options name one. */
   retry: RetryPolicyOptions;
+  /** 'required': the engine refuses to boot unless the outbox covers the workflow connection; 'when-used': ctx.emit fails instead. */
+  outbox: 'when-used' | 'required';
 }
 
 /** `compensationTimeout` is left out: it follows `leaseTtl`. */
@@ -31,6 +33,7 @@ export const WORKFLOW_DEFAULTS: Omit<WorkflowConfig, 'compensationTimeout'> = {
   maxStepResultBytes: 262_144,
   compensateOnCancel: false,
   retry: { attempts: 3, backoff: 'exponential', delay: '1s', maxDelay: '5m' },
+  outbox: 'when-used',
 };
 
 export function resolveWorkflowConfig(raw?: Partial<WorkflowConfig> | null): WorkflowConfig {
