@@ -109,6 +109,8 @@ export class MsSqlOrmDriver extends SqlDriver {
 
   public readonly MaxInsertRows = 1000;
 
+  protected override readonly ReroutesEndedTransaction = false;
+
   constructor(options: IDriverOptions) {
     super(Object.assign({ AliasSeparator: '#' }, options));
   }
