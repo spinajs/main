@@ -23,6 +23,17 @@ const ORDER: Record<string, (a: Term, b: Term) => Formula> = {
 };
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
+const refOf = (operand: unknown): string | undefined => (isRecord(operand) && typeof operand.ref === 'string' ? operand.ref : undefined);
+
+/** Refuses the two things the engine reads and the reference evaluator cannot confirm: an actor apart from the principal, and a principal with companions. */
+function modelled(path: string): void {
+  if (path.split('.')[0] === 'actor') throw new Unsupported(`${path} is not modelled: the reference evaluator has no actor apart from the principal`);
+  if (path === 'principal.type') throw new Unsupported("principal.type is not modelled: the ABAC engine also matches a policy's principalTypes against the principal's companions, which the reference evaluator does not have");
+}
+
+/** The context variable of the principal's id. A model's value for it names the principal of the scenario; it is not a context value. */
+export const PRINCIPAL_ID = 'c:principal.id';
+
 /**
  * Caveats as formulas over context variables (V2b): integer and real comparisons, string equality and `in` lists
  * (strings interned as integers, so string theory is not needed), booleans, timestamps as epoch milliseconds.
@@ -54,13 +65,31 @@ export class CaveatEncoder {
   /** The request context a model stands for: every parameter a caveat read, at the model's value. */
   context(model: ContextModel): CaveatContext {
     const out: Record<string, unknown> = {};
-    const codes = new Map([...this.strings].map(([s, c]) => [c, s]));
     for (const [name, type] of this.params) {
+      if (name === PRINCIPAL_ID) continue;
       const n = model.values.get(name) ?? 0;
-      const value = type === 'bool' ? model.holds.has(name) : type === 'string' ? (codes.get(n) ?? `~${n}`) : type === 'timestamp' ? new Date(n).toISOString() : n;
+      const value = type === 'bool' ? model.holds.has(name) : type === 'string' ? this.text(n) : type === 'timestamp' ? new Date(n).toISOString() : n;
       set(out, name.slice(2).split('.'), value);
     }
     return out;
+  }
+
+  /** The id a model gives the principal when a caveat reads `principal.id`, named as `context` names any other string of that value. */
+  principalId(model: ContextModel): string | undefined {
+    return this.params.has(PRINCIPAL_ID) ? this.text(model.values.get(PRINCIPAL_ID) ?? 0) : undefined;
+  }
+
+  /** The context paths the caveats read that a request may lack. The encoding gives each a value, so it never searches a request without one. */
+  absentable(): string[] {
+    return [...this.params.keys()].filter((name) => name !== PRINCIPAL_ID).map((name) => name.slice(2)).sort();
+  }
+
+  /** The string a code stands for: its literal, or a name no literal of the policy has. */
+  private text(n: number): string {
+    for (const [literal, code] of this.strings) if (code === n) return literal;
+    let name = `~${n}`;
+    while (this.strings.has(name)) name = `~${name}`;
+    return name;
   }
 
   private condition(c: Condition, params: Readonly<Record<string, CaveatParamType>>): Formula {
@@ -83,7 +112,11 @@ export class CaveatEncoder {
   }
 
   private comparison(attr: string, type: CaveatParamType, op: string, operand: unknown, params: Readonly<Record<string, CaveatParamType>>): Formula {
-    if (op === 'null') return operand === false;
+    const ref = refOf(operand);
+    modelled(attr);
+    if (ref !== undefined) modelled(ref);
+    // A missing attribute is null for the evaluator and the engine; a constant here proves `never` for a permission denied on archived rows only.
+    if (op === 'null') throw new Unsupported(`a null test on ${attr} is not modelled: the encoding gives every attribute a value`);
     if (type === 'bool') return this.boolean(attr, op, operand);
     if (type === 'list<string>') throw new Unsupported(`list parameter ${attr}`);
     const left = this.number(attr, type);
@@ -93,7 +126,7 @@ export class CaveatEncoder {
       return op === 'in' ? any : not(any);
     }
     if (type === 'string' && op !== 'eq' && op !== 'ne') throw new Unsupported(`${op} on string ${attr}`);
-    const right = isRecord(operand) && typeof operand.ref === 'string' ? this.number(operand.ref, params[operand.ref] ?? type) : this.literal(operand, type);
+    const right = ref === undefined ? this.literal(operand, type) : this.number(ref, params[ref] ?? type);
     return ORDER[op](left, right);
   }
 
@@ -104,6 +137,7 @@ export class CaveatEncoder {
   }
 
   private number(path: string, type: CaveatParamType): Term {
+    if (path === 'principal.id' && type !== 'string') throw new Unsupported(`principal.id compared as ${type}`);
     return { num: this.declare(path, type), real: type === 'double' };
   }
 

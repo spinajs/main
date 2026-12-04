@@ -2,7 +2,7 @@
 
 When a handler fails, a transport must choose between retrying the message, moving it to a dead-letter channel and dropping it. `decideDelivery()` makes that choice. It is one pure function, so every transport that executes it behaves the same way and can be tested against the same cases. The transport then carries out the answer with its own broker primitive: a delayed queue, a scheduled republish or a visibility change.
 
-The policy comes from `queue.routing` and from the connection, through `resolveDeliveryPolicy()`. `MemoryQueueClient` in deferred mode (`@spinajs/queue/testing`), the STOMP transport and `SqsQueueClient` with `options.retryMode: 'transport'` ([Consuming messages](../queue-sqs-transport/03-consuming-messages.md#retry-modes)) execute the decision. The AMQP transport does not yet, and SQS in its default `'redrive'` mode leaves every failure to the visibility timeout and the queue's redrive policy; each keeps the retry rules its own docs describe.
+The policy comes from `queue.routing` and from the connection, through `resolveDeliveryPolicy()`. `MemoryQueueClient` in deferred mode (`@spinajs/queue/testing`), the STOMP transport, `AmqpQueueClient` ([Retry and dead-letter](../queue-amqp-transport/04-retry-and-dead-letter.md)) and `SqsQueueClient` with `options.retryMode: 'transport'` ([Consuming messages](../queue-sqs-transport/03-consuming-messages.md#retry-modes)) execute the decision. SQS in its default `'redrive'` mode leaves every failure to the visibility timeout and the queue's redrive policy, and keeps the retry rules its own docs describe.
 
 ## The decision
 
@@ -11,7 +11,7 @@ The policy comes from `queue.routing` and from the connection, through `resolveD
 | # | Condition | Decision |
 | --- | --- | --- |
 | 1 | the error has `crash: true` | throws `InvalidArgument`: a crash is never decided |
-| 2 | `isRedeliverLater(error)` | `retry`, `attempt` unchanged, `delayMs` from the error, `forced: true` |
+| 2 | `isRedeliverLater(error)` | the queue's own (`isQueueRedelivery(error)`): `retry`, `attempt` unchanged, `delayMs` from the error, `forced: true`. A handler's own: `retry` with `attempt + 1` and `delayMs` from the error while `attempt < maxRetries`, otherwise `dead-letter`, `reason: 'exhausted'`; rule 4 does not apply to it |
 | 3 | `UnparseableMessageError` (the body could not be parsed) | `dead-letter`, `reason: 'unparseable'` |
 | 4 | an event, and `onEventFailure` is `'drop'` (the default) | `ack`, `dropped: true` |
 | 5 | `PermanentJobFailure`; a `NonRetryableError` or a subclass; an error named `NonRetryableError` from another copy of `@spinajs/durable` | `dead-letter`, `reason: 'non-retryable'` |
@@ -27,6 +27,7 @@ Every `retry` and `dead-letter` decision carries these headers. The transport ad
 | `x-error` | the error's message, or its name when the message is empty, cut at 1024 characters (`DELIVERY_ERROR_MAX_LENGTH`); for an unparseable body it starts with `unparseable message body:`; `unknown error` for a rejection value that cannot be turned into text |
 | `x-spinajs-message-id` | the message's `MessageId`, when it has one |
 | `x-retry-count` | the next attempt for a retry, the last attempt for a dead letter; absent for an unparseable body |
+| `x-forced-count` | on a forced retry, the received count plus one; `0` on any other decision of a copy that carried one; absent otherwise. `forcedCountOf(headers)` reads it, `0` without one |
 
 `retryCountOf(headers)` reads `x-retry-count` as a string or as a number, because the AMQP transport of 3.x writes a number and its retry copies may still be in a broker after an upgrade.
 
@@ -38,7 +39,7 @@ Every `retry` and `dead-letter` decision carries these headers. The transport ad
 | `backoff` | `{ kind: 'exponential', delayMs: <connection retryDelay or 0> }` | `fixed`: `delayMs` before every retry. `exponential`: `delayMs * 2^(n-1)` before the n-th retry. Either is capped at `maxDelayMs`. Delays are whole milliseconds, with no jitter |
 | `onEventFailure` | `'drop'` | `'retry'` retries a failed event like a job, into the failing subscriber only |
 | `deadLetterChannel` | the connection's `defaultQueueDeadLetterChannel` | Where a dead letter goes; with none, the decision's `channel` is `undefined` and the transport's docs say what it does |
-| `groupBy` | unset | SQS FIFO: the message field whose value is the `MessageGroupId`; a blank name, `true`, `false`, a number or `null` is refused |
+| `groupBy` | unset | SQS FIFO: the message field whose value is the `MessageGroupId`; a blank name is refused |
 
 In an array route, each option is read from the first item of this connection that declares it (`QueueClient.getRouteOption()`). An invalid `backoff`, `onEventFailure` or `groupBy` fails the boot through the configuration schema, and `consume()` refuses it with `InvalidArgument` before it subscribes. An invalid value never reaches a failure handler.
 
@@ -76,8 +77,9 @@ export class InvoicePaid extends QueueEvent {
 ## Important behaviour
 
 - **A failed event is dropped by default.** Under `onEventFailure: 'retry'`, an event that uses up `maxRetries` goes to the same dead-letter channel a job would.
-- **`NonRetryableError` and `PermanentJobFailure` dead-letter on the first failure** and mark the job row `dead` ([Job tracking](03-job-tracking.md)). `NonRetryableError` is matched with `instanceof`, which covers subclasses that rename themselves, and by the name `NonRetryableError`, because a transport may load another copy of `@spinajs/durable`, where `instanceof` fails. `consume()` marks the row `dead` whatever the transport does. A transport that executes the decision, such as the deferred `MemoryQueueClient`, STOMP or SQS in `retryMode: 'transport'`, dead-letters the message at once. A transport that does not execute it yet retries the message, and the retried copy is acked without running, so it never reaches the dead-letter channel. SQS in `'redrive'` mode is one of those: the copy comes back after the visibility timeout and is deleted without running.
-- **Only a `RedeliverLater` itself bypasses the retry count.** The queue throws one under [event deduplication](12-event-deduplication.md) for an in-flight duplicate, or a claim that failed before the handler ran: it is redelivered whatever the policy says, and its `x-retry-count` stays as it was. A handler's own error is decided by the policy, an `IdempotencyInFlight` from an idempotent call inside the handler included, and so is an error that only carries a `RedeliverLater` as its `cause`.
+- **`NonRetryableError` and `PermanentJobFailure` dead-letter on the first failure** and mark the job row `dead` ([Job tracking](03-job-tracking.md)). `NonRetryableError` is matched with `instanceof`, which covers subclasses that rename themselves, and by the name `NonRetryableError`, because a transport may load another copy of `@spinajs/durable`, where `instanceof` fails. `consume()` marks the row `dead` whatever the transport does. A transport that executes the decision, such as the deferred `MemoryQueueClient`, STOMP, `AmqpQueueClient` or SQS in `retryMode: 'transport'`, dead-letters the message at once. A transport that does not execute it yet retries the message, and the retried copy is acked without running, so it never reaches the dead-letter channel. SQS in `'redrive'` mode is one of those: the copy comes back after the visibility timeout and is deleted without running.
+- **Only the queue's own `RedeliverLater` bypasses the retry count.** The queue throws one, built by `queueRedelivery()`, under [event deduplication](12-event-deduplication.md) for an in-flight duplicate, or a claim that failed before the handler ran: it is redelivered whatever the policy says, and its `x-retry-count` stays as it was. `isQueueRedelivery(error)` tells it apart, also across copies of the package: it reads the error's `source` (`'queue'`; a handler's own is `'handler'`). `queueRedelivery()` is for the queue itself and for transport tests. A handler that throws it, or a `RedeliverLater` whose `source` it set to `'queue'`, is redelivered without limit and never dead-lettered: the counted rule below stops an accidental endless loop, not a deliberate one.
+- **A handler's own `RedeliverLater` is a counted retry.** It waits the handler's `delayMs`, raises `x-retry-count`, and is dead-lettered as `exhausted` once `maxRetries` is used up, whatever `onEventFailure` says. A handler's `RedeliverLater` needs `maxRetries` on the route: without it the first throw is dead-lettered. A job's tracking row counts the throw as well, so the row and the transport agree. Every other handler error is decided by the policy, an `IdempotencyInFlight` from an idempotent call inside the handler included, and so is an error that only carries a `RedeliverLater` as its `cause`.
 - **A crash is never decided.** An error with `crash: true` stands for a dead process. The transport logs an error and leaves the delivery unsettled: no ack, nack, delete or visibility change. The broker redelivers it once the connection drops or the visibility timeout ends. Until then the subscription holds that delivery, which is one prefetch slot; with a prefetch of 1 it receives nothing more until the connection drops. Outside tests only `FaultInjector` produces such an error.
 - **The decision is pure.** It reads no clock, configuration or broker state, so a transport can call it from any failure path and a test can call it directly.
 
@@ -118,11 +120,12 @@ describeQueueTransportConformance('MyTransport', () => myHarness(), {
 | does not deliver a retry before its delay | ignores `delayMs` |
 | drops a failed event by default | retries or dead-letters an event under `onEventFailure: 'drop'`, or acks one routed with `'retry'` |
 | retries an event with onEventFailure retry, only to the subscriber that failed | retries into every subscriber, retries without limit, or acks the failure |
-| redelivers an event whose handler asked for a later delivery, whatever onEventFailure says | drops a `RedeliverLater`, or redelivers it before its delay |
+| redelivers an event the queue asked to deliver later, whatever onEventFailure says | drops the queue's own `RedeliverLater`, or redelivers it before its delay |
+| counts a handler's RedeliverLater as a retry with its own delay, then dead-letters it, whatever onEventFailure says | acks a handler's `RedeliverLater` under `onEventFailure: 'drop'`, retries it without limit, or ignores its delay |
 | leaves a crashed delivery unsettled, so the broker redelivers it | acks, dead-letters or retries a crash (needs `redeliverUnsettled`) |
 | dead-letters an unparseable body | hands it to the handler or drops it (needs `injectRaw`) |
 
-`MemoryQueueClient` runs every case but the last, since it has no wire format. Its `redeliverUnsettled` does nothing: a crashed delivery stays in the memory broker, and the next `deliverAll()` hands it out again.
+`AmqpQueueClient` runs every case on a fake broker in its unit tests, and every case but the crash case on RabbitMQ (`npm run test:integration`). `MemoryQueueClient` runs every case but the last, since it has no wire format. Its `redeliverUnsettled` does nothing: a crashed delivery stays in the memory broker, and the next `deliverAll()` hands it out again.
 
 ## Related
 

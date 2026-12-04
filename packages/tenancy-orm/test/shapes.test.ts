@@ -62,7 +62,8 @@ describe('TenantScopeMiddleware, shapes it refuses or must not miss', function (
   it('keeps an orWhere of a to-many populate callback inside the tenant', async () => {
     const [a1] = await inTenant('t1', () => Invoice.where('code', 'A-1'));
     await inTenant('t1', () => InvoiceLine.insert({ invoice_id: a1.Id, sku: 'own' }));
-    await inTenant('t2', () => InvoiceLine.insert({ invoice_id: a1.Id, sku: 'foreign' }));
+    // t2's line on a1 of t1 crosses tenants, which a statement through the middlewares refuses.
+    await driver.execute(driver.insert().into('invoice_line').values({ tenant_id: 't2', invoice_id: a1.Id, sku: 'foreign' }));
     const [loaded] = await inTenant('t1', () =>
       Invoice.where('code', 'A-1').populate('Lines', function () {
         this.where('sku', 'own').orWhere('sku', 'foreign');

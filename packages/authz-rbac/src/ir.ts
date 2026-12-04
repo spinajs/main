@@ -93,7 +93,9 @@ class Compiler {
 
   private subjects(): string[] {
     const sets = this.graph.names.filter((n) => this.graph.get(n)!.def.subjectSet === true).flatMap((n) => this.at(n).map((t) => `${t}#${roleRelation(n)}`));
-    return [...(this.options.principalTypes ?? ['user']), ...sets];
+    // An assignment to `<type>:*` holds for every principal of the type, as the engine's subject resolver reads it.
+    const types = this.options.principalTypes ?? ['user'];
+    return [...types, ...types.map((t) => `${t}:*`), ...sets];
   }
 
   /** A role that lists no scope types may be held at any node (`assignmentProblem` refuses a type only for a role that lists some). */

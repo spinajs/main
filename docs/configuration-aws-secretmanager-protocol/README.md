@@ -23,6 +23,10 @@ Import the package once, before `Configuration` is resolved. The import register
 | [Replacing and extending the AWS protocols](05-replacing-and-extending-the-aws-protocols.md) | Subclass a shipped protocol, bring your own SDK client, swap the default out of DI. |
 | [Writing a custom protocol](06-writing-a-custom-protocol.md) | Implement `ConfigVarProtocol` for another secret store, reusing this package's helpers. |
 
+## Recipes
+
+Step-by-step guides for common tasks, from loading secrets to local fallbacks and rotation: [configuration-aws-secretmanager-protocol recipes](recipes/README.md).
+
 ## Quick start
 
 ```ts sample
