@@ -1,5 +1,5 @@
 import { UnexpectedServerError, InvalidArgument } from '@spinajs/exceptions';
-import { IQueueMessage, IQueueJob, QueueClient, QueueHeaders, QueueMessage, QueueMessageType, UnparseableMessageError, decideDelivery, isCrash, isJob, readQueueHeaders, resolveDeliveryPolicy, retryCountOf, unparseableMessage, withoutTransportHeaders, type DeliveryDecision } from '@spinajs/queue';
+import { IQueueMessage, IQueueJob, QueueClient, QueueHeaders, QueueJob, QueueMessage, QueueMessageType, UnparseableMessageError, decideDelivery, isCrash, isJob, readQueueHeaders, resolveDeliveryPolicy, retryCountOf, unparseableMessage, withoutTransportHeaders, type DeliveryDecision } from '@spinajs/queue';
 import Stomp from '@stomp/stompjs';
 import _ from 'lodash';
 import { Constructor, Injectable, PerInstanceCheck } from '@spinajs/di';
@@ -232,7 +232,8 @@ export class StompQueueClient extends StompConnection {
       }
     }
 
-    if (!_.isString(channelOrMessage) && this.getRouteOption(channelOrMessage, 'onEventFailure') === 'retry') {
+    // a job is retried through its own queue, never through a topic subscription's consumer queue
+    if (!_.isString(channelOrMessage) && !(channelOrMessage.prototype instanceof QueueJob) && this.getRouteOption(channelOrMessage, 'onEventFailure') === 'retry') {
       const stranded = topics.filter((c) => !this.consumerQueueOf(c, subscriptionId));
       if (stranded.length > 0) {
         throw new InvalidArgument(
@@ -250,9 +251,15 @@ export class StompQueueClient extends StompConnection {
       const key = this.subscriptionKey(c, subscriptionId);
       const existing = this.Subscriptions.get(key);
 
-      if (existing?.handlers.has(channelOrMessage)) {
-        this.Log.warn({ channel: c }, 'Channel ${channel} already subscribed !');
+      const registered = existing?.handlers.get(channelOrMessage);
+      if (registered === callback) {
         return;
+      }
+      if (registered) {
+        throw new InvalidArgument(
+          `${c} already has a handler on this connection, and a queue channel has one subscription: its consumers share the messages, they do not each get a copy. ` +
+            `Use a topic with one subscriptionId per handler, or call both from one handler`,
+        );
       }
 
       if (durable && !subscriptionId) {

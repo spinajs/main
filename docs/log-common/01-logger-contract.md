@@ -14,7 +14,7 @@
 
 | Decorator | Target | Options | Effect |
 | --- | --- | --- | --- |
-| `@Logger(name, variables?)` | Class property | `name`: logger name. `variables`: passed to the `Log` factory as the second option | Defines a lazy getter on the prototype. The first read resolves the logger: an already resolved `Log` with that `Name`, else `DI.resolve(Log, [name, variables])`. All instances of the class share the logger. |
+| `@Logger(name, variables?)` | Class property | `name`: logger name. `variables`: passed to the `Log` factory as the second option | Defines a lazy getter on the prototype. The first read resolves the logger: an already resolved `Log` with that `Name`, else `DI.resolve(Log, [name, variables])`. All instances of the class share the logger. The first read after `Log.clearLoggers()` resolves it again; `DI.dispose()` alone keeps it, as it keeps `Log.Loggers`. |
 
 ## API
 

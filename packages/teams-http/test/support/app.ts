@@ -86,9 +86,15 @@ class TeamsHttpTestConfiguration extends FrameworkConfiguration {
     this.set(['process', 'env', 'APP_ENV'], 'test');
     // Only the teams fragment's roles and test.platform: other installed packages ship roles over permissions their
     // resource adapters declare (users: user:impersonate), this app loads none of them, and the engine refuses to
-    // boot on an unknown permission or a service role naming a dropped role.
+    // boot on an unknown permission, or on a service role, a ladder or a kept holder (tenancy-orm: tenant.*) naming a
+    // dropped role.
     const roles = this.get<Record<string, unknown>>(['authz', 'rbac', 'roles']) ?? {};
-    this.set(['authz', 'rbac', 'roles'], Object.fromEntries(Object.entries(roles).filter(([name]) => /^(team|group|test)\./.test(name))));
+    const kept = (name: string) => /^(team|group|test)\./.test(name);
+    this.set(['authz', 'rbac', 'roles'], Object.fromEntries(Object.entries(roles).filter(([name]) => kept(name))));
+    const ladders = this.get<Record<string, { roles: string[] }>>(['authz', 'rbac', 'ladders']) ?? {};
+    this.set(['authz', 'rbac', 'ladders'], Object.fromEntries(Object.entries(ladders).filter(([, ladder]) => ladder.roles.every(kept))));
+    const holders = this.get<{ role: string }[]>(['authz', 'admin', 'guard', 'keepHolders']) ?? [];
+    this.set(['authz', 'admin', 'guard', 'keepHolders'], holders.filter((h) => kept(h.role)));
     this.set(['authz', 'rbac', 'serviceRoles'], {});
     // Installed packages declare list permissions over types this app has no @AccessResource model for
     // (configuration:read), and boot rule 12 refuses them; only the team and group lists stay on.

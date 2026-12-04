@@ -199,15 +199,16 @@ describe('inserted keys on mysql (integration)', function () {
     expect(skipped.Id).to.eq(null);
   });
 
-  it('keys the row ON DUPLICATE KEY UPDATE inserted or updated, and not one it left unchanged', async () => {
+  it('keys the row ON DUPLICATE KEY UPDATE inserted, updated or left unchanged', async () => {
     const [fresh] = items('a');
     await fresh.insert(InsertBehaviour.InsertOrUpdate);
     const updated = new Item({ Email: 'seed-1', Name: 'changed' });
     await updated.insert(InsertBehaviour.InsertOrUpdate);
+    // the AUTO_INCREMENT key makes the clause start with `Id` = LAST_INSERT_ID(`Id`), so the unchanged row reports its id
     const unchanged = new Item({ Email: 'seed-2', Name: 'two' });
     await unchanged.insert(InsertBehaviour.InsertOrUpdate);
 
-    expect([fresh.Id, updated.Id, unchanged.Id]).to.deep.eq([...(await idsOf(['a', 'seed-1'])), null]);
+    expect([fresh.Id, updated.Id, unchanged.Id]).to.deep.eq(await idsOf(['a', 'seed-1', 'seed-2']));
   });
 
   it('keys the new row of a REPLACE, also when it deleted the row it conflicted with', async () => {

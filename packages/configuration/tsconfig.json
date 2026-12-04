@@ -26,6 +26,9 @@
     },
     {
       "path": "../manifest/tsconfig.json"
+    },
+    {
+      "path": "../usage/tsconfig.json"
     }
   ]
 }

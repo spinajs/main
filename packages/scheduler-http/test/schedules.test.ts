@@ -1,7 +1,7 @@
 import 'mocha';
 import { expect } from 'chai';
 
-import { ActionContext, httpStatusForError, InvalidRunParams, PauseOptions, RunConflict, RunNowOptions, RunNowResult, ScheduleNotFound, SchedulePaused } from '@spinajs/scheduler';
+import { ActionContext, httpStatusForError, InvalidRunParams, PauseOptions, RunConflict, RunNowOptions, RunNowResult, ScheduleNotFound, SchedulePaused, ScheduleTenantRequired } from '@spinajs/scheduler';
 
 import { asRole, bootHttp, JSON_HEADERS, req, stopHttp, TEST_USER_UUID } from './common.js';
 import { FakeSchedulerService, makeRun, makeSchedule, OTHER_RUN_ID, RUN_ID, SCHEDULE_NAME } from './fakes/fake-scheduler.js';
@@ -150,6 +150,16 @@ describe('scheduler-http: schedules', function () {
       const res = await req().post('scheduler/schedules/nope/runs').set(asRole('scheduler-operator')).send({});
 
       expect(res).to.have.status(404);
+    });
+
+    it('answers 400 to a request without the tenant a per-tenant schedule needs', async () => {
+      const err = new ScheduleTenantRequired(SCHEDULE_NAME);
+      fake.failWith = err;
+
+      const res = await req().post(url).set(asRole('scheduler-operator')).send({});
+
+      expect(res).to.have.status(400);
+      expect(res.status).to.eq(httpStatusForError(err));
     });
 
     it('answers 400 to an invalid body without calling the service', async () => {
