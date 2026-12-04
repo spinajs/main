@@ -8,6 +8,9 @@ import { isRecord } from './guards.js';
 
 const TRACE_ID = /^[0-9a-f]{32}$/;
 
+// @spinajs/tenancy's TENANT_ID_PATTERN: the scope is read from the store by name, and audit does not depend on tenancy.
+const TENANT_ID = /^[a-z0-9_-]{1,64}$/;
+
 export abstract class AuditContext {
   abstract actor(): string;
   abstract onBehalfOf(): string | undefined;
@@ -68,6 +71,16 @@ export class AmbientAuditContext extends AuditContext {
     const s = store();
     const address = typeof s?.ClientIp === 'string' && s.ClientIp !== '' ? s.ClientIp : s?.realIp;
     return typeof address === 'string' && address !== '' ? address.slice(0, AUDIT_WIDTHS.origin) : undefined;
+  }
+
+  /** The tenant scope `@spinajs/tenancy` keeps in the store: the tenant id, '*' across all tenants, nothing without a scope. */
+  override tenant(): string | undefined {
+    const scope: unknown = store()?.Tenant;
+    if (!isRecord(scope)) return undefined;
+    if (scope.kind === 'all') return typeof scope.reason === 'string' && scope.reason !== '' ? '*' : undefined;
+    const tenant: unknown = scope.kind === 'tenant' ? scope.tenant : undefined;
+    const id: unknown = isRecord(tenant) ? tenant.id : undefined;
+    return typeof id === 'string' && TENANT_ID.test(id) ? id : undefined;
   }
 }
 

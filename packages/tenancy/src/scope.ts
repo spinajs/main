@@ -131,6 +131,7 @@ export function applyTenantScope(store: ITenantAsyncStorage, scope: TenantScope 
   else delete store.Tenant;
 }
 
+/** @spinajs tenant-run tenant */
 export async function runInTenant<T>(tenant: TenantRef | string, fn: () => Promise<T>): Promise<T> {
   const target = tenantRef(tenant);
   const current = tenantScope();
@@ -142,6 +143,7 @@ export async function runInTenant<T>(tenant: TenantRef | string, fn: () => Promi
   return establishTenantScope(tenantScopeOf(target), fn);
 }
 
+/** @spinajs tenant-run all */
 export async function runAcrossTenants<T>(reason: string, fn: () => Promise<T>): Promise<T> {
   return establishTenantScope(allTenantsScope(reason), fn);
 }

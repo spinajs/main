@@ -100,6 +100,7 @@ const PUBLIC_API = [
   'ValidationFailedMapping',
   'WIRE_EVENTS',
   'codeMapping',
+  'contextsAllowRecovery',
   'credentialRequest',
   'crossSiteRefusal',
   'defineContract',

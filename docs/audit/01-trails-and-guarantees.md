@@ -14,7 +14,8 @@
 | `outcome` | input | `ok` (default), `denied`, `failed` or `attempt`. |
 | `actor`, `onBehalfOf` | context | `principalKey` of the effective principal, and of the person acting through it when impersonating or under `runAs`. |
 | `traceId`, `origin` | context | The request's trace id (32 hex digits) and client address. |
-| `tenant`, `decisionId`, `idempotencyKey` | context | Empty unless a registered `AuditContext` returns them. |
+| `tenant` | context | The `@spinajs/tenancy` scope the event was written in: the tenant id, `*` across all tenants, empty outside a scope ([Reading the trail](02-reading-the-trail.md)). |
+| `decisionId`, `idempotencyKey` | context | Empty unless a registered `AuditContext` returns them. |
 | `dataSubject` | input | The person a record is about, as opposed to the row it is (up to 255 characters). |
 | `data` | input | The kind-specific payload, after omit, mask and hash. It must be writable as JSON. |
 

@@ -39,6 +39,8 @@ export interface RelationDef {
     | { kind: 'column'; model: string; column: string; typeColumn?: string } // G3
     | { kind: 'ancestor'; via: string } // RBAC scope chain from ResourceAdapter
     | { kind: 'self' };
+  /** A subject set on this relation sits only on objects under every object of these types its own object lies under (`authz.rbac.setsWithin`). */
+  setsWithin?: TypeName[];
 }
 
 export type Rewrite =

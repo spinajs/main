@@ -4,19 +4,20 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { describe, expect, it } from 'vitest';
+import { DEFAULT_SITE_ORIGIN, PLACEHOLDER_SITE_ORIGIN } from '@docs-platform/model/site-origin';
 import { readSiteSettings, resolveRepoRef } from '../src/env.ts';
 
 const siteDir = resolve('/sandbox/repo/docs-platform/site');
 const git = promisify(execFile);
 
 describe('readSiteSettings', () => {
-  it('defaults to the repository two folders up and the placeholder origin', () => {
+  it('defaults to the repository two folders up and the shared default origin', () => {
     expect(readSiteSettings({}, siteDir)).toEqual({
       repoRoot: resolve('/sandbox/repo'),
       docsDir: join(resolve('/sandbox/repo'), 'docs'),
       outDir: undefined,
       astroCacheDir: undefined,
-      siteOrigin: 'https://docs.example.com',
+      siteOrigin: DEFAULT_SITE_ORIGIN,
       repoUrl: 'https://github.com/spinajs/main',
       editBranch: 'v4',
       mermaid: 'svg',
@@ -35,6 +36,19 @@ describe('readSiteSettings', () => {
   it('accepts DOCS_MERMAID=source and rejects unknown modes', () => {
     expect(readSiteSettings({ DOCS_MERMAID: 'source' }, siteDir).mermaid).toBe('source');
     expect(() => readSiteSettings({ DOCS_MERMAID: 'png' }, siteDir)).toThrow('DOCS_MERMAID');
+  });
+
+  it('treats an empty DOCS_SITE_ORIGIN as unset', () => {
+    expect(readSiteSettings({ DOCS_SITE_ORIGIN: '' }, siteDir).siteOrigin).toBe(DEFAULT_SITE_ORIGIN);
+  });
+
+  it('refuses the placeholder when a public origin is required', () => {
+    expect(() => readSiteSettings({ DOCS_SITE_ORIGIN: PLACEHOLDER_SITE_ORIGIN, DOCS_REQUIRE_PUBLIC_ORIGIN: '1' }, siteDir)).toThrow(/placeholder/);
+  });
+
+  it('accepts the workers.dev production origin when a public origin is required', () => {
+    const settings = readSiteSettings({ DOCS_SITE_ORIGIN: 'https://spinajs-docs.acme.workers.dev/', DOCS_REQUIRE_PUBLIC_ORIGIN: '1' }, siteDir);
+    expect(settings.siteOrigin).toBe('https://spinajs-docs.acme.workers.dev');
   });
 });
 

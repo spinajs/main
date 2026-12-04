@@ -127,6 +127,8 @@ See [Tag bus and tiered stores](01-bus-and-tiers.md) for invalidation across pro
 See [Metrics and traces](02-metrics-and-traces.md) for what a cache counts, and for the breaker that skips a store
 that keeps failing.
 
+See [Recipes](recipes/README.md) for task-first guides.
+
 ## Configuration
 
 ```json

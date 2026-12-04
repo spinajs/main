@@ -52,6 +52,8 @@
   },
   "homepage": "https://github.com/spinajs/main#readme",
   "devDependencies": {
+    "@spinajs/orm": "3.0.23",
+    "@spinajs/orm-sqlite": "3.0.23",
     "@types/amqplib": "^0.10.8",
     "@types/luxon": "^3.6.1",
     "@types/node": "^18.11.18",
