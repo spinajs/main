@@ -21,7 +21,9 @@ The assertions file's default export is `defineAssertions(({ implies, separated,
 | `AZV006` | error | The assertion names a permission or an `isolated` type the policy does not have (a value that is not a string included), or its `never` glob matches none. The message says which (`names no permission of the policy`, `names no type of the policy`). The verdict is `unknown`: nothing about such a name is proved. |
 | `AZV090` | warning | Only the bounded engine could decide and `z3-solver` is not installed; an error with `--require-solver`. |
 
-The command exits 1 when a diagnostic of the `--fail-on` severity or worse is printed: `error` by default, `warning` to fail on undecided assertions too.
+The command exits 1 when a diagnostic of the `--fail-on` severity or worse is printed: `error` by default, `warning` to fail on undecided assertions too. `bounded` fails on an error and on every assertion that is not proven exactly: a holds only up to k (`AZV007`), a verdict that is not decided (`AZV003` "not decided", including a query `z3-solver` gave up on) and one with no solver (`AZV090`). An exact `holds` that also warns "depends on opaque" passes it.
+
+`z3-solver` gets 60 seconds per query. A query it cannot answer in that time is not decided (`AZV003`, `not decided: z3 answered unknown: timeout`), so a hard policy does not block a CI step. The limit is wall-clock time: on a slower or busier machine a query near the limit can end not decided, which fails `--fail-on bounded` and `--fail-on warning`.
 
 ## A misspelt permission
 
@@ -47,7 +49,7 @@ A holder is a string, written in the same letter case as the policy, in one of t
 - `public`;
 - `role:<role>`: a role the IR lists in `principal.roles` (RBAC lists the roles that can be assigned), on any type;
 - `role:<role>@<type>`: such a role with a grant on that type (`role:clerk@org` is `AZV005` when clerk is granted only on `$global`);
-- `<type>#<relation>` or `public:<type>#<relation>`: a stored relation of the type, not a permission;
+- `<type>#<relation>` or `public:<type>#<relation>`: a stored relation of the type, not a permission. A role that `rbacToIR` compiled is the relation `role__<role>` (`org#role__accountant`); select it as `role:<role>` or `role:<role>@<type>`;
 - `anyone:<type>#<permission>`: a permission of the type. Only the one that holds for every principal (an anyone term) is ever matched. Any other permission name is accepted but matches nothing, and that gives no false proof: `never` counts an anyone term whatever its holder says, and in `onlyVia` or `except` the holder excepts nothing, so the answer is only stricter.
 
 ```text

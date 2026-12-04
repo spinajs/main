@@ -2,7 +2,9 @@ import { expect } from 'chai';
 import { buildRoutePath } from '@spinajs/http';
 import type { IRoute } from '@spinajs/http';
 import { servedPath, type ControllerEntry } from '@spinajs/manifest';
-import { createProgramFromTsconfig, createContext, extractControllers } from '../../src/index.js';
+import { createContext } from '../../src/context.js';
+import { extractControllers } from '../../src/extractors/controllers.js';
+import { createProgramFromTsconfig } from '../../src/program.js';
 
 describe('controller and route paths', () => {
   const unit = createProgramFromTsconfig('test/fixtures/unit/tsconfig.json');

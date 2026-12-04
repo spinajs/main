@@ -64,8 +64,6 @@ function refuseMarked(statements: readonly IQueryStatement[]): void {
 export class SubQueryMarksMiddleware extends QueryMiddleware {
   public order = 90;
 
-  afterQueryCreation(_query: QueryBuilder): void {}
-
   beforeQueryExecution(query: QueryBuilder): void {
     if (query instanceof SelectQueryBuilder) refuseMarked(partsOf(query));
     else if (query instanceof UpdateQueryBuilder || query instanceof DeleteQueryBuilder) refuseMarked(query.Statements);

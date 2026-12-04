@@ -450,6 +450,8 @@ export function createLogMessageObject(err: Error | string, message: string | an
 
 export const WARN_ONCE_MAX_KEYS = 1024;
 
+let loggersGeneration = 0;
+
 /** Log factory; resolve with `[logName]` to get a logger without importing @spinajs/log. */
 export const LOG = token<Log>("__log__");
 export const LOG_IMPLEMENTATION = token<Log>("__logImplementation__");
@@ -569,6 +571,7 @@ export abstract class Log extends SyncService {
       .then(() => Promise.all([...Log.Loggers.values()].map((l) => l.dispose())))
       .then(() => {
         Log.Loggers.clear();
+        loggersGeneration++;
         Log.WarnedOnce.clear();
       })
       .then(() => {
@@ -711,19 +714,16 @@ export abstract class Log extends SyncService {
  */
 export function Logger(name: string, variables?: Record<string, unknown>) {
   return (target: any, key: string): any => {
-    let logger: Log;
+    let logger: Log | undefined;
+    let generation = 0;
 
-    // property getter
     const getter = () => {
-      if (!logger) {
+      if (!logger || generation !== loggersGeneration) {
         const allLoggers = DI.get(Array.ofType(Log));
         const found = allLoggers!.find((l) => l.Name === name);
 
-        if (found) {
-          logger = found;
-        } else {
-          logger = DI.resolve(Log, [name, variables]);
-        }
+        logger = found ?? DI.resolve(Log, [name, variables]);
+        generation = loggersGeneration;
       }
       return logger;
     };

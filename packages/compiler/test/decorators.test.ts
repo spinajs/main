@@ -1,6 +1,8 @@
 import { expect } from 'chai';
 import ts from 'typescript';
-import { createProgramFromTsconfig, createContext, literalValue, decoratorsOf, identifierName, isArrayOfType } from '../src/index.js';
+import { createContext } from '../src/context.js';
+import { literalValue, decoratorsOf, identifierName, isArrayOfType } from '../src/decorators.js';
+import { createProgramFromTsconfig } from '../src/program.js';
 
 const src = `
 import { OBJ, Kind, Base } from './context.js';
