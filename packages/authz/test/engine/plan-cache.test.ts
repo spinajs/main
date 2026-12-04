@@ -73,7 +73,8 @@ describe('Authorizer.accessPlan: a plan kept beyond its request', () => {
     const b = kept('b', { kind: 'abstain' });
     const cache = cacheOf(await make([a, b]).accessPlan(alice, 'doc:read', 'doc'));
 
-    expect(cache.tags).to.deep.equal(['*', 'model:a', 'model:b', 'scope:*', 'subject:user:alice']);
+    // A wildcard subject's change (a grant to user:*) publishes subject:user:*, so the kept plan carries it too.
+    expect(cache.tags).to.deep.equal(['*', 'model:a', 'model:b', 'scope:*', 'subject:user:*', 'subject:user:alice']);
     expect(cache.ttlMs).to.equal(60_000);
     expect(a.asked).to.deep.equal(['doc:read on doc']);
   });
@@ -98,7 +99,7 @@ describe('Authorizer.accessPlan: a plan kept beyond its request', () => {
     const plan = await make([kept('a', { kind: 'deny-all', reason: { code: 'role_denied' } })]).accessPlan(alice, 'doc:read', 'doc');
 
     expect(plan.kind).to.equal('none');
-    expect(cacheOf(plan).tags).to.deep.equal(['*', 'model:a', 'scope:*', 'subject:user:alice']);
+    expect(cacheOf(plan).tags).to.deep.equal(['*', 'model:a', 'scope:*', 'subject:user:*', 'subject:user:alice']);
   });
 
   it('keeps nothing when one model does not say so, or throws while answering', async () => {

@@ -124,18 +124,23 @@ export function tenantModelOf(model: unknown): TenantModelEntry | undefined {
 
 /**
  * The tenant model that maps `table`, on any connection, in any letter case: sqlite, MSSQL and MySQL on some systems
- * resolve a table name case-insensitively. The ORM's models cover the subclasses of a registered class.
+ * resolve a table name case-insensitively. The ORM's models cover the subclasses of a registered class. `model` is the
+ * class that maps the table, whose columns describe it; for a subclass that is not the registered class.
  */
-export function tenantModelOfTable(table: string): TenantModelEntry | undefined {
+export function tenantTableOf(table: string): { readonly model: object; readonly entry: TenantModelEntry } | undefined {
   if (registrations.size === 0) return undefined;
   const wanted = table.toLowerCase();
   const models: unknown[] = [...registrations.keys(), ...(DI.get(Orm)?.Models.map((m): unknown => m.type) ?? [])];
   for (const model of models) {
-    if (tableOf(model)?.toLowerCase() !== wanted) continue;
+    if (typeof model !== 'function' || tableOf(model)?.toLowerCase() !== wanted) continue;
     const entry = tenantModelOf(model);
-    if (entry !== undefined) return entry;
+    if (entry !== undefined) return { model, entry };
   }
   return undefined;
+}
+
+export function tenantModelOfTable(table: string): TenantModelEntry | undefined {
+  return tenantTableOf(table)?.entry;
 }
 
 /**

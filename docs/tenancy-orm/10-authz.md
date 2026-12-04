@@ -70,3 +70,42 @@ const tenants = await tenantsOf(principal);   // the active tenants it may enter
 
 `tenantsOf` checks every active tenant of the registry, 100 per `checkAll` call. A tenant that is not active is never
 listed, even by a registry that ignores the state filter.
+
+## Loads by key and the authz guard
+
+Inside a tenant, `Contract.where('Id', 7).first()` reaches the database as `(Id = 7) AND tenant_id = 'acme'`. The entry
+registers `TenantGuardConfinement`, which tells the authz guard about the tenant predicate, so such a load counts as a
+single-object load as it does outside tenancy. A select joined by `orWhere` or with any other condition is flagged as
+before, and so is a negated group: `Contract.query().whereNot(function () { this.where('Id', 7); }).where('tenant_id', 'acme')`
+reads every contract of acme but one.
+
+## Queued jobs
+
+A job with `@Job({ runAs: 'initiator' })` emitted inside a tenant runs only while its initiator may still enter that
+tenant. Otherwise it fails for good with the reason `tenant_forbidden` (`TenantInitiatorQueueHook` of
+`@spinajs/tenancy/queue`). A job `SYSTEM` emitted is not asked.
+
+The process that handles the job asks its own `TenantAccess`. Import `@spinajs/tenancy-orm/authz` in every process that
+handles jobs. With `PrincipalAttributeTenantAccess` the initiator is refused unless an `InitiatorPrincipalFactory`
+reloads the user: `@spinajs/authz-queue` rebuilds the initiator from the job's stamp, which carries no attributes.
+## Rebuilding the ancestor table
+
+`authz:ancestors-rebuild` and `authz:ancestors-verify` of `@spinajs/authz-orm` compute the whole
+`authz_resource_ancestor` table from the resource tables. Run them across all tenants:
+
+```sh
+npx spinajs authz:ancestors-rebuild contract --all-tenants "ancestor repair"
+```
+
+With `--tenant <id>` both are refused before they start (`InvalidOperation`, "... Run it with --all-tenants <reason>,
+not --tenant"): inside one tenant they would read that tenant's rows only and take every other tenant's links for
+stale. With neither option, a type whose model is a tenant model stops at its first read with `TenantRequired`.
+
+On PostgreSQL with row level security (`rls: true`), the all-tenants scope sees the rows of those tables only when the
+command connects as the bypass role (`tenancy.orm.rlsBypassRole`, see [Row level security](06-row-level-security.md)).
+As another role every read is empty: run the rebuild as the bypass role.
+
+The check is a `CliCommandHook` the CLI loads from this package's `lib/authz/cli` (listed in `system.dirs.cli`), in
+every CLI process that has `@spinajs/tenancy-orm`, whether or not it imports `@spinajs/tenancy-orm/authz`. Without
+`@spinajs/tenancy-orm` nothing filters the rebuild's reads by tenant, and nothing is refused. A rebuild started from
+code (`new AncestorsRebuildCommand().execute()`) inside `runInTenant()` is not refused: call it outside a tenant scope.

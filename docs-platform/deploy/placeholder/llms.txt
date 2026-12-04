@@ -1,0 +1,5 @@
+# SpinaJS documentation
+
+> Placeholder deployment. The generated llms.txt replaces this file once the site build lands.
+
+- [Registering services](/di/01-registering-services.md)

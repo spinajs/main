@@ -45,8 +45,14 @@ describe('@ResponseCache options', () => {
     expect(refused({ ttl: '1m', swr: null })).to.be.instanceOf(InvalidArgument);
   });
 
+  it('takes store body or validator, and keeps it only when given', () => {
+    expect(resolveResponseCacheOptions({ ttl: '1m', store: 'validator' })).to.include({ store: 'validator' });
+    expect(resolveResponseCacheOptions({ ttl: '1m' })).to.not.have.property('store');
+    expect(refused({ ttl: '1m', store: 'headers' }).message).to.contain("store must be 'body' or 'validator'");
+  });
+
   it('refuses an unknown option, scope, vary, tag or cache name', () => {
-    expect(refused({ ttl: '1m', store: 'validator' }).message).to.eq('@ResponseCache has no option store');
+    expect(refused({ ttl: '1m', storage: 'validator' }).message).to.eq('@ResponseCache has no option storage');
     expect(refused({ ttl: '1m', scope: 'user' }).message).to.contain("scope must be 'principal', 'tenant' or 'shared'");
     expect(refused({ ttl: '1m', vary: ['X Region'] }).message).to.contain('vary must be a list of request header names');
     expect(refused({ ttl: '1m', vary: ['*'] }).message).to.contain('vary must be a list of request header names');
