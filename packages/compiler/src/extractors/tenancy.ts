@@ -3,7 +3,7 @@ import { DECLARED_ENTRY_TENANCY, TENANT_MIDDLEWARE, undeclaredTenancy } from '@s
 import type { AuthzSection, ControllerEntry, ManifestFragment, QueueMessageEntry, ScheduleEntry, TenancyDeclaration, TenancyEntryPoint, TenancyModel, TenancySection } from '@spinajs/manifest';
 import type { ExtractorContext } from '../context.js';
 import { decoratorsOf, type DecoratorInfo } from '../decorators.js';
-import { baseClassOf } from '../schema/framework-members.js';
+import { classChain, ownMethodOf } from '../symbols.js';
 import { classesBySource } from './access-options.js';
 import { routeEntryId, sourceKey } from './authz.js';
 import { decoratorOrigin, originOf, programDeclares } from './decorator-origin.js';
@@ -57,22 +57,6 @@ function mountOn(node: ts.HasDecorators | undefined, ctx: ExtractorContext): Mou
   return undefined;
 }
 
-/** The controller class and its base classes, nearest first. A base that is only a declaration file is listed and carries no decorator. */
-function classChain(cls: ts.ClassDeclaration | undefined, ctx: ExtractorContext): ts.ClassDeclaration[] {
-  const out: ts.ClassDeclaration[] = [];
-  const symbol = cls?.name && ctx.checker.getSymbolAtLocation(cls.name);
-  let current: ts.Type | undefined = symbol ? ctx.checker.getDeclaredTypeOfSymbol(symbol) : undefined;
-  for (let hops = 0; current && hops < 32; hops++) {
-    const declaration = current.getSymbol()?.declarations?.find(ts.isClassDeclaration);
-    if (declaration) out.push(declaration);
-    current = baseClassOf(ctx.checker, current);
-  }
-  return out;
-}
-
-const methodNamed = (cls: ts.ClassDeclaration, name: string): ts.MethodDeclaration | undefined =>
-  cls.members.find((m): m is ts.MethodDeclaration => ts.isMethodDeclaration(m) && ts.isIdentifier(m.name) && m.name.text === name);
-
 /** The first of `nodes` that carries a mount. */
 function nearestMount(nodes: Array<ts.HasDecorators | undefined>, ctx: ExtractorContext): Mount | undefined {
   for (const node of nodes) {
@@ -90,10 +74,10 @@ function nearestMount(nodes: Array<ts.HasDecorators | undefined>, ctx: Extractor
 function routeDeclarations(controllers: ControllerEntry[], classes: Map<string, ts.ClassDeclaration>, ctx: ExtractorContext): Map<string, Declaration> {
   const out = new Map<string, Declaration>();
   for (const controller of controllers) {
-    const chain = classChain(classes.get(sourceKey(controller.source)), ctx);
+    const chain = classChain(ctx.checker, classes.get(sourceKey(controller.source)));
     const ofClass = nearestMount(chain, ctx);
     for (const route of controller.routes) {
-      const mount = nearestMount(chain.map((cls) => methodNamed(cls, route.handler)), ctx) ?? ofClass;
+      const mount = nearestMount(chain.map((cls) => ownMethodOf(cls, route.handler)), ctx) ?? ofClass;
       if (mount && mount !== HAND_MOUNTED) out.set(routeEntryId(route), mount);
     }
   }

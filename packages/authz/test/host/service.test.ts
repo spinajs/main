@@ -542,6 +542,21 @@ describe('DefaultAuthzService', function () {
       expect(counts()).to.deep.equal({ root: 2, fs: 3, sub: 4, other: 2 });
       expect(spies.sub[3]).to.deep.equal(['subject:user:alice']);
     });
+
+    it('applies a local change in every domain and model of the process, as any change', async () => {
+      const d = await domains();
+      const fsModel = silent('fsm');
+      activateIn(d.create('fs'), 'fs', fsModel);
+      const root = await rootService();
+      const fs = await d.service('fs');
+      const spies = { root: spyInvalidate(root), fs: spyInvalidate(fs) };
+      const before = fsModel.invalidations.length;
+
+      await (await DI.resolve(ChangeBus)).publish({ tags: ['*'], at: new Date(0), local: true });
+
+      expect(spies).to.deep.equal({ root: [['*']], fs: [['*']] });
+      expect(fsModel.invalidations.slice(before)).to.deep.include(['*']);
+    });
   });
 
   describe('dispose', () => {

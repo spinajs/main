@@ -23,6 +23,7 @@ share one table and a tenant column tells the rows apart.
 8. In the all-tenants scope an insert must set the tenant column on every row (`TenantRequired` otherwise); other
    statements get no tenant predicate, but an update that writes the tenant column, or sets a key that is no declared
    column of the model, still throws `InvalidOperation`.
+9. Before the ORM converts a model instance for an insert (`create()`, `getOrCreate()`, `new Model().insert()`, `Model.insert(instance)`, `save()`), `TenantInsertHook`, a `ModelHook` of `@spinajs/orm` with `order = -100`, applies step 7 and 8 to the instance: in a tenant scope it sets an empty tenant column to the tenant and throws `TenantMismatch` for another tenant's id; with no scope it throws `TenantRequired`; in the all-tenants scope the instance must name its tenant. The middleware then checks the statement as for any insert.
 
 On a connection with tenant settings, step 4 also applies the [one scope per transaction](04-transactions.md) rule.
 
@@ -109,6 +110,7 @@ tenant.
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | `TenantScopeMiddleware` | `QueryMiddleware`, registered with `@Injectable(QueryMiddleware)` at import | `TenantScopeMiddleware` | none | Subclass it and override `confineStatement(query, target, scope)`, which runs for a statement of the tenant model on its own table, and inside a tenant for a statement without a model (`driver.select()`, `insert()`, `update()`, `del()`) on a tenant table. Every registered `QueryMiddleware` runs, so register the subclass with `DI.register(MyMiddleware).as(QueryMiddleware)` after `DI.unregister(TenantScopeMiddleware)`, before the first query is built, or both run |
+| `TenantInsertHook` | `ModelHook`, registered with `@Injectable(ModelHook)` at import | `TenantInsertHook` | none | Subclass it and override `beforeInsert(ctx)`; register the subclass with `DI.register(MyHook).as(ModelHook)` after `DI.unregister(TenantInsertHook)`, or both run |
 
 `order = 80` puts it ahead of the authz query middlewares (90 to 100), so their filter wraps a statement that is
 already confined.
@@ -203,17 +205,15 @@ collation treats as the tenant column is not caught there.
   before its first run when it runs in more than one scope.
 - A builder executes once: awaiting it again returns the first result, in whatever scope, with no query and no
   middleware.
-- The model instance does not get the tenant written back after an insert; read it again when you need the value.
-- Only a plain-object insert (`Model.insert({...})`) gets the tenant column from the middleware. A model instance
-  (`new Model(...).insert()`, `Model.create()`, `getOrCreate()`, `Model.insert(instance)`) needs the tenant column set on
-  it, on every driver: the ORM checks not-null columns when it converts the instance, before the middleware runs.
+- A model instance gets the tenant column set before the ORM converts it, so it holds the tenant id after the insert and reads clean. A plain object (`Model.insert({...})`) gets the column from the middleware and is not changed.
 - `relation.update()` and `relation.sync()` of a one-to-many list write their changed members as upserts, so on a tenant
   target model they throw `NotSupported` inside a tenant. A many-to-many list inserts an unsaved member the same way.
 - A many-to-many list's `update()` and `sync()` write the link of a saved member as a plain insert on the junction
   model, so a tenant junction model gets the tenant column from the middleware: inside a tenant the link is written for
   that tenant, also when the member is linked only in another tenant (that tenant's row is left as it is). Junction data
   of another tenant (`add(tag, { tenant_id: 't2' })` inside `t1`) throws `TenantMismatch` and nothing is written.
-- Junction data given to `add(member, data)` becomes a junction model instance, so it needs the tenant column too:
+- Junction data given to `add(member, data)` becomes a junction model instance that the list writes with a statement of
+  its own, not through `insert()`: `TenantInsertHook` does not run for it, so set the tenant column on it by hand.
   `add(tag, { note: 'urgent' })` makes `sync()` throw `OrmException: Field tenant_id cannot be null`; write
   `add(tag, { note: 'urgent', tenant_id: 't1' })`, or add the member without junction data.
 - `relation.sync()` runs its select and orphan delete on the target or junction model, so inside a tenant they are
@@ -235,11 +235,12 @@ const customer = await Customer.where('Id', invoice.customer_id).first();
 ```
 
 ```ts
-// Don't: a model instance is checked for not-null columns before the middleware sets the tenant
-await new Invoice({ status: 'open' }).insert();
+// Don't: name another tenant on an instance; it throws TenantMismatch before anything is written
+await runInTenant('t1', () => new Invoice({ status: 'open', tenant_id: 't2' }).insert());
 
-// Do: insert a plain object, or set the column on the instance yourself
-await Invoice.insert({ status: 'open' });
+// Do: insert the instance in its tenant scope; the tenant column is set on it
+const invoice = await runInTenant('t1', () => Invoice.create({ status: 'open' }));
+invoice.tenant_id; // 't1'
 ```
 
 ## Examples
@@ -271,6 +272,7 @@ import { runAcrossTenants, runInTenant } from '@spinajs/tenancy';
 await runInTenant('t1', async () => {
   await Invoice.where({ status: 'open' });           // WHERE (status = 'open') AND tenant_id = 't1'
   await Invoice.insert({ status: 'open' });          // tenant_id is set to 't1'
+  await Invoice.create({ status: 'open' });          // the instance gets tenant_id 't1'
   await Invoice.update({ status: 'void' }).where('Id', 7);
 });
 
