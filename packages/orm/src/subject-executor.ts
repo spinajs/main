@@ -7,10 +7,13 @@ import type { QueryBuilder } from './builders.js';
 import { columnToDb, hydratedKey } from './column-values.js';
 import { extractModelDescriptor } from './descriptor.js';
 import { junctionRow, settleJunction } from './junction-rows.js';
+import { rowHooks } from './model-hook-runner.js';
+import { modelDriver } from './model-driver.js';
 import type { OrmDriver } from './driver.js';
 import { OrmException } from './exceptions.js';
 import { OrphanPolicy, RelationType, ServerResponseMapper } from './interfaces.js';
 import type { ISaveOptions, ISaveResult } from './interfaces.js';
+import type { ModelBase } from './model.js';
 import { assertAssignedKeys, generateClientSideKeys, pkColumns, pkGeneration, setPkValue, whereAnyPk, wherePk } from './primary-keys.js';
 import { assertUpdateKey, updateValues } from './relation-keys.js';
 import type { ISortedPlan } from './subject-sorter.js';
@@ -42,6 +45,12 @@ export class SubjectExecutor {
   protected query<T extends QueryBuilder>(model: Class<any>, builder: Class<T>) {
     const connection = extractModelDescriptor(model)?.Connection;
     return createQuery(model, builder, true, this.root && connection !== this.root.Options.Name ? this.root : undefined);
+  }
+
+  /** The connection `query()` writes `model` through. */
+  protected driverOf(model: Class<any>): OrmDriver {
+    const connection = extractModelDescriptor(model)?.Connection;
+    return this.root && connection !== this.root.Options.Name ? this.root : modelDriver(model as typeof ModelBase);
   }
 
   public async execute(plan: ISortedPlan): Promise<ISaveResult> {
@@ -91,6 +100,10 @@ export class SubjectExecutor {
     const descriptor = subject.Descriptor;
     const model: any = subject.Model;
 
+    const hooks = rowHooks('insert', 'unit-of-work', this.driverOf(subject.Model.constructor), [subject.Model]);
+    // Before the key checks and the conversion, as in ModelBase.insert(): a hook may supply either.
+    await hooks?.before();
+
     // Both run BEFORE the query is built, so an `assigned` key that was never supplied fails
     // without touching the database.
     generateClientSideKeys(model, descriptor);
@@ -110,6 +123,7 @@ export class SubjectExecutor {
     this.backfillKey(subject, needsKeyBack ? mapper.insertedKeys(response, query)?.[0] : undefined, needsKeyBack);
 
     subject.Model.takeSnapshot();
+    await hooks?.after();
   }
 
   /**
@@ -123,28 +137,35 @@ export class SubjectExecutor {
    */
   protected async runUpdates(plan: ISortedPlan, result: ISaveResult): Promise<void> {
     for (const subject of plan.Updates) {
-      const payload = this.updatePayload(subject);
+      let payload = this.updatePayload(subject);
       if (payload === null) {
         continue;
       }
 
       assertUpdateKey(subject.Descriptor, subject.Model);
 
-      const lock = versionLock(subject.Model);
-      const values = withVersion(lock, payload);
-      if (Object.keys(values).length === 0) {
-        continue;
+      const hooks = rowHooks('update', 'unit-of-work', this.driverOf(subject.Model.constructor), [subject.Model]);
+      if (hooks !== undefined) {
+        await hooks.before();
+        // A column a hook changed is written too.
+        payload = this.updatePayload(subject);
       }
 
-      const { query } = this.query(subject.Model.constructor, UpdateQueryBuilder);
-      const update = query.update(values);
-      wherePk(update, subject.Descriptor, subject.Model.PrimaryKeyValue);
-      whereVersion(lock, update);
-      settleVersion(lock, await update, subject.Model);
+      const lock = versionLock(subject.Model);
+      const values = payload === null ? {} : withVersion(lock, payload);
+      if (Object.keys(values).length !== 0) {
+        const { query } = this.query(subject.Model.constructor, UpdateQueryBuilder);
+        const update = query.update(values);
+        wherePk(update, subject.Descriptor, subject.Model.PrimaryKeyValue);
+        whereVersion(lock, update);
+        settleVersion(lock, await update, subject.Model);
 
-      subject.Model.takeSnapshot();
+        subject.Model.takeSnapshot();
 
-      result.Updated += 1;
+        result.Updated += 1;
+      }
+
+      await hooks?.after();
     }
   }
 
