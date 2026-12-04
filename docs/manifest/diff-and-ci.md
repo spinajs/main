@@ -186,6 +186,21 @@ The `tenancy` section compares the manifest `tenancy` sections (see [Tenancy fac
 
 An escape is matched by its file, its model and its reason, not by its line: moving code inside a file is not a change, and a reworded reason is a removal plus an addition. Identical escapes in one file are counted: adding or removing more than one gives a single row with `(<n> call sites)` after the reason. `all` is always shown with its reason. An entry point that disappears is reported by its own section (`routes`, `socket`, `commands`). A change that weakens isolation (a model that stops being a tenant model, a new escape, a route that goes from `required` to `none` or `all`) is listed and never fails `--fail-on breaking`.
 
+### Authz
+
+The `authz` section compares the manifest `authz` sections: entry-point access, access resources, `spinajs-authz-ignore` comments and the policy hash. An entry point is keyed `<kind> <id>` (`socket-command notes.add`). Its access is printed with its OR/AND structure: `(note:read AND note:write) OR (note:audit)`, an access policy's options object after its permissions (`(note:read {"allowAnonymous":true})`). `Public` and `AllowAnonymous` are open declarations, not guards.
+
+| Row | Breaking | Widening |
+| --- | --- | --- |
+| An unguarded entry point gets a guard, or anonymous callers stop reaching it | yes | no |
+| A guard removed, a requirement dropped or swapped (`note:admin` to `note:read`), an alternative added, a literal resource changed | no | yes |
+| Anonymous callers start reaching the entry point (`allowAnonymous: true`, `@AllowAnonymous`) | no | yes |
+| A requirement added, an alternative removed (whoever passes now passed before) | no | no |
+| An access resource removed: its lists stop being filtered | no | yes |
+| An access resource added, an ignore comment added or removed, the policy hash changed | no | no |
+
+A route is listed here only when its change widens access or lies where the `permissions` section does not look (an options object, `Public`, `AllowAnonymous`); added and removed routes stay in `routes`. A widening row reads `(widening)` after its detail. When any row widens, the report's second line is `Access: widened, or a widening could not be ruled out (see authz)`. A widening alone never fails `--fail-on breaking`.
+
 ## Exit codes
 
 | Situation | Exit code |
