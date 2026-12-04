@@ -15,9 +15,9 @@ import { Clock, DbTimeSource, FakeClock, RunModel, ScheduleModel, Scheduler, Sch
 import type { RunContext, ScheduleRunInfo } from '@spinajs/scheduler';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
-import { MemoryTenantRegistry, TenantAccess, TenantUnavailable, currentTenant, requireTenant, runAcrossTenants, runInTenant, tenantRegistry, tenantScope } from '../src/index.js';
+import { ConfigTenantRegistry, MemoryTenantRegistry, TenantAccess, TenantRegistry, TenantUnavailable, currentTenant, requireTenant, runAcrossTenants, runInTenant, tenantRegistry, tenantScope } from '../src/index.js';
 import type { TenantRecord, TenantScope } from '../src/index.js';
-import { TENANT_SCHEDULE_HOOK_ORDER, TenantScheduleRunHook } from '../src/scheduler.js';
+import { TENANT_SCHEDULE_HOOK_ORDER, TenantScheduleRunHook, TenantScheduleTenancy } from '../src/scheduler.js';
 import { tenancyApp } from './support/app.js';
 
 export const SCHEDULER_TENANTS = [
@@ -66,6 +66,38 @@ describe('@spinajs/tenancy/scheduler: the run hook', () => {
       if (!(refused instanceof TenantUnavailable)) throw new Error(`expected TenantUnavailable for ${tenant}, got ${String(refused)}`);
       expect(refused.reason).to.eq(reason);
     }
+  });
+});
+
+class StateBlindTenantRegistry extends ConfigTenantRegistry {
+  public override list(): AsyncIterable<TenantRecord> {
+    return super.list();
+  }
+}
+
+describe('@spinajs/tenancy/scheduler: the tenants of per-tenant schedules', () => {
+  let app: TestApp | undefined;
+  const tenancy = new TenantScheduleTenancy();
+
+  afterEach(() => app?.dispose());
+
+  it('lists the active tenants of the registry', async () => {
+    app = await tenancyApp({ tenants: SCHEDULER_TENANTS });
+    expect(await tenancy.activeTenants()).to.deep.eq(['acme']);
+  });
+
+  it('gives a suspended tenant no instance also when the registry ignores the state filter', async () => {
+    app = await tenancyApp({ tenants: SCHEDULER_TENANTS, registry: 'StateBlindTenantRegistry' }, (container) =>
+      container.register(StateBlindTenantRegistry).as(TenantRegistry),
+    );
+    expect(await tenancy.activeTenants()).to.deep.eq(['acme']);
+  });
+
+  it('tells one tenant, no tenant scope and all tenants apart', async () => {
+    app = await tenancyApp({ tenants: SCHEDULER_TENANTS });
+    expect(await runInTenant('acme', () => Promise.resolve(tenancy.visibility()))).to.deep.eq({ kind: 'tenant', id: 'acme' });
+    expect(tenancy.visibility()).to.deep.eq({ kind: 'none' });
+    expect(await runAcrossTenants('ops', () => Promise.resolve(tenancy.visibility()))).to.deep.eq({ kind: 'all' });
   });
 });
 

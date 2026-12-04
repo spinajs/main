@@ -21,6 +21,8 @@ import {
 import type { FakeClock, ScheduleRunInfo } from '../src/index.js';
 import { bootTestEnv, waitFor } from './support/env.js';
 import { queuedRun } from './support/fixtures.js';
+// its tenant runs pass through a hook of its own: the tenant source stands in for @spinajs/tenancy/scheduler
+import './support/tenancy.js';
 
 // The shared request store of a request in tenant acme by user u1, with the keys @spinajs/tenancy and authz write.
 const WAKER = { Tenant: { kind: 'tenant', tenant: { id: 'acme' } }, Principal: { type: 'user', id: 'u1' } };
@@ -38,7 +40,6 @@ class OtherPackageHook extends ScheduleRunHook {
     return next();
   }
 }
-DI.register(OtherPackageHook).as(ScheduleRunHook);
 
 class Observe extends ScheduledTask {
   public execute() {
@@ -60,6 +61,11 @@ describe('the scheduler loop and the context that woke it', () => {
   let clock: FakeClock;
   let spans: InMemorySpans;
   let detachProcessor: () => Promise<void>;
+
+  before(() => {
+    DI.register(OtherPackageHook).as(ScheduleRunHook);
+  });
+  after(() => DI.unregister(ScheduleRunHook, OtherPackageHook));
 
   beforeEach(async () => {
     Object.values(seen).forEach((list) => (list.length = 0));

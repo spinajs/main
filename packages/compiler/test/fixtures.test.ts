@@ -1,5 +1,5 @@
 import { expect } from 'chai';
-import { createProgramFromTsconfig } from '../src/index.js';
+import { createProgramFromTsconfig } from '../src/program.js';
 import ts from 'typescript';
 
 describe('pkg-basic fixture', () => {
