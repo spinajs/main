@@ -20,7 +20,9 @@ share one table and a tenant column tells the rows apart.
 7. In a tenant scope:
    - an insert gets the tenant column set on every row; a row that carries another tenant throws `TenantMismatch`;
    - a select, update or delete gets `AND <column> = '<tenant>'` after the caller's conditions, which are grouped first.
-8. In the all-tenants scope an insert must set the tenant column on every row (`TenantRequired` otherwise); other
+8. In the all-tenants scope an insert must set the tenant column on every row to a tenant id, spelled as a tenant scope
+   accepts it (1 to 64 characters of a-z, 0-9, `_` and `-`, `isTenantId()`), so `' '` or `'T1'` is refused too
+   (`TenantRequired` otherwise); other
    statements get no tenant predicate, but an update that writes the tenant column, or sets a key that is no declared
    column of the model, still throws `InvalidOperation`.
 9. Before the ORM converts a model instance for an insert (`create()`, `getOrCreate()`, `new Model().insert()`, `Model.insert(instance)`, `save()`), `TenantInsertHook`, a `ModelHook` of `@spinajs/orm` with `order = -100`, applies step 7 and 8 to the instance: in a tenant scope it sets an empty tenant column to the tenant and throws `TenantMismatch` for another tenant's id; with no scope it throws `TenantRequired`; in the all-tenants scope the instance must name its tenant. The middleware then checks the statement as for any insert.
