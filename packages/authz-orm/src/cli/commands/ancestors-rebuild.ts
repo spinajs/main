@@ -1,7 +1,7 @@
 import { AuthzConfigError } from '@spinajs/authz';
 import { Argument, Command, Option } from '@spinajs/cli';
 
-import { ancestorTypesOf, changedResources, expectedRows, requireType, storedRows, undeclaredAncestorTypes, undeclaredLinks } from '../../ancestors/full.js';
+import { ancestorTypesOf, changedResources, expectedRows, refuseEmptyRead, requireType, storedRows, undeclaredAncestorTypes, undeclaredLinks } from '../../ancestors/full.js';
 import { publishMoved } from '../../ancestors/moved.js';
 import { AncestorRecord } from '../../ancestors/record.js';
 import { lockForRebuild, rebuildLockError } from '../../ancestors/rebuild-lock.js';
@@ -11,14 +11,17 @@ import { AuthzOrmCliCommand } from '../base.js';
 
 interface RebuildOptions {
   readonly prune?: boolean;
+  readonly allowEmpty?: boolean;
 }
 
 @Command('authz:ancestors-rebuild', 'Rewrites authz_resource_ancestor from the @Parent columns, one transaction per type')
 @Argument('type', false, 'resource type; default: every registered type')
 @Option('--prune', false, 'also delete links to ancestor types no @Parent of the type names in this process; for a type no model declares, its rows')
+@Option('--allow-empty', false, 'delete the links of a type even when the rebuild computed none of them; without it such a type is refused')
 export class AncestorsRebuildCommand extends AuthzOrmCliCommand {
   public async execute(type?: string, options: RebuildOptions = {}): Promise<void> {
     const prune = options.prune === true;
+    const allowEmpty = options.allowEmpty === true;
     await this.command(
       () => (type === undefined ? registeredTypes() : [prune ? type : requireType(type)]),
       async (types) => {
@@ -38,6 +41,7 @@ export class AncestorsRebuildCommand extends AuthzOrmCliCommand {
               if (!prune) await refuseUndeclared(t);
               const rows = await expectedRows(driver, t);
               const before = await storedRows(driver, t);
+              refuseEmptyRead(t, rows, before, allowEmpty);
               await AncestorRecord.destroy().where('resource_type', t);
               if (rows.length > 0) await AncestorRecord.insert(rows);
               await pruneLockRows(driver, t);

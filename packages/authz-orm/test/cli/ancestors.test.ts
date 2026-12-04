@@ -2,9 +2,14 @@ import * as chai from 'chai';
 import 'mocha';
 
 import { ChangeBus } from '@spinajs/authz';
+import { DI } from '@spinajs/di';
 import type { AuthzChange } from '@spinajs/authz';
 import { RecordingChangeBus, testHost } from '@spinajs/authz-testing';
 
+import { DeleteQueryBuilder, QueryMiddleware, SelectQueryBuilder } from '@spinajs/orm';
+import type { QueryBuilder } from '@spinajs/orm';
+
+import { AUTHZ_RESOURCE_ANCESTOR_TABLE } from '../../src/ancestors/index.js';
 import { AncestorsRebuildCommand } from '../../src/cli/commands/ancestors-rebuild.js';
 import { AncestorsVerifyCommand } from '../../src/cli/commands/ancestors-verify.js';
 import { AccessResource, Parent } from '../../src/index.js';
@@ -34,10 +39,30 @@ function capture() {
   };
 }
 
+/** What row level security does to a role it shows no row: every select of the listed tables reads nothing. */
+class HideTables extends QueryMiddleware {
+  public order = 0;
+  public hidden: string[] = [];
+  public ancestorDeletes = 0;
+
+  afterQueryCreation(): void {}
+
+  beforeQueryExecution(query: QueryBuilder): void {
+    const table = String(query.Table).toLowerCase();
+    if (query instanceof DeleteQueryBuilder && table === AUTHZ_RESOURCE_ANCESTOR_TABLE) this.ancestorDeletes += 1;
+    if (query instanceof SelectQueryBuilder && this.hidden.includes(table)) query.where(false);
+  }
+}
+
+// At load, before the ORM boots: an instance registered with testHost.registerInRoot() after the boot was not run.
+DI.register(HideTables).as(QueryMiddleware);
+
 describe('authz:ancestors-verify / authz:ancestors-rebuild', function () {
   this.timeout(60000);
   let db: TestDb;
   let io: ReturnType<typeof capture>;
+  let Project: Awaited<ReturnType<TestDb['define']>>;
+  let Task: Awaited<ReturnType<TestDb['define']>>;
 
   before(async () => {
     db = await TestDb.open({ other: true });
@@ -49,8 +74,8 @@ describe('authz:ancestors-verify / authz:ancestors-rebuild', function () {
 
   beforeEach(async () => {
     await createAncestorTable(db, 'sqlite');
-    await db.define({ name: 'Project', columns: { org_id: 'TEXT' }, rows: [{ id: 'p1', org_id: 'o1' }], decorate: (c, p) => { AccessResource('project')(c); Parent('org')(p, 'org_id'); } });
-    await db.define({ name: 'Task', columns: { project_id: 'TEXT' }, rows: [{ id: 't1', project_id: 'p1' }, { id: 't2', project_id: null }], decorate: (c, p) => { AccessResource('task')(c); Parent('project')(p, 'project_id'); } });
+    Project = await db.define({ name: 'Project', columns: { org_id: 'TEXT' }, rows: [{ id: 'p1', org_id: 'o1' }], decorate: (c, p) => { AccessResource('project')(c); Parent('org')(p, 'org_id'); } });
+    Task = await db.define({ name: 'Task', columns: { project_id: 'TEXT' }, rows: [{ id: 't1', project_id: 'p1' }, { id: 't2', project_id: null }], decorate: (c, p) => { AccessResource('task')(c); Parent('project')(p, 'project_id'); } });
     io = capture();
   });
 
@@ -202,6 +227,68 @@ describe('authz:ancestors-verify / authz:ancestors-rebuild', function () {
       await Object.assign(new AncestorsRebuildCommand(), { Orm: db.orm }).execute('ghost', { prune: true });
 
       expect(tagsPublished()).to.deep.equal([['scope:ghost:g1']]);
+    });
+  });
+
+  describe('a read that sees no row', () => {
+    let hide: HideTables;
+    let published: AuthzChange[];
+    let undoBus: () => void;
+
+    beforeEach(() => {
+      const found = DI.resolve(Array.ofType(QueryMiddleware)).find((m): m is HideTables => m instanceof HideTables);
+      if (found === undefined) throw new Error('HideTables is not among the query middlewares');
+      hide = found;
+      const bus = new RecordingChangeBus();
+      published = [];
+      bus.subscribe((change) => published.push(change));
+      undoBus = testHost.registerInRoot(ChangeBus, testHost.instance(bus));
+    });
+
+    afterEach(() => {
+      undoBus();
+      hide.hidden = [];
+    });
+
+    it('stops before it deletes the links of a type, publishes nothing and exits with code 1', async () => {
+      await rebuild();
+      const before = await ancestorLinks(db.driver());
+      published.length = 0;
+      io.out.length = 0;
+      hide.hidden = [db.table(Task).toLowerCase(), db.table(Project).toLowerCase()];
+      hide.ancestorDeletes = 0;
+
+      await rebuild();
+
+      expect(io.code()).to.equal(1);
+      expect(io.err).to.deep.equal([
+        'project: the rebuild computed no links from the @Parent columns, but authz_resource_ancestor holds 1 row of this type; nothing of project was changed. A read that sees no row computes nothing (row level security as a role it hides the rows from, a connection to another database). If the type has no links any more, run the rebuild again with --allow-empty',
+      ]);
+      expect(io.out).to.deep.equal([]);
+      expect(hide.ancestorDeletes).to.equal(0);
+      expect(await ancestorLinks(db.driver())).to.deep.equal(before);
+      expect(published).to.deep.equal([]);
+    });
+
+    it('deletes them with --allow-empty and publishes the resources it unlinked', async () => {
+      await rebuild();
+      published.length = 0;
+      hide.hidden = [db.table(Task).toLowerCase()];
+
+      await Object.assign(new AncestorsRebuildCommand(), { Orm: db.orm }).execute('task', { allowEmpty: true });
+
+      expect(io.code()).to.equal(undefined);
+      expect((await ancestorLinks(db.driver())).filter((l) => l.startsWith('task:'))).to.deep.equal([]);
+      expect(published.map((c) => [...c.tags].sort())).to.deep.equal([['scope:task:t1']]);
+    });
+
+    it('rebuilds a type that has no stored and no computed link without the flag', async () => {
+      hide.hidden = [db.table(Task).toLowerCase()];
+
+      await rebuild('task');
+
+      expect(io.code()).to.equal(undefined);
+      expect(io.out).to.include('task: 0 rows');
     });
   });
 });
