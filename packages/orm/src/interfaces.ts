@@ -2314,6 +2314,9 @@ export interface ITransactionContext {
   /** Callbacks queued by `OrmDriver.afterCommit`, run after the outermost commit. Owned by `OrmDriver`. */
   afterCommit?: (() => void | Promise<void>)[];
 
+  /** Tables written in this transaction, lower-cased, `'*'` for a write that named none. Owned by `OrmDriver`: `recordWrite()` appends, `writtenTables()` reads. */
+  WrittenTables?: string[];
+
   /** The outermost level of this transaction, created by `OrmDriver` on first use. */
   level?: ITransactionLevel;
 }
