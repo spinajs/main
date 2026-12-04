@@ -7,6 +7,7 @@ import type { ConcatExpression, IQueryStatement, OuterColumn, Wrap } from './sta
 import type { ModelData, ModelDataWithRelationData, ModelDataWithRelationDataSearchable, PartialArray, PickRelations, Unbox, WhereFunction } from './types.js';
 import type { IOrmRelation } from './relations.js';
 import type { OrmDriver } from './driver.js';
+import type { BuilderContext } from './builder-context.js';
 import { NewInstance, Singleton } from '@spinajs/di';
 import type { Constructor, IContainer } from '@spinajs/di';
 import type { ModelBase } from './model.js';
@@ -1512,6 +1513,10 @@ export interface IBuilder<T> extends PromiseLike<T> {
 
   /** The result middlewares registered with `middleware()`, in registration order. */
   readonly Middlewares: readonly IBuilderMiddleware<T>[];
+
+  /** What packages keep on this builder; see `Builder.Context`. */
+  Context: BuilderContext;
+
   toDB(): ICompilerOutput | ICompilerOutput[];
 
   /**
@@ -1536,6 +1541,9 @@ export interface IDeleteQueryBuilder<T> extends IWhereBuilder<T>, ILimitBuilder<
 
 /** The statement a relation list's `sync()` hands to its callback: its orphan delete or soft-delete stamp. Packages add methods to it by declaration merging, as they do for the update and delete builders. */
 export interface IRelationSyncStatement extends IWhereBuilder<unknown> {
+  /** The statement's context; `Context.relationSync` names the relation list that built it. */
+  readonly Context: BuilderContext;
+
   // Keeps the interface non-empty (no-empty-object-type); never set.
   readonly __relationSyncStatement?: never;
 }

@@ -6,6 +6,7 @@ import { DeleteQueryCompiler, QueryContext } from '../interfaces.js';
 import type { ICompilerOutput, IQueryLimit, IUpdateResult, IDeleteQueryBuilder } from '../interfaces.js';
 import type { IQueryStatement } from '../statements.js';
 import type { OrmDriver } from '../driver.js';
+import type { ModelBulkOperation } from '../model-hooks.js';
 import { assertNarrowed } from './internal.js';
 import { QueryBuilder } from './base.js';
 import { LimitBuilder } from './limit.js';
@@ -54,6 +55,10 @@ export class DeleteQueryBuilder<T> extends QueryBuilder<IUpdateResult> {
   public requireWhere(): this {
     this._whereFloor = this._statements.length;
     return this;
+  }
+
+  protected bulkOperation(): ModelBulkOperation {
+    return 'delete';
   }
 
   protected async _run(): Promise<IUpdateResult> {

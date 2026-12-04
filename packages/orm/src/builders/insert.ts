@@ -9,6 +9,7 @@ import { InsertQueryCompiler, QueryContext } from '../interfaces.js';
 import type { IColumnsBuilder, ICompilerOutput, IUpdateResult } from '../interfaces.js';
 import type { ColumnStatement } from '../statements.js';
 import type { OrmDriver } from '../driver.js';
+import type { ModelBulkOperation } from '../model-hooks.js';
 import { extractModelDescriptor } from '../descriptor.js';
 import { adoptStatements } from '../explain/execution.js';
 import { RawQuery } from './raw.js';
@@ -270,6 +271,10 @@ export class InsertQueryBuilder extends QueryBuilder<IUpdateResult> {
     }
 
     return chunks;
+  }
+
+  protected bulkOperation(): ModelBulkOperation {
+    return 'insert';
   }
 
   protected _executeOnDriver(): Promise<IUpdateResult> {

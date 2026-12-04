@@ -765,6 +765,7 @@ export class ModelBase<M = unknown> implements IModelBase {
     }
 
     const query = (this.constructor as typeof ModelBase).destroy(pk) as unknown as DeleteQueryBuilder<ModelBase> | UpdateQueryBuilder<ModelBase>;
+    query.Context.instanceWrite = true;
     const operation = this.ModelDescriptor!.SoftDelete?.DeletedAt ? 'soft-delete' : 'delete';
 
     // `any` as before: the early return above resolves to undefined, which IModelBase.destroy() does not declare
@@ -810,6 +811,7 @@ export class ModelBase<M = unknown> implements IModelBase {
 
     const lock = versionLock(this);
     const { query } = this.createUpdateQuery();
+    query.Context.instanceWrite = true;
     query.update(withVersion(lock, this.toSql()));
     wherePk(query, this.ModelDescriptor!, this.PrimaryKeyValue);
     whereVersion(lock, query);
@@ -902,6 +904,7 @@ export class ModelBase<M = unknown> implements IModelBase {
     }
 
     const { query } = this.createUpdateQuery();
+    query.Context.instanceWrite = true;
     query.update(values);
     wherePk(query, this.ModelDescriptor!, this.PrimaryKeyValue);
     whereVersion(lock, query);
@@ -936,6 +939,7 @@ export class ModelBase<M = unknown> implements IModelBase {
     const undoVersion = startVersion(this);
 
     const { query, description } = this.createInsertQuery();
+    query.Context.instanceWrite = true;
     const sResponseMapper = query.Container.resolve(ServerResponseMapper);
     const values = this.toSql();
 
@@ -1281,6 +1285,13 @@ function _rowsOf(data: unknown): unknown[] {
   return Array.isArray(data) ? data : [data];
 }
 
+/** A list with a plain row stays a bulk statement: its instances run their row hooks, the statement the bulk pair. */
+function _markInstanceInsert(query: InsertQueryBuilder, instances: readonly ModelBase[], data: unknown): void {
+  if (instances.length > 0 && instances.length === _rowsOf(data).length) {
+    query.Context.instanceWrite = true;
+  }
+}
+
 /**
  * Runs the before-insert hooks of a static insert, ahead of the key strategies and the conversion as in
  * ModelBase.insert(): a hook may supply a key or a NOT NULL column. Runs none and answers false when a hook asks for a
@@ -1502,6 +1513,7 @@ export const MODEL_STATIC_MIXINS = staticMixins({
     refuseReplace(description, insertBehaviour);
 
     const instances = _rowsOf(data).filter((row): row is ModelBase => row instanceof ModelBase);
+    _markInstanceInsert(query, instances, data);
     const hooks = rowHooks('insert', 'static', query.Driver, instances, insertBehaviour);
     if (!(await _beforeStaticInsert(hooks, query.Driver))) {
       return await query.Driver.transaction(async () => await this.insert(data, insertBehaviour));

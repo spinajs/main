@@ -29,7 +29,7 @@ The way `@spinajs/orm-http` (`.filter()`), `@spinajs/intl-orm` (`.translate()`) 
 2. Write a subclass of the base for the builder you extend, `SelectQueryExtension`, `UpdateQueryExtension`, `DeleteQueryExtension` or `InsertQueryExtension`, with a `name` and the `methods`, and register it with `@Injectable(<that base>)`. A method for several builders is several classes sharing one `methods` object. `defineQueryExtension({ name, target, methods, onClone, onMerge })` builds such a class from a plain object and picks the base from `target`; register it with `DI.register(MyExtension).as(SelectQueryExtension)` (or the matching base).
 3. `Orm.resolve()` installs every registered extension once, before it opens a connection. Every builder of that class then has the methods: model queries, relation queries, `driver.select()` and clones.
 4. A method runs with `this` set to the builder. `this.state()` gives it the builder's model, relations, container, owner relation, connection and `execution`, which says how the builder reaches the database (see the table below).
-5. `onClone(source, clone)` runs whenever a select builder is cloned, so state the extension keeps per builder can follow the copy.
+5. Keep what a method declares on the builder in the builder's context (`this.Context.myMember = value`, see [Query builder](05-query-builder.md#builder-context)): the ORM copies it to every clone. `onClone(source, clone)` still runs whenever a select builder is cloned, for state that cannot live there.
 6. `onMerge(source, target)` runs when a select builder is folded into another one, which is the case for every builder whose `state().execution.kind` is `merged`. For a `populate()` that is when the relation compiles, once: when the query is executed, at `toDB()`, at `count()`, or when a keyset `stream()` starts. For a join callback it is the `join()` call. It is synchronous and runs before the columns, sorts and conditions of the merged builder reach the target; the relation has added its join to the target by then. A throw refuses the query, and a builder whose merge was refused must not be executed again. Hooks run in the order their extensions were installed, and a throw skips the hooks after it. A join callback is merged at the `join()` call, before the statement runs. A `populate()` is merged when the query compiles: for an awaited query or a cursor stream that is after `beforeQueryExecution` of the statement that runs, for `count()` it is at the call, and for a keyset stream before the first page. A many-to-many populate is merged into the junction query, which runs its query middlewares later, on a clone of that query. A clone of a query with a join callback copies the join: neither the callbacks nor `onMerge` run again, and the copy of the join's builder reaches your extension through `onClone`.
 
 `state().execution` of a builder:
@@ -69,9 +69,9 @@ A query middleware finds the selects a statement embeds through its statements, 
 - A query extension is global: its methods are on every builder of its class in the process, for every model and connection.
 - Extension methods exist from the first `Orm.resolve()` on. A method name that the builder already has, or that two extensions add to the same builder, fails `Orm.resolve()` with `ExtensionMethodCollision`.
 - An extension whose class extends another registered extension's class replaces it. That is how you change a method a package adds.
-- `SelectQueryBuilder.clone()` builds the copy from the class registered for `SelectQueryBuilder` and copies only the core fields. A field of a subclass is not copied unless the subclass overrides `clone()`; extension state follows the copy through `onClone`.
+- `SelectQueryBuilder.clone()` builds the copy from the class registered for `SelectQueryBuilder` and copies only the core fields. A field of a subclass is not copied unless the subclass overrides `clone()`; the builder's `Context` is copied, and other extension state follows the copy through `onClone`.
 - `clone()` runs no query middleware, so a clone keeps exactly what the original declared.
-- The ORM runs some statements on clones of the query you built: every load of a hasMany, many-to-many or recursive relation, and every page of a keyset `stream()`. A `QueryMiddleware` sees the clone, so state an extension keeps per builder has to be copied in `onClone` to be found there.
+- The ORM runs some statements on clones of the query you built: every load of a hasMany, many-to-many or recursive relation, and every page of a keyset `stream()`. A `QueryMiddleware` sees the clone, so what an extension keeps in the builder's `Context` is found there, and state it keeps anywhere else has to be copied in `onClone`.
 - `beforeQueryExecution` of a query middleware never sees a builder whose `state().execution.kind` is `merged`: it runs for the statement the builder was folded into. State an extension keeps on such a builder for a middleware to read is lost, so a method that sets it has to refuse the call there (throw), as `@spinajs/authz-orm` does for `.accessible()` in a belongsTo `populate()` callback; `onMerge` is where an extension refuses what reached the merge anyway. Moving the state to the target in `onMerge` reliably reaches a query middleware only for a join callback: a `populate()` is merged when the query compiles, which for an awaited query is after `beforeQueryExecution` of the statement that runs.
 - `onMerge` cannot await. An extension that would need a database round trip for what it finds on a merged builder refuses the query instead.
 - A relation class of your own that folds its query into another builder overrides the protected `relationQueryExecution()` of `NativeOrmRelation`. The default is `{ kind: 'own' }`.
@@ -82,7 +82,7 @@ A query middleware finds the selects a statement embeds through its statements, 
 - Type `this` as a generic `This extends MyScope` when the scope must also work on `update()` and `destroy()`; type it as `ISelectQueryBuilder<Model[]> & MyScope` when it is select-only.
 - Use a scope for one model, a query extension for a cross-model concept, and `QueryMiddleware` when callers must not be able to forget it.
 - Put the extension class in the package's entry module, next to the `declare module` block, so the type and the method load together.
-- Keep extension state in a `WeakMap` keyed by the builder, copy it in `onClone`, and decide in `onMerge` what happens to it when the builder is folded into another one: refuse (throw) when dropping it would change what the query returns. Moving it to the target helps only for a join callback.
+- Keep extension state in the builder's `Context`, and decide in `onMerge` what happens to it when the builder is folded into another one: refuse (throw) when dropping it would change what the query returns. Moving it to the target helps only for a join callback.
 
 ## Patterns and antipatterns
 
@@ -115,26 +115,27 @@ class InvoiceScope implements QueryScope {
 ```
 
 ```ts
-// Don't: state set on the builder is lost when the query is cloned
+// Don't: an undeclared field set on the builder is lost when the query is cloned
 function traced(this: QueryBuilder, label: string) {
   (this as unknown as { _label: string })._label = label;
   return this;
 }
 
-// Do: keep state in a WeakMap and carry it across clone() with onClone
-const labels = new WeakMap<QueryBuilder, string>();
+// Do: declare a member of the builder's context; clone() copies it
+declare module '@spinajs/orm' {
+  interface BuilderContext {
+    trace?: { readonly label: string };
+  }
+}
+
 export const Traced = defineQueryExtension({
   name: 'app.traced',
   target: 'select',
   methods: {
     traced(this: QueryBuilder, label: string) {
-      labels.set(this, label);
+      this.Context.trace = { label };
       return this;
     },
-  },
-  onClone(source, clone) {
-    const label = labels.get(source);
-    if (label !== undefined) labels.set(clone, label);
   },
 });
 DI.register(Traced).as(SelectQueryExtension);

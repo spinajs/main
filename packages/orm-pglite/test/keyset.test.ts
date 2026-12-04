@@ -78,6 +78,9 @@ declare module '@spinajs/orm' {
     keysetConfined(): SameQuery<this, T>;
     KeysetConfined?: boolean;
   }
+  interface BuilderContext {
+    keysetTenant?: { readonly tenant: number };
+  }
 }
 
 /** A per-query mark that follows a clone, as authz-orm's `.accessible()` and tenancy-orm's `.acrossTenants()` do. */
@@ -133,6 +136,15 @@ class UnmarkedShiftGuard extends QueryMiddleware {
   }
 }
 
+/** Confines a select to the tenant its context names, as a package's row filter reads its own member of `Context`. */
+class ContextTenantFilter extends QueryMiddleware {
+  public afterQueryCreation(): void {}
+  public beforeQueryExecution(query: QueryBuilder): void {
+    const tenant = query.Context.keysetTenant?.tenant;
+    if (query instanceof SelectQueryBuilder && tenant !== undefined) query.where('Tenant', tenant);
+  }
+}
+
 async function rejectionOf(promise: Promise<unknown>): Promise<Error> {
   try {
     await promise;
@@ -168,6 +180,7 @@ describe('paginate() on PGlite', function () {
     DI.register(ShiftTenantFilter).as(QueryMiddleware);
     DI.register(MarkedTenantFilter).as(QueryMiddleware);
     DI.register(UnmarkedShiftGuard).as(QueryMiddleware);
+    DI.register(ContextTenantFilter).as(QueryMiddleware);
     DI.register(KeysetConfineExtension).as(SelectQueryExtension);
     orm = await DI.resolve(Orm);
     const driver = orm.Connections.get('pglite') as PgliteOrmDriver;
@@ -189,6 +202,7 @@ describe('paginate() on PGlite', function () {
     DI.unregister(ShiftTenantFilter);
     DI.unregister(MarkedTenantFilter);
     DI.unregister(UnmarkedShiftGuard);
+    DI.unregister(ContextTenantFilter);
     DI.unregister(KeysetConfineExtension);
     DI.unregister(PgliteKeysetConf);
     DI.clearCache();
@@ -304,6 +318,11 @@ describe('paginate() on PGlite', function () {
     const shifts: Page = (after) => PglShift.query().paginate({ orderBy, limit: 1, after });
     const confined: Page = (after) => PglConfinedShift.query().keysetConfined().paginate({ orderBy, limit: 1, after });
     const guarded: Page = (after) => PglGuardedShift.query().keysetConfined().paginate({ orderBy, limit: 1, after });
+    const inContext: Page = (after) => {
+      const query = PglConfinedShift.query();
+      query.Context.keysetTenant = { tenant: 1 };
+      return query.paginate({ orderBy, limit: 1, after });
+    };
 
     async function answerTo(page: Page = shifts): Promise<string> {
       const execute = sinon.stub(orm!.Connections.get('pglite')!, 'execute').callThrough();
@@ -346,6 +365,11 @@ describe('paginate() on PGlite', function () {
     it('keeps to the rows a per-query mark of the page lets it read', async () => {
       expect(await answerWith(refusedSlot(1, 1), confined)).to.eq('InvalidCursor');
       expect(await answerWith(refusedSlot(1, 2), confined)).to.eq('DataException');
+    });
+
+    it('keeps to the rows a member of the page query context lets it read', async () => {
+      expect(await answerWith(refusedSlot(1, 1), inContext)).to.eq('InvalidCursor');
+      expect(await answerWith(refusedSlot(1, 2), inContext)).to.eq('DataException');
     });
 
     it('blames the cursor under a middleware that refuses an unmarked select', async () => {
