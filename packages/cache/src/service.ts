@@ -1,11 +1,13 @@
 import { AsyncService, Autoinject, Container, DI, Injectable, Singleton } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { Configuration, resolveNamedService } from '@spinajs/configuration';
+import { Perf } from '@spinajs/log-common';
 import { stampBumps } from './bumps.js';
 import { TagBus, preferredTagBus } from './bus.js';
 import { Cache } from './contracts.js';
 import type { CacheLookup, CacheOptions, CacheReadOptions, TagBump } from './contracts.js';
 import { cacheLog } from './log.js';
+import { CACHE_METRICS } from './metrics.js';
 import { NamedCache } from './named-cache.js';
 import type { CacheHost, OpenedStore } from './named-cache.js';
 import { DEFAULT_CACHE, cacheSettings, readCacheConfig, resolveStore } from './settings.js';
@@ -67,6 +69,7 @@ export class CacheService extends AsyncService implements CacheHost {
     try {
       await this.bus.publish(bumps);
     } catch (error) {
+      Perf.count(CACHE_METRICS.error, 1, { op: 'publish' });
       cacheLog.warn({ error, tags: bumps.length }, `cache: publishing ${bumps.length} tag bumps failed; other processes keep their entries until they end`);
     }
   }
@@ -84,7 +87,8 @@ export class CacheService extends AsyncService implements CacheHost {
     let named = this.caches.get(name);
     if (named === undefined) {
       named = new NamedCache(name, this);
-      this.caches.set(name, named);
+      // An unlisted name throws on first use; kept, a name built per request would grow this map for good.
+      if (name === DEFAULT_CACHE || Object.hasOwn(this.config.caches, name)) this.caches.set(name, named);
     }
     return named;
   }
@@ -120,6 +124,10 @@ class LazyCache extends Cache {
 
   public async invalidate(tags: readonly string[], options?: CacheReadOptions): Promise<void> {
     return (await this.target()).invalidate(tags, options);
+  }
+
+  public override async versions(tags: readonly string[], options?: CacheReadOptions): Promise<readonly string[] | undefined> {
+    return (await this.target()).versions(tags, options);
   }
 
   private async target(): Promise<Cache> {

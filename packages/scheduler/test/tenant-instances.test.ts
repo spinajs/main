@@ -49,7 +49,6 @@ class PassThrough extends ScheduleRunHook {
     return next();
   }
 }
-DI.register(PassThrough).as(ScheduleRunHook);
 
 let gate = deferred();
 class Quick extends ScheduledTask {
@@ -64,6 +63,11 @@ class Held extends ScheduledTask {
 }
 
 describe('schedule instances', () => {
+  before(() => {
+    DI.register(PassThrough).as(ScheduleRunHook);
+  });
+  after(() => DI.unregister(ScheduleRunHook, PassThrough));
+
   describe('LeaseStore and HealthTracker', () => {
     let r1: LeaseStore;
     let r2: LeaseStore;

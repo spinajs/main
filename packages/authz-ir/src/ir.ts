@@ -99,6 +99,8 @@ export interface PrincipalNarrowing {
   ancestry: RelationName;
   /** Role name to the stored relations that hold it, so `ceiling.roles` can drop the others. */
   roles: Record<string, Array<{ type: TypeName; relation: RelationName }>>;
+  /** `authz.principals.companions: 'refuse'`: the engine denies a principal with companions, so `principal.type` is its own type. Absent while companions are allowed, so the hash of such a domain does not move. */
+  companions?: 'refuse';
 }
 
 export interface OpaqueRef {

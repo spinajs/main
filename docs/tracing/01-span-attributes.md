@@ -32,6 +32,9 @@ This page documents only the keys, not the spans that carry them.
 | `SpinaAttr.AuthnReason` | `spina.authn.reason` | `@spinajs/authn`: on a failure |
 | `SpinaAttr.QueryFingerprint` | `spina.db.fingerprint` | not set by any package yet |
 | `SpinaAttr.QueryConnection` | `spina.db.connection` | not set by any package yet |
+| `SpinaAttr.CacheHit` | `spina.cache.hit` | `@spinajs/cache`: on the active span of a cache read, `true` when the read was answered from the cache |
+| `SpinaAttr.CacheName` | `spina.cache.name` | `@spinajs/cache`: the name of the cache that was read |
+| `SpinaAttr.CacheTags` | `spina.cache.tags` | `@spinajs/cache`: the tags of the read, at most 32 |
 | `SpinaAttr.RunId` | `spina.scheduler.run_id` | not set by any package yet |
 | `SpinaAttr.Schedule` | `spina.scheduler.schedule` | not set by any package yet |
 | `SpinaAttr.Step` | `spina.scheduler.step` | not set by any package yet |
