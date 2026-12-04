@@ -40,12 +40,23 @@ function workOf(statement: WriteStatement): Work | undefined {
     // Soft delete, archive and their undo change what authz finds; only a publish follows, after the commit or at once.
     return visibilityColumns(entry).some((c) => written.includes(c)) ? { kind: 'visibility', model, entry, transactional: false, upsert: false, held: noLocksHeld() } : undefined;
   }
-  // An insert of a type that other types name in @Parent links the children already naming the new row.
-  if (entry.parents.length === 0 && !hasChildTypes(entry.type)) return undefined;
   const { query } = statement;
+  // An insert of a type that other types name in @Parent links the children already naming the new row.
+  if (entry.parents.length === 0 && !hasChildTypes(entry.type)) {
+    return upsertWritesVisibility(query, entry) ? { kind: 'visibility', model, entry, transactional: false, upsert: true, held: noLocksHeld() } : undefined;
+  }
   const upsert = query.Ignore === true || query.Replace || query.Update;
   // Row locks end with their statement outside a transaction: an insert that takes them must hold them until it commits.
   return { kind: 'insert', model, entry, upsert, transactional: upsert || locksRows(query.Driver), held: noLocksHeld() };
+}
+
+/** An upsert that may set or clear a visibility column of a row that exists: a replace rewrites the whole row, a raw update column anything. */
+function upsertWritesVisibility(query: InsertQueryBuilder, entry: ResourceEntry): boolean {
+  const columns = visibilityColumns(entry);
+  if (columns.length === 0) return false;
+  if (query.Replace) return true;
+  if (!query.Update) return false;
+  return (query.DuplicateQueryBuilder?.getColumnsToUpdate() ?? []).some((c) => typeof c !== 'string' || columns.includes(c));
 }
 
 /**
@@ -71,7 +82,7 @@ export class AncestorObserver extends WriteObserver {
       throw new AuthzConfigError(`authz-orm: a ${work.kind} of ${nameOf(work.model)} (resource '${work.entry.type}') must run in a transaction so authz_resource_ancestor changes with it, and none could be opened on connection ${JSON.stringify(query.Driver.Options.Name)}`);
     }
     requireConnection(AncestorRecord, query.Driver, `authz-orm: a ${work.kind} of ${nameOf(work.model)} (resource '${work.entry.type}')`);
-    if (statement.kind === 'insert') return this.lockSupplied(statement.query, work);
+    if (statement.kind === 'insert' && work.kind === 'insert') return this.lockSupplied(statement.query, work);
   }
 
   async observe(write: CapturedWrite): Promise<void> {
@@ -79,13 +90,19 @@ export class AncestorObserver extends WriteObserver {
     if (!work) return;
     const refsOf = (ids: readonly string[]): ResourceRef[] => ids.map((id) => ({ type: work.entry.type, id }));
     if (write.unknownKeys) {
+      const named = write.kind === 'insert' ? refsOf(upsertKeys(write.query, work.entry.idColumn)) : [];
+      // The capture read no rows here, and a conflict on another unique key reaches rows whose keys the upsert does not
+      // name: which rows it hid or showed is not known.
+      if (work.kind === 'visibility') {
+        await publishMoved(write.driver, '*');
+        return;
+      }
       this.insertWithoutIds(work);
       // An upsert still names the keys of rows it may have moved under another parent; access must not keep the old one.
       if (write.kind === 'insert') {
-        const named = refsOf(upsertKeys(write.query, work.entry.idColumn));
         await this.inserted(write.driver, work, named);
-        // The capture read no rows here, so a move cannot be told from an unchanged parent.
-        if (work.entry.parents.length > 0 && (write.query.Update || write.query.Replace)) await publishMoved(write.driver, named);
+        if (upsertWritesVisibility(write.query, work.entry)) await publishMoved(write.driver, '*');
+        else if (work.entry.parents.length > 0 && (write.query.Update || write.query.Replace)) await publishMoved(write.driver, named);
       }
       return;
     }
@@ -100,7 +117,7 @@ export class AncestorObserver extends WriteObserver {
     }
     if (work.kind === 'insert') {
       await this.inserted(write.driver, work, refsOf(write.rows.filter((r) => r.after !== undefined).map((r) => r.id)), !work.upsert);
-      await publishMoved(write.driver, refsOf(movedRows(work.entry, write.rows)));
+      await publishMoved(write.driver, refsOf([...new Set([...movedRows(work.entry, write.rows), ...visibilityChangedRows(work.entry, write.rows)])]));
     }
     // A delete, or the rows a replace deleted through a unique column.
     const gone = refsOf(write.rows.filter((r) => r.after === undefined).map((r) => r.id));
