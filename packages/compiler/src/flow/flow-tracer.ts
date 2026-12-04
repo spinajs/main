@@ -113,7 +113,8 @@ export class FlowTracer extends QueryTracer {
     const params = values.map((v) => this.metaOf(v).param);
     const param = !untyped && params.every((p) => p === params[0]) ? params[0] : undefined;
     const variants = named.flatMap((v) => this.variantsOf(v).map((n) => (origin === undefined ? { ...n, origin: n.origin ?? this.metaOf(v).origin } : { kind: n.kind, model: n.model })));
-    return this.made(origin ?? this.metaOf(named[0]).origin, distinct(variants), scoped, param);
+    const acrossTenants = !untyped && values.every((v) => v.acrossTenants === true);
+    return this.made(origin ?? this.metaOf(named[0]).origin, distinct(variants), scoped, param, acrossTenants);
   }
 
   /** Every builder variable as an unscoped builder. */
@@ -198,11 +199,12 @@ export class FlowTracer extends QueryTracer {
     return variants.length === 0 ? undefined : this.made(origin, variants, { accessible: false, unscoped: false }, param);
   }
 
-  private made(origin: ts.Node, variants: readonly Named[], scoped: Scoping, param?: number): QueryValue {
+  private made(origin: ts.Node, variants: readonly Named[], scoped: Scoping, param?: number, acrossTenants = false): QueryValue {
     const [first] = variants;
     const value = unscopedBuilder(origin, first.model);
     value.scoped.accessible = scoped.accessible;
     value.scoped.unscoped = scoped.unscoped;
+    if (acrossTenants) value.acrossTenants = true;
     this.meta.set(value, { kind: first.kind, origin, ...(param === undefined ? {} : { param }), ...(variants.length > 1 ? { variants } : {}) });
     return value;
   }
@@ -309,10 +311,11 @@ export class FlowTracer extends QueryTracer {
   /** A target that hands back its parameter hands back the argument, scoped further as the target scoped it; another builds its own. */
   private handedBack(call: ts.CallExpression, returns: ReturnedBuilder): QueryValue {
     const argument = returns.param === undefined ? undefined : this.pendingArgument(call, returns.param);
-    if (argument === undefined) return this.made(call, returns.variants ?? [{ kind: returns.kind, model: returns.model }], returns.scoped);
+    if (argument === undefined) return this.made(call, returns.variants ?? [{ kind: returns.kind, model: returns.model }], returns.scoped, undefined, returns.acrossTenants === true);
     const value = unscopedBuilder(argument.node, argument.model);
     value.scoped.accessible = returns.scoped.accessible || argument.scoped.accessible;
     value.scoped.unscoped = returns.scoped.unscoped || argument.scoped.unscoped;
+    if (returns.acrossTenants === true || argument.acrossTenants === true) value.acrossTenants = true;
     this.meta.set(value, this.metaOf(argument));
     return value;
   }

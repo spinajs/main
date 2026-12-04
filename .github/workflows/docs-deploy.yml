@@ -88,6 +88,8 @@ jobs:
         run: npm run build --workspace model --if-present
 
       - name: build site
+        env:
+          DOCS_REQUIRE_PUBLIC_ORIGIN: ${{ github.event_name == 'push' && '1' || '' }}
         run: |
           if [ -f site/package.json ]; then npm run build --workspace site --if-present; fi
           if [ ! -f site/dist/index.html ]; then
@@ -137,6 +139,12 @@ jobs:
       - name: install
         working-directory: docs-platform
         run: npm ci
+
+      # Canonical links, the sitemap and the MCP index carry this origin; never deploy the placeholder.
+      - name: check the production origin
+        working-directory: docs-platform
+        run: |
+          node --input-type=module -e "import { assertPublicOrigin } from '@docs-platform/model/site-origin'; assertPublicOrigin(process.env.DOCS_SITE_ORIGIN, { allowWorkersDev: true });"
 
       - uses: actions/download-artifact@v4
         with:

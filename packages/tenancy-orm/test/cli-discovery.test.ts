@@ -66,10 +66,16 @@ process.exit(0);
 describe('tenancy-orm cli discovery', function () {
   this.timeout(60_000);
 
-  it('adds lib/cli/commands of @spinajs/tenancy-orm to system.dirs.cli', () => {
-    const dirs = tenancyOrmCli.system.dirs.cli;
-    expect(dirs).to.have.length(2);
-    for (const d of dirs) expect(d.split(/[\\/]/).slice(-5)).to.deep.eq(['@spinajs', 'tenancy-orm', 'lib', 'cli', 'commands']);
+  it('adds lib/cli/commands and lib/authz/cli of @spinajs/tenancy-orm to system.dirs.cli', () => {
+    const tails = tenancyOrmCli.system.dirs.cli.map((d) => d.split(/[\\/]/).slice(-5).join('/'));
+    expect(tails).to.deep.eq(['@spinajs/tenancy-orm/lib/cli/commands', '@spinajs/tenancy-orm/lib/cli/commands', '@spinajs/tenancy-orm/lib/authz/cli', '@spinajs/tenancy-orm/lib/authz/cli']);
+  });
+
+  it('finds no command and one hook in lib/authz/cli', () => {
+    const dir = join(PKG_ROOT, 'lib', 'authz', 'cli');
+    const stdout = execFileSync(process.execPath, ['--input-type=module', '-e', FIRST_EXPORTS, dir], { cwd: PKG_ROOT, encoding: 'utf8' });
+    const commands = JSON.parse(stdout.trim().split('\n').pop() ?? '{}') as Record<string, string | null>;
+    expect(commands).to.deep.eq({ 'rebuild-guard.js': null });
   });
 
   it('finds tenant:rls as the first export of the built command files', () => {
