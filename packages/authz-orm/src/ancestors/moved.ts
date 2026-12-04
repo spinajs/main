@@ -18,17 +18,17 @@ export function movedRows(entry: ResourceEntry, rows: readonly RowChange[]): str
   return rows.filter(moved).map((r) => r.id);
 }
 
-/** The `@SoftDelete` column of a resource model, if it has one. */
-export function softDeleteColumn(entry: ResourceEntry): string | undefined {
-  const column = extractModelDescriptor(entry.registered)?.SoftDelete?.DeletedAt;
-  return column ? column : undefined;
+/** The `@SoftDelete` and `@Archived` columns of a resource model: a row with either one set is one authz does not find. */
+export function visibilityColumns(entry: ResourceEntry): string[] {
+  const descriptor = extractModelDescriptor(entry.registered);
+  return [descriptor?.SoftDelete?.DeletedAt, descriptor?.Archived?.ArchivedAt].filter((c): c is string => typeof c === 'string' && c !== '');
 }
 
-/** Ids of the rows a write soft-deleted or restored: authz finds them, or stops finding them, from now on. */
+/** Ids of the rows a write hid or showed again: authz stops finding them, or finds them again, from now on. */
 export function visibilityChangedRows(entry: ResourceEntry, rows: readonly RowChange[]): string[] {
-  const column = softDeleteColumn(entry);
-  if (column === undefined) return [];
-  const hidden = (row: Readonly<Record<string, unknown>>): boolean => row[column] !== null && row[column] !== undefined;
+  const columns = visibilityColumns(entry);
+  if (columns.length === 0) return [];
+  const hidden = (row: Readonly<Record<string, unknown>>): boolean => columns.some((c) => row[c] !== null && row[c] !== undefined);
   return rows.filter(({ before, after }) => before !== undefined && after !== undefined && hidden(before) !== hidden(after)).map((r) => r.id);
 }
 
