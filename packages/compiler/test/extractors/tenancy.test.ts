@@ -1,7 +1,9 @@
 import { expect } from 'chai';
 import { mergeFragments, type ControllerEntry, type Manifest, type ManifestFragment, type MiddlewareRef, type RouteEntry } from '@spinajs/manifest';
 import ts from 'typescript';
-import { analyzePackage, createContext, createProgramFromTsconfig } from '../../src/index.js';
+import { analyzePackage } from '../../src/analyze-package.js';
+import { createContext } from '../../src/context.js';
+import { createProgramFromTsconfig } from '../../src/program.js';
 import { programDeclares } from '../../src/extractors/decorator-origin.js';
 import { isDeclaredIn } from '../../src/schema/framework-members.js';
 import { escapesIn } from '../../src/extractors/tenancy-escapes.js';
@@ -265,19 +267,40 @@ describe('tenancy escapes and ignores', () => {
       ['runAcrossTenants', undefined, undefined],
       ['runAcrossTenants', undefined, undefined],
       ['runAcrossTenants', undefined, undefined],
+      ['acrossTenants', 'relinks the lines of every tenant', undefined],
+      ['mark', undefined, undefined],
+      ['mark', undefined, undefined],
     ]);
   });
 
   it('leaves the member out when the reason is a call, a constant, a template with substitutions, a concatenation or blank', () => {
-    expect(tenancy.escapes.filter((e) => !('reason' in e)).map((e) => e.kind)).to.deep.equal(['acrossTenants', ...Array<string>(5).fill('runAcrossTenants')]);
+    expect(tenancy.escapes.filter((e) => !('reason' in e)).map((e) => e.kind)).to.deep.equal(['acrossTenants', ...Array<string>(5).fill('runAcrossTenants'), 'mark', 'mark']);
   });
 
   it('skips a method and a function of the same name that the tenancy packages do not declare', () => {
-    expect(tenancy.escapes.map((e) => e.source.file).filter((file) => file !== 'src/escapes.ts')).to.deep.equal([]);
+    expect(tenancy.escapes.filter((e) => e.kind !== 'mark').map((e) => e.source.file).filter((file) => file !== 'src/escapes.ts')).to.deep.equal([]);
   });
 
   it('points an acrossTenants escape at the method name, where an ignore comment goes', () => {
     expect(tenancy.escapes[0].source).to.deep.equal({ file: 'src/escapes.ts', line: 8, col: 25, package: 'tenancy-pkg' });
+  });
+
+  it('lists an acrossTenants in the callback of a relation sync(), whose statement names no model', () => {
+    const escape = tenancy.escapes.find((e) => e.reason === 'relinks the lines of every tenant');
+    expect(escape).to.deep.equal({ kind: 'acrossTenants', reason: 'relinks the lines of every tenant', source: { file: 'src/escapes.ts', line: 35, col: 10, package: 'tenancy-pkg' } });
+  });
+
+  it('records a hand-written across-tenants mark, by its symbol key or by the Context member tenancy-orm declares, and not a read of it', () => {
+    expect(tenancy.escapes.filter((e) => e.kind === 'mark').map((e) => e.source)).to.deep.equal([
+      { file: 'src/marks.ts', line: 3, col: 16, package: 'tenancy-pkg' },
+      { file: 'src/marks.ts', line: 11, col: 17, package: 'tenancy-pkg' },
+    ]);
+  });
+
+  it('records no mark in @spinajs/tenancy-orm, which owns it', () => {
+    const loaded = createProgramFromTsconfig('test/fixtures/tenancy-pkg/tsconfig.json');
+    const owner = createContext(loaded, '@spinajs/tenancy-orm', 'test/fixtures/tenancy-pkg');
+    expect(escapesIn(loaded.sourceFiles, owner).filter((e) => e.kind === 'mark')).to.deep.equal([]);
   });
 
   it('records spinajs-tenancy-ignore comments; one without a reason takes none from the next line', () => {

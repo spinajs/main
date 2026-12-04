@@ -240,7 +240,7 @@ describe('assertions that name a holder the policy does not have', () => {
       'AZV001 error never(role:accountant, invoice:read): violated (exact)',
       'AZV001 error never(role:accountant@org, invoice:read): violated (exact)',
       'AZV001 error never(org#accountant, invoice:read): violated (exact)',
-      'AZV002 info never(group#member, invoice:read): holds (exact)',
+      'AZV001 error never(group#member, invoice:read): violated (exact)',
       'AZV002 info never(public:invoice#frozen, invoice:read): holds (exact)',
       'AZV002 info never(role:clerk@$global, invoice:read): holds (exact)',
       'AZV002 info onlyVia(invoice:approve, [role:accountant@org, public]): holds (exact)',

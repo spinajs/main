@@ -125,6 +125,21 @@ export class ContainerCache {
     return false;
   }
 
+  /**
+   * A class resolved by itself that hits an instance cached under its name but not built from it: another class of the
+   * same name was resolved first. A value bound under the name is served as it is, whatever its class.
+   */
+  private noteOtherClassOfName(targetType: string | Class<any> | TypedArray<any>, instance: unknown): void {
+    if (typeof targetType !== 'function' || typeof instance !== 'object' || instance === null || instance instanceof targetType) {
+      return;
+    }
+    const name = getTypeName(targetType);
+    if (this.container.Registry.hasValue(name)) {
+      return;
+    }
+    this.container.Registry.warnSameName(name, name);
+  }
+
   /** Cached instances under `key` win over values registered under the same key. */
   public get(key: string | Class<any> | TypedArray<any>, parent?: boolean): any {
     const name = getTypeName(key);
@@ -186,6 +201,7 @@ export class ContainerCache {
     if (this.has(targetType, parent)) {
       const cached = this.get(targetType, parent);
       const instance = Array.isArray(cached) ? cached[0] : cached;
+      this.noteOtherClassOfName(targetType, instance);
 
       // A type cached under its own key would otherwise be silently MISSING from the collection.
       if (isTypedArray(sourceType) && getTypeName(targetType) !== sourceTypeKey) {
