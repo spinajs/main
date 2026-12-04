@@ -31,25 +31,25 @@
     "roles": {
       "accountant": [
         {
-          "relation": "accountant",
+          "relation": "role__accountant",
           "type": "org"
         }
       ],
       "clerk": [
         {
-          "relation": "clerk",
+          "relation": "role__clerk",
           "type": "$global"
         },
         {
-          "relation": "clerk",
+          "relation": "role__clerk",
           "type": "invoice"
         },
         {
-          "relation": "clerk",
+          "relation": "role__clerk",
           "type": "org"
         },
         {
-          "relation": "clerk",
+          "relation": "role__clerk",
           "type": "project"
         }
       ]
@@ -58,18 +58,18 @@
   "types": {
     "$global": {
       "permissions": {
-        "accountant": {
-          "priority": []
-        },
         "can_invoice_approve": {
           "priority": []
         },
         "can_invoice_read": {
           "priority": []
+        },
+        "role__accountant": {
+          "priority": []
         }
       },
       "relations": {
-        "clerk": {
+        "role__clerk": {
           "allowed": [
             "user"
           ],
@@ -82,12 +82,6 @@
     },
     "invoice": {
       "permissions": {
-        "accountant": {
-          "tupleToUserset": {
-            "computed": "accountant",
-            "tupleset": "parent"
-          }
-        },
         "can_invoice_approve": {
           "tupleToUserset": {
             "computed": "can_invoice_approve",
@@ -100,19 +94,6 @@
             "tupleset": "parent"
           }
         },
-        "clerk": {
-          "union": [
-            {
-              "this": true
-            },
-            {
-              "tupleToUserset": {
-                "computed": "clerk",
-                "tupleset": "parent"
-              }
-            }
-          ]
-        },
         "rbac_invoice_read": {
           "union": [
             {
@@ -121,26 +102,36 @@
             {
               "intersection": [
                 {
-                  "computed": "clerk"
+                  "computed": "owner"
                 },
                 {
-                  "computed": "owner"
+                  "computed": "role__clerk"
                 }
               ]
+            }
+          ]
+        },
+        "role__accountant": {
+          "tupleToUserset": {
+            "computed": "role__accountant",
+            "tupleset": "parent"
+          }
+        },
+        "role__clerk": {
+          "union": [
+            {
+              "this": true
+            },
+            {
+              "tupleToUserset": {
+                "computed": "role__clerk",
+                "tupleset": "parent"
+              }
             }
           ]
         }
       },
       "relations": {
-        "clerk": {
-          "allowed": [
-            "user"
-          ],
-          "source": {
-            "kind": "tuples",
-            "store": "authz_assignment"
-          }
-        },
         "owner": {
           "allowed": [
             "user"
@@ -160,28 +151,24 @@
             "kind": "column",
             "model": "Invoice"
           }
+        },
+        "role__clerk": {
+          "allowed": [
+            "user"
+          ],
+          "source": {
+            "kind": "tuples",
+            "store": "authz_assignment"
+          }
         }
       }
     },
     "org": {
       "permissions": {
-        "accountant": {
-          "union": [
-            {
-              "this": true
-            },
-            {
-              "tupleToUserset": {
-                "computed": "accountant",
-                "tupleset": "parent"
-              }
-            }
-          ]
-        },
         "can_invoice_approve": {
           "union": [
             {
-              "computed": "accountant"
+              "computed": "role__accountant"
             },
             {
               "tupleToUserset": {
@@ -194,7 +181,7 @@
         "can_invoice_read": {
           "union": [
             {
-              "computed": "accountant"
+              "computed": "role__accountant"
             },
             {
               "tupleToUserset": {
@@ -204,14 +191,27 @@
             }
           ]
         },
-        "clerk": {
+        "role__accountant": {
           "union": [
             {
               "this": true
             },
             {
               "tupleToUserset": {
-                "computed": "clerk",
+                "computed": "role__accountant",
+                "tupleset": "parent"
+              }
+            }
+          ]
+        },
+        "role__clerk": {
+          "union": [
+            {
+              "this": true
+            },
+            {
+              "tupleToUserset": {
+                "computed": "role__clerk",
                 "tupleset": "parent"
               }
             }
@@ -219,24 +219,6 @@
         }
       },
       "relations": {
-        "accountant": {
-          "allowed": [
-            "user"
-          ],
-          "source": {
-            "kind": "tuples",
-            "store": "authz_assignment"
-          }
-        },
-        "clerk": {
-          "allowed": [
-            "user"
-          ],
-          "source": {
-            "kind": "tuples",
-            "store": "authz_assignment"
-          }
-        },
         "parent": {
           "allowed": [
             "$global"
@@ -245,17 +227,29 @@
             "kind": "ancestor",
             "via": "$global"
           }
+        },
+        "role__accountant": {
+          "allowed": [
+            "user"
+          ],
+          "source": {
+            "kind": "tuples",
+            "store": "authz_assignment"
+          }
+        },
+        "role__clerk": {
+          "allowed": [
+            "user"
+          ],
+          "source": {
+            "kind": "tuples",
+            "store": "authz_assignment"
+          }
         }
       }
     },
     "project": {
       "permissions": {
-        "accountant": {
-          "tupleToUserset": {
-            "computed": "accountant",
-            "tupleset": "parent"
-          }
-        },
         "can_invoice_approve": {
           "tupleToUserset": {
             "computed": "can_invoice_approve",
@@ -268,14 +262,20 @@
             "tupleset": "parent"
           }
         },
-        "clerk": {
+        "role__accountant": {
+          "tupleToUserset": {
+            "computed": "role__accountant",
+            "tupleset": "parent"
+          }
+        },
+        "role__clerk": {
           "union": [
             {
               "this": true
             },
             {
               "tupleToUserset": {
-                "computed": "clerk",
+                "computed": "role__clerk",
                 "tupleset": "parent"
               }
             }
@@ -283,15 +283,6 @@
         }
       },
       "relations": {
-        "clerk": {
-          "allowed": [
-            "user"
-          ],
-          "source": {
-            "kind": "tuples",
-            "store": "authz_assignment"
-          }
-        },
         "parent": {
           "allowed": [
             "org"
@@ -299,6 +290,15 @@
           "source": {
             "kind": "ancestor",
             "via": "adapter"
+          }
+        },
+        "role__clerk": {
+          "allowed": [
+            "user"
+          ],
+          "source": {
+            "kind": "tuples",
+            "store": "authz_assignment"
           }
         }
       }

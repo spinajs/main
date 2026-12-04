@@ -28,6 +28,12 @@ const GLOBAL_TYPE = GLOBAL.type;
 /** The per-type relation a permission's plain grants reach (`can_invoice_read`). */
 export const canRelation = (permission: Permission): string => `can_${permission.replace(/[^A-Za-z0-9_]/g, '_')}`;
 
+/** Every RBAC role relation starts with it, so a role never shares a name with another model's relation (`owner`, `viewer`). */
+export const ROLE_RELATION_PREFIX = 'role__';
+
+/** The IR relation of a role: `role__owner` for `owner`. The name is not sanitised, so two roles never share one. */
+export const roleRelation = (role: string): string => `${ROLE_RELATION_PREFIX}${role}`;
+
 /** The relation that holds a permission's deny terms on its resource type, the stored rules' placeholder among them. */
 export const rbacDenyRelation = (permission: Permission): string => `rbac_deny_${canRelation(permission).slice(4)}`;
 
@@ -35,11 +41,11 @@ const union = (items: Rewrite[]): Rewrite => (items.length === 0 ? { priority: [
 const reach = (name: string): Rewrite => ({ tupleToUserset: { tupleset: 'parent', computed: name } });
 
 /**
- * Roles become stored relations of the types they can be assigned at, backed by the assignment table: the listed
- * `scopeTypes`, or every type for a role that lists none, which the engine lets be held at any node. A role whose
- * assignment makes a set member is read at exactly its scope; a subject set is the holders of the role, or of a role
- * that holds it, at the set's scope. Each permission `P` gets `can_P` on every type: the roles granting it plainly at that node,
- * or the parent's `can_P` (merge's `defaults` puts `parent->can_P` on the types this model does not know). Grants
+ * Roles become stored relations `role__<role>` (`roleRelation`) of the types they can be assigned at, backed by the
+ * assignment table: the listed `scopeTypes`, or every type for a role that lists none, which the engine lets be held
+ * at any node. A role whose assignment makes a set member is read at exactly its scope; a subject set is the holders
+ * of the role, or of a role that holds it, at the set's scope. Each permission `P` gets `can_P` on every type: the
+ * roles granting it plainly at that node, or the parent's `can_P` (merge's `defaults` puts `parent->can_P` on the types this model does not know). Grants
  * with `relation` become `role ∩ relation` at the resource type; deny roles the deny side. What the IR cannot express
  * (`on`, `requiresTag`, `grantedAt`, implied roles, ladder resource types, rules) is an `opaque` term, so the answer
  * there is `unknown`, never a guess.
@@ -86,7 +92,7 @@ class Compiler {
   }
 
   private subjects(): string[] {
-    const sets = this.graph.names.filter((n) => this.graph.get(n)!.def.subjectSet === true).flatMap((n) => this.at(n).map((t) => `${t}#${n}`));
+    const sets = this.graph.names.filter((n) => this.graph.get(n)!.def.subjectSet === true).flatMap((n) => this.at(n).map((t) => `${t}#${roleRelation(n)}`));
     return [...(this.options.principalTypes ?? ['user']), ...sets];
   }
 
@@ -104,22 +110,23 @@ class Compiler {
   role(name: string): void {
     const at = this.at(name);
     if (at.length === 0) return;
+    const rel = roleRelation(name);
     const exact = this.exact.has(name);
     for (const t of at) {
-      this.type(t).relations[name] = { allowed: this.subjects(), source: this.source };
-      if (t !== GLOBAL_TYPE && !exact) this.type(t).permissions[name] = { union: [{ this: true }, reach(name)] };
+      this.type(t).relations[rel] = { allowed: this.subjects(), source: this.source };
+      if (t !== GLOBAL_TYPE && !exact) this.type(t).permissions[rel] = { union: [{ this: true }, reach(rel)] };
     }
     if (this.anywhere(name)) {
-      this.defaults.relations[name] = { allowed: this.subjects(), source: this.source };
-      if (!exact) this.defaults.permissions[name] = { union: [{ this: true }, reach(name)] };
+      this.defaults.relations[rel] = { allowed: this.subjects(), source: this.source };
+      if (!exact) this.defaults.permissions[rel] = { union: [{ this: true }, reach(rel)] };
       // Its sets at a node would need `<type>#<role>` in every `allowed` list, for types this fragment does not know.
       if (this.graph.get(name)!.def.subjectSet === true) this.opaqueTerm(`rbac subject set ${name} without scopeTypes`);
     } else if (!exact) {
-      if (!at.includes(GLOBAL_TYPE)) this.types[GLOBAL_TYPE].permissions[name] ??= { priority: [] };
-      this.defaults.permissions[name] = reach(name);
+      if (!at.includes(GLOBAL_TYPE)) this.types[GLOBAL_TYPE].permissions[rel] ??= { priority: [] };
+      this.defaults.permissions[rel] = reach(rel);
     }
     if (this.graph.get(name)!.def.subjectSet === true) this.membership(name, at);
-    this.roles[name] = at.map((type) => ({ type, relation: name }));
+    this.roles[name] = at.map((type) => ({ type, relation: rel }));
   }
 
   /** A set of `name` at a scope type: whoever holds `name` there, or a role that holds `name` in its closure and may be held there (the set resolver's rule). */
@@ -127,17 +134,17 @@ class Compiler {
     const through = this.graph.names.filter((n) => n !== name && this.at(n).length > 0 && this.graph.get(n)!.closure.includes(name));
     for (const t of at) {
       const here = through.filter((n) => this.at(n).includes(t) || this.anywhere(n));
-      if (here.length > 0) this.type(t).permissions[name] = { union: [{ this: true }, ...here.map((n): Rewrite => ({ computed: n }))] };
+      if (here.length > 0) this.type(t).permissions[roleRelation(name)] = { union: [{ this: true }, ...here.map((n): Rewrite => ({ computed: roleRelation(n) }))] };
     }
   }
 
-  /** The name that reads `role` held here or above: the role's own where it carries its reach, else a permission beside it. */
+  /** The name that reads `role` held here or above: the role's relation where it carries its reach, else a permission beside it. */
   private held(role: string): string {
-    if (!this.exact.has(role)) return role;
+    if (!this.exact.has(role)) return roleRelation(role);
     const name = `rbac_held_${role}`;
     const at = this.at(role);
-    const here: Rewrite = { union: [{ computed: role }, reach(name)] };
-    for (const t of at) this.type(t).permissions[name] = t === GLOBAL_TYPE ? { computed: role } : here;
+    const here: Rewrite = { union: [{ computed: roleRelation(role) }, reach(name)] };
+    for (const t of at) this.type(t).permissions[name] = t === GLOBAL_TYPE ? { computed: roleRelation(role) } : here;
     if (!at.includes(GLOBAL_TYPE)) this.types[GLOBAL_TYPE].permissions[name] ??= { priority: [] };
     this.defaults.permissions[name] = this.anywhere(role) ? here : reach(name);
     return name;
@@ -183,8 +190,8 @@ class Compiler {
           local.push(term);
           continue;
         }
-        for (const t of this.at(role)) plain.set(t, [...(plain.get(t) ?? []), { computed: role }]);
-        if (this.anywhere(role)) anywhere.push({ computed: role });
+        for (const t of this.at(role)) plain.set(t, [...(plain.get(t) ?? []), { computed: roleRelation(role) }]);
+        if (this.anywhere(role)) anywhere.push({ computed: roleRelation(role) });
       }
       if (def.implies?.some((i) => this.grants.grants(i.role, p).length > 0)) local.push(this.opaqueTerm(`rbac implies of role ${role}`));
     }
@@ -212,7 +219,7 @@ class Compiler {
   }
 
   private denyTerms(p: Permission): Rewrite[] {
-    const terms: Rewrite[] = this.graph.names.filter((r) => this.graph.get(r)!.def.deny === true && this.grants.denies(r, p) && this.at(r).length > 0).map((r) => ({ computed: r }));
+    const terms: Rewrite[] = this.graph.names.filter((r) => this.graph.get(r)!.def.deny === true && this.grants.denies(r, p) && this.at(r).length > 0).map((r) => ({ computed: roleRelation(r) }));
     for (const rule of this.options.rules ?? []) if (rule.kind !== 'threshold' || rule.permissions === undefined || rule.permissions.includes(p)) terms.push(this.opaqueTerm(`rbac rule ${rule.id}`));
     const store = this.options.storedRules === true ? 'db' : this.options.storedRules;
     if (typeof store === 'string') terms.push(this.opaqueTerm(storedPolicyName(this.options.model ?? 'rbac', store)));
