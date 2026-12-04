@@ -1,13 +1,17 @@
 import { InvalidArgument } from '@spinajs/exceptions';
-import { TenantSwitchDenied, runInTenant, tenantRegistry, tenantScope } from '@spinajs/tenancy';
+import { TenantSwitchDenied, loadTenantSettings, runInTenant, tenantRegistry, tenantScope } from '@spinajs/tenancy';
 
 /** Forgets what this process cached of tenant `id`; other processes see the change when their cache entry expires. */
 export async function announce(id: string): Promise<void> {
   (await tenantRegistry()).invalidate(id);
 }
 
-/** Enters tenant `id` for a lifecycle step; no entry point admitted it, since it is not active. */
-export function inTenant<T>(id: string, fn: () => Promise<T>): Promise<T> {
+/**
+ * Enters tenant `id` for a lifecycle step; no entry point admitted it (it is not active), so its settings are loaded
+ * here. The operation checks the tenant's state before it calls this; a tenant whose settings cannot be read is not entered.
+ */
+export async function inTenant<T>(id: string, fn: () => Promise<T>): Promise<T> {
+  await loadTenantSettings(id);
   return runInTenant(id, fn);
 }
 

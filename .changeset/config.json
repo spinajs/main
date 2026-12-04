@@ -2,7 +2,7 @@
   "$schema": "https://unpkg.com/@changesets/config@3.0.0/schema.json",
   "changelog": ["@changesets/changelog-github", { "repo": "spinajs/main" }],
   "commit": false,
-  "fixed": [["@spinajs/*"]],
+  "fixed": [["@spinajs/*", "create-spinajs"]],
   "access": "public",
   "baseBranch": "master",
   "updateInternalDependencies": "patch",

@@ -1,0 +1,65 @@
+name: docs-rollback
+
+# Restores an earlier version of one docs Worker. The first step lists recent deployments with their
+# version ids; an empty version id restores the version uploaded before the latest one.
+# Run it from v4: the docs-production environment only admits that branch.
+
+on:
+  workflow_dispatch:
+    inputs:
+      worker:
+        description: Worker to roll back
+        type: choice
+        options: [site, mcp]
+        required: true
+      version_id:
+        description: Version id to restore (empty = the previous version)
+        type: string
+        required: false
+      reason:
+        description: Why, stored as the deployment message
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  rollback:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: docs-production
+    concurrency:
+      group: docs-deploy-production
+      cancel-in-progress: false
+    defaults:
+      run:
+        working-directory: docs-platform/${{ inputs.worker }}
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+          cache: npm
+          cache-dependency-path: docs-platform/package-lock.json
+
+      - name: install
+        working-directory: docs-platform
+        run: npm ci
+
+      - name: recent deployments
+        run: npx wrangler deployments list
+
+      - name: roll back
+        env:
+          VERSION_ID: ${{ inputs.version_id }}
+          REASON: ${{ inputs.reason }}
+        run: |
+          args=(rollback)
+          if [ -n "$VERSION_ID" ]; then args+=("$VERSION_ID"); fi
+          args+=(--message "$REASON")
+          npx wrangler "${args[@]}"

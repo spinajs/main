@@ -26,6 +26,7 @@ export const POLICY_IR_SCHEMA = {
         delegation: { type: 'boolean' },
         ancestry: { $ref: '#/$defs/name' },
         roles: { type: 'object', additionalProperties: { type: 'array', items: { type: 'object', required: ['type', 'relation'], additionalProperties: false, properties: { type: { $ref: '#/$defs/name' }, relation: { $ref: '#/$defs/name' } } } } },
+        companions: { const: 'refuse' },
       },
     },
     opaque: { type: 'array', items: { $ref: '#/$defs/opaqueRef' } },

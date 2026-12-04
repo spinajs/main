@@ -36,6 +36,10 @@ Pick a transport:
 | [Event deduplication](12-event-deduplication.md) | `queue.deduplicateEvents`: a named subscription handles an event once per `MessageId` through `@spinajs/idempotency`; `RedeliverLater` for an in-flight duplicate; off by default |
 | [Message ids and headers](13-message-ids-and-headers.md) | `MessageId`, `Headers`, `QueueHeaders`: how each transport carries them; `MemoryQueueClient` and the transport conformance suite in `@spinajs/queue/testing` |
 
+## Recipes
+
+Step-by-step guides for common tasks, from background jobs with progress to retries, the outbox and tests without a broker: [queue recipes](recipes/README.md).
+
 ## Quick start
 
 Define a job, consume it in a worker, emit it from the app. With the shipped config every message goes to `BlackHoleQueueClient`; route it to a real transport in `queue.connections` (see [Connections and routing](02-connections-and-routing.md)).

@@ -23,12 +23,20 @@ class FakePoolConnection {
   public trace: string[] = [];
   public released = 0;
 
-  constructor(private readonly failure?: () => Error) {}
+  /**
+   * `failing` names the statements and lifecycle events ('begin', 'commit', 'rollback') that fail;
+   * `failWith` fails every statement with the error it builds.
+   */
+  constructor(
+    private readonly failing: ReadonlySet<string> = new Set(),
+    private readonly failWith?: () => Error,
+  ) {}
 
   public query(stmt: string, paramsOrCb: any, cb?: any) {
     const callback = typeof paramsOrCb === 'function' ? paramsOrCb : cb;
     this.statements.push(stmt);
-    callback?.(this.failure?.() ?? null, []);
+    this.trace.push(stmt);
+    callback?.(this.failWith?.() ?? this.failure(stmt), []);
   }
 
   public beginTransaction(cb: (err?: unknown) => void) {
@@ -67,11 +75,12 @@ class FakePoolConnection {
 
 class FakePool {
   public handedOut: FakePoolConnection[] = [];
+  public failing = new Set<string>();
   public failWith?: () => Error;
   public ended = 0;
 
   public getConnection(cb: (err: unknown, connection: FakePoolConnection) => void) {
-    const connection = new FakePoolConnection(this.failWith);
+    const connection = new FakePoolConnection(this.failing, this.failWith);
     this.handedOut.push(connection);
     cb(null, connection);
   }
@@ -183,6 +192,61 @@ describe('MySQL transaction primitives', () => {
 
     await expect(driver.transaction(async () => 1, { isolation: 'SERIALIZABLE' })).to.be.rejected;
     expect(driver.FakePool.handedOut).to.have.length(0);
+  });
+});
+
+describe('MySQL transaction session: autocommit', () => {
+  const fail = async () => {
+    throw new Error('boom');
+  };
+
+  it('switches autocommit off before begin and back on before the connection returns to the pool, on commit and on rollback', async () => {
+    const committed = new TestableMySqlDriver();
+    await committed.transaction(async () => 'ok', { isolation: 'SERIALIZABLE' });
+    expect(committed.LastConnection.trace).to.deep.equal(['SET TRANSACTION ISOLATION LEVEL SERIALIZABLE', 'SET autocommit = 0', 'begin', 'commit', 'SET autocommit = 1', 'release']);
+
+    const rolledBack = new TestableMySqlDriver();
+    await expect(rolledBack.transaction(fail)).to.be.rejectedWith('boom');
+    expect(rolledBack.LastConnection.trace).to.deep.equal(['SET autocommit = 0', 'begin', 'rollback', 'SET autocommit = 1', 'release']);
+  });
+
+  it('destroys the connection when SET autocommit = 1 fails, so no later user gets a session that never commits', async () => {
+    const driver = new TestableMySqlDriver();
+    driver.FakePool.failing.add('SET autocommit = 1');
+
+    await driver.transaction(async () => 'ok');
+
+    expect(driver.LastConnection.trace).to.deep.equal(['SET autocommit = 0', 'begin', 'commit', 'SET autocommit = 1', 'destroy']);
+  });
+
+  it('destroys the connection without restoring autocommit when no COMMIT or ROLLBACK succeeded: the restore would commit the open transaction', async () => {
+    const driver = new TestableMySqlDriver();
+    driver.FakePool.failing.add('commit').add('rollback');
+
+    await expect(driver.transaction(async () => 'ok')).to.be.rejectedWith('commit failed');
+
+    expect(driver.LastConnection.trace).to.deep.equal(['SET autocommit = 0', 'begin', 'commit', 'rollback', 'destroy']);
+  });
+
+  it('restores autocommit after a failed COMMIT whose ROLLBACK succeeded', async () => {
+    const driver = new TestableMySqlDriver();
+    driver.FakePool.failing.add('commit');
+
+    await expect(driver.transaction(async () => 'ok')).to.be.rejectedWith('commit failed');
+
+    expect(driver.LastConnection.trace).to.deep.equal(['SET autocommit = 0', 'begin', 'commit', 'rollback', 'SET autocommit = 1', 'release']);
+  });
+
+  it('destroys the connection when the transaction cannot begin after its session was changed', async () => {
+    for (const step of ['SET autocommit = 0', 'begin']) {
+      const driver = new TestableMySqlDriver();
+      driver.FakePool.failing.add(step);
+
+      await expect(driver.transaction(async () => 'ok')).to.be.rejectedWith(`${step} failed`);
+
+      expect(driver.LastConnection.trace.at(-1)).to.equal('destroy');
+      expect(driver.LastConnection.released).to.equal(0);
+    }
   });
 });
 
