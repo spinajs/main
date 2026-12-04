@@ -1,19 +1,16 @@
 import { DI } from '@spinajs/di';
 
-import { routedConnection } from './connection-router.js';
 import { extractModelDescriptor } from './descriptor.js';
 import { OrmDriver } from './driver.js';
 import { ConnectionMismatch, NotAnOrmDriver, OrmConnectionMissing, OrmException, OrmNotResolved, TransactionRequired } from './exceptions.js';
 import type { ModelBase } from './model.js';
-
-/** What `Orm.createConnections()` registers in the root container once the connections and aliases exist. */
-const ORM_CONNECTION = 'OrmConnection';
+import { ORM_CONNECTION } from './tokens.js';
 
 function connectionDriver(name: string, model?: typeof ModelBase): OrmDriver {
   const prefix = model ? `${model.name}: ` : '';
   if (!DI.check(ORM_CONNECTION)) throw new OrmNotResolved(`${prefix}the Orm has not created its connections yet; inject or resolve the Orm first`);
 
-  const driver = routedConnection(model, name);
+  const driver = DI.resolve(ORM_CONNECTION, [name, model]);
   if (!driver) throw new OrmConnectionMissing(`${prefix}no ORM connection answers to "${name}"; add it to db.Connections or map it in db.Aliases`, name);
   return driver;
 }

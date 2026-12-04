@@ -1,6 +1,7 @@
 /* eslint-disable prettier/prettier */
 import { DateTime } from 'luxon';
 import _ from 'lodash';
+import { DI } from '@spinajs/di';
 import type { Class } from '@spinajs/di';
 import { createQuery, DeleteQueryBuilder, InsertQueryBuilder, UpdateQueryBuilder } from './builders.js';
 import type { QueryBuilder } from './builders.js';
@@ -10,7 +11,7 @@ import { junctionRow, settleJunction } from './junction-rows.js';
 import { rowHooks } from './model-hook-runner.js';
 import { modelDriver } from './model-driver.js';
 import type { OrmDriver } from './driver.js';
-import { routedConnection } from './connection-router.js';
+import { ORM_CONNECTION } from './tokens.js';
 import { OrmException } from './exceptions.js';
 import { OrphanPolicy, RelationType, ServerResponseMapper } from './interfaces.js';
 import type { ISaveOptions, ISaveResult } from './interfaces.js';
@@ -44,7 +45,7 @@ export class SubjectExecutor {
   constructor(protected options: ISaveOptions, protected root?: OrmDriver) {}
 
   protected query<T extends QueryBuilder>(model: Class<any>, builder: Class<T>) {
-    const own = routedConnection(model, extractModelDescriptor(model)?.Connection);
+    const own = DI.resolve(ORM_CONNECTION, [extractModelDescriptor(model)?.Connection, model]);
     return createQuery(model, builder, true, this.root && own !== this.root ? this.root : undefined);
   }
 

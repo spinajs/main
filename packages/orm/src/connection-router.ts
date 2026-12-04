@@ -1,6 +1,5 @@
-import { DI, Injectable } from '@spinajs/di';
+import { Injectable } from '@spinajs/di';
 import type { Class } from '@spinajs/di';
-import type { OrmDriver } from './driver.js';
 import type { ModelBase } from './model.js';
 
 /**
@@ -25,9 +24,4 @@ export class DefaultConnectionRouter extends ConnectionRouter {
   public route(_model: Class<ModelBase> | undefined, base: string): string {
     return base;
   }
-}
-
-/** The driver a lookup of connection `base` gets, for a query on `model` when there is one; `null` when none answers. */
-export function routedConnection(model: Class<ModelBase> | undefined, base: string | null | undefined): OrmDriver | null {
-  return base ? DI.resolve<OrmDriver | null>('OrmConnection', [base, model]) : null;
 }

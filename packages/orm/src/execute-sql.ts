@@ -1,6 +1,7 @@
 import { InvalidOperation } from '@spinajs/exceptions';
 import { Builder } from './builders.js';
-import { routedConnection } from './connection-router.js';
+import { DI } from '@spinajs/di';
+import { ORM_CONNECTION } from './tokens.js';
 import type { OrmDriver } from './driver.js';
 import { QueryContext, type ICompilerOutput, type SqlFragment } from './interfaces.js';
 import { noteRawSql } from './explain/raw-sql.js';
@@ -25,7 +26,7 @@ class SqlFragmentQuery<R> extends Builder<R[]> {
 /** Runs a `sql` fragment on a connection (default `'default'`) and returns its rows, typed by `sql<R>`. */
 export async function executeSql<R>(fragment: SqlFragment<R>, options: { connection?: string } = {}): Promise<R[]> {
   const name = options.connection ?? 'default';
-  const driver = routedConnection(undefined, name);
+  const driver = DI.resolve(ORM_CONNECTION, [name]);
   if (!driver) {
     throw new InvalidOperation(`executeSql: connection ${name} does not exist`);
   }

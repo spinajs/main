@@ -19,7 +19,7 @@ import { TimeSpan } from '@spinajs/util';
 import { MIGRATION_FILE_REGEXP } from './migration-runner.js';
 import { MIGRATION_DI_SOURCE, mergeMigrationEnv, resolveMigrationEnv } from './migration-environment.js';
 import { MigrationSource } from './migration-sources.js';
-import { MODELS, ORM_DB_VALUE_CONVERTERS } from './tokens.js';
+import { MODELS, ORM_CONNECTION, ORM_DB_VALUE_CONVERTERS } from './tokens.js';
 import { ManifestMissing, type Manifest, type ModelEntry } from '@spinajs/manifest';
 import { columnDrift, manifestColumns, manifestModelEntry, type IColumnDrift } from './manifest-model-source.js';
 import { sqlDialectOf } from './sql-dialect.js';
@@ -672,7 +672,7 @@ export class Orm extends AsyncService {
     // it will allow for easy access to it in modules
     this.Router = this.Container.resolve(ConnectionRouter);
 
-    DI.register((_container: IContainer, connectionName: string, model?: Class<ModelBase>) => this.routed(model, connectionName)).as('OrmConnection');
+    DI.register((_container: IContainer, connectionName?: string | null, model?: Class<ModelBase>) => (connectionName ? this.routed(model, connectionName) : null)).asToken(ORM_CONNECTION);
   }
 
   /** The driver a lookup of `base` gets. A name the router made up is never answered with the driver of `base`. */

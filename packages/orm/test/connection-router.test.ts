@@ -5,7 +5,8 @@ import { expect } from 'chai';
 import 'mocha';
 import '@spinajs/log';
 import '../src/bootstrap.js';
-import { ConnectionRouter, DefaultConnectionRouter, routedConnection } from '../src/connection-router.js';
+import { ConnectionRouter, DefaultConnectionRouter } from '../src/connection-router.js';
+import { ORM_CONNECTION } from '../src/tokens.js';
 import type { OrmDriver } from '../src/driver.js';
 import { OrmConnectionMissing } from '../src/exceptions.js';
 import type { ModelBase } from '../src/model.js';
@@ -47,15 +48,15 @@ describe('ConnectionRouter', () => {
     it('answers every name, alias and default with its own driver', () => {
       expect(orm().Connections.size).to.be.greaterThan(0);
       for (const [name, driver] of orm().Connections) {
-        expect(routedConnection(undefined, name), name).to.equal(driver);
-        expect(routedConnection(Model1, name), name).to.equal(driver);
+        expect(DI.resolve(ORM_CONNECTION, [name]), name).to.equal(driver);
+        expect(DI.resolve(ORM_CONNECTION, [name, Model1]), name).to.equal(driver);
         expect(DI.resolve<OrmDriver | null>('OrmConnection', [name]), name).to.equal(driver);
       }
     });
 
     it('answers null for a name no connection has, and for no name', () => {
-      expect(routedConnection(undefined, 'missing')).to.equal(null);
-      expect(routedConnection(Model1, null)).to.equal(null);
+      expect(DI.resolve(ORM_CONNECTION, ['missing'])).to.equal(null);
+      expect(DI.resolve(ORM_CONNECTION, [null, Model1])).to.equal(null);
     });
 
     it('says that every model has its table on its own connection', () => {
@@ -73,7 +74,7 @@ describe('ConnectionRouter', () => {
     }
 
     it('sends a lookup to the connection the router names, with the model it is for', () => {
-      expect(routedConnection(Model1, 'sqlite')).to.equal(connection('main_connection'));
+      expect(DI.resolve(ORM_CONNECTION, ['sqlite', Model1])).to.equal(connection('main_connection'));
       expect(DI.resolve<OrmDriver | null>('OrmConnection', ['sqlite'])).to.equal(connection('main_connection'));
       expect(router().seen).to.deep.include(['Model1', 'sqlite']);
       expect(router().seen).to.deep.include([undefined, 'sqlite']);
@@ -84,7 +85,7 @@ describe('ConnectionRouter', () => {
     });
 
     it('refuses a name the router made up instead of answering the base', () => {
-      expect(() => routedConnection(undefined, 'SampleConnection1')).to.throw(OrmConnectionMissing, 'the connection router sent "SampleConnection1" to "nowhere"');
+      expect(() => DI.resolve(ORM_CONNECTION, ['SampleConnection1'])).to.throw(OrmConnectionMissing, 'the connection router sent "SampleConnection1" to "nowhere"');
     });
   });
 });

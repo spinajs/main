@@ -1,7 +1,8 @@
 /* eslint-disable prettier/prettier */
+import { DI } from '@spinajs/di';
 import type { Class, Constructor } from '@spinajs/di';
 import { createQuery, SelectQueryBuilder } from './builders.js';
-import { routedConnection } from './connection-router.js';
+import { ORM_CONNECTION } from './tokens.js';
 import { extractModelDescriptor } from './descriptor.js';
 import type { OrmDriver } from './driver.js';
 import { OptimisticLockError, OrmException } from './exceptions.js';
@@ -36,7 +37,7 @@ export class UnitOfWork {
       throw new OrmException(`model ${root.constructor.name} has no descriptor, use the @Model decorator`);
     }
 
-    const driver = routedConnection(root.constructor, descriptor.Connection);
+    const driver = DI.resolve(ORM_CONNECTION, [descriptor.Connection, root.constructor]);
 
     if (!driver) {
       throw new OrmException(`model ${descriptor.Name} has invalid connection ${descriptor.Connection}`);
@@ -94,7 +95,7 @@ export class UnitOfWork {
    * own connection, or one on the same server ( equal `SharedServer`, same driver ).
    */
   public static sharesTransaction(root: OrmDriver, connection: string | null, model?: Class<ModelBase>): boolean {
-    const other = routedConnection(model, connection);
+    const other = DI.resolve(ORM_CONNECTION, [connection, model]);
     if (other === root) {
       return true;
     }
@@ -176,7 +177,7 @@ export class UnitOfWork {
 
     for (const [ctor, group] of byConstructor) {
       const descriptor = extractModelDescriptor(ctor)!;
-      const { query } = createQuery(ctor, SelectQueryBuilder, true, routedConnection(ctor, descriptor.Connection) === root ? undefined : root);
+      const { query } = createQuery(ctor, SelectQueryBuilder, true, DI.resolve(ORM_CONNECTION, [descriptor.Connection, ctor]) === root ? undefined : root);
 
       const select = (query as SelectQueryBuilder<unknown>).select('*');
       whereAnyPk(select, descriptor, group.map((m) => m.PrimaryKeyValue));

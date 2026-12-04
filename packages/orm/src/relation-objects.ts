@@ -17,7 +17,7 @@ import { hydratedKey, hydratedValue } from './column-values.js';
 import { assertAssignedKeys, generateClientSideKeys, isCompositePk, pkColumns, pkKeyStringFor, pkValueOf, setPkValue, whereNotAnyPk } from './primary-keys.js';
 import { refuseWriteOfMissingTable, startVersion, startVersionOf } from './versioning.js';
 import { OrmException } from './exceptions.js';
-import { routedConnection } from './connection-router.js';
+import { ORM_CONNECTION } from './tokens.js';
 import type { IQueryStatement } from './statements.js';
 
 /**
@@ -209,7 +209,7 @@ export abstract class Relation<R extends ModelBase<R>, O extends ModelBase<O>, Q
     this.TargetModelDescriptor = extractModelDescriptor(this.Model);
 
     if (this.TargetModelDescriptor) {
-      const driver = routedConnection(this.Relation.TargetModel, this.TargetModelDescriptor.Connection);
+      const driver = DI.resolve(ORM_CONNECTION, [this.TargetModelDescriptor.Connection, this.Relation.TargetModel]);
       if (driver) this.Driver = driver;
     }
   }

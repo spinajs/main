@@ -12,7 +12,7 @@
    4. It stores the driver in `Orm.Connections` under `Name` and calls `driver.startHealthCheck()` (see [Observability and resilience](13-observability-and-resilience.md)).
 3. If `db.DefaultConnection` is set, the named driver is also stored under `default`. An unknown name throws `InvalidOperation`.
 4. Every entry of `db.Aliases` stores an existing driver under an extra name. An alias whose target is not in `Orm.Connections` is skipped with a warning; its models then behave as models on an unknown connection (step 9), and its migrations are skipped.
-5. `Orm` registers the `OrmConnection` factory in DI: `DI.resolve<OrmDriver>('OrmConnection', [name])` returns the driver stored under `name`, or `null`.
+5. `Orm` registers the `OrmConnection` factory in DI under the `ORM_CONNECTION` token: `DI.resolve(ORM_CONNECTION, [name, model?])` returns the driver the connection router picks for `name`, or `null`.
 6. `Orm` discovers migrations (see [Migrations](10-migrations.md)) and registers every class decorated with `@Model` into `Orm.Models`.
 7. `Orm` registers the default value converters.
 8. `Orm` resolves `OrmMigrationGuard` from its container. Unless the guard was resolved disabled first (`resolveMigrationTool()`), it runs `check(orm)`: a configuration that still sets `Migration.OnStartup` fails with `OrmException`, and a pending or failed migration on a connection whose check mode is `'fail'` fails with `PendingMigrationsException`; `'warn'` only logs it (see [Boot check](10-migrations.md#boot-check-diresolveorm)). A failure makes `Orm.resolve()` dispose its connections and rethrow. Nothing is applied.
@@ -202,7 +202,8 @@ export class ReportsRouter extends ConnectionRouter {
   back to the name it was asked for.
 - The lookup happens when a query, a relation or a unit of work is created, and the result stays with that object.
 - Not routed: `Orm.Connections.get(name)`, the boot table read, migrations and the boot check. They name a connection.
-- `routedConnection(model, name)` is the lookup itself, for code of your own that acts for a model.
+- `DI.resolve(ORM_CONNECTION, [name, model])` is the lookup itself, for code of your own that acts for a model. It
+  answers `null` for no name.
 - `hasOwnTable(model)` (default `true`) tells the boot table read that a model's table is not on its own connection;
   the model then keeps its declared columns, is not reported missing, and is read only by
   `orm.reloadTableInfo({ models: [Model], schema: 'name' })` from the schema that holds the table. A later read that
