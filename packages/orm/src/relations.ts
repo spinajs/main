@@ -267,13 +267,13 @@ export class BelongsToRelation extends NativeOrmRelation {
     // grouped: compile() runs after every beforeQueryExecution hook, so a flat orWhere would escape what they added
     this._query.mergeStatementsAsGroup(this._relationQuery, (s) => !s.OnJoin);
 
-    this._query.middleware(new BelongsToPopulateDataMiddleware(this._description, this._relationQuery));
+    this._query.attachMiddleware(new BelongsToPopulateDataMiddleware(this._description, this._relationQuery));
     if (!this.parentRelation || !(this.parentRelation instanceof BelongsToRelation)) {
       // if we are on top of the belongsTo relation stack
       // add transform middleware
       // we do this becouse belongsTo modifies query (not creating new like oneToMany and manyToMany)
       // and we only need to run transform once
-      this._query.middleware(new BelongsToRelationResultTransformMiddleware(this._separator || '$'));
+      this._query.attachMiddleware(new BelongsToRelationResultTransformMiddleware(this._separator || '$'));
     }
 
     this._compiled = true;
@@ -302,7 +302,7 @@ export class BelongsToRecursiveRelation extends NativeOrmRelation {
     }
 
     this._relationQuery.Relations.forEach((r) => r.compile());
-    this._query.middleware(new BelongsToRelationRecursiveMiddleware(this._relationQuery, this._description, this._targetModelDescriptor));
+    this._query.attachMiddleware(new BelongsToRelationRecursiveMiddleware(this._relationQuery, this._description, this._targetModelDescriptor));
 
     this._compiled = true;
   }
@@ -330,7 +330,7 @@ export class QueryRelation extends OrmRelation {
       return;
     }
 
-    this._query.middleware(new QueryRelationMiddleware(this._description.Callback!, this._description.Mapper!, this._description));
+    this._query.attachMiddleware(new QueryRelationMiddleware(this._description.Callback!, this._description.Mapper!, this._description));
 
     this._compiled = true;
   }
@@ -355,7 +355,7 @@ export class VirtualRelation extends OrmRelation {
       return;
     }
 
-    this._query.middleware(new VirtualRelationMiddleware(this._relationCallback!, this._description.Callback!, this._description.Mapper!, this._description));
+    this._query.attachMiddleware(new VirtualRelationMiddleware(this._relationCallback!, this._description.Callback!, this._description.Mapper!, this._description));
 
     this._compiled = true;
   }
@@ -387,8 +387,8 @@ export class OneToManyRelation extends NativeOrmRelation {
 
     this._relationQuery.Relations.forEach((r) => r.compile());
 
-    this._query.middleware(new DiscriminationMapMiddleware(this._targetModelDescriptor));
-    this._query.middleware(new HasManyRelationMiddleware(this._relationQuery, this._description, ''));
+    this._query.attachMiddleware(new DiscriminationMapMiddleware(this._targetModelDescriptor));
+    this._query.attachMiddleware(new HasManyRelationMiddleware(this._relationQuery, this._description, ''));
 
     this._compiled = true;
   }
@@ -508,7 +508,7 @@ export class ManyToManyRelation extends NativeOrmRelation {
     this._joinQuery.mergeBuilder(this._relationQuery);
     this._joinQuery.mergeRelations(this._relationQuery);
 
-    this._query.middleware(new HasManyToManyRelationMiddleware(this._joinQuery, joinRelationDescriptor, this._targetModelDescriptor, this._description));
+    this._query.attachMiddleware(new HasManyToManyRelationMiddleware(this._joinQuery, joinRelationDescriptor, this._targetModelDescriptor, this._description));
 
     this._compiled = true;
   }

@@ -28,7 +28,7 @@ function originOf(url: string): string {
 const errorClass = (err: unknown): string => (err instanceof Error ? err.name : typeof err);
 
 /**
- * POSTs `{ kind, domain?, tags, at }` for every ChangeBus publish to each `authz.http.webhooks` target. The actor is not sent.
+ * POSTs `{ kind, domain?, tags, at }` for every ChangeBus publish to each `authz.http.webhooks` target, except a change marked `local`. The actor is not sent.
  * A failed delivery is logged and dropped.
  */
 @Singleton()
@@ -49,7 +49,7 @@ export class WebhookChangeSink {
   /** Never rejects. */
   public async deliver(change: AuthzChange): Promise<void> {
     const targets = this.Webhooks ?? [];
-    if (targets.length === 0) return;
+    if (targets.length === 0 || change.local === true) return;
 
     const body = JSON.stringify({ kind: AUTHZ_CHANGED_EVENT, ...(change.domain === undefined ? {} : { domain: change.domain }), tags: change.tags, at: change.at });
     await Promise.all(targets.map((t) => this.post(t, body)));
