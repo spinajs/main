@@ -1,5 +1,5 @@
 import { AuthzDomains } from '@spinajs/authz';
-import type { Permission } from '@spinajs/authz';
+import type { Permission, Principal } from '@spinajs/authz';
 import { BaseController, BasePath, BasePolicy, Get, Ok, Policy } from '@spinajs/http';
 import type { Request } from '@spinajs/http';
 import { Config } from '@spinajs/configuration';
@@ -8,6 +8,7 @@ import { Autoinject } from '@spinajs/di';
 import { AccessDomain } from '../access/domain-arg.js';
 import { resolveAuthzDomain } from '../access/domain-resolver.js';
 import { ExplainQueryArg } from '../dto/explain-query.js';
+import { CurrentPrincipal } from '../principals/current-principal.js';
 import { forbidden, holdsExplain, unauthenticated } from '../access/policy.js';
 import { resolveExplainRequest } from './resolve.js';
 import { explainTree } from './tree.js';
@@ -51,9 +52,9 @@ export class ExplainController extends BaseController {
   @Get('explain')
   @AuthzHttpRateLimit('explain')
   @Policy(ExplainPolicy)
-  public async explain(@AccessDomain() domain: string, @ExplainQueryArg('principal') principal: string, @ExplainQueryArg('permission') permission: string, @ExplainQueryArg('resource') resource?: string, @ExplainQueryArg('format') format?: string) {
+  public async explain(@AccessDomain() domain: string, @CurrentPrincipal() caller: Principal, @ExplainQueryArg('principal') principal: string, @ExplainQueryArg('permission') permission: string, @ExplainQueryArg('resource') resource?: string, @ExplainQueryArg('format') format?: string) {
     const authz = await this.Domains.service(domain);
-    const decision = await authz.explain(resolveExplainRequest({ principal, permission, resource }));
+    const decision = await authz.explain(resolveExplainRequest({ principal, permission, resource }), { askedBy: { type: caller.type, id: caller.id } });
     return new Ok(format === 'tree' ? explainTree(decision) : decision);
   }
 }

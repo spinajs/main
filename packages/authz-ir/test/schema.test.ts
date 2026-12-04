@@ -35,4 +35,13 @@ describe('POLICY_IR_SCHEMA', () => {
     ir.types.group.relations.member.setsWithin = [''];
     expect(validate(ir)).to.equal(false);
   });
+
+  it("accepts principal.companions 'refuse' and no other value there", () => {
+    const refused = docsIR();
+    refused.principal.companions = 'refuse';
+    const other = docsIR() as unknown as { principal: Record<string, unknown> };
+    other.principal.companions = 'allow';
+    expect(validate(refused), JSON.stringify(validate.errors)).to.equal(true);
+    expect(validate(other)).to.equal(false);
+  });
 });
