@@ -437,4 +437,77 @@ describe('.acrossTenants()', function () {
       expect(await lines()).to.deep.eq([...before, `777:raced:t2:${b1.Id}`].sort());
     });
   });
+
+  describe("a has-many relation list's update() inside a tenant", () => {
+    const lines = async (): Promise<string[]> => (await everywhere(() => InvoiceLine.query())).map((l) => `${l.sku}:${l.tenant_id}:${l.invoice_id}`).sort();
+    const ownerInT1 = async (id: number): Promise<Invoice> => {
+      const [owner] = await Invoice.where('Id', id).populate('Lines');
+      return owner;
+    };
+    let a1: Invoice;
+    let b1: Invoice;
+    let before: string[];
+
+    // On A-1, t1 owns the line "own" and t2 the line "foreign": every statement below would reach t2's line unconfined.
+    beforeEach(async () => {
+      [a1] = await inTenant('t1', () => Invoice.where('code', 'A-1'));
+      [b1] = await inTenant('t2', () => Invoice.where('code', 'B-1'));
+      await inTenant('t1', () => InvoiceLine.insert({ invoice_id: a1.Id, sku: 'own' }));
+      await inTenant('t2', () => InvoiceLine.insert({ invoice_id: b1.Id, sku: 'b1' }));
+      // Past the middlewares: a line of t2 on t1's invoice crosses tenants, which v4-td-07 refuses through them.
+      await driver.execute(driver.insert().into('invoice_line').values({ tenant_id: 't2', invoice_id: a1.Id, sku: 'foreign' }));
+      before = await lines();
+    });
+
+    it('adds a new child with the tenant of the scope', async () => {
+      await inTenant('t1', async () => {
+        const owner = await ownerInT1(a1.Id);
+        owner.Lines.add(new InvoiceLine({ sku: 'added', tenant_id: 't1' }));
+        await owner.Lines.update();
+      });
+      expect(await lines()).to.deep.eq([...before, `added:t1:${a1.Id}`].sort());
+    });
+
+    it("changes a loaded child of the tenant, and not the other tenant's child of the same parent", async () => {
+      await inTenant('t1', async () => {
+        const owner = await ownerInT1(a1.Id);
+        expect(Array.from(owner.Lines, (l) => l.sku)).to.deep.eq(['own']);
+        owner.Lines[0].sku = 'renamed';
+        await owner.Lines.update();
+      });
+      expect(await lines()).to.deep.eq(before.map((l) => (l.startsWith('own:') ? `renamed:t1:${a1.Id}` : l)).sort());
+    });
+
+    it("never writes the other tenant's rows: a loaded child of t2, a new child with the key of t2's line, a child of t2's parent", async () => {
+      const [theirs] = await everywhere(() => InvoiceLine.where('sku', 'b1'));
+      await inTenant('t1', async () => {
+        const owner = await ownerInT1(a1.Id);
+        owner.Lines.add(theirs);
+        await owner.Lines.update();
+      });
+      expect(await lines()).to.deep.eq(before);
+
+      await expect(
+        inTenant('t1', async () => {
+          const owner = await ownerInT1(a1.Id);
+          owner.Lines.add(new InvoiceLine({ Id: theirs.Id, sku: 'taken', tenant_id: 't1' }));
+          await owner.Lines.update();
+        }),
+      ).to.be.rejectedWith(NotSupported, 'upserts on tenant models');
+      expect(await lines()).to.deep.eq(before);
+
+      // A parent of t2 loaded across tenants: here the child is written as a row of t1; with v4-td-07 the key of t2's
+      // invoice is refused (TenantMismatch). Either way no row of t2 changes and no row of t2 appears.
+      await inTenant('t1', async () => {
+        b1.Lines.add(new InvoiceLine({ sku: 'x', tenant_id: 't1' }));
+        await b1.Lines.update();
+      }).catch((error: unknown) => {
+        if (!(error instanceof TenantMismatch)) throw error;
+      });
+      const after = await lines();
+      expect(after.filter((l) => before.includes(l))).to.deep.eq(before);
+      expect([[], [`x:t1:${b1.Id}`]].map((rows) => JSON.stringify(rows))).to.include(JSON.stringify(after.filter((l) => !before.includes(l))));
+      expect(after.filter((l) => l.includes(':t2:'))).to.deep.eq(before.filter((l) => l.includes(':t2:')));
+    });
+  });
 });
