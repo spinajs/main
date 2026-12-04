@@ -5,8 +5,9 @@ import chaiAsPromised from 'chai-as-promised';
 import { spy, stub, restore } from 'sinon';
 import { expect } from 'chai';
 
-import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import { FrameworkConfiguration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
+import { createTestApp, disposeTestApps, testManifest, withManifest } from '@spinajs/testing';
 import '@spinajs/log';
 
 import { Cli } from './../src/index.js';
@@ -74,17 +75,24 @@ async function c() {
   return await DI.resolve(Cli);
 }
 
-describe('Commands', () => {
+// The command listing is cached for the process per manifest, not per Configuration: without a manifest of its own
+// ('off' still scans the dirs) this suite would get the listing of an earlier suite that booted with other dirs.
+const ownListing = testManifest();
+
+describe('Commands', function () {
+  // every boot merges the configuration of all workspace packages: 0.7-1.8 s, near mocha's default of 2 s
+  this.timeout(20000);
+
   beforeEach(async () => {
     DI.clearCache();
     DI.setESMModuleSupport();
-    DI.register(ConnectionConf).as(Configuration);
-    await DI.resolve(Configuration);
+    await createTestApp({ configuration: ConnectionConf, register: withManifest(ownListing, 'off'), bootstrap: false });
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     // restore any spies so the same prototype method can be re-spied
     restore();
+    await disposeTestApps();
   });
 
   it('Should run command with arg and options', async () => {
