@@ -2,11 +2,12 @@ import { DI } from '@spinajs/di';
 import type { Class, Constructor } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
 
+import type { QueryBuilder } from './builders/base.js';
 import type { OrmDriver } from './driver.js';
 import type { InsertBehaviour } from './interfaces.js';
 import type { ModelBase } from './model.js';
 import { ModelHook } from './model-hooks.js';
-import type { ModelHookSource, ModelRowContext, ModelRowEvent, ModelRowHook, ModelRowOperation } from './model-hooks.js';
+import type { ModelBulkContext, ModelBulkOperation, ModelHookEvent, ModelHookSource, ModelRowContext, ModelRowEvent, ModelRowHook, ModelRowOperation } from './model-hooks.js';
 import { hasDeclaredHooks, hookTypesOf, methodHooksOf } from './model-hook-registry.js';
 import type { MethodHook } from './model-hook-registry.js';
 
@@ -32,10 +33,10 @@ interface HookedRow {
 
 const orderOf = (order: number): number => (Number.isFinite(order) ? order : 0);
 
-const handles = (hook: ModelHook, events: readonly ModelRowEvent[]): boolean => events.some((event) => typeof hook[event] === 'function');
+const handles = (hook: ModelHook, events: readonly ModelHookEvent[]): boolean => events.some((event) => typeof hook[event] === 'function');
 
 /** App-wide hooks, then hooks attached with `@ModelHooks()`, then hook methods; the stable sort keeps that among equal orders. */
-function participantsOf(model: Class<ModelBase>, events: readonly ModelRowEvent[], appWide: readonly ModelHook[]): Participant[] {
+function participantsOf(model: Class<ModelBase>, events: readonly ModelHookEvent[], appWide: readonly ModelHook[]): Participant[] {
   const list: Participant[] = [];
   const seen = new Set<unknown>();
   for (const hook of appWide) {
@@ -119,6 +120,55 @@ export async function withRowHooks<R>(hooks: RowHooks | undefined, driver: OrmDr
     await hooks.before();
     const result = await write();
     await hooks.after();
+    return result;
+  };
+  // Never a savepoint: inside the caller's transaction the hooks share it as it is.
+  return hooks.transactional && driver.CurrentTransaction === undefined ? await driver.transaction(run) : await run();
+}
+
+const BULK_EVENTS: readonly ModelHookEvent[] = ['beforeBulk', 'afterBulk'];
+
+export class BulkHooks {
+  constructor(
+    private readonly hooks: readonly ModelHook[],
+    private readonly target: Omit<ModelBulkContext, 'event'>,
+    public readonly transactional: boolean,
+  ) {}
+
+  public async before(): Promise<void> {
+    const ctx: ModelBulkContext = { ...this.target, event: 'beforeBulk' };
+    for (const hook of this.hooks) await hook.beforeBulk?.(ctx);
+  }
+
+  public async after(result: unknown): Promise<void> {
+    const ctx: ModelBulkContext = { ...this.target, event: 'afterBulk' };
+    for (const hook of this.hooks) await hook.afterBulk?.(ctx, result);
+  }
+}
+
+/**
+ * The bulk hooks of a model write statement. `undefined` for a builder that is no write (`operation` is undefined),
+ * has no model or is the statement of an instance write, and when no hook applies.
+ */
+export function bulkHooks(query: QueryBuilder, operation: ModelBulkOperation | undefined): BulkHooks | undefined {
+  const model = query.Model;
+  if (operation === undefined || model === undefined || query.Context.instanceWrite === true) return undefined;
+  const appWide = DI.resolve(Array.ofType(ModelHook));
+  if (appWide.length === 0 && !hasDeclaredHooks()) return undefined;
+
+  const hooks = participantsOf(model, BULK_EVENTS, appWide).flatMap((p) => (p.hook === undefined ? [] : [p.hook]));
+  if (hooks.length === 0) return undefined;
+
+  const transactional = hooks.some((hook) => hook.transactional?.(operation, model) === true);
+  return new BulkHooks(hooks, { operation, model, query, driver: query.Driver, relation: query.Context.relationSync }, transactional);
+}
+
+/** `beforeBulk`, the statement with its query middlewares, `afterBulk`; in a transaction of their own only when a hook asks and none is open. */
+export async function withBulkHooks<R>(hooks: BulkHooks, driver: OrmDriver, statement: () => Promise<R>): Promise<R> {
+  const run = async (): Promise<R> => {
+    await hooks.before();
+    const result = await statement();
+    await hooks.after(result);
     return result;
   };
   // Never a savepoint: inside the caller's transaction the hooks share it as it is.

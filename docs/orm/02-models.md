@@ -320,6 +320,11 @@ updateModelDescriptor(Invoice, (d) => {
   table default for it, and `refresh()` keeps its value when the row has no such column.
 - A model that never got `@Model()` is not in `Orm.Models`. Its static methods (`get`, `where`,
   `select`, ...) throw `Not implemented`, and it receives no table columns.
+- Model class names are unique in a process. DI registers a model under its class name, so `@Model()` throws
+  `OrmException` (`model Invoice on table shipping_invoice: another model class named Invoice is registered already,
+  on table billing_invoice; ...`) when another class of the same name on another table is registered already; rename
+  one of them. A second class of the same name on the same table (one module loaded from `src` and from `lib`) is let
+  through, and the first one stays the registered model.
 - `@Connection('default')` targets the connection named by `db.DefaultConnection`, when that key is set.
 
 ## Best practices

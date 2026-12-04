@@ -1,10 +1,12 @@
 import ts from 'typescript';
+import { unwrapExpression } from '../symbols.js';
 
 export type IdentifierResolver = (expr: ts.Identifier | ts.PropertyAccessExpression) => string | undefined;
 
 /** Evaluates a token key: string literals, template literals and `+` concatenation, with names resolved by the caller. */
 export function evaluateKey(expr: ts.Expression, resolve: IdentifierResolver): string | undefined {
-  if (ts.isParenthesizedExpression(expr) || ts.isAsExpression(expr) || ts.isSatisfiesExpression(expr) || ts.isNonNullExpression(expr)) return evaluateKey(expr.expression, resolve);
+  const inner = unwrapExpression(expr);
+  if (inner !== expr) return evaluateKey(inner, resolve);
   if (ts.isStringLiteralLike(expr)) return expr.text;
   if (ts.isIdentifier(expr) || ts.isPropertyAccessExpression(expr)) return resolve(expr);
   if (ts.isTemplateExpression(expr)) {

@@ -239,6 +239,22 @@ for (const { kind, low, high } of DIALECTS) {
       }
     }
 
+    it('a plan kept until its deny expires still hides that deny once the expiry turns unreadable', async () => {
+      const soon = new Date(Math.ceil(Date.now() / 1000) * 1000 + 3_600_000);
+      for (const t of ['authz_assignment', 'authz_rule', 'authz_subject_membership']) await db.driver.del().from(t);
+      await db.driver.insert().into('authz_assignment').values([{ ...assignment('t', user, 'blocked', O1), expires_at: soon }, assignment('e', user, 'editor', P1)]);
+      const kept = await (await newModel()).listPlan({ principal: userPrincipal('u'), permission: edit, type: 'file' }, context());
+      expect(kept.kind === 'terms' ? kept.validUntil?.getTime() : kept.kind, 'kept until the deny expires').to.equal(soon.getTime());
+
+      const shownAfter: [string, string[]][] = [];
+      for (const value of [...low, ...high]) {
+        await setExpiry('authz_assignment', 't', value);
+        shownAfter.push([value, await shown(kept)]);
+      }
+
+      expect(shownAfter).to.deep.equal([...low, ...high].map((v) => [v, []]));
+    });
+
     it('classifies every value alike in SQL and in expiryOf, and the stores filter keeps each value the model refuses', async () => {
       // SQLite values the converter reads as epoch seconds, an ISO basic date or a bare year, which SQL calls unreadable: a list counts no grant and keeps every deny holding one
       const overListed = kind === 'sqlite' ? ["'1798761600'", '1798761600', "'20261019'", "'2026'"] : [];

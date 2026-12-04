@@ -34,7 +34,7 @@ sequenceDiagram
   QB->>Rel: _getRelationInstance('Lines').execute(callback)
   App->>QB: await
   QB->>Rel: compile()
-  Rel->>QB: middleware(HasManyRelationMiddleware)
+  Rel->>QB: attachMiddleware(HasManyRelationMiddleware)
   QB->>Db: SELECT orders
   Db-->>QB: rows hydrated into Order models
   QB->>MW: afterHydration(orders)
@@ -185,7 +185,7 @@ Setting the foreign-key column to `null` on a model whose relation holds nothing
   - Only what the callback does before it returns counts. Changing a stored `this` later is not covered.
   - `this` is an `IRelationSyncStatement`: the where builder of the statement, over untyped rows because a many-to-many statement is on the junction model. Every `where` form type-checks there, `this.where('tag_id', tagId)` included. Methods only the delete or only the update builder has are not on it.
   - Packages add their builder methods to `IRelationSyncStatement` by declaration merging, as they do for the update and delete builders; `@spinajs/authz-orm` adds `this.accessible(permission)` there.
-  - Query middleware tells these statements apart with [`relationSyncOf(query)`](./05-query-builder.md#statements-of-a-relation-lists-sync-and-update).
+  - Query middleware tells these statements apart with [`query.Context.relationSync`](./05-query-builder.md#statements-of-a-relation-lists-sync-and-update).
 - `sync()` and `update()` run in a transaction; inside a caller's transaction they take a savepoint. See [Transactions](./08-transactions.md).
 - `sync()` and `update()` build every statement on a model: target rows on the target model, junction rows (the select of existing links, the inserts and the orphan delete) on the junction model. Query middleware, the model's column converters and the [write capture](./25-write-capture.md) apply to them:
   - Key and foreign-key values of the select of existing links, the junction inserts, the junction delete and the one-to-many orphan delete pass the model's declared column converters, so a key stored in another form (a `@Uuid()` key stored as 16 bytes) matches its rows. The links found are read through the junction column's converter before they are compared with the members' keys.
@@ -658,7 +658,7 @@ public Invoices: RecentInvoices;
 - [Models](./02-models.md): `@Primary`, `@Hidden`, `@SoftDelete` and descriptor inheritance that relations read.
 - [Model API](./03-model-api.md): `where()`, `query()`, `getOrFail()`, `attach()` and `dehydrateWithRelations()`.
 - [Converters and hydration](./04-converters-and-hydration.md): `OneToOneRelationHydrator`, `OneToManyRelationHydrator`, `JunctionModelPropertyHydrator`.
-- [Query builder](./05-query-builder.md): joins, `whereOnJoin()`, builder middleware (`IBuilderMiddleware`).
+- [Query builder](./05-query-builder.md): joins, `whereOnJoin()`, query middleware (`QueryMiddleware`, `IQueryMiddleware`).
 - [Unit of work](./07-unit-of-work.md): how `save()` persists relation changes and applies `OrphanPolicy`.
 - [Transactions](./08-transactions.md): the transaction `sync()`, `update()` and `SingleRelation.set()` run in.
 - [JSON schema](./11-json-schema.md): how relations appear in a model's schema.

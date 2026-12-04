@@ -65,7 +65,7 @@ export class JsonApiIncomingObject {
 | --- | --- | --- | --- | --- |
 | CRUD hooks | none: `RepositoryMiddleware` is not exported or registered | none | none | Not usable from outside the package. |
 | Query hooks (ORM) | `QueryMiddleware` (list), singleton per class | none registered by this package | your subclasses | `@Injectable(QueryMiddleware)` on a subclass; every builder on every connection calls it. |
-| Model lifecycle hooks (ORM) | `ModelHook` (list) | none registered by this package | your subclasses | `@Injectable(ModelHook)` on a subclass, or the method decorators on the model; see [Query builder](../orm/05-query-builder.md). |
+| Model lifecycle hooks (ORM) | `ModelHook` (list) | none registered by this package | your subclasses | `@Injectable(ModelHook)` on a subclass, or the method decorators on the model; see [Model hooks](../orm/26-model-hooks.md). |
 
 ### QueryMiddleware: scope every query to a tenant
 
@@ -106,6 +106,6 @@ export class TenantScope extends QueryMiddleware {
 
 ## Related
 
-- [`QueryMiddleware` hooks](../orm/05-query-builder.md#querymiddleware-hooks): the full contract and ordering.
+- [Query middleware hooks](../orm/05-query-builder.md#query-middleware-hooks): the full contract and ordering.
 - [Route arguments](02-route-args.md): `@FromModel()` lookups pass through `QueryMiddleware`.
 - [Custom route arguments and hydrators](08-custom-route-args-and-hydrators.md): per-route-argument rules when `QueryMiddleware` is too broad.

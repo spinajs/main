@@ -24,6 +24,7 @@ import { registerModelBase } from './model-registry.js';
 import { columnToDb, hydratedKey } from './column-values.js';
 import { assertUpdateKey, effectiveForeignKeys, updateValues, writeBackRelationKeys } from './relation-keys.js';
 import { rowHooks, withRowHooks } from './model-hook-runner.js';
+import type { RowHooks } from './model-hook-runner.js';
 import { modelDriver } from './model-driver.js';
 
 import { DI, isConstructor, isClass, getInheritedDescriptor } from '@spinajs/di';
@@ -764,6 +765,7 @@ export class ModelBase<M = unknown> implements IModelBase {
     }
 
     const query = (this.constructor as typeof ModelBase).destroy(pk) as unknown as DeleteQueryBuilder<ModelBase> | UpdateQueryBuilder<ModelBase>;
+    query.Context.instanceWrite = true;
     const operation = this.ModelDescriptor!.SoftDelete?.DeletedAt ? 'soft-delete' : 'delete';
 
     // `any` as before: the early return above resolves to undefined, which IModelBase.destroy() does not declare
@@ -815,6 +817,7 @@ export class ModelBase<M = unknown> implements IModelBase {
 
     const lock = versionLock(this);
     const { query } = this.createUpdateQuery();
+    query.Context.instanceWrite = true;
     query.update(withVersion(lock, values));
     wherePk(query, this.ModelDescriptor!, this.PrimaryKeyValue);
     whereVersion(lock, query);
@@ -907,6 +910,7 @@ export class ModelBase<M = unknown> implements IModelBase {
     }
 
     const { query } = this.createUpdateQuery();
+    query.Context.instanceWrite = true;
     query.update(values);
     wherePk(query, this.ModelDescriptor!, this.PrimaryKeyValue);
     whereVersion(lock, query);
@@ -941,6 +945,7 @@ export class ModelBase<M = unknown> implements IModelBase {
     const undoVersion = startVersion(this);
 
     const { query, description } = this.createInsertQuery();
+    query.Context.instanceWrite = true;
     const sResponseMapper = query.Container.resolve(ServerResponseMapper);
     const values = this.toSql();
 
@@ -1282,6 +1287,39 @@ function _toColumnValues(data: Record<string, unknown>, descriptor: IModelDescri
   return values;
 }
 
+function _rowsOf(data: unknown): unknown[] {
+  return Array.isArray(data) ? data : [data];
+}
+
+/** A list with a plain row stays a bulk statement: its instances run their row hooks, the statement the bulk pair. */
+function _markInstanceInsert(query: InsertQueryBuilder, instances: readonly ModelBase[], data: unknown): void {
+  if (instances.length > 0 && instances.length === _rowsOf(data).length) {
+    query.Context.instanceWrite = true;
+  }
+}
+
+/**
+ * Runs the before-insert hooks of a static insert, ahead of the key strategies and the conversion as in
+ * ModelBase.insert(): a hook may supply a key or a NOT NULL column. Runs none and answers false when a hook asks for a
+ * transaction and none is open: the insert then enters itself again inside one. Never a savepoint.
+ */
+async function _beforeStaticInsert(hooks: RowHooks | undefined, driver: OrmDriver): Promise<boolean> {
+  if (hooks === undefined) return true;
+  if (hooks.transactional && driver.CurrentTransaction === undefined) return false;
+  await hooks.before();
+  return true;
+}
+
+/** With hooks the statement runs here: the after-insert hooks need the keys it backfills. */
+function _afterStaticInsert(query: InsertQueryBuilder, hooks: RowHooks | undefined): InsertQueryBuilder | Promise<IUpdateResult> {
+  if (hooks === undefined) return query;
+  return (async () => {
+    const result = await query;
+    await hooks.after();
+    return result;
+  })();
+}
+
 /** Bound to each model class at registration (orm.ts), so `this` is the class. */
 const staticMixins = <M>(mixins: M & ThisType<typeof ModelBase>): M => mixins;
 
@@ -1480,6 +1518,13 @@ export const MODEL_STATIC_MIXINS = staticMixins({
     refuseWriteOfMissingTable(description);
     refuseReplace(description, insertBehaviour);
 
+    const instances = _rowsOf(data).filter((row): row is ModelBase => row instanceof ModelBase);
+    _markInstanceInsert(query, instances, data);
+    const hooks = rowHooks('insert', 'static', query.Driver, instances, insertBehaviour);
+    if (!(await _beforeStaticInsert(hooks, query.Driver))) {
+      return await query.Driver.transaction(async () => await this.insert(data, insertBehaviour));
+    }
+
     const converter = container.resolve(ObjectToSqlConverter);
     const sResponseMapper = query.Container.resolve(ServerResponseMapper);
 
@@ -1585,7 +1630,7 @@ export const MODEL_STATIC_MIXINS = staticMixins({
 
     query.middleware(iMidleware);
 
-    return query;
+    return _afterStaticInsert(query, hooks);
   },
 
   async find<T extends typeof ModelBase>(this: T, pks: any[]): Promise<Array<InstanceType<T>>> {
