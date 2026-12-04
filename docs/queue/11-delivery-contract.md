@@ -39,7 +39,7 @@ Every `retry` and `dead-letter` decision carries these headers. The transport ad
 | `backoff` | `{ kind: 'exponential', delayMs: <connection retryDelay or 0> }` | `fixed`: `delayMs` before every retry. `exponential`: `delayMs * 2^(n-1)` before the n-th retry. Either is capped at `maxDelayMs`. Delays are whole milliseconds, with no jitter |
 | `onEventFailure` | `'drop'` | `'retry'` retries a failed event like a job, into the failing subscriber only |
 | `deadLetterChannel` | the connection's `defaultQueueDeadLetterChannel` | Where a dead letter goes; with none, the decision's `channel` is `undefined` and the transport's docs say what it does |
-| `groupBy` | unset | SQS FIFO: the message field whose value is the `MessageGroupId`; a blank name is refused |
+| `groupBy` | unset | SQS FIFO: the message field whose value is the `MessageGroupId`; a blank name, `true`, `false`, a number or `null` is refused |
 
 In an array route, each option is read from the first item of this connection that declares it (`QueueClient.getRouteOption()`). An invalid `backoff`, `onEventFailure` or `groupBy` fails the boot through the configuration schema, and `consume()` refuses it with `InvalidArgument` before it subscribes. An invalid value never reaches a failure handler.
 
