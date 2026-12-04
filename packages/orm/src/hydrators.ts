@@ -72,11 +72,33 @@ export class NonDbPropertyHydrator extends ModelHydrator {
     // stored value alone, while `null` is an explicit "set it to nothing". DbPropertyHydrator has
     // always made that distinction for columns; this keeps non-db properties consistent with it,
     // so callers can hand a partial object to hydrate() without pre-filtering it themselves.
-    const keys = Object.keys(values).filter((k) => descriptor.Columns?.find((c) => c.Name === k) === undefined && values[k] !== undefined);
+    const keys = Object.keys(values).filter((k) => descriptor.Columns?.find((c) => c.Name === k) === undefined && values[k] !== undefined && !namesModelMember(target, k));
     keys.forEach((k) => {
       (target as any)[k] = values[k];
     });
   }
+}
+
+// hydrate() is fed request bodies as they are, so a key may name what the model's classes define
+// instead of data: a method, an accessor (PrimaryKeyValue's setter re-keys a loaded model),
+// `constructor`, `__proto__`, or ModelBase's own state (`__snapshot__`, `_container`), which by
+// convention is named with a leading underscore, or a method a package put on the instance. A setter
+// the model class itself declares is data.
+function namesModelMember(target: ModelBase, key: string): boolean {
+  const own = Object.getOwnPropertyDescriptor(target, key);
+  if (own) {
+    return key.startsWith('_') || !own.enumerable || !('value' in own) || typeof own.value === 'function';
+  }
+
+  for (let proto: object | null = Object.getPrototypeOf(target); proto !== null; proto = Object.getPrototypeOf(proto)) {
+    const member = Object.getOwnPropertyDescriptor(proto, key);
+    if (member) {
+      // isModel() of a prototype: true only for the prototype of a class below ModelBase
+      return member.set === undefined || !isModel(proto);
+    }
+  }
+
+  return false;
 }
 
 @Injectable(ModelHydrator)
