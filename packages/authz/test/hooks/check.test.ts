@@ -3,7 +3,7 @@ import 'mocha';
 import { SpanStatusCode, trace } from '@opentelemetry/api';
 import { ManualClock, RecordingAudit, userPrincipal } from '@spinajs/authz-testing';
 import { ActionHook } from '@spinajs/hooks';
-import type { AfterContext } from '@spinajs/hooks';
+import type { AfterContext, BeforeContext } from '@spinajs/hooks';
 import { RecordingActionHook } from '@spinajs/hooks/testing';
 import { resetTracing, useInMemorySpans } from '@spinajs/tracing/testing';
 import type { InMemorySpans } from '@spinajs/tracing/testing';
@@ -225,6 +225,27 @@ describe('the authz.check hook', function () {
       expect(span.status.code).to.equal(SpanStatusCode.UNSET);
       expect(span.events).to.deep.equal([]);
       expect(JSON.stringify([span.attributes, span.status])).to.not.contain('secret-hook-text');
+    });
+
+    it('denies with hook_error when a hook replaces the input with one that cannot be read, without the error text', async () => {
+      class Unreadable extends ActionHook {
+        readonly actions = ['authz.check'] as const;
+        before(ctx: BeforeContext<'authz.check'>): void {
+          ctx.input = {
+            ...ctx.input,
+            get principal(): never {
+              throw new Error('secret-hook-text');
+            },
+          };
+        }
+      }
+      const { service } = await checkDomain([new Unreadable()], true);
+      const decision = await service.check({ principal: alice, permission: PERMISSION, resource: p1 });
+
+      expect(decision.allowed).to.equal(false);
+      const [span] = spans.byName('authz.check');
+      expect(span.attributes).to.include({ 'spina.authz.allowed': false, 'spina.authz.reason': 'hook_error' });
+      expect(JSON.stringify([span.attributes, span.status, span.events])).to.not.contain('secret-hook-text');
     });
 
     it('runs the hook inside the span', async () => {

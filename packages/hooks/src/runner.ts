@@ -235,7 +235,18 @@ export class DefaultHooks extends Hooks {
         this.logFailure(entry.name, state.action, error);
         if (refusable) throw new ActionHookFailed(state.action, entry.name, reasonOf(error));
       }
-      this.settleInput(entry.name, ctx, state, snapshot, mutable);
+      this.settleOrDrop(entry.name, ctx, state, previous, snapshot, mutable, refusable);
+    }
+  }
+
+  /** A replacement input that cannot be read (a throwing getter, a Proxy) is dropped like a non-object one. */
+  private settleOrDrop<A extends ActionName>(hook: string, ctx: BeforeContext<A>, state: RunState<A>, previous: BeforeContext<A>['input'], snapshot: object, mutable: Set<PropertyKey>, refusable: boolean): void {
+    try {
+      this.settleInput(hook, ctx, state, snapshot, mutable);
+    } catch (error) {
+      ctx.input = previous;
+      this.logFailure(hook, state.action, error);
+      if (refusable) throw new ActionHookFailed(state.action, hook, reasonOf(error));
     }
   }
 
