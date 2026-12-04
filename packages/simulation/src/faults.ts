@@ -3,10 +3,14 @@ import { currentContext, type SimContext } from './context.js';
 import { SimCrash } from './crash.js';
 import type { SimRandom } from './random.js';
 
+/** Points a suite calls itself, around the work it simulates; production code never reaches them. */
+export type SuitePointName = 'idempotency.handler-after-effect';
+
+/** `fail`: an ordinary error at the point (a handler that fails), unlike `crash`, which kills the replica. */
 export interface FaultRule {
-  point: FaultPointName;
+  point: FaultPointName | SuitePointName;
   when: 'always' | { probability: number } | { nth: number };
-  effect: 'crash' | 'delay' | 'duplicate';
+  effect: 'crash' | 'delay' | 'duplicate' | 'fail';
   delayMs?: number;
   replica?: string;
 }
@@ -24,6 +28,17 @@ export interface FaultRuntime {
   isDead(ctx: SimContext): boolean;
   crash(ctx: SimContext): void;
   park(ctx: SimContext, ms: number): Promise<void>;
+}
+
+/** The error a `fail` fault throws: the replica lives on and the caller sees a failure. */
+export class InjectedFailure extends Error {
+  constructor(
+    public readonly point: string,
+    public readonly replica: string,
+  ) {
+    super(`simulated failure of ${replica} at ${point}`);
+    this.name = 'InjectedFailure';
+  }
 }
 
 export type DuplicateListener = (hit: FaultHit, detail: Record<string, unknown> | undefined) => void;
@@ -63,7 +78,7 @@ export class SimFaults extends FaultInjector {
     this.listeners.push(listener);
   }
 
-  public point(name: FaultPointName, detail?: Record<string, unknown>): void | Promise<void> {
+  public point(name: FaultPointName | SuitePointName, detail?: Record<string, unknown>): void | Promise<void> {
     const ctx = currentContext();
     if (!ctx) return;
     // leftover async work of a dead incarnation must not get any further
@@ -82,6 +97,8 @@ export class SimFaults extends FaultInjector {
       case 'duplicate':
         for (const listener of this.listeners) listener(hit, detail);
         return;
+      case 'fail':
+        throw new InjectedFailure(name, ctx.replica);
     }
   }
 

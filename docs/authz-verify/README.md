@@ -20,6 +20,7 @@ The assertions file's default export is `defineAssertions(({ implies, separated,
 | `AZV005` | error | A holder of `never`, `onlyVia` or the `except` list of `isolated` names no holder of the policy, or is not a string (`names no role or relation of the policy`). The verdict is `unknown`. |
 | `AZV006` | error | The assertion names a permission or an `isolated` type the policy does not have (a value that is not a string included), or its `never` glob matches none. The message says which (`names no permission of the policy`, `names no type of the policy`). The verdict is `unknown`: nothing about such a name is proved. |
 | `AZV007` | warning | Holds only up to k objects per type, found by the bounded engine: `holds only up to k=N (not proven)`. A counterexample with more objects of a type can still exist. |
+| `AZV010` | - | A row of `permissionDiff` (below): a scenario the head policy allows and the base policy does not. |
 | `AZV090` | warning | Only the bounded engine could decide and `z3-solver` is not installed; an error with `--require-solver`. |
 
 The command exits 1 when a diagnostic of the `--fail-on` severity or worse is printed: `error` by default, `warning` to fail on undecided assertions too. `bounded` fails on an error and on every assertion that is not proven exactly: a holds only up to k (`AZV007`), a verdict that is not decided (`AZV003` "not decided", including a query `z3-solver` gave up on) and one with no solver (`AZV090`). An exact `holds` that also warns "depends on opaque" passes it.
@@ -40,6 +41,20 @@ What falls outside that space is not decided (`AZV003`, `not decided: <message>`
 | No counterexample where a permission must be denied (`implies`) and a caveat reads an attribute | `no counterexample up to k=3, which proves nothing here: doc:delete must be denied, and a request that lacks resource.status is not modelled` | A request that lacks the attribute can be denied where every value allows it. A counterexample that is found is still reported. |
 
 So an ABAC policy with `principalTypes` is not decided by either engine. Exit codes change for some policies compared with earlier releases. An ABAC policy that was not searched before (no relation names a principal type) is searched now, and its assertions can turn from `AZV003` to `AZV001` (exit 1 by default) or `AZV007`. A bounded `holds` that rested on a null test, on an attribute the request may lack, on `principal.type` or on `actor.*` turns into `AZV003`. `--fail-on bounded` fails on both; `--fail-on error` passes `AZV003`.
+
+## Comparing two policies
+
+`permissionDiff(base, head, options?)` lists the holder x permission cells whose rating (`never`, `conditional`, `always`, as in `permissionMatrix`) changed between two policies, sorted by holder, then permission. A widening row carries what decided it:
+
+| Code | Meaning |
+| --- | --- |
+| `AZV010` | A counterexample the reference evaluator allows on the head policy and not on the base one. |
+| `AZV002` | No scenario, proven by the exact engine. |
+| `AZV007` | No scenario up to `k` objects per type (the bounded engine): not a proof. |
+| `AZV090` | No `z3-solver`. |
+| `AZV003` | Not decided, or the scenario found is allowed by the base policy too, or the row's holder is `opaque`. |
+
+A permission that newly reaches an opaque part of the policy gets a row of holder `opaque`. What a cell is, how a counterexample is found and checked against the base policy, and what the diff does not see: [Comparing two policies](04-permission-diff.md). `spinajs manifest:diff` shows the rows as its `authz permissions` table.
 
 ## A misspelt permission
 
@@ -65,7 +80,7 @@ A holder is a string, written in the same letter case as the policy, in one of t
 - `public`;
 - `role:<role>`: a role the IR lists in `principal.roles` (RBAC lists the roles that can be assigned), on any type;
 - `role:<role>@<type>`: such a role with a grant on that type (`role:clerk@org` is `AZV005` when clerk is granted only on `$global`);
-- `<type>#<relation>` or `public:<type>#<relation>`: a stored relation of the type, not a permission;
+- `<type>#<relation>` or `public:<type>#<relation>`: a stored relation of the type, not a permission. A role that `rbacToIR` compiled is the relation `role__<role>` (`org#role__accountant`); select it as `role:<role>` or `role:<role>@<type>`;
 - `anyone:<type>#<permission>`: a permission of the type. Only the one that holds for every principal (an anyone term) is ever matched. Any other permission name is accepted but matches nothing, and that gives no false proof: `never` counts an anyone term whatever its holder says, and in `onlyVia` or `except` the holder excepts nothing, so the answer is only stricter.
 
 ```text

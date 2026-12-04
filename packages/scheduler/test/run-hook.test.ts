@@ -18,13 +18,13 @@ import {
 import type { FakeClock, ScheduleRunInfo } from '../src/index.js';
 import { bootTestEnv } from './support/env.js';
 import { deferred, queuedRun, untilAborted } from './support/fixtures.js';
+import { resetTestTenancy, testTenancy, withoutTenantSource } from './support/tenancy.js';
 
 const store = new AsyncLocalStorage<string>();
 const calls: string[] = [];
 const seen: Array<{ store: string | undefined; tenant: string | undefined }> = [];
 let enabled = false;
 
-// DI keeps a registration for the rest of the process: switched off, both probes only call next().
 class OuterProbe extends ScheduleRunHook {
   public override readonly order: number = -10;
 
@@ -46,7 +46,10 @@ const registerProbes = (): void => {
   DI.register(InnerProbe).as(ScheduleRunHook);
   DI.register(OuterProbe).as(ScheduleRunHook);
 };
-registerProbes();
+const unregisterProbes = (): void => {
+  DI.unregister(ScheduleRunHook, InnerProbe);
+  DI.unregister(ScheduleRunHook, OuterProbe);
+};
 
 class Observe extends ScheduledTask {
   public execute(ctx: RunContext) {
@@ -119,6 +122,9 @@ const instance = (name: string, tenant: string, nextRunAt: number | null) =>
 describe('ScheduleRunHook', () => {
   let clock: FakeClock;
 
+  before(registerProbes);
+  after(unregisterProbes);
+
   afterEach(() => {
     enabled = false;
     calls.length = 0;
@@ -128,11 +134,15 @@ describe('ScheduleRunHook', () => {
 
   describe('around a task', () => {
     beforeEach(async () => {
+      defineSchedule(Observe, 'observe-each', { every: '1m', tenancy: 'each' });
       defineSchedule(Observe, 'observe', { every: '1m' });
       ({ clock } = await bootTestEnv({ now: '2026-01-05T10:00:30Z' }));
     });
 
-    afterEach(() => undefineSchedule('observe'));
+    afterEach(() => {
+      resetTestTenancy();
+      ['observe', 'observe-each'].forEach(undefineSchedule);
+    });
 
     it('runs the body as before when no hook acts', async () => {
       const s = await scheduler();
@@ -158,16 +168,17 @@ describe('ScheduleRunHook', () => {
     });
 
     it('hands the hooks and the run context the tenant of the instance', async () => {
+      testTenancy.tenants = ['acme'];
       enabled = true;
       const s = await scheduler();
       await ScheduleModel.update({ Paused: true }).where({ Name: 'observe', Tenant: '' });
-      await instance('observe', 'acme', Date.parse(T1));
+      await instance('observe-each', 'acme', Date.parse(T1));
       clock.set(T1);
       await tick(s);
 
-      expect(calls).to.deep.eq(['outer observe acme', 'inner acme']);
+      expect(calls).to.deep.eq(['outer observe-each acme', 'inner acme']);
       expect(seen).to.deep.eq([{ store: 'acme', tenant: 'acme' }]);
-      expect((await RunModel.where({ Schedule: 'observe', Tenant: 'acme' }).first()).Status).to.eq('succeeded');
+      expect((await RunModel.where({ Schedule: 'observe-each', Tenant: 'acme' }).first()).Status).to.eq('succeeded');
     });
 
     it('fails the attempt when a hook refuses the run', async () => {
@@ -196,22 +207,47 @@ describe('ScheduleRunHook', () => {
       expect(calls).to.deep.eq([]);
     });
 
-    describe('with no hook registered', () => {
-      beforeEach(() => {
-        DI.unregister(ScheduleRunHook, InnerProbe);
-        DI.unregister(ScheduleRunHook, OuterProbe);
-      });
+    it('leaves an instance another replica wrote due and untouched in a process without a tenant source', async () => {
+      await withoutTenantSource(async () => {
+        const s = await scheduler();
+        await tick(s);
+        await instance('observe-each', 'acme', Date.parse(T1));
+        clock.set(T1);
+        await tick(s);
 
+        expect(await RunModel.where({ Schedule: 'observe-each', Tenant: 'acme' })).to.deep.eq([]);
+        expect(await ScheduleModel.where({ Name: 'observe-each', Tenant: 'acme' }).first()).to.include({
+          NextRunAt: Date.parse(T1),
+          Paused: false,
+          ConsecutiveFailures: 0,
+        });
+        expect(seen).to.deep.eq([{ store: undefined, tenant: undefined }]);
+      });
+    });
+
+    it('refuses a tenant run that only hooks of the application wrap when no tenant source is installed', async () => {
+      await withoutTenantSource(async () => {
+        const outcome = await runScheduleHooks({ runId: 'r1', schedule: 'observe-each', tenant: { id: 'acme' } }, () =>
+          Promise.resolve('ran'),
+        ).then(String, (err: Error) => err.message);
+
+        expect(outcome).to.match(/belongs to tenant 'acme' and no ScheduleRunHook is registered or no tenant source/);
+      });
+    });
+
+    describe('with no hook registered', () => {
+      beforeEach(unregisterProbes);
       afterEach(registerProbes);
 
       it('refuses the run of a tenant instance instead of running it unscoped, and runs the global one', async () => {
+        testTenancy.tenants = ['acme'];
         const s = await scheduler();
-        await instance('observe', 'acme', Date.parse(T1));
+        await instance('observe-each', 'acme', Date.parse(T1));
         clock.set(T1);
         await tick(s);
 
         expect(seen).to.deep.eq([{ store: undefined, tenant: undefined }]);
-        const acme = await RunModel.where({ Schedule: 'observe', Tenant: 'acme' }).first();
+        const acme = await RunModel.where({ Schedule: 'observe-each', Tenant: 'acme' }).first();
         expect(acme.Status).to.eq('failed');
         expect(acme.Error?.message).to.match(/belongs to tenant 'acme' and no ScheduleRunHook is registered/);
         expect((await RunModel.query().where('Schedule', 'observe').whereNull('Tenant').first()).Status).to.eq(

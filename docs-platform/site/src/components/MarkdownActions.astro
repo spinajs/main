@@ -1,0 +1,54 @@
+---
+interface Props {
+  rawUrl: string;
+  pkg: string;
+}
+
+const { rawUrl, pkg } = Astro.props;
+---
+
+<span data-pagefind-filter={`package:${pkg}`} hidden></span>
+<div class="markdown-actions" data-pagefind-ignore>
+  <button type="button" class="markdown-copy" data-raw-url={rawUrl}>Copy page as Markdown</button>
+  <a class="markdown-view" href={rawUrl}>View Markdown</a>
+</div>
+
+<script>
+  for (const button of document.querySelectorAll<HTMLButtonElement>('button.markdown-copy')) {
+    button.addEventListener('click', async () => {
+      const url = button.dataset.rawUrl;
+      if (url === undefined) return;
+      const label = button.textContent;
+      try {
+        const response = await fetch(url);
+        await navigator.clipboard.writeText(await response.text());
+        button.textContent = 'Copied';
+      } catch {
+        button.textContent = 'Copy failed';
+      }
+      setTimeout(() => {
+        button.textContent = label;
+      }, 2000);
+    });
+  }
+</script>
+
+<style>
+  .markdown-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    margin-top: 0.5rem;
+    font-size: var(--sl-text-sm);
+  }
+
+  .markdown-copy {
+    font: inherit;
+    color: var(--sl-color-text-accent);
+    background: none;
+    border: 1px solid var(--sl-color-gray-5);
+    border-radius: 0.25rem;
+    padding: 0.125rem 0.5rem;
+    cursor: pointer;
+  }
+</style>

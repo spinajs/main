@@ -75,7 +75,7 @@ export function createQuery<T extends QueryBuilder>(model: Class<any>, query: Cl
     }
   }
 
-  qr.middleware(new DiscriminationMapMiddleware(dsc));
+  qr.attachMiddleware(new DiscriminationMapMiddleware(dsc));
   qr.setTable(dsc.TableName);
 
   // Soft-delete read filtering: by default exclude rows that have been soft

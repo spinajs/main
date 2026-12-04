@@ -2332,7 +2332,8 @@ export const manifestSchema: Record<string, any> = {
           "type": "string",
           "enum": [
             "acrossTenants",
-            "runAcrossTenants"
+            "runAcrossTenants",
+            "mark"
           ]
         },
         "reason": {
