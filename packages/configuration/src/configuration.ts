@@ -28,9 +28,11 @@ import {
   ConfigurationBranchProvider,
   ConfigurationBranchResolver,
   isBranchName,
+  normalizeEnvironment,
 } from '@spinajs/configuration-common';
 import { Autoinject, Class, Container, IContainer, Injectable } from '@spinajs/di';
 import { isPathPrefix, isUnsafeKey, unsafeKeyIn } from '@spinajs/util';
+import { reportUsage, type UsageOptions } from '@spinajs/usage';
 
 import { ConfigurationViolation, InvalidConfiguration } from './exception.js';
 import { mapObject, mergeConfig, mergeInto, parseArgv, pickObjects, pickString, sameSchema, schemaNameOf } from './util.js';
@@ -751,6 +753,7 @@ export class FrameworkConfiguration extends Configuration {
 
     await preloadPropertyTypes(this.Container);
     checkPendingProperties(this.Container);
+    this.reportUsage();
   }
 
   public async mergeSource(sType: Class<ConfigurationSource>) {
@@ -1006,6 +1009,21 @@ export class FrameworkConfiguration extends Configuration {
 
   protected onLoad(): unknown {
     return null;
+  }
+
+  protected usageOptions(): UsageOptions {
+    const env = this.get<Record<string, string | undefined>>('process.env', {});
+    return {
+      // Not AppBaseDir: it points at the apps folder, while the git remote and node_modules belong to where the app runs.
+      cwd: process.cwd(),
+      enabled: this.get<boolean>('system.usage.enabled', true),
+      environment: normalizeEnvironment(env.APP_ENV),
+      env,
+    };
+  }
+
+  protected reportUsage(): void {
+    reportUsage(this.usageOptions());
   }
 
   protected loadSources() {
