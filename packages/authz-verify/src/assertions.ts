@@ -361,7 +361,7 @@ function boundary(e: Encoder, u: Universe, type: TypeName): Formula[] {
   return out;
 }
 
-export type VerifyCode = 'AZV001' | 'AZV002' | 'AZV003' | 'AZV004' | 'AZV005' | 'AZV006' | 'AZV007' | 'AZV090';
+export type VerifyCode = 'AZV001' | 'AZV002' | 'AZV003' | 'AZV004' | 'AZV005' | 'AZV006' | 'AZV007' | 'AZV010' | 'AZV090';
 
 export interface VerifyDiagnostic {
   readonly code: VerifyCode;

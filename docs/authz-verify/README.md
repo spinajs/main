@@ -20,6 +20,7 @@ The assertions file's default export is `defineAssertions(({ implies, separated,
 | `AZV005` | error | A holder of `never`, `onlyVia` or the `except` list of `isolated` names no holder of the policy, or is not a string (`names no role or relation of the policy`). The verdict is `unknown`. |
 | `AZV006` | error | The assertion names a permission or an `isolated` type the policy does not have (a value that is not a string included), or its `never` glob matches none. The message says which (`names no permission of the policy`, `names no type of the policy`). The verdict is `unknown`: nothing about such a name is proved. |
 | `AZV007` | warning | Holds only up to k objects per type, found by the bounded engine: `holds only up to k=N (not proven)`. A counterexample with more objects of a type can still exist. |
+| `AZV010` | - | A row of `permissionDiff` (below): a scenario the head policy allows and the base policy does not. |
 | `AZV090` | warning | Only the bounded engine could decide and `z3-solver` is not installed; an error with `--require-solver`. |
 
 The command exits 1 when a diagnostic of the `--fail-on` severity or worse is printed: `error` by default, `warning` to fail on undecided assertions too. `bounded` fails on an error and on every assertion that is not proven exactly: a holds only up to k (`AZV007`), a verdict that is not decided (`AZV003` "not decided", including a query `z3-solver` gave up on) and one with no solver (`AZV090`). An exact `holds` that also warns "depends on opaque" passes it.
@@ -40,6 +41,20 @@ What falls outside that space is not decided (`AZV003`, `not decided: <message>`
 | No counterexample where a permission must be denied (`implies`) and a caveat reads an attribute | `no counterexample up to k=3, which proves nothing here: doc:delete must be denied, and a request that lacks resource.status is not modelled` | A request that lacks the attribute can be denied where every value allows it. A counterexample that is found is still reported. |
 
 So an ABAC policy with `principalTypes` is not decided by either engine. Exit codes change for some policies compared with earlier releases. An ABAC policy that was not searched before (no relation names a principal type) is searched now, and its assertions can turn from `AZV003` to `AZV001` (exit 1 by default) or `AZV007`. A bounded `holds` that rested on a null test, on an attribute the request may lack, on `principal.type` or on `actor.*` turns into `AZV003`. `--fail-on bounded` fails on both; `--fail-on error` passes `AZV003`.
+
+## Comparing two policies
+
+`permissionDiff(base, head, options?)` lists the holder x permission cells whose rating (`never`, `conditional`, `always`, as in `permissionMatrix`) changed between two policies, sorted by holder, then permission. A widening row carries what decided it:
+
+| Code | Meaning |
+| --- | --- |
+| `AZV010` | A counterexample the reference evaluator allows on the head policy and not on the base one. |
+| `AZV002` | No scenario, proven by the exact engine. |
+| `AZV007` | No scenario up to `k` objects per type (the bounded engine): not a proof. |
+| `AZV090` | No `z3-solver`. |
+| `AZV003` | Not decided, or the scenario found is allowed by the base policy too, or the row's holder is `opaque`. |
+
+A permission that newly reaches an opaque part of the policy (an RBAC rule, a model without `toIR`, an undefined name) changes no cell. It still gets a row: `{ holder: 'opaque', after: 'conditional', code: 'AZV003', note: "the head policy reaches rewrite 'stored:rbac:authz_rule' here, which the analysis cannot see" }`. When the policies differ, the result's `note` says that no cell changed, or that the rows are not the whole change: a change that keeps a cell's rating (a caveat edited under the same holder) is not listed. `describeWidening(row)` renders a row as one line: `user:u1 with invoice:i1#owner@user:u1 can now invoice:approve invoice:i1`.
 
 ## A misspelt permission
 

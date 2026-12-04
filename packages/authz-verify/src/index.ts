@@ -12,4 +12,5 @@ export * from './smt/minimize.js';
 export * from './smt/scenario.js';
 export * from './assertions.js';
 export * from './narrowing.js';
+export * from './diff.js';
 export * from './format.js';
