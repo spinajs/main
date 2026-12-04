@@ -54,11 +54,6 @@
       "count": 1
     }
   },
-  "packages/authn-http/test/v3-app/suites/credential-admin.ts": {
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 1
-    }
-  },
   "packages/authn-http/test/v3-app/suites/impersonation.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1
