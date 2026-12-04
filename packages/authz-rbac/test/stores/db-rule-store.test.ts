@@ -3,12 +3,13 @@ import chaiAsPromised from 'chai-as-promised';
 import 'mocha';
 
 import { AuthzAdminFailure, AuthzClock, AuthzConfigError, AuthzDomains, GLOBAL } from '@spinajs/authz';
-import type { AuthzTx, PrincipalRef, ResourceRef } from '@spinajs/authz';
+import type { AuthzTx, ChangeEntry, PrincipalRef, ResourceRef } from '@spinajs/authz';
 import type { RuleDef } from '../../src/contracts.js';
 import { testHost } from '@spinajs/authz-testing';
 import { DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
-import { OrmDriver, QueryContext } from '@spinajs/orm';
+import { OrmDriver, QueryContext, WriteObserver } from '@spinajs/orm';
+import type { CaptureInterest, CapturedWrite, WriteStatement } from '@spinajs/orm';
 
 import { AdminRuleStore, AuthzRbac_2026_10_01_00_00_00, DbRuleStore, readVersion, RULE_LIST_MAX_LIMIT, RuleStore, toRuleRows, RuleRecord, fromDateTime } from '../../src/index.js';
 import { bootDb, DB_KINDS, rawQuery, TestDb } from '../support/db.js';
@@ -44,6 +45,53 @@ type Row = Record<string, unknown>;
 const restrict = (id: string, scope: ResourceRef, over: Partial<Rule> = {}): Rule => ({ id, kind: 'restrict', scope, allow: [alice], ...over });
 const stored = (r: Rule): RuleDef => ({ ...r, expiresAt: r.expiresAt ?? null, source: 'db' });
 const ids = (rules: readonly RuleDef[]) => rules.map((r) => r.id);
+
+/** Takes every write of the rule table, as row history in full mode does, so the capture applies its row limit. */
+class RuleCapture extends WriteObserver {
+  /** The ids each captured DELETE removed, one list a statement. */
+  public readonly deleted: string[][] = [];
+
+  /** The captured DELETE (1-based) whose observer fails, failing its statement. */
+  public failOn: number | undefined;
+
+  public interest({ model }: WriteStatement): CaptureInterest | undefined {
+    return model === RuleRecord ? { columns: '*', transactional: true } : undefined;
+  }
+
+  public observe(write: CapturedWrite): Promise<void> {
+    if (write.kind !== 'delete') return Promise.resolve();
+    this.deleted.push(write.rows.filter((r) => r.after === undefined).map((r) => r.id));
+    return this.deleted.length === this.failOn ? Promise.reject(new Error('refused by the test')) : Promise.resolve();
+  }
+}
+
+/** Runs `work` with {@link RuleCapture} registered and a root Configuration whose db.WriteCapture.MaxRows is `limit`. */
+async function captured(limit: number, work: (capture: RuleCapture) => Promise<void>): Promise<void> {
+  DI.register(RuleCapture).as(WriteObserver);
+  DI.uncache(Array.ofType(WriteObserver));
+  await testHost.installHost();
+  try {
+    testHost.config().set(['db', 'WriteCapture', 'MaxRows'], limit);
+    const capture = DI.resolve(Array.ofType(WriteObserver)).find((o) => o instanceof RuleCapture);
+    if (!(capture instanceof RuleCapture)) throw new Error('RuleCapture is not registered');
+    await work(capture);
+  } finally {
+    await testHost.uninstallHost();
+    DI.unregister(RuleCapture);
+    DI.uncache(RuleCapture);
+    DI.uncache(Array.ofType(WriteObserver));
+  }
+}
+
+/** Counts the changelog appends of a call. */
+class CountingRuleStore extends DbRuleStore {
+  public readonly appends: number[] = [];
+
+  protected override logChanges(entries: readonly ChangeEntry[]): Promise<void> {
+    this.appends.push(entries.length);
+    return super.logChanges(entries);
+  }
+}
 
 for (const kind of DB_KINDS) {
   describe(`DbRuleStore (${kind})`, function () {
@@ -404,6 +452,73 @@ for (const kind of DB_KINDS) {
           .to.be.rejectedWith(AuthzAdminFailure)
           .and.eventually.include({ code: 'wrong_scope_type' });
         expect(await version()).to.eq('0');
+      });
+
+      describe('in batches', () => {
+        /** `n` restrict rules at `scope`, each allowing `perRule` users. */
+        const seedRules = async (scope: ResourceRef, prefix: string, n: number, perRule = 1) => {
+          const rules = Array.from({ length: n }, (_, i) => ({ id: `${prefix}${String(i).padStart(4, '0')}`, kind: 'restrict', scope_type: scope.type, scope_id: scope.id!, definition: JSON.stringify({ kind: 'restrict', allow: [] }), expires_at: null, created_by: null, created_at: CREATED }));
+          const subjects = rules.flatMap((r) => Array.from({ length: perRule }, (_, j) => ({ rule_id: r.id, list: 'allow', subject_type: 'user', subject_id: `u${j}`, subject_role: '' })));
+          for (const [table, rows] of [['authz_rule', rules], ['authz_rule_subject', subjects]] as const) {
+            for (let i = 0; i < rows.length; i += 100) await db.driver.insert().into(table).values(rows.slice(i, i + 100));
+          }
+          return rules.map((r) => r.id);
+        };
+        const placeholders = (all: readonly { sql: string; context: QueryContext }[], table: RegExp) => all.filter((s) => s.context === QueryContext.Delete && table.test(s.sql)).map((s) => (s.sql.match(/\?|\$\d+/g) ?? []).length);
+
+        it('deletes the rules of a scope in statements of 500 rows, then bumps the version and logs the changes once', async () => {
+          const seeded = await seedRules(P1, 'r', 607);
+          await put(restrict('kept', P2));
+          const counting = new CountingRuleStore(db.container);
+
+          const { result: gone, statements } = await statementsOf(db.driver, () => inTx((tx) => counting.forgetScope(P1, tx)));
+
+          expect(ids(gone)).to.deep.eq(seeded);
+          expect(placeholders(statements, /\bauthz_rule\b/i)).to.deep.eq([500, 107]);
+          expect((await ruleRows()).map((r) => r.id)).to.deep.eq(['kept']);
+          expect(await version()).to.eq('2');
+          expect(counting.appends).to.deep.eq([607]);
+        });
+
+        it('bounds the IN list of the subject-row delete the same way, however many subject rows a rule has', async () => {
+          await seedRules(P1, 's', 607, 2);
+
+          const { statements } = await statementsOf(db.driver, () => inTx((tx) => store.forgetScope(P1, tx)));
+
+          expect(placeholders(statements, /authz_rule_subject\b.*\brule_id\b/is)).to.deep.eq([500, 107]);
+          expect(await subjectRows()).to.deep.eq([]);
+        });
+
+        it('keeps every DELETE within db.WriteCapture.MaxRows once the rule table is captured', async () => {
+          const seeded = await seedRules(P1, 'c', 7);
+          await captured(3, async (capture) => {
+            const gone = await inTx((tx) => store.forgetScope(P1, tx));
+            expect(ids(gone)).to.deep.eq(seeded);
+            expect(capture.deleted.map((d) => d.length)).to.deep.eq([3, 3, 1]);
+            expect(capture.deleted.flat().sort()).to.deep.eq(seeded);
+          });
+          expect(await ruleRows()).to.deep.eq([]);
+        });
+
+        it('sends no later batch after a failure, and the caller transaction rolls the earlier ones back', async () => {
+          const seeded = await seedRules(P1, 'f', 7);
+          await captured(3, async (capture) => {
+            capture.failOn = 2;
+            await expect(inTx((tx) => store.forgetScope(P1, tx))).to.be.rejectedWith('refused by the test');
+            expect(capture.deleted.map((d) => d.length)).to.deep.eq([3, 3]);
+          });
+          expect((await ruleRows()).map((r) => r.id)).to.deep.eq(seeded);
+          expect(await subjectRows()).to.have.length(7);
+          expect(await version()).to.eq('0');
+        });
+
+        it('refuses to run outside a transaction before any DELETE', async () => {
+          await seedRules(P1, 'n', 3);
+          const { result, statements } = await statementsOf(db.driver, () => store.forgetScope(P1, { driver: db.driver }).catch((e: unknown) => e));
+          expect(result).to.be.instanceOf(AuthzConfigError).with.property('message').that.matches(/transaction/);
+          expect(statements.filter((s) => s.context === QueryContext.Delete)).to.deep.eq([]);
+          expect(await ruleRows()).to.have.length(3);
+        });
       });
     });
 

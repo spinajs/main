@@ -1,8 +1,7 @@
 import { AuthzAdminFailure, changeLog, principalKey } from '@spinajs/authz';
 import type { AuthzTx, PrincipalRef, ResourceRef } from '@spinajs/authz';
 import type { Assignment, AssignmentSubject } from '../contracts.js';
-import { Configuration } from '@spinajs/configuration';
-import { Autoinject, Container, DI, Inject, Injectable, PerChildInstance } from '@spinajs/di';
+import { Autoinject, Container, Inject, Injectable, PerChildInstance } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { Orm, UniqueViolation } from '@spinajs/orm';
 import type { IWhereBuilder } from '@spinajs/orm';
@@ -13,6 +12,7 @@ import { randomUUID } from 'node:crypto';
 import { AdminAssignmentStore } from '../admin/ports.js';
 import type { AssignmentQuery, ListResult, Page } from '../admin/ports.js';
 import { rowToAssignment } from './assignment-row.js';
+import { DELETE_CHUNK, capped } from './capture-limit.js';
 import { ASSIGNMENT_COLUMN_WIDTHS, SUBJECT_KEY_MAX_LENGTH, scopeToColumns, subjectKeyOf, subjectToColumns } from './columns.js';
 import { recordDriver, requireTransaction } from './context.js';
 import { withDbRbacStore } from './db-store.js';
@@ -46,16 +46,6 @@ export type AssignmentKey = Pick<AssignmentFields, 'subject_type' | 'subject_id'
 export const ASSIGNMENT_LIST_MAX_LIMIT = 1000;
 
 const TAG_RETRIES = 5;
-
-// One statement is one capture of its rows once row history tracks the table: the capture reads 500 keys at a time
-// and refuses a statement of more rows than db.WriteCapture.MaxRows.
-const DELETE_CHUNK = 500;
-
-/** `size`, or `db.WriteCapture.MaxRows` when that is lower; read as the capture reads it. */
-function capped(size: number): number {
-  const limit = DI.get(Configuration)?.get<unknown>('db.WriteCapture.MaxRows', 0);
-  return typeof limit === 'number' && limit > 0 ? Math.min(size, limit) : size;
-}
 
 /**
  * `AssignmentStore` over `authz_assignment`, on the `authz` connection. Writes run on the `AuthzTx`
