@@ -71,6 +71,23 @@ const tenants = await tenantsOf(principal);   // the active tenants it may enter
 `tenantsOf` checks every active tenant of the registry, 100 per `checkAll` call. A tenant that is not active is never
 listed, even by a registry that ignores the state filter.
 
+## Loads by key and the authz guard
+
+Inside a tenant, `Contract.where('Id', 7).first()` reaches the database as `(Id = 7) AND tenant_id = 'acme'`. The entry
+registers `TenantGuardConfinement`, which tells the authz guard about the tenant predicate, so such a load counts as a
+single-object load as it does outside tenancy. A select joined by `orWhere` or with any other condition is flagged as
+before, and so is a negated group: `Contract.query().whereNot(function () { this.where('Id', 7); }).where('tenant_id', 'acme')`
+reads every contract of acme but one.
+
+## Queued jobs
+
+A job with `@Job({ runAs: 'initiator' })` emitted inside a tenant runs only while its initiator may still enter that
+tenant. Otherwise it fails for good with the reason `tenant_forbidden` (`TenantInitiatorQueueHook` of
+`@spinajs/tenancy/queue`). A job `SYSTEM` emitted is not asked.
+
+The process that handles the job asks its own `TenantAccess`. Import `@spinajs/tenancy-orm/authz` in every process that
+handles jobs. With `PrincipalAttributeTenantAccess` the initiator is refused unless an `InitiatorPrincipalFactory`
+reloads the user: `@spinajs/authz-queue` rebuilds the initiator from the job's stamp, which carries no attributes.
 ## Rebuilding the ancestor table
 
 `authz:ancestors-rebuild` and `authz:ancestors-verify` of `@spinajs/authz-orm` compute the whole
