@@ -53,6 +53,9 @@ export interface IOrmRelation {
 
   Descriptor: IRelationDescriptor;
 
+  /** The select this relation was created on, whose rows it populates. */
+  readonly SourceQuery?: ISelectQueryBuilder;
+
   /**
    * This relation for `query`, a clone of the query it belongs to whose owning relation is `owner`.
    * Without it a clone shares the relation, which compiles into the original query only.
@@ -91,6 +94,10 @@ export abstract class OrmRelation implements IOrmRelation {
 
   public get Descriptor() {
     return this._description;
+  }
+
+  public get SourceQuery(): ISelectQueryBuilder {
+    return this._query;
   }
 
   get Alias(): string {
