@@ -32,7 +32,7 @@ export const resourceMismatch: DoctorRule = {
   run(manifest, ctx) {
     const configured = configPermissions(ctx.config);
     const out: Diagnostic[] = [];
-    for (const e of ownEntries(manifest)) {
+    for (const e of ownEntries(manifest, ctx)) {
       for (const problem of mismatches(manifest, e, configured)) out.push(diagnostic('AUTHZ007', 'warning', `${entryName(e)}: ${problem}.`, e.source));
     }
     return withoutIgnored(manifest, out);

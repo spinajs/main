@@ -163,3 +163,33 @@ describe('mssql recursive populate compile', function () {
     expect(driver.sent[1]).to.contain(' FROM [test].[dbo].[rc_category] as [$recursive$] INNER JOIN [recursive_cte] as [$recursive_cte$] ON [$recursive$].[parent_id] = [$recursive_cte$].[Id] ) SELECT * FROM recursive_cte OPTION (MAXRECURSION 1000)');
   });
 });
+
+describe('mssql recursive CTE column list', function () {
+  this.timeout(15000);
+
+  afterEach(() => {
+    DI.clearCache();
+  });
+
+  // Returns a factory: a builder is thenable, so an async function returning it would run it.
+  const recursive = async () => {
+    const driver = await DI.child().resolve(MsSqlOrmDriver, [{ Name: 'mssql-recursive-compile', Driver: 'orm-driver-mssql', Database: 'test' }]);
+    return () => driver.Container.resolve(SelectQueryBuilder, [driver]).withRecursive('parent_id', 'Id').from('categories').columns(['Id', 'parent_id']).where('Id', 1);
+  };
+
+  it('names an aliased column by its alias', async () => {
+    const sql = (await recursive())().select('Name', 'nm').toDB().expression;
+
+    expect(sql).to.contain(' recursive_cte([Id],[parent_id],[nm]) AS ( ');
+  });
+
+  it('names a selectCondition() column by its alias', async () => {
+    const sql = (await recursive())()
+      .selectCondition('isRoot', function (this: { whereNull(column: string): unknown }) {
+        this.whereNull('parent_id');
+      })
+      .toDB().expression;
+
+    expect(sql).to.contain(' recursive_cte([Id],[parent_id],[isRoot]) AS ( ');
+  });
+});

@@ -69,7 +69,9 @@ describe('bounded engine with caveats', function () {
     expect(publish.result).to.equal('violated');
     expect(publish.counterexample!.context).to.deep.include({ resource: { status: 'frozen' } });
     expect(publish.counterexample!.outcome).to.deep.equal({ 'doc:update': 'allow', 'doc:publish': 'deny' });
-    expect((await run(docsIR(), implies('doc:publish', 'doc:update'))).result).to.equal('holds');
+    const back = await run(docsIR(), implies('doc:publish', 'doc:update'));
+    expect(back.result).to.equal('unknown');
+    expect(back.message).to.equal('no counterexample up to k=2, which proves nothing here: doc:update must be denied, and a request that lacks env.hour is not modelled');
   });
 
   it('solves integer, real, list, boolean and reference comparisons the way the evaluator reads them', async () => {

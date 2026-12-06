@@ -1,0 +1,93 @@
+name: authz-rls-postgres
+
+# The RBAC, ReBAC and tenant row level security suites on a real PostgreSQL 16.6. Each suite skips itself when no
+# server answers, so the required flags turn an unreachable server into a failure and every step fails on a skip.
+
+on:
+  push:
+    branches: [v4]
+    paths:
+      - 'packages/authz/**'
+      - 'packages/authz-orm/**'
+      - 'packages/authz-rbac/**'
+      - 'packages/authz-rebac/**'
+      - 'packages/authz-testing/**'
+      - 'packages/orm-postgres/**'
+      - 'packages/tenancy/**'
+      - 'packages/tenancy-orm/**'
+      - '.github/workflows/authz-rls-postgres.yml'
+  pull_request:
+    paths:
+      - 'packages/authz/**'
+      - 'packages/authz-orm/**'
+      - 'packages/authz-rbac/**'
+      - 'packages/authz-rebac/**'
+      - 'packages/authz-testing/**'
+      - 'packages/orm-postgres/**'
+      - 'packages/tenancy/**'
+      - 'packages/tenancy-orm/**'
+      - '.github/workflows/authz-rls-postgres.yml'
+  workflow_dispatch:
+
+jobs:
+  rls:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+
+    services:
+      postgres:
+        image: postgres:16.6
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: test
+        ports:
+          - 15432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres -d test"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+
+    env:
+      ORM_TEST_POSTGRES_PORT: '15432'
+      L2_REQUIRE_PG: '1'
+      ORM_TEST_POSTGRES_REQUIRED: '1'
+      TS_NODE_PROJECT: tsconfig.json
+      MOCHA: npx mocha --no-config --extension ts --node-option experimental-specifier-resolution=node --node-option loader=ts-node/esm --timeout 600000 --exit
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+          cache: npm
+
+      - name: install
+        run: npm ci
+
+      # ts-node type-checks the test support files, so orm-mysql is built for its type-only import there.
+      - name: build the authz packages and their references
+        run: node node_modules/typescript-7/lib/tsc.js -b packages/authz-testing/tsconfig.build.json packages/authz-orm/tsconfig.build.json packages/authz-rbac/tsconfig.build.json packages/authz-rebac/tsconfig.build.json packages/tenancy-orm/tsconfig.build.json packages/orm-pglite/tsconfig.build.json packages/orm-sqlite/tsconfig.build.json packages/testing/tsconfig.build.json packages/log/tsconfig.build.json packages/orm-mysql/tsconfig.build.json
+
+      - name: RBAC row level security on postgres
+        working-directory: packages/authz-rbac
+        run: |
+          set -o pipefail
+          $MOCHA test/plan/assignment-sql.test.ts test/plan/rls-conformance.test.ts test/plan/rls.test.ts | tee ../../rbac-rls.log
+          ! grep -q "suite skipped" ../../rbac-rls.log
+
+      - name: ReBAC row level security on postgres
+        working-directory: packages/authz-rebac
+        run: |
+          set -o pipefail
+          $MOCHA test/plan/rls-conformance.test.ts test/plan/rls.test.ts | tee ../../rebac-rls.log
+          ! grep -q "suite skipped" ../../rebac-rls.log
+
+      - name: tenant row level security on postgres
+        working-directory: packages/tenancy-orm
+        run: |
+          set -o pipefail
+          $MOCHA test/rls-live.test.ts | tee ../../tenant-rls.log
+          ! grep -q "suite skipped" ../../tenant-rls.log

@@ -4,6 +4,7 @@ import type { Logger } from '@opentelemetry/api-logs';
 import { DecisionLog, DecisionTraceContext, resourceKey } from '@spinajs/authz';
 import type { DecisionRecord } from '@spinajs/authz';
 import { Singleton } from '@spinajs/di';
+import { SpinaAttr } from '@spinajs/tracing';
 
 /** The span attribute naming the decision a span made (G13). */
 export const SPINA_AUTHZ_DECISION_ID = 'spina.authz.decision_id';
@@ -43,6 +44,7 @@ export class OtelDecisionLog extends DecisionLog {
           'spina.authz.inputs_hash': r.inputsHash,
           ...(r.traceId === undefined ? {} : { trace_id: r.traceId }),
           ...(r.spanId === undefined ? {} : { span_id: r.spanId }),
+          ...(r.tenant === undefined ? {} : { [SpinaAttr.Tenant]: r.tenant }),
         },
       });
     }

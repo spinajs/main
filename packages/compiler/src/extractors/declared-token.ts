@@ -1,6 +1,7 @@
 import ts from 'typescript';
 import { dirname, resolve } from 'node:path';
 import { evaluateKey } from './key-evaluator.js';
+import { calleeName } from '../decorators.js';
 
 const MAX_DEPTH = 6;
 
@@ -82,7 +83,7 @@ export function declaredTokenKey(declarationFile: string, name: string, options:
   if ('failure' in found) return found;
   const init = topLevelConst(found.sf, name);
   if (!init || !ts.isCallExpression(init)) return { failure: `${name} is not a top-level token(...) constant in its source` };
-  const callee = ts.isIdentifier(init.expression) ? init.expression.text : ts.isPropertyAccessExpression(init.expression) ? init.expression.name.text : '';
+  const callee = calleeName(init.expression) ?? '';
   const arg = init.arguments[0];
   if (callee !== 'token' || !arg) return { failure: `${name} is not a top-level token(...) constant in its source` };
   const key = stringValue(arg, found.sf, options, 0);

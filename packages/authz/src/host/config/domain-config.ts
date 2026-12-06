@@ -26,7 +26,7 @@ export interface DomainConfig {
   readonly cache: { readonly maxEntries: number; readonly ttlSeconds: number };
   readonly audit: { readonly denials: boolean; readonly runAs: boolean; readonly unscoped: boolean; readonly service?: string };
   readonly bus: { readonly service?: string };
-  readonly principals: { readonly anonymousEnabled: boolean };
+  readonly principals: { readonly anonymousEnabled: boolean; readonly companions: 'allow' | 'refuse' };
   /** Root-level only: every domain logs to the same sink. `captureInputs` unset: on outside production. */
   readonly decisionLog: { readonly mode: 'off' | 'deny' | 'sampled' | 'all'; readonly allowSampleRate: number; readonly captureInputs?: boolean; readonly service?: string; readonly batch: { readonly size: number; readonly flushMs: number } };
 }
@@ -71,6 +71,8 @@ export function readDomainConfig(tree: unknown, lineage: readonly string[]): Dom
   const engine = merged(['engine'], AUTHZ_DEFAULTS.engine, ['explain', 'modelTimeoutMs', 'maxDelegation']) as unknown as DomainConfig['engine'];
   const cache = merged(['cache'], AUTHZ_DEFAULTS.cache, ['maxEntries', 'ttlSeconds']) as unknown as DomainConfig['cache'];
   const audit = merged(['audit'], AUTHZ_DEFAULTS.audit, ['denials', 'runAs', 'unscoped', 'service']) as unknown as DomainConfig['audit'];
+  // Unlike the other principals keys, a domain sets this one for itself and its children.
+  const companions = merged(['principals'], { companions: AUTHZ_DEFAULTS.principals.companions }, ['companions']).companions as 'allow' | 'refuse';
   const fields: DomainConfig['fields'] = {
     neverRead: merged(['fields'], { neverRead: AUTHZ_DEFAULTS.fields.neverRead }, ['neverRead']).neverRead as string[],
     writeMode: merged(['fields', 'write'], AUTHZ_DEFAULTS.fields.write, ['mode']).mode as 'strip' | 'reject',
@@ -99,7 +101,7 @@ export function readDomainConfig(tree: unknown, lineage: readonly string[]): Dom
     cache,
     audit,
     bus: busService === undefined ? {} : { service: busService },
-    principals: { anonymousEnabled: anonymous ?? AUTHZ_DEFAULTS.principals.anonymous.enabled },
+    principals: { anonymousEnabled: anonymous ?? AUTHZ_DEFAULTS.principals.anonymous.enabled, companions },
     decisionLog: { ...decisionLog, batch },
   };
   return deepFreeze(result);

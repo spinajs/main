@@ -10,7 +10,7 @@ import { BetweenStatement, ExactlyStatement, ExistsQueryStatement, InQueryStatem
 import type { ConcatExpression, IQueryStatement, OuterColumn } from '../statements.js';
 import type { ModelDataWithRelationDataSearchable, PickRelations, Unbox, WhereFunction } from '../types.js';
 import type { ModelBase } from '../model.js';
-import { Lazy } from '@spinajs/util';
+import { Lazy, isNullOrWhitespace } from '@spinajs/util';
 import { ExistsRelationHandler } from '../existsRelationHandlers.js';
 import { RawQuery } from './raw.js';
 import type { QueryBuilder } from './base.js';
@@ -100,21 +100,19 @@ export class WhereBuilder<T> implements IWhereBuilder<T> {
     this._statements = [];
     this._model = parent.Model;
     this._parent = parent;
-    this._tableAlias = parent.TableAlias;
   }
 
   public clone<P extends IWhereBuilder<any>>(_parent: P): WhereBuilder<T> {
     // TODO: fix this cast
     const builder = new WhereBuilder<T>(_parent as any);
 
-    // Model and alias are restored BEFORE the statements are cloned, not after: a cloned
+    // The model is restored BEFORE the statements are cloned, not after: a cloned
     // statement rebinds to `builder` and re-validates its column against `builder.Model`
     // ( see WhereStatement's constructor ). A nested where-builder may carry a different
     // model than the parent it is being re-attached to, and cloning it while `builder`
     // still held the parent's model made the clone throw "column X not exists in model Y".
     builder._boolean = this._boolean;
     builder._model = this._model;
-    builder._tableAlias = this.TableAlias;
 
     builder._statements = this._statements.map((s) => {
       const adopted = this._adopted?.has(s) === true;
@@ -232,6 +230,11 @@ export class WhereBuilder<T> implements IWhereBuilder<T> {
     }
 
     if (column instanceof RawQuery) {
+      // It counts as a condition (requireWhere(), hasCondition()) but compiles to none: a write, or a sub-select narrowing one, would reach every row.
+      if (isNullOrWhitespace(column.Query)) {
+        throw new InvalidArgument('where(): an empty raw condition narrows nothing; pass the condition, or where(true) to reach every row');
+      }
+
       this.pushStatement(this._container.resolve<RawQueryStatement>(RawQueryStatement, [column.Query, column.Bindings, self.TableAlias]));
       return this;
     }
@@ -475,7 +478,7 @@ export class WhereBuilder<T> implements IWhereBuilder<T> {
       throw new OrmException(`no ExistsRelationHandler registered for relation type ${rel.Type} (relation ${query} on ${this.constructor.name})`);
     }
 
-    const subquery = handler.apply(this, rel, query, callback);
+    const subquery = handler.apply(this, rel, query, callback, negated);
     if (subquery) {
       this.pushStatement(this._container.resolve<ExistsQueryStatement>(ExistsQueryStatement, [subquery, negated]));
     }
@@ -562,10 +565,7 @@ export function queryOf(builder: IWhereBuilder<any>): QueryBuilder {
   return current as QueryBuilder;
 }
 
-/**
- * What a column of `builder` is qualified with: its query's alias, else the table. Read from the query, not
- * the nested group, which copies the alias when it is created and misses a later `setAlias()`.
- */
+/** What a column of `builder` is qualified with: its query's alias, else the table. */
 export function qualifierOf(builder: IWhereBuilder<any>): string {
   const query = queryOf(builder);
   return query.TableAlias || query.Table;

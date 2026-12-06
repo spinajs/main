@@ -1,6 +1,7 @@
 import 'mocha';
 import { expect } from 'chai';
-import { analyzePackage, NoAppDirs } from '../src/index.js';
+import { analyzePackage } from '../src/analyze-package.js';
+import { NoAppDirs } from '../src/extractors/effective-dirs.js';
 
 const OPTIONS = { tsconfig: 'test/fixtures/dirs-pkg/tsconfig.json', packageRoot: 'test/fixtures/dirs-pkg' };
 
@@ -36,6 +37,16 @@ describe('what a package lists for the sections discovery scans', () => {
     it('lists a workflow only under a workflows dir the config declares', async () => {
       const fragment = await analyzePackage({ ...OPTIONS, declaredDirsOnly: true });
       expect(fragment.workflows?.map((w) => w.className)).to.deep.equal(['Internal', 'Listed']);
+    });
+
+    it('makes no entry point of a socket controller outside the declared dirs', async () => {
+      const declared = await analyzePackage({ ...OPTIONS, declaredDirsOnly: true });
+      expect(declared.socketControllers.map((c) => c.className)).to.deep.equal([]);
+      expect((declared.authz?.entryPoints ?? []).filter((e) => e.kind === 'socket-event').map((e) => e.id)).to.deep.equal([]);
+      const all = await analyzePackage(OPTIONS);
+      expect((all.authz?.entryPoints ?? []).filter((e) => e.kind === 'socket-event').map((e) => [e.id, e.access])).to.deep.equal([
+        ['stray.note', [[{ type: 'SocketAccessPolicy', options: ['chat:write', { allowAnonymous: true }] }]]],
+      ]);
     });
   });
 

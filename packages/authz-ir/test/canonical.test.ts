@@ -57,6 +57,15 @@ describe('canonicalize', () => {
     const ir: PolicyIR = { version: 1, types: {}, permissions: {}, caveats: {}, combine: { default: { algorithm: 'deny-overrides' } }, principal: { ceiling: false, delegation: false, ancestry: 'parent', roles: {} }, opaque: [] };
     expect(canonicalize(ir)).to.equal('{"caveats":{},"combine":{"default":{"algorithm":"deny-overrides"}},"opaque":[],"permissions":{},"principal":{"ancestry":"parent","ceiling":false,"delegation":false,"roles":{}},"types":{},"version":1}');
   });
+
+  it('sorts setsWithin, and leaves a relation without it as it was', () => {
+    const a = docsIR();
+    const b = docsIR();
+    a.types.group.relations.member.setsWithin = ['folder', 'doc'];
+    b.types.group.relations.member.setsWithin = ['doc', 'folder'];
+    expect(canonicalize(a)).to.equal(canonicalize(b));
+    expect(canonicalize(docsIR())).to.not.contain('setsWithin');
+  });
 });
 
 describe('policyHash', () => {

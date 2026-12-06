@@ -19,6 +19,10 @@ npm install @spinajs/threading
 | [Critical section and rate limit](03-critical-section-and-rate-limit.md) | `criticalSection` and `rateLimit`: queue callbacks by name inside one Node.js process |
 | [Delay and sleep](04-delay-and-sleep.md) | `delay` runs a callback after a timeout and returns its result; `sleep` waits |
 
+## Recipes
+
+Step-by-step guides for common tasks, from running a job on one instance to throttling API calls and testing locks: [threading recipes](recipes/README.md).
+
 ## Quick start
 
 Register a backend once at startup, then lock with the helpers.
