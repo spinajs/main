@@ -3,8 +3,9 @@ import * as chai from 'chai';
 import '@spinajs/log';
 import { DI } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
-import { BelongsTo, Connection, InsertBehaviour, Model, ModelBase, Orm, Primary, _prepareColumnDesc } from '@spinajs/orm';
+import { BelongsTo, Connection, CreatedAt, InsertBehaviour, Model, ModelBase, Orm, Primary, UpdatedAt, _prepareColumnDesc } from '@spinajs/orm';
 import type { IColumnDescriptor, SingleRelation } from '@spinajs/orm';
+import { DateTime } from 'luxon';
 
 import { ConnectionConf, FakePostgresDriver } from './fixture.js';
 
@@ -13,6 +14,15 @@ const expect = chai.expect;
 const TABLES = new Map<string, IColumnDescriptor[]>([
   ['uwc_owner', [_prepareColumnDesc({ Name: 'id', Type: 'INT', PrimaryKey: true })]],
   ['uwc_owned', [_prepareColumnDesc({ Name: 'id', Type: 'INT', PrimaryKey: true }), _prepareColumnDesc({ Name: 'name', Nullable: true }), _prepareColumnDesc({ Name: 'owner_id', Type: 'INT', Nullable: true, IsForeignKey: true })]],
+  [
+    'uwc_stamped',
+    [
+      _prepareColumnDesc({ Name: 'id', Type: 'INT', PrimaryKey: true }),
+      _prepareColumnDesc({ Name: 'name', Nullable: true }),
+      _prepareColumnDesc({ Name: 'created_at', Type: 'TIMESTAMPTZ', Nullable: true }),
+      _prepareColumnDesc({ Name: 'updated_at', Type: 'TIMESTAMPTZ', Nullable: true }),
+    ],
+  ],
 ]);
 
 /** The fake driver with table info for the models of this file. */
@@ -41,6 +51,21 @@ class UwcOwned extends ModelBase {
 
   @BelongsTo(UwcOwner, 'owner_id')
   public Owner: SingleRelation<UwcOwner>;
+}
+
+@Connection('postgres')
+@Model('uwc_stamped')
+class UwcStamped extends ModelBase {
+  @Primary()
+  public id: number;
+
+  public name: string;
+
+  @CreatedAt()
+  public created_at: DateTime;
+
+  @UpdatedAt()
+  public updated_at: DateTime;
 }
 
 describe('postgres upsert of a model: the conflict clause updates only the columns the insert writes', function () {
@@ -75,5 +100,12 @@ describe('postgres upsert of a model: the conflict clause updates only the colum
     await owned.insert(InsertBehaviour.InsertOrUpdate);
 
     expect(driver.executed.map((e) => e.stmt)).to.deep.eq(['INSERT INTO "uwc_owned" ("id","name") VALUES (?,DEFAULT) ON CONFLICT ("id") DO NOTHING RETURNING *']);
+  });
+
+  it('leaves the creation time out and sets the update time as update() writes it', async () => {
+    await new UwcStamped({ id: 1, name: 'a' }).insert(InsertBehaviour.InsertOrUpdate);
+
+    expect(driver.executed).to.have.length(1);
+    expect(driver.executed[0].stmt).to.match(/ ON CONFLICT \("id"\) DO UPDATE SET "name" = EXCLUDED\."name","updated_at" = \? RETURNING \*$/);
   });
 });
