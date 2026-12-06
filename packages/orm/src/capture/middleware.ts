@@ -14,7 +14,7 @@ import { WriteObserver } from './contracts.js';
 import type { CaptureInterest, CapturedRow, RowChange, WriteStatement } from './contracts.js';
 import { lookupValue } from '../column-kind.js';
 import { findColumn } from '../helpers.js';
-import { captureKeyText, countKeyless, insertedKeyTexts, lockedReads, upsertKeys, writeTargetKeyTexts } from './keys.js';
+import { columnKeyText, convertedKeyValue, countKeyless, insertedKeyTexts, lockedReads, upsertKeys, writeTargetKeyTexts } from './keys.js';
 import type { KeyTexts } from './keys.js';
 import { keylessRead, mergeReads, noReads, readRows } from './read.js';
 import type { Reads } from './read.js';
@@ -201,7 +201,7 @@ async function uniqueKeys(query: InsertQueryBuilder, plan: Plan): Promise<string
   return unique.some((i) => i.inexact === true) ? undefined : unique.map((i) => i.columns);
 }
 
-const searchable = (query: InsertQueryBuilder, column: string): boolean => query.getColumnValues(column).every((v) => v === null || v === undefined || captureKeyText(v) !== undefined);
+const searchable = (query: InsertQueryBuilder, column: string): boolean => query.getColumnValues(column).every((v) => v === null || v === undefined || columnKeyText(query.Model && extractModelDescriptor(query.Model), column, v) !== undefined);
 
 // ON CONFLICT (target) conflicts on its target only, any other unique key fails the statement; MySQL's ON DUPLICATE KEY
 // UPDATE compiles no target and conflicts on every unique key.
@@ -237,14 +237,28 @@ async function conflictingRows(query: InsertQueryBuilder, plan: Plan, columns: r
 
 /** Every row supplies a conflict value, so the rows the upsert wrote are found by those values after it. */
 function everyRowConflicts(query: InsertQueryBuilder, columns: readonly string[]): boolean {
-  const values = columns.map((c) => query.getColumnValues(c));
-  return query.Values.every((_, i) => values.some((v) => captureKeyText(v.at(i)) !== undefined));
+  const descriptor = query.Model && extractModelDescriptor(query.Model);
+  const values = columns.map((column) => ({ column, values: query.getColumnValues(column) }));
+  return query.Values.every((_, i) => values.some((v) => columnKeyText(descriptor, v.column, v.values.at(i)) !== undefined));
 }
 
 const STATEMENT_PHRASES: Readonly<Record<WriteStatement['kind'], string>> = { insert: 'an insert', update: 'an update', delete: 'a delete' };
 
 function refuseAbove(plan: Plan, rows: number, max: number): void {
   if (rows > max) throw new WriteCaptureLimitExceeded(`write capture: ${STATEMENT_PHRASES[plan.statement.kind]} of ${plan.statement.model.name} reaches ${rows} rows, above db.WriteCapture.MaxRows (${max}); narrow the statement or raise the limit`);
+}
+
+/**
+ * A driver that reads an integer key above 2^53 as a number has rounded it (node-sqlite3, mysql2 without
+ * supportBigNumbers): bound back by the confinement, it names another row or none, and the statement would silently
+ * skip the row the caller's where reached.
+ */
+function refuseRoundedKeys(plan: Plan, keyless: readonly unknown[]): void {
+  const rounded = keyless.find((v): v is number => typeof v === 'number' && Number.isInteger(v) && !Number.isSafeInteger(v));
+  if (rounded === undefined) return;
+  throw new InvalidOperation(
+    `write capture: ${STATEMENT_PHRASES[plan.statement.kind]} of ${plan.statement.model.name} reaches a row whose primary key the connection returned as ${String(rounded)}, a number outside the safe integer range that may have been rounded, so the statement cannot be confined to the rows it reaches; return such keys as strings or bigints, or keep keys within the safe range`,
+  );
 }
 
 async function targetRows(query: QueryBuilder, plan: Plan, conflict: readonly string[] | undefined): Promise<Reads> {
@@ -257,6 +271,7 @@ async function targetRows(query: QueryBuilder, plan: Plan, conflict: readonly st
   // One key above the limit is enough to refuse, so a runaway statement never loads all of its keys.
   const target = await writeTargetKeyTexts(query, plan.pk, max === Infinity ? undefined : max + 1);
   refuseAbove(plan, target.keys.length + target.keyless.length, max);
+  refuseRoundedKeys(plan, target.keyless);
   confinedKeys.set(query, { pk: plan.pk, values: keyValues(query, plan, target) });
   const rows = await readRows(query.Driver, plan.statement.model, plan.table, plan.pk, plan.columns, target.keys, plan.pk, lockedReads(query.Driver), query.Database);
   return mergeReads([keylessRead(target.keyless), rows]);
@@ -273,13 +288,15 @@ const confinedKeys = new WeakMap<object, Confinement>();
 function keyValues(query: UpdateQueryBuilder<unknown> | DeleteQueryBuilder<unknown>, plan: Plan, target: KeyTexts): unknown[] {
   const descriptor = extractModelDescriptor(plan.statement.model);
   const column = findColumn(descriptor?.Columns, plan.pk);
-  const raw: unknown[] = [...target.keys.map((k) => (column ? (lookupValue(column, k) ?? k) : k)), ...target.keyless];
+  const raw: unknown[] = [...target.keys.map((k) => convertedKeyValue(descriptor, plan.pk, k) ?? (column ? (lookupValue(column, k) ?? k) : k)), ...target.keyless];
   // whereIn() converts each value to the database form, so the keys read raw go in as the model holds them.
   const declared = descriptor?.Converters.get(plan.pk);
   const converter = declared && query.Container.resolve<ValueConverter>(declared.Class);
   const values = declared && converter ? raw.map((v): unknown => converter.fromDB(v, { [plan.pk]: v }, declared.Options)) : raw;
-  // A list of numbers and strings travels as one parameter where it is long; a keyless value is bound on its own.
-  if (target.keyless.length > 0 && values.length > query.Driver.MaxBindings) {
+  // A list of numbers and strings travels as one parameter where it is long; a keyless value, and the bytes of a key
+  // named through its converter, are bound on their own.
+  const separate = target.keyless.length > 0 || raw.some((v) => typeof v !== 'string' && typeof v !== 'number' && typeof v !== 'bigint');
+  if (separate && values.length > query.Driver.MaxBindings) {
     throw new WriteCaptureLimitExceeded(`write capture: ${STATEMENT_PHRASES[plan.statement.kind]} of ${plan.statement.model.name} reaches ${values.length} rows, some with a key that has no key text, more than the ${query.Driver.MaxBindings} values one statement may bind on connection ${query.Driver.Options.Name}; narrow the statement`);
   }
   return values;
@@ -319,8 +336,6 @@ export class WriteCaptureMiddleware extends QueryMiddleware {
 
   private readonly plans = new WeakMap<object, Plan | null>();
   private readonly pending = new WeakMap<object, Pending>();
-
-  afterQueryCreation(_query: QueryBuilder): void {}
 
   transactional(query: QueryBuilder): boolean {
     return this.plan(query)?.watches.some((w) => w.interest.transactional) === true;
@@ -369,8 +384,6 @@ export class WriteCaptureMiddleware extends QueryMiddleware {
 @Injectable(QueryMiddleware)
 export class WriteCaptureConfinement extends QueryMiddleware {
   public order = Number.MAX_SAFE_INTEGER;
-
-  afterQueryCreation(_query: QueryBuilder): void {}
 
   beforeQueryExecution(query: QueryBuilder): void {
     const confinement = confinedKeys.get(query);

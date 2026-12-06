@@ -2,11 +2,13 @@ import 'mocha';
 import { expect } from 'chai';
 import { runSuite, type SimReport } from '../src/index.js';
 import { schedulerSuite, type SchedulerSeedStats } from '../suites/scheduler.sim.js';
+import { keepNoFailingDatabases } from './support/keep-no-databases.js';
 
 const details = (report: SimReport): string[] => (report.failure?.error as { details?: string[] } | undefined)?.details ?? [];
 
 describe('scheduler suite', function () {
   this.timeout(0);
+  keepNoFailingDatabases();
 
   it('reaches scheduler.lease-renew and survives a crash there', async () => {
     const report = await runSuite(schedulerSuite({ faults: [{ point: 'scheduler.lease-renew', when: { nth: 1 }, effect: 'crash' }] }), 3, 80);

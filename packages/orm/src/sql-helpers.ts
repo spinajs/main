@@ -92,6 +92,7 @@ export const IN_CHUNK = 1000;
  * Inserts `rows` with as few statements as the driver's {@link OrmDriver.MaxBindings} and {@link OrmDriver.MaxInsertRows}
  * allow, in order; returns the rows inserted. The default rows per statement come from the widest row; pass
  * `rowsPerStatement` to override.
+ * Each chunk is an insert of its own: when one fails, the rows of the chunks before it stay; run it inside `driver.transaction()` to keep all rows or none.
  */
 export async function insertChunked(driver: OrmDriver, table: string, rows: readonly object[], rowsPerStatement?: number): Promise<number> {
   if (rows.length === 0) return 0;

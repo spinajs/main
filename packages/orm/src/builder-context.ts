@@ -19,4 +19,6 @@ export interface BuilderContext {
    * and from `beforeQueryExecution` on, not in `afterQueryCreation`: that hook runs inside the builder's constructor.
    */
   relationSync?: RelationSyncOrigin;
+  /** Set by the ORM on the statement of an instance write, which runs row hooks instead of the bulk pair. */
+  instanceWrite?: true;
 }

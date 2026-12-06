@@ -116,13 +116,52 @@ export class SqlLazyQueryStatement extends LazyQueryStatement {
     context.clearColumns().clearGroupBy().clearJoins().clearWhere();
 
     this.callback?.call(context);
-    const result = context.Statements.map((s) => s.build());
+
+    if (context.Statements.some((s) => 'IsAggregate' in s && s.IsAggregate === true)) {
+      throw new InvalidArgument('a Lazy where callback cannot add an aggregate column condition: HAVING takes only conditions written on the query itself');
+    }
+
+    const inner = new SqlWhereCompiler().where(context);
+    if (!inner.expression) {
+      return { Bindings: [], Statements: [] };
+    }
 
     return {
-      Bindings: result.flatMap((x) => x.Bindings),
-      Statements: result.flatMap((x) => x.Statements),
+      Bindings: inner.bindings,
+      Statements: [context.Statements.length > 1 ? `( ${inner.expression} )` : inner.expression],
     };
   }
+
+  /**
+   * An update or a delete has no select to clone (its `clone()` builds a bare where-builder without a parent): the
+   * callback writes its conditions into a group of the builder the statement sits in, as `where(function)` does.
+   */
+  private buildInGroup(): IQueryStatementResult {
+    const group = new WhereBuilder<unknown>(this.context as WhereBuilder<unknown>);
+    this.callback?.call(group);
+
+    // An update or a delete has no HAVING, and a callback that adds nothing would leave it with fewer conditions than it was written with.
+    if (group.Statements.some((s) => s instanceof WhereStatement && s.IsAggregate)) {
+      throw new InvalidArgument('a Lazy where callback of an update or a delete cannot add an aggregate column condition');
+    }
+
+    const inner = new SqlWhereCompiler().where(group);
+    if (!inner.expression) {
+      throw new InvalidArgument('a Lazy where callback of an update or a delete added no condition');
+    }
+
+    return {
+      Bindings: inner.bindings,
+      Statements: [group.Statements.length > 1 ? `( ${inner.expression} )` : inner.expression],
+    };
+  }
+}
+
+/** A selected column's name in the anchor's output; undefined when only its SQL text knows it. */
+function _outputName(column: IQueryStatement): string | undefined {
+  if (column instanceof ColumnConditionStatement) return column.Alias;
+  if (column instanceof ColumnStatement && typeof column.Column === 'string' && !column.IsWildcard) return column.Alias || column.Column;
+  return undefined;
 }
 
 /** Join text the compiler wrote from quoted identifiers; unlike a caller's `RawQuery` it does not mark the compile as holding raw SQL. */
@@ -181,9 +220,9 @@ export class SqlWithRecursiveStatement extends WithRecursiveStatement {
       recursiveMember.select('*');
     }
     const additionalQuery = recursiveMember.toDB();
-    const selected = this._query.getColumns().map((c) => c as ColumnStatement);
-    // `*` names no column: the CTE then takes the anchor's columns, as with no column selected
-    const cte_columns = selected.some((c) => c.Column === '*') ? '' : selected.map((c) => (typeof c.Column === 'string' ? this.Quoter.quote(c.Column) : c.Column.Query)).join(',');
+    const names = this._query.getColumns().map(_outputName);
+    // Without a list the CTE takes the anchor's output names: a raw column names itself only in its SQL, and `*` names none.
+    const cte_columns = names.every((n): n is string => n !== undefined) ? names.map((n) => this.Quoter.quote(n)).join(',') : '';
 
     return {
       Bindings: initialQuery.bindings!.concat(additionalQuery.bindings!),

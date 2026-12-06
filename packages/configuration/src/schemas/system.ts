@@ -26,6 +26,14 @@ export const SYSTEM_CONFIGURATION_SCHEMA = {
         },
       },
     },
+    usage: {
+      type: 'object',
+      default: {},
+      additionalProperties: false,
+      properties: {
+        enabled: { type: 'boolean', default: true, description: 'Anonymous usage ping (hashed project id, @spinajs package versions, Node version). See docs/usage.' },
+      },
+    },
   },
 };
 
