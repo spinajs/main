@@ -1,5 +1,9 @@
 import { expect } from 'chai';
-import { createContext, createProgramFromTsconfig, extractControllers, extractSocketControllers, extractValues } from '../../src/index.js';
+import { createContext } from '../../src/context.js';
+import { extractControllers } from '../../src/extractors/controllers.js';
+import { extractSocketControllers } from '../../src/extractors/socket.js';
+import { extractValues } from '../../src/extractors/values.js';
+import { createProgramFromTsconfig } from '../../src/program.js';
 
 const load = (name: string) => {
   const loaded = createProgramFromTsconfig('test/fixtures/generator-features/tsconfig.json');

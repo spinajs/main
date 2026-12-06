@@ -52,6 +52,19 @@ interface OutboxStatusRow {
   Status: string;
 }
 
+interface FenceLogRow {
+  MessageId: string;
+  OldStatus: string;
+  NewStatus: string;
+}
+
+/**
+ * Every later write to a row is fenced on its claim, which the mark clears, so nothing writes a row that left
+ * `pending`. The trigger logs such a write even when a later write hides it before the next check.
+ */
+const FENCE_TRIGGER = `CREATE TRIGGER sim_outbox_rewrite AFTER UPDATE ON queue_outbox WHEN OLD.Status <> 'pending'
+  BEGIN INSERT INTO sim_outbox_fence_log (MessageId, OldStatus, NewStatus) VALUES (OLD.MessageId, OLD.Status, NEW.Status); END`;
+
 export const OUTBOX_FAULTS: FaultRule[] = [
   { point: 'outbox.after-insert', when: { probability: 0.05 }, effect: 'crash' },
   { point: 'outbox.after-publish', when: { probability: 0.03 }, effect: 'crash' },
@@ -115,6 +128,13 @@ async function buildOutbox(env: SimEnv, o: OutboxSuiteOptions): Promise<SimSyste
     t.int('Id').primaryKey().autoIncrement();
     t.string('MessageId', 36).notNull();
   });
+  await db.schema().createTable('sim_outbox_fence_log', (t) => {
+    t.int('Id').primaryKey().autoIncrement();
+    t.string('MessageId', 36).notNull();
+    t.string('OldStatus', 16).notNull();
+    t.string('NewStatus', 16).notNull();
+  });
+  await env.database.execute(FENCE_TRIGGER);
 
   const queue = await DI.resolve(QueueService);
   const client = queue.get(BROKER);
@@ -190,6 +210,10 @@ async function buildOutbox(env: SimEnv, o: OutboxSuiteOptions): Promise<SimSyste
       invariant('handled-at-most-once', async () => {
         const twice = overLimit(await handled(), (id) => id);
         ensure(twice.length === 0, 'a message was handled more than once', twice);
+      }),
+      invariant('finished-row-never-rewritten', async () => {
+        const rewrites = await db.select<FenceLogRow[]>().from('sim_outbox_fence_log');
+        ensure(rewrites.length === 0, 'an outbox row that left pending was written again', rewrites.map((r) => `${r.MessageId}:${r.OldStatus}->${r.NewStatus}`));
       }),
       invariant(
         'every-committed-message-delivered',

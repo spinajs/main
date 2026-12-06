@@ -18,6 +18,7 @@ export interface ForEachTenantOptions {
  *
  * @throws TenantSwitchDenied inside a single-tenant scope
  * @throws TenantIterationAborted when the registry fails; no tenant starts after that, and the error carries the report of those that ran
+ * @spinajs tenant-run tenant
  */
 export async function forEachTenant(fn: (tenant: TenantRecord) => Promise<void>, options: ForEachTenantOptions = {}): Promise<TenantRunReport> {
   const concurrency = options.concurrency ?? 1;

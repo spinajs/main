@@ -1,10 +1,10 @@
 import { AuthzConfigError, isPermission } from '@spinajs/authz';
 import type { Permission, ResourceRef } from '@spinajs/authz';
 import { Injectable } from '@spinajs/di';
-import { DeleteQueryExtension, RelationType, SelectQueryExtension, UpdateQueryExtension } from '@spinajs/orm';
+import { DeleteQueryExtension, RelationType, SelectQueryBuilder, SelectQueryExtension, UpdateQueryExtension } from '@spinajs/orm';
 import type { QueryBuilder, QueryExtension } from '@spinajs/orm';
 
-import { marksOf, setMarks } from '../marker.js';
+import { RECURSIVE_QUERY, marksOf, setMarks } from '../marker.js';
 import { entryOf, requireSingleKey } from '../registry.js';
 
 export interface WithAccessOptions {
@@ -110,6 +110,7 @@ function markIgnored(builder: QueryBuilder): string | undefined {
     // Fallback on the owner relation: the junction query of a many-to-many relation runs on its own but selects from the junction table, and a builder subclass that drops the constructor's execution argument reads 'own' for a recursive relation query.
     if (owner?.Descriptor.Type === RelationType.ManyToMany) return manyToMany(owner.Descriptor.Name);
     if (owner?.Descriptor.Recursive === true) return recursive(owner.Descriptor.Name);
+    if (builder instanceof SelectQueryBuilder && builder.CteRecursive !== undefined) return RECURSIVE_QUERY;
     return undefined;
   }
   if (execution.kind === 'recursive') return recursive(execution.relation.Name);

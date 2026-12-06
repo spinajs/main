@@ -1,11 +1,11 @@
 import { AccessDenied, AuthzConfigError, FALSE, authz, authzStorage, currentPrincipal } from '@spinajs/authz';
 import type { AuthzService, Decision, DenyReason, Permission, Principal, ResourceType } from '@spinajs/authz';
 import { Injectable } from '@spinajs/di';
-import { DeleteQueryBuilder, QueryMiddleware, SelectQueryBuilder, UpdateQueryBuilder, WhereBuilder, captureReadScope, createQuery, extractModelDescriptor, relationSyncOf, supportsRowLocks } from '@spinajs/orm';
-import type { IQueryStatement, IWhereBuilder, QueryBuilder } from '@spinajs/orm';
+import { DeleteQueryBuilder, QueryMiddleware, SelectQueryBuilder, UpdateQueryBuilder, WhereBuilder, captureReadScope, createQuery, extractModelDescriptor, supportsRowLocks } from '@spinajs/orm';
+import type { IQueryStatement, IWhereBuilder, QueryBuilder, RelationSyncOrigin } from '@spinajs/orm';
 
 import { auditUnscoped, ormDomain, ormLog } from '../host.js';
-import { marksOf } from '../marker.js';
+import { RECURSIVE_QUERY, marksOf } from '../marker.js';
 import type { AccessMarks } from '../marker.js';
 import type { PlanRow } from '../plan/index.js';
 import { entryOf, nameOf, requireSingleKey } from '../registry.js';
@@ -18,7 +18,7 @@ import { planRow } from './row.js';
 type Where = IWhereBuilder<unknown>;
 type Statements = { _statements: IQueryStatement[] };
 type Filter = (where: Where) => void;
-type Sync = NonNullable<ReturnType<typeof relationSyncOf>>;
+type Sync = RelationSyncOrigin;
 type SyncStatement = UpdateQueryBuilder<unknown> | DeleteQueryBuilder<unknown>;
 
 interface ListFilters {
@@ -83,7 +83,7 @@ function restrictAll(query: QueryBuilder, filters: readonly Filter[]): void {
 /** The update or delete a relation list's sync() built itself, undefined for any other builder. */
 function syncOf(query: QueryBuilder): { readonly statement: SyncStatement; readonly sync: Sync } | undefined {
   if (!(query instanceof UpdateQueryBuilder || query instanceof DeleteQueryBuilder)) return undefined;
-  const sync = relationSyncOf(query);
+  const sync = query.Context.relationSync;
   return sync === undefined ? undefined : { statement: query, sync };
 }
 
@@ -131,8 +131,6 @@ export class AccessListMiddleware extends QueryMiddleware {
 
   private readonly syncChecks = new WeakMap<QueryBuilder, SyncCheck>();
 
-  afterQueryCreation(_query: QueryBuilder): void {}
-
   async beforeQueryExecution(query: QueryBuilder): Promise<void> {
     const marks = marksOf(query);
     if (marks === undefined) return;
@@ -143,6 +141,8 @@ export class AccessListMiddleware extends QueryMiddleware {
     const principal = currentPrincipal();
     if (marks.unscoped !== undefined) auditUnscoped(domain, principal, marks.unscoped, entry.type);
     if (marks.accessible === undefined && marks.withAccess === undefined && marks.within === undefined && marks.withFields === undefined) return;
+    // A mark set before withRecursive() passed the method's check.
+    if (query instanceof SelectQueryBuilder && query.CteRecursive !== undefined) throw new AuthzConfigError(`authz-orm: access marks of a ${nameOf(query.Model)} select are refused ${RECURSIVE_QUERY}`);
     const run: ListRun = { domain, principal, service: authz(domain), entry, marks };
     const row = planRow(query, entry);
     const sync = syncOf(query);
@@ -219,7 +219,7 @@ export class AccessListMiddleware extends QueryMiddleware {
         this.Statements.push(...condition.Statements);
       });
     }
-    query.middleware(fields.middleware);
+    query.attachMiddleware(fields.middleware);
   }
 
   /** One condition per `.withAccess()` permission, in order. */
@@ -240,6 +240,6 @@ export class AccessListMiddleware extends QueryMiddleware {
         this.Statements.push(...condition.Statements);
       });
     }
-    query.middleware(new AccessFieldMiddleware(permissions, accessField()));
+    query.attachMiddleware(new AccessFieldMiddleware(permissions, accessField()));
   }
 }
