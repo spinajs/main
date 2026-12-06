@@ -15,13 +15,17 @@ import type { IdentifierQuoter } from './quoting.js';
  * Resolved via `Array.ofType(ExistsRelationHandler)` and dispatched by `rel.Type` from
  * `WhereBuilder.buildExistsClause`. Implementations either:
  *  - mutate the outer builder directly and return `undefined` (eg. {@link RelationType.One}
- *    adds `WHERE FK IS NOT NULL` plus a right-join, no EXISTS sub-query is generated), or
+ *    without a callback adds `FK IS NOT NULL`, or `FK IS NULL` when negated; no sub-query), or
  *  - return a correlated sub-query that the caller wraps in EXISTS/NOT EXISTS.
  */
 export abstract class ExistsRelationHandler {
   public abstract get Type(): RelationType;
 
-  public abstract apply<R>(builder: WhereBuilder<any>, rel: IRelationDescriptor, relationName: string, callback?: WhereFunction<R>): ISelectQueryBuilder | undefined;
+  /**
+   * @param negated - `true` for `whereNotExists`: the caller wraps a returned sub-query in NOT EXISTS, but a handler
+   *   that writes its condition on `builder` itself has to negate that condition on its own.
+   */
+  public abstract apply<R>(builder: WhereBuilder<any>, rel: IRelationDescriptor, relationName: string, callback?: WhereFunction<R>, negated?: boolean): ISelectQueryBuilder | undefined;
 }
 
 /**
@@ -76,13 +80,22 @@ export class OneExistsRelationHandler extends ExistsRelationHandler {
     return RelationType.One;
   }
 
-  public apply<R>(builder: WhereBuilder<any>, rel: IRelationDescriptor, _relationName: string, callback?: WhereFunction<R>): ISelectQueryBuilder | undefined {
-    builder.whereNotNull(rel.ForeignKey);
-
-    // A belongsTo with a non-null FK always has its parent row, so an unconditional check
-    // needs no sub-query at all.
+  public apply<R>(builder: WhereBuilder<any>, rel: IRelationDescriptor, _relationName: string, callback?: WhereFunction<R>, negated = false): ISelectQueryBuilder | undefined {
+    // Without a callback only the key is tested: a key to a missing, soft-deleted or filtered-out
+    // parent counts as a parent. A callback, even an empty one, reads the parent through its query.
     if (!callback) {
+      if (negated) {
+        builder.whereNull(rel.ForeignKey);
+      } else {
+        builder.whereNotNull(rel.ForeignKey);
+      }
       return undefined;
+    }
+
+    // NOT EXISTS is already true for a NULL key, which no parent row correlates with, so the
+    // negated form must not drop those rows with `IS NOT NULL`.
+    if (!negated) {
+      builder.whereNotNull(rel.ForeignKey);
     }
 
     /**
