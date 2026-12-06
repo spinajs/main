@@ -2243,6 +2243,9 @@ export interface ITransactionLevel {
 
   /** Set in the step that sends this savepoint's end statement; a statement its async path issues later belongs to the nearest enclosing open level. */
   ended?: boolean;
+
+  /** The warning timer of the current hold, armed while work waits; owned by `OrmDriver`. */
+  watch?: NodeJS.Timeout;
 }
 
 /**
