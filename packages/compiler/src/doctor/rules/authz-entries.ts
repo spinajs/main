@@ -1,4 +1,4 @@
-import type { AuthzSection, Diagnostic, Manifest, PolicyRef } from '@spinajs/manifest';
+import type { AuthzSection, Diagnostic, Manifest, PolicyRef, SourceRef } from '@spinajs/manifest';
 import { configAt, type DoctorContext } from '../rule.js';
 import { ownPackage } from '../own-packages.js';
 

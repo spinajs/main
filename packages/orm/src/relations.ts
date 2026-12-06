@@ -275,8 +275,9 @@ export class BelongsToRecursiveRelation extends NativeOrmRelation {
     super(_container, _query, _description, _parentRelation);
 
     this._relationQuery.withRecursive(this._description.ForeignKey, this._description.PrimaryKey).from(this._targetModelDescriptor.TableName, this.Alias);
+    // Unaliased: the CTE list names columns by their output names, and the tree is built from rows keyed by column.
     selectableColumns(this._targetModelDescriptor).forEach((c) => {
-      this._relationQuery.select(c.Name, `${this.Alias}.${c.Name}`);
+      this._relationQuery.select(c.Name);
     });
   }
 

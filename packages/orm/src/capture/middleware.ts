@@ -248,6 +248,19 @@ function refuseAbove(plan: Plan, rows: number, max: number): void {
   if (rows > max) throw new WriteCaptureLimitExceeded(`write capture: ${STATEMENT_PHRASES[plan.statement.kind]} of ${plan.statement.model.name} reaches ${rows} rows, above db.WriteCapture.MaxRows (${max}); narrow the statement or raise the limit`);
 }
 
+/**
+ * A driver that reads an integer key above 2^53 as a number has rounded it (node-sqlite3, mysql2 without
+ * supportBigNumbers): bound back by the confinement, it names another row or none, and the statement would silently
+ * skip the row the caller's where reached.
+ */
+function refuseRoundedKeys(plan: Plan, keyless: readonly unknown[]): void {
+  const rounded = keyless.find((v): v is number => typeof v === 'number' && Number.isInteger(v) && !Number.isSafeInteger(v));
+  if (rounded === undefined) return;
+  throw new InvalidOperation(
+    `write capture: ${STATEMENT_PHRASES[plan.statement.kind]} of ${plan.statement.model.name} reaches a row whose primary key the connection returned as ${String(rounded)}, a number outside the safe integer range that may have been rounded, so the statement cannot be confined to the rows it reaches; return such keys as strings or bigints, or keep keys within the safe range`,
+  );
+}
+
 async function targetRows(query: QueryBuilder, plan: Plan, conflict: readonly string[] | undefined): Promise<Reads> {
   const max = maxRows();
   if (query instanceof InsertQueryBuilder) {
@@ -258,6 +271,7 @@ async function targetRows(query: QueryBuilder, plan: Plan, conflict: readonly st
   // One key above the limit is enough to refuse, so a runaway statement never loads all of its keys.
   const target = await writeTargetKeyTexts(query, plan.pk, max === Infinity ? undefined : max + 1);
   refuseAbove(plan, target.keys.length + target.keyless.length, max);
+  refuseRoundedKeys(plan, target.keyless);
   confinedKeys.set(query, { pk: plan.pk, values: keyValues(query, plan, target) });
   const rows = await readRows(query.Driver, plan.statement.model, plan.table, plan.pk, plan.columns, target.keys, plan.pk, lockedReads(query.Driver), query.Database);
   return mergeReads([keylessRead(target.keyless), rows]);
