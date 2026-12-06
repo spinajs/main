@@ -125,8 +125,6 @@ const knownModels = (): Set<ModelClass> => new Set([...(DI.getRegisteredTypes(MO
  */
 @Injectable(QueryMiddleware)
 export class PastModelResourceWriteGuard extends QueryMiddleware {
-  public afterQueryCreation(_query: QueryBuilder): void {}
-
   public beforeQueryExecution(query: QueryBuilder): void {
     const phrase = pastWrite(query);
     if (phrase === undefined) return;

@@ -4,7 +4,10 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import type { Diagnostic, Manifest, ManifestFragment } from '@spinajs/manifest';
-import { analyzePackage, buildAppManifest, emitRootOf, NoAppDirs, type EffectiveDirs } from '../src/index.js';
+import { analyzePackage } from '../src/analyze-package.js';
+import { buildAppManifest } from '../src/build-app.js';
+import { NoAppDirs, type EffectiveDirs } from '../src/extractors/effective-dirs.js';
+import { emitRootOf } from '../src/program.js';
 
 const ROOT = resolve('test/fixtures/app-dirs');
 const built = (...dirs: string[]): string[] => dirs.map((d) => join(ROOT, 'lib', d));

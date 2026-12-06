@@ -7,4 +7,5 @@ export const ENGINE_DEFAULTS = Object.freeze({
   cacheTtlSeconds: 60,
   cacheMaxEntries: 10000,
   auditDenials: true,
+  companions: 'allow',
 });

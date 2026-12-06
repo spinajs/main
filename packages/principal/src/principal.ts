@@ -47,6 +47,8 @@ export interface AuthnFacts {
   readonly sessionHandle?: string;
   /** The external login the session came from; `sid` is the IdP session id that back-channel logout names. */
   readonly external?: { readonly provider: string; readonly sid?: string };
+  /** The tenant scope the session was issued, rotated, elevated or reissued in: a tenant id, '*' across all tenants; absent when bound to none. */
+  readonly tenant?: string;
 }
 
 export interface Ceiling {
