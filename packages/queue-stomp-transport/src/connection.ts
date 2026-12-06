@@ -251,9 +251,15 @@ export class StompQueueClient extends StompConnection {
       const key = this.subscriptionKey(c, subscriptionId);
       const existing = this.Subscriptions.get(key);
 
-      if (existing?.handlers.has(channelOrMessage)) {
-        this.Log.warn({ channel: c }, 'Channel ${channel} already subscribed !');
+      const registered = existing?.handlers.get(channelOrMessage);
+      if (registered === callback) {
         return;
+      }
+      if (registered) {
+        throw new InvalidArgument(
+          `${c} already has a handler on this connection, and a queue channel has one subscription: its consumers share the messages, they do not each get a copy. ` +
+            `Use a topic with one subscriptionId per handler, or call both from one handler`,
+        );
       }
 
       if (durable && !subscriptionId) {

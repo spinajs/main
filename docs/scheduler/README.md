@@ -2,6 +2,10 @@
 
 The package reference is [`packages/scheduler/README.md`](../../packages/scheduler/README.md) and its [configuration page](../../packages/scheduler/docs/configuration.md). This folder documents what was added in 4.x.
 
+## Recipes
+
+Step-by-step guides for common tasks, from recurring jobs and resumable retries to emit mode, alerts and tests with a fake clock: [scheduler recipes](recipes/README.md).
+
 ## Inline runs
 
 `SchedulerService.runInline(schedule, fn, opts?)` runs `fn` now, in the calling process, as a `manual` run of `schedule`, and resolves with what `fn` returns. It is how app code starts tracked work itself.
@@ -68,16 +72,48 @@ export class RunLogHook extends ScheduleRunHook {
 1. The executor claims the run, journals the attempt and starts its `run` span (see Tracing).
 2. Every registered `ScheduleRunHook` is resolved for this attempt (`DI.resolve(Array.ofType(ScheduleRunHook))`) and sorted by `order`: the lowest is outermost; among hooks of one order the first registered is outermost.
 3. Each hook gets `{ runId, schedule, tenant }`. `tenant` is `{ id }` of the run row's `Tenant`, the instance the run was claimed for, or `undefined` for the global instance. The object and its `tenant` are frozen.
-4. The innermost `next()` runs the task's `execute(ctx)`, or the emit of the job in emit mode.
+4. The innermost `next()` runs the task's `execute(ctx)`, or the emit of the job in emit mode. For a tenant's run it first asks the tenant source (`ScheduleTenancy.visibility()`) where it is: anywhere but that run's tenant, the attempt fails with `InvalidOperation` (`… belongs to tenant 'acme' and its body would start with scope 'none'; a ScheduleRunHook did not enter the tenant or left it`) and the task does not start.
 5. A hook that throws fails the attempt like an error of the task: the run is retried, fails or pauses the instance under the schedule's own rules.
 
 ### Important behaviour
 
-- **A tenant run needs a hook.** A run of a tenant's instance is refused while no `ScheduleRunHook` is registered: the attempt fails with `InvalidOperation` (`… belongs to tenant 'acme' and no ScheduleRunHook is registered to enter it …`) and the task does not run. Every process that runs the scheduler loop imports `@spinajs/tenancy/scheduler`. A run of the global instance needs none and runs as before.
+- **A tenant run needs a tenant source whose hook is registered.** A run of a tenant's instance is refused while no `ScheduleTenancy` other than the default `NoScheduleTenancy` is registered, or while the one registered answers `entersRuns()` with `false` (for `@spinajs/tenancy/scheduler`: its `TenantScheduleRunHook` is not registered): the attempt fails with `InvalidOperation` (`… belongs to tenant 'acme' and no ScheduleRunHook is registered or no tenant source is installed to enter it …`) and the task does not run. The loop of such a process does not even fire or claim the run: it stays due for a replica that can enter its tenant, nothing is counted, nothing is paused (see "Per-tenant schedules"); this refusal is the backstop for a run started another way. Every process that runs the scheduler loop imports `@spinajs/tenancy/scheduler`. A run of the global instance needs none and runs as before.
+- **The body of a tenant's run starts only inside that tenant.** Three checks divide the work. Before the loop fires or claims a tenant's run it asks the tenant source (`entersRuns()`): no source, or one whose entering hook is not registered, leaves the work due. At the start of an attempt the refusal above names the same missing piece for a run that got there anyway. Inside the innermost `next()` the body's scope is checked (step 4): a hook that left the tenant or entered another fails the attempt, counted under the schedule's rules, with the message naming where the body would have started.
 - **`RunContext.tenant`** is the tenant of the run's instance, read from the run row; a task changing it changes nothing for the hooks, the next attempt or the next run.
 - **Abort listeners run inside the hooks.** A listener a task adds to `ctx.signal` runs in the async context of the task's body, not in that of the timer, heartbeat, shutdown or caller (`cancel`) that aborted the run.
 - **Inline runs are not wrapped.** `runInline` runs `fn` in the scope of the code that called it.
 - **What runs outside the hooks**: the claim, the journal, the heartbeat, the finalizers and the `ScheduleRun*` events of the run; they run with no request store, no trace parent and no transaction, whoever woke the loop (`runNow`, `retry` and `retryFailed` wake it from inside a request, a command or a transaction, and every later tick of its timer too). A loop resolved inside a transaction keeps that one: resolve the `Scheduler` at boot.
+
+## Per-tenant schedules
+
+`@Schedule(name, { tenancy: 'each' })` (or `tenancy: 'each'` on a configured schedule) gives every active tenant its own instance of the schedule: its own next run, lease, pause, failure count and misfire handling. The default `tenancy: 'none'` is the one global instance. The tenants come from the port `ScheduleTenancy`; `@spinajs/tenancy/scheduler` implements it on the tenant registry.
+
+### How it works
+
+1. Every `scheduler.tenancy.reconcileInterval` (60 s) the loop asks `ScheduleTenancy.activeTenants()`: a tenant without an instance gets one, starting at the next occurrence (no catch-up), the instance of a tenant that is no longer active is orphaned, and an orphaned instance of a tenant that is active again is revived with the next occurrence after that moment, its pause and failure count kept. One pass writes at most 500 rows; a longer pass goes on at the next tick.
+2. A due instance runs like a global schedule, inside its tenant (see "Run hooks and the tenant of a run").
+3. One replica runs at most `scheduler.tenancy.concurrency` (10) runs of tenant instances at once; a due instance beyond it stays due for a later tick or another replica.
+
+### Important behaviour
+
+- **Without a tenant source** a per-tenant schedule has no instance and never runs; the registry logs an error naming `@spinajs/tenancy/scheduler` at boot. Import it in every process that runs the scheduler loop: a replica without it leaves the instances the other replicas created alone and neither fires nor claims them: they stay due for a replica that has it; the error the registry logs at boot is the only sign.
+- **A schedule is global or per tenant, not both.** Changing `tenancy` orphans the rows of the other kind at the next boot, and the loop never fires such a row; `scheduler:prune` deletes them. The rule is checked when an occurrence fires, not when a queued run is claimed: a queued run written before the change still runs once.
+- **A tenant suspended between two passes** keeps its instance until the next pass; a run of it in that window is refused by the run hook (see "Run hooks and the tenant of a run") and counts as a failure of the instance. With `pauseAfterFailures` that failure can pause the instance, and the pause stays after the tenant is active again: resume it inside the tenant.
+- **A tenant source that fails** changes nothing in that pass (the error is logged, the pass is tried again after `reconcileInterval`). **One that answers an empty list** cannot be told from "no tenant is active": every instance is orphaned and a warning names the moment. A prune across all tenants in that window deletes the instances, and with them their pause state and failure count; they come back fresh once the tenants are listed again.
+- **Cost of a fan-out.** Every tick reads every due row; with 10,000 tenants due at once and `concurrency` 10, the backlog is read again on each tick until it drains (about 10 million row reads for one fan-out when a run lasts a tick).
+- `tenancy: 'each'` cannot be combined with `runOn: 'all'`.
+
+### What the service shows in each scope
+
+What `SchedulerService`, the CLI and `@spinajs/scheduler-http` show and reach depends on the caller's tenant scope (the port's `visibility()`):
+
+- **Inside a tenant** (`spinajs scheduler:pause close-day --tenant acme`, a request of tenant `acme`): that tenant's instances and runs. A schedule named alone is that tenant's instance of a per-tenant schedule; a global schedule is `ScheduleNotFound`. No error groups (`listErrors` answers `[]`), no schedule-wide event streams, no `prune`.
+- **With no tenant scope**: the global schedules, their runs and the error groups of schedules that hold no tenant. A tenant's run is `RunNotFound` for `getRun`, `cancel`, `retry` and `subscribe({ runId })`; `prune` deletes the orphaned global rows (the retention purge runs as before); naming a per-tenant schedule throws `ScheduleTenantRequired`.
+- **Across all tenants** (`runAcrossTenants(reason, …)`, `spinajs scheduler:list --all-tenants "<reason>"`): every instance, listed with its `tenant`, every run and error group; `prune` also deletes the orphaned instances of tenants. A per-tenant schedule named alone still needs a tenant.
+
+`ScheduleInfo.tenant` and `RunInfo.tenant` name the tenant of an instance and of its runs; they are absent for a global schedule. The refusals (`SchedulerScopeRefused`, an `InvalidArgument`, `ScheduleTenantRequired` among them) have the error code `tenant-scope`: HTTP 400, CLI exit code 5. Inline runs (`runInline`) record the instance of the caller's scope.
+
+An application without tenants sees every schedule and run, as before: all of them belong to no tenant. With `scheduler.cli.http` set, the CLI's `--tenant` and `--all-tenants` do not travel to the remote service, which answers in the scope of the HTTP request.
 
 ## Action hooks
 
@@ -113,12 +149,12 @@ export class OfficeHoursPrune extends SchedulerActionHook {
 
 | Method | `action` | `request` | details |
 |---|---|---|---|
-| `runNow(name, o)` | `run` | `{ schedule, force, params }` (`params` is `null` when none was given) | `{ runId, forced }` |
+| `runNow(name, o)` | `run` | `{ schedule, force, params }` (`params` is `null` when none was given) | `{ runId, forced, tenant }` |
 | `cancel(runId, ctx)` | `cancel` | `{ runId }` | `{ schedule, tenant, status }`, the status before the cancel |
 | `retry(runId, o)` | `retry` | `{ runId, fromStep, resume, params }` (`null` when not given) | `{ schedule, tenant, retryRunId, resumed }` |
-| `retryFailed(name, since, ctx)` | `retry-failed` | `{ schedule, since }`, `since` as an ISO string when a valid `Date`, else as text | `{ count, runIds }`, the first 100 ids |
-| `pause(name, o)` | `pause` | `{ schedule, hard }` | `{}` |
-| `resume(name, ctx)` | `resume` | `{ schedule }` | `{ resumed }`: a pause was cleared |
+| `retryFailed(name, since, ctx)` | `retry-failed` | `{ schedule, since }`, `since` as an ISO string when a valid `Date`, else as text | `{ count, runIds, tenant }`, the first 100 ids |
+| `pause(name, o)` | `pause` | `{ schedule, hard }` | `{ tenant }` |
+| `resume(name, ctx)` | `resume` | `{ schedule }` | `{ resumed, tenant }`: a pause was cleared |
 | `setErrorStatus(fingerprint, status, ctx)` | `error-status` | `{ fingerprint, status }` | `{ schedule }` |
 | `prune(ctx)` | `prune` | `{}` | `{ orphanedSchedules, runs, logs, errors }` |
 

@@ -1,0 +1,40 @@
+# Working on {{name}}
+
+A SpinaJS app (template `{{template}}`): TypeScript, ESM, Node 22. Read this before you change code.
+
+## The loop
+
+Run these after every change, in this order, and fix what they report before you go on:
+
+1. `{{run}} build`: compiles `src/` to `lib/`, then `spinajs build` writes `app.manifest.json`. It fails on any analyzer error or warning.
+2. `{{run}} doctor`: `spinajs doctor` checks the manifest: routes without an access rule, injections nothing provides, configuration problems. It fails on any error or warning. Every line names its rule code, for example `HTTP002`; `{{exec}} spinajs doctor --format json` prints the findings as JSON.
+3. `{{run}} test`: builds again, compiles `test/` to `lib-test/` and runs mocha.
+
+The manifest is a snapshot of the code: a controller, route or DTO added after the last build is not loaded. Build before you start or test the app.
+
+## Rules the checks enforce
+
+- Every route has `@Public('<reason>')`, `@Policy(...)`, `@AllowAnonymous()` or `@Access('<permission>')` on the route or on its controller class (doctor rule `HTTP002`). This app has no authentication, so its routes use `@Public`.
+- Controllers live in `src/controllers/`. `src/config/system.ts` lists the folders the app loads classes from; a class elsewhere is not loaded.
+- Request bodies are validated against the TypeScript type of the route argument. Add limits with JSDoc tags on DTO properties (`@minLength`, `@maximum`, `@format email`).
+- Configuration lives in `src/config/*.ts`: one default-exported object per file, merged into one tree.
+- Local imports end in `.js` (ESM with `nodenext`).
+
+## Where things are
+
+| Path | What |
+| --- | --- |
+| `src/index.ts` | Entry: starts the server, stops it on SIGINT and SIGTERM |
+| `src/app.ts` | Boot order: bootstrappers, configuration, controllers, HTTP server |
+| `src/controllers/` | HTTP controllers |
+| `src/dto/` | Request body types |
+| `src/config/` | Configuration |
+| `test/` | mocha suites; `test/support/app.ts` boots the app per test with `useTestApp` |
+
+## Documentation
+
+- [Documentation index](https://github.com/spinajs/main/blob/master/docs/README.md)
+- [Controllers and routing](https://github.com/spinajs/main/blob/master/docs/http/02-controllers-and-routing.md)
+- [DTO constraints with JSDoc tags](https://github.com/spinajs/main/blob/master/docs/validation/09-dto-constraints-jsdoc.md)
+- [spinajs doctor](https://github.com/spinajs/main/blob/master/docs/compiler/doctor.md)
+- [Testing with useTestApp](https://github.com/spinajs/main/blob/master/docs/testing/README.md)

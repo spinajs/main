@@ -2,7 +2,7 @@ import 'mocha';
 import { expect } from 'chai';
 import { DI } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
-import { Job, QueueJob, QueueHeaders, QueueMessageType, RedeliverLater, type IMessageRoutingOption, type IQueueJob, type IQueueMessage } from '@spinajs/queue';
+import { Job, QueueJob, QueueHeaders, QueueMessageType, queueRedelivery, type IMessageRoutingOption, type IQueueJob, type IQueueMessage } from '@spinajs/queue';
 import { readMessageAttributes } from '../src/index.js';
 import { DLQ, FIFO, FIFO_DLQ, RecordingSqsClient, recordingClient, STANDARD } from './support/recording-client.js';
 
@@ -79,12 +79,20 @@ describe('sqs transport: retryMode', () => {
 
   it('standard queue: re-sends a RedeliverLater after its delay without counting it as a retry', async () => {
     const c = await transport(STANDARD, DLQ);
-    await c.receive(STANDARD, job(), { attributes: { [QueueHeaders.RetryCount]: '1' }, handler: fails(new RedeliverLater(5000)) });
+    await c.receive(STANDARD, job(), { attributes: { [QueueHeaders.RetryCount]: '1' }, handler: fails(queueRedelivery(5000, new Error('claim failed'))) });
 
     expect(c.sent).to.have.length(1);
     expect(c.sent[0]).to.include({ QueueUrl: STANDARD, DelaySeconds: 5 });
     expect(c.sent[0].MessageAttributes?.[QueueHeaders.RetryCount]?.StringValue).to.equal('1');
     expect(c.deleted).to.deep.equal(['rh-1']);
+  });
+
+  it('standard queue: a forced re-send carries x-forced-count, one above the received count', async () => {
+    const c = await transport(STANDARD, DLQ);
+    await c.receive(STANDARD, job(), { attributes: { [QueueHeaders.ForcedCount]: '2' }, handler: fails(queueRedelivery(4000, new Error('claim failed'))) });
+
+    expect(c.sent[0].MessageAttributes?.[QueueHeaders.ForcedCount]?.StringValue).to.equal('3');
+    expect(c.sent[0].MessageBody).to.contain('"x-forced-count":"3"');
   });
 
   it('deletes a failed event, the 4.x default', async () => {
@@ -159,7 +167,7 @@ describe('sqs transport: retryMode', () => {
 
   it('FIFO: a forced redelivery extends the visibility, and the receive it causes counts as an attempt', async () => {
     const c = await transport(FIFO, FIFO_DLQ);
-    await c.receive(FIFO, job(), { system: { ApproximateReceiveCount: '1', MessageGroupId: 'c-7' }, handler: fails(new RedeliverLater(5000)) });
+    await c.receive(FIFO, job(), { system: { ApproximateReceiveCount: '1', MessageGroupId: 'c-7' }, handler: fails(queueRedelivery(5000, new Error('claim failed'))) });
     expect(c.visibility).to.deep.equal([{ url: FIFO, seconds: 5 }]);
     expect(c.sent).to.deep.equal([]);
 

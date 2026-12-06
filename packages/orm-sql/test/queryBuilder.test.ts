@@ -1269,6 +1269,16 @@ describe('whereOnJoin', () => {
     expect(result.bindings).to.deep.equal(['foo', 1]);
   });
 
+  it('names a join nested under a populate with the dotted alias inside the populate parentheses', () => {
+    const result = RelationModel.where('Id', 1)
+      .populate('Relation', function () {
+        this.leftJoin({ joinModel: RelationModel3, sourceTablePrimaryKey: 'Id', joinTableForeignKey: 'Id' });
+      })
+      .toDB() as ICompilerOutput;
+
+    expect(result.expression).to.contain(' LEFT JOIN (`RelationTable2` as `$Relation$` LEFT JOIN `RelationTable3` as `$Relation.RelationModel3$` ON ');
+  });
+
   it('behaves like normal WHERE on a root query', () => {
     const result = RelationModel.where('Id', 1)
       .whereOnJoin(function () {

@@ -33,17 +33,6 @@ export class MsSqlOnDuplicateQueryCompiler extends SqlOnDuplicateQueryCompiler {
       throw new OrmException(`no unique columns defined in table ${this._builder.getParent().Table}`);
     }
 
-    const columns = this._builder
-      .getColumnsToUpdate()
-      .map((c: string | RawQuery): string => {
-        if (_.isString(c)) {
-          return `${this.Quoter.quote(c)} = ?`;
-        } else {
-          return c.Query;
-        }
-      })
-      .join(',');
-
     const parent = this._builder.getParent() as InsertQueryBuilder;
 
     // The source and the update read row 0, and WHEN NOT MATCHED THEN INSERT takes one VALUES row. A split insert
@@ -55,11 +44,17 @@ export class MsSqlOnDuplicateQueryCompiler extends SqlOnDuplicateQueryCompiler {
     }
 
     const valueMap = (parent.getColumns() as ColumnStatement[]).map((c) => c.Column);
-    const bindings = _.flatMap(this._builder.getColumnsToUpdate(), (c: string | RawQuery): unknown[] => (_.isString(c) ? [parent.Values[0][valueMap.indexOf(c)]] : (c.Bindings ?? [])));
+    const valueOf = (column: string): unknown => parent.Values[0][valueMap.indexOf(column)];
+    // the row's values are read again here: a RawQuery value is written as its SQL, its bindings in place, as in VALUES
+    const sqlOf = (value: unknown): string => (value instanceof RawQuery ? value.Query : '?');
+    const bound = (value: unknown): unknown[] => (value instanceof RawQuery ? value.Bindings : [value]);
 
-    const wBindings = unique.map((c) => {
-      return parent.Values[0][valueMap.indexOf(c)];
-    });
+    const columns = this._builder
+      .getColumnsToUpdate()
+      .map((c: string | RawQuery): string => (_.isString(c) ? `${this.Quoter.quote(c)} = ${sqlOf(valueOf(c))}` : c.Query))
+      .join(',');
+    const bindings = _.flatMap(this._builder.getColumnsToUpdate(), (c: string | RawQuery): unknown[] => (_.isString(c) ? bound(valueOf(c)) : (c.Bindings ?? [])));
+    const wBindings = unique.flatMap((c) => bound(valueOf(c)));
 
     // The source is built from the inserted values: selected from the target table it is
     // empty for a new row, and WHEN NOT MATCHED would never fire.
@@ -67,7 +62,7 @@ export class MsSqlOnDuplicateQueryCompiler extends SqlOnDuplicateQueryCompiler {
       bindings: wBindings.concat(bindings),
       expression:
         `MERGE INTO ${table} WITH (HOLDLOCK) AS target ` +
-        `USING (SELECT ${unique.map((c) => `? AS ${this.Quoter.quote(c)}`).join(', ')}) AS source ` +
+        `USING (SELECT ${unique.map((c) => `${sqlOf(valueOf(c))} AS ${this.Quoter.quote(c)}`).join(', ')}) AS source ` +
         `ON (${unique.map((c) => `target.${this.Quoter.quote(c)} = source.${this.Quoter.quote(c)}`).join(' AND ')}) ` +
         (this._builder.getColumnsToUpdate().length === 0 ? '' : `WHEN MATCHED THEN UPDATE SET ${columns} `) +
         `WHEN NOT MATCHED THEN `,

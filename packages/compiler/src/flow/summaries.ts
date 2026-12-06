@@ -1,10 +1,10 @@
 import ts from 'typescript';
-import { builderOf, effectKey, isSystemRunAs, literalReason, runKey, runsQuery } from './authz-effects.js';
-import type { AuthzEffect, BuilderKind, EffectScope, FunctionSummary, PathStep, ReturnedBuilder, SystemRun } from './authz-effects.js';
+import { builderOf, effectKey, escapeKey, isSystemRunAs, literalReason, runKey, runsQuery, tenantRunOf } from './authz-effects.js';
+import type { AuthzEffect, BuilderKind, EffectScope, EscapeRun, FunctionSummary, PathStep, ReturnedBuilder, SystemRun, TenantScopeKind } from './authz-effects.js';
 import { isFunctionLike, parametersOf } from './call-graph.js';
 import type { CallGraph, CallTarget, FunctionLike } from './call-graph.js';
 import { FlowTracer, alternatives } from './flow-tracer.js';
-import { chainOf, modelShape } from './query-values.js';
+import { chainOf, modelShape, tenantScopeOf } from './query-values.js';
 import type { QueryValue } from './query-values.js';
 import { unwrapExpression } from '../symbols.js';
 
@@ -21,6 +21,8 @@ interface Scope {
   readonly owner: FunctionLike;
   /** Set inside the callback of `runAs(SYSTEM, reason, fn)`. */
   readonly system?: { readonly reason?: string };
+  /** Set inside a callback of `runInTenant` or `forEachTenant` (`tenant`), or of `runAcrossTenants` (`all`). */
+  readonly tenancy?: TenantScopeKind;
 }
 
 const MAX_ROUNDS = 20;
@@ -53,6 +55,15 @@ function effectScope(value: QueryValue, system: Scope['system']): { scoped: Effe
   return { scoped: 'system', ...(system.reason === undefined ? {} : { reason: system.reason }) };
 }
 
+/** The tenant scope a statement built here runs in: its own `.acrossTenants()`, else the callback it is written in. */
+function tenancyAt(value: QueryValue, scope: Scope): { tenancy?: TenantScopeKind } {
+  if (value.acrossTenants === true) return { tenancy: 'all' };
+  return scope.tenancy === undefined ? {} : { tenancy: scope.tenancy };
+}
+
+/** A callee's statement with no tenant scope of its own runs in the scope of the callback that calls it. */
+const inTenancy = (e: AuthzEffect, scope: Scope): { tenancy?: TenantScopeKind } => (e.tenancy !== undefined || scope.tenancy === undefined ? {} : { tenancy: scope.tenancy });
+
 /** What a node runs in the package: a call or `new`, the functions it is handed by name, a getter read. */
 function targetsAt(graph: CallGraph, node: ts.Node): readonly CallTarget[] {
   if (ts.isCallExpression(node) || ts.isNewExpression(node)) return [...graph.resolve(node).targets, ...graph.handedTo(node).flatMap((e) => graph.referenced(e))];
@@ -63,6 +74,7 @@ class FunctionAnalysis {
   private readonly tracer: FlowTracer;
   private readonly effects = new Map<string, AuthzEffect>();
   private readonly systemRuns = new Map<string, SystemRun>();
+  private readonly escapes = new Map<string, EscapeRun>();
   private readonly executes = new Map<number, BuilderKind>();
   private readonly handedBack: QueryValue[] = [];
 
@@ -82,7 +94,8 @@ class FunctionAnalysis {
     this.settle();
     this.enter(this.fn, { owner: this.fn });
     const returns = this.handedBack.length === 0 ? undefined : this.returned(this.tracer.join(this.handedBack));
-    return { effects: [...this.effects.values()], systemRuns: [...this.systemRuns.values()], ...(returns === undefined ? {} : { returns }), executes: this.executes };
+    const escapes = this.escapes.size === 0 ? {} : { escapes: [...this.escapes.values()] };
+    return { effects: [...this.effects.values()], systemRuns: [...this.systemRuns.values()], ...escapes, ...(returns === undefined ? {} : { returns }), executes: this.executes };
   }
 
   /**
@@ -109,7 +122,7 @@ class FunctionAnalysis {
   }
 
   private held(): string {
-    return [...this.tracer.builders.values()].map((v) => `${v.scoped.accessible}${v.scoped.unscoped}${this.tracer.variantsOf(v).length}${this.tracer.metaOf(v).param}`).join();
+    return [...this.tracer.builders.values()].map((v) => `${v.scoped.accessible}${v.scoped.unscoped}${v.acrossTenants === true}${this.tracer.variantsOf(v).length}${this.tracer.metaOf(v).param}`).join();
   }
 
   /** A function written inside the one being summarised is analysed where it stands, with the same builders in scope. */
@@ -129,6 +142,7 @@ class FunctionAnalysis {
     if (this.scopesHere(node, scope)) this.tracer.observeScoping(node);
     if (isFunctionLike(node)) this.enter(node, scope);
     else if (ts.isCallExpression(node) && isSystemRunAs(node, this.checker)) this.systemRun(node, scope);
+    else if (ts.isCallExpression(node) && tenantRunOf(node, this.checker) !== undefined) this.tenantRun(node, scope);
     else {
       this.at(node, scope);
       ts.forEachChild(node, (child) => this.visit(child, scope));
@@ -174,6 +188,7 @@ class FunctionAnalysis {
   }
 
   private call(node: ts.CallExpression | ts.NewExpression, scope: Scope): void {
+    if (ts.isCallExpression(node) && tenantScopeOf(this.checker, node) === 'all') this.addEscape({ site: node, path: [] });
     const run = this.memberExecution(node);
     if (run !== undefined) this.executed(run, node, scope);
     else if (this.startsAtOnce(node)) this.escaped(node, scope);
@@ -206,8 +221,9 @@ class FunctionAnalysis {
       const summary = this.summaries.get(target.fn);
       if (summary === undefined) continue;
       const step: PathStep = { name: this.graph.nameOf(target.fn), node, via: target.via };
-      for (const e of summary.effects) this.add({ ...e, ...this.exempt(e, scope), path: [step, ...e.path] });
+      for (const e of summary.effects) this.add({ ...e, ...this.exempt(e, scope), ...inTenancy(e, scope), path: [step, ...e.path] });
       for (const r of summary.systemRuns) this.addRun({ ...r, path: [step, ...r.path] });
+      for (const x of summary.escapes ?? []) this.addEscape({ ...x, path: [step, ...x.path] });
     }
   }
 
@@ -222,10 +238,23 @@ class FunctionAnalysis {
     const reason = literalReason(reasonArgument);
     this.addRun({ site: node, ...(reason === undefined ? {} : { reason }), path: [] });
     // The innermost runAs(SYSTEM) decides: its reason is the one the audit records.
-    const inner: Scope = { owner: scope.owner, system: reason === undefined ? {} : { reason } };
+    const inner: Scope = { ...scope, system: reason === undefined ? {} : { reason } };
     for (const outside of [node.expression, principal, reasonArgument]) this.visit(outside, scope);
     this.callees(callback, this.graph.referenced(callback), inner);
     this.visit(callback, inner);
+  }
+
+  /** `runInTenant(t, fn)`, `forEachTenant(fn)`, `runAcrossTenants(reason, fn)`: what the callbacks reach runs in that scope. */
+  private tenantRun(node: ts.CallExpression, scope: Scope): void {
+    const tenancy = tenantRunOf(node, this.checker) ?? 'tenant';
+    if (tenancy === 'all') this.addEscape({ site: node, path: [] });
+    const inner: Scope = { ...scope, tenancy };
+    this.visit(node.expression, scope);
+    for (const argument of node.arguments) {
+      const callback = isFunctionLike(argument) || this.graph.referenced(argument).length > 0;
+      if (callback) this.callees(argument, this.graph.referenced(argument), inner);
+      this.visit(argument, callback ? inner : scope);
+    }
   }
 
   /** Builders that leave what the pass can follow count as executed where they leave. */
@@ -246,7 +275,7 @@ class FunctionAnalysis {
     }
     for (const variant of this.tracer.variantsOf(value)) {
       const site = meta.param === undefined ? (variant.origin ?? meta.origin) : at;
-      this.add({ kind: this.effectKind(variant.kind, at), model: variant.model, ...scoped, site, path: [] });
+      this.add({ kind: this.effectKind(variant.kind, at), model: variant.model, ...scoped, ...tenancyAt(value, scope), site, path: [] });
     }
   }
 
@@ -254,7 +283,7 @@ class FunctionAnalysis {
     const { kind, param } = this.tracer.metaOf(value);
     // A caller reads the call as the site, so where each part was made stays here.
     const variants = this.tracer.variantsOf(value).map((v) => ({ kind: v.kind, model: v.model })).filter((v, i, all) => all.findIndex((o) => o.kind === v.kind && o.model === v.model) === i);
-    return { kind, model: value.model, scoped: { ...value.scoped }, ...(param === undefined ? {} : { param }), ...(variants.length > 1 ? { variants } : {}) };
+    return { kind, model: value.model, scoped: { ...value.scoped }, ...(param === undefined ? {} : { param }), ...(variants.length > 1 ? { variants } : {}), ...(value.acrossTenants === true ? { acrossTenants: true } : {}) };
   }
 
   /** The pending builder `expr` runs by a call on it whose result shows the query ran (`q.first()`, `q.stream()`). */
@@ -285,6 +314,12 @@ class FunctionAnalysis {
     const key = runKey(r);
     const had = this.systemRuns.get(key);
     if (had === undefined || r.path.length < had.path.length) this.systemRuns.set(key, r);
+  }
+
+  private addEscape(r: EscapeRun): void {
+    const key = escapeKey(r);
+    const had = this.escapes.get(key);
+    if (had === undefined || r.path.length < had.path.length) this.escapes.set(key, r);
   }
 }
 
@@ -350,7 +385,7 @@ function postOrder(roots: readonly FunctionLike[], callees: ReadonlyMap<Function
   return order;
 }
 
-const fingerprint = (s: FunctionSummary): string => JSON.stringify([s.effects.map(effectKey).sort(), s.systemRuns.map(runKey).sort(), s.returns ?? null, [...s.executes].sort()]);
+const fingerprint = (s: FunctionSummary): string => JSON.stringify([s.effects.map(effectKey).sort(), s.systemRuns.map(runKey).sort(), s.returns ?? null, [...s.executes].sort(), (s.escapes ?? []).map(escapeKey).sort()]);
 
 /** Per-function authz effects reachable from `roots`, computed to a fixed point over the call graph. */
 export function summarize(graph: CallGraph, checker: ts.TypeChecker, roots: readonly FunctionLike[]): FlowSummaries {

@@ -1,5 +1,6 @@
 import { packIndex, type PackBudget } from '@docs-platform/core/pack';
 import { buildDocsIndex } from '@docs-platform/model/build-index';
+import { DEFAULT_SITE_ORIGIN } from '@docs-platform/model/site-origin';
 
 import { readDocsSnapshot } from './content-key.ts';
 import type { IndexCache } from './index-cache.ts';
@@ -11,7 +12,7 @@ const MIB = 1024 * 1024;
 export const LOCAL_PACK_BUDGET: PackBudget = { pagesBytes: 200 * MIB, searchBytes: 120 * MIB };
 
 // Baked into cached manifests; the server overrides it at load time when an origin is configured.
-export const CACHE_SITE_ORIGIN = 'https://docs.example.com';
+export const CACHE_SITE_ORIGIN = DEFAULT_SITE_ORIGIN;
 
 export interface BuildCacheResult {
   key: string;
