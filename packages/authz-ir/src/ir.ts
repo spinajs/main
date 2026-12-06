@@ -39,6 +39,8 @@ export interface RelationDef {
     | { kind: 'column'; model: string; column: string; typeColumn?: string } // G3
     | { kind: 'ancestor'; via: string } // RBAC scope chain from ResourceAdapter
     | { kind: 'self' };
+  /** A subject set on this relation sits only on objects under every object of these types its own object lies under (`authz.rbac.setsWithin`). */
+  setsWithin?: TypeName[];
 }
 
 export type Rewrite =
@@ -99,6 +101,8 @@ export interface PrincipalNarrowing {
   ancestry: RelationName;
   /** Role name to the stored relations that hold it, so `ceiling.roles` can drop the others. */
   roles: Record<string, Array<{ type: TypeName; relation: RelationName }>>;
+  /** `authz.principals.companions: 'refuse'`: the engine denies a principal with companions, so `principal.type` is its own type. Absent while companions are allowed, so the hash of such a domain does not move. */
+  companions?: 'refuse';
 }
 
 export interface OpaqueRef {

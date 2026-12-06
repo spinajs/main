@@ -49,6 +49,10 @@ Lifetimes are read from the wall clock (`Date.now()`). When the clock is set bac
 real time, also past `cache.maxTtl`; an entry an invalidation made invalid stays invalid, because versions do not
 depend on the clock.
 
+`versions(tags)` answers the current version of each tag in the cache's store, or `undefined` when the store fails. A
+caller that learns its tags while it computes reads them at each step and compares once more before `lookup(...).fill()`:
+equal readings mean no bump in between. `@spinajs/cache-http` stores its responses that way.
+
 ## Values
 
 Values are stored with `node:v8`: `Date`, `Buffer`, `BigInt`, `Map` and `Set` come back as they were, and every read
@@ -113,12 +117,17 @@ A failing store is a miss: the error is logged on the logger `cache` and the val
 whose `configure` fails (it cannot connect, say) is such a failure too, and is opened again on the next call. A cache
 or store the configuration does not name correctly throws `CacheConfigError`, and so does a `configure` that throws it.
 
-An invalidation never throws. A store that refuses a bump keeps serving the entries of those tags until they end, at
-most `cache.maxTtl` after their versions were read; the failure is logged with `op: 'bump'`. A configured cache whose
+An invalidation never throws. A store that refuses a bump is not read or written by this process until the bump was
+sent to it (see [Tag bus and tiered stores](01-bus-and-tiers.md)); the failure is logged with `op: 'bump'`. A bump that
+comes while the store cannot be opened is sent to it the same way once it opens. A configured cache whose
 store cannot be opened in a process (its package is not imported there) is logged once, and invalidations of that
 process do not reach it.
 
 See [Tag bus and tiered stores](01-bus-and-tiers.md) for invalidation across processes and a shared store.
+See [Metrics and traces](02-metrics-and-traces.md) for what a cache counts, and for the breaker that skips a store
+that keeps failing.
+
+See [Recipes](recipes/README.md) for task-first guides.
 
 ## Configuration
 
@@ -132,4 +141,5 @@ See [Tag bus and tiered stores](01-bus-and-tiers.md) for invalidation across pro
 }
 ```
 
-The cache `default` exists without an entry; every other name must be listed under `cache.caches`.
+The cache `default` exists without an entry; every other name must be listed under `cache.caches`. A name that is not
+listed throws `CacheConfigError` on use and is not kept, so a name built per call holds no memory afterwards.

@@ -7,6 +7,9 @@ import type { ScheduledTask } from './ScheduledTask.js';
 export type Duration = number | string;
 export type MisfireOption = 'skip' | 'run-once' | `catch-up(${number})`;
 
+/** `'each'`: one instance of the schedule per active tenant, every run inside its tenant. */
+export type ScheduleTenancyMode = 'none' | 'each';
+
 export interface ScheduleOptions {
   cron?: string;
   every?: Duration;
@@ -26,6 +29,8 @@ export interface ScheduleOptions {
   timeout?: Duration;
   pauseAfterFailures?: number;
   enabled?: boolean;
+  /** Default `'none'`: one global instance. */
+  tenancy?: ScheduleTenancyMode;
 }
 
 export interface ConfigScheduleEntry extends Omit<ScheduleOptions, 'emit' | 'retry'> {
@@ -52,6 +57,7 @@ export interface ScheduleDefinition {
   timeoutMs?: number;
   pauseAfterFailures?: number;
   enabled: boolean;
+  tenancy: ScheduleTenancyMode;
   task: Constructor<ScheduledTask>;
   source: 'decorator' | 'config' | 'builtin';
 }
@@ -70,6 +76,8 @@ export interface SchedulerConfig {
   retention: { enabled: boolean; schedule: string; runs: Duration; logs: Duration; errors: Duration };
   events: { pollInterval: number };
   cli: { http?: { baseUrl: string; headers?: Record<string, string> } };
+  /** Per-tenant schedules: how often their instances follow the active tenants, and how many tenant runs one replica runs at once. */
+  tenancy: { reconcileInterval: number; concurrency: number };
   schedules: ConfigScheduleEntry[];
 }
 
@@ -85,6 +93,7 @@ export const SCHEDULER_DEFAULTS: SchedulerConfig = {
   retention: { enabled: true, schedule: '30 3 * * *', runs: '30d', logs: '7d', errors: '90d' },
   events: { pollInterval: 1000 },
   cli: {},
+  tenancy: { reconcileInterval: 60_000, concurrency: 10 },
   schedules: [],
 };
 
@@ -96,6 +105,7 @@ export function resolveSchedulerConfig(raw?: Partial<SchedulerConfig> | null): S
     retention: { ...SCHEDULER_DEFAULTS.retention, ...(r.retention ?? {}) },
     events: { ...SCHEDULER_DEFAULTS.events, ...(r.events ?? {}) },
     cli: { ...SCHEDULER_DEFAULTS.cli, ...(r.cli ?? {}) },
+    tenancy: { ...SCHEDULER_DEFAULTS.tenancy, ...(r.tenancy ?? {}) },
     schedules: r.schedules ?? [],
   };
 }

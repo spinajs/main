@@ -26,6 +26,8 @@ A hook implements any of `before`, `after` and `failed`; a phase it does not imp
 
 Every context carries `action`, `bag` and `depth`. `input` is writable only in `before`; in `after` and `failed` it is `Readonly`.
 
+Each `before` call gets a context of its own. What the hook leaves in `ctx.input` when it returns is what the runner takes; a write through the context after that, or a replaced `ctx.refuse`, reaches no other hook and not the action. Do not keep a context past the call. The `bag` is the one channel shared by all hooks of a run, on purpose: a guard that reads it trusts the hooks that ran before it.
+
 ## Action patterns
 
 `actions` takes three forms:
@@ -48,6 +50,8 @@ Every context carries `action`, `bag` and `depth`. `input` is writable only in `
 
 An action declares which input keys a `before` hook can change (`mutable` in `RunOptions`). The action receives the original input with only those keys taken from `ctx.input`. An assignment to any other key is dropped, and logged as a warning once per hook class. Deleting a mutable key keeps its original value. The action's own documentation lists its mutable keys.
 
+After each `before` hook the next one gets a new plain object the runner built: the caller's input with the mutable keys the hook changed. So a later hook (a guard that refuses, say, an admin) decides on what the action will see, whatever the hook did to its object (froze it, defined a getter or a non-writable property, handed over a `Proxy`). A reference a hook keeps to its own object no longer reaches the action. Fixed keys are restored one level deep: an action whose input holds objects under fixed keys passes frozen copies (as `authz.check` and `authn.login.identified` do), or a hook can change them in place.
+
 The action also checks again the invariants that guard the changed values, so a hook can narrow an action but never widen it. See [Declaring actions](02-declaring-actions.md#security-invariants).
 
 ## Refusing an action
@@ -67,10 +71,11 @@ The action also checks again the invariants that guard the changed values, so a 
 | Any other throw | `ActionHookFailed` with reason `'error'`, carrying the hook class name; the run stops. |
 | The hook takes longer than `hooks.timeoutMs` | `ActionHookFailed` with reason `'timeout'`; the run stops. |
 | The hook sets `ctx.input` to something other than an object | `ActionHookFailed` with reason `'error'`; `ctx.input` goes back to its value before that hook. |
+| The hook sets `ctx.input` to an object the runner cannot read (a getter that throws, a `Proxy` whose traps throw), or makes the object it was given unreadable in place | The same: `ActionHookFailed` with reason `'error'`, and `ctx.input` goes back to a copy of its value before that hook. `authz.check` turns it into a deny with reason `hook_error`. |
 | The hook fails to resolve from DI | `ActionHookFailed` with reason `'error'`; the run stops. |
 | The hook takes longer than `hooks.timeoutMs` to resolve from DI | `ActionHookFailed` with reason `'timeout'`; the run stops. |
 
-- With `refusable: false`, a refusal, a throw, a timeout and a failed resolution in `before` are logged and the run goes on. A hook that failed to resolve is skipped for the rest of the run, `after` and `failed` included. Past the depth limit (`hooks.maxDepth`) the action is logged and runs without its hooks.
+- With `refusable: false`, a refusal, a throw, a timeout, a failed resolution and a replacement `ctx.input` that is not a readable object in `before` are logged and the run goes on; later hooks and the action see a copy of the input as it was before the failing hook, also when the hook made the object unreadable in place (a throwing getter defined on `ctx.input` itself). An input that turns unreadable only after every before hook ran (a hook abandoned by its timeout, a getter that throws on a later read) fails a refusable action with `ActionHookFailed` naming the last before hook; any other action runs on its original input. A hook that failed to resolve is skipped for the rest of the run, `after` and `failed` included. Past the depth limit (`hooks.maxDepth`) the action is logged and runs without its hooks.
 - A hook with only `after` or `failed` that fails to resolve, or times out resolving, is logged and skipped. It never fails the action.
 - A failed resolution is not cached: the next run tries to resolve the hook again.
 - A resolution that times out is abandoned, not cancelled, and stays cached until it settles. While it is pending, later runs fail that hook at once with reason `'timeout'`, without waiting `hooks.timeoutMs`. The timeout itself is logged, and so is the first fast failure of that overdue period; later fast failures of the same period are not, until the resolution settles and a new one times out.
@@ -143,7 +148,7 @@ export default {
 - The `before` hook gets a **shallow** copy of the input, and `after` hooks get the live output. Only top-level keys are protected: a hook can still change nested data inside a non-mutable key (`ctx.input.user.Email = ...`) or inside the output, by reference. Do not mutate nested non-mutable data.
 - `depth` and `hooks.maxDepth` count runs started from inside a hook. A run started by an action's own `impl` adds no level: it runs at that action's depth (`1` for a top-level action).
 - Factory registrations (`register(() => hook).as(ActionHook)`) are called when `Hooks` boots, so a factory must not resolve services that inject `Hooks`. Class registrations are resolved lazily.
-- With `refusable: false`, a `before` hook that times out is abandoned but still holds its `ctx`. Edits it makes to mutable keys of `ctx.input` after the timeout can still reach the merge; if it replaces `ctx.input` with a non-object, the runner uses the last valid input. Keep `before` hooks fast and cancel their own work.
+- With `refusable: false`, a `before` hook that times out is abandoned: what it writes to its context or its input afterwards reaches no other hook and not the action. Keep `before` hooks fast and cancel their own work.
 - Hooks with a `before` are resolved one by one in `before` order. If a later hook fails to resolve, the `before` of earlier hooks has already run. Hooks with only `after` or `failed` are resolved when that phase reaches them, so a refused run never resolves them.
 - A refusal counts only when made through `ctx.refuse` in that run. An `ActionRefused` thrown any other way (built by hand, or coming from a nested run) is treated as a hook error.
 - With no matching hook, an action pays a lookup: `impl` gets the same input object and no context is built.

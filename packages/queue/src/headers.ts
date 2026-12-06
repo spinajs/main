@@ -1,5 +1,5 @@
 /** Header names every transport writes and reads the same way. `traceparent` and `tracestate` are reserved for tracing; `x-spinajs-tenant` is written and read by a `QueueMessageHook`. */
-export const QueueHeaders = { MessageId: 'x-spinajs-message-id', RetryCount: 'x-retry-count', Error: 'x-error', OriginalDestination: 'x-original-destination', TraceParent: 'traceparent', TraceState: 'tracestate', Tenant: 'x-spinajs-tenant' } as const;
+export const QueueHeaders = { MessageId: 'x-spinajs-message-id', RetryCount: 'x-retry-count', Error: 'x-error', OriginalDestination: 'x-original-destination', TraceParent: 'traceparent', TraceState: 'tracestate', Tenant: 'x-spinajs-tenant', ForcedCount: 'x-forced-count' } as const;
 
 export type QueueHeaderName = (typeof QueueHeaders)[keyof typeof QueueHeaders];
 
@@ -17,7 +17,7 @@ export function readQueueHeaders(raw: Record<string, unknown> | undefined): Reco
   return result;
 }
 
-const TRANSPORT_HEADERS: readonly string[] = [QueueHeaders.RetryCount, QueueHeaders.Error, QueueHeaders.OriginalDestination];
+const TRANSPORT_HEADERS: readonly string[] = [QueueHeaders.RetryCount, QueueHeaders.ForcedCount, QueueHeaders.Error, QueueHeaders.OriginalDestination];
 
 /** `headers` without the ones a transport writes itself, so a received message emitted again does not carry them. */
 export function withoutTransportHeaders(headers: Record<string, string> | undefined): Record<string, string> {

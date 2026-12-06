@@ -7,7 +7,7 @@ import { DI } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
 import { InsertQueryBuilder, Orm } from '@spinajs/orm';
 import { SqlInsertQueryCompiler } from '../src/compilers.js';
-import { ConnectionConf, FakeSqliteDriver } from './fixture.js';
+import { ConnectionConf, FakeSqliteDriver, testTable2Info } from './fixture.js';
 import { UuidModel } from './Models/UuidModel.js';
 
 class QualifiedConnectionConf extends ConnectionConf {
@@ -59,6 +59,7 @@ describe('insert into a schema', () => {
     beforeEach(async () => {
       DI.register(QualifiedConnectionConf).as(Configuration);
       DI.register(FakeSqliteDriver).as('sqlite');
+      sinon.stub(FakeSqliteDriver.prototype, 'tableInfo').withArgs('TestTable2').resolves(testTable2Info());
       await DI.resolve(Orm);
     });
 

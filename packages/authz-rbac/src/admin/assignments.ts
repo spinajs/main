@@ -9,6 +9,7 @@ import { plannedRemovals } from './removals.js';
 import { roleIndex } from './role-index.js';
 import type { RoleIndex } from './role-index.js';
 import { memberSubjects, refreshMemberships, subjectTags } from './membership.js';
+import { checkSetWithin } from './sets-within.js';
 
 type Cmd<K extends AuthzCommand['kind']> = Extract<AuthzCommand, { kind: K }>;
 type Applied = { id?: string; affected: number; tags: readonly string[]; events: readonly AuthzEvent[] } & AppliedRow;
@@ -38,9 +39,11 @@ export class RbacAssignmentHandler extends AuthzWriteHandler {
 
   async validate(c: AuthzCommand, ctx: AdminContext): Promise<void> {
     switch (c.kind) {
-      case 'assignment.grant':
-        await this.grantOf(c, ctx);
+      case 'assignment.grant': {
+        const g = await this.grantOf(c, ctx);
+        await checkSetWithin(g.subject, g.scope, ctx);
         return;
+      }
       case 'assignment.revoke':
         readId(c.id);
         return;
