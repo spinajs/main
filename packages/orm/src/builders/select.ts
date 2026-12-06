@@ -4,7 +4,7 @@ import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
 import { use } from 'typescript-mix';
 import { ColumnMethods, QueryMethod, WhereBoolean, SortOrder } from '../enums.js';
 import { SelectQueryCompiler, QueryContext, RelationType, BooleanValueConverter } from '../interfaces.js';
-import type { IKeysetPageOptions, IModelDescriptor, IStreamOptions, KeysetPage, RowLockMode, ICompilerOutput, ILimitBuilder, IQueryLimit, ISort, IWhereBuilder, IJoinBuilder, IBuilderMiddleware, IWithRecursiveBuilder, ITypedColumnsBuilder } from '../interfaces.js';
+import type { IKeysetPageOptions, IModelDescriptor, IStreamOptions, KeysetPage, RowLockMode, ICompilerOutput, ILimitBuilder, IQueryLimit, ISort, IWhereBuilder, IJoinBuilder, IQueryMiddleware, IWithRecursiveBuilder, ITypedColumnsBuilder } from '../interfaces.js';
 import { ColumnMethodStatement, WhereStatement, WhereQueryStatement, ColumnRawStatement, ColumnConditionStatement, ColumnStatement, JoinStatement } from '../statements.js';
 import type { IQueryStatement } from '../statements.js';
 import type { Unbox, WhereFunction } from '../types.js';
@@ -28,6 +28,7 @@ import type { IRelationSort } from './internal.js';
 import { isRelationGroup, markRelationGroup, runCloneHooks, runMergeHooks } from './internal.js';
 import type { BuilderExecution, BuilderState } from '../extensions.js';
 import { QueryBuilder } from './base.js';
+import { hasExecutionHooks } from './execution-hooks.js';
 import { LimitBuilder } from './limit.js';
 import { OrderByBuilder } from './order-by.js';
 import { ColumnsBuilder } from './columns.js';
@@ -47,8 +48,20 @@ const DEFAULT_STREAM_BATCH = 500;
 
 const isAggregate = (s: IQueryStatement): boolean => 'IsAggregate' in s && s.IsAggregate === true;
 
+/** A statement clone is built from scratch, so the connector, the whereOnJoin() flag and the ORM's marks are copied by hand. */
+function cloneInto(s: IQueryStatement, into?: SelectQueryBuilder): IQueryStatement {
+  const c = s.clone(into);
+  c.Boolean = s.Boolean;
+  c.OnJoin = s.OnJoin;
+  c.Scope = s.Scope;
+  if (isRelationGroup(s)) {
+    markRelationGroup(c);
+  }
+  return c;
+}
+
 /** Reads the driver's value of a selectCondition() column as a boolean. */
-class BooleanColumnMiddleware implements IBuilderMiddleware<any> {
+class BooleanColumnMiddleware implements IQueryMiddleware {
   constructor(
     private readonly alias: string,
     private readonly converter: BooleanValueConverter,
@@ -66,12 +79,6 @@ class BooleanColumnMiddleware implements IBuilderMiddleware<any> {
 
     return data;
   }
-
-  public modelCreation(): ModelBase | null {
-    return null;
-  }
-
-  public async afterHydration(): Promise<void> {}
 }
 
 /** @spinajs query select */
@@ -230,7 +237,7 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
     this.QueryContext = QueryContext.Select;
 
     if (applyMiddlewares) {
-      this._queryMiddlewares.forEach((x) => x.afterQueryCreation(this));
+      this._runCreationHooks();
     }
   }
 
@@ -345,18 +352,11 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
     builder._tableAlias = this._tableAlias;
     builder._correlationSource = this._correlationSource;
 
-    // a statement clone is built from scratch, so the connector and the whereOnJoin() flag are copied by hand
     const copy = (s: IQueryStatement) => {
       const merged = this._merged.has(s);
-      const c = merged ? s.clone() : s.clone(builder);
-      c.Boolean = s.Boolean;
-      c.OnJoin = s.OnJoin;
-      c.Scope = s.Scope;
+      const c = cloneInto(s, merged ? undefined : builder);
       if (merged) {
         builder._merged.add(c);
-      }
-      if (isRelationGroup(s)) {
-        markRelationGroup(c);
       }
       return c;
     };
@@ -374,7 +374,6 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
     builder._groupStatements = this._groupStatements.map(copy);
 
     builder._relations = this._relations.map((r) => r.cloneFor?.(builder, owner) ?? r);
-    builder._middlewares = [...this._middlewares];
 
     /**
      * ------------------------------------------------------------------
@@ -390,6 +389,8 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
     builder._first = this._first;
     builder._nonSelect = this._nonSelect;
     builder._queryMiddlewares = [...this._queryMiddlewares];
+    builder._attachedQueryMiddlewares = [...this._attachedQueryMiddlewares];
+    builder.Context = { ...this.Context };
     builder._database = this._database;
     builder._onPrimary = this._onPrimary;
 
@@ -554,11 +555,33 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
 
   public mergeRelations(builder: SelectQueryBuilder) {
     this._relations = this._relations.concat(builder._relations);
-    this._middlewares = this._middlewares.concat(builder._middlewares);
+    // result-only middlewares follow the merge; an attached execution middleware stays with its builder
+    for (const middleware of builder._attachedQueryMiddlewares) {
+      if (!hasExecutionHooks(middleware)) {
+        this.attachMiddleware(middleware);
+      }
+    }
   }
 
   public mergeStatements(builder: SelectQueryBuilder, callback?: (statement: IQueryStatement) => boolean) {
     const stms = callback ? builder._statements.filter(callback) : builder._statements;
+    // A join names its source by its builder's alias. An unaliased builder's FROM is gone after the merge, so its joins and
+    // conditions become this query's own: bound to this query, they read its alias at compile time, also after setAlias().
+    if (builder._joinStatements.length > 0 && !builder.TableAlias) {
+      const joins = builder._joinStatements.map((s) => cloneInto(s, this));
+      // the columns a join callback selected, already taken over by mergeBuilder(), belong to the join copies now
+      const joined = builder._joinedColumnCopies(joins);
+      const own = new Set(builder._columns);
+      const rebound = (c: IQueryStatement) => {
+        const copy = cloneInto(c, this);
+        copy.TableAlias = this.TableAlias;
+        return copy;
+      };
+      this._columns = this._columns.map((c) => joined.get(c) ?? (own.has(c) ? rebound(c) : c));
+      this._joinStatements = this._joinStatements.concat(joins);
+      this._statements = this._statements.concat(stms.map((s) => cloneInto(s, this)));
+      return;
+    }
     this._markMerged(builder._joinStatements);
     this._markMerged(stms);
     this._joinStatements = this._joinStatements.concat(builder._joinStatements);
@@ -687,14 +710,15 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
   private _joinBelongsToForCount(): void {
     const belongsTo = relationOf(RelationType.One);
     const joined = this._relations.filter((r) => r instanceof belongsTo);
-    const kept = { middlewares: this._middlewares.length, sorts: this._sorts, distinct: this._distinct, cte: this._cteStatement };
+    const kept = { all: this._queryMiddlewares, attached: this._attachedQueryMiddlewares, sorts: this._sorts, distinct: this._distinct, cte: this._cteStatement };
 
     this._relations = [];
     for (const relation of joined) {
       relation.compile();
     }
 
-    this._middlewares = this._middlewares.slice(0, kept.middlewares);
+    this._queryMiddlewares = kept.all;
+    this._attachedQueryMiddlewares = kept.attached;
     this._sorts = kept.sorts;
     this._distinct = kept.distinct;
     this._cteStatement = kept.cte;
@@ -735,7 +759,7 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
     const builder = new WhereBuilder<T>(this as unknown as WhereBuilder<T>);
     condition.call(builder);
     this._columns.push(this._container.resolve<ColumnConditionStatement>(ColumnConditionStatement, [builder, alias]));
-    this.middleware(new BooleanColumnMiddleware(alias, this._container.resolve<BooleanValueConverter>(BooleanValueConverter)));
+    this.attachMiddleware(new BooleanColumnMiddleware(alias, this._container.resolve<BooleanValueConverter>(BooleanValueConverter)));
     return this;
   }
 
@@ -819,16 +843,9 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
     yield* this._streamByKeyset(batchSize, driver);
   }
 
-  /** Same test as `Builder._run`: a query middleware (authz-orm's row filter) that needs a transaction gets one per page. */
-  private _wantsTransaction(): boolean {
-    return this._queryMiddlewares.some((m) => m.transactional?.(this) === true);
-  }
-
   protected async *_streamFromCursor(driver: OrmDriver, batchSize: number): AsyncGenerator<unknown> {
     this._readDriver = driver;
-    for (const middleware of this._queryMiddlewares) {
-      await middleware.beforeQueryExecution(this);
-    }
+    await this._runBeforeHooks(this);
 
     // recorded like `_run`, so the migration tool's dry run sees the tables a stream reads
     const rows = await executeRecorded(driver, () => this.schemaTouches(), () => Promise.resolve(driver.executeStream(this, { batchSize })));
@@ -848,9 +865,7 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
   }
 
   private async _streamBatch(rows: unknown[]): Promise<unknown[]> {
-    for (const middleware of this._queryMiddlewares) {
-      await middleware.afterQueryExecution?.(this, rows);
-    }
+    await this._runAfterHooks(this, rows);
 
     return (await this._materialize(rows as unknown as T)) as unknown as unknown[];
   }
@@ -942,6 +957,8 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
     // with the model's row filters: on a database that refuses a value per row, rows the caller may not read must not decide
     const probe = new SelectQueryBuilder<T>(this._container, this._driver, this._model);
     // a row filter can be switched on by a per-query mark (authz-orm's accessible/within, tenancy-orm's acrossTenants)
+    probe.Context = { ...this.Context };
+    for (const middleware of this._attachedQueryMiddlewares) probe.attachMiddleware(middleware);
     runCloneHooks(this, probe);
     // where the page read, as a stream pins its pages: a lagging replica or the round robin's next one holds other rows
     probe._pinnedDriver = this._readDriver ?? this.executionDriver();

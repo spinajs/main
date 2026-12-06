@@ -47,13 +47,13 @@
 
 ## Unguarded routes
 
-When the http server starts listening, `UnguardedRoutesReport` lists every registered route that has none of these on it or on its class: `@Access`, `@Policy` (any policy, such as `IsAuthenticated`) or `@AllowAnonymous`. A route that is open on purpose says so with `@AllowAnonymous()`. A decorator without a verb (`@Get`, `@Post`, `@Put`, `@Patch`, `@Del`, `@Head`) is no route and is skipped.
+When the http server starts listening, `UnguardedRoutesReport` lists every registered route that has none of these on it or on its class: `@Access`, `@Policy` (any policy, such as `IsAuthenticated`), `@AllowAnonymous` or `@Public(reason)` (from `@spinajs/http`). A route that is open on purpose says so with `@AllowAnonymous()` or `@Public(reason)`; `@Public` records why and changes nothing at request time. A subclass is read as http reads it: a class-level `@Public` of the parent covers the routes the subclass adds, and an overriding method keeps the decorators of the route it replaces. A decorator without a verb (`@Get`, `@Post`, `@Put`, `@Patch`, `@Del`, `@Head`) is no route and is skipped.
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
 | `authz.http.unguardedRoutes` | `string` | `'warn'` | `'warn'`, `'throw'`, `'off'` | `'warn'` logs each route once as `Controller.method`. `'throw'` stops the http server with an `AuthzConfigError` that names every such route, sets exit code 1 and emits `authz.boot.failed` ([Principal resolution](03-principal-resolution.md#how-it-works)). `'off'` skips the check. |
 
-The report runs before the root authz domain boots, on the controllers registered at that moment. The edit-time twin is the [`require-access`](../eslint-plugin-authz/04-require-access.md) lint rule.
+The report runs before the root authz domain boots, on the controllers registered at that moment. The edit-time twin is the [`require-access`](../eslint-plugin-authz/04-require-access.md) lint rule. It does not count `@Public`: list `Public` in its `guardDecorators` option.
 
 ## Examples
 

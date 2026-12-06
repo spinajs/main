@@ -153,6 +153,24 @@ describe('audit().record', function () {
     expect(event.at).to.be.instanceOf(Date);
   });
 
+  it("stamps each event with its own request's tenant scope, and none after a request with one", async () => {
+    const als = DI.resolve(AsyncLocalStorage) as AsyncLocalStorage<Record<string, unknown>>;
+    const within = (Tenant: unknown, action: string) => als.run(Tenant === undefined ? {} : { Tenant }, () => audit().record({ kind: 'action', action, data: { tenant: 'globex' } }));
+    await Promise.all([within({ kind: 'tenant', tenant: { id: 'acme' } }, 'a'), within({ kind: 'tenant', tenant: { id: 'globex' } }, 'b')]);
+    await within({ kind: 'all', reason: 'nightly billing' }, 'c');
+    await within(undefined, 'd');
+    await audit().record({ kind: 'action', action: 'e' });
+
+    await audit().flush();
+    expect(MemoryAuditStore.events().map((e) => [e.action, e.tenant])).to.deep.eq([
+      ['a', 'acme'],
+      ['b', 'globex'],
+      ['c', '*'],
+      ['d', undefined],
+      ['e', undefined],
+    ]);
+  });
+
   it('cuts what the context supplies to its column width', async () => {
     const request = { Principal: { type: 'user', id: 'u'.repeat(200) }, realIp: '1'.repeat(100) };
     await (DI.resolve(AsyncLocalStorage) as AsyncLocalStorage<Record<string, unknown>>).run(request, () => audit().record(actions('wide'), { mode: 'confirmed' }));
