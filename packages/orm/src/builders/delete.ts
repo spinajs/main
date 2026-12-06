@@ -6,8 +6,8 @@ import { DeleteQueryCompiler, QueryContext } from '../interfaces.js';
 import type { ICompilerOutput, IQueryLimit, IUpdateResult, IDeleteQueryBuilder } from '../interfaces.js';
 import type { IQueryStatement } from '../statements.js';
 import type { OrmDriver } from '../driver.js';
-import type { ModelBulkOperation } from '../model-hooks.js';
-import { assertNarrowed, refuseSubSelectsOfEmptyGroups, refuseWhereOfEmptyGroups } from './internal.js';
+import { assertNarrowed } from './internal.js';
+import { embeddedIn } from './embedded.js';
 import { QueryBuilder } from './base.js';
 import { LimitBuilder } from './limit.js';
 import { WhereBuilder } from './where.js';
@@ -69,6 +69,10 @@ export class DeleteQueryBuilder<T> extends QueryBuilder<IUpdateResult> {
   }
 
   public toDB(): ICompilerOutput {
-    return this._container.resolve<DeleteQueryCompiler>(DeleteQueryCompiler, [this]).compile();
+    return this._compileStatement(false, () => this._container.resolve<DeleteQueryCompiler>(DeleteQueryCompiler, [this]).compile());
+  }
+
+  protected _embeddedQueries(): QueryBuilder[] {
+    return embeddedIn(this._statements);
   }
 }

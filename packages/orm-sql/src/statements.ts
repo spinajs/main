@@ -88,11 +88,10 @@ export class SqlLazyQueryStatement extends LazyQueryStatement {
   }
 
   build(): IQueryStatementResult {
-    if (!(queryOf(this.context as IWhereBuilder<unknown>) instanceof SelectQueryBuilder)) {
-      return this.buildInGroup();
-    }
-
-    const context = (this.context as SelectQueryBuilder).clone();
+    // A hook that groups the conditions of a query moves this statement into a where group, and a clone of the query
+    // then binds it to the copy of that group: the callback still belongs to the query the group is part of.
+    const owner = queryOf(this.context as IWhereBuilder<any>) as SelectQueryBuilder;
+    const context = owner.clone();
 
     // Propagate the alias ONLY when there is one. `SelectQueryBuilder.setAlias()` cannot express
     // "no alias": a blank argument means "generate one", and it SYNTHESISES
@@ -104,7 +103,7 @@ export class SqlLazyQueryStatement extends LazyQueryStatement {
     // Skipping the call loses nothing: `clone()` above already copies `_tableAlias`, and the only
     // other thing `setAlias` does is re-stamp the alias onto existing statements - which are all
     // cleared one line below, before the callback adds any.
-    const alias = (this.context as SelectQueryBuilder).TableAlias;
+    const alias = owner.TableAlias;
     if (!isNullOrWhitespace(alias)) {
       context.setAlias(alias);
     }
@@ -112,7 +111,7 @@ export class SqlLazyQueryStatement extends LazyQueryStatement {
     // The correlation link is what tells the callback which OUTER query to correlate against.
     // `clone()` above already copies it, but `setAlias()` does not, and a context built from a
     // builder that was never a sub-query has none — restate it so it can never be lost here.
-    context.correlateWith((this.context as SelectQueryBuilder).CorrelationSource);
+    context.correlateWith(owner.CorrelationSource);
 
     context.clearColumns().clearGroupBy().clearJoins().clearWhere();
 

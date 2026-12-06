@@ -127,6 +127,8 @@ export class AccessGuardMiddleware extends QueryMiddleware {
   }
 
   protected guardSelect(query: SelectQueryBuilder): void {
+    // A sub-query returns no rows to the caller, and the ORM refuses to run it on its own: the statement around it is judged.
+    if (query.CorrelationSource !== undefined) return;
     const entry = entryOf(query.Model);
     // The read sync() and update() use to tell existing junction rows from missing ones; its rows never reach the caller.
     if (!entry || relationSyncOf(query) !== undefined || authorized(query)) return;

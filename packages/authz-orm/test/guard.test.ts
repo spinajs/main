@@ -94,6 +94,16 @@ describe('authz-orm runtime guard', function () {
     });
   });
 
+  it('does not judge a sub-query: the statement around it is the one that returns rows', async () => {
+    env('test');
+    type S = Promise<ModelBase[]> & { select(column: string): S };
+    type O = Promise<ModelBase[]> & { whereIn(column: string, values: S): O };
+    const ids = (Task as unknown as { query(): S }).query().select('id');
+    const plain = (Plain as unknown as { query(): O }).query().whereIn('id', ids);
+
+    expect(await as(alice, async () => (await plain).length)).to.equal(0);
+  });
+
   it('in development, warns once per call site', async () => {
     env('development');
     process.env.APP_ENV = 'development';

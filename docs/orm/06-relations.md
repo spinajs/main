@@ -54,6 +54,7 @@ Filtering with `whereExist()`:
    - `ManyToManyExistsRelationHandler` correlates the junction table on its source column. With a callback it right-joins the target table and applies the callback there.
 5. The sub-query alias is `<table>_exists`. The outer alias is read at compile time, so a later `setAlias()` and `clone()` stay correct.
 6. The belongs-to and has-many correlation stays outside an `OR` of the callback: `whereExist('Items', function () { this.where('Sku', 'B').orWhere('Sku', 'Q') })` compiles `WHERE ( Sku = ? OR Sku = ? ) AND order_id = <outer>.Id`; a soft-delete or archive filter of the target comes first.
+7. The sub-query is not a statement of its own, but query middlewares treat it like one: when the outer statement executes, [`beforeQueryExecution` runs for the sub-query](05-query-builder.md#sub-queries) too. For a many-to-many relation that sub-query selects from the junction model; the target is a join inside it.
 
 ## Decorators
 
