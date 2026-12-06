@@ -4,7 +4,6 @@ import { DeleteQueryBuilder, InStatement, QueryMiddleware, SelectQueryBuilder, S
 import type { IQueryStatement, QueryBuilder } from '@spinajs/orm';
 
 import { ormLog, storageUnscoped } from '../host.js';
-import { marksOf } from '../marker.js';
 import { entryOf, nameOf } from '../registry.js';
 import type { ResourceEntry } from '../registry.js';
 import { confinementOf } from './confinement.js';
@@ -104,7 +103,7 @@ function routeDecisionCovers(): boolean {
 
 /** Marked on the builder, run as SYSTEM, or in a route marked `@Unscoped(reason)`. */
 function authorized(query: QueryBuilder): boolean {
-  const marks = marksOf(query);
+  const marks = query.Context.authz;
   if (marks?.accessible !== undefined || marks?.unscoped !== undefined) return true;
   return currentPrincipal() === SYSTEM || storageUnscoped() !== undefined;
 }
