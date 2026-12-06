@@ -102,6 +102,13 @@ describe('mysql upsert of a model with an AUTO_INCREMENT key', function () {
       expect(result.bindings).to.deep.eq(['n', '2026-12-03 00:00:00.000']);
     });
 
+    it("before a mixed list, as a model's upsert sends it with the update time bound as update() writes it", async () => {
+      const result = await upsertOf(AutoKey, { Name: 'n' }, ['Name', RawQuery.create('`UpdatedAt` = ?', ['2026-12-03 00:00:00.000'])]);
+
+      expect(result.expression).to.eq('INSERT INTO `t` (`Name`) VALUES (?) ON DUPLICATE KEY UPDATE `Id` = LAST_INSERT_ID(`Id`),`Name` = VALUES(`Name`),`UpdatedAt` = ?');
+      expect(result.bindings).to.deep.eq(['n', '2026-12-03 00:00:00.000']);
+    });
+
     it('also when the row carries its key: the conflict is then on that key', async () => {
       expect((await upsertOf(UpsertAutoKey, { Id: 5, Name: 'n' }, ['Name'], 'Id')).expression).to.eq('INSERT INTO `t` (`Id`,`Name`) VALUES (?,?) ON DUPLICATE KEY UPDATE `Id` = LAST_INSERT_ID(`Id`),`Name` = VALUES(`Name`)');
     });
