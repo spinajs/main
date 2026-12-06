@@ -8,6 +8,9 @@ import { use } from 'typescript-mix';
 import { NewInstance, Inject, Container, IContainer, Autoinject } from '@spinajs/di';
 import _ from 'lodash';
 import { inlineBindings } from './literals.js';
+import { JoinStatement, quoterOf } from '@spinajs/orm';
+import type { ModelBase } from '@spinajs/orm';
+import type { Constructor } from '@spinajs/di';
 
 /**
  * Central identifier escaping for the MySQL-flavoured dialect.
@@ -413,6 +416,27 @@ export class SqlJoinCompiler implements IJoinCompiler {
   }
 }
 
+const columnNames = (model: Constructor<ModelBase>): string[] => (extractModelDescriptor(model)?.Columns ?? []).map((c) => c.Name);
+
+/** Why a column of the join `alias` may not be read beside the model's `own` columns, or undefined when it may. */
+function joinedColumnClash(modelName: string, own: Set<string>, alias: string, joinedModel: Constructor<ModelBase> | undefined, c: ColumnStatement, column: string): string | undefined {
+  // A join without a model runs no callback, so its columns come from a populate callback, and the populated
+  // relation reads its columns under its own prefix anyway.
+  const populated = (selected: string, read: string) => `The populated relation already reads ${read}; remove ${selected} from the populate callback`;
+  if (c.IsWildcard) {
+    // without a model the joined table's columns are unknown, so any column of the model may come with it
+    const clashes = (joinedModel ? columnNames(joinedModel) : [...own]).filter((name) => own.has(name));
+    const advice = joinedModel ? `Select each joined column under another name, such as select('${clashes[0]}', '${joinedModel.name}${clashes[0]}')` : populated(`select('*')`, 'its columns');
+    return clashes.length === 0 ? undefined : `${modelName} query: the join ${alias} selects *, which brings ${clashes.join(', ')} that ${modelName} has too; the row would give ${modelName} the joined values. ${advice}`;
+  }
+
+  if (!own.has(c.Alias || column)) {
+    return undefined;
+  }
+  const advice = joinedModel ? `Select it under another name: select('${column}', '${joinedModel.name}${column}')` : populated(c.Alias ? `select('${column}', '${c.Alias}')` : `select('${column}')`, column);
+  return `${modelName} query: the join ${alias} selects ${column}${c.Alias ? ` as ${c.Alias}` : ''}, a column ${modelName} has too; the row would give ${modelName} the joined value. ${advice}`;
+}
+
 // tslint:disable-next-line
 export interface SqlSelectQueryCompiler extends IWhereCompiler, IHavingCompiler, IColumnsCompiler, IJoinCompiler, IGroupByCompiler, IRecursiveCompiler { }
 
@@ -510,11 +534,51 @@ export class SqlSelectQueryCompiler extends SqlQueryCompiler<SelectQueryBuilder>
     }
 
     if (this._builder.getColumns().length === 0) {
+      // `*` would add the joined tables' columns, and a model hydrated from that row takes its key from the last `Id`.
+      // The join compiled first, so the alias is set.
+      if (this._builder.JoinStatements.length > 0 && this._builder.Model) {
+        return { expression: `${_stmt}${quoterOf(this._builder).quote(this._builder.TableAlias || this._builder.Table)}.*`, bindings: [] };
+      }
       return { expression: _stmt + '*', bindings: [] };
+    }
+
+    const model = this._builder.Model;
+    if (this._builder.JoinStatements.length > 0 && model) {
+      this.refuseJoinedColumnsOverModel(model);
+      // a raw join sets no alias, so the model's own `*` would compile bare and bring the joined columns too
+      if (!this._builder.TableAlias) {
+        for (const c of this._builder.getColumns()) {
+          if (c instanceof ColumnStatement && c.IsWildcard && !c.TableAlias) {
+            c.TableAlias = this._builder.Table;
+          }
+        }
+      }
     }
 
     const columns = this.columns(this._builder);
     return { expression: _stmt + columns.expression, bindings: columns.bindings };
+  }
+
+  /**
+   * A row holds one value per name, so a joined column read under a column name of the model replaces the model's
+   * own value, its key too, and a write of that model then reaches another row. A column is joined when its alias is
+   * a join's: the model's table can stand under another alias (a builder merged into this one).
+   */
+  private refuseJoinedColumnsOverModel(model: Constructor<ModelBase>): void {
+    const own = new Set(columnNames(model));
+    const joins = new Map(this._builder.JoinStatements.filter((j) => j instanceof JoinStatement).map((j) => [j.Joined.alias, j.Joined]));
+
+    for (const c of this._builder.getColumns()) {
+      if (!(c instanceof ColumnStatement) || c instanceof ColumnMethodStatement) {
+        continue;
+      }
+      const joined = joins.get(c.TableAlias);
+      const column = c.Column;
+      const clash = joined?.alias && typeof column === 'string' ? joinedColumnClash(model.name, own, joined.alias, joined.model, c, column) : undefined;
+      if (clash) {
+        throw new InvalidArgument(clash);
+      }
+    }
   }
 
   protected from() {

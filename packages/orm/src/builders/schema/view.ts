@@ -3,7 +3,7 @@ import { QueryContext, DropViewCompiler, CreateViewCompiler } from '../../interf
 import type { ICompilerOutput } from '../../interfaces.js';
 import type { OrmDriver } from '../../driver.js';
 import type { SchemaTouch } from '../../schema-touches.js';
-import { assertOneOf } from '../internal.js';
+import { assertOneOf, foldSelect } from '../internal.js';
 import type { RawQuery } from '../raw.js';
 import { QueryBuilder } from '../base.js';
 import { SelectQueryBuilder } from '../select.js';
@@ -136,6 +136,10 @@ export class CreateViewQueryBuilder extends QueryBuilder {
   }
 
   public toDB(): ICompilerOutput {
+    // The body is compiled into this statement and never runs on its own: the query extensions decide what that means for it.
+    if (this.Body instanceof SelectQueryBuilder) {
+      foldSelect(this.Body, this);
+    }
     return this._container.resolve<CreateViewCompiler>(CreateViewCompiler, [this]).compile();
   }
 }

@@ -319,6 +319,8 @@ function principalTags(p: unknown, out: Set<string>, depth: number, chain: Set<o
   const subject = (type: unknown, id: unknown) => {
     if (typeof type !== 'string' || typeof id !== 'string') return fail();
     out.add(`subject:${principalKey({ type, id })}`);
+    // A grant to, or a deny on, the wildcard subject `<type>:*` publishes only that subject's tag.
+    out.add(`subject:${principalKey({ type, id: '*' })}`);
     if (type === 'link') out.add(`link:${id}`);
   };
   subject(fields.get('type'), fields.get('id'));

@@ -1,0 +1,5 @@
+---
+"@spinajs/authz-verify": patch
+---
+
+The bounded engine answers `holds` only for what it searches, and says what it does not search. A policy whose relations name no principal type but that admits every principal (an ABAC policy) is searched with a `user` (before, it was reported as not decided without a search). A caveat that reads `principal.id` names the principal of the counterexample, so a condition on the id and the owner check (`resource.ownerId` equal to `principal.id`) are decided; before they ended `unknown`. Not decided, each with a message (`AZV003`): a caveat that reads `principal.type` (an ABAC policy's `principalTypes`: the engine also matches the principal's companions, which the reference evaluator does not have), `actor.*`, a null test (before, it was encoded as "never null", which could prove a false `never`), and an `implies` without a counterexample whose denied permission reads attributes a request may lack (before, `holds`). Exit codes of `spinajs authz:verify` change for the policies named above.

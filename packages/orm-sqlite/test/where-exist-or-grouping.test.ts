@@ -78,7 +78,7 @@ const AND_ONLY = {
   belongsTo: 'SELECT * FROM `uow_order_item` WHERE `order_id` IS NOT NULL AND EXISTS ( SELECT * FROM `uow_order` as `uow_order_exists` WHERE `uow_order_exists`.`Total` = ? AND `uow_order_exists`.`Id` = `uow_order_item`.`order_id` )',
   belongsToNestedGroup: 'SELECT * FROM `uow_order_item` WHERE `order_id` IS NOT NULL AND EXISTS ( SELECT * FROM `uow_order` as `uow_order_exists` WHERE ( `uow_order_exists`.`Total` = ? OR `uow_order_exists`.`Total` = ? ) AND `uow_order_exists`.`Id` = `uow_order_item`.`order_id` )',
   softDelete: 'SELECT * FROM `weg_owner` WHERE EXISTS ( SELECT * FROM `weg_note` as `weg_note_exists` WHERE `weg_note_exists`.`DeletedAt` IS NULL AND `weg_note_exists`.`Title` = ? AND `weg_note_exists`.`owner_id` = `weg_owner`.`Id` )',
-  manyToManyOr: 'SELECT * FROM `uow_order` WHERE EXISTS ( SELECT * FROM `uow_order_tag` as `uow_order_tag_exists` RIGHT JOIN `uow_tag` as `$UowTag$` ON `uow_order_tag_exists`.`tag_id` = `$UowTag$`.`Id` AND ( `$UowTag$`.`Name` = ? OR `$UowTag$`.`Name` = ? ) WHERE `uow_order_tag_exists`.`order_id` = `uow_order`.`Id` )',
+  manyToManyOr: 'SELECT * FROM `uow_order` WHERE EXISTS ( SELECT `uow_order_tag_exists`.* FROM `uow_order_tag` as `uow_order_tag_exists` RIGHT JOIN `uow_tag` as `$UowTag$` ON `uow_order_tag_exists`.`tag_id` = `$UowTag$`.`Id` AND ( `$UowTag$`.`Name` = ? OR `$UowTag$`.`Name` = ? ) WHERE `uow_order_tag_exists`.`order_id` = `uow_order`.`Id` )',
 };
 
 // Orders 1-5 total 10, 20, 10, 30, 40 (clients 1, 2, 1, 2, 1); items 1 A/o1, 2 B/o2, 3 A/o3, 4 A/o4, 5 Z/o5;

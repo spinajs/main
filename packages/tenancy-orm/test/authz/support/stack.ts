@@ -27,7 +27,12 @@ export const APP_AUTHZ = {
   permissions: { 'authz:assignments.manage': {}, 'contract:read': { types: ['contract', 'tenant'] } },
   rbac: {
     stores: { roles: ['ConfigRoleStore'], assignments: ['DbAssignmentStore'] },
-    roles: { 'tenant.member': { grants: ['contract:read'] } },
+    roles: {
+      'tenant.member': { grants: ['contract:read'] },
+      // A tenant role off the tenant ladder, and a set outside every tenant: the subject-set tests grant both.
+      'test.reviewer': { scopeTypes: ['tenant'], grants: ['contract:read'] },
+      'test.support': { subjectSet: true, grants: ['contract:read'] },
+    },
   },
   admin: {
     backend: 'DbAuthzAdminBackend',

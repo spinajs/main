@@ -7,7 +7,7 @@ import { jsdocConstraints } from '../jsdoc.js';
 import { UNTRACEABLE, valueDeclaration } from '../mapped-origin.js';
 import { includesUndefined, opaqueModel, relationSchema } from './model.js';
 
-export const isCallable = (checker: ts.TypeChecker, type: ts.Type): boolean =>
+const isCallable = (checker: ts.TypeChecker, type: ts.Type): boolean =>
   checker.getSignaturesOfType(type, ts.SignatureKind.Call).length > 0 || checker.getSignaturesOfType(type, ts.SignatureKind.Construct).length > 0;
 
 function indexSchema(ctx: DeriveContext, type: ts.Type): JsonSchema {
@@ -18,7 +18,7 @@ function indexSchema(ctx: DeriveContext, type: ts.Type): JsonSchema {
 
 const NON_PUBLIC = ts.ModifierFlags.Private | ts.ModifierFlags.Protected;
 
-export function isPublicMember(declaration: ts.Declaration): boolean {
+function isPublicMember(declaration: ts.Declaration): boolean {
   const name = ts.getNameOfDeclaration(declaration);
   return !(ts.getCombinedModifierFlags(declaration) & NON_PUBLIC) && !(name && ts.isPrivateIdentifier(name));
 }
