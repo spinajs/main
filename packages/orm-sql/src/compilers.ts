@@ -3,7 +3,7 @@
 /* eslint-disable @typescript-eslint/no-empty-interface */
 /* eslint-disable prettier/prettier */
 import { InvalidOperation, InvalidArgument, MethodNotImplemented, NotSupported } from '@spinajs/exceptions';
-import { ColumnMethodStatement, ORM_DB_VALUE_CONVERTERS, SessionSettingsQueryBuilder, SessionSettingsQueryCompiler, LimitBuilder, DropTableQueryBuilder, AlterColumnQueryBuilder, TableCloneQueryCompiler, ColumnStatement, OnDuplicateQueryBuilder, IJoinCompiler, DeleteQueryBuilder, IColumnsBuilder, IColumnsCompiler, ICompilerOutput, ILimitBuilder, LimitQueryCompiler, IGroupByCompiler, InsertQueryBuilder, IOrderByBuilder, IWhereBuilder, IWhereCompiler, OrderByBuilder, QueryBuilder, SelectQueryBuilder, UpdateQueryBuilder, SelectQueryCompiler, TableQueryCompiler, TableQueryBuilder, ColumnQueryBuilder, ColumnQueryCompiler, RawQuery, IQueryBuilder, OrderByQueryCompiler, OnDuplicateQueryCompiler, IJoinBuilder, IndexQueryCompiler, IndexQueryBuilder, IRecursiveCompiler, IWithRecursiveBuilder, ForeignKeyBuilder, ForeignKeyQueryCompiler, IGroupByBuilder, AlterTableQueryBuilder, CloneTableQueryBuilder, AlterTableQueryCompiler, ColumnAlterationType, AlterColumnQueryCompiler, TableAliasCompiler, DropTableCompiler, ValueConverter, DropEventQueryBuilder, EventQueryBuilder, EventQueryCompiler, DropEventQueryCompiler, LiteralQuoter, WhereStatement, IHavingCompiler, LazyQueryStatement, IQueryStatementResult, WhereBoolean, RawSchemaQueryCompiler, RawSchemaQueryBuilder, DropViewQueryBuilder, DropViewCompiler, IdentifierQuoter, CreateDatabaseCompiler, CreateDatabaseQueryBuilder, DropDatabaseCompiler, DropDatabaseQueryBuilder, SqlExpressions, extractModelDescriptor, pkColumns, pkGeneration } from '@spinajs/orm';
+import { ColumnMethodStatement, ORM_DB_VALUE_CONVERTERS, SessionSettingsQueryBuilder, SessionSettingsQueryCompiler, LimitBuilder, DropTableQueryBuilder, AlterColumnQueryBuilder, TableCloneQueryCompiler, ColumnStatement, OnDuplicateQueryBuilder, IJoinCompiler, DeleteQueryBuilder, IColumnsBuilder, IColumnsCompiler, ICompilerOutput, ILimitBuilder, LimitQueryCompiler, IGroupByCompiler, InsertQueryBuilder, IOrderByBuilder, IWhereBuilder, IWhereCompiler, OrderByBuilder, QueryBuilder, SelectQueryBuilder, UpdateQueryBuilder, SelectQueryCompiler, TableQueryCompiler, TableQueryBuilder, ColumnQueryBuilder, ColumnQueryCompiler, RawQuery, IQueryBuilder, OrderByQueryCompiler, OnDuplicateQueryCompiler, IJoinBuilder, IndexQueryCompiler, IndexQueryBuilder, IRecursiveCompiler, IWithRecursiveBuilder, ForeignKeyBuilder, ForeignKeyQueryCompiler, IGroupByBuilder, AlterTableQueryBuilder, CloneTableQueryBuilder, AlterTableQueryCompiler, ColumnAlterationType, AlterColumnQueryCompiler, TableAliasCompiler, DropTableCompiler, ValueConverter, DropEventQueryBuilder, EventQueryBuilder, EventQueryCompiler, DropEventQueryCompiler, LiteralQuoter, WhereStatement, IHavingCompiler, LazyQueryStatement, IQueryStatement, IQueryStatementResult, WhereBoolean, RawSchemaQueryCompiler, RawSchemaQueryBuilder, DropViewQueryBuilder, DropViewCompiler, IdentifierQuoter, CreateDatabaseCompiler, CreateDatabaseQueryBuilder, DropDatabaseCompiler, DropDatabaseQueryBuilder, SqlExpressions, extractModelDescriptor, pkColumns, pkGeneration } from '@spinajs/orm';
 import { use } from 'typescript-mix';
 import { NewInstance, Inject, Container, IContainer, Autoinject } from '@spinajs/di';
 import _ from 'lodash';
@@ -271,26 +271,15 @@ export class SqlColumnsCompiler implements IColumnsCompiler {
 export class SqlWhereCompiler implements IWhereCompiler {
   public where(builder: Pick<IWhereBuilder<unknown>, 'Statements'>) {
     const bindings: any[] = [];
-
-    // Lazy statements must be built FIRST: their build() may have side effects
-    // that append further statements to the builder (e.g. a correlated EXISTS
-    // sub-query registers its correlation predicate lazily). Building them now and
-    // reusing the result guarantees the side effect runs exactly once, and lets the
-    // non-lazy pass below pick up any statements the lazy build appended. The lazy
-    // results are then emitted after the non-lazy ones (preserving legacy ordering). A marked lazy entry (the
-    // correlation of a whereExist() sub-select) therefore lands after the group of the callback's conditions.
-    const lazyEntries = builder.Statements.filter((x): x is LazyQueryStatement => x instanceof LazyQueryStatement).map(
-      (stmt): IBuiltStatement => ({ boolean: stmt.Boolean, result: stmt.build(), scope: stmt.Scope }),
-    );
-
-    const nonLazyEntries = (builder.Statements as WhereStatement[])
-      .filter((x) => !x.IsAggregate)
-      .filter((x) => !(x instanceof LazyQueryStatement))
-      .map((stmt): IBuiltStatement => ({ boolean: stmt.Boolean, result: stmt.build(), scope: stmt.Scope }));
+    // Deferred statements are built first, each once: a correlated EXISTS registers its correlation from such a build.
+    const deferred = new Map<IQueryStatement, IQueryStatementResult>(builder.Statements.filter((s) => s instanceof LazyQueryStatement).map((s) => [s, s.build()]));
+    const built = (builder.Statements as WhereStatement[])
+      .filter((s) => !s.IsAggregate)
+      .map((s): IBuiltCondition => ({ boolean: s.Boolean, result: deferred.get(s) ?? s.build(), scope: s.Scope, deferred: deferred.has(s) }));
 
     return {
       bindings,
-      expression: joinScoped(nonLazyEntries.concat(lazyEntries), bindings),
+      expression: joinScoped(inEmitOrder(built), bindings),
     };
   }
 }
@@ -326,6 +315,24 @@ function joinScoped(statements: IBuiltStatement[], bindings: any[]): string {
   const anded = (marked: IBuiltStatement[]) => marked.map((s) => ({ ...s, boolean: WhereBoolean.AND }));
 
   return joinBuiltStatements([...anded(before), group, ...anded(after)], bindings);
+}
+
+interface IBuiltCondition extends IBuiltStatement {
+  deferred: boolean;
+}
+
+/**
+ * Deferred statements have always been emitted last, and SQL-text assertions across the repository encode that; AND
+ * is commutative, so an all-AND list keeps that order. With an OR the written order stands, but for a deferred
+ * statement the ORM marked (a whereExist() correlation): joinScoped() ANDs it after the group either way.
+ */
+function inEmitOrder(built: IBuiltCondition[]): IBuiltStatement[] {
+  const ored = built.slice(1).some((b) => b.boolean === WhereBoolean.OR);
+  const last = (b: IBuiltCondition) => b.deferred && (!ored || b.scope === true);
+  const ordered = [...built.filter((b) => !last(b)), ...built.filter(last)];
+
+  // a leading connector is ignored where it is written; moved behind another statement it would join it
+  return ored ? ordered : ordered.map((b) => ({ ...b, boolean: WhereBoolean.AND }));
 }
 
 // Quoted text, a lone quote, a parenthesis, `||`, or a word with its qualifier (`t.or` is a column, not the keyword).
