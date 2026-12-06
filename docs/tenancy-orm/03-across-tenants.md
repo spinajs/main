@@ -88,6 +88,10 @@ A clone and the pages of `stream()` carry it; a blank reason written past the me
   (see [Tenant models](02-tenant-models.md)).
 - A clone of a marked select carries the mark: the ORM copies the builder's `Context`.
 - A to-one populate is part of the statement and is widened with it.
+- `.acrossTenants()` inside the callback of a to-one or many-to-many `populate()`, or of a join, throws
+  `InvalidOperation`: that query is part of another statement (the many-to-many target is read in the junction query)
+  and never runs on its own. Call it on the query that runs. Inside a one-to-many `populate()` callback it widens the
+  relation's own statement.
 - A to-many populate runs as a statement of its own in the scope around it: inside a tenant, the other tenants' rows
   come back with empty related lists.
 - An insert has no `.acrossTenants()`: in `runAcrossTenants()` the caller sets the tenant column on every row.
