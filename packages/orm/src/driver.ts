@@ -653,6 +653,17 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
     }
   }
 
+  /**
+   * Ends `inner` in the step that found it settled: from then on its path's statements belong to the enclosing level.
+   * The end statement runs on a level of its own, since sqlite sends it through executeOnDb on this path.
+   */
+  private async _endSavepoint(inner: ITransactionLevel, end: () => Promise<void>): Promise<void> {
+    while (inner.held || inner.running.size > 0) await this._settle(inner);
+    inner.ended = true;
+    const closing: ITransactionLevel = { transaction: inner.transaction, held: false, waiting: [], running: new Set() };
+    return this.LevelStorage.run(closing, end);
+  }
+
   private async _savepointScope<R>(active: ITransactionContext, inner: ITransactionLevel, cb: TransactionCallback<R>): Promise<R> {
     const name = `sp_${++active.depth}`;
     // Savepoints of one transaction run one after another, so everything queued past this
@@ -663,13 +674,13 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
 
     try {
       const result = await cb(this);
-      await this._settle(inner);
-      await this._releaseSavepoint(active, name);
+      await this._endSavepoint(inner, () => this._releaseSavepoint(active, name));
       return result;
     } catch (err) {
-      await this._settle(inner);
-      active.afterCommit?.splice(queued);
-      await this._rollbackToSavepoint(active, name);
+      await this._endSavepoint(inner, () => {
+        active.afterCommit?.splice(queued);
+        return this._rollbackToSavepoint(active, name);
+      });
       throw err;
     }
   }

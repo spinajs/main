@@ -2238,7 +2238,7 @@ export interface ITransactionLevel {
   /** Statements of this level that started and have not settled. */
   readonly running: Set<Promise<unknown>>;
 
-  /** Set when this savepoint ended; a statement its async path issues later belongs to the nearest enclosing open level. */
+  /** Set in the step that sends this savepoint's end statement; a statement its async path issues later belongs to the nearest enclosing open level. */
   ended?: boolean;
 }
 
