@@ -1,12 +1,14 @@
-import { createRequire } from 'node:module';
 import { ROOT_CONTEXT, SpanStatusCode, TraceFlags, context, defaultTextMapGetter, defaultTextMapSetter, isSpanContextValid, propagation, trace } from '@opentelemetry/api';
 import type { Context, Span, SpanContext, SpanOptions, Tracer, TracerProvider } from '@opentelemetry/api';
 import { RandomIdGenerator } from '@opentelemetry/sdk-trace-base';
 
+import { packageVersionNear } from './package-version.js';
 import { W3C_PROPAGATOR, W3C_TRACE_CONTEXT } from './propagator.js';
 
 export const TRACER_NAME = '@spinajs';
-export const VERSION = (createRequire(import.meta.url)('../package.json') as { version: string }).version;
+// Best effort, as @spinajs/http and @spinajs/cli read theirs: a bundle inlines this module and ships no package.json
+// beside it, and the file one level up from the bundle, when there is one, belongs to someone else.
+export const VERSION = packageVersionNear(import.meta.url);
 
 export interface TraceIds {
   traceId: string;

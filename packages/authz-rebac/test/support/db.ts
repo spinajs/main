@@ -70,7 +70,7 @@ async function pgAdmin<T>(fn: (admin: OrmDriver) => Promise<T>): Promise<T> {
   }
 }
 
-/** A database of its own on the docker Postgres, jit off as a host sets it; skips the suite when the server is unreachable. */
+/** A database of its own on the docker Postgres, jit off as a host sets it; skips the suite when the server is unreachable, unless ORM_TEST_POSTGRES_REQUIRED=1. */
 async function createPgDatabase(ctx: Mocha.Context, suite: string): Promise<string> {
   const name = `rebac_${suite}_${randomBytes(4).toString('hex')}`;
   try {
@@ -79,6 +79,7 @@ async function createPgDatabase(ctx: Mocha.Context, suite: string): Promise<stri
       await rawQuery(admin, `ALTER DATABASE "${name}" SET jit = off`, [], QueryContext.Schema);
     });
   } catch (err) {
+    if (process.env.ORM_TEST_POSTGRES_REQUIRED === '1') throw new Error(`Postgres at ${PG_SERVER.Host}:${PG_SERVER.Port} is unreachable and ORM_TEST_POSTGRES_REQUIRED=1: ${(err as Error).message}`, { cause: err });
     console.warn(`      Postgres at ${PG_SERVER.Host}:${PG_SERVER.Port} is unreachable, suite skipped: ${(err as Error).message}`);
     ctx.skip();
   }

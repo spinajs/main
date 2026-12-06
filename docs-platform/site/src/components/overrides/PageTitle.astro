@@ -1,0 +1,10 @@
+---
+import Default from '@astrojs/starlight/components/PageTitle.astro';
+import { readDocMeta } from '../../content/doc-meta.ts';
+import MarkdownActions from '../MarkdownActions.astro';
+
+const meta = readDocMeta(Astro.locals.starlightRoute.entry.data);
+---
+
+<Default />
+{meta && <MarkdownActions rawUrl={meta.rawUrl} pkg={meta.package} />}

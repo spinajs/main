@@ -1,6 +1,6 @@
 import { DI } from '@spinajs/di';
 import type { Class } from '@spinajs/di';
-import { MODELS } from '../tokens.js';
+import { MODELS, ORM_CONNECTION } from '../tokens.js';
 import { OrmConnectionMissing, OrmNotResolved } from '../exceptions.js';
 import type { QueryScope } from '../interfaces.js';
 import type { OrmDriver } from '../driver.js';
@@ -46,7 +46,7 @@ export function createQuery<T extends QueryBuilder>(model: Class<any>, query: Cl
     throw new OrmNotResolved(`${model.name}: the Orm has not created its connections yet; inject or resolve the Orm first`);
   }
 
-  const own = DI.resolve<OrmDriver>('OrmConnection', [dsc.Connection]);
+  const own = DI.resolve(ORM_CONNECTION, [dsc.Connection, model]);
 
   if (!own) {
     throw new OrmConnectionMissing(`model ${model.name} have invalid connection ${dsc.Connection}, please check your db config file or model connection name`, dsc.Connection!);
@@ -75,7 +75,7 @@ export function createQuery<T extends QueryBuilder>(model: Class<any>, query: Cl
     }
   }
 
-  qr.middleware(new DiscriminationMapMiddleware(dsc));
+  qr.attachMiddleware(new DiscriminationMapMiddleware(dsc));
   qr.setTable(dsc.TableName);
 
   // Soft-delete read filtering: by default exclude rows that have been soft

@@ -10,9 +10,9 @@ import type { AccessPlan } from '../contracts/plan.js';
 import type { AuthorizationModel } from '../contracts/model.js';
 import type { Permission, PermissionDef } from '../contracts/permission.js';
 import { SYSTEM } from '../contracts/principal.js';
-import type { Principal, ResourceRef, ResourceType } from '../contracts/principal.js';
+import type { Principal, PrincipalRef, ResourceRef, ResourceType } from '../contracts/principal.js';
 import { GLOBAL, resourceKey } from '../contracts/resource.js';
-import type { AccessSummary, CheckInput } from '../contracts/service.js';
+import type { AccessSummary, CheckInput, ExplainOptions } from '../contracts/service.js';
 import { DEFAULT_COMBINE } from './routes.js';
 import type { RouteTable } from './routes.js';
 import { resolveDelegation } from './delegation.js';
@@ -91,10 +91,11 @@ export class Authorizer {
   }
 
   /** `narrow` (AuthzService's authz.check hook) runs inside the span, so the span records the decision the caller gets. */
-  async check(input: CheckInput, scope?: RequestScope, narrow?: (decision: Decision) => Promise<Decision>): Promise<Decision> {
+  async check(input: CheckInput, scope?: RequestScope, narrow?: (decision: Decision) => Promise<Decision>, askedBy?: PrincipalRef): Promise<Decision> {
     return withSpan(CHECK_SPAN, { attributes: { [SpinaAttr.AuthzDomain]: this.domain } }, async (span) => {
       const hit = { cached: false };
-      const engine = await Perf.measure('authz.check', async () => (await runAsync(this.pipeline(input, { ...this.newRun(false, scope), hit }))).decision, {
+      const run: Run = { ...this.newRun(false, scope), hit, ...(askedBy ? { askedBy } : {}) };
+      const engine = await Perf.measure('authz.check', async () => (await runAsync(this.pipeline(input, run))).decision, {
         labels: { domain: this.domain },
       });
       const decision = narrow ? await narrow(engine) : engine;
@@ -112,9 +113,9 @@ export class Authorizer {
   }
 
   /** Every model evaluated, trace attached, caches bypassed. */
-  async explain(input: CheckInput, scope?: RequestScope): Promise<Decision> {
+  async explain(input: CheckInput, scope?: RequestScope, options?: ExplainOptions): Promise<Decision> {
     if (!isObject(input)) throw new AuthzConfigError(`${this.engine.where}: check input must be an object`);
-    return withSpan(EXPLAIN_SPAN, { attributes: { [SpinaAttr.AuthzDomain]: this.domain } }, () => this.check({ ...input, explain: true }, scope));
+    return withSpan(EXPLAIN_SPAN, { attributes: { [SpinaAttr.AuthzDomain]: this.domain } }, () => this.check({ ...input, explain: true }, scope, undefined, options?.askedBy));
   }
 
   async checkMany(principal: Principal, permissions: readonly Permission[], resource?: ResourceRef | object, scope?: RequestScope): Promise<ReadonlyMap<Permission, Decision>> {
@@ -140,7 +141,7 @@ export class Authorizer {
     if (def.list !== true) throw new AuthzConfigError(`${this.engine.where}: permission ${quote(def.name)} is not declared with list: true, so it has no access plan`);
     refuseLateType(this.engine, type);
     if (!def.types.includes(type)) throw new AuthzConfigError(`${this.engine.where}: permission ${quote(def.name)} is planned on type ${quote(type)}, which is not in its types (${def.types.join(', ')})`);
-    const gate = principalGate(principal);
+    const gate = principalGate(principal, this.engine.config.companions);
     if (gate.kind === 'system') return ALL_PLAN;
     if (gate.kind === 'deny') return nonePlan(gate.reason);
     const fresh = def.consistency === 'fresh';
@@ -211,7 +212,7 @@ export class Authorizer {
 
   /** The denial checkAll answers for an entry check() throws on: invalid_request before the check, model_error from it. */
   private deniedEntry(principal: unknown, permission: unknown, ref: ResourceRef, reason: DenyReason): Decision {
-    const gate = principalGate(principal);
+    const gate = principalGate(principal, this.engine.config.companions);
     const who = gate.kind === 'system' ? SYSTEM_REF : gate.kind === 'deny' ? gate.principal : gate.ref;
     return deepFreeze({ allowed: false, permission: String(permission), resource: ref, principal: who, residual: FALSE, fields: NO_FIELDS, roles: NO_ROLES, reason: { ...reason }, domain: this.domain });
   }
@@ -234,7 +235,7 @@ export class Authorizer {
   async summary(principal: Principal, at: ResourceRef = GLOBAL, scope?: RequestScope): Promise<AccessSummary> {
     const ref = requireRef(this.engine, at);
     refuseLateType(this.engine, ref.type);
-    const gate = principalGate(principal);
+    const gate = principalGate(principal, this.engine.config.companions);
     if (gate.kind === 'deny') return deepFreeze({ principal: gate.principal, models: [], permissions: [] });
     const { defs } = checkable(this.engine, ref, 'summary');
     if (gate.kind === 'system') return deepFreeze({ principal: SYSTEM_REF, models: [], permissions: defs.map((def) => summaryEntry(def, false, this.engine.allFields)) });
@@ -324,7 +325,7 @@ export class Authorizer {
       let next: Principal | undefined = principal;
       let hopsLeft = this.engine.config.maxDelegation;
       while (next !== undefined) {
-        const gate = principalGate(next);
+        const gate = principalGate(next, this.engine.config.companions);
         if (gate.kind !== 'run') break;
         const d = resolveDelegation(gate.principal, undefined, hopsLeft);
         if (d.denial) break;

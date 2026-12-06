@@ -144,6 +144,9 @@ function checkOptions(options: GenerateClientFilesOptions): void {
   if (options.socketHooks && hooks.length === 0) throw new Error('generateClientFiles: socketHooks needs hooks, which pick the flavour of the socket hooks');
   if (options.socketHooks && options.includeSocket === false) throw new Error('generateClientFiles: socketHooks needs the socket contracts, which includeSocket: false leaves out of client.ts');
   if (options.keyPrefix === '') throw new Error('generateClientFiles: keyPrefix must not be empty');
+  if (options.fileExtension === '.mts' && options.importExtension === 'none') {
+    throw new Error("generateClientFiles: importExtension 'none' needs fileExtension '.ts'; TypeScript does not resolve an extensionless import to .mts");
+  }
 }
 
 export function assertUniquePaths(files: GeneratedFile[]): void {

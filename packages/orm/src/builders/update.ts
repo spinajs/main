@@ -9,8 +9,10 @@ import type { IQueryStatement } from '../statements.js';
 import type { Unbox } from '../types.js';
 import type { ColumnRef, DeclaredColumn, LiteralColumn } from '../typing.js';
 import type { OrmDriver } from '../driver.js';
+import type { ModelBulkOperation } from '../model-hooks.js';
+import { extractModelDescriptor } from '../descriptor.js';
 import { isNullOrWhitespace } from '@spinajs/util';
-import { assertNarrowed } from './internal.js';
+import { assertNarrowed, refuseSubSelectsOfEmptyGroups, refuseWhereOfEmptyGroups } from './internal.js';
 import { QueryBuilder } from './base.js';
 import { WhereBuilder } from './where.js';
 
@@ -52,7 +54,7 @@ export class UpdateQueryBuilder<T> extends QueryBuilder<IUpdateResult> {
     // Query middlewares (e.g. rbac ownership enforcement) must run for updates
     // too, not only selects — otherwise :own permission constraints are never
     // applied and any row can be updated.
-    this._queryMiddlewares.forEach((x) => x.afterQueryCreation(this));
+    this._runCreationHooks();
   }
 
   public in(name: string) {
@@ -88,8 +90,21 @@ export class UpdateQueryBuilder<T> extends QueryBuilder<IUpdateResult> {
     return this;
   }
 
+  /** A soft delete is this statement on a `@SoftDelete` model with a value for its deleted-at column. */
+  protected bulkOperation(): ModelBulkOperation {
+    const deletedAt = extractModelDescriptor(this._model)?.SoftDelete?.DeletedAt;
+    if (!deletedAt) {
+      return 'update';
+    }
+
+    const stamp: unknown = Reflect.get(this._value, deletedAt);
+    return stamp === null || stamp === undefined ? 'update' : 'soft-delete';
+  }
+
   protected async _run(): Promise<IUpdateResult> {
     assertNarrowed('UPDATE', this.Table, this._statements, this._whereFloor);
+    refuseWhereOfEmptyGroups('update', this.Table, this._statements);
+    refuseSubSelectsOfEmptyGroups('update', this.Table, this._statements);
     return super._run();
   }
 

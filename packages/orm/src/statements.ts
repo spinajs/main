@@ -178,6 +178,23 @@ export abstract class WhereQueryStatement extends QueryStatement {
     return this._builder;
   }
 
+  public get TableAlias(): string {
+    return super.TableAlias;
+  }
+
+  public set TableAlias(alias: string) {
+    super.TableAlias = alias;
+    // The nested builder reads its parent's alias live; a group a belongs-to populate merged in reads the relation's.
+    if (this._builder.TableAlias === alias) {
+      this._builder.Statements.forEach((s) => (s.TableAlias = alias));
+    }
+  }
+
+  /** True for the group `whereNot(fn)` builds: `NOT ( … )`. */
+  public get Not(): boolean {
+    return this._not;
+  }
+
   public nested(): readonly IQueryStatement[] {
     return this._builder.Statements;
   }
@@ -493,6 +510,11 @@ export abstract class ExistsQueryStatement extends SelectQueryStatement {
     this._not = not || false;
   }
 
+  /** True for `NOT ( … )` of this sub-select. */
+  public get Not(): boolean {
+    return this._not;
+  }
+
   public abstract build(): IQueryStatementResult;
 }
 
@@ -516,6 +538,11 @@ export abstract class InQueryStatement extends SelectQueryStatement {
     this._column = column || '';
     this._not = not || false;
     this._ownerBuilder = ownerBuilder;
+  }
+
+  /** True for `NOT ( … )` of this sub-select. */
+  public get Not(): boolean {
+    return this._not;
   }
 
   public abstract build(): IQueryStatementResult;
@@ -790,6 +817,18 @@ export abstract class ColumnConditionStatement extends QueryStatement {
 
   public get Alias(): string {
     return this._alias;
+  }
+
+  public get TableAlias(): string {
+    return super.TableAlias;
+  }
+
+  public set TableAlias(alias: string) {
+    super.TableAlias = alias;
+    // The nested builder reads its parent's alias live; a group a belongs-to populate merged in reads the relation's.
+    if (this._builder.TableAlias === alias) {
+      this._builder.Statements.forEach((s) => (s.TableAlias = alias));
+    }
   }
 
   public nested(): readonly IQueryStatement[] {

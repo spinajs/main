@@ -43,7 +43,7 @@ function normalize(ir: PolicyIR): PolicyIR {
 function normalizeType(t: TypeDef): TypeDef {
   return {
     ...t,
-    relations: mapValues(t.relations, (r: RelationDef) => ({ ...r, allowed: sortedBy(r.allowed, stableStringify) })),
+    relations: mapValues(t.relations, (r: RelationDef) => ({ ...r, allowed: sortedBy(r.allowed, stableStringify), ...(r.setsWithin === undefined ? {} : { setsWithin: sortedBy(r.setsWithin, (type) => type) }) })),
     permissions: mapValues(t.permissions, normalizeRewrite),
   };
 }

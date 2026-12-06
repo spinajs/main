@@ -1,6 +1,8 @@
 import { expect } from 'chai';
 import ts from 'typescript';
-import { createContext, createProgramFromTsconfig, TRANSPARENT_WRAPPERS } from '../../src/index.js';
+import { createContext } from '../../src/context.js';
+import { createProgramFromTsconfig } from '../../src/program.js';
+import { TRANSPARENT_WRAPPERS } from '../../src/schema/wrappers.js';
 
 const NAMES = ['Ok', 'Json', 'Created', 'NotFound', 'ServerError', 'Unauthorized', 'Conflict', 'NoContent', 'ValidationError', 'NotAllowed', 'EntityTooLarge', 'BadRequest', 'Forbidden'];
 
