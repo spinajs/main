@@ -50,6 +50,10 @@ The runtime dependencies are `@spinajs/di` and `luxon` (used by the date variabl
 
 The constants of the branch contract: `BRANCHES_KEY` (`'$branches'`, the root key under which a source gives branch values), `BRANCH_NAME_PATTERN` (`<kind>:<id>` in lower case) and the guard `isBranchName(value)`.
 
+## Recipes
+
+Step-by-step guides for templated file paths and log lines and for variables of your own: [configuration-common recipes](recipes/README.md).
+
 ## Quick start
 
 ```ts sample

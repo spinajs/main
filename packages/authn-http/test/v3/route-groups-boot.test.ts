@@ -74,6 +74,9 @@ const OPEN: Record<string, Omit<Answer, 'group'>> = {
   ...Object.fromEntries(Object.keys(ADMIN_ROUTE_PACKAGE).map((route) => [route, { status: 401, error: 'unauthenticated' }])),
 };
 
+/** What a path no route serves answers: no `error` code that could name the group. */
+const NO_ROUTE = { status: 404, error: null };
+
 /** The routes N8b mounts (password 4, MFA 5, tokens 5, keys 5), as express lists them. */
 const N8B_ROUTES: Record<Group, string[]> = {
   password: ['GET /auth/password/policy', 'POST /auth/password/reset-request', 'POST /auth/password/reset', 'PATCH /user/password'],
@@ -165,22 +168,22 @@ describe('each 3.0 route group only with its service (N8b task 6, design §22.11
         expect(b.registered).to.deep.eq({ PasswordService: isOn(c, 'password'), TotpService: isOn(c, 'mfa'), TokenService: isOn(c, 'tokens'), KeyRegistry: isOn(c, 'keys'), CredentialAdminRule: isOn(c, 'admin') });
       });
 
-      it('an anonymous call gets 404 not_found from every route of a group that is off, before any authentication policy, and the route answer of every group that is on', () => {
+      it('an anonymous call gets the 404 of a path no route serves from every route of a group that is off, before any authentication policy, and the route answer of every group that is on', () => {
         const b = boots.get(c)!;
         expect(Object.keys(b.anonymous)).to.have.members(Object.keys(OPEN));
         for (const [route, answer] of Object.entries(b.anonymous)) {
           const on = routeOn(c, answer.group, route);
-          const expected = on ? OPEN[route] : { status: 404, error: 'not_found' };
+          const expected = on ? OPEN[route] : NO_ROUTE;
           expect({ status: answer.status, error: answer.error }, `${route} (${answer.group} ${on ? 'on' : 'off'})`).to.deep.eq(expected);
         }
       });
 
-      it('a stale session sending reauthPassword, an old password or a code gets 404 not_found from every route of a group that is off, which neither re-authenticates nor touches a throttle', () => {
+      it('a stale session sending reauthPassword, an old password or a code gets the 404 of a path no route serves from every route of a group that is off, which neither re-authenticates nor touches a throttle', () => {
         const b = boots.get(c)!;
         expect([b.login, b.whoami], 'login, then the session works').to.deep.eq([200, 200]);
         const off = GROUPS.filter((g) => !isOn(c, g));
         expect([...new Set(Object.values(b.session).map((a) => a.group))].sort()).to.deep.eq([...off].sort());
-        for (const [route, answer] of Object.entries(b.session)) expect({ status: answer.status, error: answer.error }, route).to.deep.eq({ status: 404, error: 'not_found' });
+        for (const [route, answer] of Object.entries(b.session)) expect({ status: answer.status, error: answer.error }, route).to.deep.eq(NO_ROUTE);
         expect(b.touched).to.deep.eq({ attempts: [], succeeds: [], events: [] });
       });
 

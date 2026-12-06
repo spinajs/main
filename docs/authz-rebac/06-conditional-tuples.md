@@ -114,6 +114,8 @@ tests:
 
 A name that is no parameter of a condition, and a condition the model does not define, fail the read. `.authz.yaml` files keep path-keyed contexts.
 
+A tuple, shared or of one test, whose relation the model does not define as a relation of the object's type also fails the read (`org#auditor is not a relation of the policy, so the tuple would never be read`). A permission name is not a relation: the evaluator never reads a tuple stored under it, so a check that expects `false` over such a tuple would pass without testing anything.
+
 ## Examples
 
 ### An IP allowlist per share
