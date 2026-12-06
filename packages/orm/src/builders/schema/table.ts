@@ -5,6 +5,7 @@ import type { ICompilerOutput } from '../../interfaces.js';
 import type { OrmDriver } from '../../driver.js';
 import type { SchemaTouch } from '../../schema-touches.js';
 import { QueryBuilder } from '../base.js';
+import { foldSelect } from '../internal.js';
 import { SelectQueryBuilder } from '../select.js';
 import { ForeignKeyBuilder } from './foreign-key.js';
 import { ColumnQueryBuilder, AlterColumnQueryBuilder } from './column.js';
@@ -345,6 +346,9 @@ export class CloneTableQueryBuilder extends QueryBuilder {
   }
 
   public toDB(): ICompilerOutput[] {
+    if (this._filter instanceof SelectQueryBuilder) {
+      foldSelect(this._filter, this);
+    }
     return this._container.resolve<TableCloneQueryCompiler>(TableCloneQueryCompiler, [this]).compile();
   }
 }

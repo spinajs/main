@@ -20,6 +20,8 @@ export { AncestorObserver } from './ancestors/middleware.js';
 import './guard/middleware.js';
 export { AccessGuardMiddleware } from './guard/middleware.js';
 export { guardMode } from './guard/env.js';
+export { GuardConfinement } from './guard/confinement.js';
+export type { Confinement } from './guard/confinement.js';
 // Registers AuthzOrmContributor: the domain boot checks the resource connection.
 export { AuthzOrmContributor, checkResourceConnections } from './contributor.js';
 export * from './lists/index.js';

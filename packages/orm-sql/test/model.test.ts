@@ -4,7 +4,7 @@ import { ICompilerOutput } from '@spinajs/orm';
 
 import { SqlDeleteQueryCompiler, SqlInsertQueryCompiler, SqlUpdateQueryCompiler } from './../src/compilers.js';
 import { DI } from '@spinajs/di';
-import { ConnectionConf, FakeSqliteDriver } from './fixture.js';
+import { ConnectionConf, FakeSqliteDriver, testTable2Info } from './fixture.js';
 import { Configuration } from '@spinajs/configuration';
 import { Orm, SelectQueryBuilder } from '@spinajs/orm';
 import * as chai from 'chai';
@@ -129,15 +129,19 @@ describe('model generated queries', () => {
   });
 
   it('model insert with uuid from static function', async () => {
+    sinon.stub(FakeSqliteDriver.prototype, 'tableInfo').withArgs('TestTable2').resolves(testTable2Info());
     await DI.resolve(Orm);
 
     const insertSpy = sinon.spy(SqlInsertQueryCompiler.prototype, 'compile');
 
-    await UuidModel.insert(new UuidModel());
+    const model = new UuidModel();
+    await UuidModel.insert(model);
 
     expect(insertSpy.returnValues[0].expression).to.eq('INSERT INTO `TestTable2` (`Id`) VALUES (?)');
-    expect(typeof insertSpy.returnValues[0].bindings[0]).to.eq('string');
-    expect(insertSpy.returnValues[0].bindings[0].length).to.eq(36);
+    expect(typeof model.Id).to.eq('string');
+    expect(model.Id.length).to.eq(36);
+    // @Uuid() stores the key through UuidConverter: 16 bytes.
+    expect(insertSpy.returnValues[0].bindings[0]).to.deep.eq(Buffer.from(model.Id.replace(/-/g, ''), 'hex'));
   });
 
   it('model join with select and column alias', async () => {

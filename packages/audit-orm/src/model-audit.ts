@@ -48,9 +48,12 @@ export function auditSubjectType(model: Named): string {
   return table;
 }
 
+const roundedInteger = (n: number): boolean => Number.isInteger(n) && !Number.isSafeInteger(n);
+
 function keyPart(part: unknown): string | undefined {
   if (typeof part === 'string') return part;
-  if (typeof part === 'number') return Number.isFinite(part) ? String(part) : undefined;
+  // An integer outside the safe range may be a rounded key (node-sqlite3, mysql2 by default): it would name another row.
+  if (typeof part === 'number') return Number.isFinite(part) && !roundedInteger(part) ? String(part) : undefined;
   if (typeof part === 'bigint') return part.toString();
   if (ArrayBuffer.isView(part)) return Buffer.from(part.buffer, part.byteOffset, part.byteLength).toString('hex');
   return undefined;
@@ -119,7 +122,12 @@ function modelAudit(model: Named, trail: string | undefined): ModelAudit {
     return listBoth(config, operation, by, query, [own, trails]);
   };
   return {
-    of: (id, query) => read('Model.audit().of', { subject: { type, id: auditSubjectId(id) ?? String(id) } }, query),
+    of: (id, query) => {
+      if (typeof id === 'number' && roundedInteger(id)) {
+        return Promise.reject(new AuditConfigError(`audit: Model.audit().of() got ${String(id)}, a number outside the safe integer range that may have been rounded; pass the key as a string or a bigint`));
+      }
+      return read('Model.audit().of', { subject: { type, id: auditSubjectId(id) ?? String(id) } }, query);
+    },
     since: (seq, query) => read('Model.audit().since', { subjectType: type }, { ...query, afterSeq: Math.max(seq, query?.afterSeq ?? seq) }),
   };
 }
@@ -129,7 +137,10 @@ function rowAudit(row: ModelBase, trail: string | undefined): RowAudit {
   const key: unknown = row.PrimaryKeyValue;
   if (missingKey(key)) throw new AuditConfigError(`audit: this ${model.name} has no single primary key value yet, so no event can be about it; save it first`);
   const id = auditSubjectId(key);
-  if (id === undefined) throw new AuditConfigError(`audit: the primary key of this ${model.name} cannot be written as an audit subject id; a key part must be a string, number, bigint, Buffer or typed array`);
+  const rounded = typeof key === 'number' && roundedInteger(key);
+  if (id === undefined) throw new AuditConfigError(rounded
+    ? `audit: the primary key of this ${model.name} is ${String(key)}, a number outside the safe integer range that may have been rounded; read the key as a string or a bigint`
+    : `audit: the primary key of this ${model.name} cannot be written as an audit subject id; a key part must be a string, number, bigint, Buffer or typed array`);
   const all = modelAudit(model, trail);
   return { entries: (query) => all.of(id, query) };
 }
