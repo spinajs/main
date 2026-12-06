@@ -1,9 +1,10 @@
 import { ROOT_CONTEXT, SpanKind, context, isSpanContextValid, trace } from '@opentelemetry/api';
 import type { Attributes, Context, Link, Span, SpanOptions } from '@opentelemetry/api';
-import { extractTraceContext, injectTraceContext, markSpanErrorType, withSpan } from '@spinajs/tracing';
+import { extractTraceContext, injectTraceContext, markSpanErrorType, SpinaAttr, withSpan } from '@spinajs/tracing';
 
 import { QueueHeaders } from './headers.js';
 import type { IQueueMessage } from './interfaces.js';
+import { isRedeliverLater } from './redeliver.js';
 
 // Not a semconv well-known value: the transport is per connection and one emit may reach several.
 const MESSAGING_SYSTEM = 'spinajs';
@@ -69,6 +70,16 @@ export function isScheduledDelivery(message: IQueueMessage): boolean {
   return Boolean(message.ScheduleCron) || positive(message.ScheduleDelay) || positive(message.SchedulePeriod) || positive(message.ScheduleRepeat);
 }
 
+/** A redelivery signal asks the transport for the message again; the delivery did not fail. */
+function recordDeliveryFailure(span: Span, error: unknown): void {
+  if (isRedeliverLater(error)) {
+    span.setAttribute(SpinaAttr.QueueRedelivery, true);
+    return;
+  }
+
+  markSpanErrorType(span, error);
+}
+
 /** Runs `handle` under a CONSUMER span: a child of the trace in `message.Headers`, or for a scheduled delivery a new trace linked to it. */
 export function withConsumerSpan<T>(message: IQueueMessage, handle: () => Promise<T>): Promise<T> {
   const name = `process ${message.Name}`;
@@ -76,9 +87,9 @@ export function withConsumerSpan<T>(message: IQueueMessage, handle: () => Promis
 
   if (!isScheduledDelivery(message)) {
     const origin = extractTraceContext(message.Headers ?? {}, ROOT_CONTEXT);
-    return context.with(origin, () => withSpan(name, { kind: SpanKind.CONSUMER, attributes }, handle, markSpanErrorType));
+    return context.with(origin, () => withSpan(name, { kind: SpanKind.CONSUMER, attributes }, handle, recordDeliveryFailure));
   }
 
   // a scheduled delivery outlives the trace that scheduled it, and a repeating one would make that trace endless
-  return withSpan(name, { kind: SpanKind.CONSUMER, attributes, root: true, links: linksToOrigin(message) }, handle, markSpanErrorType);
+  return withSpan(name, { kind: SpanKind.CONSUMER, attributes, root: true, links: linksToOrigin(message) }, handle, recordDeliveryFailure);
 }

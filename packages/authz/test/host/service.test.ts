@@ -417,6 +417,21 @@ describe('DefaultAuthzService', function () {
       expect(audit.of('runAs')).to.have.length(2);
     });
 
+    it('explain passes askedBy to the engine: the explain entry names the caller and the explained principal', async () => {
+      const audit = new RecordingAudit();
+      const d = await domains();
+      const c = d.create('ask');
+      activateIn(c, 'ask', allowing('am'));
+      c.register(instance(audit)).as(DecisionAudit);
+      const svc = await d.service('ask');
+
+      await svc.explain({ principal: alice, permission: 'doc:read', resource: doc1 }, { askedBy: { type: 'user', id: 'bob' } });
+
+      expect(audit.of('explain')).to.have.length(1);
+      expect(audit.of('explain')[0].principal).to.deep.equal({ type: 'user', id: 'bob' });
+      expect(audit.of('explain')[0].subject).to.deep.equal({ type: 'user', id: 'alice' });
+    });
+
     it('does not audit runAs when authz.audit.runAs is false; a failing audit does not fail runAs', async () => {
       setConfig(['authz', 'domains', 'quiet', 'audit'], { runAs: false });
       const quietAudit = new RecordingAudit();

@@ -33,7 +33,7 @@ const WHAT: Readonly<Record<'read-many' | 'update' | 'delete', string>> = { 'rea
 const entryKey = (kind: Entry['kind'], id: string): string => `${kind} ${id}`;
 
 /** `InvoicesController.overdue -> InvoiceService.overdue (injected)`: the root, then each hop with its edge when it is not a plain call. */
-const pathText = (graph: CallGraph, root: FunctionLike, path: readonly PathStep[]): string => [graph.nameOf(root), ...path.map((s) => (s.via === 'direct' ? s.name : `${s.name} (${s.via})`))].join(' -> ');
+export const pathText = (graph: CallGraph, root: FunctionLike, path: readonly PathStep[]): string => [graph.nameOf(root), ...path.map((s) => (s.via === 'direct' ? s.name : `${s.name} (${s.via})`))].join(' -> ');
 
 /** The handler method of every route and socket entry, keyed as `authzSectionOf` ids them. */
 function handlersOf(inputs: Handlers, classes: ReadonlyMap<string, ts.ClassDeclaration>, ctx: ExtractorContext): Map<string, ts.MethodDeclaration | undefined> {
@@ -122,22 +122,44 @@ function readSummary(r: Reading, entry: Entry, fn: FunctionLike, summary: Functi
   }
 }
 
-/** The flow findings of a package and what the pass covered. `ownModels`: the class names of the models the package declares. */
-export function authzFlowOf(ctx: ExtractorContext, files: readonly ts.SourceFile[], section: Pick<AuthzSection, 'entryPoints' | 'resources'>, inputs: Handlers, ownModels: ReadonlySet<string>): Pick<AuthzSection, 'findings' | 'flow'> {
+/** One walk of the package's entry points: the handler of each, and the summaries of what each reaches. */
+export interface FlowPass {
+  readonly graph: CallGraph;
+  readonly roots: ReadonlyArray<{ readonly entry: Entry; readonly fn: FunctionLike }>;
+  readonly summaries: ReadonlyMap<FunctionLike, FunctionSummary>;
+  readonly opaqueCalls: number;
+  readonly externalCalls: number;
+  /** Entry points whose handler has no body the pass can read. */
+  readonly unresolvedRoots: number;
+}
+
+export function flowPassOf(ctx: ExtractorContext, files: readonly ts.SourceFile[], entryPoints: AuthzSection['entryPoints'], inputs: Handlers): FlowPass {
   const graph = new CallGraph(ctx.program, files);
   const classes = classesBySource(files, ctx, sourceKey);
   const at: Located = { ctx, graph, classes, handlers: handlersOf(inputs, classes, ctx), consumers: consumeCalls(files, ctx) };
-  const roots = section.entryPoints.flatMap((entry) => {
+  const roots = entryPoints.flatMap((entry) => {
     const fn = rootOf(entry, at);
     return fn === undefined || fn.body === undefined ? [] : [{ entry, fn }];
   });
   const { summaries, opaqueCalls, externalCalls } = summarize(graph, ctx.checker, roots.map((r) => r.fn));
+  return { graph, roots, summaries, opaqueCalls, externalCalls, unresolvedRoots: entryPoints.length - roots.length };
+}
+
+/** The flow findings of a package and what the pass covered. `ownModels`: the class names of the models the package declares. */
+export function authzFlowOf(
+  ctx: ExtractorContext,
+  files: readonly ts.SourceFile[],
+  section: Pick<AuthzSection, 'entryPoints' | 'resources'>,
+  inputs: Handlers,
+  ownModels: ReadonlySet<string>,
+  pass: FlowPass = flowPassOf(ctx, files, section.entryPoints, inputs),
+): Pick<AuthzSection, 'findings' | 'flow'> {
   // Model ids are `<package>:<Class>`.
   const resources = new Map(section.resources.map((r) => [r.model.slice(r.model.indexOf(':') + 1), r.type]));
-  const reading: Reading = { ctx, graph, resources, ownModels, found: new Map(), foreign: new Set() };
-  for (const { entry, fn } of roots) readSummary(reading, entry, fn, summaries.get(fn));
+  const reading: Reading = { ctx, graph: pass.graph, resources, ownModels, found: new Map(), foreign: new Set() };
+  for (const { entry, fn } of pass.roots) readSummary(reading, entry, fn, pass.summaries.get(fn));
   return {
     findings: [...reading.found.values()].map(findingOf).sort(order),
-    flow: { entryPoints: roots.length, unresolvedRoots: section.entryPoints.length - roots.length, opaqueCalls, externalCalls, foreignModelQueries: reading.foreign.size },
+    flow: { entryPoints: pass.roots.length, unresolvedRoots: pass.unresolvedRoots, opaqueCalls: pass.opaqueCalls, externalCalls: pass.externalCalls, foreignModelQueries: reading.foreign.size },
   };
 }

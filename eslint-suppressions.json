@@ -54,11 +54,6 @@
       "count": 1
     }
   },
-  "packages/authn-http/test/v3-app/suites/credential-admin.ts": {
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 1
-    }
-  },
   "packages/authn-http/test/v3-app/suites/impersonation.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1
@@ -1390,11 +1385,6 @@
     }
   },
   "packages/authz-orm/src/contributor.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "packages/authz-orm/src/guard/middleware.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1
     }
@@ -5353,9 +5343,6 @@
     "@typescript-eslint/no-unsafe-member-access": {
       "count": 2
     },
-    "@typescript-eslint/no-unsafe-return": {
-      "count": 1
-    },
     "no-useless-assignment": {
       "count": 1
     }
@@ -7314,7 +7301,7 @@
       "count": 8
     }
   },
-  "packages/queue-amqp-transport/test/jobs-amqp-connection.test.ts": {
+  "packages/queue-amqp-transport/test/integration/jobs-amqp-connection.test.ts": {
     "promise/param-names": {
       "count": 1
     }
