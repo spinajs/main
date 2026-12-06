@@ -5,6 +5,7 @@ import type { ModelBase } from './model.js';
 import { isModel } from './model-registry.js';
 import { extractModelDescriptor } from './descriptor.js';
 import { Injectable, isConstructor } from '@spinajs/di';
+import { InvalidArgument } from '@spinajs/exceptions';
 import { OneToManyRelationList, SingleRelation } from './relation-objects.js';
 
 export abstract class ModelHydrator {
@@ -73,9 +74,64 @@ export class NonDbPropertyHydrator extends ModelHydrator {
     // always made that distinction for columns; this keeps non-db properties consistent with it,
     // so callers can hand a partial object to hydrate() without pre-filtering it themselves.
     const keys = Object.keys(values).filter((k) => descriptor.Columns?.find((c) => c.Name === k) === undefined && values[k] !== undefined && !namesModelMember(target, k));
+    // checked before anything is copied: this hydrator would otherwise put the value in place of the relation object
+    keys.forEach((k) => refuseMisshapenRelation(target, descriptor, k, Object.getOwnPropertyDescriptor(values, k)?.value));
     keys.forEach((k) => {
       (target as any)[k] = values[k];
     });
+  }
+}
+
+function shapeOf(value: unknown): string {
+  if (Array.isArray(value)) {
+    return 'an array';
+  }
+
+  return typeof value === 'object' ? 'an object' : `a ${typeof value}`;
+}
+
+function isObject(value: unknown): boolean {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+// A belongs-to row with data but without the target's key is a new target, which only save() inserts: update() of a
+// loaded model would write the foreign key as NULL.
+function refuseNewTargetOfLoadedModel(descriptor: IModelDescriptor, relation: IRelationDescriptor, value: object): void {
+  const targetDescriptor = extractModelDescriptor(resolveTargetModel(relation));
+  if (!isModel(value) && !isAbsentRelationRow(value, targetDescriptor) && Reflect.get(value, relation.PrimaryKey) == null) {
+    throw new InvalidArgument(
+      `relation ${relation.Name} of ${descriptor.Name}: an object without the key ${relation.PrimaryKey} of ${targetDescriptor?.Name} cannot replace the related row of a loaded ${descriptor.Name}; save the new ${targetDescriptor?.Name} first and pass its key`,
+      relation.Name,
+    );
+  }
+}
+
+/** A relation's value from a body or a row: an object (or a model) for a belongs-to, an array of them otherwise; null says nothing. */
+function refuseMisshapenRelation(target: ModelBase, descriptor: IModelDescriptor, key: string, value: unknown): void {
+  const relation = descriptor.Relations.get(key);
+  if (relation === undefined || value === null) {
+    return;
+  }
+
+  if (relation.Type === RelationType.One) {
+    if (typeof value !== 'object' || Array.isArray(value)) {
+      throw new InvalidArgument(`relation ${key} of ${descriptor.Name} takes an object or a model, not ${shapeOf(value)}`, key);
+    }
+
+    if (target.Snapshot) {
+      refuseNewTargetOfLoadedModel(descriptor, relation, value);
+    }
+  }
+
+  if (relation.Type === RelationType.Many || relation.Type === RelationType.ManyToMany) {
+    if (!Array.isArray(value)) {
+      throw new InvalidArgument(`relation ${key} of ${descriptor.Name} takes an array of objects, not ${shapeOf(value)}`, key);
+    }
+
+    const at = value.findIndex((m) => !isObject(m));
+    if (at !== -1) {
+      throw new InvalidArgument(`relation ${key} of ${descriptor.Name} takes an array of objects, not an array holding ${value[at] === null ? 'null' : shapeOf(value[at])}`, key);
+    }
   }
 }
 
