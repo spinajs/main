@@ -17,7 +17,7 @@ import { AUTHN_PROBE_PATH } from '../../v3/probe.js';
 import { Client, clearLog, events, loggedIn, logLines, seedUser, throttle } from '../app.js';
 import { ROUTES } from '../behaviour/harness.js';
 import { ADMIN_ROUTES, MFA_ROUTES, PASSWORD_ROUTES, laneAdminGuardCalls, laneEvents, laneMfaConfig, n8bHarness } from '../behaviour/n8b-harness.js';
-import { LaneClient, expectFailureBody, expectRefused, later } from './mfa-enrolment.js';
+import { LaneClient, expectFailureBody, expectNoRoute, expectRefused, later } from './mfa-enrolment.js';
 import { mountedRoutes } from './route-table.js';
 import { readingFrom } from '@spinajs/testing';
 
@@ -44,15 +44,14 @@ const pathOf = (route: AdminRoute, id: string): string => ADMIN_ROUTES[route]!({
 export function credentialAdminGateSuite(): void {
   const target = { type: 'user', id: randomUUID() };
 
-  it('without a CredentialAdminRule every admin route answers 404 not_found, also to a session', async () => {
+  it('without a CredentialAdminRule every admin route answers as no route, also to a session', async () => {
     const anonymous = new Client();
     const session = await loggedIn(await seedUser());
     for (const c of [anonymous, session]) {
       for (const route of ROUTE_NAMES) {
         const { method, path } = ADMIN_ROUTES[route]!(target);
         const res = await c.send(method as 'POST' | 'DELETE', path, {});
-        expect(res.status, `${method} ${path}`).to.eq(404);
-        expect(res.body.error, `${method} ${path}`).to.eq('not_found');
+        expectNoRoute(res);
       }
     }
   });
@@ -368,11 +367,11 @@ export function credentialAdminRoutesSuite(): void {
       expect(laneEvents.filter((e) => e.type === 'token.revoke').map((e) => ({ identity: e.identity, actor: e.actor }))).to.deep.eq([{ identity: bob.ref, actor: { type: 'user', id: a.ref.id } }]);
     });
 
-    it('the MFA reset answers 404 not_found while TOTP is off; the other admin routes still run', async () => {
+    it('the MFA reset answers as no route while TOTP is off; the other admin routes still run', async () => {
       const bob = await user();
       const a = await admin();
       await laneMfaConfig({ encryptionKey: undefined });
-      expectRefused(await a.c.send(request('adminMfaReset', bob.ref)), 404, 'not_found');
+      expectNoRoute(await a.c.send(request('adminMfaReset', bob.ref)));
       expect((await a.c.send(request('adminSessionsRevoke', bob.ref))).status).to.eq(200);
       expect(laneAdminGuardCalls().map((x) => x.action)).to.deep.eq(['sessions']);
     });

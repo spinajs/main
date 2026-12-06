@@ -145,6 +145,14 @@ class ContextTenantFilter extends QueryMiddleware {
   }
 }
 
+/** Confines every select it is attached to, to tenant 1. */
+class AttachedTenantFilter extends QueryMiddleware {
+  public afterQueryCreation(): void {}
+  public beforeQueryExecution(query: QueryBuilder): void {
+    if (query instanceof SelectQueryBuilder) query.where('Tenant', 1);
+  }
+}
+
 async function rejectionOf(promise: Promise<unknown>): Promise<Error> {
   try {
     await promise;
@@ -323,6 +331,7 @@ describe('paginate() on PGlite', function () {
       query.Context.keysetTenant = { tenant: 1 };
       return query.paginate({ orderBy, limit: 1, after });
     };
+    const attached: Page = (after) => PglConfinedShift.query().attachMiddleware(new AttachedTenantFilter()).paginate({ orderBy, limit: 1, after });
 
     async function answerTo(page: Page = shifts): Promise<string> {
       const execute = sinon.stub(orm!.Connections.get('pglite')!, 'execute').callThrough();
@@ -370,6 +379,11 @@ describe('paginate() on PGlite', function () {
     it('keeps to the rows a member of the page query context lets it read', async () => {
       expect(await answerWith(refusedSlot(1, 1), inContext)).to.eq('InvalidCursor');
       expect(await answerWith(refusedSlot(1, 2), inContext)).to.eq('DataException');
+    });
+
+    it('keeps to the rows a middleware attached to the page query lets it read', async () => {
+      expect(await answerWith(refusedSlot(1, 1), attached)).to.eq('InvalidCursor');
+      expect(await answerWith(refusedSlot(1, 2), attached)).to.eq('DataException');
     });
 
     it('blames the cursor under a middleware that refuses an unmarked select', async () => {

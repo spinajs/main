@@ -1,4 +1,5 @@
 import { Log } from '@spinajs/log-common';
+import { Configuration } from '@spinajs/configuration-common';
 /* eslint-disable prettier/prettier */
 import { ModelToSqlConverter, NowExpression, ObjectToSqlConverter } from './interfaces.js';
 import type { IColumnDescriptor, IDriverOptions, IPoolOptions, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionLevel, ITransactionOptions } from './interfaces.js';
@@ -34,6 +35,8 @@ export type { LiveForeignKey, LiveIndex } from './introspection.js';
 export type TransactionCallback<R = any> = (driver: OrmDriver) => Promise<R>;
 
 const STATE_CHANGE_TEMPLATE = 'connection ${connection} is ${state} (was ${previousState})';
+const TURN_WARN_MS = 30000;
+const TURN_WARN_TEMPLATE = 'statements on connection ${connection} have waited ${heldMs} ms for a savepoint that holds its turn at depth ${depth} (${waiting} waiting); a savepoint callback that awaits work of its enclosing transaction never ends';
 
 export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> extends SyncService {
   /**
@@ -612,10 +615,10 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
   private async _nested<R>(active: ITransactionContext, cb: TransactionCallback<R>): Promise<R> {
     const level = this._levelOf(active);
     const close = await this._openOn(level);
-    const inner: ITransactionLevel = { transaction: active, parent: level, held: false, waiting: [], running: new Set() };
+    const inner: ITransactionLevel = { transaction: active, parent: level, held: false, waiting: [], running: new Set(), queued: [] };
 
     try {
-      return await this.LevelStorage.run(inner, () => this._savepointScope(active, inner, cb));
+      return await this.LevelStorage.run(inner, () => this._savepointScope(active, level, inner, cb));
     } finally {
       inner.ended = true;
       close();
@@ -632,16 +635,35 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
   }
 
   private _waitTurn(level: ITransactionLevel, savepoint: boolean): Promise<void> {
+    if (level.waiting.length === 0) this._watchTurn(level);
     return new Promise<void>((resolve) => level.waiting.push({ savepoint, resume: resolve }));
   }
 
   /** The statements queued before the next savepoint start now; that savepoint then holds the turn. */
   private _passTurn(level: ITransactionLevel): void {
+    clearTimeout(level.watch);
+    level.watch = undefined;
     for (let next = level.waiting.shift(); next !== undefined; next = level.waiting.shift()) {
       next.resume();
-      if (next.savepoint) return;
+      if (next.savepoint) {
+        if (level.waiting.length > 0) this._watchTurn(level);
+        return;
+      }
     }
     level.held = false;
+  }
+
+  /** One warning when work has waited `db.Transaction.TurnWarnMs` for the turn of `level`; the clock starts with the first waiter, not when the savepoint took the turn. */
+  private _watchTurn(level: ITransactionLevel): void {
+    const ms = DI.get(Configuration)?.get<number>('db.Transaction.TurnWarnMs', TURN_WARN_MS) ?? TURN_WARN_MS;
+    if (ms <= 0) return;
+    level.watch = setTimeout(() => {
+      let depth = 0;
+      for (let up = level.parent; up !== undefined; up = up.parent) depth++;
+      this.Log?.warn({ connection: this.Options.Name, depth, heldMs: ms, waiting: level.waiting.length }, TURN_WARN_TEMPLATE);
+    }, ms);
+    // a hung savepoint must not also keep a finished process alive
+    level.watch.unref();
   }
 
   /** Until no savepoint is open on `level` and none of its statements runs or waits. */
@@ -653,31 +675,48 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
     }
   }
 
-  private async _savepointScope<R>(active: ITransactionContext, inner: ITransactionLevel, cb: TransactionCallback<R>): Promise<R> {
-    const name = `sp_${++active.depth}`;
-    // Savepoints of one transaction run one after another, so everything queued past this
-    // mark was queued inside this savepoint.
-    const queued = active.afterCommit?.length ?? 0;
+  /**
+   * Ends `inner` in the step that found it settled: from then on its path's statements belong to the enclosing level.
+   * The end statement runs on a level of its own, since sqlite sends it through executeOnDb on this path.
+   */
+  private async _endSavepoint(inner: ITransactionLevel, end: () => Promise<void>): Promise<void> {
+    while (inner.held || inner.running.size > 0) await this._settle(inner);
+    inner.ended = true;
+    const closing: ITransactionLevel = { transaction: inner.transaction, held: false, waiting: [], running: new Set(), queued: [] };
+    return this.LevelStorage.run(closing, end);
+  }
 
+  private async _savepointScope<R>(active: ITransactionContext, outer: ITransactionLevel, inner: ITransactionLevel, cb: TransactionCallback<R>): Promise<R> {
+    const name = `sp_${++active.depth}`;
     await this._savepoint(active, name);
 
     try {
       const result = await cb(this);
-      await this._settle(inner);
-      await this._releaseSavepoint(active, name);
+      await this._endSavepoint(inner, () => this._releaseSavepoint(active, name));
+      if (outer !== active.level) for (const queued of inner.queued) outer.queued.push(queued);
       return result;
     } catch (err) {
-      await this._settle(inner);
-      active.afterCommit?.splice(queued);
-      await this._rollbackToSavepoint(active, name);
+      await this._endSavepoint(inner, () => {
+        this._dropQueued(active, inner.queued);
+        return this._rollbackToSavepoint(active, name);
+      });
       throw err;
+    }
+  }
+
+  private _dropQueued(active: ITransactionContext, dropped: readonly (() => void | Promise<void>)[]): void {
+    const queue = active.afterCommit;
+    if (queue === undefined) return;
+    for (const cb of dropped) {
+      const at = queue.lastIndexOf(cb);
+      if (at !== -1) queue.splice(at, 1);
     }
   }
 
   /** The level a statement of this async path belongs to: its savepoint's, or the nearest enclosing one still open. */
   private _levelOf(ctx: ITransactionContext): ITransactionLevel {
     let level = this.LevelStorage.getStore();
-    if (level === undefined || level.transaction !== ctx) return (ctx.level ??= { transaction: ctx, held: false, waiting: [], running: new Set() });
+    if (level === undefined || level.transaction !== ctx) return (ctx.level ??= { transaction: ctx, held: false, waiting: [], running: new Set(), queued: [] });
     while (level.ended === true && level.parent !== undefined) level = level.parent;
     return level;
   }
@@ -799,7 +838,7 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
    * Runs `cb` after the outermost transaction in scope commits, or at once when none is open.
    * Queued callbacks run in registration order once the connection is released, before
    * `transaction()` resolves. A rollback drops what was queued inside the part it rolls back:
-   * everything for the outermost transaction, everything since the savepoint began for a
+   * everything for the outermost transaction, what was queued inside the savepoint for a
    * savepoint. A callback that throws is logged and never rethrown.
    */
   public async afterCommit(cb: () => void | Promise<void>): Promise<void> {
@@ -811,6 +850,8 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
     }
 
     (active.afterCommit ??= []).push(cb);
+    const level = this._levelOf(active);
+    if (level !== active.level) level.queued.push(cb);
   }
 
   private async _runAfterCommit(callbacks: readonly (() => void | Promise<void>)[]): Promise<void> {

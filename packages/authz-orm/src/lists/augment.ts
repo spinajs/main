@@ -1,10 +1,10 @@
 import { AuthzConfigError, isPermission } from '@spinajs/authz';
 import type { Permission, ResourceRef } from '@spinajs/authz';
 import { Injectable } from '@spinajs/di';
-import { DeleteQueryExtension, RelationType, SelectQueryExtension, UpdateQueryExtension } from '@spinajs/orm';
+import { DeleteQueryExtension, RelationType, SelectQueryBuilder, SelectQueryExtension, UpdateQueryExtension } from '@spinajs/orm';
 import type { QueryBuilder, QueryExtension } from '@spinajs/orm';
 
-import { marksOf, setMarks } from '../marker.js';
+import type { AccessMarks } from '../marker.js';
 import { entryOf, requireSingleKey } from '../registry.js';
 
 export interface WithAccessOptions {
@@ -84,6 +84,10 @@ declare module '@spinajs/orm' {
     /** Only rows that are one of `ref` or descend from one (authz_resource_ancestor); narrows, does not authorize. */
     within(ref: ResourceRef | readonly ResourceRef[]): this;
   }
+  interface BuilderContext {
+    /** What `.accessible()`, `.unscoped()`, `.within()`, `.withAccess()` and `.withFields()` declared on the builder. */
+    authz?: AccessMarks;
+  }
 }
 
 function requireResource(builder: QueryBuilder, what: string): void {
@@ -110,6 +114,7 @@ function markIgnored(builder: QueryBuilder): string | undefined {
     // Fallback on the owner relation: the junction query of a many-to-many relation runs on its own but selects from the junction table, and a builder subclass that drops the constructor's execution argument reads 'own' for a recursive relation query.
     if (owner?.Descriptor.Type === RelationType.ManyToMany) return manyToMany(owner.Descriptor.Name);
     if (owner?.Descriptor.Recursive === true) return recursive(owner.Descriptor.Name);
+    if (builder instanceof SelectQueryBuilder && builder.CteRecursive !== undefined) return RECURSIVE_QUERY;
     return undefined;
   }
   if (execution.kind === 'recursive') return recursive(execution.relation.Name);
@@ -141,10 +146,10 @@ function accessible(this: QueryBuilder, permission: Permission, opts?: Accessibl
   requireResource(this, what);
   requireOwnQuery(this, what);
   if (!isPermission(permission)) throw new AuthzConfigError(`${what}: not a permission name`);
-  const marks = marksOf(this) ?? {};
+  const marks = this.Context.authz ?? {};
   if (marks.unscoped !== undefined) throw new AuthzConfigError(`${what}: .accessible() and .unscoped() exclude each other`);
   if (marks.accessible !== undefined && marks.accessible !== permission) throw new AuthzConfigError(`${what}: the query is already .accessible(${JSON.stringify(marks.accessible)}); a query lists by one permission`);
-  setMarks(this, { ...marks, accessible: permission, ...envOf(opts, what), ...onNoneOf(opts, what) });
+  this.Context.authz = { ...marks, accessible: permission, ...envOf(opts, what), ...onNoneOf(opts, what) };
   return this;
 }
 
@@ -152,9 +157,9 @@ function unscoped(this: QueryBuilder, reason: string): QueryBuilder {
   const what = `.unscoped(${JSON.stringify(reason)})`;
   requireResource(this, what);
   if (typeof reason !== 'string' || reason.trim() === '') throw new AuthzConfigError('.unscoped() needs a reason');
-  const marks = marksOf(this) ?? {};
+  const marks = this.Context.authz ?? {};
   if (marks.accessible !== undefined) throw new AuthzConfigError(`${what}: .accessible() and .unscoped() exclude each other`);
-  setMarks(this, { ...marks, unscoped: reason });
+  this.Context.authz = { ...marks, unscoped: reason };
   return this;
 }
 
@@ -174,8 +179,8 @@ function within(this: QueryBuilder, ref: ResourceRef | readonly ResourceRef[]): 
   requireResource(this, '.within()');
   requireOwnQuery(this, '.within()');
   const refs = refsOf(ref);
-  const marks = marksOf(this) ?? {};
-  setMarks(this, { ...marks, within: Object.freeze([...(marks.within ?? []), refs]) });
+  const marks = this.Context.authz ?? {};
+  this.Context.authz = { ...marks, within: Object.freeze([...(marks.within ?? []), refs]) };
   return this;
 }
 
@@ -184,8 +189,8 @@ function withAccess(this: QueryBuilder, permissions: readonly Permission[], opts
   requireResource(this, what);
   requireOwnQuery(this, what);
   if (!Array.isArray(permissions) || permissions.length === 0 || !permissions.every((p) => isPermission(p))) throw new AuthzConfigError(`${what}: needs a non-empty list of permission names`);
-  const marks = marksOf(this) ?? {};
-  setMarks(this, { ...marks, withAccess: Object.freeze([...new Set(permissions)]), ...envOf(opts, what) });
+  const marks = this.Context.authz ?? {};
+  this.Context.authz = { ...marks, withAccess: Object.freeze([...new Set(permissions)]), ...envOf(opts, what) };
   return this;
 }
 
@@ -194,7 +199,7 @@ function withFields(this: QueryBuilder, permission: Permission, opts?: WithAcces
   requireResource(this, what);
   requireOwnQuery(this, what);
   if (!isPermission(permission)) throw new AuthzConfigError(`${what}: not a permission name`);
-  setMarks(this, { ...(marksOf(this) ?? {}), withFields: permission, ...envOf(opts, what) });
+  this.Context.authz = { ...this.Context.authz, withFields: permission, ...envOf(opts, what) };
   return this;
 }
 
@@ -207,15 +212,9 @@ export class AuthzSelectExtension extends SelectQueryExtension {
   public readonly name = 'authz-orm';
   public readonly methods = authzMethods;
 
-  // A clone is the same query: it keeps what the caller declared (clone() runs no middleware).
-  public onClone(source: QueryBuilder, clone: QueryBuilder): void {
-    const marks = marksOf(source);
-    if (marks !== undefined) setMarks(clone, marks);
-  }
-
   // The methods refuse these marks on a merged builder; this catches one that reached it past them.
   public onMerge(source: QueryBuilder): void {
-    const marks = marksOf(source);
+    const marks = source.Context.authz;
     if (marks === undefined) return;
     if (marks.accessible !== undefined || marks.within !== undefined || marks.withAccess !== undefined || marks.withFields !== undefined) {
       throw new AuthzConfigError('authz-orm: access marks on a query that is merged into another query would be dropped; set them on a query that runs on its own');

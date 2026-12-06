@@ -1,5 +1,5 @@
 import { expect } from 'chai';
-import { analyzePackage } from '../../src/index.js';
+import { analyzePackage } from '../../src/analyze-package.js';
 import type { JsonSchema } from '../../src/schema/derive.js';
 
 const HIDDEN = ['Password', 'PasswordSetAt', 'user_id'];

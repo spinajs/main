@@ -3,7 +3,6 @@ import { Injectable } from '@spinajs/di';
 import { DeleteQueryBuilder, QueryMiddleware, SelectQueryBuilder, UpdateQueryBuilder } from '@spinajs/orm';
 import type { IQueryStatement, ISelectQueryBuilder, QueryBuilder } from '@spinajs/orm';
 
-import { marksOf } from '../marker.js';
 import type { AccessMarks } from '../marker.js';
 import { nameOf } from '../registry.js';
 
@@ -45,7 +44,7 @@ function refuseMarked(statements: readonly IQueryStatement[]): void {
   for (const statement of statements) {
     const sub = statement.SubQuery;
     if (sub !== undefined) {
-      const mark = appliedMark(marksOf(sub));
+      const mark = appliedMark(sub.Context.authz);
       if (mark !== undefined) throw new AuthzConfigError(refusal(mark, nameOf(sub.Model)));
       refuseMarked(partsOf(sub));
     }
@@ -63,8 +62,6 @@ function refuseMarked(statements: readonly IQueryStatement[]): void {
 @Injectable(QueryMiddleware)
 export class SubQueryMarksMiddleware extends QueryMiddleware {
   public order = 90;
-
-  afterQueryCreation(_query: QueryBuilder): void {}
 
   beforeQueryExecution(query: QueryBuilder): void {
     if (query instanceof SelectQueryBuilder) refuseMarked(partsOf(query));

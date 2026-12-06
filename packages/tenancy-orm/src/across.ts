@@ -21,26 +21,37 @@ export interface TenantQueryContext {
 
 declare module '@spinajs/orm' {
   interface ISelectQueryBuilder<T> {
-    /** Runs this one statement over the rows of every tenant. `reason` says why; the manifest lists it. */
+    /**
+     * Runs this one statement over the rows of every tenant. `reason` says why; the manifest lists it.
+     * @spinajs tenant-scope all
+     */
     acrossTenants(reason: string): SameQuery<this, T>;
   }
   interface SelectQueryBuilder<T> {
+    /** @spinajs tenant-scope all */
     acrossTenants(reason: string): SameQuery<this, T>;
   }
   interface IUpdateQueryBuilder<T> {
+    /** @spinajs tenant-scope all */
     acrossTenants(reason: string): SameQuery<this, T>;
   }
   interface UpdateQueryBuilder<T> {
+    /** @spinajs tenant-scope all */
     acrossTenants(reason: string): SameQuery<this, T>;
   }
   interface IDeleteQueryBuilder<T> {
+    /** @spinajs tenant-scope all */
     acrossTenants(reason: string): SameQuery<this, T>;
   }
   interface DeleteQueryBuilder<T> {
+    /** @spinajs tenant-scope all */
     acrossTenants(reason: string): SameQuery<this, T>;
   }
   interface IRelationSyncStatement {
-    /** Runs this one statement over the rows of every tenant. `reason` says why; the manifest lists it. */
+    /**
+     * Runs this one statement over the rows of every tenant. `reason` says why; the manifest lists it.
+     * @spinajs tenant-scope all
+     */
     acrossTenants(reason: string): this;
   }
   interface BuilderContext {

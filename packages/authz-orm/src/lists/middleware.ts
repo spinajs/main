@@ -5,7 +5,6 @@ import { DeleteQueryBuilder, QueryMiddleware, SelectQueryBuilder, UpdateQueryBui
 import type { IQueryStatement, IWhereBuilder, QueryBuilder, RelationSyncOrigin } from '@spinajs/orm';
 
 import { auditUnscoped, ormDomain, ormLog } from '../host.js';
-import { marksOf } from '../marker.js';
 import type { AccessMarks } from '../marker.js';
 import type { PlanRow } from '../plan/index.js';
 import { entryOf, nameOf, requireSingleKey } from '../registry.js';
@@ -131,10 +130,8 @@ export class AccessListMiddleware extends QueryMiddleware {
 
   private readonly syncChecks = new WeakMap<QueryBuilder, SyncCheck>();
 
-  afterQueryCreation(_query: QueryBuilder): void {}
-
   async beforeQueryExecution(query: QueryBuilder): Promise<void> {
-    const marks = marksOf(query);
+    const marks = query.Context.authz;
     if (marks === undefined) return;
     const entry = entryOf(query.Model);
     if (!entry) return;
@@ -143,6 +140,8 @@ export class AccessListMiddleware extends QueryMiddleware {
     const principal = currentPrincipal();
     if (marks.unscoped !== undefined) auditUnscoped(domain, principal, marks.unscoped, entry.type);
     if (marks.accessible === undefined && marks.withAccess === undefined && marks.within === undefined && marks.withFields === undefined) return;
+    // A mark set before withRecursive() passed the method's check.
+    if (query instanceof SelectQueryBuilder && query.CteRecursive !== undefined) throw new AuthzConfigError(`authz-orm: access marks of a ${nameOf(query.Model)} select are refused ${RECURSIVE_QUERY}`);
     const run: ListRun = { domain, principal, service: authz(domain), entry, marks };
     const row = planRow(query, entry);
     const sync = syncOf(query);
@@ -219,7 +218,7 @@ export class AccessListMiddleware extends QueryMiddleware {
         this.Statements.push(...condition.Statements);
       });
     }
-    query.middleware(fields.middleware);
+    query.attachMiddleware(fields.middleware);
   }
 
   /** One condition per `.withAccess()` permission, in order. */
@@ -240,6 +239,6 @@ export class AccessListMiddleware extends QueryMiddleware {
         this.Statements.push(...condition.Statements);
       });
     }
-    query.middleware(new AccessFieldMiddleware(permissions, accessField()));
+    query.attachMiddleware(new AccessFieldMiddleware(permissions, accessField()));
   }
 }

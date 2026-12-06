@@ -1,7 +1,7 @@
 import 'mocha';
 import { expect } from 'chai';
 import type { FaultPointName } from '@spinajs/durable';
-import { runInContext, SimClock, SimCrash, SimFaults, SimRandom, SimReplicas, type FaultHit, type FaultRule, type SimContext } from '../src/index.js';
+import { runInContext, SimClock, SimCrash, InjectedFailure, SimFaults, SimRandom, SimReplicas, type FaultHit, type FaultRule, type SimContext } from '../src/index.js';
 
 function world(rules: FaultRule[], seed = 1) {
   const clock = new SimClock(0);
@@ -27,6 +27,20 @@ describe('SimFaults', () => {
     expect(replicas.isDead(r1)).to.equal(true);
     expect(() => call(faults, r1, 'outbox.before-mark')).to.throw(SimCrash);
     expect(faults.hits).to.have.length(1);
+  });
+
+  it('fails the call at a suite point and leaves the replica alive', () => {
+    const { faults, replicas, r1 } = world([{ point: 'idempotency.handler-after-effect', when: 'always', effect: 'fail' }]);
+    let thrown: unknown;
+    try {
+      void runInContext(r1, () => faults.point('idempotency.handler-after-effect'));
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).to.be.instanceOf(InjectedFailure).and.not.to.be.instanceOf(SimCrash);
+    expect(faults.hits).to.deep.equal([{ point: 'idempotency.handler-after-effect', replica: 'r1', at: 0, effect: 'fail' }]);
+    expect(replicas.isDead(r1)).to.equal(false);
+    expect(() => call(faults, r1, 'outbox.before-mark')).not.to.throw();
   });
 
   it('fires an nth rule once, on the nth call that reaches it', () => {

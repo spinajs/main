@@ -1,12 +1,13 @@
 import { AuthzConfigError, SYSTEM, authzStorage, currentPrincipal } from '@spinajs/authz';
 import { Injectable } from '@spinajs/di';
-import { DeleteQueryBuilder, InStatement, QueryMiddleware, SelectQueryBuilder, SqlOperator, UpdateQueryBuilder, WhereBoolean, WhereStatement } from '@spinajs/orm';
+import { DeleteQueryBuilder, InStatement, QueryMiddleware, SelectQueryBuilder, SqlOperator, UpdateQueryBuilder, WhereBoolean, WhereQueryStatement, WhereStatement, relationSyncOf } from '@spinajs/orm';
 import type { IQueryStatement, QueryBuilder } from '@spinajs/orm';
 
 import { ormLog, storageUnscoped } from '../host.js';
-import { marksOf } from '../marker.js';
 import { entryOf, nameOf } from '../registry.js';
 import type { ResourceEntry } from '../registry.js';
+import { confinementOf } from './confinement.js';
+import type { Confinement } from './confinement.js';
 import { guardMode } from './env.js';
 
 const isScalar = (v: unknown): boolean => typeof v === 'string' || typeof v === 'number' || typeof v === 'bigint';
@@ -20,14 +21,12 @@ function keyEquality(s: IQueryStatement, entry: ResourceEntry): string | undefin
 }
 
 /**
- * Overview decision 11: one value for each primary-key column (`where(pk, v)`, `get(v)`, `findOrFail([v])`; on a
- * composite key a top-level `where()` per column) is a single-object load, which the route's check-before covers.
- * The soft-delete and archive filters createQuery adds and the keyset predicate of a later page do not count:
- * each is ANDed with the rest and only narrows it. The key a lazy belongsTo populate adds counts like the
- * application's own.
+ * Each primary-key column bound by exactly one equality, joined by AND. The ORM's scopes (the soft-delete and archive
+ * filters createQuery adds, the keyset predicate of a later page) do not count: each is ANDed with the rest and only
+ * narrows it. The key a lazy belongsTo populate adds counts like the application's own.
  */
-export function isSingleObjectLoad(query: SelectQueryBuilder, entry: ResourceEntry): boolean {
-  const conditions = (query.Statements as IQueryStatement[]).filter((s) => s.Scope !== true || keyEquality(s, entry) !== undefined);
+function bindsWholeKey(statements: readonly IQueryStatement[], entry: ResourceEntry): boolean {
+  const conditions = statements.filter((s) => s.Scope !== true || keyEquality(s, entry) !== undefined);
   const bound: string[] = [];
   for (const [i, s] of conditions.entries()) {
     // The scopes compile ANDed with these as one group; an OR among these widens it: `id = 7 OR title = ?`.
@@ -38,6 +37,31 @@ export function isSingleObjectLoad(query: SelectQueryBuilder, entry: ResourceEnt
   }
   // Each key column exactly once: one bound twice and another left out is a list.
   return bound.length === entry.idColumns.length && entry.idColumns.every((c) => bound.includes(c));
+}
+
+/**
+ * Overview decision 11: one value for each primary-key column (`where(pk, v)`, `get(v)`, `findOrFail([v])`; on a
+ * composite key a top-level `where()` per column) is a single-object load, which the route's check-before covers.
+ */
+export function isSingleObjectLoad(query: SelectQueryBuilder, entry: ResourceEntry): boolean {
+  // The recursive part of the query drops the key condition: the load is the row and every descendant.
+  if (query.CteRecursive !== undefined) return false;
+  return bindsWholeKey(query.Statements, entry);
+}
+
+/**
+ * The same load after a middleware ahead of the guard moved the caller's statements into one group and ANDed the
+ * predicate `confinement` names. Beside the ORM's scopes nothing else may stand next to the group; the group may not
+ * be negated, and nothing inside it may be joined by OR.
+ */
+export function isConfinedSingleObjectLoad(query: SelectQueryBuilder, entry: ResourceEntry, confinement: Confinement | undefined): boolean {
+  if (confinement === undefined || query.CteRecursive !== undefined) return false;
+  const top = query.Statements.filter((s) => s.Scope !== true);
+  if (top.length !== 2) return false;
+  const [group, predicate] = top;
+  if (!WhereQueryStatement.isGroup(group) || group.Not || !(predicate instanceof WhereStatement) || predicate.Boolean === WhereBoolean.OR) return false;
+  if (predicate.Column !== confinement.column || predicate.Operator !== SqlOperator.EQ || predicate.Value !== confinement.value) return false;
+  return bindsWholeKey(group.Builder.Statements, entry);
 }
 
 // The builder is built through DI and the ORM's statics, so their frames (and native ones such as the
@@ -79,7 +103,7 @@ function routeDecisionCovers(): boolean {
 
 /** Marked on the builder, run as SYSTEM, or in a route marked `@Unscoped(reason)`. */
 function authorized(query: QueryBuilder): boolean {
-  const marks = marksOf(query);
+  const marks = query.Context.authz;
   if (marks?.accessible !== undefined || marks?.unscoped !== undefined) return true;
   return currentPrincipal() === SYSTEM || storageUnscoped() !== undefined;
 }
@@ -103,16 +127,20 @@ export class AccessGuardMiddleware extends QueryMiddleware {
   }
 
   protected guardSelect(query: SelectQueryBuilder): void {
+    // A sub-query returns no rows to the caller, and the ORM refuses to run it on its own: the statement around it is judged.
+    if (query.CorrelationSource !== undefined) return;
     const entry = entryOf(query.Model);
     // The read sync() and update() use to tell existing junction rows from missing ones; its rows never reach the caller.
-    if (!entry || query.Context.relationSync !== undefined || authorized(query)) return;
-    if (isSingleObjectLoad(query, entry) && routeDecisionCovers()) return;
+    if (!entry || relationSyncOf(query) !== undefined || authorized(query)) return;
+    if ((isSingleObjectLoad(query, entry) || isConfinedSingleObjectLoad(query, entry, confinementOf(query))) && routeDecisionCovers()) return;
     const mode = guardMode();
     if (mode === 'off') return;
-    const message = `authz-orm: a select of ${nameOf(query.Model)} (@AccessResource '${entry.type}') runs without .accessible(permission), .unscoped(reason) or runAs(SYSTEM)`;
+    // .accessible() is refused on a recursive query, so the message does not offer it.
+    const [select, helpers] = query.CteRecursive === undefined ? ['a select', '.accessible(permission), .unscoped(reason) or runAs(SYSTEM)'] : ['a recursive select', '.unscoped(reason) or runAs(SYSTEM)'];
+    const message = `authz-orm: ${select} of ${nameOf(query.Model)} (@AccessResource '${entry.type}') runs without ${helpers}`;
     if (mode === 'throw') throw new AuthzConfigError(message);
     const site = this.sites.get(query) ?? UNKNOWN_SITE;
-    ormLog().warnOnce(`unguarded-select:${site}`,{ model: nameOf(query.Model), resourceType: entry.type, site }, 'authz-orm: a select of ${model} (@AccessResource ${resourceType}) runs without .accessible(permission), .unscoped(reason) or runAs(SYSTEM) (${site})');
+    ormLog().warnOnce(`unguarded-select:${site}`, { select, model: nameOf(query.Model), resourceType: entry.type, helpers, site }, 'authz-orm: ${select} of ${model} (@AccessResource ${resourceType}) runs without ${helpers} (${site})');
   }
 
   /** Only the statements a relation list's sync() builds itself; the app's own updates and deletes stay unguarded. */

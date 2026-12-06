@@ -1,5 +1,6 @@
 import ts from 'typescript';
 import type { ExtractorContext } from './context.js';
+import { resolveAlias, unwrapExpression } from './symbols.js';
 
 /** The slice of the extractor context that literal evaluation needs. */
 export type LiteralContext = Pick<ExtractorContext, 'checker' | 'info'>;
@@ -10,17 +11,17 @@ export interface DecoratorInfo {
   node: ts.Decorator;
 }
 
-function calleeName(expr: ts.Expression): string {
+/** The name an identifier or a member access ends in: `Get` of `Get`, `register` of `DI.register`. */
+export function calleeName(expr: ts.Expression): string | undefined {
   if (ts.isIdentifier(expr)) return expr.text;
-  if (ts.isPropertyAccessExpression(expr)) return expr.name.text;
-  return expr.getText();
+  return ts.isPropertyAccessExpression(expr) ? expr.name.text : undefined;
 }
 
 export function decoratorsOf(node: ts.HasDecorators): DecoratorInfo[] {
   return (ts.getDecorators(node) ?? []).map((decorator) => {
     const expr = decorator.expression;
-    if (ts.isCallExpression(expr)) return { name: calleeName(expr.expression), args: expr.arguments, node: decorator };
-    return { name: calleeName(expr), args: [], node: decorator };
+    if (ts.isCallExpression(expr)) return { name: calleeName(expr.expression) ?? expr.expression.getText(), args: expr.arguments, node: decorator };
+    return { name: calleeName(expr) ?? expr.getText(), args: [], node: decorator };
   });
 }
 
@@ -41,20 +42,25 @@ export function isArrayOfType(expr: ts.Expression | undefined): boolean {
 
 export function identifierName(expr: ts.Expression | undefined): string | undefined {
   if (!expr) return undefined;
-  if (ts.isIdentifier(expr)) return expr.text;
-  if (ts.isPropertyAccessExpression(expr)) return expr.name.text;
   if (isArrayOfType(expr)) return identifierName((expr as ts.CallExpression).arguments[0]);
-  return undefined;
+  return calleeName(expr);
 }
 
-function propName(name: ts.PropertyName): string {
+/** The text of a property name; a computed name is its source text. */
+export function propertyNameText(name: ts.PropertyName): string {
   return ts.isIdentifier(name) || ts.isStringLiteral(name) || ts.isNumericLiteral(name) ? name.text : name.getText();
 }
 
 function propertyKey(name: ts.PropertyName, ctx: LiteralContext): string | undefined {
-  if (!ts.isComputedPropertyName(name)) return propName(name);
+  if (!ts.isComputedPropertyName(name)) return propertyNameText(name);
   const key = literalValue(name.expression, ctx);
   return typeof key === 'string' || typeof key === 'number' ? String(key) : undefined;
+}
+
+/** The initializer of `name` in an object literal; shorthand, spread and method members are not read. */
+export function propertyInitializer(object: ts.Expression | undefined, name: string): ts.Expression | undefined {
+  if (object === undefined || !ts.isObjectLiteralExpression(object)) return undefined;
+  return object.properties.find((p): p is ts.PropertyAssignment => ts.isPropertyAssignment(p) && propertyNameText(p.name) === name)?.initializer;
 }
 
 function objectLiteralValue(expr: ts.ObjectLiteralExpression, ctx: LiteralContext): Record<string, unknown> {
@@ -84,7 +90,7 @@ function primitiveValue(expr: ts.Expression): { value: unknown } | undefined {
 
 function boundValue(expr: ts.Identifier | ts.PropertyAccessExpression, ctx: LiteralContext): { value: unknown } | undefined {
   const symbol = ctx.checker.getSymbolAtLocation(ts.isIdentifier(expr) ? expr : expr.name);
-  const decl = symbol && (symbol.flags & ts.SymbolFlags.Alias ? ctx.checker.getAliasedSymbol(symbol) : symbol).valueDeclaration;
+  const decl = resolveAlias(ctx.checker, symbol)?.valueDeclaration;
   if (!decl) return undefined;
   if (ts.isClassDeclaration(decl)) return { value: decl.name?.text };
   if (ts.isEnumMember(decl)) return { value: ctx.checker.getConstantValue(decl) };
@@ -104,7 +110,8 @@ function arrayLiteralValue(expr: ts.ArrayLiteralExpression, ctx: LiteralContext)
 
 /** The expression whose value `expr` has: a wrapper that leaves it unchanged, or `Object.freeze`, which schema constants use. */
 function transparentOperand(expr: ts.Expression): ts.Expression | undefined {
-  if (ts.isParenthesizedExpression(expr) || ts.isAsExpression(expr) || ts.isSatisfiesExpression(expr)) return expr.expression;
+  const inner = unwrapExpression(expr);
+  if (inner !== expr) return inner;
   return ts.isCallExpression(expr) && expr.expression.getText() === 'Object.freeze' ? expr.arguments[0] : undefined;
 }
 
