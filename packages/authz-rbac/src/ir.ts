@@ -21,6 +21,8 @@ export interface RbacIROptions {
    * every permission gets the opaque deny term `stored:<model>:<store>`.
    */
   readonly storedRules?: boolean | string;
+  /** `authz.rbac.setsWithin`: every role relation that admits a subject set states it, as the assignment handler enforces it. */
+  readonly setsWithin?: readonly string[];
 }
 
 const GLOBAL_TYPE = GLOBAL.type;
@@ -93,7 +95,14 @@ class Compiler {
 
   private subjects(): string[] {
     const sets = this.graph.names.filter((n) => this.graph.get(n)!.def.subjectSet === true).flatMap((n) => this.at(n).map((t) => `${t}#${roleRelation(n)}`));
-    return [...(this.options.principalTypes ?? ['user']), ...sets];
+    // An assignment to `<type>:*` holds for every principal of the type, as the engine's subject resolver reads it.
+    const types = this.options.principalTypes ?? ['user'];
+    return [...types, ...types.map((t) => `${t}:*`), ...sets];
+  }
+
+  private setsWithin(): Pick<RelationDef, 'setsWithin'> {
+    const types = this.options.setsWithin ?? [];
+    return types.length > 0 && this.subjects().some((s) => s.includes('#')) ? { setsWithin: [...types] } : {};
   }
 
   /** A role that lists no scope types may be held at any node (`assignmentProblem` refuses a type only for a role that lists some). */
@@ -113,11 +122,11 @@ class Compiler {
     const rel = roleRelation(name);
     const exact = this.exact.has(name);
     for (const t of at) {
-      this.type(t).relations[rel] = { allowed: this.subjects(), source: this.source };
+      this.type(t).relations[rel] = { allowed: this.subjects(), source: this.source, ...this.setsWithin() };
       if (t !== GLOBAL_TYPE && !exact) this.type(t).permissions[rel] = { union: [{ this: true }, reach(rel)] };
     }
     if (this.anywhere(name)) {
-      this.defaults.relations[rel] = { allowed: this.subjects(), source: this.source };
+      this.defaults.relations[rel] = { allowed: this.subjects(), source: this.source, ...this.setsWithin() };
       if (!exact) this.defaults.permissions[rel] = { union: [{ this: true }, reach(rel)] };
       // Its sets at a node would need `<type>#<role>` in every `allowed` list, for types this fragment does not know.
       if (this.graph.get(name)!.def.subjectSet === true) this.opaqueTerm(`rbac subject set ${name} without scopeTypes`);

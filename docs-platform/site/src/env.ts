@@ -2,6 +2,8 @@ import { execFile } from 'node:child_process';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 
+import { DEFAULT_SITE_ORIGIN, assertPublicOrigin, normalizeOrigin } from '@docs-platform/model/site-origin';
+
 export type MermaidMode = 'svg' | 'source';
 
 export interface SiteSettings {
@@ -27,13 +29,19 @@ export function readSiteSettings(env: SiteEnv, siteDir: string): SiteSettings {
     docsDir: join(repoRoot, 'docs'),
     outDir: env.DOCS_OUT_DIR,
     astroCacheDir: env.DOCS_ASTRO_CACHE_DIR,
-    siteOrigin: (env.DOCS_SITE_ORIGIN ?? 'https://docs.example.com').replace(TRAILING_SLASHES, ''),
+    siteOrigin: siteOriginOf(env),
     repoUrl: (env.DOCS_REPO_URL ?? 'https://github.com/spinajs/main').replace(TRAILING_SLASHES, ''),
     // Production deploys build from v4 too (contract C9), so edit links point at the branch that is live.
     editBranch: env.DOCS_EDIT_BRANCH === '' ? undefined : (env.DOCS_EDIT_BRANCH ?? 'v4'),
     mermaid: mermaidMode(env.DOCS_MERMAID),
     mermaidCacheDir: resolve(siteDir, env.DOCS_MERMAID_CACHE_DIR ?? 'node_modules/.cache/docs-mermaid'),
   };
+}
+
+function siteOriginOf(env: SiteEnv): string {
+  const configured = env.DOCS_SITE_ORIGIN?.trim();
+  const origin = normalizeOrigin(configured === undefined || configured === '' ? DEFAULT_SITE_ORIGIN : configured);
+  return env.DOCS_REQUIRE_PUBLIC_ORIGIN === '1' ? assertPublicOrigin(origin, { allowWorkersDev: true }) : origin;
 }
 
 function mermaidMode(value: string | undefined): MermaidMode {

@@ -3,6 +3,7 @@ import { isAbsolute, join, dirname } from 'node:path';
 import { appRootOf, packageRootOf, type Manifest, type Diagnostic } from '@spinajs/manifest';
 import { compareCodeUnits } from '../sort.js';
 import { readSqlDialects } from '../sql/dialects.js';
+import { readOwnPackages } from './own-packages.js';
 import { DEFAULT_RULES } from './rules/index.js';
 import { diagnostic, type DoctorContext, type DoctorRule } from './rule.js';
 
@@ -55,6 +56,7 @@ export function createDoctorContext(manifest: Manifest, options: { cwd: string; 
     }
   };
   const sqlDialects = readSqlDialects(appRootOf(manifest, options.cwd));
+  const ownPackages = readOwnPackages(appRootOf(manifest, options.cwd));
   return {
     cwd: options.cwd,
     config: options.config,
@@ -66,5 +68,6 @@ export function createDoctorContext(manifest: Manifest, options: { cwd: string; 
       return mtime(fragment && join(dirname(fragment), 'index.js'));
     },
     ...(Object.keys(sqlDialects).length > 0 ? { sqlDialects } : {}),
+    ...(ownPackages.length > 0 ? { ownPackages } : {}),
   };
 }

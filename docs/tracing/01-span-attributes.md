@@ -41,6 +41,7 @@ This page documents only the keys, not the spans that carry them.
 | `SpinaAttr.Resumed` | `spina.scheduler.resumed` | not set by any package yet |
 | `SpinaAttr.SocketCommand` | `spina.socket.command` | not set by any package yet |
 | `SpinaAttr.Tenant` | `spina.tenant.id` | set by `@spinajs/tenancy-tracing`: on every span, the tenant id of the scope the span starts in, `'*'` across all tenants |
+| `SpinaAttr.QueueRedelivery` | `spina.queue.redelivery` | `@spinajs/queue`: `true` on a `process` span whose delivery ended in `RedeliverLater`; such a span has no ERROR status |
 
 ## Important behaviour
 

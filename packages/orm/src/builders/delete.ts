@@ -7,7 +7,7 @@ import type { ICompilerOutput, IQueryLimit, IUpdateResult, IDeleteQueryBuilder }
 import type { IQueryStatement } from '../statements.js';
 import type { OrmDriver } from '../driver.js';
 import type { ModelBulkOperation } from '../model-hooks.js';
-import { assertNarrowed } from './internal.js';
+import { assertNarrowed, refuseSubSelectsOfEmptyGroups, refuseWhereOfEmptyGroups } from './internal.js';
 import { QueryBuilder } from './base.js';
 import { LimitBuilder } from './limit.js';
 import { WhereBuilder } from './where.js';
@@ -63,6 +63,8 @@ export class DeleteQueryBuilder<T> extends QueryBuilder<IUpdateResult> {
 
   protected async _run(): Promise<IUpdateResult> {
     assertNarrowed('DELETE', this.Table, this._statements, this._whereFloor);
+    refuseWhereOfEmptyGroups('delete', this.Table, this._statements);
+    refuseSubSelectsOfEmptyGroups('delete', this.Table, this._statements);
     return super._run();
   }
 

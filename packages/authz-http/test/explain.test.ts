@@ -55,6 +55,27 @@ describe('explain route (H19, B41)', function () {
     expect(res.body.trace).to.be.an('object');
   });
 
+  it('audits the explain once, naming the caller as principal and the explained principal as subject', async () => {
+    running = await boot({ 'authz.http.explainRoute': { enabled: true, permission: 'authz:explain' }, 'configuration.isProduction': false });
+
+    expect((await running.app.request().get(EXPLAIN).set('x-user', 'bob')).status).to.eq(200);
+
+    const explained = running.domain.audit.entries.filter((e) => e.permission === 'file:read');
+    expect(explained.map((e) => ({ kind: e.kind, principal: e.principal, subject: e.subject }))).to.deep.equal([{ kind: 'explain', principal: { type: 'user', id: 'bob' }, subject: { type: 'user', id: 'alice' } }]);
+  });
+
+  it('takes the asker from the authenticated caller only, and explains nothing for a refused caller', async () => {
+    running = await boot({ 'authz.http.explainRoute': { enabled: true, permission: 'authz:explain' }, 'configuration.isProduction': false });
+
+    const forged = await running.app.request().get(`${EXPLAIN}&askedBy=user:mallory`).set('x-user', 'bob').send({ askedBy: { type: 'user', id: 'mallory' } });
+    // The route reads no asker from the query or the body.
+    expect(forged.status).to.eq(200);
+    expect((await running.app.request().get(EXPLAIN).set('x-user', 'alice')).status).to.eq(403);
+
+    const explained = running.domain.audit.entries.filter((e) => e.permission === 'file:read');
+    expect(explained.map((e) => ({ kind: e.kind, principal: e.principal, subject: e.subject }))).to.deep.equal([{ kind: 'explain', principal: { type: 'user', id: 'bob' }, subject: { type: 'user', id: 'alice' } }]);
+  });
+
   it('format=tree answers { label, allowed, children } built from the trace, and another format is a 400', async () => {
     running = await boot({ 'authz.http.explainRoute': { enabled: true, permission: 'authz:explain' }, 'configuration.isProduction': false });
 

@@ -23,6 +23,16 @@ describe('OtelDecisionLog', () => {
     expect(emitted[1].attributes).to.include({ trace_id: 't', span_id: 's' });
     expect((emitted[0].timestamp as Date).toISOString()).to.equal('2026-11-04T10:00:00.000Z');
   });
+
+  it('names the tenant of a record with spina.tenant.id, * across all tenants, and sets nothing without one', async () => {
+    const emitted: LogRecord[] = [];
+    const logger: Logger = { emit: (r) => void emitted.push(r) };
+
+    await new OtelDecisionLog(logger).write([record({ tenant: 'acme' }), record({ tenant: '*' }), record()]);
+
+    expect(emitted.map((r) => r.attributes?.['spina.tenant.id'])).to.deep.equal(['acme', '*', undefined]);
+    expect(emitted[2].attributes).to.not.have.property('spina.tenant.id');
+  });
 });
 
 describe('OtelDecisionTraceContext', () => {
