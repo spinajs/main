@@ -1383,11 +1383,12 @@ export const MODEL_STATIC_MIXINS = staticMixins({
         // UPDATE: newest sqlite engine does support right join
         // but nodejs drivers use older version of sqlite
 
+        const sep = JoinQuery.Driver.Options.AliasSeparator;
+        const targetAlias = `${sep}${relationDescriptor.TargetModel.name}${sep}`;
+        JoinQuery.select(new RawQuery(`${quoterOf(JoinQuery).quote(targetAlias)}.*`));
         JoinQuery.leftJoin({
           joinModel: relationDescriptor.TargetModel,
-          queryCallback: function () {
-            this.select(new RawQuery(`${quoterOf(this).quote(this.TableAlias)}.*`));
-          },
+          joinTableAlias: targetAlias,
           // Both were omitted, so the join compiled to `$source$.undefined`. A belongsTo
           // joins the owner's ForeignKey to the target's PrimaryKey — the same derivation
           // SelectQueryBuilder uses for RelationType.One.
@@ -1415,11 +1416,12 @@ export const MODEL_STATIC_MIXINS = staticMixins({
         const { query: junctionQuery } = createQuery(relationDescriptor.JunctionModel, SelectQueryBuilder);
 
         junctionQuery.clearColumns();
+        const sep = junctionQuery.Driver.Options.AliasSeparator;
+        const targetAlias = `${sep}${relationDescriptor.TargetModel.name}${sep}`;
+        junctionQuery.select(new RawQuery(`${quoterOf(junctionQuery).quote(targetAlias)}.*`));
         junctionQuery.leftJoin({
           joinModel: relationDescriptor.TargetModel,
-          queryCallback: function () {
-            this.select(new RawQuery(`${quoterOf(this).quote(this.TableAlias)}.*`));
-          },
+          joinTableAlias: targetAlias,
           sourceTablePrimaryKey: relationDescriptor.JunctionModelTargetModelFKey_Name,
           joinTableForeignKey: relationDescriptor.ForeignKey,
         } as any);

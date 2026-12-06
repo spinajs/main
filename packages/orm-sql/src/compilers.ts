@@ -8,6 +8,7 @@ import { use } from 'typescript-mix';
 import { NewInstance, Inject, Container, IContainer, Autoinject } from '@spinajs/di';
 import _ from 'lodash';
 import { inlineBindings } from './literals.js';
+import { quoterOf } from '@spinajs/orm';
 
 /**
  * Central identifier escaping for the MySQL-flavoured dialect.
@@ -503,6 +504,11 @@ export class SqlSelectQueryCompiler extends SqlQueryCompiler<SelectQueryBuilder>
     }
 
     if (this._builder.getColumns().length === 0) {
+      // `*` would add the joined tables' columns, and a model hydrated from that row takes its key from the last `Id`.
+      // The join compiled first, so the alias is set.
+      if (this._builder.JoinStatements.length > 0 && this._builder.Model) {
+        return { expression: `${_stmt}${quoterOf(this._builder).quote(this._builder.TableAlias || this._builder.Table)}.*`, bindings: [] };
+      }
       return { expression: _stmt + '*', bindings: [] };
     }
 
