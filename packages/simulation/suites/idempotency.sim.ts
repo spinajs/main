@@ -1,6 +1,6 @@
 import { DI } from '@spinajs/di';
 import { IdempotencyInFlight, IdempotencyService, type IdempotencyRunOptions, type IdempotencyScope } from '@spinajs/idempotency';
-import { currentReplicaId, ensure, invariant, overLimit, WriteOnceLedger, type FaultRule, type SimActor, type SimEnv, type SimSuite, type SimSystem } from '../src/index.js';
+import { currentReplicaId, ensure, InjectedFailure, invariant, overLimit, WriteOnceLedger, type FaultRule, type SimActor, type SimEnv, type SimSuite, type SimSystem } from '../src/index.js';
 
 const CALLERS = ['caller-1', 'caller-2', 'caller-3'];
 const LEASE = 30_000;
@@ -17,12 +17,18 @@ interface ClaimRow {
   State: string;
   Token: string;
   Reply: string | null;
+  CreatedAt: number;
+  LeaseUntil: number;
 }
 
 interface EffectRow {
   Key: string;
   ExecId: string;
   Token: string;
+  ClaimedAt: number;
+  LeaseUntil: number;
+  /** When the handler failed after its effect; the service releases the claim at that moment. */
+  ReleasedAt: number | null;
 }
 
 interface Outcome {
@@ -32,14 +38,19 @@ interface Outcome {
   value: string;
 }
 
-export const IDEMPOTENCY_FAULTS: FaultRule[] = [{ point: 'idempotency.after-claim', when: { probability: 0.1 }, effect: 'crash' }];
+export const IDEMPOTENCY_FAULTS: FaultRule[] = [
+  { point: 'idempotency.after-claim', when: { probability: 0.1 }, effect: 'crash' },
+  // the handler fails after its side effect: the service releases the claim, the only path that calls release
+  { point: 'idempotency.handler-after-effect', when: { probability: 0.1 }, effect: 'fail' },
+];
 
-export function idempotencySuite(o: { bypass?: boolean; faults?: FaultRule[] } = {}): SimSuite {
+/** `store`: self-test only, the class name of an `IdempotencyStore` to run in place of `OrmIdempotencyStore`. */
+export function idempotencySuite(o: { bypass?: boolean; faults?: FaultRule[]; store?: string } = {}): SimSuite {
   return {
     name: 'idempotency',
     steps: 200,
     options: { faults: o.faults ?? IDEMPOTENCY_FAULTS, pausableReplicas: CALLERS, maxPauseMs: 2 * LEASE },
-    build: (env) => buildIdempotency(env, o.bypass ?? false),
+    build: (env) => buildIdempotency(env, o.bypass ?? false, o.store ?? 'OrmIdempotencyStore'),
   };
 }
 
@@ -54,8 +65,8 @@ function storedValue(row: ClaimRow | undefined): string | undefined {
 
 const keySet = (set: number): string[] => Array.from({ length: KEYS_AT_A_TIME }, (_, i) => `order-${set}-${i + 1}`);
 
-async function buildIdempotency(env: SimEnv, bypass: boolean): Promise<SimSystem> {
-  await env.boot({ template: 'idempotency', aliases: ['idempotency'], config: { idempotency: { store: 'OrmIdempotencyStore', lease: '30s', sweepBatch: 500 } } });
+async function buildIdempotency(env: SimEnv, bypass: boolean, store: string): Promise<SimSystem> {
+  await env.boot({ template: 'idempotency', aliases: ['idempotency'], config: { idempotency: { store, lease: '30s', sweepBatch: 500 } } });
   const db = env.database.driver;
   await db.schema().createTable('sim_idem_effect', (t) => {
     t.int('Id').primaryKey().autoIncrement();
@@ -63,6 +74,9 @@ async function buildIdempotency(env: SimEnv, bypass: boolean): Promise<SimSystem
     t.string('ExecId', 16).notNull();
     t.string('Token', 36).notNull();
     t.string('Replica', 32).notNull();
+    t.bigint('ClaimedAt').notNull();
+    t.bigint('LeaseUntil').notNull();
+    t.bigint('ReleasedAt');
   });
   const service = await DI.resolve(IdempotencyService);
 
@@ -81,9 +95,20 @@ async function buildIdempotency(env: SimEnv, bypass: boolean): Promise<SimSystem
   let executions = 0;
   const execute = (key: string) => async (): Promise<string> => {
     const execId = `x${++executions}`;
-    const token = (await claimRow(key))?.Token ?? 'unclaimed';
+    // read before the pause: the claim this execution runs under, as it was taken
+    const claim = await claimRow(key);
+    const token = claim?.Token ?? 'unclaimed';
     if (env.random.chance(0.15)) await env.park(LEASE + 5_000);
-    await db.insert().into('sim_idem_effect').values({ Key: key, ExecId: execId, Token: token, Replica: currentReplicaId() });
+    await db
+      .insert()
+      .into('sim_idem_effect')
+      .values({ Key: key, ExecId: execId, Token: token, Replica: currentReplicaId(), ClaimedAt: Number(claim?.CreatedAt ?? 0), LeaseUntil: Number(claim?.LeaseUntil ?? 0) });
+    try {
+      await env.faults.point('idempotency.handler-after-effect');
+    } catch (err) {
+      if (err instanceof InjectedFailure) await db.update().in('sim_idem_effect').update({ ReleasedAt: env.clock.now() }).where('ExecId', execId);
+      throw err;
+    }
     return execId;
   };
   const options: IdempotencyRunOptions<string> = {
@@ -99,7 +124,7 @@ async function buildIdempotency(env: SimEnv, bypass: boolean): Promise<SimSystem
       const outcome = await service.run(SCOPE, key, execute(key), options);
       outcomes.push({ caller, key, replayed: outcome.replayed, value: outcome.value });
     } catch (err) {
-      if (!(err instanceof IdempotencyInFlight)) throw err;
+      if (!(err instanceof IdempotencyInFlight) && !(err instanceof InjectedFailure)) throw err;
     }
   };
   const caller = (name: string): SimActor => ({
@@ -131,6 +156,23 @@ async function buildIdempotency(env: SimEnv, bypass: boolean): Promise<SimSystem
       invariant('one-execution-per-claim', async () => {
         const shared = overLimit(await effects(), (e) => `${e.Key}|${e.Token}`);
         ensure(shared.length === 0, 'two executions ran under the same claim', shared);
+      }),
+      // The fencing invariants allow a takeover that runs one more execution under a new token; this one asks whether
+      // the takeover waited for the lease. The lease recorded is the one taken, so a renewal only makes it stricter; a
+      // claim released after its handler failed ends at the release.
+      invariant('no-claim-starts-while-another-is-live', async () => {
+        const claims = new Map<string, EffectRow>();
+        for (const e of await effects()) if (e.Token !== 'unclaimed') claims.set(`${e.Key}|${e.Token}`, e);
+        const endOf = (c: EffectRow): number => (c.ReleasedAt === null ? Number(c.LeaseUntil) : Math.min(Number(c.LeaseUntil), Number(c.ReleasedAt)));
+        for (const key of allKeys()) {
+          const ofKey = [...claims.values()].filter((c) => c.Key === key).sort((a, b) => Number(a.ClaimedAt) - Number(b.ClaimedAt));
+          let live: EffectRow | undefined;
+          for (const claim of ofKey) {
+            ensure(Number(claim.LeaseUntil) - Number(claim.ClaimedAt) >= LEASE, `a claim on ${key} got a lease shorter than the configured one`, { token: claim.Token });
+            ensure(!live || Number(claim.ClaimedAt) >= endOf(live), `a claim on ${key} started while another claim on it was live`, { live: live?.Token, liveUntil: live && endOf(live), started: claim.Token, at: claim.ClaimedAt });
+            if (!live || endOf(claim) > endOf(live)) live = claim;
+          }
+        }
       }),
       invariant('stored-reply-has-one-effect-under-the-final-claim', async () => {
         const all = await effects();

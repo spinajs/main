@@ -4,8 +4,8 @@ import { DI } from '@spinajs/di';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import 'mocha';
-import { DeleteQueryBuilder, InsertQueryBuilder, OrmException, QueryBuilder, QueryMiddleware, SelectQueryBuilder, SortOrder, UpdateQueryBuilder, WhereBoolean, extractModelDescriptor, relationSyncOf } from '@spinajs/orm';
-import type { IModelDescriptor, IRelationSyncStatement } from '@spinajs/orm';
+import { DeleteQueryBuilder, InsertQueryBuilder, OrmException, QueryBuilder, QueryMiddleware, SelectQueryBuilder, SortOrder, UpdateQueryBuilder, WhereBoolean, extractModelDescriptor } from '@spinajs/orm';
+import type { IModelDescriptor, IRelationSyncStatement, RelationSyncOrigin } from '@spinajs/orm';
 import { bootUow, captureStatements, registerUowConnection, rows, UowOrder, UowOrderItem, UowOrderTag, UowTag } from './uowFixture.js';
 import { SdOwner } from './models/sd/SdOwner.js';
 import { SdItem } from './models/sd/SdItem.js';
@@ -32,11 +32,11 @@ function statementOf(query: object): string {
 }
 
 function originOf(query: object): string {
-  const origin = relationSyncOf(query);
+  const origin = query instanceof QueryBuilder ? query.Context.relationSync : undefined;
   return origin ? `${origin.owner.name}.${origin.relation}` : 'none';
 }
 
-/** Every statement a write runs, with the model it was built on and what `relationSyncOf` answers for it. */
+/** Every statement a write runs, with the model it was built on and its `Context.relationSync`. */
 class StatementRecorder extends QueryMiddleware {
   afterQueryCreation(): void {}
 
@@ -453,7 +453,7 @@ describe('Relation set operations against the database', function () {
   });
 
   describe('the callback of sync()', () => {
-    it('receives the orphan delete of a one-to-many sync(), already named by relationSyncOf, and not its inserts', async () => {
+    it('receives the orphan delete of a one-to-many sync(), already named in Context.relationSync, and not its inserts', async () => {
       await UowOrder.insert({ Total: 10 });
       await UowOrderItem.insert({ Sku: 'A', Qty: 1, order_id: 1 });
       await UowOrderItem.insert({ Sku: 'B', Qty: 2, order_id: 1 });
@@ -461,9 +461,9 @@ describe('Relation set operations against the database', function () {
       order.Items.remove((i) => i.Sku === 'B');
       order.Items.push(new UowOrderItem({ Sku: 'C', Qty: 3 }));
 
-      const received: Array<[string, ReturnType<typeof relationSyncOf>]> = [];
+      const received: Array<[string, RelationSyncOrigin | undefined]> = [];
       await order.Items.sync(function () {
-        received.push([statementOf(this), relationSyncOf(this)]);
+        received.push([statementOf(this), this.Context.relationSync]);
       });
 
       expect(received).to.deep.eq([['delete UowOrderItem', { relation: 'Items', owner: UowOrder }]]);

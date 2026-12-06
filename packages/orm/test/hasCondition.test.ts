@@ -74,4 +74,10 @@ describe('WhereBuilder.hasCondition()', () => {
     outer.Statements.push(new Group(inner));
     expect(outer.hasCondition()).to.be.true;
   });
+
+  it('tells a group whereNot(fn) builds from one where(fn) builds (Not)', () => {
+    const Group = groupOf(WhereQueryStatement);
+    expect(new Group(builder(), true).Not).to.eq(true);
+    expect(new Group(builder()).Not).to.eq(false);
+  });
 });

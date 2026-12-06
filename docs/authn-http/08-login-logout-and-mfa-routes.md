@@ -40,7 +40,7 @@ sequenceDiagram
   A-->>L: mfa_required (pending, steps)
   L-->>B: 200 { MfaRequired: ["totp"], MfaEnrol: [] } + Set-Cookie ssid (pending)
   B->>M: POST /auth/mfa/verify { code } + Cookie ssid
-  Note over B,M: AuthnMiddleware restored the pending session; no principal
+  Note over B,M: AuthnMiddleware restored the pending session, no principal
   M->>A: completeMfa(pending handle, "totp", code, ctx)
   A->>S: elevate to aal2, new id
   A-->>M: success (session)

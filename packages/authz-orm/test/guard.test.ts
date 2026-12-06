@@ -5,6 +5,7 @@ import sinon from 'sinon';
 import { AuthzConfigError, SYSTEM, authzStorage, runWithPrincipal } from '@spinajs/authz';
 import type { Principal } from '@spinajs/authz';
 import { testHost } from '@spinajs/authz-testing';
+import { HasMany, Recursive, Relation } from '@spinajs/orm';
 import type { ModelBase } from '@spinajs/orm';
 import { DI } from '@spinajs/di';
 import { Log, renderTemplate } from '@spinajs/log-common';
@@ -157,6 +158,69 @@ describe('authz-orm runtime guard', function () {
       }
       expect(err, `attempt ${i}`).to.be.instanceOf(AuthzConfigError);
     }
+  });
+
+  describe('a recursive query', () => {
+    type RQ = PromiseLike<ModelBase[]> & { unscoped(r: string): RQ; where(c: string, v: unknown): RQ; withRecursive(key: string, pk: string): RQ; populate(r: string, cb?: (this: RQ) => void): RQ };
+    let Node: Omit<M, 'query' | 'where'> & { query(): RQ; where(c: string, v: unknown): RQ };
+    let executed: sinon.SinonSpy;
+
+    beforeEach(async () => {
+      Node = await db.define({
+        name: 'Node',
+        columns: { parent_id: 'TEXT' },
+        rows: [
+          { id: 'n1', parent_id: null },
+          { id: 'n2', parent_id: 'n1' },
+          { id: 'n3', parent_id: 'n2' },
+        ],
+        decorate: (c, proto) => {
+          AccessResource('node')(c);
+          // What emitDecoratorMetadata records for a `Relation<…>` property.
+          Reflect.defineMetadata('design:type', Relation, proto, 'children');
+          (HasMany(c, { foreignKey: 'parent_id', primaryKey: 'id' }) as PropertyDecorator)(proto, 'children');
+          (Recursive() as PropertyDecorator)(proto, 'children');
+        },
+      });
+      executed = sinon.spy(db.driver('sqlite'), 'execute');
+      env('test');
+    });
+
+    const outcome = async (fn: () => PromiseLike<ModelBase[]>): Promise<unknown> => {
+      try {
+        return (await fn()).length;
+      } catch (e) {
+        return e;
+      }
+    };
+
+    it('anchored on one key is a subtree, not a single-object load, inside a route that checked the root too', async () => {
+      const subtree = () => Node.where('id', 'n1').withRecursive('parent_id', 'id');
+      const outside = await outcome(() => as(alice, async () => await subtree()));
+      const inRoute = await outcome(() => authzStorage().run({ Principal: alice, AuthzDecision: { residual: { op: 'true' } } } as never, async () => await subtree()));
+      for (const err of [outside, inRoute]) {
+        expect(err).to.be.instanceOf(AuthzConfigError);
+        expect((err as Error).message).to.match(/a recursive select of Node\S* .* runs without \.unscoped\(reason\) or runAs\(SYSTEM\)/);
+      }
+      expect(executed.callCount).to.equal(0);
+    });
+
+    it('a recursive populate of one row is refused like the query', async () => {
+      const err = await outcome(() => as(alice, async () => await Node.where('id', 'n1').populate('children')));
+      expect(err).to.be.instanceOf(AuthzConfigError);
+      expect((err as Error).message).to.match(/recursive select/);
+    });
+
+    it('runs as SYSTEM, with .unscoped(reason) or in a populate callback that calls it', async () => {
+      expect(await outcome(() => runWithPrincipal(SYSTEM, async () => await Node.where('id', 'n1').withRecursive('parent_id', 'id')))).to.equal(3);
+      expect(await outcome(() => as(alice, async () => await Node.query().unscoped('tree export').where('id', 'n1').withRecursive('parent_id', 'id')))).to.equal(3);
+      const [root] = (await as(alice, async () =>
+        await Node.where('id', 'n1').populate('children', function () {
+          this.unscoped('tree export');
+        }),
+      )) as unknown as { children: Iterable<unknown> }[];
+      expect([...root.children]).to.have.length(1);
+    });
   });
 
   it('is off in production', async () => {

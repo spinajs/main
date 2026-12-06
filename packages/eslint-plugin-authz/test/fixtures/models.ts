@@ -22,6 +22,10 @@ export interface Query<T> extends PromiseLike<T[]> {
   firstOrFail(): Promise<T>;
   all(): Promise<T[]>;
   execute(): Promise<T[]>;
+  stream(): AsyncIterable<T>;
+  paginate(page: number): Promise<{ rows: T[]; total: number }>;
+  catch<R = never>(onrejected?: (reason: unknown) => R | PromiseLike<R>): Promise<T[] | R>;
+  finally(onfinally?: () => void): Promise<T[]>;
 }
 
 export declare class Model {
