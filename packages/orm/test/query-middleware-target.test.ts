@@ -345,7 +345,7 @@ describe('registered for a target', () => {
 
     it('a builder whose table is set before its list is read resolves once, for that table', async () => {
       const truncate = (await driver()).truncate('TestTable1');
-      resolves = 0;
+      expect(resolves).to.eq(0);
 
       expect(middlewareNames(truncate)).to.include('CountsResolves');
       expect(resolves).to.eq(1);
