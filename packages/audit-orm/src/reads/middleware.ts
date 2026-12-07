@@ -1,8 +1,8 @@
 import { Injectable } from '@spinajs/di';
 import { AuditConfigError, audit } from '@spinajs/audit';
 import type { AuditInput } from '@spinajs/audit';
-import { QueryMiddleware, SelectQueryBuilder, WhereStatement, extractModelDescriptor, findColumn, pkColumns } from '@spinajs/orm';
-import type { IModelDescriptor, QueryBuilder } from '@spinajs/orm';
+import { QueryMethod, QueryMiddleware, SelectQueryBuilder, WhereStatement, extractModelDescriptor, findColumn, pkColumns } from '@spinajs/orm';
+import type { IModelDescriptor, IQueryTarget, QueryBuilder } from '@spinajs/orm';
 
 import { auditSubjectId } from '../model-audit.js';
 import { auditReadsOf, hasAuditReads } from './rules.js';
@@ -154,8 +154,9 @@ function rulesOf(source: ReadSource): ReadRule[] {
 /**
  * Records selects of `@AuditReads` models before their rows are returned. It acts on select builders that carry a
  * model: raw SQL and `driver.select()` are not seen. Its own store writes are inserts, so they never come back here.
+ * Registered for the selects of every model, not only audited ones: a select can join or populate an audited table.
  */
-@Injectable(QueryMiddleware)
+@Injectable(QueryMiddleware, { when: (target: IQueryTarget) => target.method === QueryMethod.SELECT && target.model !== undefined })
 export class ReadAuditMiddleware extends QueryMiddleware {
   // After the authz hooks (90 to 100), so a select they refuse writes no record; before intl-orm (1000).
   public override order = 200;
