@@ -1,5 +1,15 @@
-import type { IQueueMessage } from './interfaces.js';
+import type { IQueueMessage, QueueMessageType } from './interfaces.js';
 
+/** What the `when` of a `QueueMessageHook` registration is asked about: `@Injectable(QueueMessageHook, { when: (t: IQueueMessageTarget) => ... })`. */
+export interface IQueueMessageTarget {
+  /** The message class name, as `message.Name`. */
+  readonly name: string;
+  readonly type: QueueMessageType;
+  /** `emit`: the hooks run `beforeEmit`; `handle`: they run `aroundHandle`. */
+  readonly phase: 'emit' | 'handle';
+}
+
+/** Runs on every emit and around every handler of the messages its registration's `when` accepts (all when unset, see `IQueueMessageTarget`). */
 export abstract class QueueMessageHook {
   /**
    * Place in the chain: a lower order is further out in `aroundHandle` and runs later in `beforeEmit`, so the outermost hook
