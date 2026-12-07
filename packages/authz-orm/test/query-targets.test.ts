@@ -1,0 +1,99 @@
+import * as chai from 'chai';
+import 'mocha';
+
+import { AuthzConfigError } from '@spinajs/authz';
+import type { Class } from '@spinajs/di';
+import { DeleteQueryBuilder, InsertQueryBuilder, QueryMiddleware, SelectQueryBuilder, TruncateTableQueryBuilder, UpdateQueryBuilder, createQuery } from '@spinajs/orm';
+import type { ModelBase, OrmDriver, QueryBuilder } from '@spinajs/orm';
+
+import { AccessResource, registerAccessResource } from '../src/index.js';
+import { AccessListMiddleware } from '../src/lists/middleware.js';
+import { unregisterResource } from '../src/registry.js';
+import { TestDb } from './support/db.js';
+
+const expect = chai.expect;
+
+type Model = typeof ModelBase;
+type Case = readonly [name: string, build: () => QueryBuilder];
+
+describe('authz-orm query middleware registrations', function () {
+  this.timeout(60000);
+  let db: TestDb;
+  let driver: OrmDriver;
+  let Doc: Model;
+  let SubDoc: Model;
+  let Plain: Model;
+
+  before(async () => {
+    db = await TestDb.open();
+    driver = db.driver('sqlite');
+  });
+
+  after(async () => {
+    await db?.close();
+  });
+
+  beforeEach(async () => {
+    Doc = await db.define({ name: 'Doc', columns: { owner_id: 'TEXT' }, decorate: (c) => AccessResource('doc')(c) });
+    SubDoc = await db.define({ name: 'SubDoc', base: Doc, columns: { owner_id: 'TEXT' } });
+    Plain = await db.define({ name: 'Plain', columns: { title: 'TEXT' } });
+  });
+
+  afterEach(async () => {
+    await db.clear();
+  });
+
+  const ofModel = (label: string, model: () => Model): Case[] => [
+    [`select of ${label}`, () => createQuery(model(), SelectQueryBuilder).query],
+    [`insert of ${label}`, () => createQuery(model(), InsertQueryBuilder).query],
+    [`update of ${label}`, () => createQuery(model(), UpdateQueryBuilder).query],
+    [`delete of ${label}`, () => createQuery(model(), DeleteQueryBuilder).query],
+  ];
+
+  // Every kind of builder the four middlewares were asked about before they were registered for some queries only.
+  const cases = (): Case[] => [
+    ...ofModel('a resource', () => Doc),
+    ...ofModel('a resource subclass', () => SubDoc),
+    ...ofModel('a plain model', () => Plain),
+    ['model-less select of a resource table', () => driver.select().from(db.table(Doc))],
+    ['model-less insert of a resource table', () => driver.insert().into(db.table(Doc))],
+    ['model-less update of a resource table', () => driver.update().in(db.table(Doc))],
+    ['model-less delete of a resource table', () => driver.del().from(db.table(Doc))],
+    ['model-less truncate of a resource table', () => driver.truncate(db.table(Doc))],
+    // What Doc.truncate() builds: no model.
+    ['truncate as Model.truncate() builds it', () => createQuery(Doc, TruncateTableQueryBuilder, false).query.setTable(db.table(Doc))],
+    ['schema builder on a resource table', () => driver.schema().dropTable(db.table(Doc))],
+  ];
+
+  const listedIn = (middleware: Class<QueryMiddleware>): string[] => cases().filter(([, build]) => build().checkMiddleware(middleware)).map(([name]) => name);
+
+  it('AccessListMiddleware: every query of a resource model or a subclass of one, whatever its method', () => {
+    expect(listedIn(AccessListMiddleware)).to.deep.equal([...ofModel('a resource', () => Doc), ...ofModel('a resource subclass', () => SubDoc)].map(([name]) => name));
+  });
+
+  describe('a model registered with registerAccessResource() after a query of it was built', () => {
+    let Job: Model;
+
+    beforeEach(async () => {
+      Job = await db.define({ name: 'Job', columns: { owner_id: 'TEXT' } });
+    });
+
+    afterEach(() => unregisterResource(Job));
+
+    it('gets the access list on every query built after the registration', () => {
+      expect(createQuery(Job, SelectQueryBuilder).query.checkMiddleware(AccessListMiddleware)).to.equal(false);
+      registerAccessResource(Job, 'job', { owner: 'owner_id' });
+      const query = createQuery(Job, SelectQueryBuilder).query;
+      expect(query.checkMiddleware(AccessListMiddleware)).to.equal(true);
+    });
+
+    it('refuses an access mark on a query built before it, whose list holds no access list to apply the mark', () => {
+      const early = createQuery(Job, SelectQueryBuilder).query;
+      registerAccessResource(Job, 'job', { owner: 'owner_id' });
+      const refusal = `the query was built before ${Job.name} was registered as an @AccessResource, so no access list would apply the mark; build the query again`;
+      expect(() => early.accessible('job:read')).to.throw(AuthzConfigError, `.accessible("job:read"): ${refusal}`);
+      expect(() => early.unscoped('report')).to.throw(AuthzConfigError, `.unscoped("report"): ${refusal}`);
+      expect(() => createQuery(Job, SelectQueryBuilder).query.accessible('job:read')).not.to.throw();
+    });
+  });
+});

@@ -6,7 +6,8 @@ import type { QueryBuilder, QueryExtension } from '@spinajs/orm';
 
 import { RECURSIVE_QUERY } from '../marker.js';
 import type { AccessMarks } from '../marker.js';
-import { entryOf, requireSingleKey } from '../registry.js';
+import { entryOf, nameOf, requireSingleKey } from '../registry.js';
+import { AccessListMiddleware } from './middleware.js';
 
 export interface WithAccessOptions {
   /** Request env for the plan (ABAC env facts); none unless given. */
@@ -96,6 +97,8 @@ function requireResource(builder: QueryBuilder, what: string): void {
   const entry = entryOf(model);
   if (!entry) throw new AuthzConfigError(`${what}: the query is not on an @AccessResource model (${model !== undefined && model.name !== '' ? model.name : 'no model'})`);
   requireSingleKey(model, entry);
+  // A builder holds the middlewares registered for its model when it is made.
+  if (!builder.checkMiddleware(AccessListMiddleware)) throw new AuthzConfigError(`${what}: the query was built before ${nameOf(model)} was registered as an @AccessResource, so no access list would apply the mark; build the query again`);
 }
 
 const POPULATE_INSTEAD = 'Instead, filter the parent query, populate through a hasMany relation, or load the related rows with their own .accessible() query';
