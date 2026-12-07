@@ -1,6 +1,6 @@
 # Route arguments
 
-`@FromModel()` loads an existing row from a value in the request and injects the model; a missing row answers `404`. `@AsModel()` builds a new, unsaved model from the request body. A model typed `@Body()` is hydrated the same way through `DbModelHydrator`.
+`@FromModel()` loads an existing row from a value in the request and injects the model; a missing row answers `404`. `@AsModel()` builds a new, unsaved model from the request body. A model typed `@Body()` is built the same way through `DbModelHydrator`. Both fill the model with `fill()`: only the columns and relations of the model are taken from the body.
 
 ## How it works
 
@@ -40,7 +40,7 @@ sequenceDiagram
 2. `AsDbModel.extract()` reads `field` (the argument name by default) from the source `type` names: `ParameterType.FromQuery`, `FromParams` or `FromHeader` (key lowercased), else the body. A string from query, url or header is parsed with `JSON.parse`; invalid JSON throws `BadRequest`.
 3. For the body it throws `BadRequest` when `req.body` is empty. When the body has no such key, no `field` was given and the route has exactly one `AsDbModel` argument, it takes the whole body. A missing value is `null`.
 4. `RouteArgs.tryHydrateParam()` runs input filters, validates against the model's schema, and calls the model's hydrator: `DbModelHydrator` after bootstrapping.
-5. `DbModelHydrator.hydrate()` throws `BadRequest` for `null` input, else returns `new Model()` with `hydrate(input)` applied. Nothing is read from or written to the database.
+5. `DbModelHydrator.hydrate()` throws `BadRequest` for `null` input, else returns `new Model()` with `fill(input)` applied: a key that is not a column or relation of the model is dropped, and a relation given a value of the wrong shape answers `400`. Nothing is read from or written to the database.
 
 A model typed `@Body()` takes steps 4 and 5 through `FromBody`.
 
@@ -99,6 +99,7 @@ Complete replacement samples are in [Custom route arguments and hydrators](08-cu
 - Use `queryField` for natural keys (`Slug`, `Uuid`) instead of a custom `query`; you keep parent scoping and includes.
 - Use `model: () => Subclass` when the concrete model class is registered in DI after decoration time.
 - For an update, combine `@FromModel()` for the row and `@AsModel()` or `@Body()` for the changes.
+- To accept request fields that are not columns or relations of the model, take a DTO instead of the model: a model argument drops them.
 
 ## Patterns and antipatterns
 
@@ -342,7 +343,7 @@ export class WriteController extends BaseController {
   /** PATCH /articles/:article { "patch": { "Title": "..." } }: `patch` is read by argument name. */
   @Patch(':article')
   public async update(@FromModel() article: Article, @AsModel() patch: Article) {
-    article.hydrate(patch.dehydrate({ ignoreNullable: true }) as Partial<Article>);
+    article.fill(patch.dehydrate({ ignoreNullable: true }) as Partial<Article>);
     await article.update();
     return new Ok(article.dehydrate());
   }
