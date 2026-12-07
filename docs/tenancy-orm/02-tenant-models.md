@@ -216,9 +216,16 @@ middlewares, so a builder run that way is not confined either.
 
 It also does not look into:
 
-- a join you write yourself (`leftJoin(Model)`), including the target table a many-to-many `whereExist('relation')`
-  joins to its junction select (the junction select itself is confined);
-- the static `Model.populate(relation, owner)`, which reads through a join the framework builds.
+- a join you write yourself on a model's select (`leftJoin(Model)`), including the target table a many-to-many
+  `whereExist('relation')` joins to its junction select (the junction select itself is confined); a select without a
+  model that joins a tenant table is refused instead (see above);
+- the static `Model.populate(relation, owner)`, which reads through a join the framework builds;
+- a foreign-key column that no relation declares, neither a `@BelongsTo` on its own model nor a `@HasMany` on the
+  model it names, and the foreign keys of a table that is no tenant model (a shared model may name a row of any
+  tenant). The keys of a many-to-many junction table are checked only when the junction is a tenant model that
+  declares `@BelongsTo` to both sides;
+- whether the named row still exists when the transaction commits: the check takes no lock. Declare a FOREIGN KEY in
+  the schema for the database to hold it.
 
 Put the tenant condition into those by hand. Such a statement reads the rows of every tenant, with or without a tenant
 scope, and nothing throws.
