@@ -8,7 +8,7 @@ import { idText } from '../ids.js';
 
 import { ormLog } from '../host.js';
 import { requireConnection } from '../records.js';
-import { entryOf, hasChildTypes, nameOf } from '../registry.js';
+import { entryOf, hasChildTypes, isResourceModel, nameOf } from '../registry.js';
 import type { ModelClass, ResourceEntry } from '../registry.js';
 import { cleanupDeleted } from './cleanup.js';
 import { ensureLockRows, lockRows, locksRows } from './lock.js';
@@ -86,7 +86,7 @@ function refuseKeylessDelete(write: CapturedWrite, model: ModelClass): void {
  * Keeps authz_resource_ancestor right for writes of `@AccessResource` models (design §6.4). It never changes a query:
  * the ORM write capture reads the rows a write reaches, and this writes the table in the write's own transaction.
  */
-@Injectable(WriteObserver)
+@Injectable(WriteObserver, { when: (statement: WriteStatement) => isResourceModel(statement.model) })
 export class AncestorObserver extends WriteObserver {
   private readonly work = new WeakMap<object, Work | null>();
   private readonly warned = new WeakSet<ModelClass>();
