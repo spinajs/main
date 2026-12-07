@@ -21,6 +21,8 @@ import {
 import type { FakeClock, ScheduleRunInfo } from '../src/index.js';
 import { bootTestEnv, waitFor } from './support/env.js';
 import { queuedRun } from './support/fixtures.js';
+// its tenant runs enter their tenant through the tenant source that stands in for @spinajs/tenancy/scheduler
+import { testTenancy } from './support/tenancy.js';
 
 // The shared request store of a request in tenant acme by user u1, with the keys @spinajs/tenancy and authz write.
 const WAKER = { Tenant: { kind: 'tenant', tenant: { id: 'acme' } }, Principal: { type: 'user', id: 'u1' } };
@@ -29,16 +31,16 @@ const fromWaker = (): boolean => requestStore().getStore() === WAKER;
 const seen: Record<'hook' | 'body' | 'events' | 'timers', boolean[]> = { hook: [], body: [], events: [], timers: [] };
 const see = (list: boolean[]): number => list.push(fromWaker());
 
-// Another package's hook; the tenancy hook is not registered.
+// Another package's hook that enters the run's tenant through the test double; the tenancy hook, which also resets the
+// request store, is not registered.
 class OtherPackageHook extends ScheduleRunHook {
   public override readonly order: number = -200;
 
-  public aroundRun<T>(_run: ScheduleRunInfo, next: () => Promise<T>): Promise<T> {
+  public aroundRun<T>(run: ScheduleRunInfo, next: () => Promise<T>): Promise<T> {
     see(seen.hook);
-    return next();
+    return testTenancy.enter(run.tenant?.id, next);
   }
 }
-DI.register(OtherPackageHook).as(ScheduleRunHook);
 
 class Observe extends ScheduledTask {
   public execute() {
@@ -60,6 +62,11 @@ describe('the scheduler loop and the context that woke it', () => {
   let clock: FakeClock;
   let spans: InMemorySpans;
   let detachProcessor: () => Promise<void>;
+
+  before(() => {
+    DI.register(OtherPackageHook).as(ScheduleRunHook);
+  });
+  after(() => DI.unregister(ScheduleRunHook, OtherPackageHook));
 
   beforeEach(async () => {
     Object.values(seen).forEach((list) => (list.length = 0));

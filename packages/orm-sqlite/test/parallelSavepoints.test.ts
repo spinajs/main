@@ -62,4 +62,37 @@ describe('sqlite savepoints started together inside one transaction', function (
     expect(outcomes.map((o) => o.status)).to.deep.equal(['fulfilled', 'rejected']);
     expect(await names()).to.deep.equal(['a1', 'a2', 'caller']);
   });
+
+  it('runs the afterCommit callback of a write beside a savepoint that rolls back', async () => {
+    const ran: string[] = [];
+    let opened: () => void = () => undefined;
+    const savepointOpen = new Promise<void>((resolve) => (opened = resolve));
+    let fail: () => void = () => undefined;
+    const failNow = new Promise<void>((resolve) => (fail = resolve));
+
+    await driver().transaction(async () => {
+      await insert('beside');
+      const savepoint = driver()
+        .transaction(async () => {
+          await insert('inside');
+          await driver().afterCommit(() => {
+            ran.push('inside');
+          });
+          opened();
+          await failNow;
+          throw new Error('inside fails');
+        })
+        .catch(() => undefined);
+      await savepointOpen;
+      // the beside write's own after-work (a cache drop, a publish) is queued while the savepoint is open
+      await driver().afterCommit(() => {
+        ran.push('beside');
+      });
+      fail();
+      await savepoint;
+    });
+
+    expect(await names()).to.deep.equal(['beside']);
+    expect(ran).to.deep.equal(['beside']);
+  });
 });

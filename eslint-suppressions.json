@@ -54,11 +54,6 @@
       "count": 1
     }
   },
-  "packages/authn-http/test/v3-app/suites/credential-admin.ts": {
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 1
-    }
-  },
   "packages/authn-http/test/v3-app/suites/impersonation.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1
@@ -1390,11 +1385,6 @@
     }
   },
   "packages/authz-orm/src/contributor.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "packages/authz-orm/src/guard/middleware.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1
     }
@@ -3921,7 +3911,7 @@
   },
   "packages/http-socket/test/authz/socket-harness.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 6
+      "count": 5
     },
     "@typescript-eslint/no-unsafe-call": {
       "count": 5
@@ -4607,9 +4597,6 @@
     }
   },
   "packages/intl-orm/src/decorators.ts": {
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 1
-    },
     "@typescript-eslint/no-unsafe-return": {
       "count": 1
     }
@@ -4622,10 +4609,10 @@
       "count": 2
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 9
+      "count": 8
     },
     "@typescript-eslint/no-unsafe-return": {
-      "count": 6
+      "count": 3
     },
     "prefer-const": {
       "count": 1
@@ -5350,9 +5337,6 @@
     "@typescript-eslint/no-unsafe-member-access": {
       "count": 2
     },
-    "@typescript-eslint/no-unsafe-return": {
-      "count": 1
-    },
     "no-useless-assignment": {
       "count": 1
     }
@@ -5511,7 +5495,7 @@
   },
   "packages/orm-mysql/test/transaction-unit.test.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 4
+      "count": 1
     },
     "@typescript-eslint/no-unsafe-call": {
       "count": 2
@@ -5601,9 +5585,6 @@
   },
   "packages/orm-sql/src/index.ts": {
     "@typescript-eslint/no-redundant-type-constituents": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unsafe-return": {
       "count": 1
     },
     "prettier/prettier": {
@@ -5697,7 +5678,7 @@
       "count": 3
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 4
+      "count": 3
     },
     "prettier/prettier": {
       "count": 1
@@ -5733,10 +5714,10 @@
       "count": 7
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 13
+      "count": 9
     },
     "@typescript-eslint/no-unsafe-return": {
-      "count": 3
+      "count": 2
     },
     "prettier/prettier": {
       "count": 1
@@ -6383,7 +6364,7 @@
   },
   "packages/orm/src/converters.ts": {
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 20
+      "count": 9
     },
     "@typescript-eslint/no-unsafe-return": {
       "count": 5
@@ -6535,10 +6516,10 @@
       "count": 2
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 51
+      "count": 49
     },
     "@typescript-eslint/no-unsafe-return": {
-      "count": 16
+      "count": 14
     },
     "prettier/prettier": {
       "count": 1
@@ -6579,13 +6560,13 @@
       "count": 3
     },
     "@typescript-eslint/no-unsafe-call": {
-      "count": 5
+      "count": 2
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 41
+      "count": 32
     },
     "@typescript-eslint/no-unsafe-return": {
-      "count": 14
+      "count": 13
     },
     "@typescript-eslint/restrict-template-expressions": {
       "count": 1
@@ -6648,15 +6629,6 @@
     }
   },
   "packages/orm/src/relations.ts": {
-    "@typescript-eslint/no-unsafe-call": {
-      "count": 6
-    },
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 6
-    },
-    "@typescript-eslint/no-unsafe-return": {
-      "count": 1
-    },
     "@typescript-eslint/restrict-template-expressions": {
       "count": 1
     },
@@ -7305,7 +7277,7 @@
       "count": 8
     }
   },
-  "packages/queue-amqp-transport/test/jobs-amqp-connection.test.ts": {
+  "packages/queue-amqp-transport/test/integration/jobs-amqp-connection.test.ts": {
     "promise/param-names": {
       "count": 1
     }

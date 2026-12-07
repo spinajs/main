@@ -22,8 +22,8 @@ const json = (v: unknown): string | null => {
 };
 
 /**
- * Writes each batch of decision records to `authz_decision_log` (migrations `AuthzDecisionLog_2026_11_04_00_00_00` and
- * `AuthzDecisionLogFacts_2026_11_06_00_00_00`) in one insert, on the `authz-audit` connection. Append-only: nothing here
+ * Writes each batch of decision records to `authz_decision_log` (migrations `AuthzDecisionLog_2026_11_04_00_00_00`,
+ * `AuthzDecisionLogFacts_2026_11_06_00_00_00` and `AuthzDecisionLogTenant_2026_11_26_00_00_00`) in one insert, on the `authz-audit` connection. Append-only: nothing here
  * updates or deletes a row. Not registered by importing it: the app registers it as the `DecisionLog`. A failed batch is
  * logged and dropped; `write` never rejects.
  */
@@ -72,6 +72,7 @@ function rowOf(r: DecisionRecord): Partial<AuthzDecisionLogEntry> {
     facts: r.facts === undefined ? null : json(r.facts),
     // An integer column: rounded up, so the window it widens never shrinks.
     duration_ms: r.durationMs === undefined ? null : Math.ceil(r.durationMs),
+    tenant: r.tenant === undefined ? null : fit(r.tenant, 64),
   };
   if (r.loggedAt !== undefined) row.logged_at = DateTime.fromISO(r.loggedAt, { zone: 'utc' });
   return row;
@@ -114,6 +115,7 @@ function recordOf(row: AuthzDecisionLogEntry): DecisionRecord {
     facts: parsed(row, 'facts') as DecisionRecord['facts'],
     loggedAt: row.logged_at?.isValid ? row.logged_at.toJSDate().toISOString() : undefined,
     durationMs: row.duration_ms ?? undefined,
+    tenant: row.tenant ?? undefined,
   };
   for (const [k, v] of Object.entries(optional)) if (v !== undefined) Object.assign(record, { [k]: v });
   return record;

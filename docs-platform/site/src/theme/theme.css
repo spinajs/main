@@ -1,0 +1,14 @@
+/* Starlight reads these custom properties; a company theme overrides them here. */
+:root {
+  --sl-font: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --sl-font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
+  --sl-color-accent-low: #1c2a40;
+  --sl-color-accent: #4a7cc4;
+  --sl-color-accent-high: #c9d9f2;
+}
+
+:root[data-theme='light'] {
+  --sl-color-accent-low: #d7e3f6;
+  --sl-color-accent: #2e5ea8;
+  --sl-color-accent-high: #15305a;
+}

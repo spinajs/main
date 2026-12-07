@@ -1,4 +1,4 @@
-import type { IJoinStatementOptions, IJoinedTable } from './interfaces.js';
+import type { IJoinBuilder, IJoinStatementOptions, IJoinedTable, JoinMiddlewareLists } from './interfaces.js';
 import type { SelectQueryBuilder, WhereBuilder, RawQuery, QueryBuilder } from './builders.js';
 import { ColumnMethods, SqlOperator, WhereBoolean } from './enums.js';
 import { NewInstance, Container, Inject } from '@spinajs/di';
@@ -188,6 +188,11 @@ export abstract class WhereQueryStatement extends QueryStatement {
     if (this._builder.TableAlias === alias) {
       this._builder.Statements.forEach((s) => (s.TableAlias = alias));
     }
+  }
+
+  /** True for the group `whereNot(fn)` builds: `NOT ( … )`. */
+  public get Not(): boolean {
+    return this._not;
   }
 
   public nested(): readonly IQueryStatement[] {
@@ -386,7 +391,11 @@ export abstract class JoinStatement extends QueryStatement {
     }
   }
 
-  public abstract build(): IQueryStatementResult;
+  /**
+   * `into` is the builder whose SQL this join is part of; its query middlewares may add to the ON. `lists` holds the
+   * middlewares the joins of this build were asked with, so a table joined twice resolves them once.
+   */
+  public abstract build(into?: IJoinBuilder, lists?: JoinMiddlewareLists): IQueryStatementResult;
 
   /** What this join reads, named as `SqlJoinStatement.build()` names it; a raw join names nothing. */
   public get Joined(): IJoinedTable {
@@ -505,6 +514,11 @@ export abstract class ExistsQueryStatement extends SelectQueryStatement {
     this._not = not || false;
   }
 
+  /** True for `NOT ( … )` of this sub-select. */
+  public get Not(): boolean {
+    return this._not;
+  }
+
   public abstract build(): IQueryStatementResult;
 }
 
@@ -528,6 +542,11 @@ export abstract class InQueryStatement extends SelectQueryStatement {
     this._column = column || '';
     this._not = not || false;
     this._ownerBuilder = ownerBuilder;
+  }
+
+  /** True for `NOT ( … )` of this sub-select. */
+  public get Not(): boolean {
+    return this._not;
   }
 
   public abstract build(): IQueryStatementResult;

@@ -1,16 +1,34 @@
 import 'mocha';
 import { expect } from 'chai';
-import { CsrfGuard, isCsrfExempt } from '@spinajs/http';
-import type { BaseController } from '@spinajs/http';
+import express from 'express';
+import { CsrfGuard, RouteIndex, buildRoutePath, isCsrfExempt } from '@spinajs/http';
 
 import { OidcController } from '../src/controllers/OidcController.js';
 import { fakeContainer, readingFrom } from '@spinajs/testing';
 
 const EVIL = 'https://evil.example.net';
 
+/** The guard reads exemptions from the RouteIndex: the controller's routes mounted on a router as the server mounts them. */
+function mountedRoutes(controller: OidcController): RouteIndex {
+  const index = new RouteIndex();
+  const root = express.Router();
+  index.mount(root);
+  const router = express.Router();
+  for (const [, route] of controller.Descriptor.Routes) {
+    const path = buildRoutePath(controller.BasePath, route);
+    const mounted = router.route(path);
+    (mounted as unknown as Record<string, (h: express.RequestHandler) => void>)[String(route.InternalType)]((_req, _res, next) => next());
+    index.add(mounted, controller, route, path);
+  }
+  root.use(router);
+  index.mounted();
+  return index;
+}
+
 class MountedGuard extends CsrfGuard {
-  protected controllers(): readonly BaseController[] {
-    return [Object.create(OidcController.prototype) as OidcController];
+  constructor() {
+    super();
+    this.Routes = mountedRoutes(Object.create(OidcController.prototype) as OidcController);
   }
 }
 

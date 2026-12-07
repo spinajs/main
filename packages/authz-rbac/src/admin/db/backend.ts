@@ -7,7 +7,7 @@ import type { AuthzTx, RememberedBatch } from '@spinajs/authz';
 import { recordDriver, requireTransaction } from '../../stores/context.js';
 import { VersionRecord, recordValues, toDateTime } from '../../stores/records.js';
 import { AUTHZ_ADMIN_IDEMPOTENCY_TABLE, AUTHZ_VERSION_TABLE } from '../../stores/tables.js';
-import { bumpVersion } from '../../stores/version.js';
+import { bumpVersion, readVersion } from '../../stores/version.js';
 import { AdminIdempotencyRecord } from './record.js';
 
 const VERSION_MIGRATION = 'AuthzRbac_2026_10_01_00_00_00';
@@ -125,6 +125,19 @@ export class DbAuthzAdminBackend extends AuthzAdminBackend {
   async bumpVersion(domain: string, tx: AuthzTx): Promise<number> {
     checkDomain(domain);
     return bumpVersion(tx, domain, 'DbAuthzAdminBackend.bumpVersion');
+  }
+
+  /** Inside a transaction, the read runs on its driver, after the domain's row lock. */
+  async readVersion(domain: string, tx?: AuthzTx): Promise<number> {
+    checkDomain(domain);
+    if (tx !== undefined) {
+      const d = requireTransaction(VersionRecord, tx, 'DbAuthzAdminBackend.readVersion');
+      const [row] = (await d.select().from(AUTHZ_VERSION_TABLE).where('domain', domain)) as { version: number | string }[];
+      return Number(row?.version ?? 0);
+    }
+    const driver = recordDriver(VersionRecord);
+    refuseNested(driver);
+    return Number(await readTable(driver, AUTHZ_VERSION_TABLE, VERSION_MIGRATION, () => readVersion(domain)));
   }
 
   async recall(domain: string, actorKey: string, key: string, now: Date): Promise<RememberedBatch | undefined> {

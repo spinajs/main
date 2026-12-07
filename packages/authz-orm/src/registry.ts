@@ -341,6 +341,15 @@ export function isRegistered(model: unknown): boolean {
   return entryOf(model) !== undefined;
 }
 
+/**
+ * True exactly where entryOf returns an entry or throws, without building the entry: a query middleware's
+ * registration condition, which leaves the refusal of a bad declaration to the middleware, where entryOf raised it before.
+ */
+export function isResourceModel(model: unknown): boolean {
+  if (typeof model !== 'function' || registrations.size === 0) return false;
+  return chain(model).some((c) => registrations.has(c));
+}
+
 /** Registered classes of `type`, in registration order. */
 export function classesOf(type: ResourceType): ModelClass[] {
   return [...registrations].filter(([, r]) => r.type === type).map(([c]) => c);
