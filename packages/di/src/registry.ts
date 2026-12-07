@@ -1,13 +1,20 @@
 import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
 import { TypedArray } from './array.js';
 import { getTypeName, isConstructor, isFactory, isObject } from './helpers.js';
-import { IChainRegistration, IContainer, RegisterOptions } from './interfaces.js';
+import { IChainRegistration, IContainer, RegisterOptions, RegistrationCondition } from './interfaces.js';
 import { Class, Factory } from './types.js';
 
 export type ValueMapContents = Map<Map<unknown, unknown>, [unknown, unknown][]>;
 
+/** By key, then by implementation ( class or factory, by identity ). */
+export type RegistrationConditions = Map<string, Map<unknown, RegistrationCondition>>;
+
 function copyLists(source: ReadonlyMap<string, unknown[]>): Map<string, any[]> {
   return new Map([...source].map(([key, list]) => [key, [...list]]));
+}
+
+function copyConditions(source: RegistrationConditions): RegistrationConditions {
+  return new Map([...source].map(([key, byImplementation]) => [key, new Map(byImplementation)]));
 }
 
 export class Registry {
@@ -15,6 +22,9 @@ export class Registry {
 
   /** Plain values bound with asValue / asMapValue. They are registrations, not resolved instances, so clearCache leaves them. */
   protected values: Map<string, unknown[]> = new Map<string, unknown[]>();
+
+  /** `when` of each registration; absent = unconditional. */
+  protected conditions: RegistrationConditions = new Map();
 
   /** Class names `warnSameName` reported already: once per name, not per registration or resolve. */
   protected sameNameWarned = new Set<string>();
@@ -35,10 +45,32 @@ export class Registry {
   public clear() {
     this.registry.clear();
     this.values.clear();
+    this.conditions.clear();
+  }
+
+  public conditionOf(key: string, implementation: unknown): RegistrationCondition | undefined {
+    return this.conditions.get(key)?.get(implementation);
+  }
+
+  private setCondition(key: string, implementation: unknown, when: RegistrationCondition | undefined): void {
+    const forKey = this.conditions.get(key);
+    if (when === undefined) {
+      forKey?.delete(implementation);
+      if (forKey?.size === 0) {
+        this.conditions.delete(key);
+      }
+      return;
+    }
+
+    if (forKey) {
+      forKey.set(implementation, when);
+    } else {
+      this.conditions.set(key, new Map([[implementation, when]]));
+    }
   }
 
   /** `maps`: the entries of every Map value ( asMapValue ), so restoreState can refill the same Map objects. */
-  public snapshotState(): { registry: Map<string, unknown[]>; values: Map<string, unknown[]>; maps: ValueMapContents } {
+  public snapshotState(): { registry: Map<string, unknown[]>; values: Map<string, unknown[]>; maps: ValueMapContents; conditions: RegistrationConditions } {
     const maps: ValueMapContents = new Map();
     for (const { value } of this.valueEntries()) {
       if (value instanceof Map && !maps.has(value)) {
@@ -46,12 +78,13 @@ export class Registry {
       }
     }
 
-    return { registry: copyLists(this.registry), values: copyLists(this.values), maps };
+    return { registry: copyLists(this.registry), values: copyLists(this.values), maps, conditions: copyConditions(this.conditions) };
   }
 
-  public restoreState(registry: ReadonlyMap<string, unknown[]>, values: ReadonlyMap<string, unknown[]>, maps?: ValueMapContents): void {
+  public restoreState(registry: ReadonlyMap<string, unknown[]>, values: ReadonlyMap<string, unknown[]>, maps?: ValueMapContents, conditions?: RegistrationConditions): void {
     this.registry = copyLists(registry);
     this.values = copyLists(values);
+    this.conditions = copyConditions(conditions ?? new Map());
     for (const [map, entries] of maps ?? []) {
       map.clear();
       for (const [key, value] of entries) {
@@ -123,7 +156,11 @@ export class Registry {
         continue;
       }
 
-      value.splice(index, 1);
+      const [removed] = value.splice(index, 1);
+      // A factory can be listed twice under one key; the remaining copy keeps the condition.
+      if (!value.includes(removed)) {
+        this.setCondition(key, removed, undefined);
+      }
       // An empty list would still count as a registration and hide the default
       // resolution ( the type itself, or the parent's entries ).
       if (value.length === 0) {
@@ -138,30 +175,43 @@ export class Registry {
     }
 
     const tname = getTypeName(name);
-    const value = this.registry.get(tname);
+    if (this.addToList(tname, type, getTypeName(type), options?.replace)) {
+      this.setCondition(tname, type, options?.when);
+    }
+  }
+
+  /** False when the list keeps another class of the same name instead of `type`. */
+  private addToList(key: string, type: unknown, typeName: string, replace?: boolean): boolean {
+    const value = this.registry.get(key);
     if (!value) {
-      this.registry.set(tname, [type]);
-      return;
+      this.registry.set(key, [type]);
+      return true;
     }
 
     // factory functions are always appended: they all have the name 'Function', so duplicates cannot be told apart
     if (isFactory(type)) {
       value.push(type);
-      return;
+      return true;
     }
 
-    const index = value.findIndex((v) => getTypeName(v) === getTypeName(type));
+    const index = value.findIndex((v) => getTypeName(v) === typeName);
     if (index === -1) {
       value.push(type);
-    } else if (options?.replace) {
-      value.splice(index, 1);
-      value.push(type);
-    } else {
-      const registered: unknown = value.at(index);
-      if (registered !== type && isConstructor(type) && isConstructor(registered)) {
-        this.warnSameName(tname, getTypeName(type));
-      }
+      return true;
     }
+
+    const registered: unknown = value.at(index);
+    if (replace) {
+      value.splice(index, 1);
+      this.setCondition(key, registered, undefined);
+      value.push(type);
+      return true;
+    }
+
+    if (registered !== type && isConstructor(type) && isConstructor(registered)) {
+      this.warnSameName(key, typeName);
+    }
+    return registered === type;
   }
 
   public hasRegisteredType(source: Class<any> | string | TypedArray<any>, type: Class<any> | string | TypedArray<any> | object, parent?: boolean) {
