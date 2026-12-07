@@ -3,7 +3,7 @@ import { SortOrder } from './enums.js';
 import { MODEL_DESCTRIPTION_SYMBOL } from './symbols.js';
 import { ORM_CONNECTION, ORM_MODEL_FACTORY } from './tokens.js';
 import { RelationType, InsertBehaviour, ModelToSqlConverter, ObjectToSqlConverter, QueryMiddleware, ServerResponseMapper } from './interfaces.js';
-import type { IModelDescriptor, IInsertResult, IUpdateResult, IOrderByBuilder, ISelectQueryBuilder, IWhereBuilder, QueryScope, IModelBase, IColumnDescriptor, IRelationDescriptor, IDehydrateOptions, ISaveOptions, ISaveResult, ITransactionOptions } from './interfaces.js';
+import type { IModelDescriptor, IInsertResult, IUpdateResult, IOrderByBuilder, ISelectQueryBuilder, IWhereBuilder, QueryScope, IModelBase, IColumnDescriptor, IRelationDescriptor, IDehydrateOptions, IFillOptions, ISaveOptions, ISaveResult, ITransactionOptions } from './interfaces.js';
 import type { WhereFunction } from './types.js';
 import type { LiteralColumn, OrmStrict, WhereCatchAllColumn, WhereColumn, WhereOperator, WhereValue } from './typing.js';
 import { RawQuery, UpdateQueryBuilder, TruncateTableQueryBuilder, SelectQueryBuilder, DeleteQueryBuilder, InsertQueryBuilder, createQuery, _descriptor } from './builders.js';
@@ -624,13 +624,17 @@ export class ModelBase<M = unknown> implements IModelBase {
 
   /**
    * Fills the model from application or request data. Takes only what the model descriptor names: its columns
-   * and its relations.
+   * and its relations, and not its `@Guarded()` ones unless `options.withGuarded` is set.
    *
    * @param data - values by column or relation name
+   * @param options - fill options
    */
-  public fill(data: Partial<this>): void {
-    this.forgetDefaults(data);
-    this.Container.resolve(Array.ofType(ModelInputHydrator)).forEach((h) => h.fill(this, data));
+  public fill(data: Partial<this>, options?: IFillOptions): void {
+    const guarded = options?.withGuarded ? [] : (this.ModelDescriptor?.Guarded ?? []);
+    const values = guarded.length === 0 ? data : (Object.fromEntries(Object.entries(data).filter(([key]) => !guarded.includes(key))) as Partial<this>);
+
+    this.forgetDefaults(values);
+    this.Container.resolve(Array.ofType(ModelInputHydrator)).forEach((h) => h.fill(this, values));
   }
 
   private forgetDefaults(data: Partial<this>): void {

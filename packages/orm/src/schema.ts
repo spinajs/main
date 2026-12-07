@@ -67,6 +67,7 @@ export type ModelSchemaKind = 'request' | 'response';
  *   - `descriptor.Hidden` ( the model's `@Hidden()` properties ) is dropped: `dehydrate()` and
  *     `dehydrateWithRelations()` omit those columns unconditionally, so no response can
  *     ever carry them - rbac's User hides `Password`,
+ *     while the request flavour drops `descriptor.Guarded`: `fill()` never takes those columns from a request,
  *   - the driver may override a type it returns differently from what it accepts,
  *   - nothing is `required`: a response is partial by construction ( `skipUndefined`
  *     drops columns the query did not select ).
@@ -78,10 +79,11 @@ export function buildModelJsonSchema(descriptor: IModelDescriptor, kind: ModelSc
   const properties: Record<string, any> = {};
   const required: string[] = [];
   const hidden = kind === 'response' ? new Set(descriptor.Hidden ?? []) : new Set<string>();
+  const guarded = kind === 'request' ? new Set(descriptor.Guarded ?? []) : new Set<string>();
   const overrides = kind === 'response' ? driverResponseTypes(descriptor) : {};
 
   for (const col of descriptor.Columns ?? []) {
-    if (!col || col.Ignore || !col.Name || hidden.has(col.Name)) {
+    if (!col || col.Ignore || !col.Name || hidden.has(col.Name) || guarded.has(col.Name)) {
       continue;
     }
     properties[col.Name] = columnToSchema(col, overrides, descriptor.Converters?.get(col.Name)?.Class, descriptor.Converters?.get(col.Name)?.Options);

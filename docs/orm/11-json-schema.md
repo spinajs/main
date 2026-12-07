@@ -6,7 +6,7 @@ The ORM builds two JSON schemas for every model from its reflected columns: a re
 
 1. `Orm.resolve()` calls `reloadTableInfo()`. For every model with a known connection it reads the table columns with `OrmDriver.tableInfo()` and merges them into the descriptor.
 2. `reloadTableInfo()` then calls `buildModelJsonSchema(descriptor)` and stores the result on `descriptor.Schema`. It calls `buildModelJsonSchema(descriptor, 'response')` and stores that on `descriptor.ResponseSchema`.
-3. `buildModelJsonSchema()` walks `descriptor.Columns`. It skips columns without a name and `@Ignore()` columns. In the response flavour it also skips `@Hidden()` properties. Each remaining column becomes one property (see the mapping below).
+3. `buildModelJsonSchema()` walks `descriptor.Columns`. It skips columns without a name and `@Ignore()` columns. In the response flavour it also skips `@Hidden()` properties; in the request flavour it skips `@Guarded()` columns. Each remaining column becomes one property (see the mapping below).
 4. In the request flavour, every column that is neither nullable nor auto-increment is listed in `required`. The response flavour never has `required`.
 5. `ModelSchemaProvider.resolve()` runs when the provider is resolved. It maps every class registered under `'__models__'` (every `@Model()` class) by class name.
 6. A consumer calls `getSchema(name)` or `getResponseSchema(name)`. `ModelSchemaProvider.buildSchema()` reads the model's descriptor through the static `getModelDescriptor()`, copies the column properties and appends one property per relation.
@@ -117,6 +117,7 @@ export class LedgerDriver extends SqlDriver {
 - The schema describes the database table, not the TypeScript class. A property with no column has no schema entry; a column with no property has one.
 - `required` lists every column that is not nullable and not auto-increment. A column with a database default is still required.
 - The request flavour keeps `@Hidden()` columns: hiding a value on the way out does not stop a client sending it. Use `@Ignore()` for a property outside the table.
+- The request flavour drops `@Guarded()` columns, `required` included: `fill()` never takes them from a request. The response flavour keeps them.
 - Driver overrides apply to the response flavour only. On mysql a `DECIMAL` is `number` in a request and `string` in a response.
 - `@spinajs/orm-postgres` reflects PostgreSQL's `udt_name`. The names `int2`, `int4`, `int8`, `float4`, `float8` and `bool` are not in the column mapping, so those columns publish `{ type: 'string' }` unless `@Bool()`, `@Int64()` or `@DateTime()` sets the type.
 - `nullable: true` is the OpenAPI 3.0 keyword, not a JSON Schema type union.

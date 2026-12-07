@@ -445,6 +445,20 @@ export function Hidden() {
 }
 
 /**
+ * Marks a column or relation application data may not set: `fill()` skips it unless called with
+ * `{ withGuarded: true }`, and so do the constructor, `create()`, `getOrCreate()`, `getOrNew()`, `update(data)` and
+ * orm-http model arguments. The request JSON schema leaves it out. Server code sets it by assignment.
+ * Additive down an inheritance chain, like `@Hidden()`.
+ */
+export function Guarded(): PropertyDecorator {
+  return extractDecoratorPropertyDescriptor((model: IModelDescriptor, _target: any, propertyKey: string) => {
+    if (!model.Guarded.includes(propertyKey)) {
+      model.Guarded.push(propertyKey);
+    }
+  }) as PropertyDecorator;
+}
+
+/**
  * Marks a column a request may sort by; `@Sort(Model)` of `@spinajs/orm-http` builds its allowlist from these.
  * Additive down an inheritance chain, like `@Hidden()`.
  */
