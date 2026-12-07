@@ -88,6 +88,10 @@ class BooleanColumnMiddleware implements IQueryMiddleware {
 /** @spinajs query select */
 @Injectable(SelectQueryBuilder)
 export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
+  protected get queryMethod(): QueryMethod {
+    return QueryMethod.SELECT;
+  }
+
   /**
    * column query props
    */
@@ -224,7 +228,6 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
       this._execution = Object.freeze(execution);
     }
     this._distinct = false;
-    this._method = QueryMethod.SELECT;
 
     this._boolean = WhereBoolean.AND;
 
@@ -394,6 +397,7 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
     builder._nonSelect = this._nonSelect;
     builder._queryMiddlewares = [...this._queryMiddlewares];
     builder._attachedQueryMiddlewares = [...this._attachedQueryMiddlewares];
+    builder._registeredFor = this._registeredFor;
     builder.Context = { ...this.Context };
     builder._database = this._database;
     builder._onPrimary = this._onPrimary;

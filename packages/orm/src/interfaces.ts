@@ -8,6 +8,7 @@ import type { ModelData, ModelDataWithRelationData, ModelDataWithRelationDataSea
 import type { IOrmRelation } from './relations.js';
 import type { OrmDriver } from './driver.js';
 import type { BuilderContext } from './builder-context.js';
+import type { IQueryTarget } from './query-target.js';
 import { NewInstance, Singleton } from '@spinajs/di';
 import type { Class, Constructor, IContainer } from '@spinajs/di';
 import type { ModelBase } from './model.js';
@@ -1535,6 +1536,9 @@ export interface IBuilder<T> extends PromiseLike<T> {
 
   /** The query middlewares of this builder, in `order`. */
   readonly QueryMiddlewares: readonly IQueryMiddleware[];
+
+  /** The model, table and query method this builder builds: its registered query middlewares are those registered for it. */
+  readonly QueryTarget: IQueryTarget;
 
   toDB(): ICompilerOutput | ICompilerOutput[];
 

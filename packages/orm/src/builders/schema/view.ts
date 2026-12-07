@@ -1,4 +1,5 @@
 import { Container, NewInstance } from '@spinajs/di';
+import { QueryMethod } from '../../enums.js';
 import { QueryContext, DropViewCompiler, CreateViewCompiler } from '../../interfaces.js';
 import type { ICompilerOutput } from '../../interfaces.js';
 import type { OrmDriver } from '../../driver.js';
@@ -10,6 +11,10 @@ import { SelectQueryBuilder } from '../select.js';
 
 @NewInstance()
 export class DropViewQueryBuilder extends QueryBuilder {
+  protected get queryMethod(): QueryMethod {
+    return QueryMethod.SCHEMA;
+  }
+
   public Exists: boolean;
 
   constructor(container: Container, driver: OrmDriver, name: string, database?: string) {
@@ -57,6 +62,10 @@ const VIEW_CHECK_OPTIONS: readonly string[] = ['CASCADED', 'LOCAL'];
  */
 @NewInstance()
 export class CreateViewQueryBuilder extends QueryBuilder {
+  protected get queryMethod(): QueryMethod {
+    return QueryMethod.SCHEMA;
+  }
+
   public Replace = false;
   public IfNotExists = false;
   public Temporary = false;

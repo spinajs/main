@@ -47,6 +47,10 @@ export function mergeInsertResults(results: unknown[]): unknown {
 /** @spinajs query insert */
 @NewInstance()
 export class InsertQueryBuilder extends QueryBuilder<IUpdateResult> {
+  protected get queryMethod(): QueryMethod {
+    return QueryMethod.INSERT;
+  }
+
   public DuplicateQueryBuilder: OnDuplicateQueryBuilder;
 
   protected _values: any[][];
@@ -87,7 +91,6 @@ export class InsertQueryBuilder extends QueryBuilder<IUpdateResult> {
   constructor(container: Container, driver: OrmDriver, model: Constructor<any>) {
     super(container, driver, model);
 
-    this._method = QueryMethod.INSERT;
     this._columns = [];
     this._values = [];
 

@@ -1,11 +1,22 @@
+import { DI, NewInstance } from '@spinajs/di';
+import { InvalidOperation } from '@spinajs/exceptions';
+import { useTestApp } from '@spinajs/testing';
 import * as chai from 'chai';
 import 'mocha';
+import * as sinon from 'sinon';
 
 import { Connection, Model } from '../src/decorators.js';
 import { QueryMethod } from '../src/enums.js';
 import { ModelBase } from '../src/model.js';
-import { forQueries } from '../src/index.js';
-import type { IQueryTarget } from '../src/index.js';
+import { QueryMiddleware, SelectQueryBuilder, forQueries } from '../src/index.js';
+import type { IBuilder, IQueryTarget, IQueryTargetFilter, QueryBuilder } from '../src/index.js';
+import { Orm } from '../src/orm.js';
+import type { OrmDriver } from '../src/driver.js';
+import { FakeSqliteDriver, ormApp, registerRelationHydrators } from './misc.js';
+import { Model1 } from './mocks/models/Model1.js';
+import { Model3 } from './mocks/models/Model3.js';
+import '../src/bootstrap.js';
+import '@spinajs/log';
 
 const expect = chai.expect;
 
@@ -84,5 +95,174 @@ describe('forQueries', () => {
 
   it('an empty list matches nothing', () => {
     expect(forQueries({ tables: [] })(target({ table: 'customer' }))).to.eq(false);
+  });
+});
+
+const CALLS: string[] = [];
+let built = 0;
+
+@NewInstance()
+class Targeted extends QueryMiddleware {
+  constructor() {
+    super();
+    built += 1;
+  }
+
+  public afterQueryCreation(): void {
+    CALLS.push('created:Targeted');
+  }
+
+  public beforeQueryExecution(): void {
+    CALLS.push('before:Targeted');
+  }
+}
+
+class Everywhere extends QueryMiddleware {}
+
+class First extends QueryMiddleware {
+  public order = 0;
+}
+
+class Middle extends QueryMiddleware {
+  public order = 5;
+}
+
+class Last extends QueryMiddleware {
+  public order = 10;
+}
+
+class MovesTable extends QueryMiddleware {
+  public beforeQueryExecution(query: QueryBuilder): void {
+    query.setTable('TestTable3');
+  }
+}
+
+class OwnSelect<T = unknown> extends SelectQueryBuilder<T> {}
+
+const middlewareNames = (query: Pick<IBuilder<unknown>, 'QueryMiddlewares'>) => query.QueryMiddlewares.map((m) => m.constructor.name);
+
+describe('registered for a target', () => {
+  useTestApp(() =>
+    ormApp({
+      register: (c) => registerRelationHydrators(c),
+      resolve: [Orm],
+    }),
+  );
+
+  const registered: Array<new () => QueryMiddleware> = [];
+  const register = (type: new () => QueryMiddleware, filter?: IQueryTargetFilter) => {
+    DI.register(type).as(QueryMiddleware, filter === undefined ? undefined : { when: forQueries(filter) });
+    registered.push(type);
+  };
+  const driver = async (): Promise<OrmDriver> => (await DI.resolve(Orm)).Connections.get('sqlite')!;
+
+  beforeEach(() => {
+    CALLS.length = 0;
+    built = 0;
+    sinon.stub(FakeSqliteDriver.prototype, '_execute_for_test').returns(Promise.resolve([]));
+  });
+
+  afterEach(() => {
+    sinon.restore();
+    registered.splice(0).forEach((type) => DI.unregister(type));
+  });
+
+  it('a middleware registered for a model is built for and held by that model\'s queries only', () => {
+    register(Targeted, { models: [Model1] });
+
+    const own = Model1.where('Id', 1);
+    const other = Model3.where('Id', 1);
+
+    expect(middlewareNames(own)).to.include('Targeted');
+    expect(middlewareNames(other)).to.not.include('Targeted');
+    expect(built).to.eq(1);
+    expect(CALLS).to.eql(['created:Targeted']);
+  });
+
+  it('a middleware registered for a query method is held by builders of that method only', async () => {
+    register(Targeted, { methods: [QueryMethod.DELETE] });
+    const connection = await driver();
+
+    expect(middlewareNames(connection.del().from('TestTable1'))).to.include('Targeted');
+    expect(middlewareNames(connection.select().from('TestTable1'))).to.not.include('Targeted');
+  });
+
+  it('a truncate builder reports its own query method', async () => {
+    register(Targeted, { methods: [QueryMethod.TRUNCATE] });
+    const connection = await driver();
+    const truncate = connection.truncate('TestTable1');
+
+    expect(truncate.QueryTarget.method).to.eq(QueryMethod.TRUNCATE);
+    expect(middlewareNames(truncate)).to.include('Targeted');
+    expect(middlewareNames(connection.del().from('TestTable1'))).to.not.include('Targeted');
+  });
+
+  it('from() resolves the middlewares registered for the new table, without afterQueryCreation', async () => {
+    register(Targeted, { tables: ['TestTable1'] });
+    const query = (await driver()).select();
+
+    expect(middlewareNames(query)).to.not.include('Targeted');
+
+    query.from('TestTable1');
+    expect(middlewareNames(query)).to.include('Targeted');
+    expect(CALLS).to.eql([]);
+
+    await query;
+    expect(CALLS).to.eql(['before:Targeted']);
+  });
+
+  it('from() keeps the attached middlewares', async () => {
+    register(Targeted, { tables: ['TestTable1'] });
+    const attached = new Everywhere();
+    const query = (await driver()).select().attachMiddleware(attached).from('TestTable1');
+
+    expect(query.QueryMiddlewares).to.include(attached);
+    expect(query.Middlewares).to.eql([attached]);
+  });
+
+  it('a middleware registered without a condition is held by every builder', async () => {
+    register(Everywhere);
+    const connection = await driver();
+
+    expect(middlewareNames(Model1.where('Id', 1))).to.include('Everywhere');
+    expect(middlewareNames(connection.select().from('TestTable3'))).to.include('Everywhere');
+    expect(middlewareNames(connection.del().from('TestTable3'))).to.include('Everywhere');
+  });
+
+  it('a matching middleware sorts by its order among the registered ones', () => {
+    register(Last);
+    register(Middle, { models: [Model1] });
+    register(First);
+
+    const names = middlewareNames(Model1.where('Id', 1)).filter((name) => ['First', 'Middle', 'Last'].includes(name));
+
+    expect(names).to.eql(['First', 'Middle', 'Last']);
+  });
+
+  it('setTable() to another target while the before hooks run throws', async () => {
+    register(MovesTable);
+    const query = (await driver()).select().from('TestTable1');
+
+    let thrown: unknown;
+    try {
+      await query;
+    } catch (err) {
+      thrown = err;
+    }
+
+    expect(thrown).to.be.instanceOf(InvalidOperation);
+  });
+
+  it('a select builder subclass without its own getter builds selects', async () => {
+    register(Targeted, { methods: [QueryMethod.SELECT] });
+    const connection = await driver();
+    const query = connection.Container.resolve(OwnSelect, [connection]);
+
+    expect(query.QueryTarget.method).to.eq(QueryMethod.SELECT);
+    expect(middlewareNames(query)).to.include('Targeted');
+  });
+
+  it('QueryTarget of a model query names the model, its table and the method', () => {
+    expect(Model1.where('Id', 1).QueryTarget).to.eql({ model: Model1, table: 'TestTable1', method: QueryMethod.SELECT });
   });
 });
