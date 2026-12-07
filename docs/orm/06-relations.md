@@ -56,6 +56,25 @@ Filtering with `whereExist()`:
 6. The belongs-to and has-many correlation stays outside an `OR` of the callback: `whereExist('Items', function () { this.where('Sku', 'B').orWhere('Sku', 'Q') })` compiles `WHERE ( Sku = ? OR Sku = ? ) AND order_id = <outer>.Id`; a soft-delete or archive filter of the target comes first.
 7. The sub-query is not a statement of its own, but query middlewares treat it like one: when the outer statement executes, [`beforeQueryExecution` runs for the sub-query](05-query-builder.md#sub-queries) too. For a many-to-many relation that sub-query selects from the junction model; the target is a join inside it.
 
+### Relation columns in conditions
+
+A dotted column names a column of a related model: `'Order.Total'`, `'Order.Client.Name'`.
+
+- At the top of a select, `where('Order.Total', 10)` populates `Order` and filters inside it. For a belongs-to that filters the parent rows; for a has-many or many-to-many it filters only the populated children.
+- Under `orWhere` / `orWhereNot`, inside a group or a `whereAny()` branch, on an update or delete and inside a `whereExist()` callback, the condition is `EXISTS` over the relation:
+
+```ts
+await OrderItem.where('Sku', 'B').orWhere('Order.Total', 10);
+// WHERE Sku = ? OR ( order_id IS NOT NULL AND EXISTS ( SELECT * FROM orders as orders_exists
+//   WHERE orders_exists.Total = ? AND orders_exists.Id = order_items.order_id ) )
+```
+
+- A has-many or many-to-many hop matches when any related row matches. Each further segment nests one more `EXISTS`.
+- A path that reaches the same table twice, or continues past a many-to-many relation, throws `InvalidArgument`: each sub-query is aliased `<table>_exists`.
+- The `EXISTS` is a group: next to a condition on an aggregate column of the query it follows the `HAVING` rules (an `OR` between them throws at the call). A condition on an aggregate column of the related model goes into the sub-query's own `HAVING`.
+- The sub-query applies the related model's own `@SoftDelete` scope and, with `@spinajs/tenancy-orm` in row mode, its tenant condition, as `whereExist()` does. It is not filtered by the related model's access policy: `.accessible()` filters the outer query only. A top-level `where('Order.Total', 10)` joins the relation instead and does not apply the related model's soft delete, so it can match a soft-deleted order where the `EXISTS` forms do not.
+- Inside a sub-query of the same table (a self relation inside `whereExist('Parent', ...)`) a relation column throws `InvalidArgument`: its sub-query would take the alias of the one it is written in and compare a row with itself.
+
 ## Decorators
 
 | Decorator | Target | Options | Effect |

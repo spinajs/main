@@ -188,6 +188,40 @@ describe('.accessible() and .unscoped()', function () {
         expect(await viaCarrier(Shipment.query().accessible('task:read'), 'dhl')).to.deep.equal(['s1']);
       });
 
+      it('an orWhere on a relation column stays inside the caller group', async () => {
+        const Carrier = await db.define(
+          {
+            name: 'Carrier',
+            columns: { name: 'TEXT' },
+            rows: [
+              { id: 'c1', name: 'dhl' },
+              { id: 'c2', name: 'ups' },
+            ],
+          },
+          dialect,
+        );
+        const Shipment = (await db.define(
+          {
+            name: 'Shipment',
+            columns: { flag: 'TEXT', title: 'TEXT', carrier_id: 'TEXT' },
+            rows: [
+              { id: 's1', flag: 'green', title: 'a', carrier_id: 'c1' },
+              { id: 's2', flag: 'red', title: 'b', carrier_id: 'c2' },
+            ],
+            decorate: (c, proto) => {
+              AccessResource('task')(c);
+              Reflect.defineMetadata('design:type', SingleRelation, proto, 'carrier');
+              (BelongsTo(Carrier, 'carrier_id', 'id') as PropertyDecorator)(proto, 'carrier');
+            },
+          },
+          dialect,
+        )) as M;
+
+        // s2 is red, so the plan denies it whichever carrier the OR matches
+        expect(ids(await as(() => Shipment.where('title', 'zzz').orWhere('carrier.name', 'ups').accessible('task:read')))).to.deep.equal([]);
+        expect(ids(await as(() => Shipment.where('title', 'zzz').orWhere('carrier.name', 'dhl').accessible('task:read')))).to.deep.equal(['s1']);
+      });
+
       it('filters updates and deletes the same way', async () => {
         await as(() => Task.update({ title: 'x' }).accessible('task:update'));
         expect(
