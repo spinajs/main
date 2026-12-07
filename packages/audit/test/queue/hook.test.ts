@@ -5,7 +5,8 @@ import { createHash } from 'node:crypto';
 import '@spinajs/log';
 import { DI } from '@spinajs/di';
 import type { Log } from '@spinajs/log-common';
-import { Job, PermanentJobFailure, QueueJob, QueueMessageHook, QueueService, SystemTask } from '@spinajs/queue';
+import { Job, PermanentJobFailure, QueueJob, QueueMessageHook, QueueMessageType, QueueService, SystemTask } from '@spinajs/queue';
+import type { IQueueMessageTarget } from '@spinajs/queue';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 
@@ -88,6 +89,16 @@ class BrokenLogHook extends QueueAuditHook {
   }
 }
 
+function lateReport() {
+  @SystemTask('a fixture of the audit hook suite')
+  class LateReport extends QueueJob {
+    public async execute() {
+      return 1;
+    }
+  }
+  return LateReport;
+}
+
 function twin() {
   @SystemTask('a fixture of the audit hook suite')
   class Twin extends QueueJob {
@@ -151,6 +162,32 @@ describe('QueueAuditHook', function () {
 
   it('is a queue message hook', () => {
     expect(DI.getRegisteredTypes(QueueMessageHook)).to.include(QueueAuditHook);
+  });
+
+  describe('registration', () => {
+    const listed = async (name: string, phase: IQueueMessageTarget['phase']): Promise<boolean> => {
+      const hooks = await DI.resolve(Array.ofType(QueueMessageHook).for({ name, type: QueueMessageType.Job, phase }));
+      return hooks.some((h) => h instanceof QueueAuditHook);
+    };
+
+    it('is not listed for a message without @Audited, on emit or on handle', async () => {
+      expect(await listed(Plain.name, 'emit')).to.eq(false);
+      expect(await listed(Plain.name, 'handle')).to.eq(false);
+    });
+
+    it('is listed for an audited message on emit and on handle', async () => {
+      expect(await listed(SendReport.name, 'emit')).to.eq(true);
+      expect(await listed(SendReport.name, 'handle')).to.eq(true);
+    });
+
+    it('is listed for a class audited after the hook was registered', async () => {
+      const LateReport = lateReport();
+      expect(await listed(LateReport.name, 'handle')).to.eq(false);
+
+      Audited('late.report')(LateReport);
+
+      expect(await listed(LateReport.name, 'handle')).to.eq(true);
+    });
   });
 
   describe('publish', () => {

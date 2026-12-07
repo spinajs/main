@@ -21,6 +21,8 @@ This package depends on neither the ORM nor http.
 class SendReport extends QueueJob { ... }
 ```
 
+The hook is registered with a `when` that accepts only the message names `@Audited` has marked, so the queue neither builds nor calls it for any other message. A class marked later, for example in a module imported after the first emit, is picked up from its next message on.
+
 - A publish is `queue.publish` with outcome `attempt`: the hook runs before the transport is called and does not see the send. A message without an id gets one, and that id is the one it is sent with. Publishes made with `SendReport.emit({ ... })` are recorded as well as `QueueService.emit(new SendReport())`: the queue names a message by its class name, so two audited classes of one name are refused when the second is declared. On a `reject` trail the publish is written confirmed, and `emit()` throws when it cannot be recorded: an audit outage blocks those publishes.
 - An execution is recorded once per delivery under the decorator's action as `ok`, `failed` or `denied` (a `PermanentJobFailure` with reason `access_denied`), with `data.ms` and, on a failure, `data.error` (the error's class name). The `onFailed` pass of a failed job and the callback of a job consumed with one are not recorded again.
 - Events are per attempt: every retry of a job records its own events, and all of them share `subject.id`. `data.jobId` carries the job's id, on its publish too (the id `emit()` gives it); the attempt number is not recorded.

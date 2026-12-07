@@ -46,3 +46,5 @@ export function Audited(action: string, options: AuditMessageOptions = {}): Clas
 }
 
 export const messageRuleOf = (message: { readonly Name?: string }): MessageRule | undefined => rules.get(message.constructor) ?? (typeof message.Name === 'string' ? byName.get(message.Name)?.rule : undefined);
+
+export const isAuditedName = (name: string): boolean => byName.has(name);
