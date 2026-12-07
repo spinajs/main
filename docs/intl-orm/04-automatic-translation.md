@@ -6,7 +6,7 @@
 
 1. Importing `@spinajs/intl-orm` registers `IntlQueryMiddleware` with `@Injectable(QueryMiddleware, { when: forQueries({ models, methods: [QueryMethod.SELECT] }) })`, where `models` accepts a model with a `@Translate()` column or a relation (see [Registering for some queries](../orm/05-query-builder.md#registering-for-some-queries)). Only selects of such models hold it; inserts, updates, deletes, schema builders and queries without a model do not.
 2. A builder sorts its middlewares by `order`. `IntlQueryMiddleware.order` is `1000`, so it runs after middlewares with a lower order, eg. the access guard of `@spinajs/authz-orm`.
-3. `beforeQueryExecution(builder)` stops at the first check that fails (checks 4 to 6 repeat the registration condition, for a subclass registered without it):
+3. `beforeQueryExecution(builder)` stops at the first check that fails (checks 4 and 5 and the select test of 6 repeat the registration condition, for a subclass registered without it):
    1. `DI.has(Configuration)` is false: no default language can be read, skip.
    2. On Node (`AsyncLocalStorage` exists), the current store of `DI.get(AsyncLocalStorage)` has `noTranslate === true`: skip.
    3. `builder.AllowTranslate === false`: skip.

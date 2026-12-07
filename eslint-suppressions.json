@@ -4597,9 +4597,6 @@
     }
   },
   "packages/intl-orm/src/decorators.ts": {
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 1
-    },
     "@typescript-eslint/no-unsafe-return": {
       "count": 1
     }
