@@ -799,7 +799,11 @@ export class Container extends EventEmitter implements IContainer {
 
   /** The container whose registry holds the list under `key` for this one: this, or the nearest ancestor with an entry. */
   private holderOf(key: string): IContainer {
-    for (let c: IContainer | undefined = this.parent; c && !this.Registry.ownsRegistration(key); c = c.Parent) {
+    if (this.Registry.ownsRegistration(key)) {
+      return this;
+    }
+
+    for (let c = this.parent; c; c = c.Parent) {
       if (c.Registry.ownsRegistration(key)) {
         return c;
       }
@@ -840,22 +844,24 @@ export class Container extends EventEmitter implements IContainer {
    * elements are created but left out of the result.
    */
   private resolveAncestorList<T>(owner: Container, type: TypedArray<T>, options?: unknown[]): T[] | Promise<T[]> {
-    const key = getTypeName(type);
-    const holder = owner.holderOf(key);
-
     // An isolating owner may only inherit the list.
-    const entries = (owner.getRegisteredTypes(type) ?? []).filter((t) => this.matches(holder, key, t, type)).map((t) => {
+    const all = (owner.getRegisteredTypes(type) ?? []).map((t) => {
       if (isFactory(t)) {
-        return { target: t as Factory<T>, resolver: null };
+        return { registered: t, target: t as Factory<T>, resolver: null };
       }
 
       const target = owner.followRegistered(t as Class<T>);
-      return { target, resolver: resolverOf(target) };
+      return { registered: t, target, resolver: resolverOf(target) };
     });
 
-    if (!entries.some((e) => e.resolver === ResolveType.PerChildContainer)) {
+    // The owner evaluates the conditions of a list for a context itself.
+    if (!all.some((e) => e.resolver === ResolveType.PerChildContainer)) {
       return owner.resolve(type, options) as unknown as T[] | Promise<T[]>;
     }
+
+    const key = getTypeName(type);
+    const holder = owner.holderOf(key);
+    const entries = all.filter((e) => this.matches(holder, key, e.registered, type));
 
     const kept = entries.map((e) => type.HasContext || (e.resolver !== null && e.resolver !== ResolveType.NewInstance));
     const resolved = resolveEach(entries, ({ target, resolver }) => {
@@ -915,8 +921,10 @@ export class Container extends EventEmitter implements IContainer {
       }
 
       if (register) {
-        // A registry write, not a registration: the condition the class was registered with stays.
-        this.Registry.register(sName, t, { when: this.Registry.conditionOf(sName, t) });
+        // A registry write, not a registration: a listed class keeps its own condition, a class reached through an
+        // override joins the list under the condition of the registration it overrides.
+        const listed = this.Registry.getTypes(sName, false)?.includes(t) ?? false;
+        this.Registry.register(sName, t, { when: this.Registry.conditionOf(sName, listed ? t : targetType) });
       }
 
       // For singletons, don't check cache here - let getOrCreate handle it atomically

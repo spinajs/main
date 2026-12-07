@@ -70,6 +70,15 @@ describe('conditional registration: the registry', () => {
     expect(c.Registry.conditionOf('Plugin', OnlyA)).to.equal(undefined);
   });
 
+  it('unregistering one copy of a factory registered twice keeps the condition of the other', () => {
+    const c = new Container();
+    const factory = () => ({});
+    c.register(factory).as('Things', { when: isA });
+    c.register(factory).as('Things', { when: isA });
+    c.Registry.unregister('Things', factory);
+    expect(c.Registry.conditionOf('Things', factory)).to.equal(isA);
+  });
+
   it('a container restore brings the condition back', async () => {
     const c = new Container();
     c.register(OnlyA).as(Plugin, { when: isA });
@@ -224,5 +233,43 @@ describe('conditional registration: resolving for a context', () => {
 
   it('plain Array.ofType still returns conditioned registrations', () => {
     expect(setup().resolve(Array.ofType(Mw))).to.have.length(3);
+  });
+
+  it('a class that overrides a conditioned registration keeps its condition', () => {
+    class ForAOverride extends ForA {}
+    const c = setup();
+    c.register(ForAOverride).as(ForA);
+    expect(c.resolve(Array.ofType(Mw).for<Target>({ name: 'a' })).map((m) => m.constructor.name)).to.deep.equal(['Global', 'ForAOverride']);
+    expect(c.resolve(Array.ofType(Mw).for<Target>({ name: 'b' })).map((m) => m.constructor.name)).to.deep.equal(['Global', 'ForB']);
+  });
+
+  it('an overriding class resolved through the plain list first keeps the condition too', () => {
+    class ForAOverride extends ForA {}
+    const c = setup();
+    c.register(ForAOverride).as(ForA);
+    c.resolve(Array.ofType(Mw));
+    expect(c.resolve(Array.ofType(Mw).for<Target>({ name: 'b' })).map((m) => m.constructor.name)).to.deep.equal(['Global', 'ForB']);
+  });
+
+  it('an overriding class listed on its own keeps its own condition', () => {
+    class ForAOverride extends ForA {}
+    const c = setup();
+    c.register(ForAOverride).as(ForA);
+    c.register(ForAOverride).as(Mw);
+    c.resolve(Array.ofType(Mw));
+    expect(c.resolve(Array.ofType(Mw).for<Target>({ name: 'b' })).map((m) => m.constructor.name)).to.deep.equal(['Global', 'ForB', 'ForAOverride']);
+  });
+
+  it('evaluates each condition once per resolve of an inherited list', () => {
+    let calls = 0;
+    const c = new Container();
+    c.register(ForA).as(Mw, {
+      when: (t: Target) => {
+        calls++;
+        return t.name === 'a';
+      },
+    });
+    c.child().resolve(Array.ofType(Mw).for<Target>({ name: 'a' }));
+    expect(calls).to.equal(1);
   });
 });
