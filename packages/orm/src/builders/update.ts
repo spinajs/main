@@ -22,6 +22,10 @@ export interface UpdateQueryBuilder<T> extends IUpdateQueryBuilder<T> { }
 /** @spinajs query update */
 @NewInstance()
 export class UpdateQueryBuilder<T> extends QueryBuilder<IUpdateResult> {
+  protected get queryMethod(): QueryMethod {
+    return QueryMethod.UPDATE;
+  }
+
   /**
    * where query props
    */
@@ -46,7 +50,6 @@ export class UpdateQueryBuilder<T> extends QueryBuilder<IUpdateResult> {
     super(container, driver, model);
     this._value = {};
     this._increments = new Map();
-    this._method = QueryMethod.UPDATE;
     this._boolean = WhereBoolean.AND;
     this._statements = [];
 

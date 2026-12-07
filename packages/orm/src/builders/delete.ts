@@ -18,6 +18,10 @@ export interface DeleteQueryBuilder<T> extends IDeleteQueryBuilder<T> { }
 /** @spinajs query delete */
 @NewInstance()
 export class DeleteQueryBuilder<T> extends QueryBuilder<IUpdateResult> {
+  protected get queryMethod(): QueryMethod {
+    return QueryMethod.DELETE;
+  }
+
   /**
    * where query props
    */
@@ -33,7 +37,6 @@ export class DeleteQueryBuilder<T> extends QueryBuilder<IUpdateResult> {
   constructor(container: Container, driver: OrmDriver, model: Constructor<any>) {
     super(container, driver, model);
 
-    this._method = QueryMethod.DELETE;
     this._statements = [];
     this._boolean = WhereBoolean.AND;
 

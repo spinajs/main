@@ -5,7 +5,8 @@ import { InvalidOperation } from '@spinajs/exceptions';
 import { QueryMiddleware } from '../src/interfaces.js';
 import { WriteCaptureMiddleware, captureKeyText } from '../src/capture/index.js';
 import { countKeyless, keyTexts, keylessIdentity } from '../src/capture/keys.js';
-import { requiredTables, tablePart, unmatchedTables } from '../src/capture/middleware.js';
+import { requiredTables, unmatchedTables } from '../src/capture/middleware.js';
+import { tablePart } from '../src/query-target.js';
 import { ORM_CONFIGURATION_SCHEMA } from '../src/configuration-schema.js';
 import { WriteCaptureRequired } from '../src/exceptions.js';
 

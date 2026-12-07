@@ -9,6 +9,7 @@ import type { OrmDriver } from '../driver.js';
 import type { LiveIndex } from '../introspection.js';
 import { WriteCaptureLimitExceeded, WriteCaptureRequired } from '../exceptions.js';
 import { QueryMiddleware, ValueConverter } from '../interfaces.js';
+import { sameTable, tablePart } from '../query-target.js';
 import { sqlDialectOf } from '../sql-dialect.js';
 import { WriteObserver } from './contracts.js';
 import type { CaptureInterest, CapturedRow, RowChange, WriteStatement } from './contracts.js';
@@ -70,29 +71,6 @@ export function requiredTables(value: unknown): readonly string[] {
   if (!isTableList(value)) throw new InvalidOperation('write capture: db.WriteCapture.Required must be a list of table names');
   return value;
 }
-
-// One part of a table name, bare or quoted the way one of the dialects quotes.
-const NAME_PART = /"([^"]*)"|`([^`]*)`|\[([^\]]*)\]|([^."`[\]]+)/y;
-
-/** The table of a name (`invoice`, `public.invoice`, `"dbo"."invoice"`); undefined when no table part can be read. */
-export function tablePart(name: string): string | undefined {
-  for (let at = 0; ; at += 1) {
-    NAME_PART.lastIndex = at;
-    const part = NAME_PART.exec(name);
-    if (!part) return undefined;
-    at = NAME_PART.lastIndex;
-    if (at === name.length) {
-      const table = part.slice(1).find((group) => group !== undefined)?.trim();
-      return table === '' ? undefined : table;
-    }
-    if (name.charAt(at) !== '.') return undefined;
-  }
-}
-
-// Without case: MySQL, MSSQL and SQLite take `Invoice` and `invoice` for one table, so an exact match would fail open.
-// Listing one of two tables that differ only by case guards both: the safe side. The schema is not compared either.
-const tableKey = (name: string): string => (tablePart(name) ?? name).toLowerCase();
-const sameTable = (a: string, b: string): boolean => a === b || tableKey(a) === tableKey(b);
 
 /** The names of `required` that match none of `tables`. */
 export function unmatchedTables(required: readonly string[], tables: readonly string[]): string[] {
