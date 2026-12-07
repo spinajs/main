@@ -5593,9 +5593,6 @@
     "@typescript-eslint/no-redundant-type-constituents": {
       "count": 1
     },
-    "@typescript-eslint/no-unsafe-return": {
-      "count": 1
-    },
     "prettier/prettier": {
       "count": 1
     }
@@ -5687,7 +5684,7 @@
       "count": 3
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 4
+      "count": 3
     },
     "prettier/prettier": {
       "count": 1
@@ -6385,7 +6382,7 @@
   },
   "packages/orm/src/converters.ts": {
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 20
+      "count": 9
     },
     "@typescript-eslint/no-unsafe-return": {
       "count": 5
@@ -6581,13 +6578,13 @@
       "count": 3
     },
     "@typescript-eslint/no-unsafe-call": {
-      "count": 5
+      "count": 2
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 41
+      "count": 32
     },
     "@typescript-eslint/no-unsafe-return": {
-      "count": 14
+      "count": 13
     },
     "@typescript-eslint/restrict-template-expressions": {
       "count": 1
