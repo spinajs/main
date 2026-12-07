@@ -949,11 +949,18 @@ export interface IModelBase {
   getFlattenRelationModels(): IModelBase[];
 
   /**
-   * Fills model with data. It only fills properties that exists in database
+   * Fills the model from a database row, every key of it.
    *
-   * @param data - data to fill
+   * @param data - a row
    */
   hydrate(data: Partial<this>): void;
+
+  /**
+   * Fills the model from application or request data: only its columns and relations.
+   *
+   * @param data - values by column or relation name
+   */
+  fill(data: Partial<this>): void;
 
   /**
    *

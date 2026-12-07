@@ -54,8 +54,11 @@ sequenceDiagram
 - A column is an entry in `descriptor.Columns`. Columns come from the table, not from class
   properties.
 - A table column is hydrated and written even when the class does not declare it as a property.
-- A class property with no table column is not a column. `hydrate()` copies it through
-  `NonDbPropertyHydrator`, and `toSql()` never writes it.
+- A class property with no table column is not a column. `fill()` (and so `new Model(data)`,
+  `create()`, `update(data)`) does not assign it, unless the model has no reflected table and a
+  decorator declares the column ( see [Converters and hydration](04-converters-and-hydration.md#important-behaviour) );
+  `hydrate()` assigns it from a database row ( a join column, an alias ), and `toSql()` never
+  writes it.
 - `@Ignore()` and `@Uuid()` create a column entry at decoration time, before any table info exists.
 
 ### The model descriptor

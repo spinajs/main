@@ -30,7 +30,7 @@ class PathItem extends ModelBase<PathItem> {
   public order_id: number | null;
 
   @BeforeInsert()
-  public fill(ctx: ModelRowContext<PathItem>): void {
+  public defaultOrder(ctx: ModelRowContext<PathItem>): void {
     CALLS.push(`beforeInsert:${ctx.source}:${this.Sku}`);
     this.order_id ??= 7;
   }

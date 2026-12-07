@@ -12,7 +12,7 @@ import type { OrmDriver } from '../driver.js';
 import type { ModelBulkOperation } from '../model-hooks.js';
 import { extractModelDescriptor } from '../descriptor.js';
 import { isNullOrWhitespace } from '@spinajs/util';
-import { assertNarrowed } from './internal.js';
+import { assertNarrowed, refuseSubSelectsOfEmptyGroups, refuseWhereOfEmptyGroups } from './internal.js';
 import { embeddedIn } from './embedded.js';
 import { QueryBuilder } from './base.js';
 import { WhereBuilder } from './where.js';
