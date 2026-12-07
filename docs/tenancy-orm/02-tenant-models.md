@@ -186,30 +186,6 @@ counts. An update in the all-tenants scope also reads the tenants of the rows it
 is confined like any other, so a key of another tenant and a key that names no row are refused the same way, without
 telling whether another tenant has that row. A soft-deleted or archived target counts as a row.
 
-## Statements without a model
-
-Inside a tenant scope, a builder made without a model is confined like the model's own query when the table it names
-is a tenant table: the table name, in any letter case, finds the tenant model that maps it and that model's tenant
-column.
-
-```ts
-await runInTenant('acme', async () => {
-  await driver.select().from('invoice').where('status', 'open'); // WHERE ( status = ? ) AND tenant_id = ?
-  await driver.update().in('invoice').update({ status: 'void' }).where('Id', 7); // acme's row 7 only
-  await driver.del().from('invoice').where('status', 'void'); // acme's rows only
-  await driver.insert().into('invoice').values({ code: 'A-9' }); // tenant_id = 'acme'
-});
-```
-
-The same rules apply as for the model: an update needs a condition and never writes the tenant column, an insert of
-another tenant's id throws `TenantMismatch`, an upsert is refused. A column name in an insert that a database may take
-for the tenant column (`TENANT_ID`, `tenant_id ` with a trailing space) is refused. With no scope these statements
-throw `TenantRequired`; across tenants they run as written. A table that no tenant model maps is shared: nothing is
-added to a statement on it, also when it has a column named like the tenant column. A view over a tenant table is
-such a table: inside a tenant it returns every tenant's rows. To find the tables of your schema that no tenant model
-maps, compare them with `tenantModels()`. SQL text (`driver.execute('...')`,
-`sql` templates) is not a builder and is not confined.
-
 ## What is not checked
 
 The middleware sees query builders, not SQL text. It does not see `sql` templates, `driver.execute` with SQL text, raw
@@ -218,9 +194,16 @@ middlewares, so a builder run that way is not confined either.
 
 It also does not look into:
 
-- a join you write yourself (`leftJoin(Model)`), including the target table a many-to-many `whereExist('relation')`
-  joins to its junction select (the junction select itself is confined);
-- the static `Model.populate(relation, owner)`, which reads through a join the framework builds.
+- a join you write yourself on a model's select (`leftJoin(Model)`), including the target table a many-to-many
+  `whereExist('relation')` joins to its junction select (the junction select itself is confined); a select without a
+  model that joins a tenant table is refused instead (see above);
+- the static `Model.populate(relation, owner)`, which reads through a join the framework builds;
+- a foreign-key column that no relation declares, neither a `@BelongsTo` on its own model nor a `@HasMany` on the
+  model it names, and the foreign keys of a table that is no tenant model (a shared model may name a row of any
+  tenant). The keys of a many-to-many junction table are checked only when the junction is a tenant model that
+  declares `@BelongsTo` to both sides;
+- whether the named row still exists when the transaction commits: the check takes no lock. Declare a FOREIGN KEY in
+  the schema for the database to hold it.
 
 Put the tenant condition into those by hand. Such a statement reads the rows of every tenant, with or without a tenant
 scope, and nothing throws.

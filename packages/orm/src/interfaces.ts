@@ -683,6 +683,9 @@ export interface IModelDescriptor {
    */
   Hidden: string[];
 
+  /** Columns and relations `fill()` does not take unless called with `{ withGuarded: true }`; declared with `@Guarded()`. */
+  Guarded: string[];
+
   /** Columns a request may sort by, declared with `@Sortable()`. */
   Sortable: string[];
 
@@ -950,11 +953,20 @@ export interface IModelBase {
   getFlattenRelationModels(): IModelBase[];
 
   /**
-   * Fills model with data. It only fills properties that exists in database
+   * Fills the model from a database row, every key of it.
    *
-   * @param data - data to fill
+   * @param data - a row
    */
   hydrate(data: Partial<this>): void;
+
+  /**
+   * Fills the model from application or request data: only its columns and relations, and not its `@Guarded()`
+   * ones unless `options.withGuarded` is set.
+   *
+   * @param data - values by column or relation name
+   * @param options - fill options
+   */
+  fill(data: Partial<this>, options?: IFillOptions): void;
 
   /**
    *
@@ -2082,6 +2094,11 @@ export abstract class ObjectToSqlConverter {
   public abstract toSql(model: unknown, descriptor: IModelDescriptor): unknown;
 }
 
+
+export interface IFillOptions {
+  /** Take `@Guarded()` columns and relations too. */
+  withGuarded?: boolean;
+}
 
 export interface IDehydrateOptions {
   /**
