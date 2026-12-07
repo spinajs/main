@@ -6,6 +6,7 @@ import type { Class } from '@spinajs/di';
 import { DeleteQueryBuilder, InsertQueryBuilder, QueryMiddleware, SelectQueryBuilder, TruncateTableQueryBuilder, UpdateQueryBuilder, createQuery } from '@spinajs/orm';
 import type { ModelBase, OrmDriver, QueryBuilder } from '@spinajs/orm';
 
+import { AccessGuardMiddleware } from '../src/guard/middleware.js';
 import { AccessResource, registerAccessResource } from '../src/index.js';
 import { AccessListMiddleware } from '../src/lists/middleware.js';
 import { unregisterResource } from '../src/registry.js';
@@ -71,6 +72,10 @@ describe('authz-orm query middleware registrations', function () {
     expect(listedIn(AccessListMiddleware)).to.deep.equal([...ofModel('a resource', () => Doc), ...ofModel('a resource subclass', () => SubDoc)].map(([name]) => name));
   });
 
+  it('AccessGuardMiddleware: the selects, updates and deletes of a resource model or a subclass of one', () => {
+    expect(listedIn(AccessGuardMiddleware)).to.deep.equal(['select of a resource', 'update of a resource', 'delete of a resource', 'select of a resource subclass', 'update of a resource subclass', 'delete of a resource subclass']);
+  });
+
   describe('a model registered with registerAccessResource() after a query of it was built', () => {
     let Job: Model;
 
@@ -80,11 +85,12 @@ describe('authz-orm query middleware registrations', function () {
 
     afterEach(() => unregisterResource(Job));
 
-    it('gets the access list on every query built after the registration', () => {
+    it('gets the access list and the guard on every query built after the registration', () => {
       expect(createQuery(Job, SelectQueryBuilder).query.checkMiddleware(AccessListMiddleware)).to.equal(false);
       registerAccessResource(Job, 'job', { owner: 'owner_id' });
       const query = createQuery(Job, SelectQueryBuilder).query;
       expect(query.checkMiddleware(AccessListMiddleware)).to.equal(true);
+      expect(query.checkMiddleware(AccessGuardMiddleware)).to.equal(true);
     });
 
     it('refuses an access mark on a query built before it, whose list holds no access list to apply the mark', () => {

@@ -1,10 +1,10 @@
 import { AuthzConfigError, SYSTEM, authzStorage, currentPrincipal } from '@spinajs/authz';
 import { Injectable } from '@spinajs/di';
-import { DeleteQueryBuilder, InStatement, QueryMiddleware, SelectQueryBuilder, SqlOperator, UpdateQueryBuilder, WhereBoolean, WhereQueryStatement, WhereStatement } from '@spinajs/orm';
+import { DeleteQueryBuilder, InStatement, QueryMethod, QueryMiddleware, SelectQueryBuilder, SqlOperator, UpdateQueryBuilder, WhereBoolean, WhereQueryStatement, WhereStatement, forQueries } from '@spinajs/orm';
 import type { IQueryStatement, QueryBuilder } from '@spinajs/orm';
 
 import { ormLog, storageUnscoped } from '../host.js';
-import { entryOf, nameOf } from '../registry.js';
+import { entryOf, isResourceModel, nameOf } from '../registry.js';
 import type { ResourceEntry } from '../registry.js';
 import { confinementOf } from './confinement.js';
 import type { Confinement } from './confinement.js';
@@ -109,7 +109,7 @@ function authorized(query: QueryBuilder): boolean {
 }
 
 /** Design §8: reads builders, never changes them. */
-@Injectable(QueryMiddleware)
+@Injectable(QueryMiddleware, { when: forQueries({ models: isResourceModel, methods: [QueryMethod.SELECT, QueryMethod.UPDATE, QueryMethod.DELETE] }) })
 export class AccessGuardMiddleware extends QueryMiddleware {
   public order = 95;
 
