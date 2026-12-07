@@ -157,7 +157,10 @@ export class Registry {
       }
 
       const [removed] = value.splice(index, 1);
-      this.setCondition(key, removed, undefined);
+      // A factory can be listed twice under one key; the remaining copy keeps the condition.
+      if (!value.includes(removed)) {
+        this.setCondition(key, removed, undefined);
+      }
       // An empty list would still count as a registration and hide the default
       // resolution ( the type itself, or the parent's entries ).
       if (value.length === 0) {

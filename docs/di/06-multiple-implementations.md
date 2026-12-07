@@ -57,10 +57,12 @@ DI.resolve(Array.ofType(Notifier));                                  // [SmsNoti
 2. The conditions run before anything is built: a registration that does not match is not constructed. A condition that throws makes the resolve throw.
 3. Each condition is read from the container that holds the registration: the owner of the list for `Array.ofType`, the registering container of each element for `Array.chainOf`.
 4. The matching registrations keep their lifetimes. A singleton is the instance the plain list holds and joins the plain collection at its registration slot, so the plain list keeps its order.
-5. The result is a new array of the matching instances in registration order, or a `Promise` of it under the same rules as the plain list. Unlike the plain `Array.ofType(T)`, factory and `@NewInstance()` results are included.
+5. The result is a new array of the matching instances in registration order, or a `Promise` of it under the same rules as the plain list. Unlike the plain `Array.ofType(T)`, factory and `@NewInstance()` results are included. Values bound with `asValue` under the key are returned only when no class or factory is registered under it.
 6. Plain `Array.ofType(T)` and `Array.chainOf(T)` ignore the conditions and return every registration, as before.
 7. A list for a context has no cache entry of its own: `get()`, `isResolved()` and `uncache()` throw `InvalidArgument` for it.
 8. The context type is not checked against the type a registration's `when` expects. Keep both on one shared interface, exported by the package that resolves the list.
+9. A class that overrides a listed one (`register(Override).as(Listed)`) takes the condition of the registration it overrides, unless it is registered in the list itself.
+10. `for()` needs every copy of `@spinajs/di` in the process to be this version or later: `Array.ofType` comes from the first copy loaded, and an older one builds lists without `for()`.
 
 ### Injecting a list or a map
 
