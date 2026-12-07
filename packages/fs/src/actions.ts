@@ -122,8 +122,8 @@ const registration = (entry: unknown): string =>
   typeof entry === 'function' ? (entry.name ? `factory ${entry.name}` : 'an anonymous factory') : `an instance of ${(entry as object)?.constructor?.name ?? typeof entry}`;
 
 async function middlewares(target: FsActionTarget): Promise<FsMiddleware[]> {
-  // Checked over every registration, whatever its `when`: a list cannot resolve an instance, and a factory would build
-  // a new middleware for every action.
+  // Checked over every registration, whatever its `when`: a list cannot resolve an instance, and only a registered class
+  // has a lifetime that decides how often the middleware is built.
   const unrunnable = (DI.getRegisteredTypes(Array.ofType(FsMiddleware)) ?? []).filter((entry) => !isConstructor(entry));
   if (unrunnable.length > 0) {
     throw new InvalidOperation(`FsMiddleware registered as ${unrunnable.map(registration).join(', ')} cannot run: register the middleware class (@Injectable(FsMiddleware))`);
