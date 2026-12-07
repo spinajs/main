@@ -766,11 +766,28 @@ describe('TenantFsGuard: the file actions it is listed for', function () {
     }
   });
 
+  it('is listed for an action that touches a tenant provider, also one that is not published', async () => {
+    for (const dir of [uploads, docs, bucket, other]) mkdirSync(dir, { recursive: true });
+    const app = await createTestApp({
+      config: { fs: { defaultProvider: 'other', providers: NATIVE } },
+      register: (container) => container.register(SilentLog).as(Log),
+      resolve: [fsService],
+    });
+    try {
+      const unpublished = new fsTenant({ service: 'fsTenant', name: 'unpublished', provider: 'other' });
+      expect(await listsGuard([getFs('other'), unpublished], 'copy')).to.equal(true);
+    } finally {
+      await app.dispose();
+    }
+  });
+
   it('is listed for every action while a tenant provider is published', async () => {
     const app = await boot();
     try {
-      expect(await listsGuard([getFs('other')], 'write')).to.equal(true);
-      expect(await listsGuard([getFs('uploads')], 'write')).to.equal(true);
+      for (const action of ['write', 'read', 'upload', 'rm', 'list']) {
+        expect(await listsGuard([getFs('other')], action), action).to.equal(true);
+        expect(await listsGuard([getFs('uploads')], action), action).to.equal(true);
+      }
     } finally {
       await app.dispose();
     }
