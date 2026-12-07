@@ -29,10 +29,33 @@ function descriptorOf(target: ModelBase): IModelDescriptor {
   return descriptor;
 }
 
-function assignColumns(target: ModelBase, values: any, descriptor: IModelDescriptor): void {
-  // filter out model joined properties
-  // we handle it in later
-  const keys = Object.keys(values).filter((k) => descriptor.Columns?.find((c) => c.Name === k));
+function isColumn(descriptor: IModelDescriptor): (key: string) => boolean {
+  return (key) => descriptor.Columns?.some((c) => c.Name === key) ?? false;
+}
+
+/**
+ * The columns `fill()` takes. Without a reflected table ( missing, or never read ) `Columns` holds only what `@Uuid()`
+ * and `@Ignore()` put there, so the columns the other decorators name are added.
+ */
+function fillableColumns(descriptor: IModelDescriptor): (key: string) => boolean {
+  if (descriptor.TableMissing === false) {
+    return isColumn(descriptor);
+  }
+
+  const declared = new Set<string>([
+    ...descriptor.Columns.map((c) => c.Name),
+    ...descriptor.PrimaryKey,
+    ...descriptor.Converters.keys(),
+    ...(descriptor.ColumnSpecs?.keys() ?? []),
+    ...descriptor.Sortable,
+    ...[...descriptor.Relations.values()].filter((r) => r.Type === RelationType.One).map((r) => r.ForeignKey),
+    ...[descriptor.VersionColumn, descriptor.Timestamps.CreatedAt, descriptor.Timestamps.UpdatedAt, descriptor.SoftDelete.DeletedAt, descriptor.Archived.ArchivedAt, descriptor.DiscriminationMap.Field].filter((k): k is string => !!k),
+  ]);
+  return (key) => declared.has(key);
+}
+
+function assignColumns(target: ModelBase, values: any, descriptor: IModelDescriptor, takes: (key: string) => boolean = isColumn(descriptor)): void {
+  const keys = Object.keys(values).filter(takes);
   keys.forEach((k) => {
     // Never re-key a loaded or saved model ( it has a `Snapshot` ): a key in the data, given to fill() or to
     // hydrate(), would redirect its next UPDATE at another row. The marker is not the key's value, because a
@@ -257,7 +280,8 @@ export class JunctionModelPropertyHydrator extends ModelHydrator {
 @Injectable(ModelInputHydrator)
 export class ColumnInputHydrator extends ModelInputHydrator {
   public fill(target: ModelBase, values: Record<string, unknown>): void {
-    assignColumns(target, values, descriptorOf(target));
+    const descriptor = descriptorOf(target);
+    assignColumns(target, values, descriptor, fillableColumns(descriptor));
   }
 }
 
