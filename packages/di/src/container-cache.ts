@@ -321,6 +321,26 @@ export class ContainerCache {
     }
   }
 
+  /**
+   * The instance `getOrCreate(list, targetType, ...)` would return for the singleton at `slot` without building, waiting,
+   * warning or touching the collection under `key`: the one cached under `targetType` that the collection holds at `slot`.
+   */
+  public listedSingleton(key: string, targetType: Class<unknown>, slot: number): object | undefined {
+    const slots = this.slots.get(key);
+    if (!slots) {
+      return undefined;
+    }
+
+    // get() gives [] where has() is false
+    const cached: unknown = this.get(targetType);
+    const instance = Array.isArray(cached) ? (cached[0] as unknown) : cached;
+    if (typeof instance !== 'object' || instance === null || !(instance instanceof targetType) || slots.get(instance) !== slot) {
+      return undefined;
+    }
+
+    return this.cache.get(key)?.includes(instance) ? instance : undefined;
+  }
+
   private joinCollection<T>(sourceTypeKey: string, result: Promise<T> | T, slot?: number): Promise<T> | T {
     const join = (instance: T) => {
       const isNew = !(this.get(sourceTypeKey) as unknown[]).includes(instance);
