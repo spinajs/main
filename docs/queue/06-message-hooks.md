@@ -83,7 +83,7 @@ export function currentCorrelationId(): string | undefined {
 
 ### Registering for some messages
 
-A registration can carry a condition on the message: `@Injectable(QueueMessageHook, { when })` or `DI.register(MyHook).as(QueueMessageHook, { when })`. `when` gets an `IQueueMessageTarget` and runs before the hook is built, once per emit and once per handle, so a hook no message asks for is never constructed, and a message it ignores costs only the condition.
+A registration can carry a condition on the message: `@Injectable(QueueMessageHook, { when })` or `DI.register(MyHook).as(QueueMessageHook, { when })`. `when` gets an `IQueueMessageTarget` and runs before the hook is built, once per emit and once per pass through the handling chain (around `execute()`, around the `consume()` callback, around `onFailed()`), so a hook no message asks for is never constructed, and a message it ignores costs only the condition.
 
 | `IQueueMessageTarget` member | Meaning |
 | --- | --- |
@@ -120,6 +120,8 @@ export class InvoiceTimingHook extends QueueMessageHook {
 
 Put in `when` what is fixed for a message class: its name, its type, the phase, a registry filled when the class is declared. Keep in the hook what exists only at run time: the message's fields (`Initiator`, `Headers`), the ambient principal or tenant, and the hook's own configuration, which `when` cannot see because the instance does not exist yet. The order of the hooks a message gets is the one described above; a hook left out by its `when` takes no place in it.
 
+A `when` that throws fails the step that asked it, as a throwing hook would: on emit, `emit()` rejects and no transport sees the message; around `execute()` or the `consume()` callback, the attempt fails and is retried or dead-lettered; around `onFailed()` the error is only logged, so `onFailed()` does not run.
+
 ## Important behaviour
 
 - **The queue never sets `Initiator`.** Without a hook that stamps it, jobs have no initiator and their rows have `InitiatorType` and `InitiatorId` null.
@@ -127,7 +129,7 @@ Put in `when` what is fixed for a message class: its name, its type, the phase, 
 - **`beforeEmit()` sees the object passed to `emit()`.** For the static `emit()` this is a plain object, so `jobOptions(message)` returns `{}` there; read `runAs` in `aroundHandle()`.
 - **`@Job()` options are not inherited.** `jobOptions(message)` reads the message's own class, so a subclass without a `@Job({ tenancy })` of its own is `carry`, even when its parent is `required`. Repeat the options on every job class that needs them.
 - **A job with a `consume()` callback goes through the chain twice**: once around `execute()`, once around the callback. A failed job goes through it a third time around `onFailed()`.
-- **A `@NewInstance()` or factory hook is built for every emit and every handle.** The list is resolved for a message, and such a list includes `@NewInstance()` and factory registrations.
+- **A `@NewInstance()` or factory hook is built on every pass through a chain**: on every emit, and on every pass through the handling chain (around `execute()`, around the `consume()` callback, around `onFailed()`). The list is resolved for a message, and such a list includes `@NewInstance()` and factory registrations. Register a plain singleton class unless the hook needs a fresh instance per message.
 - **Hook errors are not swallowed**, except around `onFailed()`, where they are logged.
 
 ## Best practices
