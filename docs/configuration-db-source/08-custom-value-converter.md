@@ -27,7 +27,7 @@ Call `super.toDB()` / `super.fromDB()` for every type you do not change. The bas
 
 ### Value converter: custom implementation
 
-The default `fromDB()` reads `datetime` values in the server's local zone. A scheduler that compares them with UTC timestamps needs them in UTC. This converter changes the read side only; stored text stays ISO 8601 with offset.
+The default `fromDB()` reads a `datetime` value in UTC, but the `*-range` types in the server's local zone. A scheduler that compares a window with UTC timestamps needs the ranges in UTC too. This converter changes the read side only; stored text stays ISO 8601 with offset.
 
 ```ts sample
 import { DateTime } from 'luxon';
