@@ -106,7 +106,7 @@ Ordering rules and the shipped hooks: [Message hooks](../06-message-hooks.md).
 - **`aroundHandle()` must call `next()` once and return its result.** Not awaiting it, or dropping its value, loses the job's `Result` and its errors.
 - **Do not trust headers for security.** Anyone who can publish to the broker can write any header. Check identity against the job row or a signature, as `AuthzQueueHook` does.
 - **`beforeEmit()` sees a plain object for the static `emit()`**, not a message instance. Read `@Job()` options with `jobOptions(message)` in `aroundHandle()` instead.
-- **A `@NewInstance()` hook never runs.** Hooks are resolved as a list, which leaves out `@NewInstance()` and factory registrations.
+- **A `@NewInstance()` or factory hook is built on every pass through a chain**: on every emit and around every `execute()`, `consume()` callback and `onFailed()`. Register a plain singleton class unless the hook needs a fresh instance per message.
 - **Header values are strings.** Serialise anything else yourself.
 
 ## See also
