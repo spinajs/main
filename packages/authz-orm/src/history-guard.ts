@@ -1,7 +1,7 @@
 import { AuthzConfigError } from '@spinajs/authz';
 import { Configuration } from '@spinajs/configuration';
 import { DI, Injectable } from '@spinajs/di';
-import { DeleteQueryBuilder, InsertQueryBuilder, MODELS, QueryMiddleware, TruncateTableQueryBuilder, UpdateQueryBuilder, WriteObserver, extractModelDescriptor } from '@spinajs/orm';
+import { DeleteQueryBuilder, InsertQueryBuilder, MODELS, QueryMethod, QueryMiddleware, TruncateTableQueryBuilder, UpdateQueryBuilder, WriteObserver, extractModelDescriptor, forQueries } from '@spinajs/orm';
 import type { CaptureInterest, QueryBuilder, WriteStatement } from '@spinajs/orm';
 
 import { changelogColumns, entryOf, nameOf, registeredClasses } from './registry.js';
@@ -124,7 +124,8 @@ const knownModels = (): Set<ModelClass> => new Set([...(DI.getRegisteredTypes(MO
  * With `authz.orm.requireHistory` on, refuses a judged write of a resource table that does not go through the table's
  * own model: the capture hands it to no `WriteObserver`, so no history records it. Raw SQL stays the one way out.
  */
-@Injectable(QueryMiddleware)
+// No model or table filter: the writes it exists for bypass the model, and a table may become a resource's after the builder is made.
+@Injectable(QueryMiddleware, { when: forQueries({ methods: [QueryMethod.INSERT, QueryMethod.UPDATE, QueryMethod.DELETE, QueryMethod.TRUNCATE] }) })
 export class PastModelResourceWriteGuard extends QueryMiddleware {
   public beforeQueryExecution(query: QueryBuilder): void {
     const phrase = pastWrite(query);

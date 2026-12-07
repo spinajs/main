@@ -1,6 +1,6 @@
 import { AuthzConfigError, SYSTEM, authzStorage, currentPrincipal } from '@spinajs/authz';
 import { Injectable } from '@spinajs/di';
-import { DeleteQueryBuilder, InStatement, QueryMiddleware, SelectQueryBuilder, SqlOperator, UpdateQueryBuilder, WhereBoolean, WhereQueryStatement, WhereStatement } from '@spinajs/orm';
+import { DeleteQueryBuilder, InStatement, QueryMethod, QueryMiddleware, SelectQueryBuilder, SqlOperator, UpdateQueryBuilder, WhereBoolean, WhereQueryStatement, WhereStatement, forQueries } from '@spinajs/orm';
 import type { IQueryStatement, QueryBuilder } from '@spinajs/orm';
 
 import { ormLog, storageUnscoped } from '../host.js';
@@ -109,7 +109,8 @@ function authorized(query: QueryBuilder): boolean {
 }
 
 /** Design §8: reads builders, never changes them. */
-@Injectable(QueryMiddleware)
+// Any model, not only resources: a builder resolves its list when it is made, and the hook's entryOf() at execution also judges a model registered after that.
+@Injectable(QueryMiddleware, { when: forQueries({ models: () => true, methods: [QueryMethod.SELECT, QueryMethod.UPDATE, QueryMethod.DELETE] }) })
 export class AccessGuardMiddleware extends QueryMiddleware {
   public order = 95;
 

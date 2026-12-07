@@ -1,0 +1,5 @@
+---
+"@spinajs/authz-orm": minor
+---
+
+The four query middlewares are registered for the queries they act on, so other builders no longer hold them. `AccessListMiddleware`: every query of an `@AccessResource` model or a subclass of one. `AccessGuardMiddleware`: the selects, updates and deletes of every model; it still judges the resource registry when the query runs, so a model registered after its query was built is guarded. `PastModelResourceWriteGuard`: every insert, update, delete and truncate, with or without a model. `SubQueryMarksMiddleware`: every select, update and delete. Each hook keeps its own checks, so a subclass registered with a plain `@Injectable(QueryMiddleware)`, which does not inherit the condition, still acts on the same queries. `.accessible()`, `.unscoped()`, `.within()`, `.withAccess()` and `.withFields()` now throw `AuthzConfigError` on a builder that holds no `AccessListMiddleware` (one built before `registerAccessResource()` registered its model, its clone, or any builder when the middleware is not registered or was replaced by a class that does not extend it), where they used to return the builder with a mark nothing applied.

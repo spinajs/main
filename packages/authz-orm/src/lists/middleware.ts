@@ -1,14 +1,14 @@
 import { AccessDenied, AuthzConfigError, FALSE, authz, authzStorage, currentPrincipal } from '@spinajs/authz';
 import type { AuthzService, Decision, DenyReason, Permission, Principal, ResourceType } from '@spinajs/authz';
 import { Injectable } from '@spinajs/di';
-import { DeleteQueryBuilder, QueryMiddleware, SelectQueryBuilder, UpdateQueryBuilder, WhereBuilder, captureReadScope, createQuery, extractModelDescriptor, supportsRowLocks } from '@spinajs/orm';
+import { DeleteQueryBuilder, QueryMiddleware, SelectQueryBuilder, UpdateQueryBuilder, WhereBuilder, captureReadScope, createQuery, extractModelDescriptor, forQueries, supportsRowLocks } from '@spinajs/orm';
 import type { IQueryStatement, IWhereBuilder, QueryBuilder, RelationSyncOrigin } from '@spinajs/orm';
 
 import { auditUnscoped, ormDomain, ormLog } from '../host.js';
 import { RECURSIVE_QUERY } from '../marker.js';
 import type { AccessMarks } from '../marker.js';
 import type { PlanRow } from '../plan/index.js';
-import { entryOf, nameOf, requireSingleKey } from '../registry.js';
+import { entryOf, isResourceModel, nameOf, requireSingleKey } from '../registry.js';
 import type { ResourceEntry } from '../registry.js';
 import { AccessFieldMiddleware, accessColumn, accessField } from './access-field.js';
 import { applyWithin, planFilter } from './render.js';
@@ -125,7 +125,7 @@ export interface ListRun {
 }
 
 /** Plans `.accessible()` / `.withAccess()` at execution, for the principal the query runs as. */
-@Injectable(QueryMiddleware)
+@Injectable(QueryMiddleware, { when: forQueries({ models: isResourceModel }) })
 export class AccessListMiddleware extends QueryMiddleware {
   public order = 100;
 
