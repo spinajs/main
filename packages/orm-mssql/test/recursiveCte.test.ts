@@ -1,14 +1,22 @@
 import 'mocha';
 import { expect } from 'chai';
+import _ from 'lodash';
 
+import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { NotSupported } from '@spinajs/exceptions';
-import { SelectQueryBuilder } from '@spinajs/orm';
+import { Connection, HasMany, IColumnDescriptor, Model, ModelBase, Orm, OrmDriver, Primary, Recursive, Relation, SelectQueryBuilder, _prepareColumnDesc } from '@spinajs/orm';
 import '@spinajs/log';
 
 import { MsSqlOrmDriver } from '../src/index.js';
+import { mergeArrays } from './util.js';
 
-// Only the CTE reference is pinned: the rest of the recursive text is not yet valid T-SQL.
+const options = { Name: 'mssql-recursive-compile', Driver: 'orm-driver-mssql', Database: 'test' };
+
+// Not async: a builder is thenable, so an async function returning one would run it.
+const query = (driver: MsSqlOrmDriver) => driver.Container.resolve(SelectQueryBuilder, [driver]);
+const mssqlDriver = () => DI.child().resolve(MsSqlOrmDriver, [options]);
+
 describe('mssql recursive CTE compile', function () {
   this.timeout(15000);
 
@@ -16,46 +24,143 @@ describe('mssql recursive CTE compile', function () {
     DI.clearCache();
   });
 
-  it('never qualifies the CTE reference with the database', async () => {
-    const driver = await DI.child().resolve(MsSqlOrmDriver, [{ Name: 'mssql-recursive-compile', Driver: 'orm-driver-mssql', Database: 'test' }]);
+  it('compiles a walk with columns to the T-SQL form, limited to 1000 levels', async () => {
+    const result = query(await mssqlDriver()).withRecursive('parent_id', 'Id').from('categories').columns(['Id', 'parent_id']).toDB();
 
-    const sql = driver.Container.resolve(SelectQueryBuilder, [driver]).withRecursive('parent_id', 'Id').from('categories').columns(['Id', 'parent_id']).where('Id', 1).toDB().expression;
-
-    expect(sql).to.contain('INNER JOIN [recursive_cte] as [$recursive_cte$] ON [$recursive$].[parent_id] = [$recursive_cte$].[Id]');
-    expect(sql).to.not.contain('].[recursive_cte]');
+    expect(result.expression).to.eq(
+      'WITH recursive_cte([Id],[parent_id]) AS ( SELECT [Id],[parent_id] FROM [categories] UNION ALL SELECT [$recursive$].[Id],[$recursive$].[parent_id] FROM [categories] as [$recursive$] INNER JOIN [recursive_cte] as [$recursive_cte$] ON [$recursive$].[parent_id] = [$recursive_cte$].[Id] ) SELECT * FROM recursive_cte OPTION (MAXRECURSION 1000)',
+    );
+    expect(result.bindings).to.deep.eq([]);
   });
 
-  it('refuses paging before the dialect compiles it', async () => {
-    const driver = await DI.child().resolve(MsSqlOrmDriver, [{ Name: 'mssql-recursive-compile', Driver: 'orm-driver-mssql', Database: 'test' }]);
+  it('filters the anchor only, with the CTE reference never qualified', async () => {
+    const result = query(await mssqlDriver()).withRecursive('parent_id', 'Id').from('categories').columns(['Id', 'parent_id']).where('Id', 1).toDB();
 
-    const query = driver.Container.resolve(SelectQueryBuilder, [driver]).withRecursive('parent_id', 'Id').from('categories').skip(1);
-
-    expect(() => query.toDB()).to.throw(NotSupported, 'paging (take / skip / first / selectCount / paginate) is not supported on a recursive CTE query of categories');
+    expect(result.expression).to.eq(
+      'WITH recursive_cte([Id],[parent_id]) AS ( SELECT [Id],[parent_id] FROM [categories] WHERE [Id] = ? UNION ALL SELECT [$recursive$].[Id],[$recursive$].[parent_id] FROM [categories] as [$recursive$] INNER JOIN [recursive_cte] as [$recursive_cte$] ON [$recursive$].[parent_id] = [$recursive_cte$].[Id] ) SELECT * FROM recursive_cte OPTION (MAXRECURSION 1000)',
+    );
+    expect(result.bindings).to.deep.eq([1]);
   });
 
-  it('refuses ordering before the dialect compiles it', async () => {
-    const driver = await DI.child().resolve(MsSqlOrmDriver, [{ Name: 'mssql-recursive-compile', Driver: 'orm-driver-mssql', Database: 'test' }]);
+  it('keeps the anchor bindings in order', async () => {
+    const result = query(await mssqlDriver()).withRecursive('parent_id', 'Id').from('categories').columns(['Id', 'parent_id']).where('Id', '>=', 2).where('Id', '<=', 3).toDB();
 
-    const query = driver.Container.resolve(SelectQueryBuilder, [driver]).withRecursive('parent_id', 'Id').from('categories').orderByDescending('Id');
-
-    expect(() => query.toDB()).to.throw(NotSupported, 'ordering (orderBy / orderByDescending / order) is not supported on a recursive CTE query of categories: sort the rows in code');
-  });
-
-  it('refuses aggregates before the dialect compiles them', async () => {
-    const driver = await DI.child().resolve(MsSqlOrmDriver, [{ Name: 'mssql-recursive-compile', Driver: 'orm-driver-mssql', Database: 'test' }]);
-
-    const query = driver.Container.resolve(SelectQueryBuilder, [driver]).withRecursive('parent_id', 'Id').from('categories').min('Id', 'mn');
-
-    expect(() => query.toDB()).to.throw(NotSupported, 'aggregates and grouping (count / min / max / sum / avg / groupBy / having) are not supported on a recursive CTE query of categories: aggregate the rows in code');
+    expect(result.bindings).to.deep.eq([2, 3]);
   });
 
   it('writes no column list and selects the recursing table only when no column is selected', async () => {
-    const driver = await DI.child().resolve(MsSqlOrmDriver, [{ Name: 'mssql-recursive-compile', Driver: 'orm-driver-mssql', Database: 'test' }]);
+    const result = query(await mssqlDriver()).withRecursive('parent_id', 'Id').from('categories').where('Id', 1).toDB();
 
-    const sql = driver.Container.resolve(SelectQueryBuilder, [driver]).withRecursive('parent_id', 'Id').from('categories').where('Id', 1).toDB().expression;
+    expect(result.expression).to.eq(
+      'WITH recursive_cte AS ( SELECT * FROM [categories] WHERE [Id] = ? UNION ALL SELECT [$recursive$].* FROM [categories] as [$recursive$] INNER JOIN [recursive_cte] as [$recursive_cte$] ON [$recursive$].[parent_id] = [$recursive_cte$].[Id] ) SELECT * FROM recursive_cte OPTION (MAXRECURSION 1000)',
+    );
+  });
 
-    expect(sql).to.contain(' recursive_cte AS ( SELECT * FROM ');
-    expect(sql).to.contain(' UNION ALL SELECT [$recursive$].* FROM ');
+  it('refuses paging before the dialect compiles it', async () => {
+    const builder = query(await mssqlDriver()).withRecursive('parent_id', 'Id').from('categories').skip(1);
+
+    expect(() => builder.toDB()).to.throw(NotSupported, 'paging (take / skip / first / selectCount / paginate) is not supported on a recursive CTE query of categories');
+  });
+
+  it('refuses ordering before the dialect compiles it', async () => {
+    const builder = query(await mssqlDriver()).withRecursive('parent_id', 'Id').from('categories').orderByDescending('Id');
+
+    expect(() => builder.toDB()).to.throw(NotSupported, 'ordering (orderBy / orderByDescending / order) is not supported on a recursive CTE query of categories: sort the rows in code');
+  });
+
+  it('refuses aggregates before the dialect compiles them', async () => {
+    const builder = query(await mssqlDriver()).withRecursive('parent_id', 'Id').from('categories').min('Id', 'mn');
+
+    expect(() => builder.toDB()).to.throw(NotSupported, 'aggregates and grouping (count / min / max / sum / avg / groupBy / having) are not supported on a recursive CTE query of categories: aggregate the rows in code');
+  });
+
+  it('refuses distinct(), which T-SQL forbids in the recursive member', async () => {
+    const builder = query(await mssqlDriver()).withRecursive('parent_id', 'Id').from('categories').columns(['Id', 'parent_id']).distinct();
+
+    expect(() => builder.toDB()).to.throw(NotSupported, 'distinct() is not supported on a recursive CTE query of categories on SQL Server, which forbids DISTINCT in the recursive member: remove duplicate rows in code');
+  });
+});
+
+/** The real driver without a server: it records what it would send and answers every query with the root row. */
+class RecordingMsSqlDriver extends MsSqlOrmDriver {
+  public sent: string[] = [];
+
+  public async executeOnDb(stmt: string): Promise<any> {
+    this.sent.push(stmt);
+    return [{ Id: 1, parent_id: null, Name: 'root' }];
+  }
+
+  public async ping(): Promise<boolean> {
+    return true;
+  }
+
+  public async connect(): Promise<OrmDriver> {
+    return this;
+  }
+
+  public async disconnect(): Promise<OrmDriver> {
+    return this;
+  }
+
+  public async tableInfo(): Promise<IColumnDescriptor[]> {
+    return [
+      _prepareColumnDesc({ Name: 'Id', Type: 'int', NativeType: 'int', PrimaryKey: true }),
+      _prepareColumnDesc({ Name: 'parent_id', Type: 'int', NativeType: 'int', Nullable: true }),
+      _prepareColumnDesc({ Name: 'Name', Type: 'nvarchar', NativeType: 'nvarchar' }),
+    ];
+  }
+}
+
+class RecursivePopulateConf extends FrameworkConfiguration {
+  public async resolve(): Promise<void> {
+    await super.resolve();
+    _.mergeWith(
+      this.Config,
+      {
+        logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] },
+        db: { StrictTableCheck: false, Connections: [{ Driver: 'orm-driver-mssql-recursive-recording', Name: 'mssql-recursive-populate', Database: 'test' }] },
+      },
+      mergeArrays,
+    );
+  }
+}
+
+@Connection('mssql-recursive-populate')
+@Model('rc_category')
+class RcPinCategory extends ModelBase<RcPinCategory> {
+  @Primary()
+  public Id: number;
+
+  public Name: string;
+
+  @Recursive()
+  @HasMany('RcPinCategory', { foreignKey: 'parent_id' })
+  public Children: Relation<RcPinCategory, RcPinCategory>;
+}
+
+describe('mssql recursive populate compile', function () {
+  this.timeout(15000);
+
+  beforeEach(async () => {
+    DI.clearCache();
+    DI.register(RecursivePopulateConf).as(Configuration);
+    DI.register(RecordingMsSqlDriver).as('orm-driver-mssql-recursive-recording');
+    await DI.resolve(Orm);
+  });
+
+  afterEach(() => {
+    DI.unregister(RecursivePopulateConf);
+    DI.clearCache();
+  });
+
+  it('loads a @Recursive() @HasMany tree with the T-SQL form', async () => {
+    await RcPinCategory.query().where('Id', 1).populate('Children');
+
+    const driver = DI.get(Orm)!.Connections.get('mssql-recursive-populate') as RecordingMsSqlDriver;
+    expect(driver.sent).to.have.length(2);
+    // The select list is left out of the pin: how the relation aliases its columns is the orm's business.
+    expect(driver.sent[1]).to.match(/^WITH recursive_cte\(\[Id\],\[parent_id\],\[Name\]\) AS \( SELECT .* FROM \[test\]\.\[dbo\]\.\[rc_category\] as \[#Children#\] WHERE \[#Children#\]\.\[Id\] IN \(\?\) UNION ALL SELECT /);
+    expect(driver.sent[1]).to.contain(' FROM [test].[dbo].[rc_category] as [$recursive$] INNER JOIN [recursive_cte] as [$recursive_cte$] ON [$recursive$].[parent_id] = [$recursive_cte$].[Id] ) SELECT * FROM recursive_cte OPTION (MAXRECURSION 1000)');
   });
 });
 

@@ -5,10 +5,9 @@ import sinon from 'sinon';
 import { AuthzConfigError, GLOBAL, runWithPrincipal } from '@spinajs/authz';
 import type { AccessPlan, AuthzService, Principal, ResourceRef } from '@spinajs/authz';
 import { testHost } from '@spinajs/authz-testing';
-import type { ModelBase } from '@spinajs/orm';
+import type { BuilderContext, ModelBase } from '@spinajs/orm';
 
 import { AccessResource, PlanTermCompiler } from '../../src/index.js';
-import { marksOf } from '../../src/marker.js';
 import { TestDb } from '../support/db.js';
 import type { Dialect } from '../support/db.js';
 import { createAncestorTable, dropAncestorTable, insertLinks } from '../support/ancestors.js';
@@ -23,7 +22,7 @@ const T2: ResourceRef = { type: 'team', id: 't2' };
 const G1: ResourceRef = { type: 'group', id: 'g1' };
 
 type Refs = ResourceRef | readonly ResourceRef[];
-type Q = PromiseLike<ModelBase[]> & { within(r: Refs): Q; accessible(p: string): Q; unscoped(r: string): Q; where(...a: unknown[]): Q; orWhere(...a: unknown[]): Q; clone(): Q };
+type Q = PromiseLike<ModelBase[]> & { within(r: Refs): Q; accessible(p: string): Q; unscoped(r: string): Q; where(...a: unknown[]): Q; orWhere(...a: unknown[]): Q; clone(): Q; Context: BuilderContext };
 type W = PromiseLike<unknown> & { within(r: Refs): W };
 type M = typeof ModelBase & { query(): Q; where(...a: unknown[]): Q; update(v: object): W; destroy(pk?: unknown): W };
 
@@ -152,7 +151,7 @@ describe('.within()', function () {
       });
 
       it('a clone keeps the refs', () => {
-        expect(marksOf(Doc.query().within(T1).within([G1, T2]).clone())).to.deep.equal({ within: [[T1], [G1, T2]] });
+        expect(Doc.query().within(T1).within([G1, T2]).clone().Context.authz).to.deep.equal({ within: [[T1], [G1, T2]] });
       });
     });
   }

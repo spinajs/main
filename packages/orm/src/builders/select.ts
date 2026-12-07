@@ -26,6 +26,7 @@ import { readRouteOf, withReadRoute } from '../read-route.js';
 import { ConnectionState } from '../resilience.js';
 import type { IRelationSort } from './internal.js';
 import { isRelationGroup, markRelationGroup, runCloneHooks, runMergeHooks } from './internal.js';
+import { embeddedIn, selectStatements } from './embedded.js';
 import type { BuilderExecution, BuilderState } from '../extensions.js';
 import { QueryBuilder } from './base.js';
 import { hasExecutionHooks } from './execution-hooks.js';
@@ -47,6 +48,18 @@ export interface SelectQueryBuilder<T> extends ITypedColumnsBuilder<T>, ILimitBu
 const DEFAULT_STREAM_BATCH = 500;
 
 const isAggregate = (s: IQueryStatement): boolean => 'IsAggregate' in s && s.IsAggregate === true;
+
+/** A statement clone is built from scratch, so the connector, the whereOnJoin() flag and the ORM's marks are copied by hand. */
+function cloneInto(s: IQueryStatement, into?: SelectQueryBuilder): IQueryStatement {
+  const c = s.clone(into);
+  c.Boolean = s.Boolean;
+  c.OnJoin = s.OnJoin;
+  c.Scope = s.Scope;
+  if (isRelationGroup(s)) {
+    markRelationGroup(c);
+  }
+  return c;
+}
 
 /** Reads the driver's value of a selectCondition() column as a boolean. */
 class BooleanColumnMiddleware implements IQueryMiddleware {
@@ -340,18 +353,11 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
     builder._tableAlias = this._tableAlias;
     builder._correlationSource = this._correlationSource;
 
-    // a statement clone is built from scratch, so the connector and the whereOnJoin() flag are copied by hand
     const copy = (s: IQueryStatement) => {
       const merged = this._merged.has(s);
-      const c = merged ? s.clone() : s.clone(builder);
-      c.Boolean = s.Boolean;
-      c.OnJoin = s.OnJoin;
-      c.Scope = s.Scope;
+      const c = cloneInto(s, merged ? undefined : builder);
       if (merged) {
         builder._merged.add(c);
-      }
-      if (isRelationGroup(s)) {
-        markRelationGroup(c);
       }
       return c;
     };
@@ -389,6 +395,7 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
     builder._database = this._database;
     builder._onPrimary = this._onPrimary;
 
+    this._carryPrepared(builder);
     runCloneHooks(this, builder);
 
     return builder as any;
@@ -560,6 +567,23 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
 
   public mergeStatements(builder: SelectQueryBuilder, callback?: (statement: IQueryStatement) => boolean) {
     const stms = callback ? builder._statements.filter(callback) : builder._statements;
+    // A join names its source by its builder's alias. An unaliased builder's FROM is gone after the merge, so its joins and
+    // conditions become this query's own: bound to this query, they read its alias at compile time, also after setAlias().
+    if (builder._joinStatements.length > 0 && !builder.TableAlias) {
+      const joins = builder._joinStatements.map((s) => cloneInto(s, this));
+      // the columns a join callback selected, already taken over by mergeBuilder(), belong to the join copies now
+      const joined = builder._joinedColumnCopies(joins);
+      const own = new Set(builder._columns);
+      const rebound = (c: IQueryStatement) => {
+        const copy = cloneInto(c, this);
+        copy.TableAlias = this.TableAlias;
+        return copy;
+      };
+      this._columns = this._columns.map((c) => joined.get(c) ?? (own.has(c) ? rebound(c) : c));
+      this._joinStatements = this._joinStatements.concat(joins);
+      this._statements = this._statements.concat(stms.map((s) => cloneInto(s, this)));
+      return;
+    }
     this._markMerged(builder._joinStatements);
     this._markMerged(stms);
     this._joinStatements = this._joinStatements.concat(builder._joinStatements);
@@ -705,6 +729,9 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
   public selectCount(column?: DeclaredColumn<Unbox<T>>, as?: string): Promise<number>;
   public selectCount<C extends ColumnRef<Unbox<T>>>(column?: LiteralColumn<Unbox<T>, C>, as?: string): Promise<number>;
   public selectCount(column?: string, as?: string) {
+    // Refused before count() changes the query, which the statement it is attached to still compiles.
+    const refused = this._attachedRefusal();
+    if (refused !== undefined) return Promise.reject(refused);
     const a = as ?? 'count';
 
     // postgres returns COUNT(*) as a bigint string
@@ -753,7 +780,22 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
   public toDB(): ICompilerOutput {
     this.validateSorts();
     const compiler = this._container.resolve<SelectQueryCompiler>(SelectQueryCompiler, [this]);
-    return compiler.compile();
+    return this._compileStatement(this._correlationSource !== undefined, () => compiler.compile());
+  }
+
+  protected async _beforeExecution(query: QueryBuilder, depth = 0, execution: object = {}): Promise<void> {
+    const refused = depth === 0 ? this._attachedRefusal() : undefined;
+    if (refused !== undefined) throw refused;
+    await super._beforeExecution(query, depth, execution);
+  }
+
+  // Middlewares treat an attached query as one whose rows reach nobody; run on its own it would return them.
+  private _attachedRefusal(): InvalidOperation | undefined {
+    return this._correlationSource === undefined ? undefined : new InvalidOperation(`a query on ${this.Table} is attached to another query as a sub-query and cannot run as a statement of its own; run query.clone().correlateWith(undefined) for its own rows, or clone() it before it is attached`);
+  }
+
+  protected _embeddedQueries(): QueryBuilder[] {
+    return embeddedIn(selectStatements(this));
   }
 
   /**
@@ -823,7 +865,7 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
 
   protected async *_streamFromCursor(driver: OrmDriver, batchSize: number): AsyncGenerator<unknown> {
     this._readDriver = driver;
-    await this._runBeforeHooks(this);
+    await this._beforeExecution(this);
 
     // recorded like `_run`, so the migration tool's dry run sees the tables a stream reads
     const rows = await executeRecorded(driver, () => this.schemaTouches(), () => Promise.resolve(driver.executeStream(this, { batchSize })));
@@ -893,6 +935,8 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
   }
 
   public async paginate(options: IKeysetPageOptions<Unbox<T>>): Promise<KeysetPage<Unbox<T>>> {
+    const refused = this._attachedRefusal();
+    if (refused !== undefined) throw refused;
     this._assertPageable(options);
 
     const descriptor = extractModelDescriptor(this._model) ?? undefined;

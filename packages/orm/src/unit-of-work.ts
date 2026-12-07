@@ -92,7 +92,8 @@ export class UnitOfWork {
 
   /**
    * Whether rows of `connection` can be written through `root`'s transaction: it is the root's
-   * own connection, or one on the same server ( equal `SharedServer`, same driver ).
+   * own connection ( by its name or by a name that resolves to it: `default`, a `db.Aliases` entry ), or
+   * one on the same server ( equal `SharedServer`, same driver ).
    */
   public static sharesTransaction(root: OrmDriver, connection: string | null, model?: Class<ModelBase>): boolean {
     const other = DI.resolve(ORM_CONNECTION, [connection, model]);

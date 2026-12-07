@@ -22,6 +22,10 @@ npm install @spinajs/orm @spinajs/orm-sqlite
 | [Query dialect](06-query-dialect.md) | `ORDER BY`, joins, set membership with `instr`, `GLOB` prefixes, long `IN` lists, `driver.now()`, `Wrapper.Text`, `LIMIT` / `OFFSET`, quoting |
 | [Extending the driver](07-extending-the-driver.md) | Every DI token the driver registers, how to replace one per connection or for all SQLite connections |
 
+## Recipes
+
+Step-by-step guides for common tasks, from a database file and in-memory test databases to parallel reads in WAL mode: [orm-sqlite recipes](recipes/README.md).
+
 ## Quick start
 
 ```ts sample

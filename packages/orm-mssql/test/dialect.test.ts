@@ -298,6 +298,13 @@ describe('mssql statements', function () {
 
       expect(out.bindings).to.deep.eq(['e', 'e', 'n', 'c']);
     });
+
+    it('a mixed update list binds plain values and raw bindings in statement order', () => {
+      const q = driver.insert().into('users').values({ Email: 'e', Name: 'n', Code: 'c', Note: 'o' });
+      q.onDuplicate('Email').update(['Code', RawQuery.create('[Name] = ?', ['r']), 'Note']);
+
+      expect(sql(q).bindings).to.deep.eq(['e', 'c', 'r', 'o', 'e', 'n', 'c', 'o']);
+    });
   });
 
   it('refuses insert or replace', () => {

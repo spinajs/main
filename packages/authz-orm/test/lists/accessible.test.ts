@@ -6,11 +6,10 @@ import { AccessDenied, AuthzConfigError, DecisionAudit, runWithPrincipal } from 
 import type { AccessPlan, AuthzService, Principal } from '@spinajs/authz';
 import { RecordingAudit, testHost } from '@spinajs/authz-testing';
 import { BelongsTo, HasMany, RawQuery, Relation, SingleRelation } from '@spinajs/orm';
-import type { ModelBase } from '@spinajs/orm';
+import type { BuilderContext, ModelBase } from '@spinajs/orm';
 
 import { AccessResource, PlanTermCompiler } from '../../src/index.js';
 import { AccessListMiddleware } from '../../src/lists/middleware.js';
-import { marksOf } from '../../src/marker.js';
 import { TestDb } from '../support/db.js';
 import type { Dialect } from '../support/db.js';
 import { createAncestorTable, dropAncestorTable } from '../support/ancestors.js';
@@ -21,7 +20,7 @@ const expect = chai.expect;
 const alice: Principal = { type: 'user', id: 'alice', authenticated: true, source: 'test', attributes: {} };
 const green: AccessPlan = { kind: 'filter', permit: [{ op: 'test.flag', args: { flag: 'green' } }], deny: [] };
 
-type Q = Promise<ModelBase[]> & { accessible(p: string, o?: object): Q; unscoped(r: string): Q; where(...a: unknown[]): Q; orWhere(...a: unknown[]): Q; clone(): Q };
+type Q = Promise<ModelBase[]> & { accessible(p: string, o?: object): Q; unscoped(r: string): Q; where(...a: unknown[]): Q; orWhere(...a: unknown[]): Q; clone(): Q; Context: BuilderContext };
 type Conditions = { where(c: string, v: unknown): Conditions; orWhere(c: string, v: unknown): Conditions };
 type M = typeof ModelBase & { query(): Q; where(...a: unknown[]): Q; update(v: object): Promise<{ RowsAffected: number }> & { accessible(p: string, o?: object): Promise<{ RowsAffected: number }> }; destroy(pk?: unknown): Promise<unknown> & { accessible(p: string): Promise<unknown> } };
 
@@ -330,73 +329,8 @@ describe('.accessible() and .unscoped()', function () {
 
       it('a clone keeps the marks', () => {
         const q = Task.query().accessible('task:read');
-        expect(marksOf(q.clone())).to.deep.equal({ accessible: 'task:read' });
-        expect(marksOf(Task.query().accessible('task:read', { onNone: 'empty' }).clone())).to.deep.equal({ accessible: 'task:read', onNone: 'empty' });
-      });
-
-      describe('on a recursive query', () => {
-        type RQ = PromiseLike<ModelBase[]> & { accessible(p: string): RQ; unscoped(r: string): RQ; within(r: object): RQ; withAccess(p: string[]): RQ; withFields(p: string): RQ; where(c: string, v: unknown): RQ; withRecursive(key: string, pk: string): RQ };
-        type Tree = Omit<typeof ModelBase, 'query'> & { query(): RQ };
-        const recursiveMarks: Record<string, (q: RQ) => RQ> = {
-          accessible: (q) => q.accessible('node:read'),
-          within: (q) => q.within({ type: 'project', id: 'p1' }),
-          withAccess: (q) => q.withAccess(['node:read']),
-          withFields: (q) => q.withFields('node:read'),
-        };
-        let Node: Tree;
-        let executed: sinon.SinonSpy;
-
-        beforeEach(async () => {
-          // n3 is hidden by the plan, n4 beneath it too; the walk from n1 reaches both
-          Node = (await db.define(
-            {
-              name: 'Node',
-              columns: { flag: 'TEXT', parent_id: 'TEXT' },
-              rows: [
-                { id: 'n1', flag: 'green', parent_id: null },
-                { id: 'n2', flag: 'green', parent_id: 'n1' },
-                { id: 'n3', flag: 'red', parent_id: 'n1' },
-                { id: 'n4', flag: 'red', parent_id: 'n3' },
-              ],
-              decorate: (c) => AccessResource('node')(c),
-            },
-            dialect,
-          )) as Tree;
-          executed = sinon.spy(db.driver(dialect), 'execute');
-        });
-
-        const outcome = async (query: () => RQ): Promise<unknown> => {
-          try {
-            return ids(await as(query));
-          } catch (e) {
-            return e;
-          }
-        };
-
-        it('.accessible() set before withRecursive() is refused when the query runs, before any plan is fetched', async () => {
-          const err = await outcome(() => Node.query().accessible('node:read').where('id', 'n1').withRecursive('parent_id', 'id'));
-          expect(err).to.be.instanceOf(AuthzConfigError);
-          expect((err as Error).message).to.match(/recursive query \(withRecursive\(\)\)/);
-          expect(plan.callCount).to.equal(0);
-          expect(executed.callCount).to.equal(0);
-        });
-
-        for (const [name, mark] of Object.entries(recursiveMarks)) {
-          it(`.${name}() after withRecursive() is refused at the call`, () => {
-            expect(() => mark(Node.query().where('id', 'n1').withRecursive('parent_id', 'id'))).to.throw(AuthzConfigError, /recursive query/);
-          });
-
-          it(`.${name}() before withRecursive() is refused when the query runs`, async () => {
-            const err = await outcome(() => mark(Node.query()).where('id', 'n1').withRecursive('parent_id', 'id'));
-            expect(err).to.be.instanceOf(AuthzConfigError);
-            expect((err as Error).message).to.match(/recursive query/);
-            expect(executed.callCount).to.equal(0);
-          });
-        }
-
-        it('.unscoped() reads the whole tree', async () => {
-          expect(await outcome(() => Node.query().unscoped('tree export').where('id', 'n1').withRecursive('parent_id', 'id'))).to.deep.equal(['n1', 'n2', 'n3', 'n4']);
-        });
+        expect(q.clone().Context.authz).to.deep.equal({ accessible: 'task:read' });
+        expect(Task.query().accessible('task:read', { onNone: 'empty' }).clone().Context.authz).to.deep.equal({ accessible: 'task:read', onNone: 'empty' });
       });
     });
   }

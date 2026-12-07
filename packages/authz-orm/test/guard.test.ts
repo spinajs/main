@@ -14,14 +14,14 @@ import { AccessGuardMiddleware, callSite } from '../src/guard/middleware.js';
 import { guardMode } from '../src/guard/env.js';
 import { AccessListMiddleware } from '../src/lists/middleware.js';
 import { AccessResource } from '../src/index.js';
-import { setMarks } from '../src/marker.js';
 import { TestDb } from './support/db.js';
 
 const expect = chai.expect;
 
 const alice: Principal = { type: 'user', id: 'alice', authenticated: true, source: 'test', attributes: {} };
 type W = Promise<ModelBase[]> & { first(): Promise<ModelBase | undefined>; where(...a: unknown[]): W; orWhere(...a: unknown[]): W };
-type M = typeof ModelBase & { query(): Promise<ModelBase[]> & object; where(...a: unknown[]): W };
+type Marked = Promise<ModelBase[]> & { unscoped(reason: string): Promise<ModelBase[]>; accessible(permission: string): Promise<ModelBase[]> };
+type M = typeof ModelBase & { query(): Marked; where(...a: unknown[]): W };
 
 describe('authz-orm runtime guard', function () {
   this.timeout(60000);
@@ -83,17 +83,25 @@ describe('authz-orm runtime guard', function () {
     env('test');
     expect(await runWithPrincipal(SYSTEM, async () => (await Task.query()).length)).to.equal(2);
     expect(await as(alice, async () => (await Plain.query()).length)).to.equal(1);
-    const q = Task.query();
-    setMarks(q, { unscoped: 'export' });
+    const q = Task.query().unscoped('export');
     expect(await as(alice, async () => (await q).length)).to.equal(2);
     // The guard alone is under test here: the list middleware would plan this builder against a booted authz host.
     sinon.stub(AccessListMiddleware.prototype, 'beforeQueryExecution').resolves();
-    const r = Task.query();
-    setMarks(r, { accessible: 'task:read' });
+    const r = Task.query().accessible('task:read');
     expect(await as(alice, async () => (await r).length)).to.equal(2);
     await authzStorage().run({ Principal: alice, Unscoped: 'route' } as never, async () => {
       expect((await Task.query()).length).to.equal(2);
     });
+  });
+
+  it('does not judge a sub-query: the statement around it is the one that returns rows', async () => {
+    env('test');
+    type S = Promise<ModelBase[]> & { select(column: string): S };
+    type O = Promise<ModelBase[]> & { whereIn(column: string, values: S): O };
+    const ids = (Task as unknown as { query(): S }).query().select('id');
+    const plain = (Plain as unknown as { query(): O }).query().whereIn('id', ids);
+
+    expect(await as(alice, async () => (await plain).length)).to.equal(0);
   });
 
   it('in development, warns once per call site', async () => {

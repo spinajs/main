@@ -5,7 +5,6 @@ import { ChangeBus, DecisionAudit, SYSTEM, authzStorage, runWithPrincipal } from
 import { RecordingAudit, RecordingChangeBus, testHost } from '@spinajs/authz-testing';
 import { DI } from '@spinajs/di';
 
-import { marksOf, setMarks } from '../src/marker.js';
 import { auditUnscoped, changeBusOf, domainConfig, domainContainer, ormDomain, storageUnscoped } from '../src/host.js';
 
 const expect = chai.expect;
@@ -45,15 +44,6 @@ describe('authz-orm host helpers', function () {
 
   it('domainContainer falls back to the DI root before the host created the domain', () => {
     expect(domainContainer('nope')).to.equal(DI.RootContainer);
-  });
-
-  it('marks live on the builder object, frozen, and are not enumerable', () => {
-    const builder = {};
-    expect(marksOf(builder)).to.equal(undefined);
-    setMarks(builder, { unscoped: 'export' });
-    expect(marksOf(builder)).to.deep.equal({ unscoped: 'export' });
-    expect(Object.isFrozen(marksOf(builder))).to.equal(true);
-    expect(Object.keys(builder)).to.deep.equal([]);
   });
 
   it('storageUnscoped reads the route @Unscoped reason of the request store', async () => {

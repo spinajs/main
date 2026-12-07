@@ -1,6 +1,7 @@
 import 'mocha';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
+import { InvalidOperation, NotSupported } from '@spinajs/exceptions';
 import { Orm, SelectQueryBuilder } from '@spinajs/orm';
 import type { IQueryStatement, ISelectQueryBuilder, OrmDriver } from '@spinajs/orm';
 import type { TestApp } from '@spinajs/testing';
@@ -340,11 +341,11 @@ describe('TenantScopeMiddleware, a tenant select inside another statement', func
       expect(tenancy.order).to.be.below(90);
     });
 
-    it('runs a sub-query that was embedded first and then on its own with one tenant condition', async () => {
+    it('refuses to run on its own a sub-query that was embedded first, and confines it once', async () => {
       const sub = invoiceCodes();
       expect(names(await inTenant('t1', () => Carrier.query().whereIn('name', sub)))).to.deep.eq(['A-1']);
       expect(await compiled('t1', sub)).to.eq('SELECT `code` FROM `invoice` WHERE `tenant_id` = ? [t1]');
-      expect(codes(await inTenant('t1', () => sub))).to.deep.eq(['A-1']);
+      await expect(inTenant('t1', () => sub)).to.be.rejectedWith(InvalidOperation, 'attached to another query');
     });
 
     it('confines again, in another tenant, a builder that was confined in t1', async () => {
