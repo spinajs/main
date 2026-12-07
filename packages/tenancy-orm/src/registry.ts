@@ -111,15 +111,23 @@ export function register(model: unknown, options: unknown, decorator: string): v
 
 export const hasTenantModels = (): boolean => registrations.size > 0;
 
-/** The entry of `model` or of its nearest registered ancestor. Throws when its options cannot be served. */
-export function tenantModelOf(model: unknown): TenantModelEntry | undefined {
+function registeredOf(model: unknown): object | undefined {
   if (typeof model !== 'function' || registrations.size === 0) return undefined;
   let registered = nearest.get(model);
   if (registered === undefined) {
     registered = chain(model).find((c) => registrations.has(c)) ?? null;
     nearest.set(model, registered);
   }
-  return registered === null ? undefined : entryOf(registered, tableOf(model));
+  return registered ?? undefined;
+}
+
+/** Whether `model` or an ancestor is registered; unlike `tenantModelOf`, it reads no configuration and never throws. */
+export const isTenantModel = (model: unknown): boolean => registeredOf(model) !== undefined;
+
+/** The entry of `model` or of its nearest registered ancestor. Throws when its options cannot be served. */
+export function tenantModelOf(model: unknown): TenantModelEntry | undefined {
+  const registered = registeredOf(model);
+  return registered === undefined ? undefined : entryOf(registered, tableOf(model));
 }
 
 /**

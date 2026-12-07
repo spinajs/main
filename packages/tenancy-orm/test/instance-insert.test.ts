@@ -3,15 +3,15 @@ import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import { DI } from '@spinajs/di';
 import type { Class } from '@spinajs/di';
-import { InvalidOperation } from '@spinajs/exceptions';
+import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
 import { ModelBase, ModelHook } from '@spinajs/orm';
 import type { ModelHookTarget, ModelRowContext } from '@spinajs/orm';
 import type { TestApp } from '@spinajs/testing';
 import { TenantMismatch, TenantRequired } from '@spinajs/tenancy';
 import { TenantInsertHook, registerTenantModel } from '../src/index.js';
-import { unregisterTenantModel } from '../src/registry.js';
+import { isTenantModel, tenantModelOf, unregisterTenantModel } from '../src/registry.js';
 import { bootApp } from './support/app.js';
-import { ArchivedNote, Carrier, Depot, Invoice, InvoiceLine, InvoiceTag, Ledger, Note, Orphan, Tag } from './support/models.js';
+import { ArchivedInvoice, ArchivedNote, Carrier, Depot, Invoice, InvoiceLine, InvoiceTag, Ledger, Note, Orphan, Tag, TenantOwned } from './support/models.js';
 import { everywhere, inTenant } from './support/scope.js';
 
 chai.use(chaiAsPromised);
@@ -152,6 +152,16 @@ describe('TenantInsertHook, model instances', function () {
 
       registerTenantModel(LateTenant);
 
+      expect(listed(LateTenant)).to.eq(true);
+    });
+
+    it('asks the registry only: the same models as tenantModelOf, without its configuration checks', () => {
+      const models = [Carrier, Depot, Invoice, InvoiceLine, Note, ArchivedNote, ArchivedInvoice, TenantOwned, Ledger, Orphan, LateTenant];
+      expect(models.map(isTenantModel)).to.deep.eq(models.map((model) => tenantModelOf(model) !== undefined));
+
+      registerTenantModel(LateTenant, { column: false });
+
+      expect(() => tenantModelOf(LateTenant)).to.throw(InvalidArgument, 'row isolation needs a tenant column');
       expect(listed(LateTenant)).to.eq(true);
     });
 
