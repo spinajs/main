@@ -801,6 +801,18 @@ describe('read auditing', function () {
       ]);
     });
 
+    it('records a select built before the rule of its model was registered', async () => {
+      const query = Clinic.query().where('Id', 1);
+      registerAuditReads(Clinic, { trail: 'restricted' });
+      try {
+        await query;
+      } finally {
+        forgetAuditReads(Clinic);
+      }
+
+      expect((await of('clinic')).map((e) => [e.subject?.id, e.data])).to.deep.eq([['1', { columns: ['*'] }]]);
+    });
+
     it('records nothing for a select without a model, from an audited table too', async () => {
       await db.driver('sqlite').select().from('patient').where('Id', 1);
 

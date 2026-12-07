@@ -156,7 +156,7 @@ function rulesOf(source: ReadSource): ReadRule[] {
  * model: raw SQL and `driver.select()` are not seen. Its own store writes are inserts, so they never come back here.
  * Registered for the selects of every model, not only audited ones: a select can join or populate an audited table.
  */
-@Injectable(QueryMiddleware, { when: (target: IQueryTarget) => target.method === QueryMethod.SELECT && target.model !== undefined && hasAuditReads() })
+@Injectable(QueryMiddleware, { when: (target: IQueryTarget) => target.method === QueryMethod.SELECT && target.model !== undefined })
 export class ReadAuditMiddleware extends QueryMiddleware {
   // After the authz hooks (90 to 100), so a select they refuse writes no record; before intl-orm (1000).
   public override order = 200;
