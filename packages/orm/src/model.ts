@@ -1,15 +1,15 @@
 import type { ModelData, ModelDataWithRelationData, ModelDataWithRelationDataSearchable, PartialArray, PickRelations } from './types.js';
 import { SortOrder } from './enums.js';
 import { MODEL_DESCTRIPTION_SYMBOL } from './symbols.js';
-import { ORM_MODEL_FACTORY } from './tokens.js';
+import { ORM_CONNECTION, ORM_MODEL_FACTORY } from './tokens.js';
 import { RelationType, InsertBehaviour, ModelToSqlConverter, ObjectToSqlConverter, QueryMiddleware, ServerResponseMapper } from './interfaces.js';
-import type { IModelDescriptor, IInsertResult, IUpdateResult, IOrderByBuilder, ISelectQueryBuilder, IWhereBuilder, QueryScope, IModelBase, IColumnDescriptor, IRelationDescriptor, IDehydrateOptions, ISaveOptions, ISaveResult, ITransactionOptions } from './interfaces.js';
+import type { IModelDescriptor, IInsertResult, IUpdateResult, IOrderByBuilder, ISelectQueryBuilder, IWhereBuilder, QueryScope, IModelBase, IColumnDescriptor, IRelationDescriptor, IDehydrateOptions, IFillOptions, ISaveOptions, ISaveResult, ITransactionOptions } from './interfaces.js';
 import type { WhereFunction } from './types.js';
 import type { LiteralColumn, OrmStrict, WhereCatchAllColumn, WhereColumn, WhereOperator, WhereValue } from './typing.js';
 import { RawQuery, UpdateQueryBuilder, TruncateTableQueryBuilder, SelectQueryBuilder, DeleteQueryBuilder, InsertQueryBuilder, createQuery, _descriptor } from './builders.js';
 import type { QueryBuilder } from './builders.js';
 import type { Op, SqlOperator } from './enums.js';
-import { ModelHydrator } from './hydrators.js';
+import { ModelHydrator, ModelInputHydrator } from './hydrators.js';
 import { OrmException } from './exceptions.js';
 import { StandardModelDehydrator, StandardModelWithRelationsDehydrator } from './dehydrators.js';
 import type { Wrap } from './statements.js';
@@ -19,9 +19,13 @@ import type { Relation } from './relation-objects.js';
 import { baselineValue, createSnapshot, snapshotEquals, snapshotValue } from './snapshot.js';
 import type { IModelChange, IModelSnapshot } from './snapshot.js';
 import { UnitOfWork } from './unit-of-work.js';
+import { quoterOf } from './quoting.js';
 import { registerModelBase } from './model-registry.js';
 import { columnToDb, hydratedKey, hydratedValue } from './column-values.js';
-import { assertUpdateKey, effectiveForeignKeys, updateValues, writeBackRelationKeys } from './relation-keys.js';
+import { assertUpdateKey, effectiveForeignKeys, refuseTargetWithoutKey, updateValues, writeBackRelationKeys } from './relation-keys.js';
+import { rowHooks, withRowHooks } from './model-hook-runner.js';
+import type { RowHooks } from './model-hook-runner.js';
+import { modelDriver } from './model-driver.js';
 
 import { DI, isConstructor, isClass, getInheritedDescriptor } from '@spinajs/di';
 import type { IContainer, Constructor, Class } from '@spinajs/di';
@@ -74,7 +78,7 @@ export class ModelBase<M = unknown> implements IModelBase {
    */
   private __snapshot__: IModelSnapshot | null = null;
 
-  /** The value `setDefaults()` gave each column that no `hydrate()` has set since. Read by `defaultedColumns()`. */
+  /** The value `setDefaults()` gave each column that no `fill()` or `hydrate()` has set since. Read by `defaultedColumns()`. */
   private __defaults__ = new Map<string, unknown>();
 
   public static readonly _queryScopes: QueryScope;
@@ -603,29 +607,60 @@ export class ModelBase<M = unknown> implements IModelBase {
     this.setDefaults();
 
     if (data) {
-      this.hydrate(data as any);
+      this.fill(data as any);
     }
   }
 
   /**
-   * Fills model with data. It only fills properties that exists in database
+   * Fills the model from a database row: columns, relations, and every other key of the row ( join columns,
+   * aliases ). For data from the application or a request use `fill()`.
    *
-   * @param data - data to fill
+   * @param data - a row
    */
   public hydrate(data: Partial<this>) {
+    this.forgetDefaults(data);
+    this.Container.resolve(Array.ofType(ModelHydrator)).forEach((h) => h.hydrate(this, data));
+  }
+
+  /**
+   * Fills the model from application or request data. Takes only what the model descriptor names: its columns
+   * and its relations, and not its `@Guarded()` ones unless `options.withGuarded` is set. A belongs-to relation
+   * whose foreign key is guarded counts as guarded too.
+   *
+   * @param data - values by column or relation name
+   * @param options - fill options
+   */
+  public fill(data: Partial<this>, options?: IFillOptions): void {
+    const guarded = options?.withGuarded ? [] : this.guardedKeys();
+    const values = guarded.length === 0 ? data : (Object.fromEntries(Object.entries(data).filter(([key]) => !guarded.includes(key))) as Partial<this>);
+
+    this.forgetDefaults(values);
+    this.Container.resolve(Array.ofType(ModelInputHydrator)).forEach((h) => h.fill(this, values));
+  }
+
+  private guardedKeys(): string[] {
+    const guarded = this.ModelDescriptor?.Guarded ?? [];
+    if (guarded.length === 0) {
+      return guarded;
+    }
+
+    // a belongs-to relation writes its foreign key on save, so it would bypass the guard on that key
+    const viaRelation = [...(this.ModelDescriptor?.Relations ?? [])].filter(([, r]) => r.Type === RelationType.One && guarded.includes(r.ForeignKey)).map(([name]) => name);
+    return [...guarded, ...viaRelation];
+  }
+
+  private forgetDefaults(data: Partial<this>): void {
     // the hydrators skip an undefined value, so such a column keeps its default
     for (const [column, value] of Object.entries(data)) {
       if (value !== undefined) {
         this.__defaults__.delete(column);
       }
     }
-
-    this.Container.resolve(Array.ofType(ModelHydrator)).forEach((h) => h.hydrate(this, data));
   }
 
   /**
    * Columns that still hold the value the constructor filled in from the column default, and that the caller did not
-   * set since: not in the constructor's data or a `hydrate()`, not through a relation, not by assigning another value.
+   * set since: not in the constructor's data, a `fill()` or a `hydrate()`, not through a relation, not by assigning another value.
    * An assignment of the very value the default gave is not seen.
    */
   public defaultedColumns(): string[] {
@@ -865,14 +900,14 @@ export class ModelBase<M = unknown> implements IModelBase {
    * A model with no snapshot ( never hydrated ) reports every column as changed, which is the
    * right answer: there is no baseline to be more precise than.
    *
-   * @param data - optional patch hydrated onto the model first
+   * @param data - optional patch, applied with fill() first
    */
   public async update(data?: Partial<this>) {
     // before the change set: without the table's columns it is empty and the update would resolve writing nothing
     refuseWriteOfMissingTable(this.ModelDescriptor!);
 
     if (data) {
-      this.hydrate(data);
+      this.fill(data);
     }
 
     // Nothing to write: no statement and no hook. Checked against the diff, so re-assigning a column its current
@@ -1240,6 +1275,20 @@ function _upsertColumns(query: InsertQueryBuilder, description: IModelDescriptor
   return [...columns, RawQuery.create(`${quoterOf(query).quote(updatedAt)} = ?`, [columnToDb(description, updatedAt, DateTime.utc())])];
 }
 
+function _applyInsertBehaviour(query: InsertQueryBuilder, description: IModelDescriptor, values: object, row: unknown, insertBehaviour: InsertBehaviour): void {
+  switch (insertBehaviour) {
+    case InsertBehaviour.InsertOrIgnore:
+      query.orIgnore();
+      break;
+    case InsertBehaviour.InsertOrUpdate:
+      query.onDuplicate().update(_upsertColumns(query, description, values, row instanceof ModelBase ? row : undefined));
+      break;
+    case InsertBehaviour.InsertOrReplace:
+      query.orReplace();
+      break;
+  }
+}
+
 function _copyColumns(source: ModelBase, copy: ModelBase, descriptor: IModelDescriptor, omit: string[] = []): string[] {
   const skip = [...pkColumns(descriptor), ...omit];
   const values = source as ModelBase & Record<string, unknown>;
@@ -1311,6 +1360,39 @@ function _toColumnValues(data: Record<string, unknown>, descriptor: IModelDescri
   }
 
   return values;
+}
+
+function _rowsOf(data: unknown): unknown[] {
+  return Array.isArray(data) ? data : [data];
+}
+
+/** A list with a plain row stays a bulk statement: its instances run their row hooks, the statement the bulk pair. */
+function _markInstanceInsert(query: InsertQueryBuilder, instances: readonly ModelBase[], data: unknown): void {
+  if (instances.length > 0 && instances.length === _rowsOf(data).length) {
+    query.Context.instanceWrite = true;
+  }
+}
+
+/**
+ * Runs the before-insert hooks of a static insert, ahead of the key strategies and the conversion as in
+ * ModelBase.insert(): a hook may supply a key or a NOT NULL column. Runs none and answers false when a hook asks for a
+ * transaction and none is open: the insert then enters itself again inside one. Never a savepoint.
+ */
+async function _beforeStaticInsert(hooks: RowHooks | undefined, driver: OrmDriver): Promise<boolean> {
+  if (hooks === undefined) return true;
+  if (hooks.transactional && driver.CurrentTransaction === undefined) return false;
+  await hooks.before();
+  return true;
+}
+
+/** With hooks the statement runs here: the after-insert hooks need the keys it backfills. */
+function _afterStaticInsert(query: InsertQueryBuilder, hooks: RowHooks | undefined): InsertQueryBuilder | Promise<IUpdateResult> {
+  if (hooks === undefined) return query;
+  return (async () => {
+    const result = await query;
+    await hooks.after();
+    return result;
+  })();
 }
 
 /** One column of the rows a select returns, in its model form, nulls left out: `whereIn()` converts each value for the target column again. */
@@ -1576,19 +1658,7 @@ export const MODEL_STATIC_MIXINS = staticMixins({
       startVersionOf(description, data, data instanceof ModelBase);
 
       const values = data instanceof ModelBase ? data.toSql() : (converter.toSql(data, description) as {} | {}[]);
-
-      switch (insertBehaviour) {
-        case InsertBehaviour.InsertOrIgnore:
-          query.orIgnore();
-          break;
-        case InsertBehaviour.InsertOrUpdate:
-          query.onDuplicate().update(_upsertColumns(query, description, values, data instanceof ModelBase ? data : undefined));
-          break;
-        case InsertBehaviour.InsertOrReplace:
-          query.orReplace();
-          break;
-      }
-
+      _applyInsertBehaviour(query, description, values, data, insertBehaviour);
       query.values(values);
     }
 
