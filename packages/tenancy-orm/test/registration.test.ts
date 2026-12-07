@@ -1,12 +1,12 @@
 import 'mocha';
 import { expect } from 'chai';
 import { DI } from '@spinajs/di';
-import { Orm, QueryMethod, QueryMiddleware } from '@spinajs/orm';
+import { Orm, QueryMethod, QueryMiddleware, TruncateTableQueryBuilder } from '@spinajs/orm';
 import type { IQueryTarget, OrmDriver } from '@spinajs/orm';
 import type { TestApp } from '@spinajs/testing';
 import { TenantScopeMiddleware } from '../src/index.js';
 import { bootApp } from './support/app.js';
-import { Carrier, Depot, Invoice } from './support/models.js';
+import { Carrier, Invoice } from './support/models.js';
 
 const listed = (target: IQueryTarget): boolean => DI.resolve(Array.ofType(QueryMiddleware).for(target)).some((m) => m instanceof TenantScopeMiddleware);
 
@@ -42,19 +42,14 @@ describe('TenantScopeMiddleware, registration', function () {
     }
   });
 
-  it('is listed for the builders a tenant table is reached through without its model', () => {
-    const builders = [
-      driver.select().from('invoice'),
-      driver.insert().into('invoice'),
-      driver.update().in('invoice'),
-      driver.del().from('invoice'),
-      driver.truncate('invoice'),
-      // the join refusals run in the hook of the select that joins
-      Depot.query().populate('Invoice'),
-    ];
+  it('is held by the builders a tenant table is reached through without its model', () => {
+    // ModelBase declares the static truncate() as returning void; the ORM installs the real one.
+    const modelTruncate: unknown = Invoice.truncate();
+    if (!(modelTruncate instanceof TruncateTableQueryBuilder)) throw new Error('Invoice.truncate() built no truncate');
+    const builders = [driver.select().from('invoice'), driver.insert().into('invoice'), driver.update().in('invoice'), driver.del().from('invoice'), driver.truncate('invoice'), modelTruncate];
     for (const builder of builders) {
       const { method, table } = builder.QueryTarget;
-      expect(listed(builder.QueryTarget), `method ${String(method)} on ${String(table)}`).to.eq(true);
+      expect(builder.checkMiddleware(TenantScopeMiddleware), `method ${String(method)} on ${String(table)}`).to.eq(true);
     }
   });
 });

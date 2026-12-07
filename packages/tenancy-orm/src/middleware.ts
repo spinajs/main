@@ -34,7 +34,8 @@ export class TenantScopeMiddleware extends QueryMiddleware {
   public order = 80;
 
   async beforeQueryExecution(query: QueryBuilder): Promise<void> {
-    // Not in `when`: a builder keeps the list it resolved when it was built, before a later registerTenantModel().
+    // hasTenantModels() is read here, not in `when`: a builder may hold a list resolved before the first registerTenantModel().
+    // isStatement() covers a registration without the `when`.
     if (!hasTenantModels() || !isStatement(query)) return;
     const confined = this.scopeStatement(query);
     this.scopeEmbedded(query);
