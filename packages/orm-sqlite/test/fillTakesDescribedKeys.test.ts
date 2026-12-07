@@ -1,5 +1,5 @@
 import { DI } from '@spinajs/di';
-import { Connection, Model, ModelBase, Primary, QueryContext } from '@spinajs/orm';
+import { BelongsTo, Connection, Json, Model, ModelBase, Primary, QueryContext, SingleRelation, Version } from '@spinajs/orm';
 import * as chai from 'chai';
 import 'mocha';
 import { SqliteOrmDriver } from '../src/index.js';
@@ -33,6 +33,35 @@ class HyItem extends ModelBase<HyItem> {
   public summary(): string {
     return `${this.Id} ${this.Name}`;
   }
+}
+
+// No migration creates hy_untabled or hy_untabled_pair: the Orm reads both as missing.
+@Connection('sqlite')
+@Model('hy_untabled')
+class HyUntabled extends ModelBase<HyUntabled> {
+  @Primary()
+  public Id: string;
+
+  @Version()
+  public Rev: number;
+
+  @Json()
+  public Meta: unknown;
+
+  @BelongsTo(HyItem)
+  public Item: SingleRelation<HyItem>;
+
+  public Name: string;
+}
+
+@Connection('sqlite')
+@Model('hy_untabled_pair')
+class HyUntabledPair extends ModelBase<HyUntabledPair> {
+  @Primary()
+  public TenantId: string;
+
+  @Primary()
+  public Code: string;
 }
 
 function connection(): SqliteOrmDriver {
@@ -231,6 +260,40 @@ describe('fill() takes only the columns and relations of the model', function ()
       const item = await loaded();
       expect(await writes(() => item.update(body('{"Extra":1,"PrimaryKeyValue":2,"Note":"x"}')))).to.deep.equal(noteOnly);
       expect(Reflect.get(item, 'Extra')).to.be.undefined;
+    });
+  });
+
+  describe('a model without a reflected table takes what its decorators declare', () => {
+    it('the primary key', () => {
+      expect(HyUntabled.getModelDescriptor().TableMissing).to.equal(true);
+
+      const fresh = new HyUntabled({ Id: 'x' });
+
+      expect(fresh.Id).to.equal('x');
+      expect(fresh.PrimaryKeyValue).to.equal('x');
+    });
+
+    it('every column of a composite primary key', () => {
+      const fresh = new HyUntabledPair({ TenantId: 't', Code: 'c' });
+
+      expect([fresh.TenantId, fresh.Code]).to.deep.equal(['t', 'c']);
+    });
+
+    it('the @Version(), converter and belongs-to foreign key columns, but not an undeclared key', () => {
+      const fresh = new HyUntabled(JSON.parse('{"Id":"x","Rev":2,"Meta":{"a":1},"item_id":1,"Name":"n","Extra":1}') as Partial<HyUntabled>);
+
+      expect([fresh.Rev, fresh.Meta, Reflect.get(fresh, 'item_id')]).to.deep.equal([2, { a: 1 }, 1]);
+      expect(fresh.Name).to.be.undefined;
+      expect(Reflect.get(fresh, 'Extra')).to.be.undefined;
+    });
+
+    it('a model the database has answered for keeps its key', () => {
+      const fresh = new HyUntabled({ Id: 'x' });
+      fresh.takeSnapshot();
+
+      fresh.fill({ Id: 'y' });
+
+      expect(fresh.PrimaryKeyValue).to.equal('x');
     });
   });
 
