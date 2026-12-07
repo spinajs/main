@@ -122,6 +122,14 @@ describe('authz-orm write observer registrations', function () {
     });
   }
 
+  it('lists the conditional observers of a write in registration order', () => {
+    const ours = new Set<unknown>([AncestorObserver, ColumnChangeObserver, ResourceHistoryGuard]);
+    const order = observersOf(createQuery(Doc, InsertQueryBuilder).query)
+      .map((o) => o.constructor)
+      .filter((c) => ours.has(c));
+    expect(order).to.deep.equal([AncestorObserver, ColumnChangeObserver, ResourceHistoryGuard]);
+  });
+
   it('a model-less write reaches no observer: it is no write statement', () => {
     expect(writeStatementOf(driver.insert().into(db.table(Doc)))).to.equal(undefined);
     expect(writeStatementOf(driver.update().in(db.table(Doc)))).to.equal(undefined);
