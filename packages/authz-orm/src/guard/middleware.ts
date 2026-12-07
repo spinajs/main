@@ -4,7 +4,7 @@ import { DeleteQueryBuilder, InStatement, QueryMethod, QueryMiddleware, SelectQu
 import type { IQueryStatement, QueryBuilder } from '@spinajs/orm';
 
 import { ormLog, storageUnscoped } from '../host.js';
-import { entryOf, isResourceModel, nameOf } from '../registry.js';
+import { entryOf, nameOf } from '../registry.js';
 import type { ResourceEntry } from '../registry.js';
 import { confinementOf } from './confinement.js';
 import type { Confinement } from './confinement.js';
@@ -109,7 +109,8 @@ function authorized(query: QueryBuilder): boolean {
 }
 
 /** Design §8: reads builders, never changes them. */
-@Injectable(QueryMiddleware, { when: forQueries({ models: isResourceModel, methods: [QueryMethod.SELECT, QueryMethod.UPDATE, QueryMethod.DELETE] }) })
+// Any model, not only resources: a builder resolves its list when it is made, and the hook's entryOf() at execution also judges a model registered after that.
+@Injectable(QueryMiddleware, { when: forQueries({ models: () => true, methods: [QueryMethod.SELECT, QueryMethod.UPDATE, QueryMethod.DELETE] }) })
 export class AccessGuardMiddleware extends QueryMiddleware {
   public order = 95;
 

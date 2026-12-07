@@ -69,7 +69,7 @@ The guard has no `authz.orm` keys. It reads the app env; `authz.audit.unscoped` 
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `AccessGuardMiddleware` | `QueryMiddleware`, registered on import for the selects, updates and deletes of `@AccessResource` models and their subclasses (a `forQueries()` condition); order 95. A builder without a model gets no guard, as before: the guard judges `query.Model` only | `AccessGuardMiddleware` | none | Not meant to be replaced. Pick its mode through the env. |
+| `AccessGuardMiddleware` | `QueryMiddleware`, registered on import for the selects, updates and deletes of every model (a `forQueries()` condition); order 95. It decides by the resource registry when the query runs, so a model registered after its query was built is still judged. A builder without a model gets no guard, as before: the guard judges `query.Model` only | `AccessGuardMiddleware` | none | Not meant to be replaced. Pick its mode through the env. |
 | `guardMode(config?)` | exported function | | | Read the mode the guard uses, for example in a test setup. |
 | `GuardConfinement` | abstract class, every registration is asked (`Array.ofType`) | none | `TenantGuardConfinement` of `@spinajs/tenancy-orm/authz` | Register a subclass with `@Injectable(GuardConfinement)` when a query middleware ahead of the guard confines selects ([below](#a-middleware-that-confines-selects)). |
 

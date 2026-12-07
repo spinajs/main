@@ -78,7 +78,7 @@ export default {
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | `AccessListMiddleware` | `QueryMiddleware`, registered when `@spinajs/authz-orm` is imported with a `forQueries()` condition on the resource registry, so only a builder of an `@AccessResource` model or a subclass of one holds it; order 100 | `AccessListMiddleware` | none | Not meant to be replaced; extend lists with a plan term compiler. A subclass registered with `@Injectable(QueryMiddleware)` has no `when` and is listed for every query. |
-| `AccessGuardMiddleware` | `QueryMiddleware`, registered the same way for the selects, updates and deletes of those models; order 95 | `AccessGuardMiddleware` | none | Not meant to be replaced; `guardMode()` picks throw, warn or off from the env. |
+| `AccessGuardMiddleware` | `QueryMiddleware`, registered on import for the selects, updates and deletes of every model; it judges the resource registry when the query runs; order 95 | `AccessGuardMiddleware` | none | Not meant to be replaced; `guardMode()` picks throw, warn or off from the env. |
 | Plan term compilers | `PlanTermCompiler`, resolved as `Array.ofType(PlanTermCompiler)` from the DI root | `RelationOwnerTerm`, `RelationSelfTerm` | authz-rbac's `RbacAssignmentTerm` | Register one per op: [Plan term compilers](02-plan-term-compilers.md). |
 | `restrict(query, apply)` | exported function | | | Use it in a query middleware of your own that must AND a condition with the caller's where. |
 | `planFilter(plan, row, compilers?)`, `applyWithin(where, refs, row)`, `planRow(query, entry)` | exported functions | | | Build the same conditions outside `AccessListMiddleware`. |

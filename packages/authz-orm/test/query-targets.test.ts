@@ -1,7 +1,9 @@
 import * as chai from 'chai';
 import 'mocha';
 
-import { AuthzConfigError } from '@spinajs/authz';
+import { AuthzConfigError, runWithPrincipal } from '@spinajs/authz';
+import type { Principal } from '@spinajs/authz';
+import { testHost } from '@spinajs/authz-testing';
 import { DI } from '@spinajs/di';
 import type { Class } from '@spinajs/di';
 import { DeleteQueryBuilder, InsertQueryBuilder, QueryMethod, QueryMiddleware, SelectQueryBuilder, TruncateTableQueryBuilder, UpdateQueryBuilder, createQuery } from '@spinajs/orm';
@@ -16,6 +18,9 @@ import { unregisterResource } from '../src/registry.js';
 import { TestDb } from './support/db.js';
 
 const expect = chai.expect;
+
+const alice: Principal = { type: 'user', id: 'alice', authenticated: true, source: 'test', attributes: {} };
+const APP_ENV = ['process', 'env', 'APP_ENV'];
 
 type Model = typeof ModelBase;
 type Case = readonly [name: string, build: () => QueryBuilder];
@@ -75,8 +80,19 @@ describe('authz-orm query middleware registrations', function () {
     expect(listedIn(AccessListMiddleware)).to.deep.equal([...ofModel('a resource', () => Doc), ...ofModel('a resource subclass', () => SubDoc)].map(([name]) => name));
   });
 
-  it('AccessGuardMiddleware: the selects, updates and deletes of a resource model or a subclass of one', () => {
-    expect(listedIn(AccessGuardMiddleware)).to.deep.equal(['select of a resource', 'update of a resource', 'delete of a resource', 'select of a resource subclass', 'update of a resource subclass', 'delete of a resource subclass']);
+  // The hook decides by entryOf() when the query runs, so a model registered after the builder was made is still judged.
+  it('AccessGuardMiddleware: the selects, updates and deletes of every model', () => {
+    expect(listedIn(AccessGuardMiddleware)).to.deep.equal([
+      'select of a resource',
+      'update of a resource',
+      'delete of a resource',
+      'select of a resource subclass',
+      'update of a resource subclass',
+      'delete of a resource subclass',
+      'select of a plain model',
+      'update of a plain model',
+      'delete of a plain model',
+    ]);
   });
 
   it('PastModelResourceWriteGuard: every insert, update, delete and truncate, with a model or without one', () => {
@@ -140,6 +156,21 @@ describe('authz-orm query middleware registrations', function () {
       const query = createQuery(Job, SelectQueryBuilder).query;
       expect(query.checkMiddleware(AccessListMiddleware)).to.equal(true);
       expect(query.checkMiddleware(AccessGuardMiddleware)).to.equal(true);
+    });
+
+    it('guards a select built before it and run after it', async () => {
+      const early = createQuery(Job, SelectQueryBuilder).query;
+      registerAccessResource(Job, 'job', { owner: 'owner_id' });
+      testHost.config().set(APP_ENV, 'test');
+      try {
+        const err = await runWithPrincipal(alice, async () => await early).then(
+          () => undefined,
+          (e: unknown) => e,
+        );
+        expect(err).to.be.instanceOf(AuthzConfigError).with.property('message').that.contains(`a select of ${Job.name} (@AccessResource 'job') runs without`);
+      } finally {
+        testHost.config().unset(APP_ENV);
+      }
     });
 
     it('refuses an access mark on a query built before it, whose list holds no access list to apply the mark', () => {
