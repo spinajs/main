@@ -1,5 +1,6 @@
 import { ORM_DB_VALUE_CONVERTERS, IQueryStatement, JoinMethod, LazyQueryStatement, QueryBuilder, SelectQueryBuilder, WhereBuilder, ModelBase, SqlOperator, BetweenStatement, JoinStatement, ColumnStatement, ColumnRawStatement, InStatement, InQueryStatement, InSetStatement, StartsWithStatement, ExactlyStatement, IQueryStatementResult, RawQueryStatement, WhereStatement, ExistsQueryStatement, ColumnMethodStatement, WhereQueryStatement, WithRecursiveStatement, GroupByStatement, RawQuery, DateWrapper, DateTimeWrapper, TextWrapper, Wrap, ColumnCompareStatement, ColumnConditionStatement, IWhereBuilder, OuterColumn, outerBuilder, qualifierOf, queryOf, WrapStatement, ValueConverter, extractModelDescriptor, escapeLikeValue, IdentifierQuoter, LIKE_ESCAPE_CHARACTER, SET_DELIMITER, IJoinStatementOptions, OrmDriver, ConcatExpression, SqlExpressions, LikeLiteral, IJoinBuilder } from '@spinajs/orm';
 /* eslint-disable prettier/prettier */
+import type { JoinMiddlewareLists } from '@spinajs/orm';
 import { SqlWhereCompiler } from './compilers.js';
 import { Autoinject, Constructor, IContainer, NewInstance } from '@spinajs/di';
 import { isNullOrWhitespace } from '@spinajs/util';
@@ -504,7 +505,7 @@ export class SqlJoinStatement extends JoinStatement {
     return qualifier ? `${this.Quoter.quote(qualifier)}.${this.Quoter.quote(table)}` : this.Quoter.quote(table);
   }
 
-  public build(into?: IJoinBuilder): IQueryStatementResult {
+  public build(into?: IJoinBuilder, lists?: JoinMiddlewareLists): IQueryStatementResult {
     const method = this._options.method === JoinMethod.RECURSIVE ? JoinMethod.INNER : this._options.method ?? JoinMethod.LEFT;
 
     if (this._options.query) {
@@ -586,7 +587,7 @@ export class SqlJoinStatement extends JoinStatement {
     if (this._options.nestedJoins) {
       const parts: string[] = [];
       this._options.nestedJoins.forEach((j) => {
-        const r = j instanceof JoinStatement ? j.build(into) : j.build();
+        const r = j instanceof JoinStatement ? j.build(into, lists) : j.build();
         parts.push(...r.Statements);
         if (Array.isArray(r.Bindings)) {
           nestedBindings.push(...r.Bindings);
@@ -609,7 +610,7 @@ export class SqlJoinStatement extends JoinStatement {
 
     // Asked on every build: what a query middleware requires of this join depends on the context of the run.
     if (into?.joinConditions) {
-      const required = into.joinConditions({ table: joinedTable, alias: joinTableAlias, model: this._options.joinModel, method, relation: this._options.relation });
+      const required = into.joinConditions({ table: joinedTable, alias: joinTableAlias, model: this._options.joinModel, method, relation: this._options.relation }, lists);
       if (required.length > 0) {
         onExpression += this.onConditions(required, onBindings);
       }

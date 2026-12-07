@@ -1466,7 +1466,7 @@ export interface IJoinBuilder {
   JoinStatements: IQueryStatement[];
 
   /** The ON conditions the query middlewares require of a table this builder joins. A select builder has it. */
-  joinConditions?(join: IJoinDescription): IQueryStatement[];
+  joinConditions?(join: IJoinDescription, lists?: JoinMiddlewareLists): IQueryStatement[];
 
   clearJoins(): this;
 
@@ -2119,6 +2119,9 @@ export interface IJoinedTable {
   readonly alias: string | undefined;
   readonly model: Constructor<ModelBase> | undefined;
 }
+
+/** The query middlewares one SQL build asked for its joins, per joined model and table. */
+export type JoinMiddlewareLists = Map<Constructor<ModelBase> | undefined, Map<string, readonly IQueryMiddleware[]>>;
 
 /** A table a select joins, as the SQL being built names it. */
 export interface IJoinDescription {

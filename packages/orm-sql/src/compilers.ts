@@ -9,7 +9,7 @@ import { NewInstance, Inject, Container, IContainer, Autoinject } from '@spinajs
 import _ from 'lodash';
 import { inlineBindings } from './literals.js';
 import { JoinStatement, quoterOf } from '@spinajs/orm';
-import type { ModelBase } from '@spinajs/orm';
+import type { JoinMiddlewareLists, ModelBase } from '@spinajs/orm';
 import type { Constructor } from '@spinajs/di';
 
 /**
@@ -407,7 +407,8 @@ export class SqlHavingCompiler implements IHavingCompiler {
 @NewInstance()
 export class SqlJoinCompiler implements IJoinCompiler {
   public join(builder: IJoinBuilder) {
-    const result = builder.JoinStatements.map((s) => (s instanceof JoinStatement ? s.build(builder) : s.build()));
+    const lists: JoinMiddlewareLists = new Map();
+    const result = builder.JoinStatements.map((s) => (s instanceof JoinStatement ? s.build(builder, lists) : s.build()));
 
     return {
       bindings: _.flatMap(result, (r) => r.Bindings),
