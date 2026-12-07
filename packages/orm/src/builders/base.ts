@@ -45,11 +45,11 @@ export class Builder<T = any> implements IBuilder<T> {
   protected _model?: Constructor<ModelBase>;
 
   protected _nonSelect: boolean;
-  protected _queryMiddlewares: IQueryMiddleware[] = [];
   /** The ones `attachMiddleware()` added, in attach order: only these can be removed from one builder. */
   protected _attachedQueryMiddlewares: IQueryMiddleware[] = [];
-  /** The target the registered part of `_queryMiddlewares` was resolved for. */
+  /** The target the registered part of `_queryMiddlewares` is resolved for. */
   protected _registeredFor: IQueryTarget;
+  private _resolvedMiddlewares: IQueryMiddleware[] | undefined;
   private _runningBeforeHooks = false;
 
   protected _asRaw: boolean;
@@ -82,7 +82,18 @@ export class Builder<T = any> implements IBuilder<T> {
     this._asRaw = false;
 
     this._registeredFor = this.QueryTarget;
-    this._queryMiddlewares = this._middlewaresFor(this._registeredFor);
+  }
+
+  /**
+   * The registered and the attached middlewares, in `order`. Resolved on first use: a clone takes its source's list, a
+   * builder whose constructor sets its table resolves for that table only, and a join condition builder never reads it.
+   */
+  protected get _queryMiddlewares(): IQueryMiddleware[] {
+    return (this._resolvedMiddlewares ??= this._middlewaresFor(this._registeredFor));
+  }
+
+  protected set _queryMiddlewares(list: IQueryMiddleware[]) {
+    this._resolvedMiddlewares = list;
   }
 
   /**
@@ -105,7 +116,7 @@ export class Builder<T = any> implements IBuilder<T> {
 
     this._refuseListChange(what);
     this._registeredFor = target;
-    this._queryMiddlewares = this._middlewaresFor(target);
+    this._resolvedMiddlewares = undefined;
   }
 
   /** The middlewares registered for `target` and those attached to this builder, in `order`. */
@@ -266,7 +277,7 @@ export class Builder<T = any> implements IBuilder<T> {
     // Read once, after the driver call: compiling the query attaches the relation middlewares, so the list is complete
     // only now. A copy, so nothing reverses or extends the builder's own list mid-flight.
     const middlewares = [...this._queryMiddlewares];
-    // Only the ones with the hook: the list now holds every registered middleware, and this is asked once per row.
+    // Only the ones with the hook: the list holds every middleware registered for this query, and this is asked once per row.
     const creationOrder = middlewares.filter((m) => m.modelCreation !== undefined).reverse();
 
     if (this._asRaw) {
@@ -391,14 +402,14 @@ export class Builder<T = any> implements IBuilder<T> {
 
   /**
    * Takes a middleware `attachMiddleware()` added off this builder: that instance, or every attached instance of a
-   * class. One that is not on the builder changes nothing. A middleware registered for every builder cannot be
-   * removed from one: it is what the application relies on for the queries that did not ask (tenant scope, guard).
+   * class. One that is not on the builder changes nothing. A middleware registered for this query cannot be removed
+   * from it: it is what the application relies on for the queries that did not ask (tenant scope, guard).
    */
   public removeMiddleware(middleware: IQueryMiddleware | Class<IQueryMiddleware>): this {
     this._refuseListChange('removeMiddleware()');
     const registered = this._queryMiddlewares.find((m) => isMiddleware(m, middleware) && !this._attachedQueryMiddlewares.includes(m));
     if (registered !== undefined) {
-      throw new InvalidOperation(`${registered.constructor.name} is registered for every query builder and cannot be removed from one; only a middleware added with attachMiddleware() can`);
+      throw new InvalidOperation(`${registered.constructor.name} is registered for this query and cannot be removed from it; only a middleware added with attachMiddleware() can`);
     }
 
     this._queryMiddlewares = this._queryMiddlewares.filter((m) => !isMiddleware(m, middleware));

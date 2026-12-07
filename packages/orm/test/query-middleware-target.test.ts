@@ -8,7 +8,7 @@ import * as sinon from 'sinon';
 import { Connection, Model } from '../src/decorators.js';
 import { QueryMethod } from '../src/enums.js';
 import { ModelBase } from '../src/model.js';
-import { QueryMiddleware, SelectQueryBuilder, forQueries } from '../src/index.js';
+import { InsertQueryBuilder, QueryMiddleware, SelectQueryBuilder, TruncateTableQueryBuilder, createQuery, forQueries } from '../src/index.js';
 import type { IBuilder, IQueryTarget, IQueryTargetFilter, QueryBuilder } from '../src/index.js';
 import { Orm } from '../src/orm.js';
 import type { OrmDriver } from '../src/driver.js';
@@ -137,6 +137,23 @@ class MovesTable extends QueryMiddleware {
   }
 }
 
+class KeepsTable extends QueryMiddleware {
+  public beforeQueryExecution(query: QueryBuilder): void {
+    query.setTable(query.Table);
+  }
+}
+
+let resolves = 0;
+
+// A new instance per resolved list, so the constructions count the resolves.
+@NewInstance()
+class CountsResolves extends QueryMiddleware {
+  constructor() {
+    super();
+    resolves += 1;
+  }
+}
+
 class OwnSelect<T = unknown> extends SelectQueryBuilder<T> {}
 
 const middlewareNames = (query: Pick<IBuilder<unknown>, 'QueryMiddlewares'>) => query.QueryMiddlewares.map((m) => m.constructor.name);
@@ -154,7 +171,11 @@ describe('registered for a target', () => {
     DI.register(type).as(QueryMiddleware, filter === undefined ? undefined : { when: forQueries(filter) });
     registered.push(type);
   };
-  const driver = async (): Promise<OrmDriver> => (await DI.resolve(Orm)).Connections.get('sqlite')!;
+  const driver = async (): Promise<OrmDriver> => {
+    const connection = (await DI.resolve(Orm)).Connections.get('sqlite');
+    if (connection === undefined) throw new Error('the test configuration has no sqlite connection');
+    return connection;
+  };
 
   beforeEach(() => {
     CALLS.length = 0;
@@ -264,5 +285,79 @@ describe('registered for a target', () => {
 
   it('QueryTarget of a model query names the model, its table and the method', () => {
     expect(Model1.where('Id', 1).QueryTarget).to.eql({ model: Model1, table: 'TestTable1', method: QueryMethod.SELECT });
+  });
+
+  it('setTable() to the same table while the before hooks run is allowed', async () => {
+    register(KeepsTable);
+
+    await (await driver()).select().from('TestTable1');
+  });
+
+  it('model queries carry their query method', () => {
+    // Model.insert() executes; its builder comes from createQuery() like this one.
+    const insert = createQuery(Model1, InsertQueryBuilder).query;
+    const update = Model1.update({ Bar: 'a' }).where('Id', 1);
+    const destroy = Model3.destroy();
+    const softDelete = Model1.destroy();
+
+    expect(insert.QueryTarget).to.eql({ model: Model1, table: 'TestTable1', method: QueryMethod.INSERT });
+    expect(update.QueryTarget).to.eql({ model: Model1, table: 'TestTable1', method: QueryMethod.UPDATE });
+    expect(destroy.QueryTarget).to.eql({ model: Model3, table: 'TestTable3', method: QueryMethod.DELETE });
+    expect(softDelete.QueryTarget).to.eql({ model: Model1, table: 'TestTable1', method: QueryMethod.UPDATE });
+  });
+
+  it('Model.truncate() builds a truncate without a model', () => {
+    const truncate: unknown = Model1.truncate();
+    if (!(truncate instanceof TruncateTableQueryBuilder)) throw new Error('Model1.truncate() built no truncate');
+
+    expect(truncate.QueryTarget).to.eql({ model: undefined, table: 'TestTable1', method: QueryMethod.TRUNCATE });
+  });
+
+  describe('resolves', () => {
+    beforeEach(() => {
+      register(CountsResolves);
+      resolves = 0;
+    });
+
+    it('a model query resolves its list once', () => {
+      Model1.where('Id', 1);
+
+      expect(resolves).to.eq(1);
+    });
+
+    it('a clone takes the list of its source, and from() resolves again only for another table', async () => {
+      const source = (await driver()).select().from('TestTable1');
+      expect(middlewareNames(source)).to.include('CountsResolves');
+      resolves = 0;
+
+      const clone = source.clone();
+      expect(middlewareNames(clone)).to.eql(middlewareNames(source));
+      expect(resolves).to.eq(0);
+
+      clone.from('TestTable1');
+      expect(middlewareNames(clone)).to.include('CountsResolves');
+      expect(resolves).to.eq(0);
+
+      clone.from('TestTable3');
+      expect(middlewareNames(clone)).to.include('CountsResolves');
+      expect(resolves).to.eq(1);
+    });
+
+    it('a builder whose table is set before its list is read resolves once, for that table', async () => {
+      const truncate = (await driver()).truncate('TestTable1');
+      resolves = 0;
+
+      expect(middlewareNames(truncate)).to.include('CountsResolves');
+      expect(resolves).to.eq(1);
+    });
+
+    it('a model-less select resolves for its constructor, whose afterQueryCreation runs there, and again for from()', async () => {
+      const query = (await driver()).select();
+      expect(resolves).to.eq(1);
+
+      query.from('TestTable1');
+      expect(middlewareNames(query)).to.include('CountsResolves');
+      expect(resolves).to.eq(2);
+    });
   });
 });
