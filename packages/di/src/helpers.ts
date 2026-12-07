@@ -84,6 +84,11 @@ export function isChainArray(value: any): value is ChainArray<any> {
   return value instanceof Array && value.constructor.name === 'ChainArray';
 }
 
+/** A list made by `for()`: read as a plain property, so a list of a second module copy is recognised too. */
+export function isContextual(value: unknown): boolean {
+  return value instanceof Array && 'HasContext' in value && value.HasContext === true;
+}
+
 export function isMap(value: any): value is Map<string, any> {
   return value instanceof Map && value.constructor.name === 'Map';
 }
