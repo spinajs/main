@@ -382,8 +382,9 @@ describe('.acrossTenants()', function () {
   it('widens the statement of a one-to-many populate from its callback, and not the query it was populated on', async () => {
     const [a1] = await inTenant('t1', () => Invoice.where('code', 'A-1'));
     await inTenant('t1', () => InvoiceLine.insert({ invoice_id: a1.Id, sku: 'own' }));
-    // A line of t2 that points at t1's invoice: only a widened statement reads it.
-    await inTenant('t2', () => InvoiceLine.insert({ invoice_id: a1.Id, sku: 'theirs' }));
+    // A line of t2 that points at t1's invoice: only a widened statement reads it. Written past the middlewares, which
+    // refuse a key of another tenant.
+    await driver.execute(driver.insert().into('invoice_line').values({ tenant_id: 't2', invoice_id: a1.Id, sku: 'theirs' }));
 
     const loaded = await inTenant('t1', () =>
       Invoice.query().populate('Lines', function () {
