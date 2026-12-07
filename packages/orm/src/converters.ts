@@ -3,7 +3,7 @@ import { DateTime } from 'luxon';
 import { OrmException } from './exceptions.js';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { ModelToSqlConverter, RelationType, ValueConverter, ObjectToSqlConverter } from './interfaces.js';
-import type { IUniversalConverterOptions, IColumnDescriptor, IModelDescriptor } from './interfaces.js';
+import type { IUniversalConverterOptions, IColumnDescriptor, IDehydrateOptions, IModelDescriptor } from './interfaces.js';
 import { ModelBase } from './model.js';
 import { columnToDb } from './column-values.js';
 import { pkColumns, pkGeneration } from './primary-keys.js';
@@ -109,8 +109,13 @@ export function instantFromDb(value: unknown, unit: DateTimeUnit = 'seconds'): D
 
 export class JsonValueConverter extends ValueConverter {
   /** `null` and `undefined` stay as they are, so a nullable column holds SQL NULL rather than the text `null`. */
-  public toDB(value: any): any {
+  public toDB(value: any, _model?: ModelBase, _column?: IColumnDescriptor, _options?: unknown, ...dehydrating: [IDehydrateOptions?]): any {
     if (value === null || value === undefined) {
+      return value;
+    }
+
+    // dehydrate() passes a fifth argument: a payload carries the value itself, a statement carries JSON text
+    if (dehydrating.length > 0) {
       return value;
     }
 
