@@ -193,6 +193,7 @@ describe('fill() takes only the columns and relations of the model', function ()
 
       expect(Reflect.get(item, 'Extra')).to.be.undefined;
       expect(Reflect.get(item, '_extra')).to.be.undefined;
+      expect(Object.prototype.hasOwnProperty.call(item, 'prototype')).to.equal(false);
       expect(await writes(() => item.update())).to.deep.equal(noteOnly);
     });
 
@@ -200,7 +201,7 @@ describe('fill() takes only the columns and relations of the model', function ()
       const item = await loaded();
       item.fill(body('{"Title":"z!"}'));
 
-      expect(item.Name).to.not.equal('z');
+      expect(item.Name).to.equal('a');
       expect(await writes(() => item.update())).to.deep.equal([]);
     });
   });

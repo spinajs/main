@@ -76,7 +76,7 @@ export class NonDbPropertyHydrator extends ModelHydrator {
   public hydrate(target: ModelBase, values: any): void {
     const descriptor = descriptorOf(target);
 
-    // `undefined` is skipped, `null` is not: see DbPropertyHydrator.
+    // `undefined` leaves the property alone, `null` clears it, as for columns.
     const keys = Object.keys(values).filter((k) => descriptor.Columns?.find((c) => c.Name === k) === undefined && values[k] !== undefined);
     keys.forEach((k) => {
       (target as any)[k] = values[k];

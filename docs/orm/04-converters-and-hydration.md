@@ -50,10 +50,10 @@ sequenceDiagram
 `fill()` takes only what the model descriptor names: `descriptor.Columns` and `descriptor.Relations`. Any other key is dropped without an error: a class property that is no column, a setter the class declares, a method, `constructor`, `__proto__`, `PrimaryKeyValue`, `__snapshot__`. `@JunctionTable()` properties are filled from rows only.
 
 ```ts
-class Invoice extends ModelBase { @Primary() Id: number; Total: number; public IsAdmin = false; }
+class Invoice extends ModelBase { @Primary() Id: number; Total: number; public IsAdmin: boolean; }
 
 const invoice = new Invoice({ Total: 5, IsAdmin: true } as Partial<Invoice>);
-// invoice.Total === 5, invoice.IsAdmin === false
+// invoice.Total === 5; invoice.IsAdmin: before true, now undefined
 ```
 
 ### Writing a model
@@ -79,7 +79,7 @@ const invoice = new Invoice({ Total: 5, IsAdmin: true } as Partial<Invoice>);
 3. `StandardModelWithRelationsDehydrator` adds relations. A `@BelongsTo` holding a model (populated or attached) becomes that model, dehydrated recursively; one holding none is absent. A `@HasMany` or many-to-many relation becomes an array, `[]` when empty. Nested models start from an empty `omit` list and apply their own `@Hidden()`.
 4. `toJSON()` returns `dehydrate()`, so `JSON.stringify(model)` carries columns only, no relations.
 
-## Four directions
+### Four directions
 
 | Direction | Method | Converter |
 | --- | --- | --- |
@@ -88,7 +88,11 @@ const invoice = new Invoice({ Total: 5, IsAdmin: true } as Partial<Invoice>);
 | application / JSON → model | `fill(data)` | `fromDB` |
 | model → application / JSON | `dehydrate()`, `dehydrateWithRelations()`, `toJSON()` | `toDB`, 5th argument = dehydrate options |
 
-`fill()` reads what `dehydrateWithRelations()` writes: a payload taken from a response and sent back fills the same columns and relation members, except `dateTimeFormat: 'unix'` output on a text datetime column.
+`fill()` reads what `dehydrateWithRelations()` writes: a payload taken from a response and sent back fills the same columns and relation members, except:
+
+- `dateTimeFormat: 'unix'` output on a text datetime column;
+- a `@Uuid()` column, which dehydrates to a `Buffer` that JSON turns into `{ type: 'Buffer', data }`;
+- a `@UniversalConverter()` value of type `datetime`, which `fill()` reads into the local zone (the same instant with another offset).
 
 ### `IDehydrateOptions`
 
@@ -235,7 +239,7 @@ DI.register(JsonValueConverter).asMapValue('__orm_db_value_converters__', 'json'
 - The native-type lookup never attaches a datetime converter: no lowercase datetime key exists in the default map. Declare `@DateTime()` on datetime columns. Without it, text, numbers, `Infinity` and objects are stored as given; see [A datetime column without `@DateTime()`](#a-datetime-column-without-datetime).
 - `@DateTime()` reads the emitted design type. `DateTime | null` emits `Object` and throws at class definition unless the decorator is given `nullable: true`. `@CreatedAt()`, `@UpdatedAt()`, `@SoftDelete()` and `@Archived()` keep the strict check and always use seconds.
 - On SQLite a column declared with a numeric type in any case (`INTEGER`, `BIGINT`, `REAL`, `NUMERIC`, ...) receives Unix seconds from `@DateTime()`, `@CreatedAt()`, `@UpdatedAt()`, `@SoftDelete()` and `@Archived()`; they share `DatetimeValueConverter`. A numeric column that holds ISO text written by an earlier version needs a one-time conversion; see [Migration](../orm-sqlite/04-schema-and-ddl.md#migration).
-- A value that is no valid instant throws `InvalidArgument` naming the column (`column ExpiresAt: an Invalid Date is not a valid instant`): an invalid luxon `DateTime` (`DateTime.invalid()`, `DateTime.fromISO('garbage')`), a JS `Invalid Date`, `NaN`, `Infinity`, `-Infinity` and a number outside the range a `DateTime` holds. It throws on every path the converter writes: `insert()`, `update()`, `save()`, upserts, static `insert()` and `update(data)`, `where()`, `whereIn()` and BETWEEN values, `toJSON()` and `dehydrate()`, on every dialect. A raw `executeOnDb` parameter that is a `Date` or `DateTime` is refused too (`parameter: …`); a raw number is bound as given, since nothing says it is a datetime. Only `null`, `undefined` and `''` are written as NULL (on PostgreSQL `undefined` writes the column DEFAULT), so an invalid instant cannot turn an `ExpiresAt` into "never expires". Where NULL is meant for a value that may be invalid, decide it before the write, by the value's type: a luxon `DateTime`: `dt?.isValid ? dt : null`; a JS `Date`: `d && !Number.isNaN(d.getTime()) ? d : null`; a number: `Number.isFinite(n) ? n : null` (a finite number outside the `DateTime` range is refused too). A value read from the database that is no valid datetime still reads as `null`, and `new Model(data)` and `hydrate(data)` still read their input that way, so an invalid value given there is written as NULL.
+- A value that is no valid instant throws `InvalidArgument` naming the column (`column ExpiresAt: an Invalid Date is not a valid instant`): an invalid luxon `DateTime` (`DateTime.invalid()`, `DateTime.fromISO('garbage')`), a JS `Invalid Date`, `NaN`, `Infinity`, `-Infinity` and a number outside the range a `DateTime` holds. It throws on every path the converter writes: `insert()`, `update()`, `save()`, upserts, static `insert()` and `update(data)`, `where()`, `whereIn()` and BETWEEN values, `toJSON()` and `dehydrate()`, on every dialect. A raw `executeOnDb` parameter that is a `Date` or `DateTime` is refused too (`parameter: …`); a raw number is bound as given, since nothing says it is a datetime. Only `null`, `undefined` and `''` are written as NULL (on PostgreSQL `undefined` writes the column DEFAULT), so an invalid instant cannot turn an `ExpiresAt` into "never expires". Where NULL is meant for a value that may be invalid, decide it before the write, by the value's type: a luxon `DateTime`: `dt?.isValid ? dt : null`; a JS `Date`: `d && !Number.isNaN(d.getTime()) ? d : null`; a number: `Number.isFinite(n) ? n : null` (a finite number outside the `DateTime` range is refused too). A value read from the database that is no valid datetime still reads as `null`, and `new Model(data)` and `fill(data)` still read their input that way, so an invalid value given there is written as NULL.
 - `@DateTime({ unit: 'milliseconds' })` changes only numeric columns. A fraction of a millisecond is dropped (floored). `toJSON()` and `dehydrate()` still emit ISO 8601, and `dateTimeFormat: 'unix'` still emits seconds.
 - `SqlTimeValueConverter` writes the milliseconds of a span (`00:01:23.456`) and nothing when it has none (`00:01:23`); `toJSON()` and `dehydrate()` emit the same text. A column without fractional precision does not keep them. MySQL `TIME`, which `time()` creates, rounds to the second: `00:00:01.600` is stored as `00:00:02`, where the converter used to store `00:00:01`, and a `where()` with the same span still finds the row. PostgreSQL `time(0)` and MSSQL `time(0)` round as well, and a `where()` with the span no longer finds the rounded row. PostgreSQL `time` and MSSQL `time` (what `time()` creates there) and SQLite text keep the milliseconds. Use `TIME(3)` on MySQL to keep them. No engine rejects the statement for the fraction. PostgreSQL and MSSQL `time` reject a negative span and one of 24 hours or more, with or without milliseconds.
 - `DateTimeHydrator` in `@spinajs/http` reads a numeric query or body value as Unix **seconds**, whatever the column's unit; send ISO 8601 or replace the hydrator. See [Argument hydrators](../http/06-argument-hydrators.md#datetimehydrator).
