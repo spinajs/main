@@ -6,7 +6,6 @@ import type { IRelationDescriptor, QueryBuilder } from '@spinajs/orm';
 import { TenantMismatch } from '@spinajs/tenancy';
 import type { TenantScope } from '@spinajs/tenancy';
 
-import { markAcrossTenants } from './marker.js';
 import { tenantModelOf } from './registry.js';
 import type { TenantModelEntry } from './registry.js';
 import type { TenantTarget } from './target.js';
@@ -38,7 +37,7 @@ function refuseRawValue(query: QueryBuilder, key: string, value: unknown): void 
 async function tenantsOfUpdatedRows(query: UpdateQueryBuilder<unknown>, model: Class<unknown>, entry: TenantModelEntry): Promise<string[]> {
   const { query: rows } = createQuery(model, SelectQueryBuilder, true, query.Driver);
   if (query.Database) rows.database(query.Database);
-  markAcrossTenants(rows, READ_REASON);
+  rows.Context.tenancy = { across: READ_REASON };
   rows.Statements.splice(0, rows.Statements.length, ...query.Statements.map((statement) => statement.clone(rows)));
   rows.columns([entry.column]);
   const found = await rows.asRaw<Record<string, unknown>[]>();
@@ -70,7 +69,7 @@ async function writtenValues(query: QueryBuilder, key: string, model: Class<unkn
 async function rowsNamed(query: QueryBuilder, model: Class<unknown>, entry: TenantModelEntry, key: string, values: unknown[], scope: TenantScope): Promise<Record<string, unknown>[]> {
   const { query: select } = createQuery(model, SelectQueryBuilder, true, query.Driver);
   if (query.Database) select.database(query.Database);
-  if (scope.kind === 'all') markAcrossTenants(select, READ_REASON);
+  if (scope.kind === 'all') select.Context.tenancy = { across: READ_REASON };
   select.withDeleted().withArchived();
   select.columns([key, entry.column]).whereIn(key, values);
   return select.asRaw<Record<string, unknown>[]>();

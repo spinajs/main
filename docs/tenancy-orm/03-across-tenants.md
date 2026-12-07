@@ -10,7 +10,7 @@ every tenant. Use it for one statement; use `runAcrossTenants(reason, fn)` of `@
 2. `.acrossTenants(reason)` checks its arguments and marks the builder with the reason:
    - a blank or missing reason throws `InvalidArgument`;
    - a builder that is not on a tenant model throws `InvalidOperation`.
-3. `TenantScopeMiddleware` reads the mark with `acrossTenantsReason(builder)` and runs the statement in the all-tenants
+3. `TenantScopeMiddleware` reads the mark from `query.Context.tenancy` and runs the statement in the all-tenants
    scope `{ kind: 'all', reason }` instead of the current scope.
 
 ```ts
@@ -68,8 +68,8 @@ await runAcrossTenants('merge of duplicate tenants', () => invoice.Tags.sync());
 `IRelationSyncStatement` (the `this` of a `sync()` callback) of `@spinajs/orm`; `.acrossTenants()` returns the same
 builder type (`SameQuery`), and `this`'s type for the callback's statement.
 
-`acrossTenantsReason(builder)` returns the reason a builder carries, or `undefined`. It also reads the mark through an
-execution copy made from the marked builder, such as a page of `stream()`, and ignores a mark set on a class prototype.
+`query.Context.tenancy` is `{ across: reason }` on a builder that carries the mark and `undefined` on one that does not.
+A clone and the pages of `stream()` carry it; a blank reason written past the method counts as no mark.
 
 ## Important behaviour
 
@@ -86,8 +86,12 @@ execution copy made from the marked builder, such as a page of `stream()`, and i
   in `runAcrossTenants()` the junction data of every new link must carry the tenant column (`TenantRequired` otherwise).
   An unsaved member that is a tenant model still cannot be written: it is inserted as a model instance and as an upsert
   (see [Tenant models](02-tenant-models.md)).
-- A clone of a marked select carries the mark (`TenantSelectExtension.onClone`).
+- A clone of a marked select carries the mark: the ORM copies the builder's `Context`.
 - A to-one populate is part of the statement and is widened with it.
+- `.acrossTenants()` inside the callback of a to-one or many-to-many `populate()`, or of a join, throws
+  `InvalidOperation`: that query is part of another statement (the many-to-many target is read in the junction query)
+  and never runs on its own. Call it on the query that runs. Inside a one-to-many `populate()` callback it widens the
+  relation's own statement.
 - A to-many populate runs as a statement of its own in the scope around it: inside a tenant, the other tenants' rows
   come back with empty related lists.
 - An insert has no `.acrossTenants()`: in `runAcrossTenants()` the caller sets the tenant column on every row.

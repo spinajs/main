@@ -4,7 +4,6 @@ import { DeleteQueryBuilder, InStatement, QueryMiddleware, SelectQueryBuilder, S
 import type { IQueryStatement, QueryBuilder } from '@spinajs/orm';
 
 import { ormLog, storageUnscoped } from '../host.js';
-import { marksOf } from '../marker.js';
 import { entryOf, nameOf } from '../registry.js';
 import type { ResourceEntry } from '../registry.js';
 import { confinementOf } from './confinement.js';
@@ -45,6 +44,8 @@ function bindsWholeKey(statements: readonly IQueryStatement[], entry: ResourceEn
  * composite key a top-level `where()` per column) is a single-object load, which the route's check-before covers.
  */
 export function isSingleObjectLoad(query: SelectQueryBuilder, entry: ResourceEntry): boolean {
+  // The recursive part of the query drops the key condition: the load is the row and every descendant.
+  if (query.CteRecursive !== undefined) return false;
   return bindsWholeKey(query.Statements, entry);
 }
 
@@ -54,7 +55,7 @@ export function isSingleObjectLoad(query: SelectQueryBuilder, entry: ResourceEnt
  * be negated, and nothing inside it may be joined by OR.
  */
 export function isConfinedSingleObjectLoad(query: SelectQueryBuilder, entry: ResourceEntry, confinement: Confinement | undefined): boolean {
-  if (confinement === undefined) return false;
+  if (confinement === undefined || query.CteRecursive !== undefined) return false;
   const top = query.Statements.filter((s) => s.Scope !== true);
   if (top.length !== 2) return false;
   const [group, predicate] = top;
@@ -102,7 +103,7 @@ function routeDecisionCovers(): boolean {
 
 /** Marked on the builder, run as SYSTEM, or in a route marked `@Unscoped(reason)`. */
 function authorized(query: QueryBuilder): boolean {
-  const marks = marksOf(query);
+  const marks = query.Context.authz;
   if (marks?.accessible !== undefined || marks?.unscoped !== undefined) return true;
   return currentPrincipal() === SYSTEM || storageUnscoped() !== undefined;
 }
@@ -126,16 +127,20 @@ export class AccessGuardMiddleware extends QueryMiddleware {
   }
 
   protected guardSelect(query: SelectQueryBuilder): void {
+    // A sub-query returns no rows to the caller, and the ORM refuses to run it on its own: the statement around it is judged.
+    if (query.CorrelationSource !== undefined) return;
     const entry = entryOf(query.Model);
     // The read sync() and update() use to tell existing junction rows from missing ones; its rows never reach the caller.
     if (!entry || relationSyncOf(query) !== undefined || authorized(query)) return;
     if ((isSingleObjectLoad(query, entry) || isConfinedSingleObjectLoad(query, entry, confinementOf(query))) && routeDecisionCovers()) return;
     const mode = guardMode();
     if (mode === 'off') return;
-    const message = `authz-orm: a select of ${nameOf(query.Model)} (@AccessResource '${entry.type}') runs without .accessible(permission), .unscoped(reason) or runAs(SYSTEM)`;
+    // .accessible() is refused on a recursive query, so the message does not offer it.
+    const [select, helpers] = query.CteRecursive === undefined ? ['a select', '.accessible(permission), .unscoped(reason) or runAs(SYSTEM)'] : ['a recursive select', '.unscoped(reason) or runAs(SYSTEM)'];
+    const message = `authz-orm: ${select} of ${nameOf(query.Model)} (@AccessResource '${entry.type}') runs without ${helpers}`;
     if (mode === 'throw') throw new AuthzConfigError(message);
     const site = this.sites.get(query) ?? UNKNOWN_SITE;
-    ormLog().warnOnce(`unguarded-select:${site}`,{ model: nameOf(query.Model), resourceType: entry.type, site }, 'authz-orm: a select of ${model} (@AccessResource ${resourceType}) runs without .accessible(permission), .unscoped(reason) or runAs(SYSTEM) (${site})');
+    ormLog().warnOnce(`unguarded-select:${site}`, { select, model: nameOf(query.Model), resourceType: entry.type, helpers, site }, 'authz-orm: ${select} of ${model} (@AccessResource ${resourceType}) runs without ${helpers} (${site})');
   }
 
   /** Only the statements a relation list's sync() builds itself; the app's own updates and deletes stay unguarded. */

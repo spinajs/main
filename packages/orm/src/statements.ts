@@ -511,6 +511,11 @@ export abstract class ExistsQueryStatement extends SelectQueryStatement {
     this._not = not || false;
   }
 
+  /** True for `NOT ( … )` of this sub-select. */
+  public get Not(): boolean {
+    return this._not;
+  }
+
   public abstract build(): IQueryStatementResult;
 }
 
@@ -534,6 +539,11 @@ export abstract class InQueryStatement extends SelectQueryStatement {
     this._column = column || '';
     this._not = not || false;
     this._ownerBuilder = ownerBuilder;
+  }
+
+  /** True for `NOT ( … )` of this sub-select. */
+  public get Not(): boolean {
+    return this._not;
   }
 
   public abstract build(): IQueryStatementResult;

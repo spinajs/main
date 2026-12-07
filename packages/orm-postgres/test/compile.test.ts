@@ -244,10 +244,8 @@ describe('postgres SQL compilation', function () {
       expect(result.bindings).to.be.an('array').that.includes.members([1, 'spine@spine.pl']);
     });
 
-    it('gives the table no alias from the schema argument of into(), which postgres leaves unqualified like database()', () => {
-      const result = iqb().into('users', 'archive').values({ id: 1 }).toDB();
-
-      expect(result.expression).to.equal('INSERT INTO "users" ("id") VALUES (?)');
+    it('refuses the schema argument of into() like database(): postgres does not qualify a table', () => {
+      expect(() => iqb().into('users', 'archive').values({ id: 1 }).toDB()).to.throw(NotSupported, ".database('archive')");
     });
 
     it('spells insert-or-ignore as ON CONFLICT DO NOTHING, not INSERT IGNORE', () => {

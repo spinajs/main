@@ -1,7 +1,8 @@
 import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { NotSupported } from '@spinajs/exceptions';
-import { Connection, extractModelDescriptor, HasMany, Model, ModelBase, Orm, Primary, QueryContext, Recursive, Relation, SortOrder } from '@spinajs/orm';
+import { Connection, extractModelDescriptor, HasMany, Model, ModelBase, Orm, Primary, QueryContext, QueryMiddleware, Recursive, Relation, SelectQueryBuilder, SortOrder } from '@spinajs/orm';
+import type { QueryBuilder } from '@spinajs/orm';
 import { expect } from 'chai';
 import 'mocha';
 import * as sinon from 'sinon';
@@ -350,5 +351,49 @@ describe('sqlite recursive CTE without selected columns on the main database', f
     expect(roots.flatMap(names).sort()).to.deep.eq(['a', 'a1', 'b', 'root']);
     const rows = await recursiveRows(spy);
     expect(rows.map((r) => Object.keys(r).sort())).to.deep.eq(rows.map(() => TABLE_COLUMNS));
+  });
+});
+
+describe('sqlite recursive CTE whose anchor holds a sub-query', function () {
+  this.timeout(25000);
+
+  const embeddedTables: string[] = [];
+
+  class SkipB extends QueryMiddleware {
+    public afterQueryCreation(): void {}
+
+    public beforeQueryExecution(query: QueryBuilder): void {
+      if (!(query instanceof SelectQueryBuilder) || query.CorrelationSource === undefined) return;
+      embeddedTables.push(query.Table);
+      query.where('Name', '!=', 'b');
+    }
+  }
+
+  let connection: SqliteOrmDriver;
+
+  before(() => {
+    DI.register(SkipB).as(QueryMiddleware);
+  });
+
+  after(() => {
+    DI.unregister(SkipB);
+  });
+
+  beforeEach(async () => {
+    embeddedTables.length = 0;
+    connection = (await bootWithTree(undefined)).connection;
+  });
+
+  afterEach(() => {
+    DI.clearCache();
+  });
+
+  it('runs the hooks of the sub-query once, and the copies the build makes carry what they wrote', async () => {
+    const children = connection.select().from('rc_category').select('Id').where('parent_id', 1);
+
+    const rows = await connection.select().from('rc_category').columns(['Id', 'parent_id', 'Name']).withRecursive('parent_id', 'Id').whereIn('Id', children).asRaw<Array<{ Id: number }>>();
+
+    expect(rows.map((r) => r.Id).sort()).to.deep.eq([2, 4]);
+    expect(embeddedTables).to.deep.eq(['rc_category']);
   });
 });

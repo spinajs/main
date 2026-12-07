@@ -2290,8 +2290,14 @@ export interface ITransactionLevel {
   /** Statements of this level that started and have not settled. */
   readonly running: Set<Promise<unknown>>;
 
-  /** Set when this savepoint ended; a statement its async path issues later belongs to the nearest enclosing open level. */
+  /** `afterCommit` callbacks queued inside this savepoint, dropped when it rolls back. Empty on the outermost level. */
+  readonly queued: (() => void | Promise<void>)[];
+
+  /** Set in the step that sends this savepoint's end statement; a statement its async path issues later belongs to the nearest enclosing open level. */
   ended?: boolean;
+
+  /** The warning timer of the current hold, armed while work waits; owned by `OrmDriver`. */
+  watch?: NodeJS.Timeout;
 }
 
 /**
