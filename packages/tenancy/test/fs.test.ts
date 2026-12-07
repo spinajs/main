@@ -739,3 +739,40 @@ describe('files per tenant: the configuration at boot', function () {
     expect(await rejection(() => boot({ providers: [VIEW, temp] }))).to.be.instanceOf(InvalidOption).with.property('message').that.matches(/sits on the tenant provider "uploads", .*temporary file system "tmp-on-view"/);
   });
 });
+
+describe('TenantFsGuard: the file actions it is listed for', function () {
+  this.timeout(60000);
+
+  const listsGuard = async (filesystems: fs[], action: string): Promise<boolean> => {
+    const listed = await Promise.resolve(DI.resolve(Array.ofType(FsMiddleware).for({ filesystems, action })));
+    return listed.some((middleware) => middleware instanceof TenantFsGuard);
+  };
+
+  after(() => rmSync(root, { recursive: true, force: true }));
+
+  it('is not listed for an action while no tenant provider is published', async () => {
+    for (const dir of [uploads, docs, bucket, other]) mkdirSync(dir, { recursive: true });
+    const app = await createTestApp({
+      config: { fs: { defaultProvider: 'other', providers: NATIVE } },
+      register: (container) => container.register(SilentLog).as(Log),
+      resolve: [fsService],
+    });
+    try {
+      expect(await listsGuard([getFs('other'), getFs('bucket')], 'copy')).to.equal(false);
+      await getFs('other').write('plain.txt', 'plain');
+      expect(readFileSync(join(other, 'plain.txt'), 'utf-8')).to.equal('plain');
+    } finally {
+      await app.dispose();
+    }
+  });
+
+  it('is listed for every action while a tenant provider is published', async () => {
+    const app = await boot();
+    try {
+      expect(await listsGuard([getFs('other')], 'write')).to.equal(true);
+      expect(await listsGuard([getFs('uploads')], 'write')).to.equal(true);
+    } finally {
+      await app.dispose();
+    }
+  });
+});
