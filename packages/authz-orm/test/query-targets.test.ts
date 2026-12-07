@@ -175,11 +175,25 @@ describe('authz-orm query middleware registrations', function () {
 
     it('refuses an access mark on a query built before it, whose list holds no access list to apply the mark', () => {
       const early = createQuery(Job, SelectQueryBuilder).query;
+      const earlyUpdate = createQuery(Job, UpdateQueryBuilder).query;
+      const earlyDelete = createQuery(Job, DeleteQueryBuilder).query;
       registerAccessResource(Job, 'job', { owner: 'owner_id' });
-      const refusal = `the query was built before ${Job.name} was registered as an @AccessResource, so no access list would apply the mark; build the query again`;
+      const refusal = `the query holds no AccessListMiddleware to apply the mark (it was built before ${Job.name} was registered as an @AccessResource, or the middleware is not registered); build the query again`;
       expect(() => early.accessible('job:read')).to.throw(AuthzConfigError, `.accessible("job:read"): ${refusal}`);
       expect(() => early.unscoped('report')).to.throw(AuthzConfigError, `.unscoped("report"): ${refusal}`);
+      expect(() => early.within({ type: 'job', id: 'j1' })).to.throw(AuthzConfigError, `.within(): ${refusal}`);
+      expect(() => early.withAccess(['job:read'])).to.throw(AuthzConfigError, `.withAccess(): ${refusal}`);
+      expect(() => early.withFields('job:read')).to.throw(AuthzConfigError, `.withFields("job:read"): ${refusal}`);
+      expect(() => early.clone().accessible('job:read'), 'a clone takes the stale list').to.throw(AuthzConfigError, `.accessible("job:read"): ${refusal}`);
+      expect(() => earlyUpdate.accessible('job:read')).to.throw(AuthzConfigError, `.accessible("job:read"): ${refusal}`);
+      expect(() => earlyDelete.accessible('job:read')).to.throw(AuthzConfigError, `.accessible("job:read"): ${refusal}`);
+    });
+
+    it('takes a mark on a query built after it, and on one whose table was set again', () => {
+      registerAccessResource(Job, 'job', { owner: 'owner_id' });
       expect(() => createQuery(Job, SelectQueryBuilder).query.accessible('job:read')).not.to.throw();
+      expect(() => createQuery(Job, UpdateQueryBuilder).query.accessible('job:read')).not.to.throw();
+      expect(() => createQuery(Job, SelectQueryBuilder).query.from(db.table(Job).toUpperCase()).accessible('job:read')).not.to.throw();
     });
   });
 });
