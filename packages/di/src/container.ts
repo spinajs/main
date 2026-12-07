@@ -10,7 +10,7 @@ import { ChildOptions, ContainerCacheStats, ContainerDescription, ContainerSnaps
 import { Class, Factory, ResolveResult } from './types.js';
 import { EventEmitter } from './events.js';
 import { Binder } from './binder.js';
-import { Registry, ValueMapContents } from './registry.js';
+import { Registry, RegistrationConditions, ValueMapContents } from './registry.js';
 import { ContainerCache } from './container-cache.js';
 import _ from 'lodash';
 import { ResolveException, RestoreIncomplete, ServiceNotFound } from './exceptions.js';
@@ -24,7 +24,7 @@ const MAX_RESTORE_ROUNDS = 10;
 const MAX_SETTLE_PASSES = 10;
 
 // Kept beside the snapshot so ContainerSnapshot keeps the shape of the public contract.
-const snapshotExtras = new WeakMap<ContainerSnapshot, { maps: ValueMapContents; children: ReadonlySet<IContainer> }>();
+const snapshotExtras = new WeakMap<ContainerSnapshot, { maps: ValueMapContents; conditions: RegistrationConditions; children: ReadonlySet<IContainer> }>();
 
 type Disposable = IContainer | Service;
 
@@ -190,14 +190,14 @@ export class Container extends EventEmitter implements IContainer {
   }
 
   public snapshot(): ContainerSnapshot {
-    const { registry, values, maps } = this.registry.snapshotState();
+    const { registry, values, maps, conditions } = this.registry.snapshotState();
     const listeners = new Map<string | symbol, ((...args: unknown[]) => void)[]>();
     for (const event of this.eventNames()) {
       listeners.set(event, this.rawListeners(event));
     }
 
     const snapshot: ContainerSnapshot = { registry, values, cache: this.cache.snapshotState(), listeners };
-    snapshotExtras.set(snapshot, { maps, children: new Set(this.children) });
+    snapshotExtras.set(snapshot, { maps, conditions, children: new Set(this.children) });
     return snapshot;
   }
 
@@ -315,7 +315,8 @@ export class Container extends EventEmitter implements IContainer {
       }
     }
     this.cache.restoreState(snapshot.cache);
-    this.registry.restoreState(snapshot.registry, snapshot.values, snapshotExtras.get(snapshot)?.maps);
+    const extras = snapshotExtras.get(snapshot);
+    this.registry.restoreState(snapshot.registry, snapshot.values, extras?.maps, extras?.conditions);
     this.restoreListeners(snapshot.listeners);
   }
 
@@ -858,7 +859,8 @@ export class Container extends EventEmitter implements IContainer {
       }
 
       if (register) {
-        this.Registry.register(sName, t);
+        // A registry write, not a registration: the condition the class was registered with stays.
+        this.Registry.register(sName, t, { when: this.Registry.conditionOf(sName, t) });
       }
 
       // For singletons, don't check cache here - let getOrCreate handle it atomically
