@@ -47,7 +47,7 @@ export class Translatable extends ModelBase {
     };
 
     if (data) {
-      this.hydrate(data);
+      this.fill(data);
     }
 
     this.Language = selectedLang;
