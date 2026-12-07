@@ -1,6 +1,6 @@
 import 'mocha';
 import { expect } from 'chai';
-import { AsyncService, Container, NewInstance, PerChildInstance, PerInstanceCheck } from '../src/index.js';
+import { AsyncService, Container, NewInstance, PerChildInstance, PerInstance, PerInstanceCheck } from '../src/index.js';
 
 interface Target {
   name: string;
@@ -48,6 +48,22 @@ const countDescriptors = (c: Container) => {
     return extract(type, options);
   };
   return counter;
+};
+
+const sameNameWarnings = async (run: () => void): Promise<Error[]> => {
+  const seen: Error[] = [];
+  const listener = (warning: Error & { code?: string }) => {
+    if (warning.code === 'SPINAJS_DI_SAME_NAME') seen.push(warning);
+  };
+  process.on('warning', listener);
+  try {
+    run();
+    // process.emitWarning delivers on a later tick
+    await new Promise((resolve) => setImmediate(resolve));
+  } finally {
+    process.off('warning', listener);
+  }
+  return seen;
 };
 
 const names = (list: unknown[]) => list.map((i) => (i as object).constructor.name);
@@ -276,7 +292,50 @@ describe('contextual list: instances of the cached plain list', () => {
     expect(list[0]).to.not.equal(all[0]);
   });
 
-  it('resolves a @PerChildInstance element in each child', () => {
+  it('takes cached @PerChildInstance and @PerInstance elements when the owner resolves its own list', () => {
+    @PerChildInstance()
+    class Scoped extends Mw {}
+    @PerInstance()
+    class Each extends Mw {}
+
+    const c = setup();
+    c.register(Scoped).as(Mw, { when: (t: Target) => t.name === 'a' });
+    c.register(Each).as(Mw, { when: (t: Target) => t.name === 'a' });
+    const all = c.resolve(Array.ofType(Mw));
+    const counter = countDescriptors(c);
+
+    const first = c.resolve(forA);
+    const second = c.resolve(forA);
+
+    expect(counter.calls).to.equal(0);
+    expect(names(first)).to.deep.equal(['Global', 'ForA', 'Scoped', 'Each']);
+    expect(first).to.have.ordered.members([all[0], all[1], all[3], all[4]]);
+    expect(second).to.have.ordered.members(first);
+  });
+
+  it('warns at the same resolve as before when a cached class is replaced by another class of its name', async () => {
+    const dupClass = () =>
+      class Dup extends Mw {
+        public readonly made = Symbol('instance');
+      };
+    const Dup1 = dupClass();
+    const Dup2 = dupClass();
+
+    const c = setup();
+    c.register(Dup1).as(Mw, { when: (t: Target) => t.name === 'a' });
+    const all = c.resolve(Array.ofType(Mw));
+    const onRegister = await sameNameWarnings(() => c.register(Dup2).as(Mw, { replace: true, when: (t: Target) => t.name === 'a' }));
+
+    let list: Mw[] = [];
+    const onResolve = await sameNameWarnings(() => (list = c.resolve(forA)));
+
+    expect(onRegister).to.have.length(0);
+    expect(onResolve).to.have.length(1);
+    expect(list[list.length - 1]).to.equal(all[3]);
+    expect(list[list.length - 1]).to.be.instanceOf(Dup1);
+  });
+
+  it('keeps a @PerChildInstance element per child when a child resolves the list of its parent', () => {
     @PerChildInstance()
     class Scoped extends Mw {}
 
@@ -296,7 +355,7 @@ describe('contextual list: instances of the cached plain list', () => {
     expect(other[0]).to.equal(one[0]);
   });
 
-  it('returns the settled async elements of the plain list as an array', async () => {
+  it('returns the settled async elements of the plain list as an array, not a promise', async () => {
     class Store extends AsyncService {}
     class UsersStore extends Store {}
     class OrdersStore extends Store {}
@@ -306,8 +365,8 @@ describe('contextual list: instances of the cached plain list', () => {
     c.register(OrdersStore).as(Store, { when: (t: Target) => t.name === 'orders' });
     const all = await c.resolve(Array.ofType(Store));
 
-    const list = (await c.resolve(Array.ofType(Store).for<Target>({ name: 'orders' }))) as Store[];
+    const list: unknown = c.resolve(Array.ofType(Store).for<Target>({ name: 'orders' }));
 
-    expect(list).to.have.ordered.members([all[1]]);
+    expect(list).to.be.an('array').with.ordered.members([all[1]]);
   });
 });

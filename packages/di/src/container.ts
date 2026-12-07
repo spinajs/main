@@ -831,8 +831,7 @@ export class Container extends EventEmitter implements IContainer {
 
     const holder = this.holderOf(key);
     const matching = registered.map((r, slot) => ({ r, slot })).filter(({ r }) => this.matches(holder, key, r, list));
-    const inherits = !this.Registry.ownsRegistration(key) && !this.isolateSingletons;
-    const resolved = resolveEach(matching, ({ r, slot }) => this.listedSingleton(key, r, slot, inherits) ?? this.resolveType(list, r, options, false, slot));
+    const resolved = resolveEach(matching, ({ r, slot }) => this.listedSingleton(key, r, slot) ?? this.resolveType(list, r, options, false, slot));
 
     // two registrations can lead to the same class, the plain list holds it once
     const distinct = (items: unknown[]) => [...new Set(items)] as T[];
@@ -842,10 +841,10 @@ export class Container extends EventEmitter implements IContainer {
   /**
    * What `resolveType(list, registered, options, false, slot)` returns when the singleton is already cached and in the
    * plain collection under `key` at `slot`, without collecting its injections; `undefined` sends the element through
-   * `resolveType`. Called in the owner of the list only, so the owner lookup of `resolveType` would find this container;
-   * `inherits` is its rule for reading an ancestor's instance.
+   * `resolveType`. Called in the owner of the list only, which owns the key or isolates: `resolveType` would find this
+   * container as the owner and never read an ancestor's instance.
    */
-  private listedSingleton(key: string, registered: Class<unknown> | Factory<unknown>, slot: number, inherits: boolean): object | undefined {
+  private listedSingleton(key: string, registered: Class<unknown> | Factory<unknown>, slot: number): object | undefined {
     if (isFactory(registered)) {
       return undefined;
     }
@@ -856,7 +855,7 @@ export class Container extends EventEmitter implements IContainer {
       return undefined;
     }
 
-    return this.Cache.listedSingleton(key, target, slot, inherits && resolver !== ResolveType.PerChildContainer);
+    return this.Cache.listedSingleton(key, target, slot);
   }
 
   /**
