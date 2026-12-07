@@ -3,7 +3,7 @@ import { DateTime } from 'luxon';
 import { OrmException } from './exceptions.js';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { ModelToSqlConverter, RelationType, ValueConverter, ObjectToSqlConverter } from './interfaces.js';
-import type { IUniversalConverterOptions, IColumnDescriptor, IModelDescriptor } from './interfaces.js';
+import type { IUniversalConverterOptions, IColumnDescriptor, IDehydrateOptions, IModelDescriptor } from './interfaces.js';
 import { ModelBase } from './model.js';
 import { columnToDb } from './column-values.js';
 import { pkColumns, pkGeneration } from './primary-keys.js';
@@ -143,17 +143,27 @@ export class JsonValueConverter extends ValueConverter {
  */
 export class UuidConverter extends ValueConverter {
   /** 16 bytes are already the database form ( a key read back raw, a value copied from a row ) and are returned as they are. */
-  public toDB(value: string | Uint8Array) {
+  public toDB(value: string | Uint8Array, model?: ModelBase, column?: IColumnDescriptor, options?: unknown): Buffer | Uint8Array | null;
+  /** `dehydrate()` passes the dehydrate options, `undefined` included, and gets the dashed text. */
+  public toDB(value: string | Uint8Array, model: ModelBase | undefined, column: IColumnDescriptor | undefined, options: unknown, dehydrateOptions: IDehydrateOptions | undefined): string | null;
+  public toDB(value: string | Uint8Array, _model?: ModelBase, _column?: IColumnDescriptor, _options?: unknown, ...dehydrating: [IDehydrateOptions?]): Buffer | Uint8Array | string | null {
     if (!value) {
       return null;
     }
 
+    // dehydrate() passes a fifth argument: a payload carries the dashed text, a statement the 16 bytes
+    const toText = dehydrating.length > 0;
+
     if (typeof value !== 'string') {
       if (value.length === 16) {
-        return value;
+        return toText ? this.fromDB(value) : value;
       }
 
       throw new InvalidArgument(`a uuid in database form is 16 bytes, got ${value.length}`);
+    }
+
+    if (toText) {
+      return value;
     }
 
     const buffer = Buffer.alloc(16);
