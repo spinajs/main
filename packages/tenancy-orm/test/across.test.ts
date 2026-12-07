@@ -3,13 +3,14 @@ import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import sinon from 'sinon';
 import { InvalidArgument, InvalidOperation, NotSupported } from '@spinajs/exceptions';
-import { DataException, Orm, OrmException } from '@spinajs/orm';
-import type { OrmDriver } from '@spinajs/orm';
+import { DI } from '@spinajs/di';
+import { DataException, InsertBehaviour, InsertQueryBuilder, Orm, OrmException, QueryMiddleware } from '@spinajs/orm';
+import type { OrmDriver, QueryBuilder } from '@spinajs/orm';
 import type { TestApp } from '@spinajs/testing';
 import { TenantMismatch, TenantRequired, TenantSwitchDenied, runAcrossTenants, runInTenant } from '@spinajs/tenancy';
 import { register, unregisterTenantModel } from '../src/registry.js';
 import { bootApp } from './support/app.js';
-import { Carrier, Depot, Folder, Invoice, InvoiceLine, InvoiceTag, InvoiceView, Orphan, Tag, TenantOwned } from './support/models.js';
+import { Badge, Carrier, Depot, Folder, Invoice, InvoiceLine, InvoiceTag, InvoiceView, Orphan, Tag, TenantOwned } from './support/models.js';
 import { everywhere, inTenant } from './support/scope.js';
 
 chai.use(chaiAsPromised);
@@ -391,5 +392,192 @@ describe('.acrossTenants()', function () {
     );
     expect(codes(loaded)).to.deep.eq(['A-1']);
     expect(Array.from(loaded[0].Lines, (line) => line.sku).sort()).to.deep.eq(['own', 'theirs']);
+  });
+
+  describe('an upsert in the all-tenants scope', () => {
+    const lines = async (): Promise<string[]> => (await everywhere(() => InvoiceLine.query())).map((l) => `${l.Id}:${l.sku}:${l.tenant_id}:${l.invoice_id}`).sort();
+    let a1: Invoice;
+    let b1: Invoice;
+    let own: number;
+    let theirs: number;
+    let before: string[];
+
+    // t1 owns the line "own" on A-1, t2 the line "theirs" on B-1: each upsert below names the key of "theirs".
+    beforeEach(async () => {
+      [a1] = await inTenant('t1', () => Invoice.where('code', 'A-1'));
+      [b1] = await inTenant('t2', () => Invoice.where('code', 'B-1'));
+      await inTenant('t1', () => InvoiceLine.insert({ invoice_id: a1.Id, sku: 'own' }));
+      await inTenant('t2', () => InvoiceLine.insert({ invoice_id: b1.Id, sku: 'theirs' }));
+      own = (await everywhere(() => InvoiceLine.where('sku', 'own')))[0].Id;
+      theirs = (await everywhere(() => InvoiceLine.where('sku', 'theirs')))[0].Id;
+      before = await lines();
+    });
+
+    it('refuses an upsert whose conflicting row belongs to another tenant, and leaves that row', async () => {
+      const taken = () => ({ Id: theirs, invoice_id: a1.Id, sku: 'taken', tenant_id: 't1' });
+      const forms: Array<[string, () => PromiseLike<unknown>]> = [
+        ['model', () => new InvoiceLine(taken()).insert(InsertBehaviour.InsertOrUpdate)],
+        ['builder', () => driver.insert().into('invoice_line').values(taken()).onDuplicate('Id').update(['sku', 'invoice_id', 'tenant_id'])],
+        ['builder without the tenant column', () => driver.insert().into('invoice_line').values(taken()).onDuplicate('Id').update(['sku', 'invoice_id'])],
+        ['builder of two rows', () => driver.insert().into('invoice_line').values([{ Id: own, invoice_id: a1.Id, sku: 'renamed', tenant_id: 't1' }, taken()]).onDuplicate('Id').update(['sku'])],
+      ];
+      for (const [name, form] of forms) {
+        await expect(everywhere(form), name).to.be.rejectedWith(
+          TenantMismatch,
+          `tenancy-orm: insert into invoice_line with onDuplicate() conflicts on Id ${theirs} with a row of tenant "t2", written for tenant "t1"; an upsert never changes a row of another tenant`,
+        );
+        expect(await lines(), name).to.deep.eq(before);
+      }
+    });
+
+    it('refuses a replace across tenants', async () => {
+      const taken = () => ({ Id: theirs, invoice_id: a1.Id, sku: 'taken', tenant_id: 't1' });
+      await expect(everywhere(() => new InvoiceLine(taken()).insert(InsertBehaviour.InsertOrReplace))).to.be.rejectedWith(NotSupported, 'tenancy-orm: insert into invoice_line with orReplace() across tenants could replace a row of another tenant');
+      await expect(everywhere(() => driver.insert().into('invoice_line').values(taken()).orReplace())).to.be.rejectedWith(NotSupported, 'orReplace() across tenants');
+      expect(await lines()).to.deep.eq(before);
+    });
+
+    it('updates a row of the same tenant and inserts a new key', async () => {
+      await everywhere(() => new InvoiceLine({ Id: own, invoice_id: a1.Id, sku: 'renamed', tenant_id: 't1' }).insert(InsertBehaviour.InsertOrUpdate));
+      await everywhere(() => driver.insert().into('invoice_line').values({ Id: 900, invoice_id: b1.Id, sku: 'new', tenant_id: 't2' }).onDuplicate('Id').update(['sku', 'tenant_id']));
+      expect(await lines()).to.deep.eq([`${own}:renamed:t1:${a1.Id}`, `${theirs}:theirs:t2:${b1.Id}`, `900:new:t2:${b1.Id}`].sort());
+    });
+
+    it('still refuses an upsert inside a tenant', async () => {
+      await expect(inTenant('t1', () => new InvoiceLine({ Id: theirs, invoice_id: a1.Id, sku: 'taken', tenant_id: 't1' }).insert(InsertBehaviour.InsertOrUpdate))).to.be.rejectedWith(NotSupported, 'upserts on tenant models');
+      expect(await lines()).to.deep.eq(before);
+    });
+
+    it('reads the conflict rows of a large upsert in one statement the database accepts', async () => {
+      const rows = Array.from({ length: 1500 }, (_, i) => ({ Id: 10_000 + i, invoice_id: a1.Id, sku: `bulk${i}`, tenant_id: 't1' }));
+      await everywhere(() => driver.insert().into('invoice_line').values(rows).onDuplicate('Id').update(['sku']));
+      expect((await everywhere(() => InvoiceLine.query())).length).to.eq(before.length + 1500);
+    });
+
+    const badges = async (): Promise<string[]> => (await everywhere(() => Badge.query())).map((b) => `${b.code}:${b.label}:${b.tenant_id}`);
+
+    it('reads every part of a one-column conflict target', async () => {
+      const limit = sinon.stub(driver, 'MaxBindings').value(100);
+      try {
+        const rows = Array.from({ length: 101 }, (_, i) => ({ Id: 50_000 + i, invoice_id: a1.Id, sku: `p${i}`, tenant_id: 't1' }));
+        rows[100].Id = theirs;
+        await expect(everywhere(() => driver.insert().into('invoice_line').values(rows).onDuplicate('Id').update(['sku']))).to.be.rejectedWith(TenantMismatch, 'with a row of tenant "t2"');
+        expect(await lines()).to.deep.eq(before);
+      } finally {
+        limit.restore();
+      }
+    });
+
+    it('reads every part of a composite conflict target', async () => {
+      await everywhere(() => Badge.destroy().where('Id', '>', 0));
+      await inTenant('t2', () => Badge.insert({ code: 'C450', label: 'L' }));
+      const rows = Array.from({ length: 500 }, (_, i) => ({ code: `C${i}`, label: 'L', tenant_id: 't1' }));
+      await expect(everywhere(() => driver.insert().into('badge').values(rows).onDuplicate(['label', 'code']).update(['label']))).to.be.rejectedWith(
+        TenantMismatch,
+        'tenancy-orm: insert into badge with onDuplicate() conflicts on label, code "L", "C450" with a row of tenant "t2", written for tenant "t1"',
+      );
+      expect(await badges()).to.deep.eq(['C450:L:t2']);
+    });
+
+    it('refuses a conflict on a key the database matches by its collation, not by text', async () => {
+      await everywhere(() => Badge.destroy().where('Id', '>', 0));
+      await inTenant('t2', () => Badge.insert({ code: 'ABC', label: 'theirs' }));
+      const refused = 'tenancy-orm: insert into badge with onDuplicate() conflicts on code "ABC" with a row of tenant "t2", written for tenant "t1"';
+      await expect(everywhere(() => driver.insert().into('badge').values({ code: 'abc', label: 'mine', tenant_id: 't1' }).onDuplicate('code').update(['label']))).to.be.rejectedWith(TenantMismatch, refused);
+      const model = new Badge({ code: 'abc', label: 'mine', tenant_id: 't1' });
+      await expect(everywhere(() => model.insert(InsertBehaviour.InsertOrUpdate))).to.be.rejectedWith(TenantMismatch, refused);
+      // On the base the model took Id 1, the key of t2's row.
+      expect(model.Id).to.be.oneOf([null, undefined]);
+      // Rows of two tenants: the found row cannot be told apart by tenant.
+      const two = [
+        { code: 'abc', label: 'mine', tenant_id: 't1' },
+        { code: 'xyz', label: 'other', tenant_id: 't2' },
+      ];
+      await expect(everywhere(() => driver.insert().into('badge').values(two).onDuplicate('code').update(['label']))).to.be.rejectedWith(TenantMismatch, 'conflicts on code "ABC" with a row of tenant "t2", written for a key it does not write by that text');
+      expect(await badges()).to.deep.eq(['ABC:theirs:t2']);
+    });
+
+    it("leaves a row of another tenant written between the read and the upsert", async () => {
+      const race = DI.resolve(Array.ofType(QueryMiddleware)).find((m): m is BetweenReadAndUpsert => m instanceof BetweenReadAndUpsert);
+      if (race === undefined) throw new Error('BetweenReadAndUpsert is not among the query middlewares');
+      race.armed = async () => {
+        await driver.execute(driver.insert().into('invoice_line').values({ Id: 777, invoice_id: b1.Id, sku: 'raced', tenant_id: 't2' }));
+      };
+      await everywhere(() => driver.insert().into('invoice_line').values({ Id: 777, invoice_id: a1.Id, sku: 'taken', tenant_id: 't1' }).onDuplicate('Id').update(['sku', 'invoice_id', 'tenant_id']));
+      expect(await lines()).to.deep.eq([...before, `777:raced:t2:${b1.Id}`].sort());
+    });
+  });
+
+  describe("a has-many relation list's update() inside a tenant", () => {
+    const lines = async (): Promise<string[]> => (await everywhere(() => InvoiceLine.query())).map((l) => `${l.sku}:${l.tenant_id}:${l.invoice_id}`).sort();
+    const ownerInT1 = async (id: number): Promise<Invoice> => {
+      const [owner] = await Invoice.where('Id', id).populate('Lines');
+      return owner;
+    };
+    let a1: Invoice;
+    let b1: Invoice;
+    let before: string[];
+
+    // On A-1, t1 owns the line "own" and t2 the line "foreign": every statement below would reach t2's line unconfined.
+    beforeEach(async () => {
+      [a1] = await inTenant('t1', () => Invoice.where('code', 'A-1'));
+      [b1] = await inTenant('t2', () => Invoice.where('code', 'B-1'));
+      await inTenant('t1', () => InvoiceLine.insert({ invoice_id: a1.Id, sku: 'own' }));
+      await inTenant('t2', () => InvoiceLine.insert({ invoice_id: b1.Id, sku: 'b1' }));
+      // Past the middlewares: a line of t2 on t1's invoice crosses tenants, which v4-td-07 refuses through them.
+      await driver.execute(driver.insert().into('invoice_line').values({ tenant_id: 't2', invoice_id: a1.Id, sku: 'foreign' }));
+      before = await lines();
+    });
+
+    it('adds a new child with the tenant of the scope', async () => {
+      await inTenant('t1', async () => {
+        const owner = await ownerInT1(a1.Id);
+        owner.Lines.add(new InvoiceLine({ sku: 'added', tenant_id: 't1' }));
+        await owner.Lines.update();
+      });
+      expect(await lines()).to.deep.eq([...before, `added:t1:${a1.Id}`].sort());
+    });
+
+    it("changes a loaded child of the tenant, and not the other tenant's child of the same parent", async () => {
+      await inTenant('t1', async () => {
+        const owner = await ownerInT1(a1.Id);
+        expect(Array.from(owner.Lines, (l) => l.sku)).to.deep.eq(['own']);
+        owner.Lines[0].sku = 'renamed';
+        await owner.Lines.update();
+      });
+      expect(await lines()).to.deep.eq(before.map((l) => (l.startsWith('own:') ? `renamed:t1:${a1.Id}` : l)).sort());
+    });
+
+    it("never writes the other tenant's rows: a loaded child of t2, a new child with the key of t2's line, a child of t2's parent", async () => {
+      const [theirs] = await everywhere(() => InvoiceLine.where('sku', 'b1'));
+      await inTenant('t1', async () => {
+        const owner = await ownerInT1(a1.Id);
+        owner.Lines.add(theirs);
+        await owner.Lines.update();
+      });
+      expect(await lines()).to.deep.eq(before);
+
+      await expect(
+        inTenant('t1', async () => {
+          const owner = await ownerInT1(a1.Id);
+          owner.Lines.add(new InvoiceLine({ Id: theirs.Id, sku: 'taken', tenant_id: 't1' }));
+          await owner.Lines.update();
+        }),
+      ).to.be.rejectedWith(NotSupported, 'upserts on tenant models');
+      expect(await lines()).to.deep.eq(before);
+
+      // A parent of t2 loaded across tenants: here the child is written as a row of t1; with v4-td-07 the key of t2's
+      // invoice is refused (TenantMismatch). Either way no row of t2 changes and no row of t2 appears.
+      await inTenant('t1', async () => {
+        b1.Lines.add(new InvoiceLine({ sku: 'x', tenant_id: 't1' }));
+        await b1.Lines.update();
+      }).catch((error: unknown) => {
+        if (!(error instanceof TenantMismatch)) throw error;
+      });
+      const after = await lines();
+      expect(after.filter((l) => before.includes(l))).to.deep.eq(before);
+      expect([[], [`x:t1:${b1.Id}`]].map((rows) => JSON.stringify(rows))).to.include(JSON.stringify(after.filter((l) => !before.includes(l))));
+      expect(after.filter((l) => l.includes(':t2:'))).to.deep.eq(before.filter((l) => l.includes(':t2:')));
+    });
   });
 });
