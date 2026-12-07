@@ -4,9 +4,9 @@
 
 ## How it works
 
-1. Importing `@spinajs/intl-orm` registers `IntlQueryMiddleware` with `@Injectable(QueryMiddleware)`.
-2. Every query builder constructor resolves `Array.ofType(QueryMiddleware)` and sorts it by `order`. `IntlQueryMiddleware.order` is `1000`, so it runs after middlewares with a lower order, eg. the access guard of `@spinajs/authz-orm`.
-3. `beforeQueryExecution(builder)` runs for every builder type and stops at the first check that fails:
+1. Importing `@spinajs/intl-orm` registers `IntlQueryMiddleware` with `@Injectable(QueryMiddleware, { when: forQueries({ models, methods: [QueryMethod.SELECT] }) })`, where `models` accepts a model with a `@Translate()` column or a relation (see [Registering for some queries](../orm/05-query-builder.md#registering-for-some-queries)). Only selects of such models hold it; inserts, updates, deletes, schema builders and queries without a model do not.
+2. A builder sorts its middlewares by `order`. `IntlQueryMiddleware.order` is `1000`, so it runs after middlewares with a lower order, eg. the access guard of `@spinajs/authz-orm`.
+3. `beforeQueryExecution(builder)` stops at the first check that fails (checks 4 and 5 and the select test of 6 repeat the registration condition, for a subclass registered without it):
    1. `DI.has(Configuration)` is false: no default language can be read, skip.
    2. On Node (`AsyncLocalStorage` exists), the current store of `DI.get(AsyncLocalStorage)` has `noTranslate === true`: skip.
    3. `builder.AllowTranslate === false`: skip.
@@ -52,7 +52,7 @@ intl: {
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `IntlQueryMiddleware` | `QueryMiddleware` list (`@Injectable(QueryMiddleware)`), also under its own class; singleton. Resolved with `Array.ofType(QueryMiddleware)` by every builder constructor, sorted by `order`. | `IntlQueryMiddleware` | none | Subclass it and override `beforeQueryExecution()`; register the subclass with `@Injectable(QueryMiddleware)`, then `DI.unregister(IntlQueryMiddleware)` and `DI.uncache(QueryMiddleware)` before the first query. Change `order` in the subclass to move it in the pipeline. |
+| `IntlQueryMiddleware` | `QueryMiddleware` list, registered for selects of models with a `@Translate()` column or a relation (step 1), also under its own class; singleton. | `IntlQueryMiddleware` | none | Subclass it and override `beforeQueryExecution()`; register the subclass with `@Injectable(QueryMiddleware)`, then `DI.unregister(IntlQueryMiddleware)` and `DI.uncache(QueryMiddleware)` before the first query. The subclass does not inherit the registration condition: without a `when` every builder holds it, and the inherited checks still skip what the stock one skips. Change `order` in the subclass to move it in the pipeline. |
 | `AllowTranslate` | Not in DI: augmented `ISelectQueryBuilder` property | `undefined` | none | Set `false` on one builder to skip it. |
 | `IIntlAsyncStorage` (`@spinajs/intl`) | The store of the DI `AsyncLocalStorage` | filled by `@spinajs/intl-http` per request | your own `store.run({ language })` | Run code in a store with `language` set to translate it outside HTTP, or with `noTranslate: true` to keep its selects untranslated. |
 

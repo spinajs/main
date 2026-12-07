@@ -1,5 +1,5 @@
 import { InvalidOperation } from '@spinajs/exceptions';
-import { DeleteQueryBuilder, InsertQueryBuilder, SelectQueryBuilder, TruncateTableQueryBuilder, UpdateQueryBuilder, extractModelDescriptor } from '@spinajs/orm';
+import { DeleteQueryBuilder, InsertQueryBuilder, QueryMethod, SelectQueryBuilder, TruncateTableQueryBuilder, UpdateQueryBuilder, extractModelDescriptor } from '@spinajs/orm';
 import type { QueryBuilder } from '@spinajs/orm';
 
 import { nameOf, tenantModelOf, tenantTableOf } from './registry.js';
@@ -12,6 +12,9 @@ export interface TenantTarget {
   /** The model whose columns describe the table: the builder's own, or for a builder without one, the class that maps the table. */
   readonly model: object;
 }
+
+/** The query methods of the builders `isStatement()` accepts. */
+export const STATEMENT_METHODS = [QueryMethod.SELECT, QueryMethod.INSERT, QueryMethod.UPDATE, QueryMethod.DELETE, QueryMethod.TRUNCATE];
 
 /** The statements a tenant scope applies to; schema builders other than truncate are not among them. */
 export function isStatement(query: QueryBuilder): boolean {

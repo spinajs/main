@@ -6,7 +6,7 @@ Without a registered observer that is interested in a statement, the capture add
 
 ## An observer
 
-An observer is a class registered under `WriteObserver`. `interest()` is asked synchronously for every insert, update and delete of a model, with a `WriteStatement`: the write's `kind` (`insert`, `update`, `delete`), its builder as `query` and its `model`. `kind` narrows `query` to `InsertQueryBuilder`, `UpdateQueryBuilder` or `DeleteQueryBuilder`, so an observer reads `query.Value` of an update without `instanceof` or a cast. It answers `undefined` for a statement it does not care about, or the columns it wants and whether it needs a transaction. `observe()` gets the rows after the statement ran.
+An observer is a class registered under `WriteObserver`. `interest()` is asked synchronously for every insert, update and delete of a model ([only for some](#an-observer-for-some-writes) when the observer is registered with `when`), with a `WriteStatement`: the write's `kind` (`insert`, `update`, `delete`), its builder as `query` and its `model`. `kind` narrows `query` to `InsertQueryBuilder`, `UpdateQueryBuilder` or `DeleteQueryBuilder`, so an observer reads `query.Value` of an update without `instanceof` or a cast. It answers `undefined` for a statement it does not care about, or the columns it wants and whether it needs a transaction. `observe()` gets the rows after the statement ran.
 
 ```ts sample
 import { Injectable } from '@spinajs/di';
@@ -42,11 +42,44 @@ The optional `prepare(statement)` gets the same `WriteStatement` and runs before
 
 The optional `keepsHistory` member says that an observer keeps a durable history of the rows it takes; the row history observer of `@spinajs/orm-history` sets it to `true`. The capture does not read it: a package that must not let a write go unrecorded asks for an observer that has it, as `@spinajs/authz-orm` does under `authz.orm.requireHistory` ([Declaring access resources](../authz-orm/04-access-resources.md#writes-that-must-reach-the-history)). Such a package calls the observer's `interest()` itself, so an observer with `keepsHistory` may be asked more than once for one statement. The columns such an observer records are its interest's `columns` minus its optional `unrecorded`: the columns it reads but does not keep the values of (the row history observer names the ones `exclude` drops and the `@Hidden()` ones it masks), `[]` when it keeps them all. An observer with `keepsHistory` sets it: an interest without it makes no claim about which columns it records, and a package that refuses unrecorded writes counts it as recording none. The capture ignores `unrecorded`. Outside a transaction the capture asks the observers before any `beforeQueryExecution` hook runs, so a history registered in such a hook comes too late for that statement.
 
+### An observer for some writes
+
+An observer registered with a `when` condition is built and asked only for the statements the condition accepts. `when` gets the same `WriteStatement` `interest()` gets, before the observer is built:
+
+```ts sample
+import { Injectable } from '@spinajs/di';
+import { ModelBase, WriteObserver } from '@spinajs/orm';
+import type { CaptureInterest, CapturedWrite, WriteStatement } from '@spinajs/orm';
+
+class Invoice extends ModelBase {}
+
+@Injectable(WriteObserver, { when: (statement: WriteStatement) => statement.model === Invoice && statement.kind !== 'insert' })
+export class InvoiceChanges extends WriteObserver {
+  interest(): CaptureInterest {
+    return { columns: '*', transactional: true };
+  }
+
+  async observe(write: CapturedWrite): Promise<void> {
+    console.log(`${write.kind} of ${write.rows.length} invoice(s)`);
+  }
+}
+```
+
+- `when` says which statements an observer is for, by what the statement is (its `model`, its `kind`, a registry filled when the model is declared). `interest()` stays: it answers the columns and the transaction, and may still return `undefined` for what only the builder's values decide (`query.Value` of an update).
+- Keep `when` pure and read only `model`, `kind` and such registries, never the values or conditions of `query`. It may run more than once for one statement and at different moments: outside a transaction before any query middleware, inside one after the middlewares ordered before the capture (tenancy at 80) changed the builder, and again when another package asks the observers itself.
+- An observer registered through a factory or marked `@NewInstance()` is built again for each statement it is asked about.
+- An observer without `when` is built for the first model write and asked about every one, as before.
+- A statement whose observers' `when` all reject it is a statement no observer takes: no read, no transaction, and a write of a table in `db.WriteCapture.Required` is refused.
+- A condition that throws fails the statement before anything is read.
+- A package that asks the observers of a statement itself resolves `Array.ofType(WriteObserver).for(statement)`, so it asks the observers the capture asks; `@spinajs/authz-orm`'s history check does.
+
 An observer is the port for reacting to the rows a write changed, whether it came from a model instance or from a statement such as `Model.update(data).where(...)`. To refuse or change such a statement, use a bulk hook ([Model hooks](26-model-hooks.md#bulk-hooks)) or a `QueryMiddleware`; a bulk hook's `afterBulk` gets no rows.
 
 ## What is read, and when
 
 `WriteCaptureMiddleware` is a query middleware at order 91. It asks every observer once per statement and reads for all interested ones together: the columns are the union of what they asked for (`'*'` wins), so two observers on one statement never cost a second read. When any of them asks for a transaction and none is open on the connection, the before read, the statement, the after read and every `observe()` run in one.
+
+It is registered for insert, update, delete and truncate builders (`forQueries({ methods: [...] })`), with and without a model, so it still refuses a write past the model (see [Tables that must be observed](#tables-that-must-be-observed)); the lists of selects, other schema builders and raw queries never hold it. `WriteCaptureConfinement`, which confines a captured statement to the keys it read ([Concurrent writers](#concurrent-writers)), is registered for updates and deletes only.
 
 | Statement | Before the statement | After the statement |
 | --- | --- | --- |

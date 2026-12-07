@@ -1,6 +1,6 @@
 import { AuthzConfigError } from '@spinajs/authz';
 import { Injectable } from '@spinajs/di';
-import { DeleteQueryBuilder, QueryMiddleware, SelectQueryBuilder, UpdateQueryBuilder } from '@spinajs/orm';
+import { DeleteQueryBuilder, QueryMethod, QueryMiddleware, SelectQueryBuilder, UpdateQueryBuilder, forQueries } from '@spinajs/orm';
 import type { IQueryStatement, ISelectQueryBuilder, QueryBuilder } from '@spinajs/orm';
 
 import type { AccessMarks } from '../marker.js';
@@ -59,7 +59,7 @@ function refuseMarked(statements: readonly IQueryStatement[]): void {
  * access list (100) plan the statement, and before the write capture's key read (91), which would carry a copy of the
  * sub-query.
  */
-@Injectable(QueryMiddleware)
+@Injectable(QueryMiddleware, { when: forQueries({ methods: [QueryMethod.SELECT, QueryMethod.UPDATE, QueryMethod.DELETE] }) })
 export class SubQueryMarksMiddleware extends QueryMiddleware {
   public order = 90;
 

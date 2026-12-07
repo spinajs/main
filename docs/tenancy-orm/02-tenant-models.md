@@ -7,8 +7,10 @@ share one table and a tenant column tells the rows apart.
 ## How it works
 
 1. `@Tenant()` or `registerTenantModel()` registers the class. A subclass of a registered class is a tenant model too.
-2. The Orm resolves `TenantScopeMiddleware` (a `QueryMiddleware`, `order = 80`). Its `beforeQueryExecution` runs for
-   every select, insert, update and delete.
+2. The Orm resolves `TenantScopeMiddleware` (a `QueryMiddleware`, `order = 80`). It is registered with
+   `when: forQueries({ methods: [SELECT, INSERT, UPDATE, DELETE, TRUNCATE] })` and no model or table filter, so its
+   `beforeQueryExecution` runs for every select, insert, update, delete and truncate, with or without a model; the
+   other schema builders and raw queries do not hold it.
 3. The middleware reads the statement scope: `.acrossTenants(reason)` on the builder (see
    [Across tenants](03-across-tenants.md)), else `tenantScope()` of `@spinajs/tenancy`.
 4. It finds the tenant model the statement targets. A statement that touches no tenant table passes unchanged.

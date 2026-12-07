@@ -8,7 +8,9 @@ import { extractModelDescriptor } from '../descriptor.js';
 import type { OrmDriver } from '../driver.js';
 import type { LiveIndex } from '../introspection.js';
 import { WriteCaptureLimitExceeded, WriteCaptureRequired } from '../exceptions.js';
+import { QueryMethod } from '../enums.js';
 import { QueryMiddleware, ValueConverter } from '../interfaces.js';
+import { forQueries, sameTable, tablePart } from '../query-target.js';
 import { sqlDialectOf } from '../sql-dialect.js';
 import { WriteObserver } from './contracts.js';
 import type { CaptureInterest, CapturedRow, RowChange, WriteStatement } from './contracts.js';
@@ -58,9 +60,11 @@ function unionColumns(watches: readonly Watch[]): readonly string[] | '*' {
   return [...columns];
 }
 
-// Resolved per statement, like the middlewares of every builder: the list follows DI.register, DI.unregister and
-// DI.clearCache, and Array.ofType returns it in registration order.
-const observers = (): WriteObserver[] => DI.resolve(Array.ofType(WriteObserver));
+/**
+ * The observers registered for `statement`: those without `when` and those whose `when` accepts it, in registration
+ * order. Resolved per statement, so the list follows DI.register, DI.unregister and DI.clearCache.
+ */
+const writeObserversOf = (statement: WriteStatement): WriteObserver[] => DI.resolve(Array.ofType(WriteObserver).for<WriteStatement>(statement));
 
 const isTableList = (value: unknown): value is readonly string[] => Array.isArray(value) && value.every((name: unknown) => typeof name === 'string');
 
@@ -70,29 +74,6 @@ export function requiredTables(value: unknown): readonly string[] {
   if (!isTableList(value)) throw new InvalidOperation('write capture: db.WriteCapture.Required must be a list of table names');
   return value;
 }
-
-// One part of a table name, bare or quoted the way one of the dialects quotes.
-const NAME_PART = /"([^"]*)"|`([^`]*)`|\[([^\]]*)\]|([^."`[\]]+)/y;
-
-/** The table of a name (`invoice`, `public.invoice`, `"dbo"."invoice"`); undefined when no table part can be read. */
-export function tablePart(name: string): string | undefined {
-  for (let at = 0; ; at += 1) {
-    NAME_PART.lastIndex = at;
-    const part = NAME_PART.exec(name);
-    if (!part) return undefined;
-    at = NAME_PART.lastIndex;
-    if (at === name.length) {
-      const table = part.slice(1).find((group) => group !== undefined)?.trim();
-      return table === '' ? undefined : table;
-    }
-    if (name.charAt(at) !== '.') return undefined;
-  }
-}
-
-// Without case: MySQL, MSSQL and SQLite take `Invoice` and `invoice` for one table, so an exact match would fail open.
-// Listing one of two tables that differ only by case guards both: the safe side. The schema is not compared either.
-const tableKey = (name: string): string => (tablePart(name) ?? name).toLowerCase();
-const sameTable = (a: string, b: string): boolean => a === b || tableKey(a) === tableKey(b);
 
 /** The names of `required` that match none of `tables`. */
 export function unmatchedTables(required: readonly string[], tables: readonly string[]): string[] {
@@ -142,7 +123,7 @@ function planOf(query: QueryBuilder): Plan | undefined {
   const statement = writeStatementOf(query);
   if (statement === undefined || !writesOwnTable(statement)) refusePastModel(query);
   if (!statement) return undefined;
-  const watches = observers().flatMap((observer) => {
+  const watches = writeObserversOf(statement).flatMap((observer) => {
     const interest = observer.interest(statement);
     return interest ? [{ observer, interest }] : [];
   });
@@ -329,8 +310,9 @@ const allDeleted = (plan: Plan, before: ReadonlyMap<string, CapturedRow>, result
 /**
  * Reads the rows a write reaches before and after it, once for every interested `WriteObserver`, and hands each its
  * projection. Order 91: after authz-orm's ancestors (90), before its guard (95) and access lists (100).
+ * Registered for truncates and model-less writes too: those it refuses while `db.WriteCapture.Required` lists their table.
  */
-@Injectable(QueryMiddleware)
+@Injectable(QueryMiddleware, { when: forQueries({ methods: [QueryMethod.INSERT, QueryMethod.UPDATE, QueryMethod.DELETE, QueryMethod.TRUNCATE] }) })
 export class WriteCaptureMiddleware extends QueryMiddleware {
   public order = 91;
 
@@ -381,7 +363,7 @@ export class WriteCaptureMiddleware extends QueryMiddleware {
  * 100) still finds such a row. The conditions become one group first, so an OR among them cannot widen the key list;
  * an empty list compiles to `1 = 0`, as a query middleware cannot keep the statement from being sent.
  */
-@Injectable(QueryMiddleware)
+@Injectable(QueryMiddleware, { when: forQueries({ methods: [QueryMethod.UPDATE, QueryMethod.DELETE] }) })
 export class WriteCaptureConfinement extends QueryMiddleware {
   public order = Number.MAX_SAFE_INTEGER;
 

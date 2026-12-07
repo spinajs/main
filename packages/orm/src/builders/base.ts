@@ -15,6 +15,8 @@ import { bulkHooks, rowHooks, withBulkHooks } from '../model-hook-runner.js';
 import type { ModelBulkOperation } from '../model-hooks.js';
 import type { BuilderExecution, BuilderState } from '../extensions.js';
 import type { BuilderContext } from '../builder-context.js';
+import { extractModelDescriptor } from '../descriptor.js';
+import type { IQueryTarget } from '../query-target.js';
 import { hasExecutionHooks } from './execution-hooks.js';
 
 const OWN: BuilderExecution = Object.freeze({ kind: 'own' });
@@ -43,9 +45,11 @@ export class Builder<T = any> implements IBuilder<T> {
   protected _model?: Constructor<ModelBase>;
 
   protected _nonSelect: boolean;
-  protected _queryMiddlewares: IQueryMiddleware[] = [];
   /** The ones `attachMiddleware()` added, in attach order: only these can be removed from one builder. */
   protected _attachedQueryMiddlewares: IQueryMiddleware[] = [];
+  /** The target the registered part of `_queryMiddlewares` is resolved for. */
+  protected _registeredFor: IQueryTarget;
+  private _resolvedMiddlewares: IQueryMiddleware[] | undefined;
   private _runningBeforeHooks = false;
 
   protected _asRaw: boolean;
@@ -77,7 +81,49 @@ export class Builder<T = any> implements IBuilder<T> {
     this._nonSelect = true;
     this._asRaw = false;
 
-    this._queryMiddlewares = sortQueryMiddlewares(DI.resolve(Array.ofType(QueryMiddleware)));
+    this._registeredFor = this.QueryTarget;
+  }
+
+  /**
+   * The registered and the attached middlewares, in `order`. Resolved on first use: a clone takes its source's list, a
+   * builder whose constructor sets its table resolves for that table only, and a join condition builder never reads it.
+   */
+  protected get _queryMiddlewares(): IQueryMiddleware[] {
+    return (this._resolvedMiddlewares ??= this._middlewaresFor(this._registeredFor));
+  }
+
+  protected set _queryMiddlewares(list: IQueryMiddleware[]) {
+    this._resolvedMiddlewares = list;
+  }
+
+  /**
+   * The query method of this builder class, undefined for one without (a raw query). A prototype getter, not a field:
+   * the base constructor reads it before the subclass constructor runs.
+   */
+  protected get queryMethod(): QueryMethod | undefined {
+    return undefined;
+  }
+
+  /** The model, table and query method this builder builds: its registered query middlewares are those registered for it. */
+  public get QueryTarget(): IQueryTarget {
+    return { model: this._model, table: this._model === undefined ? undefined : extractModelDescriptor(this._model)?.TableName, method: this.queryMethod };
+  }
+
+  /** Puts the middlewares registered for `target` in place of those registered for the previous one. */
+  protected _retarget(target: IQueryTarget, what: string): void {
+    const was = this._registeredFor;
+    if (target.model === was.model && target.table === was.table && target.method === was.method) return;
+
+    this._refuseListChange(what);
+    this._registeredFor = target;
+    this._resolvedMiddlewares = undefined;
+  }
+
+  /** The middlewares registered for `target` and those attached to this builder, in `order`. */
+  protected _middlewaresFor(target: IQueryTarget): IQueryMiddleware[] {
+    const attached = this._attachedQueryMiddlewares;
+    const registered = DI.resolve(Array.ofType(QueryMiddleware).for(target)).filter((m) => !attached.includes(m));
+    return sortQueryMiddlewares([...registered, ...attached]);
   }
 
   /**
@@ -231,7 +277,7 @@ export class Builder<T = any> implements IBuilder<T> {
     // Read once, after the driver call: compiling the query attaches the relation middlewares, so the list is complete
     // only now. A copy, so nothing reverses or extends the builder's own list mid-flight.
     const middlewares = [...this._queryMiddlewares];
-    // Only the ones with the hook: the list now holds every registered middleware, and this is asked once per row.
+    // Only the ones with the hook: the list holds every middleware registered for this query, and this is asked once per row.
     const creationOrder = middlewares.filter((m) => m.modelCreation !== undefined).reverse();
 
     if (this._asRaw) {
@@ -356,14 +402,14 @@ export class Builder<T = any> implements IBuilder<T> {
 
   /**
    * Takes a middleware `attachMiddleware()` added off this builder: that instance, or every attached instance of a
-   * class. One that is not on the builder changes nothing. A middleware registered for every builder cannot be
-   * removed from one: it is what the application relies on for the queries that did not ask (tenant scope, guard).
+   * class. One that is not on the builder changes nothing. A middleware registered for this query cannot be removed
+   * from it: it is what the application relies on for the queries that did not ask (tenant scope, guard).
    */
   public removeMiddleware(middleware: IQueryMiddleware | Class<IQueryMiddleware>): this {
     this._refuseListChange('removeMiddleware()');
     const registered = this._queryMiddlewares.find((m) => isMiddleware(m, middleware) && !this._attachedQueryMiddlewares.includes(m));
     if (registered !== undefined) {
-      throw new InvalidOperation(`${registered.constructor.name} is registered for every query builder and cannot be removed from one; only a middleware added with attachMiddleware() can`);
+      throw new InvalidOperation(`${registered.constructor.name} is registered for this query and cannot be removed from it; only a middleware added with attachMiddleware() can`);
     }
 
     this._queryMiddlewares = this._queryMiddlewares.filter((m) => !isMiddleware(m, middleware));
@@ -402,7 +448,7 @@ export class Builder<T = any> implements IBuilder<T> {
 @NewInstance()
 @Inject(Container)
 export class QueryBuilder<T = any> extends Builder<T> implements IQueryBuilder {
-  protected _method!: QueryMethod;
+  protected _method: QueryMethod | undefined;
   protected _table!: string;
   protected _tableAlias!: string;
   protected _database!: string;
@@ -412,6 +458,12 @@ export class QueryBuilder<T = any> extends Builder<T> implements IQueryBuilder {
 
   constructor(container: IContainer, driver: OrmDriver, model?: Constructor<ModelBase>) {
     super(container, driver, model);
+    this._method = this.queryMethod;
+  }
+
+  public get QueryTarget(): IQueryTarget {
+    const target = super.QueryTarget;
+    return this._table === undefined ? target : { ...target, table: this._table };
   }
 
   /**
@@ -490,6 +542,7 @@ export class QueryBuilder<T = any> extends Builder<T> implements IQueryBuilder {
       throw new InvalidArgument('table name is empty');
     }
 
+    this._retarget({ ...this.QueryTarget, table }, 'setTable()');
     this._table = table;
     if (alias !== undefined) {
       this.setAlias(alias);

@@ -8,6 +8,7 @@ import type { ModelData, ModelDataWithRelationData, ModelDataWithRelationDataSea
 import type { IOrmRelation } from './relations.js';
 import type { OrmDriver } from './driver.js';
 import type { BuilderContext } from './builder-context.js';
+import type { IQueryTarget } from './query-target.js';
 import { NewInstance, Singleton } from '@spinajs/di';
 import type { Class, Constructor, IContainer } from '@spinajs/di';
 import type { ModelBase } from './model.js';
@@ -1477,7 +1478,7 @@ export interface IJoinBuilder {
   JoinStatements: IQueryStatement[];
 
   /** The ON conditions the query middlewares require of a table this builder joins. A select builder has it. */
-  joinConditions?(join: IJoinDescription): IQueryStatement[];
+  joinConditions?(join: IJoinDescription, lists?: JoinMiddlewareLists): IQueryStatement[];
 
   clearJoins(): this;
 
@@ -1547,6 +1548,9 @@ export interface IBuilder<T> extends PromiseLike<T> {
 
   /** The query middlewares of this builder, in `order`. */
   readonly QueryMiddlewares: readonly IQueryMiddleware[];
+
+  /** The model, table and query method this builder builds: its registered query middlewares are those registered for it. */
+  readonly QueryTarget: IQueryTarget;
 
   toDB(): ICompilerOutput | ICompilerOutput[];
 
@@ -1939,7 +1943,8 @@ export interface IQueryMiddleware<T = unknown> {
   /**
    * Called for every table a select joins, each time the select's SQL is built: a to-one populate at any depth, a
    * join the caller wrote, a join inside a populate callback, a many-to-many target. Not called for a raw join, which
-   * is SQL text, nor for the join of a recursive query to itself. `join.on()` adds a condition to that join's ON.
+   * is SQL text, nor for the join of a recursive query to itself. Asked of the middlewares registered for the joined
+   * model and table (see `forQueries`) and of those attached to the select. `join.on()` adds a condition to that join's ON.
    *
    * Synchronous, and it also runs when `toDB()` is called only to print a query. Decide what needs a database round
    * trip in `beforeQueryExecution` and keep the decision on the builder. A throw fails the build and so the query.
@@ -1952,7 +1957,11 @@ export interface IQueryMiddleware<T = unknown> {
 /** @deprecated since 4.0: use `IQueryMiddleware`, every hook of which is optional. */
 export type IBuilderMiddleware<T = unknown[]> = IQueryMiddleware<T>;
 
-/** The DI token of registered query middlewares, and a base class for them. See `IQueryMiddleware`. */
+/**
+ * The DI token of registered query middlewares, and a base class for them. See `IQueryMiddleware`.
+ * `@Injectable(QueryMiddleware)` puts one into every builder; `@Injectable(QueryMiddleware, { when: forQueries({ ... }) })`
+ * only into the builders, and the joins, of the models, tables and query methods the filter names.
+ */
 export abstract class QueryMiddleware implements IQueryMiddleware {
   public order = 0;
 
@@ -2132,6 +2141,9 @@ export interface IJoinedTable {
   readonly alias: string | undefined;
   readonly model: Constructor<ModelBase> | undefined;
 }
+
+/** The query middlewares one SQL build asked for its joins, per joined model and table. */
+export type JoinMiddlewareLists = Map<Constructor<ModelBase> | undefined, Map<string, readonly IQueryMiddleware[]>>;
 
 /** A table a select joins, as the SQL being built names it. */
 export interface IJoinDescription {

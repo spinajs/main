@@ -1,4 +1,5 @@
 import { Container, Inject, NewInstance } from '@spinajs/di';
+import { QueryMethod } from '../../enums.js';
 import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
 import { QueryContext, DropEventQueryCompiler, EventQueryCompiler } from '../../interfaces.js';
 import type { ICompilerOutput } from '../../interfaces.js';
@@ -36,6 +37,10 @@ function eventInterval(value: number, unit: EventIntervalUnit): IEventInterval {
 @NewInstance()
 @Inject(Container)
 export class EventQueryBuilder extends QueryBuilder {
+  protected get queryMethod(): QueryMethod {
+    return QueryMethod.SCHEMA;
+  }
+
   public Every?: IEventInterval;
   public FromNow?: IEventInterval;
   public At?: DateTime;
@@ -142,6 +147,10 @@ export class EventQueryBuilder extends QueryBuilder {
 @NewInstance()
 @Inject(Container)
 export class DropEventQueryBuilder extends QueryBuilder {
+  protected get queryMethod(): QueryMethod {
+    return QueryMethod.SCHEMA;
+  }
+
   public Exists = false;
 
   constructor(container: Container, driver: OrmDriver, name: string) {

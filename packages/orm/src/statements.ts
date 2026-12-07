@@ -1,4 +1,4 @@
-import type { IJoinBuilder, IJoinStatementOptions, IJoinedTable } from './interfaces.js';
+import type { IJoinBuilder, IJoinStatementOptions, IJoinedTable, JoinMiddlewareLists } from './interfaces.js';
 import type { SelectQueryBuilder, WhereBuilder, RawQuery, QueryBuilder } from './builders.js';
 import { ColumnMethods, SqlOperator, WhereBoolean } from './enums.js';
 import { NewInstance, Container, Inject } from '@spinajs/di';
@@ -391,8 +391,11 @@ export abstract class JoinStatement extends QueryStatement {
     }
   }
 
-  /** `into` is the builder whose SQL this join is part of; its query middlewares may add to the ON. */
-  public abstract build(into?: IJoinBuilder): IQueryStatementResult;
+  /**
+   * `into` is the builder whose SQL this join is part of; its query middlewares may add to the ON. `lists` holds the
+   * middlewares the joins of this build were asked with, so a table joined twice resolves them once.
+   */
+  public abstract build(into?: IJoinBuilder, lists?: JoinMiddlewareLists): IQueryStatementResult;
 
   /** What this join reads, named as `SqlJoinStatement.build()` names it; a raw join names nothing. */
   public get Joined(): IJoinedTable {
