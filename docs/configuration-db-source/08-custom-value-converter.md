@@ -23,11 +23,11 @@ Methods meant for overriding:
 | `toDB(value, model, column, options)` | bootstrapper (each `defaultValue`), `DbConfig` model writes, static `DbConfig.insert()` | Return the text to store, or `null`/`undefined` unchanged. Read the type from `model[options.TypeColumn]`; `model` is `undefined` for static inserts. |
 | `fromDB(value, raw, options)` | source (raw rows), `DbConfig` model reads, watch poll | Return the typed value. Read the type from `raw[options.TypeColumn]`. Return `null`, `undefined` and `''` unchanged. |
 
-Call `super.toDB()` / `super.fromDB()` for every type you do not change. The base class handles the config-only types (`oneOf`, `manyOf`, `file`, `range`, `*-range`) and passes the rest to `UniversalValueConverter`.
+Call `super.toDB()` / `super.fromDB()` for every type you do not change. The base class handles the config-only types (`oneOf`, `manyOf`, `file`, `range`, `*-range`) and passes the rest to `UniversalValueConverter`. A `datetime` and each end of a `datetime-range` go through the ORM's datetime helpers `toInstant()` and `instantFromDb()`, as `UniversalValueConverter` does for `datetime`.
 
 ### Value converter: custom implementation
 
-The default `fromDB()` reads a `datetime` value in UTC, but the `*-range` types in the server's local zone. A scheduler that compares a window with UTC timestamps needs the ranges in UTC too. This converter changes the read side only; stored text stays ISO 8601 with offset.
+The default `fromDB()` reads `datetime` and `datetime-range` values as instants in UTC, so their `hour` and `toFormat()` give UTC clock time. A shop that shows its maintenance window in its own zone reads them in that zone instead. This converter changes the read side only: stored text stays ISO 8601 in UTC, and the instants, and so `isConfigValueEqual()`, are the same in any zone.
 
 ```ts sample
 import { DateTime } from 'luxon';
@@ -36,22 +36,25 @@ import { Config } from '@spinajs/configuration';
 import { IUniversalConverterOptions } from '@spinajs/orm';
 import { DbConfigValueConverter } from '@spinajs/configuration-db-source';
 
-export class UtcDbConfigValueConverter extends DbConfigValueConverter {
+const SHOP_ZONE = 'Europe/Warsaw';
+
+export class ShopZoneDbConfigValueConverter extends DbConfigValueConverter {
   public fromDB(value: any, raw: any, options: IUniversalConverterOptions): any {
     const parsed = super.fromDB(value, raw, options);
 
-    if (DateTime.isDateTime(parsed)) {
-      return parsed.toUTC();
+    switch (raw[options.TypeColumn]) {
+      case 'datetime':
+        return DateTime.isDateTime(parsed) ? parsed.setZone(SHOP_ZONE) : parsed;
+      case 'datetime-range':
+        return Array.isArray(parsed) ? parsed.map((x: DateTime | null) => x?.setZone(SHOP_ZONE) ?? null) : parsed;
+      default:
+        return parsed;
     }
-    if (Array.isArray(parsed) && parsed.every((x) => DateTime.isDateTime(x))) {
-      return parsed.map((x: DateTime) => x.toUTC());
-    }
-    return parsed;
   }
 }
 
 // at module load, before Configuration, bootstrappers and Orm are resolved
-DI.register(UtcDbConfigValueConverter).as(DbConfigValueConverter);
+DI.register(ShopZoneDbConfigValueConverter).as(DbConfigValueConverter);
 
 export class MaintenanceWindow {
   @Config('maintenance.window', {
@@ -60,12 +63,12 @@ export class MaintenanceWindow {
   })
   protected Window: DateTime[] | null;
 
-  public isActive(now = DateTime.utc()): boolean {
+  public banner(): string {
     if (!this.Window || this.Window.length !== 2) {
-      return false;
+      return '';
     }
     const [start, end] = this.Window;
-    return now >= start && now <= end;
+    return `Maintenance ${start.toFormat('dd.MM HH:mm')} - ${end.toFormat('HH:mm')}`;
   }
 }
 ```
@@ -89,10 +92,10 @@ export class MaintenanceWindow {
 ```ts
 // Don't: register after startup; the source and the ORM keep the old converter
 await DI.resolve(Orm);
-DI.register(UtcDbConfigValueConverter).as(DbConfigValueConverter);
+DI.register(ShopZoneDbConfigValueConverter).as(DbConfigValueConverter);
 
 // Do: register at module load, before anything resolves Configuration or Orm
-DI.register(UtcDbConfigValueConverter).as(DbConfigValueConverter);
+DI.register(ShopZoneDbConfigValueConverter).as(DbConfigValueConverter);
 ```
 
 ## Examples

@@ -2,7 +2,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /* eslint-disable prettier/prettier */
 import * as chai from 'chai';
-import { DateTime } from 'luxon';
+import { DateTime, Settings, type Zone } from 'luxon';
 
 import { DbConfigValueConverter, isConfigValueEqual } from './../src/index.js';
 
@@ -120,6 +120,60 @@ describe('DbConfigValueConverter', function () {
     it('passes null / undefined through untouched', () => {
       expect(toDb(null, 'datetime')).to.equal(null);
       expect(toDb(undefined, 'number')).to.equal(undefined);
+    });
+  });
+
+  describe('datetime and datetime-range are UTC instants', () => {
+    let zone: Zone;
+
+    before(() => {
+      // Not UTC, so a reader or writer that takes the process zone fails here on any machine.
+      zone = Settings.defaultZone;
+      Settings.defaultZone = 'Europe/Warsaw';
+    });
+
+    after(() => {
+      Settings.defaultZone = zone;
+    });
+
+    it('writes and reads text without an offset as the same UTC instant', () => {
+      const text = '2026-06-24T13:05:09.000';
+
+      expect(toDb(text, 'datetime')).to.equal('2026-06-24T13:05:09.000Z');
+      expect((fromDb(text, 'datetime') as DateTime).toISO()).to.equal('2026-06-24T13:05:09.000Z');
+    });
+
+    it('writes a DateTime in another zone as UTC text that reads back unchanged', () => {
+      const value = DateTime.fromISO('2026-06-24T13:05:09.000Z').setZone('Asia/Tokyo');
+
+      const stored = toDb(value, 'datetime') as string;
+      const back = fromDb(stored, 'datetime') as DateTime;
+
+      expect(stored).to.equal('2026-06-24T13:05:09.000Z');
+      expect(back.zoneName).to.equal('UTC');
+      expect(toDb(back, 'datetime')).to.equal(stored);
+    });
+
+    it('writes and reads datetime-range ends by the same rules', () => {
+      const stored = toDb(['2026-06-24T13:05:09.000', DateTime.fromISO('2026-06-25T13:05:09.000Z').setZone('Asia/Tokyo')], 'datetime-range') as string;
+      const back = fromDb(stored, 'datetime-range') as DateTime[];
+
+      expect(stored).to.equal('2026-06-24T13:05:09.000Z;2026-06-25T13:05:09.000Z');
+      expect(back.map((x) => x.zoneName)).to.deep.equal(['UTC', 'UTC']);
+      expect(toDb(back, 'datetime-range')).to.equal(stored);
+      expect((fromDb('2026-06-24T13:05:09.000;2026-06-25T13:05:09.000', 'datetime-range') as DateTime[]).map((x) => x.toISO())).to.deep.equal([
+        '2026-06-24T13:05:09.000Z',
+        '2026-06-25T13:05:09.000Z',
+      ]);
+    });
+
+    it('refuses an invalid DateTime instead of storing NULL', () => {
+      expect(() => {
+        toDb(DateTime.invalid('test'), 'datetime');
+      }).to.throw(/not a valid instant/);
+      expect(() => {
+        toDb([DateTime.invalid('test')], 'datetime-range');
+      }).to.throw(/not a valid instant/);
     });
   });
 
