@@ -11,6 +11,7 @@ import type { ModelBase, OrmDriver, QueryBuilder, WriteStatement } from '@spinaj
 
 import { AncestorObserver } from '../src/ancestors/middleware.js';
 import { ColumnChangeObserver } from '../src/changelog/column-hook.js';
+import { ResourceHistoryGuard, UnrecordedResourceWrite } from '../src/history-guard.js';
 import { AccessResource, Owner, Parent, registerAccessResource } from '../src/index.js';
 import { ancestorLinks, createAncestorTable, dropAncestorTable } from './support/ancestors.js';
 import { TestDb } from './support/db.js';
@@ -108,7 +109,7 @@ describe('authz-orm write observer registrations', function () {
   // Each one declined every other write in interest(), which still decides for the writes listed here.
   const RESOURCE_WRITES = [...writesOf('a resource', () => Doc), ...writesOf('a resource subclass', () => SubDoc), ...writesOf('a resource opted out of the changelog', () => Quiet)].map(([name]) => name);
 
-  for (const observer of [AncestorObserver, ColumnChangeObserver]) {
+  for (const observer of [AncestorObserver, ColumnChangeObserver, ResourceHistoryGuard]) {
     it(`${observer.name}: listed for the writes of resource models and their subclasses only`, () => {
       expect(listedIn(observer)).to.deep.equal(RESOURCE_WRITES);
     });
@@ -141,5 +142,20 @@ describe('authz-orm write observer registrations', function () {
     registerAccessResource(Late, 'late');
     await insert;
     expect((await changeLog().since(0, { kinds: ['column'] })).map((e) => e.key)).to.include('late:l1#owner');
+  });
+
+  it('ResourceHistoryGuard: refuses an unrecorded write of a builder made before its model was registered', async () => {
+    testHost.config().set(['authz', 'orm', 'requireHistory'], true);
+    const Late = await db.define({ name: 'Late', columns: { owner_id: 'TEXT' }, decorate: (_c, p) => Owner()(p, 'owner_id') });
+    const insert = createQuery(Late, InsertQueryBuilder).query.values({ id: 'l1', owner_id: 'u1' });
+    registerAccessResource(Late, 'late');
+    let refused: unknown;
+    try {
+      await insert;
+    } catch (err) {
+      refused = err;
+    }
+    expect(refused).to.be.instanceOf(UnrecordedResourceWrite);
+    expect(await db.rows(Late)).to.deep.equal([]);
   });
 });
