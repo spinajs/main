@@ -5150,12 +5150,9 @@
       "count": 40
     },
     "@typescript-eslint/no-unsafe-call": {
-      "count": 10
+      "count": 4
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 12
-    },
-    "@typescript-eslint/no-unsafe-return": {
       "count": 6
     },
     "complexity": {
