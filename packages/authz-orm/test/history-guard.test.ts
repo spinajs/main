@@ -6,7 +6,7 @@ import { AUTHZ_CONNECTION, AuthzConfigError, DefaultAuthzService, ScopeForgetter
 import type { AdminContext, AuthzEvent, AuthzTx, ResourceRef } from '@spinajs/authz';
 import { testHost } from '@spinajs/authz-testing';
 import { DI } from '@spinajs/di';
-import type { Class } from '@spinajs/di';
+import type { Class, RegisterOptions } from '@spinajs/di';
 import { InsertBehaviour, InsertQueryBuilder, TruncateTableQueryBuilder, UpdateQueryBuilder, WriteObserver, createQuery, deleteChunked, insertChunked, purgeBatch } from '@spinajs/orm';
 import type { CaptureInterest, IWhereBuilder, ModelBase, OrmDriver, WriteStatement } from '@spinajs/orm';
 
@@ -73,8 +73,8 @@ class Reader extends WriteObserver {
   }
 }
 
-function observing(observer: Class<WriteObserver>): () => void {
-  DI.register(observer).as(WriteObserver);
+function observing(observer: Class<WriteObserver>, options?: RegisterOptions<WriteStatement>): () => void {
+  DI.register(observer).as(WriteObserver, options);
   DI.uncache(Array.ofType(WriteObserver));
   return () => {
     DI.unregister(observer);
@@ -319,6 +319,13 @@ describe('ResourceHistoryGuard', function () {
       undo.push(observing(historyWith({ columns: ['owner_id'], transactional: true, unrecorded: [] })));
       await Job.insert({ id: 'j1', owner_id: 'u1', title: 'a' });
       expect(await db.rows(Job)).to.have.length(1);
+    });
+
+    it('does not count a history observer whose when rejects the write: the write capture never hands it the write', async () => {
+      undo.push(observing(FullHistory, { when: (statement) => statement.model !== Doc }));
+      testHost.config().set(FLAG, true);
+      expect(await rejection(Doc.insert(D1))).to.be.instanceOf(UnrecordedResourceWrite).with.property('message', refusal('insert', Doc, 'doc'));
+      expect(await db.rows(Doc)).to.deep.equal([]);
     });
 
     it('does not count an observer that takes the write but keeps no history', async () => {

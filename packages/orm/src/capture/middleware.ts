@@ -58,9 +58,11 @@ function unionColumns(watches: readonly Watch[]): readonly string[] | '*' {
   return [...columns];
 }
 
-// Resolved per statement, like the middlewares of every builder: the list follows DI.register, DI.unregister and
-// DI.clearCache, and Array.ofType returns it in registration order.
-const observers = (): WriteObserver[] => DI.resolve(Array.ofType(WriteObserver));
+/**
+ * The observers registered for `statement`: those without `when` and those whose `when` accepts it, in registration
+ * order. Resolved per statement, so the list follows DI.register, DI.unregister and DI.clearCache.
+ */
+const writeObserversOf = (statement: WriteStatement): WriteObserver[] => DI.resolve(Array.ofType(WriteObserver).for<WriteStatement>(statement));
 
 const isTableList = (value: unknown): value is readonly string[] => Array.isArray(value) && value.every((name: unknown) => typeof name === 'string');
 
@@ -142,7 +144,7 @@ function planOf(query: QueryBuilder): Plan | undefined {
   const statement = writeStatementOf(query);
   if (statement === undefined || !writesOwnTable(statement)) refusePastModel(query);
   if (!statement) return undefined;
-  const watches = observers().flatMap((observer) => {
+  const watches = writeObserversOf(statement).flatMap((observer) => {
     const interest = observer.interest(statement);
     return interest ? [{ observer, interest }] : [];
   });

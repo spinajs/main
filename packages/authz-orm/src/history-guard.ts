@@ -42,7 +42,8 @@ function judgedColumns({ kind, model, query }: WriteStatement): readonly string[
   return judged(entry, undefined);
 }
 
-const observers = (): WriteObserver[] => DI.resolve(Array.ofType(WriteObserver));
+// The list the write capture asks for this statement: an observer whose `when` rejects it never takes the write.
+const observersOf = (statement: WriteStatement): WriteObserver[] => DI.resolve(Array.ofType(WriteObserver).for<WriteStatement>(statement));
 
 /**
  * Of the first history observer that takes the write, the columns it does not record, or the observer itself when its
@@ -51,7 +52,7 @@ const observers = (): WriteObserver[] => DI.resolve(Array.ofType(WriteObserver))
  */
 function unrecordedBy(statement: WriteStatement, columns: readonly string[]): readonly string[] | WriteObserver | undefined {
   let shortfall: readonly string[] | WriteObserver | undefined;
-  for (const observer of observers()) {
+  for (const observer of observersOf(statement)) {
     const interest = observer.keepsHistory === true ? observer.interest(statement) : undefined;
     if (!interest) continue;
     const { columns: read, unrecorded } = interest;
