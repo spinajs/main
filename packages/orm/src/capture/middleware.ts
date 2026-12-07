@@ -8,8 +8,9 @@ import { extractModelDescriptor } from '../descriptor.js';
 import type { OrmDriver } from '../driver.js';
 import type { LiveIndex } from '../introspection.js';
 import { WriteCaptureLimitExceeded, WriteCaptureRequired } from '../exceptions.js';
+import { QueryMethod } from '../enums.js';
 import { QueryMiddleware, ValueConverter } from '../interfaces.js';
-import { sameTable, tablePart } from '../query-target.js';
+import { forQueries, sameTable, tablePart } from '../query-target.js';
 import { sqlDialectOf } from '../sql-dialect.js';
 import { WriteObserver } from './contracts.js';
 import type { CaptureInterest, CapturedRow, RowChange, WriteStatement } from './contracts.js';
@@ -309,8 +310,9 @@ const allDeleted = (plan: Plan, before: ReadonlyMap<string, CapturedRow>, result
 /**
  * Reads the rows a write reaches before and after it, once for every interested `WriteObserver`, and hands each its
  * projection. Order 91: after authz-orm's ancestors (90), before its guard (95) and access lists (100).
+ * Registered for truncates and model-less writes too: those it refuses while `db.WriteCapture.Required` lists their table.
  */
-@Injectable(QueryMiddleware)
+@Injectable(QueryMiddleware, { when: forQueries({ methods: [QueryMethod.INSERT, QueryMethod.UPDATE, QueryMethod.DELETE, QueryMethod.TRUNCATE] }) })
 export class WriteCaptureMiddleware extends QueryMiddleware {
   public order = 91;
 
@@ -361,7 +363,7 @@ export class WriteCaptureMiddleware extends QueryMiddleware {
  * 100) still finds such a row. The conditions become one group first, so an OR among them cannot widen the key list;
  * an empty list compiles to `1 = 0`, as a query middleware cannot keep the statement from being sent.
  */
-@Injectable(QueryMiddleware)
+@Injectable(QueryMiddleware, { when: forQueries({ methods: [QueryMethod.UPDATE, QueryMethod.DELETE] }) })
 export class WriteCaptureConfinement extends QueryMiddleware {
   public order = Number.MAX_SAFE_INTEGER;
 
