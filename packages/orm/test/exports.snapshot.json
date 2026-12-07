@@ -89,6 +89,7 @@
   "GroupByBuilder",
   "GroupByQueryCompiler",
   "GroupByStatement",
+  "Guarded",
   "HasMany",
   "HasManyRelationMiddleware",
   "HasManyToMany",

@@ -133,8 +133,7 @@ describe('sqlite fill() reads what dehydrateWithRelations() writes', function ()
     expect([...copy.Lines].map((l) => [l.Id, l.item_id, l.Sku])).to.deep.equal([[10, 1, 'x']]);
   });
 
-  it.skip('a @Uuid() column survives dehydrateWithRelations() -> JSON -> fill()', async () => {
-    // @Uuid() dehydrates to a Buffer; fixed in HY-8 (v4-ox-hy8-orm-uuid-dehydrates-text)
+  it('a @Uuid() column survives dehydrateWithRelations() -> JSON -> fill()', async () => {
     const stored = await RtRef.where('Id', 1).first();
     const copy = new RtRef();
     copy.fill(JSON.parse(JSON.stringify(stored.dehydrateWithRelations())));

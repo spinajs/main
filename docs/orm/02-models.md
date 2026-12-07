@@ -84,6 +84,7 @@ sequenceDiagram
 | `JunctionModelProperties` | `IJunctionProperty[]` | `@JunctionTable()` | Properties that receive the junction row of a many-to-many relation. |
 | `DiscriminationMap` | `IDiscriminationMap` | `@DiscriminationMap()` | See [Discrimination maps](14-discrimination-maps.md). |
 | `Hidden` | `string[]` | `@Hidden()` | Properties `dehydrate()` never emits. |
+| `Guarded` | `string[]` | `@Guarded()` | Columns and relations `fill()` does not take from application data. |
 | `Schema` | `any` | `Orm.reloadTableInfo()` | JSON schema of what a client may send. |
 | `ResponseSchema` | `any` (optional) | `Orm.reloadTableInfo()` | JSON schema of what a read returns. |
 
@@ -147,6 +148,7 @@ are capped at 64 bits. An `unsigned` type raises the upper bound to the unsigned
 | `@SoftDelete()` | property | none | Sets `SoftDelete.DeletedAt` and a `DatetimeValueConverter`. `destroy()` becomes an `UPDATE` of this column, and selects filter deleted rows out. An upsert writes the model's value, so a model that is not deleted restores a soft-deleted row it hits. |
 | `@Archived()` | property | none | Sets `Archived.ArchivedAt` and a `DatetimeValueConverter`. Selects filter archived rows out. `model.archive()` stamps it. |
 | `@Hidden()` | property or relation | none | Adds the name to `Hidden`. `dehydrate()` and `dehydrateWithRelations()` always omit it, and `ResponseSchema` drops it. `Schema` keeps it. |
+| `@Guarded()` | property or relation | none | Adds the name to `Guarded`. `fill()` skips it unless called as `fill(data, { withGuarded: true })`, and `Schema` drops it. Server code sets it by assignment. See [Guarded columns](#guarded-columns). |
 | `@Ignore()` | property | none | Sets `Ignore: true` on the column: the property is not persisted. No insert, update, upsert, bulk insert or `save()` writes it, `dehydrate()` omits it, relation queries do not select it, and it is absent from `Schema` and `ResponseSchema`. Throws `InvalidArgument` on a `@Primary()` property. |
 | `@Uuid()` | property | none | Sets `Uuid: true` on the column and a `UuidConverter`. The converter stores 16-byte binary. When the model's columns come from the manifest (`db.Models.Source: 'manifest'`, and the manifest has the model) the flag is kept and the constructor fills the column with a v4 UUID. With columns read from the database (the default source) the table info replaces the column entry, `Uuid` included, and the constructor leaves the column empty. A client-generated UUID key on every source is `@Primary({ generated: 'uuid' })`. |
 | `@JunctionTable()` | property | none | Records the property in `JunctionModelProperties`. See [Relations](06-relations.md). |
@@ -217,7 +219,7 @@ or insert them one at a time.
   (`getInheritedDescriptor` from `@spinajs/di`). It then gives the subclass its own copies of
   `Columns`, `Relations`, `Timestamps`, `SoftDelete`, `Archived` and `DiscriminationMap`.
   `@Ignore()` or `@Recursive()` on an inherited member does not change the parent.
-- `PrimaryKey` and `Hidden` are additive. A subclass extends the parent's lists and never
+- `PrimaryKey`, `Hidden` and `Guarded` are additive. A subclass extends the parent's lists and never
   duplicates an entry, at any inheritance depth.
 - A subclass cannot replace an inherited primary key, only add columns to it.
 - A subclass with no decorator of its own has no own descriptor. `extractModelDescriptor()` returns
@@ -381,6 +383,49 @@ public Password: string;
 @Hidden()
 public Password: string;
 ```
+
+## Guarded columns
+
+Every column is mass-assignable from application data: `user.fill(req.body)` takes each column the body names. Mark a column or relation that only server code may set with `@Guarded()`. `@Hidden()` is not that guard: it only keeps a value out of responses.
+
+```ts sample
+import { Connection, Guarded, Hidden, Model, ModelBase, Primary } from '@spinajs/orm';
+
+@Connection('default')
+@Model('users')
+export class User extends ModelBase<User> {
+  @Primary()
+  public Id: number;
+
+  public Email: string;
+
+  @Hidden()
+  public PasswordHash: string;
+
+  @Guarded()
+  public RoleId: number;
+}
+
+export function fromRequest(user: User, body: Partial<User>) {
+  // {"Email":"x","RoleId":1} sets Email only.
+  user.fill(body);
+}
+
+export function promote(user: User, roleId: number) {
+  user.RoleId = roleId;
+  // or: user.fill({ RoleId: roleId }, { withGuarded: true });
+}
+```
+
+- `fill()` skips a guarded key unless called with `{ withGuarded: true }`. Code that builds models from application data through `fill()` skips it too.
+- A belongs-to relation whose foreign key is guarded is guarded too. With `@Guarded() RoleId` and `@BelongsTo(Role, 'RoleId') Role`, `fill({ Role: { Id: 1 } })` takes neither, so the relation cannot write `RoleId`.
+- Guarding only the relation does not guard its foreign-key column: `fill({ RoleId: 1 })` still sets it. Guard the column.
+- `withGuarded` reaches only the model it is passed to. The models of a relation in the same data are filled without it and skip their own guarded columns.
+- `getOrNew()` looks up by the keys in `data`, but the model it creates without a match is filled by `fill()`: a guarded lookup column stays unset. Assign it before saving, or look up yourself and use `fill(data, { withGuarded: true })`.
+- `getOrCreate(pk, data)` inserts at once, so a guarded column in `data` is not written, and a guarded `NOT NULL` column fails the insert. Look up yourself and insert a model built with `fill(data, { withGuarded: true })`.
+- The request JSON schema (`descriptor.Schema`) leaves a guarded column out, so it is not `required` either, and the request schema `ModelSchemaProvider` serves leaves a guarded relation out. The response schemas keep both.
+- `hydrate(row)` is not guarded: a database row sets every column.
+- A subclass adds to the guarded names of its parent and never changes the parent's list.
 
 ## Examples
 
