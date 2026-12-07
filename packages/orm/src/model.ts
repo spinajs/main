@@ -1244,6 +1244,20 @@ function _upsertColumns(query: InsertQueryBuilder, description: IModelDescriptor
   return [...columns, RawQuery.create(`${quoterOf(query).quote(updatedAt)} = ?`, [columnToDb(description, updatedAt, DateTime.utc())])];
 }
 
+function _applyInsertBehaviour(query: InsertQueryBuilder, description: IModelDescriptor, values: object, row: unknown, insertBehaviour: InsertBehaviour): void {
+  switch (insertBehaviour) {
+    case InsertBehaviour.InsertOrIgnore:
+      query.orIgnore();
+      break;
+    case InsertBehaviour.InsertOrUpdate:
+      query.onDuplicate().update(_upsertColumns(query, description, values, row instanceof ModelBase ? row : undefined));
+      break;
+    case InsertBehaviour.InsertOrReplace:
+      query.orReplace();
+      break;
+  }
+}
+
 function _copyColumns(source: ModelBase, copy: ModelBase, descriptor: IModelDescriptor, omit: string[] = []): string[] {
   const skip = [...pkColumns(descriptor), ...omit];
   const values = source as ModelBase & Record<string, unknown>;
@@ -1613,19 +1627,7 @@ export const MODEL_STATIC_MIXINS = staticMixins({
       startVersionOf(description, data, data instanceof ModelBase);
 
       const values = data instanceof ModelBase ? data.toSql() : (converter.toSql(data, description) as {} | {}[]);
-
-      switch (insertBehaviour) {
-        case InsertBehaviour.InsertOrIgnore:
-          query.orIgnore();
-          break;
-        case InsertBehaviour.InsertOrUpdate:
-          query.onDuplicate().update(_upsertColumns(query, description, values, data instanceof ModelBase ? data : undefined));
-          break;
-        case InsertBehaviour.InsertOrReplace:
-          query.orReplace();
-          break;
-      }
-
+      _applyInsertBehaviour(query, description, values, data, insertBehaviour);
       query.values(values);
     }
 
