@@ -91,6 +91,7 @@ Complete replacement samples are in [Custom route arguments and hydrators](08-cu
 | Parent relation key empty | `InvalidArgument` | `400` |
 | `@AsModel` with empty body | `BadRequest` | `400` |
 | `@AsModel` body fails the model schema | `ValidationFailed` | `400` |
+| Body relation value of the wrong shape | `InvalidArgument` | `400` |
 | `null` input to `DbModelHydrator` | `BadRequest` | `400` |
 
 ## Best practices
