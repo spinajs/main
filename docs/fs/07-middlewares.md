@@ -83,10 +83,10 @@ A registration can carry a condition on the action: `@Injectable(FsMiddleware, {
 import { Injectable } from '@spinajs/di';
 import { FsActionContext, FsActionTarget, FsMiddleware } from '@spinajs/fs';
 
-const WRITES = new Set(['write', 'append', 'writeStream', 'upload', 'rm', 'move', 'rename']);
+const CHANGES = new Set(['write', 'append', 'writeStream', 'upload', 'mkdir', 'rm', 'copy', 'move', 'rename', 'zip', 'unzip']);
 
-// Built on the first write that touches `archive`; it does not run for any other action.
-@Injectable(FsMiddleware, { when: (t: FsActionTarget) => WRITES.has(t.action) && t.filesystems.some((f) => f.Name === 'archive') })
+// Built on the first changing action that touches `archive`, as source or destination; it never runs for any other action.
+@Injectable(FsMiddleware, { when: (t: FsActionTarget) => CHANGES.has(t.action) && t.filesystems.some((f) => f.Name === 'archive') })
 export class ArchiveChangeLog extends FsMiddleware {
   public readonly changes: string[] = [];
 
@@ -95,13 +95,16 @@ export class ArchiveChangeLog extends FsMiddleware {
   }
 
   public async after(ctx: FsActionContext, result: unknown): Promise<unknown> {
-    this.changes.push(`${ctx.action} ${ctx.targets.map((t) => `${t.fs.Name}:${t.path}`).join(' -> ')}`);
+    const changed = ctx.targets.filter((t) => t.fs.Name === 'archive' && t.access.some((a) => a === 'write' || a === 'delete'));
+    if (changed.length > 0) this.changes.push(`${ctx.action} ${changed.map((t) => t.path).join(', ')}`);
     return result;
   }
 }
 ```
 
 `when` and `isEnabled` can be combined; `isEnabled` is asked only when `when` accepted the action. Put a fact fixed when the provider is published in `when` (its name, its class, the action); keep a fact read at run time in `isEnabled` or `before`: the middleware's own configuration, which `when` cannot see because the instance does not exist yet, or a provider property that depends on the current scope, such as `ReadOnly` of a wrapper on a tenant provider. `ReadOnlyFsGuard` keeps `isEnabled` for that reason.
+
+`when` runs on every action, once per registration that has one, so keep it as cheap as `isEnabled`. A `when` that throws rejects the action with that error before any `before` hook, and no `failed` hook runs.
 
 ### `FsActionContext`
 
@@ -235,7 +238,7 @@ A provider extra that touches files declares its targets and calls `runAction(ac
 
 - Filter by provider name, `fs instanceof` or action in `when`, so a middleware is neither built nor run for providers it ignores. Use `isEnabled(fs)` for what only the instance knows.
 - Check `ctx.targets`, not `ctx.fs`: a `copy`, `move` or `zip` also touches a destination on another provider.
-- Keep `before` fast: it runs on every call.
+- Keep `before` fast: it runs on every call. So does every `when`, once per registration.
 - Pick `order` knowing `AuthzFsMiddleware` runs at `100`: a lower value runs before its check, a higher one after.
 - Pass data from `before` to `after` through `ctx.state`, keyed by a module-level `Symbol`.
 
