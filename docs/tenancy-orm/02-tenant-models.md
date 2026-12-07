@@ -116,7 +116,7 @@ tenant.
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | `TenantScopeMiddleware` | `QueryMiddleware`, registered with `@Injectable(QueryMiddleware)` at import | `TenantScopeMiddleware` | none | Subclass it and override `confineStatement(query, target, scope)`, which runs for a statement of the tenant model on its own table, and inside a tenant for a statement without a model (`driver.select()`, `insert()`, `update()`, `del()`) on a tenant table. Every registered `QueryMiddleware` runs, so register the subclass with `DI.register(MyMiddleware).as(QueryMiddleware)` after `DI.unregister(TenantScopeMiddleware)`, before the first query is built, or both run |
-| `TenantInsertHook` | `ModelHook`, registered with `@Injectable(ModelHook)` at import | `TenantInsertHook` | none | Subclass it and override `beforeInsert(ctx)`; register the subclass with `DI.register(MyHook).as(ModelHook)` after `DI.unregister(TenantInsertHook)`, or both run |
+| `TenantInsertHook` | `ModelHook`, registered at import with `@Injectable(ModelHook, { when })` whose `when` accepts the tenant models and their subclasses, so it is built and asked only for them | `TenantInsertHook` | none | Subclass it and override `beforeInsert(ctx)`; register the subclass with `DI.register(MyHook).as(ModelHook, { when: (model) => tenantModelOf(model) !== undefined })` after `DI.unregister(TenantInsertHook)`, or both run. Registered without `when`, the subclass is asked for the inserts of every model |
 
 `order = 80` puts it ahead of the authz query middlewares (90 to 100), so their filter wraps a statement that is
 already confined.
