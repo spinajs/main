@@ -182,15 +182,20 @@ export class UuidConverter extends ValueConverter {
   }
 }
 
+function isoInstant(value: unknown, column?: IColumnDescriptor): string | null {
+  return toInstant(value, column?.Name)?.toISO() ?? null;
+}
+
 /**
  * Universal converter for "type column" tables - text columns whose runtime
  * type is decided by a sibling column (named by `options.TypeColumn`).
  *
  * Values are stored & read in canonical form: numbers as decimal text, booleans
  * as `'true'` / `'false'`, dates / times / datetimes as ISO 8601, json as JSON.
+ * A datetime is an instant by the rules of the datetime converters: written in UTC, read as a DateTime in UTC.
  */
 export class UniversalValueConverter extends ValueConverter {
-  public toDB(value: any, model: ModelBase, _column: IColumnDescriptor, options: IUniversalConverterOptions) {
+  public toDB(value: any, model: ModelBase, column: IColumnDescriptor, options: IUniversalConverterOptions) {
     // null / undefined can't be type-converted - persist as-is
     if (value === null || value === undefined) {
       return value;
@@ -201,7 +206,7 @@ export class UniversalValueConverter extends ValueConverter {
       case 'boolean':
         return value ? 'true' : 'false';
       case 'datetime':
-        return (value as DateTime).toISO();
+        return isoInstant(value, column);
       case 'date':
         return (value as DateTime).toISODate();
       case 'time':
@@ -227,6 +232,7 @@ export class UniversalValueConverter extends ValueConverter {
       case 'boolean':
         return value === 'true';
       case 'datetime':
+        return instantFromDb(value);
       case 'date':
       case 'time':
         return DateTime.fromISO(value as string);

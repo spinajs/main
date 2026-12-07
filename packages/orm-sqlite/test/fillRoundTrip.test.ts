@@ -1,9 +1,9 @@
 import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 // A value import: `@HasMany` reads the list class from the property's `design:type`, which `import type` erases to `Object`.
-import { Bool, Connection, DateTime as DateTimeColumn, HasMany, Int64, Json, Model, ModelBase, Orm, Primary, QueryContext, Relation, Set, UniversalConverter, Uuid } from '@spinajs/orm';
+import { Bool, Connection, DateTime as DateTimeColumn, HasMany, Int64, Json, Model, ModelBase, Orm, Primary, QueryContext, Relation, Set as SetColumn, UniversalConverter, Uuid } from '@spinajs/orm';
 import { TimeSpan } from '@spinajs/util';
-import { DateTime } from 'luxon';
+import { DateTime, Settings } from 'luxon';
 import { expect } from 'chai';
 import 'mocha';
 import '@spinajs/log';
@@ -41,7 +41,7 @@ class RtItem extends ModelBase<RtItem> {
   @Int64()
   public Big: string;
 
-  @Set()
+  @SetColumn()
   public Tags: string[];
 
   // A TIME column gets SqlTimeValueConverter from its native type, not from a decorator.
@@ -143,15 +143,21 @@ describe('sqlite fill() reads what dehydrateWithRelations() writes', function ()
     expect(copy.Ref).to.equal(REF);
   });
 
-  it.skip('a @UniversalConverter() value of type datetime survives dehydrateWithRelations() -> JSON -> fill()', async () => {
-    // UniversalValueConverter.fromDB parses a datetime into the local zone: same instant, another offset in the text.
-    const stored = await RtItem.where('Id', 1).first();
-    stored.Type = 'datetime';
-    stored.Value = DateTime.fromISO(AT, { zone: 'utc' });
-    const copy = new RtItem();
-    copy.fill(JSON.parse(JSON.stringify(stored.dehydrateWithRelations())));
+  it('a @UniversalConverter() value of type datetime survives dehydrateWithRelations() -> JSON -> fill()', async () => {
+    // A zone other than UTC, so the case fails where a reader takes the process zone, also on a UTC machine.
+    const zone = Settings.defaultZone;
+    Settings.defaultZone = 'Europe/Warsaw';
+    try {
+      const stored = await RtItem.where('Id', 1).first();
+      stored.Type = 'datetime';
+      stored.Value = DateTime.fromISO(AT, { zone: 'utc' });
+      const copy = new RtItem();
+      copy.fill(JSON.parse(JSON.stringify(stored.dehydrateWithRelations())));
 
-    expect(copy.dehydrateWithRelations()).to.deep.equal(stored.dehydrateWithRelations());
+      expect(copy.dehydrateWithRelations()).to.deep.equal(stored.dehydrateWithRelations());
+    } finally {
+      Settings.defaultZone = zone;
+    }
   });
 
   it('a request body in the documented JSON shape fills the same values', () => {
