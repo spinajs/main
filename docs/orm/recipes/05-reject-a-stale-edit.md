@@ -65,7 +65,7 @@ Two editors open the same article; the second save silently overwrites the first
 
    export async function editArticle(id: number, edit: ArticleEdit): Promise<Article> {
      const article = await Article.getOrFail(id);
-     article.hydrate({ Title: edit.Title, Body: edit.Body, Revision: edit.Revision });
+     article.fill({ Title: edit.Title, Body: edit.Body, Revision: edit.Revision });
 
      // UPDATE ... SET Revision = Revision + 1 ... WHERE Id = ? AND Revision = <edit.Revision>
      // throws OptimisticLockError when another save got there first

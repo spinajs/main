@@ -1,6 +1,6 @@
 import { DI } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
-import { QueryContext } from '@spinajs/orm';
+import { OrmException, QueryContext } from '@spinajs/orm';
 import * as chai from 'chai';
 import 'mocha';
 import { bootUow, captureStatements, registerUowConnection, rows, UowClient, UowOrder } from './uowFixture.js';
@@ -20,11 +20,11 @@ async function loaded(): Promise<UowOrder> {
   return order;
 }
 
-async function refusal(fn: () => unknown): Promise<InvalidArgument> {
+async function refusal<E extends Error = InvalidArgument>(fn: () => unknown, type: abstract new (...args: never[]) => E = InvalidArgument as never): Promise<E> {
   try {
     await fn();
   } catch (e) {
-    if (e instanceof InvalidArgument) {
+    if (e instanceof type) {
       return e;
     }
     throw e;
@@ -147,12 +147,15 @@ describe('fill() refuses a relation value of the wrong shape', function () {
       ]);
     });
 
-    // Pins today's behaviour, which HY2-Q1 decides: a model built from a body is not loaded, so its key-less target
-    // is taken, and update() writes the foreign key as NULL over the explicit client_id. Answer B would refuse it.
-    it('on a model built with its key and updated, update() writes the foreign key as NULL (HY2-Q1)', async () => {
+    it('on a model built with its key and updated, update() refuses it and writes nothing', async () => {
       const order = new UowOrder(body('{"Id":1,"Total":10,"client_id":1,"Client":{"Name":"z"}}'));
+      const sent: unknown[][] = [];
 
-      expect(await writes(() => order.update())).to.deep.eq([['UPDATE `uow_order` SET `Total` = ?,`client_id` = ? WHERE `Id` = ?', [10, null, 1]]]);
+      const e = await refusal(async () => sent.push(...(await writes(() => order.update()))), OrmException);
+
+      expect(e.message).to.eq("update of relation Client of UowOrder needs the owner's key value (client_id)");
+      expect(sent).to.deep.eq([]);
+      expect(await rows('uow_order')).to.deep.eq([{ Id: 1, Total: 10, client_id: 1 }]);
     });
 
     it('an empty object leaves the foreign key of a loaded model alone', async () => {
