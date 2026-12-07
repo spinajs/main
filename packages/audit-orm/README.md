@@ -71,6 +71,10 @@ type, or through a relation's accessor) or a `join()` brings into a select of an
 model's subclasses and to every model of its table on its connection. Column names match without regard to case, as
 sqlite and MySQL resolve them; the ORM quotes every identifier, so Postgres only knows the declared spelling.
 
+`ReadAuditMiddleware` is registered with a `when` that puts it into every select builder that carries a model, of any
+model, once a read rule exists; other builders never hold it. Declare the rules before the first select is built: a
+select built while no rule existed, or a clone of one, is not audited.
+
 Each selected column belongs to the table its table alias names: the queried table, or a join of the query under the
 alias the join is declared with (a populated belongsTo or many-to-many relation is such a join). A column under an
 alias no join names counts for every audited table of the connection with a column of that name, `*` there for every

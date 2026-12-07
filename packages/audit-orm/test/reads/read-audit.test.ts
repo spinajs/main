@@ -6,8 +6,8 @@ import { DI } from '@spinajs/di';
 import { AuditConfigError, AuditStore, AuditWriteFailed, audit } from '@spinajs/audit';
 import { MemoryAuditStore } from '@spinajs/audit/testing';
 // Relation is imported as a value: the decorators read the property's emitted design type.
-import { BelongsTo, Connection, HasMany, HasManyToMany, Model, ModelBase, Orm, Primary, QueryMiddleware, RawQuery, Relation, SortOrder, extractModelDescriptor } from '@spinajs/orm';
-import type { OrmDriver, SingleRelation, TableQueryBuilder } from '@spinajs/orm';
+import { BelongsTo, Connection, HasMany, HasManyToMany, Model, ModelBase, Orm, Primary, QueryMethod, QueryMiddleware, RawQuery, Relation, SortOrder, extractModelDescriptor } from '@spinajs/orm';
+import type { IQueryTarget, OrmDriver, SingleRelation, TableQueryBuilder } from '@spinajs/orm';
 
 import { AuditReads, AuditTrailTableMigration, ReadAuditMiddleware, auditReadsOf, auditSubjectType, registerAuditReads } from '../../src/index.js';
 import { DIALECTS, TestDb } from '../support/db.js';
@@ -283,6 +283,30 @@ describe('read auditing', function () {
   it('is a query middleware at order 200', () => {
     expect(DI.getRegisteredTypes(QueryMiddleware)).to.include(ReadAuditMiddleware);
     expect(new ReadAuditMiddleware().order).to.eq(200);
+  });
+
+  describe('registration', () => {
+    const listed = (target: IQueryTarget): boolean => DI.resolve(Array.ofType(QueryMiddleware).for<IQueryTarget>(target)).some((m) => m instanceof ReadAuditMiddleware);
+    const target = (model: IQueryTarget['model'], method: QueryMethod): IQueryTarget => ({ model, table: model === undefined ? 'patient' : extractModelDescriptor(model)?.TableName, method });
+    const holds = (query: { readonly QueryMiddlewares: readonly unknown[] }): boolean => query.QueryMiddlewares.some((m) => m instanceof ReadAuditMiddleware);
+
+    it('is not listed for a write, a truncate, a schema builder or a select without a model', () => {
+      const methods = [QueryMethod.INSERT, QueryMethod.UPDATE, QueryMethod.DELETE, QueryMethod.TRUNCATE, QueryMethod.SCHEMA];
+
+      expect(methods.map((method) => listed(target(Patient, method)))).to.deep.eq([false, false, false, false, false]);
+      expect(listed(target(undefined, QueryMethod.SELECT))).to.eq(false);
+      expect(listed({ model: undefined, table: undefined, method: undefined })).to.eq(false);
+    });
+
+    it('is listed for a select of any model: a rule of its own, of a base class or of its table, or of a table it joins or populates', () => {
+      expect([Patient, Ward, PatientCard, Appointment, Clinic].map((model) => listed(target(model, QueryMethod.SELECT)))).to.deep.eq([true, true, true, true, true]);
+    });
+
+    it('is held by a model select and its clone, and not by a select without a model', () => {
+      const query = Appointment.query().populate('Attendee');
+
+      expect([holds(query), holds(query.clone()), holds(db.driver('sqlite').select().from('patient'))]).to.deep.eq([true, true, false]);
+    });
   });
 
   it('refuses a rule it cannot apply', () => {
@@ -775,6 +799,12 @@ describe('read auditing', function () {
         ['1', { columns: ['Ssn'] }],
         ['2', { columns: ['Ssn'] }],
       ]);
+    });
+
+    it('records nothing for a select without a model, from an audited table too', async () => {
+      await db.driver('sqlite').select().from('patient').where('Id', 1);
+
+      expect(await of('patient')).to.deep.eq([]);
     });
 
     it('reads an aggregate next to a raw join from every table of the connection that has the column', async () => {
