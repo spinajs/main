@@ -368,6 +368,7 @@
   "findColumn",
   "fingerprint",
   "foldTargetTables",
+  "forQueries",
   "forwardRef",
   "generateClientSideKeys",
   "generateMigration",
