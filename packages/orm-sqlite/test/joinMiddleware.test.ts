@@ -172,7 +172,7 @@ describe('query middleware conditions on joins', function () {
       }),
     );
 
-    expect([...seen].sort()).to.deep.equal(['$Order$', '$Order.UowClient$']);
+    expect([...seen].sort()).to.deep.equal(['$Order$', '$Order_UowClient$']);
   });
 
   it('every run reads the middleware again: a clone taken before or after compile, in another context', async () => {
