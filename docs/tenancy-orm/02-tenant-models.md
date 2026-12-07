@@ -184,30 +184,6 @@ counts. An update in the all-tenants scope also reads the tenants of the rows it
 is confined like any other, so a key of another tenant and a key that names no row are refused the same way, without
 telling whether another tenant has that row. A soft-deleted or archived target counts as a row.
 
-## Statements without a model
-
-Inside a tenant scope, a builder made without a model is confined like the model's own query when the table it names
-is a tenant table: the table name, in any letter case, finds the tenant model that maps it and that model's tenant
-column.
-
-```ts
-await runInTenant('acme', async () => {
-  await driver.select().from('invoice').where('status', 'open'); // WHERE ( status = ? ) AND tenant_id = ?
-  await driver.update().in('invoice').update({ status: 'void' }).where('Id', 7); // acme's row 7 only
-  await driver.del().from('invoice').where('status', 'void'); // acme's rows only
-  await driver.insert().into('invoice').values({ code: 'A-9' }); // tenant_id = 'acme'
-});
-```
-
-The same rules apply as for the model: an update needs a condition and never writes the tenant column, an insert of
-another tenant's id throws `TenantMismatch`, an upsert is refused. A column name in an insert that a database may take
-for the tenant column (`TENANT_ID`, `tenant_id ` with a trailing space) is refused. With no scope these statements
-throw `TenantRequired`; across tenants they run as written. A table that no tenant model maps is shared: nothing is
-added to a statement on it, also when it has a column named like the tenant column. A view over a tenant table is
-such a table: inside a tenant it returns every tenant's rows. To find the tables of your schema that no tenant model
-maps, compare them with `tenantModels()`. SQL text (`driver.execute('...')`,
-`sql` templates) is not a builder and is not confined.
-
 ## What is not checked
 
 The middleware sees query builders, not SQL text. It does not see `sql` templates, `driver.execute` with SQL text, raw
