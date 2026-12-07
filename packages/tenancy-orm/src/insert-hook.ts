@@ -1,10 +1,10 @@
 import { Injectable } from '@spinajs/di';
 import type { Class } from '@spinajs/di';
 import { ModelHook, extractModelDescriptor } from '@spinajs/orm';
-import type { ModelBase, ModelRowContext } from '@spinajs/orm';
+import type { ModelBase, ModelHookTarget, ModelRowContext } from '@spinajs/orm';
 import { TenantMismatch, TenantRequired, tenantScope } from '@spinajs/tenancy';
 
-import { nameOf, tenantModelOf } from './registry.js';
+import { isTenantModel, nameOf, tenantModelOf } from './registry.js';
 
 const hasColumn = (model: unknown, column: string): boolean => extractModelDescriptor(model)?.Columns.some((c) => c.Name === column) === true;
 
@@ -12,11 +12,12 @@ const hasColumn = (model: unknown, column: string): boolean => extractModelDescr
  * The insert rules of TenantScopeMiddleware for a model instance. They must run before the ORM converts the instance,
  * which refuses an empty NOT NULL tenant column before any query middleware sees the statement.
  */
-@Injectable(ModelHook)
+@Injectable(ModelHook, { when: (model: ModelHookTarget) => isTenantModel(model) })
 export class TenantInsertHook extends ModelHook {
   // Ahead of application hooks at 0, so they see the tenant column set.
   public order = -100;
 
+  // The same check as `when`, for a registration without it (a subclass, a re-registration).
   public appliesTo(model: Class<ModelBase>): boolean {
     return tenantModelOf(model) !== undefined;
   }
