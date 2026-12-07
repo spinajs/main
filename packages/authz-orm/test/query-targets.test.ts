@@ -7,6 +7,7 @@ import { DeleteQueryBuilder, InsertQueryBuilder, QueryMiddleware, SelectQueryBui
 import type { ModelBase, OrmDriver, QueryBuilder } from '@spinajs/orm';
 
 import { AccessGuardMiddleware } from '../src/guard/middleware.js';
+import { PastModelResourceWriteGuard } from '../src/history-guard.js';
 import { AccessResource, registerAccessResource } from '../src/index.js';
 import { AccessListMiddleware } from '../src/lists/middleware.js';
 import { unregisterResource } from '../src/registry.js';
@@ -74,6 +75,25 @@ describe('authz-orm query middleware registrations', function () {
 
   it('AccessGuardMiddleware: the selects, updates and deletes of a resource model or a subclass of one', () => {
     expect(listedIn(AccessGuardMiddleware)).to.deep.equal(['select of a resource', 'update of a resource', 'delete of a resource', 'select of a resource subclass', 'update of a resource subclass', 'delete of a resource subclass']);
+  });
+
+  it('PastModelResourceWriteGuard: every insert, update, delete and truncate, with a model or without one', () => {
+    expect(listedIn(PastModelResourceWriteGuard)).to.deep.equal([
+      'insert of a resource',
+      'update of a resource',
+      'delete of a resource',
+      'insert of a resource subclass',
+      'update of a resource subclass',
+      'delete of a resource subclass',
+      'insert of a plain model',
+      'update of a plain model',
+      'delete of a plain model',
+      'model-less insert of a resource table',
+      'model-less update of a resource table',
+      'model-less delete of a resource table',
+      'model-less truncate of a resource table',
+      'truncate as Model.truncate() builds it',
+    ]);
   });
 
   describe('a model registered with registerAccessResource() after a query of it was built', () => {
