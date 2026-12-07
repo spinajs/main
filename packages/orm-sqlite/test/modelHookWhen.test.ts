@@ -26,6 +26,16 @@ class TagByWhen extends ModelHook {
   public beforeBulk(ctx: ModelBulkContext): void {
     CALLS.push(`when:bulk:${ctx.model.name}`);
   }
+
+  public afterLoad(ctx: ModelRowContext): void {
+    CALLS.push(`when:load:${ctx.model.name}`);
+  }
+}
+
+class Bound extends ModelHook {
+  public beforeInsert(ctx: ModelRowContext): void {
+    CALLS.push(`bound:${ctx.model.name}`);
+  }
 }
 
 class TagByAppliesTo extends ModelHook {
@@ -149,11 +159,27 @@ describe('model hooks registered for some models (sqlite)', function () {
     expect(CALLS).to.deep.eq(['both:UowTag']);
   });
 
-  it('runs no afterLoad of a when hook for a select of another model', async () => {
+  it('runs afterLoad of a when hook for a select of its model only', async () => {
     DI.register(TagByWhen).as(ModelHook, { when: tagOnly });
     await UowClient.insert({ Name: 'a' });
 
     expect(await UowClient.all()).to.have.length(1);
     expect(BUILT).to.deep.eq([]);
+
+    await UowTag.insert({ Name: 'b' });
+    CALLS.length = 0;
+    expect(await UowTag.all()).to.have.length(1);
+    expect(CALLS).to.deep.eq(['when:load:UowTag']);
+  });
+
+  it('runs a hook bound as a value, with no hook class registered', async () => {
+    DI.register(new Bound()).asValue('ModelHook');
+    try {
+      expect(DI.check(ModelHook)).to.eq(false);
+      await new UowTag({ Name: 'a' }).insert();
+    } finally {
+      DI.uncache('ModelHook');
+    }
+    expect(CALLS).to.deep.eq(['bound:UowTag']);
   });
 });

@@ -35,19 +35,23 @@ const orderOf = (order: number): number => (Number.isFinite(order) ? order : 0);
 
 const handles = (hook: ModelHook, events: readonly ModelHookEvent[]): boolean => events.some((event) => typeof hook[event] === 'function');
 
-/** No registered hook class and no hook declared on any model: the path of an application without hooks. */
-const noHooks = (): boolean => !DI.check(ModelHook) && !hasDeclaredHooks();
+/** No hook registered (a class, a factory or a value) and none declared on any model: the path of an application without hooks. */
+const noHooks = (): boolean => !DI.check(ModelHook) && !DI.has(ModelHook) && !hasDeclaredHooks();
 
 // A list for a context is not cached by DI, so callers resolve it once per model of a call.
 const registeredFor = (model: ModelHookTarget): ModelHook[] => DI.resolve(Array.ofType(ModelHook).for<ModelHookTarget>(model));
 
-/** Registered hooks, then hooks attached with `@ModelHooks()`, then hook methods; the stable sort keeps that among equal orders. */
+/**
+ * Registered hooks, then hooks attached with `@ModelHooks()`, then hook methods; the stable sort keeps that among equal orders.
+ * A registered hook its `appliesTo` rejects still runs when it is attached to the model.
+ */
 function participantsOf(model: Class<ModelBase>, events: readonly ModelHookEvent[]): Participant[] {
   const list: Participant[] = [];
   const seen = new Set<unknown>();
   for (const hook of registeredFor(model)) {
+    if (!handles(hook, events) || !hook.appliesTo(model)) continue;
     seen.add(hook.constructor);
-    if (handles(hook, events) && hook.appliesTo(model)) list.push({ order: orderOf(hook.order), hook });
+    list.push({ order: orderOf(hook.order), hook });
   }
   for (const type of hookTypesOf(model)) {
     if (seen.has(type)) continue;

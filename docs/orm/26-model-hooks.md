@@ -35,7 +35,7 @@ A static method or a non-finite `order` throws `InvalidArgument` at declaration;
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `ModelHook` | `ModelHook` (list), singleton per class | none | your subclasses | `@Injectable(ModelHook)` on a subclass; `@Injectable(ModelHook, { when })` or `appliesTo(model)` to target models ([Hooks for some models](#hooks-for-some-models)), `order` to place it, `transactional(operation, model)` to ask for a transaction |
+| `ModelHook` | `ModelHook` (list), the class's lifetime (a singleton unless it says otherwise) | none | your subclasses | `@Injectable(ModelHook)` on a subclass; `@Injectable(ModelHook, { when })` or `appliesTo(model)` to target models ([Hooks for some models](#hooks-for-some-models)), `order` to place it, `transactional(operation, model)` to ask for a transaction |
 
 `ModelRowContext` holds `event`, `operation`, `source`, `model` (the concrete class), `instance`, `driver` (the connection of the statement; `ctx.driver.afterCommit(fn)` runs `fn` after the commit) and `behaviour` (the `InsertBehaviour` of an insert).
 
@@ -94,7 +94,8 @@ export class InvoiceNumbers extends ModelHook {
 - A hook without `when` is built for the first write or select of any model, and its `appliesTo` is asked for each model.
 - `when` gets the concrete class: `model === Invoice` does not accept `CreditNote`. Test `model.prototype instanceof Invoice` for subclasses, as above.
 - A condition that throws fails the write or the select before any hook runs.
-- A hook attached to a model with `@ModelHooks()` runs for that model whatever the `when` of its registration answers.
+- A hook attached to a model with `@ModelHooks()` runs for that model whatever its registration's `when` or `appliesTo` answers. When the registration accepts the model, the hook runs once, at its registered position.
+- A hook registered through a factory or marked `@NewInstance()` is built again for each model of a write or a select.
 
 ## Bulk hooks
 
