@@ -759,7 +759,8 @@ export class Container extends EventEmitter implements IContainer {
    */
   private followRegistered<T>(type: Class<T>): Class<T> {
     let tType = type;
-    const seen = new Set<unknown>([tType]);
+    // Most classes are their own fixed point; the set is only needed once a link is followed.
+    let seen: Set<unknown> | undefined;
     for (;;) {
       const chained = this.Registry.getTypes(tType);
       if (!chained || chained.length === 0) {
@@ -767,7 +768,7 @@ export class Container extends EventEmitter implements IContainer {
       }
 
       const next = chained[chained.length - 1] as Class<T>;
-      if (next === tType || seen.has(next)) {
+      if (next === tType || seen?.has(next)) {
         return tType;
       }
 
@@ -777,6 +778,7 @@ export class Container extends EventEmitter implements IContainer {
         return tType;
       }
 
+      seen ??= new Set<unknown>([tType]);
       seen.add(next);
       tType = next;
     }
@@ -829,11 +831,31 @@ export class Container extends EventEmitter implements IContainer {
 
     const holder = this.holderOf(key);
     const matching = registered.map((r, slot) => ({ r, slot })).filter(({ r }) => this.matches(holder, key, r, list));
-    const resolved = resolveEach(matching, ({ r, slot }) => this.resolveType(list, r, options, false, slot));
+    const resolved = resolveEach(matching, ({ r, slot }) => this.listedSingleton(key, r, slot) ?? this.resolveType(list, r, options, false, slot));
 
     // two registrations can lead to the same class, the plain list holds it once
     const distinct = (items: unknown[]) => [...new Set(items)] as T[];
     return resolved.some((r) => isPromise(r)) ? Promise.all(resolved).then(distinct) : distinct(resolved);
+  }
+
+  /**
+   * What `resolveType(list, registered, options, false, slot)` returns when the singleton is already cached and in the
+   * plain collection under `key` at `slot`, without collecting its injections; `undefined` sends the element through
+   * `resolveType`. Called in the owner of the list only, which owns the key or isolates: `resolveType` would find this
+   * container as the owner and never read an ancestor's instance.
+   */
+  private listedSingleton(key: string, registered: Class<unknown> | Factory<unknown>, slot: number): object | undefined {
+    if (isFactory(registered)) {
+      return undefined;
+    }
+
+    const target = this.followRegistered(registered);
+    const resolver = resolverOf(target);
+    if (resolver !== ResolveType.Singleton && resolver !== ResolveType.PerInstance && resolver !== ResolveType.PerChildContainer) {
+      return undefined;
+    }
+
+    return this.Cache.listedSingleton(key, target, slot);
   }
 
   /**

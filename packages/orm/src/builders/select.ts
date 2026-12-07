@@ -4,7 +4,7 @@ import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
 import { use } from 'typescript-mix';
 import { ColumnMethods, QueryMethod, WhereBoolean, SortOrder } from '../enums.js';
 import { SelectQueryCompiler, QueryContext, RelationType, BooleanValueConverter } from '../interfaces.js';
-import type { IKeysetPageOptions, IModelDescriptor, IStreamOptions, KeysetPage, RowLockMode, ICompilerOutput, ILimitBuilder, IQueryLimit, ISort, IWhereBuilder, IJoinBuilder, IQueryMiddleware, IWithRecursiveBuilder, ITypedColumnsBuilder } from '../interfaces.js';
+import type { IKeysetPageOptions, IModelDescriptor, IStreamOptions, KeysetPage, RowLockMode, ICompilerOutput, ILimitBuilder, IQueryLimit, ISort, IWhereBuilder, IJoinBuilder, IQueryMiddleware, IWithRecursiveBuilder, ITypedColumnsBuilder, IJoinDescription, IQueryJoin } from '../interfaces.js';
 import { ColumnMethodStatement, WhereStatement, WhereQueryStatement, ColumnRawStatement, ColumnConditionStatement, ColumnStatement, JoinStatement } from '../statements.js';
 import type { IQueryStatement } from '../statements.js';
 import type { Unbox, WhereFunction } from '../types.js';
@@ -37,6 +37,9 @@ import { GroupByBuilder } from './group-by.js';
 import { JoinBuilder } from './join.js';
 import { WithRecursiveBuilder } from './with-recursive.js';
 import { WhereBuilder } from './where.js';
+import { isExecutionBuild } from '../execution-build.js';
+
+const MERGED_INTO_JOIN: BuilderExecution = { kind: 'merged', into: 'join' };
 
 /** A select builder whose row type changed; the model's query scopes stay on it. */
 export type SelectNarrowed<B, T, R> = SelectQueryBuilder<Rebox<T, R>> & ScopesOf<B>;
@@ -644,6 +647,40 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
     this._statements.push(...beside);
 
     return this;
+  }
+
+  /**
+   * The ON conditions the query middlewares require of `join`, a table this select joins. The join statement asks each
+   * time the SQL is built and nothing is kept, so a clone or a stream page never reads another run's answer.
+   */
+  public joinConditions(join: IJoinDescription): IQueryStatement[] {
+    const written: SelectQueryBuilder[] = [];
+    const target: IQueryJoin = {
+      ...join,
+      query: this,
+      executing: isExecutionBuild(),
+      on: (condition) => {
+        if (written.length === 0) {
+          written.push(this._joinConditionBuilder(join));
+        }
+        written[0].where(condition);
+      },
+    };
+
+    for (const middleware of this._queryMiddlewares) {
+      middleware.onJoin?.(target);
+    }
+
+    return written.length === 0 ? [] : written[0].Statements;
+  }
+
+  // Made without afterQueryCreation: it only holds conditions, and a middleware must not treat it as a query.
+  private _joinConditionBuilder(join: IJoinDescription): SelectQueryBuilder {
+    const target = join.model ?? join.relation?.TargetModel;
+    const model = isConstructor(target) ? target : undefined;
+    const builder = this._container.resolve<SelectQueryBuilder>('SelectQueryBuilder', [this._driver, model, undefined, false, MERGED_INTO_JOIN]);
+    builder.setTable(join.table, join.alias);
+    return builder;
   }
 
   private _markMerged(statements: IQueryStatement[]) {
