@@ -6352,26 +6352,14 @@
     }
   },
   "packages/orm/src/builders/where.ts": {
-    "@typescript-eslint/no-redundant-type-constituents": {
-      "count": 1
-    },
-    "@typescript-eslint/no-this-alias": {
-      "count": 1
-    },
     "@typescript-eslint/no-unsafe-call": {
-      "count": 4
+      "count": 1
     },
     "@typescript-eslint/no-unsafe-enum-comparison": {
       "count": 3
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 7
-    },
-    "complexity": {
       "count": 1
-    },
-    "prefer-rest-params": {
-      "count": 2
     }
   },
   "packages/orm/src/converters.ts": {

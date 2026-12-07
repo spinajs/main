@@ -2,7 +2,7 @@ import type { JoinMethod, Op, SqlOperator } from './enums.js';
 /* eslint-disable prettier/prettier */
 import type { QueryBuilder } from './builders/base.js';
 import type { RawQuery } from './builders/raw.js';
-import type { SortOrder, WhereBoolean } from './enums.js';
+import type { SortOrder } from './enums.js';
 import type { ConcatExpression, IQueryStatement, OuterColumn, Wrap } from './statements.js';
 import type { ModelData, ModelDataWithRelationData, ModelDataWithRelationDataSearchable, PartialArray, PickRelations, Unbox, WhereFunction } from './types.js';
 import type { IOrmRelation } from './relations.js';
@@ -1348,8 +1348,6 @@ export interface IColumnsBuilder {
 export interface IWhereBuilder<T> {
   Statements: IQueryStatement[];
 
-  Op: WhereBoolean;
-
   /** False when every statement is a group with no condition inside, so the builder compiles to nothing. */
   hasCondition(): boolean;
 
@@ -1362,7 +1360,7 @@ export interface IWhereBuilder<T> {
   where<C extends WhereColumn<Unbox<T>>>(column: LiteralColumn<Unbox<T>, C>, operator: Op | SqlOperator, value: WhereValue<Unbox<T>, C>): this;
   where<C extends WhereColumn<Unbox<T>>>(column: LiteralColumn<Unbox<T>, C>, value: WhereValue<Unbox<T>, C>): this;
   where(statement: Wrap): this;
-  where(column: WhereCatchAllColumn<Unbox<T>> | boolean | WhereFunction<T> | Lazy<void> | RawQuery | Partial<ModelDataWithRelationDataSearchable<SourceRow<Unbox<T>>>> | Wrap, operator?: WhereOperator<Op | SqlOperator>, value?: any): this;
+  where(column: WhereCatchAllColumn<Unbox<T>> | boolean | WhereFunction<T> | Lazy<void> | RawQuery | Partial<ModelDataWithRelationDataSearchable<SourceRow<Unbox<T>>>> | Wrap | null | undefined, operator?: WhereOperator<Op | SqlOperator>, value?: any): this;
 
   orWhere(val: boolean): this;
   orWhere(func: WhereFunction<T>): this;
@@ -1371,7 +1369,7 @@ export interface IWhereBuilder<T> {
   orWhere<C extends WhereColumn<Unbox<T>>>(column: LiteralColumn<Unbox<T>, C>, operator: Op | SqlOperator, value: WhereValue<Unbox<T>, C>): this;
   orWhere<C extends WhereColumn<Unbox<T>>>(column: LiteralColumn<Unbox<T>, C>, value: WhereValue<Unbox<T>, C>): this;
   orWhere(statement: Wrap): this;
-  orWhere(column: WhereCatchAllColumn<Unbox<T>> | boolean | WhereFunction<T> | RawQuery | Wrap | Partial<ModelDataWithRelationDataSearchable<SourceRow<Unbox<T>>>>, operator?: WhereOperator<Op | SqlOperator>, value?: any): this;
+  orWhere(column: WhereCatchAllColumn<Unbox<T>> | boolean | WhereFunction<T> | RawQuery | Wrap | Partial<ModelDataWithRelationDataSearchable<SourceRow<Unbox<T>>>> | null | undefined, operator?: WhereOperator<Op | SqlOperator>, value?: any): this;
 
   andWhere(val: boolean): this;
   andWhere(func: WhereFunction<T>): this;
@@ -1380,7 +1378,7 @@ export interface IWhereBuilder<T> {
   andWhere<C extends WhereColumn<Unbox<T>>>(column: LiteralColumn<Unbox<T>, C>, operator: Op | SqlOperator, value: WhereValue<Unbox<T>, C>): this;
   andWhere<C extends WhereColumn<Unbox<T>>>(column: LiteralColumn<Unbox<T>, C>, value: WhereValue<Unbox<T>, C>): this;
   andWhere(statement: Wrap): this;
-  andWhere(column: WhereCatchAllColumn<Unbox<T>> | boolean | Lazy<void> | WhereFunction<T> | RawQuery | Wrap | Partial<ModelData<SourceRow<Unbox<T>>>>, operator?: WhereOperator<Op | SqlOperator>, value?: any): this;
+  andWhere(column: WhereCatchAllColumn<Unbox<T>> | boolean | Lazy<void> | WhereFunction<T> | RawQuery | Wrap | Partial<ModelData<SourceRow<Unbox<T>>>> | null | undefined, operator?: WhereOperator<Op | SqlOperator>, value?: any): this;
 
   whereObject(obj: Partial<ModelData<SourceRow<Unbox<T>>>>): this;
   whereNotNull(column: DeclaredColumn<Unbox<T>> | Wrap): this;

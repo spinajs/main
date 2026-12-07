@@ -2,7 +2,6 @@ import { NewInstance } from '@spinajs/di';
 import type { Container, Constructor } from '@spinajs/di';
 import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
 import { OrmException } from '../exceptions.js';
-import _ from 'lodash';
 import { WhereBoolean, SqlOperator } from '../enums.js';
 import type { Op } from '../enums.js';
 import type { IWhereBuilder, ISelectQueryBuilder, IRelationDescriptor } from '../interfaces.js';
@@ -14,11 +13,31 @@ import { Lazy, isNullOrWhitespace } from '@spinajs/util';
 import { ExistsRelationHandler } from '../existsRelationHandlers.js';
 import { RawQuery } from './raw.js';
 import type { QueryBuilder } from './base.js';
-import type { SelectQueryBuilder } from './select.js';
 import { isSelectQuery } from './internal.js';
+import { extractModelDescriptor } from '../descriptor.js';
 
-function isWhereOperator(val: any) {
-  return _.isString(val) && Object.values(SqlOperator).includes((val as any).toLowerCase());
+const OPERATORS: readonly string[] = Object.values(SqlOperator);
+
+function isWhereOperator(val: unknown): val is string {
+  return typeof val === 'string' && OPERATORS.includes(val.toLowerCase());
+}
+
+function isWhereFunction<T>(value: unknown): value is WhereFunction<T> {
+  return typeof value === 'function';
+}
+
+/** The select a where call was made on directly, where a relation column can populate: not a group, an update or a delete. */
+function selectOf(builder: unknown): ISelectQueryBuilder | undefined {
+  return isSelectQuery(builder) ? builder : undefined;
+}
+
+/** Calls `where()` with as many arguments as the caller passed: three with an undefined value must throw, not compare (#1395). */
+function forwardWhere(builder: { where(column: string, operator?: unknown, value?: unknown): unknown }, column: string, rest: unknown[]): void {
+  if (rest.length < 2) {
+    builder.where(column, rest[0]);
+  } else {
+    builder.where(column, rest[0], rest[1]);
+  }
 }
 
 function isBetweenOperator(lowerCaseOperator: string): boolean {
@@ -59,8 +78,6 @@ function assertRangePair(method: string, value: unknown): void {
 export class WhereBuilder<T> implements IWhereBuilder<T> {
   protected _statements: IQueryStatement[] = [];
 
-  protected _boolean: WhereBoolean = WhereBoolean.AND;
-
   protected _container: Container;
 
   protected _model: Constructor<ModelBase>;
@@ -88,15 +105,8 @@ export class WhereBuilder<T> implements IWhereBuilder<T> {
     return this._statements;
   }
 
-
-
-  get Op() {
-    return this._boolean;
-  }
-
   constructor(parent: WhereBuilder<T>) {
     this._container = parent.Container;
-    this._boolean = WhereBoolean.AND;
     this._statements = [];
     this._model = parent.Model;
     this._parent = parent;
@@ -111,7 +121,6 @@ export class WhereBuilder<T> implements IWhereBuilder<T> {
     // ( see WhereStatement's constructor ). A nested where-builder may carry a different
     // model than the parent it is being re-attached to, and cloning it while `builder`
     // still held the parent's model made the clone throw "column X not exists in model Y".
-    builder._boolean = this._boolean;
     builder._model = this._model;
 
     builder._statements = this._statements.map((s) => {
@@ -163,17 +172,10 @@ export class WhereBuilder<T> implements IWhereBuilder<T> {
   }
 
 
-  /**
-   * Pushes a statement onto this builder, stamping it with the currently pending
-   * boolean connector (set by {@link orWhere}/{@link andWhere}). The pending
-   * connector applies to the NEXT pushed statement only and resets to AND
-   * afterwards, so `where(a).where(b).orWhere(c).where(d)` compiles to
-   * `a AND b OR c AND d` rather than rewriting the whole clause.
-   */
-  protected pushStatement(statement: IQueryStatement): this {
-    statement.Boolean = this._boolean;
+  /** The connector belongs to the statement, so a call that pushes nothing leaves nothing behind for the next one. */
+  protected pushStatement(statement: IQueryStatement, connector: WhereBoolean = WhereBoolean.AND): this {
+    statement.Boolean = connector;
     this._statements.push(statement);
-    this._boolean = WhereBoolean.AND;
     return this;
   }
 
@@ -186,47 +188,50 @@ export class WhereBuilder<T> implements IWhereBuilder<T> {
     return this;
   }
 
-  public where(column: string | boolean | WhereFunction<T> | Lazy<void> | RawQuery | Wrap | Partial<ModelDataWithRelationDataSearchable<Unbox<T>>> | PickRelations<T>, operator?: SqlOperator | any, value?: any): this {
-    const self = this;
-    // The form is picked by how many arguments were passed: a three-argument call whose value is
-    // undefined (an unset variable) must not turn into `column = operator`.
-    const passed = arguments.length;
-    const forward = (builder: { where(c: string, o?: unknown, v?: unknown): unknown }, c: string) => (passed < 3 ? builder.where(c, operator) : builder.where(c, operator, value));
+  public where(column: string | boolean | WhereFunction<T> | Lazy<void> | RawQuery | Wrap | Partial<ModelDataWithRelationDataSearchable<Unbox<T>>> | PickRelations<T> | null | undefined, ...rest: unknown[]): this {
+    return this.addCondition(WhereBoolean.AND, column, rest);
+  }
 
-    if (_.isString(column)) {
-      /**
-       * Special case for nested relations search
-       * We use populate for relation, so if we search by relation it will be fetched
-       * and filled to model.
-       */
-      if (column.indexOf('.') !== -1) {
-        (self as any as SelectQueryBuilder).populate(column.slice(0, column.lastIndexOf('.')), function () {
-          forward(this, column.slice(column.lastIndexOf('.') + 1));
-        });
-        return this;
-      }
+  public orWhere(column: string | boolean | WhereFunction<T> | Lazy<void> | RawQuery | Wrap | Partial<ModelDataWithRelationDataSearchable<Unbox<T>>> | null | undefined, ...rest: unknown[]): this {
+    return this.addCondition(WhereBoolean.OR, column, rest);
+  }
 
-      /**
-       * special case if we just search by relation
-       * then use foreign key
-       */
-      if (this._model) {
-        const desc = (this._model as any).getModelDescriptor();
-        const rel = desc.Relations.get(column);
-        if (rel) {
-          forward(this, rel.ForeignKey);
-          return this;
-        }
-      }
+  public andWhere(column: string | boolean | WhereFunction<T> | Lazy<void> | RawQuery | Wrap | Partial<ModelDataWithRelationDataSearchable<Unbox<T>>> | null | undefined, ...rest: unknown[]): this {
+    return this.addCondition(WhereBoolean.AND, column, rest);
+  }
+
+  public whereObject(obj: object): this {
+    return this.addObject(WhereBoolean.AND, obj);
+  }
+
+  public whereNotNull(column: string | Wrap): this {
+    return this.pushStatement(this.nullStatement(column, SqlOperator.NOT_NULL));
+  }
+
+  public whereNull(column: string | Wrap): this {
+    return this.pushStatement(this.nullStatement(column, SqlOperator.NULL));
+  }
+
+  public whereNot(column: string | WhereFunction<T>, val?: unknown): this {
+    if (isWhereFunction<T>(column)) {
+      return this.pushGroup(WhereBoolean.AND, column, true);
     }
 
-    if (column === null || (column === undefined && arguments.length === 1)) {
+    return this.addCondition(WhereBoolean.AND, column, [SqlOperator.NOT, val]);
+  }
+
+  private addCondition(connector: WhereBoolean, column: unknown, rest: unknown[]): this {
+    if (column === null || (column === undefined && rest.length === 0)) {
       return this;
     }
 
+    if (typeof column === 'string') {
+      return this.addColumn(connector, column, rest);
+    }
+
     // TRUE and FALSE are no T-SQL; a comparison of two constants is valid in every dialect.
-    if (_.isBoolean(column)) {
-      return this.where(RawQuery.create(column ? '1 = 1' : '1 = 0'));
+    if (typeof column === 'boolean') {
+      return this.addCondition(connector, RawQuery.create(column ? '1 = 1' : '1 = 0'), []);
     }
 
     if (column instanceof RawQuery) {
@@ -235,209 +240,206 @@ export class WhereBuilder<T> implements IWhereBuilder<T> {
         throw new InvalidArgument('where(): an empty raw condition narrows nothing; pass the condition, or where(true) to reach every row');
       }
 
-      this.pushStatement(this._container.resolve<RawQueryStatement>(RawQueryStatement, [column.Query, column.Bindings, self.TableAlias]));
-      return this;
+      return this.pushStatement(this._container.resolve<RawQueryStatement>(RawQueryStatement, [column.Query, column.Bindings, this.TableAlias]), connector);
     }
 
-    // handle nested where's
-    if (_.isFunction(column)) {
-      const builder = new WhereBuilder(this);
-      column.call(builder);
-
-      self.pushStatement(this._container.resolve<WhereQueryStatement>(WhereQueryStatement, [builder, false]));
-      return this;
+    if (isWhereFunction<T>(column)) {
+      return this.pushGroup(connector, column, false);
     }
 
     if (column instanceof Lazy) {
-      this.pushStatement(this._container.resolve<LazyQueryStatement>(LazyQueryStatement, [column, this]));
-      return this;
+      return this.pushStatement(this._container.resolve<LazyQueryStatement>(LazyQueryStatement, [column, this]), connector);
     }
 
-    // handle simple key = object[key] AND ....
-    if (_.isObject(column) && !(column instanceof Wrap)) {
-      return this.whereObject(column);
+    if (column instanceof Wrap || typeof column !== 'object') {
+      return this.addComparison(connector, column, rest);
     }
 
-    if (passed < 3) {
-      return _handleForTwo(column, operator);
-    }
-
-    return _handleForThree(column, operator, value);
-
-    /**
-     * handles for where("foo", 1).where(...) cases
-     * it produces WHERE foo = 1
-     */
-    function _handleForTwo(c: any, v: any) {
-      const sVal = v;
-
-      if (sVal === undefined) {
-        throw new InvalidArgument(`value cannot be undefined`);
-      }
-
-      if (Number.isNaN(sVal)) {
-        throw new InvalidArgument(`value cannot be NaN`);
-      }
-
-      if (!_.isString(c) && !(c instanceof Wrap)) {
-        throw new InvalidArgument(`column is not of type string or wrapped.`);
-      }
-
-      if (sVal === null) {
-        return self.whereNull(c);
-      }
-
-      self.pushStatement(self._container.resolve<WhereStatement>(WhereStatement, [c, SqlOperator.EQ, sVal, self]));
-
-      return self;
-    }
-
-    /**
-     * Handles for where("foo",'!=',1) etc
-     * it produces WHERE foo != 1
-     */
-    function _handleForThree(c: any, o: any, v: any) {
-      const sVal = v;
-
-      if (!isWhereOperator(o)) {
-        throw invalidOperator(c, o, sVal);
-      }
-
-      if (!_.isString(c) && !(c instanceof Wrap)) {
-        throw new InvalidArgument(`column is not of type string or wrapped.`);
-      }
-
-      if (sVal === undefined) {
-        throw new InvalidArgument(`operator ${o} cannot be used with undefined value for column ${columnName(c)}`);
-      }
-
-      if (Number.isNaN(sVal)) {
-        throw new InvalidArgument(`value cannot be NaN`);
-      }
-
-      const op = String(o).toLowerCase();
-      if (sVal === null) {
-        // where(col, '=', null) => IS NULL ; where(col, '!=' / '<>', null) => IS NOT NULL
-        if (op === SqlOperator.EQ) {
-          return self.whereNull(c);
-        }
-        if (op === SqlOperator.NOT || op === SqlOperator.NOT_2) {
-          return self.whereNotNull(c);
-        }
-        throw new InvalidArgument(`operator ${o} cannot be used with null value ( only =, !=, <> are allowed )`);
-      }
-
-      if (isInOperator(op) && !(sVal instanceof RawQuery)) {
-        return _handleIn(c, o, op === String(SqlOperator.NOT_IN), sVal);
-      }
-
-      if (isBetweenOperator(op) && !(sVal instanceof RawQuery) && !isRangePair(sVal)) {
-        throw new InvalidArgument(`operator ${o} takes a RawQuery or an array of exactly two values, none of them null, undefined, NaN or a RawQuery`);
-      }
-
-      self.pushStatement(self._container.resolve<WhereStatement>(WhereStatement, [c, o, sVal, self]));
-
-      return self;
-    }
-
-    /** A WhereStatement would bind the whole list as one parameter. */
-    function _handleIn(c: string | Wrap, o: string, not: boolean, v: unknown) {
-      if (!Array.isArray(v) && !isSelectQuery(v)) {
-        throw new InvalidArgument(`operator ${o} takes an array, a sub-query or a RawQuery`);
-      }
-
-      return not ? self.whereNotIn(c, v) : self.whereIn(c, v);
-    }
+    return this.addObject(connector, column);
   }
 
-  public orWhere(column: string | boolean | WhereFunction<T> | Lazy<void> | RawQuery | Wrap | Partial<ModelDataWithRelationDataSearchable<Unbox<T>>>, ..._args: any[]) {
-    this._boolean = WhereBoolean.OR;
-    return this.where(column, ...Array.from(arguments).slice(1));
-  }
-
-  public andWhere(column: string | boolean | WhereFunction<T> | Lazy<void> | RawQuery | Wrap | Partial<ModelDataWithRelationDataSearchable<Unbox<T>>>, ..._args: any[]) {
-    this._boolean = WhereBoolean.AND;
-    return this.where(column, ...Array.from(arguments).slice(1));
-  }
-
-  public whereObject(obj: any) {
-    this._boolean = WhereBoolean.AND;
-
-    for (const key of Object.keys(obj).filter((x) => obj[x] !== undefined)) {
-      const val = obj[key];
-      if (Array.isArray(val)) {
-        // empty array => SQL `IN ()` semantics => match nothing (FALSE),
-        // never "no condition" (which would match everything)
-        this.whereIn(key, val);
-      } else if (val === null) {
-        this.whereNull(key);
-      } else this.andWhere(key, SqlOperator.EQ, val);
+  private addColumn(connector: WhereBoolean, column: string, rest: unknown[]): this {
+    if (column.includes('.')) {
+      return this.addRelationColumn(connector, column, rest);
     }
+
+    const relation = this.relationNamed(column);
+    if (relation !== undefined) {
+      return this.addCondition(connector, relation.ForeignKey, rest);
+    }
+
+    return this.addComparison(connector, column, rest);
+  }
+
+  private relationNamed(name: string): IRelationDescriptor | undefined {
+    return this._model ? extractModelDescriptor(this._model)?.Relations.get(name) : undefined;
+  }
+
+  /** On a select, `where('Rel.Col', ...)` populates the relation and filters inside it, which ANDs onto the whole query. */
+  private addRelationColumn(connector: WhereBoolean, column: string, rest: unknown[]): this {
+    if (connector === WhereBoolean.OR) {
+      throw new InvalidArgument(`orWhere(): relation column ${column} cannot be ORed: it populates the relation, which ANDs the condition onto the whole query; use orWhere(function () { this.whereExist(...) })`);
+    }
+
+    const query = selectOf(this);
+    if (query === undefined) {
+      throw new InvalidArgument(`relation column ${column} can be used only at the top of a select, where it populates the relation; use whereExist() here`);
+    }
+
+    const dot = column.lastIndexOf('.');
+    query.populate(column.slice(0, dot), function (this: IWhereBuilder<unknown>) {
+      forwardWhere(this, column.slice(dot + 1), rest);
+    });
 
     return this;
   }
 
-  public whereNotNull(column: string | Wrap): this {
-    this.pushStatement(this._container.resolve<WhereStatement>(WhereStatement, [column, SqlOperator.NOT_NULL, null, this]));
-
-    return this;
+  /** The form is picked by how many arguments were passed: a three-argument call whose value is undefined must not turn into `column = operator`. */
+  private addComparison(connector: WhereBoolean, column: unknown, rest: unknown[]): this {
+    const [operator, value] = rest;
+    return rest.length < 2 ? this.addEquality(connector, column, operator) : this.addOperation(connector, column, operator, value);
   }
 
-  public whereNull(column: string | Wrap): this {
-    this.pushStatement(this._container.resolve<WhereStatement>(WhereStatement, [column, SqlOperator.NULL, null, this]));
-    return this;
-  }
-
-  public whereNot(column: string | WhereFunction<T>, val?: any): this {
-    if (_.isFunction(column)) {
-      const builder = new WhereBuilder(this);
-      column.call(builder);
-      return this.pushStatement(this._container.resolve<WhereQueryStatement>(WhereQueryStatement, [builder, true]));
+  private addEquality(connector: WhereBoolean, column: unknown, value: unknown): this {
+    if (value === undefined) {
+      throw new InvalidArgument(`value cannot be undefined`);
     }
 
-    return this.where(column, SqlOperator.NOT, val);
+    if (Number.isNaN(value)) {
+      throw new InvalidArgument(`value cannot be NaN`);
+    }
+
+    if (typeof column !== 'string' && !(column instanceof Wrap)) {
+      throw new InvalidArgument(`column is not of type string or wrapped.`);
+    }
+
+    if (value === null) {
+      return this.pushStatement(this.nullStatement(column, SqlOperator.NULL), connector);
+    }
+
+    return this.pushStatement(this._container.resolve<WhereStatement>(WhereStatement, [column, SqlOperator.EQ, value, this]), connector);
+  }
+
+  private addOperation(connector: WhereBoolean, column: unknown, operator: unknown, value: unknown): this {
+    if (!isWhereOperator(operator)) {
+      throw invalidOperator(column, operator, value);
+    }
+
+    if (typeof column !== 'string' && !(column instanceof Wrap)) {
+      throw new InvalidArgument(`column is not of type string or wrapped.`);
+    }
+
+    if (value === undefined) {
+      throw new InvalidArgument(`operator ${operator} cannot be used with undefined value for column ${columnName(column)}`);
+    }
+
+    if (Number.isNaN(value)) {
+      throw new InvalidArgument(`value cannot be NaN`);
+    }
+
+    const op = operator.toLowerCase();
+    if (value === null) {
+      return this.pushStatement(this.nullStatement(column, this.nullOperator(operator, op)), connector);
+    }
+
+    if (isInOperator(op) && !(value instanceof RawQuery)) {
+      // a WhereStatement would bind the whole list as one parameter
+      if (!Array.isArray(value) && !isSelectQuery(value)) {
+        throw new InvalidArgument(`operator ${operator} takes an array, a sub-query or a RawQuery`);
+      }
+
+      const not = op === String(SqlOperator.NOT_IN);
+      return this.addIn(connector, column, value, not, not ? 'whereNotIn' : 'whereIn');
+    }
+
+    if (isBetweenOperator(op) && !(value instanceof RawQuery) && !isRangePair(value)) {
+      throw new InvalidArgument(`operator ${operator} takes a RawQuery or an array of exactly two values, none of them null, undefined, NaN or a RawQuery`);
+    }
+
+    return this.pushStatement(this._container.resolve<WhereStatement>(WhereStatement, [column, operator, value, this]), connector);
+  }
+
+  /** `whereIn()` / `whereNotIn()` and the `in` operator of `where()`, with the connector of the call. */
+  private addIn(connector: WhereBoolean, column: string | Wrap, val: unknown[] | ISelectQueryBuilder, not: boolean, method: string): this {
+    if (isSelectQuery(val)) {
+      if (column instanceof Wrap) {
+        throw new InvalidArgument(`${method}(): a wrapped column takes a list of values, not a sub-query`);
+      }
+      this.correlateSubQuery(val, method);
+      return this.pushStatement(this._container.resolve<InQueryStatement>(InQueryStatement, [val, column, not, this]), connector);
+    }
+
+    if (!Array.isArray(val)) {
+      throw new InvalidArgument(`${method} value must be an array or a sub-query builder, got ${typeof val}`);
+    }
+
+    // `IN ()` matches no row; compile an empty set to FALSE rather than no condition, which would match every row
+    if (val.length === 0 && !not) {
+      return this.addCondition(connector, false, []);
+    }
+
+    return this.pushStatement(this._container.resolve<InStatement>(InStatement, [column, val, not, this]), connector);
+  }
+
+  /** `where(col, '=', null)` is IS NULL; `where(col, '!=' or '<>', null)` is IS NOT NULL. */
+  private nullOperator(operator: string, op: string): SqlOperator.NULL | SqlOperator.NOT_NULL {
+    if (op === SqlOperator.EQ) {
+      return SqlOperator.NULL;
+    }
+
+    if (op === SqlOperator.NOT || op === SqlOperator.NOT_2) {
+      return SqlOperator.NOT_NULL;
+    }
+
+    throw new InvalidArgument(`operator ${operator} cannot be used with null value ( only =, !=, <> are allowed )`);
+  }
+
+  /** `{ a: 1, b: 2 }` is `a = 1 AND b = 2`; ORed with what precedes, those keys stay one group. */
+  private addObject(connector: WhereBoolean, obj: object): this {
+    const entries: [string, unknown][] = Object.entries(obj).filter(([, value]) => value !== undefined);
+    if (connector === WhereBoolean.OR && entries.length > 1) {
+      return this.pushBuilt(WhereBoolean.OR, false, (group) => group.addObject(WhereBoolean.AND, obj));
+    }
+
+    entries.forEach(([key, value], i) => this.addEntry(i === 0 ? connector : WhereBoolean.AND, key, value));
+    return this;
+  }
+
+  private addEntry(connector: WhereBoolean, key: string, value: unknown): void {
+    if (Array.isArray(value)) {
+      // an empty list matches no row, never every row
+      if (connector === WhereBoolean.OR) {
+        this.pushBuilt(connector, false, (group) => group.whereIn(key, value));
+      } else {
+        this.whereIn(key, value);
+      }
+    } else if (value === null) {
+      this.pushStatement(this.nullStatement(key, SqlOperator.NULL), connector);
+    } else {
+      this.addCondition(connector, key, [SqlOperator.EQ, value]);
+    }
+  }
+
+  private nullStatement(column: string | Wrap, operator: SqlOperator.NULL | SqlOperator.NOT_NULL): IQueryStatement {
+    return this._container.resolve<WhereStatement>(WhereStatement, [column, operator, null, this]);
+  }
+
+  private pushGroup(connector: WhereBoolean, callback: WhereFunction<T>, not: boolean): this {
+    return this.pushBuilt(connector, not, (group) => callback.call(group));
+  }
+
+  private pushBuilt(connector: WhereBoolean, not: boolean, build: (group: WhereBuilder<T>) => void): this {
+    const group = new WhereBuilder<T>(this);
+    build(group);
+    return this.pushStatement(this._container.resolve<WhereQueryStatement>(WhereQueryStatement, [group, not]), connector);
   }
 
   public whereIn(column: string | Wrap, val: any[] | ISelectQueryBuilder): this {
-    if (isSelectQuery(val)) {
-      if (column instanceof Wrap) {
-        throw new InvalidArgument('whereIn(): a wrapped column takes a list of values, not a sub-query');
-      }
-      this.correlateSubQuery(val, 'whereIn');
-      this.pushStatement(this._container.resolve<InQueryStatement>(InQueryStatement, [val, column, false, this]));
-      return this;
-    }
-
-    if (!Array.isArray(val)) {
-      throw new InvalidArgument(`whereIn value must be an array or a sub-query builder, got ${typeof val}`);
-    }
-
-    // `IN ()` matches nothing in SQL; compile an empty set to FALSE rather than
-    // emitting no condition (which would silently match every row).
-    if (val.length === 0) {
-      this.where(false);
-      return this;
-    }
-    this.pushStatement(this._container.resolve<InStatement>(InStatement, [column, val, false, this]));
-    return this;
+    return this.addIn(WhereBoolean.AND, column, val, false, 'whereIn');
   }
 
   public whereNotIn(column: string | Wrap, val: any[] | ISelectQueryBuilder): this {
-    if (isSelectQuery(val)) {
-      if (column instanceof Wrap) {
-        throw new InvalidArgument('whereNotIn(): a wrapped column takes a list of values, not a sub-query');
-      }
-      this.correlateSubQuery(val, 'whereNotIn');
-      this.pushStatement(this._container.resolve<InQueryStatement>(InQueryStatement, [val, column, true, this]));
-      return this;
-    }
-
-    if (!Array.isArray(val)) {
-      throw new InvalidArgument(`whereNotIn value must be an array or a sub-query builder, got ${typeof val}`);
-    }
-
-    this.pushStatement(this._container.resolve<InStatement>(InStatement, [column, val, true, this]));
-    return this;
+    return this.addIn(WhereBoolean.AND, column, val, true, 'whereNotIn');
   }
 
   public whereExist<R>(query: ISelectQueryBuilder | string, callback?: WhereFunction<R>): this {
@@ -534,7 +536,7 @@ export class WhereBuilder<T> implements IWhereBuilder<T> {
 
   public whereColumn(left: string | Wrap, operator: Op, right: string | Wrap | OuterColumn | ConcatExpression): this {
     if (!isWhereOperator(operator)) {
-      throw new InvalidArgument(`operator ${operator} is invalid`);
+      throw new InvalidArgument(`operator ${String(operator)} is invalid`);
     }
 
     return this.pushStatement(this._container.resolve<ColumnCompareStatement>(ColumnCompareStatement, [left, operator, right, this]));
