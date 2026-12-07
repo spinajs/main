@@ -331,6 +331,7 @@
   "_update",
   "adoptStatements",
   "advisoryKeyPair",
+  "asExecutionBuild",
   "assertAssignedKeys",
   "autoIncrementOf",
   "backoffDelay",

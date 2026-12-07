@@ -300,6 +300,7 @@ db: { Connections: [{ Name: 'main', Driver: 'orm-driver-mysql', AliasSeparator: 
 | `afterQuery?(data)` | After the driver call, unless `asRaw()`; once per stream batch | Transform the raw rows. |
 | `modelCreation?(row)` | Per row of a model select; reverse pipeline order | Return the model instance for the row, or `null` to fall through. |
 | `afterHydration?(models)` | After hydration; all middlewares in parallel | Load or attach related data. |
+| `onJoin?(join)` | For every table a select joins, each time its SQL is built | Add a condition to that join's `ON` with `join.on(function () { ... })`. Synchronous. |
 
 `builder.attachMiddleware(middleware)` adds a query middleware to that builder only. It is sorted into the builder's list by `order` and, among equal orders, runs after the registered ones. `beforeQueryExecution`, `afterQueryExecution` and `transactional` are called for it like for a registered one; `afterQueryCreation` is not, because the builder exists already. The same instance is added once. `clone()` of a select keeps it, and a query used as a sub-query runs it with the rest of its list. `builder.QueryMiddlewares` reads the list. `builder.removeMiddleware(middleware)` takes an attached one off again, by instance or by class; a middleware registered for every builder cannot be removed from one query and throws `InvalidOperation`. `builder.checkMiddleware(middleware)` answers whether the list holds it, registered or attached. Register a middleware for every builder when callers must not be able to forget it; attach it when a builder method is what asks for it. The list cannot change while the builder runs its `beforeQueryExecution` hooks, nor while the sub-queries it embeds run theirs: `removeMiddleware()`, and `attachMiddleware()` of a middleware with an execution hook, then throw `InvalidOperation`; a middleware with result hooks only can be attached then (a relation is attached when the query compiles). A clone holds the same middleware instance, so state the instance keeps is shared by the clone and its source. A builder merged into another one by a belongs-to `populate()` (one that is not `@Recursive()`, which runs a query of its own) or by a join callback hands over its SQL only (columns, conditions, sorts): the middlewares attached to it stay with it and do not run, and its `Context` stays too. The one exception is the `afterHydration` of a middleware attached to a belongs-to populate's query (the `this` of the populate callback): it runs over the joined models when that query populates relations of its own. The junction query of a many-to-many `populate()` takes over the middlewares attached to the populate's query that have result hooks only; one with an execution hook is dropped and does not run. The loads of a to-many relation run the relation's own query, not the populating one, so they do not get the middlewares attached to the populating query.
 
@@ -340,6 +341,53 @@ export class TenantMiddleware extends QueryMiddleware {
   }
 }
 ```
+
+### Conditions on joined tables
+
+`beforeQueryExecution` sees the statement, not the tables it joins. `onJoin` is called for each of them while the SQL
+is built: a to-one populate at any depth, a join you write (`leftJoin(Model)`), a join inside a populate callback and
+the target of a many-to-many relation.
+
+| `join` member | Meaning |
+| --- | --- |
+| `table`, `alias` | The joined table and the alias its columns are read under. |
+| `model` | The model the join names (`leftJoin(Model)`, a join by relation name). `undefined` for a to-one populate and a many-to-many target: read `relation.TargetModel`. |
+| `relation` | The relation the join follows, when it follows one. |
+| `method` | The `JoinMethod`. |
+| `query` | The select whose SQL is being built: the query you hold, or a sub-select, a junction select or a has-many child query the ORM built. |
+| `executing` | `true` when the SQL is built for a statement the driver is about to run, `false` when `toDB()` was called to print it or by `stream()` on its source. |
+| `on(condition)` | ANDs `condition` with the rest of the `ON`, in brackets of its own. `this` is a where builder on the joined table and its model (`model`, else `relation.TargetModel`): a column name is qualified with the join's alias. |
+
+```ts sample
+import { Injectable } from '@spinajs/di';
+import { QueryMiddleware } from '@spinajs/orm';
+import type { IQueryJoin } from '@spinajs/orm';
+
+const REGION_TABLES = new Set(['customer', 'depot']);
+
+export const region = { current: 'eu' };
+
+@Injectable(QueryMiddleware)
+export class RegionJoinMiddleware extends QueryMiddleware {
+  public onJoin(join: IQueryJoin): void {
+    if (!REGION_TABLES.has(join.table)) {
+      return;
+    }
+
+    const current = region.current;
+    join.on(function () {
+      this.where('Region', current);
+    });
+  }
+}
+```
+
+`Invoice.query().populate('Customer')` then compiles to
+`LEFT JOIN customer ... ON <keys> AND ( $Customer$.Region = ? )`: an invoice whose customer is in another region is
+still returned, and its `Customer` relation is empty.
+
+A driver that does not extend `SqlDriver` wraps the compile of every statement it runs in
+`asExecutionBuild(() => builder.toDB())`, or its joins read `executing: false`.
 
 ### Statements of a relation list's `sync()` and `update()`
 
@@ -413,6 +461,14 @@ not `afterQueryCreation` again, not `transactional`, not `afterQueryExecution`, 
 - Inside a caller's `driver.transaction()`, `transactional()` is not asked and no savepoint is taken; the hooks and the statement join the caller's transaction.
 - Query middlewares are resolved from the root DI container, so they apply to every connection.
 - A registered middleware with result hooks sees every builder. Its `afterQuery` gets the result of every statement that executes, a write result and a schema query included, so it must return what it does not recognise unchanged. Its `modelCreation` and `afterHydration` run on every model select that executes, a relation loaded by its own query included; a belongs-to populated through a join is not such a query. Its models are handed to no registered middleware, only to the `afterHydration` of middlewares attached to the relation query (the `this` of the populate callback), and those only when the relation query populates relations of its own.
+- `onJoin` runs every time the SQL is built, so a clone and every page of `stream()` read the middleware again, and nothing is kept on the builder. It also runs when `toDB()` is called only to print a query; `join.executing` tells the two apart.
+- `onJoin` is synchronous. A middleware that needs a database round trip decides in `beforeQueryExecution`, keeps the decision on the builder and writes it in `onJoin`.
+- `onJoin` is not called for a raw join (`innerJoin(RawQuery)`), which is SQL text, nor for the join of a recursive query to itself. A throw from `onJoin` fails the query.
+- A raw join's table gets no condition from any middleware. A middleware that must confine every join can see a raw join in `beforeQueryExecution` as a `JoinStatement` whose `Joined.table` is `undefined`.
+- A condition in `ON` does not remove rows of the joined side of a `RIGHT` or `FULL OUTER` join. A middleware that must confine those reads `join.method` and throws.
+- The ORM makes two `RIGHT` joins itself, both with `join.relation` set to a many-to-many relation: the target of a relation declared with `JoinMode: 'RightJoin'`, and the target of `whereExist(relation, callback)` on a many-to-many relation. In both the `WHERE` of the junction select drops the target rows the `ON` did not match, so a condition in `ON` confines them.
+- On a recursive query (`withRecursive()`) a join reaches only the recursive member of the CTE, so `join.query` is that member's select, not the builder you hold.
+- A select written into a schema statement (a view body, the filter of a table clone with data, an event action) is built with `join.executing` `false`, and no query middleware sees it. A view body and an event action are stored and run later; the filter of a table clone runs once, inside the `INSERT ... SELECT` that copies the rows, unconfined like the rest of that schema statement.
 - `orWhere()` sets the connector of the next statement only. `where(a).where(b).orWhere(c).where(d)` compiles to `a AND b OR c AND d`, which SQL reads as `(a AND b) OR (c AND d)`.
 - `whereIn(column, [])` matches nothing, never everything. `whereObject()` maps an empty array the same way.
 - An update without a `where()` throws `InvalidArgument` when it compiles, for `Model.update()` and `driver.update()` alike. Add `.where(true)` to update every row on purpose.
