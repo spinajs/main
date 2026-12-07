@@ -1,6 +1,6 @@
 import { Injectable } from '@spinajs/di';
 import { NotSupported } from '@spinajs/exceptions';
-import { DeleteQueryBuilder, InsertQueryBuilder, QueryMiddleware, SelectQueryBuilder, TruncateTableQueryBuilder, UpdateQueryBuilder } from '@spinajs/orm';
+import { DeleteQueryBuilder, InsertQueryBuilder, QueryMiddleware, SelectQueryBuilder, TruncateTableQueryBuilder, UpdateQueryBuilder, forQueries } from '@spinajs/orm';
 import type { QueryBuilder } from '@spinajs/orm';
 import { TenantRequired, tenantScope } from '@spinajs/tenancy';
 import type { TenantScope } from '@spinajs/tenancy';
@@ -12,7 +12,7 @@ import { stamp } from './insert.js';
 import { keepUpsertInItsTenant } from './upsert.js';
 import { hasTenantModels, nameOf } from './registry.js';
 import { keepTenantColumn, refuseJoinedTenantTables, refuseModellessJoins, refusePartlyFiltered, refuseTenantColumnSpelling, refuseTenantTableSpelling, requireCondition } from './shapes.js';
-import { isStatement, requireColumn, statementName, targetOf, verbOf } from './target.js';
+import { STATEMENT_METHODS, isStatement, requireColumn, statementName, targetOf, verbOf } from './target.js';
 import type { TenantTarget } from './target.js';
 import { refuseEscapeUnderRls } from './session.js';
 import { keepOneScopePerTransaction } from './transaction.js';
@@ -24,13 +24,17 @@ function statementScope(query: QueryBuilder): TenantScope | undefined {
   return reason === undefined || reason.trim() === '' ? tenantScope() : { kind: 'all', reason };
 }
 
-/** Row mode (T9): confines every statement built from a tenant model to the tenant scope it runs in. */
-@Injectable(QueryMiddleware)
+/**
+ * Row mode (T9): confines every statement built from a tenant model to the tenant scope it runs in. No model or table
+ * filter: it also refuses tenant tables reached without their model and through joins.
+ */
+@Injectable(QueryMiddleware, { when: forQueries({ methods: STATEMENT_METHODS }) })
 export class TenantScopeMiddleware extends QueryMiddleware {
   // Ahead of the authz middlewares (90 to 100): their filter then wraps a statement that is already confined.
   public order = 80;
 
   async beforeQueryExecution(query: QueryBuilder): Promise<void> {
+    // Not in `when`: a builder keeps the list it resolved when it was built, before a later registerTenantModel().
     if (!hasTenantModels() || !isStatement(query)) return;
     const confined = this.scopeStatement(query);
     this.scopeEmbedded(query);

@@ -7,8 +7,10 @@ share one table and a tenant column tells the rows apart.
 ## How it works
 
 1. `@Tenant()` or `registerTenantModel()` registers the class. A subclass of a registered class is a tenant model too.
-2. The Orm resolves `TenantScopeMiddleware` (a `QueryMiddleware`, `order = 80`). Its `beforeQueryExecution` runs for
-   every select, insert, update and delete.
+2. The Orm resolves `TenantScopeMiddleware` (a `QueryMiddleware`, `order = 80`). It is registered with
+   `when: forQueries({ methods: [SELECT, INSERT, UPDATE, DELETE, TRUNCATE] })` and no model or table filter, so its
+   `beforeQueryExecution` runs for every select, insert, update, delete and truncate, with or without a model; the
+   other schema builders and raw queries do not hold it.
 3. The middleware reads the statement scope: `.acrossTenants(reason)` on the builder (see
    [Across tenants](03-across-tenants.md)), else `tenantScope()` of `@spinajs/tenancy`.
 4. It finds the tenant model the statement targets. A statement that touches no tenant table passes unchanged.
@@ -115,7 +117,7 @@ tenant.
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `TenantScopeMiddleware` | `QueryMiddleware`, registered with `@Injectable(QueryMiddleware)` at import | `TenantScopeMiddleware` | none | Subclass it and override `confineStatement(query, target, scope)`, which runs for a statement of the tenant model on its own table, and inside a tenant for a statement without a model (`driver.select()`, `insert()`, `update()`, `del()`) on a tenant table. Every registered `QueryMiddleware` runs, so register the subclass with `DI.register(MyMiddleware).as(QueryMiddleware)` after `DI.unregister(TenantScopeMiddleware)`, before the first query is built, or both run |
+| `TenantScopeMiddleware` | `QueryMiddleware`, registered with `@Injectable(QueryMiddleware, { when: forQueries({ methods }) })` at import (step 2); a subclass registered without that `when` is listed for every builder and skips the ones that are no statements | `TenantScopeMiddleware` | none | Subclass it and override `confineStatement(query, target, scope)`, which runs for a statement of the tenant model on its own table, and inside a tenant for a statement without a model (`driver.select()`, `insert()`, `update()`, `del()`) on a tenant table. Every registered `QueryMiddleware` runs, so register the subclass with `DI.register(MyMiddleware).as(QueryMiddleware)` after `DI.unregister(TenantScopeMiddleware)`, before the first query is built, or both run |
 | `TenantInsertHook` | `ModelHook`, registered with `@Injectable(ModelHook)` at import | `TenantInsertHook` | none | Subclass it and override `beforeInsert(ctx)`; register the subclass with `DI.register(MyHook).as(ModelHook)` after `DI.unregister(TenantInsertHook)`, or both run |
 
 `order = 80` puts it ahead of the authz query middlewares (90 to 100), so their filter wraps a statement that is
