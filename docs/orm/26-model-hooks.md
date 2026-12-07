@@ -1,10 +1,10 @@
 # Model hooks
 
-A model hook is code that runs before or after a model's rows are inserted, updated, archived or deleted, and after they are loaded. Declare it on the model with a method decorator, attach a hook class to a model with `@ModelHooks()`, or register a hook class for the whole application with `@Injectable(ModelHook)`.
+A model hook is code that runs before or after a model's rows are inserted, updated, archived or deleted, and after they are loaded. Declare it on the model with a method decorator, attach a hook class to a model with `@ModelHooks()`, or register a hook class for the whole application with `@Injectable(ModelHook)`, or for the models its `when` accepts with `@Injectable(ModelHook, { when })`.
 
 ## How it works
 
-1. A write through a model instance (`insert()`, `update()`, `archive()`, `destroy()`, `create()`, `getOrCreate()`, `Model.insert(instance)`, `save()`) collects the hooks of the instance's class: the app-wide `ModelHook`s whose `appliesTo(model)` answers true, the classes attached with `@ModelHooks()` to the class or an ancestor, and the decorated methods of the class and its ancestors.
+1. A write through a model instance (`insert()`, `update()`, `archive()`, `destroy()`, `create()`, `getOrCreate()`, `Model.insert(instance)`, `save()`) collects the hooks of the instance's class: the registered `ModelHook`s whose `when` is unset or accepts the class and whose `appliesTo(model)` answers true, the classes attached with `@ModelHooks()` to the class or an ancestor, and the decorated methods of the class and its ancestors.
 2. They are sorted by `order` (lower first). Equal orders keep this sequence: app-wide hooks in registration order, attached classes base first, hook methods base first.
 3. The before event runs, then the statement, then the after event, in the same order. A list of instances runs every before hook, one statement, every after hook.
 4. A select that hydrates models runs `afterLoad` for each of them, after the snapshot and after its populates.
@@ -35,7 +35,7 @@ A static method or a non-finite `order` throws `InvalidArgument` at declaration;
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `ModelHook` | `ModelHook` (list), singleton per class | none | your subclasses | `@Injectable(ModelHook)` on a subclass; override `appliesTo(model)` to target models, `order` to place it, `transactional(operation, model)` to ask for a transaction |
+| `ModelHook` | `ModelHook` (list), singleton per class | none | your subclasses | `@Injectable(ModelHook)` on a subclass; `@Injectable(ModelHook, { when })` or `appliesTo(model)` to target models ([Hooks for some models](#hooks-for-some-models)), `order` to place it, `transactional(operation, model)` to ask for a transaction |
 
 `ModelRowContext` holds `event`, `operation`, `source`, `model` (the concrete class), `instance`, `driver` (the connection of the statement; `ctx.driver.afterCommit(fn)` runs `fn` after the commit) and `behaviour` (the `InsertBehaviour` of an insert).
 
@@ -68,6 +68,34 @@ A static method or a non-finite `order` throws `InvalidArgument` at declaration;
 - `relation.update()` and `relation.sync()` write their members as upserts (`insert(InsertBehaviour.InsertOrUpdate)`): a member fires `beforeInsert` / `afterInsert` with `ctx.behaviour` set, also when its row exists and the upsert updates it. Put a rule that must hold for those members in the insert hooks too, or test `ctx.behaviour`.
 - An `afterCommit()` callback a hook queues inside a savepoint that rolls back is dropped with it.
 
+## Hooks for some models
+
+A hook registered with a `when` condition is built and asked only for the models the condition accepts. `when` gets the concrete class of the written or loaded model (`ModelHookTarget`) and runs before the hook is built, once per model of a write or a select, not once per row.
+
+```ts sample
+import { Injectable } from '@spinajs/di';
+import { ModelBase, ModelHook } from '@spinajs/orm';
+import type { ModelHookTarget, ModelRowContext } from '@spinajs/orm';
+
+class Invoice extends ModelBase {}
+
+class CreditNote extends Invoice {}
+
+/** Numbers every invoice and credit note; built only when one of them is written. */
+@Injectable(ModelHook, { when: (model: ModelHookTarget) => model === Invoice || model.prototype instanceof Invoice })
+export class InvoiceNumbers extends ModelHook {
+  public beforeInsert(ctx: ModelRowContext): void {
+    Reflect.set(ctx.instance, 'number', `${ctx.model.name}-${Date.now()}`);
+  }
+}
+```
+
+- `when` says which models a hook is for; put the choice there when the model class alone decides it. `appliesTo(model)` is still supported and is asked on the built hook, after `when`; a hook may have both.
+- A hook without `when` is built for the first write or select of any model, and its `appliesTo` is asked for each model.
+- `when` gets the concrete class: `model === Invoice` does not accept `CreditNote`. Test `model.prototype instanceof Invoice` for subclasses, as above.
+- A condition that throws fails the write or the select before any hook runs.
+- A hook attached to a model with `@ModelHooks()` runs for that model whatever the `when` of its registration answers.
+
 ## Bulk hooks
 
 A write without a model instance is a statement of its own, and no row hook runs for it. `beforeBulk(ctx)` and `afterBulk(ctx, result)` of a `ModelHook` run around it instead.
@@ -94,14 +122,14 @@ A write without a model instance is a statement of its own, and no row hook runs
 | `driver` | the statement's connection; `ctx.driver.afterCommit(fn)` runs `fn` after the commit |
 | `relation` | `{ relation, owner }` for the update and delete a relation list's `sync()` builds itself ([`query.Context.relationSync`](05-query-builder.md#statements-of-a-relation-lists-sync-and-update)); `undefined` otherwise, the link inserts included |
 
-- The hooks of a statement are the app-wide `ModelHook`s whose `appliesTo(model)` accepts its model and the classes attached to the model with `@ModelHooks()`, by `order`. There is no method decorator for the bulk pair: a method hook is called on an instance.
+- The hooks of a statement are the registered `ModelHook`s whose `when` is unset or accepts its model and whose `appliesTo(model)` accepts it and the classes attached to the model with `@ModelHooks()`, by `order`. There is no method decorator for the bulk pair: a method hook is called on an instance.
 - `beforeBulk` runs when the statement executes, after its own narrowing check (`requireWhere()`) and before every `QueryMiddleware`. Tenancy (80) and authz (95, 100) therefore confine what a hook added, and the write capture (91) reads with it. A condition a middleware adds comes after the hook, so a hook cannot take it off; a hook can still mark the statement with a middleware's own declared opt-out, such as `.acrossTenants(reason)`, which then applies to the caller's statement. In `afterBulk`, `ctx.query` is the statement as it ran: an update or delete carries the middlewares' conditions and, when the write capture read it, the capture's key list (`AND <key> IN (...)`).
 - The narrowing check does not run again after `beforeBulk`: a hook that removes conditions widens the statement, up to the whole table of a model no middleware confines. Add conditions; do not remove them.
 - `afterBulk` runs after every query middleware. `result` is what the driver returned for the statement: `RowsAffected`, `LastInsertId`, and for an insert that asked for `RETURNING` what that returned.
 - **`afterBulk` has no rows.** It does not know which rows an update or a delete reached, or their values. To keep an index, a cache or a counter right, or to log changes, register a `WriteObserver` ([Write capture](25-write-capture.md)): it gets each row's key and its values before and after the statement.
 - A throw in `beforeBulk` aborts the statement: no query middleware runs and nothing is written. A throw in `afterBulk` is rethrown after the statement ran: inside a transaction the write rolls back when the error leaves that transaction (a caller that catches it inside keeps the write); outside one the rows stay.
 - `transactional(operation, model)` answering true puts `beforeBulk`, the statement and `afterBulk` in one transaction when none is open. Inside a transaction (the caller's, `save()`'s, a relation's) they join it; no savepoint is taken. A query middleware that asks for a transaction gets it around the statement only: `afterBulk` then runs after that commit unless the hook asks too.
-- A hook without `appliesTo()` runs for every model, the model tables of framework packages included (users, sessions, scheduler retention deletes). Narrow it. The audit trail, the row history, the queue outbox and authz-orm's resource locks write through builders without a model and run no hook.
+- A hook without `when` and without `appliesTo()` runs for every model, the model tables of framework packages included (users, sessions, scheduler retention deletes). Narrow it. The audit trail, the row history, the queue outbox and authz-orm's resource locks write through builders without a model and run no hook.
 - A hook that runs a statement on its own model from `beforeBulk` or `afterBulk` runs the pair for that statement too, without end. From `beforeBulk` it never finishes and never hits the stack limit (20,000 nested levels in under a second, nothing written); from `afterBulk` it writes one row per level until it is stopped. Guard against the loop yourself: the ORM has no guard yet (a later branch adds one).
 - No hook of any kind runs for a builder without a model (`driver.insert()`, `driver.update()`, `driver.del()`), SQL text or `truncate()`.
 - `@UpdatedAt` is stamped by `update()` and `save()`, not by `Model.update(data)`; a `beforeBulk` hook can stamp it.

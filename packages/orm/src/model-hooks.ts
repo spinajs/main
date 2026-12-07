@@ -47,8 +47,12 @@ export interface ModelBulkContext {
   readonly relation: RelationSyncOrigin | undefined;
 }
 
+/** What the `when` of a `ModelHook` registration gets: the concrete class of the written or loaded model. */
+export type ModelHookTarget = Class<ModelBase>;
+
 /**
  * A model lifecycle hook. Registered with `@Injectable(ModelHook)` it runs for every model `appliesTo` accepts;
+ * registered with `@Injectable(ModelHook, { when })` it is built and asked only for the models `when` accepts;
  * attached with `@ModelHooks()` it runs for that model and its subclasses.
  */
 export abstract class ModelHook {
