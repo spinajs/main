@@ -35,7 +35,7 @@ Task-first guides: [Recipes](recipes/README.md).
 | Extension point | DI token and lifetime | Default | Page |
 | --- | --- | --- | --- |
 | File provider | `fs` (string `'fs'`), `PerInstanceCheck` per `name` | `fsNative`, `fsTemp`, `fsReadOnly` | [Custom providers](06-custom-providers.md), [Local provider](03-local-provider.md#extending-fsnative), [Wrapping providers](13-wrapping-providers.md) |
-| File middleware | `FsMiddleware`, resolved as `Array.ofType(FsMiddleware)` per action | `ReadOnlyFsGuard` | [Middlewares](07-middlewares.md) |
+| File middleware | `FsMiddleware`, resolved as `Array.ofType(FsMiddleware).for(target)` per action | `ReadOnlyFsGuard` | [Middlewares](07-middlewares.md) |
 | Temp cleanup strategy | `TempCleanupStrategy`, `NewInstance`, picked by class name | `MaxAgeTempCleanupStrategy` | [Temp cleanup strategies](05-temp-cleanup-strategies.md) |
 | File hasher | `FileHasher`, `PerInstanceCheck` per algorithm | `DefaultFileHasher` | [File hashing](09-file-hashing.md) |
 | File metadata | `FileInfoService`, singleton | `DefaultFileInfo` | [File metadata](10-file-metadata.md) |
