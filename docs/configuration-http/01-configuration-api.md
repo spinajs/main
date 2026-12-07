@@ -78,7 +78,7 @@ Every column of `DbConfig`, `Value` and `Default` in their canonical stored stri
 | --- | --- | --- |
 | `Id` | `4` | Primary key. |
 | `Slug` | `"app.maxUsers"` | Config path. |
-| `Value` | `"50"` | Numbers as `"50"`, booleans as `"true"`, `manyOf` as a JSON string, a `datetime` as ISO 8601 in UTC (`"2026-06-24T13:05:09.000Z"`) whatever offset the request sent, ranges joined by `;`. |
+| `Value` | `"50"` | Numbers as `"50"`, booleans as `"true"`, `manyOf` as a JSON string, a `datetime` as ISO 8601 in UTC (`"2026-06-24T13:05:09.000Z"`) whatever offset the request sent, each `datetime-range` end the same way, ranges joined by `;`. |
 | `Default` | `"5"` | Same form as `Value`. |
 | `Group`, `Label`, `Description` | `"app"` | Display metadata. |
 | `Meta` | `{ "min": 1, "max": 100 }` | Parsed object, or `null`. |

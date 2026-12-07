@@ -175,6 +175,19 @@ describe('DbConfigValueConverter', function () {
         toDb([DateTime.invalid('test')], 'datetime-range');
       }).to.throw(/not a valid instant/);
     });
+
+    it('refuses text that is no datetime', () => {
+      expect(() => {
+        toDb('nope', 'datetime');
+      }).to.throw('parameter: "nope" is not an ISO 8601 or SQL datetime');
+    });
+
+    it('reads an empty datetime-range end as null', () => {
+      const [start, end] = fromDb('2026-06-24T13:05:09Z;', 'datetime-range') as (DateTime | null)[];
+
+      expect(start?.toISO()).to.equal('2026-06-24T13:05:09.000Z');
+      expect(end).to.equal(null);
+    });
   });
 
   describe('isConfigValueEqual', () => {
