@@ -1,7 +1,7 @@
 import 'mocha';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
-import { InvalidOperation, NotSupported } from '@spinajs/exceptions';
+import { InvalidOperation } from '@spinajs/exceptions';
 import { Orm, SelectQueryBuilder } from '@spinajs/orm';
 import type { IQueryStatement, ISelectQueryBuilder, OrmDriver } from '@spinajs/orm';
 import type { TestApp } from '@spinajs/testing';

@@ -91,7 +91,11 @@ export class SqlLazyQueryStatement extends LazyQueryStatement {
   build(): IQueryStatementResult {
     // A hook that groups the conditions of a query moves this statement into a where group, and a clone of the query
     // then binds it to the copy of that group: the callback still belongs to the query the group is part of.
-    const owner = queryOf(this.context as IWhereBuilder<any>) as SelectQueryBuilder;
+    const owner = queryOf(this.context as IWhereBuilder<any>);
+    if (!(owner instanceof SelectQueryBuilder)) {
+      return this.buildInGroup();
+    }
+
     const context = owner.clone();
 
     // Propagate the alias ONLY when there is one. `SelectQueryBuilder.setAlias()` cannot express
