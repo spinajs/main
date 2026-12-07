@@ -172,37 +172,43 @@ export class Registry {
     }
 
     const tname = getTypeName(name);
-    const value = this.registry.get(tname);
-    if (!value) {
-      this.registry.set(tname, [type]);
+    if (this.addToList(tname, type, getTypeName(type), options?.replace)) {
       this.setCondition(tname, type, options?.when);
-      return;
+    }
+  }
+
+  /** False when the list keeps another class of the same name instead of `type`. */
+  private addToList(key: string, type: unknown, typeName: string, replace?: boolean): boolean {
+    const value = this.registry.get(key);
+    if (!value) {
+      this.registry.set(key, [type]);
+      return true;
     }
 
     // factory functions are always appended: they all have the name 'Function', so duplicates cannot be told apart
     if (isFactory(type)) {
       value.push(type);
-      this.setCondition(tname, type, options?.when);
-      return;
+      return true;
     }
 
-    const index = value.findIndex((v) => getTypeName(v) === getTypeName(type));
+    const index = value.findIndex((v) => getTypeName(v) === typeName);
     if (index === -1) {
       value.push(type);
-      this.setCondition(tname, type, options?.when);
-    } else if (options?.replace) {
-      const [replaced] = value.splice(index, 1);
-      this.setCondition(tname, replaced, undefined);
-      value.push(type);
-      this.setCondition(tname, type, options.when);
-    } else {
-      const registered: unknown = value.at(index);
-      if (registered === type) {
-        this.setCondition(tname, type, options?.when);
-      } else if (isConstructor(type) && isConstructor(registered)) {
-        this.warnSameName(tname, getTypeName(type));
-      }
+      return true;
     }
+
+    const registered: unknown = value.at(index);
+    if (replace) {
+      value.splice(index, 1);
+      this.setCondition(key, registered, undefined);
+      value.push(type);
+      return true;
+    }
+
+    if (registered !== type && isConstructor(type) && isConstructor(registered)) {
+      this.warnSameName(key, typeName);
+    }
+    return registered === type;
   }
 
   public hasRegisteredType(source: Class<any> | string | TypedArray<any>, type: Class<any> | string | TypedArray<any> | object, parent?: boolean) {

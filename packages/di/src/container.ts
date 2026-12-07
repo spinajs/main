@@ -799,7 +799,7 @@ export class Container extends EventEmitter implements IContainer {
 
   /** The container whose registry holds the list under `key` for this one: this, or the nearest ancestor with an entry. */
   private holderOf(key: string): IContainer {
-    for (let c: IContainer | undefined = this; c; c = c.Parent) {
+    for (let c: IContainer | undefined = this.parent; c && !this.Registry.ownsRegistration(key); c = c.Parent) {
       if (c.Registry.ownsRegistration(key)) {
         return c;
       }
