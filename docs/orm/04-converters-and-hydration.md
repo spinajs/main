@@ -91,6 +91,7 @@ const invoice = new Invoice({ Total: 5, IsAdmin: true } as Partial<Invoice>);
 `fill()` reads what `dehydrateWithRelations()` writes: a payload taken from a response and sent back fills the same columns and relation members, except:
 
 - `dateTimeFormat: 'unix'` output on a text datetime column;
+- a `@Uuid()` column, which dehydrates to a `Buffer` that JSON turns into `{ type: 'Buffer', data }`;
 - a `@UniversalConverter()` value of type `datetime`, which `fill()` reads into the local zone (the same instant with another offset).
 
 ### `IDehydrateOptions`

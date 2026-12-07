@@ -142,6 +142,15 @@ describe('ORM intl tests', function () {
     expect((await Test.where('Id', 1).first()).Text).to.eq('witaj');
   });
 
+  it('update(data) under a non-default language takes only columns and relations', async () => {
+    const result = await Test.where('Id', 1).first();
+    result.setLanguage('en_US');
+    await result.update({ Text: 'hello again', Extra: 1 } as any);
+
+    expect(Reflect.get(result, 'Extra')).to.be.undefined;
+    expect((await Test.where('Id', 1).translate('en_US').first()).Text).to.eq('hello again');
+  });
+
   it('Should not translate when store sets noTranslate', async () => {
     const store = DI.resolve(AsyncLocalStorage);
     const result = await store.run({ language: 'en_GB', noTranslate: true }, async () => {
