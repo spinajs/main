@@ -5,6 +5,7 @@ import { DeleteQueryBuilder, QueryMiddleware, SelectQueryBuilder, UpdateQueryBui
 import type { IQueryStatement, IWhereBuilder, QueryBuilder, RelationSyncOrigin } from '@spinajs/orm';
 
 import { auditUnscoped, ormDomain, ormLog } from '../host.js';
+import { RECURSIVE_QUERY } from '../marker.js';
 import type { AccessMarks } from '../marker.js';
 import type { PlanRow } from '../plan/index.js';
 import { entryOf, nameOf, requireSingleKey } from '../registry.js';
