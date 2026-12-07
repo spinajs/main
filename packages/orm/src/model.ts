@@ -9,7 +9,7 @@ import type { LiteralColumn, OrmStrict, WhereCatchAllColumn, WhereColumn, WhereO
 import { RawQuery, UpdateQueryBuilder, TruncateTableQueryBuilder, SelectQueryBuilder, DeleteQueryBuilder, InsertQueryBuilder, createQuery, _descriptor } from './builders.js';
 import type { QueryBuilder } from './builders.js';
 import type { Op, SqlOperator } from './enums.js';
-import { ModelHydrator } from './hydrators.js';
+import { ModelHydrator, ModelInputHydrator } from './hydrators.js';
 import { OrmException } from './exceptions.js';
 import { StandardModelDehydrator, StandardModelWithRelationsDehydrator } from './dehydrators.js';
 import type { Wrap } from './statements.js';
@@ -612,19 +612,34 @@ export class ModelBase<M = unknown> implements IModelBase {
   }
 
   /**
-   * Fills model with data. It only fills properties that exists in database
+   * Fills the model from a database row: columns, relations, and every other key of the row ( join columns,
+   * aliases ). For data from the application or a request use `fill()`.
    *
-   * @param data - data to fill
+   * @param data - a row
    */
   public hydrate(data: Partial<this>) {
+    this.forgetDefaults(data);
+    this.Container.resolve(Array.ofType(ModelHydrator)).forEach((h) => h.hydrate(this, data));
+  }
+
+  /**
+   * Fills the model from application or request data. Takes only what the model descriptor names: its columns
+   * and its relations.
+   *
+   * @param data - values by column or relation name
+   */
+  public fill(data: Partial<this>): void {
+    this.forgetDefaults(data);
+    this.Container.resolve(Array.ofType(ModelInputHydrator)).forEach((h) => h.fill(this, data));
+  }
+
+  private forgetDefaults(data: Partial<this>): void {
     // the hydrators skip an undefined value, so such a column keeps its default
     for (const [column, value] of Object.entries(data)) {
       if (value !== undefined) {
         this.__defaults__.delete(column);
       }
     }
-
-    this.Container.resolve(Array.ofType(ModelHydrator)).forEach((h) => h.hydrate(this, data));
   }
 
   /**

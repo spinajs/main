@@ -12,49 +12,65 @@ export abstract class ModelHydrator {
   public abstract hydrate(target: any, values: any): void;
 }
 
+/**
+ * Fills a model from data the application or a request supplies. Run by `ModelBase.fill()`; every registration runs.
+ * The shipped services take only what the model descriptor names: its columns and its relations.
+ */
+export abstract class ModelInputHydrator {
+  public abstract fill(target: ModelBase, values: Record<string, unknown>): void;
+}
+
+function descriptorOf(target: ModelBase): IModelDescriptor {
+  const descriptor = target.ModelDescriptor;
+  if (!descriptor) {
+    throw new Error(`cannot hydrate model ${target.constructor.name}, no model descriptor found`);
+  }
+
+  return descriptor;
+}
+
+function assignColumns(target: ModelBase, values: any, descriptor: IModelDescriptor): void {
+  // filter out model joined properties
+  // we handle it in later
+  const keys = Object.keys(values).filter((k) => descriptor.Columns?.find((c) => c.Name === k));
+  keys.forEach((k) => {
+    // Never re-key a model the database has already answered for: hydrate() is fed whole
+    // DTOs, and a body-supplied id re-keying a fetched model redirects its next UPDATE at
+    // another row. The marker is the diff baseline - `Snapshot` exists exactly when the model
+    // was hydrated from a row or persisted - NOT the property value, because constructors may
+    // pre-fill a default into the pkey slot and the SELECT path must still be able to key it.
+    // null/undefined never touches a pkey either way.
+    if (descriptor.PrimaryKey.includes(k)) {
+      if (values[k] === null || values[k] === undefined) {
+        return;
+      }
+      if (target.Snapshot) {
+        return;
+      }
+    }
+
+    const column = descriptor.Columns?.find((c) => c.Name === k);
+
+    if (values[k] !== undefined) {
+      const incoming = values[k];
+
+      // A relation FK column may receive either a raw scalar id or an
+      // already-resolved model instance (eg. from a DTO @Relation field).
+      // When a model instance arrives, translate it to its primary key value
+      // so the FK column stores the id, not the object.
+      if (isModel(incoming)) {
+        (target as any)[k] = incoming.PrimaryKeyValue;
+      } else {
+        (target as any)[k] = column?.Converter ? column.Converter.fromDB(incoming, values, descriptor.Converters.get(column.Name)?.Options) : incoming;
+      }
+    }
+  });
+}
+
 @Injectable(ModelHydrator)
 export class DbPropertyHydrator extends ModelHydrator {
   public hydrate(target: ModelBase, values: any): void {
-    const descriptor = target.ModelDescriptor;
-    if (!descriptor) {
-      throw new Error(`cannot hydrate model ${target.constructor.name}, no model descriptor found`);
-    }
-
-    // filter out model joined properties
-    // we handle it in later
-    const keys = Object.keys(values).filter((k) => descriptor.Columns?.find((c) => c.Name === k));
-    keys.forEach((k) => {
-      // Never re-key a model the database has already answered for: hydrate() is fed whole
-      // DTOs, and a body-supplied id re-keying a fetched model redirects its next UPDATE at
-      // another row. The marker is the diff baseline - `Snapshot` exists exactly when the model
-      // was hydrated from a row or persisted - NOT the property value, because constructors may
-      // pre-fill a default into the pkey slot and the SELECT path must still be able to key it.
-      // null/undefined never touches a pkey either way.
-      if (descriptor.PrimaryKey.includes(k)) {
-        if (values[k] === null || values[k] === undefined) {
-          return;
-        }
-        if (target.Snapshot) {
-          return;
-        }
-      }
-
-      const column = descriptor.Columns?.find((c) => c.Name === k);
-
-      if (values[k] !== undefined) {
-        const incoming = values[k];
-
-        // A relation FK column may receive either a raw scalar id or an
-        // already-resolved model instance (eg. from a DTO @Relation field).
-        // When a model instance arrives, translate it to its primary key value
-        // so the FK column stores the id, not the object.
-        if (isModel(incoming)) {
-          (target as any)[k] = incoming.PrimaryKeyValue;
-        } else {
-          (target as any)[k] = column?.Converter ? column.Converter.fromDB(incoming, values, descriptor.Converters.get(column.Name)?.Options) : incoming;
-        }
-      }
-    });
+    assignColumns(target, values, descriptorOf(target));
   }
 }
 
@@ -157,38 +173,39 @@ function namesModelMember(target: ModelBase, key: string): boolean {
   return false;
 }
 
+type FillTarget = (entity: ModelBase, data: any) => void;
+
+function hydrateOneToMany(target: ModelBase, values: any, descriptor: IModelDescriptor, fillTarget: FillTarget): void {
+  for (const [key, val] of descriptor.Relations) {
+    if (val.Type !== RelationType.Many) {
+      continue;
+    }
+
+    if (values[key] != null) {
+      const entity = target as any;
+
+      const mapRel = values[key].map((x: any) => {
+        const tEntity = !isConstructor(val.TargetModel) ? new ((val.TargetModel as ForwardRefFunction)())() : new (val.TargetModel as any)();
+        (tEntity as any)['__relationKey__'] = key;
+        fillTarget(tEntity, x);
+        return tEntity;
+      });
+
+      const rel = new OneToManyRelationList(target, val, mapRel);
+      // Only reached under `values[key] != null`, i.e. only when the row actually carried
+      // relation data — so this never marks a relation the query did not ask for.
+      rel.Populated = true;
+      entity[key] = rel;
+      target.snapshotRelation(key);
+      delete (target as any)[val.ForeignKey];
+    }
+  }
+}
+
 @Injectable(ModelHydrator)
 export class OneToManyRelationHydrator extends ModelHydrator {
   public hydrate(target: ModelBase, values: any): void {
-    const descriptor = target.ModelDescriptor;
-    if (!descriptor) {
-      throw new Error(`cannot hydrate model ${target.constructor.name}, no model descriptor found`);
-    }
-
-    for (const [key, val] of descriptor.Relations) {
-      if (val.Type !== RelationType.Many) {
-        continue;
-      }
-
-      if (values[key] != null) {
-        const entity = target as any;
-
-        const mapRel = values[key].map((x: any) => {
-          const tEntity = !isConstructor(val.TargetModel) ? new ((val.TargetModel as ForwardRefFunction)())() : new (val.TargetModel as any)();
-          (tEntity as any)['__relationKey__'] = key;
-          tEntity.hydrate(x);
-          return tEntity;
-        });
-
-        const rel = new OneToManyRelationList(target, val, mapRel);
-        // Only reached under `values[key] != null`, i.e. only when the row actually carried
-        // relation data — so this never marks a relation the query did not ask for.
-        rel.Populated = true;
-        entity[key] = rel;
-        target.snapshotRelation(key);
-        delete (target as any)[val.ForeignKey];
-      }
-    }
+    hydrateOneToMany(target, values, descriptorOf(target), (entity, data) => entity.hydrate(data));
   }
 }
 
@@ -213,47 +230,46 @@ function isAbsentRelationRow(row: object, descriptor: IModelDescriptor | null): 
   });
 }
 
-@Injectable(ModelHydrator)
-export class OneToOneRelationHydrator extends ModelHydrator {
-  public hydrate(target: ModelBase, values: any): void {
-    const descriptor = target.ModelDescriptor;
-    if (!descriptor) {
-      throw new Error(`cannot hydrate model ${target.constructor.name}, no model descriptor found`);
+function hydrateOneToOne(target: ModelBase, values: any, descriptor: IModelDescriptor, fillTarget: FillTarget): void {
+  for (const [key, val] of descriptor.Relations) {
+    if (val.Type !== RelationType.One) {
+      continue;
     }
 
-    for (const [key, val] of descriptor.Relations) {
-      if (val.Type !== RelationType.One) {
+    if (values[key] != null) {
+      const entity = target as any;
+
+      // Accept an already-resolved model instance passed under the relation
+      // name: attach it directly and translate its PK into the FK column,
+      // instead of trying to re-hydrate it from a plain data object.
+      if (isModel(values[key])) {
+        entity[key] = new SingleRelation(target, val.TargetModel, val, values[key]);
+        (target as any)[val.ForeignKey] = values[key].PrimaryKeyValue;
         continue;
       }
 
-      if (values[key] != null) {
-        const entity = target as any;
-
-        // Accept an already-resolved model instance passed under the relation
-        // name: attach it directly and translate its PK into the FK column,
-        // instead of trying to re-hydrate it from a plain data object.
-        if (isModel(values[key])) {
-          entity[key] = new SingleRelation(target, val.TargetModel, val, values[key]);
-          (target as any)[val.ForeignKey] = values[key].PrimaryKeyValue;
-          continue;
-        }
-
-        const targetModel = resolveTargetModel(val);
-        let tEntity = undefined;
-        if (!isAbsentRelationRow(values[key], extractModelDescriptor(targetModel))) {
-          tEntity = new targetModel();
-          tEntity.hydrate(values[key]);
-          (tEntity as any)['__relationKey__'] = key;
-        }
-
-        const rel = new SingleRelation(target, val.TargetModel, val, tEntity);
-        // Same guard as OneToManyRelationHydrator: `values[key] != null` means the query
-        // joined this relation in.
-        rel.Populated = true;
-        entity[key] = rel;
-        target.snapshotRelation(key);
+      const targetModel = resolveTargetModel(val);
+      let tEntity = undefined;
+      if (!isAbsentRelationRow(values[key], extractModelDescriptor(targetModel))) {
+        tEntity = new targetModel();
+        fillTarget(tEntity, values[key]);
+        (tEntity as any)['__relationKey__'] = key;
       }
+
+      const rel = new SingleRelation(target, val.TargetModel, val, tEntity);
+      // Same guard as OneToManyRelationHydrator: `values[key] != null` means the query
+      // joined this relation in.
+      rel.Populated = true;
+      entity[key] = rel;
+      target.snapshotRelation(key);
     }
+  }
+}
+
+@Injectable(ModelHydrator)
+export class OneToOneRelationHydrator extends ModelHydrator {
+  public hydrate(target: ModelBase, values: any): void {
+    hydrateOneToOne(target, values, descriptorOf(target), (entity, data) => entity.hydrate(data));
   }
 }
 
@@ -271,5 +287,40 @@ export class JunctionModelPropertyHydrator extends ModelHydrator {
 
       (target as any)[jt.Name] = entity;
     }
+  }
+}
+
+@Injectable(ModelInputHydrator)
+export class ColumnInputHydrator extends ModelInputHydrator {
+  public fill(target: ModelBase, values: Record<string, unknown>): void {
+    assignColumns(target, values, descriptorOf(target));
+  }
+}
+
+/** A relation's value as given: the services below replace a belongs-to and a has-many with relation objects, a many-to-many stays as given. */
+@Injectable(ModelInputHydrator)
+export class RelationValueInputHydrator extends ModelInputHydrator {
+  public fill(target: ModelBase, values: Record<string, unknown>): void {
+    const descriptor = descriptorOf(target);
+    const keys = Object.keys(values).filter((k) => descriptor.Relations.has(k) && values[k] !== undefined);
+    // checked before anything is assigned, so a refused value leaves every relation as it was
+    keys.forEach((k) => refuseMisshapenRelation(target, descriptor, k, values[k]));
+    keys.forEach((k) => {
+      (target as any)[k] = values[k];
+    });
+  }
+}
+
+@Injectable(ModelInputHydrator)
+export class OneToManyRelationInputHydrator extends ModelInputHydrator {
+  public fill(target: ModelBase, values: Record<string, unknown>): void {
+    hydrateOneToMany(target, values, descriptorOf(target), (entity, data) => entity.fill(data));
+  }
+}
+
+@Injectable(ModelInputHydrator)
+export class OneToOneRelationInputHydrator extends ModelInputHydrator {
+  public fill(target: ModelBase, values: Record<string, unknown>): void {
+    hydrateOneToOne(target, values, descriptorOf(target), (entity, data) => entity.fill(data));
   }
 }
