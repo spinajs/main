@@ -4,7 +4,7 @@ import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
 import { OrmException } from '../exceptions.js';
 import { WhereBoolean, SqlOperator } from '../enums.js';
 import type { Op } from '../enums.js';
-import type { IWhereBuilder, ISelectQueryBuilder, IRelationDescriptor } from '../interfaces.js';
+import type { IWhereBuilder, ISelectQueryBuilder, IRelationDescriptor, WhereBranch } from '../interfaces.js';
 import { BetweenStatement, ExactlyStatement, ExistsQueryStatement, InQueryStatement, InSetStatement, InStatement, StartsWithStatement, RawQueryStatement, WhereQueryStatement, WhereStatement, Wrap, LazyQueryStatement, ColumnCompareStatement } from '../statements.js';
 import type { ConcatExpression, IQueryStatement, OuterColumn } from '../statements.js';
 import type { ModelDataWithRelationDataSearchable, PickRelations, Unbox, WhereFunction } from '../types.js';
@@ -229,6 +229,68 @@ export class WhereBuilder<T> implements IWhereBuilder<T> {
     }
 
     return this.addCondition(WhereBoolean.AND, column, [SqlOperator.NOT, val]);
+  }
+
+  public orWhereNot(column: string | WhereFunction<T>, val?: unknown): this {
+    if (isWhereFunction<T>(column)) {
+      return this.pushGroup(WhereBoolean.OR, column, true);
+    }
+
+    return this.addCondition(WhereBoolean.OR, column, [SqlOperator.NOT, val]);
+  }
+
+  public whereAny(...branches: WhereBranch<T>[]): this {
+    return this.addBranches(WhereBoolean.AND, WhereBoolean.OR, false, branches);
+  }
+
+  public orWhereAny(...branches: WhereBranch<T>[]): this {
+    return this.addBranches(WhereBoolean.OR, WhereBoolean.OR, false, branches);
+  }
+
+  public whereAll(...branches: WhereBranch<T>[]): this {
+    return this.addBranches(WhereBoolean.AND, WhereBoolean.AND, false, branches);
+  }
+
+  public orWhereAll(...branches: WhereBranch<T>[]): this {
+    return this.addBranches(WhereBoolean.OR, WhereBoolean.AND, false, branches);
+  }
+
+  public whereNone(...branches: WhereBranch<T>[]): this {
+    return this.addBranches(WhereBoolean.AND, WhereBoolean.OR, true, branches);
+  }
+
+  public orWhereNone(...branches: WhereBranch<T>[]): this {
+    return this.addBranches(WhereBoolean.OR, WhereBoolean.OR, true, branches);
+  }
+
+  /**
+   * One bracket around the branches, joined by `inner`. An OR holds for every row when a branch has no condition and
+   * for none without branches; those cases push a constant, or nothing, instead of a bracket that would compile empty.
+   */
+  private addBranches(connector: WhereBoolean, inner: WhereBoolean, not: boolean, branches: WhereBranch<T>[]): this {
+    const group = new WhereBuilder<T>(this);
+    let unconditional = false;
+    for (const branch of branches) {
+      unconditional = !group.addBranch(inner, branch) || unconditional;
+    }
+
+    if (inner === WhereBoolean.OR && (unconditional || branches.length === 0)) {
+      return unconditional === not ? this.addCondition(connector, false, []) : this;
+    }
+
+    // an empty bracket compiles to nothing but still counts as a condition for requireWhere()
+    if (!group.hasCondition()) {
+      return this;
+    }
+
+    return this.pushStatement(this._container.resolve<WhereQueryStatement>(WhereQueryStatement, [group, not]), connector);
+  }
+
+  /** False when the branch added no condition. */
+  private addBranch(connector: WhereBoolean, branch: unknown): boolean {
+    const from = this._statements.length;
+    this.addCondition(connector, branch, []);
+    return this._statements.slice(from).some((s) => !WhereQueryStatement.isGroup(s) || s.Builder.hasCondition());
   }
 
   private addCondition(connector: WhereBoolean, column: unknown, rest: unknown[]): this {

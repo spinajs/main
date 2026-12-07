@@ -91,6 +91,10 @@ Insert, update, delete and truncate builders resolve with whatever the dialect d
 | `where('Customer', 7)` | `<ForeignKey> = ?` | A relation name resolves to the relation's foreign key. |
 | `where(null)` / `where(undefined)` (single argument) | nothing | No-op. |
 | `orWhere(...)` / `andWhere(...)` | `OR` / `AND` before this statement | Same argument forms as `where()`. The connector belongs to the statement the call adds; a call that adds nothing (`orWhere(null)`) leaves nothing behind. `orWhere({ a: 1, b: 2 })` is one group, `OR ( a = ? AND b = ? )`. |
+| `whereAny(...branches)` / `orWhereAny(...)` | `( b1 OR b2 ... )` | A branch is anything `where()` takes alone but a `Lazy`: an object (several keys are one `AND` bracket), a callback group, `true` / `false`, `RawQuery`. No branch matches no row (`1 = 0`); a branch without a condition (`{}`) makes the bracket hold for every row, so the call adds nothing, `orWhereAny()` too. |
+| `whereAll(...branches)` / `orWhereAll(...)` | `( b1 AND b2 ... )` | No branch, or only branches without a condition, adds nothing. |
+| `whereNone(...branches)` / `orWhereNone(...)` | `NOT ( b1 OR b2 ... )` | No branch adds nothing; a branch without a condition matches no row (`1 = 0`). |
+| `orWhereNot(column, value)` / `orWhereNot(function () { ... })` | `OR column != ?` / `OR NOT ( ... )` | |
 | `when(condition, callback, elseCallback?)` | | Runs `callback` (or `elseCallback`) with `this` set to the builder. |
 | `hasCondition()` | | `false` when the builder holds no statement, or only groups with nothing inside, at any depth: it compiles to no condition. Groups are told apart with `WhereQueryStatement.isGroup(statement)`, a `Symbol.for` brand, so a group built by a second loaded copy of `@spinajs/orm` (its CJS and ESM builds side by side) counts too. |
 | `whereNull(column)` / `whereNotNull(column)` | `IS NULL` / `IS NOT NULL` | `column` is a name or a `Wrap`: `whereNull(Wrapper.Date('ClosedAt'))` tests the wrapped expression. |
@@ -525,6 +529,7 @@ not `afterQueryCreation` again, not `transactional`, not `afterQueryExecution`, 
 - A select written into a schema statement (a view body, the filter of a table clone with data, an event action) is built with `join.executing` `false`, and no query middleware sees it. A view body and an event action are stored and run later; the filter of a table clone runs once, inside the `INSERT ... SELECT` that copies the rows, unconfined like the rest of that schema statement.
 - Each statement carries the connector of the call that added it, and SQL gives `AND` precedence: `where(a).where(b).orWhere(c).where(d)` compiles to `a AND b OR c AND d`, which reads as `(a AND b) OR (c AND d)`. Bracket with `where(function () { ... })` to say otherwise.
 - Conditions on aggregate columns compile into `HAVING`, the others into `WHERE`; SQL ANDs the two clauses, and each keeps its own connectors. An `orWhere()` written next to a condition of the other clause throws `InvalidArgument` at the call, and an aggregate condition inside a `where(function () { ... })` group or a join callback, which `HAVING` cannot take, throws `InvalidArgument` when the query compiles. The ORM builds groups too: `orWhere({ a: 1, Total: 10 })`, `whereNot(function () { ... })`, a join callback and a `sync()` callback.
+- Every `whereAny()` / `whereAll()` / `whereNone()` is a group, so a branch on an aggregate column throws `InvalidArgument` when the query compiles (`whereAll({ Total: 10 })`), or at the call when an `OR` joins it to a `WHERE` branch (`whereAny({ Total: 10 }, { Status: 'open' })`): `HAVING` takes only conditions written on the query itself.
 - `whereIn(column, [])` matches nothing, never everything. `whereObject()` maps an empty array the same way.
 - An update without a `where()` throws `InvalidArgument` when it compiles, for `Model.update()` and `driver.update()` alike. Add `.where(true)` to update every row on purpose.
 - An update with no column to set (`update({})`, data whose every key is an `@Ignore()` property, or no `update()` and no `increment()` call) throws `InvalidArgument` (`update of <table> sets no column`) when it compiles, as an insert with no column does. Nothing is sent. A model's `update()` and `save()` never build one: they write nothing instead. On a `@Version` model the static `Model.update()` always increments the version column, so `Model.update({})` moves the version instead of throwing.
@@ -572,6 +577,26 @@ Order.where('CustomerId', customerId).where('Status', 'unpaid').orWhere('Status'
 Order.where('CustomerId', customerId).where(function () {
   this.where('Status', 'unpaid').orWhere('Status', 'overdue');
 });
+```
+
+```ts
+// Do: one bracket per method, no precedence to keep in mind
+Order.where('CustomerId', customerId).whereAny({ Status: 'overdue' }, function () {
+  this.where('Status', 'unpaid').where('Total', '>=', 1000);
+});
+// WHERE CustomerId = ? AND ( Status = ? OR ( Status = ? AND Total >= ? ) )
+```
+
+The connector in front of the bracket joins it to what was written before the method. Between the branches stands the method's connector (`OR` for `whereAny` and `whereNone`, `AND` for `whereAll`); inside one branch the conditions are ANDed: the keys of one object, the `where()` calls of one callback. One more alternative is one more branch. An object says `=`, `IN` (an array value) and `IS NULL` (`null`); any other comparison is a callback branch.
+
+```ts
+// Don't: two alternatives as two keys of one object, they are one branch and ANDed
+Order.query().whereAny({ Status: 'overdue', Priority: 'high' }, { Total: 0 });
+// WHERE ( ( Status = ? AND Priority = ? ) OR Total = ? )
+
+// Do: one branch per alternative
+Order.query().whereAny({ Status: 'overdue' }, { Priority: 'high' }, { Total: 0 });
+// WHERE ( Status = ? OR Priority = ? OR Total = ? )
 ```
 
 ```ts
