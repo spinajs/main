@@ -1,3 +1,4 @@
+import _ from 'lodash';
 import { NewInstance } from '@spinajs/di';
 import type { Container, Constructor } from '@spinajs/di';
 import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
@@ -38,6 +39,18 @@ function selectOf(builder: unknown): ISelectQueryBuilder | undefined {
 function findRelation(model: Constructor<ModelBase> | undefined, name: string): IRelationDescriptor | undefined {
   const relations = model ? extractModelDescriptor(model)?.Relations : undefined;
   return relations ? [...relations.values()].find((r) => r.Name.toLowerCase() === name.toLowerCase()) : undefined;
+}
+
+/**
+ * A to-one relation takes one object of conditions, a to-many relation a list of them; anything else stays a key
+ * comparison. Query and Virtual relations have no EXISTS handler and keep the key path.
+ */
+function isRelatedRows(relation: IRelationDescriptor, value: unknown): value is object {
+  if (relation.Type === RelationType.One) {
+    return _.isPlainObject(value);
+  }
+
+  return (relation.Type === RelationType.Many || relation.Type === RelationType.ManyToMany) && Array.isArray(value);
 }
 
 /** Calls `where()` with as many arguments as the caller passed: three with an undefined value must throw, not compare (#1395). */
@@ -531,6 +544,12 @@ export class WhereBuilder<T> implements IWhereBuilder<T> {
   }
 
   private addEntry(connector: WhereBoolean, key: string, value: unknown): void {
+    const relation = this.relationNamed(key);
+    if (relation !== undefined && isRelatedRows(relation, value)) {
+      this.addRelatedRows(connector, relation, value);
+      return;
+    }
+
     if (Array.isArray(value)) {
       // an empty list matches no row, never every row
       if (connector === WhereBoolean.OR) {
@@ -543,6 +562,26 @@ export class WhereBuilder<T> implements IWhereBuilder<T> {
     } else {
       this.addCondition(connector, key, [SqlOperator.EQ, value]);
     }
+  }
+
+  /** A related row matching the object exists; for a list, one matching any element. An empty list matches no row. */
+  private addRelatedRows(connector: WhereBoolean, relation: IRelationDescriptor, value: object): void {
+    this.assertOwnAlias(relation, `where(): ${relation.Name}`);
+    const rows: unknown[] = Array.isArray(value) ? value : [value];
+    const conditions = rows.filter((row): row is object => _.isPlainObject(row));
+    if (conditions.length !== rows.length) {
+      throw new InvalidArgument(`where(): ${relation.Name} takes objects of conditions on ${relation.TargetModel.name}`);
+    }
+
+    this.pushBuilt(connector, false, (group) =>
+      group.whereExist(relation.Name, function (this: IWhereBuilder<unknown>) {
+        if (conditions.length === 1) {
+          this.whereObject(conditions[0]);
+        } else {
+          this.whereAny(...conditions);
+        }
+      }),
+    );
   }
 
   private nullStatement(column: string | Wrap, operator: SqlOperator.NULL | SqlOperator.NOT_NULL): IQueryStatement {
