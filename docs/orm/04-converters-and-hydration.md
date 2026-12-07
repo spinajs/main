@@ -79,6 +79,17 @@ const invoice = new Invoice({ Total: 5, IsAdmin: true } as Partial<Invoice>);
 3. `StandardModelWithRelationsDehydrator` adds relations. A `@BelongsTo` holding a model (populated or attached) becomes that model, dehydrated recursively; one holding none is absent. A `@HasMany` or many-to-many relation becomes an array, `[]` when empty. Nested models start from an empty `omit` list and apply their own `@Hidden()`.
 4. `toJSON()` returns `dehydrate()`, so `JSON.stringify(model)` carries columns only, no relations.
 
+## Four directions
+
+| Direction | Method | Converter |
+| --- | --- | --- |
+| database row → model | `hydrate(row)` | `fromDB` |
+| model → statement | `toSql()` (`ModelToSqlConverter`) | `toDB`, 4 arguments |
+| application / JSON → model | `fill(data)` | `fromDB` |
+| model → application / JSON | `dehydrate()`, `dehydrateWithRelations()`, `toJSON()` | `toDB`, 5th argument = dehydrate options |
+
+`fill()` reads what `dehydrateWithRelations()` writes: a payload taken from a response and sent back fills the same columns and relation members, except `dateTimeFormat: 'unix'` output on a text datetime column.
+
 ### `IDehydrateOptions`
 
 | Key | Type | Default | Allowed values | Meaning |
