@@ -4,6 +4,7 @@ import { Injectable } from '@spinajs/di';
 import { DeleteQueryExtension, RelationType, SelectQueryBuilder, SelectQueryExtension, UpdateQueryExtension } from '@spinajs/orm';
 import type { QueryBuilder, QueryExtension } from '@spinajs/orm';
 
+import { RECURSIVE_QUERY } from '../marker.js';
 import type { AccessMarks } from '../marker.js';
 import { entryOf, requireSingleKey } from '../registry.js';
 
