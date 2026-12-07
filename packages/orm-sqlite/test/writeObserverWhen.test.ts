@@ -14,6 +14,7 @@ const BUILT: string[] = [];
 const ASKED: string[] = [];
 const OBSERVED: string[] = [];
 const CONDITIONS: string[] = [];
+const STATEMENTS: WriteStatement[] = [];
 
 const label = (write: WriteStatement): string => `${write.kind}:${write.model.name}`;
 
@@ -25,6 +26,7 @@ class ForTags extends WriteObserver {
 
   public interest(statement: WriteStatement): CaptureInterest | undefined {
     ASKED.push(`tags:${label(statement)}`);
+    STATEMENTS.push(statement);
     return { columns: ['Name'], transactional: false };
   }
 
@@ -52,6 +54,7 @@ class ForAll extends WriteObserver {
 
 const tagWrites = (statement: WriteStatement): boolean => {
   CONDITIONS.push(label(statement));
+  STATEMENTS.push(statement);
   return statement.model === UowTag;
 };
 
@@ -67,6 +70,7 @@ describe('write observers registered for some writes (sqlite)', function () {
     ASKED.length = 0;
     OBSERVED.length = 0;
     CONDITIONS.length = 0;
+    STATEMENTS.length = 0;
     await bootUow();
   });
 
@@ -99,6 +103,15 @@ describe('write observers registered for some writes (sqlite)', function () {
 
     expect(BUILT).to.deep.eq(['tags']);
     expect(OBSERVED).to.deep.eq(['tags:insert:UowTag:1', 'tags:update:UowTag:1', 'tags:delete:UowTag:1']);
+  });
+
+  it('gives when the statement object interest() gets', async () => {
+    DI.register(ForTags).as(WriteObserver, { when: tagWrites });
+
+    await new UowTag({ Name: 'a' }).insert();
+
+    expect(STATEMENTS).to.have.length(2);
+    expect(STATEMENTS[0]).to.equal(STATEMENTS[1]);
   });
 
   it('gives when the kind of the write', async () => {

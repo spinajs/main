@@ -66,6 +66,8 @@ export class InvoiceChanges extends WriteObserver {
 ```
 
 - `when` says which statements an observer is for, by what the statement is (its `model`, its `kind`, a registry filled when the model is declared). `interest()` stays: it answers the columns and the transaction, and may still return `undefined` for what only the builder's values decide (`query.Value` of an update).
+- Keep `when` pure and read only `model`, `kind` and such registries, never the values or conditions of `query`. It may run more than once for one statement and at different moments: outside a transaction before any query middleware, inside one after the middlewares ordered before the capture (tenancy at 80) changed the builder, and again when another package asks the observers itself.
+- An observer registered through a factory or marked `@NewInstance()` is built again for each statement it is asked about.
 - An observer without `when` is built for the first model write and asked about every one, as before.
 - A statement whose observers' `when` all reject it is a statement no observer takes: no read, no transaction, and a write of a table in `db.WriteCapture.Required` is refused.
 - A condition that throws fails the statement before anything is read.

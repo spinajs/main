@@ -321,6 +321,13 @@ describe('ResourceHistoryGuard', function () {
       expect(await db.rows(Job)).to.have.length(1);
     });
 
+    it('counts a history observer whose when accepts the write', async () => {
+      undo.push(observing(FullHistory, { when: (statement) => statement.model === Doc }));
+      testHost.config().set(FLAG, true);
+      await Doc.insert(D1);
+      expect(await db.rows(Doc)).to.deep.equal([D1]);
+    });
+
     it('does not count a history observer whose when rejects the write: the write capture never hands it the write', async () => {
       undo.push(observing(FullHistory, { when: (statement) => statement.model !== Doc }));
       testHost.config().set(FLAG, true);
