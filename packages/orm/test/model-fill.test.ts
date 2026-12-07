@@ -135,9 +135,10 @@ describe('ModelBase.fill() and hydrate()', () => {
     });
   });
 
-  it('the constructor still fills ( through fill() once Task 3 lands )', () => {
-    const m = new Model1({ Bar: 'a' });
+  it('the constructor fills through fill(): an undescribed key is dropped', () => {
+    const m = new Model1({ Bar: 'a', Transient: 1 } as any);
 
     expect(m.Bar).to.equal('a');
+    expect(Reflect.get(m, 'Transient')).to.be.undefined;
   });
 });

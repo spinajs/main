@@ -44,11 +44,11 @@ async function writes(fn: () => Promise<unknown>): Promise<unknown[][]> {
 
 const entryPoints: Array<[string, (data: Partial<UowOrder>) => Promise<unknown>]> = [
   ['new Model(data)', (data) => Promise.resolve(new UowOrder(data))],
-  ['hydrate(data)', async (data) => (await loaded()).hydrate(data)],
+  ['fill(data)', async (data) => (await loaded()).fill(data)],
   ['update(data)', async (data) => (await loaded()).update(data)],
 ];
 
-describe('hydrate() refuses a relation value of the wrong shape', function () {
+describe('fill() refuses a relation value of the wrong shape', function () {
   this.timeout(30000);
 
   before(() => {

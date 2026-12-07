@@ -78,7 +78,7 @@ export class ModelBase<M = unknown> implements IModelBase {
    */
   private __snapshot__: IModelSnapshot | null = null;
 
-  /** The value `setDefaults()` gave each column that no `hydrate()` has set since. Read by `defaultedColumns()`. */
+  /** The value `setDefaults()` gave each column that no `fill()` or `hydrate()` has set since. Read by `defaultedColumns()`. */
   private __defaults__ = new Map<string, unknown>();
 
   public static readonly _queryScopes: QueryScope;
@@ -607,7 +607,7 @@ export class ModelBase<M = unknown> implements IModelBase {
     this.setDefaults();
 
     if (data) {
-      this.hydrate(data as any);
+      this.fill(data as any);
     }
   }
 
@@ -644,7 +644,7 @@ export class ModelBase<M = unknown> implements IModelBase {
 
   /**
    * Columns that still hold the value the constructor filled in from the column default, and that the caller did not
-   * set since: not in the constructor's data or a `hydrate()`, not through a relation, not by assigning another value.
+   * set since: not in the constructor's data, a `fill()` or a `hydrate()`, not through a relation, not by assigning another value.
    * An assignment of the very value the default gave is not seen.
    */
   public defaultedColumns(): string[] {
@@ -884,14 +884,14 @@ export class ModelBase<M = unknown> implements IModelBase {
    * A model with no snapshot ( never hydrated ) reports every column as changed, which is the
    * right answer: there is no baseline to be more precise than.
    *
-   * @param data - optional patch hydrated onto the model first
+   * @param data - optional patch, applied with fill() first
    */
   public async update(data?: Partial<this>) {
     // before the change set: without the table's columns it is empty and the update would resolve writing nothing
     refuseWriteOfMissingTable(this.ModelDescriptor!);
 
     if (data) {
-      this.hydrate(data);
+      this.fill(data);
     }
 
     // Nothing to write: no statement and no hook. Checked against the diff, so re-assigning a column its current

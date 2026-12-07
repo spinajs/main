@@ -68,7 +68,7 @@ async function writes(fn: () => Promise<unknown>): Promise<unknown[][]> {
 
 const noteOnly = [['UPDATE `hy_item` SET `Note` = ? WHERE `Id` = ?', ['x', 1]]];
 
-describe('hydrate() never writes a member of the model', function () {
+describe('fill() takes only the columns and relations of the model', function () {
   this.timeout(30000);
 
   before(async () => {
@@ -90,7 +90,7 @@ describe('hydrate() never writes a member of the model', function () {
   it('__snapshot__ in the data leaves the change tracking of a loaded model alone', async () => {
     const item = await loaded();
 
-    item.hydrate(body('{"__snapshot__":null,"Note":"x"}'));
+    item.fill(body('{"__snapshot__":null,"Note":"x"}'));
 
     expect(item.IsNew).to.equal(false);
     expect(item.changeSet().map((c) => c.Column)).to.deep.equal(['Note']);
@@ -100,7 +100,7 @@ describe('hydrate() never writes a member of the model', function () {
   it('_container in the data leaves the model working', async () => {
     const item = await loaded();
 
-    item.hydrate(body('{"_container":"x","Note":"x"}'));
+    item.fill(body('{"_container":"x","Note":"x"}'));
 
     expect(await writes(() => item.update())).to.deep.equal(noteOnly);
   });
@@ -118,7 +118,7 @@ describe('hydrate() never writes a member of the model', function () {
   it('a method name in the data keeps the method, of ModelBase and of the model', async () => {
     const item = await loaded();
 
-    item.hydrate(body('{"update":"x","changeSet":"x","summary":"x","Note":"x"}'));
+    item.fill(body('{"update":"x","changeSet":"x","summary":"x","Note":"x"}'));
 
     expect(item.summary()).to.equal('1 a');
     expect(item.changeSet().map((c) => c.Column)).to.deep.equal(['Note']);
@@ -128,7 +128,7 @@ describe('hydrate() never writes a member of the model', function () {
   it('a read-only accessor in the data is skipped, not thrown on', async () => {
     const item = await loaded();
 
-    item.hydrate(body('{"IsDirty":false,"IsNew":true,"ModelDescriptor":"x","Label":"x","Note":"x"}'));
+    item.fill(body('{"IsDirty":false,"IsNew":true,"ModelDescriptor":"x","Label":"x","Note":"x"}'));
 
     expect(item.IsDirty).to.equal(true);
     expect(item.IsNew).to.equal(false);
@@ -139,7 +139,7 @@ describe('hydrate() never writes a member of the model', function () {
   it('toJSON in the data keeps JSON.stringify() of the model to its columns', async () => {
     const item = await loaded();
 
-    item.hydrate(body('{"toJSON":"x"}'));
+    item.fill(body('{"toJSON":"x"}'));
 
     expect(JSON.parse(JSON.stringify(item))).to.deep.equal({ Id: 1, Name: 'a', Note: 'n' });
   });
@@ -147,7 +147,7 @@ describe('hydrate() never writes a member of the model', function () {
   it('__proto__ in the data does not change the class of the model', async () => {
     const item = await loaded();
 
-    item.hydrate(body('{"__proto__":{"Note":"from the prototype"},"Note":"x"}'));
+    item.fill(body('{"__proto__":{"Note":"from the prototype"},"Note":"x"}'));
 
     expect(item).to.be.instanceOf(HyItem);
     expect(await writes(() => item.update())).to.deep.equal(noteOnly);
@@ -156,7 +156,7 @@ describe('hydrate() never writes a member of the model', function () {
   it('constructor in the data does not detach the model from its descriptor', async () => {
     const item = await loaded();
 
-    item.hydrate(body('{"constructor":"x","Note":"x"}'));
+    item.fill(body('{"constructor":"x","Note":"x"}'));
 
     expect(item.constructor).to.equal(HyItem);
     expect(await writes(() => item.update())).to.deep.equal(noteOnly);
@@ -173,12 +173,6 @@ describe('hydrate() never writes a member of the model', function () {
     expect((await rows<{ Id: number }>('hy_item')).map((r) => r.Id)).to.deep.equal([1, 2, 3, 4]);
   });
 
-  it('every own property ModelBase creates on a loaded model starts with an underscore', async () => {
-    const item = await loaded();
-    const data = new Set([...item.ModelDescriptor!.Columns.map((c) => c.Name), ...item.ModelDescriptor!.Relations.keys()]);
-    expect(Reflect.ownKeys(item).filter((k) => typeof k === 'string' && !data.has(k) && !k.startsWith('_'))).to.deep.equal([]);
-  });
-
   describe('a member a package put on the instance', () => {
     // the way authz-orm's withAccess() overrides dehydrate() on each row it loads
     it('a non-enumerable method', async () => {
@@ -190,69 +184,56 @@ describe('hydrate() never writes a member of the model', function () {
 
       expect(JSON.parse(JSON.stringify(item))).to.deep.equal({ Id: 1, Name: 'a', Note: 'x', Extra: 1 });
     });
-
-    it('a non-enumerable value', async () => {
-      const item = await loaded();
-      Object.defineProperty(item, 'Grants', { configurable: true, writable: true, enumerable: false, value: ['read'] });
-
-      item.hydrate(body('{"Grants":["read","delete"]}'));
-
-      expect(Reflect.get(item, 'Grants')).to.deep.equal(['read']);
-    });
-
-    it('an accessor', async () => {
-      const item = await loaded();
-      let grants = ['read'];
-      Object.defineProperty(item, 'Grants', {
-        configurable: true,
-        enumerable: true,
-        get: () => grants,
-        set: (value: string[]) => (grants = value),
-      });
-
-      item.hydrate(body('{"Grants":["read","delete"]}'));
-
-      expect(grants).to.deep.equal(['read']);
-    });
-
-    it('an enumerable property holding a function', async () => {
-      const item = await loaded();
-      Reflect.set(item, 'describe', () => 'item 1');
-
-      item.hydrate(body('{"describe":"x"}'));
-
-      expect(typeof Reflect.get(item, 'describe')).to.equal('function');
-    });
   });
 
-  describe('data that is not a member still lands', () => {
+  describe('keys fill() drops', () => {
     it('a key the model has no member for', async () => {
       const item = await loaded();
+      item.fill(body('{"Extra":1,"_extra":2,"prototype":"x","Note":"x"}'));
 
-      item.hydrate(body('{"Extra":1,"_extra":2,"prototype":"x"}'));
-
-      expect([Reflect.get(item, 'Extra'), Reflect.get(item, '_extra'), Reflect.get(item, 'prototype')]).to.deep.equal([1, 2, 'x']);
-      expect(item.IsDirty).to.equal(false);
+      expect(Reflect.get(item, 'Extra')).to.be.undefined;
+      expect(Reflect.get(item, '_extra')).to.be.undefined;
+      expect(await writes(() => item.update())).to.deep.equal(noteOnly);
     });
 
     it('a writable accessor the model declares', async () => {
       const item = await loaded();
+      item.fill(body('{"Title":"z!"}'));
 
-      item.hydrate(body('{"Title":"z!"}'));
+      expect(item.Name).to.not.equal('z');
+      expect(await writes(() => item.update())).to.deep.equal([]);
+    });
+  });
 
-      expect(item.Name).to.equal('z');
-      expect(await writes(() => item.update())).to.deep.equal([['UPDATE `hy_item` SET `Name` = ? WHERE `Id` = ?', ['z', 1]]]);
+  describe('every entry point of application data drops the same keys', () => {
+    const extra = '{"Id":4,"Name":"d","Extra":1,"__snapshot__":{"Columns":{}},"summary":"x"}';
+
+    it('new Model(data)', () => {
+      const fresh = new HyItem(body(extra));
+      expect(fresh.IsNew).to.equal(true);
+      expect(Reflect.get(fresh, 'Extra')).to.be.undefined;
+      expect(typeof fresh.summary).to.equal('function');
     });
 
-    it('a property the application set before', async () => {
+    it('Model.create(data)', async () => {
+      const created = await HyItem.create(body(extra));
+      expect(Reflect.get(created, 'Extra')).to.be.undefined;
+      expect((await HyItem.where('Id', 4).first())?.Name).to.equal('d');
+    });
+
+    it('Model.getOrNew(data)', async () => {
+      const made = await HyItem.getOrNew(body('{"Id":5,"Name":"e","Extra":1}'));
+      expect(Reflect.get(made, 'Extra')).to.be.undefined;
+    });
+
+    it('update(data)', async () => {
       const item = await loaded();
-      Reflect.set(item, 'Extra', 'before');
-
-      item.hydrate(body('{"Extra":"after"}'));
-
-      expect(Reflect.get(item, 'Extra')).to.equal('after');
+      expect(await writes(() => item.update(body('{"Extra":1,"PrimaryKeyValue":2,"Note":"x"}')))).to.deep.equal(noteOnly);
+      expect(Reflect.get(item, 'Extra')).to.be.undefined;
     });
+  });
 
+  describe('a database row keeps its extras ( hydrate() )', () => {
     it('a selectCondition() alias', async () => {
       const items = await HyItem.query().select('Id').selectCondition('isA', function () {
         this.where('Name', 'a');

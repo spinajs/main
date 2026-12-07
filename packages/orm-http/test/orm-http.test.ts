@@ -14,7 +14,6 @@ import { FilterableModel } from './models/Filterable.js';
 import { FilterC } from './controllers/Filter.js';
 import { SortedWithSecret, sortModel } from './controllers/SortInclude.js';
 import { Sorted } from './models/Sorted.js';
-import { Test } from './models/Test.js';
 import './../src/route-arg.js';
 import { FilterableLogicalOperators } from './../src/index.js';
 // dto-relation e2e fixtures: tables + seed rows for the CampaignController routes
@@ -255,31 +254,6 @@ describe('Http orm tests', function () {
 
       expect(spy.args[0][0].constructor.name).to.eq('Test');
       expect(spy.args[0][0].Text).to.eq('hydrated');
-    });
-
-    it('a body key that names a member of the model does not reach it', async () => {
-      const spy = Reflect.get(Simple.prototype, 'testHydrate') as sinon.SinonSpy<[Test], unknown>;
-      await req()
-        .post('simple/testHydrate')
-        .set('Content-Type', 'application/json')
-        .send('{"model":{"Text":"hydrated","__snapshot__":{"Columns":{}},"update":"x","constructor":"x"}}')
-        .set('Accept', 'application/json');
-
-      const model = spy.lastCall.args[0];
-      expect(model.constructor.name).to.eq('Test');
-      expect(model.IsNew).to.eq(true);
-      expect(typeof model.update).to.eq('function');
-      expect(model.Text).to.eq('hydrated');
-    });
-
-    it('a relation of the model given a value of the wrong shape answers 400', async () => {
-      const res = await req()
-        .post('simple/testHydrate')
-        .set('Content-Type', 'application/json')
-        .send('{"model":{"Text":"hydrated","TestsTwos":"x"}}')
-        .set('Accept', 'application/json');
-
-      expect(res).to.have.status(400);
     });
 
     it('@AsModel(field) reads the named body field', async () => {

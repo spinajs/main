@@ -1,6 +1,6 @@
 # Converters and hydration
 
-A value converter turns one column's database value into a JS value and back: a SQL datetime into a luxon `DateTime`, `0`/`1` into a boolean, a JSON string into an object. Hydrators fill a model from a row or a DTO; dehydrators and `toSql()` turn a model back into plain data for a response or a statement.
+A value converter turns one column's database value into a JS value and back: a SQL datetime into a luxon `DateTime`, `0`/`1` into a boolean, a JSON string into an object. Hydrators fill a model from a database row ( `hydrate()` ) or from application data ( `fill()` ); dehydrators and `toSql()` turn a model back into plain data for a response or a statement.
 
 ## How it works
 
@@ -18,7 +18,7 @@ A value converter turns one column's database value into a JS value and back: a 
 2. It creates one model per row: the middlewares are asked for `modelCreation()` in reverse pipeline order (highest `order` first, among equal orders the last attached first), and the first that returns a model wins (see [Discrimination maps](14-discrimination-maps.md)); otherwise `__orm_model_factory__` calls `new Model()`.
 3. `model.hydrate(row)` resolves every `ModelHydrator` from the connection's container and runs them in registration order:
    - `DbPropertyHydrator` sets each key that is a model column, through `column.Converter.fromDB(value, row, options)`.
-   - `NonDbPropertyHydrator` copies every other key unchanged, except a key that names a method or an accessor of the model (a setter the model class declares is assigned), `constructor`, `__proto__`, an existing property whose name starts with `_`, or an existing own property that is not enumerable, is an accessor or holds a function.
+   - `NonDbPropertyHydrator` copies every other key unchanged ( join columns, `selectCondition()` and aggregate aliases ). It runs only on the row path: `fill()` does not run it.
    - `OneToManyRelationHydrator` and `OneToOneRelationHydrator` turn nested relation data into relation objects with hydrated target models. A belongs-to row whose values are all `null` or `undefined` (a `NULL` foreign key) gives a `SingleRelation` with `Value` `undefined` and `Populated` `true`; the rows of belongs-to relations populated under it are checked the same way and do not count as data.
    - `JunctionModelPropertyHydrator` fills `@JunctionTable()` properties from the row's `JunctionModel` data.
 4. The builder calls `takeSnapshot()`, then, once all rows are models, the `afterHydration()` hooks of all middlewares in parallel.
@@ -37,6 +37,23 @@ sequenceDiagram
   C-->>H: JS value
   H-->>QB: filled model
   QB->>QB: takeSnapshot(), afterHydration()
+```
+
+### Application data: `fill()`
+
+`new Model(data)`, `Model.create(data)`, `getOrCreate()`, `getOrNew()` and `update(data)` call `model.fill(data)`. It resolves every `ModelInputHydrator` from the connection's container and runs them in registration order:
+
+- `ColumnInputHydrator` sets each key that is a model column, converted exactly as `DbPropertyHydrator` converts it: `column.Converter.fromDB(value, data, options)`, so an ISO string from a JSON body becomes a `DateTime`. A model instance on a foreign-key column is stored as its key, `undefined` leaves the column alone, `null` clears it, and the key of a loaded model is never changed.
+- `RelationValueInputHydrator` checks the shape of each value under a relation name ( see [Important behaviour](#important-behaviour) ) and assigns it. A many-to-many value stays as given.
+- `OneToManyRelationInputHydrator` and `OneToOneRelationInputHydrator` turn a `@HasMany` array and a `@BelongsTo` object into relation objects, building each target model with `fill()`.
+
+`fill()` takes only what the model descriptor names: `descriptor.Columns` and `descriptor.Relations`. Any other key is dropped without an error: a class property that is no column, a setter the class declares, a method, `constructor`, `__proto__`, `PrimaryKeyValue`, `__snapshot__`. `@JunctionTable()` properties are filled from rows only.
+
+```ts
+class Invoice extends ModelBase { @Primary() Id: number; Total: number; public IsAdmin = false; }
+
+const invoice = new Invoice({ Total: 5, IsAdmin: true } as Partial<Invoice>);
+// invoice.Total === 5, invoice.IsAdmin === false
 ```
 
 ### Writing a model
@@ -134,7 +151,7 @@ To have such a column converted and checked, put `@DateTime()` on its property (
 | Member | Called with | Notes |
 | --- | --- | --- |
 | `toDB(value, model, column, options, dehydrateOptions?)` | `toSql()`: 4 arguments. `dehydrate()`: 5, the last being the dehydrate options. Static insert of a plain object: `model` is `undefined`. An `orm-sql` `where()`, `whereIn()` or BETWEEN binding: `model` is `null`; `column` is the model's column descriptor (`undefined` for a wrapped column or a query without a model); `options` is the column's declared converter options, or `null` when the converter is chosen by the value's class. | One method serves statements and serialization; tell them apart by the argument count. |
-| `fromDB(value, rawData, options)` | `rawData` is the whole row or DTO; `options` is the decorator's `Options`. | Also runs on `hydrate()` of a DTO, so accept values that are already converted. |
+| `fromDB(value, rawData, options)` | `rawData` is the whole row or DTO; `options` is the decorator's `Options`. | Also runs on `fill()` of application data, so accept values that are already converted. |
 | `snapshotValue?(value)` | When the snapshot baseline is taken. | Implement with `snapshotEquals` when `fromDB` returns a mutable instance of a class the ORM does not own. |
 | `snapshotEquals?(a, b)` | When the model is diffed. | Without both hooks such a column is reported as changed on every diff. See [Unit of work](07-unit-of-work.md). |
 
@@ -160,7 +177,8 @@ Import `DateTime` and `Set` under an alias (`DateTime as DateTimeColumn`, `Set a
 | `ValueConverter` | Base class of column converters | none | Subclass it, register it in DI, attach it with a property decorator. |
 | `DatetimeValueConverter`, `TimeValueConverter`, `BooleanValueConverter`, `SetValueConverter` | Dialect-specific converters | the driver's | Subclass the driver and register yours in `resolve()`, after `super.resolve()`. |
 | `__orm_db_value_converters__` | Native type or value class name to converter class | the map above | `DI.register(Converter).asMapValue('__orm_db_value_converters__', '<key>')` before `Orm` resolves. |
-| `ModelHydrator` | Fills a model from plain data; all registrations run | `DbPropertyHydrator`, `NonDbPropertyHydrator`, `OneToManyRelationHydrator`, `OneToOneRelationHydrator`, `JunctionModelPropertyHydrator` | `@Injectable(ModelHydrator)` on a subclass adds one. |
+| `ModelHydrator` | Fills a model from a database row ( `hydrate()` ); all registrations run | `DbPropertyHydrator`, `NonDbPropertyHydrator`, `OneToManyRelationHydrator`, `OneToOneRelationHydrator`, `JunctionModelPropertyHydrator` | `@Injectable(ModelHydrator)` on a subclass adds one. |
+| `ModelInputHydrator` | Fills a model from application data ( `fill()` ); all registrations run | `ColumnInputHydrator`, `RelationValueInputHydrator`, `OneToManyRelationInputHydrator`, `OneToOneRelationInputHydrator` | `@Injectable(ModelInputHydrator)` on a subclass adds one. |
 | `StandardModelDehydrator` | `dehydrate()` and `toJSON()` | itself | `DI.register(Sub).as(StandardModelDehydrator)`. |
 | `StandardModelWithRelationsDehydrator` | `dehydrateWithRelations()` | itself | `DI.register(Sub).as(StandardModelWithRelationsDehydrator)`. |
 | `ModelToSqlConverter` | Model to statement payload (`toSql()`) | `StandardModelToSqlConverter`; `SqliteModelToSqlConverter` on SQLite | Register in the driver's container in its `resolve()`. |
@@ -196,7 +214,7 @@ DI.register(JsonValueConverter).asMapValue('__orm_db_value_converters__', 'json'
 
 ## Important behaviour
 
-- Converters attach once, during `Orm.resolve()`, and only to columns found in the reflected table. A model whose table does not exist gets none, and `hydrate()` copies every value raw through `NonDbPropertyHydrator`.
+- Converters attach once, during `Orm.resolve()`, and only to columns found in the reflected table. A model whose table does not exist gets none: `hydrate()` copies every value raw through `NonDbPropertyHydrator`; `fill()` takes the decorator-declared columns and the relations only.
 - A decorator's converter class that is not registered in DI, and does not extend a registered class, is skipped without an error. Register it, for example with `@Injectable()`.
 - A column may declare a subclass of a shipped converter (`JsonValueConverter`, `UuidConverter`, `DatetimeValueConverter`, `BooleanValueConverter`, `TimeValueConverter`, `SetValueConverter`, `Int64ValueConverter`, `UniversalValueConverter`). The subclass runs on write and read, not the class the driver registers for its base. So does a subclass of the driver's implementation (`SqlBooleanValueConverter`, `SqlSetConverter`, `SqlTimeValueConverter`, `IsoDatetimeValueConverter`, ...).
 - A subclass of a token (`DatetimeValueConverter`, `BooleanValueConverter`, `TimeValueConverter`, `SetValueConverter`) runs its own methods, not the driver's implementation of the token. An empty one throws `MethodNotImplemented` on write, on read and in `new Model(data)`. Extend the driver's implementation instead (`SqlBooleanValueConverter`, `SqlSetConverter`, `SqlTimeValueConverter`, `IsoDatetimeValueConverter`, `SqliteDatetimeValueConverter`, ...), or implement both `toDB()` and `fromDB()`.
@@ -217,10 +235,10 @@ DI.register(JsonValueConverter).asMapValue('__orm_db_value_converters__', 'json'
 - Datetimes are instants. The converters write UTC whatever the zone of the value or the process, and `fromDB()` returns a `DateTime` in the UTC zone: call `.setZone()` or `.toLocal()` to display local time. Text without an offset is read as UTC. `toJSON()` and `dehydrate()` without `dateTimeFormat` emit ISO 8601 in UTC (`2026-10-19T12:00:00.123Z`) on every dialect. The ORM stamps `@CreatedAt`, `@UpdatedAt`, `@SoftDelete` and `@Archived` with `DateTime.utc()`.
 - A `Date` or luxon `DateTime` bound to a raw statement (`RawQuery` bindings, `driver.executeOnDb(sql, params)`) is converted by the connection's `DatetimeValueConverter` in the driver, just before the statement is sent, so raw SQL compares with the values models wrote. Other parameters reach the driver as given.
 - `UniversalValueConverter` reads the type column from the model. With no model (static insert of a plain object) it falls back to `typeof value`, so a `DateTime` is written unconverted.
-- `hydrate()` keeps a stored value when the payload carries `undefined` and clears it on `null`, for columns and other properties alike.
-- `hydrate()` never changes the primary key of a model that has a snapshot, and never writes `null` or `undefined` into a key column. A body-supplied id cannot redirect an `UPDATE` to another row, and neither can a `PrimaryKeyValue` key: it names an accessor, which `hydrate()` skips.
-- `hydrate()` accepts a model instance on a foreign-key column (stores its key) and under a `@BelongsTo` name (attaches it and sets the foreign key).
-- Under a relation name `hydrate()` takes an object or a model (`@BelongsTo`) or an array of objects or models (`@HasMany`, many-to-many). `null` under a relation name writes nothing; clear a `@BelongsTo` by setting its foreign-key column to `null` (see [Relations](06-relations.md)). Another value throws `InvalidArgument` naming the relation (`relation Items of Order takes an array of objects, not a string`), so an orm-http model argument answers 400. On a loaded model (one with a snapshot) a `@BelongsTo` object that has data but no value in the target's key column throws `InvalidArgument` too: it means a new target, which only `save()` inserts, and `update()` would write the foreign key as `NULL`. On a new model it is still taken, and `save()` inserts the target and links it. An object whose values are all `null` changes nothing.
+- `fill()` and `hydrate()` keep a stored value when the data carries `undefined` and clear it on `null`.
+- `fill()` and `hydrate()` never change the primary key of a model that has a snapshot, and never write `null` or `undefined` into a key column. A body-supplied id cannot redirect an `UPDATE` to another row, and neither can a `PrimaryKeyValue` key: it is no column, so `fill()` drops it.
+- `fill()` and `hydrate()` accept a model instance on a foreign-key column (stores its key) and under a `@BelongsTo` name (attaches it and sets the foreign key).
+- Under a relation name `fill()` takes an object or a model (`@BelongsTo`) or an array of objects or models (`@HasMany`, many-to-many). `null` under a relation name writes nothing; clear a `@BelongsTo` by setting its foreign-key column to `null` (see [Relations](06-relations.md)). Another value throws `InvalidArgument` naming the relation (`relation Items of Order takes an array of objects, not a string`). On a loaded model (one with a snapshot) a `@BelongsTo` object that has data but no value in the target's key column throws `InvalidArgument` too: it means a new target, which only `save()` inserts, and `update()` would write the foreign key as `NULL`. On a new model it is still taken, and `save()` inserts the target and links it. An object whose values are all `null` changes nothing.
 - `dehydrate()` emits a relation's foreign-key column even when the relation is not populated; `dehydrateWithRelations()` never emits a `@BelongsTo` that holds no model, so the key is never typed as a number under the relation's name.
 - `@Uuid()` writes a 16-byte `Buffer`. Store it in a `BINARY(16)` column; the schema builder's `table.uuid()` creates one. A value that is already 16 bytes is written as it is, so a key copied from a raw row can be written to a foreign key. A database-generated key that `insert()` or `save()` reads back through `RETURNING` goes onto the model through `fromDB`, as the dashed text.
 - A foreign key the ORM takes from a relation passes the foreign-key column's converter wherever it is written: `toSql()`, the junction rows of a relation's `sync()` / `update()`, and the keys `save()` resolves for children and junction rows. It is stored in the form `where()` binds, so a `@Uuid()` foreign key is 16 bytes whether it was assigned or came from the relation.

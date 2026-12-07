@@ -34,12 +34,9 @@ function assignColumns(target: ModelBase, values: any, descriptor: IModelDescrip
   // we handle it in later
   const keys = Object.keys(values).filter((k) => descriptor.Columns?.find((c) => c.Name === k));
   keys.forEach((k) => {
-    // Never re-key a model the database has already answered for: hydrate() is fed whole
-    // DTOs, and a body-supplied id re-keying a fetched model redirects its next UPDATE at
-    // another row. The marker is the diff baseline - `Snapshot` exists exactly when the model
-    // was hydrated from a row or persisted - NOT the property value, because constructors may
-    // pre-fill a default into the pkey slot and the SELECT path must still be able to key it.
-    // null/undefined never touches a pkey either way.
+    // Never re-key a loaded or saved model ( it has a `Snapshot` ): a key in the data, given to fill() or to
+    // hydrate(), would redirect its next UPDATE at another row. The marker is not the key's value, because a
+    // constructor may pre-fill a default key that the first hydrate() of a row must still replace.
     if (descriptor.PrimaryKey.includes(k)) {
       if (values[k] === null || values[k] === undefined) {
         return;
@@ -77,21 +74,10 @@ export class DbPropertyHydrator extends ModelHydrator {
 @Injectable(ModelHydrator)
 export class NonDbPropertyHydrator extends ModelHydrator {
   public hydrate(target: ModelBase, values: any): void {
-    const descriptor = target.ModelDescriptor;
-    if (!descriptor) {
-      throw new Error(`cannot hydrate model ${target.constructor.name}, no model descriptor found`);
-    }
+    const descriptor = descriptorOf(target);
 
-    // get only properties that are not in DB
-    //
-    // `undefined` is skipped, `null` is not: a payload that omits a property ( or carries it as
-    // undefined, which is what a partial DTO produces ) says nothing about it and must leave the
-    // stored value alone, while `null` is an explicit "set it to nothing". DbPropertyHydrator has
-    // always made that distinction for columns; this keeps non-db properties consistent with it,
-    // so callers can hand a partial object to hydrate() without pre-filtering it themselves.
-    const keys = Object.keys(values).filter((k) => descriptor.Columns?.find((c) => c.Name === k) === undefined && values[k] !== undefined && !namesModelMember(target, k));
-    // checked before anything is copied: this hydrator would otherwise put the value in place of the relation object
-    keys.forEach((k) => refuseMisshapenRelation(target, descriptor, k, Object.getOwnPropertyDescriptor(values, k)?.value));
+    // `undefined` is skipped, `null` is not: see DbPropertyHydrator.
+    const keys = Object.keys(values).filter((k) => descriptor.Columns?.find((c) => c.Name === k) === undefined && values[k] !== undefined);
     keys.forEach((k) => {
       (target as any)[k] = values[k];
     });
@@ -149,28 +135,6 @@ function refuseMisshapenRelation(target: ModelBase, descriptor: IModelDescriptor
       throw new InvalidArgument(`relation ${key} of ${descriptor.Name} takes an array of objects, not an array holding ${value[at] === null ? 'null' : shapeOf(value[at])}`, key);
     }
   }
-}
-
-// hydrate() is fed request bodies as they are, so a key may name what the model's classes define
-// instead of data: a method, an accessor (PrimaryKeyValue's setter re-keys a loaded model),
-// `constructor`, `__proto__`, or ModelBase's own state (`__snapshot__`, `_container`), which by
-// convention is named with a leading underscore, or a method a package put on the instance. A setter
-// the model class itself declares is data.
-function namesModelMember(target: ModelBase, key: string): boolean {
-  const own = Object.getOwnPropertyDescriptor(target, key);
-  if (own) {
-    return key.startsWith('_') || !own.enumerable || !('value' in own) || typeof own.value === 'function';
-  }
-
-  for (let proto: object | null = Object.getPrototypeOf(target); proto !== null; proto = Object.getPrototypeOf(proto)) {
-    const member = Object.getOwnPropertyDescriptor(proto, key);
-    if (member) {
-      // isModel() of a prototype: true only for the prototype of a class below ModelBase
-      return member.set === undefined || !isModel(proto);
-    }
-  }
-
-  return false;
 }
 
 type FillTarget = (entity: ModelBase, data: any) => void;
