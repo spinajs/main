@@ -1,6 +1,5 @@
 import { DI } from '@spinajs/di';
-import { QueueMessageHook } from './hooks.js';
-import type { IQueueMessageTarget } from './hooks.js';
+import { QueueMessageHook, type IQueueMessageTarget } from './hooks.js';
 import { QueueTrackingHook } from './tracking-hook.js';
 import type { IQueueMessage } from './interfaces.js';
 

@@ -501,7 +501,10 @@ describe('queue message hooks', function () {
       protected readonly label = 'perMessage';
     }
 
-    const forPlainJob = (t: IQueueMessageTarget) => (asked.push(t), t.name === PlainJob.name);
+    const forPlainJob = (t: IQueueMessageTarget) => {
+      asked.push(t);
+      return t.name === PlainJob.name;
+    };
     const added: Class<QueueMessageHook>[] = [PlainJobHook, HandleOnlyHook, EarlyPlainJobHook, PerMessageHook];
 
     async function emitAndDeliver(job: typeof PlainJob | typeof RetriedJob) {
