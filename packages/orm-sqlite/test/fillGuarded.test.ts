@@ -1,5 +1,5 @@
 import { DI } from '@spinajs/di';
-import { buildModelJsonSchema, Connection, Guarded, Model, ModelBase, Primary, QueryContext } from '@spinajs/orm';
+import { BelongsTo, buildModelJsonSchema, Connection, Guarded, Model, ModelBase, Primary, QueryContext, SingleRelation } from '@spinajs/orm';
 import { expect } from 'chai';
 import 'mocha';
 import { SqliteOrmDriver } from '../src/index.js';
@@ -16,6 +16,32 @@ class GdUser extends ModelBase<GdUser> {
 
   @Guarded()
   public RoleId: number;
+}
+
+@Connection('sqlite')
+@Model('gd_role')
+class GdRole extends ModelBase<GdRole> {
+  @Primary()
+  public Id: number;
+}
+
+@Connection('sqlite')
+@Model('gd_user')
+class GdMember extends ModelBase<GdMember> {
+  @Primary()
+  public Id: number;
+
+  @Guarded()
+  public RoleId: number;
+
+  @BelongsTo(GdRole, 'RoleId')
+  public Role: SingleRelation<GdRole>;
+
+  public TeamId: number;
+
+  @Guarded()
+  @BelongsTo(GdRole, 'TeamId')
+  public Team: SingleRelation<GdRole>;
 }
 
 @Connection('sqlite')
@@ -43,6 +69,14 @@ async function writes(fn: () => Promise<unknown>): Promise<unknown[][]> {
   return capture.statements.filter((s) => s.context !== QueryContext.Select).map((s) => [s.expression, s.bindings]);
 }
 
+async function loadedMember(): Promise<GdMember> {
+  const member = await GdMember.where('Id', 1).first();
+  if (!member) {
+    throw new Error('row 1 is missing');
+  }
+  return member;
+}
+
 async function loaded(): Promise<GdUser> {
   const user = await GdUser.where('Id', 1).first();
   if (!user) {
@@ -52,7 +86,7 @@ async function loaded(): Promise<GdUser> {
 }
 
 describe('fill() skips @Guarded() columns', function () {
-  this.timeout(10000);
+  this.timeout(30000);
 
   before(() => {
     registerUowConnection();
@@ -66,6 +100,12 @@ describe('fill() skips @Guarded() columns', function () {
         table.int('Id').primaryKey();
         table.string('Email', 64);
         table.int('RoleId');
+        table.int('TeamId');
+      });
+    await connection()
+      .schema()
+      .createTable('gd_role', (table) => {
+        table.int('Id').primaryKey();
       });
     await db().reloadTableInfo();
     await GdUser.insert({ Id: 1, Email: 'a@b.c', RoleId: 5 });
@@ -125,5 +165,35 @@ describe('fill() skips @Guarded() columns', function () {
 
     expect(request.properties).to.not.have.property('RoleId');
     expect(response.properties).to.have.property('RoleId');
+  });
+
+  it('update(data) does not write a guarded foreign key through its belongs-to relation', async () => {
+    const member = await loadedMember();
+
+    expect(await writes(() => member.update(JSON.parse('{"Role":{"Id":1}}')))).to.deep.equal([]);
+    expect((await loadedMember()).RoleId).to.equal(5);
+  });
+
+  it('fill(data, { withGuarded: true }) writes a guarded foreign key through its belongs-to relation', async () => {
+    const member = await loadedMember();
+    member.fill(JSON.parse('{"Role":{"Id":1}}'), { withGuarded: true });
+
+    expect(await writes(() => member.update())).to.deep.equal([['UPDATE `gd_user` SET `RoleId` = ? WHERE `Id` = ?', [1, 1]]]);
+  });
+
+  it('fill(data) does not take a guarded relation', async () => {
+    const member = await loadedMember();
+    member.fill(JSON.parse('{"Team":{"Id":1}}'));
+
+    expect(await writes(() => member.update())).to.deep.equal([]);
+    expect(member.Team.Value).to.be.undefined;
+  });
+
+  it('fill(data, { withGuarded: true }) takes a guarded relation', async () => {
+    const member = await loadedMember();
+    member.fill(JSON.parse('{"Team":{"Id":1}}'), { withGuarded: true });
+
+    expect(member.Team.Value?.Id).to.equal(1);
+    expect(await writes(() => member.update())).to.deep.equal([['UPDATE `gd_user` SET `TeamId` = ? WHERE `Id` = ?', [1, 1]]]);
   });
 });

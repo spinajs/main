@@ -624,17 +624,29 @@ export class ModelBase<M = unknown> implements IModelBase {
 
   /**
    * Fills the model from application or request data. Takes only what the model descriptor names: its columns
-   * and its relations, and not its `@Guarded()` ones unless `options.withGuarded` is set.
+   * and its relations, and not its `@Guarded()` ones unless `options.withGuarded` is set. A belongs-to relation
+   * whose foreign key is guarded counts as guarded too.
    *
    * @param data - values by column or relation name
    * @param options - fill options
    */
   public fill(data: Partial<this>, options?: IFillOptions): void {
-    const guarded = options?.withGuarded ? [] : (this.ModelDescriptor?.Guarded ?? []);
+    const guarded = options?.withGuarded ? [] : this.guardedKeys();
     const values = guarded.length === 0 ? data : (Object.fromEntries(Object.entries(data).filter(([key]) => !guarded.includes(key))) as Partial<this>);
 
     this.forgetDefaults(values);
     this.Container.resolve(Array.ofType(ModelInputHydrator)).forEach((h) => h.fill(this, values));
+  }
+
+  private guardedKeys(): string[] {
+    const guarded = this.ModelDescriptor?.Guarded ?? [];
+    if (guarded.length === 0) {
+      return guarded;
+    }
+
+    // a belongs-to relation writes its foreign key on save, so it would bypass the guard on that key
+    const viaRelation = [...(this.ModelDescriptor?.Relations ?? [])].filter(([, r]) => r.Type === RelationType.One && guarded.includes(r.ForeignKey)).map(([name]) => name);
+    return [...guarded, ...viaRelation];
   }
 
   private forgetDefaults(data: Partial<this>): void {

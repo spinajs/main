@@ -451,6 +451,7 @@ export function Hidden() {
  * Additive down an inheritance chain, like `@Hidden()`.
  */
 export function Guarded(): PropertyDecorator {
+  // typed, unlike `Hidden()`: one more untyped return would push this file past its lint suppression baseline
   return extractDecoratorPropertyDescriptor((model: IModelDescriptor, _target: any, propertyKey: string) => {
     if (!model.Guarded.includes(propertyKey)) {
       model.Guarded.push(propertyKey);

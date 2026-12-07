@@ -67,7 +67,7 @@ Converters match by class name along the prototype chain, so a driver subclass s
 | `RelationType.Many`, `RelationType.ManyToMany` | `{ type: 'array', items: { type: 'object', description: '<TargetModel name>' } }` |
 | `RelationType.Query`, `RelationType.Virtual` | omitted (no `TargetModel`) |
 
-`@spinajs/http-swagger` replaces such a `description`-tagged object with a `$ref` to the target model's component. The response schema drops relations listed in `@Hidden()`; the request schema keeps them.
+`@spinajs/http-swagger` replaces such a `description`-tagged object with a `$ref` to the target model's component. The response schema drops relations listed in `@Hidden()`; the request schema keeps them. The request schema drops relations listed in `@Guarded()` and a `RelationType.One` relation whose foreign key is guarded; the response schema keeps them.
 
 ## Services and extension points
 
@@ -105,8 +105,8 @@ export class LedgerDriver extends SqlDriver {
 | Member | Returns |
 | --- | --- |
 | `resolve(): void` | Builds the name → model class map from `'__models__'`. |
-| `getSchema(typeName)` | `descriptor.Schema` properties plus relations, with `required`. `undefined` for an unknown name. |
-| `getResponseSchema(typeName)` | `descriptor.ResponseSchema` properties plus relations not in `@Hidden()`, no `required`. Falls back to `descriptor.Schema` minus `@Hidden()` columns when `ResponseSchema` has no properties. |
+| `getSchema(typeName)` | `descriptor.Schema` properties plus relations `fill()` takes (not in `@Guarded()`, no belongs-to of a guarded foreign key), with `required`. `undefined` for an unknown name. |
+| `getResponseSchema(typeName)` | `descriptor.ResponseSchema` properties plus relations not in `@Hidden()`, no `required`. When `ResponseSchema` has no properties and `descriptor.Schema` has, it is rebuilt from `descriptor.Columns`, or, with no columns, taken from `descriptor.Schema` minus `@Hidden()` columns. |
 
 `SCHEMA_SYMBOL` from `@spinajs/orm` is `Symbol.for('ORM_SCHEMA_SYMBOL')`. Nothing in `@spinajs/orm` reads it. It is a different symbol from the `SCHEMA_SYMBOL` that `@spinajs/validation`'s `@Schema()` writes.
 
