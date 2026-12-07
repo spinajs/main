@@ -6,8 +6,9 @@ The package mounts its routes from seventeen controllers in `lib/v3/controllers`
 
 1. The shipped config adds the controllers directory to `system.dirs.controllers`; the [controller discovery](../http/03-controller-discovery.md) of `@spinajs/http` mounts every controller in it.
 2. A controller of an optional group carries a **gate policy** as its first controller-scope `@Policy`. Per request the gate checks that the group's service is registered in the container the gate resolves from. Most gates are built with `serviceRegistered(service, message)`, which returns a `ServiceGate` subclass for one service.
-3. A gate that fails throws `ResourceNotFound`: **404** `{ "error": "not_found", "message": "..." }`. The controller scope is reported before the route scope, so an anonymous caller of a switched-off group also hears 404, not 401.
-4. An open group answers with its routes' own policies and field checks.
+3. Before routing, the server middleware `SwitchedOffGroups` (registered with `AuthnMiddleware`, run after every other server middleware) asks the gates of the route the request's method reaches. When the route's group is off it answers with the app's answer for a path no route serves (`NotFoundMiddleware`). On the route's own methods (and `HEAD` of a `GET` route) that is the same status, headers and body as an unknown path, except the problem body's `instance` (and the `Content-Length` and `ETag` that follow from it), which names the route pattern, as on every 404 of a mounted route. A method the route does not take is not looked at: it answers http's 405 with the route's `Allow` list, and `OPTIONS` Express's 200 with the `Allow` list, the same answers as while the group is on. Nothing in the answer or the log names the group or its service, and an anonymous caller hears 404, not 401. A server middleware ordered after `Number.MAX_SAFE_INTEGER` (an `Order` of `Infinity`, such as `http.static.order: Infinity`) does not run for a switched-off path; one that changes the answer makes the two answers differ.
+4. The gate itself still runs per request as the first policy. It refuses with 404 `{ "error": "not_found", ... }` only where `SwitchedOffGroups` is not mounted: when the package was imported after the `HttpServer` was built.
+5. An open group answers with its routes' own policies and field checks.
 
 | Group | Gate | Switched on by | Page |
 | --- | --- | --- | --- |
@@ -95,10 +96,10 @@ The credential admin paths above mount under `authn.http.admin.basePath` (defaul
 | 401 | `{ "error": "unauthenticated", "message": "..." }` | No authenticated principal, or the session ended during the request. |
 | 403 | `{ "error": "<code>", "message": "..." }` | A policy or route refused an authenticated caller. Codes: `session_required`, `impersonating`, `fresh_auth_required`, `mfa_required`, `already_authenticated`, `session_exists`, `role_not_held`, `impersonation_refused`, `mfa_not_pending`, `forbidden`, `protected_role`, `escalation`. |
 | 403 | `{ "error": { "code": "E_CSRF_ORIGIN", ... } }` | [CSRF origin guard](04-csrf-origin-guard.md). |
-| 404 | `{ "error": "not_found", "message": "..." }` | A switched-off group or route. |
+| 404 | the answer of a path no route serves, with `instance` naming the route pattern; 405 with `Allow` on a method the route does not take | A switched-off group or route. |
 | 429 | `{ "error": "throttled", "message": "..." }` | A throttled or [rate-limited](25-rate-limits.md) password reset request, code request, verification, registration, key challenge or passkey challenge, or a throttled token revocation (no rate limit ships there); with `Retry-After`. |
 
-Bodies of thrown errors (`unauthenticated`, policy 403s, gate 404s) also carry `stack` outside production; see [Error handling](../http/11-error-handling.md). The login failure body is built as a response and never carries `stack`.
+Bodies of thrown errors (`unauthenticated`, policy 403s) also carry `stack` outside production; see [Error handling](../http/11-error-handling.md). The login failure body is built as a response and never carries `stack`.
 
 Answers about an account, its session or its credentials carry `Cache-Control: no-store`.
 
@@ -113,7 +114,8 @@ Answers about an account, its session or its credentials carry `Cache-Control: n
 ## Important behaviour
 
 - Switching a group off is a registration decision, not a config flag. A group whose service is not registered answers 404 on every route.
-- Gates check the registration per request, so a service registered after boot switches its group on.
+- Gates check the registration per request, so a service registered after boot switches its group on (a controller that takes the service when it is built, such as the active role and password controllers, still needs a server restart).
+- A switched-off group names neither itself nor its service. It can be told from a path no route serves by the `instance` route pattern and by the 405 on other methods, and from a group that is on only by the status of the route's own methods (404 against the route's own answer). An app that replaces `NotFoundMiddleware` gets its own answer on a switched-off path and an unknown one.
 - A route's own policies run in parallel with the gate. Routes that verify a password (`POST /user/tokens`, `POST /user/tokens/:uuid/rotate`, `POST /user/keys`, the admin routes) therefore do it in the handler, after the gate, never as a `FreshAuth` policy.
 - Request bodies are read by their camelCase field names only (`login`, `password`, `role`, `target`, `expiresAt`, ...); each route page lists them. Every body DTO is closed: any other key is refused, with 400 `invalid_field` or the route's own answer for bad input (the login failure body on the login, MFA completion and `POST /auth/password/reset` routes). A body with `Email` instead of `login` is refused. See [Input validation](24-input-validation.md).
 - The JSDoc of each route carries `@tags`, `@security`, `@returns` and `@response` for [`@spinajs/http-swagger`](../http-swagger/README.md). The request bodies are the routes' DTOs: http-swagger documents a `@Body()` argument from its `@Schema` (see [Input validation](24-input-validation.md)). `AuthnHttpSchemaProvider` (registered when the package loads) serves the named answer and error schemas of `AUTHN_HTTP_SCHEMAS`: the answers (`AuthnLoginAnswer` is the principal summary or the pending `{ MfaRequired, MfaEnrol }`; `AuthnPasskeyCeremony`, `AuthnPasskeyEntry`, `AuthnRegistrationAnswer`, `AuthnTokenUpdated`, `AuthnEmpty` and the rest) and the error bodies `AuthnFailure`, `AuthnError` and `AuthnUnauthorized` (either of the two). The operationIds stay `<Controller>_<method>`.

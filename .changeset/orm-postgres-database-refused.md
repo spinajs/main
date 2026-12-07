@@ -1,0 +1,5 @@
+---
+"@spinajs/orm-postgres": major
+---
+
+`.database(name)` on PostgreSQL (and the schema argument of `insert().into(table, schema)`) throws `NotSupported` when `name` is not the connection's own `Database`. It was dropped without a word, so a select, insert, update, delete or sub-select that named another schema ran against the table of the same name in the connection's `search_path` (usually `public`). A query that ran against `public` before now throws: choose the schema with the connection's `Options.Schema`. Model queries are unchanged. The schema builders are refused the same way: `dropTable(name, schema)`, `dropView(name, schema)`, and a `.database()` set in a `createTable`, `alterTable` or `createView` callback or on `truncate()` (before, `dropTable('t', 'other')` dropped the `search_path` table `t`). `tableExists(name, schema)` keeps reading the named schema. Two PostgreSQL connections that share a `SharedServer` must name the same `Database`: a unit of work across two databases was written into the root connection's database and is now refused.

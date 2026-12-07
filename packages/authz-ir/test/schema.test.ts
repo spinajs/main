@@ -27,4 +27,21 @@ describe('POLICY_IR_SCHEMA', () => {
     expect(validate(ir)).to.equal(false);
     expect(validate(subject)).to.equal(false);
   });
+
+  it('accepts setsWithin on a relation and refuses an empty type name in it', () => {
+    const ir = docsIR();
+    ir.types.group.relations.member.setsWithin = ['folder'];
+    expect(validate(ir), JSON.stringify(validate.errors)).to.equal(true);
+    ir.types.group.relations.member.setsWithin = [''];
+    expect(validate(ir)).to.equal(false);
+  });
+
+  it("accepts principal.companions 'refuse' and no other value there", () => {
+    const refused = docsIR();
+    refused.principal.companions = 'refuse';
+    const other = docsIR() as unknown as { principal: Record<string, unknown> };
+    other.principal.companions = 'allow';
+    expect(validate(refused), JSON.stringify(validate.errors)).to.equal(true);
+    expect(validate(other)).to.equal(false);
+  });
 });

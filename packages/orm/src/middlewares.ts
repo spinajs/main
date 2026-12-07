@@ -1,6 +1,6 @@
 /* eslint-disable prettier/prettier */
 import { RelationType } from './interfaces.js';
-import type { IRelationDescriptor, IModelDescriptor, IBuilderMiddleware, ISelectQueryBuilder } from './interfaces.js';
+import type { IRelationDescriptor, IModelDescriptor, IQueryMiddleware, ISelectQueryBuilder } from './interfaces.js';
 import type { ModelBase } from './model.js';
 import _ from 'lodash';
 import { ManyQueryRelationList, ManyToManyRelationList, OneToManyRelationList, SingleQueryRelation } from './relation-objects.js';
@@ -12,16 +12,8 @@ import { DiscriminationMapMiddleware } from './discrimination-middleware.js';
 
 export { DiscriminationMapMiddleware } from './discrimination-middleware.js';
 
-export class HasManyRelationMiddleware implements IBuilderMiddleware {
+export class HasManyRelationMiddleware implements IQueryMiddleware {
   constructor(protected _relationQuery: ISelectQueryBuilder, protected _description: IRelationDescriptor, protected _path: string) { }
-
-  public afterQuery(data: any[]): any[] {
-    return data;
-  }
-
-  public modelCreation(_: any): ModelBase | null {
-    return null;
-  }
 
   public async afterHydration(data: ModelBase[]): Promise<any[]> {
     const self = this;
@@ -30,12 +22,6 @@ export class HasManyRelationMiddleware implements IBuilderMiddleware {
     });
 
     const hydrateMiddleware = {
-      afterQuery(data: any[]) {
-        return data;
-      },
-      modelCreation(): ModelBase | null {
-        return null;
-      },
       async afterHydration(relationData: ModelBase[]) {
         relationData.forEach((d) => ((d as any).__relationKey__ = self._description.Name));
         data.forEach((d: any) => {
@@ -70,7 +56,7 @@ export class HasManyRelationMiddleware implements IBuilderMiddleware {
     if (pks.length !== 0) {
       const query = this._relationQuery.clone().groupWhere();
       query.whereIn(this._description.ForeignKey, pks);
-      query.middleware(hydrateMiddleware);
+      query.attachMiddleware(hydrateMiddleware);
       return (await query) as any;
     }
 
@@ -78,16 +64,8 @@ export class HasManyRelationMiddleware implements IBuilderMiddleware {
   }
 }
 
-export class BelongsToRelationRecursiveMiddleware implements IBuilderMiddleware {
+export class BelongsToRelationRecursiveMiddleware implements IQueryMiddleware {
   constructor(protected _relationQuery: ISelectQueryBuilder, protected _description: IRelationDescriptor, protected _targetModelDescriptor: IModelDescriptor) { }
-
-  public afterQuery(data: any[]): any[] {
-    return data;
-  }
-
-  public modelCreation(_: any): ModelBase | null {
-    return null;
-  }
 
   public async afterHydration(data: ModelBase[]): Promise<any[]> {
     const self = this;
@@ -97,12 +75,6 @@ export class BelongsToRelationRecursiveMiddleware implements IBuilderMiddleware 
     const name = this._description.Name;
 
     const hydrateMiddleware = {
-      afterQuery(data: any[]) {
-        return data;
-      },
-      modelCreation(_: any): ModelBase | null {
-        return null;
-      },
       async afterHydration(relationData: ModelBase[]) {
         relationData.forEach((d) => ((d as any).__relationKey__ = self._description.Name));
 
@@ -146,21 +118,15 @@ export class BelongsToRelationRecursiveMiddleware implements IBuilderMiddleware 
 
     const query = this._relationQuery.clone().groupWhere();
     query.whereIn(this._description.PrimaryKey, pks);
-    query.middleware(new DiscriminationMapMiddleware(this._targetModelDescriptor));
-    query.middleware(hydrateMiddleware);
+    query.attachMiddleware(new DiscriminationMapMiddleware(this._targetModelDescriptor));
+    query.attachMiddleware(hydrateMiddleware);
     return (await query) as any;
   }
 }
 
-export class QueryRelationMiddleware implements IBuilderMiddleware {
+export class QueryRelationMiddleware implements IQueryMiddleware {
   constructor(protected callback: (data: ModelBase[]) => ISelectQueryBuilder, protected mapper: (owner: ModelBase, data: ModelBase[]) => ModelBase | ModelBase[], protected _description: IRelationDescriptor) { }
 
-  public afterQuery(data: any[]): any[] {
-    return data;
-  }
-  public modelCreation(_: any): ModelBase | null {
-    return null;
-  }
   public async afterHydration(data: ModelBase[]): Promise<any[] | void> {
     const query = this.callback(data);
     const result = (await query) as ModelBase[];
@@ -176,14 +142,8 @@ export class QueryRelationMiddleware implements IBuilderMiddleware {
   }
 }
 
-export class VirtualRelationMiddleware implements IBuilderMiddleware {
+export class VirtualRelationMiddleware implements IQueryMiddleware {
   constructor(protected relationCallback:  (this: ISelectQueryBuilder, relation: NativeOrmRelation) => void, protected callback: (data: ModelBase[]) => ISelectQueryBuilder, protected mapper: (owner: ModelBase, data: ModelBase[]) => ModelBase | ModelBase[], protected _description: IRelationDescriptor) { }
-  public afterQuery(data: any[]): any[] {
-    return data;
-  }
-  public modelCreation(_: any): ModelBase | null {
-    return null;
-  }
 
   public async afterHydration(data: ModelBase[]): Promise<any[] | void> {
     return Promise.all(data.map(async d => {
@@ -195,7 +155,7 @@ export class VirtualRelationMiddleware implements IBuilderMiddleware {
   }
 }
 
-export class HasManyToManyRelationMiddleware implements IBuilderMiddleware {
+export class HasManyToManyRelationMiddleware implements IQueryMiddleware {
   /**
    * @param _relationQuery - the join query through the junction table
    * @param _description - the *synthetic* owner -> junction descriptor built by
@@ -209,23 +169,12 @@ export class HasManyToManyRelationMiddleware implements IBuilderMiddleware {
    */
   constructor(protected _relationQuery: ISelectQueryBuilder, protected _description: IRelationDescriptor, protected _targetModelDescriptor: IModelDescriptor, protected _relationDescriptor?: IRelationDescriptor) {}
 
-  public afterQuery(data: any[]): any[] {
-    return data;
-  }
-
-  public modelCreation(_: any): ModelBase | null {
-    return null;
-  }
-
   public async afterHydration(data: ModelBase[]): Promise<any[]> {
     const self = this;
     const pks = data.map((d) => (d as any)[this._description.PrimaryKey]);
     const hydrateMiddleware = {
       afterQuery(data: any[]) {
         return data.map((d) => Object.assign({}, d[self._description.Name], { JunctionModel: self.pickProps(d, [self._description.Name]) }));
-      },
-      modelCreation(_: any): ModelBase | null {
-        return null;
       },
       async afterHydration(relationData: ModelBase[]) {
         relationData.forEach((d) => ((d as any).__relationKey__ = self._description.Name));
@@ -251,9 +200,9 @@ export class HasManyToManyRelationMiddleware implements IBuilderMiddleware {
     if (pks.length !== 0) {
       const query = this._relationQuery.clone().groupWhere();
       query.whereIn(this._description.ForeignKey, pks);
-      query.middleware(new BelongsToRelationResultTransformMiddleware(this._targetModelDescriptor.Driver?.Options.AliasSeparator || '$'));
-      query.middleware(new DiscriminationMapMiddleware(this._targetModelDescriptor));
-      query.middleware(hydrateMiddleware);
+      query.attachMiddleware(new BelongsToRelationResultTransformMiddleware(this._targetModelDescriptor.Driver?.Options.AliasSeparator || '$'));
+      query.attachMiddleware(new DiscriminationMapMiddleware(this._targetModelDescriptor));
+      query.attachMiddleware(hydrateMiddleware);
       return (await query) as any;
     }
 
@@ -289,15 +238,9 @@ export class HasManyToManyRelationMiddleware implements IBuilderMiddleware {
   }
 }
 
-export class BelongsToPopulateDataMiddleware implements IBuilderMiddleware {
+export class BelongsToPopulateDataMiddleware implements IQueryMiddleware {
   constructor(protected _description: IRelationDescriptor, protected _relationQuery: ISelectQueryBuilder) { }
 
-  afterQuery(data: any[]): any[] {
-    return data;
-  }
-  modelCreation(_: any): ModelBase<unknown> | null {
-    return null;
-  }
   afterHydration(data: ModelBase<unknown>[]): Promise<void | any[]> {
     const relData = data.map((d: any) => d[this._description.Name as any].Value).filter((x) => x !== null && x !== undefined);
 
@@ -305,15 +248,11 @@ export class BelongsToPopulateDataMiddleware implements IBuilderMiddleware {
     // read from it once. A Set, because a middleware object registered twice must still run once.
     const middlewares = this._relationQuery.Relations.length === 0 ? [] : [...new Set(this._relationQuery.Middlewares)];
 
-    return Promise.all(
-      middlewares.map((x) => {
-        return x.afterHydration(relData as ModelBase[]);
-      }),
-    );
+    return Promise.all(middlewares.map((x) => x.afterHydration?.(relData as ModelBase[])));
   }
 }
 
-export class BelongsToRelationResultTransformMiddleware implements IBuilderMiddleware {
+export class BelongsToRelationResultTransformMiddleware implements IQueryMiddleware {
   /** @param separator - the alias separator of the connection the populate's aliases were built with */
   constructor(protected readonly separator: string = '$') {}
 
@@ -335,13 +274,6 @@ export class BelongsToRelationResultTransformMiddleware implements IBuilderMiddl
       return transformedData;
     });
   }
-
-  public modelCreation(_: any): ModelBase | null {
-    return null;
-  }
-
-  // tslint:disable-next-line: no-empty
-  public async afterHydration(_data: Array<ModelBase>) { }
 
   /**
    * Dynamically sets a deeply nested value in an object.

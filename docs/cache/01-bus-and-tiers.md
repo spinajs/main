@@ -37,7 +37,13 @@ When the lower tier fails, what only it holds is a miss and new entries stay in 
 `cache.breaker.failures` failures in a row (default 5, at least 1) it is not called for `cache.breaker.resetAfter`
 (default `'10s'`, above 0), then one call at a time until one succeeds. A wrong value fails the boot and names the key.
 
-Bumps always go to the lower tier, open breaker or not. When it refuses one, this process reads its entries under that
-tag as misses until a later bump of the tag reaches it, or until `cache.maxTtl` has passed and every entry read before
-the bump has ended. Past 10,000 such tags it distrusts the whole lower tier for `cache.maxTtl`. The bump is not sent
-again: a process that did not apply it reads the old entry until another process bumps the tag or the entry ends.
+Bumps are always sent to it, open breaker or not. A bump it refuses is kept, and the lower tier is not read or written
+by this process until every kept bump was sent: meanwhile `strict` reads are misses, `eventual` reads answer from the
+upper tier (which took the bump), and new entries stay in the upper tier. A cache whose store is a shared store itself
+is treated the same way. At most 10,000 tags are kept per store; past that the store is not used for `cache.maxTtl`
+after the last bump that could not be kept, the time after which every entry built before it is gone. The kept bumps
+live in the process: one that stops before the store answers again loses them, and then `cache.maxTtl` after the write
+is the bound for what it invalidated (every other process that heard the invalidation keeps its own copy). A process
+sends its kept bumps before its own next use of the store, or with its next bump, not at once: a process that did not
+hear the invalidation (one started or restarted since) may read an entry from before it as valid until then, at most
+`cache.maxTtl` after the write. While a bump is on its way and not refused yet, reads still use the store.

@@ -401,6 +401,22 @@ describe('RateLimitMiddleware', () => {
       expect((error as Error)?.message).to.contain('ipv6Prefix');
     });
 
+    it('names a refused http.throttle.ipv6Prefix that is not a number as it was given', async () => {
+      const { container } = await createTestApp({ scope: 'child', bootstrap: false, config: {} });
+      const messages: string[] = [];
+      for (const prefix of [{ bits: 64 }, '48', 8]) {
+        const mw = await wired(new RateLimitMiddleware(1, 60), container);
+        Object.defineProperty(mw, 'Ipv6Prefix', { value: prefix });
+        messages.push((await registrationError(mw))?.message ?? '');
+      }
+
+      expect(messages).to.deep.equal([
+        'http.throttle.ipv6Prefix must be an integer in 16..128, got {"bits":64}',
+        'http.throttle.ipv6Prefix must be an integer in 16..128, got "48"',
+        'http.throttle.ipv6Prefix must be an integer in 16..128, got 8',
+      ]);
+    });
+
     it('is named in http.routes.middlewares with its options', () => {
       const cfg = { get: (path: string, fallback?: unknown) => (path === 'http.routes.middlewares' ? [{ service: 'RateLimitMiddleware', options: [600, 60] }] : fallback) } as unknown as Configuration;
       expect(globalRouteMiddlewareDescriptors(cfg, DI.RootContainer)).to.deep.eq([{ Type: RateLimitMiddleware, Options: [600, 60] }]);
@@ -446,7 +462,7 @@ describe('RateLimitMiddleware', () => {
       expect(schema.anyOf[1].properties).to.deep.eq({
         limit: { type: 'integer', minimum: 0, maximum: Number.MAX_SAFE_INTEGER },
         windowSeconds: { type: 'number', exclusiveMinimum: 0, maximum: Number.MAX_SAFE_INTEGER },
-        by: { enum: ['ip', 'principal'] },
+        by: { enum: ['ip', 'principal', 'tenant'] },
         headers: { enum: [true, false] },
       });
     });
@@ -585,6 +601,19 @@ describe('RateLimitMiddleware', () => {
       const lockedDefault = await registrationError(await makeObjectMiddleware({ config: 'app.rateLimit.x', default: { limit: 2, windowSeconds: 60, headers: true }, headers: false }));
       expect(lockedDefault).to.be.instanceOf(InvalidArgument);
       expect(lockedDefault?.message).to.contain('@RateLimit.default has unknown key headers');
+    });
+
+    it('takes shared from code only: a configured limit or default with shared, and a shared that is no boolean, are refused', async () => {
+      const options = { config: 'app.rateLimit.x', default: { limit: 2, windowSeconds: 60 } };
+      const configured = await registrationError(await makeObjectMiddleware(options, { app: { rateLimit: { x: { shared: true } } } }));
+      expect(configured).to.be.instanceOf(InvalidOption);
+      expect(configured?.message).to.contain('app.rateLimit.x has unknown key shared');
+
+      const inDefault = await registrationError(await makeObjectMiddleware({ config: 'app.rateLimit.x', default: { limit: 2, windowSeconds: 60, shared: true } as never }));
+      expect(inDefault?.message).to.contain('@RateLimit.default has unknown key shared');
+
+      const notBoolean = await registrationError(await makeObjectMiddleware({ limit: 2, windowSeconds: 60, shared: 1 as never }));
+      expect(notBoolean).to.be.instanceOf(InvalidArgument);
     });
 
     it('ranks default.headers as the config value: it wins over the decorator headers, and headers: false refuses it', async () => {

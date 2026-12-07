@@ -6,7 +6,7 @@ import * as sinon from 'sinon';
 import '@spinajs/log';
 import { DI } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
-import { mergeInsertResults, Orm, OrmException, RawQuery } from '@spinajs/orm';
+import { ITransactionContext, mergeInsertResults, Orm, OrmException, RawQuery } from '@spinajs/orm';
 import { ConnectionConf, FakeSqliteDriver } from './fixture.js';
 
 function connection(): FakeSqliteDriver {
@@ -20,9 +20,9 @@ function limitTo(limits: { MaxBindings?: number; MaxInsertRows?: number }) {
   Object.defineProperty(driver, 'MaxBindings', { value: limits.MaxBindings ?? Infinity });
   Object.defineProperty(driver, 'MaxInsertRows', { value: limits.MaxInsertRows ?? Infinity });
 
-  const executed: { stmt: string; params: unknown[] }[] = [];
+  const executed: { stmt: string; params: unknown[]; transaction: ITransactionContext | undefined }[] = [];
   sinon.stub(driver, 'executeOnDb').callsFake(async (stmt: any, params: unknown[] = []) => {
-    executed.push({ stmt, params });
+    executed.push({ stmt, params, transaction: driver.CurrentTransaction });
     return { RowsAffected: params.length / 3, LastInsertId: executed.length, Returning: [] };
   });
 
@@ -73,15 +73,19 @@ describe('insert split by driver limits', () => {
     expect(executed).to.have.length(1);
   });
 
-  it("joins the caller's transaction instead of opening one", async () => {
+  it("runs in the caller's transaction as one savepoint of it", async () => {
     const { driver, executed, transaction } = limitTo({ MaxBindings: 10 });
 
-    await driver.transaction(async () => {
+    const caller = await driver.transaction(async () => {
       await driver.insert().into('t').values(rows(7));
+      return driver.CurrentTransaction;
     });
 
     expect(executed).to.have.length(3);
-    expect(transaction.calledOnce).to.eq(true);
+    expect(executed.every((e) => e.transaction === caller)).to.eq(true);
+    // the context numbers its savepoints: one was taken
+    expect(caller?.depth).to.eq(1);
+    expect(transaction.calledTwice).to.eq(true);
   });
 
   it('caps the rows per statement at MaxInsertRows', async () => {

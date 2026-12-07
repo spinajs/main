@@ -84,11 +84,24 @@ describe('TenantScopeMiddleware, row mode', function () {
     expect(await allInvoices()).to.have.length(4);
   });
 
+  it('refuses a tenant id no tenant scope can have in the all-tenants scope, and writes nothing', async () => {
+    // Each one is a row no tenant would ever read: a scope holds only ids of a-z, 0-9, "_" and "-".
+    for (const id of [' ', 'T1', 't1 ', '\t', 't​1']) {
+      await expect(everywhere(() => Invoice.insert({ code: 'X', status: 'open', tenant_id: id })), JSON.stringify(id)).to.be.rejectedWith(TenantRequired, `tenancy-orm: insert into invoice in the all-tenants scope sets tenant_id ${JSON.stringify(id)}, which is no tenant id`);
+    }
+    await expect(everywhere(() => Invoice.insert([{ code: 'Y', status: 'open', tenant_id: 't2' }, { code: 'Z', status: 'open', tenant_id: 'T2' }]))).to.be.rejectedWith(TenantRequired);
+    expect(await allInvoices()).to.have.length(3);
+
+    await everywhere(() => Invoice.insert({ code: 'B-3', status: 'open', tenant_id: 't2' }));
+    expect(codes(await inTenant('t2', () => Invoice.query()))).to.deep.eq(['B-1', 'B-2', 'B-3']);
+  });
+
   it('filters a hasMany populate as the query of its own that it is', async () => {
     const [invoice] = await inTenant('t1', () => Invoice.where('code', 'A-1'));
     await inTenant('t1', () => InvoiceLine.insert({ invoice_id: invoice.Id, sku: 'own' }));
     // A row of another tenant that points at this invoice: only a tenant predicate on the relation query keeps it out.
-    await inTenant('t2', () => InvoiceLine.insert({ invoice_id: invoice.Id, sku: 'foreign' }));
+    // The foreign-key check refuses to write it through the middlewares, so it goes straight to the driver.
+    await driver.execute(driver.insert().into('invoice_line').values({ tenant_id: 't2', invoice_id: invoice.Id, sku: 'foreign' }));
 
     const [loaded] = await inTenant('t1', () => Invoice.where('code', 'A-1').populate('Lines'));
     expect(Array.from(loaded.Lines, (line) => line.sku)).to.deep.eq(['own']);
@@ -101,18 +114,17 @@ describe('TenantScopeMiddleware, row mode', function () {
     expect(rows.map((row) => `${row.org}:${row.body}`)).to.deep.eq(['t1:mine']);
   });
 
-  it('refuses a builder that does not go through the tenant model', async () => {
-    const refused = (verb: string): string =>
-      `tenancy-orm: ${verb} on tenant table invoice of Invoice does not go through the model's own query, so it is not filtered by tenant yet (v4-td-03-row-mode-conformance); query Invoice itself, or run it inside runAcrossTenants(reason)`;
-    await expect(inTenant('t1', () => driver.select().from('invoice'))).to.be.rejectedWith(NotSupported, refused('select'));
-    await expect(inTenant('t1', () => driver.insert().into('invoice').values({ code: 'raw', status: 'open', tenant_id: 't1' }))).to.be.rejectedWith(NotSupported, refused('insert'));
-    await expect(inTenant('t1', () => driver.update().in('invoice').update({ status: 'void' }).where('Id', '>', 0))).to.be.rejectedWith(NotSupported, refused('update'));
-    await expect(inTenant('t1', () => driver.del().from('invoice').where('Id', '>', 0))).to.be.rejectedWith(NotSupported, refused('delete'));
-    await expect(inTenant('t1', () => driver.truncate('invoice'))).to.be.rejectedWith(NotSupported, refused('truncate'));
+  it('refuses a truncate inside a tenant and a tenant model read through another table, and needs a scope for a builder without a model', async () => {
+    await expect(inTenant('t1', () => driver.truncate('invoice'))).to.be.rejectedWith(NotSupported, 'tenancy-orm: truncate on tenant table invoice of Invoice would empty the table for every tenant');
     // A builder that carries the tenant model and reads another table: the shape of a many-to-many populate.
-    await expect(inTenant('t1', () => Invoice.query().from('carrier'))).to.be.rejectedWith(NotSupported, 'tenancy-orm: select on tenant table invoice of Invoice does not go through');
+    await expect(inTenant('t1', () => Invoice.query().from('carrier'))).to.be.rejectedWith(
+      NotSupported,
+      'tenancy-orm: select on carrier goes through model Invoice, which does not map that table as tenant model Invoice of invoice, so the tenant column cannot be shown',
+    );
     await expect(Promise.resolve(driver.select().from('invoice'))).to.be.rejectedWith(TenantRequired, 'tenancy-orm: select on tenant table invoice of Invoice needs a tenant scope');
     expect(await everywhere(() => driver.select().from('invoice'))).to.have.length(3);
+    // Confined, not refused: test/model-less.test.ts.
+    expect(await inTenant('t1', () => driver.select().from('invoice'))).to.have.length(1);
   });
 
   it('refuses a tenant model whose table has no tenant column', async () => {

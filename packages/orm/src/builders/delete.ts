@@ -6,7 +6,9 @@ import { DeleteQueryCompiler, QueryContext } from '../interfaces.js';
 import type { ICompilerOutput, IQueryLimit, IUpdateResult, IDeleteQueryBuilder } from '../interfaces.js';
 import type { IQueryStatement } from '../statements.js';
 import type { OrmDriver } from '../driver.js';
-import { assertNarrowed } from './internal.js';
+import type { ModelBulkOperation } from '../model-hooks.js';
+import { assertNarrowed, refuseSubSelectsOfEmptyGroups, refuseWhereOfEmptyGroups } from './internal.js';
+import { embeddedIn } from './embedded.js';
 import { QueryBuilder } from './base.js';
 import { LimitBuilder } from './limit.js';
 import { WhereBuilder } from './where.js';
@@ -16,6 +18,10 @@ export interface DeleteQueryBuilder<T> extends IDeleteQueryBuilder<T> { }
 /** @spinajs query delete */
 @NewInstance()
 export class DeleteQueryBuilder<T> extends QueryBuilder<IUpdateResult> {
+  protected get queryMethod(): QueryMethod {
+    return QueryMethod.DELETE;
+  }
+
   /**
    * where query props
    */
@@ -30,7 +36,6 @@ export class DeleteQueryBuilder<T> extends QueryBuilder<IUpdateResult> {
   constructor(container: Container, driver: OrmDriver, model: Constructor<any>) {
     super(container, driver, model);
 
-    this._method = QueryMethod.DELETE;
     this._statements = [];
 
     this._limit = {
@@ -43,7 +48,7 @@ export class DeleteQueryBuilder<T> extends QueryBuilder<IUpdateResult> {
     // Query middlewares (e.g. rbac ownership enforcement) must run for deletes
     // too, not only selects — otherwise :own permission constraints are never
     // applied and any row can be deleted.
-    this._queryMiddlewares.forEach((x) => x.afterQueryCreation(this));
+    this._runCreationHooks();
   }
 
   protected _whereFloor?: number;
@@ -54,12 +59,22 @@ export class DeleteQueryBuilder<T> extends QueryBuilder<IUpdateResult> {
     return this;
   }
 
+  protected bulkOperation(): ModelBulkOperation {
+    return 'delete';
+  }
+
   protected async _run(): Promise<IUpdateResult> {
     assertNarrowed('DELETE', this.Table, this._statements, this._whereFloor);
+    refuseWhereOfEmptyGroups('delete', this.Table, this._statements);
+    refuseSubSelectsOfEmptyGroups('delete', this.Table, this._statements);
     return super._run();
   }
 
   public toDB(): ICompilerOutput {
-    return this._container.resolve<DeleteQueryCompiler>(DeleteQueryCompiler, [this]).compile();
+    return this._compileStatement(false, () => this._container.resolve<DeleteQueryCompiler>(DeleteQueryCompiler, [this]).compile());
+  }
+
+  protected _embeddedQueries(): QueryBuilder[] {
+    return embeddedIn(this._statements);
   }
 }
