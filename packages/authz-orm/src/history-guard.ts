@@ -4,7 +4,7 @@ import { DI, Injectable } from '@spinajs/di';
 import { DeleteQueryBuilder, InsertQueryBuilder, MODELS, QueryMethod, QueryMiddleware, TruncateTableQueryBuilder, UpdateQueryBuilder, WriteObserver, extractModelDescriptor, forQueries } from '@spinajs/orm';
 import type { CaptureInterest, QueryBuilder, WriteStatement } from '@spinajs/orm';
 
-import { changelogColumns, entryOf, nameOf, registeredClasses } from './registry.js';
+import { changelogColumns, entryOf, isResourceModel, nameOf, registeredClasses } from './registry.js';
 import type { ModelClass, ResourceEntry } from './registry.js';
 
 /** A write of an `@AccessResource` model that no history observer records, refused under `authz.orm.requireHistory`. */
@@ -77,7 +77,8 @@ const UNRECORDED: CaptureInterest = { columns: [], transactional: false };
  * its key, relation or type columns, unless one history-keeping `WriteObserver` takes it and records every relation
  * and type column: replay would read the row's earlier relations as its state.
  */
-@Injectable(WriteObserver)
+// authz.orm.requireHistory stays in interest(): a registration's `when` reads no configuration.
+@Injectable(WriteObserver, { when: (statement: WriteStatement) => isResourceModel(statement.model) })
 export class ResourceHistoryGuard extends WriteObserver {
   public interest(statement: WriteStatement): CaptureInterest | undefined {
     const columns = judgedColumns(statement);
