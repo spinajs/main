@@ -1,6 +1,7 @@
 import { Injectable } from '@spinajs/di';
+import type { Class } from '@spinajs/di';
 import { ModelHook, extractModelDescriptor } from '@spinajs/orm';
-import type { ModelHookTarget, ModelRowContext } from '@spinajs/orm';
+import type { ModelBase, ModelHookTarget, ModelRowContext } from '@spinajs/orm';
 import { TenantMismatch, TenantRequired, tenantScope } from '@spinajs/tenancy';
 
 import { nameOf, tenantModelOf } from './registry.js';
@@ -15,6 +16,11 @@ const hasColumn = (model: unknown, column: string): boolean => extractModelDescr
 export class TenantInsertHook extends ModelHook {
   // Ahead of application hooks at 0, so they see the tenant column set.
   public order = -100;
+
+  // The same check as `when`, for a subclass registered without one.
+  public appliesTo(model: Class<ModelBase>): boolean {
+    return tenantModelOf(model) !== undefined;
+  }
 
   public beforeInsert(ctx: ModelRowContext): void {
     const entry = tenantModelOf(ctx.model);

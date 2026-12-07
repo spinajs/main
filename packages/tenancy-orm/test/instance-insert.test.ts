@@ -154,5 +154,26 @@ describe('TenantInsertHook, model instances', function () {
 
       expect(listed(LateTenant)).to.eq(true);
     });
+
+    it('limits a subclass registered without when to tenant models', async () => {
+      const inserted: string[] = [];
+      class Sub extends TenantInsertHook {
+        public beforeInsert(ctx: ModelRowContext): void {
+          inserted.push(ctx.model.name);
+        }
+      }
+      DI.register(Sub).as(ModelHook);
+      try {
+        const listedSub = (model: ModelHookTarget): boolean => DI.resolve(Array.ofType(ModelHook).for<ModelHookTarget>(model)).some((hook) => hook instanceof Sub);
+        expect([Carrier, Invoice].map(listedSub)).to.deep.eq([true, true]);
+
+        await Carrier.create({ name: 'dhl' });
+        await inTenant('t1', () => Invoice.create({ code: 'A-1', status: 'open' }));
+      } finally {
+        DI.unregister(Sub);
+      }
+
+      expect(inserted).to.deep.eq(['Invoice']);
+    });
   });
 });
