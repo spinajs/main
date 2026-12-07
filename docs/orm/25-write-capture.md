@@ -79,7 +79,7 @@ An observer is the port for reacting to the rows a write changed, whether it cam
 
 `WriteCaptureMiddleware` is a query middleware at order 91. It asks every observer once per statement and reads for all interested ones together: the columns are the union of what they asked for (`'*'` wins), so two observers on one statement never cost a second read. When any of them asks for a transaction and none is open on the connection, the before read, the statement, the after read and every `observe()` run in one.
 
-It is registered for insert, update, delete and truncate builders (`forQueries({ methods: [...] })`), with and without a model, so it still refuses a write past the model (see [Tables that must be observed](#tables-that-must-be-observed)); selects, schema builders and raw queries never build it. `WriteCaptureConfinement`, which confines a captured statement to the keys it read ([Concurrent writers](#concurrent-writers)), is registered for updates and deletes only.
+It is registered for insert, update, delete and truncate builders (`forQueries({ methods: [...] })`), with and without a model, so it still refuses a write past the model (see [Tables that must be observed](#tables-that-must-be-observed)); the lists of selects, other schema builders and raw queries never hold it. `WriteCaptureConfinement`, which confines a captured statement to the keys it read ([Concurrent writers](#concurrent-writers)), is registered for updates and deletes only.
 
 | Statement | Before the statement | After the statement |
 | --- | --- | --- |
