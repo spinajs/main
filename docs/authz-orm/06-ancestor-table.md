@@ -6,7 +6,7 @@ authz-orm keeps the table right on every ORM write of an `@AccessResource` model
 
 ## How it works
 
-`AncestorObserver` is a `WriteObserver` on the [ORM write capture](../orm/25-write-capture.md), registered when `@spinajs/authz-orm` is imported. It never changes a query: the capture reads the rows a write reaches before and after it, once for every observer of the statement (the column changelog shares the same reads), and the observer writes the table in the write's transaction.
+`AncestorObserver` is a `WriteObserver` on the [ORM write capture](../orm/25-write-capture.md), registered when `@spinajs/authz-orm` is imported. It never changes a query: the capture reads the rows a write reaches before and after it, once for every observer of the statement (the column changelog shares the same reads), and the observer writes the table in the write's transaction. Its registration's `when` accepts only the writes of `@AccessResource` models and their subclasses (the column changelog's `ColumnChangeObserver` is registered the same way), so the writes of other models neither build nor ask it.
 
 1. `interest(statement)` picks the writes it handles and asks for the primary key and the `@Parent` columns:
    - a delete of any `@AccessResource` model;
@@ -111,7 +111,7 @@ The table and its migration `AuthzResourceAncestor_2026_10_14_00_00_00`, and the
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `AncestorObserver` | `WriteObserver`, registered by `@Injectable(WriteObserver)` on import, before `ColumnChangeObserver` | `AncestorObserver` | none | Not meant to be replaced. Writes outside the ORM need `authz:ancestors-rebuild`. |
+| `AncestorObserver` | `WriteObserver`, registered by `@Injectable(WriteObserver, { when })` on import for the writes of `@AccessResource` models, before `ColumnChangeObserver` | `AncestorObserver` | none | Not meant to be replaced. Writes outside the ORM need `authz:ancestors-rebuild`. |
 | `reparent(model, ids, newParentId, column?)` | exported function | | | Bulk move through the ORM. |
 | `rebuildFrom(driver, roots)`, `rebuildNodes(driver, nodes, gone?)`, `removeNodes(driver, deleted)` | exported functions | | | Recompute rows from the `@Parent` columns inside your own transaction, after a write the write capture cannot see. |
 | `readAncestors(refs)` | exported function | | | The table rows of each ref, keyed by `resourceKey`, nearest first. |
