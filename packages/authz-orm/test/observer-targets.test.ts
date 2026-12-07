@@ -1,7 +1,7 @@
 import * as chai from 'chai';
 import 'mocha';
 
-import { ScopeForgetter } from '@spinajs/authz';
+import { ScopeForgetter, changeLog } from '@spinajs/authz';
 import type { AdminContext, AuthzEvent, AuthzTx, ResourceRef } from '@spinajs/authz';
 import { testHost } from '@spinajs/authz-testing';
 import { DI } from '@spinajs/di';
@@ -10,6 +10,7 @@ import { DeleteQueryBuilder, InsertQueryBuilder, UpdateQueryBuilder, WriteObserv
 import type { ModelBase, OrmDriver, QueryBuilder, WriteStatement } from '@spinajs/orm';
 
 import { AncestorObserver } from '../src/ancestors/middleware.js';
+import { ColumnChangeObserver } from '../src/changelog/column-hook.js';
 import { AccessResource, Owner, Parent, registerAccessResource } from '../src/index.js';
 import { ancestorLinks, createAncestorTable, dropAncestorTable } from './support/ancestors.js';
 import { TestDb } from './support/db.js';
@@ -107,7 +108,7 @@ describe('authz-orm write observer registrations', function () {
   // Each one declined every other write in interest(), which still decides for the writes listed here.
   const RESOURCE_WRITES = [...writesOf('a resource', () => Doc), ...writesOf('a resource subclass', () => SubDoc), ...writesOf('a resource opted out of the changelog', () => Quiet)].map(([name]) => name);
 
-  for (const observer of [AncestorObserver]) {
+  for (const observer of [AncestorObserver, ColumnChangeObserver]) {
     it(`${observer.name}: listed for the writes of resource models and their subclasses only`, () => {
       expect(listedIn(observer)).to.deep.equal(RESOURCE_WRITES);
     });
@@ -132,5 +133,13 @@ describe('authz-orm write observer registrations', function () {
     registerAccessResource(Late, 'late');
     await insert;
     expect(await ancestorLinks(driver)).to.include('late:l1>folder:f1@1');
+  });
+
+  it('ColumnChangeObserver: logs the relation columns of a builder made before its model was registered', async () => {
+    const Late = await db.define({ name: 'Late', columns: { owner_id: 'TEXT' }, decorate: (_c, p) => Owner()(p, 'owner_id') });
+    const insert = createQuery(Late, InsertQueryBuilder).query.values({ id: 'l1', owner_id: 'u1' });
+    registerAccessResource(Late, 'late');
+    await insert;
+    expect((await changeLog().since(0, { kinds: ['column'] })).map((e) => e.key)).to.include('late:l1#owner');
   });
 });
