@@ -25,9 +25,9 @@ const MAX_EMBEDDED_DEPTH = 16;
 // start to end, so one slot is enough.
 let compiling: { readonly table: string; readonly preparedFor: object | undefined } | undefined;
 
-/** Stable: Array.prototype.sort keeps the DI order of equal keys. A non-finite order counts as 0. */
-function sortQueryMiddlewares(list: QueryMiddleware[]): QueryMiddleware[] {
-  const key = (m: QueryMiddleware) => (Number.isFinite(m.order) ? m.order : 0);
+/** Stable: Array.prototype.sort keeps the DI order of equal keys. A missing or non-finite order counts as 0. */
+function sortQueryMiddlewares(list: IQueryMiddleware[]): IQueryMiddleware[] {
+  const key = (m: IQueryMiddleware) => (m.order !== undefined && Number.isFinite(m.order) ? m.order : 0);
   return [...list].sort((a, b) => key(a) - key(b));
 }
 
