@@ -85,6 +85,15 @@ describe('sqlite @UniversalConverter datetime zone', function () {
     expect(value.toISO()).to.equal(AT);
   });
 
+  it('a row stored without an offset reads as that instant in UTC', async () => {
+    await driver().insert().into('universal_dt').values({ Id: 5, Type: 'datetime', Value: '2026-01-02T03:04:05.123' });
+
+    const value = (await UniversalDt.where('Id', 5).first()).Value as DateTime;
+
+    expect(value.zoneName).to.equal('UTC');
+    expect(value.toISO()).to.equal(AT);
+  });
+
   it('a value in another zone is written and dehydrated in UTC', async () => {
     const doc = new UniversalDt({ Id: 3, Type: 'datetime', Value: DateTime.fromISO(AT).setZone('Asia/Tokyo') });
 
