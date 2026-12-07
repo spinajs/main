@@ -417,8 +417,10 @@ export function promote(user: User, roleId: number) {
 
 - `fill()` skips a guarded key unless called with `{ withGuarded: true }`. Code that builds models from application data through `fill()` skips it too.
 - A belongs-to relation whose foreign key is guarded is guarded too. With `@Guarded() RoleId` and `@BelongsTo(Role, 'RoleId') Role`, `fill({ Role: { Id: 1 } })` takes neither, so the relation cannot write `RoleId`.
+- Guarding only the relation does not guard its foreign-key column: `fill({ RoleId: 1 })` still sets it. Guard the column.
 - `withGuarded` reaches only the model it is passed to. The models of a relation in the same data are filled without it and skip their own guarded columns.
-- `getOrCreate()` and `getOrNew()` look up by the keys in `data`, but the model they create without a match is filled by `fill()`: a guarded lookup column stays unset. Assign it after the call, or look up yourself and fill with `fill(data, { withGuarded: true })`.
+- `getOrNew()` looks up by the keys in `data`, but the model it creates without a match is filled by `fill()`: a guarded lookup column stays unset. Assign it before saving, or look up yourself and use `fill(data, { withGuarded: true })`.
+- `getOrCreate(pk, data)` inserts at once, so a guarded column in `data` is not written, and a guarded `NOT NULL` column fails the insert. Look up yourself and insert a model built with `fill(data, { withGuarded: true })`.
 - The request JSON schema (`descriptor.Schema`) leaves a guarded column out, so it is not `required` either, and the request schema `ModelSchemaProvider` serves leaves a guarded relation out. The response schemas keep both.
 - `hydrate(row)` is not guarded: a database row sets every column.
 - A subclass adds to the guarded names of its parent and never changes the parent's list.
