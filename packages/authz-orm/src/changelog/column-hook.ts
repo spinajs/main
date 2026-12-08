@@ -7,7 +7,7 @@ import type { CaptureInterest, CapturedWrite, RowChange, WriteStatement } from '
 import { ormLog } from '../host.js';
 import { idText } from '../ids.js';
 import { requireConnection } from '../records.js';
-import { changelogColumns, entryOf, nameOf } from '../registry.js';
+import { changelogColumns, entryOf, isResourceModel, nameOf } from '../registry.js';
 import type { ModelClass, RelationColumn, ResourceEntry } from '../registry.js';
 import { columnChangesRecorded } from './db-changelog.js';
 import { ChangeLogRecord } from './record.js';
@@ -65,7 +65,7 @@ const columnNames = (work: Work): string[] => [...new Set(work.columns.flatMap((
  * kind `column`): replay reads relationships straight from those columns, so their history must be kept. The ORM write
  * capture reads the rows a write reaches before and after it; this appends what changed in the write's own transaction.
  */
-@Injectable(WriteObserver)
+@Injectable(WriteObserver, { when: (statement: WriteStatement) => isResourceModel(statement.model) })
 export class ColumnChangeObserver extends WriteObserver {
   private readonly work = new WeakMap<object, Work | null>();
   private readonly warned = new WeakSet<ModelClass>();

@@ -1,5 +1,5 @@
 import { Container, DI, Inject, Injectable, NewInstance } from '@spinajs/di';
-import { SelectQueryBuilder as SQB, extractModelDescriptor, IModelDescriptor, ModelBase, RelationType, SelectQueryBuilder, QueryBuilder, QueryMiddleware, IOrmRelation, ISelectQueryBuilder, NativeOrmRelation, SelectQueryExtension } from '@spinajs/orm';
+import { SelectQueryBuilder as SQB, extractModelDescriptor, forQueries, IModelDescriptor, ModelBase, QueryMethod, RelationType, SelectQueryBuilder, QueryBuilder, QueryMiddleware, IOrmRelation, ISelectQueryBuilder, NativeOrmRelation, SelectQueryExtension } from '@spinajs/orm';
 import type { IModelStatic, IQueryMiddleware } from '@spinajs/orm';
 import type { Constructor } from '@spinajs/di';
 import { TranslationSource, guessLanguage, defaultLanguage, IIntlAsyncStorage } from '@spinajs/intl';
@@ -38,6 +38,10 @@ declare module '@spinajs/orm' {
   }
   interface IColumnDescriptor {
     Translate: boolean;
+  }
+  interface IModelDescriptor {
+    /** Set by `@Translate()`: the model has a translated column. */
+    Translatable?: boolean;
   }
 }
 
@@ -183,6 +187,12 @@ function noTranslateInAsyncStore(): boolean {
   return store?.noTranslate === true;
 }
 
+// A model without @Translate() columns still translates the models its relations join in.
+function translatesFor(model: Constructor<ModelBase>): boolean {
+  const descriptor = extractModelDescriptor(model);
+  return descriptor?.Translatable === true || (descriptor?.Relations.size ?? 0) > 0;
+}
+
 /**
  * Middleware for automatic query translations
  * for modes. If query is standalone ( not created by model related function )
@@ -190,7 +200,7 @@ function noTranslateInAsyncStore(): boolean {
  * When AsyncStorage is set & language property is present
  *
  */
-@Injectable(QueryMiddleware)
+@Injectable(QueryMiddleware, { when: forQueries({ models: translatesFor, methods: [QueryMethod.SELECT] }) })
 export class IntlQueryMiddleware extends QueryMiddleware {
   public order = 1000;
 
@@ -211,13 +221,8 @@ export class IntlQueryMiddleware extends QueryMiddleware {
       return;
     }
 
-    // finaly, if its not query for model
-    if (!builder.Model) {
-      return;
-    }
-
-    const descriptor = extractModelDescriptor(builder.Model);
-    if (!(descriptor as { Translatable?: boolean } | undefined)?.Translatable && !descriptor?.Relations.size) {
+    // the registration condition again, for a subclass registered without it
+    if (!builder.Model || !translatesFor(builder.Model)) {
       return;
     }
 

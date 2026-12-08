@@ -320,7 +320,8 @@ export class SqliteOrmDriver extends SqlDriver {
 
             resolve({
               RowsAffected: this.changes,
-              LastInsertId: this.lastID,
+              // An insert that wrote no row (OR IGNORE, a RAISE(IGNORE) trigger) leaves lastID at the connection's previous insert.
+              LastInsertId: this.changes === 0 ? 0 : this.lastID,
               Returning: [],
             });
           });

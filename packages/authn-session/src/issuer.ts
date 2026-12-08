@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash, randomBytes } from 'node:crypto';
 import { DateTime } from 'luxon';
 import { _check_arg, _custom, _is_string, _max_length, _non_empty, _try_check_arg } from '@spinajs/util';
-import { Autoinject, Container, Injectable, PerChildInstance } from '@spinajs/di';
+import { Autoinject, Container, DI, Injectable, PerChildInstance } from '@spinajs/di';
 import { Perf } from '@spinajs/log-common';
 import type { IContainer } from '@spinajs/di';
 import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
@@ -34,6 +34,27 @@ const RESERVED_PREFIX = 'authn:';
 const FACTS_KEY = 'authn:facts';
 const PENDING_KEY = 'authn:pending';
 const LAST_SEEN_KEY = 'authn:lastSeenAt';
+const TENANT_KEY = 'authn:tenant';
+
+// @spinajs/tenancy's TENANT_ID_PATTERN: the scope is read from the shared store by name, without a dependency on tenancy.
+const TENANT_ID = /^[a-z0-9_-]{1,64}$/;
+
+/** The tenant scope `@spinajs/tenancy` keeps in the shared request store: the tenant id, '*' across all tenants. */
+function ambientTenant(): string | undefined {
+  const scope: unknown = (DI.resolve(AsyncLocalStorage) as AsyncLocalStorage<Record<string, unknown>>).getStore()?.Tenant;
+  if (scope === null || typeof scope !== 'object') return undefined;
+  const kind: unknown = Reflect.get(scope, 'kind');
+  if (kind === 'all') return '*';
+  const tenant: unknown = kind === 'tenant' ? Reflect.get(scope, 'tenant') : undefined;
+  const id: unknown = tenant !== null && typeof tenant === 'object' ? Reflect.get(tenant, 'id') : undefined;
+  return typeof id === 'string' && TENANT_ID.test(id) ? id : undefined;
+}
+
+/** Binds `data` to the ambient tenant scope; with none, the binding the session had stays. */
+function bindTenant(data: Map<string, unknown>): void {
+  const tenant = ambientTenant();
+  if (tenant !== undefined) data.set(TENANT_KEY, tenant);
+}
 
 /** Typed row members. */
 const REFUSED_KEYS = new Set(['Subject', 'State', 'Impersonator']);
@@ -150,6 +171,7 @@ export class DefaultSessionIssuer extends SessionIssuer {
     if (pending) {
       data.set(PENDING_KEY, { steps: [...opts!.pending!.steps] });
     }
+    bindTenant(data);
 
     const rawId = randomBytes(16).toString('base64url');
     await this.Store.save(
@@ -238,6 +260,11 @@ export class DefaultSessionIssuer extends SessionIssuer {
         ...(stored.external ? { external: stored.external } : {}),
       }),
     );
+    const bound = session.Data.get(TENANT_KEY);
+    const ambient = ambientTenant();
+    if (bound !== undefined && ambient !== undefined && ambient !== bound) {
+      throw new InvalidOperation('Unknown or expired session');
+    }
     // No expiration: the store gives the now-active session its initial one.
     return this.moveTo(session, data, { State: 'active', Expiration: undefined });
   }
@@ -333,6 +360,7 @@ export class DefaultSessionIssuer extends SessionIssuer {
 
   protected factsOf(session: ISession, stored: StoredFacts): AuthnFacts {
     const external = externalOf(stored.external);
+    const tenant = session.Data.get(TENANT_KEY);
     return {
       method: stored.method,
       strategy: stored.strategy,
@@ -342,6 +370,7 @@ export class DefaultSessionIssuer extends SessionIssuer {
       ...(session.Impersonator ? { impersonator: ref(session.Impersonator) as PrincipalRef } : {}),
       ...(external ? { external } : {}),
       sessionHandle: sessionHandleOf(session.SessionId),
+      ...(typeof tenant === 'string' ? { tenant } : {}),
     };
   }
 
@@ -414,6 +443,7 @@ export class DefaultSessionIssuer extends SessionIssuer {
    * elevations of one session exactly one succeeds.
    */
   protected async moveTo(session: ISession, data: Map<string, unknown>, over: Partial<ISession>): Promise<SessionHandle> {
+    bindTenant(data);
     const rawId = randomBytes(16).toString('base64url');
     const moved = new UserSession({
       SessionId: storageKeyOf(rawId),

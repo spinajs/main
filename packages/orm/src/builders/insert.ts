@@ -47,6 +47,10 @@ export function mergeInsertResults(results: unknown[]): unknown {
 /** @spinajs query insert */
 @NewInstance()
 export class InsertQueryBuilder extends QueryBuilder<IUpdateResult> {
+  protected get queryMethod(): QueryMethod {
+    return QueryMethod.INSERT;
+  }
+
   public DuplicateQueryBuilder: OnDuplicateQueryBuilder;
 
   protected _values: any[][];
@@ -87,7 +91,6 @@ export class InsertQueryBuilder extends QueryBuilder<IUpdateResult> {
   constructor(container: Container, driver: OrmDriver, model: Constructor<any>) {
     super(container, driver, model);
 
-    this._method = QueryMethod.INSERT;
     this._columns = [];
     this._values = [];
 
@@ -294,8 +297,8 @@ export class InsertQueryBuilder extends QueryBuilder<IUpdateResult> {
       return mergeInsertResults(results) as IUpdateResult;
     };
 
-    // the statements are one insert to the caller: they commit or roll back together
-    return this._driver.CurrentTransaction ? run() : this._driver.transaction(run);
+    // one insert to the caller: they commit or roll back together, inside the caller's transaction as a savepoint
+    return this._driver.transaction(run);
   }
 
   /** A shallow copy that compiles `rows` instead of the whole payload; it is never executed itself. */

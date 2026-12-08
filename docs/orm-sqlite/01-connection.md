@@ -25,7 +25,7 @@
 | `QueryContext` | `sqlite3` call | Resolves with |
 | --- | --- | --- |
 | `Select` | `all()` | the row array |
-| `Insert` | `run()` | `{ RowsAffected: changes, LastInsertId: lastID, Returning: [] }` |
+| `Insert` | `run()` | `{ RowsAffected: changes, LastInsertId: lastID, Returning: [] }`; `LastInsertId: 0` when `changes` is `0` |
 | `InsertReturning` | `all()` | `{ RowsAffected: rows.length, LastInsertId: 0, Returning: rows }` |
 | `Upsert` | `all()` | the `RETURNING` row array |
 | `Update`, `Delete` | `run()` | `{ RowsAffected: changes }` |
