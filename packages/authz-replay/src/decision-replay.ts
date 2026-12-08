@@ -1,6 +1,6 @@
 import { DecisionReplay, PolicyHashSource, ReplayBusy, ReplayInTransaction, parseResourceKey } from '@spinajs/authz';
 import type { ReplayOptions, ReplayReport, ResourceRef } from '@spinajs/authz';
-import { readDecisionRecord } from '@spinajs/authz-orm/audit';
+import { decisionLogRow, readDecisionRecord } from '@spinajs/authz-orm/audit';
 import { DI } from '@spinajs/di';
 import { REPLAY_MAX_CHANGES_LIMIT, ReplayBusy as DomainReplayBusy, ReplayService, replayLimits } from '@spinajs/replay';
 import type { ReplayReport as DomainReport } from '@spinajs/replay';
@@ -8,7 +8,6 @@ import { ReplayReadInTransaction } from '@spinajs/replay-orm';
 
 import { AUTHZ_REPLAY_DOMAIN } from './names.js';
 import { AuthzReplayDetail, authzReportOf } from './outcome.js';
-import { decisionLogRow } from './recording.js';
 import { refuseInTransaction } from './replayer.js';
 
 type Decision = ReplayReport['decision'];

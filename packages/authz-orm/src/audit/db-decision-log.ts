@@ -133,7 +133,10 @@ export async function readDecisionRecord(id: string): Promise<{ record: Decision
   return row === undefined ? undefined : { record: recordOf(row), truncated: truncatedOf(row) };
 }
 
-/** The log row of `id`, read from the primary; every read of the log goes through it, so none misses the mark. */
+/**
+ * The log row of `id`, read from the primary and marked: the log holds the decisions of every tenant. Every read of a
+ * log row by id in authz-orm and authz-replay goes through it, so none of them misses the mark.
+ */
 export function decisionLogRow(id: string): Promise<AuthzDecisionLogEntry | undefined> {
   // As SYSTEM, like the write: an app that scopes this model must not scope the log's own read.
   return runWithPrincipal(SYSTEM, async () => {

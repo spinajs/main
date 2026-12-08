@@ -79,7 +79,8 @@ export class DecisionsController extends BaseController {
       report = await this.Replay.replay(id, signal === undefined ? {} : { signal });
     } catch (e) {
       if (e instanceof ReplayBusy) return new TooManyRequests({ error: 'replay_busy', message: e.message }, { retryAfterSeconds: BUSY_RETRY_SECONDS });
-      // NotSupported: tenancy-orm refuses the log's read inside a tenant scope.
+      // Every NotSupported of the replay answers with its message (tenancy-orm's refusal inside a tenant scope among them):
+      // the route is admin-only.
       if (!(e instanceof ReplayInTransaction) && !(e instanceof NotSupported)) throw e;
       // Answered, not thrown: a thrown 500 is redacted in production, and an operator must learn why the replay was refused.
       this.Log.error({ error: e, decisionId: id }, 'authz-http: the replay of decision ${decisionId} was refused');
