@@ -153,14 +153,17 @@ export function universes(ir: PolicyIR, k: number, resourceType: TypeName): Univ
   // No literal a policy can write starts with '~', and the model's value of actor.id renames the actor anyway.
   const actors: Array<ObjectRef | undefined> = [undefined, ...actorTypes(ir).map((type) => ({ type, id: '~actor' }))];
   const companions = companionsOf(ir);
-  // A marked self relation holds for a companion that is the resource itself.
-  const selfHeld = companions.find((c) => c.type === resourceType && Object.values(ir.types[resourceType].relations).some((r) => r.companionsHold === true && r.source.kind === 'self'));
+  const selfHolding = companions.filter((c) => own(ir.types, c.type) && Object.values(ir.types[c.type].relations).some((r) => r.companionsHold === true && r.source.kind === 'self'));
+  // A marked self relation holds for a companion that is the object itself, so arrows and subject sets reach it as
+  // one; appended, it leaves the principal and the first objects in place.
+  const reached = Object.fromEntries(Object.entries(all).map(([type, list]) => [type, [...list, ...selfHolding.filter((c) => c.type === type)]]));
+  const selfHeld = selfHolding.find((c) => c.type === resourceType);
   const out: Universe[] = [];
   for (const type of principalTypes(ir)) {
     // No relation holds on an undeclared type, so its principal needs no objects of its type beside it.
     const principal = own(all, type) ? all[type][0] : { type, id: `${initial(type)}1` };
     for (const actor of actors) {
-      const base = { k, objects: all, principal, ...(actor === undefined ? {} : { actor }), ...(companions.length === 0 ? {} : { companions }) };
+      const base = { k, objects: reached, principal, ...(actor === undefined ? {} : { actor }), ...(companions.length === 0 ? {} : { companions }) };
       out.push({ ...base, resource: all[resourceType][0] });
       if (type === resourceType && all[type].length > 1) out.push({ ...base, resource: all[resourceType][1] });
       if (selfHeld !== undefined) out.push({ ...base, resource: selfHeld });

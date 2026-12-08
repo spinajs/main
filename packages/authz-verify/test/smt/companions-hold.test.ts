@@ -65,6 +65,55 @@ function adminsIR(allowed: string[]): PolicyIR {
   return ir;
 }
 
+/** A doc's author column points at a user record, which the user edits through `me`; `doc:svc` is for services. */
+function authorsIR(mark = true): PolicyIR {
+  return {
+    version: 1,
+    types: {
+      $global: { relations: {}, permissions: {} },
+      doc: {
+        relations: {
+          author: { allowed: ['user'], source: { kind: 'column', model: 'Doc', column: 'author_id' } },
+          operator: { allowed: ['service'], source: { kind: 'tuples', store: 'authz_rebac_tuple' } },
+        },
+        permissions: { edit: { tupleToUserset: { tupleset: 'author', computed: 'me' } }, svc: { computed: 'operator' } },
+      },
+      user: { relations: { me: { allowed: ['user'], source: { kind: 'self' }, ...(mark ? { companionsHold: true as const } : {}) } }, permissions: {} },
+    },
+    permissions: {
+      'doc:edit': { type: 'doc', relation: 'edit', list: false, source },
+      'doc:svc': { type: 'doc', relation: 'svc', list: false, source },
+    },
+    caveats: {},
+    combine: { default: { algorithm: 'deny-overrides' } },
+    principal: { ceiling: false, delegation: false, ancestry: 'parent', roles: {} },
+    opaque: [],
+  };
+}
+
+/** A team edits itself through a marked self relation and lies under an org. */
+function teamsIR(): PolicyIR {
+  return {
+    version: 1,
+    types: {
+      $global: { relations: {}, permissions: {} },
+      org: { relations: {}, permissions: {} },
+      team: {
+        relations: {
+          parent: { allowed: ['org'], source: { kind: 'column', model: 'Team', column: 'org_id' } },
+          me: { allowed: ['team'], source: { kind: 'self' }, companionsHold: true },
+        },
+        permissions: { edit: { computed: 'me' } },
+      },
+    },
+    permissions: { 'team:edit': { type: 'team', relation: 'edit', list: false, source } },
+    caveats: {},
+    combine: { default: { algorithm: 'deny-overrides' } },
+    principal: { ceiling: false, delegation: false, ancestry: 'parent', roles: {} },
+    opaque: [],
+  };
+}
+
 describe('relations marked companionsHold in the bounded engine', () => {
   it("places a companion of each type a marked relation's subjects have, unless companions are refused", () => {
     expect(companionHolders(rolesIR())).to.deep.equal(['service', 'user']);
@@ -108,7 +157,15 @@ describe('relations marked companionsHold in the bounded engine', () => {
       const cx = v.counterexample;
       expect([cx?.principal.type, ...(cx?.principal.companions ?? []).map((c) => c.type)]).to.include.members(['service', 'user']);
       expect((await verifyAssertion(rolesIR(false), separated, options)).result).to.equal('holds');
-      expect((await verifyAssertion(rolesIR(true, 'refuse'), separated, options)).engine).to.equal('exact');
+      const refused = await verifyAssertion(rolesIR(true, 'refuse'), separated, options);
+      expect([refused.result, refused.engine]).to.deep.equal(['holds', 'exact']);
+    });
+
+    it('separated stays exact where neither path ends on a marked relation', async () => {
+      const ir = rolesIR(false);
+      ir.types.user.relations.me = { ...ir.types.user.relations.me, companionsHold: true };
+      const v = await verifyAssertion(ir, separated, options);
+      expect([v.result, v.engine]).to.deep.equal(['holds', 'exact']);
     });
 
     it("a companion that holds a role is the one a deny policy's principalTypes match", async () => {
@@ -133,6 +190,25 @@ describe('relations marked companionsHold in the bounded engine', () => {
 
     it("isolated(org) counts a companion's assignments among the principal's own", async () => {
       const v = await verifyAssertion(rolesIR(), { kind: 'isolated', type: 'org', except: [] }, options);
+      expect([v.result, v.engine]).to.deep.equal(['holds', 'bounded']);
+    });
+
+    it('an arrow reaches a companion through a marked self relation', async () => {
+      const services = { checks: [{ permission: 'doc:edit', allowed: true }], extra: (_e: unknown, u: { principal: { type: string } }) => [u.principal.type === 'service'] };
+      const v = await bounded(authorsIR(), services, options);
+      const cx = v.counterexample;
+      expect([v.result, cx?.principal.companions, cx?.tuples.map((t) => `${t.object.type}#${t.relation}@${t.subject.type}:${t.subject.id}`)]).to.deep.equal([
+        'violated',
+        [{ type: 'user', id: 'user~companion' }],
+        ['doc#author@user:user~companion'],
+      ]);
+      expect((await bounded(authorsIR(false), services, options)).result).to.equal('holds');
+      const svc = { kind: 'separated', a: 'doc:svc', b: 'doc:edit', on: 'same-resource' } as const;
+      expect((await verifyAssertion(authorsIR(), svc, options)).result).to.equal('violated');
+    });
+
+    it('isolated(org) keeps a companion out of the other org', async () => {
+      const v = await verifyAssertion(teamsIR(), { kind: 'isolated', type: 'org', except: [] }, options);
       expect([v.result, v.engine]).to.deep.equal(['holds', 'bounded']);
     });
 

@@ -2,17 +2,18 @@ import { compilePermissionGlob, isPermissionGlob } from '@spinajs/authz';
 import type { Permission } from '@spinajs/authz';
 import type { ObjectRef, OpaqueRef, PolicyIR, TupleSubjectRef, TypeName } from '@spinajs/authz-ir';
 
-import { ANYONE, RewriteAutomaton, stateKey } from './graph.js';
+import { ACCEPT, ANYONE, RewriteAutomaton, stateKey } from './graph.js';
 import type { Edge, StoredRead } from './graph.js';
 import { explore, implies as exactImplies, onlyVia as exactOnlyVia, reachers } from './monotone.js';
 import { namesRelation, selectedReachers } from './select.js';
 import type { Encoder } from './smt/encode.js';
+import { COMPANION } from './smt/caveats.js';
 import { Unsupported, and, not, or } from './smt/formula.js';
 import type { Formula } from './smt/formula.js';
 import { narrowedImplies } from './narrowing.js';
 import { bounded } from './smt/solve.js';
 import type { BoundedOptions, BoundedQuery } from './smt/solve.js';
-import { companionHolders, namesPrincipal } from './smt/universe.js';
+import { namesPrincipal } from './smt/universe.js';
 import type { Universe } from './smt/universe.js';
 import { confirm, matchesHolder, opaqueOf } from './verdict.js';
 import type { Counterexample, Verdict } from './verdict.js';
@@ -243,6 +244,12 @@ function merged(type: TypeName, a: readonly Edge[], b: readonly Edge[]): Scenari
   return { principal: x.principal, resource: x.resource, tuples: [...x.tuples, ...y.tuples.map((t) => ({ ...t, subject: rename(t.subject) }))] };
 }
 
+/** The path ends on a relation marked `companionsHold` where companions are not refused. */
+function heldByCompanions(ir: PolicyIR, edges: readonly Edge[]): boolean {
+  const last = edges[edges.length - 1];
+  return ir.principal.companions !== 'refuse' && last?.to === ACCEPT && ir.types[last.type].relations[last.relation].companionsHold === true;
+}
+
 /** Exact `separated` on the monotone fragment: two paths with one principal type give one principal both permissions. */
 async function exactSeparated(ir: PolicyIR, a: Permission, b: Permission): Promise<Verdict> {
   const m = new RewriteAutomaton(ir);
@@ -256,8 +263,8 @@ async function exactSeparated(ir: PolicyIR, a: Permission, b: Permission): Promi
     for (const y of eb.accepted) {
       const s = merged(ir.permissions[a].type, x.edges, y.edges);
       if (s === undefined) {
-        // A companion's tuples on a marked relation hold for the principal, so two principal types may meet in one.
-        undecided ||= instantiate(ir.permissions[a].type, x.edges).principal.type === instantiate(ir.permissions[a].type, y.edges).principal.type || companionHolders(ir).length > 0;
+        // A companion holds a marked relation for the principal, so a path ending on one may meet a principal of another type.
+        undecided ||= instantiate(ir.permissions[a].type, x.edges).principal.type === instantiate(ir.permissions[a].type, y.edges).principal.type || heldByCompanions(ir, x.edges) || heldByCompanions(ir, y.edges);
         continue;
       }
       const got = await outcome(ir, s, [a, b]);
@@ -384,6 +391,7 @@ function boundary(e: Encoder, u: Universe, type: TypeName): Formula[] {
   for (const [name, t] of [...e.tuples]) {
     if (t.subject.relation === undefined && namesPrincipal(u, t.subject)) out.push(or(not({ var: name }), inside(t.object)));
   }
+  for (const c of u.companions ?? []) out.push(or(not({ var: `${COMPANION}${c.type}` }), not(e.under(c, t2))));
   return out;
 }
 
