@@ -133,6 +133,12 @@ describe('model upsert conflict target', () => {
     expect(executeOnDb.firstCall.args[0]).to.equal('INSERT INTO `upsert_owned` (`Id`,`Name`) VALUES (?,?) ON DUPLICATE KEY UPDATE `Name` = VALUES(`Name`)');
   });
 
+  it('writes a foreign key the caller set to null, in VALUES and in the conflict clause', async () => {
+    await new UpsertOwned({ Id: 7, Name: 'a', owner_id: null }).insert(InsertBehaviour.InsertOrUpdate);
+
+    expect(executeOnDb.firstCall.args[0]).to.equal('INSERT INTO `upsert_owned` (`Id`,`Name`,`owner_id`) VALUES (?,?,NULL) ON DUPLICATE KEY UPDATE `Name` = VALUES(`Name`),`owner_id` = VALUES(`owner_id`)');
+  });
+
   it('a static upsert on every unique column updates only the ones it writes', async () => {
     await UpsertAccount.insert({ Email: 'a@x.io', Name: 'A' }, InsertBehaviour.InsertOrUpdate);
 

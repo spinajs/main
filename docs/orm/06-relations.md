@@ -165,7 +165,7 @@ Relation (list) methods, from `IRelation` and the abstract `Relation` class:
 | `remove()` | yes | `detach()`, `Value.destroy()`, `owner.update()`, in one transaction. |
 | `populate(callback?)` | no (reads) | Loads the target where `<PrimaryKey> = owner.<ForeignKey>`. |
 
-Setting the foreign-key column to `null` on a model whose relation holds nothing detaches it for `update()` and `save()`: NULL is written. An insert writes that NULL too, as for a plain column, so a `NOT NULL` key given `null` is refused with `InvalidArgument` (`value column <column> cannot be null`). A key the caller did not set (`undefined`, or the `null` the constructor filled in from the column default) is left out of the insert, so the database default applies.
+Setting the foreign-key column to `null` on a model whose relation holds nothing detaches it for `update()` and `save()`: NULL is written. An insert writes that NULL too, as for a plain column, so a `NOT NULL` key given `null` is refused with `InvalidArgument` (`value column <column> cannot be null`). A key the caller did not set (`undefined`, or the `null` the constructor filled in from the column default) is left out of the insert, so the database default applies. An assignment of `null` to a key the constructor already filled with `null` is not seen; pass `null` to the constructor or `fill()` to have it written, also on a conflict. The extra foreign keys of a junction model added with a link (`relation.add(member, { added_by_id: null })`) follow the same rule.
 
 ## Important behaviour
 
