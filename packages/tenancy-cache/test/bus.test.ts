@@ -74,6 +74,20 @@ class HangingCacheBus extends TagBusTenantChangeBus {
   }
 }
 
+/** A cache that answers only once `open()` is called; until then every attempt to reach it waits. */
+@Singleton()
+class LateCacheBus extends TagBusTenantChangeBus {
+  public static gate = Promise.withResolvers<void>();
+
+  protected override retryMs = 20;
+
+  protected override async transport(): Promise<TagTransport> {
+    const transport = await super.transport();
+    await LateCacheBus.gate.promise;
+    return transport;
+  }
+}
+
 const listenWarnings = (): number => FlakyCacheBus.warnings.filter((m) => m.includes('cannot listen')).length;
 
 async function until(done: () => boolean): Promise<void> {
@@ -235,6 +249,22 @@ describe('TagBusTenantChangeBus', () => {
 
     await app.dispose();
     app = undefined;
+    await tagBus.publish(stampBumps([tenantChangeTag('acme')]));
+
+    expect(heard).to.deep.eq([]);
+  });
+
+  it('is disposed while the cache does not answer, and does not listen when the cache answers later', async () => {
+    LateCacheBus.gate = Promise.withResolvers<void>();
+    app = await appWith({}, (container) => container.register(LateCacheBus).as(TenantChangeBus));
+    const tagBus = (await app.resolve(CacheService)).bus;
+    const heard: Array<string | undefined> = [];
+    (await app.container.resolve(TenantChangeBus)).subscribe((change) => heard.push(change.tenant));
+
+    await app.dispose();
+    app = undefined;
+    LateCacheBus.gate.resolve();
+    await new Promise((resolve) => setTimeout(resolve, 10));
     await tagBus.publish(stampBumps([tenantChangeTag('acme')]));
 
     expect(heard).to.deep.eq([]);

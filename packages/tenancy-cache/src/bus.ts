@@ -66,8 +66,14 @@ export class TagBusTenantChangeBus extends InProcessTenantChangeBus {
     this.timer = undefined;
     const connected = this.connection;
     this.connection = undefined;
-    if (connected) await connected.catch(() => undefined);
-    this.unsubscribe?.();
+    // Bounded: a cache that never answers must not hold the container's dispose; a late answer no longer subscribes.
+    if (connected) await this.bounded(connected).catch(() => undefined);
+    try {
+      this.unsubscribe?.();
+    } catch (error) {
+      // On DI.dispose the tag bus may be disposed first.
+      this.warn(error, 'tenancy-cache: leaving the cache tag bus failed');
+    }
     this.unsubscribe = undefined;
     await super.dispose();
   }
@@ -83,7 +89,7 @@ export class TagBusTenantChangeBus extends InProcessTenantChangeBus {
       await this.bounded(this.send(bumps));
     } catch (error) {
       Perf.count(CACHE_METRICS.error, 1, { op: 'publish' });
-      this.warn(error, 'tenancy-cache: a tenant change could not be published; the other processes see it after tenancy.registryCacheMs');
+      this.logError(error, 'tenancy-cache: a tenant change could not be published; the other processes see it after tenancy.registryCacheMs');
     }
   }
 
@@ -98,7 +104,7 @@ export class TagBusTenantChangeBus extends InProcessTenantChangeBus {
   protected connect(): Promise<TagTransport> {
     if (this.connection === undefined) {
       const connecting = this.transport().then((transport) => {
-        this.unsubscribe ??= transport.bus.subscribe((bumps) => this.receive(bumps));
+        if (!this.disposed) this.unsubscribe ??= transport.bus.subscribe((bumps) => this.receive(bumps));
         return transport;
       });
       this.connection = connecting;
@@ -145,6 +151,15 @@ export class TagBusTenantChangeBus extends InProcessTenantChangeBus {
         this.timer.unref?.();
       },
     );
+  }
+
+  /** A change that did not reach the other processes is an error, not a warning: they serve the old tenant meanwhile. */
+  private logError(error: unknown, message: string): void {
+    try {
+      this.Log.error({ error }, message);
+    } catch {
+      // Built with new, or no logger is registered.
+    }
   }
 
   private receive(bumps: readonly TagBump[]): void {

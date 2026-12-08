@@ -68,7 +68,7 @@ export async function dashboardOf(tenant: string, load: () => Promise<string[]>)
 | a bus that reaches other processes (named in `cache.bus`, or ranked first by its package) | when the bump arrives; a lost bump leaves `tenancy.registryCacheMs` as the bound |
 
 - A bus failure is counted (`cache.error`, `op: 'publish'`), logged and never fails the change: this process is correct, the others see the change after `tenancy.registryCacheMs`. A failed publish is not sent again.
-- A cache that does not answer within 5 seconds counts as a failure too: `tenantChanged` resolves, and the late work goes on.
+- A cache that does not answer within 5 seconds counts as a failure too: `tenantChanged` resolves, and the late work goes on. The first tenant lookup of a process waits at most 5 seconds for the cache; past that the bus starts without it and retries.
 - The bus shortens the time a changed tenant is still served from a registry cache; `tenancy.registryCacheMs` stays the bound whenever a delivery is lost (a failed publish, a process that lost its bus connection, a message that never arrived). Do not raise it because this package is installed.
 - When the cache cannot be resolved (not started yet, or a `cache.bus` naming no registered bus), the bus logs a warning, reaches this process only and tries again every 5 seconds; it listens as soon as the cache resolves, and then makes this process forget every tenant once, because it may have missed changes. The cache's own first use throws the configuration error.
 - Call `tenantChanged(id)` after the write is committed. Announced inside an open transaction, the change is heard before the new row is visible: a lookup made in between caches the old record again for up to `tenancy.registryCacheMs`.
