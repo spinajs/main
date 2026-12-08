@@ -1,0 +1,139 @@
+import '@spinajs/orm-mysql';
+import '@spinajs/orm-postgres';
+import { createConnection } from 'node:net';
+import { DI } from '@spinajs/di';
+import { Connection, Model, ModelBase, Orm, Primary } from '@spinajs/orm';
+import type { OrmDriver } from '@spinajs/orm';
+import { Cacheable } from '../../src/index.js';
+import { sqlite } from './app.js';
+
+export const ISO_TABLE = 'cache_orm_iso_doctor';
+
+@Connection('iso')
+@Model(ISO_TABLE)
+@Cacheable({ ttl: '1m', partitionBy: ['Shift'] })
+export class IsoDoctor extends ModelBase<IsoDoctor> {
+  @Primary()
+  public Id!: number;
+
+  public Shift!: number;
+
+  public OnCall!: number;
+
+  public Name!: string;
+}
+
+export interface Server {
+  readonly label: string;
+  readonly required: boolean;
+  readonly host: string;
+  readonly port: number;
+  readonly connection: Record<string, unknown>;
+}
+
+const env = (name: string, fallback: string): string => process.env[name] ?? fallback;
+const MIGRATION = { Table: 'cache_orm_iso_migrations' };
+
+export const POSTGRES: Server = {
+  label: 'PostgreSQL',
+  required: env('ORM_TEST_POSTGRES_REQUIRED', '0') === '1',
+  host: env('ORM_TEST_POSTGRES_HOST', '127.0.0.1'),
+  port: Number(env('ORM_TEST_POSTGRES_PORT', '15432')),
+  connection: {
+    Driver: 'orm-driver-postgres',
+    Name: 'iso',
+    Host: env('ORM_TEST_POSTGRES_HOST', '127.0.0.1'),
+    Port: Number(env('ORM_TEST_POSTGRES_PORT', '15432')),
+    User: env('ORM_TEST_POSTGRES_USER', 'postgres'),
+    Password: env('ORM_TEST_POSTGRES_PASSWORD', 'postgres'),
+    Database: env('ORM_TEST_POSTGRES_DATABASE', 'test'),
+    Pool: { Max: 4 },
+    Migration: MIGRATION,
+  },
+};
+
+export const MYSQL: Server = {
+  label: 'MySQL',
+  required: env('ORM_TEST_MYSQL_REQUIRED', '0') === '1',
+  host: env('ORM_TEST_MYSQL_HOST', '127.0.0.1'),
+  port: Number(env('ORM_TEST_MYSQL_PORT', '13306')),
+  connection: {
+    Driver: 'orm-driver-mysql',
+    Name: 'iso',
+    Host: env('ORM_TEST_MYSQL_HOST', '127.0.0.1'),
+    Port: Number(env('ORM_TEST_MYSQL_PORT', '13306')),
+    User: env('ORM_TEST_MYSQL_USER', 'root'),
+    Password: env('ORM_TEST_MYSQL_PASSWORD', 'root'),
+    Database: env('ORM_TEST_MYSQL_DATABASE', 'test'),
+    PoolLimit: 4,
+    Migration: MIGRATION,
+  },
+};
+
+/** The test models' sqlite connection stays the default; the server is the connection `iso`. */
+export const serverDb = (server: Server): Record<string, unknown> => ({
+  DefaultConnection: 'main',
+  StrictTableCheck: false,
+  Connections: [sqlite('main'), server.connection],
+});
+
+export function reachable(server: Server): Promise<boolean> {
+  return new Promise((resolve) => {
+    const socket = createConnection({ host: server.host, port: server.port });
+    const done = (ok: boolean): void => {
+      socket.destroy();
+      resolve(ok);
+    };
+    socket.setTimeout(1000, () => done(false));
+    socket.once('connect', () => done(true));
+    socket.once('error', () => done(false));
+  });
+}
+
+export function isoDriver(): OrmDriver {
+  const driver = DI.get(Orm)?.Connections.get('iso');
+  if (driver === undefined) throw new Error('the connection iso is not open');
+  return driver;
+}
+
+/** A fresh table of two doctors on call in shift 1; the descriptor reads its columns after it exists. */
+export async function seedDoctors(): Promise<void> {
+  const schema = isoDriver().schema();
+  await schema.dropTable(ISO_TABLE).ifExists();
+  await schema.createTable(ISO_TABLE, (table) => {
+    table.int('Id').primaryKey();
+    table.int('Shift').notNull();
+    table.int('OnCall').notNull();
+    table.string('Name', 32).notNull();
+  });
+  await DI.get(Orm)?.reloadTableInfo();
+  await IsoDoctor.insert([
+    { Id: 1, Shift: 1, OnCall: 1, Name: 'old' },
+    { Id: 2, Shift: 1, OnCall: 1, Name: 'old' },
+  ]);
+}
+
+/** The SQLSTATE of a driver error, found through the `inner` / `cause` chain of the ORM's exceptions. */
+export function sqlState(error: unknown): string | undefined {
+  let current: unknown = error;
+  for (let depth = 0; typeof current === 'object' && current !== null && depth < 6; depth++) {
+    const code: unknown = Reflect.get(current, 'code');
+    if (typeof code === 'string' && /^[0-9A-Z]{5}$/.test(code)) return code;
+    current = Reflect.get(current, 'inner') ?? Reflect.get(current, 'cause');
+  }
+  return undefined;
+}
+
+/** Resolves for every party once all of them arrived. */
+export function barrier(parties: number): () => Promise<void> {
+  let left = parties;
+  let open: () => void = () => undefined;
+  const all = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  return () => {
+    left -= 1;
+    if (left === 0) open();
+    return all;
+  };
+}

@@ -1,0 +1,38 @@
+import type { CacheService, TagBump } from '@spinajs/cache';
+
+const LIMIT = 50_000;
+
+/** When this process last saw each tag bumped, for the replica guard. */
+export class RecentBumps {
+  private readonly at = new Map<string, number>();
+
+  private readonly watched = new WeakSet<object>();
+
+  /** Records every bump the service's bus delivers to this process. */
+  public watch(service: CacheService): void {
+    if (this.watched.has(service)) return;
+    this.watched.add(service);
+    service.bus.subscribe((bumps) => this.record(bumps));
+  }
+
+  public record(bumps: readonly TagBump[]): void {
+    const now = Date.now();
+    for (const bump of bumps) {
+      this.at.delete(bump.tag);
+      this.at.set(bump.tag, now);
+    }
+    // Re-inserted on every bump, so the first keys are the oldest.
+    for (const tag of this.at.keys()) {
+      if (this.at.size <= LIMIT) break;
+      this.at.delete(tag);
+    }
+  }
+
+  public within(tags: readonly string[], windowMs: number): boolean {
+    if (windowMs <= 0) return false;
+    const since = Date.now() - windowMs;
+    return tags.some((tag) => (this.at.get(tag) ?? Number.NEGATIVE_INFINITY) >= since);
+  }
+}
+
+export const recentBumps = new RecentBumps();

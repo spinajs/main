@@ -60,8 +60,12 @@
   },
   "devDependencies": {
     "@spinajs/log": "3.0.23",
+    "@spinajs/orm-mysql": "3.0.23",
+    "@spinajs/orm-pglite": "3.0.23",
+    "@spinajs/orm-postgres": "3.0.23",
     "@spinajs/orm-sqlite": "3.0.23",
     "@spinajs/testing": "3.0.23",
+    "@spinajs/testing-orm": "3.0.23",
     "luxon": "^3.6.1"
   },
   "spinajs": {

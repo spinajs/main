@@ -1,14 +1,17 @@
-import { CacheConfigError, DEFAULT_CACHE, cache } from '@spinajs/cache';
+import { CacheConfigError, CacheService, DEFAULT_CACHE, cache } from '@spinajs/cache';
 import type { CacheMiss, CacheOptions } from '@spinajs/cache';
-import { Injectable } from '@spinajs/di';
-import { QueryResultCache } from '@spinajs/orm';
+import { DI, Injectable } from '@spinajs/di';
+import { InvalidOperation } from '@spinajs/exceptions';
+import { QueryResultCache, populatedFrom } from '@spinajs/orm';
 import type { ICompilerOutput, ResultCacheMiss, SelectQueryBuilder } from '@spinajs/orm';
 import { cacheOrmSettings } from './config.js';
 import { CacheOpaqueStatement, CacheUntrackedTable } from './errors.js';
 import { cacheFailed, cacheSkipped } from './log.js';
+import type { OrmSkipReason } from './log.js';
 import type { CacheQueryMark } from './query.js';
 import { readSet } from './read-set.js';
 import type { ReadSet } from './read-set.js';
+import { recentBumps } from './recent.js';
 import { cacheableOf, cacheableTable } from './registry.js';
 import { statementKey } from './statement-key.js';
 import { readTags } from './tags.js';
@@ -51,10 +54,51 @@ function planAsked(query: SelectQueryBuilder, mark: CacheQueryMark): StatementPl
   return { cache: name, tables: found.tables, options: { ttl: mark.ttl, swr: mark.swr, tags: [...found.tags, ...named], consistency: mark.consistency, layer: 'orm' } };
 }
 
+/** The nearest `.cache()` up the chain of selects that populated this one. */
+function inheritedMark(query: SelectQueryBuilder): CacheQueryMark | undefined {
+  for (let parent = populatedFrom(query); parent !== undefined; parent = populatedFrom(parent)) {
+    const mark = parent.Context.cache;
+    if (mark !== undefined) return mark;
+  }
+  return undefined;
+}
+
+function inheritedRefusal(query: SelectQueryBuilder, read: ReadSet, untracked: readonly string[]): OrmSkipReason | undefined {
+  if (query.Context.principalScopes !== undefined) return 'principal';
+  if (untracked.length > 0) return 'untracked';
+  return read.opaque ? 'opaque' : undefined;
+}
+
+/** A populate the author did not write never throws: what its parent may not cache runs uncached. */
+function planInherited(query: SelectQueryBuilder, mark: CacheQueryMark): StatementPlan | undefined {
+  const name = mark.cache ?? cacheableOf(query.Model)?.cache ?? DEFAULT_CACHE;
+  const read = describeReads(query);
+  const found = readTags(read.tables);
+  const reason = inheritedRefusal(query, read, found.untracked);
+  if (reason !== undefined) {
+    cacheSkipped(name, reason);
+    return undefined;
+  }
+  return { cache: name, tables: found.tables, options: { ttl: mark.ttl, swr: mark.swr, tags: found.tags, consistency: mark.consistency, layer: 'orm' } };
+}
+
+/** A lookup by primary key of a model declared with a ttl; anything else is silently not cached. */
+function planRowLookup(query: SelectQueryBuilder): StatementPlan | undefined {
+  const entry = cacheableOf(query.Model);
+  if (entry === undefined || entry.ttl === undefined || query.Context.principalScopes !== undefined) return undefined;
+  const read = describeReads(query);
+  if (read.opaque || read.tables.length !== 1 || read.tables[0].kind !== 'row') return undefined;
+  const found = readTags(read.tables);
+  if (found.untracked.length > 0) return undefined;
+  return { cache: entry.cache ?? DEFAULT_CACHE, tables: found.tables, options: { ttl: entry.ttl, tags: found.tags, layer: 'orm' } };
+}
+
 /** The plan of a select, undefined when it consults no cache; throws the refusals. */
 export function planStatement(query: SelectQueryBuilder): StatementPlan | undefined {
-  const mark = query.Context.cache;
-  return mark === undefined ? undefined : planAsked(query, mark);
+  const own = query.Context.cache;
+  if (own !== undefined) return planAsked(query, own);
+  const inherited = inheritedMark(query);
+  return inherited === undefined ? planRowLookup(query) : planInherited(query, inherited);
 }
 
 const isRefusal = (error: unknown): boolean => error instanceof CacheOpaqueStatement || error instanceof CacheUntrackedTable;
@@ -76,7 +120,10 @@ class MissedEntry implements ResultCacheMiss {
   }
 }
 
-/** The ORM's result cache port: every select that reaches the driver passes `lookup` after its before hooks. */
+/**
+ * The ORM's result cache port: every select that reaches the driver passes `lookup` after its before hooks. The ORM
+ * passes no select inside a transaction; `transaction-rule.ts` counts those and keeps their refusals.
+ */
 @Injectable(QueryResultCache)
 export class OrmQueryResultCache extends QueryResultCache {
   public async lookup(query: SelectQueryBuilder, compiled: ICompilerOutput): Promise<unknown[] | ResultCacheMiss | undefined> {
@@ -99,11 +146,29 @@ export class OrmQueryResultCache extends QueryResultCache {
   }
 
   protected async read(query: SelectQueryBuilder, compiled: ICompilerOutput, plan: StatementPlan): Promise<unknown[] | ResultCacheMiss | undefined> {
+    recentBumps.watch(await DI.resolve(CacheService));
     const key = statementKey(String(query.Driver.Options.Name), compiled, await query.Driver.sessionSettingsInScope());
     const found = await cache(plan.cache).lookup<unknown[]>(key, plan.options);
-    if (found.hit) return Array.isArray(found.value) ? found.value : undefined;
+    if (found.hit) {
+      // A copy taken now: the refresh starts after the caller has the rows and may have changed the builder.
+      if (found.stale) this.revalidate(query.clone(), key, plan);
+      return Array.isArray(found.value) ? found.value : undefined;
+    }
+    if (recentBumps.within(plan.options.tags ?? [], cacheOrmSettings().replicaGuardMs)) query.onPrimary();
     // lookup() read the tag versions before it answered and the ORM runs the driver only after this resolves, so a bump
     // while the select runs leaves the entry stored from its rows invalid.
     return new MissedEntry(found, plan.cache);
+  }
+
+  /** One refresh per key, of the statement as the hooks left it, on the builder's own driver; no hook sees it. */
+  protected revalidate(query: SelectQueryBuilder, key: string, plan: StatementPlan): void {
+    const refresh = async (): Promise<unknown[]> => {
+      const rows: unknown = await query.Driver.execute(query);
+      if (!Array.isArray(rows)) throw new InvalidOperation('cache-orm: a refreshed select answered no rows');
+      return rows;
+    };
+    void cache(plan.cache)
+      .wrap(key, plan.options, refresh)
+      .catch((error: unknown) => cacheFailed(plan.cache, 'refresh', error));
   }
 }
