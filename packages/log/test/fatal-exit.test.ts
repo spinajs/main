@@ -54,6 +54,24 @@ describe('LogBotstrapper process handlers', function () {
     expect(r.status, r.out).to.equal(1);
   });
 
+  it('log a rejection whose reason is undefined before the configuration is resolved, and end the process with 1', () => {
+    const r = probe('early-reject-undefined');
+
+    expect(r.out).to.contain('Unhandled rejection');
+    expect(r.out).to.not.contain('Cannot read properties');
+    expect(r.out).to.not.contain('__PROBE__still-running__PROBE__');
+    expect(r.status, r.out).to.equal(1);
+  });
+
+  it('log a thrown null before the configuration is resolved, and end the process with 1', () => {
+    const r = probe('early-throw-null');
+
+    expect(r.out).to.contain('Unhandled exception');
+    expect(r.out).to.not.contain('Cannot read properties');
+    expect(r.out).to.not.contain('__PROBE__still-running__PROBE__');
+    expect(r.status, r.out).to.equal(1);
+  });
+
   it('flush the targets before the exit, so a buffered target writes the fatal entry', () => {
     const r = probe('throw-flush');
 

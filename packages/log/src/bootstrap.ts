@@ -25,7 +25,11 @@ function exitAfterFlush(): void {
   void Log.flushAll().then(() => process.exit(1));
 }
 
-const uncaughtExceptionHandler = (err: Error) => {
+// `throw null` or `Promise.reject()` give no Error: reading its message would throw inside the handler and lose the reason.
+const asError = (reason: unknown): Error => (reason instanceof Error ? reason : new Error(String(reason)));
+
+const uncaughtExceptionHandler = (thrown: unknown) => {
+  const err = asError(thrown);
   // if we have configuration resolved, we can assume that logger can read configuration
   // so log to default log
   // if not log to console
@@ -42,7 +46,8 @@ const uncaughtExceptionHandler = (err: Error) => {
   exitAfterFlush();
 };
 
-const unhandledRejection = (reason: Error, p: Promise<unknown>) => {
+const unhandledRejection = (rejected: unknown, p: Promise<unknown>) => {
+  const reason = asError(rejected);
   // if we have configuration resolved, we can assume that logger can read configuration
   // so log to default log
   // if not log to console

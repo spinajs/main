@@ -64,6 +64,19 @@ DI.register(ProbeFlushTarget).as('ProbeFlushTarget');
 if (mode === 'invalid-unawaited') {
   // An entry that starts its boot and neither awaits nor catches it.
   void boot();
+} else if (mode.startsWith('early')) {
+  // The handlers are installed, the Configuration is never resolved: they log to the console.
+  for (const b of await DI.resolve(Array.ofType(Bootstrapper))) {
+    await b.bootstrap();
+  }
+  const reason: unknown = mode === 'early-throw-null' ? null : undefined;
+  setTimeout(() => {
+    if (mode === 'early-throw-null') throw reason;
+    void (async () => {
+      throw reason;
+    })();
+  }, 10);
+  setTimeout(() => process.stdout.write('__PROBE__still-running__PROBE__\n'), 1000);
 } else {
   await boot();
 }
