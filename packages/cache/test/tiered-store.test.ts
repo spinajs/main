@@ -317,4 +317,13 @@ describe('TieredCacheStore between two processes', () => {
     const [one, two] = started.map((app) => app.container);
     expect([await cache('shared', one).wrap('k', TAGGED, async () => 'one'), await cache('shared', two).get('k')]).to.deep.eq(['one', undefined]);
   });
+
+  it('clearLocal drops the upper tier only; the shared tier still answers', async () => {
+    const { shared, bUpper, b } = replicas();
+    await put(b, 'k', ['any:t'], 7);
+    await b.clearLocal();
+    expect(bUpper.read('k')).to.eq(undefined);
+    expect(valueOf(shared.read('k'))).to.eq(7);
+    expect(valueOf(await b.get('k', EVENTUAL))).to.eq(7);
+  });
 });

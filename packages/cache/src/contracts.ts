@@ -134,6 +134,9 @@ export abstract class CacheStore {
 
   /** Called once, right after the store is created for a cache. */
   public async configure(_settings: CacheSettings, _container: IContainer): Promise<void> {}
+
+  /** Drops what this store holds in the memory of this process; a store without such memory has nothing to drop. */
+  public async clearLocal(): Promise<void> {}
 }
 
 /** Segments added to every key; the tenancy package registers the tenant. Returning null means "do not cache here". */
