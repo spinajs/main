@@ -285,13 +285,15 @@ export class DefaultKeyRegistry extends KeyRegistry {
     return true;
   }
 
-  /** The store already evicted its own cache; this tells the other caches of the process. */
-  protected async changed(kid: string): Promise<void> {
-    try {
-      await this.bus?.publish({ kind: 'key', id: kid });
-    } catch (err) {
-      this.Log.error({ error: err, kid }, 'Could not publish the revoke of key ${kid}');
-    }
+  /** Tells the other caches once the revoke is committed; a revoke that rolls back tells nobody. */
+  protected changed(kid: string): Promise<void> {
+    return this.store.afterCommit(async () => {
+      try {
+        await this.bus?.publish({ kind: 'key', id: kid });
+      } catch (err) {
+        this.Log.error({ error: err, kid }, 'Could not publish the revoke of key ${kid}');
+      }
+    });
   }
 
   async byId(kid: string): Promise<KeyRecord | null> {

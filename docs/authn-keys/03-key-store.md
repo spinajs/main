@@ -13,6 +13,7 @@
 | `listByOwner(owner)` | Reads by `owner_type` and `owner_id` | Every record of the owner, revoked and expired ones included |
 | `revoke(owner, kid, at)` | Reads the key; when it exists, belongs to `owner` and is not revoked, sets `revoked_at` where `kid` matches and `revoked_at` is null | `'revoked'`, `'already'` or `'none'` |
 | `touch(kid, at)` | Sets `last_used_at` | nothing |
+| `afterCommit(cb)` | Runs `cb` after the commit of the transaction open on the `AuthnKey` connection, at once outside one; drops it on a rollback | nothing |
 
 A row becomes a frozen `KeyRecord`: `jwk` is parsed from JSON, `scope` from JSON with its `expiresAt` back to a `Date`, `created_by` from `<type>:<id>`, and every datetime to a `Date`. An `expires_at` or `revoked_at` that holds no readable datetime becomes an invalid `Date`, so the key is not usable: see [Unreadable `expires_at` or `revoked_at`](#unreadable-expires_at-or-revoked_at).
 
@@ -57,6 +58,7 @@ A custom `KeyStore` implements five methods. Keep these rules, `DefaultKeyRegist
 - `revoke` returns `'none'` when the key belongs to another owner type or id, and never moves an existing `revokedAt`.
 - `listByOwner` includes revoked and expired keys.
 - `get` and `listByOwner` never leave out an `expiresAt` or `revokedAt` the row holds but the store cannot read: give it as an invalid `Date` (`new Date(NaN)`), which `isUsableKey` reads as expired and revoked. A missing member means never expires or not revoked. A subclass of `OrmKeyStore` that overrides `get` or `listByOwner` takes this on itself.
+- `afterCommit(cb)` runs `cb` at once by default. A store that writes inside a transaction overrides it to run `cb` after the commit, so the registry publishes a revoke only once it is visible.
 
 ### Key store: custom implementation
 

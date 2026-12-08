@@ -1,6 +1,6 @@
 import { Autoinject, Injectable } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log';
-import { Orm, rowsAffected } from '@spinajs/orm';
+import { Orm, modelDriver, rowsAffected } from '@spinajs/orm';
 import type { ISelectQueryBuilder } from '@spinajs/orm';
 import type { IdentityRef, KeyOwner, KeyRecord } from '@spinajs/authn/contracts';
 import { sameRef } from '@spinajs/authn/contracts';
@@ -128,5 +128,10 @@ export class OrmKeyStore extends KeyStore {
 
   async touch(kid: string, at: Date): Promise<void> {
     await AuthnKey.update({ last_used_at: DateTime.fromJSDate(at) }).where('kid', kid);
+  }
+
+  /** After the commit of the transaction open on `AuthnKey`'s connection, or at once outside one; dropped on a rollback. */
+  afterCommit(cb: () => void | Promise<void>): Promise<void> {
+    return modelDriver(AuthnKey).afterCommit(cb);
   }
 }
