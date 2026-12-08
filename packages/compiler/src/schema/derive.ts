@@ -1,5 +1,5 @@
 import ts from 'typescript';
-import type { Diagnostic, SourceRef } from '@spinajs/manifest';
+import type { Diagnostic } from '@spinajs/manifest';
 import { arrayType, tupleType } from './handlers/array.js';
 import { enumType } from './handlers/enum.js';
 import { modelDataType, modelType } from './handlers/model.js';
@@ -11,44 +11,15 @@ import { aliasName, hoistedId } from './naming.js';
 import { addsNull, nullableAliasOf } from './nullable-alias.js';
 import { wellKnown } from './wellknown.js';
 import { intersectionType, unionType } from './handlers/union.js';
+import type { DeriveContext, DeriveOptions, JsonSchema, TypeHandler } from '@spinajs/compiler-api';
 
-export type JsonSchema = { [keyword: string]: unknown };
-
-export interface DeriveOptions {
-  idPrefix: string;
-  maxDepth: number;
-  sourceRef?: (node: ts.Node) => SourceRef;
-  /** Names the declaring type when the node lies outside the analyzed package, so diagnostics can say where the type came from. */
-  foreignOwner?: (node: ts.Node) => string | undefined;
-  /** Members declared here are left out of object schemas (framework base classes). */
-  excludeMembersOf?: (declaration: ts.Declaration) => boolean;
-  /** Which type produced each registry entry, kept across calls to detect id collisions. */
-  owners?: Map<string, ts.Type>;
-}
+export type { DeriveContext, DeriveOptions, JsonSchema, TypeHandler };
 
 export interface DeriveResult {
   schema: JsonSchema;
   id?: string;
   diagnostics: Diagnostic[];
 }
-
-export interface DeriveContext {
-  checker: ts.TypeChecker;
-  node: ts.Node;
-  options: DeriveOptions;
-  registry: Map<string, JsonSchema>;
-  diagnostics: Diagnostic[];
-  seen: Map<ts.Type, string>;
-  owners: Map<string, ts.Type>;
-  /** Union and intersection aliases being derived on the current path, and the ones found to refer to themselves. */
-  aliasStack: Set<ts.Type>;
-  recursiveAliases: Set<ts.Type>;
-  depth: number;
-  /** Handlers recurse through this, so they never import this module back. */
-  derive: (ctx: DeriveContext, type: ts.Type) => JsonSchema;
-}
-
-export type TypeHandler = (ctx: DeriveContext, type: ts.Type) => JsonSchema | undefined;
 
 /** Order matters: enum before primitive, model data before intersection, well-known and model before object. */
 const HANDLERS: TypeHandler[] = [enumType, primitive, wellKnown, modelDataType, arrayType, tupleType, unionType, intersectionType, modelType, objectType];
