@@ -228,7 +228,8 @@ export class TenantConnectionRouter extends ConnectionRouter {
     const orm = DI.get(Orm);
     if (orm) {
       await requirePlacedTablesOf(orm, base, schema);
-      await this.readColumns(orm, schema);
+      // known columns serve the tenant; a refresh running meanwhile reads another schema and may fail there
+      if (!this.columnsKnown(orm)) await this.readColumns(orm, schema);
     }
 
     return { ...current, Options: { ...extraOf(current), Schema: [schema, ...shared] } };

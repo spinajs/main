@@ -87,6 +87,21 @@ describe('columns of a schema-mode model', function () {
     expect(known(placed)).to.equal(true);
     await refreshPlacedColumns('t_acme');
   });
+
+  it('opens a tenant connection while a refresh runs, without waiting for it', async () => {
+    await seedTenant({ id: 'globex', placement: { kind: 'schema', schema: 't_globex' } });
+    await provisionSchema(placed.orm, placed.base, 't_globex');
+    await refreshPlacedColumns('t_acme');
+
+    let refreshed = false;
+    const refresh = (async () => {
+      await refreshPlacedColumns('t_acme');
+      refreshed = true;
+    })();
+    await inTenant('globex', () => PlacedInvoice.where('Id', '>', 0));
+    expect(refreshed).to.equal(false);
+    await refresh;
+  });
 });
 
 describe('columns of a schema-mode model, when the process starts', function () {

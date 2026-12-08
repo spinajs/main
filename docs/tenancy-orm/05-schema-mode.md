@@ -173,11 +173,11 @@ the server down for every tenant.
 the `tenancy.orm.pool` defaults and every connection kept registered:
 
 ```text
-TD05 {"target":"pglite","schemas":500,"opened":500,"stoppedAt":"all tenants opened","openMsP50":21,"openMsP95":38,"openMsMax":67,"secondPassMs":3800,"registered":500,"serverConnections":0,"heapMb":111,"rssMb":802}
+TD05 {"target":"pglite","schemas":500,"opened":500,"stoppedAt":"all tenants opened","openMsP50":17,"openMsP95":26,"openMsMax":51,"secondPassMs":2227,"registered":500,"serverConnections":0,"heapMb":123,"rssMb":849}
 ```
 
-On one PGlite instance, opening a tenant connection (registry read, schema check, search path, first select) takes
-21 ms at the median and 67 ms at most; 500 registered tenant connections hold 111 MB of heap. The PostgreSQL run is
+On one PGlite instance, opening a tenant connection (registry read, schema and table checks, search path, first select)
+takes 17 ms at the median and 51 ms at most; 500 registered tenant connections hold 123 MB of heap. The PostgreSQL run is
 pending: on a server it stops at half of `max_connections`, since every open tenant connection holds a socket until
 its pool's `IdleTimeout` passes.
 
