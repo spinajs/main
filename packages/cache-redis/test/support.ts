@@ -32,3 +32,11 @@ export async function mockApp(cache: Record<string, unknown> = {}): Promise<Test
 }
 
 export const settle = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+
+export async function until(check: () => boolean, timeoutMs = 2000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (!check()) {
+    if (Date.now() > deadline) throw new Error(`condition not met within ${timeoutMs} ms`);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+}

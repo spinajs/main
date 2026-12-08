@@ -31,7 +31,7 @@ async function close(client: Redis): Promise<void> {
   if (!quitted) client.disconnect();
 }
 
-/** The Redis connection of every cache store of a container: its own, not shared with other Redis packages. */
+/** The Redis connections of every cache store and bus of a container: their own, not shared with other Redis packages. */
 @Singleton()
 @Injectable()
 export class RedisCacheConnection extends AsyncService {
@@ -45,6 +45,8 @@ export class RedisCacheConnection extends AsyncService {
 
   private checking: Promise<Redis> | undefined;
 
+  private readonly subscribers: Redis[] = [];
+
   public async resolve(): Promise<void> {
     const { url, keyPrefix, ...options }: RedisCacheOptions = this.Options ?? {};
     this.keyPrefix = keyPrefix ?? DEFAULT_PREFIX;
@@ -53,8 +55,16 @@ export class RedisCacheConnection extends AsyncService {
   }
 
   public async dispose(): Promise<void> {
-    await close(this.client);
+    await Promise.all([this.client, ...this.subscribers].map(close));
     await super.dispose();
+  }
+
+  /** A connection of its own for SUBSCRIBE, closed with this one; it does not resubscribe by itself, RedisTagBus does. */
+  public createSubscriber(): Redis {
+    // lazyConnect would leave a subscriber that sends no command unconnected, and the bus would never subscribe.
+    const subscriber = this.watch(this.client.duplicate({ autoResubscribe: false, lazyConnect: false }));
+    this.subscribers.push(subscriber);
+    return subscriber;
   }
 
   /**
