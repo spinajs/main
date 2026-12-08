@@ -1,0 +1,72 @@
+import 'mocha';
+import * as chai from 'chai';
+import chaiAsPromised from 'chai-as-promised';
+import sinon from 'sinon';
+import { CacheService } from '@spinajs/cache';
+import { InvalidArgument } from '@spinajs/exceptions';
+import type { TestApp } from '@spinajs/testing';
+import { invalidateModel, invalidateRow } from '../src/index.js';
+import { bootCacheApp, mainDriver, seed, statements } from './support/app.js';
+import type { StatementSpy } from './support/app.js';
+import { Customer, Invoice, Note } from './support/models.js';
+
+chai.use(chaiAsPromised);
+const expect = chai.expect;
+
+describe('invalidating what the ORM cannot see', function () {
+  this.timeout(30_000);
+
+  let app: TestApp;
+  let sql: StatementSpy;
+  let seen: string[][];
+  let stop: () => void;
+
+  beforeEach(async () => {
+    app = await bootCacheApp();
+    await seed();
+    sql = statements();
+    seen = [];
+    stop = (await app.resolve(CacheService)).bus.subscribe((bumps) => seen.push(bumps.map((bump) => bump.tag)));
+  });
+
+  afterEach(async () => {
+    stop();
+    sinon.restore();
+    await app.dispose();
+  });
+
+  it('drops every list of a model with invalidateModel', async () => {
+    const list = () => Invoice.where('customer_id', 1).cache({ ttl: '1m' });
+    await list();
+    await invalidateModel(Invoice);
+    await list();
+
+    expect(seen).to.deep.eq([['any:invoice', 'bulk:invoice']]);
+    expect(sql.selects('customer_id')).to.have.length(2);
+  });
+
+  it('drops one row with invalidateRow, precisely when its partitions are named', async () => {
+    await invalidateRow(Customer, 1);
+    await invalidateRow(Invoice, 1, { customer_id: 1 });
+    await invalidateRow(Invoice, 2);
+
+    expect(seen).to.deep.eq([
+      ['row:customer:1', 'any:customer'],
+      ['row:invoice:1', 'part:invoice:customer_id=1', 'any:invoice'],
+      ['any:invoice', 'bulk:invoice'],
+    ]);
+  });
+
+  it('publishes after the commit inside a transaction', async () => {
+    await mainDriver().transaction(async () => {
+      await invalidateModel(Customer);
+      expect(seen).to.deep.eq([]);
+    });
+
+    expect(seen).to.deep.eq([['any:customer', 'bulk:customer']]);
+  });
+
+  it('refuses a model that is not cacheable', async () => {
+    await expect(invalidateModel(Note)).to.be.rejectedWith(InvalidArgument, 'invalidateModel(): Note is not declared cacheable, so nothing of it is cached');
+  });
+});

@@ -13,3 +13,4 @@ export * from './port.js';
 export * from './write-tags.js';
 export * from './publish.js';
 export * from './middleware.js';
+export * from './invalidate.js';

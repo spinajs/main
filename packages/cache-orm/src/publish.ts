@@ -29,3 +29,12 @@ export async function publishWriteTags(driver: OrmDriver, tags: readonly string[
     cacheFailed(undefined, 'publish', error);
   }
 }
+
+/** `publishWriteTags` on the connection the tags belong to; with no Orm, an invalidation of this process's caches. */
+export async function publishTags(driver: OrmDriver | undefined, tags: readonly string[]): Promise<void> {
+  if (driver !== undefined) {
+    await publishWriteTags(driver, tags);
+    return;
+  }
+  await (await DI.resolve(CacheService)).invalidate(tags);
+}
