@@ -1,5 +1,7 @@
 import { expect } from 'chai';
-import { createProgramFromTsconfig, createContext, extractServices } from '../../src/index.js';
+import { createContext } from '../../src/context.js';
+import { extractServices } from '../../src/extractors/services.js';
+import { createProgramFromTsconfig } from '../../src/program.js';
 
 describe('extractServices: concrete and checked injections', () => {
   const loaded = createProgramFromTsconfig('test/fixtures/doctor/concrete/tsconfig.json');

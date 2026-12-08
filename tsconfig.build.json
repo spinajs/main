@@ -410,7 +410,25 @@
       "path": "packages/cache/tsconfig.build.json"
     },
     {
+      "path": "packages/cache-orm/tsconfig.build.json"
+    },
+    {
       "path": "packages/cache-http/tsconfig.build.json"
+    },
+    {
+      "path": "packages/tenancy-cache/tsconfig.build.json"
+    },
+    {
+      "path": "packages/replay-orm/tsconfig.build.json"
+    },
+    {
+      "path": "packages/authz-replay/tsconfig.build.json"
+    },
+    {
+      "path": "packages/usage/tsconfig.build.json"
+    },
+    {
+      "path": "packages/create-spinajs/tsconfig.build.json"
     }
   ]
 }

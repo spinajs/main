@@ -1,12 +1,12 @@
 import { AuthzConfigError, isPermission } from '@spinajs/authz';
 import type { Permission, ResourceRef } from '@spinajs/authz';
-import { DI, Injectable } from '@spinajs/di';
+import { Injectable } from '@spinajs/di';
 import { DeleteQueryExtension, RelationType, SelectQueryBuilder, SelectQueryExtension, UpdateQueryExtension } from '@spinajs/orm';
 import type { QueryBuilder, QueryExtension } from '@spinajs/orm';
 
+import { RECURSIVE_QUERY, SUB_QUERY_ROWS } from '../marker.js';
 import type { AccessMarks } from '../marker.js';
-import { SUB_QUERY_ROWS } from '../marker.js';
-import { entryOf, requireSingleKey } from '../registry.js';
+import { entryOf, nameOf, requireSingleKey } from '../registry.js';
 import { AccessListMiddleware } from './middleware.js';
 
 export interface WithAccessOptions {
@@ -97,6 +97,8 @@ function requireResource(builder: QueryBuilder, what: string): void {
   const entry = entryOf(model);
   if (!entry) throw new AuthzConfigError(`${what}: the query is not on an @AccessResource model (${model !== undefined && model.name !== '' ? model.name : 'no model'})`);
   requireSingleKey(model, entry);
+  // A builder holds the middlewares registered for its model when it is made.
+  if (!builder.checkMiddleware(AccessListMiddleware)) throw new AuthzConfigError(`${what}: the query holds no AccessListMiddleware to apply the mark (it was built before ${nameOf(model)} was registered as an @AccessResource, or the middleware is not registered); build the query again`);
 }
 
 const POPULATE_INSTEAD = 'Instead, filter the parent query, populate through a hasMany relation, or load the related rows with their own .accessible() query';
@@ -116,6 +118,7 @@ function markIgnored(builder: QueryBuilder): string | undefined {
     // Fallback on the owner relation: the junction query of a many-to-many relation runs on its own but selects from the junction table, and a builder subclass that drops the constructor's execution argument reads 'own' for a recursive relation query.
     if (owner?.Descriptor.Type === RelationType.ManyToMany) return manyToMany(owner.Descriptor.Name);
     if (owner?.Descriptor.Recursive === true) return recursive(owner.Descriptor.Name);
+    if (builder instanceof SelectQueryBuilder && builder.CteRecursive !== undefined) return RECURSIVE_QUERY;
     return undefined;
   }
   if (execution.kind === 'recursive') return recursive(execution.relation.Name);
@@ -146,8 +149,14 @@ function onNoneOf(opts: AccessibleOptions | undefined, what: string): { onNone?:
   throw new AuthzConfigError(`${what}: onNone must be 'deny' or 'empty', got ${JSON.stringify(v)}`);
 }
 
-// Each mark method attaches the list middleware before it writes its mark. Attaching the instance the builder already
-// carries changes nothing, but is refused while the builder runs its before hooks, when the list has read the marks.
+// Called before a mark is written. Attaching the list instance the builder holds changes nothing, but is refused while
+// the builder (or the statement around it) runs its before hooks: the list has read the marks then, so a late mark throws
+// instead of being dropped.
+function refuseLateMark(builder: QueryBuilder): void {
+  const list = builder.QueryMiddlewares.find((m) => m instanceof AccessListMiddleware);
+  if (list !== undefined) builder.attachMiddleware(list);
+}
+
 function accessible(this: QueryBuilder, permission: Permission, opts?: AccessibleOptions): QueryBuilder {
   const what = `.accessible(${JSON.stringify(permission)})`;
   requireResource(this, what);
@@ -156,8 +165,9 @@ function accessible(this: QueryBuilder, permission: Permission, opts?: Accessibl
   const marks = this.Context.authz ?? {};
   if (marks.unscoped !== undefined) throw new AuthzConfigError(`${what}: .accessible() and .unscoped() exclude each other`);
   if (marks.accessible !== undefined && marks.accessible !== permission) throw new AuthzConfigError(`${what}: the query is already .accessible(${JSON.stringify(marks.accessible)}); a query lists by one permission`);
-  this.attachMiddleware(this.QueryMiddlewares.find((m) => m instanceof AccessListMiddleware) ?? DI.resolve(AccessListMiddleware));
+  refuseLateMark(this);
   this.Context.authz = { ...marks, accessible: permission, ...envOf(opts, what), ...onNoneOf(opts, what) };
+  if (!this.Context.principalScopes?.includes('authz')) this.Context.principalScopes = [...(this.Context.principalScopes ?? []), 'authz'];
   return this;
 }
 
@@ -167,7 +177,7 @@ function unscoped(this: QueryBuilder, reason: string): QueryBuilder {
   if (typeof reason !== 'string' || reason.trim() === '') throw new AuthzConfigError('.unscoped() needs a reason');
   const marks = this.Context.authz ?? {};
   if (marks.accessible !== undefined) throw new AuthzConfigError(`${what}: .accessible() and .unscoped() exclude each other`);
-  this.attachMiddleware(this.QueryMiddlewares.find((m) => m instanceof AccessListMiddleware) ?? DI.resolve(AccessListMiddleware));
+  refuseLateMark(this);
   this.Context.authz = { ...marks, unscoped: reason };
   return this;
 }
@@ -189,8 +199,9 @@ function within(this: QueryBuilder, ref: ResourceRef | readonly ResourceRef[]): 
   requireOwnQuery(this, '.within()');
   const refs = refsOf(ref);
   const marks = this.Context.authz ?? {};
-  this.attachMiddleware(this.QueryMiddlewares.find((m) => m instanceof AccessListMiddleware) ?? DI.resolve(AccessListMiddleware));
+  refuseLateMark(this);
   this.Context.authz = { ...marks, within: Object.freeze([...(marks.within ?? []), refs]) };
+  if (!this.Context.principalScopes?.includes('authz')) this.Context.principalScopes = [...(this.Context.principalScopes ?? []), 'authz'];
   return this;
 }
 
@@ -201,8 +212,9 @@ function withAccess(this: QueryBuilder, permissions: readonly Permission[], opts
   requireRows(this, what);
   if (!Array.isArray(permissions) || permissions.length === 0 || !permissions.every((p) => isPermission(p))) throw new AuthzConfigError(`${what}: needs a non-empty list of permission names`);
   const marks = this.Context.authz ?? {};
-  this.attachMiddleware(this.QueryMiddlewares.find((m) => m instanceof AccessListMiddleware) ?? DI.resolve(AccessListMiddleware));
+  refuseLateMark(this);
   this.Context.authz = { ...marks, withAccess: Object.freeze([...new Set(permissions)]), ...envOf(opts, what) };
+  if (!this.Context.principalScopes?.includes('authz')) this.Context.principalScopes = [...(this.Context.principalScopes ?? []), 'authz'];
   return this;
 }
 
@@ -212,8 +224,9 @@ function withFields(this: QueryBuilder, permission: Permission, opts?: WithAcces
   requireOwnQuery(this, what);
   requireRows(this, what);
   if (!isPermission(permission)) throw new AuthzConfigError(`${what}: not a permission name`);
-  this.attachMiddleware(this.QueryMiddlewares.find((m) => m instanceof AccessListMiddleware) ?? DI.resolve(AccessListMiddleware));
+  refuseLateMark(this);
   this.Context.authz = { ...this.Context.authz, withFields: permission, ...envOf(opts, what) };
+  if (!this.Context.principalScopes?.includes('authz')) this.Context.principalScopes = [...(this.Context.principalScopes ?? []), 'authz'];
   return this;
 }
 

@@ -1,6 +1,6 @@
 import 'mocha';
 import { expect } from 'chai';
-import { analyzePackage } from '../../src/index.js';
+import { analyzePackage } from '../../src/analyze-package.js';
 import { DECORATED_PARAM_KIND, type ManifestFragment } from '@spinajs/manifest';
 
 const OPTIONS = { tsconfig: 'test/fixtures/no-metadata/tsconfig.json', packageRoot: 'test/fixtures/no-metadata' };

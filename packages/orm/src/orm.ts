@@ -11,7 +11,7 @@ import { MODEL_STATIC_MIXINS, updateModelDescriptor } from './model.js';
 import type { ModelBase } from './model.js';
 import type { OrmDriver } from './driver.js';
 import { InvalidOperation } from '@spinajs/exceptions';
-import { OrmException, PendingMigrationsException } from './exceptions.js';
+import { OrmConnectionMissing, OrmException, PendingMigrationsException } from './exceptions.js';
 import { DateTime } from 'luxon';
 import { extractModelDescriptor, extractOwnMigrationDescriptor } from './descriptor.js';
 import { buildModelJsonSchema } from './schema.js';
@@ -19,12 +19,14 @@ import { TimeSpan } from '@spinajs/util';
 import { MIGRATION_FILE_REGEXP } from './migration-runner.js';
 import { MIGRATION_DI_SOURCE, mergeMigrationEnv, resolveMigrationEnv } from './migration-environment.js';
 import { MigrationSource } from './migration-sources.js';
-import { MODELS, ORM_DB_VALUE_CONVERTERS } from './tokens.js';
+import { MODELS, ORM_CONNECTION, ORM_DB_VALUE_CONVERTERS } from './tokens.js';
 import { ManifestMissing, type Manifest, type ModelEntry } from '@spinajs/manifest';
 import { columnDrift, manifestColumns, manifestModelEntry, type IColumnDrift } from './manifest-model-source.js';
 import { sqlDialectOf } from './sql-dialect.js';
 import { installQueryExtensions, resolveQueryExtensions } from './extension-install.js';
 import { ReplicaRouter } from './replica-router.js';
+import { QueryResultCache } from './result-cache.js';
+import { ConnectionRouter } from './connection-router.js';
 import { OrmMigrator } from './migrator.js';
 import { OrmMigrationGuard } from './migration-guard.js';
 import { requiredTables, unmatchedTables } from './capture/middleware.js';
@@ -43,6 +45,13 @@ export interface IReloadTableInfoOptions {
    * read but recorded missing by an earlier read asked about again. Default false: warn per model read.
    */
   strict?: boolean;
+
+  /**
+   * Read the tables of `models` from this schema instead of the connection's own: the name `tableInfo()` takes, a schema
+   * on PostgreSQL, a database on MySQL and SQL Server. A model the connection router keeps off its own connection is
+   * read only this way.
+   */
+  schema?: string;
 }
 
 /** A registered model whose table `tableInfo()` did not find. */
@@ -142,6 +151,9 @@ export class Orm extends AsyncService {
   /** Read replicas per configured connection name, in the order `Replicas` lists them. */
   public Replicas: Map<string, OrmDriver[]> = new Map<string, OrmDriver[]>();
 
+  /** Decides which connection a lookup by name gets: the last `ConnectionRouter` registered when the connections were created. */
+  public Router: ConnectionRouter;
+
   /** The boot check this Orm ran, or skipped when a migration tool resolved it disabled. */
   protected MigrationGuard: OrmMigrationGuard;
 
@@ -179,7 +191,7 @@ export class Orm extends AsyncService {
    * passed.
    */
   public async reloadTableInfo(options: IReloadTableInfoOptions = {}): Promise<void> {
-    const missing = await this.readTableInfo(options.models);
+    const missing = await this.readTableInfo(options.models, options.schema);
 
     if (options.strict) {
       // what an earlier read found missing may exist by now ( created through a path no touch recorded, or by
@@ -207,7 +219,7 @@ export class Orm extends AsyncService {
   }
 
   /** Reads `models` ( default: all ); resolves with the tables it found missing. */
-  protected async readTableInfo(models?: Array<Class<ModelBase>>): Promise<IMissingModelTable[]> {
+  protected async readTableInfo(models?: Array<Class<ModelBase>>, schema?: string): Promise<IMissingModelTable[]> {
     const read = models ? this.Models.filter((m) => models.includes(m.type)) : this.Models;
     const missing: IMissingModelTable[] = [];
     const manifest = this.manifestModelSource();
@@ -232,7 +244,19 @@ export class Orm extends AsyncService {
           d.Driver = connection;
         });
 
-        const columns = await connection.tableInfo(descriptor.TableName, connection.Options.Database);
+        // A table the router keeps off this connection is read only from a schema the caller names. TableMissing false
+        // means such a read found the table; keep its columns, since declared columns alone would make the next write
+        // drop the others.
+        if (schema === undefined && !this.Router.hasOwnTable(m.type)) {
+          updateModelDescriptor(m.type, (d) => {
+            if (d.TableMissing !== false) {
+              d.Columns = entry ? mergeColumns(declaredColumns(m.type, d), manifestColumns(entry, dialect), DECORATOR_FLAGS) : declaredColumns(m.type, d);
+            }
+          });
+          continue;
+        }
+
+        const columns = await connection.tableInfo(descriptor.TableName, schema ?? connection.Options.Database);
         if (columns) {
           updateModelDescriptor(m.type, (d) => {
             // Rebuilt from the declarations on every read: merging into the previous read would keep the columns a
@@ -416,6 +440,11 @@ export class Orm extends AsyncService {
 
     this.wireRelations();
     this.applyModelMixins();
+
+    // Last, so the boot's own selects never reach it; builders find the instance with `get`, as they find the ReplicaRouter.
+    if (this.Container.hasRegistered(QueryResultCache)) {
+      this.Container.resolve(QueryResultCache);
+    }
   }
 
   /**
@@ -647,13 +676,21 @@ export class Orm extends AsyncService {
 
     // register in container factory func for retrieving db connections
     // it will allow for easy access to it in modules
-    DI.register((_container: IContainer, connectionName: string) => {
-      if (this.Connections.has(connectionName)) {
-        return this.Connections.get(connectionName);
-      }
+    this.Router = this.Container.resolve(ConnectionRouter);
 
-      return null;
-    }).as('OrmConnection');
+    DI.register((_container: IContainer, connectionName?: string | null, model?: Class<ModelBase>) => (connectionName ? this.routed(model, connectionName) : null)).asToken(ORM_CONNECTION);
+  }
+
+  /** The driver a lookup of `base` gets. A name the router made up is never answered with the driver of `base`. */
+  protected routed(model: Class<ModelBase> | undefined, base: string): OrmDriver | null {
+    const name = this.Router.route(model, base);
+    const driver = this.Connections.get(name);
+
+    if (!driver && name !== base) {
+      throw new OrmConnectionMissing(`the connection router sent "${base}" to "${name}", and no ORM connection answers to that name`, name);
+    }
+
+    return driver ?? null;
   }
 
   private async createReplicas(primaryOptions: IDriverOptions, primary: OrmDriver): Promise<void> {

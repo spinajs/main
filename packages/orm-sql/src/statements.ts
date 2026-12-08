@@ -1,5 +1,6 @@
-import { ORM_DB_VALUE_CONVERTERS, IQueryStatement, JoinMethod, LazyQueryStatement, QueryBuilder, SelectQueryBuilder, WhereBuilder, ModelBase, SqlOperator, BetweenStatement, JoinStatement, ColumnStatement, ColumnRawStatement, InStatement, InQueryStatement, InSetStatement, StartsWithStatement, ExactlyStatement, IQueryStatementResult, RawQueryStatement, WhereStatement, ExistsQueryStatement, ColumnMethodStatement, WhereQueryStatement, WithRecursiveStatement, GroupByStatement, RawQuery, DateWrapper, DateTimeWrapper, TextWrapper, Wrap, ColumnCompareStatement, ColumnConditionStatement, IWhereBuilder, OuterColumn, outerBuilder, qualifierOf, queryOf, WrapStatement, ValueConverter, extractModelDescriptor, escapeLikeValue, IdentifierQuoter, LIKE_ESCAPE_CHARACTER, SET_DELIMITER, IJoinStatementOptions, OrmDriver, ConcatExpression, SqlExpressions, LikeLiteral } from '@spinajs/orm';
+import { ORM_DB_VALUE_CONVERTERS, IQueryStatement, JoinMethod, LazyQueryStatement, QueryBuilder, SelectQueryBuilder, WhereBuilder, ModelBase, SqlOperator, BetweenStatement, JoinStatement, ColumnStatement, ColumnRawStatement, InStatement, InQueryStatement, InSetStatement, StartsWithStatement, ExactlyStatement, IQueryStatementResult, RawQueryStatement, WhereStatement, ExistsQueryStatement, ColumnMethodStatement, WhereQueryStatement, WithRecursiveStatement, GroupByStatement, RawQuery, DateWrapper, DateTimeWrapper, TextWrapper, Wrap, ColumnCompareStatement, ColumnConditionStatement, IWhereBuilder, OuterColumn, outerBuilder, qualifierOf, queryOf, WrapStatement, ValueConverter, extractModelDescriptor, escapeLikeValue, IdentifierQuoter, LIKE_ESCAPE_CHARACTER, SET_DELIMITER, IJoinStatementOptions, OrmDriver, ConcatExpression, SqlExpressions, LikeLiteral, IJoinBuilder } from '@spinajs/orm';
 /* eslint-disable prettier/prettier */
+import type { JoinMiddlewareLists } from '@spinajs/orm';
 import { SqlWhereCompiler } from './compilers.js';
 import { Autoinject, Constructor, IContainer, NewInstance } from '@spinajs/di';
 import { isNullOrWhitespace } from '@spinajs/util';
@@ -90,7 +91,11 @@ export class SqlLazyQueryStatement extends LazyQueryStatement {
   build(): IQueryStatementResult {
     // A hook that groups the conditions of a query moves this statement into a where group, and a clone of the query
     // then binds it to the copy of that group: the callback still belongs to the query the group is part of.
-    const owner = queryOf(this.context as IWhereBuilder<any>) as SelectQueryBuilder;
+    const owner = queryOf(this.context as IWhereBuilder<any>);
+    if (!(owner instanceof SelectQueryBuilder)) {
+      return this.buildInGroup();
+    }
+
     const context = owner.clone();
 
     // Propagate the alias ONLY when there is one. `SelectQueryBuilder.setAlias()` cannot express
@@ -116,13 +121,52 @@ export class SqlLazyQueryStatement extends LazyQueryStatement {
     context.clearColumns().clearGroupBy().clearJoins().clearWhere();
 
     this.callback?.call(context);
-    const result = context.Statements.map((s) => s.build());
+
+    if (context.Statements.some((s) => 'IsAggregate' in s && s.IsAggregate === true)) {
+      throw new InvalidArgument('a Lazy where callback cannot add an aggregate column condition: HAVING takes only conditions written on the query itself');
+    }
+
+    const inner = new SqlWhereCompiler().where(context);
+    if (!inner.expression) {
+      return { Bindings: [], Statements: [] };
+    }
 
     return {
-      Bindings: result.flatMap((x) => x.Bindings),
-      Statements: result.flatMap((x) => x.Statements),
+      Bindings: inner.bindings,
+      Statements: [context.Statements.length > 1 ? `( ${inner.expression} )` : inner.expression],
     };
   }
+
+  /**
+   * An update or a delete has no select to clone (its `clone()` builds a bare where-builder without a parent): the
+   * callback writes its conditions into a group of the builder the statement sits in, as `where(function)` does.
+   */
+  private buildInGroup(): IQueryStatementResult {
+    const group = new WhereBuilder<unknown>(this.context as WhereBuilder<unknown>);
+    this.callback?.call(group);
+
+    // An update or a delete has no HAVING, and a callback that adds nothing would leave it with fewer conditions than it was written with.
+    if (group.Statements.some((s) => s instanceof WhereStatement && s.IsAggregate)) {
+      throw new InvalidArgument('a Lazy where callback of an update or a delete cannot add an aggregate column condition');
+    }
+
+    const inner = new SqlWhereCompiler().where(group);
+    if (!inner.expression) {
+      throw new InvalidArgument('a Lazy where callback of an update or a delete added no condition');
+    }
+
+    return {
+      Bindings: inner.bindings,
+      Statements: [group.Statements.length > 1 ? `( ${inner.expression} )` : inner.expression],
+    };
+  }
+}
+
+/** A selected column's name in the anchor's output; undefined when only its SQL text knows it. */
+function _outputName(column: IQueryStatement): string | undefined {
+  if (column instanceof ColumnConditionStatement) return column.Alias;
+  if (column instanceof ColumnStatement && typeof column.Column === 'string' && !column.IsWildcard) return column.Alias || column.Column;
+  return undefined;
 }
 
 /** Join text the compiler wrote from quoted identifiers; unlike a caller's `RawQuery` it does not mark the compile as holding raw SQL. */
@@ -143,9 +187,8 @@ export class SqlWithRecursiveStatement extends WithRecursiveStatement {
 
   /**
    * REBINDS to the builder it is handed. `_query` is the OWNING query — `withRecursive()`
-   * passes `this` — and `build()` mutates it ( it pushes a join before compiling the recursive
-   * member ). A clone that kept the source query compiled the CTE of the query it was cloned
-   * from and pushed joins into it.
+   * passes `this` — and `build()` compiles it. A clone that kept the source query compiled the
+   * CTE of the query it was cloned from.
    */
   public clone<T extends QueryBuilder | SelectQueryBuilder | WhereBuilder<any>>(parent?: T): SqlWithRecursiveStatement {
     return _carryQuoter(new SqlWithRecursiveStatement(this.container, this._name, (parent as SelectQueryBuilder) ?? this._query, this._rcKeyName, this._pkName), this);
@@ -166,24 +209,29 @@ export class SqlWithRecursiveStatement extends WithRecursiveStatement {
     // `category.parent_id = cte.Id`; the other way round walks towards ancestors, the opposite of
     // what a `@Recursive() @HasMany` relation means.
     const q = (identifier: string) => this.Quoter.quote(identifier);
+    // The caller's where picks the anchor rows and must not stop the walk, so it is cleared; the soft-delete and
+    // archive filters createQuery added say which rows exist at all, so they confine every level of the walk.
+    const recursiveMember = this._query.clone().clearRecursive();
+    const visibility = recursiveMember.Statements.filter((s) => isVisibilityFilter(s, this._query.Model));
+    recursiveMember.clearWhere().Statements.push(...visibility);
+    recursiveMember.setAlias('$recursive$');
     const joinStmt = this.container.resolve(JoinStatement, [
       {
-        builder: this._query,
+        builder: recursiveMember,
         method: JoinMethod.RECURSIVE,
         query: new CompiledJoinText(`${q('recursive_cte')} as ${q('$recursive_cte$')} ON ${q('$recursive$')}.${q(this._rcKeyName)} = ${q('$recursive_cte$')}.${q(this._pkName)}`),
       },
     ]);
-    this._query.JoinStatements.push(joinStmt);
-    const recursiveMember = this._query.clone().clearRecursive().clearWhere().setAlias('$recursive$');
+    recursiveMember.JoinStatements.push(joinStmt);
     // With no selected column a bare `*` would also return the CTE's columns from the join, and a
     // UNION ALL needs both members to have the anchor's columns.
     if (recursiveMember.getColumns().length === 0) {
       recursiveMember.select('*');
     }
     const additionalQuery = recursiveMember.toDB();
-    const selected = this._query.getColumns().map((c) => c as ColumnStatement);
-    // `*` names no column: the CTE then takes the anchor's columns, as with no column selected
-    const cte_columns = selected.some((c) => c.Column === '*') ? '' : selected.map((c) => (typeof c.Column === 'string' ? this.Quoter.quote(c.Column) : c.Column.Query)).join(',');
+    const names = this._query.getColumns().map(_outputName);
+    // Without a list the CTE takes the anchor's output names: a raw column names itself only in its SQL, and `*` names none.
+    const cte_columns = names.every((n): n is string => n !== undefined) ? names.map((n) => this.Quoter.quote(n)).join(',') : '';
 
     return {
       Bindings: initialQuery.bindings!.concat(additionalQuery.bindings!),
@@ -327,6 +375,16 @@ function primaryKeyOf(model: ModelBase): unknown {
   return pk;
 }
 
+/** The filter createQuery adds for a `@SoftDelete` or `@Archived` model, the one `withDeleted()` / `withArchived()` remove. */
+function isVisibilityFilter(statement: IQueryStatement, model: Constructor<ModelBase> | undefined): boolean {
+  if (statement.Scope !== true || !(statement instanceof WhereStatement) || model === undefined) {
+    return false;
+  }
+
+  const descriptor = extractModelDescriptor(model);
+  return [descriptor?.SoftDelete?.DeletedAt, descriptor?.Archived?.ArchivedAt].some((column) => column && statement.Column === column);
+}
+
 /**
  * The conversion `where()`, `whereIn()` and BETWEEN apply to each value compared with `column`: the model's declared
  * converter with its options, else one chosen by the value's class. Both are given the column's descriptor.
@@ -465,7 +523,7 @@ export class SqlJoinStatement extends JoinStatement {
     return qualifier ? `${this.Quoter.quote(qualifier)}.${this.Quoter.quote(table)}` : this.Quoter.quote(table);
   }
 
-  public build(): IQueryStatementResult {
+  public build(into?: IJoinBuilder, lists?: JoinMiddlewareLists): IQueryStatementResult {
     const method = this._options.method === JoinMethod.RECURSIVE ? JoinMethod.INNER : this._options.method ?? JoinMethod.LEFT;
 
     if (this._options.query) {
@@ -518,6 +576,8 @@ export class SqlJoinStatement extends JoinStatement {
       throw new InvalidArgument(`Cannot determine join table for join. Please provide joinModel or use joinTable option`);
     }
 
+    const joinedTable = joinTable;
+
     if (sourceTableAlias) {
       sourceTable = `${this.qualifiedTable(sourceModelDriver, sourceTable)} as ${this.Quoter.quote(sourceTableAlias)}`;
     }
@@ -545,7 +605,7 @@ export class SqlJoinStatement extends JoinStatement {
     if (this._options.nestedJoins) {
       const parts: string[] = [];
       this._options.nestedJoins.forEach((j) => {
-        const r = j.build();
+        const r = j instanceof JoinStatement ? j.build(into, lists) : j.build();
         parts.push(...r.Statements);
         if (Array.isArray(r.Bindings)) {
           nestedBindings.push(...r.Bindings);
@@ -564,6 +624,14 @@ export class SqlJoinStatement extends JoinStatement {
     // so the outer join semantics are preserved
     if (this._options.onStatements) {
       onExpression += this.onConditions(this._options.onStatements, onBindings);
+    }
+
+    // Asked on every build: what a query middleware requires of this join depends on the context of the run.
+    if (into?.joinConditions) {
+      const required = into.joinConditions({ table: joinedTable, alias: joinTableAlias, model: this._options.joinModel, method, relation: this._options.relation }, lists);
+      if (required.length > 0) {
+        onExpression += this.onConditions(required, onBindings);
+      }
     }
 
     return {
@@ -886,6 +954,10 @@ export class SqlWhereQueryStatement extends WhereQueryStatement {
   }
 
   public build() {
+    if (this._builder.Statements.some((s) => 'IsAggregate' in s && s.IsAggregate === true)) {
+      throw new InvalidArgument('a where group cannot hold an aggregate column condition: HAVING takes only conditions written on the query itself, so it would be dropped');
+    }
+
     const _compiler = new SqlWhereCompiler();
     const _result = _compiler.where(this._builder);
     const empty = !_result.expression;

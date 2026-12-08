@@ -1,10 +1,11 @@
 import ts from 'typescript';
 import type { GlobalMiddlewareRef, MiddlewareRef, PolicyRef } from '@spinajs/manifest';
 import type { ExtractorContext } from '../context.js';
-import { decoratorsOf, identifierName, literalValue, type DecoratorInfo } from '../decorators.js';
+import { decoratorsOf, identifierName, literalValue, propertyInitializer, type DecoratorInfo } from '../decorators.js';
 import { decoratorOrigin, originOf } from './decorator-origin.js';
 import { fieldsOf } from './fields-read.js';
 import { initializerOf, isPlainJson, objectLiteralOf } from './object-literals.js';
+import { unwrapExpression } from '../symbols.js';
 
 const refOf = (expr: ts.Expression | undefined, ctx: ExtractorContext): string => {
   const value = identifierName(expr) ?? literalValue(expr, ctx);
@@ -33,8 +34,8 @@ function accessOptions(arg: ts.Expression | undefined, ctx: ExtractorContext): F
   if (!arg) return { also: [], fieldsFilter: false, unreadFields: undefined };
   const fields = fieldsFilterOf(arg, ctx);
   if (!ts.isObjectLiteralExpression(arg)) return { also: [], ...fields };
-  const alsoProp = arg.properties.find((p): p is ts.PropertyAssignment => ts.isPropertyAssignment(p) && p.name.getText() === 'also');
-  const also = alsoProp && ts.isArrayLiteralExpression(alsoProp.initializer) ? alsoProp.initializer.elements.map((e) => refOf(e, ctx)) : [];
+  const alsoInit = propertyInitializer(arg, 'also');
+  const also = alsoInit && ts.isArrayLiteralExpression(alsoInit) ? alsoInit.elements.map((e) => refOf(e, ctx)) : [];
   // read once with notes, as before: fieldsFilterOf reads quietly so that nothing is noted twice
   literalValue(arg, ctx);
   return { also, ...fields };
@@ -55,14 +56,12 @@ export function accessOf(node: ts.HasDecorators, ctx: ExtractorContext): AccessI
 
 const HTTP_SOCKET = '@spinajs/http-socket';
 
-const propertyInitializer = (object: ts.ObjectLiteralExpression, name: string): ts.Expression | undefined =>
-  object.properties.find((p): p is ts.PropertyAssignment => ts.isPropertyAssignment(p) && p.name.getText() === name)?.initializer;
-
 /** The array literal `expr` is written as, through wrappers and constants. */
 function arrayLiteralOf(expr: ts.Expression | undefined, ctx: ExtractorContext): ts.ArrayLiteralExpression | undefined {
   if (!expr) return undefined;
   if (ts.isArrayLiteralExpression(expr)) return expr;
-  if (ts.isParenthesizedExpression(expr) || ts.isAsExpression(expr) || ts.isSatisfiesExpression(expr)) return arrayLiteralOf(expr.expression, ctx);
+  const inner = unwrapExpression(expr);
+  if (inner !== expr) return arrayLiteralOf(inner, ctx);
   return ts.isIdentifier(expr) ? arrayLiteralOf(initializerOf(ctx.checker.getSymbolAtLocation(expr), ctx), ctx) : undefined;
 }
 
@@ -203,9 +202,10 @@ export function middlewaresOf(node: ts.HasDecorators, ctx: ExtractorContext): Mi
 }
 
 /**
- * `http.routes.middlewares` as the runtime reads it: a name, a class, or `{ service, options }`, recorded by type name only.
- * Options are config values, which may hold secrets or objects that do not serialize. An entry the runtime refuses is left
- * out; `spinajs doctor` (CFG004) reports a name nothing registers.
+ * `http.routes.middlewares` as the runtime reads it: a name, a class, or `{ service, options }`, recorded by type name, and
+ * as `withOptions` when it passes options. Their values are config values, which may hold secrets or objects that do not
+ * serialize, and are never recorded. An entry the runtime refuses is left out; `spinajs doctor` (CFG004) reports a name
+ * nothing registers.
  */
 export function globalRouteMiddlewaresOf(entries: unknown): GlobalMiddlewareRef[] {
   if (!Array.isArray(entries)) return [];
@@ -213,11 +213,12 @@ export function globalRouteMiddlewaresOf(entries: unknown): GlobalMiddlewareRef[
     if (typeof service === 'string') return { type: service };
     return typeof service === 'function' && service.name ? { type: service.name, fromClass: true } : undefined;
   };
-  return entries.flatMap((entry: unknown) => {
+  return entries.flatMap((entry: unknown): GlobalMiddlewareRef[] => {
     if (entry !== null && typeof entry === 'object' && !Array.isArray(entry)) {
       const { service, options } = entry as { service?: unknown; options?: unknown };
       const found = ref(service);
-      return found && (options === undefined || Array.isArray(options)) ? [found] : [];
+      if (!found || (options !== undefined && !Array.isArray(options))) return [];
+      return [Array.isArray(options) && options.length > 0 ? { ...found, withOptions: true } : found];
     }
     const found = ref(entry);
     return found ? [found] : [];

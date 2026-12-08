@@ -22,7 +22,7 @@ Use it for user-facing text stored in your own tables: product names, category t
 
 1. `guessLanguage(this.Language)` picks the language: the one set by `translate()` or `setLanguage()`, else the async-storage language, else `intl.defaultLocale`.
 2. When it equals `intl.defaultLocale`, `ModelBase.update(data)` runs unchanged and writes the base table.
-3. Otherwise `data`, when given, is hydrated into the model and `changeSet()` lists the changed columns, primary key excluded. With no change it returns `{ RowsAffected: 0, LastInsertId: 0 }` and writes nothing.
+3. Otherwise `update(data)` applies `data`, when given, with `fill()`: only columns and relations of the model are taken. Then `changeSet()` lists the changed columns, primary key excluded. With no change it returns `{ RowsAffected: 0, LastInsertId: 0 }` and writes nothing.
 4. The changed columns are split:
    - Columns without `Translate`: one `UPDATE <table> ... WHERE <pk>` with only those columns. When the descriptor has `@UpdatedAt`, that column is set to `DateTime.now()` and always written.
    - Columns with `Translate`: one `IntlResource` per changed column is written with `insert(InsertBehaviour.InsertOrUpdate)`, one statement per column, in sequence.

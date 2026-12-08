@@ -40,7 +40,8 @@ inside `runAs(SYSTEM, reason)`. The rule reports:
 
 - a chain from a static query member (`where`, `query`, `select`, `all`, `whereExists`, `whereNotExists`,
   `populate`) that reaches `first`, `firstOrFail`, `firstOrThrow`, `orThrow`, `all`, `execute`, `asRaw`,
-  `resultExists`, `selectCount` or `then`, or is awaited, with no `.accessible(` or `.unscoped(` before that;
+  `resultExists`, `selectCount`, `then`, `catch`, `finally`, `stream` or `paginate`, or is awaited, with no
+  `.accessible(` or `.unscoped(` before that;
 - a static read that returns a promise at once (`getOrNew`, `getOrCreate`, `first`, `last`, `newest`,
   `oldest`, `count`, `exists`, and `find` / `findOrFail` with more than one key): there is no builder to
   scope, so run it in `runAs(SYSTEM, reason)`, or query with `.accessible()`.

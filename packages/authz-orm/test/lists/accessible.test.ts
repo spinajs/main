@@ -188,6 +188,40 @@ describe('.accessible() and .unscoped()', function () {
         expect(await viaCarrier(Shipment.query().accessible('task:read'), 'dhl')).to.deep.equal(['s1']);
       });
 
+      it('an orWhere on a relation column stays inside the caller group', async () => {
+        const Carrier = await db.define(
+          {
+            name: 'Carrier',
+            columns: { name: 'TEXT' },
+            rows: [
+              { id: 'c1', name: 'dhl' },
+              { id: 'c2', name: 'ups' },
+            ],
+          },
+          dialect,
+        );
+        const Shipment = (await db.define(
+          {
+            name: 'Shipment',
+            columns: { flag: 'TEXT', title: 'TEXT', carrier_id: 'TEXT' },
+            rows: [
+              { id: 's1', flag: 'green', title: 'a', carrier_id: 'c1' },
+              { id: 's2', flag: 'red', title: 'b', carrier_id: 'c2' },
+            ],
+            decorate: (c, proto) => {
+              AccessResource('task')(c);
+              Reflect.defineMetadata('design:type', SingleRelation, proto, 'carrier');
+              (BelongsTo(Carrier, 'carrier_id', 'id') as PropertyDecorator)(proto, 'carrier');
+            },
+          },
+          dialect,
+        )) as M;
+
+        // s2 is red, so the plan denies it whichever carrier the OR matches
+        expect(ids(await as(() => Shipment.where('title', 'zzz').orWhere('carrier.name', 'ups').accessible('task:read')))).to.deep.equal([]);
+        expect(ids(await as(() => Shipment.where('title', 'zzz').orWhere('carrier.name', 'dhl').accessible('task:read')))).to.deep.equal(['s1']);
+      });
+
       it('filters updates and deletes the same way', async () => {
         await as(() => Task.update({ title: 'x' }).accessible('task:update'));
         expect(
@@ -331,6 +365,71 @@ describe('.accessible() and .unscoped()', function () {
         const q = Task.query().accessible('task:read');
         expect(q.clone().Context.authz).to.deep.equal({ accessible: 'task:read' });
         expect(Task.query().accessible('task:read', { onNone: 'empty' }).clone().Context.authz).to.deep.equal({ accessible: 'task:read', onNone: 'empty' });
+      });
+
+      describe('on a recursive query', () => {
+        type RQ = PromiseLike<ModelBase[]> & { accessible(p: string): RQ; unscoped(r: string): RQ; within(r: object): RQ; withAccess(p: string[]): RQ; withFields(p: string): RQ; where(c: string, v: unknown): RQ; withRecursive(key: string, pk: string): RQ };
+        type Tree = Omit<typeof ModelBase, 'query'> & { query(): RQ };
+        const recursiveMarks: Record<string, (q: RQ) => RQ> = {
+          accessible: (q) => q.accessible('node:read'),
+          within: (q) => q.within({ type: 'project', id: 'p1' }),
+          withAccess: (q) => q.withAccess(['node:read']),
+          withFields: (q) => q.withFields('node:read'),
+        };
+        let Node: Tree;
+        let executed: sinon.SinonSpy;
+
+        beforeEach(async () => {
+          // n3 is hidden by the plan, n4 beneath it too; the walk from n1 reaches both
+          Node = (await db.define(
+            {
+              name: 'Node',
+              columns: { flag: 'TEXT', parent_id: 'TEXT' },
+              rows: [
+                { id: 'n1', flag: 'green', parent_id: null },
+                { id: 'n2', flag: 'green', parent_id: 'n1' },
+                { id: 'n3', flag: 'red', parent_id: 'n1' },
+                { id: 'n4', flag: 'red', parent_id: 'n3' },
+              ],
+              decorate: (c) => AccessResource('node')(c),
+            },
+            dialect,
+          )) as Tree;
+          executed = sinon.spy(db.driver(dialect), 'execute');
+        });
+
+        const outcome = async (query: () => RQ): Promise<unknown> => {
+          try {
+            return ids(await as(query));
+          } catch (e) {
+            return e;
+          }
+        };
+
+        it('.accessible() set before withRecursive() is refused when the query runs, before any plan is fetched', async () => {
+          const err = await outcome(() => Node.query().accessible('node:read').where('id', 'n1').withRecursive('parent_id', 'id'));
+          expect(err).to.be.instanceOf(AuthzConfigError);
+          expect((err as Error).message).to.match(/recursive query \(withRecursive\(\)\)/);
+          expect(plan.callCount).to.equal(0);
+          expect(executed.callCount).to.equal(0);
+        });
+
+        for (const [name, mark] of Object.entries(recursiveMarks)) {
+          it(`.${name}() after withRecursive() is refused at the call`, () => {
+            expect(() => mark(Node.query().where('id', 'n1').withRecursive('parent_id', 'id'))).to.throw(AuthzConfigError, /recursive query/);
+          });
+
+          it(`.${name}() before withRecursive() is refused when the query runs`, async () => {
+            const err = await outcome(() => mark(Node.query()).where('id', 'n1').withRecursive('parent_id', 'id'));
+            expect(err).to.be.instanceOf(AuthzConfigError);
+            expect((err as Error).message).to.match(/recursive query/);
+            expect(executed.callCount).to.equal(0);
+          });
+        }
+
+        it('.unscoped() reads the whole tree', async () => {
+          expect(await outcome(() => Node.query().unscoped('tree export').where('id', 'n1').withRecursive('parent_id', 'id'))).to.deep.equal(['n1', 'n2', 'n3', 'n4']);
+        });
       });
     });
   }

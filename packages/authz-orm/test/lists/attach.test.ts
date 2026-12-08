@@ -10,9 +10,10 @@ import { InvalidOperation } from '@spinajs/exceptions';
 import { QueryMiddleware, SelectQueryBuilder, queryOf } from '@spinajs/orm';
 import type { ModelBase, QueryBuilder } from '@spinajs/orm';
 
-import { AccessResource, PlanTermCompiler } from '../../src/index.js';
+import { AccessResource, PlanTermCompiler, registerAccessResource } from '../../src/index.js';
 import { AccessListMiddleware } from '../../src/lists/middleware.js';
 import type { AccessMarks } from '../../src/marker.js';
+import { unregisterResource } from '../../src/registry.js';
 import { createAncestorTable, dropAncestorTable, insertLinks } from '../support/ancestors.js';
 import { TestDb } from '../support/db.js';
 import { FlagTerm } from '../support/flag-term.js';
@@ -52,7 +53,7 @@ const outerOf = (query: QueryBuilder): Q | undefined => {
   return source === undefined ? undefined : selectOf(queryOf(source));
 };
 
-describe('the access list middleware is attached where a mark is set', function () {
+describe('access marks need the list middleware and are refused once the query runs its hooks', function () {
   this.timeout(60000);
   let db: TestDb;
   let Task: M;
@@ -118,13 +119,8 @@ describe('the access list middleware is attached where a mark is set', function 
     }
   }
 
-  it('is not registered for every builder', () => {
-    expect(DI.resolve(Array.ofType(QueryMiddleware)).some((m) => m instanceof AccessListMiddleware)).to.equal(false);
-    expect(Task.query().checkMiddleware(AccessListMiddleware)).to.equal(false);
-  });
-
   for (const [name, set] of Object.entries(markMethods)) {
-    it(`.${name}() writes Context.authz and attaches the middleware`, () => {
+    it(`.${name}() writes Context.authz on a builder that holds the middleware`, () => {
       const marked = set(Task.query());
 
       expect(marked.Context.authz).to.not.equal(undefined);
@@ -132,21 +128,12 @@ describe('the access list middleware is attached where a mark is set', function 
     });
   }
 
-  it('the attached middleware alone filters a marked query', async () => {
+  it('a marked query is filtered', async () => {
     expect(await outcome(Task.query().accessible('task:read'))).to.deep.equal(['t1', 't2']);
     expect(await outcome(Task.query().accessible('task:read').within({ type: 'team', id: 'a' }))).to.deep.equal(['t1']);
   });
 
-  it('a list middleware subclass registered for every builder is the one the marks use: one plan, one filter', async () => {
-    class MyList extends AccessListMiddleware {}
-    undo.push(testHost.registerInRoot(QueryMiddleware, MyList));
-    const query = Task.query().accessible('task:read');
-
-    expect(query.QueryMiddlewares.filter((m) => m instanceof AccessListMiddleware).map((m) => m.constructor.name)).to.deep.equal(['MyList']);
-    expect(await outcome(query)).to.deep.equal(['t1', 't2']);
-  });
-
-  it('two marks on one builder attach it once, and a clone keeps the marks and the middleware', () => {
+  it('two marks on one builder leave one list middleware, and a clone keeps the marks and the middleware', () => {
     const lists = (q: Q) => q.QueryMiddlewares.filter((m) => m instanceof AccessListMiddleware).length;
     const marked = Task.query().within({ type: 'task', id: 't1' }).unscoped('export');
     const clone = marked.clone();
@@ -160,39 +147,48 @@ describe('the access list middleware is attached where a mark is set', function 
     expect(lists(clone)).to.equal(1);
   });
 
-  // Without the check, `accessible` would read t3 and `within` would read t2.
-  const handMarks: Record<string, AccessMarks> = {
-    accessible: { accessible: 'task:read' },
-    within: { within: [[{ type: 'team', id: 'a' }]] },
-    withAccess: { withAccess: ['task:read'] },
-  };
+  describe('marks written by hand on a builder made before its model was registered', () => {
+    let Late: M;
 
-  for (const mode of ['test', 'production']) {
-    for (const [name, marks] of Object.entries(handMarks)) {
-      it(`${name} marks written by hand, without the middleware, are refused when the builder runs (APP_ENV ${mode})`, async () => {
-        env(mode);
-        const query = Task.query();
-        query.Context.authz = marks;
-        const executed = sinon.spy(db.driver('sqlite'), 'execute');
+    beforeEach(async () => {
+      Late = (await db.define({
+        name: 'Late',
+        columns: { flag: 'TEXT' },
+        rows: [
+          { id: 't1', flag: 'green' },
+          { id: 't2', flag: 'green' },
+          { id: 't3', flag: 'red' },
+        ],
+      })) as M;
+      await insertLinks(db.driver('sqlite'), ['late:t1>team:a@1', 'late:t2>team:b@1', 'late:t3>team:a@1']);
+    });
 
-        const err = await outcome(query);
+    afterEach(() => unregisterResource(Late as unknown as typeof ModelBase));
 
-        expect(err).to.be.instanceOf(AuthzConfigError);
-        expect((err as Error).message).to.match(/carries access marks but not the middleware that applies them/);
-        expect(executed.callCount).to.equal(0);
-      });
+    // The builder holds no list middleware: without the check `accessible` would read t3 and `within` would read t2.
+    const handMarks: Record<string, AccessMarks> = {
+      accessible: { accessible: 'late:read' },
+      within: { within: [[{ type: 'team', id: 'a' }]] },
+      withAccess: { withAccess: ['late:read'] },
+    };
+
+    for (const mode of ['test', 'production']) {
+      for (const [name, marks] of Object.entries(handMarks)) {
+        it(`${name}: refused when the builder runs (APP_ENV ${mode})`, async () => {
+          env(mode);
+          const query = Late.query();
+          registerAccessResource(Late as unknown as typeof ModelBase, 'late');
+          query.Context.authz = marks;
+          const executed = sinon.spy(db.driver('sqlite'), 'execute');
+
+          const err = await outcome(query);
+
+          expect(err).to.be.instanceOf(AuthzConfigError);
+          expect((err as Error).message).to.match(/carries access marks but not the middleware that applies them/);
+          expect(executed.callCount).to.equal(0);
+        });
+      }
     }
-  }
-
-  it('a marked builder whose list middleware was removed is refused when it runs', async () => {
-    env('test');
-    const executed = sinon.spy(db.driver('sqlite'), 'execute');
-
-    const err = await outcome(Task.query().accessible('task:read').removeMiddleware(AccessListMiddleware));
-
-    expect(err).to.be.instanceOf(AuthzConfigError);
-    expect((err as Error).message).to.match(/carries access marks but not the middleware that applies them/);
-    expect(executed.callCount).to.equal(0);
   });
 
   describe('a mark set while the query runs its before hooks is refused, and no statement is sent', () => {

@@ -13,12 +13,14 @@ The engine and `AuthzAdmin` record what an operator must be able to trace afterw
 | --- | --- | --- |
 | `deny` | A check denies; `reason` is the deny code. | `authz.audit.denials` |
 | `system` | A check runs as `SYSTEM`. | always |
-| `explain` | An `explain()` call; carries the `trace`. | always |
+| `explain` | An `explain()` call; carries the `trace`, and the deny code in `reason` when the decision denies. A denied explain writes no `deny` entry. With `explain(req, { askedBy })`, `principal` is the caller and `subject` the principal explained. | always |
 | `runAs` | `runAs(principal, reason, fn)`; carries the `reason`. | `authz.audit.runAs` |
 | `unscoped` | An adapter runs a list without a filter (`.unscoped(reason)`, `@Unscoped`). | `authz.audit.unscoped`, read by the adapter |
 | `admin` | One per committed `AuthzAdmin` command; carries the permission, the resource, the batch `reason` and the command with secrets removed. | always |
 
-Entries carry the requesting principal (before delegation), never the `identity` object.
+An explain of a denied check writes no `deny` row: a sink or alert that watches denials should also watch `explain` entries with a `reason`.
+
+Entries carry the requesting principal (before delegation), never the `identity` object; an `explain` asked for by another principal carries that principal, and the explained one as `subject`.
 
 ## Configuration
 
@@ -47,22 +49,24 @@ export default {
 
 ### `DecisionAudit`: custom implementation
 
+A custom sink receives the optional `subject` of an `explain` entry (the principal explained when another principal asked) and should store it beside `principal`.
+
 ```ts sample
 import { Injectable, Singleton } from '@spinajs/di';
 import { DecisionAudit } from '@spinajs/authz';
 
 type AuditEntry = Parameters<DecisionAudit['record']>[0];
 
-/** Sends denials and admin commands to the SIEM; the rest is dropped. */
+/** Sends denials, explains and admin commands to the SIEM; the rest is dropped. */
 @Singleton()
 @Injectable(DecisionAudit)
 export class SiemDecisionAudit extends DecisionAudit {
   async record(e: AuditEntry): Promise<void> {
-    if (e.kind !== 'deny' && e.kind !== 'admin') return;
+    if (e.kind !== 'deny' && e.kind !== 'explain' && e.kind !== 'admin') return;
     await fetch('https://siem.example.com/events', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ kind: e.kind, principal: e.principal, permission: e.permission, resource: e.resource, reason: e.reason }),
+      body: JSON.stringify({ kind: e.kind, principal: e.principal, subject: e.subject, permission: e.permission, resource: e.resource, reason: e.reason }),
     });
   }
 }

@@ -46,8 +46,9 @@ Inside a route whose `@Access` decision is conditional (its residual is not `TRU
 
 - The `IS NULL` filters the ORM adds for `@SoftDelete` and `@Archived` columns do not count, nor does the predicate `paginate()` and a keyset `stream()` page add past the cursor: a later page of `where('id', 42).paginate(...)` is a single-object load like its first page. A `whereNull('deleted_at')` the query writes itself is a statement of its own and makes it a list. The key a lazy `populate()` adds counts only when it is the primary-key equality (`note.Task.populate()` of a belongs-to). A has-many owner key and a belongs-to populate's callback group do not count: `project.Tasks.populate()` is a list, `project.Tasks.populate(function () { this.where('id', 't1') })` is a single-object load.
 - `whereIn(pk, [one value])` counts as one equality; two values do not.
-- Any other statement, a second key, or an `OR` makes it a list.
-- The `OR` counts wherever it stands after the first statement, the `IS NULL` statements included. The ORM joins where statements without grouping them, so on a `@SoftDelete` model `Task.query().orWhere('id', 42)` reads `deleted_at IS NULL OR id = 42`: every live row. `Task.where('id', 42).orWhere('deleted_at', null)` is a list for the same reason. An `orWhere()` that is the only statement (`Task.query().withDeleted().withArchived().orWhere('id', 42)`) is still one equality.
+- A recursive query (`withRecursive()`, or a `@Recursive()` populate) is never a single-object load: its recursive part drops the key, so `Node.where('id', 'n1').withRecursive('parent_id', 'id')` reads the row and every descendant. Unmarked, it is flagged as `a recursive select of <Model>`, inside a route too; it passes with `.unscoped(reason)` (in a populate callback for a `@Recursive()` relation), `runAs(SYSTEM)` or a route's `@Unscoped`. The access marks are refused on it ([Access lists](01-access-lists.md#important-behaviour)).
+- Any other statement, a second key, or an `OR` between two statements makes it a list.
+- The ORM ANDs its `IS NULL` filters with the query's statements as one group, so an `orWhere()` on the key that is the only statement is one equality: `Task.query().orWhere('id', 42)` reads `deleted_at IS NULL AND archived_at IS NULL AND id = ?`, one row, and passes, also with `first()` or `selectCount()`. `Task.where('id', 42).orWhere('deleted_at', null)` reads `… AND ( id = ? OR deleted_at IS NULL )`, every live row: a list.
 - On a composite primary key every key column needs its own equality, joined by `AND`: `Line.where('order_id', 'o1').where('id', 'l2')` is a single-object load, `Line.where('order_id', 'o1')` is a list (it reads every line of the order). `get([...])` and `findOrFail([[...]])` bind a composite key inside a nested group, which the guard does not look into, so they are lists too. Bind the whole key with top-level `where()` calls (`Line.where({ order_id: 'o1', id: 'l2' })` is the same two equalities), or read with `.accessible(permission)`. The authz domain boot refuses a registered `@AccessResource` class with a composite key (`AuthzConfigError`), and a class registered after the boot is refused with the same error by `.accessible()`, `.within()`, `.withAccess()`, `.withFields()` and `.unscoped()`. A subclass of a resource that adds a key column with `@Primary()` is refused at the boot and at its first use ([Declaring access resources](04-access-resources.md#important-behaviour)). The rule covers the queries that run before a domain booted, and a composite-key class registered after it.
 
 ## `guardMode()`
@@ -68,8 +69,9 @@ The guard has no `authz.orm` keys. It reads the app env; `authz.audit.unscoped` 
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `AccessGuardMiddleware` | `QueryMiddleware`, registered by `@Injectable(QueryMiddleware)` on import; order 95 | `AccessGuardMiddleware` | none | Not meant to be replaced. Pick its mode through the env. |
+| `AccessGuardMiddleware` | `QueryMiddleware`, registered on import for the selects, updates and deletes of every model (a `forQueries()` condition); order 95. It decides by the resource registry when the query runs, so a model registered after its query was built is still judged. A builder without a model gets no guard, as before: the guard judges `query.Model` only | `AccessGuardMiddleware` | none | Not meant to be replaced. Pick its mode through the env. |
 | `guardMode(config?)` | exported function | | | Read the mode the guard uses, for example in a test setup. |
+| `GuardConfinement` | abstract class, every registration is asked (`Array.ofType`) | none | `TenantGuardConfinement` of `@spinajs/tenancy-orm/authz` | Register a subclass with `@Injectable(GuardConfinement)` when a query middleware ahead of the guard confines selects ([below](#a-middleware-that-confines-selects)). |
 
 ## Important behaviour
 
@@ -83,7 +85,7 @@ The guard has no `authz.orm` keys. It reads the app env; `authz.audit.unscoped` 
 - **The call site is taken only in `warn` mode.** In `throw` and `off` mode no stack is captured. For a select it is taken when the builder is created; for a `sync()` statement it is taken when the guard is about to warn, from the async stack, which holds the app's `async` function that awaited `sync()`.
 - **Behind a queue of outermost transactions the app's line is lost.** SQLite runs one outermost transaction at a time through a queue whose `.then()` ends the async stack, so a `sync()` that opens its own transaction there has no app frame on it: the warning names `unknown call site` and comes once per owner and relation instead of once per line. With an unknown call site the warning is keyed by owner and relation, so a second unguarded call site of the same relation stays silent in `warn` mode; the `test` env still throws at every one. A `sync()` inside the app's own transaction (a savepoint), and drivers that run transactions concurrently, keep the app's line.
 - **Plain models are ignored.** A select of a model without `@AccessResource` is never flagged.
-- **Marks need their middleware.** The guard rejects a builder that carries `Context.authz` but not `AccessListMiddleware` with `AuthzConfigError`, in every mode: the marks would not be applied. The mark methods attach it and a clone keeps it; a builder gets into that state when code writes `Context.authz` by hand or calls `removeMiddleware(AccessListMiddleware)`. This check is the only one for it: an application that removes the guard removes it. A mark set from inside a query middleware's `beforeQueryExecution` on the query it is running (or on the statement around a sub-query) throws `InvalidOperation`: set marks before the query runs.
+- **Marks need their middleware.** The guard rejects a query of an `@AccessResource` model that carries `Context.authz` but not `AccessListMiddleware` with `AuthzConfigError`, in every mode: the marks would not be applied. Every builder of such a model holds the middleware and the mark methods refuse one that does not, so a builder gets into that state only when code writes `Context.authz` by hand on a builder made before `registerAccessResource()` registered its model. This check is the only one for it: an application that removes the guard removes it. A mark set from inside a query middleware's `beforeQueryExecution` on the query it is running (or on the statement around a sub-query) throws `InvalidOperation`: set marks before the query runs.
 
 ## Best practices
 
@@ -125,6 +127,25 @@ export async function overdueReport() {
   return await authz().runAs(SYSTEM, 'nightly overdue report', async () => await Task.where('status', 'overdue'));
 }
 ```
+
+## A middleware that confines selects
+
+A query middleware that runs before the guard (order below 95) and rewrites a select into
+`(what the caller wrote) AND column = value` turns a load by key into a shape the guard does not accept. Register a
+`GuardConfinement` that names the predicate it added; the guard then accepts exactly one group, not negated, holding
+the key comparison joined by AND, followed by that predicate. The ORM's own scopes (soft delete, archive, a keyset
+page) beside or inside the group do not count, as for a plain load by key.
+
+```ts
+@Injectable(GuardConfinement)
+export class RegionConfinement extends GuardConfinement {
+  public confinedTo(query: SelectQueryBuilder): Confinement | undefined {
+    return query.Model === Shipment ? { column: 'region', value: currentRegion() } : undefined;
+  }
+}
+```
+
+`@spinajs/tenancy-orm/authz` registers one for the tenant column of tenant models.
 
 ## Related
 

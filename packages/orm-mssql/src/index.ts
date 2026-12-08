@@ -9,7 +9,7 @@ import { IsoDatetimeValueConverter, SqlDriver, SqlTruncateTableQueryCompiler, Un
 import mssql from 'mssql';
 import { IIndexInfo, ITableColumnInfo } from './types.js';
 import { MsSqlTableExistsCompiler, MsSqlLimitCompiler, MsSqlOrderByCompiler, MsSqlTableQueryCompiler, MsSqlColumnQueryCompiler, MsSqlDefaultValueBuilder, MsSqlInsertQueryCompiler, MsSqlDeleteQueryCompiler, MsSqlSelectQueryCompiler, MsSqlTableAliasCompiler, MsSqlOnDuplicateQueryCompiler, MsSqlCreateDatabaseQueryCompiler, MsSqlDropDatabaseQueryCompiler, MsSqlCreateViewCompiler, MsSqlAlterTableQueryCompiler, MsSqlAlterColumnQueryCompiler } from './compilers.js';
-import { BracketIdentifierQuoter, MsSqlInSetStatement, MsSqlInStatement, MsSqlLiteralQuoter, MsSqlNowExpression, MsSqlStartsWithStatement, MsSqlTextWrapper, MsSqlWhereStatement, msSqlEscapeIdentifier, otherCatalog, schemaPredicate } from './statements.js';
+import { BracketIdentifierQuoter, MsSqlInSetStatement, MsSqlInStatement, MsSqlJoinStatement, MsSqlLiteralQuoter, MsSqlNowExpression, MsSqlStartsWithStatement, MsSqlTextWrapper, MsSqlWhereStatement, msSqlEscapeIdentifier, otherCatalog, schemaPredicate } from './statements.js';
 import { mapMsSqlError } from './errors.js';
 import { MsSqlMigrationLock } from './migration-lock.js';
 import { columnDefault } from './column-default.js';
@@ -108,6 +108,8 @@ export class MsSqlOrmDriver extends SqlDriver {
   public readonly MaxBindings = 2000;
 
   public readonly MaxInsertRows = 1000;
+
+  protected override readonly ReroutesEndedTransaction = false;
 
   constructor(options: IDriverOptions) {
     super(Object.assign({ AliasSeparator: '#' }, options));
@@ -315,9 +317,8 @@ export class MsSqlOrmDriver extends SqlDriver {
     this.Container.register(MsSqlAlterColumnQueryCompiler).as(AlterColumnQueryCompiler);
 
     // `TRUNCATE TABLE` is valid T-SQL, so the shared compiler is claimed explicitly.
-    // `CREATE TABLE ... LIKE` and `WITH RECURSIVE` are NOT T-SQL and are left
-    // unregistered: those features fail with a DI error naming the abstraction
-    // instead of reaching SQL Server as MySQL syntax.
+    // `CREATE TABLE ... LIKE` is NOT T-SQL and is left unregistered, so cloneTable() fails
+    // with a TypeError on first use instead of reaching SQL Server as MySQL syntax.
     this.Container.register(SqlTruncateTableQueryCompiler).as(TruncateTableQueryCompiler);
 
     // No native scheduler in this engine, and nothing is simulated in its place.
