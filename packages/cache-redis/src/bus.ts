@@ -104,7 +104,7 @@ export class RedisTagBus extends TagBus {
       clearTimeout(this.refusedRetry);
       void this.resubscribe(subscriber, channel);
     });
-    subscriber.on('end', () => clearTimeout(this.refusedRetry));
+    subscriber.on('close', () => clearTimeout(this.refusedRetry));
     return connection;
   }
 
@@ -118,6 +118,7 @@ export class RedisTagBus extends TagBus {
       if (error instanceof ReplyError) {
         if (this.refusedDelay === 0) warnCache({ error, channel }, `cache-redis: Redis refused SUBSCRIBE ${channel}; asking again with a growing delay, and this process hears no invalidation of another meanwhile`);
         this.refusedDelay = Math.min(Math.max(this.refusedDelay * 2, 1000), 30_000);
+        clearTimeout(this.refusedRetry);
         this.refusedRetry = setTimeout(() => void this.resubscribe(subscriber, channel), this.refusedDelay);
         this.refusedRetry.unref();
         return;

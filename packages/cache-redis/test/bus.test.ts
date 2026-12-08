@@ -125,6 +125,22 @@ describe('RedisTagBus (ioredis-mock)', () => {
     await until(() => gaps() === 2, 3000);
   });
 
+  it('drops the pending retry of a refused SUBSCRIBE when the connection is ready again', async () => {
+    const created = sinon.spy(connection, 'createSubscriber');
+    const bus = new RedisTagBus().useConnection(connection);
+    const gaps = gapCounter(bus);
+    await until(() => gaps() === 1);
+    const subscriber = created.returnValues[0];
+    const refused = sinon.stub(subscriber, 'subscribe').rejects(refusal());
+    subscriber.emit('ready');
+    await until(() => refused.calledOnce);
+    refused.restore();
+    subscriber.emit('ready');
+    await until(() => gaps() === 2);
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    expect(gaps()).to.eq(2);
+  });
+
   it('reconnects when SUBSCRIBE fails without an answer from Redis, and reports no gap', async () => {
     const created = sinon.spy(connection, 'createSubscriber');
     const bus = new RedisTagBus().useConnection(connection);
