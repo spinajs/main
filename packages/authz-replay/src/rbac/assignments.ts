@@ -9,7 +9,9 @@ import type { KindLayout } from '../index.js';
 import { currentRows, grantOf, roleOf, scopeOf } from './rows.js';
 import type { Grant, RowImage } from './rows.js';
 
-const sameGrant = (a: Grant, b: Grant): boolean => a.role === b.role && a.scope.type === b.scope.type && a.scope.id === b.scope.id && a.subject.type === b.subject.type && a.subject.id === b.subject.id && a.subject.relation === b.subject.relation;
+const unreadable = (image: unknown, grant: Grant | undefined): boolean => image !== null && image !== undefined && grant === undefined;
+
+const sameGrant =(a: Grant, b: Grant): boolean => a.role === b.role && a.scope.type === b.scope.type && a.scope.id === b.scope.id && a.subject.type === b.subject.type && a.subject.id === b.subject.id && a.subject.relation === b.subject.relation;
 
 /**
  * Rebuilds the RBAC role relations `role__<role>` (`authz_assignment`, kind `assignment`, keyed by assignment id) at a
@@ -60,7 +62,8 @@ export class AssignmentRowContributor extends RowContributors {
     const after = grantOf(change.payload);
     const before = grantOf(change.before);
     const g = after ?? before;
-    if (g === undefined) throw new StoreUnreadable(`assignment change seq ${change.seq} holds no grant`);
+    // Only null is "no image" (an add's before, a forgotten row); an image that does not decode may hide a move.
+    if (g === undefined || unreadable(change.payload, after) || unreadable(change.before, before)) throw new StoreUnreadable(`assignment change seq ${change.seq} holds no grant`);
     if (after !== undefined && before !== undefined && !sameGrant(after, before)) throw new StoreUnreadable(`assignment change seq ${change.seq} moved a grant; reads at an instant before it are not rebuilt`);
     return [{ key: change.key, object: g.scope, relation: roleRelation(g.role), subject: g.subject }];
   }

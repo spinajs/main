@@ -94,6 +94,9 @@ describe('AssignmentRowContributor over row images', () => {
     expect(() => c.edges(put(10, onScope('p1'), onScope('p2')))).to.throw(StoreUnreadable, /assignment change seq 10 moved a grant/);
     expect(() => c.edges(put(11, onScope('p1', 'u2'), onScope('p1')))).to.throw(StoreUnreadable, /moved a grant/);
     expect(c.edges(put(12, grantRow({ tags: 'x', expires_at: '2026-12-01T00:00:00.000Z', granted_by: 'user:u9' }), grantRow()))).to.have.length(1);
+    // An image that is there but does not decode is unreadable, never absent: the move it may hide stays a gap.
+    expect(() => c.edges(put(13, onScope('p2'), grantRow({ expires_at: 'not an instant' })))).to.throw(StoreUnreadable, /assignment change seq 13 holds no grant/);
+    expect(() => c.edges(put(14, grantRow({ expires_at: 'not an instant' }), onScope('p2')))).to.throw(StoreUnreadable, /assignment change seq 14 holds no grant/);
     // On p2 at T, then two in-place updates after T, as an application's AssignmentRecord.update({ scope_id }) records them.
     const log = new MemoryChangeLog().cover('assignment', ms(-60 * MIN));
     await log.append([
