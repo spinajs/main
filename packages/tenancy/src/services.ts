@@ -5,6 +5,7 @@ import { InvalidOperation } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log-common';
 import type { Principal } from '@spinajs/principal';
 import { CachedTenantRegistry } from './cache.js';
+import { TenantChangeBus } from './changes.js';
 import { TenantAccess, TenantRegistry } from './contracts.js';
 import type { TenantProposal, TenantRecord } from './contracts.js';
 import { TenantUnavailable } from './errors.js';
@@ -33,6 +34,8 @@ export class TenancyServices extends AsyncService {
   /** The settings of the tenants this process admitted; the tenant configuration branch reads them. */
   public settings!: TenantSettings;
 
+  private stopListening: (() => void) | undefined;
+
   public async resolve(): Promise<void> {
     const inner = await resolveNamedService(this.Container, 'tenancy.registry', TenantRegistry, { default: TENANCY_DEFAULTS.registry });
     this.registry = new CachedTenantRegistry(inner, () => this.CacheMs);
@@ -40,7 +43,23 @@ export class TenancyServices extends AsyncService {
       this.Log.warn({ tenant, error }, 'Tenant ${tenant}: its settings could not be read again; the last ones stay');
     });
     this.access = await resolveNamedService(this.Container, 'tenancy.access', TenantAccess, { default: (registered) => DEFAULT_ACCESS.find((name) => registered.includes(name)) });
+    const changes = await this.Container.resolve(TenantChangeBus);
+    // A change made by another process also refreshes the settings this process holds; forgetting them instead would
+    // make a tenant scope that reads an overridable path throw TenantSettingsUnavailable.
+    this.stopListening = changes.subscribe((change) => {
+      this.registry.invalidate(change.tenant);
+      const tenant = change.tenant;
+      if (tenant !== undefined && this.settings.settingsOf(tenant, 0) !== undefined) {
+        void this.settings.load(tenant).catch((error: unknown) => this.Log.warn({ tenant, error }, 'Tenant ${tenant}: its settings could not be read again; the last ones stay'));
+      }
+    });
     await super.resolve();
+  }
+
+  public override async dispose(): Promise<void> {
+    this.stopListening?.();
+    this.stopListening = undefined;
+    await super.dispose();
   }
 }
 

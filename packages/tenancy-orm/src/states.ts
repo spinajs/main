@@ -1,6 +1,6 @@
 import { Injectable } from '@spinajs/di';
 import { ConcurrencyConflict, InvalidOperation } from '@spinajs/exceptions';
-import { TenantUnavailable, isTenantId, tenantRegistry } from '@spinajs/tenancy';
+import { TenantUnavailable, isTenantId, tenantChanged } from '@spinajs/tenancy';
 import type { TenantRecord, TenantState } from '@spinajs/tenancy';
 import { DateTime } from 'luxon';
 
@@ -23,8 +23,8 @@ export class TenantStateService {
     // The old state is part of the condition: of two concurrent moves from one state, one changes the row.
     const result = await TenantModel.update({ state: to, ...(to === 'active' ? { suspension: null } : {}), updated_at: DateTime.utc() }).where('id', id).where('state', from);
     if (result.RowsAffected !== 1) throw new ConcurrencyConflict(`tenancy-orm: tenant "${id}" left state ${from} while it was moved to ${to}`);
-    // DbTenantRegistry is read through the cache of @spinajs/tenancy; without this the tenant keeps its old state there for tenancy.registryCacheMs.
-    (await tenantRegistry()).invalidate(row.id);
+    // DbTenantRegistry is read through the registry caches of @spinajs/tenancy; without this they keep the old state for tenancy.registryCacheMs.
+    await tenantChanged(row.id);
     return toTenantRecord(await this.current(id));
   }
 

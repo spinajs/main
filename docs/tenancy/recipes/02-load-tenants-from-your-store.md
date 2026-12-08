@@ -18,12 +18,12 @@ A list of tenants in the configuration is fine for a fixed set. When tenants sig
 1. Extend `TenantRegistry` and register the class with `@Injectable(TenantRegistry)`. It is then known by its class name.
 2. Implement `get(id)`, `find({ slug, domain })` and `list({ states })`. Build every record with `tenantRecord(...)`: it fills the defaults (slug and name from the id, state `'active'`), lower-cases domains and freezes the record.
 3. Set `tenancy.registry` to the class name, and import the module that registers it before the first tenancy call.
-4. After a tenant changes in the store, call `invalidate(id)` on `await tenantRegistry()`.
+4. After a tenant changes in the store, call `tenantChanged(id)`: every registry cache the `TenantChangeBus` reaches forgets the tenant.
 
 ```ts sample
 import { DI, Injectable } from '@spinajs/di';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
-import { TenantRegistry, admitTenant, tenantRecord, tenantRegistry } from '@spinajs/tenancy';
+import { TenantRegistry, admitTenant, tenantChanged, tenantRecord } from '@spinajs/tenancy';
 import type { TenantRecord, TenantState } from '@spinajs/tenancy';
 
 interface StoredTenant {
@@ -82,7 +82,7 @@ export async function suspendTenant(id: string): Promise<void> {
   if (!row) return;
   row.state = 'suspended';
   // Without this, admitTenant answers from the cache for up to registryCacheMs.
-  (await tenantRegistry()).invalidate(id);
+  await tenantChanged(id);
 }
 
 export async function demo(): Promise<void> {

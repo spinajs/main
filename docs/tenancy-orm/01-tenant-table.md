@@ -103,9 +103,9 @@ so that a broken tenant can be suspended or deleted; `transition` then throws `I
 back, after it dropped the tenant from the cache.
 
 `@spinajs/tenancy` reads `DbTenantRegistry` through a cache (`tenancy.registryCacheMs`, 5000 by default). A successful
-`transition` drops the tenant from that cache, so the replica that made the change sees it at once; other replicas see
-it when their entry expires. A row changed past the service is seen after the same delay, or at once after
-`(await tenantRegistry()).invalidate(id)`.
+`transition` announces the tenant with `tenantChanged(id)`, which drops it from the cache of every process the
+`TenantChangeBus` reaches; with the default bus that is the replica that made the change, and other replicas see it when
+their entry expires. A row changed past the service is seen after the same delay, or at once after `tenantChanged(id)`.
 
 ## Writing a tenant's settings
 

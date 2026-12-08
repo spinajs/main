@@ -4,7 +4,7 @@ import chaiAsPromised from 'chai-as-promised';
 import { ConcurrencyConflict, InvalidOperation } from '@spinajs/exceptions';
 import { Orm } from '@spinajs/orm';
 import type { TestApp } from '@spinajs/testing';
-import { admitTenant, tenantRegistry } from '@spinajs/tenancy';
+import { TenantChangeBus, admitTenant, tenantRegistry } from '@spinajs/tenancy';
 import type { TenantRecord, TenantState } from '@spinajs/tenancy';
 import { DateTime } from 'luxon';
 import { DbTenantRegistry, TENANCY_CONNECTION, TENANTS_TABLE, TenantModel, TenantStateService, tenantModels } from '../src/index.js';
@@ -93,6 +93,19 @@ describe('DbTenantRegistry', function () {
     expect((await cached.get('t1'))?.name).to.eq('Acme');
     await expect(new LosesRace().transition('t1', 'suspended')).to.be.rejectedWith(ConcurrencyConflict);
     expect((await cached.get('t1'))?.name).to.eq('Acme');
+  });
+
+  it('publishes the moved tenant on the TenantChangeBus, and nothing for a move that fails', async () => {
+    const seen: Array<string | undefined> = [];
+    const stop = (await app.resolve(TenantChangeBus)).subscribe((change) => seen.push(change.tenant));
+    try {
+      const states = await app.resolve(TenantStateService);
+      await states.transition('t1', 'suspended');
+      await expect(states.transition('t1', 'deleted')).to.be.rejectedWith(InvalidOperation);
+    } finally {
+      stop();
+    }
+    expect(seen).to.deep.eq(['t1']);
   });
 
   it('still moves a tenant whose row it cannot read, drops it from the cache, then refuses the row', async () => {

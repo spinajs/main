@@ -4,7 +4,7 @@ import chaiAsPromised from 'chai-as-promised';
 import { InvalidConfiguration, registerConfigurationSchemaAtImport } from '@spinajs/configuration';
 import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
 import { DI } from '@spinajs/di';
-import { CachedTenantRegistry, TenancyServices, TenantMismatch, TenantSettings, TenantUnavailable, admitTenant, runAcrossTenants, runInTenant } from '@spinajs/tenancy';
+import { CachedTenantRegistry, TenancyServices, TenantChangeBus, TenantMismatch, TenantSettings, TenantUnavailable, admitTenant, runAcrossTenants, runInTenant } from '@spinajs/tenancy';
 import type { TestApp } from '@spinajs/testing';
 import { DbTenantRegistry, TenantModel, TenantSettingsService } from '../src/index.js';
 import { bootApp } from './support/app.js';
@@ -75,6 +75,17 @@ describe('TenantSettingsService', function () {
 
     expect(record.settings).to.deep.equal({ plan: 'pro', mail: { from: 'billing@acme.test' } });
     expect(await stored()).to.deep.equal({ plan: 'pro', mail: { from: 'billing@acme.test' } });
+  });
+
+  it('publishes the tenant whose settings it wrote on the TenantChangeBus', async () => {
+    const seen: Array<string | undefined> = [];
+    const stop = (await app.resolve(TenantChangeBus)).subscribe((change) => seen.push(change.tenant));
+    try {
+      await service.set('acme', 'mail.from', 'billing@acme.test');
+    } finally {
+      stop();
+    }
+    expect(seen).to.deep.eq(['acme']);
   });
 
   it('removes a setting, the dotted form included', async () => {

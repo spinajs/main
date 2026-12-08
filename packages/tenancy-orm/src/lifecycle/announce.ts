@@ -1,9 +1,9 @@
 import { InvalidArgument } from '@spinajs/exceptions';
-import { TenantSwitchDenied, loadTenantSettings, runInTenant, tenantRegistry, tenantScope } from '@spinajs/tenancy';
+import { TenantSwitchDenied, loadTenantSettings, runInTenant, tenantChanged, tenantScope } from '@spinajs/tenancy';
 
-/** Forgets what this process cached of tenant `id`; other processes see the change when their cache entry expires. */
+/** Tells every listener of the tenant change bus that tenant `id` changed; with @spinajs/tenancy-cache that is every process. */
 export async function announce(id: string): Promise<void> {
-  (await tenantRegistry()).invalidate(id);
+  await tenantChanged(id);
 }
 
 /**

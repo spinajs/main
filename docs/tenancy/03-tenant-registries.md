@@ -57,6 +57,12 @@ sequenceDiagram
   Cache-->>Caller: record or undefined
 ```
 
+### Telling the caches that a tenant changed
+
+`invalidate(id)` reaches the one cache it is called on. `tenantChanged(id)` publishes the change on the `TenantChangeBus`, and every `TenancyServices` listening on that bus calls `invalidate(id)` on its cache and reads the tenant's settings again when it holds them. `tenantChanged()` stands for every tenant; a value that is not a tenant id throws `InvalidArgument`. `@spinajs/tenancy-orm` calls it after every state move of `TenantStateService`, after a provision or suspension of `TenantLifecycle`, and after a settings write of `TenantSettingsService`. Call it after the write is committed: announced inside an open transaction, a lookup made before the commit caches the old record again for up to `tenancy.registryCacheMs`.
+
+The default bus, `InProcessTenantChangeBus`, reaches the current process only: other processes see a change after `tenancy.registryCacheMs`. Register a bus that reaches them to shorten that; the bus registered last is used, and `tenancy.registryCacheMs` stays the bound for every delivery a bus loses.
+
 ## Shipped registries
 
 | Registry | `cacheable` | Answers from |
@@ -102,7 +108,8 @@ tenancy: {
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | `TenantRegistry` | `TenantRegistry`, named registrations (`@Injectable(TenantRegistry)` registers the class under its name); resolved by name from `tenancy.registry` once per `TenancyServices` | `ConfigTenantRegistry` | `MemoryTenantRegistry` | Register your class under `TenantRegistry` and set `tenancy.registry` to its name. Subclass `ListedTenantRegistry` (implement `records()`) for a registry held in memory, or `TenantRegistry` for one that queries a store. |
-| `CachedTenantRegistry` | none: `TenancyServices` builds it around the configured registry | `CachedTenantRegistry` | none | Not replaceable. Return `false` from `cacheable` to bypass it; call `invalidate()` after a change. |
+| `CachedTenantRegistry` | none: `TenancyServices` builds it around the configured registry | `CachedTenantRegistry` | none | Not replaceable. Return `false` from `cacheable` to bypass it; call `tenantChanged()` after a change. |
+| `TenantChangeBus` | `TenantChangeBus` (`AsyncService`), singleton; the last registration wins | `InProcessTenantChangeBus` | none | Register your class with `@Singleton() @Injectable(TenantChangeBus)`; extend `InProcessTenantChangeBus` to keep the local delivery. |
 | `TenancyServices` | `TenancyServices` (`AsyncService`), resolved with `container.resolve`; one instance per container | `TenancyServices` | none | Not meant to be replaced. Holds `registry` and `access`. |
 
 The named registry and access check are resolved once per `TenancyServices`, on the first `tenantRegistry()`, `tenantAccess()`, `admitTenant()` or `forEachTenant()` call in a container. Import the module that registers your class before that call, and set `tenancy.registry` before it; a later change of the key is not picked up.
@@ -119,7 +126,7 @@ Replace the registry when tenants live outside the configuration: a database, a 
 ```ts sample
 import { DI, Injectable } from '@spinajs/di';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
-import { TenantRegistry, tenantRecord, tenantRegistry } from '@spinajs/tenancy';
+import { TenantRegistry, tenantChanged, tenantRecord } from '@spinajs/tenancy';
 import type { TenantRecord, TenantState } from '@spinajs/tenancy';
 
 interface ControlPlaneTenant {
@@ -172,7 +179,7 @@ DI.register(ControlPlaneConfiguration).as(Configuration);
 
 // Called by the control-plane webhook after a tenant is suspended or renamed.
 export async function onTenantChanged(tenantId: string): Promise<void> {
-  (await tenantRegistry()).invalidate(tenantId);
+  await tenantChanged(tenantId);
 }
 ```
 
@@ -203,14 +210,14 @@ export class EnvTenantRegistry extends ListedTenantRegistry {
 ## Important behaviour
 
 - With the default `ConfigTenantRegistry` or `MemoryTenantRegistry`, `tenancy.registryCacheMs` has no effect: both answer from memory and are not cacheable.
-- Behind a cacheable registry, a tenant suspended in the store stays admitted for up to `tenancy.registryCacheMs` unless you call `invalidate(id)`.
-- Misses are cached too: a tenant created in the store is unknown for up to the TTL unless you call `invalidate(id)` or `invalidate()`.
+- Behind a cacheable registry, a tenant suspended in the store stays admitted for up to `tenancy.registryCacheMs` unless `tenantChanged(id)` reaches the process.
+- Misses are cached too: a tenant created in the store is unknown for up to the TTL unless `tenantChanged(id)` or `tenantChanged()` reaches the process.
 - The TTL counts from the start of the lookup, not from its answer.
 - `tenantRegistry()` defaults to `DI.RootContainer`; pass a container to read another one. `forEachTenant()` always reads the registry of `DI.RootContainer`.
 
 ## Best practices
 
-- Call `invalidate(id)` from the code that changes a tenant (state, domains, slug). `invalidate(id)` also drops every remembered slug and domain miss, and the remembered miss of that id, so it covers a new tenant.
+- Call `tenantChanged(id)` from the code that changes a tenant (state, domains, slug, settings). It drops every remembered slug and domain miss, and the remembered miss of that id, so it covers a new tenant.
 - Use `MemoryTenantRegistry` in tests: set `tenancy.registry: 'MemoryTenantRegistry'` and add tenants through `(await tenantRegistry()).inner`.
 - Keep `cacheable` `true` for a registry that does I/O; return `false` only for one that answers from memory.
 
@@ -220,9 +227,9 @@ export class EnvTenantRegistry extends ListedTenantRegistry {
 // Don't: changes the store and leaves the cache answering "active" for up to registryCacheMs
 await tenants.update('acme', { state: 'suspended' });
 
-// Do: invalidate the tenant after the change
+// Do: announce the change; every registry cache the bus reaches forgets the tenant
 await tenants.update('acme', { state: 'suspended' });
-(await tenantRegistry()).invalidate('acme');
+await tenantChanged('acme');
 ```
 
 ## Examples
