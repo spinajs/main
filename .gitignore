@@ -137,6 +137,7 @@ graphify-out/
 !/docs/cache/
 !/docs/cache-orm/
 !/docs/cache-http/
+!/docs/cache-redis/
 !/docs/cli/
 !/docs/client/
 !/docs/codemods/
