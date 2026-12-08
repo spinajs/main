@@ -453,9 +453,23 @@ export class SqliteOrmDriver extends SqlDriver {
     // read, never set: the journal mode is a persistent property of the file
     this._walJournal = await new Promise<boolean>((resolve) => this.Db.get('PRAGMA journal_mode', (err: unknown, row?: { journal_mode?: string }) => resolve(!err && row?.journal_mode === 'wal')));
     await this.openReadPool(filename);
+    this.warnAboutUnseenDatabase();
     this.setState(ConnectionState.Connected);
 
     return this;
+  }
+
+  /** An ATTACH runs on the writer only, so the read handles cannot see a `Database` other than `main`. */
+  private warnAboutUnseenDatabase(): void {
+    const database = this.Options.Database?.trim();
+    if (!database || database.toLowerCase() === 'main' || this.ReadPool.length === 0) {
+      return;
+    }
+
+    this.Log.warn(
+      { connection: this.Options.Name, database },
+      'sqlite connection ${connection} names database ${database}, which its read handles do not see: a select outside a transaction fails with "no such table". Set Pool.Max: 1 on this connection',
+    );
   }
 
   /**

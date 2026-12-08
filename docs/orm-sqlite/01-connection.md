@@ -285,7 +285,7 @@ export class PerEnvironmentConfiguration extends FrameworkConfiguration {
 
 ### Query an attached archive database
 
-`ATTACH` runs as a `Schema` statement on the writer handle. Read handles do not see the attachment, so read the attached tables inside a transaction (which stays on the writer) or with `Pool.Max: 1`.
+`ATTACH` runs as a `Schema` statement on the writer handle. Read handles do not see the attachment, so read the attached tables inside a transaction (which stays on the writer) or with `Pool.Max: 1`. A connection whose `Database` names a database other than `main` logs a warning at connect while it has read handles open, since its selects outside a transaction run on them.
 
 ```ts sample
 import { DI } from '@spinajs/di';
