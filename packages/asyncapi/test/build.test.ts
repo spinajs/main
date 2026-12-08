@@ -135,6 +135,14 @@ describe('manifestToAsyncApi', () => {
     });
   });
 
+  it("marks the reply of a command without its own @SocketAccess under a controller's unread rule with x-spina-fields: ''", () => {
+    const m = structuredClone(manifest);
+    Object.assign(m.socketControllers.find((c) => c.prefix === 'chat')!, { access: [], fields: 'filter' });
+    expect((manifestToAsyncApi(m, options).components.messages['chat.history.reply'] as { payload: unknown }).payload).to.deep.include({
+      properties: { id: { type: 'string', 'x-spina-fields': '' }, text: { type: 'string', 'x-spina-fields': '' } },
+    });
+  });
+
   it("marks the reply of a command without its own @SocketAccess under a controller's fields, with the controller's permission", () => {
     const m = structuredClone(manifest);
     const chat = m.socketControllers.find((c) => c.prefix === 'chat')!;
