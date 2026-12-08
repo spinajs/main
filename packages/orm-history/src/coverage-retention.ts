@@ -15,7 +15,8 @@ export class CoverageRetentionListener extends AuditRetentionListener {
     const orm = DI.get(Orm);
     if (!orm) return;
     // Without a connection the trail has an archive, pruned once for the events of every source connection.
-    const drivers: readonly (OrmDriver | undefined)[] = connection === undefined ? [...new Set(orm.Connections.values())] : [orm.Connections.get(connection)];
+    // a connection added at run time reaches the tables of a boot connection (a tenant's connection in schema mode)
+    const drivers: readonly (OrmDriver | undefined)[] = connection === undefined ? [...new Set(orm.Connections.values())].filter((d) => !d.Deferred) : [orm.Connections.get(connection)];
     for (const driver of drivers) {
       // A connection without the table holds no coverage to move, whatever trail is pruned there.
       if (driver !== undefined && (await holdsCoverageTable(driver))) await moveCoverage(driver, trail, cutoff);
