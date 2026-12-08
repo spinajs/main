@@ -260,6 +260,17 @@ describe('TenantJoinMiddleware, joins of tenant tables', function () {
     await expect(Promise.resolve(Depot.select().innerJoin('Invoice'))).to.be.rejectedWith(TenantRequired, 'needs a tenant scope');
   });
 
+  it("refuses a join by table name whose relation's model maps another table", async () => {
+    const invoice = extractModelDescriptor(Depot)?.Relations.get('Invoice');
+    const joinAs = (joinTable: string) => () =>
+      Depot.select().orderBy('name').innerJoin({ joinTable, joinTableAlias: 'j', sourceTablePrimaryKey: 'invoice_id', joinTableForeignKey: 'Id', joinTableDriver: driver, relation: invoice });
+    await expect(inTenant('t1', joinAs('carrier'))).to.be.rejectedWith(
+      NotSupported,
+      'tenancy-orm: the join of tenant table carrier as j (relation Invoice) in a select on Depot follows a relation to Invoice, whose table is invoice, not carrier',
+    );
+    expect((await inTenant('t1', joinAs('INVOICE'))).map((depot) => depot.name)).to.deep.eq(['d1']);
+  });
+
   it('refuses the right join into a junction that is no tenant model, written by hand or by whereExist()', async () => {
     const [d1] = await Depot.where('name', 'd1');
     const [own] = await inTenant('t1', () => Tag.insert({ name: 'depot own' }).then(() => Tag.where('name', 'depot own')));
