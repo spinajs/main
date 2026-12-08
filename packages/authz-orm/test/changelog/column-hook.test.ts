@@ -124,8 +124,9 @@ describe('ColumnChangeObserver', function () {
           { model: Doc.name, column: 'folder_id', old: { type: 'folder', id: 'f1' }, new: { type: 'folder', id: 'f2' } },
         ]);
         const replay = new ColumnHistoryContributor();
-        expect(replay.edges(log[1]).map((e) => e.subject)).to.deep.equal([{ type: 'folder', id: 'f1' }, { type: 'folder', id: 'f2' }]);
-        expect(replay.project(log[1], { kind: 'column', model: Doc.name, column: 'folder_id' })?.before).to.deep.include({ new: { type: 'folder', id: 'f1' } });
+        const put = log.find((r) => r.op === 'put')!;
+        expect(replay.edges(put).map((e) => e.subject)).to.deep.equal([{ type: 'folder', id: 'f1' }, { type: 'folder', id: 'f2' }]);
+        expect(replay.project(put, { kind: 'column', model: Doc.name, column: 'folder_id' })?.before).to.deep.include({ new: { type: 'folder', id: 'f1' } });
       });
 
       it('an update logs the old and new value of each relation column it changed, and nothing for other columns', async () => {
