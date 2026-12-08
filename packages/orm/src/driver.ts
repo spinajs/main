@@ -11,7 +11,7 @@ import { ConnectionSessionSettings } from './session-settings.js';
 import type { SessionSettings } from './session-settings.js';
 import { Int64ValueConverter, JsonValueConverter, StandardModelToSqlConverter, StandardObjectToSqlConverter, UniversalValueConverter, UuidConverter } from './converters.js';
 import { InvalidOperation, NotSupported } from '@spinajs/exceptions';
-import { OrmException, StreamNotSupported } from './exceptions.js';
+import { OrmConnectionRemoved, OrmException, StreamNotSupported } from './exceptions.js';
 import { SqlExpressions } from './expressions.js';
 import { IdentifierQuoter } from './quoting.js';
 import type { IntervalUnit } from './expressions.js';
@@ -173,6 +173,11 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
    * under session settings: they are transaction-local, and a cursor runs outside one.
    */
   public async canStreamNatively(): Promise<boolean> {
+    const opening = this.opened();
+    if (opening !== undefined) {
+      await opening;
+    }
+
     return this.supportedFeatures().streaming === true && this.CurrentTransaction === undefined && (await this.sessionSettings()) === undefined;
   }
 
@@ -200,6 +205,137 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
   public releaseTransactionStorage(): void {
     this.TransactionStorage.disable();
     this.LevelStorage.disable();
+  }
+
+  private _deferred: { prepare?: (options: IDriverOptions) => Promise<IDriverOptions> } | undefined;
+
+  private _opening: Promise<void> | undefined;
+
+  private _isOpen = false;
+
+  private _closing: Promise<void> | undefined;
+
+  private _retired = false;
+
+  private _inFlight = 0;
+
+  private _lastUse = 0;
+
+  /**
+   * Makes this a connection that opens on first use: `connect()` runs before its first statement or transaction, after
+   * `prepare`, whose result is merged into `Options`. `Orm.addConnection()` calls it before it hands the driver out.
+   */
+  public deferConnect(prepare?: (options: IDriverOptions) => Promise<IDriverOptions>): void {
+    this._deferred = { prepare };
+    this._lastUse = Date.now();
+  }
+
+  /** Added at run time (`deferConnect()` was called): it opens on first use and may be closed or removed. */
+  public get Deferred(): boolean {
+    return this._deferred !== undefined;
+  }
+
+  /** No statement and no outermost transaction of a deferred connection is running. */
+  public get Idle(): boolean {
+    return this._inFlight === 0;
+  }
+
+  /** When a deferred connection was registered, or last started or finished a statement: epoch milliseconds. */
+  public get LastUse(): number {
+    return this._lastUse;
+  }
+
+  /** `undefined` for a connection opened at boot; otherwise settles once the pool is open. */
+  protected opened(): Promise<void> | undefined {
+    if (this._deferred === undefined) {
+      return undefined;
+    }
+
+    if (this._retired) {
+      return Promise.reject(this._removed());
+    }
+
+    this._lastUse = Date.now();
+    return (this._opening ??= this._open(this._deferred));
+  }
+
+  private _removed(): OrmConnectionRemoved {
+    return new OrmConnectionRemoved(`connection ${this.Options.Name} was removed; look the connection up again`, this.Options.Name);
+  }
+
+  private async _open(deferred: { prepare?: (options: IDriverOptions) => Promise<IDriverOptions> }): Promise<void> {
+    try {
+      await this._closing;
+      if (deferred.prepare) {
+        Object.assign(this.Options, await deferred.prepare(this.Options));
+      }
+      await this.connect();
+      this._isOpen = true;
+    } catch (err) {
+      this._opening = undefined;
+      throw err;
+    }
+  }
+
+  private async _tracked<R>(run: () => Promise<R>): Promise<R> {
+    this._inFlight++;
+    try {
+      return await run();
+    } finally {
+      this._inFlight--;
+      this._lastUse = Date.now();
+    }
+  }
+
+  /**
+   * Runs `run` once a deferred connection is open and counts it as use. An open connection starts `run` in this turn, as
+   * a boot connection does, so statement order and savepoint turns hold.
+   */
+  private _whenOpen<R>(run: () => Promise<R>): Promise<R> {
+    const opening = this.opened();
+    if (opening === undefined) {
+      return run();
+    }
+
+    return this._tracked(() => (this._isOpen ? run() : opening.then(run)));
+  }
+
+  /**
+   * Closes a deferred connection nothing has used for `idleMs`; its next statement opens it again. Resolves with
+   * whether it closed. A connection opened at boot is never closed here.
+   */
+  public async closeIfIdle(idleMs: number, now: number = Date.now()): Promise<boolean> {
+    const opening = this._opening;
+    if (opening === undefined || this._inFlight > 0 || now - this._lastUse < idleMs) {
+      return false;
+    }
+
+    this._opening = undefined;
+    this._isOpen = false;
+    this._closing = opening
+      .then(() => this.disconnect())
+      .then(
+        () => undefined,
+        (err: unknown) => {
+          this.Log?.warn({ error: err, connection: this.Options.Name }, 'closing the idle connection ${connection} failed');
+        },
+      );
+    await this._closing;
+    return true;
+  }
+
+  /** Ends a deferred connection for good: the pool closes and later statements on this driver are refused. */
+  public async retire(): Promise<void> {
+    this._retired = true;
+    this._isOpen = false;
+    const opening = this._opening;
+    this._opening = undefined;
+    await opening?.catch(() => undefined);
+    await this._closing;
+    await this.disconnect();
+    this.releaseTransactionStorage();
+    // the root container keeps every child until the child is disposed; a driver built outside DI has none
+    await this.Container?.dispose();
   }
 
   /**
@@ -322,6 +458,11 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
       } catch (err) {
         if (!this.isRetryableError(err)) {
           throw err;
+        }
+
+        // a removed connection stays closed: nothing would ever close a pool opened here
+        if (this._retired) {
+          throw this._removed();
         }
 
         lastError = err;
@@ -771,7 +912,11 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
     return end();
   }
 
-  private async _outermost<R>(cb: TransactionCallback<R>, options?: ITransactionOptions, settings?: SessionSettings): Promise<R> {
+  private _outermost<R>(cb: TransactionCallback<R>, options?: ITransactionOptions, settings?: SessionSettings): Promise<R> {
+    return this._whenOpen(() => this._outermostOpen(cb, options, settings));
+  }
+
+  private async _outermostOpen<R>(cb: TransactionCallback<R>, options?: ITransactionOptions, settings?: SessionSettings): Promise<R> {
     const run = () => this._runOutermost(cb, options, settings);
     // The queue slot is released before the afterCommit callbacks run, so a callback can open a
     // transaction of its own instead of waiting for the slot its own transaction still holds.
@@ -806,9 +951,13 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
    * Drivers route every statement through this. Inside a transaction a statement waits while a savepoint is open on its
    * level. Outside one, statements that carry session settings run in a transaction of their own: the settings are
    * transaction-local, so they never stay on a pooled connection. Without providers and without an open savepoint `run`
-   * starts synchronously, so a driver's own statement ordering is unchanged.
+   * starts synchronously, so a driver's own statement ordering is unchanged. A connection added at run time opens here first.
    */
   protected withSessionSettings<R>(run: () => Promise<R>): Promise<R> {
+    return this._whenOpen(() => this._withSettings(run));
+  }
+
+  private _withSettings<R>(run: () => Promise<R>): Promise<R> {
     const active = this._joinedTransaction();
     if (active !== undefined) return this._inTurn(active, run);
     const providers = this._sessionSettingsProviders();
