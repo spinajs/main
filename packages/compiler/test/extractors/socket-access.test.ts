@@ -123,6 +123,11 @@ describe('socket access in the manifest, as http-socket mounts it', () => {
       const notes = fragment.diagnostics.filter((d) => d.code === 'CMP001' && d.message.includes('of @SocketAccess cannot be read (...UNREAD_ARGS)')).map((d) => d.message.slice(0, d.message.indexOf(' cannot')));
       expect(notes).to.include.members(['the unfilteredInput option of @SocketAccess', 'the allowAnonymous option of @SocketAccess']);
     });
+
+    it('records an unread spread after the permission, or inside the tuple, as open', () => {
+      const unread = { allowAnonymous: true, unfilteredInput: '...UNREAD_OPTS' };
+      expect([optionsOf('spreadargs.mixed'), optionsOf('spreadargs.nested')]).to.deep.equal([unread, unread]);
+    });
   });
 
   it('is an access ref for the doctor rules', () => {
