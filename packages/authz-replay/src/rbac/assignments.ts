@@ -11,7 +11,7 @@ import type { Grant, RowImage } from './rows.js';
 
 const unreadable = (image: unknown, grant: Grant | undefined): boolean => image !== null && image !== undefined && grant === undefined;
 
-const sameGrant =(a: Grant, b: Grant): boolean => a.role === b.role && a.scope.type === b.scope.type && a.scope.id === b.scope.id && a.subject.type === b.subject.type && a.subject.id === b.subject.id && a.subject.relation === b.subject.relation;
+const sameGrant = (a: Grant, b: Grant): boolean => a.role === b.role && a.scope.type === b.scope.type && a.scope.id === b.scope.id && a.subject.type === b.subject.type && a.subject.id === b.subject.id && a.subject.relation === b.subject.relation;
 
 /**
  * Rebuilds the RBAC role relations `role__<role>` (`authz_assignment`, kind `assignment`, keyed by assignment id) at a
