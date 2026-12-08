@@ -88,7 +88,8 @@ function leaksIn(value: unknown, ctx: Context, found: Set<string>, seen: Set<obj
 const leaks = (value: unknown, ctx: Context): Outcome => ({ leaked: [...leaksIn(value, ctx, new Set(), new Set())] });
 
 function keysOf(rows: unknown, m: CheckedModel): unknown[] {
-  return Array.isArray(rows) ? rows.map((row: unknown) => (typeof row === 'object' && row !== null ? Reflect.get(row, m.primaryKey) : undefined)) : [];
+  const keyOf = (row: unknown): unknown => (typeof row === 'object' && row !== null ? Reflect.get(row, m.primaryKey) : undefined);
+  return Array.isArray(rows) ? rows.map(keyOf) : [];
 }
 
 /** The leak check, then: the read returned exactly A's rows `want` names. */

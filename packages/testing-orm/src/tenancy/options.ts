@@ -26,7 +26,7 @@ export const ISOLATION_OPERATION_KINDS = [
 export type IsolationOperationKind = (typeof ISOLATION_OPERATION_KINDS)[number];
 
 export interface IsolatedModel {
-  /** A model class (`ModelBase` subclass). `tenantModels()` of @spinajs/tenancy-orm returns entries of this shape. */
+  /** A model class (`ModelBase` subclass). `tenantModels()` of `@spinajs/tenancy-orm` returns entries of this shape. */
   readonly model: object;
   readonly table: string;
   /** The tenant column of `table`. */
@@ -99,7 +99,8 @@ export function checkOptions(options: TenantIsolationOptions): CheckedOptions {
   if (options.models.length === 0) throw new InvalidArgument('tenantIsolation: models is empty');
   const models = options.models.map((entry, index) => checkModel(entry, index, options.orm));
   const operations = options.operations ?? ISOLATION_OPERATION_KINDS;
-  const unknown = operations.find((kind) => !isKind(kind));
+  const kinds: readonly string[] = operations;
+  const unknown = kinds.find((kind) => !isKind(kind));
   if (unknown !== undefined) throw new InvalidArgument(`tenantIsolation: '${unknown}' is not an operation kind`);
   if (operations.length === 0) throw new InvalidArgument('tenantIsolation: operations is empty');
   const numRuns = options.numRuns ?? (Number(process.env.TENANT_ISOLATION_RUNS) || 25);
