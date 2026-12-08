@@ -126,6 +126,19 @@ export class ConfiguratioDbSource extends ConfigurationSource {
    * connection would never load them. Only a source with nothing exposed may read elsewhere, as a read-only store.
    */
   protected refuseTableApartFromExposed(): void {
+    const exposed = (DI.get(Array.ofType<{ path: string; options?: IConfigEntryOptions }>(CONFIGURATION_PROPERTY.key)) ?? []).filter((x) => x.options?.expose);
+    this.refuseExposedApart(exposed.map((x) => x.path));
+  }
+
+  /**
+   * Throws when this source reads another table or connection than `DbConfig` while one of `paths` is exposed. The
+   * bootstrapper calls it for an option declared after the load, such as one of a class imported from `system.dirs`.
+   */
+  public refuseExposedApart(paths: string[]): void {
+    if (paths.length === 0 || this.Options === undefined) {
+      return;
+    }
+
     const descriptor = extractModelDescriptor(DbConfig)!;
     const read = { table: this.Options.table, connection: this.connectionName(this.Options.connection) };
     const written = { table: descriptor.TableName, connection: this.connectionName(descriptor.Connection ?? 'default') };
@@ -133,13 +146,8 @@ export class ConfiguratioDbSource extends ConfigurationSource {
       return;
     }
 
-    const exposed = (DI.get(Array.ofType<{ path: string; options?: IConfigEntryOptions }>(CONFIGURATION_PROPERTY.key)) ?? []).filter((x) => x.options?.expose);
-    if (exposed.length === 0) {
-      return;
-    }
-
     throw new Error(
-      `configuration_db_source reads table ${read.table} on connection ${read.connection}, but the exposed options ( ${exposed.map((x) => x.path).join(', ')} ) are written to and watched in table ${written.table} on connection ${written.connection}, where the DbConfig model is: drop configuration_db_source.table and .connection, or expose nothing`,
+      `configuration_db_source reads table ${read.table} on connection ${read.connection}, but the exposed options ( ${paths.join(', ')} ) are written to and watched in table ${written.table} on connection ${written.connection}, where the DbConfig model is: drop configuration_db_source.table and .connection, or expose nothing`,
     );
   }
 

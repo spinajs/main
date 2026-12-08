@@ -13,7 +13,7 @@ import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
 import { testHost } from '@spinajs/authz-testing';
 import '@spinajs/log';
 
-import { ConfiguratioDbSource } from '../src/index.js';
+import { ConfiguratioDbSource, DbConfigSourceBotstrapper } from '../src/index.js';
 
 const DRIVER = 'orm-driver-sqlite-attach-load';
 const SLUG = 'loadCheck.value';
@@ -196,6 +196,30 @@ describe('configuration source on a connection with a Database', function () {
       DI.register({ path: 'app.flag', options: { expose: true, exposeOptions: { type: 'string', watch: true } } }).asValue(CONFIGURATION_PROPERTY.key);
 
       expect(await load(['main'], {})).to.equal('from-main');
+    });
+
+    it('loads when the connection is named as db.DefaultConnection names it, with an option exposed', async () => {
+      testHost.config().set(['configuration_db_source'], { connection: 'sqlite' });
+      DI.register({ path: 'app.flag', options: { expose: true, exposeOptions: { type: 'string' } } }).asValue(CONFIGURATION_PROPERTY.key);
+
+      expect(await load(['main'], {})).to.equal('from-main');
+    });
+
+    it('refuses an option exposed after the load, as a class imported from system.dirs declares it', async () => {
+      layout.table = 'other';
+      testHost.config().set(['configuration_db_source'], { table: 'other' });
+      expect(await load(['main'], {})).to.equal('from-main');
+
+      const bootstrapper = new DbConfigSourceBotstrapper();
+      await bootstrapper.bootstrap();
+      try {
+        expect(() => DI.register({ path: 'app.late', options: { expose: true, exposeOptions: { type: 'string' } } }).asValue(CONFIGURATION_PROPERTY.key)).to.throw(
+          'configuration_db_source reads table other on connection sqlite, but the exposed options ( app.late ) are written to',
+        );
+        expect(() => DI.register({ path: 'app.late-plain', options: { defaultValue: 1 } }).asValue(CONFIGURATION_PROPERTY.key)).to.not.throw();
+      } finally {
+        bootstrapper.unbind();
+      }
     });
   });
 });
