@@ -51,7 +51,10 @@ export class TagBusChangeBus extends ChangeBus {
       const transport = await this.connect();
       // Applied here first, so this process's stores are invalid even when the tag bus refuses the bumps.
       // A failed apply must not keep the change from the other processes.
-      await transport.apply(bumps).catch((err: unknown) => this.log.error({ error: thrownError(err) }, 'authz change bus: applying a change to the cache stores of this process failed'));
+      await transport.apply(bumps).catch((err: unknown) => {
+        Perf.count(CACHE_METRICS.error, 1, { op: 'bump' });
+        this.log.error({ error: thrownError(err) }, 'authz change bus: applying a change to the cache stores of this process failed');
+      });
       await transport.bus.publish(bumps);
     } catch (err) {
       Perf.count(CACHE_METRICS.error, 1, { op: 'publish' });
@@ -93,6 +96,7 @@ export class TagBusChangeBus extends ChangeBus {
     if (this.connection === undefined) {
       const connecting = this.transport().then((transport) => {
         this.unsubscribe ??= transport.bus.subscribe((bumps) => this.receive(bumps));
+        this.resync();
         return transport;
       });
       this.connection = connecting;
@@ -105,12 +109,13 @@ export class TagBusChangeBus extends ChangeBus {
 
   /** AuthzService subscribes once, at boot: a cache that cannot start yet must not leave the process deaf. */
   private listen(): void {
+    // A disposed bus must not connect again: nothing would end that subscription.
+    if (this.disposed) return;
     void this.listening();
   }
 
   private async listening(): Promise<void> {
     try {
-      // connect() subscribes in a then() registered before this await, so unsubscribe is set when missed is read below.
       await this.connect();
     } catch (err) {
       this.log.error({ error: thrownError(err) }, 'authz change bus: cannot listen on the tag bus, retrying');
@@ -120,14 +125,18 @@ export class TagBusChangeBus extends ChangeBus {
         if (!this.disposed) this.listen();
       }, this.retryMs);
       this.timer.unref?.();
-      return;
     }
-    // Changes published while this process could not listen are unknown: its own subscribers drop everything.
-    if (this.missed) {
-      this.missed = false;
-      const resync: AuthzChange = { tags: Object.freeze(['*']), at: new Date(), local: true };
-      this.deliver(Object.freeze(resync));
-    }
+  }
+
+  /**
+   * Changes published while this process could not listen are unknown: its own subscribers drop everything. Called by
+   * every connection that succeeds, also one a publish made, so the re-sync never waits for the listen retry.
+   */
+  private resync(): void {
+    if (!this.missed) return;
+    this.missed = false;
+    const resync: AuthzChange = { tags: Object.freeze(['*']), at: new Date(), local: true };
+    this.deliver(Object.freeze(resync));
   }
 
   /** Container.dispose() disposes Services only; this bus is a plain singleton and would keep its tag bus subscription. */

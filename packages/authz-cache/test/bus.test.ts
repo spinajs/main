@@ -168,6 +168,44 @@ describe('TagBusChangeBus', () => {
     expect(TestLog.messages('error').some((m) => m.includes('publishing a change on the tag bus failed'))).to.eq(true);
   });
 
+  it('a local apply that fails is counted and logged, and the change still goes on the tag bus', async () => {
+    const count = sinon.spy(Perf, 'count');
+    const shared = new InProcessTagBus();
+    const seen: string[] = [];
+    shared.subscribe((bumps) => seen.push(...bumps.map((bump) => bump.tag)));
+    class FailingApply extends Node {
+      protected async transport(): Promise<TagTransport> {
+        return { bus: shared, apply: () => Promise.reject(new Error('store down')) };
+      }
+    }
+    const [a] = track([new FailingApply(shared)]);
+    await a.ready();
+
+    await a.publish(change());
+
+    expect(seen).to.include('authz:fs:change:role:editor');
+    expect(count.calledWith(CACHE_METRICS.error, 1, { op: 'bump' })).to.eq(true);
+    expect(TestLog.messages('error').some((m) => m.includes('applying a change to the cache stores of this process failed'))).to.eq(true);
+  });
+
+  it('a publish that connects after a failed listen re-syncs this process at once, without waiting for the retry', async () => {
+    class SlowRetry extends Node {
+      constructor(shared: TagBus) {
+        super(shared, 1);
+        this.retryMs = 60_000;
+      }
+    }
+    const [node] = track([new SlowRetry(new InProcessTagBus())]);
+    await until(() => TestLog.messages('error').some((m) => m.includes('cannot listen on the tag bus')));
+
+    await node.publish(change());
+
+    expect(node.heard.map((c) => [c.tags, c.local])).to.deep.eq([
+      [['subject:user:alice', 'role:editor'], undefined],
+      [['*'], true],
+    ]);
+  });
+
   it('a throwing subscriber does not stop the others, and an unsubscribed one hears nothing more', async () => {
     const [a, b] = track(await pair(new InProcessTagBus()));
     b.subscribe(() => {
@@ -237,13 +275,15 @@ describe('TagBusChangeBus', () => {
     expect(a.applied).to.deep.eq([]);
   });
 
-  it('dispose leaves the tag bus, and a publish after it does not connect again', async () => {
+  it('dispose leaves the tag bus, and neither a publish nor a subscribe after it connects again', async () => {
     const shared = new CountingBus();
     const [, b] = track(await pair(shared));
     expect(shared.active).to.eq(2);
 
     await b.dispose();
     await b.publish(change());
+    b.subscribe(() => undefined);
+    await new Promise((resolve) => setTimeout(resolve, 10));
 
     expect(shared.active).to.eq(1);
   });

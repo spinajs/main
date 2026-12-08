@@ -17,8 +17,9 @@ export function authzChangeTag(domain: string | undefined, tag: string): string 
 }
 
 /**
- * The tag bus tag of a decision tag of `domain` (an output of `invalidationTags`). A value cached with `@spinajs/cache` that
- * depends on the decisions of a domain carries these tags, and every change of that domain bumps them.
+ * The tag bus tag of a decision tag of `domain` (an output of `invalidationTags`); every change of `domain` bumps it. A value
+ * cached with `@spinajs/cache` that depends on the decisions of domain `d` carries `authzDecisionTag(L, t)` for every `L` of
+ * `AuthzDomains.lineage(d)` and for `undefined`: a change of an ancestor domain, or one without a domain, concerns `d` too.
  */
 export function authzDecisionTag(domain: string | undefined, tag: string): string {
   return `${AUTHZ_TAG_PREFIX}${domainPart(domain)}:${tag}`;

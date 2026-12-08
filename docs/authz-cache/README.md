@@ -36,7 +36,7 @@ Receiving, on every process:
 5. The tag bus delivers bumps. Bumps this process published are recognised by their stamps and skipped: its subscribers heard the change already.
 6. The change tags of one delivery are grouped by domain. Each group becomes one `AuthzChange` with the tags as they were published, `at` set to the time it arrived and no `actor`.
 7. Every authz domain the change concerns invalidates its decision caches and passes the tags to its models, as for a change made on this process.
-8. The cache stores apply every bump, decision tags included, so a value cached with `@spinajs/cache` that carries the decision tags of the domain is dropped too.
+8. The cache stores apply every bump, decision tags included, so a value cached with `@spinajs/cache` under the decision tags of the domain is dropped too. A change of a domain also concerns its child domains, and a change without a domain concerns every domain, but it bumps only its own `authz:<domain>:` (or `authz:*:`) tags. So a value that depends on the decisions of domain `d` must carry the decision tag for every domain of `AuthzDomains.lineage(d)` and for `*`, as shown under "Services and extension points".
 
 ```mermaid
 sequenceDiagram
@@ -77,7 +77,14 @@ The package has no key of its own.
 | --- | --- | --- | --- | --- |
 | Change bus | `ChangeBus`, singleton, picked by `authz.bus.service` | `TagBusChangeBus` once named or imported last | `InProcessChangeBus` (`@spinajs/authz`), `QueueChangeBus` (`@spinajs/authz-queue`) | Subclass `TagBusChangeBus`: override the protected `retryMs` (listen retry delay) or `transport()` (where the tag bus and the local apply come from), register it with `DI.register(MyBus).as(ChangeBus)` and name it in `authz.bus.service`. |
 
-`authzChangeTag`, `authzDecisionTag`, `readAuthzChangeTag` and `changeBusTags` are exported for code that tags cached values with decision tags or reads the bus itself.
+`authzChangeTag`, `authzDecisionTag`, `readAuthzChangeTag` and `changeBusTags` are exported for code that tags cached values with decision tags or reads the bus itself. A value that depends on the decisions of domain `d` carries `authzDecisionTag(L, t)` for every `L` of `lineage(d)` and for `undefined` (written `authz:*:<t>`): a change of an ancestor domain, or one without a domain, concerns `d` too, and bumps only its own tags.
+
+```ts
+const domains = await DI.resolve(AuthzDomains);
+const tags = [...domains.lineage('fs'), undefined].map((d) => authzDecisionTag(d, 'subject:user:alice'));
+// authz:root:subject:user:alice, authz:fs:subject:user:alice, authz:*:subject:user:alice
+await cache().set(key, value, { ttl: '5m', tags });
+```
 
 ## Important behaviour
 
@@ -98,7 +105,7 @@ The bus shortens the time a revoked permission stays in force on the other proce
 | an RBAC role assignment | `authz.rbac.cache.assignmentsTtlSeconds`, then `authz.cache.ttlSeconds` | up to 60 s + 60 s |
 | a role definition in a database role store | `authz.rbac.cache.rolesCheckSeconds`, checked when a request preloads (the HTTP principal middleware, `runAs`); a process that only calls `check` does not check | about 60 s |
 | a ReBAC tuple | `authz.cache.ttlSeconds` | 60 s |
-| an ABAC policy in a database store | the model's store check, `authz.abac.cache.policiesCheckSeconds` ([The ABAC model](../authz-abac/01-abac-model.md#important-behaviour)) | about 60 s; up to 120 s while the store refuses its reads |
+| an ABAC policy in a database store | the model's store check, `authz.abac.cache.policiesCheckSeconds` ([The ABAC model](../authz-abac/01-abac-model.md#important-behaviour)) | about 60 s; up to 120 s while the store refuses its reads, up to 150 s while its reads hang |
 
 A value cached with `@spinajs/cache` under decision tags in a store other processes share is dropped only by a change that arrives: a reload the ABAC store check or the RBAC role check starts bumps no tag, so such a value keeps the old answer until its own lifetime ends.
 
