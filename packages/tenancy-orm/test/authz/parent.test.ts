@@ -111,6 +111,11 @@ describe('the tenant parent of a tenant model that is an @AccessResource', funct
     }
     const rowMode = (model: unknown) => (model === Keyless ? { isolation: 'row', column: 'tenant_id' } : undefined);
 
-    expect(() => checkTenantResources(rowMode)).to.not.throw();
+    try {
+      expect(() => checkTenantResources(rowMode)).to.not.throw();
+    } finally {
+      // The registry outlives this file: a keyless resource model would fail every later ancestor write of the run.
+      Primary()(Keyless.prototype, 'Id');
+    }
   });
 });
