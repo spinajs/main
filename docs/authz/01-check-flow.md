@@ -33,7 +33,7 @@ A check answers one question: may this principal do this action on this resource
 12. **Subject.** When the check has a subject, the residual is evaluated against the row and becomes `TRUE` or `FALSE`. A row that fails denies `residual_false`.
 13. **Fields.** For an allow, the readable and writable fields are combined from the votes, minus `authz.fields.neverRead`, and intersected with an `intersect` delegate's fields.
 14. **Reason.** For a denial, the reason with the lowest `(priority, sortKey)` among the core denials and the votes' true `denies` wins (B36). No candidate gives `no_access`, or `residual_false` after a subject.
-15. **Finish.** The `Decision` is frozen. A denial is audited as `deny` (`authz.audit.denials`); an `explain` call attaches the trace and is audited as `explain`. A cacheable decision is stored in L1 and L2.
+15. **Finish.** The `Decision` is frozen. A denial is audited as `deny` (`authz.audit.denials`); an `explain` call attaches the trace and is audited as `explain` only, a denied one included. A cacheable decision is stored in L1 and L2.
 
 ```mermaid
 sequenceDiagram

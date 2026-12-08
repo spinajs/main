@@ -52,7 +52,7 @@ sequenceDiagram
   App->>E: check({ principal, permission, resource, subject? })
   E->>M: evaluate(req, ctx)
   opt a reload is pending
-    M->>M: outside a transaction: wait for the reload of every PolicyStore; inside one: read them for this check only
+    M->>M: outside a transaction: wait for the reload of every PolicyStore, inside one: read them for this check only
   end
   M->>I: candidates(permission, resource.type)
   I-->>M: policies in load order

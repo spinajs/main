@@ -1,14 +1,14 @@
 import * as chai from 'chai';
 import 'mocha';
-import { readFileSync } from 'node:fs';
-import { PermissionRegistryImpl } from '@spinajs/authz';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { GLOBAL, PermissionRegistryImpl } from '@spinajs/authz';
 import type { AuthzCommand, PendingCommands, PermissionInput } from '@spinajs/authz';
 import { GLOBAL_OBJECT, IREvaluator, MemoryTupleSource, canonicalize, mergeFragments, storedPolicyName, validateIR } from '@spinajs/authz-ir';
 import type { IRFragment, PolicyIR, Truth } from '@spinajs/authz-ir';
 import { FakeScopeResolver, fakeEvaluationContext, fakeModelInitContext, userPrincipal, voteTruth } from '@spinajs/authz-testing';
 
-import { compileGrants, compileRoles, rbacToIR, reportRuleWrites } from '../src/index.js';
-import type { GrantDef, RoleDef, RuleDef } from '../src/index.js';
+import { MemoryAssignmentStore, MemoryRoleStore, ROLE_RELATION_PREFIX, RbacModel, compileGrants, compileRoles, rbacToIR, reportRuleWrites, roleRelation } from '../src/index.js';
+import type { Assignment, GrantDef, RbacIROptions, RoleDef, RuleDef } from '../src/index.js';
 
 const expect = chai.expect;
 
@@ -66,6 +66,14 @@ describe('authz-rbac: rbacToIR', () => {
   it('names a role relation with the reserved prefix, one role to one relation', () => {
     expect(ROLE_RELATION_PREFIX).to.equal('role__');
     expect(['owner', 'team.member', 'team_member', 'Stock editor', 'role__owner', 'can_invoice_read'].map(roleRelation)).to.deep.equal(['role__owner', 'role__team.member', 'role__team_member', 'role__Stock editor', 'role__role__owner', 'role__can_invoice_read']);
+  });
+
+  it('admits the wildcard of every principal type on a role relation', () => {
+    const roles = [role('reader', ['invoice:read'])];
+    const reg = registry(PERMISSIONS);
+    const graph = compileRoles(roles);
+    const ir = rbacToIR(graph, compileGrants(graph, reg), reg, { principalTypes: ['user', 'service'] });
+    expect(ir.types?.$global.relations[roleRelation('reader')].allowed).to.deep.equal(['user', 'service', 'user:*', 'service:*']);
   });
 
   it('compiles the §3.3 roles to the golden IR', () => {
@@ -292,7 +300,7 @@ describe('authz-rbac: rbacToIR', () => {
     // compile() asserts conflicts [] and validateIR [].
     const ir = compile(roles);
     expect(ir.types.invoice.relations.owner).to.deep.equal({ allowed: ['user'], source: { kind: 'column', model: 'Invoice', column: 'author_id' } });
-    expect(ir.types.invoice.relations[roleRelation('owner')]).to.deep.equal({ allowed: ['user'], source: { kind: 'tuples', store: 'authz_assignment' } });
+    expect(ir.types.invoice.relations[roleRelation('owner')]).to.deep.equal({ allowed: ['user', 'user:*'], source: { kind: 'tuples', store: 'authz_assignment' } });
     expect(ir.types.invoice.permissions.can_invoice_read).to.deep.equal({ union: [{ computed: roleRelation('owner') }, { tupleToUserset: { tupleset: 'parent', computed: 'can_invoice_read' } }] });
 
     const assignments: Assignment[] = [{ id: 'a0', subject: { type: 'user', id: 'dan' }, role: 'owner', scope: o1, source: 'test' }];
@@ -413,5 +421,13 @@ describe('authz-rbac: rbacToIR', () => {
     expect(conflicts.map((c) => c.path)).to.include(`types.$global.relations.${roleRelation('owner')}`);
     // The same model compiled twice reads the same rows: one definition, no conflict.
     expect(mergeFragments([a, rbacToIR(graph, compileGrants(graph, reg), reg), SCOPES]).conflicts).to.deep.equal([]);
+  });
+
+  it('writes setsWithin on every role relation that admits a subject set, and only when asked', () => {
+    const roles = [role('org.member', [], { subjectSet: true, scopeTypes: ['org'] }), role('accountant', ['invoice:approve'], { scopeTypes: ['org'] })];
+    const reg = registry(PERMISSIONS);
+    const fragment = (options: RbacIROptions) => rbacToIR(compileRoles(roles), compileGrants(compileRoles(roles), reg), reg, options);
+    expect(fragment({ setsWithin: ['org'] }).types?.org.relations[roleRelation('accountant')]).to.deep.include({ allowed: ['user', 'user:*', `org#${roleRelation('org.member')}`], setsWithin: ['org'] });
+    expect(fragment({}).types?.org.relations[roleRelation('accountant')]).to.not.have.property('setsWithin');
   });
 });

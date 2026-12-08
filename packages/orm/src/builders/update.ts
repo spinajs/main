@@ -2,7 +2,7 @@ import { Container, NewInstance } from '@spinajs/di';
 import type { Constructor } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { use } from 'typescript-mix';
-import { QueryMethod, WhereBoolean } from '../enums.js';
+import { QueryMethod } from '../enums.js';
 import { UpdateQueryCompiler, QueryContext } from '../interfaces.js';
 import type { ICompilerOutput, IUpdateResult, IUpdateQueryBuilder } from '../interfaces.js';
 import type { IQueryStatement } from '../statements.js';
@@ -12,7 +12,8 @@ import type { OrmDriver } from '../driver.js';
 import type { ModelBulkOperation } from '../model-hooks.js';
 import { extractModelDescriptor } from '../descriptor.js';
 import { isNullOrWhitespace } from '@spinajs/util';
-import { assertNarrowed } from './internal.js';
+import { assertNarrowed, refuseSubSelectsOfEmptyGroups, refuseWhereOfEmptyGroups } from './internal.js';
+import { embeddedIn } from './embedded.js';
 import { QueryBuilder } from './base.js';
 import { WhereBuilder } from './where.js';
 
@@ -21,11 +22,14 @@ export interface UpdateQueryBuilder<T> extends IUpdateQueryBuilder<T> { }
 /** @spinajs query update */
 @NewInstance()
 export class UpdateQueryBuilder<T> extends QueryBuilder<IUpdateResult> {
+  protected get queryMethod(): QueryMethod {
+    return QueryMethod.UPDATE;
+  }
+
   /**
    * where query props
    */
   protected _statements: IQueryStatement[];
-  protected _boolean: WhereBoolean;
 
   protected _value: {};
   public get Value(): {} {
@@ -45,8 +49,6 @@ export class UpdateQueryBuilder<T> extends QueryBuilder<IUpdateResult> {
     super(container, driver, model);
     this._value = {};
     this._increments = new Map();
-    this._method = QueryMethod.UPDATE;
-    this._boolean = WhereBoolean.AND;
     this._statements = [];
 
     this.QueryContext = QueryContext.Update;
@@ -103,10 +105,16 @@ export class UpdateQueryBuilder<T> extends QueryBuilder<IUpdateResult> {
 
   protected async _run(): Promise<IUpdateResult> {
     assertNarrowed('UPDATE', this.Table, this._statements, this._whereFloor);
+    refuseWhereOfEmptyGroups('update', this.Table, this._statements);
+    refuseSubSelectsOfEmptyGroups('update', this.Table, this._statements);
     return super._run();
   }
 
   public toDB(): ICompilerOutput {
-    return this._container.resolve<UpdateQueryCompiler>(UpdateQueryCompiler, [this]).compile();
+    return this._compileStatement(false, () => this._container.resolve<UpdateQueryCompiler>(UpdateQueryCompiler, [this]).compile());
+  }
+
+  protected _embeddedQueries(): QueryBuilder[] {
+    return embeddedIn(this._statements);
   }
 }

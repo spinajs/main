@@ -2,12 +2,13 @@ import type { JoinMethod, Op, SqlOperator } from './enums.js';
 /* eslint-disable prettier/prettier */
 import type { QueryBuilder } from './builders/base.js';
 import type { RawQuery } from './builders/raw.js';
-import type { SortOrder, WhereBoolean } from './enums.js';
+import type { SortOrder } from './enums.js';
 import type { ConcatExpression, IQueryStatement, OuterColumn, Wrap } from './statements.js';
 import type { ModelData, ModelDataWithRelationData, ModelDataWithRelationDataSearchable, PartialArray, PickRelations, Unbox, WhereFunction } from './types.js';
 import type { IOrmRelation } from './relations.js';
 import type { OrmDriver } from './driver.js';
 import type { BuilderContext } from './builder-context.js';
+import type { IQueryTarget } from './query-target.js';
 import { NewInstance, Singleton } from '@spinajs/di';
 import type { Class, Constructor, IContainer } from '@spinajs/di';
 import type { ModelBase } from './model.js';
@@ -682,6 +683,9 @@ export interface IModelDescriptor {
    */
   Hidden: string[];
 
+  /** Columns and relations `fill()` does not take unless called with `{ withGuarded: true }`; declared with `@Guarded()`. */
+  Guarded: string[];
+
   /** Columns a request may sort by, declared with `@Sortable()`. */
   Sortable: string[];
 
@@ -949,11 +953,20 @@ export interface IModelBase {
   getFlattenRelationModels(): IModelBase[];
 
   /**
-   * Fills model with data. It only fills properties that exists in database
+   * Fills the model from a database row, every key of it.
    *
-   * @param data - data to fill
+   * @param data - a row
    */
   hydrate(data: Partial<this>): void;
+
+  /**
+   * Fills the model from application or request data: only its columns and relations, and not its `@Guarded()`
+   * ones unless `options.withGuarded` is set.
+   *
+   * @param data - values by column or relation name
+   * @param options - fill options
+   */
+  fill(data: Partial<this>, options?: IFillOptions): void;
 
   /**
    *
@@ -1332,10 +1345,14 @@ export interface IColumnsBuilder {
   select(columns: Map<string, string>): this;
 }
 
+/**
+ * One branch of `whereAny()` / `whereAll()` / `whereNone()`: what `where()` takes as its only argument, except a `Lazy`,
+ * which cannot be compiled inside a group yet.
+ */
+export type WhereBranch<T> = boolean | WhereFunction<T> | RawQuery | Partial<ModelDataWithRelationDataSearchable<SourceRow<Unbox<T>>>>;
+
 export interface IWhereBuilder<T> {
   Statements: IQueryStatement[];
-
-  Op: WhereBoolean;
 
   /** False when every statement is a group with no condition inside, so the builder compiles to nothing. */
   hasCondition(): boolean;
@@ -1349,7 +1366,7 @@ export interface IWhereBuilder<T> {
   where<C extends WhereColumn<Unbox<T>>>(column: LiteralColumn<Unbox<T>, C>, operator: Op | SqlOperator, value: WhereValue<Unbox<T>, C>): this;
   where<C extends WhereColumn<Unbox<T>>>(column: LiteralColumn<Unbox<T>, C>, value: WhereValue<Unbox<T>, C>): this;
   where(statement: Wrap): this;
-  where(column: WhereCatchAllColumn<Unbox<T>> | boolean | WhereFunction<T> | Lazy<void> | RawQuery | Partial<ModelDataWithRelationDataSearchable<SourceRow<Unbox<T>>>> | Wrap, operator?: WhereOperator<Op | SqlOperator>, value?: any): this;
+  where(column: WhereCatchAllColumn<Unbox<T>> | boolean | WhereFunction<T> | Lazy<void> | RawQuery | Partial<ModelDataWithRelationDataSearchable<SourceRow<Unbox<T>>>> | Wrap | null | undefined, operator?: WhereOperator<Op | SqlOperator>, value?: any): this;
 
   orWhere(val: boolean): this;
   orWhere(func: WhereFunction<T>): this;
@@ -1358,7 +1375,7 @@ export interface IWhereBuilder<T> {
   orWhere<C extends WhereColumn<Unbox<T>>>(column: LiteralColumn<Unbox<T>, C>, operator: Op | SqlOperator, value: WhereValue<Unbox<T>, C>): this;
   orWhere<C extends WhereColumn<Unbox<T>>>(column: LiteralColumn<Unbox<T>, C>, value: WhereValue<Unbox<T>, C>): this;
   orWhere(statement: Wrap): this;
-  orWhere(column: WhereCatchAllColumn<Unbox<T>> | boolean | WhereFunction<T> | RawQuery | Wrap | Partial<ModelDataWithRelationDataSearchable<SourceRow<Unbox<T>>>>, operator?: WhereOperator<Op | SqlOperator>, value?: any): this;
+  orWhere(column: WhereCatchAllColumn<Unbox<T>> | boolean | WhereFunction<T> | RawQuery | Wrap | Partial<ModelDataWithRelationDataSearchable<SourceRow<Unbox<T>>>> | null | undefined, operator?: WhereOperator<Op | SqlOperator>, value?: any): this;
 
   andWhere(val: boolean): this;
   andWhere(func: WhereFunction<T>): this;
@@ -1367,7 +1384,7 @@ export interface IWhereBuilder<T> {
   andWhere<C extends WhereColumn<Unbox<T>>>(column: LiteralColumn<Unbox<T>, C>, operator: Op | SqlOperator, value: WhereValue<Unbox<T>, C>): this;
   andWhere<C extends WhereColumn<Unbox<T>>>(column: LiteralColumn<Unbox<T>, C>, value: WhereValue<Unbox<T>, C>): this;
   andWhere(statement: Wrap): this;
-  andWhere(column: WhereCatchAllColumn<Unbox<T>> | boolean | Lazy<void> | WhereFunction<T> | RawQuery | Wrap | Partial<ModelData<SourceRow<Unbox<T>>>>, operator?: WhereOperator<Op | SqlOperator>, value?: any): this;
+  andWhere(column: WhereCatchAllColumn<Unbox<T>> | boolean | Lazy<void> | WhereFunction<T> | RawQuery | Wrap | Partial<ModelData<SourceRow<Unbox<T>>>> | null | undefined, operator?: WhereOperator<Op | SqlOperator>, value?: any): this;
 
   whereObject(obj: Partial<ModelData<SourceRow<Unbox<T>>>>): this;
   whereNotNull(column: DeclaredColumn<Unbox<T>> | Wrap): this;
@@ -1378,6 +1395,19 @@ export interface IWhereBuilder<T> {
   whereNot<C extends ColumnRef<Unbox<T>>>(column: LiteralColumn<Unbox<T>, C>, val: unknown): this;
   /** `NOT ( ... )` over the group the callback builds; an empty group negates to no row. */
   whereNot(condition: WhereFunction<T>): this;
+  /** `column != value`, or `NOT ( ... )` over the group the callback builds, ORed with what precedes. */
+  orWhereNot(column: DeclaredColumn<Unbox<T>>, val: unknown): this;
+  orWhereNot<C extends ColumnRef<Unbox<T>>>(column: LiteralColumn<Unbox<T>, C>, val: unknown): this;
+  orWhereNot(condition: WhereFunction<T>): this;
+  /** `( b1 OR b2 ... )`; with no branch it matches no row, and a branch without a condition makes it hold for every row. */
+  whereAny(...branches: WhereBranch<T>[]): this;
+  orWhereAny(...branches: WhereBranch<T>[]): this;
+  /** `( b1 AND b2 ... )`; with no branch it adds no condition. */
+  whereAll(...branches: WhereBranch<T>[]): this;
+  orWhereAll(...branches: WhereBranch<T>[]): this;
+  /** `NOT ( b1 OR b2 ... )`, no branch holds; with no branch it adds no condition. */
+  whereNone(...branches: WhereBranch<T>[]): this;
+  orWhereNone(...branches: WhereBranch<T>[]): this;
   whereIn(column: DeclaredColumn<Unbox<T>> | Wrap, val: unknown[] | ISelectQueryBuilder): this;
   whereIn<C extends ColumnRef<Unbox<T>>>(column: LiteralColumn<Unbox<T>, C> | Wrap, val: unknown[] | ISelectQueryBuilder): this;
   whereNotIn(column: DeclaredColumn<Unbox<T>> | Wrap, val: unknown[] | ISelectQueryBuilder): this;
@@ -1465,7 +1495,7 @@ export interface IJoinBuilder {
   JoinStatements: IQueryStatement[];
 
   /** The ON conditions the query middlewares require of a table this builder joins. A select builder has it. */
-  joinConditions?(join: IJoinDescription): IQueryStatement[];
+  joinConditions?(join: IJoinDescription, lists?: JoinMiddlewareLists): IQueryStatement[];
 
   clearJoins(): this;
 
@@ -1535,6 +1565,9 @@ export interface IBuilder<T> extends PromiseLike<T> {
 
   /** The query middlewares of this builder, in `order`. */
   readonly QueryMiddlewares: readonly IQueryMiddleware[];
+
+  /** The model, table and query method this builder builds: its registered query middlewares are those registered for it. */
+  readonly QueryTarget: IQueryTarget;
 
   toDB(): ICompilerOutput | ICompilerOutput[];
 
@@ -1927,7 +1960,8 @@ export interface IQueryMiddleware<T = unknown> {
   /**
    * Called for every table a select joins, each time the select's SQL is built: a to-one populate at any depth, a
    * join the caller wrote, a join inside a populate callback, a many-to-many target. Not called for a raw join, which
-   * is SQL text, nor for the join of a recursive query to itself. `join.on()` adds a condition to that join's ON.
+   * is SQL text, nor for the join of a recursive query to itself. Asked of the middlewares registered for the joined
+   * model and table (see `forQueries`) and of those attached to the select. `join.on()` adds a condition to that join's ON.
    *
    * Synchronous, and it also runs when `toDB()` is called only to print a query. Decide what needs a database round
    * trip in `beforeQueryExecution` and keep the decision on the builder. A throw fails the build and so the query.
@@ -1940,7 +1974,11 @@ export interface IQueryMiddleware<T = unknown> {
 /** @deprecated since 4.0: use `IQueryMiddleware`, every hook of which is optional. */
 export type IBuilderMiddleware<T = unknown[]> = IQueryMiddleware<T>;
 
-/** The DI token of registered query middlewares, and a base class for them. See `IQueryMiddleware`. */
+/**
+ * The DI token of registered query middlewares, and a base class for them. See `IQueryMiddleware`.
+ * `@Injectable(QueryMiddleware)` puts one into every builder; `@Injectable(QueryMiddleware, { when: forQueries({ ... }) })`
+ * only into the builders, and the joins, of the models, tables and query methods the filter names.
+ */
 export abstract class QueryMiddleware implements IQueryMiddleware {
   public order = 0;
 
@@ -2074,6 +2112,11 @@ export abstract class ObjectToSqlConverter {
 }
 
 
+export interface IFillOptions {
+  /** Take `@Guarded()` columns and relations too. */
+  withGuarded?: boolean;
+}
+
 export interface IDehydrateOptions {
   /**
    * Fields to not include in dehydrate
@@ -2115,6 +2158,9 @@ export interface IJoinedTable {
   readonly alias: string | undefined;
   readonly model: Constructor<ModelBase> | undefined;
 }
+
+/** The query middlewares one SQL build asked for its joins, per joined model and table. */
+export type JoinMiddlewareLists = Map<Constructor<ModelBase> | undefined, Map<string, readonly IQueryMiddleware[]>>;
 
 /** A table a select joins, as the SQL being built names it. */
 export interface IJoinDescription {
@@ -2290,8 +2336,14 @@ export interface ITransactionLevel {
   /** Statements of this level that started and have not settled. */
   readonly running: Set<Promise<unknown>>;
 
-  /** Set when this savepoint ended; a statement its async path issues later belongs to the nearest enclosing open level. */
+  /** `afterCommit` callbacks queued inside this savepoint, dropped when it rolls back. Empty on the outermost level. */
+  readonly queued: (() => void | Promise<void>)[];
+
+  /** Set in the step that sends this savepoint's end statement; a statement its async path issues later belongs to the nearest enclosing open level. */
   ended?: boolean;
+
+  /** The warning timer of the current hold, armed while work waits; owned by `OrmDriver`. */
+  watch?: NodeJS.Timeout;
 }
 
 /**
@@ -2316,6 +2368,12 @@ export interface ITransactionContext {
 
   /** The outermost level of this transaction, created by `OrmDriver` on first use. */
   level?: ITransactionLevel;
+
+  /** Set when the outermost transaction ended. Promises started inside it keep this context; it no longer names a transaction. */
+  ended?: boolean;
+
+  /** Set as the outermost COMMIT or ROLLBACK is sent; work that reaches the driver from then on is late. */
+  ending?: boolean;
 }
 
 export type RowLockMode = 'update' | 'share';
