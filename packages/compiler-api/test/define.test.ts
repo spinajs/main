@@ -6,7 +6,7 @@ describe('defineCompilerPlugin', () => {
     const plugin = defineCompilerPlugin({ name: '@fixture/one', writes: ['queueMessages'], analyze: () => ({ queueMessages: [] }) });
     expect(plugin.api).to.equal(API_STAMP);
     expect(plugin.name).to.equal('@fixture/one');
-    expect(plugin.analyze).to.be.a('function');
+    expect(plugin).to.have.property('analyze').that.is.a('function');
     expect(isCompilerPlugin(plugin)).to.equal(true);
     expect(pluginProblem(plugin)).to.equal(undefined);
   });
