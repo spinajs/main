@@ -46,6 +46,17 @@ class NeverExpiration extends SessionExpirationProvider {
   }
 }
 
+@Injectable(SessionExpirationProvider)
+class EpochRenewal extends SessionExpirationProvider {
+  public initial(): DateTime | undefined {
+    return undefined;
+  }
+
+  public renew(): DateTime | undefined {
+    return DateTime.fromMillis(0, { zone: 'utc' });
+  }
+}
+
 const TOUCH_CONDITION = 'attribute_exists(#id) AND #state = :state AND (attribute_not_exists(#exp) OR #exp > :now) AND #cr = :cr';
 const TOUCH_NAMES = { '#id': 'SessionId', '#state': 'State', '#exp': 'Expiration', '#data': 'Data', '#cr': 'Creation' };
 
@@ -330,6 +341,50 @@ describe('dynamodb session provider', function () {
 
       expect(item('t-ttl').Expiration).to.deep.equal({ N: `${view.Expiration!.toMillis() / 1000}` });
       expect(Number(item('t-ttl').Expiration.N)).to.be.greaterThan(DateTime.now().plus({ minutes: 59 }).toSeconds());
+    });
+
+    // DynamoDB's TTL ignores a value more than five years in the past, so the epoch would keep the item for ever.
+    describe('an Expiration at or before now is written as now, inside the TTL window', () => {
+      const nearNow = (n: string | undefined) => Math.abs(Number(n) - DateTime.now().toSeconds());
+      const PASSED: [string, () => DateTime][] = [
+        ['the epoch', () => DateTime.fromMillis(0, { zone: 'utc' })],
+        ['ten years ago', () => DateTime.now().minus({ years: 10 })],
+        ['an invalid DateTime', () => DateTime.invalid('test')],
+      ];
+
+      for (const [label, at] of PASSED) {
+        it(`save of ${label}`, async () => {
+          const store = await makeProvider(SLIDING);
+          await store.truncate();
+
+          await store.save(session({ SessionId: 't-passed', Expiration: at() }));
+
+          expect(nearNow(item('t-passed').Expiration.N), `N: ${item('t-passed').Expiration.N}`).to.be.lessThan(1);
+          expect(await store.restore('t-passed')).to.equal(null);
+        });
+      }
+
+      it('save of a future Expiration still writes it verbatim', async () => {
+        const store = await makeProvider(SLIDING);
+        await store.truncate();
+        const end = DateTime.now().plus({ minutes: 5 });
+
+        await store.save(session({ SessionId: 't-future', Expiration: end }));
+
+        expect(item('t-future').Expiration).to.deep.equal(ttlOf(end));
+      });
+
+      it('touch whose renewal has already passed', async () => {
+        const store = await bootStore({ expiration: { service: EpochRenewal.name } });
+        await store.truncate();
+        await store.save(session({ SessionId: 't-renewed-passed', Expiration: DateTime.now().plus({ minutes: 5 }) }));
+        const view = (await store.restore('t-renewed-passed'))!;
+
+        await store.touch(view);
+
+        expect(nearNow(item('t-renewed-passed').Expiration.N), `N: ${item('t-renewed-passed').Expiration.N}`).to.be.lessThan(1);
+        expect(await store.restore('t-renewed-passed')).to.equal(null);
+      });
     });
 
     it('touch keeps a never-expiring row never-expiring and still writes its Data', async () => {

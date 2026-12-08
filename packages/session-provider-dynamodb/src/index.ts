@@ -38,6 +38,15 @@ function unreadableRevocationAttribute(item: AttributeMap): 'ImpersonatorId' | '
 /** Fractional seconds keep the millisecond precision the session round-trips. */
 const toTtl = (d: DateTime) => `${d.toMillis() / 1000}`;
 
+/**
+ * DynamoDB's TTL ignores a value more than five years in the past, so an item that ended at the epoch would never be
+ * deleted; an Expiration that is not after now (an invalid one included) is written as now, which still reads as passed.
+ */
+const expirationTtl = (d: DateTime) => {
+  const now = DateTime.now();
+  return toTtl(d > now ? d : now);
+};
+
 const isConditionFailure = (err: unknown) => (err as { name?: string } | null)?.name === 'ConditionalCheckFailedException';
 
 /**
@@ -176,7 +185,7 @@ export class DynamoDbSessionProvider extends SessionProvider {
     }
 
     if (session.Expiration !== undefined) {
-      item.Expiration = { N: toTtl(session.Expiration) };
+      item.Expiration = { N: expirationTtl(session.Expiration) };
     }
 
     await this.DynamoDb.send(
@@ -216,7 +225,7 @@ export class DynamoDbSessionProvider extends SessionProvider {
       // A pending session keeps the expiration it was issued with (A09).
       update = 'SET #data = :data';
     } else if (renewed.Expiration !== undefined) {
-      values[':exp'] = { N: toTtl(renewed.Expiration) };
+      values[':exp'] = { N: expirationTtl(renewed.Expiration) };
       update = 'SET #exp = :exp, #data = :data';
     }
 
