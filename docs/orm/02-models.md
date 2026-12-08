@@ -181,12 +181,15 @@ export class Tag extends ModelBase<Tag> {
 ```
 
 The key is empty after construction under both column sources, so the column default applies. A table
-without such a default refuses the insert; use `@Primary({ generated: 'uuid' })` when the application generates
+without such a default refuses the insert on most servers (SQLite stores a NULL key unless the column is
+`NOT NULL`; see the `'auto'` row above); use `@Primary({ generated: 'uuid' })` when the application generates
 the key. Measured on the other servers: SQL Server inserts the row with its default (`binary(16) DEFAULT
 CAST(NEWID() AS binary(16))`) but reports no key, so the model stays without one and `save()` of a parent with
 new children throws `OrmException` (`... returned no generated key ...`). MySQL reads an expression default
 (`DEFAULT (UUID_TO_BIN(UUID()))`) as text, the constructor copies that text onto the key, and the row is written
-with 16 zero bytes.
+with 16 zero bytes. With the manifest source MySQL inserts the row with its default but reports no key either (it
+reports only an `AUTO_INCREMENT` key, see [MySQL](../orm-mysql/04-inserts-and-generated-keys.md)), with the same
+result as SQL Server.
 
 `model.insert()`, `Model.insert(...)` and the unit of work take generated keys from the
 connection's `ServerResponseMapper.insertedKeys(response, insert)`: one key per inserted row, in

@@ -74,7 +74,7 @@ export class ModelBase<M = unknown> implements IModelBase {
    * Diff baseline: a value copy of every persisted column, taken when the row was last read
    * from or written to the database. `null` means the row has never been in the database, which
    * is what classifies it as an INSERT - not the presence of a primary key, because
-   * `setDefaults()` pre-fills @Uuid keys on construction. Written only by `takeSnapshot()` and
+   * `setDefaults()` pre-fills `uuid`-generated keys (`@Primary({ generated: 'uuid' })`) on construction. Written only by `takeSnapshot()` and
    * `clearSnapshot()`.
    */
   private __snapshot__: IModelSnapshot | null = null;
@@ -265,7 +265,7 @@ export class ModelBase<M = unknown> implements IModelBase {
   /**
    * `true` until the row has been in the database: the diff baseline is `null`. This is what
    * classifies the model as an INSERT - not the presence of a primary key, because
-   * `setDefaults()` pre-fills @Uuid keys on construction.
+   * `setDefaults()` pre-fills `uuid`-generated keys (`@Primary({ generated: 'uuid' })`) on construction.
    */
   public get IsNew(): boolean {
     return this.__snapshot__ === null;

@@ -493,7 +493,8 @@ export function Ignore() {
 }
 
 /**
- * Marks columns as UUID. Column will be generated ad creation
+ * Marks a column as a 16-byte binary UUID. Under the manifest column source the constructor fills a non-key column; a
+ * `@Primary() @Uuid()` key is left to the database.
  */
 export function Uuid() {
   return extractDecoratorPropertyDescriptor((model: IModelDescriptor, _target: any, propertyKey: string) => {
