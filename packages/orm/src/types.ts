@@ -7,7 +7,7 @@ export type WhereFunction<T> = (this: IWhereBuilder<T>) => void;
 export type Unbox<T> = T extends Array<infer U> ? U : T;
 
 export type UnboxRelation<T> = T extends Relation<infer U, any, any> ? U[] : T extends SingleRelation<infer Z> ? Z : never;
-export type UnboxRelationWithModelDataSearchable<T> = T extends Relation<infer U, any, any> ? Omit<ModelDataWithRelationData<U>, ExcludedModelProperties>[] : T extends SingleRelation<infer Z> ? Omit<ModelDataWithRelationData<Z>, ExcludedModelProperties> | number : T;
+export type UnboxRelationWithModelDataSearchable<T> = T extends Relation<infer U, any, any> ? Partial<ModelDataWithRelationDataSearchable<U>>[] : T extends SingleRelation<infer Z> ? Partial<ModelDataWithRelationDataSearchable<Z>> | number : T;
 export type UnboxRelationWithModelData<T> = T extends Relation<infer U, any, any> ? Omit<ModelDataWithRelationData<U>, ExcludedModelProperties>[] : T extends SingleRelation<infer Z> ? Omit<ModelDataWithRelationData<Z>, ExcludedModelProperties> : T;
 
 export type PickRelations<T> = {

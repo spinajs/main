@@ -208,7 +208,7 @@ export async function persist(name: string, author: User) {
   const campaign = new Campaign({ Name: name });
 
   // Either the foreign-key column receives the model's key,
-  campaign.hydrate({ author_id: author } as unknown as Partial<Campaign>);
+  campaign.fill({ author_id: author } as unknown as Partial<Campaign>);
   // or the relation receives the model itself.
   campaign.Author.attach(author);
 

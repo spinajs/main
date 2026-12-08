@@ -92,6 +92,7 @@ Every one of them needs `authz:assignments.manage` by default. A command on a `l
 3. Grant the set a role anywhere: `assignment.grant` with `subject: { set: { role: 'team.member', scope: { type: 'team', id: '7' } } }`, role `editor`, scope `project:3`. Every member now holds `editor` at `project:3`.
 4. A role that extends `team.member`, or ranks above it on its ladder, makes its holder a member too (`team.owner` is a member of the team's set).
 5. Nesting: grant a `subjectSet` role to a set (`{ set: team:9#team.member }` gets `team.member` at `team:7`) and the members of team 9 become members of team 7.
+6. Keeping sets inside an object: with `authz.rbac.setsWithin: ['tenant']`, a set whose scope lies under `tenant:acme` (the members of acme, of a team or a group in it) can be granted a role only at `tenant:acme` or below it. A grant anywhere else, `$global` included, fails with `forbidden` (field `subject.set.scope`), for every actor including `SYSTEM`; so does a set whose scope authz does not know. A set under no listed object is granted anywhere. The compiled policy states the rule on every role relation, so `authz:verify` proves with it. `@spinajs/tenancy-orm` sets it for tenants.
 
 With `DbMembershipStore`, the write handlers keep `authz_subject_membership`, the transitive closure, in the batch transaction, so a nested set costs one indexed read per check. A chain deeper than `authz.rbac.maxSetDepth` fails with `set_too_deep`, and a cycle with `set_cycle`, before any row is written. A membership lives while any path to the set lives; its expiry is the latest expiry over all paths.
 
@@ -115,6 +116,7 @@ Without a membership store, sets are one level deep: only the principal's own as
 | `authz.rbac.defaultRoles` | `string[]` | none | role names | Read by `@spinajs/users` when it creates a user; checked at boot by its `DefaultRolesBootCheck`. |
 | `authz.rbac.groupPrincipal` | `{ role?, scopeType? } \| null` | `{ role: 'group.member', scopeType: 'group' }` | a role name and a type, or `null` | The set a `group` principal speaks for; `null` turns it off. |
 | `authz.rbac.maxSetDepth` | integer | `8` | `1` to `64` | Levels a set may lie above a member. |
+| `authz.rbac.setsWithin` | `string[]` | none | resource types | A set under an object of one of these types is granted roles only at that object or below it ([item 6 above](#teams-groups-and-other-subject-sets)). |
 | `authz.rbac.stores.membership` | `string[]` | `['DbMembershipStore']` next to `DbAssignmentStore`, else `[]` | registered store class names | The closure store. |
 | `authz.admin.permissions` | object | none | see [AuthzAdmin](../authz/10-authz-admin.md) | Maps a command kind to your own permission instead of `authz:assignments.manage`. |
 
@@ -144,7 +146,7 @@ Config assignments live in no store: `authz:revoke` and `AuthzAdmin` cannot remo
 | `invalid_tags` | An empty tag, a tag holding `,`, or tags longer than 512 characters as stored (`,a,b,`). |
 | `not_found` | No assignment with that id; no member to remove. |
 | `conflict` | The subject is a share link; a concurrent batch granted the same subject, role and scope. |
-| `forbidden` | The actor lacks the command's permission at the scope. |
+| `forbidden` | The actor lacks the command's permission at the scope; or, with `authz.rbac.setsWithin`, a set is granted outside the object that keeps it (field `subject.set.scope`). |
 | `escalation`, `self_lockout`, `last_holder`, `protected_role` | Refused by the [admin guard](09-admin-guard.md). |
 | `set_cycle`, `set_too_deep` | The grant would close a set cycle or nest sets deeper than `authz.rbac.maxSetDepth`. |
 

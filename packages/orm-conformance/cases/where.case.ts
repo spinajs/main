@@ -1,4 +1,4 @@
-import { CfUser, defineCase } from '../src/index.js';
+import { CfPost, CfUser, defineCase } from '../src/index.js';
 import { BASE } from './seeds.js';
 
 const names = (users: CfUser[]) => users.map((u) => u.Name);
@@ -19,6 +19,25 @@ export const WHERE_CASES = [
           this.orWhere('Active', false);
         }).where('Email', 'like', '%x.io'),
       ),
+  }),
+  defineCase({
+    name: 'where-any',
+    seed: BASE,
+    order: 'unordered',
+    expected: ['bob', 'Émile'],
+    run: async () =>
+      names(
+        await CfUser.query().whereAny({ Age: 25 }, function () {
+          this.where('Age', '>', 40);
+        }),
+      ),
+  }),
+  defineCase({
+    name: 'where-or-relation-column',
+    seed: BASE,
+    order: 'unordered',
+    expected: ['Bob post', 'Second'],
+    run: async () => (await CfPost.where('Views', 0).orWhere('Author.Name', 'bob')).map((p) => p.Title),
   }),
   defineCase({ name: 'where-in', seed: BASE, order: 'unordered', run: async () => names(await CfUser.query().whereIn('Id', [1, 3, 5])) }),
   defineCase({ name: 'where-in-empty', seed: BASE, order: 'unordered', run: async () => names(await CfUser.query().whereIn('Id', [])) }),

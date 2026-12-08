@@ -1,7 +1,9 @@
 import { expect } from 'chai';
 import { readFileSync } from 'node:fs';
 import type { Diagnostic } from '@spinajs/manifest';
-import { checkNPlusOne, createContext, createProgramFromTsconfig, isStrictOrm } from '../../src/index.js';
+import { createContext } from '../../src/context.js';
+import { checkNPlusOne, isStrictOrm } from '../../src/extractors/n-plus-one.js';
+import { createProgramFromTsconfig } from '../../src/program.js';
 
 function analyze(fixture: string): { strict: boolean; diagnostics: Diagnostic[] } {
   const loaded = createProgramFromTsconfig(`test/fixtures/${fixture}/tsconfig.json`);

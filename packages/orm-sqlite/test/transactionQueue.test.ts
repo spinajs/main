@@ -1,6 +1,7 @@
 import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { Orm, QueryContext } from '@spinajs/orm';
+import type { ITransactionContext } from '@spinajs/orm';
 import { expect } from 'chai';
 import 'mocha';
 import '@spinajs/log';
@@ -229,5 +230,118 @@ describe('sqlite transaction serialisation', function () {
 
   it('runs a nested transaction as a savepoint without waiting', async () => {
     expect(await driver().transaction(async () => driver().transaction(async () => 'inner'))).to.eq('inner');
+  });
+
+  it('holds a write issued after its own transaction ended until the open transaction ends, so it is not rolled back with it', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    let late: Promise<unknown> = Promise.resolve();
+    await driver().transaction(async () => {
+      // a write the callback forgot to await: it starts after the commit
+      late = gate.then(() => driver().insert().into('gap_tx').values({ Name: 'late' }).execute());
+    });
+
+    const tx = rolledBackTransaction();
+    await tx.isOpen;
+    release();
+    await sleep(30);
+    tx.finish();
+    expect(await tx.outcome).to.eq('roll back');
+    await late;
+    expect(await names()).to.deep.eq(['late']);
+  });
+
+  it("holds a read issued after its own transaction ended, so it never sees the open transaction's uncommitted rows", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    let late: Promise<string[]> = Promise.resolve([]);
+    await driver().transaction(async () => {
+      late = gate.then(() => names());
+    });
+
+    const tx = rolledBackTransaction();
+    await tx.isOpen;
+    release();
+    await sleep(30);
+    tx.finish();
+    await tx.outcome;
+    expect(await late).to.deep.eq([]);
+  });
+
+  it('retries SQLITE_BUSY under a statement issued after its own transaction ended, as outside any transaction', async () => {
+    const busy = Object.assign(new Error('SQLITE_BUSY: database is locked'), { code: 'SQLITE_BUSY' });
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    let retryable: Promise<boolean> = Promise.resolve(false);
+    await driver().transaction(async () => {
+      retryable = gate.then(() => Reflect.apply(Reflect.get(driver(), 'isRetryableError') as (err: unknown) => boolean, driver(), [busy]));
+    });
+    release();
+
+    expect(await retryable).to.eq(true);
+  });
+});
+
+/** Holds COMMIT's result after it ran on the handle, as a slow fsync or a SQLITE_BUSY retry does. */
+class HeldCommitSqlite extends SqliteOrmDriver {
+  public commitRan: () => void = () => undefined;
+  public readonly ran = new Promise<void>((resolve) => (this.commitRan = resolve));
+  public finish: () => void = () => undefined;
+  private readonly held = new Promise<void>((resolve) => (this.finish = resolve));
+
+  protected override async _commit(ctx: ITransactionContext): Promise<void> {
+    await super._commit(ctx);
+    this.commitRan();
+    await this.held;
+  }
+}
+
+describe('sqlite transaction serialisation with a COMMIT in flight', function () {
+  this.timeout(10000);
+
+  before(() => {
+    DI.register(ConnectionConf).as(Configuration);
+    DI.register(HeldCommitSqlite).as('orm-driver-sqlite');
+  });
+
+  beforeEach(async () => {
+    await DI.resolve(Orm);
+    await driver()
+      .schema()
+      .createTable('gap_tx', (table) => {
+        table.int('Id').primaryKey().autoIncrement();
+        table.string('Name');
+      });
+  });
+
+  afterEach(() => {
+    DI.clearCache();
+  });
+
+  it('leaves the writer outside any transaction after a nested call made while the COMMIT was in flight', async () => {
+    const d = driver() as HeldCommitSqlite;
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    let late: Promise<unknown> = Promise.resolve();
+    const outer = d.transaction(async () => {
+      // a nested call the callback did not await reaches the driver while the COMMIT is in flight
+      late = d.ran.then(() =>
+        d.transaction(async () => {
+          await gate;
+          await d.insert().into('gap_tx').values({ Name: 'late' });
+        }),
+      );
+    });
+    await d.ran;
+    await sleep(20);
+    d.finish();
+    await outer;
+    release();
+    await late.catch(() => undefined);
+
+    await d.transaction(async () => {
+      await d.insert().into('gap_tx').values({ Name: 'next' });
+    });
+    expect(await names()).to.include.members(['late', 'next']);
   });
 });

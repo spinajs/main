@@ -1,10 +1,13 @@
-import { Injectable } from '@spinajs/di';
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { DI, Injectable } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log-common';
+import { SYSTEM } from '@spinajs/principal';
+import type { Principal } from '@spinajs/principal';
 import { PermanentJobFailure, QueueHeaders, QueueMessageHook, jobOptions } from '@spinajs/queue';
 import type { IQueueMessage } from '@spinajs/queue';
 import type { TenantScope } from './contracts.js';
 import { TenantUnavailable } from './errors.js';
-import { admitTenant, allTenantsScope, isTenantId, tenantScope, tenantScopeOf } from './index.js'; // the entry registers the registries: a consumer may load nothing else
+import { admitTenant, allTenantsScope, currentTenant, isTenantId, tenantAccess, tenantRegistry, tenantScope, tenantScopeOf } from './index.js'; // the entry registers the registries: a consumer may load nothing else
 import { establishTenantScope } from './scope.js';
 
 const ALL = '*:';
@@ -81,5 +84,41 @@ export class TenantQueueHook extends QueueMessageHook {
       Object.defineProperty(failure, 'cause', { value: error });
       throw failure;
     }
+  }
+}
+
+/** Inside authz-queue's hook (-50), where the principal the job runs as is in place. */
+export const TENANT_INITIATOR_HOOK_ORDER = -40;
+
+// authz-queue's hook puts the principal a job runs as under this key of the shared request store. SYSTEM is no member
+// of any tenant and cannot leave one: a job SYSTEM emitted is not asked (PrincipalAttributeTenantAccess would refuse it).
+function ambientPrincipal(): Principal | undefined {
+  const principal: unknown = (DI.resolve(AsyncLocalStorage) as AsyncLocalStorage<Record<string, unknown>>).getStore()?.Principal;
+  return principal !== SYSTEM && isAuthenticated(principal) ? principal : undefined;
+}
+
+function isAuthenticated(value: unknown): value is Principal {
+  return value !== null && typeof value === 'object' && Reflect.get(value, 'authenticated') === true && typeof Reflect.get(value, 'type') === 'string' && typeof Reflect.get(value, 'id') === 'string';
+}
+
+/**
+ * A job that runs as its initiator runs in its tenant only while the initiator may still enter it. Outside a tenant, for
+ * another `runAs`, for SYSTEM, or without an authenticated principal (no initiator was stamped) it checks nothing.
+ */
+@Injectable(QueueMessageHook)
+export class TenantInitiatorQueueHook extends QueueMessageHook {
+  public override readonly order: number = TENANT_INITIATOR_HOOK_ORDER;
+
+  public beforeEmit(_message: IQueueMessage): void {}
+
+  public async aroundHandle<T>(message: IQueueMessage, next: () => Promise<T>): Promise<T> {
+    const tenant = currentTenant();
+    const principal = ambientPrincipal();
+    if (jobOptions(message).runAs !== 'initiator' || tenant === undefined || principal === undefined) return next();
+    const record = await (await tenantRegistry()).get(tenant.id);
+    if (record === undefined || !(await (await tenantAccess()).canEnter(principal, record))) {
+      throw new PermanentJobFailure('tenant_forbidden', `${message.Name} runs as ${principal.type}:${principal.id}, who may no longer enter tenant "${tenant.id}"`);
+    }
+    return next();
   }
 }

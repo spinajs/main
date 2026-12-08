@@ -9,6 +9,7 @@ import { InsertQueryCompiler, QueryContext } from '../interfaces.js';
 import type { IColumnsBuilder, ICompilerOutput, IUpdateResult } from '../interfaces.js';
 import type { ColumnStatement } from '../statements.js';
 import type { OrmDriver } from '../driver.js';
+import type { ModelBulkOperation } from '../model-hooks.js';
 import { extractModelDescriptor } from '../descriptor.js';
 import { adoptStatements } from '../explain/execution.js';
 import { RawQuery } from './raw.js';
@@ -46,6 +47,10 @@ export function mergeInsertResults(results: unknown[]): unknown {
 /** @spinajs query insert */
 @NewInstance()
 export class InsertQueryBuilder extends QueryBuilder<IUpdateResult> {
+  protected get queryMethod(): QueryMethod {
+    return QueryMethod.INSERT;
+  }
+
   public DuplicateQueryBuilder: OnDuplicateQueryBuilder;
 
   protected _values: any[][];
@@ -86,7 +91,6 @@ export class InsertQueryBuilder extends QueryBuilder<IUpdateResult> {
   constructor(container: Container, driver: OrmDriver, model: Constructor<any>) {
     super(container, driver, model);
 
-    this._method = QueryMethod.INSERT;
     this._columns = [];
     this._values = [];
 
@@ -95,7 +99,7 @@ export class InsertQueryBuilder extends QueryBuilder<IUpdateResult> {
     // Inserts get the same middleware pass as the other three builders. Note that a
     // middleware which needs to see or amend the row payload must use
     // `beforeQueryExecution` instead — at construction time `values()` has not been called.
-    this._queryMiddlewares.forEach((x) => x.afterQueryCreation(this));
+    this._runCreationHooks();
   }
 
   /**
@@ -272,6 +276,10 @@ export class InsertQueryBuilder extends QueryBuilder<IUpdateResult> {
     return chunks;
   }
 
+  protected bulkOperation(): ModelBulkOperation {
+    return 'insert';
+  }
+
   protected _executeOnDriver(): Promise<IUpdateResult> {
     const chunks = this.splitByDriverLimits();
 
@@ -289,8 +297,8 @@ export class InsertQueryBuilder extends QueryBuilder<IUpdateResult> {
       return mergeInsertResults(results) as IUpdateResult;
     };
 
-    // the statements are one insert to the caller: they commit or roll back together
-    return this._driver.CurrentTransaction ? run() : this._driver.transaction(run);
+    // one insert to the caller: they commit or roll back together, inside the caller's transaction as a savepoint
+    return this._driver.transaction(run);
   }
 
   /** A shallow copy that compiles `rows` instead of the whole payload; it is never executed itself. */

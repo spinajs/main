@@ -1,7 +1,7 @@
 import { expect } from 'chai';
 import ts from 'typescript';
 import type { AuthzSection, ManifestFragment } from '@spinajs/manifest';
-import { analyzePackage } from '../../src/index.js';
+import { analyzePackage } from '../../src/analyze-package.js';
 import { AUTHZ_IGNORE, combineScopes } from '../../src/extractors/authz.js';
 import { ignoreCommentsOf } from '../../src/extractors/ignore-comments.js';
 
@@ -102,6 +102,10 @@ describe('authz section', () => {
     expect(entry('GET /open/note/:id')?.access).to.deep.equal([[{ type: 'AccessPolicy', options: ['doc:read', { allowAnonymous: true, resource: { type: 'doc' } }] }]]);
     expect(entry('GET /open/model/:id')?.access).to.deep.equal([[{ type: 'AccessPolicy', options: ['doc:update', { resource: { model: 'authz-pkg:Note' } }] }]]);
     expect(entry('GET /open/typed/:id')?.access).to.deep.equal([[{ type: 'AccessPolicy', options: ['report:run', { resource: { type: 'report' } }] }]]);
+  });
+
+  it('reads the options of @Access under quoted keys, as the runtime does', () => {
+    expect(entry('GET /open/quoted/:id')?.access).to.deep.equal([[{ type: 'AccessPolicy', options: ['doc:read', { allowAnonymous: true, resource: { type: 'doc' } }] }]]);
   });
 
   it('declares @Public and a bare @AllowAnonymous as the access of an otherwise unguarded route', () => {

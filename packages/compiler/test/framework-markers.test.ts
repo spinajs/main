@@ -1,6 +1,7 @@
 import { expect } from 'chai';
 import ts from 'typescript';
-import { createProgramFromTsconfig, declarationMarker, symbolMarker, typeMarker } from '../src/index.js';
+import { declarationMarker, symbolMarker, typeMarker } from '../src/markers.js';
+import { createProgramFromTsconfig } from '../src/program.js';
 
 describe('framework packages mark their declarations', () => {
   const loaded = createProgramFromTsconfig('test/fixtures/authz-flow/tsconfig.json');
