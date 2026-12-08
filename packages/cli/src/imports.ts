@@ -14,12 +14,12 @@ export const CLI_CONFIGURATION_SCHEMA = {
       type: 'array',
       items: { type: 'string', minLength: 1 },
       default: [],
-      description: 'Modules the spinajs bin imports after the configuration loads, in order; relative paths resolve against the working directory.',
+      description: 'Modules the spinajs bin imports after the configuration loads, in order: file paths, relative ones resolved against the working directory, or file: URLs.',
     },
   },
 };
 
-// At import, not from a Bootstrapper: the bin reads the key before anything it imports could bootstrap.
+// Only the bin imports this module: apps that import @spinajs/cli do not get the system.cli schema.
 registerConfigurationSchemaAtImport(CLI_CONFIGURATION_SCHEMA);
 
 /**
@@ -29,7 +29,7 @@ registerConfigurationSchemaAtImport(CLI_CONFIGURATION_SCHEMA);
 export async function importCliModules(configuration: Configuration): Promise<void> {
   for (const entry of configuration.get<string[]>('system.cli.imports', [])) {
     try {
-      await DI.__spinajs_require__(resolve(entry));
+      await DI.__spinajs_require__(entry.startsWith('file:') ? entry : resolve(entry));
     } catch (err) {
       throw new Error(`Cannot import ${entry} ( system.cli.imports ): ${err instanceof Error ? err.message : String(err)}`, { cause: err });
     }

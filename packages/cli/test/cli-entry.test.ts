@@ -4,10 +4,11 @@ import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const entry = fileURLToPath(new URL('../lib/cli.js', import.meta.url));
 const cliPackage = fileURLToPath(new URL('..', import.meta.url));
+const diPackage = fileURLToPath(new URL('../../di', import.meta.url));
 
 const noStack = (text: string) => expect(text).to.not.match(/^\s+at /m);
 
@@ -159,14 +160,33 @@ describe('the cli entry point', function () {
       };
       const appModule = (name: string, body: string) => writeFileSync(join(cwd, 'lib', name), body);
 
-      it('imports the listed modules, in order and relative to the working directory, before the command runs', () => {
+      it('imports the listed modules, one after another and relative to the working directory, before the command runs', () => {
         configure(['./lib/db.js', join(cwd, 'lib', 'models.js')]);
-        appModule('db.js', "console.log('imported db');");
+        appModule('db.js', "await new Promise((r) => setTimeout(r, 50));\nconsole.log('imported db');");
         appModule('models.js', "console.log('imported models');");
 
         const result = run('--version');
         expect(result.status, result.stderr).to.equal(0);
         expect(result.stdout).to.match(/^imported db\nimported models\n\d+\.\d+\.\d+/);
+      });
+
+      it('takes a file: URL as it is', () => {
+        configure([pathToFileURL(join(cwd, 'lib', 'db.js')).href]);
+        appModule('db.js', "console.log('imported db');");
+
+        const result = run('--version');
+        expect(result.status, result.stderr).to.equal(0);
+        expect(result.stdout).to.match(/^imported db\n\d+\.\d+\.\d+/);
+      });
+
+      it('runs the Bootstrappers a listed module registers, before the command runs', () => {
+        symlinkSync(diPackage, join(cwd, 'node_modules', '@spinajs', 'di'), 'junction');
+        configure(['./lib/boot.js']);
+        appModule('boot.js', "import { Bootstrapper, DI } from '@spinajs/di';\nclass LateBootstrapper extends Bootstrapper {\n  bootstrap() {\n    console.log('bootstrapped');\n  }\n}\nDI.register(LateBootstrapper).as(Bootstrapper);");
+
+        const result = run('--version');
+        expect(result.status, result.stderr).to.equal(0);
+        expect(result.stdout).to.match(/^bootstrapped\n\d+\.\d+\.\d+/);
       });
 
       it('fails naming the entry when a listed module cannot be imported', () => {
