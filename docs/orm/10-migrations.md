@@ -248,6 +248,45 @@ In each directory it matches `**/!(*.*).{ts,js,cjs,mjs}` (no environment tag) an
 
 Like the scan, it never imports a file tagged for another environment and keeps only `OrmMigration` subclasses whose name carries the timestamp. The remaining environment filter (the `@Migration({ Env })` option) stays in `Orm.discoverMigrations()`.
 
+### Migrations per placement
+
+A table that exists once per placement of a connection (one schema per tenant) must not be created on the connection
+itself. Mark its migration:
+
+```ts
+@Migration('default', { PerPlacement: true })
+export class Invoice_2026_12_01_00_00_00 extends OrmMigration {
+  public async up(connection: OrmDriver): Promise<void> {
+    await connection.schema().createTable('invoice', (t) => {
+      t.int('Id').primaryKey();
+    });
+  }
+
+  public down(connection: OrmDriver): Promise<void> {
+    return connection.schema().dropTable('invoice');
+  }
+}
+```
+
+- `migrate-up`, `MigrationRunner.up()`, `status()`, `pending()` and the boot check skip a marked migration on its
+  connection: it is never pending there.
+- A run that names a placement connection applies the marked migrations of `connection`, and only those, on it:
+
+```ts
+const base = orm.Connections.get('default');
+orm.addConnection('default#t_acme', { ...base.Options, Options: { ...base.Options.Options, Schema: ['t_acme'] } });
+await new MigrationRunner(orm).up(undefined, { connection: 'default', placement: 'default#t_acme' });
+await orm.removeConnection('default#t_acme');
+```
+
+- Give the placement connection the placement's schema alone as search path: the tracking table and the lock table
+  are then created in that schema, and the run does not find the shared ones.
+- Inside `up()` and `down()` use the driver you are handed, not model classes: a model looks its connection up, and
+  that is not the placement connection of the run.
+- `MigrationRunner.resolve()` does not reach a migration marked `PerPlacement`: it throws that the migration's
+  connection is not configured.
+- `@spinajs/tenancy-orm` runs these migrations for every tenant; see its docs.
+
 ## Running migrations
 
 ### `OrmMigrator`

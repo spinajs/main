@@ -103,6 +103,13 @@ export interface IMigrationUpOptions {
    */
   connection?: string;
 
+  /**
+   * Apply the `PerPlacement` migrations of `connection` on this connection (one registered with
+   * `Orm.addConnection()`, whose search path is one placement) instead of the unmarked ones on `connection`.
+   * Needs `connection`. The placement keeps a tracking table and a lock of its own.
+   */
+  placement?: string;
+
   /** Set by a caller already holding `withRunLock()`; the run then takes no lock of its own. */
   locked?: boolean;
 }
@@ -113,6 +120,9 @@ export interface IMigrationRunnerStatusOptions {
 
   /** Report one connection, by name or alias. A name no connection answers to throws. */
   connection?: string;
+
+  /** Report the `PerPlacement` migrations of `connection` as this placement connection has them. Needs `connection`. */
+  placement?: string;
 }
 
 /** One migration `up()` would apply, or a FAILED one that stops it, as `pending()` reports it. */
@@ -245,7 +255,7 @@ export class MigrationRunner {
    */
   public up(name?: string, options?: IMigrationUpOptions): Promise<IMigrationUpResult> {
     return runAsMigration(async () => {
-      const groups = this.plan(name, options?.connection);
+      const groups = this.plan(name, options?.connection, false, options?.placement);
       return await this.locking(groups, options, () => this.applyUp(groups, options));
     });
   }
@@ -279,14 +289,14 @@ export class MigrationRunner {
    * first stretch of such a connection, so nothing from there on is listed as applied, on any connection.
    * Read-only: no tracking table is created, no lock is taken and no migration runs.
    */
-  public async pending(name?: string, connection?: string): Promise<IMigrationPlanEntry[]> {
-    const groups = this.plan(name, connection);
+  public async pending(name?: string, connection?: string, placement?: string): Promise<IMigrationPlanEntry[]> {
+    const groups = this.plan(name, connection, false, placement);
     const planned = new Set(groups.map(([driver]) => driver));
     const next = new Map<OrmDriver, number>();
     const failed: IMigrationPlanEntry[] = [];
 
     // every migration of the connection, not only `name`: the batch, and the failed rows that block `name`, follow from all of them
-    for (const [driver, units] of this.plan(undefined, connection, true)) {
+    for (const [driver, units] of this.plan(undefined, connection, true, placement)) {
       const status = await (await this.service(driver)).status(units, { readOnly: true });
       const batch = Math.max(0, ...status.filter((e) => e.applied).map((e) => e.batch ?? 0)) + 1;
       next.set(driver, batch);
@@ -386,7 +396,7 @@ export class MigrationRunner {
    */
   public down(name?: string, options?: IMigrationDownFacadeOptions): Promise<OrmMigration[]> {
     return runAsMigration(async () => {
-      const groups = this.plan(name, options?.connection);
+      const groups = this.plan(name, options?.connection, false, options?.placement);
 
       return await this.locking(groups, options, async () => {
         const executed: OrmMigration[] = [];
@@ -404,7 +414,7 @@ export class MigrationRunner {
   public async status(options: IMigrationRunnerStatusOptions = {}): Promise<IMigrationStatusEntry[]> {
     const entries: IMigrationStatusEntry[] = [];
 
-    for (const [driver, units] of this.plan(undefined, options.connection)) {
+    for (const [driver, units] of this.plan(undefined, options.connection, false, options.placement)) {
       const service = await this.service(driver);
       entries.push(...(await service.status(units, { readOnly: options.readOnly })));
     }
@@ -458,7 +468,7 @@ export class MigrationRunner {
    *
    * `quiet` drops the skip warnings, for a caller that plans the same run a second time.
    */
-  protected plan(name: string | undefined, connection?: string, quiet = false): Array<[OrmDriver, IMigrationUnit[]]> {
+  protected plan(name: string | undefined, connection?: string, quiet = false, placement?: string): Array<[OrmDriver, IMigrationUnit[]]> {
     const log = quiet ? undefined : this.Log;
 
     // `ClassInfo.name` is the migration's identity everywhere else in the system - it is what the
@@ -510,6 +520,7 @@ export class MigrationRunner {
       }
     }
 
+    const target = placement === undefined ? undefined : this.placementTarget(connection, placement);
     const groups = new Map<OrmDriver, IMigrationUnit[]>();
 
     for (const u of units) {
@@ -526,6 +537,11 @@ export class MigrationRunner {
         continue;
       }
 
+      // a marked migration belongs to the placements of its connection, an unmarked one to the connection itself
+      if ((md.PerPlacement === true) !== (target !== undefined)) {
+        continue;
+      }
+
       const driver = this.orm.Connections.get(md.Connection);
 
       if (!driver) {
@@ -539,15 +555,30 @@ export class MigrationRunner {
         continue;
       }
 
-      const group = groups.get(driver);
+      const runsOn = target ?? driver;
+      const group = groups.get(runsOn);
 
       if (group) {
         group.push(u);
       } else {
-        groups.set(driver, [u]);
+        groups.set(runsOn, [u]);
       }
     }
 
     return [...groups.entries()];
+  }
+
+  protected placementTarget(connection: string | undefined, placement: string): OrmDriver {
+    if (connection === undefined) {
+      throw new OrmException('A placement run applies the PerPlacement migrations of one connection - pass `connection` with `placement`');
+    }
+
+    const target = this.orm.Connections.get(placement);
+
+    if (!target) {
+      throw new OrmException(`Placement connection ${placement} is not registered - add it with Orm.addConnection() first`);
+    }
+
+    return target;
   }
 }
