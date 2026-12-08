@@ -229,7 +229,7 @@ export class TrimmingSqliteDriver extends SqliteOrmDriver {
 - For `uuid` and `assigned` keys `LastInsertId` means nothing: SQLite's internal row id on a plain insert, `0` from `RETURNING` rows. The model keeps the key it generated; check `RowsAffected` for success.
 - A multi-row upsert updates each conflicting row with its own values (`excluded.col`).
 - `onDuplicate()` without `update()` emits `DO NOTHING`: a conflicting row is kept as it is and returns no `RETURNING` row.
-- `onDuplicate()` without a target and with no `Unique` model column throws `OrmException('no unique or primary key columns defined in table <t>')`.
+- `onDuplicate()` without a target conflicts on the model's `Unique` columns, or on its primary key when none is unique. An `INTEGER PRIMARY KEY` (the rowid alias) is never reported `Unique`, since SQLite gives it no index, so a model keyed by one conflicts on its key. With neither, it throws `OrmException('no unique or primary key columns defined in table <t>')`.
 - Conflict-target and `SET` column names are quoted with the `IdentifierQuoter`.
 - `orReplace()` deletes the conflicting row and inserts a new one: its other columns take defaults, and `ON DELETE` actions fire if foreign keys are enforced.
 - `orIgnore()` with `returning()` returns no row for a skipped insert.
