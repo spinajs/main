@@ -115,7 +115,7 @@ describe('the tenant parent of a tenant model that is an @AccessResource', funct
       expect(() => checkTenantResources(rowMode)).to.not.throw();
     } finally {
       // The registry outlives this file: a keyless resource model would fail every later ancestor write of the run.
-      Primary()(Keyless.prototype, 'Id');
+      (Primary() as PropertyDecorator)(Keyless.prototype, 'Id');
     }
   });
 });
