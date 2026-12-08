@@ -1269,6 +1269,16 @@ describe('whereOnJoin', () => {
     expect(result.bindings).to.deep.equal(['foo', 1]);
   });
 
+  it('names a join nested under a populate with the dotted alias inside the populate parentheses', () => {
+    const result = RelationModel.where('Id', 1)
+      .populate('Relation', function () {
+        this.leftJoin({ joinModel: RelationModel3, sourceTablePrimaryKey: 'Id', joinTableForeignKey: 'Id' });
+      })
+      .toDB() as ICompilerOutput;
+
+    expect(result.expression).to.contain(' LEFT JOIN (`RelationTable2` as `$Relation$` LEFT JOIN `RelationTable3` as `$Relation.RelationModel3$` ON ');
+  });
+
   it('behaves like normal WHERE on a root query', () => {
     const result = RelationModel.where('Id', 1)
       .whereOnJoin(function () {
@@ -2711,22 +2721,22 @@ describe('Query builder execution ( F1 )', () => {
     query.middleware(fakeMiddleware('a'));
     query.middleware(fakeMiddleware('b'));
 
-    const before = [...(query as any)._middlewares];
+    const before = [...query.Middlewares];
     await query.execute();
 
-    expect((query as any)._middlewares).to.deep.equal(before);
-    expect(((query as any)._middlewares as any[]).map((m) => m.name)).to.deep.equal(['a', 'b']);
+    expect(query.Middlewares).to.deep.equal(before);
+    expect(query.Middlewares.map((m) => (m as { name?: string }).name)).to.deep.equal(['a', 'b']);
   });
 
   it('toDB() is idempotent (B19)', () => {
     const query = QueryRelationModel.where('Id', 1).populate('Many') as any;
 
     const first = query.toDB();
-    const middlewaresAfterFirstCompile = query._middlewares.length;
+    const middlewaresAfterFirstCompile = query.Middlewares.length;
     const second = query.toDB();
 
     expect(second).to.deep.equal(first);
-    expect(query._middlewares.length).to.equal(middlewaresAfterFirstCompile);
+    expect(query.Middlewares.length).to.equal(middlewaresAfterFirstCompile);
   });
 });
 

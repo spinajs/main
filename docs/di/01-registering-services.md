@@ -18,7 +18,7 @@ A registration tells the container which class, factory or value to hand out for
 
 - A class key is the class name (`Clock` → `'Clock'`). A string key is used as is.
 - An anonymous class gets a generated name, `AnonymousClass#<n>`, pinned to that constructor.
-- Two different classes with the same name share one key, one registry list and one cache entry. The second resolves to the first one's instance.
+- Two different classes with the same name share one key, one registry list and one cache entry. The second resolves to the first one's instance. The container says so once per name with a process warning, code `SPINAJS_DI_SAME_NAME` (`DI: another class named Invoice is already registered or cached under 'Billing'; …`): when the second class is registered under a key that holds the first, and when it is resolved and gets the first one's cached instance. Registering the same class again, `{ replace: true }`, and a child container's class that takes the name of an ancestor's class (below) do not warn. One module loaded twice (two copies of a package in `node_modules`, or `src` and `lib` of one package in a test run) gives two classes of one name, and warns too.
 
 ### Which registration wins
 
@@ -31,13 +31,13 @@ A registration tells the container which class, factory or value to hand out for
 
 | Decorator | Target | Options | Effect |
 | --- | --- | --- | --- |
-| `@Injectable(as?)` | class | `as`: base class or string key | Registers the class under `as` (when given) and under itself, in the root container |
+| `@Injectable(as?, options?)` | class | `as`: base class or string key; `options`: those of `as()` below | Registers the class under `as` (when given, with `options`) and under itself, in the root container |
 
 ## `IBind` methods
 
 | Method | Effect |
 | --- | --- |
-| `as(key, options?)` | Registers the implementation under `key` (a class or a string). With `{ replace: true }` a class already in the list under `key` (same name) moves to the end, so the last registration wins |
+| `as(key, options?)` | Registers the implementation under `key` (a class or a string). With `{ replace: true }` a class already in the list under `key` (same name) moves to the end, so the last registration wins. With `{ when: (context) => boolean }` the registration is only in lists resolved for a context it answers true for, see [Registrations for a context](06-multiple-implementations.md#registrations-for-a-context) |
 | `asSelf()` | Registers a class under its own name; throws `BindException('cannot register as self non class')` for a factory or a value |
 | `asValue(key, override = false)` | Stores the object as is under `key`; see [Values and value maps](09-values-and-value-maps.md) |
 | `asMapValue(key, hashKey)` | Adds the object to a `Map` stored under `key`, at `hashKey` |

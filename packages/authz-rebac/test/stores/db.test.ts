@@ -131,6 +131,23 @@ describe('authz-rebac: DbTupleStore (sqlite)', function () {
     expect((await store.read(d1, 'viewer')).map((t) => (t.subject as { id: string }).id).sort()).to.deep.equal(['a', 'b', 'c', 'd', 'e', 'f']);
   });
 
+  it('reads with a limit through one SELECT that carries it, not by cutting a full read', async () => {
+    const store = new DbTupleStore();
+    await store.write(['a', 'b', 'c', 'd'].map((id) => tuple(d1, 'viewer', user(id))), [], user('admin'));
+    await store.write([tuple(d2, 'viewer', user('a'))], [], user('admin'));
+    let got: { read?: number; reverse?: number } = {};
+    const read = await statementsDuring(db.driver, async () => (got = { ...got, read: (await store.read(d1, 'viewer', { limit: 2 })).length }));
+    const reverse = await statementsDuring(db.driver, async () => (got = { ...got, reverse: (await store.reverse(user('a'), 'viewer', 'doc', { limit: 1 })).length }));
+    expect(got).to.deep.equal({ read: 2, reverse: 1 });
+    // sqlite binds the limit: the keyword is in the SQL and the number among the bindings.
+    expect(read).to.have.length(1);
+    expect(read[0].sql).to.match(/\blimit\b/i);
+    expect(read[0].bindings).to.include(2);
+    expect(reverse).to.have.length(1);
+    expect(reverse[0].sql).to.match(/\blimit\b/i);
+    expect(reverse[0].bindings).to.include(1);
+  });
+
   it('writeIn refuses a handle that is no transaction', async () => {
     const store = new DbTupleStore();
     let error: unknown;

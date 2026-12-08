@@ -1,3 +1,5 @@
+import { QueueEvent, QueueJob, QueueMessage } from '@spinajs/queue';
+
 import { AUDIT_WIDTHS, AuditConfigError } from '../index.js';
 import { assertMaskPaths } from '../mask.js';
 
@@ -23,6 +25,15 @@ const rules = new WeakMap<object, MessageRule>();
 // QueueJob.emit() and QueueEvent.emit() publish a plain object that names its class only by `Name`, and the consumer
 // matches deliveries by that name too, so two audited classes of one name could not be told apart.
 const byName = new Map<string, { readonly target: object; readonly rule: MessageRule }>();
+// A class registered in DI in place of a consumed job is handled under the consumed class's name: an ancestor of the marked class.
+const ancestorNames = new Set<string>();
+const queueBases = new Set<unknown>([QueueMessage, QueueJob, QueueEvent, Function.prototype]);
+
+function addAncestorNames(target: object): void {
+  for (let parent: unknown = Object.getPrototypeOf(target); typeof parent === 'function' && !queueBases.has(parent); parent = Object.getPrototypeOf(parent)) {
+    if (parent.name) ancestorNames.add(parent.name);
+  }
+}
 
 /** On a job or event class: its publishes and its executions are recorded in an audit trail. */
 export function Audited(action: string, options: AuditMessageOptions = {}): ClassDecorator {
@@ -42,7 +53,11 @@ export function Audited(action: string, options: AuditMessageOptions = {}): Clas
     const rule: MessageRule = { ...options, action, trail: options.trail ?? 'default' };
     rules.set(target, rule);
     byName.set(target.name, { target, rule });
+    addAncestorNames(target);
   };
 }
 
 export const messageRuleOf = (message: { readonly Name?: string }): MessageRule | undefined => rules.get(message.constructor) ?? (typeof message.Name === 'string' ? byName.get(message.Name)?.rule : undefined);
+
+/** True for a name that may carry a rule; `messageRuleOf` gives the answer for a message. */
+export const mayBeAudited = (name: string): boolean => byName.has(name) || ancestorNames.has(name);

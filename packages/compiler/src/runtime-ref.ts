@@ -1,7 +1,8 @@
 import ts from 'typescript';
 import { relative } from 'node:path';
 import type { RuntimeTypeRef, TypeRef } from '@spinajs/manifest';
-import { owningPackage } from './owning-package.js';
+import { owningPackage } from './schema/framework-members.js';
+import { resolveAlias } from './symbols.js';
 
 export const globalRef = (name: string): RuntimeTypeRef => ({ package: 'global', file: '', export: name });
 
@@ -73,7 +74,7 @@ export function isListType(type: ts.Type, checker: ts.TypeChecker): boolean {
 function exportNameOf(cls: ts.Symbol, file: ts.SourceFile, checker: ts.TypeChecker): string | undefined {
   const module = checker.getSymbolAtLocation(file);
   if (!module) return undefined;
-  const found = checker.getExportsOfModule(module).find((e) => (e.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(e) : e) === cls);
+  const found = checker.getExportsOfModule(module).find((e) => resolveAlias(checker, e) === cls);
   return found?.name;
 }
 
