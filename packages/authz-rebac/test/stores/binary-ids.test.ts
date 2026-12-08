@@ -82,7 +82,7 @@ describe('AuthzRebacBinaryIds migration without a MySQL server', function () {
 
     const ddl = alters(statements).join('\n');
     for (const [column, length] of [['object_id', 128], ['subject_id', 128], ['subject_key', 320]] as const) {
-      expect(ddl).to.match(new RegExp(`MODIFY \`${column}\` VARCHAR\\(${length}\\)[^,\\n]*CHARACTER SET 'utf8mb4'[^,\\n]*COLLATE 'utf8mb4_0900_bin'`, 'i'));
+      expect(ddl).to.match(new RegExp(`MODIFY \`${column}\` VARCHAR\\(${length}\\) CHARACTER SET 'utf8mb4' COLLATE 'utf8mb4_0900_bin' NOT NULL`, 'i'));
     }
     expect(ddl).not.to.match(/namespace|relation|tuple_key/);
   });
@@ -99,7 +99,10 @@ describe('AuthzRebacBinaryIds migration without a MySQL server', function () {
     await new AuthzRebacBinaryIds_2026_11_26_00_01_00().down(driver);
 
     const ddl = alters(statements).join('\n');
-    expect(ddl).to.match(/MODIFY `object_id`/).and.not.match(/COLLATE/);
+    for (const [column, length] of [['object_id', 128], ['subject_id', 128], ['subject_key', 320]] as const) {
+      expect(ddl).to.match(new RegExp(`MODIFY \`${column}\` VARCHAR\\(${length}\\) NOT NULL`, 'i'));
+    }
+    expect(ddl).not.to.match(/COLLATE|CHARACTER SET/);
   });
 });
 
