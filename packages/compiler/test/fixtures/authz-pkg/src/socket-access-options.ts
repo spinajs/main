@@ -58,3 +58,8 @@ export class StackedClassSocket extends BaseSocketController {
   @Command('upload')
   public async upload(@Payload() payload: Share): Promise<void> { void payload; }
 }
+
+/** The subclass's own `@Access` guards nothing; http-socket inherits the base's `@SocketAccess` with its options. */
+@SocketController('stackedsub')
+@Access('doc:read')
+export class StackedSubSocket extends SignedSocket {}

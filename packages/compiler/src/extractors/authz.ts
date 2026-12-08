@@ -86,7 +86,7 @@ function routeEntryPoints(controllers: ControllerEntry[], classes: Map<string, t
   });
 }
 
-const SOCKET_ACCESS = ['SocketAccess'];
+const SOCKET_ACCESS = ['SocketAccess'] as const;
 
 function socketEntryPoints(controllers: SocketControllerEntry[], classes: Map<string, ts.ClassDeclaration>, ctx: ExtractorContext): EntryPoint[] {
   return controllers.flatMap((c) => {
