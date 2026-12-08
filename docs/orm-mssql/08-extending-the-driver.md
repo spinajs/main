@@ -105,7 +105,6 @@ Tokens the driver leaves **unregistered**, each a place to add your own:
 
 | Token | Effect while unregistered | Page |
 | --- | --- | --- |
-| `TableCloneQueryCompiler` | the feature throws a `TypeError` on first use | [Schema dialect](06-schema-dialect.md) |
 | `RecursiveQueryCompiler` | nothing: no select resolves it. A recursive query is compiled by `MsSqlSelectQueryCompiler.recursive()` | [Query dialect](05-query-dialect.md#recursive-queries) |
 
 ### A driver for tests: custom implementation
