@@ -234,6 +234,18 @@ export function namedRelation(entry: ResourceEntry, name: string): OwnerColumns 
   return entry.relations !== undefined && Object.hasOwn(entry.relations, name) ? entry.relations[name] : undefined;
 }
 
+/**
+ * The ancestor links and the parent history of a row belong to its table, which a rebuild and replay read through the
+ * class of the type that declares the parents: a class of that type without `@Parent` on the same table writes by them.
+ */
+export function withTableParents(model: ModelClass, entry: ResourceEntry): ResourceEntry {
+  const table = tableKey(model);
+  if (entry.parents.length > 0 || table === undefined) return entry;
+  const declaring = classesOf(entry.type).find((cls) => tableKey(cls) === table && (entryOf(cls)?.parents.length ?? 0) > 0);
+  const parents = declaring === undefined ? undefined : entryOf(declaring)?.parents;
+  return parents === undefined ? entry : { ...entry, parents };
+}
+
 /** Compared without case: SQLite, MSSQL and MySQL on Windows read `Tasks` and `tasks` as one table. */
 export function tableKey(model: ModelClass): string | undefined {
   const table = extractModelDescriptor(model)?.TableName;

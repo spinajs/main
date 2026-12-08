@@ -107,6 +107,16 @@ describe('ColumnChangeObserver', function () {
         expect((await logged())[0].payload).to.deep.include({ column: 'folder_id' });
       });
 
+      it('a write through a class of the type without @Parent on the same table logs the parent column of the class that declares it', async () => {
+        const DocView = (await db.define({ name: 'DocView', columns: {}, table: db.table(Doc), decorate: (c) => AccessResource('doc')(c) }, dialect)) as M;
+        await DocView.insert(D1);
+        await DocView.update({ folder_id: 'f2' }).where('id', 'd1');
+        expect(summary((await logged()).filter((r) => r.key.endsWith('#parent')))).to.deep.equal([
+          ['add', 'doc:d1#parent', null, { type: 'folder', id: 'f1' }],
+          ['put', 'doc:d1#parent', { type: 'folder', id: 'f1' }, { type: 'folder', id: 'f2' }],
+        ]);
+      });
+
       it('an update logs the old and new value of each relation column it changed, and nothing for other columns', async () => {
         await Doc.insert(D1);
         const seq = (await logged()).at(-1)!.seq;

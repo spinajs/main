@@ -7,7 +7,7 @@ import type { CaptureInterest, CapturedWrite, RowChange, WriteStatement } from '
 import { ormLog } from '../host.js';
 import { idText } from '../ids.js';
 import { requireConnection } from '../records.js';
-import { changelogColumns, entryOf, isResourceModel, nameOf } from '../registry.js';
+import { changelogColumns, entryOf, isResourceModel, nameOf, withTableParents } from '../registry.js';
 import type { ModelClass, RelationColumn, ResourceEntry } from '../registry.js';
 import { columnChangesRecorded } from './db-changelog.js';
 import { ChangeLogRecord } from './record.js';
@@ -20,8 +20,9 @@ interface Work {
 }
 
 function workOf({ kind, model, query }: WriteStatement): Work | undefined {
-  const entry = entryOf(model);
-  if (!entry || entry.changelog === false) return undefined;
+  const own = entryOf(model);
+  if (!own || own.changelog === false) return undefined;
+  const entry = withTableParents(model, own);
   const columns = changelogColumns(entry);
   if (columns.length === 0) return undefined;
   if (kind === 'update') {
