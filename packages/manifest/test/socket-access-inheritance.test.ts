@@ -100,7 +100,7 @@ describe('inheritSocketHandlers: a redeclared event keeps the base handler guard
     ]);
   });
 
-  it('falls back to the name for a base event without a handler, as a dependency fragment writes it', () => {
+  it('falls back to the name for a base event without a handler, as a fragment of an older compiler writes it', () => {
     const dep = entry({ id: 'dep:Base', className: 'Base', events: [{ name: 'x', payload: { text: 'void' }, access: ['doc:update'], policies: [handlerGroup] }] });
     expect(guards(inheritSocketHandlers(entry({ events: [evt({})] }), [dep]))).to.deep.equal([['x', ['doc:update'], [handlerGroup], undefined]]);
   });

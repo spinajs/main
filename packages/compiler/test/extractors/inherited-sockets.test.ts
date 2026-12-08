@@ -105,9 +105,9 @@ describe('events redeclared over a served socket controller of a dependency', fu
 
   it('match the base events by method, as http-socket does: the renamed handler keeps the base guard, a new handler under the base name has none', () => {
     const app = fragment.socketControllers.find((c) => c.className === 'AppFeed')!;
-    expect(app.events.map((e) => [e.name, e.handler, e.access])).to.deep.equal([
-      ['y', 'onX', ['doc:update']],
-      ['x', 'other', undefined],
+    expect(app.events.map((e) => [e.name, e.handler, e.access, e.policies?.length ?? 0])).to.deep.equal([
+      ['y', 'onX', ['doc:update'], 1],
+      ['x', 'other', undefined, 0],
     ]);
   });
 });
