@@ -107,6 +107,21 @@ The CLI commands come from the package config `system.dirs.cli`, which points at
 
 The table and its migration `AuthzResourceAncestor_2026_10_14_00_00_00`, and the lock table with its migration `AuthzResourceLock_2026_11_30_00_00_00`, are described in [The `authz` connection and records](03-authz-connection-and-records.md#authz_resource_ancestor).
 
+On MySQL `resource_id` and `ancestor_id` use a binary collation (migration
+`AuthzResourceAncestorBinaryIds_2026_11_27_00_00_00`): `utf8mb4_0900_bin` where the server has it (MySQL 8),
+`utf8mb4_bin` otherwise (MySQL 5.7 and MariaDB, where trailing blanks keep comparing equal, as under their default
+collations). So `doc:abc` and `doc:ABC` are two resources with their own ancestors, as on PostgreSQL and SQLite.
+Before, MySQL's default collation made them one key: the second resource's rows were refused and a read for one found
+the other's ancestors. The migration runs one `ALTER TABLE … MODIFY` per column, and each copies the table: MySQL holds
+a shared lock for the whole copy (writes wait, reads go on) and an exclusive metadata lock at its start and end, behind
+which later reads queue while a long transaction holds the table; run the upgrade outside peak hours (a 1M-row table:
+tens of seconds to minutes per column, an estimate). On a server without `utf8mb4_0900_bin`, before it changes
+anything, it checks the primary key and stops with an error that lists every pair of rows that would become one (ids
+that differ only by trailing blanks; rename or delete one of each and migrate again). `down` stops the same way once
+ids that differ only by case or accents both exist. After the upgrade, run `authz:ancestors-rebuild` once, so that the
+rows refused before are written. `authz_resource_lock.resource_id` keeps the table's collation: two spellings of one id
+share a lock row, which only makes their writes wait for each other.
+
 ## Services and extension points
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
