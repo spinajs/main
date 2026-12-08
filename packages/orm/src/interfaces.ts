@@ -2377,6 +2377,9 @@ export interface ITransactionContext {
 
   /** Set as the outermost COMMIT or ROLLBACK is sent; work that reaches the driver from then on is late. */
   ending?: boolean;
+
+  /** Settles once `ended` is set: late work waits for it before running outside the transaction. Owned by `OrmDriver`. */
+  end?: Promise<void>;
 }
 
 export type RowLockMode = 'update' | 'share';

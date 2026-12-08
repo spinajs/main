@@ -633,6 +633,7 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
     if ((active.ended === true || active.ending === true) && this.ReroutesEndedTransaction) {
       // its turn came once the outermost transaction's end statement started: it runs as a call made after the end
       close();
+      await this._afterEnd(active);
       return this._outermost(cb);
     }
     const inner: ITransactionLevel = { transaction: active, parent: level, held: false, waiting: [], running: new Set(), queued: [] };
@@ -751,7 +752,15 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
   /** A statement that reaches its turn once its transaction ended, or while its COMMIT or ROLLBACK is in flight, is late. */
   private _afterTurn<R>(ctx: ITransactionContext, level: ITransactionLevel, run: () => Promise<R>): Promise<R> {
     if (ctx.ended !== true && (ctx.ending !== true || !this.ReroutesEndedTransaction)) return this._track(level, run);
-    return this.ReroutesEndedTransaction ? this.outsideTransaction(() => this.withSessionSettings(run)) : run();
+    if (!this.ReroutesEndedTransaction) return run();
+    const outside = () => this.outsideTransaction(() => this.withSessionSettings(run));
+    // Run once the end settled: a write committed on its own while a ROLLBACK is in flight would otherwise queue its
+    // afterCommit callbacks on the transaction, and the rollback would drop them.
+    return this._afterEnd(ctx).then(outside);
+  }
+
+  private _afterEnd(ctx: ITransactionContext): Promise<void> {
+    return ctx.ended === true || ctx.end === undefined ? Promise.resolve() : ctx.end;
   }
 
   private _track<R>(level: ITransactionLevel, run: () => Promise<R>): Promise<R> {
@@ -833,6 +842,8 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
 
     const ctx = await this._begin(options);
     ctx.depth = 0;
+    let markEnded: () => void = () => undefined;
+    ctx.end = new Promise<void>((resolve) => (markEnded = resolve));
 
     let result: R;
     try {
@@ -858,6 +869,7 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
         await this._dispose(ctx);
       } finally {
         ctx.ended = true;
+        markEnded();
       }
     }
 
