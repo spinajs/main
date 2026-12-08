@@ -123,7 +123,7 @@ this.Config = _.merge(this.Config, {
 
 | Service | Role | Default implementation | How to override |
 | --- | --- | --- | --- |
-| `Orm` | Opens connections, registers models and migrations, runs the boot check, reads table info, wires relations. Exposes `Connections`, `Models`, `Migrations`, `StrictTableCheck`, `ColumnDrift`, `reloadTableInfo(options?)`, `dispose()`. | `Orm` | Not overridden. |
+| `Orm` | Opens connections, registers models and migrations, runs the boot check, reads table info, wires relations. Exposes `Connections`, `Models`, `Migrations`, `StrictTableCheck`, `ColumnDrift`, `reloadTableInfo(options?)`, `addConnection()`, `removeConnection()`, `closeIdleConnections()`, `dispose()`. | `Orm` | Not overridden. |
 | `OrmMigrationGuard` | The boot check `Orm.resolve()` runs. One per DI container. See [Migrations: boot check](10-migrations.md#boot-check-diresolveorm). | `OrmMigrationGuard` | Not overridden. `resolveMigrationTool()` resolves it disabled before the `Orm`. |
 | `OrmMigrator` | Applies the migrations and their `data()` seeds over one `Orm`; the `Orm` never resolves it. See [Migrations](10-migrations.md#ormmigrator). | `OrmMigrator` | Not overridden. Get it from `resolveMigrationTool()`. |
 | `OrmDriver` | One database connection: executes builders, opens transactions, creates query builders, probes health. | Dialect drivers: `SqliteOrmDriver`, `MySqlOrmDriver`, `MySqlSSHOrmDriver`, `MsSqlOrmDriver`, `PostgresOrmDriver` | Register a driver class under the token named in `db.Connections[].Driver`. |
@@ -152,6 +152,7 @@ this.Config = _.merge(this.Config, {
 | `transaction(cb, options?)`, `afterCommit(cb)` | Transactions; `cb` is a `TransactionCallback<R>`: `(driver: OrmDriver) => Promise<R>`. See [Transactions](08-transactions.md). |
 | `lockTableShared(table)` | Keeps other writers off `table` until the transaction in scope ends; readers go on. Throws `InvalidOperation` outside a transaction, `NotSupported` on a driver that does not implement it. See [Transactions](08-transactions.md#shared-table-lock). |
 | `MaxBindings`, `MaxInsertRows` | The server's parameters per statement and rows per `VALUES` list. `Infinity` unless the driver declares them: `MaxBindings` is `32766` on SQLite, `65535` on MySQL and PostgreSQL, `2000` on MSSQL; `MaxInsertRows` is `1000` on MSSQL. `InsertQueryBuilder` splits a multi-row insert to stay within both. See [SQL helpers](17-sql-helpers.md#batches). |
+| `deferConnect(prepare?)`, `Deferred`, `Idle`, `LastUse`, `closeIfIdle(idleMs, now?)`, `retire()` | The life of a connection added at run time: it opens on first use, closes when idle, and refuses statements once retired. `Orm.addConnection()` and `removeConnection()` call them. See [Connections added at run time](#connections-added-at-run-time). |
 | `startHealthCheck()`, `stopHealthCheck()`, `poolMetrics()`, `publishPoolMetrics()`, `observeAcquireSeconds(s)` | Health probe and metrics. See [Observability and resilience](13-observability-and-resilience.md). |
 
 `ISupportedFeature` tells the ORM what the dialect can do:
@@ -215,6 +216,37 @@ export class ReportsRouter extends ConnectionRouter {
 - A connection the router answers is another session: inside a transaction opened on the base connection, a
   statement routed elsewhere runs outside it and commits on its own. A router that must keep one transaction refuses
   in `route()` when the base connection has `CurrentTransaction` set.
+
+## Connections added at run time
+
+`db.Connections` are opened when the Orm boots. A connection that is only known later (one per tenant, one for a
+maintenance job) is registered on the resolved Orm:
+
+```ts
+const orm = await DI.resolve(Orm);
+orm.addConnection('reports', { Driver: 'orm-driver-postgres', Name: 'reports', Host: 'db', Database: 'app' }, { idleCloseMs: 60_000 });
+
+await ormConnection('reports').select().from('monthly');   // the pool opens here
+await orm.removeConnection('reports');
+```
+
+| Lifetime option | Meaning |
+| --- | --- |
+| `idleCloseMs` | Close the pool after this long without a statement or an open transaction. The connection stays registered and opens again for its next statement. Unset or `0`: it stays open. |
+| `maxOpen` | When this connection is added, at most this many of the run-time connections added with `maxOpen` stay registered. The least recently used idle ones are removed; with none idle, `addConnection` throws `RuntimeConnectionLimit`. A connection added without `maxOpen` is neither counted nor removed. |
+| `prepare(options)` | Awaited before each open. Its result is merged into the connection's options, for a value that is only known asynchronously. |
+
+- `addConnection` is synchronous and opens nothing. A connection error surfaces at the first statement.
+- The driver class must hand out an object per connection (`@NewInstance()`, as every dialect driver does); a shared
+  driver object is refused.
+- A run-time connection has no read replicas and no health-check timer; a statement that meets a dead socket reconnects.
+- `removeConnection` frees the name at once. A driver object someone kept refuses further statements with
+  `OrmConnectionRemoved`: look the connection up again.
+- The Orm closes every run-time connection when it is disposed.
+- Boot connections cannot be removed.
+- `driver.Deferred` is true for a connection added at run time. The audit sweeps of `@spinajs/audit-orm` and the
+  coverage move of `@spinajs/orm-history` leave such connections out; code of your own that walks `orm.Connections` as
+  one database per entry should do the same.
 
 ## Important behaviour
 
