@@ -498,6 +498,11 @@ export abstract class InStatement extends QueryStatement {
       throw new InvalidArgument(`value cannot be NaN`);
     }
 
+    // `IN (1, NULL)` still matches 1, so only the negated form is refused.
+    if (not && val?.some((v) => v === null || v === undefined)) {
+      throw new InvalidArgument('whereNotIn() cannot exclude null or undefined; filter them out, or add orWhere(column, null) for NULL rows');
+    }
+
     this._val = val || [];
     this._not = not || false;
     this._column = column || '';
