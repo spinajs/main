@@ -165,7 +165,7 @@ Relation (list) methods, from `IRelation` and the abstract `Relation` class:
 | `remove()` | yes | `detach()`, `Value.destroy()`, `owner.update()`, in one transaction. |
 | `populate(callback?)` | no (reads) | Loads the target where `<PrimaryKey> = owner.<ForeignKey>`. |
 
-Setting the foreign-key column to `null` on a model whose relation holds nothing detaches it for `update()` and `save()`: NULL is written. An insert leaves such a column out, so its default applies.
+Setting the foreign-key column to `null` on a model whose relation holds nothing detaches it for `update()` and `save()`: NULL is written. An insert writes that NULL too, as for a plain column, so a `NOT NULL` key given `null` is refused with `InvalidArgument` (`value column <column> cannot be null`). A key the caller did not set (`undefined`, or the `null` the constructor filled in from the column default) is left out of the insert, so the database default applies.
 
 ## Important behaviour
 

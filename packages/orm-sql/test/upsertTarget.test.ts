@@ -127,8 +127,8 @@ describe('model upsert conflict target', () => {
     expect(executeOnDb.firstCall.args[1]).to.deep.equal([7]);
   });
 
-  it('updates only the columns the insert writes: a null foreign key with its relation unset is left out', async () => {
-    await new UpsertOwned({ Id: 7, Name: 'a', owner_id: null }).insert(InsertBehaviour.InsertOrUpdate);
+  it('updates only the columns the insert writes: a foreign key the caller did not set, with its relation unset, is left out', async () => {
+    await new UpsertOwned({ Id: 7, Name: 'a' }).insert(InsertBehaviour.InsertOrUpdate);
 
     expect(executeOnDb.firstCall.args[0]).to.equal('INSERT INTO `upsert_owned` (`Id`,`Name`) VALUES (?,?) ON DUPLICATE KEY UPDATE `Name` = VALUES(`Name`)');
   });
@@ -140,7 +140,7 @@ describe('model upsert conflict target', () => {
   });
 
   it('an instance that writes no column but its key leaves a conflicting row as it is', async () => {
-    const owned = new UpsertOwned({ Id: 7, owner_id: null });
+    const owned = new UpsertOwned({ Id: 7 });
     Reflect.set(owned, 'Name', undefined);
 
     await owned.insert(InsertBehaviour.InsertOrUpdate);
