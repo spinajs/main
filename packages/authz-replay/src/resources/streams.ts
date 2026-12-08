@@ -3,7 +3,7 @@ import type { AuthzContribution, ResourceType } from '@spinajs/authz';
 import { classesOf, entryOf, registeredTypes } from '@spinajs/authz-orm';
 import type { ResourceEntry } from '@spinajs/authz-orm';
 import { DI, Injectable, Singleton } from '@spinajs/di';
-import { ModelBase, Orm, OrmMigrationGuard, QueryMethod, QueryMiddleware, extractModelDescriptor, forQueries, writeStatementOf } from '@spinajs/orm';
+import { ModelBase, Orm, OrmMigrationGuard, QueryMethod, QueryMiddleware, extractModelDescriptor, findColumn, forQueries, writeStatementOf } from '@spinajs/orm';
 import type { ModelBaseClass, QueryBuilder } from '@spinajs/orm';
 import { HistoryConfigError, HistoryCoverage, historyOf, registerHistory } from '@spinajs/orm-history';
 import { declareReplayState, registerReplayState } from '@spinajs/replay-orm';
@@ -47,8 +47,8 @@ const refused = (model: unknown, type: ResourceType, reason: string): RefusedRes
 
 const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
-// A migration tool's Orm boots before the tables a coverage row needs.
-const applicationOrm = (): boolean => DI.get(Orm)?.Container.get(OrmMigrationGuard)?.Enabled !== false;
+// A migration tool's Orm boots before the tables a coverage row needs; without an Orm nothing is recorded either.
+const applicationOrm = (): boolean => DI.get(Orm)?.Container.get(OrmMigrationGuard)?.Enabled === true;
 
 /** Every registered `@AccessResource` class, in registration order. */
 export function resourceClasses(): unknown[] {
@@ -86,7 +86,7 @@ function planResource(model: unknown): PlannedResource | undefined {
 
 // HistorySpec is internal to orm-history; its read by condition refuses a column the history excludes, masks or does not
 // track, before it reads. The read itself may fail for a reason that says nothing about the column (a tenant model
-// outside a scope, a table not migrated yet), and must not fail the boot.
+// outside a scope, a table dropped since the Orm read it), and must not fail the boot.
 async function recorded(model: ModelBaseClass, column: string): Promise<boolean> {
   try {
     await historyOf(model).currentWhere({ [column]: null }, 1);
@@ -97,14 +97,20 @@ async function recorded(model: ModelBaseClass, column: string): Promise<boolean>
 }
 
 async function completed(r: ReadableResource): Promise<ReadableResource> {
+  // orm-history refuses every column of a table the Orm has not read yet (a migration tool before its migration, an
+  // application booted on a missing table): left unprobed, the next settle() asks again.
+  const read = extractModelDescriptor(r.model)?.Columns;
+  if (!recordedColumns(r.columns).every((c) => findColumn(read, c) !== undefined)) return r;
   const probed = await Promise.all(r.columns.map(async (c) => ({ c, kept: (await recorded(r.model, c.column)) && (c.typeColumn === undefined || (await recorded(r.model, c.typeColumn))) })));
   return { ...r, columns: probed.filter((p) => p.kept).map((p) => p.c), unrecorded: probed.filter((p) => !p.kept).map((p) => p.c), probed: true };
 }
 
 function onePerTable(planned: readonly PlannedResource[]): PlannedResource[] {
   const count = new Map<string, number>();
-  for (const p of planned) if (p.readable) count.set(p.table, (count.get(p.table) ?? 0) + 1);
-  return planned.map((p) => (p.readable && (count.get(p.table) ?? 0) > 1 ? refused(p.model, p.entry.type, `${p.model.name} shares the table ${p.table} with another @AccessResource model; replay reads one model per table`) : p));
+  // Without case, as authz-orm compares tables: SQLite, MSSQL and MySQL on Windows take Docs and docs for one table.
+  const key = (table: string): string => table.toLowerCase();
+  for (const p of planned) if (p.readable) count.set(key(p.table), (count.get(key(p.table)) ?? 0) + 1);
+  return planned.map((p) => (p.readable && (count.get(key(p.table)) ?? 0) > 1 ? refused(p.model, p.entry.type, `${p.model.name} shares the table ${p.table} with another @AccessResource model; replay reads one model per table`) : p));
 }
 
 // A refused model loses the history this package, or an earlier release of it, kept; the app's own history stays.
@@ -142,10 +148,11 @@ export class ResourceStreams {
     if (!DI.get(Orm)) return [];
     const fresh = resourceClasses().filter((c) => !this.seen.has(c));
     if (fresh.length === 0) return [];
-    for (const c of fresh) this.seen.add(c);
     const before = new Set<PlannedResource>(this.planned);
     // A new model on the table of a planned one refuses both, and enrolled() ends the history of the planned one.
     this.planned = onePerTable([...this.planned, ...fresh.flatMap((c) => planResource(c) ?? [])]).map((p) => (before.has(p) ? p : enrolled(p)));
+    // Only once planned: a throw above rejects the Orm resolve, and a later sync must plan these classes again.
+    for (const c of fresh) this.seen.add(c);
     return this.planned.flatMap((p) => (!before.has(p) && isModelClass(p.model) ? [p.model] : []));
   }
 
