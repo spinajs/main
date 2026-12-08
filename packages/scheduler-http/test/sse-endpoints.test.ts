@@ -2,6 +2,7 @@ import 'mocha';
 import { expect } from 'chai';
 import { DI } from '@spinajs/di';
 import { HttpServer } from '@spinajs/http';
+import { SchedulerScopeRefused } from '@spinajs/scheduler';
 
 import { asRole, bootHttp, req, stopHttp } from './common.js';
 import { eventually, events, openSse } from './sse-client.js';
@@ -164,6 +165,19 @@ describe('scheduler-http: SSE endpoints', function () {
     it('answers 404 for an unknown schedule', async () => {
       const res = await req().get('scheduler/schedules/nope/events').set({ ...reader, Accept: 'text/event-stream, application/json;q=0.5' });
       expect(res).to.have.status(404);
+    });
+
+    it('answers a refused subscription before it opens the stream', async () => {
+      // As DefaultSchedulerService refuses a schedule stream inside a tenant scope.
+      fake.subscribe = () => Promise.reject(new SchedulerScopeRefused('scheduler: a schedule stream carries the runs of every tenant'));
+      try {
+        const res = await req().get(schedulePath.slice(1)).set({ ...reader, Accept: 'text/event-stream, application/json;q=0.5' });
+        expect(res).to.have.status(400);
+        expect(res).to.not.have.header('content-type', /text\/event-stream/);
+        expect(fake.activeSubscriptions).to.eq(0);
+      } finally {
+        Reflect.deleteProperty(fake, 'subscribe');
+      }
     });
   });
 });

@@ -1,4 +1,5 @@
 import { BasePath, Body, Get, Header, HTTP_STATUS_CODE, Ok, Param, Post, SseResponse } from '@spinajs/http';
+import type { ISseEvent } from '@spinajs/http';
 import { Access } from '@spinajs/authz-http';
 import { parseSseEventId } from '@spinajs/scheduler';
 
@@ -6,9 +7,44 @@ import { SchedulerControllerBase } from '../scheduler-controller.js';
 import { SCHEDULER_MANAGE, SCHEDULER_READ, SCHEDULER_RUN } from '../permissions.js';
 import { LAST_EVENT_ID_SCHEMA, PauseDto, RetryFailedDto, RunNowDto } from '../dto/requests.js';
 import { streamScheduleEvents } from '../sse/run-events.js';
+import type { IEventSink } from '../sse/run-events.js';
 // The controller scan imports this file, and an app may never import the package entry: these register the 409 mapping and the response schema.
 import '../errors.js';
 import '../dto/responses.js';
+
+/** Holds what a subscription delivers until its stream opens. */
+class PendingSink implements IEventSink {
+  private stream: IEventSink | undefined;
+  private closed = false;
+  private readonly held: ISseEvent[] = [];
+  private readonly closers: (() => void)[] = [];
+
+  public get Closed(): boolean {
+    return this.stream?.Closed ?? this.closed;
+  }
+
+  public send(event: ISseEvent): void {
+    if (this.stream) this.stream.send(event);
+    else this.held.push(event);
+  }
+
+  public close(): void {
+    if (this.stream) this.stream.close();
+    else this.closed = true;
+  }
+
+  public onClose(callback: () => void): void {
+    if (this.stream) this.stream.onClose(callback);
+    else this.closers.push(callback);
+  }
+
+  public attach(stream: IEventSink): void {
+    this.stream = stream;
+    for (const callback of this.closers.splice(0)) stream.onClose(callback);
+    for (const event of this.held.splice(0)) stream.send(event);
+    if (this.closed) stream.close();
+  }
+}
 
 /**
  * Scheduler schedules: definitions, health, manual runs, pause control and live events.
@@ -146,6 +182,10 @@ export class SchedulesController extends SchedulerControllerBase {
   public async events(@Param() name: string, @Header('last-event-id', LAST_EVENT_ID_SCHEMA) lastEventId?: string) {
     await this.Scheduler.getSchedule(name);
 
-    return new SseResponse((stream) => streamScheduleEvents(stream, this.Scheduler, name, parseSseEventId(lastEventId)), { HeartbeatMs: this.HeartbeatMs });
+    // Subscribed before the response: the service may refuse the stream (inside a tenant scope), and once the stream is
+    // open the refusal could only be a 200 that closes at once.
+    const pending = new PendingSink();
+    await streamScheduleEvents(pending, this.Scheduler, name, parseSseEventId(lastEventId));
+    return new SseResponse((stream) => pending.attach(stream), { HeartbeatMs: this.HeartbeatMs });
   }
 }
