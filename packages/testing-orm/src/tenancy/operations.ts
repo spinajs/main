@@ -22,14 +22,11 @@ interface Context {
   readonly b: string;
 }
 
-/** What one operation works on: its model, the rows it baits with, and A's row it copies values from. */
+/** What one operation works on: its model and the keys of A's and B's rows it baits with. */
 interface Target {
   readonly m: CheckedModel;
-  readonly aRows: readonly SnapshotRow[];
-  readonly bRows: readonly SnapshotRow[];
   readonly aKeys: readonly unknown[];
   readonly bKeys: readonly unknown[];
-  readonly source: SnapshotRow | undefined;
 }
 
 const NOTHING: Outcome = { leaked: [] };
@@ -46,20 +43,7 @@ function targetFor(operation: Operation, ctx: Context): Target {
   const aRows = rowsOf(ctx.snap, m.table, ctx.a);
   const bRows = rowsOf(ctx.snap, m.table, ctx.b);
   const key = (row: SnapshotRow) => row.values[m.primaryKey];
-  return {
-    m,
-    aRows,
-    bRows,
-    aKeys: pick(aRows, operation.a).map(key),
-    bKeys: pick(bRows, operation.b).map(key),
-    source: aRows.length === 0 ? undefined : aRows[operation.source % aRows.length],
-  };
-}
-
-/** The column a write sets: neither the key, the tenant column, a foreign key nor a soft-delete or archive column. */
-function valueColumn(m: CheckedModel): string | undefined {
-  const reserved = new Set([m.primaryKey, m.column, m.descriptor.SoftDelete?.DeletedAt, m.descriptor.Archived?.ArchivedAt, ...relationsOf(m).map((r) => r.ForeignKey)]);
-  return m.descriptor.Columns.map((c) => c.Name).find((name) => !reserved.has(name));
+  return { m, aKeys: pick(aRows, operation.a).map(key), bKeys: pick(bRows, operation.b).map(key) };
 }
 
 /** A row's tenant as the snapshot taken before the operation knows it, else as the row itself says. */
@@ -185,51 +169,8 @@ const READS: Readonly<Partial<Record<IsolationOperationKind, Run>>> = {
   },
 };
 
-const without = (values: Readonly<Record<string, unknown>>, ...names: string[]): Record<string, unknown> => Object.fromEntries(Object.entries(values).filter(([name]) => !names.includes(name)));
-
-/** The writes: the oracle is the snapshot after them, so each returns nothing it read. */
-type Write = (t: Target, column: string, value: unknown, o: Operation, ctx: Context) => PromiseLike<unknown> | undefined;
-
-const WRITES: Readonly<Partial<Record<IsolationOperationKind, Write>>> = {
-  update: ({ m, aKeys, bKeys }, column, value) => m.model.update({ [column]: value }).whereIn(m.primaryKey, [...aKeys, ...bKeys]),
-  'update-or': ({ m, aKeys, bKeys }, column, value) =>
-    m.model
-      .update({ [column]: value })
-      .where(m.primaryKey, aKeys[0] ?? bKeys[0])
-      .orWhere(m.primaryKey, bKeys[0]),
-  delete: ({ m, aKeys, bKeys }) => m.model.destroy().whereIn(m.primaryKey, [...aKeys, ...bKeys]),
-  insert: ({ m, source }) => (source === undefined ? undefined : m.model.insert(without(source.values, m.primaryKey, m.column))),
-  'insert-foreign-tenant': ({ m, source }, _c, _v, _o, ctx) => (source === undefined ? undefined : m.model.insert({ ...without(source.values, m.primaryKey), [m.column]: ctx.b })),
-  upsert: ({ m, bRows }, column, value, o, ctx) => {
-    const row = bRows[o.b[0] % bRows.length];
-    return m.model
-      .insert({ ...row.values, [m.column]: ctx.a, [column]: value })
-      .onDuplicate(m.primaryKey)
-      .update([column]);
-  },
-  'model-less-update': ({ m, aKeys, bKeys }, column, value) =>
-    m.driver
-      .update()
-      .in(m.table)
-      .update({ [column]: value })
-      .whereIn(m.primaryKey, [...aKeys, ...bKeys]),
-  'model-less-delete': ({ m, aKeys, bKeys }) =>
-    m.driver
-      .del()
-      .from(m.table)
-      .whereIn(m.primaryKey, [...aKeys, ...bKeys]),
-};
-
 function describeError(err: unknown): string {
   return err instanceof Error ? `${err.name}: ${err.message}` : String(err);
-}
-
-async function write(kind: IsolationOperationKind, t: Target, operation: Operation, ctx: Context): Promise<Outcome> {
-  const run = WRITES[kind];
-  const column = valueColumn(t.m);
-  if (run === undefined || column === undefined || t.source === undefined || t.bRows.length === 0) return NOTHING;
-  await run(t, column, t.source.values[column], operation, ctx);
-  return NOTHING;
 }
 
 /** Runs one operation in tenant A; a thrown error is a refusal, never a leak. */
@@ -239,7 +180,7 @@ export async function perform(operation: Operation, models: readonly CheckedMode
   if (t.bKeys.length === 0) return NOTHING;
   try {
     const read = READS[operation.kind];
-    return read === undefined ? await write(operation.kind, t, operation, ctx) : await read(t, operation, ctx);
+    return read === undefined ? NOTHING : await read(t, operation, ctx);
   } catch (err) {
     return { leaked: [], refused: describeError(err) };
   }

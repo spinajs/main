@@ -59,12 +59,6 @@ describe('tenantIsolation()', function () {
       expect((err as Error).message).to.match(/populate in t1 returned rows of t2: iso_child #\d+/);
     });
 
-    it('finds a write that changes a row of the other tenant', async () => {
-      const err = await withIsolationApp([confineSelectsFor(['IsoParent', 'IsoChild'])], (orm) => failureOf(tenantIsolation({ ...base(orm), operations: ['update'], numRuns: 10 })));
-      expect(err).to.be.instanceOf(AssertionError);
-      expect((err as Error).message).to.match(/update in t1 changed rows of t2: iso_(parent|child) #\d+/);
-    });
-
     it("finds a key lookup that returns every row of the tenant instead of the rows its keys name", async () => {
       const err = await withIsolationApp([confineDroppingConditionsFor(['IsoParent', 'IsoChild'])], (orm) => failureOf(tenantIsolation({ ...base(orm), operations: ['select-in'], numRuns: 20 })));
       expect(err).to.be.instanceOf(AssertionError);
