@@ -134,6 +134,7 @@ graphify-out/
 !/docs/authz-verify/
 !/docs/authz-workflow/
 !/docs/cache/
+!/docs/cache-orm/
 !/docs/cache-http/
 !/docs/cli/
 !/docs/client/
