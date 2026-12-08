@@ -49,6 +49,7 @@ const ORM_SQLITE_FILES = [
   'src/config/fs.ts',
   'src/config/http.ts',
   'src/config/logger.ts',
+  'src/config/migrations.ts',
   'src/config/system.ts',
   'src/controllers/HealthController.ts',
   'src/controllers/TodoController.ts',
@@ -145,6 +146,18 @@ describe('scaffold', () => {
   it('replaces the in-memory controller with the model-backed one', () => {
     scaffold(options({ template: 'api-orm', db: 'sqlite' }), '4.0.0');
     expect(readFileSync(join(tmp, 'my-app', 'src/controllers/TodoController.ts'), 'utf8')).to.contain("import { Todo } from '../models/Todo.js';");
+  });
+
+  it('adds the migrations folder in a config file of its own and keeps the base system config', () => {
+    scaffold(options({ template: 'api-orm', db: 'sqlite' }), '4.0.0');
+    const base = readFileSync(new URL('../templates/base/src/config/system.ts', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+    expect(readFileSync(join(tmp, 'my-app', 'src/config/system.ts'), 'utf8')).to.equal(base);
+    expect(readFileSync(join(tmp, 'my-app', 'src/config/migrations.ts'), 'utf8')).to.contain("migrations: [join(process.cwd(), 'lib', 'migrations')]");
+  });
+
+  it('writes commands with the package manager of the app, not npx', () => {
+    scaffold(options({ template: 'api-orm', db: 'sqlite', pm: 'pnpm' }), '4.0.0');
+    expect(readFileSync(join(tmp, 'my-app', 'README.md'), 'utf8')).to.not.contain('npx');
   });
 
   it('registers the driver from the database config, which spinajs migrate-up loads', () => {
