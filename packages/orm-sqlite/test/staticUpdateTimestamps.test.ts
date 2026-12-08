@@ -27,6 +27,18 @@ class SuItem extends ModelBase<SuItem> {
 }
 
 @Connection('sqlite')
+@Model('su_epoch')
+class SuEpoch extends ModelBase<SuEpoch> {
+  @Primary()
+  public Id: number;
+
+  public Name: string | null;
+
+  @UpdatedAt()
+  public UpdatedAt: DateTime;
+}
+
+@Connection('sqlite')
 @Model('su_plain')
 class SuPlain extends ModelBase<SuPlain> {
   @Primary()
@@ -84,16 +96,18 @@ describe('sqlite Model.update(data): @UpdatedAt', function () {
     await bootUow();
     await run('CREATE TABLE su_item (Id INTEGER PRIMARY KEY, Name TEXT NULL, UpdatedAt TEXT NULL)');
     await run('CREATE TABLE su_plain (Id INTEGER PRIMARY KEY, Name TEXT NULL)');
+    await run('CREATE TABLE su_epoch (Id INTEGER PRIMARY KEY, Name TEXT NULL, UpdatedAt INTEGER NULL)');
     await run('CREATE TABLE su_versioned (Id INTEGER PRIMARY KEY, Name TEXT NULL, UpdatedAt TEXT NULL, Version INTEGER NOT NULL)');
     await db().reloadTableInfo();
   });
 
   beforeEach(async () => {
-    for (const table of ['su_item', 'su_plain', 'su_versioned']) {
+    for (const table of ['su_item', 'su_plain', 'su_versioned', 'su_epoch']) {
       await run(`DELETE FROM ${table}`);
     }
     await run(`INSERT INTO su_item VALUES (1, 'a', '${UPDATED}'), (2, 'b', '${UPDATED}')`);
     await run("INSERT INTO su_plain VALUES (1, 'a')");
+    await run("INSERT INTO su_epoch VALUES (1, 'a', 0)");
     await run(`INSERT INTO su_versioned VALUES (1, 'a', '${UPDATED}', 1)`);
   });
 
@@ -110,6 +124,15 @@ describe('sqlite Model.update(data): @UpdatedAt', function () {
     expect(first.Name).to.eq('x');
     expect(DateTime.fromISO(first.UpdatedAt!).toMillis()).to.be.within(before - 1000, after + 1000);
     expect(second).to.deep.eq({ Id: 2, Name: 'b', UpdatedAt: UPDATED });
+  });
+
+  it('writes the stamp through the column converter (unix seconds in a numeric column)', async () => {
+    const before = Math.floor(Date.now() / 1000);
+    await SuEpoch.update({ Name: 'x' }).where('Id', 1);
+    const after = Math.ceil(Date.now() / 1000);
+
+    const [row] = await rows<{ UpdatedAt: unknown }>('su_epoch');
+    expect(row.UpdatedAt).to.be.a('number').within(before - 1, after + 1);
   });
 
   it('keeps an update time the caller writes', async () => {

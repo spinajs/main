@@ -317,8 +317,9 @@ updateModelDescriptor(Invoice, (d) => {
 - An eager `populate()` does not add the filters: it returns soft-deleted and archived related rows. A lazy `populate()` on a loaded model (`owner.Notes.populate()`, `note.Owner.populate()`) adds them, and `withDeleted()` / `withArchived()` in its callback removes them.
 - Both filters apply only when the column is in `descriptor.Columns`. A model whose table info did
   not load is not filtered.
-- `@UpdatedAt()` is stamped only when at least one other column changed. A no-op `update()` writes
-  nothing; neither does a static `Model.update({})`, which is refused.
+- An instance `update()` stamps `@UpdatedAt()` only when at least one other column changed; a no-op
+  `update()` writes nothing. The static `Model.update(data)` stamps it whenever `data` sets a column;
+  `Model.update({})` is refused.
 - `@Ignore()` stops writes, not reads: a query that returns a column with the property's name
   (`select *` on a table that has one) still hydrates it. Changing an `@Ignore()` property does not
   make the model dirty, so `update()` and `save()` write nothing for it alone. A new instance gets no
