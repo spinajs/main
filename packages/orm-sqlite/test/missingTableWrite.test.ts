@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
-import { Archived, BelongsTo, Connection, extractModelDescriptor, Ignore, Migration, Model, ModelBase, Orm, OrmDriver, OrmException, OrmMigration, Primary, QueryContext, resolveMigrationTool, SingleRelation, Uuid } from '@spinajs/orm';
+import { Archived, BelongsTo, Connection, extractModelDescriptor, Ignore, JunctionTable, Migration, Model, ModelBase, Orm, OrmDriver, OrmException, OrmMigration, Primary, QueryContext, resolveMigrationTool, SingleRelation, Uuid } from '@spinajs/orm';
 import { expect } from 'chai';
 import _ from 'lodash';
 import { DateTime } from 'luxon';
@@ -83,6 +83,21 @@ class RKid extends ModelBase<RKid> {
 
   @BelongsTo(RDec, 'ParentId')
   public Parent: SingleRelation<RDec>;
+
+  public Name: string;
+}
+
+@Connection('sqlite')
+@Model('r_jn')
+class RJn extends ModelBase<RJn> {
+  @Primary()
+  public Id: number;
+
+  @Uuid()
+  public Ref: string;
+
+  @JunctionTable()
+  public Link: RDec;
 
   public Name: string;
 }
@@ -219,6 +234,17 @@ describe('sqlite: a write through a model whose table was missing when the Orm r
       const m = await RIgn.where('Id', 10).first();
       m.Secret = 'kept in memory only';
 
+      expect(m.toJSON()).to.deep.equal({ Id: 10, Ref: 'seed', Name: 'seed' });
+    });
+
+    it('never hands back a @JunctionTable() property', () => {
+      // as a many-to-many populate does: hydrate with the junction row under JunctionModel, then drop that key
+      const m = new RJn();
+      m.hydrate({ Id: 10, Ref: 'seed', Name: 'seed', JunctionModel: { Id: 1, Ref: 'link', Name: 'link' } } as Partial<RJn>);
+      Reflect.deleteProperty(m, 'JunctionModel');
+
+      expect(extractModelDescriptor(RJn)!.TableMissing).to.equal(true);
+      expect(m.Link).to.be.instanceOf(RDec);
       expect(m.toJSON()).to.deep.equal({ Id: 10, Ref: 'seed', Name: 'seed' });
     });
 

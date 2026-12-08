@@ -84,8 +84,8 @@ export class StandardModelDehydrator extends ModelDehydrator {
  */
 function readColumns(model: ModelBase, obj: object, options?: IDehydrateOptions): void {
   const descriptor = model.ModelDescriptor!;
-  // the column loop decided every declared one, `@Ignore()` and virtual columns included
-  const declared = new Set(descriptor.Columns.map((c) => c.Name));
+  // the column loop decided every declared one, `@Ignore()` and virtual columns included; a junction row is no column
+  const declared = new Set([...descriptor.Columns.map((c) => c.Name), ...descriptor.JunctionModelProperties.map((j) => j.Name)]);
   for (const key of Object.keys(model)) {
     // ModelBase keeps its own state ( container, snapshot, defaults ) in `_`-prefixed fields.
     if (key.startsWith('_') || declared.has(key) || descriptor.Relations.has(key) || options?.omit?.includes(key)) {
