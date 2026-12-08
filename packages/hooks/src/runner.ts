@@ -31,6 +31,42 @@ function readAsTheRunDoes(input: object, mutable: Set<PropertyKey>): void {
   for (const key of mutable) if (Object.hasOwn(input, key)) Reflect.get(input, key);
 }
 
+/**
+ * 'copy' for data structuredClone keeps whole (plain objects, arrays, Dates) with something mutable in it, 'frozen'
+ * when all of it is frozen already, 'as-is' when it holds anything else: structuredClone drops a class instance's prototype.
+ */
+function outputKind(value: unknown, seen: Set<object>): 'copy' | 'frozen' | 'as-is' {
+  if (typeof value === 'function' || typeof value === 'symbol') return 'as-is';
+  if (!isObject(value) || seen.has(value)) return 'frozen';
+  seen.add(value);
+  const proto: unknown = Object.getPrototypeOf(value);
+  if (proto === Date.prototype) return 'copy';
+  if (proto !== Object.prototype && proto !== null && proto !== Array.prototype) return 'as-is';
+  let kind: 'copy' | 'frozen' = Object.isFrozen(value) ? 'frozen' : 'copy';
+  for (const key of Reflect.ownKeys(value)) {
+    const inner = propertyKind(value, key, seen);
+    if (inner === 'as-is') return 'as-is';
+    if (inner === 'copy') kind = 'copy';
+  }
+  return kind;
+}
+
+/** structuredClone copies only enumerable string-keyed data properties (and an array's length). */
+function propertyKind(holder: object, key: PropertyKey, seen: Set<object>): 'copy' | 'frozen' | 'as-is' {
+  const property = Object.getOwnPropertyDescriptor(holder, key)!;
+  const cloned = typeof key === 'string' && 'value' in property && (property.enumerable || (key === 'length' && Array.isArray(holder)));
+  return cloned ? outputKind(property.value, seen) : 'as-is';
+}
+
+function freezeDeep<T>(value: T, seen = new Set<object>()): T {
+  if (isObject(value) && !seen.has(value)) {
+    seen.add(value);
+    Object.freeze(value);
+    for (const inner of Object.values(value)) freezeDeep(inner, seen);
+  }
+  return value;
+}
+
 interface HookEntry {
   readonly type: Class<ActionHook> | Factory<ActionHook>;
   readonly patterns: readonly ActionPattern[];
@@ -317,10 +353,23 @@ export class DefaultHooks extends Hooks {
     }
   }
 
+  /** Each hook gets its own frozen copy of a plain-data output, so no hook changes what later hooks and the caller see. */
   private async runAfter<A extends ActionName>(entries: HookEntry[], input: InputOf<A>, output: OutputOf<A>, state: RunState<A>): Promise<void> {
+    let copies = false;
+    let first: OutputOf<A> | undefined;
+    try {
+      if (outputKind(output, new Set()) === 'copy') {
+        first = freezeDeep(structuredClone(output));
+        copies = true;
+      }
+    } catch {
+      // a Proxy passes the kind check and then fails to clone; it goes to the hooks as is
+    }
     for (const { entry, hook } of await this.phaseHooks(entries, 'after', state)) {
       if (!hook.after) continue;
-      const ctx: AfterContext<A> = { action: state.action, input, output, bag: state.bag, depth: state.depth };
+      const own = copies ? (first ?? freezeDeep(structuredClone(output))) : output;
+      first = undefined;
+      const ctx: AfterContext<A> = { action: state.action, input, output: own, bag: state.bag, depth: state.depth };
       try {
         await this.bounded(state.depth, () => hook.after!(ctx));
       } catch (e) {

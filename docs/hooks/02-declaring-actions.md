@@ -127,7 +127,8 @@ Only `note` is mutable, so the `total` check before the hooks still holds afterw
 
 ## Important behaviour
 
-- Hooks get a shallow copy of the input and the live output. Only top-level keys are protected: a hook can change nested data inside a non-mutable key, or inside the output, by reference. Do not rely on nested data being untouched, and re-check invariants inside `impl`.
+- Hooks get a shallow copy of the input. Only top-level keys are protected: a hook can change nested data inside a non-mutable key by reference. Do not rely on nested data being untouched, and re-check invariants inside `impl`.
+- `after` hooks get a frozen copy of a plain-data output, so they cannot change what the caller gets. An output that holds a class instance is passed as is: return plain data, or a frozen copy, when hooks must not touch it.
 - A run started by an action's own `impl` adds no level: it runs at that action's depth (`1` for a top-level action). `hooks.maxDepth` limits only runs started from inside a hook.
 - Hook types are read at boot and instances resolve on the first matching run, bounded by `hooks.timeoutMs`. A hook whose `actions` or `order` is invalid fails the boot. The action injects `Hooks` like any service.
 - A hook that runs another action raises `depth`. The runner enforces `hooks.maxDepth`, so the action needs no loop guard.

@@ -24,6 +24,7 @@ declare module '@spinajs/hooks' {
     'run.inner': { input: { tag: string }; output: string };
     'run.nest': { input: { level: number }; output: number };
     'run.optional': { input: { name: string; note?: string }; output: string };
+    'run.output': { input: { n: number }; output: unknown };
   }
 }
 
@@ -431,6 +432,85 @@ describe('DefaultHooks.run', function () {
       const logged = TestLog.of('hooks');
       expect(logged.some((l) => l.text.includes('ThrowingAfter'))).to.be.true;
       expect(logged.some((l) => l.text.includes('StallingAfter'))).to.be.true;
+    });
+  });
+
+  describe('after hook output', () => {
+    class AfterProbe extends ActionHook<'run.output'> {
+      readonly actions: readonly ActionPattern[] = ['run.output'];
+
+      constructor(readonly order: number, private readonly onAfter: (ctx: AfterContext<'run.output'>) => void) {
+        super();
+      }
+
+      after(ctx: AfterContext<'run.output'>): void {
+        this.onAfter(ctx);
+      }
+    }
+
+    const runWith = async (output: unknown, ...probes: AfterProbe[]) => {
+      const { hooks } = await boot({}, (c) => probes.forEach((p) => addHook(c, p)));
+      return hooks.run('run.output', { n: 1 }, async () => output, { mutable: [] });
+    };
+
+    it('gives each after hook a frozen copy of a plain-data output, so no write reaches a later hook or the caller', async () => {
+      type Out = { id: string; tags: string[]; at: Date };
+      const output: Out = { id: 'u-1', tags: ['a'], at: new Date(0) };
+      const failedWrites: unknown[] = [];
+      const seen: AfterContext<'run.output'>['output'][] = [];
+      const writer = new AfterProbe(2, (ctx) => {
+        const o = ctx.output as Out;
+        for (const write of [() => (o.id = 'x'), () => o.tags.push('x')]) {
+          try {
+            write();
+          } catch (e) {
+            failedWrites.push(e);
+          }
+        }
+        o.at.setTime(1);
+      });
+      const reader = new AfterProbe(1, (ctx) => seen.push(ctx.output));
+
+      const value = await runWith(output, writer, reader);
+
+      expect(failedWrites.map((e) => e instanceof TypeError)).to.deep.eq([true, true]);
+      expect(seen[0]).to.deep.eq({ id: 'u-1', tags: ['a'], at: new Date(0) });
+      expect(seen[0]).to.not.equal(output);
+      expect(Object.isFrozen(seen[0]) && Object.isFrozen((seen[0] as Out).tags)).to.be.true;
+      expect(value).to.equal(output);
+      expect(output).to.deep.eq({ id: 'u-1', tags: ['a'], at: new Date(0) });
+      expect(Object.isFrozen(output)).to.be.false;
+    });
+
+    it('passes an output that holds a class instance as is, as a copy would lose its prototype', async () => {
+      class Box {
+        constructor(public id: string) {}
+      }
+      const output = { box: new Box('b-1') };
+      const seen: unknown[] = [];
+
+      await runWith(output, new AfterProbe(1, (ctx) => seen.push(ctx.output)));
+
+      expect(seen[0]).to.equal(output);
+    });
+
+    it('passes an output that is frozen all the way down as is', async () => {
+      const output = Object.freeze({ allowed: true, reasons: Object.freeze(['rule']) });
+      const seen: unknown[] = [];
+
+      await runWith(output, new AfterProbe(1, (ctx) => seen.push(ctx.output)));
+
+      expect(seen[0]).to.equal(output);
+    });
+
+    it('passes an output that cannot be cloned (a Proxy) as is and still runs the hook', async () => {
+      const output = new Proxy({ id: 'p-1' }, {});
+      const seen: unknown[] = [];
+
+      const value = await runWith(output, new AfterProbe(1, (ctx) => seen.push(ctx.output)));
+
+      expect(seen[0]).to.equal(output);
+      expect(value).to.equal(output);
     });
   });
 
