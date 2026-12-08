@@ -4,7 +4,7 @@ import chaiAsPromised from 'chai-as-promised';
 import { ormConnection } from '@spinajs/orm';
 import { TenantSwitchDenied, runAcrossTenants } from '@spinajs/tenancy';
 
-import { carriesTenantSettings, registerTenantModel } from '../src/index.js';
+import { carriesTenantSettings, refreshPlacedColumns, registerTenantModel } from '../src/index.js';
 import { unregisterTenantModel } from '../src/registry.js';
 import { bootPlacedApp } from './support/pglite.js';
 import type { PlacedApp } from './support/pglite.js';
@@ -24,7 +24,7 @@ describe('transactions on a tenant connection', function () {
     placed = await bootPlacedApp();
     await seedTenant({ id: 'acme', placement: { kind: 'schema', schema: 't_acme' } });
     await provisionSchema(placed.orm, placed.base, 't_acme');
-    await placed.orm.reloadTableInfo({ models: [PlacedInvoice], schema: 't_acme' });
+    await refreshPlacedColumns('t_acme');
   });
 
   after(async () => {

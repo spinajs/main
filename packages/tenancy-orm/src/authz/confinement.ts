@@ -14,7 +14,7 @@ export class TenantGuardConfinement extends GuardConfinement {
     const entry = tenantModelOf(query.Model);
     if (tenant === undefined || entry === undefined || entry.isolation !== 'row' || entry.column === '') return undefined;
     // A blank reason is no mark, as in TenantScopeMiddleware.
-    if (query.Context.tenancy?.across.trim()) return undefined;
+    if (query.Context.tenancy?.across?.trim()) return undefined;
     return { column: entry.column, value: tenant.id };
   }
 }

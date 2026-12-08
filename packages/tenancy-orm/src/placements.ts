@@ -3,12 +3,13 @@ import { Configuration } from '@spinajs/configuration';
 import { DI, Injectable } from '@spinajs/di';
 import type { Class } from '@spinajs/di';
 import { InvalidOperation, NotSupported } from '@spinajs/exceptions';
-import { ConnectionRouter, Orm, QueryMiddleware, executeSql, extractModelDescriptor, sql, sqlDialectOf } from '@spinajs/orm';
+import { ConnectionRouter, InsertQueryBuilder, Orm, QueryMiddleware, UpdateQueryBuilder, executeSql, extractModelDescriptor, sql, sqlDialectOf } from '@spinajs/orm';
 import type { IDriverOptions, IPoolOptions, ModelBase, OrmDriver, QueryBuilder } from '@spinajs/orm';
 import { TenantMismatch, TenantRequired, TenantUnavailable, tenantRegistry, tenantScope } from '@spinajs/tenancy';
 import type { TenantScope } from '@spinajs/tenancy';
 
 import './once.js';
+import { readPlacedColumns } from './placed-read.js';
 import { hasTenantModels, isolationOfModel, registryVersion } from './registry.js';
 import { TENANCY_ORM_DEFAULTS } from './schema.js';
 
@@ -84,6 +85,9 @@ export class TenantConnectionRouter extends ConnectionRouter {
 
   private placed: { orm: Orm; version: number; bases: ReadonlySet<string> } | undefined;
 
+  // One read of the placed models' columns per Orm, shared by everyone who waits for it.
+  private columns: { orm: Orm; done: boolean; read: Promise<void> } | undefined;
+
   public route(_model: Class<ModelBase> | undefined, base: string): string {
     const orm = DI.get(Orm);
     if (!orm) return base;
@@ -145,6 +149,35 @@ export class TenantConnectionRouter extends ConnectionRouter {
     return this.unrouted.run(true, fn);
   }
 
+  /** Whether the columns of the schema-mode models of `orm` were read from a tenant schema. */
+  public columnsKnown(orm: Orm): boolean {
+    return this.columns?.orm === orm && this.columns.done;
+  }
+
+  /** Reads the columns of every schema-mode model from `schema`: once per Orm, again with `force`. A failed read is forgotten. */
+  public readColumns(orm: Orm, schema: string, force = false): Promise<void> {
+    if (!force && this.columns?.orm === orm) return this.columns.read;
+
+    const entry = { orm, done: false, read: Promise.resolve() };
+    entry.read = this.onBase(() => readPlacedColumns(orm, schema)).then(
+      () => {
+        entry.done = true;
+      },
+      (err: unknown) => {
+        if (this.columns === entry) this.columns = undefined;
+        throw err;
+      },
+    );
+    this.columns = entry;
+    return entry.read;
+  }
+
+  /** `readColumns` from the schema of `tenant`; nothing when the tenant or its placement is unknown (its connection then fails to open). */
+  public async readColumnsOf(orm: Orm, tenant: string): Promise<void> {
+    const record = await this.onBase(async () => (await tenantRegistry()).get(tenant));
+    if (record?.placement !== undefined) await this.readColumns(orm, record.placement.schema);
+  }
+
   private register(orm: Orm, own: OrmDriver, name: string, tenant: string): void {
     const shared = sharedPath(own);
     const base = own.Options.Name;
@@ -182,6 +215,10 @@ export class TenantConnectionRouter extends ConnectionRouter {
     if (found.length === 0) {
       throw new InvalidOperation(`tenancy-orm: the schema "${schema}" of tenant "${tenant}" does not exist, so the connection of its schema cannot be opened; provision the tenant's schema first`);
     }
+
+    // the connection opens before a transaction on it begins, so a transaction never waits for this read
+    const orm = DI.get(Orm);
+    if (orm) await this.readColumns(orm, schema);
 
     return { ...current, Options: { ...extraOf(current), Schema: [schema, ...shared] } };
   }
@@ -232,8 +269,45 @@ export function requirePlacement(query: QueryBuilder, name: string, scope: Tenan
 export class TenantPlacementMiddleware extends QueryMiddleware {
   public order = 79;
 
+  // Here, not on TenantScopeMiddleware: this one has no `when`, so the mark does not depend on how a builder is classified at creation.
+  afterQueryCreation(query: QueryBuilder): void {
+    if (hasTenantModels()) markPendingColumns(query);
+  }
+
   beforeQueryExecution(query: QueryBuilder): void {
     if (!hasTenantModels()) return;
     refuseForeignPlacement(query);
   }
+}
+
+/** SM-5: remembers on the builder that it was made before the columns of its schema-mode model were read. */
+export function markPendingColumns(query: QueryBuilder): void {
+  if (isolationOfModel(query.Model) !== 'schema') return;
+
+  const orm = DI.get(Orm);
+  if (orm && tenantRouter()?.columnsKnown(orm) !== true) {
+    query.Context.tenancy = { ...query.Context.tenancy, columnsPending: true };
+  }
+}
+
+/**
+ * SM-5. A select or delete on a schema-mode model waits for the columns. An insert or update made before they were
+ * known holds the declared columns only, so it is refused once.
+ */
+export function placedColumnsReady(query: QueryBuilder, name: string, tenant: string): void | Promise<void> {
+  const orm = DI.get(Orm);
+  const router = tenantRouter();
+  if (!orm || !router) return;
+
+  const stale = query.Context.tenancy?.columnsPending === true && (query instanceof InsertQueryBuilder || query instanceof UpdateQueryBuilder);
+  const refuse = (): void => {
+    if (stale) {
+      throw new InvalidOperation(`tenancy-orm: ${name} was built before the columns of the schema-mode models were read from a tenant schema; they are read now, run the statement again`);
+    }
+  };
+
+  // Known by now (the tenant connection read them when it opened): nothing to wait for, and no statement on the base
+  // connection from inside a transaction of the tenant connection.
+  if (router.columnsKnown(orm)) return refuse();
+  return router.readColumnsOf(orm, tenant).then(refuse);
 }

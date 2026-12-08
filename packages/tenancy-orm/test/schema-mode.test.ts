@@ -6,6 +6,7 @@ import { ormConnection } from '@spinajs/orm';
 import type { PgliteOrmDriver } from '@spinajs/orm-pglite';
 import { TenantMismatch, TenantRequired, forEachTenant } from '@spinajs/tenancy';
 
+import { refreshPlacedColumns } from '../src/index.js';
 import { bootPlacedApp, pgliteOf, rowsOn } from './support/pglite.js';
 import type { PlacedApp } from './support/pglite.js';
 import { PlacedInvoice, PlacedLine, RowAccount, SharedNote, SharedUser, declarePlaced, forgetPlaced, provisionSchema } from './support/placed-models.js';
@@ -32,7 +33,7 @@ describe('schema mode', function () {
       await seedTenant({ id, placement: { kind: 'schema', schema } });
       await provisionSchema(placed.orm, placed.base, schema);
     }
-    await placed.orm.reloadTableInfo({ models: [PlacedInvoice, PlacedLine], schema: 't_acme' });
+    await refreshPlacedColumns('t_acme');
 
     await new SharedUser({ Id: 1, Name: 'ann' }).insert();
     await new SharedNote({ Id: 1, invoice_id: 10 }).insert();

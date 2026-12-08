@@ -10,6 +10,8 @@ export { TenantScopeMiddleware } from './middleware.js';
 // Registers TenantConnectionRouter as the ConnectionRouter of the Orm and TenantPlacementMiddleware as a QueryMiddleware.
 export { TenantConnectionRouter, TenantPlacementMiddleware, placementName, tenantRouter } from './placements.js';
 export type { TenantPlacementConnection } from './placements.js';
+// Reads the columns of schema-mode models once an Orm has resolved.
+export { placedModels, refreshPlacedColumns, warmPlacedColumns } from './placed-columns.js';
 // Registers TenantJoinMiddleware as a QueryMiddleware.
 export { TenantJoinMiddleware } from './joins.js';
 // Registers TenantInsertHook as a ModelHook of @spinajs/orm.
