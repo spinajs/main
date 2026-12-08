@@ -62,8 +62,9 @@ describe('inheritSocketHandlers: a redeclared command keeps the base handler gua
   });
 
   it('replaces the base handler group with its own @SocketAccess, and keeps its own fields', () => {
-    expect(guards(inheritSocketHandlers(entry({ commands: [cmd({ access: ['doc:own'], policies: [handlerGroup] })] }), [base]))).to.deep.equal([
-      ['p', ['doc:own'], undefined, [handlerGroup]],
+    const ownGroup = [{ type: 'SocketAccessPolicy', options: ['own'] }];
+    expect(guards(inheritSocketHandlers(entry({ commands: [cmd({ access: ['doc:own'], policies: [ownGroup] })] }), [base]))).to.deep.equal([
+      ['p', ['doc:own'], undefined, [ownGroup]],
       ['g', ['doc:update'], 'filter-rows', [handlerGroup]],
     ]);
   });
@@ -88,7 +89,8 @@ describe('inheritSocketHandlers: a redeclared event keeps the base handler guard
   });
 
   it('replaces the base handler group with its own @SocketAccess and keeps the other base groups', () => {
-    expect(guards(inheritSocketHandlers(entry({ events: [evt({ access: ['doc:own'], policies: [handlerGroup] })] }), [base]))[0]).to.deep.equal(['x', ['doc:own'], [admin, handlerGroup], undefined]);
+    const ownGroup = [{ type: 'SocketAccessPolicy', options: ['own'] }];
+    expect(guards(inheritSocketHandlers(entry({ events: [evt({ access: ['doc:own'], policies: [ownGroup] })] }), [base]))[0]).to.deep.equal(['x', ['doc:own'], [admin, ownGroup], undefined]);
   });
 
   it('matches by method: an unnamed redeclaration renames the event and keeps its guards, and the base name is gone', () => {
@@ -96,6 +98,11 @@ describe('inheritSocketHandlers: a redeclared event keeps the base handler guard
       ['onY', ['doc:update'], [handlerGroup], undefined],
       ['x', ['doc:update'], [admin, handlerGroup], 'app:Base'],
     ]);
+  });
+
+  it('falls back to the name for a base event without a handler, as a dependency fragment writes it', () => {
+    const dep = entry({ id: 'dep:Base', className: 'Base', events: [{ name: 'x', payload: { text: 'void' }, access: ['doc:update'], policies: [handlerGroup] }] });
+    expect(guards(inheritSocketHandlers(entry({ events: [evt({})] }), [dep]))).to.deep.equal([['x', ['doc:update'], [handlerGroup], undefined]]);
   });
 
   it('changes nothing when merged twice', () => {

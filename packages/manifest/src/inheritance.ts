@@ -146,7 +146,10 @@ function redeclared(mine: SocketCommandEntry, base: SocketControllerEntry): Sock
   return { ...mine, ...(access ? { access } : {}), ...(fields ? { fields } : {}), policies };
 }
 
-/** http-socket keys handlers by method; a fragment older than the event `handler` can only match by name. */
+/**
+ * http-socket keys handlers by method. A base entry without the event `handler` (an older fragment, or a dependency's
+ * served controller without bases, whose `handler` the compiler drops) can only match by name.
+ */
 const sameEventHandler = (a: SocketEventEntry, b: SocketEventEntry): boolean => (a.handler !== undefined && b.handler !== undefined ? a.handler === b.handler : a.name === b.name);
 
 function redeclaredEvent(mine: SocketEventEntry, base: SocketControllerEntry): SocketEventEntry {
