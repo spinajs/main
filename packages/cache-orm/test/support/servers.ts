@@ -28,6 +28,8 @@ export interface Server {
   readonly required: boolean;
   readonly host: string;
   readonly port: number;
+  /** What the client sends first; the server answers it, or greets an empty one. */
+  readonly hello: Uint8Array;
   readonly connection: Record<string, unknown>;
 }
 
@@ -39,6 +41,8 @@ export const POSTGRES: Server = {
   required: env('ORM_TEST_POSTGRES_REQUIRED', '0') === '1',
   host: env('ORM_TEST_POSTGRES_HOST', '127.0.0.1'),
   port: Number(env('ORM_TEST_POSTGRES_PORT', '15432')),
+  // SSLRequest: the server answers one byte, S or N
+  hello: Uint8Array.from([0, 0, 0, 8, 0x04, 0xd2, 0x16, 0x2f]),
   connection: {
     Driver: 'orm-driver-postgres',
     Name: 'iso',
@@ -57,6 +61,7 @@ export const MYSQL: Server = {
   required: env('ORM_TEST_MYSQL_REQUIRED', '0') === '1',
   host: env('ORM_TEST_MYSQL_HOST', '127.0.0.1'),
   port: Number(env('ORM_TEST_MYSQL_PORT', '13306')),
+  hello: new Uint8Array(),
   connection: {
     Driver: 'orm-driver-mysql',
     Name: 'iso',
@@ -77,6 +82,7 @@ export const serverDb = (server: Server): Record<string, unknown> => ({
   Connections: [sqlite('main'), server.connection],
 });
 
+/** True once the server itself answers: a port proxy whose server is down accepts the connection and closes it. */
 export function reachable(server: Server): Promise<boolean> {
   return new Promise((resolve) => {
     const socket = createConnection({ host: server.host, port: server.port });
@@ -85,7 +91,11 @@ export function reachable(server: Server): Promise<boolean> {
       resolve(ok);
     };
     socket.setTimeout(1000, () => done(false));
-    socket.once('connect', () => done(true));
+    socket.once('connect', () => {
+      if (server.hello.length > 0) socket.write(server.hello);
+    });
+    socket.once('data', () => done(true));
+    socket.once('close', () => done(false));
     socket.once('error', () => done(false));
   });
 }

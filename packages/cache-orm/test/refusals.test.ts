@@ -40,6 +40,18 @@ for (const onOpaque of ['throw', 'skip']) {
       expect(sql.selects()).to.have.length(0);
     });
 
+    it('does not cache a lookup by key that a source scoped to the principal', async () => {
+      const scopedGet = () => {
+        const query = Customer.where('Id', 1);
+        query.Context.principalScopes = ['authz'];
+        return query;
+      };
+      await scopedGet();
+      await scopedGet();
+
+      expect(sql.selects()).to.have.length(2);
+    });
+
     it('caches the same statement when no source scoped it', async () => {
       const plain = () => Invoice.where('customer_id', 1).cache({ ttl: '1m' });
       await plain();
