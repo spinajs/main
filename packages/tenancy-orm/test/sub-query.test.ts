@@ -1,7 +1,7 @@
 import 'mocha';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
-import { InvalidOperation, NotSupported } from '@spinajs/exceptions';
+import { InvalidOperation } from '@spinajs/exceptions';
 import { Orm, SelectQueryBuilder } from '@spinajs/orm';
 import type { IQueryStatement, ISelectQueryBuilder, OrmDriver } from '@spinajs/orm';
 import type { TestApp } from '@spinajs/testing';
@@ -23,10 +23,7 @@ const required = 'tenancy-orm: select on tenant table invoice of Invoice needs a
 const tenancy = new TenantScopeMiddleware();
 async function compiled(tenant: string, query: ISelectQueryBuilder<unknown>): Promise<string> {
   if (!(query instanceof SelectQueryBuilder)) throw new Error('not a select builder');
-  await runInTenant(tenant, () => {
-    tenancy.beforeQueryExecution(query);
-    return Promise.resolve();
-  });
+  await runInTenant(tenant, () => tenancy.beforeQueryExecution(query));
   const { expression, bindings } = query.toDB();
   return `${expression ?? ''} [${(bindings ?? []).join(', ')}]`;
 }
@@ -64,9 +61,12 @@ describe('TenantScopeMiddleware, a tenant select inside another statement', func
     const id = (code: string): number => all.find((row) => row.code === code)?.Id ?? 0;
     a1 = all.find((row) => row.code === 'A-1') ?? a1;
     await inTenant('t1', () => InvoiceLine.insert({ invoice_id: id('A-1'), sku: 'own' }));
-    await inTenant('t2', () => InvoiceLine.insert([{ invoice_id: id('A-1'), sku: 'foreign' }, { invoice_id: id('B-1'), sku: 'b1' }]));
+    // t2's line on A-1 of t1 crosses tenants, which a statement through the middlewares refuses.
+    await driver.execute(driver.insert().into('invoice_line').values({ tenant_id: 't2', invoice_id: id('A-1'), sku: 'foreign' }));
+    await inTenant('t2', () => InvoiceLine.insert({ invoice_id: id('B-1'), sku: 'b1' }));
     await inTenant('t2', () => Tag.insert({ Id: 1, name: 'secret' }));
-    await inTenant('t2', () => InvoiceTag.insert({ invoice_id: id('A-1'), tag_id: 1 }));
+    // t2's link to A-1 of t1 crosses tenants, which a statement through the middlewares refuses.
+    await driver.execute(driver.insert().into('invoice_tag').values({ tenant_id: 't2', invoice_id: id('A-1'), tag_id: 1 }));
     await Carrier.insert(['A-1', 'B-1', 'B-2', 'none'].map((name) => ({ name })));
     // Each depot is its own parent, so a join to the parent reads the depot's own invoice.
     await Depot.insert([
@@ -261,9 +261,9 @@ describe('TenantScopeMiddleware, a tenant select inside another statement', func
       });
     });
 
-    it('refuses a sub-query that reads a tenant table without the model inside a tenant', async () => {
+    it('confines a sub-query that reads a tenant table without the model inside a tenant', async () => {
       const raw = () => Carrier.query().whereIn('name', driver.select().select('code').from('invoice'));
-      await expect(inTenant('t1', raw)).to.be.rejectedWith(NotSupported, "select on tenant table invoice of Invoice does not go through the model's own query");
+      expect(names(await inTenant('t1', raw))).to.deep.eq(['A-1']);
       expect(names(await everywhere(raw))).to.deep.eq(['A-1', 'B-1', 'B-2']);
     });
   });

@@ -85,7 +85,7 @@ spinajs manifest:diff <base> <head> [--format <format>] [--fail-on <level>] [-o,
 | --- | --- | --- |
 | `<base>`, `<head>` | required | Two manifest files, the earlier and the later |
 | `--format <format>` | `markdown` | `markdown` or `json` |
-| `--fail-on <level>` | none | `breaking`: exit 1 when the diff holds a breaking change |
+| `--fail-on <level>` | none | `breaking`: exit 1 when the diff holds a breaking change or the head lost its policy IR. `widening`: that, and access that widened or could not be compared |
 | `-o, --out <path>` | stdout | Write the report to this file. Stdout also carries the framework log, so use `--out` whenever a tool reads the report |
 
 Details, classification and the CI workflow: [Manifest diff and CI](../manifest/diff-and-ci.md).
@@ -158,7 +158,7 @@ All generated files come from one read of the manifest, so they never disagree. 
 
 Diagnostics of the generators (`ZOD001`...`ZOD005`, `MOCK001`, `MSW001`) are printed to stderr, one per line: `client.zod.ts: warning ZOD002 app/UserDto#/properties/email: <message>`. A warning never changes the exit code. With `--zod-unsupported error` the zod diagnostics are errors: nothing is written, `--check` compares nothing, the line `<n> generator diagnostic(s) are errors (--zod-unsupported error); no file was written or checked` follows the diagnostics on stderr, and the exit code is 1, as for a stale file under `--check`. The mock and MSW diagnostics are always warnings.
 
-`--import-extension none` needs `.ts` files: TypeScript resolves an extensionless import to `client.ts`, never to `client.mts`.
+`--import-extension none` needs `.ts` files: TypeScript resolves an extensionless import to `client.ts`, never to `client.mts`. With an `--out` ending in `.mts` the command refuses it, writes nothing and fails with `generateClientFiles: importExtension 'none' needs fileExtension '.ts'; TypeScript does not resolve an extensionless import to .mts`. `generateClientFiles({ fileExtension: '.mts', importExtension: 'none' })` throws the same error.
 
 `--check` replaces `generate:client` followed by `git diff --exit-code` in CI. It checks only the files the given flags generate, so a companion file left over from a dropped flag is not reported. Pass the same flags the app uses locally. It compares text with line endings normalised, so a Windows checkout with `autocrlf` is not reported as stale.
 
@@ -223,7 +223,7 @@ The `@spinajs/orm-cli` commands are described in [`@spinajs/orm-cli`](../orm-cli
 | `build` | An analyzer error, `CMP007`, `CLI002`, or a warning with `--fail-on-warning` |
 | `doctor` | A diagnostic reaches `--fail-on` (default `error`) |
 | `upgrade` | A transform failed on a file |
-| `manifest:diff` | `--fail-on breaking` and the diff holds a breaking change |
+| `manifest:diff` | `--fail-on breaking` and the diff is breaking or the head lost its policy IR; `--fail-on widening` and, in addition, access widened or could not be compared |
 | `authz:verify` | A diagnostic reaches `--fail-on` (default `error`); under `--fail-on bounded` an error, a bounded holds (`AZV007`) or an undecided assertion (`AZV003` "not decided", `AZV090`) |
 
 A command that throws (a missing optional package, an unreadable manifest in `manifest:diff` or a generator) makes the bin log the message and exit with code `-1` ([Running the CLI](01-running-the-cli.md#exit-codes)). The generators set no exit code of their own.

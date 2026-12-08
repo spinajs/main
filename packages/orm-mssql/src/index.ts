@@ -109,6 +109,8 @@ export class MsSqlOrmDriver extends SqlDriver {
 
   public readonly MaxInsertRows = 1000;
 
+  protected override readonly ReroutesEndedTransaction = false;
+
   constructor(options: IDriverOptions) {
     super(Object.assign({ AliasSeparator: '#' }, options));
   }
@@ -315,9 +317,8 @@ export class MsSqlOrmDriver extends SqlDriver {
     this.Container.register(MsSqlAlterColumnQueryCompiler).as(AlterColumnQueryCompiler);
 
     // `TRUNCATE TABLE` is valid T-SQL, so the shared compiler is claimed explicitly.
-    // `CREATE TABLE ... LIKE` and `WITH RECURSIVE` are NOT T-SQL and are left
-    // unregistered: those features fail with a DI error naming the abstraction
-    // instead of reaching SQL Server as MySQL syntax.
+    // `CREATE TABLE ... LIKE` is NOT T-SQL and is left unregistered, so cloneTable() fails
+    // with a TypeError on first use instead of reaching SQL Server as MySQL syntax.
     this.Container.register(SqlTruncateTableQueryCompiler).as(TruncateTableQueryCompiler);
 
     // No native scheduler in this engine, and nothing is simulated in its place.

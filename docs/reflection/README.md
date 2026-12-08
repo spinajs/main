@@ -29,6 +29,10 @@ The `browser` export of the package contains only `use` and `delegate`.
 
 `ReflectionException` (extends `Exception` from `@spinajs/exceptions`) is exported for callers that want a reflection-specific error. The package itself never throws it.
 
+## Recipes
+
+Task-first guides with complete code: [reflection recipes](recipes/README.md).
+
 ## Extension points at a glance
 
 | Service | DI token and lifetime | Default implementation | How to replace or extend |

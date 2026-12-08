@@ -279,7 +279,7 @@ describe('OrmDriver.afterCommit ( decision 18 )', () => {
     expect(d.calls).to.not.include('cb');
   });
 
-  it('drops only the callbacks queued since a savepoint began when it rolls back', async () => {
+  it('drops the callbacks queued inside a savepoint, and those of a savepoint released inside it, when it rolls back', async () => {
     const { d } = driver();
 
     await d.transaction(async () => {

@@ -6,7 +6,7 @@ import 'mocha';
 // Registers the concrete logger. Without it every `@Logger` field resolves the abstract
 // `Log` from log-common and the first `Log.trace()` in Orm.resolve() throws.
 import '@spinajs/log';
-import { SelectQueryBuilder, SchemaQueryBuilder, DeleteQueryBuilder, InsertQueryBuilder, RawQuery, TableQueryBuilder, Orm, IWhereBuilder, Wrapper, IndexQueryBuilder, ReferentialAction, ICompilerOutput, ISelectQueryBuilder, ModelBase, SortOrder, AlterColumnQueryCompiler, JoinStatement, extractModelDescriptor, trackRawSql } from '@spinajs/orm';
+import { SelectQueryBuilder, SchemaQueryBuilder, DeleteQueryBuilder, InsertQueryBuilder, RawQuery, TableQueryBuilder, Orm, IWhereBuilder, Wrapper, IndexQueryBuilder, ReferentialAction, ICompilerOutput, ISelectQueryBuilder, ModelBase, SortOrder, AlterColumnQueryCompiler, JoinStatement, JoinMethod, extractModelDescriptor, trackRawSql } from '@spinajs/orm';
 import { SqlAlterColumnQueryCompiler } from '../src/compilers.js';
 import { DI } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
@@ -1269,6 +1269,16 @@ describe('whereOnJoin', () => {
     expect(result.bindings).to.deep.equal(['foo', 1]);
   });
 
+  it('names a join nested under a populate with the dotted alias inside the populate parentheses', () => {
+    const result = RelationModel.where('Id', 1)
+      .populate('Relation', function () {
+        this.leftJoin({ joinModel: RelationModel3, sourceTablePrimaryKey: 'Id', joinTableForeignKey: 'Id' });
+      })
+      .toDB() as ICompilerOutput;
+
+    expect(result.expression).to.contain(' LEFT JOIN (`RelationTable2` as `$Relation$` LEFT JOIN `RelationTable3` as `$Relation.RelationModel3$` ON ');
+  });
+
   it('behaves like normal WHERE on a root query', () => {
     const result = RelationModel.where('Id', 1)
       .whereOnJoin(function () {
@@ -1570,6 +1580,20 @@ describe('Select query builder', () => {
     }
   });
 
+  it('withRecursion refuses joins before compiling', () => {
+    const message = 'joins (innerJoin / leftJoin / rightJoin / fullOuterJoin / crossJoin / join, or a belongs-to populate) are not supported on a recursive CTE query of roles: load the joined rows with a query of their own';
+    const recursive = () => sqb().withRecursive('parent_id', 'id').from('roles').columns(['id', 'parent_id']);
+    const tags = (q: SelectQueryBuilder) => ({ joinTable: 'tags', joinTableAlias: 't', joinTableForeignKey: 'role_id', sourceTablePrimaryKey: 'id', joinTableDriver: q.Driver });
+
+    for (const method of [JoinMethod.LEFT, JoinMethod.INNER, JoinMethod.RIGHT, JoinMethod.LEFT_OUTER, JoinMethod.RIGHT_OUTER, JoinMethod.FULL_OUTER, JoinMethod.CROSS]) {
+      const q = recursive();
+      expect(() => q.join(method, tags(q)).toDB(), method).to.throw(NotSupported, message);
+    }
+    const q = recursive();
+    expect(() => q.leftJoin(tags(q)).toDB()).to.throw(NotSupported, message);
+    expect(() => recursive().innerJoin(new RawQuery('`tags` ON 1 = 1')).toDB()).to.throw(NotSupported, message);
+  });
+
   it('withRecursion refusals report paging first, then ordering, then aggregates', () => {
     const recursive = () => sqb().withRecursive('parent_id', 'id').from('roles');
 
@@ -1595,6 +1619,16 @@ describe('Select query builder', () => {
     const [, rawSql] = trackRawSql(() => sqb().withRecursive('parent_id', 'id').from('roles').columns(['id', 'parent_id', 'slug']).toDB());
 
     expect(rawSql).to.equal(false);
+  });
+
+  it('withRecursion compiles the same recursive query twice to the same text', () => {
+    const q = sqb().withRecursive('parent_id', 'id').from('roles').columns(['id', 'parent_id', 'slug']);
+    const first = q.toDB().expression;
+    const second = q.toDB().expression;
+
+    expect(second).to.equal(first);
+    expect(String(second).split('INNER JOIN')).to.have.length(2);
+    expect(q.JoinStatements).to.have.length(0);
   });
 
   it('basic select', () => {

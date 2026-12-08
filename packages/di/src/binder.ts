@@ -15,7 +15,7 @@ export class Binder<T> implements IBind {
     this.isConstructor = isConstructor(implementation);
   }
 
-  as<T>(type: string | Class<T>, options?: RegisterOptions): this {
+  as<C = unknown>(type: string | Class<unknown>, options?: RegisterOptions<C>): this {
     this.container.Registry.register(type, this.implementation, options);
 
     const iType = getTypeName(this.implementation);
@@ -26,7 +26,7 @@ export class Binder<T> implements IBind {
     return this;
   }
 
-  asToken<V>(token: Token<V>, options?: RegisterOptions): this {
+  asToken<V, C = unknown>(token: Token<V>, options?: RegisterOptions<C>): this {
     return this.as(token.key, options);
   }
 

@@ -703,6 +703,33 @@ describe('Relation set operations against the database', function () {
       expect(await items()).to.deep.eq(['1:A', '2:X', '2:Y']);
     });
 
+    it('turns a relation column of the callback into an EXISTS inside the callback group', async () => {
+      const order = await twoOrders();
+
+      const sql = await compiled('DELETE', () =>
+        order.Items.sync(function () {
+          this.where('Order.Total', 10);
+        }),
+      );
+
+      expect(sql).to.deep.eq(['DELETE FROM `uow_order_item` WHERE `order_id` = ? AND `Id` NOT IN (?) AND ( ( `order_id` IS NOT NULL AND EXISTS ( SELECT * FROM `uow_order` as `uow_order_exists` WHERE `uow_order_exists`.`Total` = ? AND `uow_order_exists`.`Id` = `uow_order_item`.`order_id` ) ) )']);
+      expect(await items()).to.deep.eq(['1:A', '2:X', '2:Y']);
+    });
+
+    it('keeps an orWhere on a relation column inside the owner', async () => {
+      const order = await twoOrders();
+
+      // X and Y meet the OR, through their Qty or their order's Total, but belong to order 2; B meets neither side
+      const sql = await compiled('DELETE', () =>
+        order.Items.sync(function () {
+          this.where('Qty', 1).orWhere('Order.Total', 20);
+        }),
+      );
+
+      expect(sql[0]).to.contain(' WHERE `order_id` = ? AND `Id` NOT IN (?) AND ( `Qty` = ? OR ( `order_id` IS NOT NULL AND EXISTS ( ');
+      expect(await items()).to.deep.eq(['1:A', '1:B', '2:X', '2:Y']);
+    });
+
     describe('an async callback', () => {
       const refused = 'the sync() callback must be synchronous: it returned a promise, and conditions added after an await would not be confined to the owner';
       const unhandled: unknown[] = [];

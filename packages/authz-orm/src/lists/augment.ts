@@ -1,11 +1,13 @@
 import { AuthzConfigError, isPermission } from '@spinajs/authz';
 import type { Permission, ResourceRef } from '@spinajs/authz';
 import { Injectable } from '@spinajs/di';
-import { DeleteQueryExtension, RelationType, SelectQueryExtension, UpdateQueryExtension } from '@spinajs/orm';
+import { DeleteQueryExtension, RelationType, SelectQueryBuilder, SelectQueryExtension, UpdateQueryExtension } from '@spinajs/orm';
 import type { QueryBuilder, QueryExtension } from '@spinajs/orm';
 
+import { RECURSIVE_QUERY } from '../marker.js';
 import type { AccessMarks } from '../marker.js';
-import { entryOf, requireSingleKey } from '../registry.js';
+import { entryOf, nameOf, requireSingleKey } from '../registry.js';
+import { AccessListMiddleware } from './middleware.js';
 
 export interface WithAccessOptions {
   /** Request env for the plan (ABAC env facts); none unless given. */
@@ -95,6 +97,8 @@ function requireResource(builder: QueryBuilder, what: string): void {
   const entry = entryOf(model);
   if (!entry) throw new AuthzConfigError(`${what}: the query is not on an @AccessResource model (${model !== undefined && model.name !== '' ? model.name : 'no model'})`);
   requireSingleKey(model, entry);
+  // A builder holds the middlewares registered for its model when it is made.
+  if (!builder.checkMiddleware(AccessListMiddleware)) throw new AuthzConfigError(`${what}: the query holds no AccessListMiddleware to apply the mark (it was built before ${nameOf(model)} was registered as an @AccessResource, or the middleware is not registered); build the query again`);
 }
 
 const POPULATE_INSTEAD = 'Instead, filter the parent query, populate through a hasMany relation, or load the related rows with their own .accessible() query';
@@ -114,6 +118,7 @@ function markIgnored(builder: QueryBuilder): string | undefined {
     // Fallback on the owner relation: the junction query of a many-to-many relation runs on its own but selects from the junction table, and a builder subclass that drops the constructor's execution argument reads 'own' for a recursive relation query.
     if (owner?.Descriptor.Type === RelationType.ManyToMany) return manyToMany(owner.Descriptor.Name);
     if (owner?.Descriptor.Recursive === true) return recursive(owner.Descriptor.Name);
+    if (builder instanceof SelectQueryBuilder && builder.CteRecursive !== undefined) return RECURSIVE_QUERY;
     return undefined;
   }
   if (execution.kind === 'recursive') return recursive(execution.relation.Name);

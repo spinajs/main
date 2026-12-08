@@ -1,10 +1,10 @@
 import { Injectable, isConstructor } from '@spinajs/di';
 import type { Constructor, IContainer } from '@spinajs/di';
-import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
+import { InvalidArgument, InvalidOperation, NotSupported } from '@spinajs/exceptions';
 import { use } from 'typescript-mix';
 import { ColumnMethods, QueryMethod, WhereBoolean, SortOrder } from '../enums.js';
 import { SelectQueryCompiler, QueryContext, RelationType, BooleanValueConverter } from '../interfaces.js';
-import type { IKeysetPageOptions, IModelDescriptor, IStreamOptions, KeysetPage, RowLockMode, ICompilerOutput, ILimitBuilder, IQueryLimit, ISort, IWhereBuilder, IJoinBuilder, IQueryMiddleware, IWithRecursiveBuilder, ITypedColumnsBuilder, IJoinDescription, IQueryJoin } from '../interfaces.js';
+import type { IKeysetPageOptions, IModelDescriptor, IStreamOptions, KeysetPage, RowLockMode, ICompilerOutput, ILimitBuilder, IQueryLimit, ISort, IWhereBuilder, IJoinBuilder, IQueryMiddleware, IWithRecursiveBuilder, ITypedColumnsBuilder, IJoinDescription, IQueryJoin, JoinMiddlewareLists } from '../interfaces.js';
 import { ColumnMethodStatement, WhereStatement, WhereQueryStatement, ColumnRawStatement, ColumnConditionStatement, ColumnStatement, JoinStatement } from '../statements.js';
 import type { IQueryStatement } from '../statements.js';
 import type { Unbox, WhereFunction } from '../types.js';
@@ -54,6 +54,23 @@ const DEFAULT_STREAM_BATCH = 500;
 
 const isAggregate = (s: IQueryStatement): boolean => 'IsAggregate' in s && s.IsAggregate === true;
 
+function joinedModel(join: IJoinDescription): Constructor<ModelBase> | undefined {
+  const target = join.model ?? join.relation?.TargetModel;
+  return isConstructor(target) ? target : undefined;
+}
+
+/** A statement clone is built from scratch, so the connector, the whereOnJoin() flag and the ORM's marks are copied by hand. */
+function cloneInto(s: IQueryStatement, into?: SelectQueryBuilder): IQueryStatement {
+  const c = s.clone(into);
+  c.Boolean = s.Boolean;
+  c.OnJoin = s.OnJoin;
+  c.Scope = s.Scope;
+  if (isRelationGroup(s)) {
+    markRelationGroup(c);
+  }
+  return c;
+}
+
 /** Reads the driver's value of a selectCondition() column as a boolean. */
 class BooleanColumnMiddleware implements IQueryMiddleware {
   constructor(
@@ -78,6 +95,10 @@ class BooleanColumnMiddleware implements IQueryMiddleware {
 /** @spinajs query select */
 @Injectable(SelectQueryBuilder)
 export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
+  protected get queryMethod(): QueryMethod {
+    return QueryMethod.SELECT;
+  }
+
   /**
    * column query props
    */
@@ -102,8 +123,6 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
    * where query props
    */
   protected _statements: IQueryStatement[] = [];
-
-  protected _boolean: WhereBoolean;
 
   protected _joinStatements: IQueryStatement[] = [];
 
@@ -214,9 +233,6 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
       this._execution = Object.freeze(execution);
     }
     this._distinct = false;
-    this._method = QueryMethod.SELECT;
-
-    this._boolean = WhereBoolean.AND;
 
     this._sorts = [];
     this._orderable = [];
@@ -404,18 +420,11 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
     builder._tableAlias = this._tableAlias;
     builder._correlationSource = this._correlationSource;
 
-    // a statement clone is built from scratch, so the connector and the whereOnJoin() flag are copied by hand
     const copy = (s: IQueryStatement) => {
       const merged = this._merged.has(s);
-      const c = merged ? s.clone() : s.clone(builder);
-      c.Boolean = s.Boolean;
-      c.OnJoin = s.OnJoin;
-      c.Scope = s.Scope;
+      const c = cloneInto(s, merged ? undefined : builder);
       if (merged) {
         builder._merged.add(c);
-      }
-      if (isRelationGroup(s)) {
-        markRelationGroup(c);
       }
       return c;
     };
@@ -441,7 +450,6 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
     builder._limit = { ...this._limit };
     builder._sorts = this._sorts.map((s) => ({ ...s }));
     builder._orderable = [...this._orderable];
-    builder._boolean = this._boolean;
     builder._distinct = this._distinct;
     builder._rowLock = this._rowLock;
     builder._cteStatement = this._cteStatement ? this._cteStatement.clone(builder) : undefined;
@@ -449,6 +457,7 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
     builder._nonSelect = this._nonSelect;
     builder._queryMiddlewares = [...this._queryMiddlewares];
     builder._attachedQueryMiddlewares = [...this._attachedQueryMiddlewares];
+    builder._registeredFor = this._registeredFor;
     builder.Context = { ...this.Context };
     builder._database = this._database;
     builder._onPrimary = this._onPrimary;
@@ -583,12 +592,17 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
   }
 
   public mergeBuilder(builder: SelectQueryBuilder, includeStatements = true) {
+    // A CTE never crosses a merge: its statement compiles the builder that created it, so adopting it would walk the merged table.
+    if (builder._cteStatement) {
+      // A join's builder has a model but no FROM.
+      throw new NotSupported(`withRecursive() is not supported in a belongs-to populate or a join callback: the recursive query of ${builder.Table ?? extractModelDescriptor(builder.Model)?.TableName} cannot be merged into the query of ${this.Table}; run it on its own`);
+    }
+
     // First, so that a hook which refuses the merge leaves this builder as it was.
     runMergeHooks(builder, this);
     this._markMerged(builder._columns);
     this._columns = this._columns.concat(builder._columns);
-    this._cteStatement = builder._cteStatement;
-    this._distinct = builder._distinct;
+    this._distinct = this._distinct || builder._distinct;
     // Fold the merged builder's sorts into this query's sorts (multi-column
     // ORDER BY). If the merged builder has no sorts, this keeps our own.
     // Stamped with the merged builder's alias: a belongsTo relation rides in the parent FROM as a
@@ -625,6 +639,23 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
 
   public mergeStatements(builder: SelectQueryBuilder, callback?: (statement: IQueryStatement) => boolean) {
     const stms = callback ? builder._statements.filter(callback) : builder._statements;
+    // A join names its source by its builder's alias. An unaliased builder's FROM is gone after the merge, so its joins and
+    // conditions become this query's own: bound to this query, they read its alias at compile time, also after setAlias().
+    if (builder._joinStatements.length > 0 && !builder.TableAlias) {
+      const joins = builder._joinStatements.map((s) => cloneInto(s, this));
+      // the columns a join callback selected, already taken over by mergeBuilder(), belong to the join copies now
+      const joined = builder._joinedColumnCopies(joins);
+      const own = new Set(builder._columns);
+      const rebound = (c: IQueryStatement) => {
+        const copy = cloneInto(c, this);
+        copy.TableAlias = this.TableAlias;
+        return copy;
+      };
+      this._columns = this._columns.map((c) => joined.get(c) ?? (own.has(c) ? rebound(c) : c));
+      this._joinStatements = this._joinStatements.concat(joins);
+      this._statements = this._statements.concat(stms.map((s) => cloneInto(s, this)));
+      return;
+    }
     this._markMerged(builder._joinStatements);
     this._markMerged(stms);
     this._joinStatements = this._joinStatements.concat(builder._joinStatements);
@@ -691,32 +722,45 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
    * The ON conditions the query middlewares require of `join`, a table this select joins. The join statement asks each
    * time the SQL is built and nothing is kept, so a clone or a stream page never reads another run's answer.
    */
-  public joinConditions(join: IJoinDescription): IQueryStatement[] {
-    const written: SelectQueryBuilder[] = [];
+  public joinConditions(join: IJoinDescription, lists: JoinMiddlewareLists = new Map()): IQueryStatement[] {
+    let conditions: SelectQueryBuilder | undefined;
     const target: IQueryJoin = {
       ...join,
       query: this,
       executing: isExecutionBuild(),
       on: (condition) => {
-        if (written.length === 0) {
-          written.push(this._joinConditionBuilder(join));
-        }
-        written[0].where(condition);
+        conditions ??= this._joinConditionBuilder(join);
+        conditions.where(condition);
       },
     };
 
-    for (const middleware of this._queryMiddlewares) {
+    for (const middleware of this._joinMiddlewares(join, lists)) {
       middleware.onJoin?.(target);
     }
 
-    return written.length === 0 ? [] : written[0].Statements;
+    return conditions?.Statements ?? [];
+  }
+
+  /** The middlewares registered for the joined table and those attached to this select, resolved once per build. */
+  private _joinMiddlewares(join: IJoinDescription, lists: JoinMiddlewareLists): readonly IQueryMiddleware[] {
+    const model = joinedModel(join);
+    let byTable = lists.get(model);
+    if (byTable === undefined) {
+      byTable = new Map();
+      lists.set(model, byTable);
+    }
+
+    let list = byTable.get(join.table);
+    if (list === undefined) {
+      list = this._middlewaresFor({ model, table: join.table, method: QueryMethod.SELECT });
+      byTable.set(join.table, list);
+    }
+    return list;
   }
 
   // Made without afterQueryCreation: it only holds conditions, and a middleware must not treat it as a query.
   private _joinConditionBuilder(join: IJoinDescription): SelectQueryBuilder {
-    const target = join.model ?? join.relation?.TargetModel;
-    const model = isConstructor(target) ? target : undefined;
-    const builder = this._container.resolve<SelectQueryBuilder>('SelectQueryBuilder', [this._driver, model, undefined, false, MERGED_INTO_JOIN]);
+    const builder = this._container.resolve<SelectQueryBuilder>('SelectQueryBuilder', [this._driver, joinedModel(join), undefined, false, MERGED_INTO_JOIN]);
     builder.setTable(join.table, join.alias);
     return builder;
   }

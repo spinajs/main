@@ -4,6 +4,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { runBuildIndexCli } from '../src/build-index-cli.ts';
+import { DEFAULT_SITE_ORIGIN } from '../src/site-origin.ts';
 import { createTempRepo, type TempRepo } from './support/temp-repo.ts';
 
 const BIN = resolve(dirname(fileURLToPath(import.meta.url)), '../bin/build-index.mjs');
@@ -42,6 +43,12 @@ describe('build-index CLI', () => {
       log: () => undefined,
     });
     expect(JSON.parse(await readFile(out, 'utf8'))).toMatchObject({ siteOrigin: 'https://flag.test' });
+  });
+
+  it('falls back to the shared default origin', async () => {
+    const out = join(repo.root, 'default-origin.json');
+    await runBuildIndexCli(['--repo', repo.root, '--out', out], { env: {}, log: () => undefined });
+    expect(JSON.parse(await readFile(out, 'utf8'))).toMatchObject({ siteOrigin: DEFAULT_SITE_ORIGIN });
   });
 
   it('prints usage and exits 2 without --repo or --out', async () => {

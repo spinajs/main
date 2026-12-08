@@ -1,4 +1,5 @@
 import { Container, Inject, NewInstance } from '@spinajs/di';
+import { QueryMethod } from '../../enums.js';
 import { QueryContext, IndexQueryCompiler } from '../../interfaces.js';
 import type { ICompilerOutput } from '../../interfaces.js';
 import type { OrmDriver } from '../../driver.js';
@@ -8,6 +9,10 @@ import { Builder } from '../base.js';
 @NewInstance()
 @Inject(Container)
 export class IndexQueryBuilder extends Builder {
+  protected get queryMethod(): QueryMethod {
+    return QueryMethod.SCHEMA;
+  }
+
   public Name: string;
   public Unique: boolean;
   public Table: string;
