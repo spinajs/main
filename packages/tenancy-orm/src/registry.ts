@@ -1,6 +1,6 @@
 import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
-import { InvalidArgument, NotSupported } from '@spinajs/exceptions';
+import { InvalidArgument } from '@spinajs/exceptions';
 import { Orm, extractModelDescriptor } from '@spinajs/orm';
 
 // Every module of the package reaches the registry, so a second copy fails before it registers anything.
@@ -21,7 +21,8 @@ export interface TenantModelEntry {
   readonly model: object;
   /** The table of the class asked about, else of the registered class; '' for an abstract base. */
   readonly table: string;
-  readonly isolation: 'row';
+  readonly isolation: TenantIsolation;
+  /** The tenant column. A schema-mode model has one only when it names it: otherwise ''. */
   readonly column: string;
   readonly rls: boolean;
 }
@@ -33,6 +34,10 @@ const IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const registrations = new Map<object, TenantModelOptions>();
 // tenantModelOf runs for every statement; any registry write clears it.
 let nearest = new WeakMap<object, object | null>();
+// Counts register() and unregisterTenantModel(): what is derived from the registry is rebuilt when it moves.
+let version = 0;
+
+export const registryVersion = (): number => version;
 
 export const nameOf = (model: unknown): string => (typeof model === 'function' && model.name !== '' ? model.name : '<anonymous class>');
 
@@ -46,8 +51,7 @@ function chain(model: object): object[] {
 
 function isolationOf(value: unknown, where: string): { isolation?: TenantIsolation } {
   if (value === undefined) return {};
-  if (value === 'schema') throw new NotSupported(`${where}: isolation 'schema' is not available yet; it lands with schema placements (v4-td-05-placement-schema). Use isolation 'row'`);
-  if (value !== 'row') throw new InvalidArgument(`${where}: isolation must be 'row' or 'schema', got ${JSON.stringify(value)}`);
+  if (value !== 'row' && value !== 'schema') throw new InvalidArgument(`${where}: isolation must be 'row' or 'schema', got ${JSON.stringify(value)}`);
   return { isolation: value };
 }
 
@@ -73,12 +77,12 @@ function checked(options: unknown, where: string): TenantModelOptions {
 }
 
 /** `tenancy.orm.isolation`, `.column` and `.rls`, read on every call: a test application or a reload must not see an earlier one's values. */
-function defaults(): { column: string | false; rls: boolean } {
+function defaults(): { isolation: TenantIsolation; column: string | false; rls: boolean } {
   const raw: unknown = DI.get(Configuration)?.get<unknown>(['tenancy', 'orm']);
   const section = raw !== null && typeof raw === 'object' ? raw : {};
   const where = 'tenancy.orm';
-  isolationOf(Reflect.get(section, 'isolation'), where);
   return {
+    isolation: isolationOf(Reflect.get(section, 'isolation'), where).isolation ?? TENANCY_ORM_DEFAULTS.isolation,
     column: columnOf(Reflect.get(section, 'column'), where).column ?? TENANCY_ORM_DEFAULTS.column,
     rls: rlsOf(Reflect.get(section, 'rls'), where).rls ?? TENANCY_ORM_DEFAULTS.rls,
   };
@@ -92,9 +96,17 @@ function tableOf(model: unknown): string | undefined {
 function entryOf(registered: object, table = tableOf(registered) ?? ''): TenantModelEntry {
   const own = registrations.get(registered) ?? {};
   const base = defaults();
+  const isolation = own.isolation ?? base.isolation;
+
+  if (isolation === 'schema') {
+    // tenancy.orm.column and tenancy.orm.rls describe row mode: a table of one tenant needs neither
+    if (own.rls === true) throw new InvalidArgument(`${nameOf(registered)}: rls is for isolation 'row'; a schema-mode table holds the rows of one tenant`);
+    return { model: registered, table, isolation, column: own.column === undefined || own.column === false ? '' : own.column, rls: false };
+  }
+
   const column = own.column ?? base.column;
   if (column === false) throw new InvalidArgument(`${nameOf(registered)}: row isolation needs a tenant column; column: false is for isolation 'schema'`);
-  return { model: registered, table, isolation: 'row', column, rls: own.rls ?? base.rls };
+  return { model: registered, table, isolation, column, rls: own.rls ?? base.rls };
 }
 
 export function register(model: unknown, options: unknown, decorator: string): void {
@@ -107,6 +119,7 @@ export function register(model: unknown, options: unknown, decorator: string): v
   }
   registrations.set(model, next);
   nearest = new WeakMap();
+  version += 1;
 }
 
 export const hasTenantModels = (): boolean => registrations.size > 0;
@@ -128,6 +141,15 @@ export const isTenantModel = (model: unknown): boolean => registeredOf(model) !=
 export function tenantModelOf(model: unknown): TenantModelEntry | undefined {
   const registered = registeredOf(model);
   return registered === undefined ? undefined : entryOf(registered, tableOf(model));
+}
+
+/**
+ * The mode of `model` or of its nearest registered ancestor, without checking its other options; `undefined` for a
+ * model that is no tenant model. For code that runs on every connection lookup or at boot and must not throw there.
+ */
+export function isolationOfModel(model: unknown): TenantIsolation | undefined {
+  const registered = registeredOf(model);
+  return registered === undefined ? undefined : (registrations.get(registered)?.isolation ?? defaults().isolation);
 }
 
 /**
@@ -175,4 +197,5 @@ function modelsWithTable(): unknown[] {
 export function unregisterTenantModel(model: object): void {
   registrations.delete(model);
   nearest = new WeakMap();
+  version += 1;
 }

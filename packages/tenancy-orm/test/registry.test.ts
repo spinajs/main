@@ -1,17 +1,16 @@
 import 'mocha';
 import { expect } from 'chai';
 import assert from 'node:assert/strict';
-import { InvalidArgument, InvalidOperation, NotSupported } from '@spinajs/exceptions';
+import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
 import { ModelBase } from '@spinajs/orm';
 import type { TestApp } from '@spinajs/testing';
-import { Tenant, registerTenantModel, tenantModelOf, tenantModelOfTable, tenantModels } from '../src/index.js';
+import { registerTenantModel, tenantModelOf, tenantModelOfTable, tenantModels } from '../src/index.js';
 import { claimProcess } from '../src/once.js';
 import { register, unregisterTenantModel } from '../src/registry.js';
 import { bootApp } from './support/app.js';
 import { Carrier, Invoice, InvoiceLine, Ledger, Note, TenantOwned } from './support/models.js';
 
 class Plain extends ModelBase<Plain> {}
-class Placed extends ModelBase<Placed> {}
 class Special extends Invoice {}
 
 describe('tenant model registry', function () {
@@ -19,7 +18,6 @@ describe('tenant model registry', function () {
 
   afterEach(() => {
     unregisterTenantModel(Plain);
-    unregisterTenantModel(Placed);
   });
 
   it('registers a decorated model with the defaults', () => {
@@ -58,13 +56,6 @@ describe('tenant model registry', function () {
     expect(() => register(Plain, { isolation: 'database' }, '@Tenant()')).to.throw(InvalidArgument, `Plain: @Tenant(): isolation must be 'row' or 'schema', got "database"`);
   });
 
-  it("accepts isolation 'schema' in the type and refuses it when the model is declared", () => {
-    const refused = "isolation 'schema' is not available yet; it lands with schema placements (v4-td-05-placement-schema). Use isolation 'row'";
-    expect(() => Tenant({ isolation: 'schema' })(Placed)).to.throw(NotSupported, `Placed: @Tenant(): ${refused}`);
-    expect(() => registerTenantModel(Placed, { isolation: 'schema' })).to.throw(NotSupported, `Placed: registerTenantModel(): ${refused}`);
-    expect(tenantModelOf(Placed)).to.eq(undefined);
-  });
-
   it('refuses a row-mode model without a tenant column when it is first used', () => {
     registerTenantModel(Plain, { column: false });
     expect(() => tenantModelOf(Plain)).to.throw(InvalidArgument, "Plain: row isolation needs a tenant column; column: false is for isolation 'schema'");
@@ -89,21 +80,6 @@ describe('tenant model registry', function () {
       registerTenantModel(Plain);
       expect(tenantModelOf(Plain)).to.include({ column: 'org_id', rls: true });
       expect(tenantModelOf(Note)).to.include({ column: 'org', rls: true });
-    });
-
-    it("refuses tenancy.orm.isolation 'schema' at the first statement of a transaction, a migration's too", async () => {
-      // every statement of an open transaction asks the registry whether its connection carries tenant settings
-      await assert.rejects(bootApp({ orm: { isolation: 'schema' } }), /tenancy\.orm: isolation 'schema' is not available yet; it lands with schema placements \(v4-td-05-placement-schema\)\. Use isolation 'row'/);
-    });
-
-    it("refuses tenancy.orm.isolation 'schema' when a tenant model is used after a configuration change", async () => {
-      app = await bootApp();
-      app.config.set(['tenancy', 'orm', 'isolation'], 'schema');
-      try {
-        expect(() => tenantModelOf(Invoice)).to.throw(NotSupported, "tenancy.orm: isolation 'schema' is not available yet");
-      } finally {
-        app.config.set(['tenancy', 'orm', 'isolation'], 'row');
-      }
     });
 
     it('refuses a tenancy.orm value of the wrong type when the application boots', async () => {
