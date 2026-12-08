@@ -104,7 +104,8 @@ function validKey(key: string): boolean {
   }
 }
 
-const validFacts = (f: unknown): boolean => isRecord(f) && typeof f.type === 'string' && typeof f.id === 'string' && (f.onBehalfOf === undefined || validFacts(f.onBehalfOf));
+const validFacts = (f: unknown): boolean =>
+  isRecord(f) && typeof f.type === 'string' && typeof f.id === 'string' && (f.companions === undefined || (Array.isArray(f.companions) && f.companions.every((k) => typeof k === 'string' && validKey(k)))) && (f.onBehalfOf === undefined || validFacts(f.onBehalfOf));
 const validInputs = (i: unknown): boolean =>
   isRecord(i) && isRecord(i.env) && Array.isArray(i.attributes) && Array.isArray(i.relations) && isRecord(i.modelVersions) && (i.principalState === null || typeof i.principalState === 'string') && (i.actorState === null || typeof i.actorState === 'string');
 
