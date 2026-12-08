@@ -7,4 +7,4 @@
 
 `doctor --format json` marks such a finding with `"fromPackage": true` and adds `packageWarning` to `summary`, whose `warning` now counts the app's warnings only. `doctor --format github` gives such a finding no `file=` part, since its path is relative to the package, and names the package and file in the message.
 
-`@spinajs/compiler` exports `ownFinding(manifest, ownPackages?)`, `readOwnPackages(appRoot)`, `summaryText(summary)` and the `DiagnosticSummary` type; `summarize()` and `formatDiagnostics()` take an optional `own` predicate, and `summarize()` returns `packageWarning`.
+`@spinajs/compiler` exports `ownFinding(manifest, ownPackages?)`, `readOwnPackages(appRoot)`, `summaryText(summary)` and `packageMark(diagnostic, own)`; `summarize()` and `formatDiagnostics()` take an optional `own` predicate, and `summarize()` returns `packageWarning`.
