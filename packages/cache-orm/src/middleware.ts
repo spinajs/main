@@ -24,8 +24,6 @@ export class CacheInvalidationMiddleware extends QueryMiddleware {
   // First of the after hooks: one that throws later must not keep an autocommitted write from invalidating.
   public order = -1000;
 
-  public afterQueryCreation(_query: QueryBuilder): void {}
-
   // A lookup by key of a model with a ttl asks for nothing, so this is the one place that sees it when the ORM skips the cache.
   public beforeQueryExecution(query: QueryBuilder): void {
     if (query instanceof SelectQueryBuilder && query.Context.cache === undefined && cacheableOf(query.Model)?.ttl !== undefined) portCheck.check(query.Container);
