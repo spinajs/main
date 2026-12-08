@@ -101,7 +101,7 @@ the same options is a no-op; with other options it throws `InvalidArgument`.
 | `tenancy.orm.rlsBypassRole` | `string` | unset | a role name | Role the all-tenants scope lets through under [row level security](06-row-level-security.md) |
 | `tenancy.orm.maxOpenPlacements` | `integer` | `200` | 1 or more | Schema mode: tenant connections kept registered; the least recently used idle one is removed for a new one |
 | `tenancy.orm.idleCloseMs` | `integer` | `300000` | 0 or more | Schema mode: a tenant connection idle this long closes its pool; `0` keeps it open |
-| `tenancy.orm.pool` | `object` | `{ "Min": 0, "Max": 2, "IdleTimeout": 10000 }` | `Min`, `Max`, `IdleTimeout`, `AcquireTimeout` | Schema mode: the pool of a tenant connection, key by key over the base connection's `Pool` |
+| `tenancy.orm.pool` | `object` | `{ "Min": 0, "Max": 2, "IdleTimeout": 10000 }` | `Min`, `Max`, `IdleTimeout`, `AcquireTimeout` | Schema mode: the pool of a tenant connection. `Min`, `Max` and `IdleTimeout` come from this key or its default; only `AcquireTimeout` falls back to the base connection's `Pool`, whose size would multiply by the number of open tenants |
 
 ```json
 { "tenancy": { "orm": { "isolation": "row", "column": "tenant_id", "rls": false } } }
@@ -128,6 +128,8 @@ tenant.
 | `TenantScopeMiddleware` | `QueryMiddleware`, registered with `@Injectable(QueryMiddleware)` at import | `TenantScopeMiddleware` | none | Subclass it and override `confineStatement(query, target, scope)`, which runs for a statement of the tenant model on its own table, and inside a tenant for a statement without a model (`driver.select()`, `insert()`, `update()`, `del()`) on a tenant table. Every registered `QueryMiddleware` runs, so register the subclass with `DI.register(MyMiddleware).as(QueryMiddleware)` after `DI.unregister(TenantScopeMiddleware)`, before the first query is built, or both run |
 | `TenantJoinMiddleware` | `QueryMiddleware`, registered with `@Injectable(QueryMiddleware, { when: forQueries({ methods: [SELECT] }) })` at import | `TenantJoinMiddleware` | none | It implements only `onJoin`, the rule for joined tables. Replace it the same way as `TenantScopeMiddleware`; without it joined tenant tables are not confined |
 | `TenantInsertHook` | `ModelHook`, registered at import with `@Injectable(ModelHook, { when })` whose `when` accepts the tenant models and their subclasses, so it is built and asked only for them | `TenantInsertHook` | none | Subclass it and override `beforeInsert(ctx)`; register the subclass after `DI.unregister(TenantInsertHook)`, or both run, preferably with the same condition: `DI.register(MyHook).as(ModelHook, { when: (model) => tenantModelOf(model) !== undefined })`. Registered without `when` (`DI.register(MyHook).as(ModelHook)`), it is built for every model but still runs only for tenant models, through the inherited `appliesTo` |
+| `TenantConnectionRouter` | `ConnectionRouter`, registered with `@Injectable(ConnectionRouter)` at import | `TenantConnectionRouter` | none | Schema mode needs it as the Orm's router. The Orm takes the last registered `ConnectionRouter`: with another one registered after it, every statement on a schema-mode model throws `InvalidOperation`. Subclass it to change `route(model, base)` and register the subclass with `DI.register(MyRouter).as(ConnectionRouter)` before the Orm resolves |
+| `TenantPlacementMiddleware` | `QueryMiddleware`, registered with `@Injectable(QueryMiddleware)` at import, no `when`, `order = 79` | `TenantPlacementMiddleware` | none | It refuses any builder, with or without a model, that runs on a tenant connection outside that tenant's scope (`TenantMismatch`). Replace it the same way as `TenantScopeMiddleware`; without it a builder built inside one tenant can run inside another |
 
 `order = 80` puts it ahead of the authz query middlewares (90 to 100), so their filter wraps a statement that is
 already confined.
@@ -139,8 +141,7 @@ Introspection functions, for tooling and other packages:
 | `tenantModelOf(model)` | The `TenantModelEntry` of a class or its nearest registered ancestor, or `undefined` |
 | `tenantModelOfTable(table)` | The entry of the tenant model that maps `table`, in any letter case, on any connection |
 | `tenantModels()` | One entry per ORM model that is or descends from a tenant model and has its own table |
-
-| `isolationOfModel(model)` | `'row'`, `'schema'` or `undefined`, without checking the model's other options; never throws |
+| `isolationOfModel(model)` | `'row'` or `'schema'` for a tenant model or its subclass, `undefined` for any other model; it does not check the model's other options, so a model that `tenantModelOf` refuses still answers |
 
 `TenantModelEntry` holds `model` (the registered class), `table` (`''` for an abstract base), `isolation`, `column`
 (`''` for a schema-mode model that names none) and `rls`, with the model's options laid over `tenancy.orm`.
@@ -175,7 +176,7 @@ The package does not create tenant schemas: provision the schema and its tables 
 | a statement built inside one tenant and run in another scope, with or without a model | `TenantMismatch` |
 | `.acrossTenants()` on a schema-mode model | `InvalidOperation` |
 | a lookup inside a tenant while a transaction is open on the base connection: the two would commit apart | `InvalidOperation` |
-| a tenant that is not in the registry, has no placement, or whose schema does not exist | `TenantUnavailable`, `InvalidOperation`: the tenant connection does not open |
+| a tenant that is not in the registry, has no placement, or whose schema does not exist or is one of the base connection's shared schemas (such as `public`) | `TenantUnavailable`, `InvalidOperation`: the tenant connection does not open |
 | a connection of another database than PostgreSQL or PGlite, or a PGlite connection without `Options.Shared` | `NotSupported` |
 
 ## What is refused
@@ -247,7 +248,13 @@ It also does not look into:
   tenant). The keys of a many-to-many junction table are checked only when the junction is a tenant model that
   declares `@BelongsTo` to both sides;
 - whether the named row still exists when the transaction commits: the check takes no lock. Declare a FOREIGN KEY in
-  the schema for the database to hold it.
+  the schema for the database to hold it;
+- in schema mode, a key to a row of a schema-mode parent: the parent's table is the tenant's own, so a FOREIGN KEY in
+  the tenant schema holds it. A key to a row-mode parent is checked as in row mode.
+
+In schema mode every tenant connection logs in with the base connection's database role, so the database does not
+keep tenants apart: raw SQL, a `sql` template or a schema-qualified name (`other_tenant.invoice`) on a tenant
+connection reads and writes another tenant's schema. The package sets the search path; it creates no role per tenant.
 
 Put the tenant condition into those by hand. Such a statement reads the rows of every tenant, with or without a tenant
 scope, and nothing throws.

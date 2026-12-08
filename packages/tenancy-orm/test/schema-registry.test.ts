@@ -5,7 +5,7 @@ import { InvalidArgument } from '@spinajs/exceptions';
 import { ModelBase } from '@spinajs/orm';
 import type { TestApp } from '@spinajs/testing';
 
-import { TENANCY_ORM_DEFAULTS, isolationOfModel, registerTenantModel, tenantModelOf } from '../src/index.js';
+import { TENANCY_ORM_DEFAULTS, Tenant, isolationOfModel, registerTenantModel, tenantModelOf } from '../src/index.js';
 import { registryVersion, unregisterTenantModel } from '../src/registry.js';
 import { bootApp } from './support/app.js';
 import { TenantOwned } from './support/models.js';
@@ -29,6 +29,9 @@ describe('schema-mode tenant models in the registry', () => {
 
     expect(tenantModelOf(PlacedDoc)).to.deep.include({ isolation: 'schema', column: '', rls: false });
     expect(isolationOfModel(PlacedDoc)).to.equal('schema');
+
+    Tenant({ isolation: 'schema' })(PlacedWithColumn);
+    expect(isolationOfModel(PlacedWithColumn)).to.equal('schema');
   });
 
   it('records a column the model names and requires none', () => {
