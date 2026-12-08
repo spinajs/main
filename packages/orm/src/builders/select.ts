@@ -261,9 +261,11 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
     // isNullOrWhitespace is not a type predicate; a false result guarantees a non-blank string
     const resolvedAlias: string = isNullOrWhitespace(alias) ? `${this._driver.Options.AliasSeparator}${this._table}${this._driver.Options.AliasSeparator}` : (alias as string);
 
+    const previous = this._tableAlias;
     this._tableAlias = resolvedAlias;
 
-    this._columns.forEach((c) => (c.TableAlias = resolvedAlias));
+    // A belongs-to populate merges its columns in under the relation's alias; those stay on it.
+    this._columns.filter((c) => !this._merged.has(c) || isNullOrWhitespace(c.TableAlias) || c.TableAlias === previous).forEach((c) => (c.TableAlias = resolvedAlias));
     this._joinStatements.forEach((c) => (c.TableAlias = resolvedAlias));
     this._statements.forEach((c) => (c.TableAlias = resolvedAlias));
 
