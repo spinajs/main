@@ -45,6 +45,19 @@ class UpdPair extends ModelBase<UpdPair> {
 }
 
 @Connection('sqlite')
+@Model('upd_expr')
+class UpdExpr extends ModelBase<UpdExpr> {
+  @Primary()
+  public Id: number;
+
+  public Name: string;
+
+  public Note: string | null;
+
+  public Stamp: string | undefined;
+}
+
+@Connection('sqlite')
 @Model('upd_stamped')
 class UpdStamped extends ModelBase<UpdStamped> {
   @Primary()
@@ -143,6 +156,7 @@ describe('sqlite update with no column to write', function () {
     await run('CREATE TABLE upd_owner (Id INTEGER PRIMARY KEY)');
     await run('CREATE TABLE upd_plain (Id INTEGER PRIMARY KEY, Name TEXT NULL)');
     await run('CREATE TABLE upd_pair (Id INTEGER PRIMARY KEY, Name TEXT NULL, Note TEXT NULL)');
+    await run('CREATE TABLE upd_expr (Id INTEGER PRIMARY KEY, Name TEXT NULL, Note TEXT NULL, Stamp TEXT NULL DEFAULT CURRENT_TIMESTAMP)');
     await run('CREATE TABLE upd_stamped (Id INTEGER PRIMARY KEY, Name TEXT NULL, UpdatedAt TEXT NULL)');
     await run('CREATE TABLE upd_versioned (Id INTEGER PRIMARY KEY, Name TEXT NULL, Ver INTEGER NOT NULL DEFAULT 1)');
     await run('CREATE TABLE upd_owned (Id INTEGER PRIMARY KEY, owner_id INTEGER NULL)');
@@ -150,12 +164,13 @@ describe('sqlite update with no column to write', function () {
   });
 
   beforeEach(async () => {
-    for (const table of ['upd_owner', 'upd_plain', 'upd_pair', 'upd_stamped', 'upd_versioned', 'upd_owned', 'uow_order_tag', 'uow_tag', 'uow_order']) {
+    for (const table of ['upd_owner', 'upd_plain', 'upd_pair', 'upd_expr', 'upd_stamped', 'upd_versioned', 'upd_owned', 'uow_order_tag', 'uow_tag', 'uow_order']) {
       await run(`DELETE FROM ${table}`);
     }
     await run('INSERT INTO upd_owner VALUES (1)');
     await run("INSERT INTO upd_plain VALUES (1, 'a')");
     await run("INSERT INTO upd_pair VALUES (1, 'a', 'n')");
+    await run("INSERT INTO upd_expr VALUES (1, 'a', 'n', '2026-01-01')");
     await run("INSERT INTO upd_stamped VALUES (1, 'a', NULL)");
     await run("INSERT INTO upd_versioned VALUES (1, 'a', 1)");
     await run('INSERT INTO upd_owned VALUES (1, 1)');
@@ -252,6 +267,18 @@ describe('sqlite update with no column to write', function () {
       expect(await rows('upd_pair')).to.deep.eq([{ Id: 1, Name: null, Note: 'n' }]);
     });
 
+    it('a model never loaded writes every column: NULL also into one whose server-side default left it undefined', async () => {
+      const expr = new UpdExpr({ Id: 1, Name: 'x' });
+      const capture = captureStatements();
+      try {
+        await expr.update();
+      } finally {
+        capture.restore();
+      }
+
+      expect(updates(capture.statements)).to.deep.eq([['UPDATE `upd_expr` SET `Name` = ?,`Note` = ?,`Stamp` = ? WHERE `Id` = ?', ['x', null, null, 1]]]);
+      expect(await rows('upd_expr')).to.deep.eq([{ Id: 1, Name: 'x', Note: null, Stamp: null }]);
+    });
 
     it('insertOrUpdate() of a loaded model after model.Name = undefined stores NULL', async () => {
       const plain = await UpdPlain.where('Id', 1).first();
