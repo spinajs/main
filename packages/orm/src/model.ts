@@ -1033,7 +1033,7 @@ export class ModelBase<M = unknown> implements IModelBase {
       query.returning(pkColumns(description));
     }
 
-    query.middleware({
+    query.attachMiddleware({
       afterQuery: (data: IInsertResult) => {
         // Do not overwrite a key the caller already supplied ( uuid / assigned strategies ).
         const key = lacksKey(this) ? sResponseMapper.insertedKeys(data, query)?.[0] : undefined;
@@ -1043,8 +1043,6 @@ export class ModelBase<M = unknown> implements IModelBase {
 
         return data;
       },
-      modelCreation: (): any => null,
-      afterHydration: (): any => null,
     });
 
     // Awaited here, not by the caller: the afterQuery middleware above backfills a generated key
@@ -1713,11 +1711,9 @@ export const MODEL_STATIC_MIXINS = staticMixins({
 
         return result;
       },
-      modelCreation: (): any => null,
-      afterHydration: (): any => null,
     };
 
-    query.middleware(iMidleware);
+    query.attachMiddleware(iMidleware);
 
     return _afterStaticInsert(query, hooks);
   },
