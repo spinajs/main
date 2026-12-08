@@ -7,6 +7,7 @@ import { DI } from '@spinajs/di';
 import { CachedTenantRegistry, TenancyServices, TenantChangeBus, TenantMismatch, TenantSettings, TenantUnavailable, admitTenant, runAcrossTenants, runInTenant } from '@spinajs/tenancy';
 import type { TestApp } from '@spinajs/testing';
 import { DbTenantRegistry, TenantModel, TenantSettingsService } from '../src/index.js';
+import { tenancyDriver } from '../src/lifecycle/record.js';
 import { bootApp } from './support/app.js';
 import { clearTenants, seedTenant } from './support/tenants.js';
 
@@ -86,6 +87,30 @@ describe('TenantSettingsService', function () {
       stop();
     }
     expect(seen).to.deep.eq(['acme']);
+  });
+
+  it('announces a write made inside a transaction once it commits, then holds its settings; nothing when it rolls back', async () => {
+    const settings = (await app.resolve(TenancyServices)).settings;
+    await settings.load('acme');
+    const driver = await tenancyDriver();
+    const seen: Array<string | undefined> = [];
+    const stop = (await app.resolve(TenantChangeBus)).subscribe((change) => seen.push(change.tenant));
+    try {
+      await driver.transaction(async () => {
+        await service.set('acme', 'mail.from', 'billing@acme.test');
+        expect(seen).to.deep.eq([]);
+      });
+      expect([seen, settings.settingsOf('acme', 0)]).to.deep.eq([['acme'], { plan: 'pro', mail: { from: 'billing@acme.test' } }]);
+
+      const rolledBack = driver.transaction(async () => {
+        await service.set('acme', 'mail.from', 'other@acme.test');
+        throw new Error('rolled back');
+      });
+      await expect(rolledBack).to.be.rejectedWith('rolled back');
+    } finally {
+      stop();
+    }
+    expect([seen, await stored()]).to.deep.eq([['acme'], { plan: 'pro', mail: { from: 'billing@acme.test' } }]);
   });
 
   it('removes a setting, the dotted form included', async () => {
