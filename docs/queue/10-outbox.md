@@ -172,7 +172,7 @@ A process that runs no Bootstrappers (a script that resolves the Orm by hand) re
 
 ## Supported databases
 
-SQLite, Postgres and MySQL. On SQL Server the Orm boot fails with the `InvalidConfiguration` of the connection check above ("cannot compile an insert with orIgnore()"), until `@spinajs/orm-mssql` implements `orIgnore()`.
+SQLite, Postgres, MySQL and SQL Server. The relay's statements on SQL Server are not run by any CI job of this repository. One test runs a relay pass there (claim, publish, mark published, a recorded failure with its backoff), only on a developer machine: `packages/queue/test/integration/outbox.pg-mysql.test.ts` with `SPINAJS_TEST_MSSQL_HOST` set. Releasing a row and deleting purged rows are not run on SQL Server anywhere. Run that test against your server version before you rely on the outbox there.
 
 ## Operating it
 
