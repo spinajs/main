@@ -84,7 +84,9 @@ describe('a worker process that boots no authz domain', function () {
     await driverOf(orm, 'authz').insert().into('rpc_late').values({ id: 'l0', folder_id: 'f1' });
     const env: NodeJS.ProcessEnv = { ...process.env, RPC_WORKER_CONFIG: JSON.stringify(fileConfig(file)) };
     delete env.NODE_OPTIONS;
-    const r = spawnSync(process.execPath, ['--input-type=module', '-e', WORKER], { cwd: PKG_ROOT, encoding: 'utf8', env });
+    // spawnSync blocks the event loop, so mocha's timeout cannot stop a worker that hangs: its own timeout does.
+    const r = spawnSync(process.execPath, ['--input-type=module', '-e', WORKER], { cwd: PKG_ROOT, encoding: 'utf8', env, timeout: 75_000, killSignal: 'SIGKILL' });
+    expect(r.error, r.stderr).to.equal(undefined);
     expect(r.status, r.stderr).to.equal(0);
     const out = r.stdout.trim().split(/\r?\n/);
     expect(JSON.parse(out[out.length - 1])).to.deep.equal({ domains: false, atBoot: true, report: ['insert', 'update'], late: ['update', 'insert'], covered: [true, true] });
