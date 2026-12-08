@@ -30,6 +30,7 @@ The manifest is a snapshot of the code: a controller, route or DTO added after t
 | `src/dto/` | Request body types |
 | `src/models/` | ORM models; `src/app.ts` imports each one |
 | `src/migrations/` | Schema migrations |
+| `src/db.ts` | Imports the database driver; `src/app.ts` and `src/config/db.ts` import it |
 | `src/config/` | Configuration |
 | `test/` | mocha suites; `test/support/app.ts` boots the app per test with `useTestApp` |
 
@@ -39,6 +40,7 @@ The manifest is a snapshot of the code: a controller, route or DTO added after t
 - Schema changes are migrations in `src/migrations/`. `{{run}} migrate:create -- AddDueDate` writes one with a timestamp in its class name; `{{run}} migrate` applies the pending ones. The app never migrates on its own and refuses to start while a migration is pending.
 - The tests migrate their database before every test (`test/support/app.ts`); `test/support/database.ts` picks the test database.
 - `src/config/db.ts` holds the connection, named `default`.
+- `spinajs migrate-up` loads the configuration files, not `src/app.ts`: keep the driver import in `src/config/db.ts`. It does not load the models either, so a migration (and its `data()` seed) reaches the database through its `connection` argument, never through a model.
 
 ## Documentation
 
