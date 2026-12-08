@@ -3,7 +3,7 @@ import { expect } from 'chai';
 
 import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
-import { ICompilerOutput, Orm, QueryContext } from '@spinajs/orm';
+import { ICompilerOutput, Orm, QueryContext, outer } from '@spinajs/orm';
 
 import { SqliteOrmDriver } from '../src/index.js';
 import { ConnectionConf } from './common.js';
@@ -83,5 +83,24 @@ describe('setAlias() of an update or a delete', function () {
     await del;
 
     expect(await skus()).to.deep.equal(['4:s4', '5:s5']);
+  });
+
+  // a re-stamp reaching into the sub-select would make its correlation `x`.`Id` = `x`.`Id` and delete every row
+  it('a delete keeps the alias of a correlated sub-select after setAlias()', async () => {
+    const del = connection
+      .del()
+      .from('sau_items')
+      .setAlias('a')
+      .whereExist(connection.select().from('sau_items', 'k').whereBetween('Id', [1, 2]).whereColumn('Id', '=', outer('Id')))
+      .setAlias('x');
+
+    const sql = single(del.toDB()).expression;
+    expect(sql).to.not.contain('`a`');
+    expect(sql).to.contain('`k`.`Id` BETWEEN ? AND ?');
+    expect(sql).to.contain('`k`.`Id` = `x`.`Id`');
+
+    await del;
+
+    expect(await skus()).to.deep.equal(['3:s3', '4:s4', '5:s5']);
   });
 });

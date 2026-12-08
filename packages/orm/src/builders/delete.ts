@@ -51,7 +51,7 @@ export class DeleteQueryBuilder<T> extends QueryBuilder<IUpdateResult> {
     this._runCreationHooks();
   }
 
-  /** Conditions written before this call carry the alias they were written under; they follow the new one. */
+  /** Conditions written before this call carry the alias they were written under; they follow the new one. The builder's own alias is set first: a where group re-stamps only when its live alias already equals the new one. */
   public setAlias(alias: string) {
     super.setAlias(alias);
     this._statements.forEach((s) => (s.TableAlias = alias));
