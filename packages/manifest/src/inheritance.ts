@@ -1,5 +1,5 @@
 import { configuredMountPath, controllerMountPath, routeFullPath, servedPath } from './route-path.js';
-import type { ControllerEntry, ParamEntry, PolicyRef, RouteEntry, SocketCommandEntry, SocketControllerEntry, SourceRef } from './types.js';
+import type { ControllerEntry, ParamEntry, PolicyRef, RouteEntry, SocketCommandEntry, SocketControllerEntry, SocketEventEntry, SourceRef } from './types.js';
 import { IDEMPOTENCY_MIDDLEWARE, idempotencyOf } from './route-idempotency.js';
 
 const ACCESS_POLICY = 'AccessPolicy';
@@ -141,11 +141,27 @@ export function inheritController(ancestor: ControllerEntry, own: ControllerEntr
 function redeclared(mine: SocketCommandEntry, base: SocketControllerEntry): SocketCommandEntry {
   const parent = mine.inheritedFrom === undefined ? base.commands.find((c) => c.handler === mine.handler) : undefined;
   if (!parent) return mine;
-  const present = new Set(mine.policies.map((g) => JSON.stringify(g)));
-  const policies = [...parent.policies.filter((g) => (mine.access === undefined || !isSocketAccessGroup(g)) && !present.has(JSON.stringify(g))), ...mine.policies];
-  const access = mine.access ?? parent.access;
+  const { access, policies } = inheritedGuards(mine, parent);
   const fields = mine.access ? mine.fields : parent.fields;
   return { ...mine, ...(access ? { access } : {}), ...(fields ? { fields } : {}), policies };
+}
+
+/** http-socket keys handlers by method; a fragment older than the event `handler` can only match by name. */
+const sameEventHandler = (a: SocketEventEntry, b: SocketEventEntry): boolean => (a.handler !== undefined && b.handler !== undefined ? a.handler === b.handler : a.name === b.name);
+
+function redeclaredEvent(mine: SocketEventEntry, base: SocketControllerEntry): SocketEventEntry {
+  const parent = mine.inheritedFrom === undefined ? base.events.find((e) => sameEventHandler(e, mine)) : undefined;
+  if (!parent) return mine;
+  const { access, policies } = inheritedGuards(mine, parent);
+  return { ...mine, ...(access ? { access } : {}), ...(policies.length ? { policies } : {}) };
+}
+
+function inheritedGuards(mine: { access?: string[]; policies?: PolicyRef[][] }, parent: { access?: string[]; policies?: PolicyRef[][] }): { access?: string[]; policies: PolicyRef[][] } {
+  const own = mine.policies ?? [];
+  const present = new Set(own.map((g) => JSON.stringify(g)));
+  const policies = [...(parent.policies ?? []).filter((g) => (mine.access === undefined || !isSocketAccessGroup(g)) && !present.has(JSON.stringify(g))), ...own];
+  const access = mine.access ?? parent.access;
+  return { ...(access ? { access } : {}), policies };
 }
 
 /** Each base's class middlewares before the subclass's own; omitted when there are none. */
@@ -162,7 +178,7 @@ function inheritSocketMiddlewares(entry: SocketControllerEntry, bases: readonly 
 /** The runtime merge of `@spinajs/http-socket`, shared so the compiler records exactly what a boot resolves. */
 export function inheritSocketHandlers(entry: SocketControllerEntry, bases: readonly SocketControllerEntry[]): SocketControllerEntry {
   let commands = [...entry.commands];
-  const events = [...entry.events];
+  let events = [...entry.events];
   const diArgs = [...(entry.diArgs ?? [])];
   let contract = entry.contract;
   let { access, fields, policies = [] } = entry;
@@ -177,7 +193,8 @@ export function inheritSocketHandlers(entry: SocketControllerEntry, bases: reado
     access ??= base.access;
     commands = commands.map((mine) => redeclared(mine, base));
     commands.push(...base.commands.filter((c) => !commands.some((own) => own.handler === c.handler)).map((c) => ({ ...c, inheritedFrom: c.inheritedFrom ?? base.id })));
-    events.push(...base.events.filter((e) => !events.some((own) => own.name === e.name)).map((e) => ({ ...e, inheritedFrom: e.inheritedFrom ?? base.id })));
+    events = events.map((mine) => redeclaredEvent(mine, base));
+    events.push(...base.events.filter((e) => !events.some((own) => own.name === e.name || sameEventHandler(own, e))).map((e) => ({ ...e, inheritedFrom: e.inheritedFrom ?? base.id })));
     diArgs.push(...(base.diArgs ?? []).filter((a) => !diArgs.some((own) => own.handler === a.handler)));
     contract ??= base.contract;
   }
