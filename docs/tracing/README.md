@@ -107,7 +107,7 @@ export function auditFields(): { TraceId: string | null } {
 
 ## Errors
 
-Every framework span records a failure by its class only: `error.type` is the error's class name, the status is ERROR with the class name as its message, and there is no `exception` event. A driver error embeds the statement's parameters in its message, and a validation error the payload. The message is in the log line, which has the same `traceId`. A span of your own keeps the message when you pass `markSpanError` to `withSpan`; see [Trace a unit of work](recipes/01-trace-your-own-code.md#variations).
+Every framework span records a failure by its class only: `error.type` is the error's class name, the status is ERROR with the class name as its message, and there is no `exception` event. Three spans follow the OpenTelemetry HTTP conventions instead: the HTTP SERVER span sets `error.type` to the status code on a 5xx (ERROR, no message) and to `aborted` when the client left before the reply; a `route` span whose error was answered with a 4xx gets `error.type` only, without ERROR status; a `socket` span uses the reply's wire error code (`internal`, `not_found`, ...). None of them carries the error's message. A driver error embeds the statement's parameters in its message, and a validation error the payload. The message is in the log line, which has the same `traceId`. A span of your own keeps the message when you pass `markSpanError` to `withSpan`; see [Trace a unit of work](recipes/01-trace-your-own-code.md#variations).
 
 A `process` span whose delivery ended in `RedeliverLater` has no ERROR status: it carries `spina.queue.redelivery: true`, because the handler asked for the message again and did not fail.
 

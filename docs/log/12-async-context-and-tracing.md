@@ -39,7 +39,7 @@ sequenceDiagram
 | `randomTraceId()`, `randomSpanId()` | Status: Deprecated. Use `childTraceIds` of `@spinajs/tracing`. 32 and 16 lowercase hex chars from `crypto.getRandomValues`. |
 | `ITraceContext` | Status: Deprecated. Use `TraceIds` of `@spinajs/tracing`. `{ traceId, spanId, sampled }`. |
 
-The deprecated helpers are removed in 5.0. They mint ids of their own, outside any span, so a trace they continue never reaches the tracing backend.
+The deprecated helpers are removed in 5.0. They mint ids of their own, outside any span, so a trace they continue never reaches the tracing backend. Run the work inside a span instead (`withSpan` of `@spinajs/tracing`, under the context `extractTraceContext()` read from the inbound header): log lines then take `traceId` and `spanId` from that span, and `injectTraceContext()` sends it on. `childTraceIds()` mints ids for code that runs outside any span; they are unsampled, so the trace continues in logs and headers but nothing is recorded.
 
 ## Services and extension points
 
@@ -101,9 +101,10 @@ await LogContext.with({ jobId }, () => processInvoice(invoice));
 ### Correlate a queue job with the request that queued it
 
 ```ts sample
+import { context, ROOT_CONTEXT } from '@opentelemetry/api';
 import { DI } from '@spinajs/di';
 import { Log, LogContext } from '@spinajs/log';
-import { activeTraceIds, childTraceIds, extractTraceContext, traceparentOf } from '@spinajs/tracing';
+import { activeTraceIds, extractTraceContext, injectTraceContext, traceparentOf, withSpan } from '@spinajs/tracing';
 
 interface IJob {
   id: string;
@@ -113,21 +114,24 @@ interface IJob {
 }
 
 export async function runJob(job: IJob, handler: (payload: IJob['payload']) => Promise<void>): Promise<void> {
-  const trace = childTraceIds(extractTraceContext(job.traceparent ? { traceparent: job.traceparent } : {}));
   const log = DI.resolve(Log, ['jobs.invoices']);
+  const parent = extractTraceContext(job.traceparent ? { traceparent: job.traceparent } : {}, ROOT_CONTEXT);
 
-  await LogContext.with({ jobId: job.id, tenant: job.tenant, traceId: trace.traceId, spanId: trace.spanId }, async () => {
-    log.info({ invoiceId: job.payload.invoiceId }, 'processing invoice ${invoiceId}');
+  // traceId and spanId of log lines come from the active span
+  await context.with(parent, () =>
+    withSpan(`job ${job.id}`, {}, () =>
+      LogContext.with({ jobId: job.id, tenant: job.tenant }, async () => {
+        log.info({ invoiceId: job.payload.invoiceId }, 'processing invoice ${invoiceId}');
 
-    await fetch('http://billing.internal/render', {
-      method: 'POST',
-      headers: { traceparent: traceparentOf(trace), 'content-type': 'application/json' },
-      body: JSON.stringify(job.payload),
-    });
+        const headers: Record<string, string> = { 'content-type': 'application/json' };
+        injectTraceContext(headers);
+        await fetch('http://billing.internal/render', { method: 'POST', headers, body: JSON.stringify(job.payload) });
 
-    await handler(job.payload);
-    log.success('invoice job done');
-  });
+        await handler(job.payload);
+        log.success('invoice job done');
+      }),
+    ),
+  );
 }
 
 export function enqueueFromRequest(payload: IJob['payload']): IJob {
