@@ -3,7 +3,9 @@ import chaiAsPromised from 'chai-as-promised';
 import 'mocha';
 import { AuditConfigError, AuditNotSupported, audit } from '@spinajs/audit';
 import type { AuditInput } from '@spinajs/audit';
-import { ModelBase, Primary } from '@spinajs/orm';
+import { DI } from '@spinajs/di';
+import { ModelBase, Primary, QueryMiddleware } from '@spinajs/orm';
+import type { QueryBuilder } from '@spinajs/orm';
 import { HistoryConfigError, historyOf, registerHistory, toHistoryEntry } from '../src/index.js';
 import type { HistoryEntry } from '../src/index.js';
 import { who } from './support/audit.js';
@@ -129,6 +131,43 @@ describe('history reads', function () {
           await expect(Invoice.history().of('r1', { afterSeq })).to.be.rejectedWith(HistoryConfigError, 'orm-history: afterSeq must be an integer of 0 or more');
           await expect(Invoice.history().since(0, { afterSeq })).to.be.rejectedWith(HistoryConfigError, 'orm-history: afterSeq must be an integer of 0 or more');
           await expect(Invoice.history().since(afterSeq)).to.be.rejectedWith(HistoryConfigError, 'orm-history: seq must be an integer of 0 or more');
+        }
+      });
+
+      it('reaches the trail only through marked statements, which a scope that refuses them stops', async () => {
+        await Invoice.insert({ id: 'r1', status: 'a' });
+        class RefuseUnconfined extends QueryMiddleware {
+          afterQueryCreation(): void {}
+          beforeQueryExecution(query: QueryBuilder): void {
+            if (query.Context.unconfined !== undefined) throw new Error(`refused: ${query.Context.unconfined}`);
+          }
+          afterQueryExecution(): void {}
+        }
+        const reads: Record<string, () => Promise<unknown>> = {
+          of: () => Invoice.history().of('r1'),
+          since: () => Invoice.history().since(0),
+          byActor: () => Invoice.history().byActor('user:u1'),
+          asOf: () => Invoice.history().asOf('r1', new Date()),
+          latest: () => Invoice.history().latest(['r1']),
+          latestBefore: () => Invoice.history().latestBefore(['r1'], new Date()),
+          forget: () => Invoice.history().forget('r1'),
+        };
+        DI.register(RefuseUnconfined).as(QueryMiddleware);
+        DI.uncache(Array.ofType(QueryMiddleware));
+        try {
+          for (const [name, read] of Object.entries(reads)) {
+            const refused = await read().then(
+              () => undefined,
+              (e: unknown) => (e instanceof Error ? e.message : String(e)),
+            );
+            expect(refused, name).to.eq('refused: audit trail "history"');
+          }
+          expect((await Invoice.history().current(['r1'])).get('r1')).to.deep.include({ status: 'a' });
+          expect((await Invoice.history().currentWhere({ status: 'a' }, 10)).size).to.eq(1);
+        } finally {
+          DI.unregister(RefuseUnconfined);
+          DI.uncache(RefuseUnconfined);
+          DI.uncache(Array.ofType(QueryMiddleware));
         }
       });
     });
