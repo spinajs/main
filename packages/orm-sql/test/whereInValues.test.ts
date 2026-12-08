@@ -177,3 +177,29 @@ describe('whereNotIn refuses null and undefined, whereIn keeps them', () => {
     expect(result.bindings).to.deep.eq([0, 0, '']);
   });
 });
+
+describe('whereIn and whereNotIn check the column only against a table that was found', () => {
+  beforeEach(async () => {
+    DI.register(ConnectionConf).as(Configuration);
+    DI.register(FakeSqliteDriver).as('sqlite');
+    await DI.resolve(Orm);
+  });
+
+  afterEach(() => {
+    DI.clearCache();
+  });
+
+  // FakeSqliteDriver reports every table missing, so the model has no column list read from its table.
+  it('a model whose table was not found takes any column, as relation loading needs for an undeclared foreign key', () => {
+    expect(compiled(GapInJson.query().whereIn('Bogus' as never, [1])).expression).to.contain('`Bogus` IN (?)');
+    expect(compiled(GapInJson.query().whereNotIn('Data', [{ a: 1 }])).expression).to.contain('`Data` NOT IN (?)');
+  });
+
+  it('where() keeps refusing an unknown column of the same model', () => {
+    expect(() => GapInJson.query().where('Bogus' as never, 1)).to.throw(InvalidArgument, 'column Bogus not exists in model GapInJson');
+  });
+
+  it('a builder without a model takes any column', () => {
+    expect(compiled(sqb().select('*').from('users').whereIn('Bogus', [1])).expression).to.eq('SELECT * FROM `users` WHERE `Bogus` IN (?)');
+  });
+});
