@@ -13,7 +13,7 @@ type invoice
     define abac_deny_invoice_update: [user:* with abac_frozen_invoices] # spina:rewrite {"rewrite":{"caveat":"abac_frozen_invoices","of":{"intersection":[]}}}
     define can_invoice_approve: can_invoice_approve from parent
     define can_invoice_read: can_invoice_read from parent
-    define owner: [user] # spina:column {"column":"author_id","model":"Invoice"}
+    define owner: [user] # spina:column {"column":"author_id","model":"Invoice"} +companions
     define parent: [project] # spina:column {"column":"project_id","model":"Invoice"}
     define perm_invoice_update: [user] # spina:rewrite {"rewrite":{"priority":[]}}
     define rbac_invoice_read: can_invoice_read or (owner and role__clerk)
