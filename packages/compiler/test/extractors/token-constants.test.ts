@@ -58,6 +58,10 @@ describe('token<T>() keys that cannot be read', () => {
     expect(injects('Readable')).to.deep.equal(['mail.tpl', 'mail.cat', 'emb.key', 'local.tpl', 'local.cat', 'token:unresolved:src/consumer.ts#LOCAL_DYNAMIC']);
   });
 
+  it('does not read a let inside a key from its first initializer', () => {
+    expect(injects('LetKeyed')).to.deep.equal(['token:unresolved:src/consumer.ts#LOCAL_LET']);
+  });
+
   it('never turns an unreadable key into the constant name', () => {
     expect(injects('Unreadable')).to.deep.equal(['dep/nomap.d.ts', 'dep/malformed.d.ts', 'dep/missing.d.ts', 'dep/nonliteral.d.ts'].map((f) => `token:unresolved:${f}#Cache`));
   });

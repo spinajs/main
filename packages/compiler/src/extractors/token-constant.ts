@@ -1,6 +1,6 @@
 import ts from 'typescript';
 import type { ExtractorContext } from '../context.js';
-import { identifierName } from '../decorators.js';
+import { identifierName, initializerOf } from '../decorators.js';
 import { unresolvedTokenKey } from '../token-key.js';
 import { evaluateKey, type IdentifierResolver } from './key-evaluator.js';
 import { declaredTokenKey } from './declared-token.js';
@@ -46,10 +46,9 @@ function programResolver(ctx: ExtractorContext, depth = 0): IdentifierResolver {
   return (id) => {
     if (depth > MAX_DEPTH) return undefined;
     const symbol = ctx.checker.getSymbolAtLocation(ts.isIdentifier(id) ? id : id.name);
-    const target = resolveAlias(ctx.checker, symbol);
-    const decl = target?.valueDeclaration;
-    if (decl && ts.isVariableDeclaration(decl) && decl.initializer && ts.getCombinedNodeFlags(decl) & ts.NodeFlags.Const) {
-      const value = evaluateKey(decl.initializer, programResolver(ctx, depth + 1));
+    const initializer = initializerOf(symbol, ctx);
+    if (initializer) {
+      const value = evaluateKey(initializer, programResolver(ctx, depth + 1));
       if (value !== undefined) return value;
     }
     const type = ctx.checker.getTypeAtLocation(id);
