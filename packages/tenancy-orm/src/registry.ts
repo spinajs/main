@@ -111,31 +111,44 @@ export function register(model: unknown, options: unknown, decorator: string): v
 
 export const hasTenantModels = (): boolean => registrations.size > 0;
 
-/** The entry of `model` or of its nearest registered ancestor. Throws when its options cannot be served. */
-export function tenantModelOf(model: unknown): TenantModelEntry | undefined {
+function registeredOf(model: unknown): object | undefined {
   if (typeof model !== 'function' || registrations.size === 0) return undefined;
   let registered = nearest.get(model);
   if (registered === undefined) {
     registered = chain(model).find((c) => registrations.has(c)) ?? null;
     nearest.set(model, registered);
   }
-  return registered === null ? undefined : entryOf(registered, tableOf(model));
+  return registered ?? undefined;
+}
+
+/** Whether `model` or an ancestor is registered; unlike `tenantModelOf`, it reads no configuration and never throws. */
+export const isTenantModel = (model: unknown): boolean => registeredOf(model) !== undefined;
+
+/** The entry of `model` or of its nearest registered ancestor. Throws when its options cannot be served. */
+export function tenantModelOf(model: unknown): TenantModelEntry | undefined {
+  const registered = registeredOf(model);
+  return registered === undefined ? undefined : entryOf(registered, tableOf(model));
 }
 
 /**
  * The tenant model that maps `table`, on any connection, in any letter case: sqlite, MSSQL and MySQL on some systems
- * resolve a table name case-insensitively. The ORM's models cover the subclasses of a registered class.
+ * resolve a table name case-insensitively. The ORM's models cover the subclasses of a registered class. `model` is the
+ * class that maps the table, whose columns describe it; for a subclass that is not the registered class.
  */
-export function tenantModelOfTable(table: string): TenantModelEntry | undefined {
+export function tenantTableOf(table: string): { readonly model: object; readonly entry: TenantModelEntry } | undefined {
   if (registrations.size === 0) return undefined;
   const wanted = table.toLowerCase();
   const models: unknown[] = [...registrations.keys(), ...(DI.get(Orm)?.Models.map((m): unknown => m.type) ?? [])];
   for (const model of models) {
-    if (tableOf(model)?.toLowerCase() !== wanted) continue;
+    if (typeof model !== 'function' || tableOf(model)?.toLowerCase() !== wanted) continue;
     const entry = tenantModelOf(model);
-    if (entry !== undefined) return entry;
+    if (entry !== undefined) return { model, entry };
   }
   return undefined;
+}
+
+export function tenantModelOfTable(table: string): TenantModelEntry | undefined {
+  return tenantTableOf(table)?.entry;
 }
 
 /**

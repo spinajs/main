@@ -1,10 +1,12 @@
 import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
-import { BelongsTo, Builder, Connection, ICompilerOutput, Model, ModelBase, Orm, Primary, Recursive, SingleRelation } from '@spinajs/orm';
+import { BelongsTo, Builder, Connection, ICompilerOutput, IWhereBuilder, Model, ModelBase, Orm, Primary, Recursive, SingleRelation } from '@spinajs/orm';
 import { expect } from 'chai';
 import 'mocha';
 import '@spinajs/log';
 import sinon from 'sinon';
+import { NotSupported } from '@spinajs/exceptions';
+import { HasManyToMany, Query, Relation } from '@spinajs/orm';
 import { SqliteOrmDriver } from '../src/index.js';
 import { ConnectionConf, db } from './common.js';
 
@@ -63,6 +65,38 @@ class QpNode extends ModelBase {
   @Recursive()
   @BelongsTo('QpNode', 'parent_id', 'Id')
   public Parent: SingleRelation<QpNode>;
+}
+
+@Connection('sqlite')
+@Model('qp_rec_link')
+class QpRecLink extends ModelBase {
+  @Primary()
+  public Id: number;
+
+  @BelongsTo('QpNode', 'a_id', 'Id')
+  public A: SingleRelation<QpNode>;
+
+  @BelongsTo('QpRecOdd', 'b_id', 'Id')
+  public B: SingleRelation<QpRecOdd>;
+}
+
+// Never queried: both relations are refused before anything is sent.
+@Connection('sqlite')
+@Model('qp_rec_odd')
+class QpRecOdd extends ModelBase {
+  @Primary()
+  public Id: number;
+
+  @Recursive()
+  @HasManyToMany(QpRecLink, QpNode)
+  public Nodes: Relation<QpNode, QpRecOdd>;
+
+  @Recursive()
+  @Query(
+    () => QpNode.query(),
+    (_owner: QpRecOdd, rows: QpNode[]) => rows,
+  )
+  public Custom: Relation<QpNode, QpRecOdd>;
 }
 
 function driver(): SqliteOrmDriver {
@@ -213,9 +247,108 @@ describe('sqlite query().populate() of a belongsTo', function () {
     expect(count).to.equal(2);
   });
 
-  // Compiled, not run: the recursive CTE itself fails on sqlite for select() as well
-  // ( "multiple references to recursive table" ), independently of the owner columns.
-  it('query().populate() of a recursive belongsTo keeps the owner columns', () => {
-    expect(expression(QpNode.query().populate('Parent').toDB())).to.match(/^SELECT \* FROM `qp_node`/);
+  it('query().populate() of a recursive belongsTo is refused', async () => {
+    const sent = sinon.spy(driver(), 'executeOnDb');
+    try {
+      let err: unknown;
+      try {
+        await QpNode.query().where('Id', 2).populate('Parent');
+      } catch (e) {
+        err = e;
+      }
+
+      expect(err).to.be.instanceOf(NotSupported);
+      expect((err as Error).message).to.equal('@Recursive() is supported on a has-many relation only: Parent of QpNode is not one; a recursive populate loads descendants, so load the parent chain with a query of its own');
+      expect(sent.called).to.equal(false);
+    } finally {
+      sent.restore();
+    }
+  });
+
+  it('query().populate() of a recursive relation that is not a has-many is refused at populate()', () => {
+    expect(() => QpNode.query().where('Id', 2).populate('Parent')).to.throw(NotSupported, '@Recursive() is supported on a has-many relation only: Parent of QpNode is not one');
+    expect(() => QpRecOdd.query().populate('Nodes')).to.throw(NotSupported, '@Recursive() is supported on a has-many relation only: Nodes of QpRecOdd is not one');
+    expect(() => QpRecOdd.query().populate('Custom')).to.throw(NotSupported, '@Recursive() is supported on a has-many relation only: Custom of qp_rec_odd is not one');
+  });
+});
+
+@Connection('sqlite')
+@Model('qd_item')
+class QdItem extends ModelBase {
+  @Primary()
+  public Id: number;
+
+  public owner_id: number | null;
+
+  @BelongsTo(QpTarget, 'owner_id', 'Id')
+  public Owner: SingleRelation<QpTarget>;
+}
+
+describe('sqlite distinct() with a belongs-to populate or a join callback', function () {
+  this.timeout(10000);
+
+  beforeEach(async () => {
+    DI.register(ConnectionConf).as(Configuration);
+    DI.register(SqliteOrmDriver).as('orm-driver-sqlite');
+    await DI.resolve(Orm);
+    const schema = () => driver().schema();
+    await schema().createTable('qp_target', (t) => {
+      t.int('Id').primaryKey().autoIncrement();
+      t.string('Label');
+    });
+    await schema().createTable('qd_item', (t) => {
+      t.int('Id').primaryKey().autoIncrement();
+      t.int('owner_id');
+    });
+    await db().reloadTableInfo();
+
+    await driver().insert().into('qp_target').values([{ Id: 1, Label: 'target-1' }, { Id: 2, Label: 'target-2' }]);
+    await driver().insert().into('qd_item').values([{ owner_id: 1 }, { owner_id: 1 }, { owner_id: null }, { owner_id: 2 }, { owner_id: 2 }]);
+  });
+
+  afterEach(() => {
+    DI.clearCache();
+  });
+
+  const onlyFirst = function (this: IWhereBuilder<QpTarget>) {
+    this.where('Label', 'target-1');
+  };
+
+  it('keeps distinct() when a belongs-to populate is added after it', async () => {
+    const rows = await QdItem.query().columns(['owner_id']).distinct().populate('Owner');
+
+    expect(rows).to.have.length(3);
+  });
+
+  it('keeps distinct() when a join callback is added after it', async () => {
+    const rows = await QdItem.query().columns(['owner_id']).distinct().leftJoin('Owner', onlyFirst);
+
+    expect(rows).to.have.length(3);
+  });
+
+  it('still keeps distinct() added after a join callback', async () => {
+    const rows = await QdItem.query().columns(['owner_id']).leftJoin('Owner', onlyFirst).distinct();
+
+    expect(rows).to.have.length(3);
+  });
+
+  it('still adopts distinct() from a belongs-to populate callback', () => {
+    const query = QdItem.query()
+      .columns(['owner_id'])
+      .populate('Owner', function () {
+        this.distinct();
+      });
+
+    expect(expression(query.toDB())).to.match(/^SELECT DISTINCT /);
+  });
+
+  it('still compiles a populate without distinct() to the same text', () => {
+    expect(expression(QdItem.query().columns(['owner_id']).populate('Owner').toDB())).to.equal(
+      'SELECT `$QdItem$`.`owner_id`,`$Owner$`.`Id` as `$Owner$.Id`,`$Owner$`.`Label` as `$Owner$.Label` FROM `qd_item` as `$QdItem$` LEFT JOIN `qp_target` as `$Owner$` ON `$QdItem$`.`owner_id` = `$Owner$`.`Id`',
+    );
+  });
+
+  it('still counts a query with a belongs-to populate', async () => {
+    expect(await QdItem.query().populate('Owner').selectCount()).to.equal(5);
   });
 });

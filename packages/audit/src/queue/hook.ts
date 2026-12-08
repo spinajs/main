@@ -3,11 +3,11 @@ import { performance } from 'node:perf_hooks';
 import { DI, Injectable } from '@spinajs/di';
 import { Log } from '@spinajs/log-common';
 import { QueueMessageHook, isJob, isPermanentJobFailure } from '@spinajs/queue';
-import type { IQueueMessage } from '@spinajs/queue';
+import type { IQueueMessage, IQueueMessageTarget } from '@spinajs/queue';
 
 import { AUDIT_WIDTHS, audit, auditStore, trailConfig } from '../index.js';
 import type { AuditInput, AuditOutcome, AuditWriteOptions } from '../index.js';
-import { messageRuleOf } from './rules.js';
+import { mayBeAudited, messageRuleOf } from './rules.js';
 import type { MessageRule } from './rules.js';
 
 // One execution per delivery: the onFailed pass of a failed job and the consume callback of a job reach aroundHandle again
@@ -68,12 +68,13 @@ function eventOf(message: IQueueMessage, action: string, outcome: AuditOutcome, 
  * Records publishes and executions of message classes that carry `@Audited`. Hooks nest in registration order: import this
  * module after `@spinajs/authz-queue` and the job's principal is the actor of its events.
  */
-@Injectable(QueueMessageHook)
+@Injectable(QueueMessageHook, { when: (t: IQueueMessageTarget) => mayBeAudited(t.name) })
 export class QueueAuditHook extends QueueMessageHook {
   private logger: Log | undefined;
 
   public async beforeEmit(message: IQueueMessage): Promise<void> {
     const rule = messageRuleOf(message);
+    // `when` only says a rule may exist; a direct call or a registration without it (a subclass, a re-registration) does not ask it.
     if (!rule) return;
 
     const { options, rejecting } = await this.writes(rule);

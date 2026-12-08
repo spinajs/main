@@ -1,6 +1,7 @@
 import 'mocha';
 import { expect } from 'chai';
 import type { Diagnostic, Manifest } from '@spinajs/manifest';
+import { runDoctor } from '../../src/doctor/index.js';
 import { flowSystemWithoutReason, flowUnscopedRead, flowUnscopedWrite } from '../../src/doctor/rules/index.js';
 import { fixture, src } from './fixture.js';
 
@@ -28,6 +29,13 @@ describe('doctor: flow findings', () => {
     expect(flowUnscopedRead.run(manifest(), ctx).map((d) => d.message)).to.deep.equal(['reported']);
     expect(flowUnscopedWrite.run(manifest(), ctx).map((d) => [d.code, d.message])).to.deep.equal([['AUTHZ002', 'write']]);
     expect(flowSystemWithoutReason.run(manifest(), ctx).map((d) => [d.code, d.message])).to.deep.equal([['AUTHZ006', 'system']]);
+  });
+
+  it("reports a listed workspace package's findings as the app's own, and only a listed one", () => {
+    const listed = { ...ctx, ownPackages: ['@x/*'] };
+    expect(flowUnscopedRead.run(manifest(), listed).map((d) => d.message)).to.deep.equal(['reported', 'of a dependency']);
+    expect(flowUnscopedRead.run(manifest(), { ...ctx, ownPackages: ['@y/*', '@x'] }).map((d) => d.message)).to.deep.equal(['reported']);
+    expect(runDoctor(manifest(), listed, [flowUnscopedRead]).map((d) => `${d.code}:${d.severity}:${d.source?.package}`)).to.deep.equal(['AUTHZ001:warning:app', 'AUTHZ001:warning:@x/lib']);
   });
 
   it('keeps a finding an ignore of another code, of another file or two lines above names', () => {

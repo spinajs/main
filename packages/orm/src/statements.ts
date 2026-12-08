@@ -1,4 +1,4 @@
-import type { IJoinBuilder, IJoinStatementOptions, IJoinedTable } from './interfaces.js';
+import type { IJoinBuilder, IJoinStatementOptions, IJoinedTable, JoinMiddlewareLists } from './interfaces.js';
 import type { SelectQueryBuilder, WhereBuilder, RawQuery, QueryBuilder } from './builders.js';
 import { ColumnMethods, SqlOperator, WhereBoolean } from './enums.js';
 import { NewInstance, Container, Inject } from '@spinajs/di';
@@ -397,6 +397,16 @@ export abstract class JoinStatement extends QueryStatement {
         _options.queryCallback.call(this._whereBuilder);
       }
 
+      // Stamped here, not by giving the builder this alias: a where group would keep a copy of the alias past nestUnder(),
+      // and a sort by one of the callback's select aliases names an output column, which no table alias qualifies.
+      const alias = this.Joined.alias;
+      const columns = joinModelDescriptor!.Columns ?? [];
+      // A select alias wins over a column of the same name, as validateSorts() and the database resolve it.
+      const outputs: unknown[] = [...this._whereBuilder.getColumns().map((c) => ('Alias' in c ? c.Alias : undefined)), ...this._whereBuilder.getOrderable()];
+      this._whereBuilder.getSorts().forEach((s) => {
+        if (s.tableAlias === undefined && !outputs.includes(s.column) && columns.some((c) => c.Name === s.column && !c.Virtual)) s.tableAlias = alias;
+      });
+
       // Merge columns/sort from the join sub-builder, but NOT its WHERE
       // statements — those are emitted in the JOIN's ON clause by build() so a
       // LEFT JOIN stays a LEFT JOIN (otherwise the condition lands in the main
@@ -405,8 +415,11 @@ export abstract class JoinStatement extends QueryStatement {
     }
   }
 
-  /** `into` is the builder whose SQL this join is part of; its query middlewares may add to the ON. */
-  public abstract build(into?: IJoinBuilder): IQueryStatementResult;
+  /**
+   * `into` is the builder whose SQL this join is part of; its query middlewares may add to the ON. `lists` holds the
+   * middlewares the joins of this build were asked with, so a table joined twice resolves them once.
+   */
+  public abstract build(into?: IJoinBuilder, lists?: JoinMiddlewareLists): IQueryStatementResult;
 
   /** What this join reads, named as `SqlJoinStatement.build()` names it; a raw join names nothing. */
   public get Joined(): IJoinedTable {
@@ -459,8 +472,14 @@ export abstract class JoinStatement extends QueryStatement {
       return;
     }
 
+    const merged = this.Joined.alias;
     const owner = separator ? ownerAlias.split(separator).join('') : ownerAlias;
-    this._options.joinTableAlias = `${separator}${owner}.${descriptor.Name}${separator}`;
+    const nested = `${separator}${owner}.${descriptor.Name}${separator}`;
+    this._options.joinTableAlias = nested;
+    // The callback's sorts were merged under the alias this join had; they must name the one it compiles with.
+    this._options.builder?.getSorts().forEach((s) => {
+      if (s.tableAlias === merged) s.tableAlias = nested;
+    });
   }
 }
 
@@ -525,6 +544,11 @@ export abstract class ExistsQueryStatement extends SelectQueryStatement {
     this._not = not || false;
   }
 
+  /** True for `NOT ( … )` of this sub-select. */
+  public get Not(): boolean {
+    return this._not;
+  }
+
   public abstract build(): IQueryStatementResult;
 }
 
@@ -548,6 +572,11 @@ export abstract class InQueryStatement extends SelectQueryStatement {
     this._column = column || '';
     this._not = not || false;
     this._ownerBuilder = ownerBuilder;
+  }
+
+  /** True for `NOT ( … )` of this sub-select. */
+  public get Not(): boolean {
+    return this._not;
   }
 
   public abstract build(): IQueryStatementResult;

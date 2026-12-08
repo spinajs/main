@@ -3,13 +3,15 @@ import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import { DI } from '@spinajs/di';
 import type { Class } from '@spinajs/di';
-import { InvalidOperation } from '@spinajs/exceptions';
-import { ModelHook } from '@spinajs/orm';
-import type { ModelBase, ModelRowContext } from '@spinajs/orm';
+import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
+import { ModelBase, ModelHook } from '@spinajs/orm';
+import type { ModelHookTarget, ModelRowContext } from '@spinajs/orm';
 import type { TestApp } from '@spinajs/testing';
 import { TenantMismatch, TenantRequired } from '@spinajs/tenancy';
+import { TenantInsertHook, registerTenantModel } from '../src/index.js';
+import { isTenantModel, tenantModelOf, unregisterTenantModel } from '../src/registry.js';
 import { bootApp } from './support/app.js';
-import { Carrier, Invoice, InvoiceLine, InvoiceTag, Note, Orphan, Tag } from './support/models.js';
+import { ArchivedInvoice, ArchivedNote, Carrier, Depot, Invoice, InvoiceLine, InvoiceTag, Ledger, Note, Orphan, Tag, TenantOwned } from './support/models.js';
 import { everywhere, inTenant } from './support/scope.js';
 
 chai.use(chaiAsPromised);
@@ -125,5 +127,63 @@ describe('TenantInsertHook, model instances', function () {
 
     const carrier = await Carrier.create({ name: 'dhl' });
     expect(carrier.Id).to.be.a('number');
+  });
+
+  describe('registration', () => {
+    class LateTenant extends ModelBase<LateTenant> {}
+
+    const listed = (model: ModelHookTarget): boolean => DI.resolve(Array.ofType(ModelHook).for<ModelHookTarget>(model)).some((hook) => hook instanceof TenantInsertHook);
+
+    afterEach(() => {
+      unregisterTenantModel(LateTenant);
+    });
+
+    it('is not listed for a model that is not a tenant model', () => {
+      expect([Carrier, Depot].map(listed)).to.deep.eq([false, false]);
+    });
+
+    it('is listed for a tenant model and for a subclass of one', () => {
+      expect([Invoice, Note, ArchivedNote, Ledger].map(listed)).to.deep.eq([true, true, true, true]);
+    });
+
+    it('is listed for a model registered after the first write', async () => {
+      await inTenant('t1', () => Invoice.create({ code: 'A-1', status: 'open' }));
+      expect(listed(LateTenant)).to.eq(false);
+
+      registerTenantModel(LateTenant);
+
+      expect(listed(LateTenant)).to.eq(true);
+    });
+
+    it('asks the registry only: the same models as tenantModelOf, without its configuration checks', () => {
+      const models = [Carrier, Depot, Invoice, InvoiceLine, Note, ArchivedNote, ArchivedInvoice, TenantOwned, Ledger, Orphan, LateTenant];
+      expect(models.map(isTenantModel)).to.deep.eq(models.map((model) => tenantModelOf(model) !== undefined));
+
+      registerTenantModel(LateTenant, { column: false });
+
+      expect(() => tenantModelOf(LateTenant)).to.throw(InvalidArgument, 'row isolation needs a tenant column');
+      expect(listed(LateTenant)).to.eq(true);
+    });
+
+    it('limits a subclass registered without when to tenant models', async () => {
+      const inserted: string[] = [];
+      class Sub extends TenantInsertHook {
+        public beforeInsert(ctx: ModelRowContext): void {
+          inserted.push(ctx.model.name);
+        }
+      }
+      DI.register(Sub).as(ModelHook);
+      try {
+        const listedSub = (model: ModelHookTarget): boolean => DI.resolve(Array.ofType(ModelHook).for<ModelHookTarget>(model)).some((hook) => hook instanceof Sub);
+        expect([Carrier, Invoice].map(listedSub)).to.deep.eq([true, true]);
+
+        await Carrier.create({ name: 'dhl' });
+        await inTenant('t1', () => Invoice.create({ code: 'A-1', status: 'open' }));
+      } finally {
+        DI.unregister(Sub);
+      }
+
+      expect(inserted).to.deep.eq(['Invoice']);
+    });
   });
 });

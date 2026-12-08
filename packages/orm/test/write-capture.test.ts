@@ -1,20 +1,58 @@
 import * as chai from 'chai';
 import 'mocha';
 import { DI } from '@spinajs/di';
+import type { Constructor } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
 import { QueryMiddleware } from '../src/interfaces.js';
 import { WriteCaptureMiddleware, captureKeyText } from '../src/capture/index.js';
 import { countKeyless, keyTexts, keylessIdentity } from '../src/capture/keys.js';
-import { requiredTables, tablePart, unmatchedTables } from '../src/capture/middleware.js';
+import { WriteCaptureConfinement, requiredTables, unmatchedTables } from '../src/capture/middleware.js';
+import { Model } from '../src/decorators.js';
+import { QueryMethod } from '../src/enums.js';
+import { ModelBase } from '../src/model.js';
+import { tablePart } from '../src/query-target.js';
+import type { IQueryTarget } from '../src/query-target.js';
 import { ORM_CONFIGURATION_SCHEMA } from '../src/configuration-schema.js';
 import { WriteCaptureRequired } from '../src/exceptions.js';
 
 const expect = chai.expect;
 
+@Model('captured_tag')
+class CapturedTag extends ModelBase {}
+
 describe('write capture registration', () => {
   it('is a QueryMiddleware at order 91', () => {
     expect(DI.getRegisteredTypes(QueryMiddleware)).to.include(WriteCaptureMiddleware);
     expect(new WriteCaptureMiddleware().order).to.eq(91);
+  });
+
+  describe('registered for the writes it captures or refuses', () => {
+    const listFor = (method: QueryMethod | undefined, model?: Constructor<ModelBase>, table?: string) => DI.resolve(Array.ofType(QueryMiddleware).for<IQueryTarget>({ model, table, method }));
+    const listsCapture = (list: QueryMiddleware[]) => list.some((m) => m instanceof WriteCaptureMiddleware);
+    const listsConfinement = (list: QueryMiddleware[]) => list.some((m) => m instanceof WriteCaptureConfinement);
+
+    it('captures inserts, updates, deletes and truncates, of a model or past one', () => {
+      for (const method of [QueryMethod.INSERT, QueryMethod.UPDATE, QueryMethod.DELETE, QueryMethod.TRUNCATE]) {
+        expect(listsCapture(listFor(method, CapturedTag, 'captured_tag')), String(method)).to.eq(true);
+        expect(listsCapture(listFor(method)), `${method} without a model or table`).to.eq(true);
+        expect(listsCapture(listFor(method, undefined, 'captured_tag')), `${method} without a model`).to.eq(true);
+      }
+    });
+
+    it('is not built for a select, a schema change or a raw query', () => {
+      for (const method of [QueryMethod.SELECT, QueryMethod.SCHEMA, undefined]) {
+        const list = listFor(method, CapturedTag, 'captured_tag');
+        expect(listsCapture(list), String(method)).to.eq(false);
+        expect(listsConfinement(list), String(method)).to.eq(false);
+      }
+    });
+
+    it('confines updates and deletes only', () => {
+      expect(listsConfinement(listFor(QueryMethod.UPDATE, CapturedTag))).to.eq(true);
+      expect(listsConfinement(listFor(QueryMethod.DELETE))).to.eq(true);
+      expect(listsConfinement(listFor(QueryMethod.INSERT, CapturedTag))).to.eq(false);
+      expect(listsConfinement(listFor(QueryMethod.TRUNCATE, undefined, 'captured_tag'))).to.eq(false);
+    });
   });
 
   it('turns keys into text and refuses what has none', () => {

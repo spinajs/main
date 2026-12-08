@@ -38,6 +38,16 @@ describe('what a package lists for the sections discovery scans', () => {
       const fragment = await analyzePackage({ ...OPTIONS, declaredDirsOnly: true });
       expect(fragment.workflows?.map((w) => w.className)).to.deep.equal(['Internal', 'Listed']);
     });
+
+    it('makes no entry point of a socket controller outside the declared dirs', async () => {
+      const declared = await analyzePackage({ ...OPTIONS, declaredDirsOnly: true });
+      expect(declared.socketControllers.map((c) => c.className)).to.deep.equal([]);
+      expect((declared.authz?.entryPoints ?? []).filter((e) => e.kind === 'socket-event').map((e) => e.id)).to.deep.equal([]);
+      const all = await analyzePackage(OPTIONS);
+      expect((all.authz?.entryPoints ?? []).filter((e) => e.kind === 'socket-event').map((e) => [e.id, e.access])).to.deep.equal([
+        ['stray.note', [[{ type: 'SocketAccessPolicy', options: ['chat:write', { allowAnonymous: true }] }]]],
+      ]);
+    });
   });
 
   describe('effectiveDirs', () => {
