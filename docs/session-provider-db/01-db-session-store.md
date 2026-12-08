@@ -129,7 +129,7 @@ this.Config = _.merge(this.Config, {
 
 ## Important behaviour
 
-- `restore()` throws when one row's `Data` does not decode. `deleteBySubject()` and `listBySubject()` do not: they log a warning and treat that row's `Data` as empty, so one bad row cannot block a revocation.
+- `restore()` throws when one row's `Data` does not decode. The error keeps its class (`SyntaxError`, `TypeError`, or the decoder's `InvalidArgument`) but carries a fixed message, `A session of <subject key> has Data that does not decode`: the parser's own would quote the stored `Data`. `deleteBySubject()` and `listBySubject()` do not: they log a warning and treat that row's `Data` as empty, so one bad row cannot block a revocation.
 - A stored `State` other than exactly `active` reads back as `pending` (fail closed). A row without a readable `Subject` (a principal key with a non-empty type and id) reads as absent.
 - `touch()` never extends a row that is expired, deleted, or stored in another `State`, a `NULL` `State` included. A forged `active` view of a `pending` row returns `false` and changes nothing.
 - `touch()` writes `Data` even when it returns `false` because the expiration did not change.

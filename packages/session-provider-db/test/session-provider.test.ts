@@ -1,5 +1,6 @@
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
+import { inspect } from 'node:util';
 import { DbSession } from '../src/models/DbSession.js';
 import { DefaultSessionIssuer, UserSession as Session, SessionExpirationProvider, encodeSessionData, decodeSessionData, storageKeyOf } from '@spinajs/authn-session';
 import type { ISession } from '@spinajs/authn-session';
@@ -243,6 +244,35 @@ describe('db session provider', function () {
       expect(await store.touch(view)).to.be.false;
       expect(await store.restore('k-expired')).to.be.null;
     });
+  });
+
+  describe('restore of a row whose Data does not decode', () => {
+    const STORED_DATA = 'refresh-token-kept-in-the-stored-data';
+    // JSON.parse's SyntaxError quotes the first; the Map reviver's TypeError quotes the second.
+    const ROWS: [string, string, typeof Error][] = [
+      ['not JSON', `x${STORED_DATA}`, SyntaxError],
+      ['JSON whose Data the decoder quotes', `{"dataType":"Map","value":["${STORED_DATA}"]}`, TypeError],
+    ];
+    const runsOf = (secret: string) => Array.from({ length: secret.length - 7 }, (_, i) => secret.slice(i, i + 8));
+
+    for (const [label, data, type] of ROWS) {
+      it(`a row whose Data is ${label} still throws a ${type.name} that quotes none of the stored Data`, async () => {
+        const store = await makeProvider({ service: 'SlidingExpiration', ttl: 60 });
+        await store.truncate();
+        const exp = DateTime.now().plus({ minutes: 10 });
+        await (await sessionConnection()).insert().into('user_sessions').values({ SessionId: 'k-quoting', CreatedAt: DateTime.now(), Expiration: exp, Data: data, Subject: 'user:u-q', State: 'active' });
+
+        const error: unknown = await store.restore('k-quoting').then(
+          () => undefined,
+          (err: unknown) => err,
+        );
+
+        expect(error).to.be.instanceOf(type);
+        expect((error as Error).message).to.equal('A session of user:u-q has Data that does not decode');
+        const printed = `${String(error)} ${inspect(error, { depth: null })}`;
+        expect(runsOf(STORED_DATA).filter((run) => printed.includes(run))).to.deep.equal([]);
+      });
+    }
   });
 
   async function sqlite(): Promise<SqliteOrmDriver> {
