@@ -243,6 +243,7 @@ graphify-out/
 !/docs/workflow/
 !/docs/workflow-http/
 # docs-packages-end
+!/docs/getting-started.md
 # Release upgrade guides ( not a package docs folder )
 !/docs/upgrading/
 # Top-level docs pages
