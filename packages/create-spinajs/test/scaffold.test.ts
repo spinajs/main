@@ -146,4 +146,9 @@ describe('scaffold', () => {
     scaffold(options({ template: 'api-orm', db: 'sqlite' }), '4.0.0');
     expect(readFileSync(join(tmp, 'my-app', 'src/controllers/TodoController.ts'), 'utf8')).to.contain("import { Todo } from '../models/Todo.js';");
   });
+
+  it('registers the driver from the database config, which spinajs migrate-up loads', () => {
+    scaffold(options({ template: 'api-orm', db: 'sqlite' }), '4.0.0');
+    expect(readFileSync(join(tmp, 'my-app', 'src/config/db.ts'), 'utf8')).to.contain("import '../db.js';");
+  });
 });
