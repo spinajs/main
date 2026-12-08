@@ -1,0 +1,69 @@
+# Engines and verdicts
+
+Two engines decide an assertion, and neither guesses: what an engine cannot decide is `unknown` with the reason in its message, never `holds`. Every verdict is about principals without a ceiling or delegation, unless an `implies` asks for `narrowed: true`.
+
+## The exact engine
+
+The exact engine reads the policy as a rewrite automaton (`RewriteAutomaton`): each path from a permission to a holder consumes tuples, and the set of paths is a regular language. `implies(a, b)` is the inclusion of `a`'s language in `b`'s, `onlyVia` and `never` read the holders that reach a permission (`reachers`). A path is accepted in one of two states: the principal is the object the path reached (or any principal after a wildcard tuple), or the rewrite holds for every principal (an anyone term, `{ intersection: [] }`).
+
+It decides the monotone fragment of a policy, for every data set: union, `this`, `computed` and `tupleToUserset`. A verdict it gives is `exact`. A `violated` comes with a witness, a scenario of concrete tuples, which the reference evaluator of `@spinajs/authz-ir` runs again before it is reported; a witness the evaluator does not confirm is an analyzer bug (`WitnessRejected`), never a finding. A path that crosses an intersection, an exclusion, a caveat or a `priority` is conditional, and so is a permission that reaches an opaque rewrite: the exact engine leaves an assertion that depends on one to the bounded engine.
+
+## The bounded engine
+
+The bounded engine builds every data set up to `k` objects per type (default 3, `-k` on the command line) and asks an SMT solver, `z3-solver`, for one on which the assertion fails. It searches one universe per principal type that the relations name, and a `user` when they name none. A model the reference evaluator rejects is excluded and the search goes on; after 8 rejections the verdict is `unknown` (`the reference evaluator rejected a model, so the search is not complete`).
+
+A counterexample it finds is `violated`. No counterexample is `holds` with `engine: 'bounded'` and `bound: k` (`AZV007`, `holds only up to k=N (not proven)`): a counterexample with more objects can still exist. An `ipaddress` comparison and a condition function are free variables the solver may set either way, listed as opaque. Without `z3-solver` the bounded engine answers `unknown` with `AZV090`.
+
+## What the bounded engine does not decide
+
+The bounded engine answers `holds` only for what its search covers of what the real engine accepts. It searches `k` objects per type, one principal without companions that acts for itself, under any id, and requests where every attribute a caveat reads is present. A policy whose relations name no principal type, such as an ABAC policy that permits "every principal", is searched with a `user`. A caveat that reads `principal.id` names the counterexample's principal, so a condition on the id and the owner check (`{ attr: 'resource.ownerId', eq: { ref: 'principal.id' } }`) are decided.
+
+What falls outside that space is not decided (`AZV003`, `not decided: <message>`), never guessed:
+
+| Construct | Message | Why |
+| --- | --- | --- |
+| A caveat that reads `principal.type`, such as an ABAC policy's `principalTypes` | `principal.type is not modelled: the ABAC engine also matches a policy's principalTypes against the principal's companions, which the reference evaluator does not have` | The engine also accepts a principal whose companion has the type. |
+| A caveat that reads `actor.*`, such as `actorTypes` | `actor.type is not modelled: the reference evaluator has no actor apart from the principal` | The engine lets an agent act for a user. |
+| A null test (`{ attr: 'resource.archivedAt', null: false }`) | `a null test on resource.archivedAt is not modelled: the encoding gives every attribute a value` | A missing attribute is null for the engine. |
+| No counterexample where a permission must be denied (`implies`) and a caveat reads an attribute | `no counterexample up to k=3, which proves nothing here: doc:delete must be denied, and a request that lacks resource.status is not modelled` | A request that lacks the attribute can be denied where every value allows it. A counterexample that is found is still reported. |
+
+So an ABAC policy with `principalTypes` is not decided by either engine. Exit codes change for some policies compared with earlier releases. An ABAC policy that was not searched before (no relation names a principal type) is searched now, and its assertions can turn from `AZV003` to `AZV001` (exit 1 by default) or `AZV007`. A bounded `holds` that rested on a null test, on an attribute the request may lack, on `principal.type` or on `actor.*` turns into `AZV003`. `--fail-on bounded` fails on both; `--fail-on error` passes `AZV003`.
+
+The verifier is tested against the real ABAC engine: the agreement test of `@spinajs/authz-abac` draws policies and requests and compares the verdicts with what the engine decides.
+
+## Subject sets kept inside an object
+
+A relation with `setsWithin: ['tenant']` (written by `authz-rbac` from `authz.rbac.setsWithin`) keeps its subject sets inside the objects of that type: the bounded engine lets a tuple `object#relation@set#member` stand only where every `tenant` above the set lies above `object` too. Without the field, a set of one tenant can be given a role in another, and `isolated('tenant')` finds that path.
+
+## Default assertions
+
+`verifyAssertions` (and so `spinajs authz:verify`) adds `isolated('tenant')` after the set's own assertions when the policy states the tenant rule, a relation with `setsWithin` naming `tenant`, and the set has no `isolated` assertion of type `tenant`. `defaultAssertions(ir, set)` returns what is added; `VerifyOptions.defaults: false` turns it off. A policy that only has a type named `tenant` gets no default: without the rule a set of one tenant may hold a role in another, and the assertion would be violated by construction. `spinajs authz:verify` runs only with an assertions module, so the default applies to an app that has one; the output lists it as `isolated(tenant)` like an own assertion.
+
+## The verdict
+
+`verifyAssertion(ir, assertion, options)` returns a `Verdict`; `verifyAssertions(ir, set, options)` returns one `AssertionResult` per assertion, with its label and diagnostics.
+
+| Field | Meaning |
+| --- | --- |
+| `result` | `holds`, `violated` or `unknown`. |
+| `engine` | `exact` or `bounded`. |
+| `bound` | The `k` of a bounded verdict. |
+| `counterexample` | The scenario that breaks the assertion: principal, resource, tuples, context, the path, and what the reference evaluator answered for each permission. |
+| `opaque` | The parts of the policy the analysis cannot see: `ir.opaque` plus the opaque rewrites the permissions reach. A verdict with opaque parts also warns "depends on opaque" (`AZV003`). |
+| `code` | `AZV090`, `AZV006` or `AZV005` when the verdict was not analysed for that reason. |
+| `message` | Why an `unknown` was not decided. |
+
+The diagnostic codes are listed in [Diagnostics](03-cli.md#diagnostics).
+
+## The permission matrix
+
+`permissionMatrix(ir)` rates each holder against each permission: `always` (an unconditional path), `conditional` (only through non-monotone parts, or the permission reaches an opaque part) or `never`. `cells` holds a holder's own paths, `everyone` what every principal holds through an anyone term, and `accessOf(matrix, holder, permission)` gives the two together, which is what `never(holder, permission)` answers. `permissionDiff` compares two matrices ([Comparing two policies](04-permission-diff.md)).
+
+## Counterexamples
+
+`minimize(ir, scenario, expected)` drops the tuples and context a counterexample does not need while every permission keeps its answer. `renderScenario(ir, name, counterexample)` writes it as a native `.authz.yaml` scenario: the policy hash it was found on, the tuples (column relations as tuples of their relation), the context and one check per permission with the answer the reference evaluator gave, so the scenario runner reproduces it against the real engine.
+
+## Related
+
+- [Assertions](01-assertions.md).
+- [The reference evaluator](../authz-ir/03-reference-evaluator.md).

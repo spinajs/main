@@ -158,6 +158,12 @@ Activate it with `authz.models: ['SuspensionModel']`. With `authz.combine.defaul
 
 Plans combine under `deny-overrides`: any `deny-all` wins; no `all` and no permit term gives `none` with `no_access` (H16). A failure, a timeout or a malformed plan becomes `deny-all` with `model_error`. A model that grants a `list: true` permission only by reading the row must not claim `listSupport`: rule 12 then refuses the permission at boot, so a list and a check of each of its rows always agree.
 
+### Policy IR
+
+The optional `toIR(ctx: IRCompileContext): IRFragment` compiles the model's policy into its part of the policy IR of `@spinajs/authz-ir`: types with stored or column relations and computed rewrites, the relations that permit and deny each permission, caveats for conditions, and an `opaque` entry for whatever the IR cannot express. `ctx.config(path, default)` reads the model's section, `ctx.stored` says whether policy held in database stores is compiled or replaced by a `stored:<model>:<store>` placeholder, and `ctx.pending` carries admin commands to compile as if committed (below).
+
+A model without `toIR` is listed in the IR's `opaque` as `{ kind: 'model', name }`: the verifier reports every assertion that depends on it as not decided, and the policy hash cannot tell its policy changed. What the built-in models compile to, and how fragments are merged: [Compiling models](../authz-ir/02-compiling-models.md).
+
 ### Compiling pending admin commands
 
 A [policy write guard](10-authz-admin.md#policy-write-guards) judges the policy a batch would leave before the batch commits. It compiles each model's IR with `IRCompileContext.pending`: `{ commands, applied(command), unchecked(command, what) }`, the whole batch in order.
