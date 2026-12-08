@@ -67,6 +67,10 @@ process that kept the bump has used Redis, at most `cache.maxTtl` after the writ
 - Standalone Redis and Sentinel. Not Redis Cluster: the read script reads version keys it is not passed. The store asks
   Redis once (`INFO cluster`) and, on a cluster node, logs a warning and reads every call as a miss; a Redis that
   refuses `INFO` is read as a miss too, so the Redis user of `cache.redis` must be allowed to run `INFO`.
+- One shard. The scripts read keys they are not passed, so `cache.redis` must reach a single Redis (standalone or a
+  Sentinel master). Proxies that shard keys (twemproxy, Envoy, sharded Redis Enterprise or Azure Enterprise databases)
+  and Redis-compatible servers that refuse undeclared keys in scripts (Dragonfly without `allow-undeclared-keys`) are
+  not supported: on them every call reads a miss or, behind a sharding proxy, invalidations may not be seen.
 - Redis 5 or later: the scripts read the server time (`TIME`) before they write.
 - Values are stored as base64 text, about a third larger than their bytes.
 - An invalidation is as durable as Redis makes it. After a failover to a replica that had not received the last

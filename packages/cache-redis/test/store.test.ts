@@ -150,6 +150,34 @@ describe('RedisCacheStore (ioredis-mock)', () => {
     expect(refused.map((result) => result.status === 'rejected' && result.reason instanceof CacheConfigError)).to.deep.eq([true, true, true]);
   });
 
+  // Fails for a check that keeps an INFO failure (the second call rejects) and for one that asks on every call (3).
+  it('asks INFO once, and again after INFO failed', async () => {
+    const info = sinon.stub(connection.client, 'info');
+    info.onFirstCall().rejects(new Error('ERR unknown command'));
+    info.resolves('# Cluster\r\ncluster_enabled:0\r\n');
+    const fresh = new RedisCacheStore().useConnection(connection, HOUR);
+    await fresh.versions(['a']).catch(() => undefined);
+    await fresh.versions(['a']);
+    await fresh.get('k');
+    expect(info.callCount).to.eq(2);
+  });
+
+  // cache.maxTtl may be any non-negative number; Redis refuses a PX or PEXPIRE that is not a positive integer, which the
+  // mock accepts, so the test reads the milliseconds the store sends.
+  it('sends Redis a positive integer of milliseconds when maxTtl is not one', async () => {
+    const bySha = sinon.spy(connection.client, 'evalsha');
+    const sets = sinon.spy(connection.client, 'set');
+    for (const maxTtl of [1500.5, 0]) {
+      const odd = new RedisCacheStore().useConnection(connection, maxTtl);
+      await odd.versions(['a']);
+      await odd.bump(bump('b'));
+      await odd.set('k', await entry([], { ttlMs: 60_000 }));
+    }
+    // evalsha(sha, numkeys, key, ttl, nonce) for one key.
+    const sent = [...bySha.getCalls().map((call) => call.args[3]), ...sets.getCalls().map((call) => call.args[3])];
+    expect(sent).to.deep.eq(['1501', '1501', '1', '1', 1501, 1]);
+  });
+
   it('deletes an entry, and reads a malformed one as absent and removes it', async () => {
     await store.set('k', await entry([]));
     await store.delete('k');

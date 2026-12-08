@@ -26,7 +26,7 @@ export class RedisCacheStore extends CacheStore {
   /** The connection and the cap of every TTL; configure() calls it, a second store of one process in a test too. */
   public useConnection(connection: RedisCacheConnection, maxTtlMs: number): this {
     this.connection = connection;
-    this.maxTtlMs = maxTtlMs;
+    this.maxTtlMs = Math.max(1, Math.ceil(maxTtlMs));
     return this;
   }
 
