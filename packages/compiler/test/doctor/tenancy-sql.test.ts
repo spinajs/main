@@ -104,6 +104,13 @@ describe('doctor: TEN002 raw SQL on a tenant table', () => {
     expect(tenancyRawSql.run(manifest(models, { ignores }, { sqlQueries }), ctx())).to.deep.equal([]);
   });
 
+  it('reports a template of a package spinajs.doctor.ownPackages lists', () => {
+    const sqlQueries = [query('SELECT * FROM invoices', 2, { source: src('src/lib.ts', 2, '@x/lib') })];
+    const m = manifest(models, {}, { sqlQueries });
+    expect(tenancyRawSql.run(m, ctx())).to.deep.equal([]);
+    expect(messages(tenancyRawSql.run(m, ctx({ ownPackages: ['@x/*'] })))).to.deep.equal([unscoped('invoices')]);
+  });
+
   it('reports nothing for an app without tenant models', () => {
     const plain = manifest([model('Invoice')], {}, { sqlQueries: [query('SELECT * FROM invoices', 2)] });
     expect(tenancyRawSql.run(plain, ctx())).to.deep.equal([]);

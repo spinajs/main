@@ -21,7 +21,7 @@ export const tenancyRawSql: DoctorRule = {
     if (columns.size === 0) return [];
     const out: Diagnostic[] = [];
     for (const query of manifest.sqlQueries ?? []) {
-      if (query.dynamic || !isOwn(manifest, query.source) || !(isSqlStatement(query.text) || TRUNCATE.test(query.text))) continue;
+      if (query.dynamic || !isOwn(manifest, ctx, query.source) || !(isSqlStatement(query.text) || TRUNCATE.test(query.text))) continue;
       const parsed = parseSql(query.text, dialectFor(query.connection ?? 'default', manifest, ctx) ?? GENERIC_SQL_DIALECT);
       if (!parsed.ok) continue;
       for (const { table, column } of unconfinedTables(parsed.statements, columns)) {

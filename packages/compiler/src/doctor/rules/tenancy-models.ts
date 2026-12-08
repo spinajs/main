@@ -2,6 +2,7 @@ import { entryTenancies } from '@spinajs/manifest';
 import type { Diagnostic, Manifest, ModelEntry, ModelTenant, SourceRef, TenancyEntryPoint } from '@spinajs/manifest';
 import { configAt, type DoctorContext } from '../rule.js';
 import { withoutIgnoredBy } from './authz-entries.js';
+import { ownPackage } from '../own-packages.js';
 
 /** What `@spinajs/tenancy-orm` uses where neither the model nor `tenancy.orm` states a column (`TENANCY_ORM_DEFAULTS`). */
 const DEFAULT_COLUMN = 'tenant_id';
@@ -47,7 +48,11 @@ export const rowColumn = (facts: TenantFacts): string | undefined => (facts.isol
 /** Drops the findings a `// spinajs-tenancy-ignore <code>: <reason>` comment on, or just above, their line silences. */
 export const withoutTenancyIgnored = (manifest: Manifest, findings: Diagnostic[]): Diagnostic[] => withoutIgnoredBy(manifest.tenancy?.ignores ?? [], findings);
 
-export const isOwn = (manifest: Manifest, source: SourceRef): boolean => source.package === manifest.app.name;
+/** Whether `source` is the app's own code: the app, or a package `spinajs.doctor.ownPackages` lists. */
+export const isOwn = (manifest: Manifest, ctx: Pick<DoctorContext, 'ownPackages'>, source: SourceRef): boolean => ownPackage(manifest, ctx)(source.package);
 
-/** The entry points of the app's own package, with the tenancy each has in the merged manifest. */
-export const ownTenancyEntries = (manifest: Manifest): TenancyEntryPoint[] => entryTenancies(manifest).filter((e) => isOwn(manifest, e.source));
+/** The entry points of the app's own packages, with the tenancy each has in the merged manifest. */
+export const ownTenancyEntries = (manifest: Manifest, ctx: Pick<DoctorContext, 'ownPackages'>): TenancyEntryPoint[] => {
+  const own = ownPackage(manifest, ctx);
+  return entryTenancies(manifest).filter((e) => own(e.source.package));
+};
