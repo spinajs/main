@@ -130,7 +130,7 @@ A parameter without `wire` throws: the manifest was built by a compiler that doe
 | Any other return type | `200` with the derived schema as `application/json`; with no schema, a `200` that has a description only |
 | `@response` JSDoc tags | The status they name. With a type, `application/json`; without one, a problem response |
 | A route with request parameters | `400` |
-| A route with permissions that is not anonymous | `401` and `403` |
+| A route with an `@Access` rule, its own or its controller's, that is not anonymous | `401` and `403`, also when the build could not read the rule's permissions |
 | Status of each entry in the controller's `__http_error_map__` | That status |
 | `RouteEntry.idempotency` (`@Idempotent`) | `400`, `409` with a `Retry-After` header and `422`, each only when no row above gave that status; `Idempotent-Replayed` on the `2xx` responses |
 | `CacheControl` or `NoStore` on the route or its controller | `Cache-Control`, `Pragma`, `Vary` and `ETag` headers on the `2xx` responses and a `304`, as [Caching headers](#caching-headers) says |
@@ -158,6 +158,7 @@ The headers are added to those a response already documents: `Idempotent-Replaye
 | `@AllowAnonymous` | `x-authz-anonymous: true` and `security: []` |
 | `@Public('reason')` and no `@Access` | `security: []`, no vendor extension. [`@Public`](../http/13-policies.md#publicreason-a-route-that-is-open-on-purpose) is metadata that says the route is open on purpose |
 | `@Access('user:read')` | `x-authz-permission: ['user:read']` and `x-authz-resource: { type: 'user' }` (the part before the first `:`) |
+| `@Access(...ARGS)` whose arguments the build could not read (`access: []` in the manifest) | `x-authz-permission: []` and no `x-authz-resource`. The guard still runs, so the operation keeps the document security, even with `@Public` |
 | `@Public` together with `@Access` | The guard still runs: the operation keeps its `x-authz-*` security and `spinajs doctor` warns (`HTTP006`) |
 | `@Public` with a `@Policy` and no `@Access` | `security: []`: the generator does not read policies, so the document shows the route as open although the guard runs. Doctor warns (`HTTP006`); describe the guard in the route's JSDoc |
 

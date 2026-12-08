@@ -3,7 +3,7 @@ import type { OpenAPIV3_1 } from 'openapi-types';
 import { applyCacheHeaders } from './cache-headers.js';
 import type { ComponentRegistry } from './components.js';
 import { IDEMPOTENCY_ANSWERS, REPLAYED_HEADER, REPLAYED_HEADER_NAME, RETRY_AFTER_HEADER } from './idempotency.js';
-import { isAnonymous, permissionsOf } from './security.js';
+import { isAnonymous, permissionsOf, ruleOf } from './security.js';
 
 const STANDARD: Record<number, string> = {
   400: 'Bad request',
@@ -67,7 +67,7 @@ function documented(route: RouteEntry, registry: ComponentRegistry, errorSchemaI
 
 function implied(route: RouteEntry, controller: ControllerEntry, errorMap: Record<string, number>): number[] {
   const statuses = new Set(Object.values(errorMap));
-  if (permissionsOf(route, controller).length > 0 && !isAnonymous(route, controller)) {
+  if (ruleOf(route, controller) !== undefined && !isAnonymous(route, controller)) {
     statuses.add(401);
     statuses.add(403);
   }
