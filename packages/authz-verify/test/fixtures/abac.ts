@@ -3,8 +3,10 @@ import type { PolicyIR } from '@spinajs/authz-ir';
 const source = { origin: 'config:authz.abac.policies' };
 
 /**
- * What `abacToIR` and `mergeFragments` give for four policies: `doc:read` permitted to everyone, `doc:update`
+ * Four ABAC policies as `abacToIR` and `mergeFragments` give them: `doc:read` permitted to everyone, `doc:update`
  * permitted to principals of type `service`, `doc:delete` permitted to everyone and denied while the doc is frozen.
+ * `doc:update` keeps the `principal.type` condition the compiler emitted before it moved `principalTypes` to the
+ * caveat's list, so the tests read that condition.
  */
 export function abacIR(): PolicyIR {
   return {
