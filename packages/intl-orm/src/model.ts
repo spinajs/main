@@ -1,5 +1,6 @@
 import { DI } from '@spinajs/di';
 import { Ignore, InsertBehaviour, ModelBase, wherePk } from '@spinajs/orm';
+import type { IFillOptions } from '@spinajs/orm';
 import _ from 'lodash';
 import { IntlResource } from './models/IntlResource.js';
 import { Configuration } from '@spinajs/configuration-common';
@@ -11,10 +12,18 @@ export class Translatable extends ModelBase {
   protected Language: string;
 
   public hydrate(data: Partial<this>) {
-    const language = this.Language;
-    super.hydrate(data);
+    this.keepingLanguage(data, () => super.hydrate(data));
+  }
 
-    // @Ignore() still reads a column the row has, and a table's Language column is not the language loaded
+  public fill(data: Partial<this>, options?: IFillOptions) {
+    this.keepingLanguage(data, () => super.fill(data, options));
+  }
+
+  // Only translate() and setLanguage() set it: @Ignore() still takes a key of that name from a row or from input,
+  // and a table's Language column or a request body must not choose the language a write lands in.
+  private keepingLanguage(data: Partial<this>, apply: () => void) {
+    const language = this.Language;
+    apply();
     if ('Language' in data) {
       this.Language = language;
     }
