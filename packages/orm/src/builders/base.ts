@@ -213,9 +213,10 @@ export class Builder<T = any> implements IBuilder<T> {
     this._preparedFor = execution;
 
     // The list stays fixed while the selects this builder embeds run their hooks: one of them may reach this builder.
+    const embeddedQueries = this._embeddedQueries();
     this._runningBeforeHooks = true;
     try {
-      for (const embedded of this._embeddedQueries()) {
+      for (const embedded of embeddedQueries) {
         if (embedded._preparedFor === execution) {
           continue;
         }
@@ -227,6 +228,12 @@ export class Builder<T = any> implements IBuilder<T> {
       }
     } finally {
       this._runningBeforeHooks = false;
+    }
+
+    // What an embedded select returns depends on who is asking, so what this statement returns does too.
+    const inherited = embeddedQueries.flatMap((embedded) => embedded.Context.principalScopes ?? []);
+    if (inherited.length > 0) {
+      this.Context.principalScopes = [...new Set([...(this.Context.principalScopes ?? []), ...inherited])];
     }
   }
 

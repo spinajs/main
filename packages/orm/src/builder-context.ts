@@ -24,6 +24,12 @@ export interface BuilderContext {
   /** The rows this write changes, set by the code that holds them before the statement runs; undefined when nobody did. */
   writeHints?: readonly WriteHint[];
 
+  /**
+   * The packages whose filter on this statement depends on who is asking, in the order they first marked it; undefined
+   * when none did. A result cache must not serve what such a statement returned for one principal to another.
+   */
+  principalScopes?: readonly string[];
+
   /** Set by the ORM on the statement of an instance write, which runs row hooks instead of the bulk pair. */
   instanceWrite?: true;
 }
