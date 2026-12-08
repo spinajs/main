@@ -57,8 +57,8 @@ export function realIpOverrideFinding(container: IContainer, authnTrustProxy: un
 }
 
 /**
- * A warning, not an error: AuthnRealIp still applies authn.http.trustProxy, so no limiter sees the proxy address; only
- * the app's own address logic is lost.
+ * A warning, not an error: the class that runs applies the configured trust keys; what is lost is the app's own address
+ * logic, which only the app can restore by importing `@spinajs/authn-http` first.
  */
 function replacedFinding(types: readonly unknown[]): AuthnConfigFinding | undefined {
   const replaced = types.slice(0, types.indexOf(AuthnRealIp)).find((t) => t !== RealIp);

@@ -1,5 +1,6 @@
 import 'mocha';
 import { expect } from 'chai';
+import sinon from 'sinon';
 import { DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { InvalidOption } from '@spinajs/exceptions';
@@ -9,7 +10,7 @@ import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
 import { createTestApp, disposeTestApps, readingFrom } from '@spinajs/testing';
 import { DataValidator } from '@spinajs/validation';
 
-import { AUTHN_HTTP_CONFIGURATION_SCHEMA, AuthnRealIp, ClientIp, realIpOverrideFinding } from '../../src/index.js';
+import { AUTHN_HTTP_CONFIGURATION_SCHEMA, AuthnRealIp, ClientIp, realIpOverrideFinding, registerAuthnHttpV3 } from '../../src/index.js';
 
 const SCHEMAS = [AUTHN_CONFIGURATION_SCHEMA, AUTHN_HTTP_CONFIGURATION_SCHEMA, HTTP_CONFIGURATION_SCHEMA];
 const PROXY = '10.0.0.5';
@@ -126,6 +127,26 @@ describe('one client address: authn.http.trustProxy feeds RealIp', function () {
         expect(warning!.message).to.contain('AppRealIp').and.contain('before').and.contain('AuthnRealIp');
       }
       expect(realIpOverrideFinding(over(RealIp, AppRealIp, AuthnRealIp, AppAuthnRealIp), null)).to.include({ level: 'warning' });
+    });
+
+    it('ClientIp logs a RealIp registered before AuthnRealIp once and does not fail the boot, with authn.http.trustProxy set', async () => {
+      class EarlyRealIp extends RealIp {}
+      const child = await appWith({ authn: { http: { trustProxy: 1 } } });
+      child.register(EarlyRealIp).as(RealIp);
+      await registerAuthnHttpV3(child);
+
+      const warnings: unknown[][] = [];
+      for (let i = 0; i < 2; i++) {
+        const clientIp = readingFrom(new ClientIp(), child);
+        Object.defineProperty(clientIp, 'Container', { value: child });
+        const log = (clientIp as unknown as { Log: { warn(...args: unknown[]): void } }).Log;
+        const warn = sinon.stub(log, 'warn').callsFake((...args: unknown[]) => void warnings.push(args));
+        await clientIp.resolve();
+        warn.restore();
+      }
+
+      expect(warnings).to.have.length(1);
+      expect(String(warnings[0][0])).to.contain('EarlyRealIp').and.contain('before');
     });
   });
 
