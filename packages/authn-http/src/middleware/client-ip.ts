@@ -31,17 +31,21 @@ export class AuthnRealIp extends RealIp {
   }
 }
 
+const nameOf = (type: unknown): string => (typeof type === 'function' && type.name !== '' ? type.name : 'a factory');
+
 /**
  * The finding when RealIp of `container` was replaced by a class that is no {@link AuthnRealIp}, after authn-http
- * registered one: authn.http.trustProxy then counts nowhere. An error when it is set, else a warning. Undefined when
- * AuthnRealIp is the last registration, or was never registered in this process (nothing to judge).
+ * registered one: authn.http.trustProxy then counts nowhere. An error when it is set, else a warning. When
+ * AuthnRealIp is the last registration, a warning for an app RealIp registered before it, which never runs. Undefined
+ * when AuthnRealIp was never registered in this process (nothing to judge).
  */
 export function realIpOverrideFinding(container: IContainer, authnTrustProxy: unknown): AuthnConfigFinding | undefined {
   const types = container.getRegisteredTypes(RealIp) ?? [];
   const last = types[types.length - 1];
-  if (!types.includes(AuthnRealIp) || last === AuthnRealIp || (typeof last === 'function' && last.prototype instanceof AuthnRealIp)) return undefined;
+  if (!types.includes(AuthnRealIp)) return undefined;
+  if (last === AuthnRealIp || (typeof last === 'function' && last.prototype instanceof AuthnRealIp)) return replacedFinding(types);
 
-  const name = (last as { name?: string } | undefined)?.name || 'a factory';
+  const name = nameOf(last);
   if (authnTrustProxy !== null && authnTrustProxy !== undefined) {
     return {
       topic: 'proxy',
@@ -50,6 +54,21 @@ export function realIpOverrideFinding(container: IContainer, authnTrustProxy: un
     };
   }
   return { topic: 'proxy', level: 'warning', message: `RealIp is registered as ${name}, which does not extend AuthnRealIp: authn.http.trustProxy is ignored. Extend AuthnRealIp when @spinajs/authn-http is used` };
+}
+
+/**
+ * A warning, not an error: AuthnRealIp still applies authn.http.trustProxy, so no limiter sees the proxy address; only
+ * the app's own address logic is lost.
+ */
+function replacedFinding(types: readonly unknown[]): AuthnConfigFinding | undefined {
+  const replaced = types.slice(0, types.indexOf(AuthnRealIp)).find((t) => t !== RealIp);
+  if (replaced === undefined) return undefined;
+  const name = nameOf(replaced);
+  return {
+    topic: 'proxy',
+    level: 'warning',
+    message: `RealIp was registered as ${name} before @spinajs/authn-http registered AuthnRealIp over it, so ${name} does not run. Import @spinajs/authn-http first, then register ${name} extending AuthnRealIp`,
+  };
 }
 
 const NO_PROXY: ProxyTrust = Object.freeze({ hops: 0 });

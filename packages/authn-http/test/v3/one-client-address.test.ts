@@ -118,6 +118,15 @@ describe('one client address: authn.http.trustProxy feeds RealIp', function () {
       expect(warning!.message).to.contain('AppRealIp').and.contain('AuthnRealIp');
       expect(realIpOverrideFinding(over(RealIp, AuthnRealIp, AppRealIp), 0)).to.include({ level: 'error' });
     });
+
+    it('warns for a RealIp registered before AuthnRealIp replaced it, with or without authn.http.trustProxy', () => {
+      for (const trust of [null, 1]) {
+        const warning = realIpOverrideFinding(over(RealIp, AppRealIp, AuthnRealIp), trust);
+        expect(warning).to.include({ topic: 'proxy', level: 'warning' });
+        expect(warning!.message).to.contain('AppRealIp').and.contain('before').and.contain('AuthnRealIp');
+      }
+      expect(realIpOverrideFinding(over(RealIp, AppRealIp, AuthnRealIp, AppAuthnRealIp), null)).to.include({ level: 'warning' });
+    });
   });
 
   describe('report §3.2: an app behind a proxy that sets only authn.http.trustProxy', () => {
