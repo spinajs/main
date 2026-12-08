@@ -3,6 +3,7 @@ import chaiAsPromised from 'chai-as-promised';
 import 'mocha';
 import { OrmConnectionRemoved } from '../src/exceptions.js';
 import type { IDriverOptions } from '../src/interfaces.js';
+import type { SessionSettings } from '../src/session-settings.js';
 import { LazyDriver } from './lazyDriver.js';
 
 const expect = chai.expect;
@@ -10,6 +11,16 @@ chai.use(chaiAsPromised);
 
 const nothing = (): Promise<void> => Promise.resolve();
 const nextTurn = (): Promise<void> => new Promise<void>((resolve) => setImmediate(resolve));
+
+/** Counts the session-settings reads an outermost transaction makes before its first await. */
+class SettingsCounter extends LazyDriver {
+  public asked = 0;
+
+  protected sessionSettings(): Promise<SessionSettings | undefined> {
+    this.asked++;
+    return super.sessionSettings();
+  }
+}
 
 function lazy(prepare?: (options: IDriverOptions) => Promise<IDriverOptions>): LazyDriver {
   const driver = new LazyDriver({ Name: 'lazy', Driver: 'sqlite' });
@@ -127,5 +138,74 @@ describe('a deferred connection', () => {
     });
     expect(started).to.equal(true);
     await running;
+  });
+
+  it('does not run a statement that waited for the open once retired', async () => {
+    const driver = lazy();
+    let ran = false;
+    const waiting = driver.statement(() => {
+      ran = true;
+      return Promise.resolve();
+    });
+
+    await driver.retire();
+    await expect(waiting).to.be.rejectedWith(OrmConnectionRemoved);
+    expect(ran).to.equal(false);
+  });
+
+  it('fails a running transaction at its next statement once retired', async () => {
+    const driver = lazy();
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const running = driver.transaction(async () => {
+      await gate;
+      await driver.statement(nothing);
+    });
+    await nextTurn();
+
+    const retiring = driver.retire();
+    release();
+    await expect(running).to.be.rejectedWith(OrmConnectionRemoved);
+    await retiring;
+  });
+
+  it('starts an outermost transaction in the same turn once open, as a boot connection does', async () => {
+    const boot = new SettingsCounter({ Name: 'boot', Driver: 'sqlite' });
+    const opened = new SettingsCounter({ Name: 'lazy', Driver: 'sqlite' });
+    opened.deferConnect();
+    await opened.statement(nothing);
+
+    for (const driver of [boot, opened]) {
+      const running = driver.transaction(nothing);
+      expect(driver.asked, driver.Options.Name).to.equal(1);
+      await running;
+    }
+  });
+
+  it('does not let an open that a close superseded mark the connection open', async () => {
+    const driver = lazy();
+    const original = driver.connect.bind(driver);
+    let finish: () => void = () => undefined;
+    driver.connect = () =>
+      new Promise((resolve) => {
+        finish = () => resolve(original());
+      });
+
+    // canStreamNatively() opens without counting as use, so the idle close may run while that open is pending
+    const asking = driver.canStreamNatively();
+    await nextTurn();
+    const closing = driver.closeIfIdle(0, Date.now() + 5000);
+    finish();
+    expect(await closing).to.equal(true);
+    await asking;
+
+    driver.connect = original;
+    await driver.statement(() => {
+      driver.events.push('statement');
+      return Promise.resolve();
+    });
+    expect(driver.events).to.deep.equal(['connect', 'disconnect', 'connect', 'statement']);
   });
 });

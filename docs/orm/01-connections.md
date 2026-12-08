@@ -232,7 +232,7 @@ await orm.removeConnection('reports');
 
 | Lifetime option | Meaning |
 | --- | --- |
-| `idleCloseMs` | Close the pool after this long without a statement or an open transaction. The connection stays registered and opens again for its next statement. Unset or `0`: it stays open. |
+| `idleCloseMs` | Close the pool after this long without a statement, an open transaction or an open cursor (`stream()`). The connection stays registered and opens again for its next statement. Unset or `0`: it stays open. |
 | `maxOpen` | When this connection is added, at most this many of the run-time connections added with `maxOpen` stay registered. The least recently used idle ones are removed; with none idle, `addConnection` throws `RuntimeConnectionLimit`. A connection added without `maxOpen` is neither counted nor removed. |
 | `prepare(options)` | Awaited before each open. Its result is merged into the connection's options, for a value that is only known asynchronously. |
 
@@ -240,8 +240,9 @@ await orm.removeConnection('reports');
 - The driver class must hand out an object per connection (`@NewInstance()`, as every dialect driver does); a shared
   driver object is refused.
 - A run-time connection has no read replicas and no health-check timer; a statement that meets a dead socket reconnects.
-- `removeConnection` frees the name at once. A driver object someone kept refuses further statements with
-  `OrmConnectionRemoved`: look the connection up again.
+- `removeConnection` frees the name at once and closes the pool. Work still running on the connection fails with
+  `OrmConnectionRemoved` at its next statement, and a driver object someone kept refuses further statements the same
+  way: look the connection up again.
 - The Orm closes every run-time connection when it is disposed.
 - Boot connections cannot be removed.
 - `driver.Deferred` is true for a connection added at run time. The audit sweeps of `@spinajs/audit-orm` and the

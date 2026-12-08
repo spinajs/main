@@ -64,6 +64,19 @@ describe('a PGlite connection added at run time', function () {
     expect(seen).to.deep.equal([{ s: 'rt_late' }]);
   });
 
+  it('is not idle while a cursor is open on it', async () => {
+    await late.executeOnDb('CREATE TABLE rt_rows ("Id" int)', [], QueryContext.Schema);
+    await late.executeOnDb('INSERT INTO rt_rows VALUES (1), (2), (3)', [], QueryContext.Insert);
+    const rows = late.executeStream(late.select().from('rt_rows'), { batchSize: 1 })[Symbol.asyncIterator]();
+    await rows.next();
+
+    expect(late.Idle).to.equal(false);
+    expect(await orm.closeIdleConnections(Date.now() + 5000)).to.deep.equal([]);
+
+    await rows.return?.(undefined);
+    expect(await orm.closeIdleConnections(Date.now() + 5000)).to.deep.equal(['late']);
+  });
+
   it('refuses statements after it was removed, and leaves the boot connection alone', async () => {
     await orm.removeConnection('late');
     await expect(schemaOf(late)).to.be.rejectedWith(OrmConnectionRemoved);
