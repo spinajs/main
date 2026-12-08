@@ -214,6 +214,32 @@ describe('ResourceHistoryGuard', function () {
       expect(await db.rows(Doc)).to.deep.equal([D1]);
     });
 
+    it('lets a write through a class without @Parent run when a history records the borrowed parent column, and names that column when one does not', async () => {
+      const DocView = (await db.define({ name: 'DocView', columns: {}, table: db.table(Doc), decorate: (c) => AccessResource('doc')(c) })) as M;
+      testHost.config().set(FLAG, true);
+      const full = observing(FullHistory);
+      await DocView.insert({ id: 'd1', folder_id: 'f1' });
+      await DocView.update({ folder_id: 'f2' }).where('id', 'd1');
+      expect((await db.rows(Doc)).map((r) => r.folder_id)).to.deep.equal(['f2']);
+      full();
+
+      // Only the parents are borrowed: a history of folder_id alone records everything DocView writes that replay reads.
+      const parentOnly = observing(historyWith({ columns: ['folder_id'], transactional: true, unrecorded: [] }));
+      await DocView.insert({ id: 'd3', folder_id: 'f1' });
+      parentOnly();
+
+      undo.push(observing(historyWith({ columns: '*', transactional: true, unrecorded: ['folder_id'] })));
+      expect(await rejection(DocView.insert({ id: 'd2', folder_id: 'f1' }))).to.be.instanceOf(UnrecordedResourceWrite).with.property('message', gap('insert', DocView, 'doc', ['folder_id']));
+    });
+
+    it('leaves alone a class without @Parent that opts itself out with changelog: false, whatever the declaring class says', async () => {
+      const DocView = (await db.define({ name: 'DocView', columns: {}, table: db.table(Doc), decorate: (c) => AccessResource('doc', { changelog: false })(c) })) as M;
+      testHost.config().set(FLAG, true);
+      await DocView.insert({ id: 'd1', folder_id: 'f1' });
+      await DocView.update({ folder_id: 'f2' }).where('id', 'd1');
+      expect((await db.rows(Doc)).map((r) => r.folder_id)).to.deep.equal(['f2']);
+    });
+
     it('counts a type column and the primary key like a relation column, and lets an update of any other column through', async () => {
       testHost.config().set(FLAG, true);
       await db.insertRaw(Doc, D1);
