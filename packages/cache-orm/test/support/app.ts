@@ -35,12 +35,14 @@ export interface CacheAppOptions {
 }
 
 export async function bootCacheApp(options: CacheAppOptions = {}): Promise<TestApp> {
+  const own = options.cache ?? {};
+  const orm: unknown = own.orm;
   const app = await createTestApp({
     config: {
       logger: SILENT_LOGGER,
       db: withReports(options.db ?? SQLITE_DB),
       // The tail's own selects pass the result cache port and the statement spy; a test that wants polls asks for them.
-      cache: { ttlJitter: 0, orm: { tagLog: { pollMs: 3_600_000 } }, ...options.cache },
+      cache: { ttlJitter: 0, ...own, orm: { tagLog: { pollMs: 3_600_000 }, ...(typeof orm === 'object' && orm !== null ? orm : {}) } },
     },
     register: options.register,
   });

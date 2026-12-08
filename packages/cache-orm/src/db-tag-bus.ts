@@ -123,13 +123,18 @@ export class DbTagBus extends TransactionalTagBus {
   protected async ready(driver: OrmDriver, quiet = false): Promise<boolean> {
     const now = this.now();
     const known = this.readiness.get(driver);
-    if (known !== undefined && (known.ready || now - known.at < cacheOrmSettings().tagLog.pollMs)) return known.ready;
-    const ready = await hasTagLog(driver);
+    let ready: boolean;
+    if (known !== undefined && (known.ready || now - known.at < cacheOrmSettings().tagLog.pollMs)) {
+      ready = known.ready;
+    } else {
+      ready = await hasTagLog(driver);
+      this.readiness.set(driver, { ready, at: now });
+    }
+    // Outside the cache check: the quiet tail refreshes the entry of a routed connection before any append reads it.
     if (!ready && !quiet && !this.warned.has(driver)) {
       this.warned.add(driver);
       cacheWarn({ connection: driver.Options.Name }, missingLog(String(driver.Options.Name)));
     }
-    this.readiness.set(driver, { ready, at: now });
     return ready;
   }
 

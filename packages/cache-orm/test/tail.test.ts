@@ -1,5 +1,8 @@
 import 'mocha';
 import { expect } from 'chai';
+import sinon from 'sinon';
+import { DI } from '@spinajs/di';
+import { Log } from '@spinajs/log-common';
 import { stampBumps } from '@spinajs/cache';
 import type { TestApp } from '@spinajs/testing';
 import { CacheTagLog_2026_11_17_00_00_00, DbTagBus } from '../src/index.js';
@@ -33,8 +36,7 @@ describe('DbTagBus: the tail', function () {
   let stop: () => void;
 
   beforeEach(async () => {
-    // No timer of the app's own bus fires during a test.
-    app = await bootCacheApp({ cache: { orm: { tagLog: { pollMs: 3_600_000 } } } });
+    app = await bootCacheApp();
     bus = new ClockedBus();
     got = [];
     stop = bus.subscribe((bumps) => got.push(...bumps.map((bump) => bump.tag)));
@@ -95,15 +97,28 @@ describe('DbTagBus: the tail', function () {
 
   it('reads the log of an open connection no cacheable model declares (a ConnectionRouter may send writes there)', async () => {
     await app.dispose();
-    app = await bootCacheApp({
-      db: { DefaultConnection: 'main', Connections: [sqlite('main'), sqlite('archive')] },
-      cache: { orm: { tagLog: { pollMs: 3_600_000 } } },
-    });
+    app = await bootCacheApp({ db: { DefaultConnection: 'main', Connections: [sqlite('main'), sqlite('archive')] } });
     await new CacheTagLog_2026_11_17_00_00_00().up(driverNamed('archive'));
     await appendForeign(1, 'any:invoice', Date.now(), driverNamed('archive'));
     await bus.poll();
 
     expect(got).to.deep.eq(['any:invoice']);
+  });
+
+  it('warns once when a write reaches an open connection without the log, after the tail read it quietly', async () => {
+    await app.dispose();
+    app = await bootCacheApp({ db: { DefaultConnection: 'main', Connections: [sqlite('main'), sqlite('archive')] } });
+    await bus.poll();
+    const warn = sinon.spy(DI.resolve(Log, ['cache']), 'warn');
+    try {
+      await bus.publishIn(driverNamed('archive'), stampBumps(['any:invoice']));
+      await bus.publishIn(driverNamed('archive'), stampBumps(['any:invoice']));
+
+      const missing = warn.getCalls().filter((call) => String(call.args[1]).includes('cache_tag_log is missing on connection archive'));
+      expect(missing).to.have.length(1);
+    } finally {
+      warn.restore();
+    }
   });
 
   it('polls only while somebody subscribes', () => {
