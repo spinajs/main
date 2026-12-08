@@ -6,6 +6,7 @@ import { Orm, SelectQueryBuilder } from '@spinajs/orm';
 import type { IQueryStatement, ISelectQueryBuilder, OrmDriver } from '@spinajs/orm';
 import type { TestApp } from '@spinajs/testing';
 import { TenantRequired, TenantSwitchDenied, runInTenant } from '@spinajs/tenancy';
+import { Lazy } from '@spinajs/util';
 import { TenantModel, TenantScopeMiddleware } from '../src/index.js';
 import { register, unregisterTenantModel } from '../src/registry.js';
 import { bootApp } from './support/app.js';
@@ -197,6 +198,19 @@ describe('TenantScopeMiddleware, a tenant select inside another statement', func
       await inTenant('t1', () => Carrier.destroy().whereIn('name', invoiceCodes()));
       expect(names(await Carrier.query())).to.deep.eq(['B-1', 'B-2', 'none']);
       expect(names(await Depot.query())).to.deep.eq(['dA1', 'dB1', 'dB2']);
+    });
+
+    // A sub-query made while the SQL is built gets no middleware: unconfined it would read B-1 and B-2 of t2.
+    it('refuses a tenant sub-query attached inside a Lazy callback, in a select and in a delete', async () => {
+      const lateCodes = () =>
+        Lazy.oF(function (this: { whereIn(column: string, query: unknown): unknown }) {
+          this.whereIn('name', invoiceCodes());
+        });
+
+      await expect(inTenant('t1', () => Carrier.query().where(lateCodes()))).to.be.rejectedWith(InvalidOperation, /inside a Lazy callback/);
+      await expect(inTenant('t1', () => Carrier.destroy().where(lateCodes()))).to.be.rejectedWith(InvalidOperation, /inside a Lazy callback/);
+      expect(names(await Carrier.query())).to.deep.eq(['A-1', 'B-1', 'B-2', 'none']);
+      expect(names(await inTenant('t1', () => Carrier.query().whereIn('name', invoiceCodes())))).to.deep.eq(['A-1']);
     });
   });
 
