@@ -98,6 +98,18 @@ Created by `AuthzAbac_2026_10_01_00_00_00` on `authz`. Read and written through 
 
 Index `authz_policy_scope` on `(scope_type, scope_id)`. A `null` in a `@Json` column is SQL `NULL`.
 
+On MySQL `id` and `scope_id` use a binary collation (migration `AuthzAbacBinaryIds_2026_11_26_00_00_00`):
+`utf8mb4_0900_bin` where the server has it (MySQL 8), `utf8mb4_bin` otherwise (MySQL 5.7 and MariaDB, where trailing
+blanks keep comparing equal, as under their default collations). So `P1` and `p1` are two policies. Before it changes
+anything on a server without `utf8mb4_0900_bin`, the migration checks `id` and stops with an error that lists every
+pair of policy ids that would become one (two ids that differ only by trailing blanks, `p1` and `p1 `); rename or
+delete one and migrate again. They are listed by
+`SELECT a.id FROM authz_policy a JOIN authz_policy b ON a.id COLLATE utf8mb4_bin = b.id COLLATE utf8mb4_bin AND a.id <> b.id`.
+Its `down` stops the same way once two ids differ only by case or accents:
+`SELECT a.id FROM authz_policy a JOIN authz_policy b ON a.id COLLATE utf8mb4_0900_ai_ci = b.id COLLATE utf8mb4_0900_ai_ci AND a.id <> b.id`
+(the table's default collation in place of `utf8mb4_0900_ai_ci` if it is another). The migration runs one
+`ALTER TABLE … MODIFY` per column, each a table copy (writes wait meanwhile).
+
 ## Services and extension points
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
