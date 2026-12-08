@@ -149,7 +149,7 @@ export class DefaultKeyRegistry extends KeyRegistry {
 
   /** The cache lifetime bounds every revocation another process missed: at most MAX_KEY_CACHE_SECONDS. */
   private boundedCacheOptions(cache: KeyCacheOptions): KeyCacheOptions {
-    if (cache.ttlSeconds <= MAX_KEY_CACHE_SECONDS) return cache;
+    if (!(Number.isInteger(cache.ttlSeconds) && cache.ttlSeconds > MAX_KEY_CACHE_SECONDS)) return cache;
     this.Log.warn({ configured: cache.ttlSeconds, max: MAX_KEY_CACHE_SECONDS }, 'authn.keys.cache.ttlSeconds ${configured} is above ${max}; ${max} is used');
     return { ...cache, ttlSeconds: MAX_KEY_CACHE_SECONDS };
   }

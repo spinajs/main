@@ -145,19 +145,44 @@ describe('DbTokenService validation cache', function () {
     assert.strictEqual(after.statusReads, 1);
   });
 
-  it('serves a cached validation at most 300 s, whatever ttlSeconds says, and warns once', async () => {
-    const w = await world({ ttlSeconds: 3600, maxEntries: 10_000 });
-    const warnings: unknown[] = [];
-    const log = (w.service as unknown as { Log: object }).Log;
-    Object.defineProperty(w.service, 'Log', { value: Object.assign(Object.create(log) as object, { warn: (fields: unknown) => void warnings.push(fields) }) });
-    const t = await w.mint(await w.owner());
-    assert.ok((await w.validate(t.plaintext)).result.ok);
+  /** The warnings `service` logs from now on; the rest of its log is kept. */
+  function warningsOf(service: DbTokenService): { fields: unknown; message: string }[] {
+    const warnings: { fields: unknown; message: string }[] = [];
+    const log = (service as unknown as { Log: object }).Log;
+    Object.defineProperty(service, 'Log', { value: Object.assign(Object.create(log) as object, { warn: (fields: unknown, message: string) => void warnings.push({ fields, message }) }) });
+    return warnings;
+  }
 
-    clock.tick(300 * SECOND - 1);
-    assert.deepStrictEqual((await w.validate(t.plaintext)).statements, [], 'still cached just before the cap');
-    clock.tick(1);
-    assert.strictEqual((await w.validate(t.plaintext)).statements.length, 1, 'read again at the cap');
-    assert.deepStrictEqual(warnings, [{ configured: 3600, max: 300 }]);
+  for (const [ttlSeconds, warned] of [
+    [3600, [{ fields: { configured: 3600, max: 300 }, setting: true }]],
+    [300, []],
+  ] as const) {
+    it(`serves a cached validation at most 300 s with ttlSeconds ${ttlSeconds}, and warns ${warned.length === 0 ? 'nothing' : 'once, naming the setting'}`, async () => {
+      const w = await world({ ttlSeconds, maxEntries: 10_000 });
+      const warnings = warningsOf(w.service);
+      const t = await w.mint(await w.owner());
+      assert.ok((await w.validate(t.plaintext)).result.ok);
+
+      clock.tick(300 * SECOND - 1);
+      assert.deepStrictEqual((await w.validate(t.plaintext)).statements, [], 'still cached just before the cap');
+      clock.tick(1);
+      assert.strictEqual((await w.validate(t.plaintext)).statements.length, 1, 'read again at the cap');
+      assert.deepStrictEqual(
+        warnings.map((w) => ({ fields: w.fields, setting: w.message.includes('authn.token.cache.ttlSeconds') })),
+        warned,
+      );
+    });
+  }
+
+  it('refuses a ttlSeconds that is not an integer instead of capping it', async () => {
+    const w = await world();
+    const owner = await w.owner();
+    // Configuration.set checks the schema; a value set on the service itself reaches the cache's own floor.
+    Object.defineProperty(w.service, 'CacheConfig', { value: { ttlSeconds: Number.NaN, maxEntries: 10_000 } });
+    await assert.rejects(
+      (async () => w.validate((await w.mint(owner)).plaintext))(),
+      (err: Error) => err.constructor.name === 'InvalidOption',
+    );
   });
 
   it('fails revoked right after revoke, revokeById or revokeAllFor in the same process', async () => {

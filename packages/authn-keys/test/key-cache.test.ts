@@ -89,19 +89,27 @@ describe('DefaultKeyRegistry key cache', () => {
     assert.strictEqual((await w.byId(key.kid)).reads, 1);
   });
 
-  it('keeps a key at most 300 s, whatever ttlSeconds says, and warns once', async () => {
-    const w = world({ ttlSeconds: 3600, maxEntries: 10_000 });
-    const warnings: unknown[] = [];
-    Object.defineProperty(w.registry, 'Log', { value: { warn: (fields: unknown) => void warnings.push(fields) } });
-    const key = await w.register();
-    await w.byId(key.kid);
+  for (const [ttlSeconds, warned] of [
+    [3600, [{ fields: { configured: 3600, max: 300 }, setting: true }]],
+    [300, []],
+  ] as const) {
+    it(`keeps a key at most 300 s with ttlSeconds ${ttlSeconds}, and warns ${warned.length === 0 ? 'nothing' : 'once, naming the setting'}`, async () => {
+      const w = world({ ttlSeconds, maxEntries: 10_000 });
+      const warnings: { fields: unknown; message: string }[] = [];
+      Object.defineProperty(w.registry, 'Log', { value: { warn: (fields: unknown, message: string) => void warnings.push({ fields, message }) } });
+      const key = await w.register();
+      await w.byId(key.kid);
 
-    clock.tick(300 * SECOND - 1);
-    assert.strictEqual((await w.byId(key.kid)).reads, 0, 'still cached just before the cap');
-    clock.tick(1);
-    assert.strictEqual((await w.byId(key.kid)).reads, 1, 'read again at the cap');
-    assert.deepStrictEqual(warnings, [{ configured: 3600, max: 300 }]);
-  });
+      clock.tick(300 * SECOND - 1);
+      assert.strictEqual((await w.byId(key.kid)).reads, 0, 'still cached just before the cap');
+      clock.tick(1);
+      assert.strictEqual((await w.byId(key.kid)).reads, 1, 'read again at the cap');
+      assert.deepStrictEqual(
+        warnings.map((w) => ({ fields: w.fields, setting: w.message.includes('authn.keys.cache.ttlSeconds') })),
+        warned,
+      );
+    });
+  }
 
   it('serves a revoked key with its revokedAt right after revoke, and publishes the revoke', async () => {
     const w = world();

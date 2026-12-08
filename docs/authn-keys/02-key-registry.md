@@ -94,7 +94,7 @@ The commands run through the `spinajs` bin (`npx spinajs <command>`). They act a
 | `authn.keys.algorithms` | `string[]` | `['EdDSA', 'ES256']` | `EdDSA`, `ES256` | Key types `register` accepts |
 | `authn.keys.challenge.ttlSeconds` | `integer` | `120` | `1`-`3600` | Lifetime of the register challenge behind a proof |
 | `authn.keys.challenge.audience` | `string \| null` | `null` | non-empty string or `null` | Audience of the proof signature; `null` uses `assertion.audience` |
-| `authn.keys.cache.ttlSeconds` | `integer` | `10` | `>= 0` | Seconds `byId` serves a key from memory; `0` turns the [key cache](#key-cache) off |
+| `authn.keys.cache.ttlSeconds` | `integer` | `10` | `>= 0`; above `300` 300 is used (a warning at first use) | Seconds `byId` serves a key from memory; `0` turns the [key cache](#key-cache) off |
 | `authn.keys.cache.maxEntries` | `integer` | `10000` | `>= 1` | Cached keys held at most |
 
 The full table is in [Setup and configuration](01-setup-and-configuration.md#configuration).

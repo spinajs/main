@@ -250,7 +250,8 @@ export class DbTokenService extends TokenService {
   /** The cache lifetime bounds every revocation another process missed: at most MAX_TOKEN_CACHE_SECONDS. */
   private boundedCacheConfig(): TokenCacheConfig {
     const config = this.CacheConfig ?? DEFAULT_TOKEN_CACHE;
-    if (config.ttlSeconds <= MAX_TOKEN_CACHE_SECONDS) return config;
+    // Only an integer is capped: anything else goes on to the cache's own floor, which refuses it.
+    if (!(Number.isInteger(config.ttlSeconds) && config.ttlSeconds > MAX_TOKEN_CACHE_SECONDS)) return config;
     this.Log.warn({ configured: config.ttlSeconds, max: MAX_TOKEN_CACHE_SECONDS }, 'authn.token.cache.ttlSeconds ${configured} is above ${max}; ${max} is used');
     return { ...config, ttlSeconds: MAX_TOKEN_CACHE_SECONDS };
   }
