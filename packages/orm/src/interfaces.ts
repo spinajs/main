@@ -2080,6 +2080,14 @@ function belongsToKey(model: ModelBase<unknown>, relation: IRelationDescriptor):
   return holder && target === null ? { value: null } : undefined;
 }
 
+/**
+ * The columns of `descriptor`'s own table that its relations write: a belongs-to's key and a recursive relation's parent
+ * key. A has-many or many-to-many names a column of the other table, which may share a name with a column here ( `Id` ).
+ */
+export function relationKeyColumns(descriptor: IModelDescriptor): Set<string> {
+  return new Set([...descriptor.Relations.values()].filter((r) => r.Type === RelationType.One || r.Recursive).map((r) => r.ForeignKey));
+}
+
 export abstract class ModelToSqlConverter {
   public abstract toSql(model: ModelBase<unknown>): unknown;
 

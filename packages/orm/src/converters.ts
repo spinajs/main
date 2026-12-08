@@ -2,7 +2,7 @@ import _ from 'lodash';
 import { DateTime } from 'luxon';
 import { OrmException } from './exceptions.js';
 import { InvalidArgument } from '@spinajs/exceptions';
-import { ModelToSqlConverter, RelationType, ValueConverter, ObjectToSqlConverter } from './interfaces.js';
+import { ModelToSqlConverter, RelationType, ValueConverter, ObjectToSqlConverter, relationKeyColumns } from './interfaces.js';
 import type { IUniversalConverterOptions, IColumnDescriptor, IDehydrateOptions, IModelDescriptor } from './interfaces.js';
 import { ModelBase } from './model.js';
 import { columnToDb } from './column-values.js';
@@ -275,15 +275,13 @@ function isKeyLeftToDatabase(descriptor: IModelDescriptor, column: string, value
 export class StandardModelToSqlConverter extends ModelToSqlConverter {
   public toSql(model: ModelBase<unknown>): unknown {
     const obj = {};
-    const relArr = [...model.ModelDescriptor!.Relations.values()];
-
     // Foreign-key columns are normally written via their relation (`relationForeignKeys()`
     // sets obj[ForeignKey] from the related model). But a FK column with no
     // backing relation on the model (e.g. a plain owner-id column such as
     // user_sessions.UserId) would otherwise never be serialized at all, breaking
     // INSERTs that hit its NOT NULL constraint. So only skip FK columns that an
     // actual relation manages; serialize unrelated FK columns like normal ones.
-    const managedForeignKeys = new Set(relArr.map((r) => r.ForeignKey));
+    const managedForeignKeys = relationKeyColumns(model.ModelDescriptor!);
 
     model.ModelDescriptor!.Columns?.filter((x) => !x.Virtual && !x.Ignore && (!x.IsForeignKey || !managedForeignKeys.has(x.Name))).forEach((c) => {
       const val = (model as any)[c.Name];

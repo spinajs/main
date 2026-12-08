@@ -433,6 +433,7 @@
   "recordStatement",
   "redactPlan",
   "referentialRule",
+  "relationKeyColumns",
   "renderSql",
   "renderStep",
   "reportsNullability",

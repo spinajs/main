@@ -1,4 +1,4 @@
-import { BooleanValueConverter, DatetimeValueConverter, TimeValueConverter } from './interfaces.js';
+import { BooleanValueConverter, DatetimeValueConverter, relationKeyColumns, TimeValueConverter } from './interfaces.js';
 import type { IValueConverter } from './interfaces.js';
 import { checkPendingProperties, effectiveManifestOf } from '@spinajs/configuration';
 import { Configuration, normalizeEnvironment } from '@spinajs/configuration-common';
@@ -281,11 +281,9 @@ export class Orm extends AsyncService {
 
             // mark foreign key columns based on relation decorators ( if not foreign key is set in db explicit )
             // without this update / insert operations with populated data would fail
-            descriptor.Relations.forEach((r) => {
-              const c = d.Columns.find((c) => c.Name === r.ForeignKey);
-              if (c) {
-                c.IsForeignKey = true;
-              }
+            const keyColumns = relationKeyColumns(descriptor);
+            d.Columns.filter((c) => keyColumns.has(c.Name)).forEach((c) => {
+              c.IsForeignKey = true;
             });
 
             /**

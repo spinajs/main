@@ -1,5 +1,6 @@
 import _ from 'lodash';
 import { columnToDb } from './column-values.js';
+import { relationKeyColumns } from './interfaces.js';
 import type { IModelDescriptor } from './interfaces.js';
 import type { ModelBase } from './model.js';
 import { pkColumns, pkGeneration } from './primary-keys.js';
@@ -45,7 +46,7 @@ export function junctionRow(descriptor: IModelDescriptor, columns: IJunctionColu
  * model leaves empty is left out of the row.
  */
 export function constructedJunctionColumns(fresh: ModelBase, descriptor: IModelDescriptor, columns: IJunctionColumns): Record<string, unknown> {
-  const managedForeignKeys = new Set([...descriptor.Relations.values()].map((r) => r.ForeignKey));
+  const managedForeignKeys = relationKeyColumns(descriptor);
   const skipped = new Set([columns.sourceColumn, columns.targetColumn, ...autoKeyColumns(descriptor)]);
   const row: Record<string, unknown> = {};
 
