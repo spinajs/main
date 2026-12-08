@@ -84,26 +84,27 @@ describe('AuthzRbacBinaryIds migration without a MySQL server', function () {
   }
 
   const alters = (statements: string[]): string[] => statements.filter((s) => /^ALTER TABLE/i.test(s));
-  const modified = (statements: string[]): string[] => alters(statements).map((s) => `${/^ALTER TABLE `(\w+)`/i.exec(s)?.[1]}.${/MODIFY `(\w+)`/i.exec(s)?.[1]}`);
 
-  it('gives every id column utf8mb4_0900_bin where the server has it, restating its default, without a collision check', async () => {
+  /** The columns as the first migration created them: NOT NULL, and the defaults a MODIFY must restate. */
+  const COLUMNS = [
+    ['authz_assignment', 'subject_id', 64, ''],
+    ['authz_assignment', 'subject_key', 200, ''],
+    ['authz_assignment', 'scope_id', 64, " DEFAULT ''"],
+    ['authz_subject_membership', 'member_key', 200, ''],
+    ['authz_subject_membership', 'set_key', 200, ''],
+    ['authz_rule', 'id', 160, ''],
+    ['authz_rule', 'scope_id', 64, " DEFAULT ''"],
+    ['authz_rule_subject', 'rule_id', 160, ''],
+    ['authz_rule_subject', 'subject_id', 64, ''],
+    ['authz_link', 'scope_id', 64, ''],
+  ] as const;
+  const modify = (collate: string): string[] => COLUMNS.map(([table, column, length, restated]) => `ALTER TABLE \`${table}\` MODIFY \`${column}\` VARCHAR(${length})${collate} NOT NULL${restated}`);
+
+  it('gives every id column utf8mb4_0900_bin where the server has it, keeping NOT NULL and its default, without a collision check', async () => {
     const { driver, statements } = await fakeMySql(['utf8mb4_0900_bin']);
     await new AuthzRbacBinaryIds_2026_11_26_00_00_00().up(driver);
 
-    expect(modified(statements)).to.deep.equal([
-      'authz_assignment.subject_id',
-      'authz_assignment.subject_key',
-      'authz_assignment.scope_id',
-      'authz_subject_membership.member_key',
-      'authz_subject_membership.set_key',
-      'authz_rule.id',
-      'authz_rule.scope_id',
-      'authz_rule_subject.rule_id',
-      'authz_rule_subject.subject_id',
-      'authz_link.scope_id',
-    ]);
-    expect(alters(statements).every((s) => s.includes("CHARACTER SET 'utf8mb4'") && s.includes("COLLATE 'utf8mb4_0900_bin'") && /NOT NULL/i.test(s))).to.equal(true);
-    expect(alters(statements).find((s) => s.includes('`authz_assignment`') && s.includes('`scope_id`'))).to.match(/DEFAULT ''/);
+    expect(alters(statements)).to.deep.equal(modify(" CHARACTER SET 'utf8mb4' COLLATE 'utf8mb4_0900_bin'"));
     expect(statements.filter((s) => /EXISTS/i.test(s))).to.deep.equal([]);
   });
 
@@ -114,7 +115,7 @@ describe('AuthzRbacBinaryIds migration without a MySQL server', function () {
     const checks = statements.filter((s) => /EXISTS/i.test(s));
     expect(checks).to.have.length(4);
     expect(statements.indexOf(checks[3])).to.be.below(statements.indexOf(alters(statements)[0]));
-    expect(alters(statements).join('\n')).to.match(/COLLATE 'utf8mb4_bin'/).and.not.match(/0900/);
+    expect(alters(statements)).to.deep.equal(modify(" CHARACTER SET 'utf8mb4' COLLATE 'utf8mb4_bin'"));
   });
 
   it('refuses down before the first ALTER when two rows of a unique key would become one, naming them', async () => {
@@ -124,12 +125,11 @@ describe('AuthzRbacBinaryIds migration without a MySQL server', function () {
     expect(alters(statements)).to.deep.equal([]);
   });
 
-  it('down gives the columns back without a collation', async () => {
+  it('down gives the columns back without a collation, keeping NOT NULL and the defaults', async () => {
     const { driver, statements } = await fakeMySql(['utf8mb4_0900_bin']);
     await new AuthzRbacBinaryIds_2026_11_26_00_00_00().down(driver);
 
-    expect(alters(statements)).to.have.length(10);
-    expect(alters(statements).join('\n')).not.to.match(/COLLATE/);
+    expect(alters(statements)).to.deep.equal(modify(''));
   });
 });
 
