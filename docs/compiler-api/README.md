@@ -15,9 +15,9 @@ The contract between `@spinajs/compiler` and the compiler plugins that framework
 | `DoctorRule`, `DoctorContext`, `diagnostic()`, `configAt()` | The types and helpers of a `spinajs doctor` rule. |
 | `JsonSchema`, `DeriveOptions`, `DeriveContext`, `TypeHandler`, `schemaDiagnostic()` | The types of the schema derivation. |
 | `resolveAlias()`, `unwrapExpression()`, `baseChain()`, `classChain()`, `ownMethodOf()` | Symbol and class helpers. `resolveAlias()` follows an import alias to the declared symbol. `baseChain()` lists the base types nearest first; for a class it follows only the `extends` clause, not the bases of an interface merged into the class. |
-| `decoratorsOf()`, `declaredDecorator()`, `decoratorOrigin()`, `originOf()`, `isFunctionOf()`, `programDeclares()` | Find a decorator or a function by the name and the package that declare it, whatever name it is imported under. |
+| `decoratorsOf()`, `declaredDecorator()`, `decoratorOrigin()`, `originOf()`, `isFunctionOf()`, `programDeclares()`, `DecoratorInfo` | Find a decorator or a function by the name and the package that declare it, whatever name it is imported under. |
 | `literalValue()`, `initializerOf()`, `calleeName()`, `identifierName()`, `propertyNameText()`, `propertyInitializer()`, `isArrayOfType()`, `LiteralContext` | Read a value written in the source without running it. A variable counts only when it is a `const`: a `let` or `var` may be reassigned before the value is read. |
-| `owningPackage()`, `declaringPackage()`, `isDeclaredIn()`, `baseClassOf()`, `extendsFrameworkClass()`, `isSymbolKeyed()` | The package that declares a node, and a base class matched by its name and its declaring package, so a user class of the same name does not count. |
+| `owningPackage()`, `declaringPackage()`, `isDeclaredIn()`, `baseClassOf()`, `extendsFrameworkClass()`, `isSymbolKeyed()`, `OwningPackage` | The package that declares a node, and a base class matched by its name and its declaring package, so a user class of the same name does not count. |
 | `declarationMarker()`, `symbolMarker()`, `markedType()`, `typeMarker()`, `MARKER_TAG` | Read the `@spinajs <role> [value]` JSDoc markers framework packages write on their declarations. |
 | `isAwaitable()`, `isAsyncIterable()`, `isReference()`, `NULLISH` | Type shape tests. |
 
