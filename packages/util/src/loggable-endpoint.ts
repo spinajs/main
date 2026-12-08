@@ -57,7 +57,31 @@ export function loggableReason(error: unknown, endpoint: string): string {
   // a message can also quote another service's URL (a token endpoint, a proxy) with its credentials
   // a scheme starts only where a run of scheme characters starts, so a long word, hex or base64 run is scanned once (linear);
   // a run may begin with digits (`42https://`), and the userinfo ends at the last @ before the path, as URL parsers read it
-  return reason.replace(/(?<![a-z0-9+.-])([0-9+.-]*)([a-z][a-z0-9+.-]*:\/\/)[^\s/?#]*@/gi, '$1$2***@');
+  const userinfoMasked = reason.replace(/(?<![a-z0-9+.-])([0-9+.-]*)([a-z][a-z0-9+.-]*:\/\/)[^\s/?#]*@/gi, '$1$2***@');
+  // its query or fragment can carry a token (`?access_token=…`): names kept, values masked, as for the endpoint
+  return userinfoMasked.replace(/(?<![a-z0-9+.-])[0-9+.-]*[a-z][a-z0-9+.-]*:\/\/[^\s"'<>]*/gi, withoutQueryValues);
+}
+
+const TRAILING_PUNCTUATION = '.,;:!)]';
+
+function withoutQueryValues(url: string): string {
+  const cut = url.search(/[?#]/);
+  if (cut === -1) return url;
+  // the sentence's punctuation after a quoted URL is not part of it
+  let end = url.length;
+  while (end > cut + 1 && TRAILING_PUNCTUATION.includes(url.charAt(end - 1))) end--;
+  const rest = url.slice(cut, end);
+  const hash = rest.indexOf('#');
+  const search = hash === -1 ? rest : rest.slice(0, hash);
+  const params = search === '' ? '' : `?${search.slice(1).split('&').map(maskedParam).join('&')}`;
+  const fragment = hash === -1 ? '' : hash === rest.length - 1 ? '#' : '#***';
+  return `${url.slice(0, cut)}${params}${fragment}${url.slice(end)}`;
+}
+
+function maskedParam(param: string): string {
+  if (param === '') return param;
+  const equals = param.indexOf('=');
+  return equals === -1 ? '***' : `${param.slice(0, equals)}=***`;
 }
 
 /** Replaces, left to right, the longest run that starts like one of the echoes and matches it as far as it goes. */

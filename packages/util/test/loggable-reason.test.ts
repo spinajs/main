@@ -74,6 +74,7 @@ describe('loggableReason - the userinfo of any URL the message quotes', () => {
     ['an IPv6 host', 'connect amqp://v6-user:v6-pass@[::1]:5672 failed', 'connect amqp://***@[::1]:5672 failed'],
     ['an unencoded @ in the password', 'amqp://x-user:x@pass@broker.example.invalid', 'amqp://***@broker.example.invalid'],
     ['a URL glued to digits', 'id=42https://x-user:x-pass@auth.example.invalid', 'id=42https://***@auth.example.invalid'],
+    ['an @ in a query (no userinfo; the query value is masked)', 'GET https://api.example.invalid/x?mail=a@b.example.invalid failed', 'GET https://api.example.invalid/x?mail=*** failed'],
   ];
 
   for (const [form, text, expected] of masked) {
@@ -86,7 +87,6 @@ describe('loggableReason - the userinfo of any URL the message quotes', () => {
     ['an email address', 'mail to ops-team@example.invalid failed'],
     ['a mailto: address', 'mailto:ops-team@example.invalid'],
     ['an @ in a path', 'GET https://cdn.example.invalid/@scope/pkg failed'],
-    ['an @ in a query', 'GET https://api.example.invalid/x?mail=a@b.example.invalid failed'],
   ];
 
   for (const [form, text] of unchanged) {
@@ -102,6 +102,39 @@ describe('loggableReason - the userinfo of any URL the message quotes', () => {
   it('scans a long run of letters in linear time', () => {
     const started = Date.now();
     reason(`${'a'.repeat(100_000)} https://x-user:x-pass@auth.example.invalid`);
+    expect(Date.now() - started).to.be.lessThan(1000);
+  });
+});
+
+describe('loggableReason - the query and fragment of any URL the message quotes', () => {
+  const reason = (text: string): string => loggableReason(new Error(text), ENDPOINT);
+
+  const masked: Array<[form: string, text: string, expected: string]> = [
+    ['a token in the query', 'POST https://idp/token?access_token=abc&x=1 failed', 'POST https://idp/token?access_token=***&x=*** failed'],
+    ['a parameter without a value', 'GET https://idp.example.invalid/x?pl4ntedbare failed', 'GET https://idp.example.invalid/x?*** failed'],
+    ['empty parameters between others', 'GET https://idp.example.invalid/x?a=1&&b=2', 'GET https://idp.example.invalid/x?a=***&&b=***'],
+    ['a token in the fragment', 'redirect to https://app.example.invalid/cb#access_token=abc failed', 'redirect to https://app.example.invalid/cb#*** failed'],
+    ['a query and a fragment', 'GET https://idp.example.invalid/cb?code=abc#state=xyz', 'GET https://idp.example.invalid/cb?code=***#***'],
+    ['a URL with userinfo and a query', 'GET https://u-user:u-pass@idp.example.invalid/t?code=abc', 'GET https://***@idp.example.invalid/t?code=***'],
+    ['a URL inside JSON quotes', '{"url":"https://idp.example.invalid/t?code=abc"}', '{"url":"https://idp.example.invalid/t?code=***"}'],
+    ['a URL followed by punctuation', '(see https://idp.example.invalid/t?code=abc).', '(see https://idp.example.invalid/t?code=***).'],
+    ['two URLs in one message', 'from https://one.example.invalid/?k=v1 to wss://two.example.invalid/s?k=v2', 'from https://one.example.invalid/?k=*** to wss://two.example.invalid/s?k=***'],
+  ];
+
+  for (const [form, text, expected] of masked) {
+    it(`masks ${form}`, () => {
+      expect(reason(text)).to.eq(`Error: ${expected}`);
+    });
+  }
+
+  it('leaves a question mark that follows no URL as it is', () => {
+    expect(reason('is the collector up? retry later')).to.eq('Error: is the collector up? retry later');
+  });
+
+  it('scans a run of URL starts in linear time', () => {
+    const started = Date.now();
+    reason(`${'a://'.repeat(50_000)}?code=abc`);
+    reason(`https://idp.example.invalid/?${'.'.repeat(100_000)}x`);
     expect(Date.now() - started).to.be.lessThan(1000);
   });
 });
