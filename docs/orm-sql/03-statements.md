@@ -17,6 +17,7 @@ interface IQueryStatement {
   TableAlias: string;
   Boolean: WhereBoolean; // connector before this statement in WHERE / HAVING
   OnJoin?: boolean; // set by whereOnJoin(); statement.clone() drops it, SelectQueryBuilder.clone() copies it with Boolean
+  Scope?: boolean; // a condition the ORM added, compiled ANDed with the others as one group; both clone() kinds copy it
   RowFilter?: boolean; // set by a query middleware; the recursive member of a CTE keeps it, SelectQueryBuilder.clone() copies it
   build(): IQueryStatementResult;
   clone(parent?: QueryBuilder | SelectQueryBuilder | WhereBuilder<any>): IQueryStatement;
