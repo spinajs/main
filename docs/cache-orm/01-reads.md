@@ -21,7 +21,7 @@ await Order.where('Id', 1).cacheKey();
 | `cache(options)` | the same builder, its rows cached (see [Asking for a cache](#asking-for-a-cache)) |
 | `readSet(options?)` | `ReadSet`: the tables the select reads and how narrowly, `opaque` when that cannot be told |
 | `cacheTags(options?)` | the tags of every table read, table names lower-cased: `row:<t>:<key>` and `bulk:<t>` for a `row` read, `part:<t>:<column>=<value>` and `bulk:<t>` for a `part` read, `any:<t>` otherwise; `undefined` for an opaque read set |
-| `cacheKey()` | the key of a cached result before a named cache adds its name and scope segments; equal for the same connection, statement, bindings and session settings |
+| `cacheKey()` | the key of a cached result before a named cache adds its name and scope segments; equal for the same connection, statement, bindings and session settings. It is taken as the builder stands; the entry of `.cache()` is keyed after the query middlewares ran, so a filter they add changes it |
 
 The tag formats are `rowTag`, `partTag`, `anyTag` and `bulkTag` of [`@spinajs/cache`](../cache/README.md). The four
 methods exist on select builders only. `readSet()` and `cacheTags()` compile the select.
@@ -56,6 +56,8 @@ The package reads its settings from `cache.orm`; every key is optional:
 ```json
 { "cache": { "orm": { "replicaGuardMs": 5000, "onOpaque": "throw", "bulkWrites": "table", "tagLog": { "pollMs": 1000, "retentionHours": 24, "lagWindowMs": 30000, "batch": 1000, "connection": "default" } } } }
 ```
+
+`bulkWrites` takes only `'table'` today: a write whose rows are not known bumps the whole table.
 
 ## Asking for a cache
 
