@@ -441,6 +441,10 @@ export class MigrationRunner {
       }
     }
 
+    if (options?.connection !== undefined || options?.placement !== undefined) {
+      throw new OrmException(`Migration ${name} does not run on ${options.placement ?? options.connection} - a PerPlacement migration is resolved with { connection, placement }, any other one without placement, on the connection it declares`);
+    }
+
     // `plan()` already refused an unknown name, so reaching here means the class IS registered and
     // `plan()` dropped it: the connection it declared is missing from this deployment's
     // configuration, or it carries no `@Migration()` at all. Both left a warn naming it. Silently

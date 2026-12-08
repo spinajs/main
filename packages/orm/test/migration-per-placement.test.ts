@@ -77,6 +77,17 @@ describe('PerPlacement migrations', () => {
     expect(probe().planned('pp-main', 'pp-main#t_acme')).to.deep.equal([['pp-main#t_acme', ['PpPlaced_2026_01_02_00_00_00']]]);
   });
 
+  it('resolve() of a migration the named connection does not run names that connection', async () => {
+    let error: unknown;
+    try {
+      await probe().resolve('PpShared_2026_01_01_00_00_00', 'rolled-back', { connection: 'pp-main', placement: 'pp-main#t_acme' });
+    } catch (err) {
+      error = err;
+    }
+    expect(error).to.be.instanceOf(OrmException);
+    expect(String((error as Error).message)).to.contain('does not run on pp-main#t_acme');
+  });
+
   it('need the base connection and a registered placement connection', () => {
     expect(() => probe().planned(undefined, 'pp-main#t_acme')).to.throw(OrmException, 'pass `connection` with `placement`');
     expect(() => probe().planned('pp-main', 'pp-main#nobody')).to.throw(OrmException, 'Placement connection pp-main#nobody is not registered');
