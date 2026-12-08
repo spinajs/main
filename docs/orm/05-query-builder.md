@@ -501,6 +501,8 @@ public beforeQueryExecution(query: QueryBuilder): void {
 }
 ```
 
+`groupWhere()` leaves HAVING conditions, the groups of nested relations and the ORM's own conditions (the soft-delete and archive filters, a keyset page predicate) beside the group; those are ANDed either way, and a recursive query keeps the soft-delete and archive filters in every level only while they stay top-level.
+
 `Invoice.query().whereExist('Customer')` then asks for invoices with a customer in the current region.
 `query.CorrelationSource !== undefined` tells a sub-query from a statement. Only the before hooks run for a sub-query:
 not `afterQueryCreation` again, not `transactional`, not `afterQueryExecution`, no result middleware.
