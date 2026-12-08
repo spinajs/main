@@ -141,6 +141,7 @@ export async function deleteCategory(id: number): Promise<void> {
 - `ResourceId` is an `int` column and only the first primary key column is used. Models with string, UUID or composite keys cannot be translated.
 - In the non-default branch `update()` writes only changed columns, judged against the snapshot taken when the entity was loaded or last saved. A model loaded by a translated query has its snapshot from before the translation was applied, so its translated columns count as changed and are written back with the values they already have.
 - The non-default branch issues one `UPDATE` plus one upsert per translated column, with no transaction. Wrap the call in `Model.transaction()` when a partial write matters.
+- A model that was never loaded (`new Product({ Id: 1, Price: 5 })`) has no snapshot, so every column counts as changed. In a non-default language it writes a translation only for a translated column it was given; one left unset (or still at its column default) keeps the stored translation.
 - `insert()` is not overridden: a new entity always writes its translated columns to the base table, whatever the current language.
 - `destroy()` is not overridden: the entity's `intl_resources` rows stay behind.
 - `translate()` assigns only the columns that have a row. A column without a row in that language keeps its current value; there is no fallback language.

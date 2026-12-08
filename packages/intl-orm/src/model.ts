@@ -87,7 +87,11 @@ export class Translatable extends ModelBase {
       result = { RowsAffected: 1, LastInsertId: 0 };
     }
 
-    for (const c of tColumns) {
+    // A model never loaded reports every column as changed: a translated column the caller never set ( undefined, or
+    // still the constructor's default ) has no translation to save, and writing it would put NULL over the stored one.
+    const unset = this.Snapshot ? [] : this.defaultedColumns();
+    const translations = this.Snapshot ? tColumns : tColumns.filter((c) => Reflect.get(this, c.Name) !== undefined && !unset.includes(c.Name));
+    for (const c of translations) {
       await new IntlResource({
         ResourceId: this.PrimaryKeyValue,
         Resource: this.constructor.name,

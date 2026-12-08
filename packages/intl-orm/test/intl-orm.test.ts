@@ -144,6 +144,28 @@ describe('ORM intl tests', function () {
     expect((await Test.where('Id', 1).first()).Text).to.eq('witaj');
   });
 
+  it('a model never loaded writes no translation for a translated column it does not hold', async () => {
+    const spy = sinon.spy(SqliteOrmDriver.prototype, 'executeOnDb');
+    const result = new Test({ Id: 1 });
+    result.setLanguage('en_GB');
+
+    await result.update();
+
+    const translationWrites = spy.args.filter((a) => /intl_resources/.test(String(a[0])) && !/^SELECT/i.test(String(a[0])));
+    expect(translationWrites).to.deep.eq([]);
+    expect((await Test.where('Id', 1).translate('en_GB').first()).Text).to.eq('hello');
+  });
+
+  it('a model never loaded still saves the translation it was given', async () => {
+    const result = new Test({ Id: 1, Text: 'hi' });
+    result.setLanguage('en_GB');
+
+    await result.update();
+
+    expect((await Test.where('Id', 1).translate('en_GB').first()).Text).to.eq('hi');
+    expect((await Test.where('Id', 1).first()).Text).to.eq('witaj');
+  });
+
   it('update(data) under a non-default language takes only columns and relations', async () => {
     const result = await Test.where('Id', 1).first();
     result.setLanguage('en_US');
