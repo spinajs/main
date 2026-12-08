@@ -11,8 +11,9 @@ function probe(mode: string) {
   const env: NodeJS.ProcessEnv = { ...process.env };
   // LogBotstrapper installs its process handlers only outside tests.
   delete env.TESTING;
+  const started = Date.now();
   const r = spawnSync(process.execPath, ['--no-warnings', '--experimental-specifier-resolution=node', '--loader', 'ts-node/esm', PROBE, mode], { cwd: PKG_ROOT, encoding: 'utf8', env, timeout: 60_000 });
-  return { status: r.status, out: `${r.stdout}${r.stderr}` };
+  return { status: r.status, out: `${r.stdout}${r.stderr}`, ms: Date.now() - started };
 }
 
 describe('LogBotstrapper process handlers', function () {
@@ -34,8 +35,39 @@ describe('LogBotstrapper process handlers', function () {
     expect(r.status, r.out).to.equal(1);
   });
 
-  it('log an uncaught exception and keep the process running, which then exits with 1', () => {
+  it('log an uncaught exception and end the process with 1', () => {
     const r = probe('throw');
+
+    expect(r.out).to.contain('probe uncaught exception');
+    expect(r.out).to.not.contain('__PROBE__still-running__PROBE__');
+    expect(r.status, r.out).to.equal(1);
+  });
+
+  it('log an unhandled rejection and end the process with 1', () => {
+    const r = probe('reject');
+
+    expect(r.out).to.contain('probe unhandled rejection');
+    expect(r.out).to.not.contain('__PROBE__still-running__PROBE__');
+    expect(r.status, r.out).to.equal(1);
+  });
+
+  it('flush the targets before the exit, so a buffered target writes the fatal entry', () => {
+    const r = probe('throw-flush');
+
+    expect(r.out).to.contain('__PROBE__flushed:fatal__PROBE__');
+    expect(r.out).to.not.contain('__PROBE__still-running__PROBE__');
+    expect(r.status, r.out).to.equal(1);
+  });
+
+  it('exit with 1 after the flush time bound when a target never finishes its flush', () => {
+    const r = probe('throw-flush-hang');
+
+    expect(r.status, r.out).to.equal(1);
+    expect(r.ms, 'the 5 s bound, not the 60 s spawn timeout').to.be.lessThan(40_000);
+  });
+
+  it('with logger.exitOnUncaught false, log an uncaught exception and keep the process running, which then exits with 1', () => {
+    const r = probe('throw-keep');
 
     expect(r.out).to.contain('probe uncaught exception');
     expect(r.out).to.contain('__PROBE__still-running__PROBE__');

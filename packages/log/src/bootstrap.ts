@@ -5,6 +5,26 @@ import { ambientLogContext } from "./trace-context.js";
 import { wirePerfScope } from "./perf.js";
 import CONFIGURATION_SCHEMA from "./schemas/log.configuration.js";
 
+// Long enough for a buffered File / Loki / OTLP target to write the fatal entry, short enough not to hang a crashed app.
+const EXIT_FLUSH_TIMEOUT_MS = 5000;
+
+let exiting = false;
+
+/**
+ * Node calls resuming after an uncaught exception unsafe, so the process ends with 1 once the targets are flushed;
+ * `logger.exitOnUncaught: false` keeps it running as before.
+ */
+function exitAfterFlush(): void {
+  // Without a resolved configuration (a failed boot) the switch cannot be read, and the default applies.
+  if (exiting || DI.get(Configuration)?.get<boolean>("logger.exitOnUncaught", true) === false) {
+    return;
+  }
+
+  exiting = true;
+  setTimeout(() => process.exit(1), EXIT_FLUSH_TIMEOUT_MS);
+  void Log.flushAll().then(() => process.exit(1));
+}
+
 const uncaughtExceptionHandler = (err: Error) => {
   // if we have configuration resolved, we can assume that logger can read configuration
   // so log to default log
@@ -16,9 +36,10 @@ const uncaughtExceptionHandler = (err: Error) => {
     console.error("Unhandled exception: \n reason: " + err.message + " \n stack:" + err.stack);
   }
 
-  // The handlers keep the process running, which also stops Node from exiting with 1: a failed boot (an invalid
-  // configuration) must still not end with 0.
+  // With exitOnUncaught off the process keeps running, which also stops Node from exiting with 1: a failed boot (an
+  // invalid configuration) must still not end with 0.
   process.exitCode = 1;
+  exitAfterFlush();
 };
 
 const unhandledRejection = (reason: Error, p: Promise<unknown>) => {
@@ -33,6 +54,7 @@ const unhandledRejection = (reason: Error, p: Promise<unknown>) => {
   }
 
   process.exitCode = 1;
+  exitAfterFlush();
 };
 
 // Guard so a double bootstrap ( eg. re-run in the same process ) does not

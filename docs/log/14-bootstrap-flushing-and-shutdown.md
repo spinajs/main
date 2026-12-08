@@ -13,7 +13,7 @@
    2. once per process, adds `process.on('beforeExit', () => Log.flushAll())`;
    3. installs the ambient context provider: `setLogContextProvider(() => scalarContext(LogContext.active()))`;
    4. installs the perf scope backend with `wirePerfScope()`;
-   5. unless `process.env.TESTING` is set, replaces its own `uncaughtException` and `unhandledRejection` handlers. They log `fatal` on the `process` logger when `Configuration` is resolved, else print to `console.error`, and set `process.exitCode = 1`.
+   5. unless `process.env.TESTING` is set, replaces its own `uncaughtException` and `unhandledRejection` handlers. They log `fatal` on the `process` logger when `Configuration` is resolved, else print to `console.error`, and set `process.exitCode = 1`. Then they flush every logger's targets (`Log.flushAll()`) and exit with 1 once the flush ends, or after 5 s if it does not; with `logger.exitOnUncaught` set to `false` they return instead and the process keeps running.
 
 ### Logging before configuration
 
@@ -36,6 +36,7 @@
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
 | `process.env.TESTING` | env var | unset | any non-empty value | Set: `LogBotstrapper` does not install the `uncaughtException` / `unhandledRejection` handlers (keeps mocha output). |
+| `logger.exitOnUncaught` | boolean | `true` | `true`, `false` | `true`: after logging an uncaught exception or unhandled rejection, the handlers flush the targets (at most 5 s) and exit with 1. `false`: they set exit code 1 and keep the process running (the behaviour before 4.0). Without a resolved configuration the default applies. |
 
 ## Services and extension points
 
@@ -46,7 +47,7 @@
 
 ### Replacing `LogBotstrapper`: exit after an uncaught exception
 
-The default handlers log, set exit code 1 and keep the process running. To log, drain and exit at once, unregister the default and install your own; keep the context and perf wiring.
+The default handlers already log, flush (at most 5 s) and exit with 1. To handle a crash another way (another time bound, an alert before the exit), unregister the default and install your own; keep the context and perf wiring.
 
 ```ts sample
 import { Bootstrapper, DI, Injectable } from '@spinajs/di';
@@ -80,7 +81,7 @@ export class FailFastLogBootstrapper extends Bootstrapper {
 
 ## Important behaviour
 
-- **Uncaught exceptions do not crash the process** once `LogBotstrapper` has run outside tests: its handler logs `fatal` and returns. Decide whether that is what you want.
+- **An uncaught exception or an unhandled rejection ends the process** once `LogBotstrapper` has run outside tests: Node calls going on after one unsafe. The handler logs `fatal`, flushes the targets and exits with 1; a target whose flush does not end within 5 s loses what it still buffers. `logger.exitOnUncaught: false` keeps the process running instead: decide whether that is what you want.
 - **A process that ends after one exits with 1.** Both handlers set `process.exitCode = 1`, so a boot that fails at a top-level `await` or in a boot promise nothing catches (an invalid configuration) does not end with 0. An explicit `process.exit(code)` still exits with `code`.
 - `beforeExit` runs only on a clean drain of the event loop. `process.exit()`, signals and crashes skip it: call `await Log.flushAll()` yourself in those paths.
 - File target timers (flush, rotation) are `unref()`'d, so a `FileTarget` does not keep the event loop alive and `beforeExit` still fires.
