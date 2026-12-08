@@ -49,9 +49,9 @@ export function refuseJoinedTenantTables(query: SelectQueryBuilder, scope: Tenan
   throw new NotSupported(`tenancy-orm: ${what} joins a tenant model on the same statement, and a joined table is not filtered by tenant yet (v4-td-03a-to-one-join-tenant); load it with a query of its own`);
 }
 
-// What a database may still take for the same name: MySQL ignores letter case, accents and trailing spaces, SQL Server's
-// Windows collations also format characters (a soft hyphen, a zero-width space).
-const folded = (name: string): string => name.toLowerCase().normalize('NFKD').replace(/[\p{M}\p{Cf}]/gu, '').trim();
+// What a database may still take for the same name: letter case, accents, trailing spaces, and characters a collation
+// ignores (format and control characters, fillers). NFKD first: some compatibility letters have no lower case.
+const folded = (name: string): string => name.normalize('NFKD').toLowerCase().replace(/[\p{M}\p{Cf}\p{Cc}\p{Default_Ignorable_Code_Point}]/gu, '').trim();
 
 /**
  * A row never changes its tenant. Inside a tenant, writing that tenant's own id is what archive() does with the whole

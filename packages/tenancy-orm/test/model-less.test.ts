@@ -96,6 +96,7 @@ describe('TenantScopeMiddleware, statements without a model', function () {
     await expect(inTenant('t1', () => driver.update().in('invoice').update({ status: 'void' }))).to.be.rejectedWith(InvalidOperation, unnamed);
     await expect(inTenant('t1', () => driver.update().in('invoice').update({ tenant_id: 't2' }).where('code', 'A-1'))).to.be.rejectedWith(InvalidOperation, moved);
     await expect(inTenant('t1', () => driver.update().in('invoice').update({ 'TENANT_ID ': 't2' }).where('code', 'A-1'))).to.be.rejectedWith(InvalidOperation, moved);
+    await expect(inTenant('t1', () => driver.update().in('invoice').update({ 'tenant_­id': 't2' }).where('code', 'A-1'))).to.be.rejectedWith(InvalidOperation, moved);
     await inTenant('t1', () => driver.update().in('invoice').update({ status: 'void' }).where(true));
     expect(await summary()).to.deep.eq(['A-1:t1:void', 'A-2:t1:void', 'B-1:t2:open', 'B-2:t2:paid']);
   });
@@ -109,8 +110,10 @@ describe('TenantScopeMiddleware, statements without a model', function () {
 
   it('confines a table named with its database, and refuses a spelling a database may take for a tenant table', async () => {
     expect(codes(await inTenant('t1', () => driver.select<Row[]>().database('main').from('invoice')))).to.deep.eq(['A-1', 'A-2']);
-    // A soft hyphen and a zero-width space: SQL Server's Windows collations ignore format characters.
-    for (const spelling of ['main.invoice', 'dbo.Invoice', '"invoice"', '[INVOICE]', '`invoice`', 'invoice ', 'invoicé', 'invo­ice', 'invoice​']) {
+    // A soft hyphen, a zero-width space, a Hangul filler, a control character: characters a collation may ignore.
+    // U+2110 has no lower case.
+    const ignorable = ['invo­ice', 'invoice​', `inv${String.fromCodePoint(0x3164)}oice`, 'invo\u0001ice', 'ℐnvoice'];
+    for (const spelling of ['main.invoice', 'dbo.Invoice', '"invoice"', '[INVOICE]', '`invoice`', 'invoice ', 'invoicé', ...ignorable]) {
       await expect(inTenant('t1', () => driver.select().from(spelling)), spelling).to.be.rejectedWith(
         InvalidOperation,
         `tenancy-orm: select on ${spelling} names a table a database may take for tenant table invoice of Invoice; name it invoice; the connection's schema (MySQL/SQLite: .database()) decides where it is`,
@@ -158,6 +161,10 @@ describe('TenantScopeMiddleware, statements without a model', function () {
       'tenancy-orm: insert into invoice sets "TENANT_ID", which a database may take for the tenant column tenant_id; name the column tenant_id',
     );
     await expect(inTenant('t1', () => driver.insert().into('invoice').values({ code: 'A-7', status: 'open', 'tenant_íd': 't2' }))).to.be.rejectedWith(
+      InvalidOperation,
+      'which a database may take for the tenant column tenant_id',
+    );
+    await expect(inTenant('t1', () => driver.insert().into('invoice').values({ code: 'A-8', status: 'open', 'tenant_​id': 't2' }))).to.be.rejectedWith(
       InvalidOperation,
       'which a database may take for the tenant column tenant_id',
     );
