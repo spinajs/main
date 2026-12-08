@@ -49,8 +49,9 @@ export function refuseJoinedTenantTables(query: SelectQueryBuilder, scope: Tenan
   throw new NotSupported(`tenancy-orm: ${what} joins a tenant model on the same statement, and a joined table is not filtered by tenant yet (v4-td-03a-to-one-join-tenant); load it with a query of its own`);
 }
 
-// What a database may still take for the same column name: MySQL ignores letter case, accents and trailing spaces.
-const folded = (name: string): string => name.toLowerCase().normalize('NFKD').replace(/\p{M}/gu, '').trim();
+// What a database may still take for the same name: MySQL ignores letter case, accents and trailing spaces, SQL Server's
+// Windows collations also format characters (a soft hyphen, a zero-width space).
+const folded = (name: string): string => name.toLowerCase().normalize('NFKD').replace(/[\p{M}\p{Cf}]/gu, '').trim();
 
 /**
  * A row never changes its tenant. Inside a tenant, writing that tenant's own id is what archive() does with the whole
@@ -78,7 +79,8 @@ export function requireCondition(query: UpdateQueryBuilder<unknown>, entry: Tena
 
 /**
  * A table name that is not a plain identifier is matched to no model, yet a database may still resolve it to a tenant
- * table: the schema-qualified and quoted spellings, an accent or a trailing space the collation ignores.
+ * table: the schema-qualified and quoted spellings, an accent, a format character or a trailing space the collation
+ * ignores.
  */
 function tenantTableSpelledAs(table: string): TenantModelEntry | undefined {
   if (/^[A-Za-z0-9_]+$/.test(table)) return undefined;

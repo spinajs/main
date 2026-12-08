@@ -109,7 +109,8 @@ describe('TenantScopeMiddleware, statements without a model', function () {
 
   it('confines a table named with its database, and refuses a spelling a database may take for a tenant table', async () => {
     expect(codes(await inTenant('t1', () => driver.select<Row[]>().database('main').from('invoice')))).to.deep.eq(['A-1', 'A-2']);
-    for (const spelling of ['main.invoice', 'dbo.Invoice', '"invoice"', '[INVOICE]', '`invoice`', 'invoice ', 'invoicé']) {
+    // A soft hyphen and a zero-width space: SQL Server's Windows collations ignore format characters.
+    for (const spelling of ['main.invoice', 'dbo.Invoice', '"invoice"', '[INVOICE]', '`invoice`', 'invoice ', 'invoicé', 'invo­ice', 'invoice​']) {
       await expect(inTenant('t1', () => driver.select().from(spelling)), spelling).to.be.rejectedWith(
         InvalidOperation,
         `tenancy-orm: select on ${spelling} names a table a database may take for tenant table invoice of Invoice; name it invoice; the connection's schema (MySQL/SQLite: .database()) decides where it is`,
