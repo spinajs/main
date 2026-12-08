@@ -17,8 +17,8 @@ import { MIGRATIONS } from './tokens.js';
 /**
  * Fallback for `system.dirs.migrations` when that key is absent or empty - see the comment on it
  * in `config/orm.ts` for why the defaults live here rather than shipping in the config value
- * itself. One entry per build layout a project might have been compiled to; a migration file name found in more than
- * one is imported once, from the first directory whose copy imports.
+ * itself. One entry per build layout a project might have been compiled to; a migration found at the same relative
+ * path in more than one is imported once, from the first directory whose copy imports.
  */
 export const DEFAULT_MIGRATION_DIRS: string[] = defaultMigrationDirs();
 
@@ -111,22 +111,28 @@ export class FilesystemMigrationSource extends MigrationSource {
         this.Log.trace({ dir: d }, 'Migration directory ${dir} does not exist - skipped');
         return false;
       })
-      .flatMap((d) => patterns.flatMap((p) => glob.sync(path.join(d, p).replace(/\\/g, '/'))))
-      .map((f) => path.normalize(path.resolve(f)));
+      .flatMap((d) =>
+        patterns
+          .flatMap((p) => glob.sync(path.join(d, p).replace(/\\/g, '/')))
+          .map((f) => {
+            const file = path.normalize(path.resolve(f));
+            const relative = path.relative(d, file).replace(/\\/g, '/');
+
+            return { file, key: relative.slice(0, relative.length - path.extname(relative).length) };
+          }),
+      );
 
     const result: Array<ClassInfo<OrmMigration>> = [];
 
     // `src/migrations/X.ts` and `lib/migrations/X.js` are two builds of one migration: importing both makes two classes
     // of one name, which the DI reports as a collision. Configured directories are all imported, so a real collision
     // between two folders an operator named is still reported.
-    const importedNames = new Set<string>();
+    const importedKeys = new Set<string>();
 
     // the same file is reachable from two configured directories ( `lib/migrations` and a path
     // that resolves to it ), and importing it twice would report the same class twice
-    for (const file of _.uniq(files)) {
-      const fileName = path.basename(file, path.extname(file));
-
-      if (!isConfigured && importedNames.has(fileName)) {
+    for (const { file, key } of _.uniqBy(files, 'file')) {
+      if (!isConfigured && importedKeys.has(key)) {
         this.Log.trace({ file }, 'Migration file ${file} was already imported from an earlier default directory - skipped');
         continue;
       }
@@ -169,7 +175,7 @@ export class FilesystemMigrationSource extends MigrationSource {
         continue;
       }
 
-      importedNames.add(fileName);
+      importedKeys.add(key);
 
       result.push(...this.migrationsExportedBy(file, module));
     }

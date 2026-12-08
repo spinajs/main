@@ -303,10 +303,11 @@ describe('FilesystemMigrationSource default directories - one import per migrati
     MigrationSourcesConf.Dirs = [FIXTURES];
   });
 
-  it('imports a migration name found in two default directories once, from the first', async () => {
+  it('imports a migration found at the same path in two default directories once, from the first', async () => {
     const name = 'DefaultDirsTwice_2026_07_29_10_11_00';
     writeMarkedMigration(firstDir, name, `${name}@first`);
-    writeMarkedMigration(secondDir, name, `${name}@second`);
+    fs.mkdirSync(secondDir, { recursive: true });
+    fs.writeFileSync(path.join(secondDir, `${name}.js`), `(globalThis.__migrationSideEffects__ ??= []).push('${name}@second');\n`);
 
     MigrationSourcesConf.Dirs = [];
     const found = (await discover()).filter((f) => f.name === name);
@@ -315,6 +316,21 @@ describe('FilesystemMigrationSource default directories - one import per migrati
     expect(path.dirname(found[0].file)).to.equal(firstDir);
     expect(sideEffects).to.include(`${name}@first`);
     expect(sideEffects, 'the copy in the later directory must not be imported').to.not.include(`${name}@second`);
+  });
+
+  it('imports both migrations that share a file name in two subfolders', async () => {
+    const first = 'DefaultDirsSubfolderA_2026_07_29_10_14_00';
+    const second = 'DefaultDirsSubfolderB_2026_07_29_10_15_00';
+    writeMarkedMigration(path.join(firstDir, 'a'), first, `${first}@a`);
+    writeMarkedMigration(path.join(firstDir, 'b'), second, `${second}@b`);
+    fs.renameSync(path.join(firstDir, 'a', `${first}.ts`), path.join(firstDir, 'a', 'Same.ts'));
+    fs.renameSync(path.join(firstDir, 'b', `${second}.ts`), path.join(firstDir, 'b', 'Same.ts'));
+
+    MigrationSourcesConf.Dirs = [];
+    const names = (await discover()).map((f) => f.name);
+
+    expect(names).to.include.members([first, second]);
+    expect(sideEffects).to.include.members([`${first}@a`, `${second}@b`]);
   });
 
   it('imports the later copy when the first one fails to import', async () => {
