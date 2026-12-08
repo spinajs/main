@@ -134,6 +134,7 @@ A parameter without `wire` throws: the manifest was built by a compiler that doe
 | Status of each entry in the controller's `__http_error_map__` | That status |
 | `RouteEntry.idempotency` (`@Idempotent`) | `400`, `409` with a `Retry-After` header and `422`, each only when no row above gave that status; `Idempotent-Replayed` on the `2xx` responses |
 | `CacheControl` or `NoStore` on the route or its controller | `Cache-Control`, `Pragma`, `Vary` and `ETag` headers on the `2xx` responses and a `304`, as [Caching headers](#caching-headers) says |
+| `AuthzFieldsMiddleware` on the route or its controller (`@Access(…, { fields })`) | The `200` schema is an inline copy: every property optional and marked `x-spina-fields: '<permission>'`, the route's first permission. `''` when the build could not read the permission (an unread spread); the response is still marked, because the server filters it |
 
 Every problem response uses `application/problem+json` and a `$ref` to `ProblemDetails`, the RFC 9457 body that `@spinajs/http` emits ([Error handling](../http/11-error-handling.md)). When the manifest holds a schema with `$id` `spinajs/http/ProblemDetails` it is used, else the `errorSchema` option, else the built-in RFC 9457 shape. Response codes are sorted. The default descriptions are `Bad request` (400), `Unauthorized` (401), `Forbidden` (403), `Not found` (404), `Conflict` (409), `Payload too large` (413), `Validation error` (422) and `Internal server error` (500).
 

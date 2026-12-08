@@ -42,10 +42,10 @@ export function redactable(schema: unknown, permission: string, registry: Compon
   return out;
 }
 
-/** The permission whose field set redacts the route's response, when the route filters fields. */
+/** The permission whose field set redacts the route's response, when the route filters fields; `''` when the build could not read it. */
 function fieldsPermission(route: RouteEntry, controller: ControllerEntry): string | undefined {
   const filtered = [...route.middlewares, ...controller.middlewares].some((m) => m.type === 'AuthzFieldsMiddleware');
-  return filtered ? permissionsOf(route, controller)[0] : undefined;
+  return filtered ? (permissionsOf(route, controller)[0] ?? '') : undefined;
 }
 
 function success(route: RouteEntry, controller: ControllerEntry, registry: ComponentRegistry): OpenAPIV3_1.ResponseObject {
