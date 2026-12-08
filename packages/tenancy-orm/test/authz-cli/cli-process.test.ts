@@ -62,14 +62,14 @@ describe('authz:ancestors-* in a real spinajs process', function () {
   // Not spawnSync: this process must keep running its event loop, or a read it just finished may still hold its shared
   // lock on the database file, and the CLI's write transaction fails with SQLITE_BUSY.
   const spinajs = (...args: string[]): Promise<{ status: number | null; stdout: string; stderr: string }> =>
-    new Promise((done, fail) => {
+    new Promise((resolve, reject) => {
       const child = spawn(process.execPath, [CLI, ...args, '--all-tenants', REASON], { cwd: app, timeout: 240_000, env: { ...process.env, WORKSPACE_ROOT_PATH: ROOT } });
       let stdout = '';
       let stderr = '';
       child.stdout.on('data', (d: Buffer) => (stdout += d.toString()));
       child.stderr.on('data', (d: Buffer) => (stderr += d.toString()));
-      child.on('error', fail);
-      child.on('close', (status) => done({ status, stdout, stderr }));
+      child.on('error', reject);
+      child.on('close', (status) => resolve({ status, stdout, stderr }));
     });
   const driver = (): OrmDriver => {
     const d = orm.Connections.get('sqlite');
