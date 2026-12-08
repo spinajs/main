@@ -65,7 +65,7 @@ The routes, their status codes and the fresh-auth rule belong to [`@spinajs/auth
 
 1. `get` (behind `byId`) keeps a found key in memory for `ttlSeconds` (10 s). An unknown kid is not cached, so a key registered right after a miss is found at once.
 2. `insert`, `revoke` and `touch` through the store evict that kid.
-3. `revoke` also publishes `{ kind: 'key', id: kid }` on the `CredentialChangeBus`, also when the key was already revoked. Every change the bus delivers evicts: `{ kind: 'key' }` that kid, `{ kind: 'identity' }` every key of that owner.
+3. `revoke` also publishes `{ kind: 'key', id: kid }` on the `CredentialChangeBus`, also when the key was already revoked. Every change the bus delivers evicts: `{ kind: 'key' }` that kid, `{ kind: 'identity' }` every key of that owner, `{ kind: 'all' }` every key.
 4. A read that an eviction overtook stores nothing.
 
 The default bus only reaches this process (decision D9): a key revoked by `authn:key-revoke` or by another node stops working here within `ttlSeconds`; usually within the cache tag bus delay when both processes import [`@spinajs/authn-cache`](../authn-cache/README.md), the process that runs `authn:key-revoke` included.

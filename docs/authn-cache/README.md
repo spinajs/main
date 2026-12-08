@@ -71,7 +71,9 @@ await cache().wrap(`profile:${id}`, { ttl: '5m', tags: credentialBusTags({ kind:
 - **The publishing process hears a change once**, before the tag bus round trip.
 - **A publish the tag bus refuses does not fail, and is not sent again.** The local listeners heard the change and the local cache stores applied it; the failure is counted (`cache.error`, `op: 'publish'`) and logged. Other processes evict when their cache TTL ends.
 - **Every revocation waits for one tag bus publish** (and, the first time, for the cache to start). A failure never fails the revocation, which is stored before the publish starts.
-- **A process that cannot reach the cache when its credential caches are built** logs "Cannot listen on the cache tag bus, retrying" and retries every 5 seconds. Changes made elsewhere meanwhile reach it when its cache TTL ends; nothing is dropped wholesale, also not after a pub/sub tag bus reconnects.
+- **Every process empties both credential caches once when it starts listening.** The credential caches are built at the first token validation or key read and can cache a check while this bus is still connecting to the cache, and a change made elsewhere in that moment is not heard here. So when the bus's first subscription to the tag bus is live it delivers `{ kind: 'all' }` to its own listeners: at most one more store read for each credential checked before the bus listened, usually none (the first validations in flight then are not stored either). Nothing else is dropped at start: a credential cache built later subscribes to a bus that already listens.
+- **A process that cannot reach the cache when its credential caches are built** logs "Cannot listen on the cache tag bus, retrying" and retries every 5 seconds. Its first subscription comes when it can listen, and empties both caches as above: a change made elsewhere meanwhile costs one store read per credential in use, not the cache TTL. A pub/sub tag bus that reconnects later is not caught up this way: what it lost is bounded by the cache TTL.
+- **`publish({ kind: 'all' })` stays in this process.** It empties this process's credential caches and puts nothing on the tag bus. No call makes every process forget every cached credential check at once (restart the processes, or wait for the cache TTL).
 - **Revoke after your commit.** A change is delivered locally at once, also inside a transaction. authn's publishers write outside a transaction. When application code revokes inside its own transaction, a request of this process that validates the token before the commit caches it again, and nothing evicts it after the commit (the copy the tag bus delivers back is skipped as this process's own): this process may accept the token until its cache TTL ends.
 - **The bus ends with its container**: `dispose()` runs on the container's `di.dispose` event and leaves the tag bus. A publish after that is delivered to no listener, counted and logged; the bus does not connect again.
 
@@ -82,9 +84,11 @@ The process that makes a change stops accepting the credential at once. Every ot
 - the tag bus refused the publish, or the cache could not start on the publishing process (counted and logged here);
 - the tag bus lost it after it accepted it (a pub/sub message lost, a failed write that the tag bus handles itself);
 - the publishing process stopped between its write and the publish, or did not import this package;
-- the receiving process was not listening yet, or was disconnected from a pub/sub tag bus.
+- the receiving process lost deliveries of a pub/sub tag bus: after a reconnect, or at start before the bus confirmed its subscription.
 
 Changes that revoke nothing are not carried: a user's own password change keeps API and agent tokens, and a status or role change made outside the `@spinajs/users` actions is seen when the cached check expires, in every process.
+
+A process that was not running holds nothing to miss: a stopped process starts with empty caches, and a process that was suspended (a paused VM, a debugger) finds every cached check older than the cache TTL expired by the clock when it resumes.
 
 Nothing of a credential leaves the process: the tag bus and a shared cache store see only `authn:token:<token id>`, `authn:key:<key id>` and `authn:identity:<type>:<id>`, never a secret or a hash. Whoever can publish on the tag bus can make processes forget cached checks (one store read each), never accept one.
 

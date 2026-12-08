@@ -46,7 +46,10 @@ export class TagBusCredentialChangeBus extends CredentialChangeBus {
 
   public async publish(change: CredentialChange): Promise<void> {
     this.deliver(change);
-    const bumps = stampBumps(credentialBusTags(change));
+    const tags = credentialBusTags(change);
+    // { kind: 'all' } has no tag: it empties the caches of this process only (CZ-04-R2).
+    if (tags.length === 0) return;
+    const bumps = stampBumps(tags);
     for (const bump of bumps) this.remember(bump.version);
     try {
       // After dispose a connection would join the tag bus again with nothing left to end it.
@@ -103,7 +106,12 @@ export class TagBusCredentialChangeBus extends CredentialChangeBus {
       // Here and not in subscribe: a bus that only publishes joins the tag bus too.
       this.watchDispose();
       const connecting = this.transport().then((transport) => {
-        this.unsubscribe ??= transport.bus.subscribe((bumps) => this.receive(bumps));
+        if (this.unsubscribe === undefined) {
+          this.unsubscribe = transport.bus.subscribe((bumps) => this.receive(bumps));
+          // The credential caches may have stored a check before this subscription was live, and a change made
+          // elsewhere meanwhile was not heard: at start, and after a failed start (CZ-04-R3).
+          if (this.listeners.size > 0) this.deliver({ kind: 'all' });
+        }
         return transport;
       });
       this.connection = connecting;
@@ -127,7 +135,7 @@ export class TagBusCredentialChangeBus extends CredentialChangeBus {
   private listen(): void {
     if (this.disposed) return;
     this.connect().catch((err: unknown) => {
-      this.report(err, 'Cannot listen on the cache tag bus, retrying; meanwhile changes made elsewhere reach this process when its cache TTL ends');
+      this.report(err, 'Cannot listen on the cache tag bus, retrying; once it listens, this process drops every cached credential check');
       if (this.disposed || this.timer) return;
       this.timer = setTimeout(() => {
         this.timer = undefined;
