@@ -11,7 +11,9 @@ With `@spinajs/cache-orm` installed the tag bus is `DbTagBus`, unless `cache.bus
 - The writing process applies the tags to its caches right after the commit, before the write returns.
 - Every process tails the log of every open connection, every `cache.orm.tagLog.pollMs` (default 1000), and applies
   what other processes appended. Another replica is stale for at most one poll. The tail reads the primary.
-- `cache().invalidate(tags)` outside a write is logged on `cache.orm.tagLog.connection` (default `default`).
+- `cache().invalidate(tags)` outside a write is logged on `cache.orm.tagLog.connection` (default `default`). Inside a
+  transaction on another connection it is not part of that transaction: it is logged and applied at once, and a
+  rollback does not undo it.
 
 ## The migration
 

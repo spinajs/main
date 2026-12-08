@@ -49,4 +49,14 @@ describe('LogCursor', () => {
     expect(cursor.gaps()[0]).to.eq(1999);
     expect(cursor.expire(1, 1000)).to.eq(1998);
   });
+
+  it('counts the sequences skipped past the cap only once the tail has taken a row', () => {
+    const cursor = new LogCursor(0);
+    cursor.accept([row(50_000)], 0);
+
+    expect(cursor.expire(0, 1000)).to.eq(0);
+    cursor.accept([row(70_000)], 0);
+    // 50001-59999 skipped past the cap, and the 10000 gaps of the first jump trimmed
+    expect(cursor.expire(0, 1000)).to.eq(19_999);
+  });
 });

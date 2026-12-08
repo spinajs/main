@@ -8,7 +8,11 @@ export class LogCursor {
 
   private dropped = 0;
 
-  constructor(private last: number) {}
+  private readonly start: number;
+
+  constructor(private last: number) {
+    this.start = last;
+  }
 
   public get applied(): number {
     return this.last;
@@ -48,7 +52,8 @@ export class LogCursor {
 
   private openGaps(next: number, now: number): void {
     const first = Math.max(this.last + 1, next - MAX_GAPS);
-    this.dropped += first - (this.last + 1);
+    // Before its first row a tail waited for nothing: an idle log's autoincrement may be millions past the start.
+    if (this.last !== this.start) this.dropped += first - (this.last + 1);
     for (let seq = first; seq < next; seq += 1) this.open.set(seq, now);
     // Gaps open in sequence order, so the first keys are the oldest.
     for (const seq of this.open.keys()) {
