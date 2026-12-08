@@ -107,6 +107,11 @@ export interface AttributeHistoryContributor {
   key(scope: ResourceRef, path: string): string;
   /** The node's leaves now, read on the primary. */
   current(scope: ResourceRef): Promise<AttributeLeafImage[]>;
+  /**
+   * The change as the check reads it: payload and before-image as `AttributeLeafImage`s, the shape `current` returns,
+   * or null where an image names no leaf. Default: the change as logged.
+   */
+  project?(change: ReplayChange): ReplayChange;
 }
 
 /** DI token of the scope attribute contributor; at most one is registered. */
