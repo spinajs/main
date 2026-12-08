@@ -1,0 +1,172 @@
+import 'mocha';
+import chaiAsPromised from 'chai-as-promised';
+import * as chai from 'chai';
+import { expect } from 'chai';
+import sinon from 'sinon';
+import { Configuration } from '@spinajs/configuration';
+import { DI } from '@spinajs/di';
+import { OrmException } from '@spinajs/orm';
+import { migrateTestDatabase } from '@spinajs/orm/testing';
+import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
+
+import { TestConfiguration } from './common.js';
+import { IntlResource } from '../src/index.js';
+import { HookedArticle, StampedArticle, updateHookCalls } from './models/HookedArticle.js';
+import './migrations/Test_2022_06_28_01_13_00.js';
+import './migrations/UpdateHooks_2026_12_08_00_00_00.js';
+
+chai.use(chaiAsPromised);
+
+/** The UPDATE statements sent for `table` while `fn` runs. */
+async function updatesOf(table: string, fn: () => Promise<unknown>): Promise<string[]> {
+  const spy = sinon.spy(SqliteOrmDriver.prototype, 'executeOnDb');
+  try {
+    await fn();
+  } finally {
+    spy.restore();
+  }
+  return spy.args.map((a) => String(a[0])).filter((sql) => /^UPDATE\b/i.test(sql) && sql.includes(table));
+}
+
+async function translationsOf(resource: string, id: number) {
+  const rows = await IntlResource.where({ Resource: resource, ResourceId: id });
+  return Object.fromEntries(rows.map((r) => [`${r.Lang}.${r.Column}`, r.Value]));
+}
+
+describe('Translatable.update() in a non-default language', function () {
+  this.timeout(60 * 1000);
+
+  before(() => {
+    DI.register(TestConfiguration).as(Configuration);
+    DI.register(SqliteOrmDriver).as('orm-driver-sqlite');
+  });
+
+  beforeEach(async () => {
+    await migrateTestDatabase();
+    updateHookCalls.before = 0;
+    updateHookCalls.after = 0;
+  });
+
+  afterEach(() => {
+    DI.clearCache();
+    sinon.restore();
+  });
+
+  it('runs the update hooks once and writes the untranslated column to the row', async () => {
+    const article = await HookedArticle.where('Id', 1).first();
+    article.setLanguage('en_GB');
+
+    await article.update({ Title: 'title', Body: 'body' });
+
+    expect(updateHookCalls).to.deep.eq({ before: 1, after: 1 });
+    const row = await HookedArticle.where('Id', 1).first();
+    expect(row.Title).to.eq('tytul');
+    expect(row.Body).to.eq('body');
+    expect(await translationsOf('HookedArticle', 1)).to.deep.eq({ 'en_GB.Title': 'title' });
+    expect(article.Title).to.eq('title');
+    expect(article.IsDirty).to.eq(false);
+  });
+
+  it('a translation-only update of a model without @UpdatedAt sends no UPDATE and runs no hook', async () => {
+    const article = await HookedArticle.where('Id', 1).first();
+    article.setLanguage('en_GB');
+    article.Title = 'title';
+
+    let result: unknown;
+    const updates = await updatesOf('hooked_article', async () => (result = await article.update()));
+
+    expect(updates).to.deep.eq([]);
+    expect(updateHookCalls).to.deep.eq({ before: 0, after: 0 });
+    expect(result).to.deep.eq({ RowsAffected: 1, LastInsertId: 0 });
+    expect(await translationsOf('HookedArticle', 1)).to.deep.eq({ 'en_GB.Title': 'title' });
+  });
+
+  it('a translation-only update of a model with @UpdatedAt writes UpdatedAt alone and runs the hook once', async () => {
+    const article = await StampedArticle.where('Id', 1).first();
+    const stampedBefore = article.UpdatedAt;
+    article.setLanguage('en_GB');
+    article.Title = 'title';
+
+    const updates = await updatesOf('stamped_article', () => article.update());
+
+    expect(updates).to.have.length(1);
+    expect(updates[0]).to.contain('UpdatedAt');
+    expect(updates[0]).to.not.contain('Title');
+    expect(updateHookCalls.before).to.eq(1);
+    const row = await StampedArticle.where('Id', 1).first();
+    expect(row.Title).to.eq('tytul');
+    expect(row.UpdatedAt.toMillis()).to.be.greaterThan(stampedBefore.toMillis());
+    expect(await translationsOf('StampedArticle', 1)).to.deep.eq({ 'en_GB.Title': 'title' });
+  });
+
+  it('refuses a model without its key value as the default language does', async () => {
+    const inDefault = new HookedArticle({ Title: 'tytul', Body: 'tresc' });
+    const defaultError = await inDefault.update().then(
+      () => null,
+      (err: unknown) => err,
+    );
+    expect(defaultError).to.be.instanceOf(OrmException);
+
+    const translated = new HookedArticle({ Title: 'title', Body: 'body' });
+    translated.setLanguage('en_GB');
+
+    await expect(translated.update()).to.be.rejectedWith(OrmException, (defaultError as OrmException).message);
+    expect(updateHookCalls.before).to.eq(0);
+  });
+
+  it('resolves without a statement when the only change is a column toSql() does not write (undefined on SQLite)', async () => {
+    const article = await HookedArticle.where('Id', 1).first();
+    article.setLanguage('en_GB');
+    article.Body = undefined;
+
+    const result = await article.update();
+
+    expect(result).to.deep.eq({ RowsAffected: 0, LastInsertId: 0 });
+    expect((await HookedArticle.where('Id', 1).first()).Body).to.eq('tresc');
+  });
+
+  it('keeps the translations of two languages and the default text of the row', async () => {
+    const article = await HookedArticle.where('Id', 1).first();
+
+    article.setLanguage('de_DE');
+    article.Title = 'Titel';
+    await article.update();
+
+    article.setLanguage('fr_FR');
+    article.Title = 'titre';
+    article.Body = 'corps';
+    await article.update();
+
+    expect(await translationsOf('HookedArticle', 1)).to.deep.eq({ 'de_DE.Title': 'Titel', 'fr_FR.Title': 'titre' });
+    const row = await HookedArticle.where('Id', 1).first();
+    expect(row.Title).to.eq('tytul');
+    expect(row.Body).to.eq('corps');
+  });
+
+  it('leaves the translated column out of the row for a model that was never loaded', async () => {
+    const article = new HookedArticle({ Id: 1, Title: 'title', Body: 'body' });
+    article.setLanguage('en_GB');
+
+    const updates = await updatesOf('hooked_article', () => article.update());
+
+    expect(updates).to.have.length(1);
+    expect(updates[0]).to.not.contain('Title');
+    expect(updateHookCalls.before).to.eq(1);
+    const row = await HookedArticle.where('Id', 1).first();
+    expect(row.Title).to.eq('tytul');
+    expect(row.Body).to.eq('body');
+    expect(await translationsOf('HookedArticle', 1)).to.deep.eq({ 'en_GB.Title': 'title' });
+  });
+
+  it('a failed row write keeps the translated value on the instance and stores no translation', async () => {
+    const article = await StampedArticle.where('Id', 1).first();
+    article.setLanguage('en_GB');
+    article.Title = 'title';
+    sinon.stub(article, 'countBefore').throws(new Error('refused'));
+
+    await expect(article.update()).to.be.rejectedWith('refused');
+
+    expect(article.Title).to.eq('title');
+    expect(await translationsOf('StampedArticle', 1)).to.deep.eq({});
+  });
+});

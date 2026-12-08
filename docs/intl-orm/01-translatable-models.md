@@ -22,11 +22,45 @@ Use it for user-facing text stored in your own tables: product names, category t
 
 1. `guessLanguage(this.Language)` picks the language: the one set by `translate()` or `setLanguage()`, else the async-storage language, else `intl.defaultLocale`.
 2. When it equals `intl.defaultLocale`, `ModelBase.update(data)` runs unchanged and writes the base table.
-3. Otherwise `update(data)` applies `data`, when given, with `fill()`: only columns and relations of the model are taken. Then `changeSet()` lists the changed columns, primary key excluded. With no change it returns `{ RowsAffected: 0, LastInsertId: 0 }` and writes nothing.
-4. The changed columns are split:
-   - Columns without `Translate`: one `UPDATE <table> ... WHERE <pk>` with only those columns. When the descriptor has `@UpdatedAt`, that column is set to `DateTime.now()` and always written.
-   - Columns with `Translate`: one `IntlResource` per changed column is written with `insert(InsertBehaviour.InsertOrUpdate)`, one statement per column, in sequence.
-5. The model takes a new snapshot. It returns the `UPDATE` result, or `{ RowsAffected: 1, LastInsertId: 0 }` when only translated columns changed.
+3. Otherwise `update(data)` applies `data`, when given, with `fill()`: only columns and relations of the model are taken. Then `changeSet()` lists the changed columns; the `Translate` ones among them are the translations to save.
+4. The base table keeps its default-language text: each translated column gets back the value of the snapshot for the row write, so it is not in the change set. A model with no snapshot (never loaded) leaves the translated columns out of `toSql()` instead.
+5. When a translation changed and the model has `@UpdatedAt`, that column is set to `DateTime.utc()`, so it is written even when no other column changed.
+6. `ModelBase.update()` writes the row as in the default language: the missing-table refusal, the key check, `@UpdatedAt`, `@Version`, the relation keys and the update hooks (`beforeUpdate`, `afterUpdate`) all apply, and it is an instance write, so `beforeBulk` / `afterBulk` do not run. With nothing to write it sends no statement and runs no hook.
+7. The translated values go back on the model, and one `IntlResource` per changed translated column is written with `insert(InsertBehaviour.InsertOrUpdate)`, one statement per column, in sequence. When the row write throws, the values go back and no translation is written.
+8. The model takes a new snapshot. It returns the `UPDATE` result, or `{ RowsAffected: 1, LastInsertId: 0 }` when a translation was written and no row was.
+
+```ts sample
+import { BeforeUpdate, Connection, Model, Primary, UpdatedAt } from '@spinajs/orm';
+import { Translatable, Translate } from '@spinajs/intl-orm';
+import { DateTime } from 'luxon';
+
+@Connection('default')
+@Model('products')
+export class Product extends Translatable {
+  @Primary()
+  public Id: number;
+
+  @Translate()
+  public Name: string;
+
+  public Price: number;
+
+  @UpdatedAt()
+  public UpdatedAt: DateTime;
+
+  @BeforeUpdate()
+  public checkPrice() {
+    if (this.Price < 0) throw new Error('price below zero');
+  }
+}
+
+export async function renameInGerman(id: number, name: string): Promise<void> {
+  const product = await Product.getOrFail(id);
+  product.setLanguage('de_DE');
+  // one UPDATE of UpdatedAt ( checkPrice() runs once ), then the de_DE row of intl_resources
+  await product.update({ Name: name });
+}
+```
 
 ```mermaid
 sequenceDiagram
@@ -40,7 +74,7 @@ sequenceDiagram
   alt language is intl.defaultLocale
     M->>DB: ModelBase.update(data)
   else other language
-    M->>DB: UPDATE changed non-translated columns WHERE pk
+    M->>DB: ModelBase.update(): hooks, UPDATE changed non-translated columns ( and UpdatedAt ) WHERE pk
     loop each changed @Translate column
       M->>R: INSERT ... ON DUPLICATE UPDATE (ResourceId, Resource, Column, Lang, Value)
     end
@@ -95,7 +129,8 @@ Members of `Translatable`:
 | --- | --- | --- |
 | `translate(lang?)` | yes | Loads the rows of this entity and language into the properties; sets `Language`. |
 | `setLanguage(lang)` | rarely | Sets `Language` without loading anything. Called by `IntlModelMiddleware` after a query translation. |
-| `update(data?)` | yes | Default language: `ModelBase.update(data)`. Other languages: the split write above. |
+| `update(data?)` | yes | Default language: `ModelBase.update(data)`. Other languages: the split write above, the row through `ModelBase.update()`. |
+| `toSql(onlyDirty?)` | rarely | `ModelBase.toSql()`; during the row write of a non-default language it leaves the `Translate` columns out. |
 | `Language` (protected) | read in subclasses | The language the entity holds and saves into. |
 
 ### `Translatable`: custom base model
@@ -139,8 +174,11 @@ export async function deleteCategory(id: number): Promise<void> {
 
 - The `Resource` value is the class name (`this.constructor.name`). Renaming a model class, or a bundler that mangles class names, orphans its translations.
 - `ResourceId` is an `int` column and only the first primary key column is used. Models with string, UUID or composite keys cannot be translated.
-- In the non-default branch `update()` writes only changed columns, judged against the snapshot taken when the entity was loaded or last saved. A model loaded by a translated query has its snapshot from before the translation was applied, so its translated columns count as changed and are written back with the values they already have.
+- In the non-default branch `update()` writes only changed columns, judged against the snapshot taken when the entity was loaded or last saved. A model loaded by a translated query has its snapshot from before the translation was applied, so its translated columns count as changed and their translations are written again with the values they already have; the row is not touched for them.
 - The non-default branch issues one `UPDATE` plus one upsert per translated column, with no transaction. Wrap the call in `Model.transaction()` when a partial write matters.
+- A translation-only update of a model with `@UpdatedAt` still writes `UpdatedAt` and runs the update hooks once, so an ETag or a cache that reads `UpdatedAt` sees the edit. Without `@UpdatedAt` it sends no `UPDATE` and runs no update hook.
+- The update hooks see the default-language text in the translated columns (the value the row keeps), not the translation being saved. A value a before-update hook writes into a translated column is replaced by the translation afterwards.
+- A change `toSql()` does not write (an `undefined` column on SQLite) leaves nothing to write: `update()` resolves `{ RowsAffected: 0, LastInsertId: 0 }`, as in the default language.
 - `insert()` is not overridden: a new entity always writes its translated columns to the base table, whatever the current language.
 - `destroy()` is not overridden: the entity's `intl_resources` rows stay behind.
 - `translate()` assigns only the columns that have a row. A column without a row in that language keeps its current value; there is no fallback language.
