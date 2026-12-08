@@ -194,7 +194,7 @@ Setting the foreign-key column to `null` on a model whose relation holds nothing
 - `ManyToManyRelationList.populate()` finds the junction's relations by target class. The junction model must declare a `@BelongsTo` to both sides, or it throws `OrmException` (`junction model <J> of relation <name> declares no relation targeting <T>; add a @BelongsTo for it`). `update()` and `sync()` do not need them.
 - `ManyToManyRelationList.sync()` throws `OrmException` when the target has a composite primary key.
 - Eager many-to-many populate joins the target on the column named by `sourceModelPKey`. <!-- TODO(docs-hook): verify eager many-to-many populate and many-to-many whereExist when source and target primary key names differ (both use IRelationDescriptor.PrimaryKey as the target join column) -->
-- A model with a `@JunctionTable()` property cannot be hydrated outside a many-to-many populate. `JunctionModelPropertyHydrator` hydrates the junction model from `values.JunctionModel`, which is then missing.
+- A `@JunctionTable()` property is set only on a target loaded through a many-to-many populate. Any other read of the model (a plain query, a belongs-to or has-many populate) leaves it `undefined`.
 - `Populated` separates "loaded and empty" from "never loaded". `save()` skips relations that were never loaded. See [Unit of work](./07-unit-of-work.md).
 - Lists built by a `@Recursive()` populate are plain `OneToManyRelationList` objects without `Populated` set.
 - The recursive query of a `@Recursive()` populate selects the target's columns without aliases, so its rows are keyed by column name.
