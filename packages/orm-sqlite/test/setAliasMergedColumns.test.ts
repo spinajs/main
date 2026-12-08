@@ -96,4 +96,16 @@ describe('setAlias() on a compiled query with a belongs-to populate', function (
     expect(copy.getColumns().map((c) => copy.isMerged(c))).to.deep.equal([true]);
     expect(query.isMerged(copy.getColumns()[0])).to.equal(false);
   });
+
+  it('reports a column merged twice as merged by the last query only', () => {
+    const first = selectOf(UowOrder.query().select('Total'));
+    const middle = selectOf(UowOrder.query());
+    const last = selectOf(UowOrder.query());
+    middle.mergeBuilder(first);
+    last.mergeBuilder(middle);
+    const [total] = first.getColumns();
+
+    expect(last.isMerged(total)).to.equal(true);
+    expect(middle.isMerged(total)).to.equal(false);
+  });
 });

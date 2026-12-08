@@ -658,6 +658,7 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
       this._statements = this._statements.concat(stms.map((s) => cloneInto(s, this)));
       return;
     }
+    // after the filter: the callback reads builder's own marks, which this overwrites
     this._markMerged(builder._joinStatements);
     this._markMerged(stms);
     this._joinStatements = this._joinStatements.concat(builder._joinStatements);
