@@ -72,4 +72,17 @@ describe('static insert() refused for a missing assigned key', function () {
 
     expect(data).to.deep.equal([{ Id: 'given', Tenant: 't1', Name: 'first', Version: 4 }, { Name: 'no tenant' }]);
   });
+
+  it('gives a model back the version the refused insert overwrote', async () => {
+    const kept = new SikEntry();
+    kept.Tenant = 't1';
+    kept.Name = 'first';
+    kept.Version = 4;
+    const id = kept.Id;
+
+    await expect(SikEntry.insert([kept, { Name: 'no tenant' }])).to.be.rejectedWith(/must be assigned/);
+
+    expect(kept.Version).to.equal(4);
+    expect(kept.Id).to.equal(id);
+  });
 });
