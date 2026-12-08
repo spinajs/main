@@ -349,6 +349,7 @@ describe('dynamodb session provider', function () {
       const PASSED: [string, () => DateTime][] = [
         ['the epoch', () => DateTime.fromMillis(0, { zone: 'utc' })],
         ['ten years ago', () => DateTime.now().minus({ years: 10 })],
+        ['a minute ago', () => DateTime.now().minus({ minutes: 1 })],
         ['an invalid DateTime', () => DateTime.invalid('test')],
       ];
 
