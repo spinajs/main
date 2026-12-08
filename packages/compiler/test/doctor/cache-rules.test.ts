@@ -151,6 +151,7 @@ const REDACTED = 'redacts its reply per caller (@Access(…, { fields })) and';
 const KEEP = "Keep it per caller: private: true, or the default scope 'principal'.";
 const PUBLIC = `CacheControl declares public: true, so a shared cache may keep it: one caller's fields would reach another. ${KEEP}`;
 const refused = (scope: string): string => `@ResponseCache declares scope: '${scope}': the application refuses this route when it starts. ${KEEP}`;
+const unreadScope = `@ResponseCache has options the build cannot read (they are not literals): the application refuses this route when it starts unless its scope is 'principal'. ${KEEP}`;
 const unread = (what: string): string => `${what} the build cannot read (they are not literals), so it may keep the reply for other callers: one caller's fields would reach another. ${KEEP}`;
 
 describe('CACHE002 redacted reply kept for other callers', () => {
@@ -168,20 +169,23 @@ describe('CACHE002 redacted reply kept for other callers', () => {
             route({ handler: 'personal', middlewares: [cacheControl(300, { private: true }), FIELDS] }),
             route({ handler: 'unread', middlewares: [{ type: 'ResponseCacheMiddleware' }, FIELDS], source: src('src/invoices.ts', 16) }),
             route({ handler: 'computed', middlewares: [{ type: 'CacheControl' }, FIELDS], source: src('src/invoices.ts', 20) }),
+            route({ handler: 'both', middlewares: [cacheControl(300, { public: true, vary: ['Cookie'] }), responseCache({ ttl: '1m', scope: 'shared' }), FIELDS], source: src('src/invoices.ts', 24) }),
             route({ handler: 'unreadWhole', middlewares: [{ type: 'ResponseCacheMiddleware' }] }),
             route({ handler: 'whole', middlewares: [cacheControl(300, { public: true, vary: [] })] }),
             route({ handler: 'token', middlewares: [cacheControl(300, { public: true }), { type: 'NoStore', options: [] }, FIELDS] }),
           ],
         }),
         controller({ className: 'Reports', access: ['report:read'], middlewares: [FIELDS, cacheControl(60, { public: true })], routes: [route({ handler: 'summary', source: src('src/reports.ts', 6) })] }),
+        controller({ className: 'Tokens', access: ['token:read'], middlewares: [{ type: 'NoStore', options: [] }, FIELDS], routes: [route({ handler: 'issue', middlewares: [cacheControl(300, { public: true })] })] }),
       ],
     });
     expect(findings(sharedRedactedReply, m)).to.deep.equal([
       ['CACHE002', 'warning', `Invoices.catalog ${REDACTED} ${PUBLIC}`, 4],
       ['CACHE002', 'warning', `Invoices.shared ${REDACTED} ${refused('shared')}`, 8],
       ['CACHE002', 'warning', `Invoices.team ${REDACTED} ${refused('tenant')}`, 12],
-      ['CACHE002', 'warning', `Invoices.unread ${REDACTED} ${unread('@ResponseCache has options')}`, 16],
+      ['CACHE002', 'warning', `Invoices.unread ${REDACTED} ${unreadScope}`, 16],
       ['CACHE002', 'warning', `Invoices.computed ${REDACTED} ${unread('CacheControl has arguments')}`, 20],
+      ['CACHE002', 'warning', `Invoices.both ${REDACTED} ${PUBLIC}`, 24],
       ['CACHE002', 'warning', `Reports.summary ${REDACTED} ${PUBLIC}`, 6],
     ]);
   });

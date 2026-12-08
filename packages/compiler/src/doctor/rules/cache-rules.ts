@@ -83,7 +83,7 @@ function keptBeyondCaller(c: ControllerEntry, r: RouteEntry): string | undefined
   const scope = sharedResponseScope(r);
   // ResponseCacheMiddleware.onRegister refuses a tenant or shared scope next to a middleware that shapes the reply per principal
   if (scope !== undefined) return `@ResponseCache declares scope: '${scope}': the application refuses this route when it starts.`;
-  if (unreadResponseCache(r)) return `@ResponseCache has options ${UNREAD}`;
+  if (unreadResponseCache(r)) return "@ResponseCache has options the build cannot read (they are not literals): the application refuses this route when it starts unless its scope is 'principal'.";
   return cacheControl !== undefined && options === undefined ? `CacheControl has arguments ${UNREAD}` : undefined;
 }
 
