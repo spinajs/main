@@ -62,9 +62,11 @@ describe('authz_resource_ancestor on MySQL: ids are compared byte for byte', fun
     const migration = new AuthzResourceAncestorBinaryIds_2026_11_27_00_00_00();
     await migration.down(db!.driver('mysql'));
     await migration.up(db!.driver('mysql'));
+    await db!.driver('mysql').insert().into(AUTHZ_RESOURCE_ANCESTOR_TABLE).values({ resource_type: 'doc', resource_id: 'ABC', ancestor_type: 'folder', ancestor_id: 'f1', depth: 1 });
 
     expect(await parentsOf('abc')).to.deep.equal(['f1']);
     expect(await parentsOf('abc ')).to.deep.equal(['f1']);
+    expect(await parentsOf('ABC')).to.deep.equal(['f1']);
   });
 });
 
@@ -72,7 +74,7 @@ describe('AuthzResourceAncestorBinaryIds migration without a MySQL server', func
   this.timeout(120000);
 
   /** A MySQL driver that never connects: it answers the information_schema reads and the collision check, and records every statement. */
-  async function fakeMySql(collations: string[], collisions: Record<string, string>[] = []): Promise<{ driver: OrmDriver; statements: string[] }> {
+  async function fakeMySql(collations: string[], collisions: Record<string, string>[] = [], tableCollation = 'utf8mb4_0900_ai_ci'): Promise<{ driver: OrmDriver; statements: string[] }> {
     const { MySqlOrmDriver } = await import('@spinajs/orm-mysql');
     const driver = await DI.child().resolve<OrmDriver>(MySqlOrmDriver, [{ Name: 'authz-orm-binary-ids-fake', Driver: 'orm-driver-mysql', Host: '127.0.0.1', Port: 9, Database: 'authz_orm_fake' }]);
     const statements: string[] = [];
@@ -80,7 +82,7 @@ describe('AuthzResourceAncestorBinaryIds migration without a MySQL server', func
     executor.executeOnDb = async (sql) => {
       statements.push(sql);
       if (sql.includes('`COLLATIONS`')) return collations.map((COLLATION_NAME) => ({ COLLATION_NAME }));
-      if (sql.includes('`TABLES`')) return [{ TABLE_COLLATION: 'utf8mb4_0900_ai_ci' }];
+      if (sql.includes('`TABLES`')) return [{ TABLE_COLLATION: tableCollation }];
       if (/EXISTS/i.test(sql)) return collisions;
       return [];
     };
@@ -105,7 +107,7 @@ describe('AuthzResourceAncestorBinaryIds migration without a MySQL server', func
     const checks = statements.filter((s) => /EXISTS/i.test(s));
     expect(checks).to.have.length(1);
     expect(checks[0]).to.include(
-      'a.resource_type = b.resource_type AND a.resource_id COLLATE utf8mb4_bin = b.resource_id COLLATE utf8mb4_bin AND a.ancestor_type = b.ancestor_type AND a.ancestor_id COLLATE utf8mb4_bin = b.ancestor_id COLLATE utf8mb4_bin AND NOT (a.resource_type = b.resource_type AND a.resource_id = b.resource_id AND a.ancestor_type = b.ancestor_type AND a.ancestor_id = b.ancestor_id)',
+      'a.resource_type = b.resource_type AND CONVERT(a.resource_id USING utf8mb4) COLLATE utf8mb4_bin = CONVERT(b.resource_id USING utf8mb4) COLLATE utf8mb4_bin AND a.ancestor_type = b.ancestor_type AND CONVERT(a.ancestor_id USING utf8mb4) COLLATE utf8mb4_bin = CONVERT(b.ancestor_id USING utf8mb4) COLLATE utf8mb4_bin AND NOT (a.resource_type = b.resource_type AND a.resource_id = b.resource_id AND a.ancestor_type = b.ancestor_type AND a.ancestor_id = b.ancestor_id)',
     );
     expect(statements.indexOf(checks[0])).to.be.below(statements.indexOf(alters(statements)[0]));
     expect(alters(statements)).to.deep.equal(modify(" CHARACTER SET 'utf8mb4' COLLATE 'utf8mb4_bin'"));
@@ -121,7 +123,19 @@ describe('AuthzResourceAncestorBinaryIds migration without a MySQL server', func
 
     expect(refused).to.be.instanceOf(OrmException);
     expect((refused as Error).message).to.match(/authz_resource_ancestor: down would make rows one .*"ABC".*nothing was changed/);
+    expect(statements.find((s) => /EXISTS/i.test(s))).to.include(
+      'a.resource_type = b.resource_type AND CONVERT(a.resource_id USING utf8mb4) COLLATE utf8mb4_0900_ai_ci = CONVERT(b.resource_id USING utf8mb4) COLLATE utf8mb4_0900_ai_ci AND a.ancestor_type = b.ancestor_type AND CONVERT(a.ancestor_id USING utf8mb4) COLLATE utf8mb4_0900_ai_ci = CONVERT(b.ancestor_id USING utf8mb4) COLLATE utf8mb4_0900_ai_ci AND NOT (a.resource_type = b.resource_type AND a.resource_id = b.resource_id AND a.ancestor_type = b.ancestor_type AND a.ancestor_id = b.ancestor_id)',
+    );
     expect(alters(statements)).to.deep.equal([]);
+  });
+
+  it('checks a latin1 table under its own charset on down, so COLLATE never meets another charset', async () => {
+    const { driver, statements } = await fakeMySql(['utf8mb4_0900_bin'], [], 'latin1_swedish_ci');
+    await new AuthzResourceAncestorBinaryIds_2026_11_27_00_00_00().down(driver);
+
+    expect(statements.find((s) => /EXISTS/i.test(s))).to.include(
+      'CONVERT(a.resource_id USING latin1) COLLATE latin1_swedish_ci = CONVERT(b.resource_id USING latin1) COLLATE latin1_swedish_ci AND a.ancestor_type = b.ancestor_type AND CONVERT(a.ancestor_id USING latin1) COLLATE latin1_swedish_ci = CONVERT(b.ancestor_id USING latin1) COLLATE latin1_swedish_ci',
+    );
   });
 
   it('down gives both columns back without a collation, keeping NOT NULL', async () => {
