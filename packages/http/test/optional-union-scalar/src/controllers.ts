@@ -1,4 +1,4 @@
-import { BaseController, BasePath, Get, Header, Ok, Query } from '../../../src/index.js';
+import { BaseController, BasePath, Body, Get, Header, Ok, Post, Query } from '../../../src/index.js';
 
 const received = (value: unknown) => new Ok({ value: value === undefined ? 'undefined' : value, type: typeof value });
 
@@ -33,6 +33,26 @@ export class OptionalUnionScalarController extends BaseController {
   @Get()
   public derivedCount(@Query() n: number | undefined) {
     return received(n);
+  }
+
+  @Get()
+  public sort(@Query() s: 'asc' | 'desc' | undefined) {
+    return received(s);
+  }
+
+  @Get()
+  public order(@Query({ enum: ['asc', 'desc'] }) s: 'asc' | 'desc' | undefined) {
+    return received(s);
+  }
+
+  @Get()
+  public big(@Query() n: bigint | undefined) {
+    return received(typeof n === 'bigint' ? String(n) : n);
+  }
+
+  @Post()
+  public nullable(@Body() n: number | null, @Body() note?: string) {
+    return new Ok({ n, type: typeof n, note: note ?? null });
   }
 
   @Get()

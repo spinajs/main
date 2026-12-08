@@ -95,6 +95,20 @@ function explicitSchemaCases(): void {
     expect(await received('header')).to.deep.eq({ value: 'undefined', type: 'undefined' });
     expect(await received('text')).to.deep.eq({ value: 'undefined', type: 'undefined' });
     expect(await received('count')).to.deep.eq({ value: 'undefined', type: 'undefined' });
+    expect(await received('flag')).to.deep.eq({ value: 'undefined', type: 'undefined' });
+    expect(await received('order')).to.deep.eq({ value: 'undefined', type: 'undefined' });
+  });
+
+  it('hands null on for a type that admits it', async () => {
+    const res = await req().post('optional-union-scalar/nullable').send({ n: null, note: 'x' }).set('Accept', 'application/json');
+    expect(res.status, res.text).to.eq(200);
+    expect(res.body).to.deep.eq({ n: null, type: 'object', note: 'x' });
+  });
+
+  it('reads an explicit string enum as a string', async () => {
+    expect(await received('order?s=asc')).to.deep.eq({ value: 'asc', type: 'string' });
+    const res = await req().get('optional-union-scalar/order?s=x').set('Accept', 'application/json');
+    expect(res.status, res.text).to.eq(400);
   });
 
   it('still checks the value against the schema', async () => {
@@ -138,6 +152,22 @@ describe('an optional scalar argument TypeScript records as Object', function ()
       expect(await received('derivedText?q=101')).to.deep.eq({ value: '101', type: 'string' });
       expect(await received('derivedCount?n=5')).to.deep.eq({ value: 5, type: 'number' });
       expect(await received('derivedText')).to.deep.eq({ value: 'undefined', type: 'undefined' });
+    });
+
+    it('reads a literal union as the scalar of its values', async () => {
+      expect(await received('sort?s=asc')).to.deep.eq({ value: 'asc', type: 'string' });
+      const res = await req().get('optional-union-scalar/sort?s=x').set('Accept', 'application/json');
+      expect(res.status, res.text).to.eq(400);
+    });
+
+    it('applies the default maxLength of `x?: string` without an explicit schema', async () => {
+      expect(await received(`derivedText?q=${'a'.repeat(512)}`)).to.deep.eq({ value: 'a'.repeat(512), type: 'string' });
+      const res = await req().get(`optional-union-scalar/derivedText?q=${'a'.repeat(513)}`).set('Accept', 'application/json');
+      expect(res.status, res.text).to.eq(400);
+    });
+
+    it('leaves a well-known type ( x-spinajs-type ) to the JSON path, not the string scalar', async () => {
+      expect(await received('big?n=12')).to.deep.eq({ value: 12, type: 'number' });
     });
   });
 

@@ -39,11 +39,26 @@ export type DerivedArgCheck = ((data: unknown) => unknown) & { readonly scalar?:
 
 const SCALAR_TYPES: readonly string[] = ['string', 'number', 'integer', 'boolean'] satisfies readonly ScalarSchemaType[];
 
-/** The scalar a schema names by its `type` alone; a well-known type ( `x-spinajs-type` ) has a hydrator of its own. */
+/**
+ * The scalar a schema names by its `type`, or without one by its `enum` / `const` values (the compiler derives
+ * `{ enum: ['asc', 'desc'] }` for `'asc' | 'desc' | undefined`). A well-known type ( `x-spinajs-type` ) has a hydrator of its own.
+ */
 export function scalarSchemaTypeOf(schema: unknown): ScalarSchemaType | undefined {
-  if (typeof schema !== 'object' || schema === null || 'x-spinajs-type' in schema || !('type' in schema)) return undefined;
-  const { type } = schema;
-  return typeof type === 'string' && isScalarSchemaType(type) ? type : undefined;
+  if (typeof schema !== 'object' || schema === null || 'x-spinajs-type' in schema) return undefined;
+  if ('type' in schema) {
+    const { type } = schema;
+    return typeof type === 'string' && isScalarSchemaType(type) ? type : undefined;
+  }
+  const values = 'enum' in schema ? schema.enum : 'const' in schema ? [schema.const] : undefined;
+  return Array.isArray(values) ? scalarOfValues(values) : undefined;
+}
+
+function scalarOfValues(values: readonly unknown[]): ScalarSchemaType | undefined {
+  if (values.length === 0) return undefined;
+  if (values.every((v) => typeof v === 'string')) return 'string';
+  if (values.every((v) => typeof v === 'number' && Number.isFinite(v))) return 'number';
+  if (values.every((v) => typeof v === 'boolean')) return 'boolean';
+  return undefined;
 }
 
 function isScalarSchemaType(type: string): type is ScalarSchemaType {
