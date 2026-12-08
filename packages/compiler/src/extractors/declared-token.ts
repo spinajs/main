@@ -12,7 +12,7 @@ function parse(file: string): ts.SourceFile | undefined {
 
 function topLevelConst(sf: ts.SourceFile, name: string): ts.Expression | undefined {
   for (const statement of sf.statements) {
-    if (!ts.isVariableStatement(statement)) continue;
+    if (!ts.isVariableStatement(statement) || !(statement.declarationList.flags & ts.NodeFlags.Const)) continue;
     const found = statement.declarationList.declarations.find((d) => ts.isIdentifier(d.name) && d.name.text === name);
     if (found) return found.initializer;
   }

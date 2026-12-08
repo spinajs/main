@@ -3,3 +3,7 @@ const P = 'mail';
 export const TPL = token<object>(`${P}.tpl`);
 export const CAT = token<object>(P + '.cat');
 export const MISSING_KEY = token<object>('mail.missing');
+let Q = 'mail';
+Q = 'other';
+export const LET_PREFIXED = token<object>(`${Q}.let`);
+export let LET_DEP = token<object>('mail.let');

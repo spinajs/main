@@ -237,7 +237,7 @@ one (SOCK006). An error of such a rule names the rule and the pointer, never the
 `prefer` never stops the server and never enforces what it could not verify, so use `require` where the contract is a security or correctness boundary.
 The manifest binding is authoritative: a stale manifest is a `require` boot error, not a silent fallback.
 
-A contract with no explicit id takes `<package>:<VARIABLE>` from the compiler. An explicit id stays exactly as written in
+The compiler reads a contract only from a `const`: one held in a `let` or `var` may be reassigned, so it is not recorded. A contract with no explicit id takes `<package>:<VARIABLE>` from the compiler. An explicit id stays exactly as written in
 the manifest, so it must be unique across the app and its packages (SOCK005). A contract imported from another package
 resolves through that package's manifest fragment; otherwise give it an explicit id (see SOCK004 in [spinajs doctor](../compiler/doctor.md)).
 

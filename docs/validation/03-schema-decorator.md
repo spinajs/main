@@ -182,6 +182,7 @@ The manifest then holds that schema for `CreateUserDto`, and the schema derived 
 | --- | --- |
 | zod 4 and an exported literal `<Class>JsonSchema` | The literal is the schema; no diagnostic |
 | zod 4 and no such export | `SCH004`; the derived schema, marked `x-explicit: 'partial'`, which is documentation only |
+| `<Class>JsonSchema` exported as a `let` or `var` (it may be reassigned) | `SCH004`, as without the export |
 | `<Class>JsonSchema` is not a literal (a call) | `SCH006`; the derived schema, marked partial |
 | zod 3, including the default import of zod 3.25 | `SCH004`, even when a JSON Schema is exported |
 | Any other library (valibot, ArkType, a hand-written Standard Schema) | `SCH004` naming the vendor; the derived schema, marked partial |

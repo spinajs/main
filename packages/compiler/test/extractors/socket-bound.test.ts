@@ -32,6 +32,15 @@ describe('socket controllers bound to a contract', () => {
     expect(extractSocketContracts(createContext(unit, 'unit', 'test/fixtures/unit'), lookalike)).to.deep.equal([]);
   });
 
+  it('takes no contract from a let, which may be reassigned, and warns at the controller bound to it', () => {
+    const unit = createProgramFromTsconfig('test/fixtures/unit/tsconfig.json');
+    const letCtx = createContext(unit, 'unit', 'test/fixtures/unit');
+    const letFile = unit.sourceFiles.find((f) => f.fileName.endsWith('contract-let.ts'))!;
+    expect(extractSocketContracts(letCtx, letFile)).to.deep.equal([]);
+    expect(extractSocketControllers(letCtx, letFile).map((c) => [c.className, c.contract])).to.deep.equal([['LetContractSocket', undefined]]);
+    expect(letCtx.diagnostics.filter((d) => d.code === 'SOCK004').map((d) => d.severity)).to.deep.equal(['warning']);
+  });
+
   it("takes the real defineContract through @spinajs/http-socket under an alias, as a namespace member, or through an application's re-export", () => {
     const unit = createProgramFromTsconfig('test/fixtures/unit/tsconfig.json');
     const paths = unit.sourceFiles.find((f) => f.fileName.endsWith('contract-paths.ts'))!;

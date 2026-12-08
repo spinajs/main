@@ -167,7 +167,7 @@ function boundContractOf(sc: DecoratorInfo, ctx: ExtractorContext): string | und
   const decl = symbol?.valueDeclaration;
   if (decl && ts.isVariableDeclaration(decl) && ts.isIdentifier(decl.name)) {
     const named = decl as ts.VariableDeclaration & { name: ts.Identifier };
-    if (isDefineContract(decl.initializer, ctx)) return contractIdOf(named, decl.initializer, ctx);
+    if (ts.getCombinedNodeFlags(decl) & ts.NodeFlags.Const && isDefineContract(decl.initializer, ctx)) return contractIdOf(named, decl.initializer, ctx);
 
     const imported = dependencyContractId(named);
     if (imported) return imported;
@@ -272,7 +272,7 @@ function contractOf(decl: ts.VariableDeclaration & { name: ts.Identifier }, shap
 export const extractSocketContracts: Extractor<SocketContractEntry> = (ctx, file) => {
   const out: SocketContractEntry[] = [];
   for (const st of file.statements) {
-    if (!ts.isVariableStatement(st)) continue;
+    if (!ts.isVariableStatement(st) || !(st.declarationList.flags & ts.NodeFlags.Const)) continue;
     for (const decl of st.declarationList.declarations) {
       const init = decl.initializer;
       const typeArg = isDefineContract(init, ctx) ? init.typeArguments?.[0] : undefined;
