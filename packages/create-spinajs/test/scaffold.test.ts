@@ -184,6 +184,12 @@ describe('scaffold', () => {
     expect(controller).to.not.contain('@Public');
   });
 
+  it('disposes the container on shutdown, so the scheduler drains its runs', () => {
+    scaffold(options({ template: 'full', db: 'sqlite' }), '4.0.0');
+    const entry = readFileSync(join(tmp, 'my-app', 'src/index.ts'), 'utf8');
+    expect(entry).to.match(/await server\.stop\(\);\n\s*await DI\.dispose\(\);\n\s*process\.exit\(0\);/);
+  });
+
   it('writes a random cookie secret into .env and none into .env.example', () => {
     scaffold(options({ template: 'full', db: 'sqlite' }), '4.0.0');
     expect(readFileSync(join(tmp, 'my-app', '.env.example'), 'utf8')).to.equal('PORT=3000\nCOOKIE_SECRET=\n');
