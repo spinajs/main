@@ -1146,12 +1146,15 @@ export class ModelBase<M = unknown> implements IModelBase {
    * sets default values for model. values are taken from DB default column prop
    */
   protected setDefaults() {
+    const keys = this.ModelDescriptor!.PrimaryKey ?? [];
     this.ModelDescriptor!.Columns?.forEach((c) => {
       if (c.Ignore) {
         return;
       }
 
-      if (c.Uuid) {
+      // A `@Primary() @Uuid()` key is the database's to generate, whichever source the columns came from; an
+      // application-generated key is `@Primary({ generated: 'uuid' })`, filled by generateClientSideKeys() below.
+      if (c.Uuid && !keys.includes(c.Name)) {
         (this as any)[c.Name] = uuidv4();
       } else if (c.DefaultValue instanceof RawQuery) {
         // a server-side expression (postgres `gen_random_uuid()`, `CURRENT_TIMESTAMP`): left unset so the insert takes it
