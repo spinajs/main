@@ -22,7 +22,7 @@ await cache().invalidate([rowTag('invoice', '17'), anyTag('invoice')]);
 ```
 
 `rowTag`, `partTag`, `anyTag` and `bulkTag` write the four tag kinds of a table from texts. For a model's key or
-column value, take the text from `rowTagKey` and `tagValue` of `@spinajs/orm`, the renderer the ORM's reads and
+column value, take the text from `rowTagKey` and `tagValue` of `@spinajs/cache-orm`, the renderer its reads and
 writes use, so that your tag is the one a write bumps. `hashKey(parts)` turns long or structured parts into a key.
 
 ## Reading and writing
