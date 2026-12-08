@@ -149,6 +149,14 @@ function onNoneOf(opts: AccessibleOptions | undefined, what: string): { onNone?:
   throw new AuthzConfigError(`${what}: onNone must be 'deny' or 'empty', got ${JSON.stringify(v)}`);
 }
 
+// Called before a mark is written. Attaching the list instance the builder holds changes nothing, but is refused while
+// the builder (or the statement around it) runs its before hooks: the list has read the marks then, so a late mark throws
+// instead of being dropped.
+function refuseLateMark(builder: QueryBuilder): void {
+  const list = builder.QueryMiddlewares.find((m) => m instanceof AccessListMiddleware);
+  if (list !== undefined) builder.attachMiddleware(list);
+}
+
 function accessible(this: QueryBuilder, permission: Permission, opts?: AccessibleOptions): QueryBuilder {
   const what = `.accessible(${JSON.stringify(permission)})`;
   requireResource(this, what);
@@ -157,6 +165,7 @@ function accessible(this: QueryBuilder, permission: Permission, opts?: Accessibl
   const marks = this.Context.authz ?? {};
   if (marks.unscoped !== undefined) throw new AuthzConfigError(`${what}: .accessible() and .unscoped() exclude each other`);
   if (marks.accessible !== undefined && marks.accessible !== permission) throw new AuthzConfigError(`${what}: the query is already .accessible(${JSON.stringify(marks.accessible)}); a query lists by one permission`);
+  refuseLateMark(this);
   this.Context.authz = { ...marks, accessible: permission, ...envOf(opts, what), ...onNoneOf(opts, what) };
   if (!this.Context.principalScopes?.includes('authz')) this.Context.principalScopes = [...(this.Context.principalScopes ?? []), 'authz'];
   return this;
@@ -168,6 +177,7 @@ function unscoped(this: QueryBuilder, reason: string): QueryBuilder {
   if (typeof reason !== 'string' || reason.trim() === '') throw new AuthzConfigError('.unscoped() needs a reason');
   const marks = this.Context.authz ?? {};
   if (marks.accessible !== undefined) throw new AuthzConfigError(`${what}: .accessible() and .unscoped() exclude each other`);
+  refuseLateMark(this);
   this.Context.authz = { ...marks, unscoped: reason };
   return this;
 }
@@ -189,6 +199,7 @@ function within(this: QueryBuilder, ref: ResourceRef | readonly ResourceRef[]): 
   requireOwnQuery(this, '.within()');
   const refs = refsOf(ref);
   const marks = this.Context.authz ?? {};
+  refuseLateMark(this);
   this.Context.authz = { ...marks, within: Object.freeze([...(marks.within ?? []), refs]) };
   if (!this.Context.principalScopes?.includes('authz')) this.Context.principalScopes = [...(this.Context.principalScopes ?? []), 'authz'];
   return this;
@@ -201,6 +212,7 @@ function withAccess(this: QueryBuilder, permissions: readonly Permission[], opts
   requireRows(this, what);
   if (!Array.isArray(permissions) || permissions.length === 0 || !permissions.every((p) => isPermission(p))) throw new AuthzConfigError(`${what}: needs a non-empty list of permission names`);
   const marks = this.Context.authz ?? {};
+  refuseLateMark(this);
   this.Context.authz = { ...marks, withAccess: Object.freeze([...new Set(permissions)]), ...envOf(opts, what) };
   if (!this.Context.principalScopes?.includes('authz')) this.Context.principalScopes = [...(this.Context.principalScopes ?? []), 'authz'];
   return this;
@@ -212,6 +224,7 @@ function withFields(this: QueryBuilder, permission: Permission, opts?: WithAcces
   requireOwnQuery(this, what);
   requireRows(this, what);
   if (!isPermission(permission)) throw new AuthzConfigError(`${what}: not a permission name`);
+  refuseLateMark(this);
   this.Context.authz = { ...this.Context.authz, withFields: permission, ...envOf(opts, what) };
   if (!this.Context.principalScopes?.includes('authz')) this.Context.principalScopes = [...(this.Context.principalScopes ?? []), 'authz'];
   return this;
