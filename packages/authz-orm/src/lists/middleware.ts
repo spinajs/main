@@ -1,14 +1,14 @@
 import { AccessDenied, AuthzConfigError, FALSE, authz, authzStorage, currentPrincipal } from '@spinajs/authz';
 import type { AuthzService, Decision, DenyReason, Permission, Principal, ResourceType } from '@spinajs/authz';
 import { Injectable } from '@spinajs/di';
-import { DeleteQueryBuilder, QueryMiddleware, SelectQueryBuilder, UpdateQueryBuilder, WhereBuilder, captureReadScope, createQuery, extractModelDescriptor, supportsRowLocks } from '@spinajs/orm';
+import { DeleteQueryBuilder, QueryMiddleware, SelectQueryBuilder, UpdateQueryBuilder, WhereBuilder, captureReadScope, createQuery, extractModelDescriptor, forQueries, supportsRowLocks } from '@spinajs/orm';
 import type { IQueryStatement, IWhereBuilder, QueryBuilder, RelationSyncOrigin } from '@spinajs/orm';
 
 import { auditUnscoped, ormDomain, ormLog } from '../host.js';
-import { marksOf } from '../marker.js';
+import { RECURSIVE_QUERY } from '../marker.js';
 import type { AccessMarks } from '../marker.js';
 import type { PlanRow } from '../plan/index.js';
-import { entryOf, nameOf, requireSingleKey } from '../registry.js';
+import { entryOf, isResourceModel, nameOf, requireSingleKey } from '../registry.js';
 import type { ResourceEntry } from '../registry.js';
 import { AccessFieldMiddleware, accessColumn, accessField } from './access-field.js';
 import { applyWithin, planFilter } from './render.js';
@@ -125,14 +125,14 @@ export interface ListRun {
 }
 
 /** Plans `.accessible()` / `.withAccess()` at execution, for the principal the query runs as. */
-@Injectable(QueryMiddleware)
+@Injectable(QueryMiddleware, { when: forQueries({ models: isResourceModel }) })
 export class AccessListMiddleware extends QueryMiddleware {
   public order = 100;
 
   private readonly syncChecks = new WeakMap<QueryBuilder, SyncCheck>();
 
   async beforeQueryExecution(query: QueryBuilder): Promise<void> {
-    const marks = marksOf(query);
+    const marks = query.Context.authz;
     if (marks === undefined) return;
     const entry = entryOf(query.Model);
     if (!entry) return;
@@ -141,6 +141,8 @@ export class AccessListMiddleware extends QueryMiddleware {
     const principal = currentPrincipal();
     if (marks.unscoped !== undefined) auditUnscoped(domain, principal, marks.unscoped, entry.type);
     if (marks.accessible === undefined && marks.withAccess === undefined && marks.within === undefined && marks.withFields === undefined) return;
+    // A mark set before withRecursive() passed the method's check.
+    if (query instanceof SelectQueryBuilder && query.CteRecursive !== undefined) throw new AuthzConfigError(`authz-orm: access marks of a ${nameOf(query.Model)} select are refused ${RECURSIVE_QUERY}`);
     const run: ListRun = { domain, principal, service: authz(domain), entry, marks };
     const row = planRow(query, entry);
     const sync = syncOf(query);

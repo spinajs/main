@@ -27,7 +27,7 @@ Pick the driver package for your database.
 | [Read replicas](24-read-replicas.md) | `Replicas` per connection: model selects on healthy replicas, writes and transactions on the primary, read-your-writes per request |
 | [Write capture](25-write-capture.md) | `WriteObserver`: the rows an insert, update or delete reaches, read once before and once after the statement for every observer that asks, in one transaction; `db.WriteCapture.MaxRows` |
 | [Model hooks](26-model-hooks.md) | Code before and after a model's inserts, updates, archives and deletes and after its loads: method decorators, `@ModelHooks()`, app-wide `ModelHook` |
-| [Query result cache seams](27-query-result-cache.md) | What a query cache plugs into: the `QueryResultCache` port, the select a populate came from, the session settings in scope, what a select reads, the text of a value in a tag, what a write changed, the tables a transaction has written |
+| [Query result cache seams](27-query-result-cache.md) | What a query cache plugs into: the `QueryResultCache` port, the select a populate came from, the session settings in scope, the read accessors a cache describes a select with, what a write changed, the tables a transaction has written |
 | [Typed queries](18-typed-queries.md) | Checks column names, values and result shapes at compile time; strict mode is opt-in per package |
 | [Scopes and builder extensions](16-scopes-and-builder-extensions.md) | Adds your own methods to query builders: per-model scopes, prototype extensions, builder subclasses |
 | [SQL helpers](17-sql-helpers.md) | Dialect expressions (`SqlExpressions`), affected rows, duplicate keys, SQL fragments, typed raw SQL (`sql<Row>` and `executeSql`, checked by `spinajs doctor` and the `typed-sql` ESLint rule), composite-key `IN`, chunked writes and purges for stores that use a connection directly |
@@ -70,6 +70,10 @@ export async function latestUnpaidInvoices(): Promise<Invoice[]> {
 ```
 
 Boot `Orm` and configure the `sqlite` connection first: see [Connections](01-connections.md).
+
+## Recipes
+
+Step-by-step solutions for common tasks, from a first model to migrations: see [orm recipes](recipes/README.md).
 
 ## Related packages
 

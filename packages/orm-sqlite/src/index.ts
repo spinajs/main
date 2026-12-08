@@ -160,7 +160,7 @@ export class SqliteOrmDriver extends SqlDriver {
    * override this rather than `handleFor` to change the routing.
    */
   protected usesWriter(queryContext: QueryContext): boolean {
-    return this.ReadPool.length === 0 || queryContext !== QueryContext.Select || this.TransactionStorage.getStore() !== undefined;
+    return this.ReadPool.length === 0 || queryContext !== QueryContext.Select || this.CurrentTransaction !== undefined;
   }
 
   /** Picks the handle for a query: the writer when `usesWriter` says so, otherwise the next read handle. */
@@ -197,7 +197,7 @@ export class SqliteOrmDriver extends SqlDriver {
    * for them.
    */
   private gatedStatement(stmt: string, params: unknown[], queryContext: QueryContext): Promise<unknown> {
-    if (this.TransactionStorage.getStore() !== undefined || !this.usesWriter(queryContext)) {
+    if (this.CurrentTransaction !== undefined || !this.usesWriter(queryContext)) {
       return this.runStatement(stmt, params, queryContext);
     }
 
@@ -247,7 +247,7 @@ export class SqliteOrmDriver extends SqlDriver {
 
   protected isRetryableError(err: unknown): boolean {
     // replaying one statement of a transaction that hit a lock is not safe; the caller rolls back
-    if (this.TransactionStorage.getStore()) {
+    if (this.CurrentTransaction) {
       return false;
     }
 
@@ -320,7 +320,8 @@ export class SqliteOrmDriver extends SqlDriver {
 
             resolve({
               RowsAffected: this.changes,
-              LastInsertId: this.lastID,
+              // An insert that wrote no row (OR IGNORE, a RAISE(IGNORE) trigger) leaves lastID at the connection's previous insert.
+              LastInsertId: this.changes === 0 ? 0 : this.lastID,
               Returning: [],
             });
           });

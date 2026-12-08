@@ -60,7 +60,7 @@ Use it with `Driver: 'orm-driver-sqlite-immediate'`.
 ## Important behaviour
 
 - One writer handle, no per-transaction connection. Outermost transactions therefore run one at a time: a second `transaction()` waits until the first has committed or rolled back. Nested calls are savepoints and never wait.
-- While a transaction is open, a statement from another async path that needs the writer handle — every write, and every read when there is no read pool (`:memory:`, `Pool.Max` 1) — waits until the transaction ends. It never joins the transaction. A read on a read handle does not wait and sees committed rows only.
+- While a transaction is open, a statement from another async path that needs the writer handle — every write, and every read when there is no read pool (`:memory:`, `Pool.Max` 1) — waits until the transaction ends. It never joins the transaction. A statement issued after its own transaction ended, from that transaction's async path, counts as one from another path and waits too. A read on a read handle does not wait and sees committed rows only.
 - Code inside a transaction must not wait for such a held statement, or for another outermost transaction of the same connection: both wait for this transaction to end, so the callback never resolves.
 - `SELECT`s inside a transaction always use the writer, so they see the transaction's own uncommitted writes.
 - `BEGIN` is `DEFERRED`. A transaction holds no lock until its first statement that needs one.

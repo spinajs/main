@@ -16,7 +16,7 @@ import { groupRef, teamRef } from '../refs.js';
 import { assertSubjectExists, readSubject, toAssignmentSubject } from '../subjects.js';
 import { readDescription, readName, readPage, readSlug } from '../validate.js';
 import { toGroupView } from '../views.js';
-import { createdBy, pageOf, reasonOf, undoOnFailure } from './common.js';
+import { createdBy, pageOf, reasonOf, undoOnFailure, undoOrReportBoth } from './common.js';
 import { linkGroup, unlinkGroup } from './links.js';
 import { listMembers } from './members.js';
 
@@ -34,11 +34,13 @@ export class DefaultGroupService extends GroupService {
 
     const now = DateTime.now();
     const group = new Group({ id: randomUUID(), team_id: team.id, parent_id: parent?.id ?? null, slug, name, description, created_by: createdBy(actor), created_at: now, updated_at: now });
-    // Authz first (lane decision 12): a crash after it leaves an inert link, never a group outside its team's set.
-    await execute(SYSTEM, [linkGroup(group)], reasonOf('create-group', actor));
-    await undoOnFailure(
-      () => asSystem(() => group.insert()),
-      () => execute(SYSTEM, [unlinkGroup(group)], reasonOf('create-group-undo', actor)),
+    // The row first: authz.rbac.setsWithin places a set by its object's ancestors, which the insert writes. A crash
+    // before the link leaves a group whose members reach nothing through the team: closed, never open.
+    await asSystem(() => group.insert());
+    await undoOrReportBoth(
+      () => execute(SYSTEM, [linkGroup(group)], reasonOf('create-group', actor)),
+      () => asSystem(() => group.destroy()),
+      `teams:create-group ${group.id}`,
     );
     return toGroupView(group);
   }

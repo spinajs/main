@@ -17,10 +17,10 @@
  *   manyOf           JSON array                   string[]
  *   date             ISO date (yyyy-MM-dd)        luxon DateTime
  *   time             ISO time (HH:mm:ss)          luxon DateTime
- *   datetime         ISO 8601                     luxon DateTime
+ *   datetime         ISO 8601 in UTC              luxon DateTime in UTC
  *   date-range       'd1;d2' (ISO dates)          DateTime[]
  *   time-range       't1;t2' (ISO times)          DateTime[]
- *   datetime-range   'iso1;iso2'                  DateTime[]
+ *   datetime-range   'iso1;iso2' (UTC)            DateTime[] in UTC
  *
  * Conversion is done by `DbConfigValueConverter` (a subclass of the ORM's
  * `UniversalValueConverter`), keyed off the row's `Type` column. The same

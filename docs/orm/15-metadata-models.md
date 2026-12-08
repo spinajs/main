@@ -59,7 +59,7 @@ back according to `Type`.
 
 | Value assigned | `Type` set | Stored as | Read back with |
 | --- | --- | --- | --- |
-| Luxon `DateTime` | `datetime` | `toISO()` | `DateTime.fromISO()` |
+| Luxon `DateTime` | `datetime` | ISO 8601 in UTC | a `DateTime` in UTC |
 | `null`, `undefined` | `string` | `null` / `undefined` as is | as is |
 | object or array | `json` | `JSON.stringify()` | `JSON.parse()` |
 | `number` | `number` | `toString()` | `parseInt(value, 10)` |

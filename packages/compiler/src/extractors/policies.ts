@@ -202,9 +202,10 @@ export function middlewaresOf(node: ts.HasDecorators, ctx: ExtractorContext): Mi
 }
 
 /**
- * `http.routes.middlewares` as the runtime reads it: a name, a class, or `{ service, options }`, recorded by type name only.
- * Options are config values, which may hold secrets or objects that do not serialize. An entry the runtime refuses is left
- * out; `spinajs doctor` (CFG004) reports a name nothing registers.
+ * `http.routes.middlewares` as the runtime reads it: a name, a class, or `{ service, options }`, recorded by type name, and
+ * as `withOptions` when it passes options. Their values are config values, which may hold secrets or objects that do not
+ * serialize, and are never recorded. An entry the runtime refuses is left out; `spinajs doctor` (CFG004) reports a name
+ * nothing registers.
  */
 export function globalRouteMiddlewaresOf(entries: unknown): GlobalMiddlewareRef[] {
   if (!Array.isArray(entries)) return [];
@@ -212,11 +213,12 @@ export function globalRouteMiddlewaresOf(entries: unknown): GlobalMiddlewareRef[
     if (typeof service === 'string') return { type: service };
     return typeof service === 'function' && service.name ? { type: service.name, fromClass: true } : undefined;
   };
-  return entries.flatMap((entry: unknown) => {
+  return entries.flatMap((entry: unknown): GlobalMiddlewareRef[] => {
     if (entry !== null && typeof entry === 'object' && !Array.isArray(entry)) {
       const { service, options } = entry as { service?: unknown; options?: unknown };
       const found = ref(service);
-      return found && (options === undefined || Array.isArray(options)) ? [found] : [];
+      if (!found || (options !== undefined && !Array.isArray(options))) return [];
+      return [Array.isArray(options) && options.length > 0 ? { ...found, withOptions: true } : found];
     }
     const found = ref(entry);
     return found ? [found] : [];

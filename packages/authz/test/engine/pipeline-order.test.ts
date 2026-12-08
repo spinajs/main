@@ -103,10 +103,15 @@ describe('pipeline order', () => {
 
   it('explain of a denial against the subject: no cache, the subject step, the reason pass, then the audits', async () => {
     const { a, log, rows } = setup((l) => [model(l, 'm1', () => vote('m1', owner))]);
+    // The same request as a check: its deny row comes after the model and relation calls.
+    await a.check({ principal: bob, permission: 'doc:read', resource: rows[0] });
+    expect(log.at(-1)).to.equal('audit deny');
+    expect(log.indexOf('audit deny')).to.be.greaterThan(log.indexOf('relation owner bob'));
+    log.length = 0;
     const d = await a.explain({ principal: bob, permission: 'doc:read', resource: rows[0] });
     expect(d.allowed).to.equal(false);
     expect(coreSteps(d)).to.deep.equal(['resource', 'route', 'combine', 'subject', 'reason']);
-    expect(log).to.deep.equal(['ancestors doc:d1', 'evaluate m1 as bob', 'relation owner bob', 'relation owner bob', 'audit deny', 'audit explain']);
+    expect(log).to.deep.equal(['ancestors doc:d1', 'evaluate m1 as bob', 'relation owner bob', 'relation owner bob', 'audit explain']);
   });
 
   it('an intersect delegate is checked before the models, and its stripped type-level residual after the combine', async () => {
@@ -114,7 +119,7 @@ describe('pipeline order', () => {
     const { a, log, rows } = setup((l) => [model(l, 'm1', () => vote('m1', owner))]);
     const d = await a.explain({ principal: agent, permission: 'doc:read', resource: rows[0] });
     expect(coreSteps(d)).to.deep.equal(['resource', 'delegation', 'route', 'delegation', 'combine', 'reason']);
-    expect(log).to.deep.equal(['ancestors doc:d1', 'evaluate m1 as alice', 'relation owner alice', 'evaluate m1 as bot', 'evaluate m1 as alice', 'relation owner bot', 'audit deny', 'audit explain']);
+    expect(log).to.deep.equal(['ancestors doc:d1', 'evaluate m1 as alice', 'relation owner alice', 'evaluate m1 as bot', 'evaluate m1 as alice', 'relation owner bot', 'audit explain']);
   });
 
   it('inherit delegation runs the models as the delegate; a model that does not serve the type is skipped before the route', async () => {
@@ -135,6 +140,6 @@ describe('pipeline order', () => {
       ['resource', 'principal'],
       ['resource', 'resource'],
     ]);
-    expect(log).to.deep.equal(['audit system', 'audit explain', 'audit deny', 'audit explain', 'ancestors doc:nope', 'audit deny', 'audit explain']);
+    expect(log).to.deep.equal(['audit system', 'audit explain', 'audit explain', 'ancestors doc:nope', 'audit explain']);
   });
 });

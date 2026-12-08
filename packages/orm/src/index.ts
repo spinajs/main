@@ -69,9 +69,10 @@ export * from './schema-diff/index.js';
 // Import directly from './metadata.js' if needed.
 export * from './session-settings.js';
 export * from './replica-router.js';
+export * from './connection-router.js';
 export * from './capture/index.js';
 export * from './result-cache.js';
 export * from './populated-from.js';
-export * from './tag-value.js';
-export * from './read-set.js';
 export type { WriteHint } from './write-hints.js';
+export { forQueries } from './query-target.js';
+export type { IQueryTarget, IQueryTargetFilter } from './query-target.js';

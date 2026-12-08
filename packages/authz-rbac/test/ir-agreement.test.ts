@@ -1,7 +1,7 @@
 import * as chai from 'chai';
 import * as fc from 'fast-check';
 import 'mocha';
-import { GLOBAL, PermissionRegistryImpl } from '@spinajs/authz';
+import { Authorizer, GLOBAL, PermissionRegistryImpl } from '@spinajs/authz';
 import { GLOBAL_OBJECT, IREvaluator, MemoryTupleSource, mergeFragments, validateIR } from '@spinajs/authz-ir';
 import type { EvalInput, IRFragment, Truth } from '@spinajs/authz-ir';
 import { FakeScopeResolver, fakeEvaluationContext, fakeModelInitContext, irAgreement, userPrincipal, voteTruth, withCeiling } from '@spinajs/authz-testing';
@@ -32,6 +32,8 @@ const PARENT: ReadonlyArray<readonly [Node, Node]> = [
   [D2, P2],
 ];
 const USERS = ['u1', 'u2'];
+/** Who an assignment may name: a user, or the wildcard `user:*`, which holds for every user. */
+const HOLDERS = [...USERS, '*'];
 const PERMISSIONS = ['doc:read', 'doc:update'];
 const EVERYWHERE = ['$global', 'org', 'project', 'doc'];
 
@@ -109,7 +111,7 @@ function registry(): PermissionRegistryImpl {
   return r;
 }
 
-const held: fc.Arbitrary<Held> = fc.oneof(...HELD_AT.map(([name, at]) => fc.record({ user: fc.constantFrom(...USERS), role: fc.constant(name), at: fc.constantFrom(...at) })));
+const held: fc.Arbitrary<Held> = fc.oneof(...HELD_AT.map(([name, at]) => fc.record({ user: fc.constantFrom(...HOLDERS), role: fc.constant(name), at: fc.constantFrom(...at) })));
 const shared: fc.Arbitrary<Shared> = fc.record({ crewOf: fc.constantFrom(O1, O2), role: fc.constantFrom('reader', 'banned'), at: fc.constantFrom<Node | undefined>(undefined, O1, O2, P1, P2, D1, D2) });
 
 const drawn: fc.Arbitrary<Drawn> = fc.record({
@@ -120,7 +122,7 @@ const drawn: fc.Arbitrary<Drawn> = fc.record({
   ceilings: fc.array(fc.subarray(ROLE_NAMES), { maxLength: 2 }),
 });
 
-async function build(w: Drawn): Promise<AgreementWorld> {
+async function build(w: Drawn): Promise<AgreementWorld & { readonly model: RbacModel }> {
   const defs = rolesOf(w.grants);
   const reg = registry();
   const graph = compileRoles(defs);
@@ -142,6 +144,7 @@ async function build(w: Drawn): Promise<AgreementWorld> {
   const principals: EvalInput['principal'][] = USERS.flatMap((id) => [{ type: 'user', id }, ...w.ceilings.map((roles) => ({ type: 'user', id, ceiling: { roles } }))]);
   const requests: EvalInput[] = principals.flatMap((principal) => [D1, D2].flatMap((resource) => PERMISSIONS.map((permission) => ({ principal, permission, resource }))));
   return {
+    model,
     ir,
     tuples,
     requests,
@@ -182,6 +185,29 @@ describe('authz-rbac: IR agreement (Z6)', function () {
     expect(await both('u2', ['reader'])).to.deep.equal(['allow', 'allow']);
     expect(await both('u2', ['writer'])).to.deep.equal(['deny', 'deny']);
     expect(await both('u2', [])).to.deep.equal(['deny', 'deny']);
+  });
+
+  it('a role granted or denied to the wildcard user:* holds for every user, in the engine, the Authorizer and the evaluator', async () => {
+    const wildcard = (held: readonly Held[]): Drawn => ({ ...PINNED, held });
+    const truths = async (w: Drawn): Promise<Record<string, Truth[]>> => {
+      const world = await build(w);
+      const evaluator = new IREvaluator(world.ir, world.tuples);
+      const authorizer = new Authorizer({ domain: 'root', registry: registry(), models: [world.model], scopeResolvers: [scopes], clock: () => NOW });
+      const out: [string, Truth[]][] = [];
+      for (const id of USERS) {
+        const request: EvalInput = { principal: { type: 'user', id }, permission: 'doc:read', resource: D1 };
+        const decision = await authorizer.check({ principal: userPrincipal(id), permission: 'doc:read', resource: D1 });
+        out.push([id, [await world.engine(request), decision.allowed ? 'allow' : 'deny', (await evaluator.check(request)).truth]]);
+      }
+      return Object.fromEntries(out);
+    };
+
+    expect(await truths(wildcard([{ user: '*', role: 'reader', at: O1 }])), 'reader granted to user:* at o1').to.deep.equal({ u1: ['allow', 'allow', 'allow'], u2: ['allow', 'allow', 'allow'] });
+    const listed: string[] = [];
+    const world = await build(wildcard([{ user: '*', role: 'reader', at: O1 }]));
+    for await (const o of new IREvaluator(world.ir, world.tuples).listObjects({ principal: { type: 'user', id: 'u2' }, permission: 'doc:read', type: 'doc' })) listed.push(o.id);
+    expect(listed, 'the evaluator lists what user:* reads').to.deep.equal(['d1']);
+    expect(await truths(wildcard([{ user: 'u1', role: 'reader', at: O1 }, { user: 'u2', role: 'reader', at: O1 }, { user: '*', role: 'banned', at: P1 }])), 'banned held by user:* at p1').to.deep.equal({ u1: ['deny', 'deny', 'deny'], u2: ['deny', 'deny', 'deny'] });
   });
 
   it('RbacModel and IREvaluator agree on random grants, assignments and role ceilings', async () => {

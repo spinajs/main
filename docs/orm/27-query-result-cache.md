@@ -58,80 +58,19 @@ first, so walk it until it returns `undefined`.
 `OrmDriver.sessionSettingsInScope()` returns the merged `ConnectionSessionSettings` a statement issued now would run
 with. Under row-level security they decide which rows a statement sees, so a cache key includes them.
 
-## What a select reads
+## Read accessors for a cache
 
-`readSet(query, options?)` describes the compiled select (it calls `toDB()`; inside `lookup` that costs nothing):
+A cache describes what a select reads from the compiled builder. These read-only members expose what it needs:
 
-- `tables`: one entry per table. The main table is `row` (a lookup by the model's one-column primary key: `keys`),
-  `part` (a top-level `AND` term `column = value` or `column IN (values)`: `column` and `values`) or `any`. A group of
-  `AND` terms counts as top level, a negated group and a top-level `OR` do not, and conditions a populated to-one
-  relation brought in restrict the joined table, not the main one. Every joined table is `any`; a table read twice is
-  `any`. A to-many or many-to-many populate is not part of the parent's reads: its own select reaches the port.
-- `options.partitions(table)` limits the columns a `part` read may name; without it the first qualifying term wins.
-- `opaque`: the select holds something whose reads cannot be described: a raw fragment (in a where, a value, a join,
-  a column or a group by; the ORM's own `1 = 1` and `1 = 0` excepted), a lazy statement, a sub-select (`whereExist`,
-  `whereIn` with a query), a CTE, a populated `@Query` or `@Virtual` relation, or a statement or relation class
-  `readSet` does not know.
-- Conditions a `QueryMiddleware.onJoin()` adds to a join's `ON` are made each time the SQL is built and kept nowhere,
-  so `readSet` does not see them: a condition that reads another table (a sub-select, raw SQL) is missing from the read
-  set. Such a hook and a result cache do not go together yet.
-- A view, a trigger's or a foreign key's cascaded change, and any table a stored function reads are not seen: a model
-  on a view reads as the view's name, which no write names.
-
-## The text of a value in a tag
-
-`tagValue(value)` is the text a tag uses for a column value, and `rowTagKey(descriptor, key)` the text of a primary key
-(a JSON array of the part texts for a composite key). Read sets and write hints both use them, so a read and a write of
-one value name one tag.
-
-| Value | Text |
+| Member | What it returns |
 |---|---|
-| a finite number, a bigint | its decimal text: `5`, `5.5`, `10` |
-| a string that is a number in canonical form | the string: `'5'` names the tag of `5` |
-| a string that is a number written another way (`'05'`, `' 5'`, `'5 '`, `'5.0'`, `'1e3'`) | none |
-| any other string | folded: trailing whitespace removed, then lower case (`toLowerCase()`, the same in every locale); a uuid with braces, in upper case, without hyphens or with a hyphen after any group of four digits becomes `xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx` |
-| `null`, `undefined`, a boolean, a date, a `Buffer` or other binary value, an object, `NaN`, an infinity | none |
+| `SelectQueryBuilder.isMerged(statement)` | whether the statement came from another builder (a populated to-one relation) through `mergeBuilder()`, `mergeStatements()` or `mergeStatementsAsGroup()` |
+| `NativeOrmRelation.RelationQuery` | the query that selects the related rows, on every native relation |
+| `RawQueryStatement.Query`, `Bindings` | the SQL text and the values of a raw fragment |
+| `GroupByStatement.Expression` | the column or raw expression grouped by |
+| `WhereQueryStatement.Not` | whether a group is negated |
 
-A value without a text never makes a `row` or `part` read, and a cache can only treat a write of it as a write of the
-whole table.
-
-The fold is there because databases compare strings more loosely than byte for byte. MySQL and SQL Server ignore case
-under their default collations; SQL Server, MySQL's `PAD SPACE` collations and Postgres `CHAR(n)` columns ignore
-trailing spaces; a Postgres `citext` column ignores case and a `uuid` column takes any spelling of a uuid. With the fold
-a read by `'Bob@X.com'` and a write of the row stored as `'bob@x.com'` name the same tag, so the write drops the cached
-read. On a column that compares exactly, `'ABC'` and `'abc'` share a tag too: a write of one drops cached reads of the
-other. That costs misses, never a wrong answer, because a cached entry is found by its compiled statement and
-bindings, never by a tag.
-
-What the fold does not cover. On a column that compares this way, a cached read can answer with an old row until its TTL
-after a write that spells the value differently:
-
-- accent-insensitive collations: MySQL 8's default `utf8mb4_0900_ai_ci`, SQL Server's `_AI` collations and a Postgres
-  nondeterministic ICU collation that ignores accents treat `resume` and `résumé` as equal, their tags differ;
-- kana- and width-insensitive collations: SQL Server's collations without `_KS` / `_WS` (the defaults) and MySQL's
-  `utf8mb4_0900_ai_ci` treat hiragana and katakana (`あ`, `ア`) and fullwidth and halfwidth forms as equal;
-- characters a collation ignores or expands: a soft hyphen (U+00AD) or a zero-width joiner inside a word, a ligature
-  (`ﬁ` against `fi`), the long `ſ` against `s`;
-- characters `toLowerCase()` maps differently from a collation: `'ß'` stays `'ß'` while `'SS'` becomes `'ss'` (many
-  collations, MySQL's `0900` family among them, treat `ß` as `ss`); `'İ'` becomes `'i'` followed by a combining dot
-  (U+0307), not `'i'`; Turkish and Azeri collations pair `I` with `ı`; the final sigma `ς` stays apart from `σ`;
-- text that is equal only after Unicode normalization or width folding (`é` written as `e` plus a combining accent, the
-  fullwidth `Ａ`);
-- a `citext` column on a database whose locale lower-cases differently from `toLowerCase()`;
-- a binary key (`BINARY(16)`, `bytea`): it has no text, so its reads are never `row` reads and its writes are blind;
-- a string the database converts to the column's type: MySQL compares `'abc'` with a numeric column as `0` and `'5abc'`
-  as `5`; MySQL compares `'2024-01-01'` with a `DATETIME` holding `'2024-01-01 00:00:00'` as equal, and the row's value
-  names another tag when a driver returns dates as text;
-- a SQL Server `uniqueidentifier` compared with a string longer than 36 characters: SQL Server drops the rest, the tag
-  keeps it.
-
-Folding also merges values a database keeps apart, which costs misses only: `'a'` and `'a '` on a `NO PAD` collation
-(MySQL 8's default), a Postgres `text` column or sqlite; `'a'` and `'a\t'` everywhere (`trimEnd()` removes every
-trailing whitespace character, a database ignores trailing spaces only); `'ABC'` and `'abc'` on a case-sensitive
-column. Leading whitespace is kept, as every database compares it.
-
-The texts are shared by every process that reads or writes the tags. A change of `tagValue` is a change of the tag
-format: during a rolling deploy the old and the new processes would miss each other's writes until the TTL.
+`@spinajs/cache-orm` builds its `readSet()`, `cacheTags()` and `cacheKey()` builder methods on them.
 
 ## What a write changed
 

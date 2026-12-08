@@ -18,6 +18,8 @@ at boot.
 | `progressFlush` | `1000` | ms (min `100`); minimum interval between progress writes per run |
 | `runLogLimit` | `1000` | per-run cap for each of the `log`, `message` and `progress` journal kinds; `status`, step and `error` rows are never dropped |
 | `maxStepResultBytes` | `65536` | larger step results are not stored (a resumed retry runs the step again) |
+| `tenancy.reconcileInterval` | `60000` | ms (min `1000`); how often the instances of `tenancy: 'each'` schedules follow the active tenants |
+| `tenancy.concurrency` | `10` | (min `1`) runs of tenant instances one replica runs at once; a due instance beyond it stays due |
 | `emitTimeout` | `'24h'` | duration; an `emitted` run whose `queue_jobs` row does not appear within it (or within the schedule's `timeout`, when longer) ends `failed` / `emit-timeout`; set it above the worst queue wait |
 | `retention.enabled` | `true` | register the builtin `scheduler-retention` schedule |
 | `retention.schedule` | `'30 3 * * *'` | cron of the retention schedule (UTC) |
@@ -60,6 +62,7 @@ entry.
 | `timeout` | none | maximum run duration; the run is aborted with reason `timeout` |
 | `pauseAfterFailures` | off | integer `>= 1`; auto-pause after that many consecutive counted failures |
 | `enabled` | `true` | a disabled schedule never fires on its own |
+| `tenancy` | `'none'` | `'each'`: one instance per active tenant, every run inside its tenant (README, "Per-tenant schedules"); not with `runOn: 'all'` |
 
 The schedule's `retry` is ignored (with a boot warning) in emit mode, where the
 queue retries the job, and for `runOn: 'all'`.

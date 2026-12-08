@@ -166,10 +166,10 @@ describe('A query middleware attached to one builder', () => {
     expect(own('before')).to.eql(['Attached', 'Registered']);
   });
 
-  it('removeMiddleware() refuses a middleware registered for every builder, and removes nothing then', () => {
+  it('removeMiddleware() refuses a middleware registered for the query, and removes nothing then', () => {
     const query = Model1.select().attachMiddleware(new Attached());
 
-    expect(() => query.removeMiddleware(Registered)).to.throw(InvalidOperation, /registered for every query builder/);
+    expect(() => query.removeMiddleware(Registered)).to.throw(InvalidOperation, /registered for this query/);
     // Recording matches the registered one and the attached one.
     expect(() => query.removeMiddleware(Recording)).to.throw(InvalidOperation);
     expect(query.checkMiddleware(Attached)).to.equal(true);

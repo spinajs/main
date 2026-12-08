@@ -1,6 +1,6 @@
-import { DI } from '@spinajs/di';
-import { createQuery, JoinMethod, QueryContext, QueryMiddleware, RawQuery, SelectQueryBuilder } from '@spinajs/orm';
-import type { ICompilerOutput, IQueryJoin } from '@spinajs/orm';
+import { DI, NewInstance } from '@spinajs/di';
+import { createQuery, forQueries, JoinMethod, QueryContext, QueryMiddleware, RawQuery, SelectQueryBuilder } from '@spinajs/orm';
+import type { ICompilerOutput, IQueryJoin, IQueryTarget, QueryBuilder } from '@spinajs/orm';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import 'mocha';
@@ -15,13 +15,44 @@ const expect = chai.expect;
 let rule: ((join: IQueryJoin) => void) | undefined;
 
 class JoinRule extends QueryMiddleware {
-  public afterQueryCreation(): void {}
-
-  public beforeQueryExecution(): void {}
-
   public onJoin(join: IQueryJoin): void {
     rule?.(join);
   }
+}
+
+const created: QueryBuilder[] = [];
+const asked: string[] = [];
+
+class VipClientsOnly extends QueryMiddleware {
+  public afterQueryCreation(query: QueryBuilder): void {
+    created.push(query);
+  }
+
+  public onJoin(join: IQueryJoin): void {
+    asked.push(join.alias);
+    join.on(function () {
+      this.where('Name', 'vip');
+    });
+  }
+}
+
+let clientTargets = 0;
+let resolves = 0;
+
+// A new instance per resolved list, so the constructions count the resolves.
+@NewInstance()
+class CountsResolves extends QueryMiddleware {
+  constructor() {
+    super();
+    resolves += 1;
+  }
+}
+
+class CountsClientTargets extends QueryMiddleware {}
+
+function countClientTargets(target: IQueryTarget): boolean {
+  if (target.model === UowClient) clientTargets += 1;
+  return true;
 }
 
 function sql(query: { toDB(): ICompilerOutput | ICompilerOutput[] }): string {
@@ -176,7 +207,7 @@ describe('query middleware conditions on joins', function () {
       }),
     );
 
-    expect([...seen].sort()).to.deep.equal(['$Order$', '$Order.UowClient$']);
+    expect([...seen].sort()).to.deep.equal(['$Order$', '$Order_UowClient$']);
   });
 
   it('every run reads the middleware again: a clone taken before or after compile, in another context', async () => {
@@ -377,5 +408,95 @@ describe('query middleware conditions on joins', function () {
       });
 
     expect(seen).to.deep.equal([false]);
+  });
+
+  describe('registered for the joined table', () => {
+    beforeEach(() => {
+      created.length = 0;
+      asked.length = 0;
+      clientTargets = 0;
+      DI.register(VipClientsOnly).as(QueryMiddleware, { when: forQueries({ models: [UowClient] }) });
+    });
+
+    afterEach(() => {
+      DI.unregister(VipClientsOnly);
+      DI.unregister(CountsClientTargets);
+      DI.unregister(CountsResolves);
+    });
+
+    it('a middleware registered for the joined model adds its condition, and the select does not hold it', async () => {
+      const query = UowOrder.select().order('Id').populate('Client');
+
+      expect(sql(query)).to.contain('`$Client$`.`Id` AND ( `$Client$`.`Name` = ? )');
+      expect(query.QueryMiddlewares.some((m) => m instanceof VipClientsOnly)).to.eq(false);
+
+      const rows = await query;
+      expect(rows.map((r) => r.Client.Value?.Name)).to.deep.equal([undefined, 'vip']);
+    });
+
+    it('a middleware registered for another model is not asked for a join', () => {
+      sql(itemsWithOrder());
+
+      expect(asked).to.deep.equal([]);
+    });
+
+    it('a middleware registered without a condition is asked once per join', () => {
+      const seen: string[] = [];
+      rule = (join) => {
+        seen.push(join.alias);
+      };
+
+      sql(
+        UowOrderItem.where('Qty', 1).populate('Order', function () {
+          this.populate('Client');
+        }),
+      );
+
+      expect(seen).to.deep.equal(['$Order$', '$Order$.$Client$']);
+      expect(asked).to.deep.equal(['$Order$.$Client$']);
+    });
+
+    it('a middleware attached to the select is asked for every join', () => {
+      const seen: string[] = [];
+      const query = UowOrderItem.where('Qty', 1).populate('Order', function () {
+        this.populate('Client');
+      });
+      query.attachMiddleware({ onJoin: (join) => void seen.push(join.table) });
+
+      sql(query);
+
+      expect(seen).to.deep.equal(['uow_order', 'uow_client']);
+    });
+
+    it('one registration covers the queries of the model and its joins', () => {
+      const own = UowClient.where('Name', 'vip');
+      UowOrder.where('Id', 1);
+
+      expect(created).to.deep.equal([own]);
+    });
+
+    it('one build asks the conditions once for a table joined twice, the next build again', () => {
+      DI.register(CountsClientTargets).as(QueryMiddleware, { when: countClientTargets });
+      DI.unregister(VipClientsOnly);
+      const query = UowOrder.select().innerJoin('Client').populate('Client');
+      clientTargets = 0;
+
+      sql(query);
+      expect(clientTargets).to.eq(1);
+
+      sql(query);
+      expect(clientTargets).to.eq(2);
+    });
+
+    it('a join condition builder resolves no middlewares: one build resolves once per joined table', () => {
+      DI.unregister(VipClientsOnly);
+      DI.register(CountsResolves).as(QueryMiddleware);
+      rule = orderTotalIs(() => 10);
+      const query = itemsWithOrder();
+      resolves = 0;
+
+      expect(sql(query)).to.contain('AND ( `$Order$`.`Total` = ? )');
+      expect(resolves).to.eq(1);
+    });
   });
 });

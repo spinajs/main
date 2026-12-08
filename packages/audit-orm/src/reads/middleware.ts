@@ -1,8 +1,8 @@
 import { Injectable } from '@spinajs/di';
 import { AuditConfigError, audit } from '@spinajs/audit';
 import type { AuditInput } from '@spinajs/audit';
-import { QueryMiddleware, SelectQueryBuilder, WhereStatement, extractModelDescriptor, pkColumns } from '@spinajs/orm';
-import type { QueryBuilder } from '@spinajs/orm';
+import { QueryMethod, QueryMiddleware, SelectQueryBuilder, WhereStatement, extractModelDescriptor, findColumn, pkColumns } from '@spinajs/orm';
+import type { IModelDescriptor, IQueryTarget, QueryBuilder } from '@spinajs/orm';
 
 import { auditSubjectId } from '../model-audit.js';
 import { auditReadsOf, hasAuditReads } from './rules.js';
@@ -47,21 +47,45 @@ function disclosed(source: ReadSource, rule: ReadRule): Disclosure | undefined {
   return { columns, computed: columns.some((c) => source.computed.has(lc(c))) };
 }
 
+interface KeyColumn {
+  readonly column: string;
+  /** The row key the select returns it under. */
+  readonly key: string;
+}
+
 /** Row keys of the source's primary key; undefined when the select does not return all of it under a key nothing else returns. */
-function keyColumns(source: ReadSource, outputs: SelectList['outputs']): string[] | undefined {
-  const keys: string[] = [];
+function keyColumns(source: ReadSource, outputs: SelectList['outputs']): KeyColumn[] | undefined {
+  const keys: KeyColumn[] = [];
   for (const pk of pkColumns(source.descriptor)) {
     // `*` of a joined table returns its columns under names the queried table's may overwrite.
     const key = source.all && source.own ? pk : source.keys.get(lc(pk));
     if (key === undefined || outputs?.get(lc(key)) !== 1) return undefined;
-    keys.push(key);
+    keys.push({ column: pk, key });
   }
 
   return keys.length === 0 ? undefined : keys;
 }
 
-function rowId(row: Row, keys: readonly string[]): string | undefined {
-  return auditSubjectId(keys.length === 1 ? valueOf(row, keys[0]) : keys.map((key) => valueOf(row, key)));
+/**
+ * A key part as the model holds it, the value row.audit() and Model.audit().of() look up: a `@Uuid()` key's 16 bytes as the
+ * dashed uuid. A converter that gives no subject text (a date), or throws, leaves the value as the database returned it.
+ */
+function keyPartOf(descriptor: IModelDescriptor, row: Row, { column, key }: KeyColumn): unknown {
+  const value = valueOf(row, key);
+  const converter = findColumn(descriptor.Columns, column)?.Converter;
+  if (!converter || value === null || value === undefined) return value;
+  let hydrated: unknown;
+  try {
+    hydrated = converter.fromDB(value, row, descriptor.Converters.get(column)?.Options);
+  } catch {
+    return value;
+  }
+  return auditSubjectId(hydrated) === undefined ? value : hydrated;
+}
+
+function rowId(descriptor: IModelDescriptor, row: Row, keys: readonly KeyColumn[]): string | undefined {
+  const parts = keys.map((k) => keyPartOf(descriptor, row, k));
+  return auditSubjectId(parts.length === 1 ? parts[0] : parts);
 }
 
 /** Ids of the source's rows in the result, each once; undefined when a row of the queried table cannot be named. */
@@ -71,7 +95,7 @@ function subjectIds(source: ReadSource, rows: readonly unknown[], outputs: Selec
 
   const ids = new Set<string>();
   for (const row of rows) {
-    const id = isRow(row) ? rowId(row, keys) : undefined;
+    const id = isRow(row) ? rowId(source.descriptor, row, keys) : undefined;
     if (id !== undefined) {
       ids.add(id);
     } else if (source.own) {
@@ -130,8 +154,9 @@ function rulesOf(source: ReadSource): ReadRule[] {
 /**
  * Records selects of `@AuditReads` models before their rows are returned. It acts on select builders that carry a
  * model: raw SQL and `driver.select()` are not seen. Its own store writes are inserts, so they never come back here.
+ * Registered for the selects of every model, not only audited ones: a select can join or populate an audited table.
  */
-@Injectable(QueryMiddleware)
+@Injectable(QueryMiddleware, { when: (target: IQueryTarget) => target.method === QueryMethod.SELECT && target.model !== undefined })
 export class ReadAuditMiddleware extends QueryMiddleware {
   // After the authz hooks (90 to 100), so a select they refuse writes no record; before intl-orm (1000).
   public override order = 200;
