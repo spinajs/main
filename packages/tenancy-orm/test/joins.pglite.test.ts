@@ -72,6 +72,8 @@ describe('TenantJoinMiddleware, joins of tenant tables on PGlite', function () {
     ]);
     const [d3] = await inTenant('t2', () => Depot.where('name', 'd3').populate('Parent.Invoice'));
     expect(d3.Parent.Value?.Invoice.Value?.code).to.eq('B-1');
+    const [d3mine] = await inTenant('t1', () => Depot.where('name', 'd3').populate('Parent.Invoice'));
+    expect([d3mine.Parent.Value?.name ?? null, d3mine.Parent.Value?.Invoice.Value?.code ?? null]).to.deep.eq(['d2', null]);
   });
 
   it('applies the condition to a stream read from a cursor', async () => {
