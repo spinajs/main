@@ -5146,9 +5146,6 @@
     }
   },
   "packages/orm-http/src/builders.ts": {
-    "@typescript-eslint/no-misused-promises": {
-      "count": 40
-    },
     "@typescript-eslint/no-unsafe-call": {
       "count": 4
     },
@@ -5265,13 +5262,13 @@
       "count": 2
     },
     "@typescript-eslint/no-unsafe-call": {
-      "count": 43
+      "count": 41
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 80
+      "count": 78
     },
     "@typescript-eslint/no-unsafe-return": {
-      "count": 6
+      "count": 4
     }
   },
   "packages/orm-http/test/from-model-key.test.ts": {
