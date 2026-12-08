@@ -370,8 +370,8 @@ describe('db session provider', function () {
     }
 
     const REVOCATIONS: [column: string, readable: string, revoke: (store: DbSessionStore) => Promise<number>, unreadable: string[]][] = [
-      // No type, no id, no separator, digits, and a blob the TEXT column keeps as it is.
-      ['ImpersonatorId', "'user:admin'", (store) => store.deleteBySubject(user('admin'), { includeImpersonations: true }), ["''", "'user:'", "':admin'", "'user'", "'user/admin'", "'42'", "X'00'"]],
+      // No type, no id, no separator, digits, a blob the TEXT column keeps as it is, and a type with a '%' principalKey never writes.
+      ['ImpersonatorId', "'user:admin'", (store) => store.deleteBySubject(user('admin'), { includeImpersonations: true }), ["''", "'user:'", "':admin'", "'user'", "'user/admin'", "'42'", "X'00'", "'user%x:admin'"]],
       // Any text is a key; only a blob ('ek-1' as bytes) is not.
       ['ExternalKey', "'ek-1'", (store) => store.deleteByExternalKey('ek-1'), ["X'01'", "X'656B2D31'"]],
     ];
@@ -421,6 +421,20 @@ describe('db session provider', function () {
 
       expect(await store.restore('sx53')).to.equal(null);
       expect(await store.listBySubject(user('admin'), { includeImpersonations: true })).to.deep.equal([]);
+    });
+
+    it('a Subject whose type has a bare % (principalKey never writes one) is no owner; its escaped form still reads', async () => {
+      const store = await makeProvider({ service: 'SlidingExpiration', ttl: 60 });
+      const owner = { type: 'user%x', id: 'admin' };
+
+      await store.truncate();
+      await rewritten(store, 'sx60', 'Subject', "'user%x:admin'");
+      expect(await store.restore('sx60'), 'read as a live session its own revocation cannot match').to.equal(null);
+
+      await store.truncate();
+      await rewritten(store, 'sx60', 'Subject', "'user%25x:admin'");
+      expect((await store.restore('sx60'))?.Subject).to.deep.equal(owner);
+      expect(await store.deleteBySubject(owner)).to.equal(1);
     });
 
     it('logs one warning per read, naming the subject and the column, never the session id', async () => {

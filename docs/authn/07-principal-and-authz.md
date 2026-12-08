@@ -68,6 +68,7 @@ sequenceDiagram
 | --- | --- |
 | `SYSTEM`, `UNATTENDED` | Frozen singletons. The engine recognises them by identity, not by shape |
 | `principalKey(ref)` | An injective `type:id` key for caches and invalidation tags |
+| `parsePrincipalKey(key)` | The inverse of `principalKey`; `undefined` for an empty type or id, or a type with a `%` that is not `%25` or `%3A` |
 | `ceilingHash(ceiling)` | A canonical serialization of a ceiling, so two principals with different ceilings never share a cached decision |
 
 ## Services and extension points
