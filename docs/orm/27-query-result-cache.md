@@ -71,7 +71,7 @@ A cache describes what a select reads from the compiled builder. These read-only
 
 | Member | What it returns |
 |---|---|
-| `SelectQueryBuilder.isMerged(statement)` | whether the statement came from another builder (a populated to-one relation) through `mergeBuilder()`, `mergeStatements()` or `mergeStatementsAsGroup()` |
+| `SelectQueryBuilder.isMerged(statement)` | whether the statement came from another builder (a populated to-one relation) through `mergeBuilder()`, `mergeStatements()` or `mergeStatementsAsGroup()`: its `MergedInto` names this builder. The builder it came from does not report it |
 | `NativeOrmRelation.RelationQuery` | the query that selects the related rows, on every native relation |
 | `RawQueryStatement.Query`, `Bindings` | the SQL text and the values of a raw fragment |
 | `GroupByStatement.Expression` | the column or raw expression grouped by |

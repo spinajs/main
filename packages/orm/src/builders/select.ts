@@ -134,10 +134,6 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
 
   protected _owner: IOrmRelation | undefined;
 
-  // Statements taken over from another builder by mergeBuilder()/mergeStatements(): they read that
-  // builder's alias, so clone() copies them without rebinding them to the copy.
-  protected _merged = new WeakSet<IQueryStatement>();
-
   /**
    * The outer builder this query is correlated to, set when this query is the sub-select of a
    * correlated EXISTS ( see {@link ExistsRelationHandler} ).
@@ -265,7 +261,7 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
     this._tableAlias = resolvedAlias;
 
     // A merged column under another builder's alias (a belongs-to populate, a join callback) names that table, not ours.
-    this._columns.filter((c) => !this._merged.has(c) || isNullOrWhitespace(c.TableAlias) || c.TableAlias === previous).forEach((c) => (c.TableAlias = resolvedAlias));
+    this._columns.filter((c) => !this.isMerged(c) || isNullOrWhitespace(c.TableAlias) || c.TableAlias === previous).forEach((c) => (c.TableAlias = resolvedAlias));
     this._joinStatements.forEach((c) => (c.TableAlias = resolvedAlias));
     this._statements.forEach((c) => (c.TableAlias = resolvedAlias));
 
@@ -427,10 +423,10 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
     builder._correlationSource = this._correlationSource;
 
     const copy = (s: IQueryStatement) => {
-      const merged = this._merged.has(s);
+      const merged = this.isMerged(s);
       const c = cloneInto(s, merged ? undefined : builder);
       if (merged) {
-        builder._merged.add(c);
+        c.MergedInto = builder;
       }
       return c;
     };
@@ -439,8 +435,8 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
     const joined = this._joinedColumnCopies(builder._joinStatements);
     builder._columns = this._columns.map((s) => {
       const c = joined.get(s);
-      if (c && this._merged.has(s)) {
-        builder._merged.add(c);
+      if (c && this.isMerged(s)) {
+        c.MergedInto = builder;
       }
       return c ?? copy(s);
     });
@@ -662,6 +658,7 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
       this._statements = this._statements.concat(stms.map((s) => cloneInto(s, this)));
       return;
     }
+    // after the filter: the callback reads builder's own marks, which this overwrites
     this._markMerged(builder._joinStatements);
     this._markMerged(stms);
     this._joinStatements = this._joinStatements.concat(builder._joinStatements);
@@ -698,7 +695,7 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
       return false;
     }
 
-    return !(this._merged.has(statement) && WhereQueryStatement.isGroup(statement) && statement.Boolean === WhereBoolean.AND);
+    return !(this.isMerged(statement) && WhereQueryStatement.isGroup(statement) && statement.Boolean === WhereBoolean.AND);
   }
 
   /**
@@ -772,12 +769,12 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
   }
 
   private _markMerged(statements: IQueryStatement[]) {
-    for (const s of statements) this._merged.add(s);
+    for (const s of statements) s.MergedInto = this;
   }
 
   /** Whether `statement` came from another builder through `mergeBuilder()`, `mergeStatements()` or `mergeStatementsAsGroup()` (a populated to-one relation). */
   public isMerged(statement: IQueryStatement): boolean {
-    return this._merged.has(statement);
+    return statement.MergedInto === this;
   }
 
   /**
