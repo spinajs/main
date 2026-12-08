@@ -610,11 +610,15 @@ export class SqlUpdateQueryCompiler extends SqlQueryCompiler<UpdateQueryBuilder<
     super(builder, _container);
   }
 
-  public compile(): ICompilerOutput {
+  /** The where compiler leaves an aggregate condition for HAVING, which an update has not: it would be dropped. */
+  protected refuseAggregateConditions(): void {
     if (this._builder.Statements.some((s) => 'IsAggregate' in s && s.IsAggregate === true)) {
       throw new InvalidArgument(`update of ${this._builder.Table} cannot take an aggregate column condition: it has no HAVING`);
     }
+  }
 
+  public compile(): ICompilerOutput {
+    this.refuseAggregateConditions();
     const table = this.table();
     const set = this.set();
     const where = this.where(this._builder);
@@ -688,11 +692,15 @@ export class SqlDeleteQueryCompiler extends SqlQueryCompiler<DeleteQueryBuilder<
     super(builder, _container);
   }
 
-  public compile() {
+  /** The where compiler leaves an aggregate condition for HAVING, which a delete has not: it would be dropped. */
+  protected refuseAggregateConditions(): void {
     if (this._builder.Statements.some((s) => 'IsAggregate' in s && s.IsAggregate === true)) {
       throw new InvalidArgument(`delete of ${this._builder.Table} cannot take an aggregate column condition: it has no HAVING`);
     }
+  }
 
+  public compile() {
+    this.refuseAggregateConditions();
     const _bindings = [];
     const _from = this.from();
     const _limit = this.limit();
