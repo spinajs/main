@@ -35,11 +35,20 @@ function declared(packageJson: string): PluginLocation[] {
   return pkg.name && pkg.spinajs?.compiler ? [{ name: pkg.name, file: join(dirname(packageJson), pkg.spinajs.compiler) }] : [];
 }
 
+// The closure walk reads every installed package.json of the closure, third-party ones included (about 800 for a large package).
+const locatedByRoot = new Map<string, readonly PluginLocation[]>();
+
 /** The plugins that the package at `root` and the packages of its dependency closure declare, by package name. */
 export function locatePlugins(root: string): PluginLocation[] {
-  const own = join(resolve(root), 'package.json');
-  const members = dependencyClosure(resolve(root), read(own).name ?? '').flatMap((name) => closurePackageJson(resolve(root), name) ?? []);
-  return [own, ...members].flatMap(declared).sort((a, b) => compareCodeUnits(a.name, b.name));
+  const at = resolve(root);
+  let located = locatedByRoot.get(at);
+  if (located === undefined) {
+    const own = join(at, 'package.json');
+    const members = dependencyClosure(at, read(own).name ?? '').flatMap((name) => closurePackageJson(at, name) ?? []);
+    located = [own, ...members].flatMap(declared).sort((a, b) => compareCodeUnits(a.name, b.name));
+    locatedByRoot.set(at, located);
+  }
+  return [...located];
 }
 
 async function load(location: PluginLocation): Promise<DefinedCompilerPlugin | Diagnostic> {
