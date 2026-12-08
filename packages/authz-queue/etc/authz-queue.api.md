@@ -39,6 +39,7 @@ export interface JobOptions {
 }
 
 // QueueMessageHook (@spinajs/queue)
+/** Runs on every emit and around every handler of the messages its registration's `when` accepts (all when unset, see `IQueueMessageTarget`). */
 export declare abstract class QueueMessageHook {
     /**
      * Place in the chain: a lower order is further out in `aroundHandle` and runs later in `beforeEmit`, so the outermost hook
