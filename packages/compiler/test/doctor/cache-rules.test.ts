@@ -45,6 +45,11 @@ describe('CACHE001 misplaced cache declarations', () => {
             route({ handler: 'exported', returnType: { text: 'Readable' }, middlewares: [cacheControl(60)], source: src('src/orders.ts', 7) }),
             route({ handler: 'either', returnType: { text: 'OrderDto | Readable' }, middlewares: [cacheControl(60)], source: src('src/orders.ts', 9) }),
             route({ handler: 'body', returnType: { text: 'OrderDto | ValidationProblem' }, middlewares: [cacheControl(60)] }),
+            route({ handler: 'none', returnType: { text: 'NoContent' }, middlewares: [cacheControl(60)], source: src('src/orders.ts', 11) }),
+            route({ handler: 'file', returnType: { text: 'ReadStream' }, middlewares: [cacheControl(60)], source: src('src/orders.ts', 13) }),
+            route({ handler: 'maybe', returnType: { text: 'OrderDto | undefined' }, middlewares: [cacheControl(60)] }),
+            route({ handler: 'wrapped', returnType: { text: 'Envelope<OrderDto | Readable | Problem>' }, middlewares: [cacheControl(60)] }),
+            route({ handler: 'callback', returnType: { text: '(() => OrderDto) | Readable' }, middlewares: [cacheControl(60)], source: src('src/orders.ts', 15) }),
           ],
         }),
       ],
@@ -54,6 +59,9 @@ describe('CACHE001 misplaced cache declarations', () => {
       ['CACHE001', 'warning', `Orders.nulled declares CacheControl but returns nothing (null): ${NOTHING}`, 5],
       ['CACHE001', 'warning', 'Orders.exported declares CacheControl but returns a stream (Readable), which no cache keeps.', 7],
       ['CACHE001', 'warning', 'Orders.either declares CacheControl but returns a stream (OrderDto | Readable), which no cache keeps.', 9],
+      ['CACHE001', 'warning', `Orders.none declares CacheControl but returns nothing (NoContent): ${NOTHING}`, 11],
+      ['CACHE001', 'warning', 'Orders.file declares CacheControl but returns a stream (ReadStream), which no cache keeps.', 13],
+      ['CACHE001', 'warning', 'Orders.callback declares CacheControl but returns a stream ((() => OrderDto) | Readable), which no cache keeps.', 15],
     ]);
   });
 
@@ -113,7 +121,20 @@ describe('CACHE004 public without vary', () => {
             route({ handler: 'item', policies: [[{ type: 'AuthPolicy' }]], source: src('src/shared.ts', 12) }),
             route({ handler: 'own', policies: [[{ type: 'AuthPolicy' }]], middlewares: [cacheControl(60)] }),
             route({ handler: 'create', method: 'post', policies: [[{ type: 'AuthPolicy' }]] }),
+            route({ handler: 'token', policies: [[{ type: 'AuthPolicy' }]], middlewares: [{ type: 'NoStore', options: [] }] }),
           ],
+        }),
+        controller({
+          className: 'Secrets',
+          access: ['secrets:read'],
+          middlewares: [{ type: 'NoStore', options: [] }],
+          routes: [route({ handler: 'list', middlewares: [cacheControl(300, { public: true })] })],
+        }),
+        controller({
+          className: 'PerUser',
+          access: ['me:read'],
+          middlewares: [cacheControl(60, { vary: ['Cookie'] })],
+          routes: [route({ handler: 'profile', middlewares: [cacheControl(300, { public: true })] })],
         }),
       ],
     });
