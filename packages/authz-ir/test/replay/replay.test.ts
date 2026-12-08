@@ -319,10 +319,30 @@ describe('replayDecision: companions and the actor', function () {
   it('refuses companions a stored relation may hold, and those of a policy compiled before principalTypes read them', async () => {
     const held = await world(services());
     const user = await replayDecision(held.record({ facts: { principal: { type: 'user', id: 'u1', companions: ['user:u9'] } } }), held.deps);
-    expect(user.missing).to.deep.include({ input: 'principal.companions', reason: 'a companion of type user may hold doc#editor, which the IR reads for the principal alone' });
+    expect(user.missing).to.deep.include({ input: 'principal.companions', reason: "a companion of type user may hold doc#editor, and the policy was compiled before its relations said whether a companion's tuples count" });
     const old = await world(irOf({ caveat: 'services', of: { intersection: [] } }, { services: { params: { 'principal.type': 'string' }, expr: { attr: 'principal.type', in: ['service'] } } }));
     const report = await replayDecision(old.record({ facts: { principal: { type: 'user', id: 'u1', companions: ['service:s9'] } } }), old.deps);
     expect(report.missing).to.deep.include({ input: 'principal.companions', reason: 'the policy was compiled before principalTypes read companions: it reads them as principal.type' });
+  });
+
+  it("replays a companion's tuple on a relation marked companionsHold", async () => {
+    const ir = irOf();
+    ir.types.doc.relations.editor.companionsHold = true;
+    const w = await world(ir);
+    const record = w.record({ principal: 'user:u2', facts: { principal: { type: 'user', id: 'u2', companions: ['user:u1'] } } });
+    expect(await replayDecision(record, w.deps)).to.deep.include({ replay: 'faithful', outcome: { recorded: 'allow', replayed: 'allow' } });
+    const alone = await replayDecision(w.record({ principal: 'user:u2', facts: { principal: { type: 'user', id: 'u2' } } }), w.deps);
+    expect(alone.divergence).to.deep.equal([{ part: 'outcome', recorded: 'allow', replayed: 'deny' }]);
+  });
+
+  it('replays a companion beside a relation no model reads with companions, once the policy marks the ones that do', async () => {
+    const ir = irOf();
+    ir.types.org = { relations: { role__admin: { allowed: ['user'], source: { kind: 'tuples', store: 'a' }, companionsHold: true } }, permissions: {} };
+    const w = await world(ir);
+    const denied: Partial<DecisionRecord> = { principal: 'user:u2', allowed: false, facts: { principal: { type: 'user', id: 'u2', companions: ['user:u1'] } } };
+    expect(await replayDecision(w.record(denied), w.deps)).to.deep.include({ replay: 'faithful', outcome: { recorded: 'deny', replayed: 'deny' } });
+    const unmarked = await world();
+    expect((await replayDecision(unmarked.record(denied), unmarked.deps)).missing).to.deep.include({ input: 'principal.companions', reason: "a companion of type user may hold doc#editor, and the policy was compiled before its relations said whether a companion's tuples count" });
   });
 
   it('a decision denied companions_refused is decided outside the policy', async () => {

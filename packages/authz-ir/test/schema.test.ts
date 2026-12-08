@@ -45,6 +45,15 @@ describe('POLICY_IR_SCHEMA', () => {
     expect(validate(other)).to.equal(false);
   });
 
+  it('accepts companionsHold: true on a relation and no other value', () => {
+    const ir = docsIR();
+    ir.types.$global.relations.admin.companionsHold = true;
+    const other = docsIR() as unknown as { types: { $global: { relations: { admin: Record<string, unknown> } } } };
+    other.types.$global.relations.admin.companionsHold = false;
+    expect(validate(ir), JSON.stringify(validate.errors)).to.equal(true);
+    expect(validate(other)).to.equal(false);
+  });
+
   it('accepts principalTypes on a caveat: a non-empty list of names', () => {
     const ir = docsIR();
     ir.caveats.not_frozen = { ...ir.caveats.not_frozen, principalTypes: ['user'] };
