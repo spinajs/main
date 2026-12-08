@@ -74,6 +74,24 @@ export function updateValues(model: ModelBase, changed: readonly string[]): Reco
 }
 
 /**
+ * The values an INSERT writes for `model`. `toSql()` leaves out a @BelongsTo foreign key that is null while its relation
+ * holds nothing; a null the caller set is written as NULL, as for a plain column. A null the constructor filled in from
+ * the column default stays out, so the database default applies.
+ */
+export function insertValues(model: ModelBase): Record<string, unknown> {
+  const values = model.toSql() as Record<string, unknown>;
+  const defaulted = new Set(model.defaultedColumns());
+  for (const relation of model.ModelDescriptor?.Relations.values() ?? []) {
+    const column = relation.ForeignKey;
+    if (relation.Type === RelationType.One && column && !(column in values) && Reflect.get(model, column) === null && !defaulted.has(column)) {
+      values[column] = null;
+    }
+  }
+
+  return values;
+}
+
+/**
  * Refuses an UPDATE of a row whose key value is missing: `wherePk()` would compile `<pk> IS NULL`, which matches no row,
  * and the statement would resolve as a success. Only `null` and `undefined` are missing; `0` and `''` are keys. A model
  * without a primary key column is left to `wherePk()`'s own refusal.

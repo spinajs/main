@@ -23,7 +23,7 @@ import { UnitOfWork } from './unit-of-work.js';
 import { quoterOf } from './quoting.js';
 import { registerModelBase } from './model-registry.js';
 import { columnToDb, hydratedKey, hydratedValue } from './column-values.js';
-import { assertUpdateKey, effectiveForeignKeys, refuseTargetWithoutKey, updateValues, writeBackRelationKeys } from './relation-keys.js';
+import { assertUpdateKey, effectiveForeignKeys, insertValues, refuseTargetWithoutKey, updateValues, writeBackRelationKeys } from './relation-keys.js';
 import { rowHooks, withRowHooks } from './model-hook-runner.js';
 import type { RowHooks } from './model-hook-runner.js';
 import { modelDriver } from './model-driver.js';
@@ -1009,7 +1009,7 @@ export class ModelBase<M = unknown> implements IModelBase {
     const { query, description } = this.createInsertQuery();
     query.Context.instanceWrite = true;
     const sResponseMapper = query.Container.resolve(ServerResponseMapper);
-    const values = this.toSql();
+    const values = insertValues(this);
 
     switch (insertBehaviour) {
       case InsertBehaviour.InsertOrIgnore:
@@ -1667,7 +1667,7 @@ export const MODEL_STATIC_MIXINS = staticMixins({
       query.values(
         (data as Array<InstanceType<T>>).map((d) => {
           if (d instanceof ModelBase) {
-            return d.toSql();
+            return insertValues(d);
           }
           return converter.toSql(d, description);
         }),
@@ -1680,7 +1680,7 @@ export const MODEL_STATIC_MIXINS = staticMixins({
       assertAssignedKeys(data, description);
       startVersionOf(description, data, data instanceof ModelBase);
 
-      const values = data instanceof ModelBase ? data.toSql() : (converter.toSql(data, description) as {} | {}[]);
+      const values = data instanceof ModelBase ? insertValues(data) : (converter.toSql(data, description) as {} | {}[]);
       _applyInsertBehaviour(query, description, values, data, insertBehaviour);
       query.values(values);
     }

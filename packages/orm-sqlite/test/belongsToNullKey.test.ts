@@ -60,7 +60,7 @@ class BnkDefault extends ModelBase<BnkDefault> {
 
   public Name: string;
 
-  public owner_id: number | null;
+  public owner_id: number | null | undefined;
 
   @BelongsTo(BnkOwner, 'owner_id')
   public Owner: SingleRelation<BnkOwner>;
@@ -212,49 +212,85 @@ describe('sqlite @BelongsTo key set to null while its relation holds nothing', f
 
       expect(await writesOf(() => owned.update())).to.deep.eq([['UPDATE `bnk_owned` SET `owner_id` = ? WHERE `Id` = ?', [2, 1]]]);
     });
+  });
 
-    // An INSERT leaves the null key out, so the column default applies; ox-47 may change that.
-    for (const [label, M, table] of [
-      ['owner_id NULL DEFAULT 7', BnkDefault, 'bnk_def'],
-      ['owner_id NOT NULL DEFAULT 7', BnkNotNull, 'bnk_nn'],
-    ] as const) {
-      describe(`an INSERT leaves the key out (${label})`, () => {
-        const plain = `INSERT INTO \`${table}\` (\`Id\`,\`Name\`) VALUES (?,?)  RETURNING \`Id\``;
+  describe('an INSERT writes the NULL the caller set, as for a plain column', () => {
+    it('new M({ owner_id: null }).insert(), and the same after assigning null', async () => {
+      const sql = 'INSERT INTO `bnk_def` (`Id`,`Name`,`owner_id`) VALUES (?,?,NULL)  RETURNING `Id`';
+      expect(await writesOf(() => new BnkDefault({ Id: 1, Name: 'a', owner_id: null }).insert())).to.deep.eq([[sql, [1, 'a']]]);
+      const assigned = new BnkDefault({ Id: 2, Name: 'b' });
+      assigned.owner_id = null;
+      expect(await writesOf(() => assigned.insert())).to.deep.eq([[sql, [2, 'b']]]);
+      expect(await rows('bnk_def')).to.deep.eq([
+        { Id: 1, Name: 'a', owner_id: null },
+        { Id: 2, Name: 'b', owner_id: null },
+      ]);
+    });
 
-        it('new M({ owner_id: null }).insert(), and the same after assigning null', async () => {
-          expect(await writesOf(() => new M({ Id: 1, Name: 'a', owner_id: null }).insert())).to.deep.eq([[plain, [1, 'a']]]);
-          const assigned = new M({ Id: 2, Name: 'b' });
-          assigned.owner_id = null;
-          expect(await writesOf(() => assigned.insert())).to.deep.eq([[plain, [2, 'b']]]);
-          expect(await rows(table)).to.deep.eq([
-            { Id: 1, Name: 'a', owner_id: 7 },
-            { Id: 2, Name: 'b', owner_id: 7 },
-          ]);
-        });
+    it('static insert(new M({ owner_id: null })) and save() of a new model', async () => {
+      await BnkDefault.insert(new BnkDefault({ Id: 1, Name: 'a', owner_id: null }));
+      await new BnkDefault({ Id: 2, Name: 'b', owner_id: null }).save();
 
-        it('static insert(new M({ owner_id: null })) and save() of a new model', async () => {
-          expect(await writesOf(() => M.insert(new M({ Id: 1, Name: 'a', owner_id: null })))).to.deep.eq([[plain, [1, 'a']]]);
-          expect(await writesOf(() => new M({ Id: 2, Name: 'b', owner_id: null }).save())).to.deep.eq([[plain, [2, 'b']]]);
-          expect((await rows<{ owner_id: number }>(table)).map((r) => r.owner_id)).to.deep.eq([7, 7]);
-        });
+      expect((await rows<{ owner_id: number | null }>('bnk_def')).map((r) => r.owner_id)).to.deep.eq([null, null]);
+    });
 
-        it('insert(InsertOrIgnore)', async () => {
-          expect(await writesOf(() => new M({ Id: 1, Name: 'a', owner_id: null }).insert(InsertBehaviour.InsertOrIgnore))).to.deep.eq([[`INSERT OR IGNORE INTO \`${table}\` (\`Id\`,\`Name\`) VALUES (?,?)  RETURNING \`Id\``, [1, 'a']]]);
-          expect((await rows<{ owner_id: number }>(table)).map((r) => r.owner_id)).to.deep.eq([7]);
-        });
+    it('insert(InsertOrIgnore)', async () => {
+      await new BnkDefault({ Id: 1, Name: 'a', owner_id: null }).insert(InsertBehaviour.InsertOrIgnore);
 
-        // the conflict clause updates only the columns the insert writes
-        it('insert(InsertOrUpdate)', async () => {
-          expect(await writesOf(() => new M({ Id: 1, Name: 'a', owner_id: null }).insert(InsertBehaviour.InsertOrUpdate))).to.deep.eq([
-            [`INSERT INTO \`${table}\` (\`Id\`,\`Name\`) VALUES (?,?) ON CONFLICT(\`Id\`) DO UPDATE SET \`Name\` = excluded.\`Name\` RETURNING *;`, [1, 'a']],
-          ]);
-          expect((await rows<{ owner_id: number }>(table)).map((r) => r.owner_id)).to.deep.eq([7]);
-        });
-      });
-    }
+      expect((await rows<{ owner_id: number | null }>('bnk_def')).map((r) => r.owner_id)).to.deep.eq([null]);
+    });
 
-    it('a bulk insert mixing a model with a null key and a row that sets it still throws', async () => {
-      await expect(BnkDefault.insert([new BnkDefault({ Id: 1, Name: 'a', owner_id: null }), { Id: 2, Name: 'b', owner_id: null }])).to.be.rejectedWith(InvalidArgument, 'a row has no value for column owner_id that other rows set');
+    it('insert(InsertOrUpdate) writes the NULL on the insert and on a conflict', async () => {
+      expect(await writesOf(() => new BnkDefault({ Id: 1, Name: 'a', owner_id: null }).insert(InsertBehaviour.InsertOrUpdate))).to.deep.eq([
+        ['INSERT INTO `bnk_def` (`Id`,`Name`,`owner_id`) VALUES (?,?,NULL) ON CONFLICT(`Id`) DO UPDATE SET `Name` = excluded.`Name`,`owner_id` = excluded.`owner_id` RETURNING *;', [1, 'a']],
+      ]);
+      await run('UPDATE bnk_def SET owner_id = 3 WHERE Id = 1');
+      await new BnkDefault({ Id: 1, Name: 'b', owner_id: null }).insert(InsertBehaviour.InsertOrUpdate);
+
+      expect(await rows('bnk_def')).to.deep.eq([{ Id: 1, Name: 'b', owner_id: null }]);
+    });
+
+    it('a bulk insert mixing a model with a null key and a row that sets it stores NULL in both', async () => {
+      await BnkDefault.insert([new BnkDefault({ Id: 1, Name: 'a', owner_id: null }), { Id: 2, Name: 'b', owner_id: null }]);
+
+      expect((await rows<{ owner_id: number | null }>('bnk_def')).map((r) => r.owner_id)).to.deep.eq([null, null]);
+    });
+
+    it('a NOT NULL key given null is refused, as a plain NOT NULL column is', async () => {
+      const calls: Array<() => Promise<unknown>> = [
+        () => new BnkNotNull({ Id: 1, Name: 'a', owner_id: null }).insert(),
+        () => BnkNotNull.insert(new BnkNotNull({ Id: 1, Name: 'a', owner_id: null })),
+        () => new BnkNotNull({ Id: 1, Name: 'a', owner_id: null }).save(),
+        () => new BnkNotNull({ Id: 1, Name: 'a', owner_id: null }).insert(InsertBehaviour.InsertOrIgnore),
+        () => new BnkNotNull({ Id: 1, Name: 'a', owner_id: null }).insert(InsertBehaviour.InsertOrUpdate),
+      ];
+      for (const call of calls) {
+        await expect(call()).to.be.rejectedWith(InvalidArgument, 'value column owner_id cannot be null');
+      }
+
+      expect(await rows('bnk_nn')).to.deep.eq([]);
+    });
+  });
+
+  describe('an INSERT leaves out a key the caller did not set to null', () => {
+    it('an unset key gets the column default', async () => {
+      await new BnkDefault({ Id: 1, Name: 'a' }).insert();
+      await new BnkNotNull({ Id: 1, Name: 'a' }).insert();
+
+      expect(await rows('bnk_def')).to.deep.eq([{ Id: 1, Name: 'a', owner_id: 7 }]);
+      expect(await rows('bnk_nn')).to.deep.eq([{ Id: 1, Name: 'a', owner_id: 7 }]);
+    });
+
+    it('a key set to undefined is left out, so the column default applies', async () => {
+      const owned = new BnkDefault({ Id: 1, Name: 'a' });
+      owned.owner_id = undefined;
+
+      expect(await writesOf(() => owned.insert())).to.deep.eq([['INSERT INTO `bnk_def` (`Id`,`Name`) VALUES (?,?)  RETURNING `Id`', [1, 'a']]]);
+      expect(await rows('bnk_def')).to.deep.eq([{ Id: 1, Name: 'a', owner_id: 7 }]);
+    });
+
+    it('a null the constructor filled in from the column default is left out', async () => {
+      expect(await writesOf(() => new BnkOwned({ Id: 2, Name: 'b' }).insert())).to.deep.eq([['INSERT INTO `bnk_owned` (`Id`,`Name`,`Note`) VALUES (?,?,NULL)  RETURNING `Id`', [2, 'b']]]);
     });
   });
 });
