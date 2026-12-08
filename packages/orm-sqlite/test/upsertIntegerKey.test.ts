@@ -1,5 +1,5 @@
 import { DI } from '@spinajs/di';
-import { Connection, InsertBehaviour, Model, ModelBase, Primary, QueryContext } from '@spinajs/orm';
+import { Connection, createQuery, InsertBehaviour, InsertQueryBuilder, Model, ModelBase, Primary, QueryContext } from '@spinajs/orm';
 import { expect } from 'chai';
 import 'mocha';
 import { SqliteOrmDriver } from '../src/index.js';
@@ -74,6 +74,18 @@ describe('sqlite upsert of a model keyed by an INTEGER PRIMARY KEY', function ()
 
   it('Model.insert(data, InsertOrUpdate) of a row without its key still conflicts on the unique column', async () => {
     await UikAccount.insert({ Email: 'a@x', Name: 'b' }, InsertBehaviour.InsertOrUpdate);
+
+    expect(await rows('uik_account')).to.deep.equal([{ Id: 1, Email: 'a@x', Name: 'b' }]);
+  });
+
+  it('a model-bound onDuplicate() without columns conflicts on the rowid key', async () => {
+    await createQuery(UikInvoice, InsertQueryBuilder).query.values({ Id: 1, Total: 20 }).onDuplicate().update(['Total']);
+
+    expect(await rows('uik_invoice')).to.deep.equal([{ Id: 1, Total: 20 }]);
+  });
+
+  it('a model-bound onDuplicate() without columns keeps the unique column of a rowid-keyed model', async () => {
+    await createQuery(UikAccount, InsertQueryBuilder).query.values({ Email: 'a@x', Name: 'b' }).onDuplicate().update(['Name']);
 
     expect(await rows('uik_account')).to.deep.equal([{ Id: 1, Email: 'a@x', Name: 'b' }]);
   });
