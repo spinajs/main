@@ -227,12 +227,11 @@ export abstract class LazyQueryStatement extends QueryStatement {
 }
 
 /** The descriptor column a where condition names; throws when the model has no such column, key or property. */
-function modelColumn(model: Constructor<ModelBase> | undefined, column: string | Wrap): IColumnDescriptor | undefined {
+function modelColumn(model: Constructor<ModelBase> | undefined, column: string | Wrap, desc = model ? extractModelDescriptor(model) : undefined): IColumnDescriptor | undefined {
   if (!model || typeof column !== 'string') {
     return undefined;
   }
 
-  const desc = extractModelDescriptor(model);
   const columnDesc = desc?.Columns.find((x) => x.Name === column);
 
   // Allow primary key columns and any model property even if not explicitly in Columns array
@@ -514,7 +513,7 @@ export abstract class InStatement extends QueryStatement {
     const model = builder?.Model;
     const desc = model ? extractModelDescriptor(model) : undefined;
     if (desc?.TableMissing === false && (builder.Table === undefined || builder.Table === desc.TableName)) {
-      modelColumn(model, column);
+      modelColumn(model, column, desc);
     }
 
     this._val = val || [];

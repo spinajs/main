@@ -63,6 +63,12 @@ describe('sqlite: whereIn on a column the model does not have is refused before 
       () => WicRow.query().whereNotIn('Bogus' as never, [1]),
       () => WicRow.query().where('Bogus' as never, 'in', [1]),
       () => WicRow.query().where({ Bogus: [1] } as never),
+      // nested groups: the builder there is a WhereBuilder, which has no table of its own
+      () =>
+        WicRow.query().where(function () {
+          this.whereIn('Bogus' as never, [1]);
+        }),
+      () => WicRow.query().where('N', 1).orWhere({ Bogus: [1], N: 1 } as never),
     ];
     for (const run of runs) {
       const error = await rejection(async () => await run());
