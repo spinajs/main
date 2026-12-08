@@ -1292,7 +1292,9 @@ function _applyInsertBehaviour(query: InsertQueryBuilder, description: IModelDes
       query.orIgnore();
       break;
     case InsertBehaviour.InsertOrUpdate:
-      query.onDuplicate().update(_upsertColumns(query, description, values, row instanceof ModelBase ? row : undefined));
+      // Unlike the instance upsert, the static one keeps conflicting on the unique columns when the row carries its
+      // key too (an upsert by a business key). Without a unique column, as an SQLite rowid key, the key is the target.
+      query.onDuplicate(description.Columns.some((c) => c.Unique) ? undefined : pkColumns(description)).update(_upsertColumns(query, description, values, row instanceof ModelBase ? row : undefined));
       break;
     case InsertBehaviour.InsertOrReplace:
       query.orReplace();
