@@ -104,10 +104,10 @@ blanks keep comparing equal, as under their default collations). So `P1` and `p1
 anything on a server without `utf8mb4_0900_bin`, the migration checks `id` and stops with an error that lists every
 pair of policy ids that would become one (two ids that differ only by trailing blanks, `p1` and `p1 `); rename or
 delete one and migrate again. They are listed by
-`SELECT a.id FROM authz_policy a JOIN authz_policy b ON a.id COLLATE utf8mb4_bin = b.id COLLATE utf8mb4_bin AND a.id <> b.id`.
+`SELECT a.id FROM authz_policy a JOIN authz_policy b ON CONVERT(a.id USING utf8mb4) COLLATE utf8mb4_bin = CONVERT(b.id USING utf8mb4) COLLATE utf8mb4_bin AND a.id <> b.id`.
 Its `down` stops the same way once two ids differ only by case or accents:
-`SELECT a.id FROM authz_policy a JOIN authz_policy b ON a.id COLLATE utf8mb4_0900_ai_ci = b.id COLLATE utf8mb4_0900_ai_ci AND a.id <> b.id`
-(the table's default collation in place of `utf8mb4_0900_ai_ci` if it is another). The migration runs one
+`SELECT a.id FROM authz_policy a JOIN authz_policy b ON CONVERT(a.id USING utf8mb4) COLLATE utf8mb4_0900_ai_ci = CONVERT(b.id USING utf8mb4) COLLATE utf8mb4_0900_ai_ci AND a.id <> b.id`
+(the table's default collation in place of `utf8mb4_0900_ai_ci` if it is another, and its character set, the part of its name before the first `_`, in place of `utf8mb4`). The migration runs one
 `ALTER TABLE … MODIFY` per column, each a table copy (writes wait meanwhile).
 
 ## Services and extension points
