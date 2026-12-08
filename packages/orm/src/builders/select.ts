@@ -309,7 +309,7 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
       return read;
     }
 
-    const routed = this._driver.CurrentTransaction === undefined && !wroteInScope(this._driver) && read.State === ConnectionState.Connected;
+    const routed = this._driver.TransactionInScope === undefined && !wroteInScope(this._driver) && read.State === ConnectionState.Connected;
     return routed ? read : undefined;
   }
 
@@ -320,7 +320,7 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
    */
   protected resultCache(): QueryResultCache | undefined {
     const cache = this._container.get<QueryResultCache>(QueryResultCache) ?? undefined;
-    if (cache === undefined || this._pinnedDriver !== undefined || inMigrationRun() || this._driver.CurrentTransaction !== undefined) {
+    if (cache === undefined || this._pinnedDriver !== undefined || inMigrationRun() || this._driver.TransactionInScope !== undefined) {
       return undefined;
     }
 
@@ -990,7 +990,7 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
     }
 
     const driver = this.executionDriver();
-    if (this._driver.CurrentTransaction === undefined && !this._wantsTransaction() && (await driver.canStreamNatively())) {
+    if (this._driver.TransactionInScope === undefined && !this._wantsTransaction() && (await driver.canStreamNatively())) {
       yield* this._streamFromCursor(driver, batchSize);
       return;
     }

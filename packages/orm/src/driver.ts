@@ -99,8 +99,8 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
 
   /**
    * The transaction currently in scope on this async execution path, or `undefined` outside
-   * a transaction. Once its COMMIT or ROLLBACK is sent it is no longer one to join: a caller that
-   * asks (a `transactional` middleware, `TransactionRequired`, the unit of work) opens its own.
+   * a transaction. Once its COMMIT or ROLLBACK is sent it is no longer one to join: a `transactional`
+   * middleware or the unit of work opens its own; `TransactionRequired` refuses.
    */
   public get CurrentTransaction(): ITransactionContext | undefined {
     const ctx = this.TransactionStorage.getStore();
@@ -114,8 +114,11 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
    */
   protected readonly ReroutesEndedTransaction: boolean = true;
 
-  // A transaction that is ending still takes its late statements and nested calls: they wait for the end there.
-  private _joinedTransaction(): ITransactionContext | undefined {
+  /**
+   * The transaction a statement issued now runs in or waits for: `CurrentTransaction`, and also while its COMMIT or
+   * ROLLBACK is in flight. A read that must see the transaction's writes routes by it.
+   */
+  public get TransactionInScope(): ITransactionContext | undefined {
     const ctx = this.TransactionStorage.getStore();
     return this.ReroutesEndedTransaction && ctx?.ended === true ? undefined : ctx;
   }
@@ -176,7 +179,7 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
    * under session settings: they are transaction-local, and a cursor runs outside one.
    */
   public async canStreamNatively(): Promise<boolean> {
-    return this.supportedFeatures().streaming === true && this.CurrentTransaction === undefined && (await this.sessionSettings()) === undefined;
+    return this.supportedFeatures().streaming === true && this.TransactionInScope === undefined && (await this.sessionSettings()) === undefined;
   }
 
   /**
@@ -620,7 +623,7 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
       throw new OrmException(`isolation level ${options.isolation} not supported by driver ${this.Options.Driver}`);
     }
 
-    const active = this._joinedTransaction();
+    const active = this.TransactionInScope;
 
     // already inside a transaction — nest with a savepoint rather than opening a second one
     if (active) {
@@ -821,7 +824,7 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
    * starts synchronously, so a driver's own statement ordering is unchanged.
    */
   protected withSessionSettings<R>(run: () => Promise<R>): Promise<R> {
-    const active = this._joinedTransaction();
+    const active = this.TransactionInScope;
     if (active !== undefined) return this._inTurn(active, run);
     const providers = this._sessionSettingsProviders();
     if (providers.length === 0) return run();
@@ -901,7 +904,7 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
    * savepoint. A callback that throws is logged and never rethrown.
    */
   public async afterCommit(cb: () => void | Promise<void>): Promise<void> {
-    const active = this._joinedTransaction();
+    const active = this.TransactionInScope;
 
     if (!active) {
       await this._runAfterCommit([cb]);

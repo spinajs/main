@@ -8,6 +8,7 @@ import { AsyncResource } from 'async_hooks';
 import { OrmDriver } from '../src/driver.js';
 import { Builder } from '../src/builders.js';
 import { IColumnDescriptor, ISupportedFeature, ITransactionContext } from '../src/interfaces.js';
+import { ConnectionState, DefaultReplicaRouter, QueryBuilder } from '../src/index.js';
 
 const expect = chai.expect;
 chai.use(chaiAsPromised);
@@ -499,6 +500,29 @@ describe('OrmDriver savepoints take turns', () => {
       expect(inWindow, d.constructor.name).to.equal(joinable ? inside : undefined);
       expect(current(), d.constructor.name).to.equal(undefined);
     }
+  });
+
+  it('routes a select issued while the COMMIT is in flight to the primary, as one inside the transaction', async () => {
+    const d = new LevelTxDriver();
+    const replica = { Options: { Name: 'replica', Driver: 'fake' }, State: ConnectionState.Connected, TransactionInScope: undefined } as unknown as OrmDriver;
+    const router = new DefaultReplicaRouter();
+    router.register(d, [replica]);
+    let release: () => void = () => undefined;
+    d.commitGate = new Promise<void>((resolve) => (release = resolve));
+    let inScope: () => ITransactionContext | undefined = () => undefined;
+    let pick: () => OrmDriver = () => replica;
+    const outer = d.transaction(async () => {
+      inScope = AsyncResource.bind(() => d.TransactionInScope);
+      pick = AsyncResource.bind(() => router.pick(d, {} as QueryBuilder));
+    });
+    while (!d.calls.includes('commit')) await tick();
+    const inWindow = { transaction: inScope(), picked: pick() };
+    release();
+    await outer;
+
+    expect(inWindow.transaction).to.not.equal(undefined);
+    expect(inWindow.picked).to.equal(d);
+    expect(pick()).to.equal(replica);
   });
 
   it('sends no RELEASE or ROLLBACK TO for a savepoint taken after its transaction ended', async () => {
