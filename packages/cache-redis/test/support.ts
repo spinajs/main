@@ -30,3 +30,5 @@ export async function mockApp(cache: Record<string, unknown> = {}): Promise<Test
     register: (container) => container.register(MockRedisCacheConnection).as(RedisCacheConnection),
   });
 }
+
+export const settle = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
