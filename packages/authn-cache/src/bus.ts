@@ -47,7 +47,7 @@ export class TagBusCredentialChangeBus extends CredentialChangeBus {
   public async publish(change: CredentialChange): Promise<void> {
     this.deliver(change);
     const tags = credentialBusTags(change);
-    // { kind: 'all' } has no tag: it empties the caches of this process only (CZ-04-R2).
+    // { kind: 'all' } has no tag: it empties the caches of this process only.
     if (tags.length === 0) return;
     const bumps = stampBumps(tags);
     for (const bump of bumps) this.remember(bump.version);
@@ -109,7 +109,7 @@ export class TagBusCredentialChangeBus extends CredentialChangeBus {
         if (this.unsubscribe === undefined) {
           this.unsubscribe = transport.bus.subscribe((bumps) => this.receive(bumps));
           // The credential caches may have stored a check before this subscription was live, and a change made
-          // elsewhere meanwhile was not heard: at start, and after a failed start (CZ-04-R3).
+          // elsewhere meanwhile was not heard: at start, and after a failed start.
           if (this.listeners.size > 0) this.deliver({ kind: 'all' });
         }
         return transport;

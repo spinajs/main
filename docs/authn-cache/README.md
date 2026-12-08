@@ -57,7 +57,7 @@ The package has no key of its own.
 | --- | --- | --- | --- | --- |
 | Credential change bus | `CredentialChangeBus`, singleton, the last registration | `TagBusCredentialChangeBus` once this package is imported | `InProcessCredentialChangeBus` (`@spinajs/authn/bus`) | Subclass `TagBusCredentialChangeBus`: override the protected `retryMs` (listen retry delay), `transport()` (where the tag bus and the local apply come from) or `report()` (where failures go), and register it with `DI.register(MyBus).as(CredentialChangeBus)` after this package is imported. |
 
-`credentialBusTags` and `readCredentialBusTag` are exported for code that tags cached values or reads the bus itself.
+`credentialBusTags` and `readCredentialBusTag` are exported for code that tags cached values or reads the bus itself. `credentialBusTags({ kind: 'all' })` is `[]`: an `all` change drops only authn's credential caches, never a value you tagged.
 
 ```ts
 import { cache } from '@spinajs/cache';
