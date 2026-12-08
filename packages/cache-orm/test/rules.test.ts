@@ -99,6 +99,8 @@ describe('.cache(): transactions, replicas, populate, row lookups, staleness', f
 
     // two ORM guards keep it out (the transaction, and the onPrimary() of reloadSnapshots); with neither, lookup would run here
     expect(lookup.callCount).to.eq(0);
+    // the first get(1) and the reload; the second get(1) is a hit
+    expect(sql.selects()).to.have.length(2);
   });
 
   it('refuses .cache() inside a transaction as it does outside', async () => {

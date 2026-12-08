@@ -46,10 +46,11 @@ for (const onOpaque of ['throw', 'skip']) {
         query.Context.principalScopes = ['authz'];
         return query;
       };
+      await Customer.where('Id', 1); // unscoped: stored under the same key
       await scopedGet();
       await scopedGet();
 
-      expect(sql.selects()).to.have.length(2);
+      expect(sql.selects()).to.have.length(3);
     });
 
     it('caches the same statement when no source scoped it', async () => {
@@ -96,16 +97,18 @@ describe(".cache(): cache.orm.onOpaque 'skip'", function () {
 
   it('runs an inherited populate that a source scoped to the principal uncached, without throwing, and counts it', async () => {
     const count = sinon.spy(Perf, 'count');
-    const scopedPopulate = () =>
+    const withInvoices = (scoped: boolean) =>
       Customer.where('Id', 1)
         .populate('Invoices', function () {
-          this.Context.principalScopes = ['authz'];
+          if (scoped) this.Context.principalScopes = ['authz'];
         })
         .cache({ ttl: '1m' });
-    await scopedPopulate();
-    await scopedPopulate();
+    // unscoped: its populate select is stored under the key the scoped ones compile to
+    await withInvoices(false);
+    await withInvoices(true);
+    await withInvoices(true);
 
-    expect(sql.selects('invoice')).to.have.length(2);
+    expect(sql.selects('invoice')).to.have.length(3);
     expect(count.calledWith('cache.skip', 1, { cache: 'default', layer: 'orm', reason: 'principal' })).to.eq(true);
   });
 });
