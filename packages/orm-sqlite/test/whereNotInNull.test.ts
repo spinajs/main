@@ -67,7 +67,7 @@ describe('sqlite: whereNotIn refuses a list holding null or undefined, which wou
       const error = await rejection(async () => await WnnRow.query().whereNotIn('N', [2, missing]));
 
       expect(error).to.be.instanceOf(InvalidArgument);
-      expect((error as InvalidArgument).message).to.eq('whereNotIn() cannot exclude null or undefined; filter them out, or add orWhere(column, null) for NULL rows');
+      expect((error as InvalidArgument).message).to.eq('whereNotIn() cannot exclude null or undefined; filter them out, or for NULL rows group it: where(function () { this.whereNotIn(column, list).orWhere(column, null); })');
     });
 
     it(`a delete narrowed by whereNotIn(column, [2, ${String(missing)}]) throws and deletes nothing`, async () => {
@@ -85,11 +85,18 @@ describe('sqlite: whereNotIn refuses a list holding null or undefined, which wou
     expect((await WnnRow.query().whereIn('N', [1, null])).map((r) => r.Id)).to.deep.eq([1]);
   });
 
-  it('whereNotIn() with orWhere(column, null) keeps the NULL rows, as the refusal suggests', async () => {
-    const found = await WnnRow.query().where(function () {
+  it('the grouped form the refusal suggests keeps the NULL rows without widening the rest of the query', async () => {
+    const all = await WnnRow.query().where(function () {
       this.whereNotIn('N', [2]).orWhere('N', null);
     });
+    // ungrouped, `Id < 4 AND N NOT IN (2) OR N IS NULL` would return row 4 too
+    const narrowed = await WnnRow.query()
+      .where('Id', '<', 4)
+      .where(function () {
+        this.whereNotIn('N', [2]).orWhere('N', null);
+      });
 
-    expect(found.map((r) => r.Id).sort()).to.deep.eq([1, 3, 4]);
+    expect(all.map((r) => r.Id).sort()).to.deep.eq([1, 3, 4]);
+    expect(narrowed.map((r) => r.Id).sort()).to.deep.eq([1, 3]);
   });
 });
