@@ -98,6 +98,7 @@ One folder per package under `docs/`. Each package page lists its features and l
 | --- | --- |
 | [`@spinajs/audit`](audit/README.md) | One event shape, named trails, write modes, masking, reading and erasure; [limits](audit/09-limits.md) |
 | [`@spinajs/audit-orm`](audit/01-trails-and-guarantees.md#tables) | Trail tables, `Model.audit()`, retention, [shipping](audit/06-shipping.md), [sealing and `spinajs audit:verify`](audit/07-integrity-and-verification.md) |
+| [`@spinajs/audit-authn`](audit/05-authn.md) | Authentication events of `@spinajs/authn` as `security` events of a trail; the hashed `security` log trail |
 | [`@spinajs/orm-history`](orm-history/README.md) | Row history of ORM models in an audit trail: `@History()`, `audit.data.rules`, `Model.history()`, `asOf` and erasure |
 
 ## Messaging, email and templates
