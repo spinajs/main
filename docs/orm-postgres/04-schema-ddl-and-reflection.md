@@ -85,7 +85,7 @@ The DDL the schema builder compiles to on PostgreSQL, the DDL this driver refuse
 | `createView(...).algorithm('MERGE')` | throws `MethodNotImplemented` naming `ALGORITHM` | `PostgresCreateViewCompiler` |
 | `dropView('v').ifExists()` | `DROP VIEW IF EXISTS "v"` | shared `SqlDropViewQueryCompiler` |
 | `createEvent(...)`, `dropEvent(...)` | throws `MethodNotImplemented('orm-driver-postgres has no native scheduled events')` | `UnsupportedEventQueryCompiler`, `UnsupportedDropEventQueryCompiler` |
-| `cloneTable(...)` | throws `MethodNotImplemented('table clone is not supported on postgres')`, shallow or deep; no statement is sent | none |
+| `cloneTable(...)` | throws `MethodNotImplemented('table clone is not supported on postgres')`, shallow or deep; no statement is sent | `PostgresTableCloneQueryCompiler` |
 
 A view built from a select builder has its bindings inlined as PostgreSQL literals by `PostgresLiteralQuoter`: `WHERE "name" = 'it''s'`. `security_invoker` needs PostgreSQL 15 or later.
 

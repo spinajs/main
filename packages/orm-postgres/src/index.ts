@@ -487,9 +487,6 @@ export class PostgresOrmDriver extends SqlDriver {
     // Shared implementations that happen to be valid postgres, claimed explicitly.
     // DROP DATABASE IF EXISTS is among them: with this driver's quoter injected the
     // shared compiler already emits exactly the postgres statement.
-    // MySQL trigger syntax and `CHANGE COLUMN` are NOT among them and stay unregistered:
-    // those features fail with a DI error naming the abstraction instead of reaching
-    // postgres as MySQL syntax.
     this.Container.register(SqlDropDatabaseQueryCompiler).as(DropDatabaseCompiler);
     this.Container.register(SqlTruncateTableQueryCompiler).as(TruncateTableQueryCompiler);
     this.Container.register(SqlWithRecursiveCompiler).as(RecursiveQueryCompiler);
