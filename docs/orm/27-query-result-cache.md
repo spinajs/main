@@ -25,11 +25,11 @@ cached.
 Never passed to the port: inserts, updates, deletes, schema statements, `executeSql()` fragments, `stream()`, a locking
 read (`forUpdate()`, `forShare()`), a select that called `onPrimary()` before it ran (it asks for the committed rows,
 like the write capture's key reads), the populate selects of such a select or of a locking read (followed through
-to-one populates to the top), and a select of a migration step. The populate selects of a stream are passed, and so is
-the select a `@Query` or `@Virtual` relation's callback builds: it is a query of its own with no owner, so nothing
-links it to the select that populates it. A clone made after its original ran shares the original's compiled
-relations, so its populate selects are followed to the original, not to the clone: after `await q`,
-`await q.clone().onPrimary()` reads its own rows on the primary, but its populate selects are passed to the port.
+to-one populates to the top), and a select of a migration step. Every select that loads the relations of such rows
+on the same connection is kept off too: the select a `@Query` or `@Virtual` relation's callback builds (it has no
+owner), and the populate selects of a clone made after its original ran (after `await q`, the populates of
+`await q.clone().onPrimary()`). A relation whose select runs on another connection is followed only through its owner,
+so the select of such a `@Query` or `@Virtual` callback is passed. The populate selects of a stream are passed.
 
 The ORM's own reads that feed a write or a write observer ask for the committed rows the same way and are never
 passed: the write capture's key select and its before and after row reads (a `WriteObserver` records the rows the

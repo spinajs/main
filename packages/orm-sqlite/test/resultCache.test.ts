@@ -3,11 +3,11 @@ import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import sinon from 'sinon';
 import { DI } from '@spinajs/di';
-import { ConnectionSessionSettings, executedStatements, populatedFrom, QueryMiddleware, QueryResultCache, RawQuery, ReplicaRouter, SelectQueryBuilder, setStatementRecording } from '@spinajs/orm';
+import { Connection, ConnectionSessionSettings, executedStatements, Model, ModelBase, populatedFrom, Primary, Query, QueryMiddleware, QueryResultCache, RawQuery, ReplicaRouter, SelectQueryBuilder, setStatementRecording } from '@spinajs/orm';
 import type { ICompilerOutput, IQueryJoin, QueryBuilder, ResultCacheMiss, SessionSettings } from '@spinajs/orm';
 import { SqliteOrmDriver } from '../src/index.js';
 import { db, migrations } from './common.js';
-import { bootUow, registerUowConnection, UowClient, UowOrder } from './uowFixture.js';
+import { bootUow, registerUowConnection, UowClient, UowOrder, UowOrderItem } from './uowFixture.js';
 
 chai.use(chaiAsPromised);
 const expect = chai.expect;
@@ -82,6 +82,22 @@ function sel<Q extends object>(query: Q): Q & SelectQueryBuilder {
   }
 
   return query;
+}
+
+/** `uow_client` with its orders loaded by a `@Query` relation: a select its callback builds, with no owner. */
+@Connection('sqlite')
+@Model('uow_client')
+class QueriedClient extends ModelBase {
+  @Primary()
+  public Id: number;
+
+  public Name: string;
+
+  @Query<QueriedClient, UowOrder>(
+    (clients) => UowOrder.query().whereIn('client_id', clients.map((c) => c.Id)),
+    (owner, orders) => orders.filter((o) => o.client_id === owner.Id),
+  )
+  public OrdersByQuery: UowOrder[];
 }
 
 describe('QueryResultCache: none registered', function () {
@@ -382,5 +398,48 @@ describe('QueryResultCache: the port in the select path', function () {
 
     expect(clients[0].Orders.length).to.eq(1);
     expect(lookups.map((l) => l.query.Table)).to.deep.equal(['uow_client', 'uow_order']);
+  });
+
+  // The clone shares the original's compiled relations, so the walk up the owners reaches the original, not the clone.
+  it('never consults the cache for the populates of a clone that asked for the primary after its original ran', async () => {
+    const original = sel(UowClient.query()).populate('Orders');
+    await original;
+    lookups.length = 0;
+
+    const clients: UowClient[] = await original.clone().onPrimary();
+
+    expect(clients[0].Orders.length).to.eq(1);
+    expect(lookups).to.have.length(0);
+  });
+
+  it('never consults the cache for the select a query relation builds below a select that asked for the primary', async () => {
+    const routed: QueriedClient[] = await sel(QueriedClient.query()).populate('OrdersByQuery');
+    expect(lookups.map((l) => l.query.Table)).to.deep.equal(['uow_client', 'uow_order']);
+
+    lookups.length = 0;
+    const primary: QueriedClient[] = await sel(QueriedClient.query()).onPrimary().populate('OrdersByQuery');
+
+    expect([routed[0].OrdersByQuery.length, primary[0].OrdersByQuery.length]).to.deep.equal([1, 1]);
+    expect(lookups).to.have.length(0);
+  });
+
+  it('never consults the cache for the select a query relation builds below a locking read', async () => {
+    const clients: QueriedClient[] = await sel(QueriedClient.query()).forUpdate().populate('OrdersByQuery');
+
+    expect(clients[0].OrdersByQuery.length).to.eq(1);
+    expect(lookups).to.have.length(0);
+  });
+
+  // The nested populate's own relation loads must not reset the flag its parent's scope set.
+  it('never consults the cache two levels below the populates of a clone that asked for the primary after its original ran', async () => {
+    await UowOrderItem.insert({ Sku: 'a', Qty: 1, order_id: 1 });
+    const original = sel(UowClient.query()).populate('Orders.Items');
+    await original;
+    lookups.length = 0;
+
+    const clients: UowClient[] = await original.clone().onPrimary();
+
+    expect(clients[0].Orders[0].Items.length).to.eq(1);
+    expect(lookups).to.have.length(0);
   });
 });
