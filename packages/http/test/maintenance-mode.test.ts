@@ -8,7 +8,7 @@ import { Intl } from '@spinajs/intl';
 import type { TestApp } from '@spinajs/testing';
 import { configurationViolations, createTestApp, disposeTestApps, readingFrom } from '@spinajs/testing';
 
-import { appPort, httpApp } from './common.js';
+import { appOrigin, appPort, httpApp } from './common.js';
 import { BaseController, BasePath, Controllers, Get, HttpServer, LifecycleState, MaintenanceMode, Ok } from '../src/index.js';
 import { HTTP_CONFIGURATION_SCHEMA } from '../src/schemas/http.configuration.js';
 import { serverApp } from './support/server-app.js';
@@ -187,10 +187,9 @@ describe('MaintenanceMode in HttpServer', function () {
 
   it('is registered and answers 503 with a request id after enable()', async () => {
     const mw = DI.get(MaintenanceMode)!;
-    const port = appPort();
     mw.enable();
     try {
-      const res = await chai.request(`http://127.0.0.1:${port}`).get('/maint/fast').set('Accept', 'application/json');
+      const res = await chai.request(appOrigin()).get('/maint/fast').set('Accept', 'application/json');
       expect(res.status).to.eq(503);
       expect(errorOf(res).code).to.eq('maintenance');
       // after RequestId (Order 1): the refusal can be correlated
@@ -198,7 +197,7 @@ describe('MaintenanceMode in HttpServer', function () {
     } finally {
       mw.disable();
     }
-    expect((await chai.request(`http://127.0.0.1:${port}`).get('/maint/fast').set('Accept', 'application/json')).status).to.eq(200);
+    expect((await chai.request(appOrigin()).get('/maint/fast').set('Accept', 'application/json')).status).to.eq(200);
   });
 
   // Last: it stops the server.

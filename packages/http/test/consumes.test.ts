@@ -45,7 +45,7 @@ class ConsumesSwappedController extends BaseController {
 
 function chunked(path: string, chunks: string[]): Promise<number> {
   return new Promise((resolve, reject) => {
-    const request = http.request({ host: 'localhost', port: appPort(), method: 'POST', path, headers: { 'Transfer-Encoding': 'chunked', Accept: 'application/json' } }, (res) => {
+    const request = http.request({ host: '127.0.0.1', port: appPort(), method: 'POST', path, headers: { 'Transfer-Encoding': 'chunked', Accept: 'application/json' } }, (res) => {
       res.resume();
       res.on('end', () => resolve(res.statusCode ?? 0));
     });
