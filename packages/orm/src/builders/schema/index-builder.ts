@@ -57,7 +57,8 @@ export class IndexQueryBuilder extends Builder {
   }
 
   protected schemaTouches(): SchemaTouch {
-    return [this.Table];
+    // A dialect may drop an index by its name alone; the table it belonged to is then unknown.
+    return this.Table === undefined ? 'all' : [this.Table];
   }
 
   public toDB(): ICompilerOutput {
