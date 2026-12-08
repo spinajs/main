@@ -254,8 +254,9 @@ export class BelongsToRelationResultTransformMiddleware implements IQueryMiddlew
       // fresh objects is transparent to everything downstream.
       const transformedData = { ...d };
       for (const key in transformedData) {
-        if (key.startsWith(this.separator)) {
-          this.setDeep(transformedData, this.keyTransform(key), d[key]);
+        const path = this.keyTransform(key);
+        if (path.length > 1) {
+          this.setDeep(transformedData, path, d[key]);
           delete transformedData[key];
         }
       }
@@ -288,7 +289,23 @@ export class BelongsToRelationResultTransformMiddleware implements IQueryMiddlew
     }, obj);
   }
 
-  protected keyTransform(key: string) {
-    return key.split(this.separator).join('').split('.');
+  /**
+   * `<sep>A<sep>.<sep>B<sep>.column` as `['A', 'B', 'column']`; any other key as `[key]`. Only the wrapped relation
+   * segments lose the separator: the column name is kept as the database returned it.
+   */
+  protected keyTransform(key: string): string[] {
+    const sep = this.separator;
+    const path: string[] = [];
+    let rest = key;
+    while (rest.startsWith(sep)) {
+      const end = rest.indexOf(`${sep}.`, sep.length);
+      if (end <= sep.length) {
+        break;
+      }
+      path.push(rest.slice(sep.length, end));
+      rest = rest.slice(end + sep.length + 1);
+    }
+
+    return [...path, rest];
   }
 }
