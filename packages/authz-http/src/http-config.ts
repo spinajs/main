@@ -43,7 +43,7 @@ export interface AuthzHttpConfig {
   readonly admin: { readonly domain: string; readonly basePath?: string };
   /** GET /user/access/events: past `maxStreamsPerPrincipal` open streams of one principal, the oldest is closed. */
   readonly events: { readonly maxStreamsPerPrincipal: number };
-  /** A route with no `@Access`, `@Policy` or `@AllowAnonymous` on it or its class: logged once at boot, stops the server, or ignored. */
+  /** A route with no `@Access`, `@Policy`, `@AllowAnonymous` or `@Public` on it or its class: logged once at boot, stops the server, or ignored. */
   readonly unguardedRoutes: 'warn' | 'throw' | 'off';
   /** Targets of WebhookChangeSink; empty: it posts nothing. */
   readonly webhooks: readonly { readonly url: string; readonly secret: { readonly secret: string }; readonly timeoutMs: number }[];
