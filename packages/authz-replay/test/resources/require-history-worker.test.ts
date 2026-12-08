@@ -68,8 +68,14 @@ const WORKER = `
 
 describe('authz.orm.requireHistory in a worker process that boots no authz domain', function () {
   this.timeout(180_000);
-  const dir = mkdtempSync(join(tmpdir(), 'rh-worker-'));
-  const file = join(dir, 'worker.sqlite');
+  let dir = '';
+  let file = '';
+  // In a hook, not at collection: a --grep that skips this suite would leave the folder behind. Registered before
+  // useTestApp's hooks, which read the file.
+  before(() => {
+    dir = mkdtempSync(join(tmpdir(), 'rh-worker-'));
+    file = join(dir, 'worker.sqlite');
+  });
   const app = useTestApp(() => ({ config: fileConfig(file) }));
 
   after(() => rmSync(dir, { recursive: true, force: true }));
@@ -78,7 +84,9 @@ describe('authz.orm.requireHistory in a worker process that boots no authz domai
     const config = { ...fileConfig(file), authz: { orm: { requireHistory: true } } };
     const env: NodeJS.ProcessEnv = { ...process.env, RH_WORKER_CONFIG: JSON.stringify(config), RH_HISTORY: history ? '1' : '0' };
     delete env.NODE_OPTIONS;
-    const r = spawnSync(process.execPath, ['--input-type=module', '-e', WORKER], { cwd: PKG_ROOT, encoding: 'utf8', env });
+    // spawnSync blocks the event loop, so mocha's timeout cannot stop a worker that hangs: its own timeout does.
+    const r = spawnSync(process.execPath, ['--input-type=module', '-e', WORKER], { cwd: PKG_ROOT, encoding: 'utf8', env, timeout: 75_000, killSignal: 'SIGKILL' });
+    expect(r.error, r.stderr).to.equal(undefined);
     expect(r.status, r.stderr).to.equal(0);
     const out = r.stdout.trim().split(/\r?\n/);
     return JSON.parse(out[out.length - 1]);
