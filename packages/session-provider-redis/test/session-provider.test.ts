@@ -417,8 +417,12 @@ describe('redis session provider', function () {
       await rawClient().sadd('session:subject:user:me', 'k-other', 'k-gone');
 
       expect(await store.listBySubject(user('me'))).to.deep.equal([]);
+      expect(await store.restore('k-other'), 'deleted by the listing').to.equal(null);
+
+      await store.save(session({ SessionId: 'k-other', Subject: user('other') }));
+      await rawClient().sadd('session:subject:user:me', 'k-other');
       expect(await store.deleteBySubject(user('me'))).to.equal(0);
-      expect(await store.restore('k-other')).to.equal(null);
+      expect(await store.restore('k-other'), 'deleted by the revocation').to.equal(null);
       expect(await members('session:subject:user:me')).to.deep.equal([]);
       expect(await members('session:subject:user:other')).to.deep.equal([]);
     });

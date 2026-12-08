@@ -294,8 +294,9 @@ export class RedisSessionStore extends SessionProvider {
 
   /**
    * List-then-delete over the external set, repeated as deleteBySubject. Members whose row is gone or has no key are
-   * pruned. A row that carries another key, which only a write outside the store leaves in this set, is deleted
-   * without counting it: the revocation cannot tell which key is the real one.
+   * pruned. A row that carries another key is deleted without counting it: only a write outside the store leaves one
+   * in this set, or a `save` that changes the owner of an existing id (the session issuer never does; it always saves
+   * under a new id), and the revocation cannot tell which key is the real one.
    */
   public deleteByExternalKey(externalKey: string): Promise<number> {
     return this.run(async () => {
@@ -389,9 +390,11 @@ export class RedisSessionStore extends SessionProvider {
    * Members of the subject's sets that pass `accept`, read in one MGET:
    * `rows` are the rows that belong to the subject (expired ones included),
    * `foreign` the rows that name another principal in the field of the set
-   * they were found in (only a write outside the store leaves one; callers
-   * delete them), `stale` the memberships whose row is gone, unreadable or
-   * not the subject's.
+   * they were found in (only a write outside the store leaves one, or a
+   * `save` that changes the owner of an existing id, which the session
+   * issuer never does as it always saves under a new id; callers delete
+   * them), `stale` the memberships whose row is gone, unreadable or not the
+   * subject's.
    */
   protected async lookup(
     subject: IdentityRef,

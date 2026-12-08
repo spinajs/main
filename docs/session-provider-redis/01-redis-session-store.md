@@ -70,7 +70,7 @@ sequenceDiagram
 ### Revocation, `deleteBySubject(subject, opts)`
 
 1. `lookup()` reads `SMEMBERS session:subject:<principalKey>`, plus `session:impersonator:<principalKey>` when `includeImpersonations` is `true`. The id `opts.except` and ids already handled are left out.
-2. One `MGET` reads the rows. A row whose `Subject` (or `Impersonator`, for the impersonator set) is the subject matches. Members whose row is gone, unreadable or names nobody in that field are **stale**. A row that names another principal in that field is **foreign**: `save` moves memberships in the same `MULTI`, so only a write outside the store leaves one.
+2. One `MGET` reads the rows. A row whose `Subject` (or `Impersonator`, for the impersonator set) is the subject matches. Members whose row is gone, unreadable or names nobody in that field are **stale**. A row that names another principal in that field is **foreign**: only a write outside the store leaves one, or a `save` that changes the owner of an existing id (the session issuer never does; it always saves under a new id).
 3. One `MULTI` deletes every matched and every foreign row with its set memberships and removes the stale members.
 4. The count grows for every matched row that `DEL` removed and that was live when read. Expired and foreign rows are deleted but not counted.
 5. Steps 1 to 4 repeat until a pass finds no new id, so a session saved for the subject during the call (a rotation racing a ban) also ends.
