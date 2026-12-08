@@ -9,10 +9,10 @@ import type { ChangeRecord } from '@spinajs/authz';
 import type { CurrentItem, HistoryEdge, ObjectRef, PolicyIR, RelationDef, TupleSubjectRef } from '@spinajs/authz-ir';
 import { testHost } from '@spinajs/authz-testing';
 import { DI } from '@spinajs/di';
-import { ReplicaRouter } from '@spinajs/orm';
-import type { ModelBase, OrmDriver } from '@spinajs/orm';
+import { QueryMiddleware, ReplicaRouter } from '@spinajs/orm';
+import type { ModelBase, OrmDriver, QueryBuilder } from '@spinajs/orm';
 
-import { AUDIT_CONNECTION, AuthzDecisionLogFacts_2026_11_06_00_00_00, AuthzDecisionLog_2026_11_04_00_00_00, DbDecisionLog } from '../../src/audit/index.js';
+import { AUDIT_CONNECTION, AuthzDecisionLogFacts_2026_11_06_00_00_00, AuthzDecisionLog_2026_11_04_00_00_00, DECISION_LOG_TABLE, DbDecisionLog } from '../../src/audit/index.js';
 import { AccessResource, HorizonRecord, Parent, columnFingerprint, ormToIR, pruneChangeLog, recordCoverage, recordPolicyVersion } from '../../src/index.js';
 import { ColumnHistoryContributor, DbDecisionReplay } from '../../src/replay/index.js';
 import { createAncestorTable, dropAncestorTable } from '../support/ancestors.js';
@@ -339,6 +339,36 @@ describe('DbDecisionReplay', function () {
         expect(report).to.deep.include({ replay: 'unreplayable', outcome: { recorded: 'allow', replayed: null } });
         expect(report.missing[0].input).to.equal('record');
         expect(await new DbDecisionReplay().replay('0190c5f0-0000-7000-8000-00000000ffff')).to.equal(undefined);
+      });
+
+      it('marks every read of the decision log, the record and the row of one it cannot read back', async () => {
+        await world();
+        const id = await decide(true);
+        await db.raw(`UPDATE authz_decision_log SET facts = '{not json' WHERE id = '${id}'`, [], dialect);
+        const seen: string[] = [];
+        class MarkRecorder extends QueryMiddleware {
+          afterQueryCreation(): void {}
+          beforeQueryExecution(query: QueryBuilder): void {
+            if (query.Table === DECISION_LOG_TABLE) seen.push(query.Context.unconfined ?? 'unmarked');
+          }
+          afterQueryExecution(): void {}
+        }
+        DI.register(MarkRecorder).as(QueryMiddleware);
+        DI.uncache(Array.ofType(QueryMiddleware));
+        try {
+          expect((await replay(id)).replay).to.equal('unreplayable');
+          // An id that is no string fails readDecisionRecord before its read, and reaches the row read alone.
+          const notString = await new DbDecisionReplay().replay(42 as unknown as string).then(
+            () => undefined,
+            (e: unknown) => e,
+          );
+          expect(notString).to.be.instanceOf(AuthzConfigError);
+        } finally {
+          DI.unregister(MarkRecorder);
+          DI.uncache(MarkRecorder);
+          DI.uncache(Array.ofType(QueryMiddleware));
+        }
+        expect(seen).to.deep.equal(['readDecisionRecord', 'readDecisionRecord', 'readDecisionRecord']);
       });
     });
   }

@@ -129,11 +129,16 @@ const truncatedOf = (row: AuthzDecisionLogEntry): Truncated[] => (['principal', 
  */
 export async function readDecisionRecord(id: string): Promise<{ record: DecisionRecord; truncated: Truncated[] } | undefined> {
   if (typeof id !== 'string') throw new AuthzConfigError('readDecisionRecord: the id must be a string');
+  const row = await decisionLogRow(id);
+  return row === undefined ? undefined : { record: recordOf(row), truncated: truncatedOf(row) };
+}
+
+/** The log row of `id`, read from the primary; every read of the log goes through it, so none misses the mark. */
+export function decisionLogRow(id: string): Promise<AuthzDecisionLogEntry | undefined> {
   // As SYSTEM, like the write: an app that scopes this model must not scope the log's own read.
-  const row = await runWithPrincipal(SYSTEM, async () => {
+  return runWithPrincipal(SYSTEM, async () => {
     const query = AuthzDecisionLogEntry.query().onPrimary().where('id', id);
     query.Context.unconfined = 'readDecisionRecord';
     return await query.first();
   });
-  return row === undefined ? undefined : { record: recordOf(row), truncated: truncatedOf(row) };
 }

@@ -1,11 +1,10 @@
-import { AuthzConfigError, DecisionReplay, PolicyHashSource, ReplayBusy, ReplayInTransaction, SYSTEM, changeLog, parseResourceKey, runWithPrincipal } from '@spinajs/authz';
+import { AuthzConfigError, DecisionReplay, PolicyHashSource, ReplayBusy, ReplayInTransaction, changeLog, parseResourceKey } from '@spinajs/authz';
 import type { ReplayOptions, ReplayReport, ResourceRef } from '@spinajs/authz';
 import { AttributeHistoryContributors, HistoryContributors, StoredPolicySplicers, changeLogReplay, replayDecision, replayVerdict } from '@spinajs/authz-ir';
 import type { ReplayDeps } from '@spinajs/authz-ir';
 import { DI, Injectable, Singleton } from '@spinajs/di';
 
-import { readDecisionRecord } from '../audit/db-decision-log.js';
-import { AuthzDecisionLogEntry } from '../audit/decision-log-model.js';
+import { decisionLogRow, readDecisionRecord } from '../audit/db-decision-log.js';
 import { changeLogPrecisionMs } from '../changelog/db-changelog.js';
 import { readPolicyVersion } from '../changelog/policy-version.js';
 import { ChangeLogRecord } from '../changelog/record.js';
@@ -90,7 +89,7 @@ export class DbDecisionReplay extends DecisionReplay {
 
 /** Rule 1 for a row the log cannot read back as a record: what the plain columns hold, and why it is not replayed. */
 async function unreadable(id: string, err: AuthzConfigError, config: ReplayConfig, started: number): Promise<ReplayReport | undefined> {
-  const row = await runWithPrincipal(SYSTEM, async () => (await AuthzDecisionLogEntry.query().onPrimary().where('id', id).first()) as AuthzDecisionLogEntry | undefined);
+  const row = await decisionLogRow(id);
   if (row === undefined) throw err;
   const allowed = row.allowed === true || Number(row.allowed) === 1;
   const cached = row.cached === true || Number(row.cached) === 1;
