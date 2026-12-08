@@ -4,3 +4,6 @@ packages/compiler/test/fixtures/**/*.json text eol=lf
 packages/codemods/test/fixtures/** text eol=lf
 packages/authz-ir/test/fixtures/** text eol=lf
 packages/authz-rbac/test/fixtures/** text eol=lf
+
+# Files of a generated app: the app is written byte for byte, so a Windows checkout must not turn them into CRLF.
+packages/create-spinajs/templates/** text eol=lf

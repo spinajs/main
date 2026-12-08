@@ -148,7 +148,21 @@ describe('scaffold', () => {
   });
 
   it('registers the driver from the database config, which spinajs migrate-up loads', () => {
-    scaffold(options({ template: 'api-orm', db: 'sqlite' }), '4.0.0');
-    expect(readFileSync(join(tmp, 'my-app', 'src/config/db.ts'), 'utf8')).to.contain("import '../db.js';");
+    for (const db of ['sqlite', 'postgres', 'mysql'] as const) {
+      scaffold(options({ directory: join(tmp, db), template: 'api-orm', db }), '4.0.0');
+      expect(readFileSync(join(tmp, db, 'src/config/db.ts'), 'utf8'), db).to.contain("import '../db.js';");
+    }
+  });
+
+  it('adds docker-compose.yml and the connection values for PostgreSQL', () => {
+    const { files } = scaffold(options({ template: 'api-orm', db: 'postgres' }), '4.0.0');
+    expect(files).to.include('docker-compose.yml');
+    expect(readFileSync(join(tmp, 'my-app', '.env'), 'utf8')).to.equal('PORT=3000\nDB_HOST=127.0.0.1\nDB_PORT=5432\nDB_USER=app\nDB_PASSWORD=app\nDB_NAME=app\n');
+  });
+
+  it('adds docker-compose.yml and the connection values for MySQL', () => {
+    scaffold(options({ template: 'api-orm', db: 'mysql' }), '4.0.0');
+    expect(readFileSync(join(tmp, 'my-app', '.env'), 'utf8')).to.equal('PORT=3000\nDB_HOST=127.0.0.1\nDB_PORT=3306\nDB_USER=app\nDB_PASSWORD=app\nDB_NAME=app\n');
+    expect(readFileSync(join(tmp, 'my-app', 'src/db.ts'), 'utf8')).to.equal("import '@spinajs/orm-mysql';\n");
   });
 });

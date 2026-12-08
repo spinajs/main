@@ -41,3 +41,64 @@ jobs:
         env:
           CREATE_SPINAJS_CASES: ${{ matrix.case }}
           SPINAJS_USAGE_DISABLED: '1'
+
+  postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    concurrency:
+      group: create-spinajs-${{ github.event_name }}-${{ github.ref }}-postgres
+      cancel-in-progress: true
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: app
+          POSTGRES_PASSWORD: app
+          POSTGRES_DB: app
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U app"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npm run test:templates -w create-spinajs
+        env:
+          CREATE_SPINAJS_CASES: 'api-orm:postgres'
+          SPINAJS_USAGE_DISABLED: '1'
+
+  mysql:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    concurrency:
+      group: create-spinajs-${{ github.event_name }}-${{ github.ref }}-mysql
+      cancel-in-progress: true
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_USER: app
+          MYSQL_PASSWORD: app
+          MYSQL_DATABASE: app
+          MYSQL_ROOT_PASSWORD: root
+        ports: ['3306:3306']
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -uroot -proot"
+          --health-interval 5s --health-timeout 5s --health-retries 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npm run test:templates -w create-spinajs
+        env:
+          CREATE_SPINAJS_CASES: 'api-orm:mysql'
+          SPINAJS_USAGE_DISABLED: '1'
