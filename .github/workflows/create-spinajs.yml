@@ -1,0 +1,40 @@
+name: create-spinajs
+
+# Generates each template from this checkout's packages, installed as npm pack tarballs, and runs the app's own
+# build, doctor, tests, migrations and a boot in require mode.
+
+on:
+  pull_request:
+    paths:
+      - 'packages/**'
+      - 'package-lock.json'
+      - '.github/workflows/create-spinajs.yml'
+  schedule:
+    - cron: '30 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  templates:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        case: ['api:none']
+    concurrency:
+      group: create-spinajs-${{ github.ref }}-${{ matrix.case }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npm run test:templates -w create-spinajs
+        env:
+          CREATE_SPINAJS_CASES: ${{ matrix.case }}
+          SPINAJS_USAGE_DISABLED: '1'

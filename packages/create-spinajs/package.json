@@ -31,6 +31,7 @@
     "compile": "tsc -b tsconfig.build.json",
     "clean": "rimraf lib/ && rimraf tsconfig.tsbuildinfo",
     "test": "ts-mocha -p tsconfig.json \"test/**/*.test.ts\"",
+    "test:templates": "ts-mocha -p tsconfig.json \"test/e2e/**/*.e2e.ts\"",
     "lint": "cd ../.. && npm run lint -- packages/create-spinajs"
   },
   "repository": {
