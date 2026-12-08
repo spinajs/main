@@ -104,6 +104,47 @@ describe('a key revoked inside a transaction', () => {
       assert.strictEqual(seen.length, 1, 'a rolled-back revoke publishes nothing');
       assert.strictEqual((await registry.byId(rolledBack.kid))?.revokedAt, undefined, 'the key whose revoke rolled back is still valid');
     });
+
+    it('publishes a revoke from a released savepoint after the commit, and nothing for one whose savepoint rolled back', async () => {
+      const clock = new FakeClock();
+      const bus = new InProcessCredentialChangeBus();
+      const registry = new DefaultKeyRegistry({
+        store: new OrmKeyStore(),
+        secrets: new MemorySecretStore(),
+        throttle: new FakeBackoffThrottle(throttleParams()),
+        audit: AuthnAudit.over([new RecordingEventListener()]),
+        options: keysOptionsFor({ assertion: { audience: AUD }, cache: { ttlSeconds: 10, maxEntries: 100 } }),
+        bus,
+      });
+      const register = async (): Promise<KeyRecord> => {
+        const r = await registry.register({ owner: SVC, actor: ADMIN, jwk: generateKeyPair('EdDSA').publicJwk }, clock.ctx());
+        assert.ok(r.ok, 'the key is registered');
+        return r.key;
+      };
+      const released = await register();
+      const rolledBack = await register();
+      const driver = modelDriver(AuthnKey);
+      const seen: { change: CredentialChange; inTransaction: boolean }[] = [];
+      bus.subscribe((change) => seen.push({ change, inTransaction: driver.CurrentTransaction !== undefined }));
+
+      await driver.transaction(async () => {
+        await driver.transaction(async () => {
+          assert.strictEqual(await registry.revoke(SVC, released.kid, clock.ctx()), true);
+        });
+        await assert.rejects(
+          driver.transaction(async () => {
+            await registry.revoke(SVC, rolledBack.kid, clock.ctx());
+            throw new Error('savepoint rolls back');
+          }),
+          /savepoint rolls back/,
+        );
+        assert.deepStrictEqual(seen, [], 'nothing is published before the outermost commit');
+      });
+
+      assert.deepStrictEqual(seen, [{ change: { kind: 'key', id: released.kid }, inTransaction: false }]);
+      assert.ok((await registry.byId(released.kid))?.revokedAt, 'the released savepoint committed its revoke');
+      assert.strictEqual((await registry.byId(rolledBack.kid))?.revokedAt, undefined, 'the rolled-back savepoint left the key valid');
+    });
   });
 });
 
