@@ -19,6 +19,15 @@ export interface IJunctionLink {
   junction?: ModelBase;
 }
 
+/** A member can be the target of several many-to-many relations; only the property typed as this relation's junction model is this relation's. */
+export function setJunctionProperties(member: ModelBase, junction: ModelBase): void {
+  for (const jt of member.ModelDescriptor?.JunctionModelProperties ?? []) {
+    if (junction instanceof jt.Model) {
+      Reflect.set(member, jt.Name, junction);
+    }
+  }
+}
+
 export const autoKeyColumns = (descriptor: IModelDescriptor): string[] => pkColumns(descriptor).filter((c) => pkGeneration(descriptor, c) === 'auto');
 
 /**

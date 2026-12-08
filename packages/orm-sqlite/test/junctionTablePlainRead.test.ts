@@ -117,12 +117,25 @@ describe('sqlite read of a model with a @JunctionTable() property', function () 
     expect(tag?.Link).to.equal(undefined);
   });
 
-  it('a many-to-many populate fills the property with the junction row the target came through', async () => {
+  it('an eager populate fills the property with the junction row the list keeps', async () => {
     const post = await JtpPost.where({ Id: 1 }).populate('Tags').first();
     const [tag] = [...post.Tags];
 
     expect(tag.Link).to.be.instanceOf(JtpPostTag);
     expect(tag.Link.Note).to.equal('first');
+    expect(tag.Link).to.equal(post.Tags.junction<JtpPostTag>(tag));
+  });
+
+  it('an eager populate leaves a property typed as another junction model unset', async () => {
+    const post = await JtpPost.where({ Id: 1 }).populate('Tags').first();
+    const shelf = await JtpShelf.where({ Id: 1 }).populate('Tags').first();
+    const [onPost] = [...post.Tags];
+    const [onShelf] = [...shelf.Tags];
+
+    expect(onPost.Link.Note).to.equal('first');
+    expect(onPost.Shelved).to.equal(undefined);
+    expect(onShelf.Shelved.Place).to.equal('top');
+    expect(onShelf.Link).to.equal(undefined);
   });
 
   it('a lazy populate of the relation fills the property with the junction row the list keeps', async () => {

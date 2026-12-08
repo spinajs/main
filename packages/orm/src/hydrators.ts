@@ -260,26 +260,13 @@ export class OneToOneRelationHydrator extends ModelHydrator {
   }
 }
 
-@Injectable(ModelHydrator)
+/**
+ * @deprecated Fills nothing and is no longer registered: both many-to-many populates set a member's `@JunctionTable()`
+ * property to the junction row their list keeps. Kept so that code registering it still compiles.
+ */
 export class JunctionModelPropertyHydrator extends ModelHydrator {
-  public hydrate(target: ModelBase, values: any): void {
-    const descriptor = target.ModelDescriptor;
-    if (!descriptor) {
-      throw new Error(`cannot hydrate model ${target.constructor.name}, no model descriptor found`);
-    }
-
-    // only a row read through a many-to-many relation carries its junction row
-    const junction = values.JunctionModel as Partial<ModelBase> | undefined;
-    if (!junction) {
-      return;
-    }
-
-    for (const jt of descriptor.JunctionModelProperties) {
-      const entity = new jt.Model();
-      entity.hydrate(junction);
-
-      (target as any)[jt.Name] = entity;
-    }
+  public hydrate(_target: ModelBase, _values: unknown): void {
+    return;
   }
 }
 

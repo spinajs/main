@@ -3,6 +3,7 @@ import type { IRelationDescriptor, IModelDescriptor, IQueryMiddleware, ISelectQu
 import type { ModelBase } from './model.js';
 import _ from 'lodash';
 import { ManyQueryRelationList, ManyToManyRelationList, OneToManyRelationList, SingleQueryRelation } from './relation-objects.js';
+import { setJunctionProperties } from './junction-rows.js';
 import type { NativeOrmRelation } from './relations.js';
 import { DI } from '@spinajs/di';
 import { ORM_MODEL_FACTORY } from './tokens.js';
@@ -174,7 +175,13 @@ export class HasManyToManyRelationMiddleware implements IQueryMiddleware {
           // constructor doc. Falls back to the synthetic descriptor so a caller that does
           // not supply it keeps the previous ( broken but unchanged ) behaviour.
           const list = new ManyToManyRelationList<ModelBase, ModelBase>(d, self._relationDescriptor ?? self._description, []);
-          relData.forEach((rd) => list.add(rd, self.junctionOf(rd)));
+          relData.forEach((rd) => {
+            const junction = self.junctionOf(rd);
+            list.add(rd, junction);
+            if (junction) {
+              setJunctionProperties(rd, junction);
+            }
+          });
           // See the note in HasManyRelationMiddleware: loaded-and-empty must be
           // distinguishable from never-loaded.
           list.Populated = true;

@@ -6,7 +6,7 @@ import type { Class, Constructor, ResolveResult } from '@spinajs/di';
 import { DateTime } from 'luxon';
 import { isThenable } from '@spinajs/util';
 import { createQuery, DeleteQueryBuilder, InsertQueryBuilder, QueryBuilder, SelectQueryBuilder, UpdateQueryBuilder } from './builders.js';
-import { autoKeyColumns, constructedJunctionColumns, junctionRow, settleJunction } from './junction-rows.js';
+import { autoKeyColumns, constructedJunctionColumns, junctionRow, setJunctionProperties, settleJunction } from './junction-rows.js';
 import type { IJunctionColumns, IJunctionLink } from './junction-rows.js';
 import type { ModelBase } from './model.js';
 import type { Orm } from './orm.js';
@@ -789,15 +789,6 @@ export class ManyToManyRelationList<T extends ModelBase, O extends ModelBase> ex
 
     this.Populated = true;
     this.Owner.snapshotRelation(this.Relation.Name);
-  }
-}
-
-/** A member can be the target of several many-to-many relations; only the property typed as this relation's junction model is this relation's. */
-function setJunctionProperties(member: ModelBase, junction: ModelBase): void {
-  for (const jt of member.ModelDescriptor?.JunctionModelProperties ?? []) {
-    if (junction instanceof jt.Model) {
-      Reflect.set(member, jt.Name, junction);
-    }
   }
 }
 

@@ -20,7 +20,7 @@ A value converter turns one column's database value into a JS value and back: a 
    - `DbPropertyHydrator` sets each key that is a model column, through `column.Converter.fromDB(value, row, options)`.
    - `NonDbPropertyHydrator` copies every other key unchanged ( join columns, `selectCondition()` and aggregate aliases ). It runs only on the row path: `fill()` does not run it.
    - `OneToManyRelationHydrator` and `OneToOneRelationHydrator` turn nested relation data into relation objects with hydrated target models. A belongs-to row whose values are all `null` or `undefined` (a `NULL` foreign key) gives a `SingleRelation` with `Value` `undefined` and `Populated` `true`; the rows of belongs-to relations populated under it are checked the same way and do not count as data.
-   - `JunctionModelPropertyHydrator` fills `@JunctionTable()` properties from the row's `JunctionModel` data. A row without it (any read but the eager many-to-many populate of a query) leaves them unset. The lazy `ManyToManyRelationList.populate()` sets the one typed as the relation's junction model to the junction row the list keeps: see [Relations](06-relations.md).
+   - No hydrator fills `@JunctionTable()` properties: both many-to-many populates set the one typed as the relation's junction model to the junction row the list keeps (see [Relations](06-relations.md)). `JunctionModelPropertyHydrator` is deprecated, fills nothing and is no longer registered.
 4. The builder calls `takeSnapshot()`, then, once all rows are models, the `afterHydration()` hooks of all middlewares in parallel.
 
 ```mermaid
@@ -191,7 +191,7 @@ Import `DateTime` and `Set` under an alias (`DateTime as DateTimeColumn`, `Set a
 | `ValueConverter` | Base class of column converters | none | Subclass it, register it in DI, attach it with a property decorator. |
 | `DatetimeValueConverter`, `TimeValueConverter`, `BooleanValueConverter`, `SetValueConverter` | Dialect-specific converters | the driver's | Subclass the driver and register yours in `resolve()`, after `super.resolve()`. |
 | `__orm_db_value_converters__` | Native type or value class name to converter class | the map above | `DI.register(Converter).asMapValue('__orm_db_value_converters__', '<key>')` before `Orm` resolves. |
-| `ModelHydrator` | Fills a model from a database row ( `hydrate()` ); all registrations run | `DbPropertyHydrator`, `NonDbPropertyHydrator`, `OneToManyRelationHydrator`, `OneToOneRelationHydrator`, `JunctionModelPropertyHydrator` | `@Injectable(ModelHydrator)` on a subclass adds one. |
+| `ModelHydrator` | Fills a model from a database row ( `hydrate()` ); all registrations run | `DbPropertyHydrator`, `NonDbPropertyHydrator`, `OneToManyRelationHydrator`, `OneToOneRelationHydrator` | `@Injectable(ModelHydrator)` on a subclass adds one. |
 | `ModelInputHydrator` | Fills a model from application data ( `fill()` ); all registrations run | `ColumnInputHydrator`, `RelationValueInputHydrator`, `OneToManyRelationInputHydrator`, `OneToOneRelationInputHydrator` | `@Injectable(ModelInputHydrator)` on a subclass adds one. |
 | `StandardModelDehydrator` | `dehydrate()` and `toJSON()` | itself | `DI.register(Sub).as(StandardModelDehydrator)`. |
 | `StandardModelWithRelationsDehydrator` | `dehydrateWithRelations()` | itself | `DI.register(Sub).as(StandardModelWithRelationsDehydrator)`. |

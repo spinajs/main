@@ -6463,10 +6463,10 @@
       "count": 1
     },
     "@typescript-eslint/no-unsafe-call": {
-      "count": 3
+      "count": 2
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 27
+      "count": 25
     },
     "@typescript-eslint/no-unsafe-return": {
       "count": 1
@@ -6513,7 +6513,7 @@
       "count": 2
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 49
+      "count": 39
     },
     "@typescript-eslint/no-unsafe-return": {
       "count": 14
