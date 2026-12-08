@@ -14,7 +14,8 @@
    4. With `ForeignKeys: true`, runs `PRAGMA foreign_keys = ON` on the new handle and reads it back. When the pragma fails, or reads anything but `1` (a SQLite build without foreign-key support ignores it silently), it closes the handle and rejects; the second case rejects with `OrmException('ForeignKeys is set, but this sqlite build does not enforce foreign keys')`.
    5. Publishes the handle as `Db`. Statements reach the writer only from here on, so none runs before the pragma.
    6. `openReadPool()` opens the read-only handles. See [Read handle pool](02-read-pool.md).
-   7. Sets `State` to `ConnectionState.Connected`.
+   7. Logs a `warn` on `orm-driver-<Name>` when `Database` is set, is not `main` (any case) and at least one read handle opened; the message names the connection, the database and `Pool.Max: 1`.
+   8. Sets `State` to `ConnectionState.Connected`.
 5. **Execute.** `SqlDriver.execute()` compiles the builder and calls `executeOnDb(stmt, params, queryContext)`. `executeOnDb()` holds a writer-handle statement issued from outside an open transaction until it ends (see [Transactions](03-transactions.md#important-behaviour)), then `runStatement()` converts the bindings with `SqlDriver.toDriverParams()` (see [Schema and DDL](04-schema-and-ddl.md#value-conversion)), picks a handle with `handleFor(queryContext)` and calls the `sqlite3` method listed in [Result shapes](#result-shapes). `SQLITE_BUSY` outside a transaction is retried, see [Errors](#errors).
 6. **`disconnect()`.** Stops the health check, sets `State` to `Disconnected`, closes every read handle, then closes the writer. A close error rejects.
 
@@ -138,6 +139,7 @@ Overridable members of `SqliteOrmDriver`:
 | `beginStatement(options?)` | protected | `BEGIN TRANSACTION` | `BEGIN IMMEDIATE TRANSACTION`; see [Transactions](03-transactions.md#transaction-primitives-custom-implementation) |
 | `lockTableShared(table)` | public | `DELETE FROM <table> WHERE 0` inside the transaction: takes the `RESERVED` lock | leave as is |
 | `openReadPool(filename)`, `closeReadPool()` | protected | open `Max - 1` read-only handles / close them | change how read handles open |
+| `warnAboutUnseenDatabase()` | protected | warns when `Database` is not `main` and read handles are open | override as a no-op when `usesWriter()` already routes those reads to the writer |
 | `supportedFeatures()` | public | `{ events: false, insertReturning: true, nativeJson: false, concurrentTransactions: false, streaming }` | leave as is; the core picks key read-back and transaction queueing from it |
 | `ping()` | public | `PRAGMA schema_version` on the writer; `false` without a writer or when it fails | probe something else |
 | `tableInfo(name, schema?)` | public | `PRAGMA` reflection above | read extra metadata, eg. column collations |

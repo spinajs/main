@@ -460,7 +460,7 @@ export class SqliteOrmDriver extends SqlDriver {
   }
 
   /** An ATTACH runs on the writer only, so the read handles cannot see a `Database` other than `main`. */
-  private warnAboutUnseenDatabase(): void {
+  protected warnAboutUnseenDatabase(): void {
     const database = this.Options.Database?.trim();
     if (!database || database.toLowerCase() === 'main' || this.ReadPool.length === 0) {
       return;
