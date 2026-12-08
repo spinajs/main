@@ -260,7 +260,7 @@ describe('TenantJoinMiddleware, joins of tenant tables', function () {
     await expect(Promise.resolve(Depot.select().innerJoin('Invoice'))).to.be.rejectedWith(TenantRequired, 'needs a tenant scope');
   });
 
-  it('refuses the right join into a junction that is no tenant model, whose WHERE does not drop the rows its ON missed', async () => {
+  it('refuses the right join into a junction that is no tenant model, written by hand or by whereExist()', async () => {
     const [d1] = await Depot.where('name', 'd1');
     const [own] = await inTenant('t1', () => Tag.insert({ name: 'depot own' }).then(() => Tag.where('name', 'depot own')));
     await DepotTag.insert({ depot_id: d1.Id, tag_id: own.Id });

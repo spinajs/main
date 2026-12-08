@@ -247,10 +247,11 @@ collation treats as the tenant column is not caught there.
   owner through the owner model's own query, so the id of another tenant's owner gives no rows.
 - The lazy `populate()` of a many-to-many list on a loaded row (`invoice.Tags.populate()`) is a select of the junction
   model with a to-one populate of the target, so it follows the two rules above instead of being refused.
-- `whereExist()` on a many-to-many relation joins the target into the junction sub-query with a right join; the target
-  is confined like any joined tenant table, so another tenant's row is never found. When the junction model is no
-  tenant model, nothing drops the target rows that right join's `ON` did not match, so inside a tenant it is refused
-  (`NotSupported`).
+- `whereExist()` with a callback on a many-to-many relation joins the target into the junction sub-query with a
+  right join; the target is confined like any joined tenant table, so another tenant's row is never found. When the
+  junction model is no tenant model it is refused inside a tenant (`NotSupported`): the package cannot tell that
+  sub-query from a right join written by hand from the junction model, whose `WHERE` drops nothing. Declare the
+  junction a tenant model (`@Tenant()` and a tenant column), or test the target in a sub-select with an inner join.
 - A statement is confined when it executes, and a `clone()` taken afterwards keeps that tenant's condition, in its
   sub-queries too. Run in another tenant it returns no row; run in the all-tenants scope it returns the first tenant's
   rows only. Nothing leaks, but the answer is short. Build the query inside the scope it runs in, or clone a builder
