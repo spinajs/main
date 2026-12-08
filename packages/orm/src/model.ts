@@ -410,7 +410,7 @@ export class ModelBase<M = unknown> implements IModelBase {
    *
    * @param _data - data to insert
    */
-  public static insert<T extends typeof ModelBase>(this: T, _data: InstanceType<T> | Partial<InstanceType<T>> | PickRelations<T> | Array<InstanceType<T>> | Array<Partial<InstanceType<T>>>, _insertBehaviour: InsertBehaviour = InsertBehaviour.None): InsertQueryBuilder {
+  public static insert<T extends typeof ModelBase>(this: T, _data: InstanceType<T> | Partial<InstanceType<T>> | PickRelations<T> | Array<InstanceType<T>> | Array<Partial<InstanceType<T>>>, _insertBehaviour: InsertBehaviour = InsertBehaviour.None): Promise<IUpdateResult> {
     throw new Error('Not implemented');
   }
 
@@ -1614,7 +1614,7 @@ export const MODEL_STATIC_MIXINS = staticMixins({
   /**
    * Try to insert new value
    */
-  async insert<T extends typeof ModelBase>(this: T, data: InstanceType<T> | Partial<InstanceType<T>> | Array<InstanceType<T>> | Array<Partial<InstanceType<T>>>, insertBehaviour: InsertBehaviour = InsertBehaviour.None) {
+  async insert<T extends typeof ModelBase>(this: T, data: InstanceType<T> | Partial<InstanceType<T>> | Array<InstanceType<T>> | Array<Partial<InstanceType<T>>>, insertBehaviour: InsertBehaviour = InsertBehaviour.None): Promise<IUpdateResult> {
 
 
     const { query, description, container } = createQuery(this, InsertQueryBuilder);
@@ -1632,8 +1632,8 @@ export const MODEL_STATIC_MIXINS = staticMixins({
     const sResponseMapper = query.Container.resolve(ServerResponseMapper);
 
     if (Array.isArray(data)) {
-      if(data.length === 0) {
-        return;
+      if (data.length === 0) {
+        return { RowsAffected: 0, LastInsertId: 0 };
       }
       
       if (insertBehaviour !== InsertBehaviour.None) {

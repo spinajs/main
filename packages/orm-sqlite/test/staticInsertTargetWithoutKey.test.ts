@@ -48,14 +48,13 @@ async function rowsOf(table: string): Promise<Array<Record<string, unknown>>> {
 
 const writes = (statements: ICapturedStatement[]) => statements.filter((s) => s.context !== QueryContext.Select).map((s) => [s.expression, s.bindings]);
 
-/** The writes `fn` sends, and the error it rejected with. */
+/** The writes `fn` sends, and what it resolved with or rejected with. */
 async function attempt(fn: () => PromiseLike<unknown>) {
   const capture = captureStatements();
   try {
-    await fn();
-    return { error: undefined, writes: writes(capture.statements) };
+    return { result: await fn(), error: undefined, writes: writes(capture.statements) };
   } catch (error) {
-    return { error, writes: writes(capture.statements) };
+    return { result: undefined, error, writes: writes(capture.statements) };
   } finally {
     capture.restore();
   }
@@ -151,11 +150,10 @@ describe('sqlite: the static insert() of a model whose belongs-to holds a target
       expect((await rowsOf('uow_order_item')).map((r) => r.order_id)).to.deep.eq([1, 0, 1]);
     });
 
-    it('an empty array resolves without a statement', async () => {
+    it('an empty array resolves an empty result without a statement', async () => {
       const out = await attempt(() => UowOrderItem.insert([]));
 
-      expect(out.error).to.eq(undefined);
-      expect(out.writes).to.deep.eq([]);
+      expect(out).to.deep.eq({ result: { RowsAffected: 0, LastInsertId: 0 }, error: undefined, writes: [] });
     });
   });
 });
