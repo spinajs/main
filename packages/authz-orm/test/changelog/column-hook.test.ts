@@ -142,6 +142,16 @@ describe('ColumnChangeObserver', function () {
         expect(replay.project(put, { kind: 'column', model: Doc.name, column: 'folder_id' })).to.equal(undefined);
       });
 
+      it('replay does not read a change of a same-named column of the type on another table as the source column', async () => {
+        const DocArchive = (await db.define({ name: 'DocArchive', columns: { owner_id: 'TEXT' }, decorate: (c, p) => { AccessResource('doc')(c); Owner()(p, 'owner_id'); } }, dialect)) as M;
+        await DocArchive.insert({ id: 'a1', owner_id: 'u1' });
+        await DocArchive.update({ owner_id: 'u2' }).where('id', 'a1');
+        const put = (await logged()).find((r) => r.op === 'put' && r.key === 'doc:a1#owner')!;
+        expect(put.payload).to.deep.include({ model: DocArchive.name, column: 'owner_id' });
+
+        expect(new ColumnHistoryContributor().project(put, { kind: 'column', model: Doc.name, column: 'owner_id' })).to.equal(undefined);
+      });
+
       it('an update logs the old and new value of each relation column it changed, and nothing for other columns', async () => {
         await Doc.insert(D1);
         const seq = (await logged()).at(-1)!.seq;

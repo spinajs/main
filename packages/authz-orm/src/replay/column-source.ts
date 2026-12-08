@@ -41,7 +41,8 @@ function columnOf(model: string, column: string): Column | undefined {
  * one class's source when several declare the column, and a change logged under another class is still that column.
  */
 function sameColumn(a: Column, b: Column): boolean {
-  return a.entry.type === b.entry.type && tableKey(a.model) === tableKey(b.model) && a.column.column === b.column.column && a.column.relation === b.column.relation;
+  const table = tableKey(a.model);
+  return a.entry.type === b.entry.type && table !== undefined && table === tableKey(b.model) && a.column.column === b.column.column && a.column.relation === b.column.relation;
 }
 
 function changeOf(p: Record<string, unknown>, source: Source): boolean {
