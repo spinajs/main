@@ -7,7 +7,7 @@ type global # spina:$global
     define can_invoice_approve: [user] # spina:rewrite {"rewrite":{"priority":[]}}
     define can_invoice_read: [user] # spina:rewrite {"rewrite":{"priority":[]}}
     define role__accountant: [user] # spina:rewrite {"rewrite":{"priority":[]}}
-    define role__clerk: [user, user:*] # spina:tuples {"store":"authz_assignment"}
+    define role__clerk: [user, user:*] # spina:tuples {"store":"authz_assignment"} +companions
 type invoice
   relations
     define abac_deny_invoice_update: [user:* with abac_frozen_invoices] # spina:rewrite {"rewrite":{"caveat":"abac_frozen_invoices","of":{"intersection":[]}}}
@@ -18,21 +18,21 @@ type invoice
     define perm_invoice_update: [user] # spina:rewrite {"rewrite":{"priority":[]}}
     define rbac_invoice_read: can_invoice_read or (owner and role__clerk)
     define role__accountant: role__accountant from parent
-    define role__clerk: [user, user:*] or role__clerk from parent # spina:tuples {"store":"authz_assignment"}
+    define role__clerk: [user, user:*] or role__clerk from parent # spina:tuples {"store":"authz_assignment"} +companions
 type org
   relations
     define can_invoice_approve: role__accountant or can_invoice_approve from parent
     define can_invoice_read: role__accountant or can_invoice_read from parent
     define parent: [global] # spina:ancestor {"via":"$global"}
-    define role__accountant: [user, user:*] or role__accountant from parent # spina:tuples {"store":"authz_assignment"}
-    define role__clerk: [user, user:*] or role__clerk from parent # spina:tuples {"store":"authz_assignment"}
+    define role__accountant: [user, user:*] or role__accountant from parent # spina:tuples {"store":"authz_assignment"} +companions
+    define role__clerk: [user, user:*] or role__clerk from parent # spina:tuples {"store":"authz_assignment"} +companions
 type project
   relations
     define can_invoice_approve: can_invoice_approve from parent
     define can_invoice_read: can_invoice_read from parent
     define parent: [org] # spina:ancestor {"via":"adapter"}
     define role__accountant: role__accountant from parent
-    define role__clerk: [user, user:*] or role__clerk from parent # spina:tuples {"store":"authz_assignment"}
+    define role__clerk: [user, user:*] or role__clerk from parent # spina:tuples {"store":"authz_assignment"} +companions
 
 # spina:caveat abac_frozen_invoices {"expr":{"attr":"resource.status","eq":"frozen"},"params":{"resource.status":"string"}}
 condition abac_frozen_invoices(resource_status: string) {

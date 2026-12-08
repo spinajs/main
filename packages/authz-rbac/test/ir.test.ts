@@ -300,7 +300,7 @@ describe('authz-rbac: rbacToIR', () => {
     // compile() asserts conflicts [] and validateIR [].
     const ir = compile(roles);
     expect(ir.types.invoice.relations.owner).to.deep.equal({ allowed: ['user'], source: { kind: 'column', model: 'Invoice', column: 'author_id' } });
-    expect(ir.types.invoice.relations[roleRelation('owner')]).to.deep.equal({ allowed: ['user', 'user:*'], source: { kind: 'tuples', store: 'authz_assignment' } });
+    expect(ir.types.invoice.relations[roleRelation('owner')]).to.deep.equal({ allowed: ['user', 'user:*'], source: { kind: 'tuples', store: 'authz_assignment' }, companionsHold: true });
     expect(ir.types.invoice.permissions.can_invoice_read).to.deep.equal({ union: [{ computed: roleRelation('owner') }, { tupleToUserset: { tupleset: 'parent', computed: 'can_invoice_read' } }] });
 
     const assignments: Assignment[] = [{ id: 'a0', subject: { type: 'user', id: 'dan' }, role: 'owner', scope: o1, source: 'test' }];
@@ -429,5 +429,12 @@ describe('authz-rbac: rbacToIR', () => {
     const fragment = (options: RbacIROptions) => rbacToIR(compileRoles(roles), compileGrants(compileRoles(roles), reg), reg, options);
     expect(fragment({ setsWithin: ['org'] }).types?.org.relations[roleRelation('accountant')]).to.deep.include({ allowed: ['user', 'user:*', `org#${roleRelation('org.member')}`], setsWithin: ['org'] });
     expect(fragment({}).types?.org.relations[roleRelation('accountant')]).to.not.have.property('setsWithin');
+  });
+
+  it("marks every role relation companionsHold, as RbacSubjectResolver reads a companion's assignments, and no other relation", () => {
+    const ir = compile([...ROLES, role('guest', ['project:read'])]);
+    const marks = Object.entries(ir.types).flatMap(([type, def]) => Object.entries(def.relations).map(([name, rel]) => `${type}#${name}:${rel.companionsHold === true}`));
+    expect(marks.filter((m) => m.includes(`#${ROLE_RELATION_PREFIX}`))).to.not.be.empty;
+    expect(marks.filter((m) => m.includes(`#${ROLE_RELATION_PREFIX}`) !== m.endsWith(':true'))).to.deep.equal([]);
   });
 });
