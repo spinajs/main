@@ -86,7 +86,7 @@ describe('a select compiled into a schema statement', function () {
     }
   }
 
-  // deepClone() resolves to the builder, which is awaitable, so awaiting it executes the clone; sqlite has no clone
+  // deepClone() returns the builder, which is awaitable, so awaiting it executes the clone; sqlite has no clone
   // compiler, so the execution fails after the fold.
   async function deepClone(filter: (query: SelectQueryBuilder) => void): Promise<void> {
     const clone = connection.Container.resolve(CloneTableQueryBuilder, [connection]);
