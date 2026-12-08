@@ -8,7 +8,10 @@ export interface CacheDeclarationKind {
 }
 
 /** Route middlewares that declare caching, by the type the manifest records for them (`MiddlewareRef.type`). */
-export const CACHE_DECLARATIONS: ReadonlyMap<string, CacheDeclarationKind> = new Map<string, CacheDeclarationKind>([['CacheControl', { methods: ['get', 'head', 'file'], files: true }]]);
+export const CACHE_DECLARATIONS: ReadonlyMap<string, CacheDeclarationKind> = new Map<string, CacheDeclarationKind>([
+  ['CacheControl', { methods: ['get', 'head', 'file'], files: true }],
+  ['ResponseCacheMiddleware', { methods: ['get', 'head'], files: false }],
+]);
 
 export interface CacheDeclaration {
   readonly ref: MiddlewareRef;

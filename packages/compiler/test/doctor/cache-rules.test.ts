@@ -85,8 +85,32 @@ describe('CACHE001 misplaced cache declarations', () => {
     ]);
   });
 
-  it('knows CacheControl as the one cache declaration so far', () => {
-    expect([...CACHE_DECLARATIONS.keys()]).to.deep.equal(['CacheControl']);
+  it('knows CacheControl and the response cache of @spinajs/cache-http', () => {
+    expect([...CACHE_DECLARATIONS.keys()]).to.deep.equal(['CacheControl', 'ResponseCacheMiddleware']);
+  });
+
+  it('reports @ResponseCache on a route that is not GET or HEAD, or that returns nothing', () => {
+    const responseCache: MiddlewareRef = { type: 'ResponseCacheMiddleware', decoratorArgs: [{ ttl: '5m' }] };
+    const m = fixture({
+      controllers: [
+        controller({
+          className: 'Orders',
+          routes: [
+            route({ handler: 'create', method: 'post', returnType: { text: 'OrderDto' }, middlewares: [responseCache], source: src('src/orders.ts', 4) }),
+            route({ handler: 'download', method: 'file', returnType: { text: 'Response' }, middlewares: [responseCache], source: src('src/orders.ts', 8) }),
+            route({ handler: 'nothing', middlewares: [responseCache], source: src('src/orders.ts', 12) }),
+            route({ handler: 'list', returnType: { text: 'OrderDto[]' }, middlewares: [responseCache] }),
+            route({ handler: 'peek', method: 'head', returnType: { text: 'OrderDto' }, middlewares: [responseCache] }),
+          ],
+        }),
+      ],
+    });
+    const never = 'where it never runs: ResponseCacheMiddleware mounts on GET and HEAD routes only.';
+    expect(findings(misplacedCacheDeclaration, m)).to.deep.equal([
+      ['CACHE001', 'warning', `Orders.create declares ResponseCacheMiddleware on a POST route, ${never}`, 4],
+      ['CACHE001', 'warning', `Orders.download declares ResponseCacheMiddleware on a FILE route, ${never}`, 8],
+      ['CACHE001', 'warning', `Orders.nothing declares ResponseCacheMiddleware but returns nothing (void): ${NOTHING}`, 12],
+    ]);
   });
 });
 

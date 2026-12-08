@@ -134,6 +134,7 @@ export const FACTORY_MIDDLEWARES: Readonly<Record<string, FactoryMiddleware>> = 
   TenantRoute: { package: '@spinajs/tenancy-http', type: 'TenantMiddleware' },
   NoTenant: { package: '@spinajs/tenancy-http', type: 'TenantMiddleware' },
   AllTenants: { package: '@spinajs/tenancy-http', type: 'TenantMiddleware' },
+  ResponseCache: { package: '@spinajs/cache-http', type: 'ResponseCacheMiddleware' },
 };
 
 /** The decorator names that mount a middleware, as declared; an import alias of one is not listed. */

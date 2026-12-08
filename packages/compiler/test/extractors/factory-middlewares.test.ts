@@ -56,6 +56,7 @@ describe('middlewares mounted by factory decorators', () => {
       TenantRoute: '@spinajs/tenancy-http:TenantMiddleware',
       NoTenant: '@spinajs/tenancy-http:TenantMiddleware',
       AllTenants: '@spinajs/tenancy-http:TenantMiddleware',
+      ResponseCache: '@spinajs/cache-http:ResponseCacheMiddleware',
     });
     expect(FACTORY_MIDDLEWARES.IpThrottle.args).to.deep.equal([0, 2]);
   });
