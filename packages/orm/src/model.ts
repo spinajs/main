@@ -1385,6 +1385,23 @@ function _markInstanceInsert(query: InsertQueryBuilder, instances: readonly Mode
 }
 
 /**
+ * Runs the key strategies over every row before any SQL is built, so a missing `assigned` key fails with a clear
+ * message instead of a NOT NULL violation. A refused row puts back the keys and versions the rows before it were given.
+ */
+function _startInsertRows(rows: readonly object[], description: IModelDescriptor, restoreRows: () => void): void {
+  try {
+    rows.forEach((row) => {
+      generateClientSideKeys(row, description);
+      assertAssignedKeys(row, description);
+      startVersionOf(description, row, row instanceof ModelBase);
+    });
+  } catch (err) {
+    restoreRows();
+    throw err;
+  }
+}
+
+/**
  * Runs the before-insert hooks of a static insert, ahead of the key strategies and the conversion as in
  * ModelBase.insert(): a hook may supply a key or a NOT NULL column. Runs none and answers false when a hook asks for a
  * transaction and none is open: the insert then enters itself again inside one. Never a savepoint.
@@ -1639,13 +1656,7 @@ export const MODEL_STATIC_MIXINS = staticMixins({
         throw new OrmException(`insert behaviour is not supported with arrays`);
       }
 
-      // Run the key strategies over every element BEFORE any SQL is built, so a missing
-      // `assigned` key fails with a clear message instead of a NOT NULL violation.
-      (data as Array<InstanceType<T>>).forEach((d) => {
-        generateClientSideKeys(d, description);
-        assertAssignedKeys(d, description);
-        startVersionOf(description, d, d instanceof ModelBase);
-      });
+      _startInsertRows(data as Array<InstanceType<T>>, description, restoreRows);
 
       query.values(
         (data as Array<InstanceType<T>>).map((d) => {
@@ -1656,9 +1667,7 @@ export const MODEL_STATIC_MIXINS = staticMixins({
         }),
       );
     } else {
-      generateClientSideKeys(data, description);
-      assertAssignedKeys(data, description);
-      startVersionOf(description, data, data instanceof ModelBase);
+      _startInsertRows([data], description, restoreRows);
 
       const values = data instanceof ModelBase ? data.toSql() : (converter.toSql(data, description) as {} | {}[]);
       _applyInsertBehaviour(query, description, values, data, insertBehaviour);
