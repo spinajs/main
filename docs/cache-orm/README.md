@@ -14,7 +14,7 @@ const key = await Invoice.where('customer_id', 5).cacheKey();
 
 | Page | What it covers |
 |---|---|
-| [Reads](01-reads.md) | `readSet()`, `cacheTags()` and `cacheKey()` on select builders; what a read set cannot see; the text of a value in a tag (`tagValue`, `rowTagKey`) |
+| [Reads](01-reads.md) | `readSet()`, `cacheTags()` and `cacheKey()` on select builders; declaring a model cacheable (`@Cacheable`) and the `cache.orm` settings; what a read set cannot see; the text of a value in a tag (`tagValue`, `rowTagKey`) |
 
 Import the package before the Orm boots: the Orm installs the builder methods of the extensions registered when it
 resolves.

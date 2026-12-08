@@ -19,11 +19,42 @@ await Order.where('Id', 1).cacheKey();
 | Method | Returns |
 |---|---|
 | `readSet(options?)` | `ReadSet`: the tables the select reads and how narrowly, `opaque` when that cannot be told |
-| `cacheTags(options?)` | the tags of every table read: `row:<t>:<key>` and `bulk:<t>` for a `row` read, `part:<t>:<column>=<value>` and `bulk:<t>` for a `part` read, `any:<t>` otherwise; `undefined` for an opaque read set |
+| `cacheTags(options?)` | the tags of every table read, table names lower-cased: `row:<t>:<key>` and `bulk:<t>` for a `row` read, `part:<t>:<column>=<value>` and `bulk:<t>` for a `part` read, `any:<t>` otherwise; `undefined` for an opaque read set |
 | `cacheKey()` | the key of a cached result before a named cache adds its name and scope segments; equal for the same connection, statement, bindings and session settings |
 
 The tag formats are `rowTag`, `partTag`, `anyTag` and `bulkTag` of [`@spinajs/cache`](../cache/README.md). The three
 methods exist on select builders only. `readSet()` and `cacheTags()` compile the select.
+
+## Declaring a model
+
+`@Cacheable(options?)` (or `registerCacheable(Model, options?)` for a model of another package) declares the model's
+table cacheable. Only such tables are tracked: their writes invalidate entries, and only statements on them may be
+cached.
+
+```ts
+import { Cacheable } from '@spinajs/cache-orm';
+
+@Connection('default')
+@Model('invoice')
+@Cacheable({ ttl: '10m', partitionBy: ['customer_id'] })
+export class Invoice extends ModelBase<Invoice> {}
+```
+
+| Option | Meaning |
+|---|---|
+| `ttl` | With it, lookups by primary key (`Model.get(id)`, `where(key, id)`) are cached for that long. Without it the model is only tracked. Milliseconds or a duration such as `'5m'`, above 0. |
+| `partitionBy` | Columns a list may be cached by: a foreign key, a tenant column. A list filtered by `column = value` keeps its entry when another value's rows change. |
+| `cache` | The cache of `cache.caches` its lookups use, and the default of `.cache()` on its statements. |
+
+An unknown option or a value of the wrong shape throws `InvalidArgument` when the class is declared, and so does a
+second declaration of one class with other options. A subclass uses the declaration of its nearest declared ancestor.
+The table of a declaration is the model's table name in lower case, the spelling of every tag.
+
+The package reads its settings from `cache.orm`; every key is optional:
+
+```json
+{ "cache": { "orm": { "replicaGuardMs": 5000, "onOpaque": "throw", "bulkWrites": "table", "tagLog": { "pollMs": 1000, "retentionHours": 24, "lagWindowMs": 30000, "batch": 1000, "connection": "default" } } } }
+```
 
 ## What a select reads
 
