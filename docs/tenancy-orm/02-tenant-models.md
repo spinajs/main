@@ -204,7 +204,6 @@ SQL text and is not.
 
 It also does not look into:
 
-- the static `Model.populate(relation, owner)`, which reads through a join the framework builds;
 - a foreign-key column that no relation declares, neither a `@BelongsTo` on its own model nor a `@HasMany` on the
   model it names, and the foreign keys of a table that is no tenant model (a shared model may name a row of any
   tenant). The keys of a many-to-many junction table are checked only when the junction is a tenant model that
@@ -244,6 +243,8 @@ collation treats as the tenant column is not caught there.
   `WHERE` does not: that is added when the select runs. Outside a tenant scope the print carries no tenant condition at
   all and does not throw, while the same select throws `TenantRequired` when it runs. Do not send printed SQL to the
   database yourself: it is raw SQL, which the package does not check.
+- The static `Model.populate(relation, owner)` is a select of the target model, confined like any other. It reads the
+  owner through the owner model's own query, so the id of another tenant's owner gives no rows.
 - The lazy `populate()` of a many-to-many list on a loaded row (`invoice.Tags.populate()`) is a select of the junction
   model with a to-one populate of the target, so it follows the two rules above instead of being refused.
 - `whereExist()` on a many-to-many relation joins the target into the junction sub-query; the target is confined like

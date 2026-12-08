@@ -5,7 +5,7 @@ Tenant isolation in the SpinaJS ORM. A model declared with `@Tenant()` is confin
 column, a statement with no tenant scope throws, and a shape the middleware cannot filter is refused. Import
 `@spinajs/tenancy-orm` in the app entry before the boot, so the Orm sees its query middleware.
 
-Not covered yet: raw joins (SQL text); the static `Model.populate(relation, owner)`; raw SQL, and
+Not covered yet: raw joins (SQL text); raw SQL, and
 `driver.execute(builder)` / `executeStream(builder)`, which skip the statement rule (their joins are confined);
 schema builders, a view over a tenant table or a table clone with data included.
 
