@@ -23,7 +23,7 @@ export class CacheTagLog_2026_11_17_00_00_00 extends OrmMigration {
     await connection.index().table(CACHE_TAG_LOG_TABLE).name(`${CACHE_TAG_LOG_TABLE}_created_at`).columns(['created_at']);
     // Writes of earlier migrations in this run found no log; without this they would keep skipping it for a poll interval.
     const bus = DI.get(CacheService)?.bus;
-    if (bus instanceof DbTagBus) bus.logCreated();
+    if (bus instanceof DbTagBus) await connection.afterCommit(() => bus.logCreated());
   }
 
   public async down(connection: OrmDriver): Promise<void> {

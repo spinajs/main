@@ -2,8 +2,8 @@ import 'mocha';
 import { expect } from 'chai';
 import { stampBumps } from '@spinajs/cache';
 import type { TestApp } from '@spinajs/testing';
-import { DbTagBus } from '../src/index.js';
-import { bootCacheApp, driverNamed, mainDriver } from './support/app.js';
+import { CacheTagLog_2026_11_17_00_00_00, DbTagBus } from '../src/index.js';
+import { bootCacheApp, driverNamed, mainDriver, sqlite } from './support/app.js';
 import { appendForeign } from './support/log.js';
 import { until } from './support/timing.js';
 
@@ -93,6 +93,19 @@ describe('DbTagBus: the tail', function () {
     expect([...got].sort()).to.deep.eq(['any:invoice', 'any:report']);
   });
 
+  it('reads the log of an open connection no cacheable model declares (a ConnectionRouter may send writes there)', async () => {
+    await app.dispose();
+    app = await bootCacheApp({
+      db: { DefaultConnection: 'main', Connections: [sqlite('main'), sqlite('archive')] },
+      cache: { orm: { tagLog: { pollMs: 3_600_000 } } },
+    });
+    await new CacheTagLog_2026_11_17_00_00_00().up(driverNamed('archive'));
+    await appendForeign(1, 'any:invoice', Date.now(), driverNamed('archive'));
+    await bus.poll();
+
+    expect(got).to.deep.eq(['any:invoice']);
+  });
+
   it('polls only while somebody subscribes', () => {
     expect(bus.Polling).to.eq(true);
     const second = bus.subscribe(() => undefined);
@@ -113,6 +126,7 @@ describe('DbTagBus: the tail', function () {
     let stopProbe: () => void = () => undefined;
     await mainDriver().transaction(async () => {
       stopProbe = probe.subscribe(() => undefined);
+      await until(() => probe.inTransaction.length > 0);
     });
     await until(() => probe.inTransaction.length > 1);
     stopProbe();

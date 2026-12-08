@@ -9,15 +9,22 @@ export function tagLogDriver(): OrmDriver | undefined {
   return DI.get(Orm)?.Connections.get(cacheOrmSettings().tagLog.connection);
 }
 
-/** Every connection that holds a log: the tag log connection and that of every cacheable model, each driver once. */
-export function logDrivers(): OrmDriver[] {
+/** The connections a log is declared for: the tag log connection and that of every cacheable model, each driver once. */
+export function declaredLogDrivers(): Set<OrmDriver> {
   const orm = DI.get(Orm);
-  if (!orm) return [];
-  const names = new Set([cacheOrmSettings().tagLog.connection, ...cacheableEntries().map((entry) => entry.connection)]);
   const drivers = new Set<OrmDriver>();
+  if (!orm) return drivers;
+  const names = new Set([cacheOrmSettings().tagLog.connection, ...cacheableEntries().map((entry) => entry.connection)]);
   for (const name of names) {
     const driver = orm.Connections.get(name);
     if (driver !== undefined) drivers.add(driver);
   }
-  return [...drivers];
+  return drivers;
+}
+
+/** Every open connection, the declared ones first: a ConnectionRouter may send a cacheable model's writes to any of them. */
+export function logDrivers(): OrmDriver[] {
+  const orm = DI.get(Orm);
+  if (!orm) return [];
+  return [...new Set([...declaredLogDrivers(), ...orm.Connections.values()])];
 }

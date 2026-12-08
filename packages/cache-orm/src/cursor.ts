@@ -6,6 +6,8 @@ export const MAX_GAPS = 10_000;
 export class LogCursor {
   private readonly open = new Map<number, number>();
 
+  private dropped = 0;
+
   constructor(private last: number) {}
 
   public get applied(): number {
@@ -31,9 +33,10 @@ export class LogCursor {
     return taken;
   }
 
-  /** Gives up the gaps first missed more than `windowMs` before `now`; returns how many. */
+  /** Gives up the gaps first missed more than `windowMs` before `now`; returns how many, with those the cap dropped since the last call. */
   public expire(now: number, windowMs: number): number {
-    let given = 0;
+    let given = this.dropped;
+    this.dropped = 0;
     for (const [seq, since] of this.open) {
       if (now - since > windowMs) {
         this.open.delete(seq);
@@ -44,11 +47,14 @@ export class LogCursor {
   }
 
   private openGaps(next: number, now: number): void {
-    for (let seq = Math.max(this.last + 1, next - MAX_GAPS); seq < next; seq += 1) this.open.set(seq, now);
+    const first = Math.max(this.last + 1, next - MAX_GAPS);
+    this.dropped += first - (this.last + 1);
+    for (let seq = first; seq < next; seq += 1) this.open.set(seq, now);
     // Gaps open in sequence order, so the first keys are the oldest.
     for (const seq of this.open.keys()) {
       if (this.open.size <= MAX_GAPS) break;
       this.open.delete(seq);
+      this.dropped += 1;
     }
   }
 }
