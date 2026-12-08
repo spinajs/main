@@ -132,20 +132,21 @@ export class Walker {
     return { truth: 'unknown', cut: false, node: explainNode(`opaque ${r.opaque}`, 'unknown', 'opaque') };
   }
 
-  /** The stored relation: direct and wildcard subjects match the principal, a subject set is one hop deeper. */
+  /** The stored relation: direct and wildcard subjects match the principal (and, where marked, its companions), a subject set is one hop deeper. */
   private async stored(object: ObjectRef, name: RelationName, depth: number): Promise<Step> {
     const rel = this.o.ir.types[object.type].relations[name];
     if (rel === undefined) return { truth: 'deny', cut: false, node: explainNode(`${name} is not stored`, 'deny', `types.${object.type}`) };
     if (!this.denying && this.o.blocked.has(`${object.type}#${name}`)) return { truth: 'deny', cut: false, node: explainNode(`${name} is outside the ceiling roles`, 'deny', 'principal.ceiling') };
     const allowed = rel.allowed.map(parseSubjectTypeRef);
     const p = this.o.input.principal;
+    const holders = rel.companionsHold === true ? [p, ...(p.companions ?? [])] : [p];
     const branches: Array<() => Promise<Step>> = [];
     const read = await readSubjects(this.o.tuples, object, name, rel);
     for (const s of read.subjects) {
       if (!admits(allowed, s)) continue;
       const label = `${objectLabel(object)}#${name}@${subjectLabel(s)}`;
       if (s.relation !== undefined) branches.push(() => this.caveated(s.caveat?.name, s.caveat?.context ?? {}, () => this.hop({ type: s.type, id: s.id }, s.relation!, depth), label));
-      else if (s.type === p.type && (s.id === p.id || s.id === '*')) branches.push(() => this.caveated(s.caveat?.name, s.caveat?.context ?? {}, () => Promise.resolve(leaf(label, 'allow', rel.source.kind)), label));
+      else if (holders.some((h) => s.type === h.type && (s.id === h.id || s.id === '*'))) branches.push(() => this.caveated(s.caveat?.name, s.caveat?.context ?? {}, () => Promise.resolve(leaf(label, 'allow', rel.source.kind)), label));
     }
     return partial(await this.junction('union', branches), read.gap);
   }

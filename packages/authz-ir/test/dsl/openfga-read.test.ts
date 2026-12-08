@@ -45,6 +45,16 @@ describe('readOpenFga', () => {
     expect(() => readOpenFga('model\n  schema 1.1\ncondition c(x: int) {\n  x > 1\n}\n')).to.throw(OpenFgaParseError, /line 3: condition c has no # spina:caveat/);
     expect(() => readOpenFga('model\n  schema 1.1\ntype doc\n  relations\n    define a: b or c and d\n')).to.throw(OpenFgaParseError, /line 5: unexpected "and"/);
   });
+
+  it('round-trips companionsHold, on the default store too', () => {
+    const ir = docsIR();
+    ir.types.$global.relations.admin.companionsHold = true;
+    ir.types.folder.relations.owner.companionsHold = true;
+    const { dsl } = writeOpenFga(ir);
+    expect(dsl).to.contain('define owner: [user] # spina:tuples {"store":"authz_rebac_tuple"} +companions');
+    expect(canonicalize(readOpenFga(dsl))).to.equal(canonicalize(ir));
+    expect(readOpenFga(writeOpenFga(docsIR()).dsl).types.folder.relations.owner).to.not.have.property('companionsHold');
+  });
 });
 
 describe('irToRebacConfig', () => {

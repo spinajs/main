@@ -41,6 +41,8 @@ export interface RelationDef {
     | { kind: 'self' };
   /** A subject set on this relation sits only on objects under every object of these types its own object lies under (`authz.rbac.setsWithin`). */
   setsWithin?: TypeName[];
+  /** A stored subject that is one of the principal's companions holds the relation for the principal too (RBAC: a companion's assignments speak for it). */
+  companionsHold?: true;
 }
 
 export type Rewrite =
@@ -169,4 +171,9 @@ export function parseSubjectTypeRef(ref: SubjectTypeRef): ParsedSubjectType {
   const hash = text.indexOf('#');
   if (hash < 0) return { type: text, wildcard: false, ...base };
   return { type: text.slice(0, hash), relation: text.slice(hash + 1), wildcard: false, ...base };
+}
+
+/** Whether the IR marks any relation `companionsHold`: one that marks none may have been compiled before relations carried the mark. */
+export function readsCompanions(ir: PolicyIR): boolean {
+  return Object.values(ir.types).some((t) => Object.values(t.relations).some((r) => r.companionsHold === true));
 }
