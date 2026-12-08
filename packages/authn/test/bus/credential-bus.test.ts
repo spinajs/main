@@ -67,4 +67,8 @@ describe('credential change tags', () => {
     const tags = [credentialTag('token', 'x'), credentialTag('key', 'x'), identityTag({ type: 'user', id: 'x' }), identityTag({ type: 'service', id: 'x' }), identityTag({ type: 'user', id: 'y' }), identityTag({ type: 'user:x', id: '' })];
     assert.strictEqual(new Set(tags).size, tags.length);
   });
+
+  it("gives an 'all' change no tag: no cache tag names every credential", () => {
+    assert.deepStrictEqual(credentialChangeTags({ kind: 'all' }), []);
+  });
 });
