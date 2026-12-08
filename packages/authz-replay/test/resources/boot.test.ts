@@ -90,7 +90,6 @@ describe('ResourceHistoryContributor', function () {
   it('ends the coverage of a resource model it does not record', async () => {
     await driverOf(orm, 'sqlite').insert().into('history_coverage').values({ trail: 'authz-state', connection: 'sqlite', entity: 'rpc_quiet', since: new Date('2026-01-01T00:00:00.000Z'), columns: '{"recorded":["folder_id"],"skipped":[]}' });
     expect(await since('rpc_quiet')).to.be.instanceOf(Date);
-    await new ResourceHistoryContributor().contribute('root');
     await DI.resolve(HistoryCoverage).record(DI.resolve(ResourceStreams).models());
     expect(await since('rpc_quiet')).to.equal(undefined);
   });

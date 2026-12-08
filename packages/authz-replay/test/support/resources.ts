@@ -178,11 +178,11 @@ export async function instantBetween(): Promise<Date> {
 }
 
 /** A tuple source over the history of `models` at `at`, built as the authz replayer builds one. */
-export async function sourceAt(contributor: ResourceColumnContributor, at: Date, models: readonly (typeof ModelBase)[]): Promise<HistoricalTupleSource> {
+export async function sourceAt(contributor: ResourceColumnContributor, at: Date, models: readonly (typeof ModelBase)[], maxKeys = 1000): Promise<HistoricalTupleSource> {
   const types = Object.fromEntries(ormToIR({ classes: models }).flatMap((f) => Object.entries(f.types ?? {})));
   const ir: PolicyIR = { version: 1, types, permissions: {}, caveats: {}, combine: { default: { algorithm: 'deny-overrides' } }, principal: { ceiling: false, delegation: false, ancestry: 'parent', roles: {} }, opaque: [] };
   const layouts = new Map<ChangeKind, KindLayout>([['column', contributor.layout]]);
-  const view = await trailReplay(new HistoryChangeReader(), layouts).history(at, ['column'], { maxChanges: 1000, maxKeys: 1000, window: WINDOW, precisionMs: 1 });
+  const view = await trailReplay(new HistoryChangeReader(), layouts).history(at, ['column'], { maxChanges: 1000, maxKeys, window: WINDOW, precisionMs: 1 });
   return new HistoricalTupleSource(ir, at, [contributor], view, rowKeyState);
 }
 

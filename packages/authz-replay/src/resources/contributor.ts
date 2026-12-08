@@ -47,11 +47,14 @@ function declared(model: string, column: string): boolean {
   });
 }
 
-function columnOf(model: string, column: string): Column | undefined {
+function columnOf(model: string, column: string, type: TypeName): Column | undefined {
   const resource = streams()
     .readable()
-    .find((r) => r.model.name === model);
-  if (resource === undefined) return undefined;
+    .find((r) => r.model.name === model && r.entry.type === type);
+  return resource === undefined ? undefined : columnIn(resource, column);
+}
+
+function columnIn(resource: ReadableResource, column: string): Column | undefined {
   const recorded = resource.columns.find((c) => c.column === column);
   if (recorded !== undefined) return { resource, column: recorded, recorded: true };
   const unrecorded = resource.unrecorded.find((c) => c.column === column);
@@ -147,7 +150,7 @@ export class ResourceColumnContributor extends RowContributors {
   }
 
   async current(object: ObjectRef, _relation: RelationName, source: Source): Promise<CurrentItem<TupleSubjectRef>[]> {
-    const c = source.kind === 'column' ? columnOf(source.model, source.column) : undefined;
+    const c = source.kind === 'column' ? columnOf(source.model, source.column, object.type) : undefined;
     const id = c === undefined ? undefined : keyText(c.resource, object.id);
     if (c === undefined || id === undefined) return [];
     const placeholder = { type: c.column.type ?? '', id: '' };
@@ -159,13 +162,15 @@ export class ResourceColumnContributor extends RowContributors {
   }
 
   async currentReverse(subject: TupleSubjectRef, _relation: RelationName, objectType: TypeName, source: Source): Promise<CurrentItem<ObjectRef>[]> {
-    const c = source.kind === 'column' ? columnOf(source.model, source.column) : undefined;
-    if (c === undefined || c.resource.entry.type !== objectType) return [];
+    const c = source.kind === 'column' ? columnOf(source.model, source.column, objectType) : undefined;
+    if (c === undefined) return [];
     // `*` is no row: the read is a gap whatever the rows hold, since the column cannot be told for any of them.
     if (!c.recorded) return [{ key: keyOf(c.resource.table, '*'), image: notRecorded(c), subject: { type: objectType, id: '*' } }];
     const ids = await this.idsHolding(c, subject.id);
     if (ids.length === 0) return [];
-    const holds = (image: ColumnImage): boolean => 'unreadable' in image || (image.target !== null && image.target.type === subject.type && image.target.id === subject.id);
+    // Past the budget every row is kept, so the source refuses the read: filtered first, rows of another type would hide the cut.
+    const cut = ids.length > replayLimits(AUTHZ_REPLAY_DOMAIN).maxKeys;
+    const holds = (image: ColumnImage): boolean => cut || 'unreadable' in image || (image.target !== null && image.target.type === subject.type && image.target.id === subject.id);
     return this.items(c, await historyOf(c.resource.model).current(ids), holds, (_image, object) => object);
   }
 
@@ -188,8 +193,9 @@ export class ResourceColumnContributor extends RowContributors {
    * column alone: the column is then compared with what the row's events say it held, so a write past the history shows.
    */
   project(change: ReplayChange, source: Source): ReplayChange | undefined {
-    const c = source.kind === 'column' ? columnOf(source.model, source.column) : undefined;
-    if (c === undefined || !c.recorded || rowOf(change.key)?.entity !== c.resource.table) return undefined;
+    const r = streams().ofTable(rowOf(change.key)?.entity ?? '');
+    const c = source.kind === 'column' && r !== undefined && r.model.name === source.model ? columnIn(r, source.column) : undefined;
+    if (c === undefined || !c.recorded) return undefined;
     const entity = c.resource.table;
     const column = c.column.column;
     const [from, to] = sides(c.resource, c.column, change);

@@ -10,6 +10,7 @@ import { DI } from '@spinajs/di';
 import type { Orm } from '@spinajs/orm';
 import { migrateTestDatabase } from '@spinajs/orm/testing';
 import { HistoryCoverage } from '@spinajs/orm-history';
+import { ReplayBudgetExceeded } from '@spinajs/replay';
 import { useTestApp } from '@spinajs/testing';
 
 import { ResourceColumnContributor, ResourceHistoryContributor, RowContributors } from '../../src/index.js';
@@ -147,6 +148,17 @@ describe('ResourceColumnContributor', function () {
     expect(await read(source, 'report', 'r1', 'owner')).to.deep.equal([{ type: 'user', id: 'u2' }]);
   });
 
+  it('reads a row deleted past the history as a gap', async () => {
+    await asSystem(async () => {
+      await Report.insert({ id: 'r1', folder_id: 'f1' });
+    });
+    const T = await instantBetween();
+    await driverOf(orm, 'authz').del().from('rpc_report').where('id', 'r1');
+    const source = await sourceAt(contributor, T, [Report]);
+    expect(await failure(read(source, 'report', 'r1', 'parent_folder_id'))).to.be.instanceOf(TupleSourceGap);
+    expect(source.reads.find((r) => r.key === 'rpc_report/r1')?.reason).to.match(/a write outside the changelog/);
+  });
+
   it('reads integer keys and ids', async () => {
     await asSystem(async () => {
       await Counter.insert({ id: 1, folder_id: 4 });
@@ -206,6 +218,25 @@ describe('ResourceColumnContributor', function () {
     const bytes = { $bytes: Buffer.from(uuid.replace(/-/g, ''), 'hex').toString('base64') };
     const put: ReplayChange = { seq: 1, at: new Date(), kind: 'column', op: 'put', key: 'rpc_ref/x1', payload: { id: 'x1', folder_id: bytes }, before: { id: 'x1', folder_id: null }, traceId: null };
     expect(contributor.edges(put)).to.deep.equal([{ key: 'rpc_ref/x1', object: { type: 'ref', id: 'x1' }, relation: 'parent', subject: { type: 'folder', id: uuid } }]);
+  });
+});
+
+describe('ResourceColumnContributor with a small key budget', function () {
+  this.timeout(60_000);
+  const app = useTestApp(() => ({ config: { ...TEST_CONFIG, replay: { domains: { authz: { maxKeys: 2 } } } } }));
+
+  afterEach(() => DI.uncache(ResourceStreams));
+
+  // The select of the rows holding x is cut at the budget before the type is checked: the user's row is never selected.
+  it('refuses a reverse read whose rows pass the key budget, whatever type they hold', async () => {
+    await migrateTestDatabase(app().container);
+    await DI.resolve(HistoryCoverage).record([Report]);
+    await asSystem(async () => {
+      for (const id of ['r1', 'r2', 'r3']) await Report.insert({ id, editor_id: 'x', editor_type: 'group' });
+      await Report.insert({ id: 'r4', editor_id: 'x', editor_type: 'user' });
+    });
+    const source = await sourceAt(new ResourceColumnContributor(), await instantBetween(), [Report], 2);
+    expect(await failure(reverse(source, { type: 'user', id: 'x' }, 'editor', 'report'))).to.be.instanceOf(ReplayBudgetExceeded);
   });
 });
 

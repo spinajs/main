@@ -117,7 +117,7 @@ When a process resolves its ORM, the package registers the relation columns of e
 
 ### Reading them back
 
-`ResourceColumnContributor` is the row part of the `column` kind. A replay key names a row, `<table>/<row id>`, and every relation column of the row shares it; a read takes its own column from each recorded change of the row, also from one that changed another column, so a column written past the history shows as a gap (`a write outside the changelog`).
+`ResourceColumnContributor` is the row part of the `column` kind. A replay key names a row, `<table>/<row id>`, and every relation column of the row shares it; a read takes its own column from each recorded change of the row, also from one that changed another column, so a write past the history (raw SQL) shows as a gap (`a write outside the changelog`) on a forward read of a row whose earlier change is recorded. A row with no recorded change, or a reverse read, cannot see such a write: see the raw SQL item above.
 
 ```ts
 { kind: 'column', key: 'docs/7', origin: 'history', seq: 412 }
