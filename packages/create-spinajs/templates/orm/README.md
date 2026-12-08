@@ -43,7 +43,7 @@ Then open <http://localhost:3000/health>. Set `PORT` in `.env` to use another po
 
 ## Production
 
-Run `{{run}} build`, then ship `lib/`, `app.manifest.json`, `package.json` and the lock file. Install production dependencies only and start with `SPINAJS_MANIFEST_MODE=require`: the app loads only what the manifest lists and stops at boot when the manifest is missing or stale. Run `{{exec}} spinajs migrate-up` as a deploy step before the new version starts. See [Deploying a manifest-built app](https://github.com/spinajs/main/blob/master/docs/manifest/deploying.md).
+Run `{{run}} build`, then ship `lib/`, `app.manifest.json`, `package.json` and the lock file. Install production dependencies only and start with `SPINAJS_MANIFEST_MODE=require`: the app loads only what the manifest lists and stops at boot when the manifest is missing or stale. Run `{{exec}} spinajs migrate-up` as a deploy step before the new version starts. `.env` is not shipped: a PostgreSQL or MySQL app reads `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD` and `DB_NAME` from the production environment. See [Deploying a manifest-built app](https://github.com/spinajs/main/blob/master/docs/manifest/deploying.md).
 
 ## Telemetry
 

@@ -187,4 +187,13 @@ describe('scaffold', () => {
     expect(readFileSync(join(tmp, 'my-app', '.env'), 'utf8')).to.equal('PORT=3000\nDB_HOST=127.0.0.1\nDB_PORT=3306\nDB_USER=app\nDB_PASSWORD=app\nDB_NAME=app\n');
     expect(readFileSync(join(tmp, 'my-app', 'src/db.ts'), 'utf8')).to.equal("import '@spinajs/orm-mysql';\n");
   });
+
+  for (const db of ['postgres', 'mysql'] as const) {
+    it(`takes the ${db} credentials from the environment only, never from a fallback`, () => {
+      scaffold(options({ template: 'api-orm', db }), '4.0.0');
+      const config = readFileSync(join(tmp, 'my-app', 'src/config/db.ts'), 'utf8');
+      for (const key of ['DB_HOST', 'DB_USER', 'DB_PASSWORD', 'DB_NAME']) expect(config).to.contain(`process.env.${key},`);
+      expect(readFileSync(join(tmp, 'my-app', 'README.md'), 'utf8')).to.contain('`DB_PASSWORD`');
+    });
+  }
 });
