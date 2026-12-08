@@ -2016,7 +2016,8 @@ describe('insert query builder', () => {
     const result = insert().onDuplicate('id').toDB() as ICompilerOutput;
 
     expect(result).to.deep.equal(insert().onDuplicate('id').update([]).toDB());
-    expect(result.expression).to.contain('INSERT INTO `users` (`id`,`active`,`email`) VALUES (?,?,?) ON DUPLICATE KEY UPDATE ');
+    expect(result.expression).to.equal('INSERT INTO `users` (`id`,`active`,`email`) VALUES (?,?,?) ON DUPLICATE KEY UPDATE `id` = `id`');
+    expect(result.bindings).to.deep.equal([1, 1, 'spine@spine.pl']);
   });
 
   it('multi row insert with on duplicate updates each row from its own values (B13)', () => {
