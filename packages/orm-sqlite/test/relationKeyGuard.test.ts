@@ -4,6 +4,7 @@ import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import { DateTime } from 'luxon';
 import 'mocha';
+import sinon from 'sinon';
 import { SqliteOrmDriver } from '../src/index.js';
 import { db } from './common.js';
 import { bootUow, captureStatements, registerUowConnection, UowOrder, UowOrderItem } from './uowFixture.js';
@@ -29,11 +30,27 @@ class GuardStamped extends ModelBase {
   public Order: SingleRelation<UowOrder>;
 }
 
+@Connection('sqlite')
+@Model('zz_guard_uuid')
+class GuardUuid extends ModelBase {
+  @Primary({ generated: 'uuid' })
+  public Id: string;
+
+  public order_id: number;
+
+  @BelongsTo(UowOrder, 'order_id', 'Id')
+  public Order: SingleRelation<UowOrder>;
+}
+
 const BEFORE: string[] = [];
 const WANTS_TRANSACTION = { on: false };
+const KEY_ON_ASK: { order?: UowOrder } = {};
 
 class SeesEveryStatement extends QueryMiddleware {
   public transactional(): boolean {
+    if (KEY_ON_ASK.order) {
+      KEY_ON_ASK.order.Id = 1;
+    }
     return WANTS_TRANSACTION.on;
   }
 
@@ -80,6 +97,7 @@ function loaded<T extends ModelBase>(model: T): T {
 }
 
 const unsavedOrder = () => new UowOrder({ Total: 3, client_id: 1 });
+const refusal = (write: string, model: string) => `${write} of relation Order of ${model} needs the owner's key value (order_id)`;
 
 describe('sqlite: the belongs-to key check runs as the first middleware of a model write', function () {
   this.timeout(30000);
@@ -89,11 +107,12 @@ describe('sqlite: the belongs-to key check runs as the first middleware of a mod
     DI.register(SeesEveryStatement).as(QueryMiddleware);
     await bootUow();
     await run('CREATE TABLE IF NOT EXISTS zz_guard_stamped (Id INTEGER PRIMARY KEY AUTOINCREMENT, Sku TEXT, UpdatedAt TEXT, order_id INTEGER)');
+    await run('CREATE TABLE IF NOT EXISTS zz_guard_uuid (Id TEXT PRIMARY KEY, order_id INTEGER)');
     await db().reloadTableInfo();
   });
 
   beforeEach(async () => {
-    for (const table of ['zz_guard_stamped', 'uow_order_item', 'uow_order', 'uow_client']) {
+    for (const table of ['zz_guard_stamped', 'zz_guard_uuid', 'uow_order_item', 'uow_order', 'uow_client']) {
       await run(`DELETE FROM ${table}`);
     }
     await run("INSERT INTO uow_client (Id, Name) VALUES (1, 'c')");
@@ -101,6 +120,7 @@ describe('sqlite: the belongs-to key check runs as the first middleware of a mod
     await run("INSERT INTO uow_order_item (Id, Sku, Qty, order_id) VALUES (1, 'item 1', 1, 1)");
     await run("INSERT INTO zz_guard_stamped (Id, Sku, UpdatedAt, order_id) VALUES (1, 'a', '2026-01-01T00:00:00.000Z', 1)");
     WANTS_TRANSACTION.on = false;
+    KEY_ON_ASK.order = undefined;
     BEFORE.length = 0;
   });
 
@@ -114,7 +134,7 @@ describe('sqlite: the belongs-to key check runs as the first middleware of a mod
 
     const out = await attempt(() => child.insert());
 
-    expect(out.error).to.be.instanceOf(OrmException);
+    expect(out.error).to.be.instanceOf(OrmException).and.have.property('message', refusal('insert', 'UowOrderItem'));
     expect(out.writes).to.deep.eq([]);
     expect(BEFORE).to.deep.eq([]);
   });
@@ -127,7 +147,7 @@ describe('sqlite: the belongs-to key check runs as the first middleware of a mod
 
     const out = await attempt(() => stamped.update());
 
-    expect(out.error).to.be.instanceOf(OrmException).and.have.property('message', "update of relation Order of GuardStamped needs the owner's key value (order_id)");
+    expect(out.error).to.be.instanceOf(OrmException).and.have.property('message', refusal('update', 'GuardStamped'));
     expect(stamped.UpdatedAt).to.equal(before);
     expect((await rowsOf('zz_guard_stamped'))[0]?.Sku).to.eq('a');
   });
@@ -149,11 +169,45 @@ describe('sqlite: the belongs-to key check runs as the first middleware of a mod
     const child = new UowOrderItem({ Sku: 'new', Qty: 1 });
     child.Order.Value = unsavedOrder();
 
-    const out = await attempt(() => child.insert());
+    const transaction = sinon.spy(sqlite(), 'transaction');
+    try {
+      const out = await attempt(() => child.insert());
 
-    expect(out.error).to.be.instanceOf(OrmException);
+      expect(out.error).to.be.instanceOf(OrmException).and.have.property('message', refusal('insert', 'UowOrderItem'));
+      expect(transaction.calledOnce).to.eq(true);
+    } finally {
+      transaction.restore();
+    }
     expect(BEFORE).to.deep.eq([]);
     expect(await rowsOf('uow_order_item')).to.have.length(1);
     expect(sqlite().CurrentTransaction).to.eq(undefined);
+  });
+
+  it('an owner keyed after the statement was built is still refused: the statement carries no key', async () => {
+    const child = new UowOrderItem({ Sku: 'new', Qty: 1 });
+    const order = unsavedOrder();
+    child.Order.Value = order;
+    KEY_ON_ASK.order = order;
+
+    const out = await attempt(() => child.insert());
+
+    expect(out.error).to.be.instanceOf(OrmException).and.have.property('message', refusal('insert', 'UowOrderItem'));
+    expect(out.writes).to.deep.eq([]);
+    expect(await rowsOf('uow_order_item')).to.have.length(1);
+  });
+
+  it('a refused static insert() puts back the keys it generated, on models and plain objects', async () => {
+    const saved = new GuardUuid({ order_id: 1 });
+    const refused = new GuardUuid({});
+    refused.Order.Value = unsavedOrder();
+    const plain: Partial<GuardUuid> = { order_id: 1 };
+    const before = [saved.Id, refused.Id];
+
+    const out = await attempt(() => GuardUuid.insert([saved, plain, refused]));
+
+    expect(out.error).to.be.instanceOf(OrmException).and.have.property('message', refusal('insert', 'GuardUuid'));
+    expect(out.writes).to.deep.eq([]);
+    expect([saved.Id, refused.Id]).to.deep.eq(before);
+    expect(Object.keys(plain)).to.deep.eq(['order_id']);
   });
 });
