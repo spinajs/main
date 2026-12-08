@@ -2,6 +2,7 @@ import { Bootstrapper, DI } from '@spinajs/di';
 import { Cli } from './index.js';
 import { Configuration } from '@spinajs/configuration-common';
 import { reportFatal, resolveCliLog } from './cliLog.js';
+import { importCliModules } from './imports.js';
 import './args.js';
 
 async function cli() {
@@ -12,7 +13,7 @@ async function cli() {
       await b.bootstrap();
     }
 
-    await DI.resolve(Configuration);
+    await importCliModules(await DI.resolve(Configuration));
 
     const log = resolveCliLog();
 

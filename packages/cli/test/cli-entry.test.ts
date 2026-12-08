@@ -151,5 +151,44 @@ describe('the cli entry point', function () {
       expect(result.stderr).to.include('no-base.json');
       noStack(result.stderr);
     });
+
+    describe('system.cli.imports', () => {
+      const configure = (imports: unknown) => {
+        mkdirSync(join(cwd, 'lib', 'config'), { recursive: true });
+        writeFileSync(join(cwd, 'lib', 'config', 'cli.js'), `export default { system: { cli: { imports: ${JSON.stringify(imports)} } } };`);
+      };
+      const appModule = (name: string, body: string) => writeFileSync(join(cwd, 'lib', name), body);
+
+      it('imports the listed modules, in order and relative to the working directory, before the command runs', () => {
+        configure(['./lib/db.js', join(cwd, 'lib', 'models.js')]);
+        appModule('db.js', "console.log('imported db');");
+        appModule('models.js', "console.log('imported models');");
+
+        const result = run('--version');
+        expect(result.status, result.stderr).to.equal(0);
+        expect(result.stdout).to.match(/^imported db\nimported models\n\d+\.\d+\.\d+/);
+      });
+
+      it('fails naming the entry when a listed module cannot be imported', () => {
+        configure(['./lib/db.js']);
+        appModule('db.js', "throw new Error('no driver here');");
+
+        const result = run('--version');
+        expect(result.status).to.not.equal(0);
+        expect(result.stderr).to.include('./lib/db.js');
+        expect(result.stderr).to.include('no driver here');
+        noStack(result.stderr);
+      });
+
+      it('refuses a value that is not a list of paths', () => {
+        configure('./lib/db.js');
+        appModule('db.js', "console.log('imported db');");
+
+        const result = run('--version');
+        expect(result.status).to.not.equal(0);
+        expect(result.stderr).to.include('system.cli.imports must be array');
+        expect(result.stdout).to.not.include('imported db');
+      });
+    });
   });
 });
