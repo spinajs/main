@@ -1,5 +1,5 @@
 import { GLOBAL_OBJECT, GLOBAL_TYPE, parseSubjectTypeRef } from '@spinajs/authz-ir';
-import type { ObjectRef, PolicyIR, Rewrite, TypeName } from '@spinajs/authz-ir';
+import type { ObjectRef, PolicyIR, RelationDef, Rewrite, TypeName } from '@spinajs/authz-ir';
 
 import { ANY_PRINCIPAL_TYPE } from '../witness.js';
 
@@ -73,17 +73,16 @@ function targetTypes(ir: PolicyIR): Set<TypeName> {
  * direct and wildcard subject types, and the own type of a `self` relation. None where the domain refuses companions.
  */
 export function companionHolders(ir: PolicyIR): TypeName[] {
-  const out = new Set<TypeName>();
   if (ir.principal.companions === 'refuse') return [];
+  const out = new Set<TypeName>();
   for (const [name, type] of Object.entries(ir.types)) {
-    for (const rel of Object.values(type.relations)) {
-      if (rel.companionsHold !== true) continue;
-      if (rel.source.kind === 'self') out.add(name);
-      else for (const a of rel.allowed.map(parseSubjectTypeRef)) if (a.relation === undefined && a.type !== GLOBAL_TYPE) out.add(a.type);
-    }
+    for (const rel of Object.values(type.relations)) if (rel.companionsHold === true) for (const t of heldBy(name, rel)) out.add(t);
   }
   return [...out].sort();
 }
+
+const heldBy = (type: TypeName, rel: RelationDef): TypeName[] =>
+  rel.source.kind === 'self' ? [type] : rel.allowed.map(parseSubjectTypeRef).flatMap((a) => (a.relation === undefined && a.type !== GLOBAL_TYPE ? [a.type] : []));
 
 /** The companions a universe places: one of each type that holds a marked relation or that a caveat's `principalTypes` list. */
 function companionsOf(ir: PolicyIR): ObjectRef[] {

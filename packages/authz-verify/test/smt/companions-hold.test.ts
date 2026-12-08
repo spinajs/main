@@ -2,7 +2,7 @@ import 'mocha';
 import { expect } from 'chai';
 import type { PolicyIR, RelationDef } from '@spinajs/authz-ir';
 
-import { bounded, companionHolders, releaseSolver, universes, verifyAssertion } from '../../src/index.js';
+import { bounded, companionHolders, releaseSolver, universes, verifyAssertion, withPrincipalId } from '../../src/index.js';
 import type { SatSolver } from '../../src/index.js';
 import { z3Solver } from '../../src/smt/z3.js';
 
@@ -36,9 +36,33 @@ function rolesIR(mark = true, companions?: 'refuse'): PolicyIR {
     },
     caveats: {},
     combine: { default: { algorithm: 'deny-overrides' } },
-    principal: { ceiling: false, delegation: false, ancestry: 'parent', roles: {}, ...(companions === undefined ? {} : { companions }) },
+    principal: {
+      ceiling: false,
+      delegation: false,
+      ancestry: 'parent',
+      roles: { viewer: [{ type: 'org', relation: 'role__viewer' }], admin: [{ type: 'org', relation: 'role__admin' }] },
+      ...(companions === undefined ? {} : { companions }),
+    },
     opaque: [],
   };
+}
+
+/** `doc:delete` for admins, except banned principals and services (a deny policy whose principalTypes match a companion too). */
+function guardedIR(): PolicyIR {
+  const ir = rolesIR();
+  ir.types.doc.relations.banned = { allowed: ['user'], source: { kind: 'tuples', store: 'authz_rebac_tuple' } };
+  ir.types.doc.permissions.can_delete = { exclusion: { base: { tupleToUserset: { tupleset: 'parent', computed: 'role__admin' } }, subtract: { union: [{ computed: 'banned' }, { caveat: 'no_services', of: { intersection: [] } }] } } };
+  ir.caveats.no_services = { params: {}, expr: { all: [] }, principalTypes: ['service'] };
+  return ir;
+}
+
+/** `doc:delete` for admins (`allowed` their subject types), minus banned users. */
+function adminsIR(allowed: string[]): PolicyIR {
+  const ir = rolesIR();
+  ir.types.org.relations.role__admin = role(allowed, true);
+  ir.types.doc.relations.banned = { allowed: ['user'], source: { kind: 'tuples', store: 'authz_rebac_tuple' } };
+  ir.types.doc.permissions.can_delete = { exclusion: { base: { tupleToUserset: { tupleset: 'parent', computed: 'role__admin' } }, subtract: { computed: 'banned' } } };
+  return ir;
 }
 
 describe('relations marked companionsHold in the bounded engine', () => {
@@ -56,6 +80,12 @@ describe('relations marked companionsHold in the bounded engine', () => {
   it('searches the companion as the resource of a marked self relation', () => {
     expect(universes(rolesIR(), 2, 'user').map((u) => `${u.principal.id} -> ${u.resource.id}`)).to.include('s1 -> user~companion');
     expect(universes(rolesIR(false), 2, 'user').map((u) => u.resource.id)).not.to.include('user~companion');
+  });
+
+  it("renames a companion that has the principal's new id, and the tuples that name it", () => {
+    const viewer = { object: { type: 'org', id: 'o1' }, relation: 'role__viewer', subject: { type: 'user', id: 'u2' } };
+    const s = withPrincipalId({ principal: { type: 'user', id: 'u1', companions: [{ type: 'user', id: 'u2' }] }, resource: { type: 'doc', id: 'd1' }, tuples: [viewer] }, 'u2');
+    expect([s.principal, s.tuples[0].subject]).to.deep.equal([{ type: 'user', id: 'u2', companions: [{ type: 'user', id: 'u2~' }] }, { type: 'user', id: 'u2~' }]);
   });
 
   describe('with z3', function () {
@@ -78,7 +108,27 @@ describe('relations marked companionsHold in the bounded engine', () => {
       const cx = v.counterexample;
       expect([cx?.principal.type, ...(cx?.principal.companions ?? []).map((c) => c.type)]).to.include.members(['service', 'user']);
       expect((await verifyAssertion(rolesIR(false), separated, options)).result).to.equal('holds');
-      expect((await verifyAssertion(rolesIR(true, 'refuse'), separated, options)).result).to.equal('holds');
+      expect((await verifyAssertion(rolesIR(true, 'refuse'), separated, options)).engine).to.equal('exact');
+    });
+
+    it("a companion that holds a role is the one a deny policy's principalTypes match", async () => {
+      expect((await bounded(guardedIR(), { checks: [{ permission: 'doc:delete', allowed: true }] }, options)).result).to.equal('holds');
+    });
+
+    it('a wildcard grant on a marked relation holds for a companion of its type', async () => {
+      const users = { checks: [{ permission: 'doc:delete', allowed: true }], extra: (_e: unknown, u: { principal: { type: string } }) => [u.principal.type === 'user'] };
+      const v = await bounded(adminsIR(['service:*']), users, options);
+      expect([v.result, v.counterexample?.principal.companions?.map((c) => c.type)]).to.deep.equal(['violated', ['service']]);
+    });
+
+    it("never(role:viewer) counts a companion's admin assignment as the principal's own, not a viewer's", async () => {
+      // A viewer's path the exact engine cannot rule out sends the assertion to the bounded search.
+      const ir = adminsIR(['service']);
+      const admins = ir.types.doc.permissions.can_delete;
+      ir.caveats.impossible = { params: { 'resource.level': 'int' }, expr: { all: [{ attr: 'resource.level', gt: 5 }, { attr: 'resource.level', lt: 3 }] } };
+      ir.types.doc.permissions.can_delete = { union: [admins, { caveat: 'impossible', of: { tupleToUserset: { tupleset: 'parent', computed: 'role__viewer' } } }] };
+      const v = await verifyAssertion(ir, { kind: 'never', holder: 'role:viewer', permission: 'doc:delete' }, options);
+      expect([v.result, v.engine]).to.deep.equal(['holds', 'bounded']);
     });
 
     it("isolated(org) counts a companion's assignments among the principal's own", async () => {
