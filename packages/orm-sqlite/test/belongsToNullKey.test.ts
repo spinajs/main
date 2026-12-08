@@ -1,6 +1,7 @@
 import { DI } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
-import { BelongsTo, Connection, InsertBehaviour, Model, ModelBase, Primary, QueryContext, Version } from '@spinajs/orm';
+// Relation as a value: the relation property's design:type is how the model constructs its list.
+import { BelongsTo, Connection, HasManyToMany, InsertBehaviour, Model, ModelBase, Primary, QueryContext, Relation, Version } from '@spinajs/orm';
 import type { SingleRelation } from '@spinajs/orm';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
@@ -81,6 +82,46 @@ class BnkNotNull extends ModelBase<BnkNotNull> {
   public Owner: SingleRelation<BnkOwner>;
 }
 
+@Connection('sqlite')
+@Model('bnk_member')
+class BnkMember extends ModelBase<BnkMember> {
+  @Primary()
+  public Id: number;
+}
+
+// added_by_id INTEGER NULL DEFAULT 7
+@Connection('sqlite')
+@Model('bnk_link')
+class BnkLink extends ModelBase<BnkLink> {
+  @Primary()
+  public Id: number;
+
+  public group_id: number;
+
+  public member_id: number;
+
+  public added_by_id: number | null;
+
+  @BelongsTo('BnkGroup', 'group_id', 'Id')
+  public Group: SingleRelation<BnkGroup>;
+
+  @BelongsTo(BnkMember, 'member_id', 'Id')
+  public Member: SingleRelation<BnkMember>;
+
+  @BelongsTo(BnkOwner, 'added_by_id')
+  public AddedBy: SingleRelation<BnkOwner>;
+}
+
+@Connection('sqlite')
+@Model('bnk_group')
+class BnkGroup extends ModelBase<BnkGroup> {
+  @Primary()
+  public Id: number;
+
+  @HasManyToMany(BnkLink, BnkMember, { targetModelPKey: 'Id', sourceModelPKey: 'Id', junctionModelTargetPk: 'member_id', junctionModelSourcePk: 'group_id' })
+  public Members: Relation<BnkMember, BnkGroup>;
+}
+
 async function run(sql: string): Promise<void> {
   const connection = db().Connections.get('sqlite');
   if (!(connection instanceof SqliteOrmDriver)) {
@@ -114,11 +155,14 @@ describe('sqlite @BelongsTo key set to null while its relation holds nothing', f
     await run('CREATE TABLE bnk_versioned (Id INTEGER PRIMARY KEY, owner_id INTEGER NULL, Ver INTEGER NOT NULL DEFAULT 1)');
     await run('CREATE TABLE bnk_def (Id INTEGER PRIMARY KEY, Name TEXT NULL, owner_id INTEGER NULL DEFAULT 7)');
     await run('CREATE TABLE bnk_nn (Id INTEGER PRIMARY KEY, Name TEXT NULL, owner_id INTEGER NOT NULL DEFAULT 7)');
+    await run('CREATE TABLE bnk_member (Id INTEGER PRIMARY KEY)');
+    await run('CREATE TABLE bnk_group (Id INTEGER PRIMARY KEY)');
+    await run('CREATE TABLE bnk_link (Id INTEGER PRIMARY KEY, group_id INTEGER NOT NULL, member_id INTEGER NOT NULL, added_by_id INTEGER NULL DEFAULT 7)');
     await db().reloadTableInfo();
   });
 
   beforeEach(async () => {
-    for (const table of ['bnk_owner', 'bnk_owned', 'bnk_versioned', 'bnk_def', 'bnk_nn']) {
+    for (const table of ['bnk_owner', 'bnk_owned', 'bnk_versioned', 'bnk_def', 'bnk_nn', 'bnk_member', 'bnk_group', 'bnk_link']) {
       await run(`DELETE FROM ${table}`);
     }
     await run('INSERT INTO bnk_owner VALUES (1), (2), (3)');
@@ -248,6 +292,22 @@ describe('sqlite @BelongsTo key set to null while its relation holds nothing', f
       await new BnkDefault({ Id: 1, Name: 'b', owner_id: null }).insert(InsertBehaviour.InsertOrUpdate);
 
       expect(await rows('bnk_def')).to.deep.eq([{ Id: 1, Name: 'b', owner_id: null }]);
+    });
+
+    it('a junction row whose extra foreign key the caller set to null stores NULL, and one left unset gets the default', async () => {
+      await run('INSERT INTO bnk_member VALUES (1), (2)');
+      await run('INSERT INTO bnk_group VALUES (1)');
+      const [first, second] = await BnkMember.all();
+      const group = await BnkGroup.where('Id', 1).populate('Members').first();
+      group.Members.add(first, { added_by_id: null });
+      group.Members.add(second, {});
+
+      await group.save();
+
+      expect(await rows('bnk_link')).to.deep.eq([
+        { Id: 1, group_id: 1, member_id: 1, added_by_id: null },
+        { Id: 2, group_id: 1, member_id: 2, added_by_id: 7 },
+      ]);
     });
 
     it('a bulk insert mixing a model with a null key and a row that sets it stores NULL in both', async () => {
