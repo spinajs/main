@@ -1,7 +1,7 @@
 import 'mocha';
 import { expect } from 'chai';
 import type { ManifestFragment } from '@spinajs/manifest';
-import { analyzePackage } from '../../src/index.js';
+import { analyzePackage } from '../../src/analyze-package.js';
 
 describe('inherited socket handlers', function () {
   this.timeout(120_000);

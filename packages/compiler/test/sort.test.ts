@@ -1,5 +1,5 @@
 import { expect } from 'chai';
-import { compareCodeUnits } from '../src/index.js';
+import { compareCodeUnits } from '../src/sort.js';
 
 describe('compareCodeUnits', () => {
   it('orders by UTF-16 code unit, not by locale', () => {

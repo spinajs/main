@@ -28,6 +28,8 @@
     { "path": "../authz/tsconfig.json" },
     { "path": "../authz-orm/tsconfig.json" },
     { "path": "../authz-rbac/tsconfig.json" },
-    { "path": "../authz-testing/tsconfig.json" }
+    { "path": "../authz-testing/tsconfig.json" },
+    { "path": "../authz-ir/tsconfig.json" },
+    { "path": "../authz-verify/tsconfig.json" }
   ]
 }

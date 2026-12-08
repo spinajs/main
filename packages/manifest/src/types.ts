@@ -101,8 +101,11 @@ export interface PolicyRef { type: string; options?: unknown[] }
  */
 export interface MiddlewareRef { type: string; options?: unknown[]; decoratorArgs?: unknown[] }
 
-/** An `http.routes.middlewares` entry by its type name; `fromClass` when the entry is the class itself, which needs no registration. */
-export interface GlobalMiddlewareRef { type: string; fromClass?: true }
+/**
+ * An `http.routes.middlewares` entry by its type name; `fromClass` when the entry is the class itself, which needs no
+ * registration; `withOptions` when it passes constructor options, whose values are never recorded.
+ */
+export interface GlobalMiddlewareRef { type: string; fromClass?: true; withOptions?: true }
 
 /**
  * `arg` is the `ParamEntry.name` of the route argument, the code name, not the wire key: read how the value travels from
@@ -385,7 +388,7 @@ export interface TenancyEntryPoint {
   /** The `id` of the same entry point in `authz.entryPoints`. */
   id: string;
   tenancy: EntryTenancy;
-  /** Absent: the entry point declares nothing. `tenancy` is then `none`, or `required` for a route when `TenantMiddleware` is mounted on every route. */
+  /** Absent: the entry point declares nothing. `tenancy` is then `none`, or `required` for a route when `TenantMiddleware` is mounted on every route without options. */
   declared?: TenancyDeclaration;
   /** Of `@AllTenants(reason)`; absent when the argument is not a string literal. */
   reason?: string;
@@ -394,11 +397,26 @@ export interface TenancyEntryPoint {
 
 /**
  * A call that leaves the tenant scope. `reason` is absent when the argument is not a string literal. `model` is the class
- * name of the model an `.acrossTenants()` builder is rooted at, when the function shows it.
+ * name of the model an `.acrossTenants()` builder is rooted at, when the function shows it. `mark`: code outside
+ * `@spinajs/tenancy-orm` writes the across-tenants mark of a query itself, which leaves the scope with no reason (TEN008).
  */
-export interface TenancyEscape { kind: 'acrossTenants' | 'runAcrossTenants'; reason?: string; model?: string; source: SourceRef }
+export interface TenancyEscape { kind: 'acrossTenants' | 'runAcrossTenants' | 'mark'; reason?: string; model?: string; source: SourceRef }
 
 export interface TenancyIgnore { code: string; reason: string; source: SourceRef }
+
+/**
+ * What an entry point of the package reaches, found by the flow pass: `query`, a statement on a tenant model outside every
+ * tenant scope; `escape`, an `.acrossTenants()` or `runAcrossTenants()` call. Whether it is a finding depends on the entry
+ * point's tenancy in the merged manifest (TEN010, TEN011). `model` is a class name, as in `TenancyEscape`.
+ */
+export interface TenancyReach {
+  kind: 'query' | 'escape';
+  entry: { kind: TenancyEntryKind; id: string };
+  model?: string;
+  /** The call path from the entry point's handler: `InvoicesController.open -> InvoiceService.open (injected)`. */
+  path: string;
+  source: SourceRef;
+}
 
 /** Tenancy facts. `entryPoints` lists every entry point the section covers: of the package in a fragment, of every package in a manifest. */
 export interface TenancySection {
@@ -406,6 +424,8 @@ export interface TenancySection {
   entryPoints: TenancyEntryPoint[];
   escapes: TenancyEscape[];
   ignores: TenancyIgnore[];
+  /** Omitted when empty. */
+  reaches?: TenancyReach[];
 }
 
 export interface ManifestFragment {
@@ -450,8 +470,8 @@ export interface Manifest extends Omit<ManifestFragment, 'package'> {
   schemaDerivation?: false;
   /**
    * `http.routes.middlewares` of the build's configuration, by type name, in config order: mounted on every route before the
-   * controller's and the route's own, unless one of those declares the same type. Never their options: config values may hold
-   * secrets or objects that do not serialize. Omitted by a build without configuration or with none.
+   * controller's and the route's own, unless one of those declares the same type. Never the values of their options (config
+   * values may hold secrets or objects that do not serialize), only `withOptions`. Omitted by a build without configuration or with none.
    */
   globalRouteMiddlewares?: GlobalMiddlewareRef[];
   /** Version of `@spinajs/compiler` that built the manifest; `manifest:diff` warns when base and head differ. Absent in manifests older than the field. */

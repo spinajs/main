@@ -38,4 +38,4 @@ The static insert writes the version and generated keys back onto the objects yo
 
 `OptimisticLockError` carries `model`, `key` and `expectedVersion`, and extends `ConcurrencyConflict` from `@spinajs/exceptions`. `@spinajs/http` answers it with 409 `application/problem+json`, with those three fields as extension members.
 
-A REST client sends back the version it read. Hydrate it onto the loaded model (`model.hydrate(body)`) before `update()`, and a stale edit then answers 409 instead of overwriting.
+A REST client sends back the version it read. Fill it onto the loaded model (`model.fill(body)`) before `update()`, and a stale edit then answers 409 instead of overwriting.
