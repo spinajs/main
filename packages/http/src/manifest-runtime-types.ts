@@ -30,7 +30,7 @@ const mayBeDateTime = (route: IRoute): boolean => [...route.Parameters.values()]
 function namesDateTime(declared: ParamEntry, manifest: Manifest): boolean {
   const id = declared.runtimeType.schema;
   const schema = id === undefined ? undefined : manifest.schemas[id];
-  return typeof schema === 'object' && schema !== null && 'x-spinajs-type' in schema && schema['x-spinajs-type'] === 'DateTime' && 'type' in schema && schema.type === 'string';
+  return typeof schema === 'object' && schema !== null && 'x-spinajs-type' in schema && schema['x-spinajs-type'] === 'DateTime';
 }
 
 async function typeOf(param: IRouteParameter, declared: ParamEntry | undefined, effective: EffectiveManifest): Promise<unknown> {

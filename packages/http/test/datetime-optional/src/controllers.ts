@@ -33,6 +33,11 @@ export class OptionalDateTimeController extends BaseController {
     return new Ok({ at: at === null ? 'null' : received(at).at, note });
   }
 
+  @Post()
+  public nullableOptional(@Body() at: DateTime | null | undefined, @Body() note: string) {
+    return new Ok({ at: at === null ? 'null' : received(at).at, note });
+  }
+
   @Get()
   public header(@Header('x-at') at?: DateTime) {
     return new Ok(received(at));
