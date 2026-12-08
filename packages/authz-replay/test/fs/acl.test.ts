@@ -95,6 +95,14 @@ describe('@spinajs/authz-replay/fs, fs_acl beside the authz tables', function ()
     expect(extractMigrationDescriptor(FsAclStateTrail_2026_11_25_02_00_00)?.Connection).to.equal(FS_ACL_CONNECTION);
     expect(extractMigrationDescriptor(FsAclStateCoverage_2026_11_25_02_00_01)?.Connection).to.equal(FS_ACL_CONNECTION);
   });
+
+  it('drops neither table on the authz and the default connection when rolled back', async () => {
+    const sqlite = driverOf(orm, 'sqlite');
+    await new FsAclStateTrail_2026_11_25_02_00_00().down(sqlite);
+    await new FsAclStateCoverage_2026_11_25_02_00_01().down(sqlite);
+    expect(await sqlite.schema().tableExists(TRAIL_TABLE)).to.equal(true);
+    expect(await sqlite.schema().tableExists('history_coverage')).to.equal(true);
+  });
 });
 
 describe('@spinajs/authz-replay/fs, fs_acl on a connection of its own', function () {

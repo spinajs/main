@@ -6,6 +6,7 @@ import { Migration, Orm } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
 import { OrmHistoryCoverage_2026_11_25_00_00_00 } from '@spinajs/orm-history';
 
+import { holdsTable } from '../migrations.js';
 import { AUTHZ_STATE_TRAIL } from '../names.js';
 
 // FS_ACL_CONNECTION of @spinajs/authz-fs, as a literal: an application manifest lists these migrations for every
@@ -18,10 +19,6 @@ function isOneOf(connection: OrmDriver, ...names: string[]): boolean {
   const orm = DI.get(Orm);
   return names.some((name) => orm?.Connections.get(name)?.Options.Name === connection.Options.Name);
 }
-
-// An application's own migration may have put the table beside fs_acl already (orm-history's docs ask for a coverage
-// subclass on every connection with a tracked model); creating it again would fail every migrate-up.
-const holdsTable = (connection: OrmDriver, table: string): Promise<boolean> => connection.schema().tableExists(table);
 
 /**
  * The authz-state trail table beside fs_acl: history events join the ACL write's transaction, so they land on the
