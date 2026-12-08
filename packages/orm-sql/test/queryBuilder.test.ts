@@ -1607,6 +1607,16 @@ describe('Select query builder', () => {
     expect(rawSql).to.equal(false);
   });
 
+  it('withRecursion compiles the same recursive query twice to the same text', () => {
+    const q = sqb().withRecursive('parent_id', 'id').from('roles').columns(['id', 'parent_id', 'slug']);
+    const first = q.toDB().expression;
+    const second = q.toDB().expression;
+
+    expect(second).to.equal(first);
+    expect(String(second).split('INNER JOIN')).to.have.length(2);
+    expect(q.JoinStatements).to.have.length(0);
+  });
+
   it('basic select', () => {
     const result = sqb().select('*').from('users').toDB();
 

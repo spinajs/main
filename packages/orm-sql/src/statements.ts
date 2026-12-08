@@ -187,9 +187,8 @@ export class SqlWithRecursiveStatement extends WithRecursiveStatement {
 
   /**
    * REBINDS to the builder it is handed. `_query` is the OWNING query — `withRecursive()`
-   * passes `this` — and `build()` mutates it ( it pushes a join before compiling the recursive
-   * member ). A clone that kept the source query compiled the CTE of the query it was cloned
-   * from and pushed joins into it.
+   * passes `this` — and `build()` compiles it. A clone that kept the source query compiled the
+   * CTE of the query it was cloned from.
    */
   public clone<T extends QueryBuilder | SelectQueryBuilder | WhereBuilder<any>>(parent?: T): SqlWithRecursiveStatement {
     return _carryQuoter(new SqlWithRecursiveStatement(this.container, this._name, (parent as SelectQueryBuilder) ?? this._query, this._rcKeyName, this._pkName), this);
@@ -210,15 +209,15 @@ export class SqlWithRecursiveStatement extends WithRecursiveStatement {
     // `category.parent_id = cte.Id`; the other way round walks towards ancestors, the opposite of
     // what a `@Recursive() @HasMany` relation means.
     const q = (identifier: string) => this.Quoter.quote(identifier);
+    const recursiveMember = this._query.clone().clearRecursive().clearWhere().setAlias('$recursive$');
     const joinStmt = this.container.resolve(JoinStatement, [
       {
-        builder: this._query,
+        builder: recursiveMember,
         method: JoinMethod.RECURSIVE,
         query: new CompiledJoinText(`${q('recursive_cte')} as ${q('$recursive_cte$')} ON ${q('$recursive$')}.${q(this._rcKeyName)} = ${q('$recursive_cte$')}.${q(this._pkName)}`),
       },
     ]);
-    this._query.JoinStatements.push(joinStmt);
-    const recursiveMember = this._query.clone().clearRecursive().clearWhere().setAlias('$recursive$');
+    recursiveMember.JoinStatements.push(joinStmt);
     // With no selected column a bare `*` would also return the CTE's columns from the join, and a
     // UNION ALL needs both members to have the anchor's columns.
     if (recursiveMember.getColumns().length === 0) {
