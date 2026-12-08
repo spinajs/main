@@ -4,6 +4,7 @@ import { BaseController, BasePath, BasePolicy, Get, NotFound, Ok, Policy, Server
 import type { Request } from '@spinajs/http';
 import { Config } from '@spinajs/configuration';
 import { Autoinject } from '@spinajs/di';
+import { NotSupported } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log';
 
 import { AccessDomain } from '../access/domain-arg.js';
@@ -78,7 +79,8 @@ export class DecisionsController extends BaseController {
       report = await this.Replay.replay(id, signal === undefined ? {} : { signal });
     } catch (e) {
       if (e instanceof ReplayBusy) return new TooManyRequests({ error: 'replay_busy', message: e.message }, { retryAfterSeconds: BUSY_RETRY_SECONDS });
-      if (!(e instanceof ReplayInTransaction)) throw e;
+      // NotSupported: tenancy-orm refuses the log's read inside a tenant scope.
+      if (!(e instanceof ReplayInTransaction) && !(e instanceof NotSupported)) throw e;
       // Answered, not thrown: a thrown 500 is redacted in production, and an operator must learn why the replay was refused.
       this.Log.error({ error: e, decisionId: id }, 'authz-http: the replay of decision ${decisionId} was refused');
       return new ServerError({ error: 'replay_refused', message: e.message });
