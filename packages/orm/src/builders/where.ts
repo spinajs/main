@@ -681,12 +681,12 @@ export class WhereBuilder<T> implements IWhereBuilder<T> {
   }
 
   public whereInSet(column: string, val: any[]): this {
-    this.pushStatement(this._container.resolve<InSetStatement>(InSetStatement, [column, val, false, this.TableAlias]));
+    this.pushStatement(this._container.resolve<InSetStatement>(InSetStatement, [column, val, false, this.TableAlias, this._model]));
     return this;
   }
 
   public whereNotInSet(column: string, val: any[]): this {
-    this.pushStatement(this._container.resolve<InSetStatement>(InSetStatement, [column, val, true, this.TableAlias]));
+    this.pushStatement(this._container.resolve<InSetStatement>(InSetStatement, [column, val, true, this.TableAlias, this._model]));
     return this;
   }
 
@@ -699,12 +699,12 @@ export class WhereBuilder<T> implements IWhereBuilder<T> {
   }
 
   public whereStartsWith(column: string, prefix: string): this {
-    this.pushStatement(this._container.resolve<StartsWithStatement>(StartsWithStatement, [column, prefix, this.TableAlias]));
+    this.pushStatement(this._container.resolve<StartsWithStatement>(StartsWithStatement, [column, prefix, this.TableAlias, this._model]));
     return this;
   }
 
   public whereExactly(column: string, value: string): this {
-    return this.pushStatement(this._container.resolve<ExactlyStatement>(ExactlyStatement, [column, value, this.TableAlias]));
+    return this.pushStatement(this._container.resolve<ExactlyStatement>(ExactlyStatement, [column, value, this.TableAlias, this._model]));
   }
 
   public clearWhere() {

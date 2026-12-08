@@ -19,7 +19,7 @@ export class MsSqlInSetStatement extends InSetStatement {
   public Quoter: IdentifierQuoter;
 
   public build(): IQueryStatementResult {
-    const column = _columnWrap(this.Quoter, this._column, this._tableAlias);
+    const column = _columnWrap(this.Quoter, this._column, this._tableAlias, this.IsAggregate);
     const bindings: string[] = [];
 
     const expressions = this.values().map((value) => {
@@ -34,7 +34,7 @@ export class MsSqlInSetStatement extends InSetStatement {
   }
 
   public clone(): IQueryStatement {
-    const clone = new MsSqlInSetStatement(this._column, this._val, this._not, this._tableAlias!);
+    const clone = new MsSqlInSetStatement(this._column, this._val, this._not, this._tableAlias!, this._model);
     // a hand-constructed clone never goes through the container, so the injected
     // quoter has to be carried over explicitly
     clone.Quoter = this.Quoter;
