@@ -7,6 +7,8 @@ export type { TenantIsolation, TenantModelEntry, TenantModelOptions } from './re
 export { TENANCY_ORM_CONFIGURATION_SCHEMA, TENANCY_ORM_DEFAULTS } from './schema.js';
 // Registers TenantScopeMiddleware as a QueryMiddleware.
 export { TenantScopeMiddleware } from './middleware.js';
+// Registers TenantJoinMiddleware as a QueryMiddleware.
+export { TenantJoinMiddleware } from './joins.js';
 // Registers TenantInsertHook as a ModelHook of @spinajs/orm.
 export { TenantInsertHook } from './insert-hook.js';
 // Registers `.acrossTenants()` on select, update and delete builders.

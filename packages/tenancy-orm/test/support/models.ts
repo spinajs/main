@@ -15,6 +15,19 @@ export class Carrier extends ModelBase<Carrier> {
 }
 
 @Connection('default')
+@Model('customer')
+@Tenant()
+export class Customer extends ModelBase<Customer> {
+  @Primary()
+  public Id: number;
+
+  @Column({ family: 'text', length: 64 })
+  public tenant_id: string;
+
+  public name: string;
+}
+
+@Connection('default')
 @Model('invoice_line')
 @Tenant()
 export class InvoiceLine extends ModelBase<InvoiceLine> {
@@ -27,6 +40,10 @@ export class InvoiceLine extends ModelBase<InvoiceLine> {
   public invoice_id: number;
 
   public sku: string;
+
+  // Named by string: Invoice is declared below.
+  @BelongsTo('Invoice', 'invoice_id')
+  public Invoice: SingleRelation<Invoice>;
 }
 
 @Connection('default')
@@ -81,6 +98,11 @@ export class Invoice extends ModelBase<Invoice> {
   public status: string;
 
   public carrier_id: number | null;
+
+  public customer_id: number | null;
+
+  @BelongsTo(Customer, 'customer_id')
+  public Customer: SingleRelation<Customer>;
 
   @BelongsTo(Carrier, 'carrier_id')
   public Carrier: SingleRelation<Carrier>;
@@ -242,7 +264,7 @@ export class Badge extends ModelBase<Badge> {
   public label: string;
 }
 
-const TABLES = ['carrier', 'invoice', 'invoice_line', 'note', 'orphan', 'archived_note', 'ledger', 'folder', 'depot', 'tag', 'invoice_tag', 'memo', 'shared_log', 'archived_invoice', 'badge'];
+const TABLES = ['customer', 'carrier', 'invoice', 'invoice_line', 'note', 'orphan', 'archived_note', 'ledger', 'folder', 'depot', 'tag', 'invoice_tag', 'memo', 'shared_log', 'archived_invoice', 'badge'];
 
 @Migration('default')
 export class TenancyOrmTest_2026_11_16_00_00_00 extends OrmMigration {
@@ -251,12 +273,18 @@ export class TenancyOrmTest_2026_11_16_00_00_00 extends OrmMigration {
       table.int('Id').primaryKey().autoIncrement();
       table.string('name', 64).notNull();
     });
+    await connection.schema().createTable('customer', (table) => {
+      table.int('Id').primaryKey().autoIncrement();
+      table.string('tenant_id', 64).notNull();
+      table.string('name', 64).notNull();
+    });
     await connection.schema().createTable('invoice', (table) => {
       table.int('Id').primaryKey().autoIncrement();
       table.string('tenant_id', 64).notNull();
       table.string('code', 32).notNull();
       table.string('status', 16).notNull();
       table.int('carrier_id');
+      table.int('customer_id');
     });
     await connection.schema().createTable('archived_invoice', (table) => {
       table.int('Id').primaryKey().autoIncrement();

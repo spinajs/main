@@ -15,8 +15,6 @@ const expect = chai.expect;
 
 const summary = async (): Promise<string[]> => (await everywhere(() => Invoice.query())).map((row) => `${row.code}:${row.tenant_id}:${row.status}`).sort();
 const moved = 'tenancy-orm: update of invoice writes the tenant column tenant_id; a row never changes its tenant';
-const joined = (path: string): string =>
-  `tenancy-orm: populate('${path}') on Depot joins a tenant model on the same statement, and a joined table is not filtered by tenant yet (v4-td-03a-to-one-join-tenant); load it with a query of its own`;
 
 describe('TenantScopeMiddleware, what it refuses', function () {
   this.timeout(30_000);
@@ -97,7 +95,7 @@ describe('TenantScopeMiddleware, what it refuses', function () {
     expect(await summary()).to.deep.eq(['A-1:t1:open', 'A-2:t1:open', 'B-1:t2:open']);
   });
 
-  describe('a to-one populate of a tenant model from a select of a shared model (B13)', () => {
+  describe('a to-one populate that reads a tenant table from a select of a shared model', () => {
     beforeEach(async () => {
       const [a1] = await inTenant('t1', () => Invoice.where('code', 'A-1'));
       const [b1] = await inTenant('t2', () => Invoice.where('code', 'B-1'));
@@ -109,21 +107,12 @@ describe('TenantScopeMiddleware, what it refuses', function () {
       await Depot.insert({ Id: 4, name: 'x', parent_id: 3 });
     });
 
-    it('refuses it inside a tenant, at depth one and two and in a to-many populate, and needs a scope', async () => {
-      await expect(inTenant('t1', () => Depot.query().populate('Invoice'))).to.be.rejectedWith(NotSupported, joined('Invoice'));
-      await expect(inTenant('t1', () => Depot.where('name', 'x').populate('Parent', function () {
-        this.populate('Invoice');
-      }))).to.be.rejectedWith(NotSupported, joined('Parent.Invoice'));
-      await expect(inTenant('t1', () => Depot.where('name', 'root').populate('Children', function () {
-        this.populate('Invoice');
-      }))).to.be.rejectedWith(NotSupported, joined('Invoice'));
-      // A model that is no tenant model on a tenant table in another letter case, and a @Recursive relation.
-      await expect(inTenant('t1', () => Depot.query().populate('View'))).to.be.rejectedWith(NotSupported, joined('View'));
+    it('refuses the populate it cannot confine inside a tenant, and needs a scope', async () => {
+      // A model that is no tenant model on a tenant table in another letter case.
+      await expect(inTenant('t1', () => Depot.query().populate('View'))).to.be.rejectedWith(NotSupported, 'the join of tenant table INVOICE as $View$ (relation View) in a select on Depot does not read it through a tenant model (InvoiceView)');
+      // Refused by the ORM itself, before a query middleware sees it.
       await expect(inTenant('t1', () => Depot.query().populate('Folders'))).to.be.rejectedWith(NotSupported, '@Recursive() is supported on a has-many relation only: Folders of Depot');
-      await expect(Promise.resolve(Depot.query().populate('Invoice'))).to.be.rejectedWith(
-        TenantRequired,
-        "tenancy-orm: populate('Invoice') on Depot joins a tenant model and needs a tenant scope: run it inside runInTenant(), or leave the scope with a declared reason",
-      );
+      await expect(Promise.resolve(Depot.query().populate('Invoice'))).to.be.rejectedWith(TenantRequired, 'the join of tenant table invoice as $Invoice$ (relation Invoice) in a select on Depot needs a tenant scope');
     });
 
     it('runs it in the all-tenants scope, and a to-one populate of a shared model inside a tenant', async () => {
