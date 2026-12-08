@@ -28,6 +28,7 @@ import { TokenProfilePolicy } from './profile-policy.js';
 import { PROFILE_REFUSED } from './profile-hook.js';
 
 const MAX_NAME_LENGTH = 128;
+const MAX_TOKEN_CACHE_SECONDS = 300;
 /** Width of the comma-joined `Roles` column. */
 const MAX_ROLES_LENGTH = 512;
 const MAX_SCOPE_ENTRIES = 1000;
@@ -243,7 +244,15 @@ export class DbTokenService extends TokenService {
 
   /** Built on first use, once the configuration and the bus are injected. */
   protected get cache(): TokenValidationCache {
-    return (this.validations ??= new TokenValidationCache(this.CacheConfig ?? DEFAULT_TOKEN_CACHE, this.Bus));
+    return (this.validations ??= new TokenValidationCache(this.boundedCacheConfig(), this.Bus));
+  }
+
+  /** The cache lifetime bounds every revocation another process missed: at most MAX_TOKEN_CACHE_SECONDS. */
+  private boundedCacheConfig(): TokenCacheConfig {
+    const config = this.CacheConfig ?? DEFAULT_TOKEN_CACHE;
+    if (config.ttlSeconds <= MAX_TOKEN_CACHE_SECONDS) return config;
+    this.Log.warn({ configured: config.ttlSeconds, max: MAX_TOKEN_CACHE_SECONDS }, 'authn.token.cache.ttlSeconds ${configured} is above ${max}; ${max} is used');
+    return { ...config, ttlSeconds: MAX_TOKEN_CACHE_SECONDS };
   }
 
   /** The format size cap; checked at each create, because this service has no boot hook. */

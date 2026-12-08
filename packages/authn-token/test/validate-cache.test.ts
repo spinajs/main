@@ -145,6 +145,21 @@ describe('DbTokenService validation cache', function () {
     assert.strictEqual(after.statusReads, 1);
   });
 
+  it('serves a cached validation at most 300 s, whatever ttlSeconds says, and warns once', async () => {
+    const w = await world({ ttlSeconds: 3600, maxEntries: 10_000 });
+    const warnings: unknown[] = [];
+    const log = (w.service as unknown as { Log: object }).Log;
+    Object.defineProperty(w.service, 'Log', { value: Object.assign(Object.create(log) as object, { warn: (fields: unknown) => void warnings.push(fields) }) });
+    const t = await w.mint(await w.owner());
+    assert.ok((await w.validate(t.plaintext)).result.ok);
+
+    clock.tick(300 * SECOND - 1);
+    assert.deepStrictEqual((await w.validate(t.plaintext)).statements, [], 'still cached just before the cap');
+    clock.tick(1);
+    assert.strictEqual((await w.validate(t.plaintext)).statements.length, 1, 'read again at the cap');
+    assert.deepStrictEqual(warnings, [{ configured: 3600, max: 300 }]);
+  });
+
   it('fails revoked right after revoke, revokeById or revokeAllFor in the same process', async () => {
     const w = await world();
     const owner = await w.owner();

@@ -89,6 +89,20 @@ describe('DefaultKeyRegistry key cache', () => {
     assert.strictEqual((await w.byId(key.kid)).reads, 1);
   });
 
+  it('keeps a key at most 300 s, whatever ttlSeconds says, and warns once', async () => {
+    const w = world({ ttlSeconds: 3600, maxEntries: 10_000 });
+    const warnings: unknown[] = [];
+    Object.defineProperty(w.registry, 'Log', { value: { warn: (fields: unknown) => void warnings.push(fields) } });
+    const key = await w.register();
+    await w.byId(key.kid);
+
+    clock.tick(300 * SECOND - 1);
+    assert.strictEqual((await w.byId(key.kid)).reads, 0, 'still cached just before the cap');
+    clock.tick(1);
+    assert.strictEqual((await w.byId(key.kid)).reads, 1, 'read again at the cap');
+    assert.deepStrictEqual(warnings, [{ configured: 3600, max: 300 }]);
+  });
+
   it('serves a revoked key with its revokedAt right after revoke, and publishes the revoke', async () => {
     const w = world();
     const key = await w.register();
