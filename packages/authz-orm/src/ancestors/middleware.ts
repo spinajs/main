@@ -31,12 +31,12 @@ interface Work {
 
 /**
  * The links of a row belong to its table, which a rebuild reads through the class of the type that declares the
- * parents: a class of that type without @Parent on the same table keeps them by that class's parents.
+ * parents: a class of that type without `@Parent` on the same table keeps them by that class's parents.
  */
 function withTableParents(model: ModelClass, entry: ResourceEntry): ResourceEntry {
   const table = tableKey(model);
   if (entry.parents.length > 0 || table === undefined) return entry;
-  const declaring = classesOf(entry.type).find((cls) => cls !== model && tableKey(cls) === table && (entryOf(cls)?.parents.length ?? 0) > 0);
+  const declaring = classesOf(entry.type).find((cls) => tableKey(cls) === table && (entryOf(cls)?.parents.length ?? 0) > 0);
   const parents = declaring === undefined ? undefined : entryOf(declaring)?.parents;
   return parents === undefined ? entry : { ...entry, parents };
 }
@@ -164,7 +164,7 @@ export class AncestorObserver extends WriteObserver {
     await cleanupDeleted(write.driver, gone);
   }
 
-  /** A row written through a class without `@Parent` gets no links of its own (01c0d), but the children naming it do. */
+  /** A row whose table no class of its type declares `@Parent` on gets no links of its own (01c0d), but the children naming it do. */
   private async inserted(driver: OrmDriver, work: Work, rows: readonly ResourceRef[], fresh = false): Promise<void> {
     // Locked before the children are read: a child that a transaction still open inserted holds the lock row of the id it names.
     const written = fresh ? new Set(rows.map((r) => resourceKey(r))) : new Set<string>();

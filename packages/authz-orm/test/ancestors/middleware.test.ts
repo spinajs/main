@@ -129,6 +129,16 @@ describe('AncestorObserver', function () {
         expect((await ancestorLinks(driver)).filter((l) => l.startsWith('task:'))).to.deep.equal([]);
       });
 
+      it('a write through a class without @Parent takes the parents of the first class on the table that declares them, as the rebuild reads it', async () => {
+        // Registered after Task, on its table, with another parent column: Task's parents stay the ones the table is read by.
+        await db.define({ name: 'TaskByTitle', columns: {}, table: db.table(Task), decorate: (c, p) => { AccessResource('task')(c); Parent('project')(p, 'title'); } }, dialect);
+        const TaskView = (await db.define({ name: 'TaskView', columns: {}, table: db.table(Task), decorate: (c) => AccessResource('task')(c) }, dialect)) as M;
+        await TaskView.insert({ id: 1, title: 'p2', project_id: 'p1' });
+        expect((await ancestorLinks(driver)).filter((l) => l.startsWith('task:1>'))).to.deep.equal(['task:1>org:o1@2', 'task:1>project:p1@1']);
+        await TaskView.update({ project_id: 'p2' }).where('id', 1);
+        expect((await ancestorLinks(driver)).filter((l) => l.startsWith('task:1>'))).to.deep.equal(['task:1>org:o2@2', 'task:1>project:p2@1']);
+      });
+
       it('an update of a @Parent column moves the row and its subtree in one transaction', async () => {
         await Task.insert({ id: 1, title: 'a', project_id: 'p1' });
         await Task.update({ project_id: 'p2' }).where('id', 1);
