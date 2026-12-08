@@ -138,6 +138,18 @@ export class Orphan extends ModelBase<Orphan> {
   public label: string;
 }
 
+// A shared junction between the shared Depot and the tenant model Tag.
+@Connection('default')
+@Model('depot_tag')
+export class DepotTag extends ModelBase<DepotTag> {
+  @Primary()
+  public Id: number;
+
+  public depot_id: number;
+
+  public tag_id: number;
+}
+
 // Shared, with to-one relations to a tenant model, directly and through itself.
 @Connection('default')
 @Model('depot')
@@ -167,6 +179,9 @@ export class Depot extends ModelBase<Depot> {
 
   @HasMany(Depot, { foreignKey: 'parent_id', primaryKey: 'Id' })
   public Children: Relation<Depot, Depot>;
+
+  @HasManyToMany(DepotTag, Tag, { targetModelPKey: 'Id', sourceModelPKey: 'Id', junctionModelTargetPk: 'tag_id', junctionModelSourcePk: 'depot_id' })
+  public Tags: Relation<Tag, Depot>;
 }
 
 // Not a tenant model, on a tenant table named in another letter case.
@@ -264,7 +279,7 @@ export class Badge extends ModelBase<Badge> {
   public label: string;
 }
 
-const TABLES = ['customer', 'carrier', 'invoice', 'invoice_line', 'note', 'orphan', 'archived_note', 'ledger', 'folder', 'depot', 'tag', 'invoice_tag', 'memo', 'shared_log', 'archived_invoice', 'badge'];
+const TABLES = ['customer', 'carrier', 'invoice', 'invoice_line', 'note', 'orphan', 'archived_note', 'ledger', 'folder', 'depot', 'tag', 'invoice_tag', 'memo', 'shared_log', 'archived_invoice', 'badge', 'depot_tag'];
 
 @Migration('default')
 export class TenancyOrmTest_2026_11_16_00_00_00 extends OrmMigration {
@@ -329,6 +344,11 @@ export class TenancyOrmTest_2026_11_16_00_00_00 extends OrmMigration {
       table.string('name', 32).notNull();
       table.int('invoice_id');
       table.int('parent_id');
+    });
+    await connection.schema().createTable('depot_tag', (table) => {
+      table.int('Id').primaryKey().autoIncrement();
+      table.int('depot_id').notNull();
+      table.int('tag_id').notNull();
     });
     await connection.schema().createTable('tag', (table) => {
       table.int('Id').primaryKey().autoIncrement();

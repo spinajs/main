@@ -6,7 +6,8 @@ column, a statement with no tenant scope throws, and a shape the middleware cann
 `@spinajs/tenancy-orm` in the app entry before the boot, so the Orm sees its query middleware.
 
 Not covered yet: raw joins (SQL text); raw SQL, and
-`driver.execute(builder)` / `executeStream(builder)`, which skip the statement rule (their joins are confined);
+`driver.execute(builder)` / `executeStream(builder)`, which skip the statement rule (their joins are confined, except
+a right join written from a many-to-many junction model);
 schema builders, a view over a tenant table or a table clone with data included.
 
 On PostgreSQL and PGlite, `@Tenant({ rls: true })` and the migration `spinajs tenant:rls` writes put row level security
