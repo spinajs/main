@@ -101,8 +101,9 @@ describe('generated templates', function () {
       sh(app, 'npm', 'install', '--no-audit', '--no-fund');
       sh(app, 'npm', 'run', 'build');
       sh(app, 'npm', 'run', 'doctor');
-      sh(app, 'npm', 'test');
+      // before the tests: their migrateTestDatabase() would already have migrated the .env database of postgres and mysql
       if (db !== 'none') sh(app, 'npm', 'run', 'migrate');
+      sh(app, 'npm', 'test');
       await bootsInRequireMode(app);
     });
   }

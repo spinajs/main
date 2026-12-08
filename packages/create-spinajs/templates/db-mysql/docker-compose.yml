@@ -7,7 +7,7 @@ services:
       MYSQL_DATABASE: app
       MYSQL_ROOT_PASSWORD: root
     ports:
-      - '3306:3306'
+      - '127.0.0.1:3306:3306'
     volumes:
       - db:/var/lib/mysql
 volumes:

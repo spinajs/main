@@ -50,7 +50,7 @@ jobs:
       cancel-in-progress: true
     services:
       postgres:
-        image: postgres:17
+        image: postgres:17.6
         env:
           POSTGRES_USER: app
           POSTGRES_PASSWORD: app
@@ -80,7 +80,7 @@ jobs:
       cancel-in-progress: true
     services:
       mysql:
-        image: mysql:8.4
+        image: mysql:8.4.6
         env:
           MYSQL_USER: app
           MYSQL_PASSWORD: app
