@@ -5,13 +5,13 @@ import { expect } from 'chai';
 import sinon from 'sinon';
 import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
-import { OrmException } from '@spinajs/orm';
+import { OptimisticLockError, OrmException } from '@spinajs/orm';
 import { migrateTestDatabase } from '@spinajs/orm/testing';
 import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
 
 import { TestConfiguration } from './common.js';
 import { IntlResource } from '../src/index.js';
-import { HookedArticle, StampedArticle, updateHookCalls } from './models/HookedArticle.js';
+import { HookedArticle, StampedArticle, updateHookCalls, VersionedArticle } from './models/HookedArticle.js';
 import './migrations/Test_2022_06_28_01_13_00.js';
 import './migrations/UpdateHooks_2026_12_08_00_00_00.js';
 
@@ -99,6 +99,15 @@ describe('Translatable.update() in a non-default language', function () {
     expect(await translationsOf('StampedArticle', 1)).to.deep.eq({ 'en_GB.Title': 'title' });
   });
 
+  it('reports the UPDATE of a deleted row as it is, not as a translation-only write', async () => {
+    const article = await StampedArticle.where('Id', 1).first();
+    await StampedArticle.destroy(1);
+    article.setLanguage('en_GB');
+    article.Title = 'title';
+
+    expect(await article.update()).to.deep.include({ RowsAffected: 0 });
+  });
+
   it('refuses a model without its key value as the default language does', async () => {
     const inDefault = new HookedArticle({ Title: 'tytul', Body: 'tresc' });
     const defaultError = await inDefault.update().then(
@@ -144,7 +153,7 @@ describe('Translatable.update() in a non-default language', function () {
   });
 
   it('leaves the translated column out of the row for a model that was never loaded', async () => {
-    const article = new HookedArticle({ Id: 1, Title: 'title', Body: 'body' });
+    const article = new HookedArticle({ Id: 1, Title: 'title', Subtitle: 'subtitle', Body: 'body' });
     article.setLanguage('en_GB');
 
     const updates = await updatesOf('hooked_article', () => article.update());
@@ -154,8 +163,35 @@ describe('Translatable.update() in a non-default language', function () {
     expect(updateHookCalls.before).to.eq(1);
     const row = await HookedArticle.where('Id', 1).first();
     expect(row.Title).to.eq('tytul');
+    expect(row.Subtitle).to.eq('podtytul');
     expect(row.Body).to.eq('body');
-    expect(await translationsOf('HookedArticle', 1)).to.deep.eq({ 'en_GB.Title': 'title' });
+    expect(await translationsOf('HookedArticle', 1)).to.deep.eq({ 'en_GB.Title': 'title', 'en_GB.Subtitle': 'subtitle' });
+  });
+
+  it('keeps the default text of a nullable translated column for a model never loaded', async () => {
+    const article = new HookedArticle({ Id: 1, Title: 'title', Subtitle: null, Body: 'body' });
+    article.setLanguage('en_GB');
+
+    await article.update();
+
+    const row = await HookedArticle.where('Id', 1).first();
+    expect(row.Subtitle).to.eq('podtytul');
+    expect(row.Body).to.eq('body');
+  });
+
+  it('checks and bumps @Version as the default language does', async () => {
+    const article = await VersionedArticle.where('Id', 1).first();
+    const stale = await VersionedArticle.where('Id', 1).first();
+    article.setLanguage('en_GB');
+
+    await article.update({ Title: 'title', Body: 'body' });
+
+    expect(article.Version).to.eq(2);
+    expect((await VersionedArticle.where('Id', 1).first()).Version).to.eq(2);
+
+    stale.setLanguage('en_GB');
+    await expect(stale.update({ Body: 'stale' })).to.be.rejectedWith(OptimisticLockError);
+    expect((await VersionedArticle.where('Id', 1).first()).Body).to.eq('body');
   });
 
   it('a failed row write keeps the translated value on the instance and stores no translation', async () => {

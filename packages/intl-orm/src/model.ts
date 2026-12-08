@@ -1,5 +1,5 @@
 import { DI } from '@spinajs/di';
-import { InsertBehaviour, ModelBase, snapshotValue } from '@spinajs/orm';
+import { baselineValue, InsertBehaviour, ModelBase, snapshotValue } from '@spinajs/orm';
 import _ from 'lodash';
 import { IntlResource } from './models/IntlResource.js';
 import { Configuration } from '@spinajs/configuration-common';
@@ -36,14 +36,14 @@ export class Translatable extends ModelBase {
     this.Language = lang;
   }
 
-  public toSql(onlyDirty?: boolean): Partial<this> {
-    const values = super.toSql(onlyDirty);
+  protected pendingColumns(): string[] {
+    const columns = super.pendingColumns();
     if (!this.WritingTranslation) {
-      return values;
+      return columns;
     }
 
     const translated = (this.ModelDescriptor?.Columns ?? []).filter((c) => c.Translate).map((c) => c.Name);
-    return _.omit(values, translated);
+    return columns.filter((c) => !translated.includes(c));
   }
 
   public async update(data?: Partial<this>) {
@@ -68,24 +68,25 @@ export class Translatable extends ModelBase {
     );
     const translations = new Map(translated.map((c): [string, unknown] => [c.Name, Reflect.get(this, c.Name)]));
 
-    // The baseline put back takes the translated columns out of the change set, so a translation-only edit runs no
-    // hook and no statement. A model never loaded has no baseline: toSql() leaves those columns out instead.
-    const baseline = this.Snapshot?.Columns;
-    if (baseline) {
-      for (const c of translated) {
-        Reflect.set(this, c.Name, snapshotValue(baseline.get(c.Name), c.Converter));
-      }
-    }
-
-    const updatedAt = descriptor.Timestamps.UpdatedAt;
-    if (updatedAt && translated.length !== 0) {
-      // A translation edit still moves UpdatedAt: an ETag or cache that reads it has to see the change.
-      Reflect.set(this, updatedAt, DateTime.utc());
-    }
-
+    const snapshotBefore = this.Snapshot;
     this.WritingTranslation = true;
     let result;
     try {
+      // Hooks see the translated columns as the snapshot holds them. A model never loaded has no snapshot: the row
+      // write leaves those columns out through pendingColumns() alone.
+      const baseline = snapshotBefore?.Columns;
+      if (baseline) {
+        for (const c of translated) {
+          Reflect.set(this, c.Name, snapshotValue(baselineValue(baseline.get(c.Name)), c.Converter));
+        }
+      }
+
+      const updatedAt = descriptor.Timestamps.UpdatedAt;
+      if (updatedAt && translated.length !== 0) {
+        // A translation edit still moves UpdatedAt: an ETag or cache that reads it has to see the change.
+        Reflect.set(this, updatedAt, DateTime.utc());
+      }
+
       result = await super.update();
     } finally {
       this.WritingTranslation = false;
@@ -108,9 +109,10 @@ export class Translatable extends ModelBase {
       return result;
     }
 
+    // updateRow() replaces the snapshot only after its statement ran: an unchanged one means no row was written.
+    const rowWritten = this.Snapshot !== snapshotBefore;
     this.takeSnapshot();
 
-    // The translations were written even when the row was not.
-    return result.RowsAffected === 0 ? { RowsAffected: 1, LastInsertId: 0 } : result;
+    return rowWritten ? result : { RowsAffected: 1, LastInsertId: 0 };
   }
 }

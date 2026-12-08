@@ -6,7 +6,15 @@ export class UpdateHooks_2026_12_08_00_00_00 extends OrmMigration {
     await connection.schema().createTable('hooked_article', (table) => {
       table.int('Id').primaryKey().notNull();
       table.string('Title', 32).notNull();
+      table.string('Subtitle', 32);
       table.string('Body', 32);
+    });
+
+    await connection.schema().createTable('versioned_article', (table) => {
+      table.int('Id').primaryKey().notNull();
+      table.string('Title', 32).notNull();
+      table.string('Body', 32);
+      table.int('Version').notNull();
     });
 
     await connection.schema().createTable('stamped_article', (table) => {
@@ -16,7 +24,8 @@ export class UpdateHooks_2026_12_08_00_00_00 extends OrmMigration {
       table.dateTime('UpdatedAt');
     });
 
-    await connection.insert().into('hooked_article').values({ Id: 1, Title: 'tytul', Body: 'tresc' });
+    await connection.insert().into('hooked_article').values({ Id: 1, Title: 'tytul', Subtitle: 'podtytul', Body: 'tresc' });
+    await connection.insert().into('versioned_article').values({ Id: 1, Title: 'tytul', Body: 'tresc', Version: 1 });
     await connection.insert().into('stamped_article').values({ Id: 1, Title: 'tytul', Body: 'tresc', UpdatedAt: '2020-01-01 00:00:00' });
   }
 

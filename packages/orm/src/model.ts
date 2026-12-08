@@ -933,8 +933,8 @@ export class ModelBase<M = unknown> implements IModelBase {
     return await withRowHooks(rowHooks('update', 'instance', driver, [this]), driver, () => this.updateRow());
   }
 
-  /** The changed columns but the key and the version column. */
-  private pendingColumns(): string[] {
+  /** The changed columns but the key and the version column: what update() writes. */
+  protected pendingColumns(): string[] {
     const lock = versionLock(this);
     const keyColumns = this.ModelDescriptor!.PrimaryKey ?? [];
     return this.changeSet()
