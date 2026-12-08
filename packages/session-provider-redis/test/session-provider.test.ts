@@ -227,7 +227,7 @@ describe('redis session provider', function () {
         'Impersonator',
         'user:admin',
         (store) => store.deleteBySubject(user('admin'), { includeImpersonations: true }),
-        [['empty text', ''], ['zero', 0], ['false', false], ['null', null], ['an object', {}], ['an array', []], ['a number', 42], ['text without a type', 'admin'], ['an empty type', ':admin'], ['an empty id', 'user:']],
+        [['empty text', ''], ['zero', 0], ['false', false], ['null', null], ['an object', {}], ['an array', []], ['a number', 42], ['text without a type', 'admin'], ['an empty type', ':admin'], ['an empty id', 'user:'], ['a type with a bare %', 'user%x:admin']],
       ],
       ['ExternalKey', 'ek-1', (store) => store.deleteByExternalKey('ek-1'), [['zero', 0], ['false', false], ['null', null], ['an object', {}], ['an array', []], ['a number', 42]]],
     ];
@@ -257,6 +257,22 @@ describe('redis session provider', function () {
         }
       });
     }
+
+    it('a Subject whose type has a bare % (principalKey never writes one) is no owner; its escaped form still reads', async () => {
+      const store = await makeProvider(SLIDING);
+      await store.truncate();
+      const owner = { type: 'user%x', id: 'admin' };
+      await store.save(session({ SessionId: 'r-sx60-escaped', Subject: owner }));
+      await store.save(session({ SessionId: 'r-sx60-bare', Subject: owner }));
+      const raw = await stored('session:r-sx60-bare');
+      expect(raw.Subject, 'the form principalKey writes').to.equal('user%25x:admin');
+      raw.Subject = 'user%x:admin';
+      await rawClient().set('session:r-sx60-bare', JSON.stringify(raw));
+
+      expect(await store.restore('r-sx60-bare'), 'read as a live session its own revocation cannot match').to.equal(null);
+      expect((await store.restore('r-sx60-escaped'))?.Subject).to.deep.equal(owner);
+      expect(await store.deleteBySubject(owner)).to.equal(1);
+    });
 
     it('an unreadable Impersonator or ExternalKey is logged once, naming the subject and the field and never the session id', async () => {
       const store = await makeProvider(SLIDING);

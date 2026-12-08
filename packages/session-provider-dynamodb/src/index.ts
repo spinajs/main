@@ -5,7 +5,7 @@ import { DateTime } from 'luxon';
 
 import { SessionProvider, UserSession, encodeSessionData, decodeSessionData } from '@spinajs/authn-session';
 import type { ISession } from '@spinajs/authn-session';
-import { principalKey } from '@spinajs/authn/contracts';
+import { parsePrincipalKey, principalKey } from '@spinajs/authn/contracts';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 import { Injectable } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
@@ -25,17 +25,8 @@ const sameRef = (a: IdentityRef | undefined, b: IdentityRef) => !!a && a.type ==
 
 const belongsTo = (s: ISession, subject: IdentityRef, includeImpersonations?: boolean) => sameRef(s.Subject, subject) || (includeImpersonations === true && sameRef(s.Impersonator, subject));
 
-/** Inverse of principalKey: the type ends at the first ':' and has ':' and '%' escaped. */
-function refOf(key: unknown): IdentityRef | undefined {
-  if (typeof key !== 'string') {
-    return undefined;
-  }
-  const at = key.indexOf(':');
-  if (at <= 0) {
-    return undefined;
-  }
-  return { type: key.slice(0, at).replace(/%(25|3A)/g, (_, code: string) => (code === '25' ? '%' : ':')), id: key.slice(at + 1) };
-}
+/** Inverse of principalKey; undefined for any text principalKey never writes, which a revocation's equality could not match. */
+const refOf = (key: unknown): IdentityRef | undefined => (typeof key === 'string' ? parsePrincipalKey(key) : undefined);
 
 function unreadableRevocationAttribute(item: AttributeMap): 'ImpersonatorId' | 'ExternalKey' | undefined {
   if (item.ImpersonatorId !== undefined && !refOf(item.ImpersonatorId.S)?.id) {

@@ -96,7 +96,7 @@ this.Config = _.merge(this.Config, {
 
 ## Principal keys
 
-`Subject` and `ImpersonatorId` hold `principalKey(ref)` from `@spinajs/authn/contracts`: `<type>:<id>`. In the type, `%` is written `%25` and `:` is written `%3A`; the id is stored as is.
+`Subject` and `ImpersonatorId` hold `principalKey(ref)` from `@spinajs/authn/contracts`: `<type>:<id>`. In the type, `%` is written `%25` and `:` is written `%3A`; the id is stored as is. The store reads both columns back with `parsePrincipalKey`: a text `principalKey` never writes, such as a type with a bare `%` (`user%x:admin`), is unreadable. Such a `Subject` reads as absent and such an `ImpersonatorId` as expired, since a revocation's equality could never match it.
 
 | `IdentityRef` | Column value |
 | --- | --- |

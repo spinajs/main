@@ -125,7 +125,7 @@ describe('dynamodb session provider', function () {
         'ImpersonatorId',
         { S: 'user:admin' },
         (store) => store.deleteBySubject(user('admin'), { includeImpersonations: true }),
-        [['empty text', { S: '' }], ['text without a type', { S: 'admin' }], ['an empty type', { S: ':admin' }], ['an empty id', { S: 'user:' }], ['a number', { N: '0' }], ['null', { NULL: true }], ['a boolean', { BOOL: false }], ['a map', { M: {} }], ['a list', { L: [] }]],
+        [['empty text', { S: '' }], ['text without a type', { S: 'admin' }], ['an empty type', { S: ':admin' }], ['an empty id', { S: 'user:' }], ['a type with a bare %', { S: 'user%x:admin' }], ['a number', { N: '0' }], ['null', { NULL: true }], ['a boolean', { BOOL: false }], ['a map', { M: {} }], ['a list', { L: [] }]],
       ],
       ['ExternalKey', { S: 'ek-1' }, (store) => store.deleteByExternalKey('ek-1'), [['a number', { N: '1' }], ['null', { NULL: true }], ['a boolean', { BOOL: true }], ['a map', { M: {} }], ['a list', { L: [] }]]],
     ];
@@ -171,6 +171,20 @@ describe('dynamodb session provider', function () {
 
       expect(await store.restore('r-subject-empty-id')).to.equal(null);
       expect(await store.listBySubject(user(''))).to.deep.equal([]);
+    });
+
+    it('a Subject whose type has a bare % (principalKey never writes one) is no owner; its escaped form still reads', async () => {
+      const store = await makeProvider(SLIDING);
+      await store.truncate();
+      const owner = { type: 'user%x', id: 'admin' };
+      await store.save(session({ SessionId: 'r-sx60-escaped', Subject: owner }));
+      await store.save(session({ SessionId: 'r-sx60-bare', Subject: owner }));
+      expect(item('r-sx60-bare').Subject, 'the form principalKey writes').to.deep.equal({ S: 'user%25x:admin' });
+      item('r-sx60-bare').Subject = { S: 'user%x:admin' };
+
+      expect(await store.restore('r-sx60-bare'), 'read as a live session its own revocation cannot match').to.equal(null);
+      expect((await store.restore('r-sx60-escaped'))?.Subject).to.deep.equal(owner);
+      expect(await store.deleteBySubject(owner)).to.equal(1);
     });
 
     it('an ExternalKey that is the empty string is a key like any other', async () => {
