@@ -4,7 +4,7 @@ import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { Connection, Model, ModelBase, Primary } from '@spinajs/orm';
-import { CACHE_ORM_DEFAULTS, Cacheable, cacheOrmSettings, cacheableOf, cacheableTable, readTags, registerCacheable, unregisterCacheable } from '../src/index.js';
+import { CACHE_ORM_DEFAULTS, Cacheable, blindTags, cacheOrmSettings, cacheableOf, cacheableTable, readTags, registerCacheable, unregisterCacheable } from '../src/index.js';
 
 class CacheOrmConfiguration extends FrameworkConfiguration {
   protected onLoad(): unknown {
@@ -111,6 +111,12 @@ describe('readTags', () => {
     expect(readTags([{ table: 'Reg_Order', kind: 'row', keys: ['1', '2'] }])).to.deep.eq({ tags: ['row:reg_order:1', 'row:reg_order:2', 'bulk:reg_order'], tables: ['reg_order'], untracked: [] });
     expect(readTags([{ table: 'reg_order', kind: 'part', column: 'shop_id', values: ['5', '6'] }]).tags).to.deep.eq(['part:reg_order:shop_id=5', 'part:reg_order:shop_id=6', 'bulk:reg_order']);
     expect(readTags([{ table: 'reg_order', kind: 'any' }]).tags).to.deep.eq(['any:reg_order']);
+  });
+
+  it('names the whole table for a write that knows none of its rows', () => {
+    const entry = cacheableOf(RegOrder);
+    if (entry === undefined) throw new Error('RegOrder is not declared');
+    expect(blindTags(entry)).to.deep.eq(['any:reg_order', 'bulk:reg_order']);
   });
 
   it('lists the tables no cacheable model declares', () => {
