@@ -1,6 +1,6 @@
 import 'mocha';
 import { expect } from 'chai';
-import { spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -59,7 +59,18 @@ describe('authz:ancestors-* in a real spinajs process', function () {
     { type: 'contract', id: '42' },
   ];
 
-  const spinajs = (...args: string[]) => spawnSync(process.execPath, [CLI, ...args, '--all-tenants', REASON], { cwd: app, encoding: 'utf8', timeout: 240_000, env: { ...process.env, WORKSPACE_ROOT_PATH: ROOT } });
+  // Not spawnSync: this process must keep running its event loop, or a read it just finished may still hold its shared
+  // lock on the database file, and the CLI's write transaction fails with SQLITE_BUSY.
+  const spinajs = (...args: string[]): Promise<{ status: number | null; stdout: string; stderr: string }> =>
+    new Promise((done, fail) => {
+      const child = spawn(process.execPath, [CLI, ...args, '--all-tenants', REASON], { cwd: app, timeout: 240_000, env: { ...process.env, WORKSPACE_ROOT_PATH: ROOT } });
+      let stdout = '';
+      let stderr = '';
+      child.stdout.on('data', (d: Buffer) => (stdout += d.toString()));
+      child.stderr.on('data', (d: Buffer) => (stderr += d.toString()));
+      child.on('error', fail);
+      child.on('close', (status) => done({ status, stdout, stderr }));
+    });
   const driver = (): OrmDriver => {
     const d = orm.Connections.get('sqlite');
     if (d === undefined) throw new Error('the test stack has no sqlite connection');
@@ -89,16 +100,16 @@ describe('authz:ancestors-* in a real spinajs process', function () {
     await runWithPrincipal(SYSTEM, () => everywhere(() => rebuildNodes(driver(), refs)));
     expect(await contractLinks()).to.deep.eq(['contract:41>tenant:acme@1', 'contract:42>tenant:globex@1']);
 
-    const refused = spinajs('authz:ancestors-rebuild', 'contract');
+    const refused = await spinajs('authz:ancestors-rebuild', 'contract');
     expect(refused.status, refused.stdout).to.eq(1);
     expect(refused.stderr).to.include('contract: rows link to tenant, which no @Parent of contract names in this process');
     expect(await contractLinks()).to.deep.eq(['contract:41>tenant:acme@1', 'contract:42>tenant:globex@1']);
 
     // A process without the bridge computes no link for contract while the table holds some: a plain --prune is refused too.
-    expect(spinajs('authz:ancestors-rebuild', 'contract', '--prune').status).to.eq(1);
+    expect((await spinajs('authz:ancestors-rebuild', 'contract', '--prune')).status).to.eq(1);
     expect(await contractLinks()).to.deep.eq(['contract:41>tenant:acme@1', 'contract:42>tenant:globex@1']);
 
-    const pruned = spinajs('authz:ancestors-rebuild', 'contract', '--prune', '--allow-empty');
+    const pruned = await spinajs('authz:ancestors-rebuild', 'contract', '--prune', '--allow-empty');
     expect(pruned.status, pruned.stderr || pruned.stdout).to.eq(0);
     expect(pruned.stdout).to.include('contract: 0 rows');
     expect(await contractLinks()).to.deep.eq([]);
@@ -111,12 +122,12 @@ describe('authz:ancestors-* in a real spinajs process', function () {
       await AncestorRecord.destroy().where('resource_type', 'contract');
     });
 
-    const verified = spinajs('authz:ancestors-verify', 'contract');
+    const verified = await spinajs('authz:ancestors-verify', 'contract');
     expect(verified.status, verified.stderr).to.eq(1);
     expect(verified.stdout).to.include('contract: missing contract:41>tenant:acme@1');
     expect(verified.stdout).to.include('contract: missing contract:42>tenant:globex@1');
 
-    const rebuilt = spinajs('authz:ancestors-rebuild', 'contract');
+    const rebuilt = await spinajs('authz:ancestors-rebuild', 'contract');
     expect(rebuilt.status, rebuilt.stderr || rebuilt.stdout).to.eq(0);
     expect(rebuilt.stdout).to.include('contract: 2 rows');
     expect(await contractLinks()).to.deep.eq(['contract:41>tenant:acme@1', 'contract:42>tenant:globex@1']);
