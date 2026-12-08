@@ -71,8 +71,8 @@ guard (an `AuthzConfigError` in the `test` env) catches those.
 
 ## `require-access`
 
-An http route method (`@Get`, `@Post`, `@Put`, `@Patch`, `@Del`, `@Head`) must have `@Access`, `@Policy` or
-`@AllowAnonymous` on it or on its class. The rule reads the syntax tree only, so it needs no type
+An http route method (`@Get`, `@Post`, `@Put`, `@Patch`, `@Del`, `@Head`) must have `@Access`, `@Policy`,
+`@AllowAnonymous` or `@Public` on it or on its class. The rule reads the syntax tree only, so it needs no type
 information. The root `eslint.config.mjs` of this repo switches it off: it would flag the open endpoints of
 existing controllers and many test fixtures.
 

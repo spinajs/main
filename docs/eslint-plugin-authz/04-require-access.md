@@ -9,7 +9,7 @@
 The rule visits every class method (`MethodDefinition`).
 
 1. **Route.** The method needs a route decorator: `@Get`, `@Post`, `@Put`, `@Patch`, `@Del` or `@Head`, written `@Get`, `@Get(...)` or `@ns.Get(...)`, plus the names in `routeDecorators`.
-2. **Guard on the method.** `@Access`, `@Policy` or `@AllowAnonymous` (same three forms), plus the names in `guardDecorators`, ends the check.
+2. **Guard on the method.** `@Access`, `@Policy`, `@AllowAnonymous` or `@Public` (same three forms), plus the names in `guardDecorators`, ends the check.
 3. **Guard on the class.** The same decorators on the class declaration or class expression that holds the method end the check.
 4. **Report.** Otherwise the method name is reported as `unguardedRoute`, naming `Controller.method`.
 
@@ -18,7 +18,7 @@ The rule visits every class method (`MethodDefinition`).
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
 | `routeDecorators` | `string[]` | `[]` | unique, non-empty names | Decorator names that also mark a method as a route. |
-| `guardDecorators` | `string[]` | `[]` | unique, non-empty names | Decorator names that also guard a route, such as your own wrapper around `@Access`. |
+| `guardDecorators` | `string[]` | `[]` | unique, non-empty names | Decorator names that also guard a route, such as your own wrapper around `@Access`. `Access`, `Policy`, `AllowAnonymous` and `Public` are built in. |
 
 ```js
 rules: { '@spinajs/authz/require-access': ['error', { guardDecorators: ['Authenticated'] }] }

@@ -7,7 +7,7 @@ RuleTester.afterAll = after;
 
 const ruleTester = new RuleTester();
 
-const imports = "import { Access, AllowAnonymous, BasePath, BaseController, Del, Get, Head, Patch, Policy, Post, Put, Unscoped } from './http';\n";
+const imports = "import { Access, AllowAnonymous, BasePath, BaseController, Del, Get, Head, Patch, Policy, Post, Public, Put, Unscoped } from './http';\n";
 const code = (body: string) => `${imports}${body}\n`;
 
 const unguarded = (controller: string, method: string) => ({ messageId: 'unguardedRoute' as const, data: { controller, method } });
@@ -20,6 +20,8 @@ ruleTester.run('require-access', requireAccess, {
     code("@Access('file:read') class C extends BaseController { @Get() public read() {} @Post() public write() {} }"),
     code('@Policy(IsAuthenticated) class C extends BaseController { @Get() public read() {} }'),
     code('@AllowAnonymous() class C extends BaseController { @Get() public read() {} }'),
+    code("class C extends BaseController { @Get() @Public('health probe') public read() {} }"),
+    code("@Public('status page') class C extends BaseController { @Get() public read() {} }"),
     code("@BasePath('c') @Access('file:read') class C extends BaseController { @Get() public read() {} }"),
     code("class C extends BaseController { @Post('/x', schema) @Access(['a:b', 'c:d'], { domain: 'fs' }) public write() {} }"),
     code("class C extends BaseController { @Access('file:read') @Del() public remove() {} }"),
