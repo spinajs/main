@@ -19,7 +19,7 @@ interface Readiness {
   readonly at: number;
 }
 
-/** The default bus with @spinajs/cache-orm: bumps travel through cache_tag_log in the writer's transaction. */
+/** The default bus while this package is loaded: bumps travel through cache_tag_log in the writer's transaction. */
 @Singleton()
 @Injectable(TagBus)
 export class DbTagBus extends TransactionalTagBus {
@@ -58,6 +58,11 @@ export class DbTagBus extends TransactionalTagBus {
     return () => {
       this.subscribers.delete(entry);
     };
+  }
+
+  /** A missing log is remembered for a poll interval; the migration that creates it ends that at once. */
+  public logCreated(): void {
+    this.readiness.clear();
   }
 
   protected now(): number {
