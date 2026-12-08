@@ -239,11 +239,16 @@ export function namedRelation(entry: ResourceEntry, name: string): OwnerColumns 
  * class of the type that declares the parents: a class of that type without `@Parent` on the same table writes by them.
  */
 export function withTableParents(model: ModelClass, entry: ResourceEntry): ResourceEntry {
+  return tableParents(model, entry).entry;
+}
+
+/** As `withTableParents`, with the registered class that declares the parents, which their changes are logged under. */
+export function tableParents(model: ModelClass, entry: ResourceEntry): { readonly entry: ResourceEntry; readonly declaring: ModelClass } {
   const table = tableKey(model);
-  if (entry.parents.length > 0 || table === undefined) return entry;
-  const declaring = classesOf(entry.type).find((cls) => tableKey(cls) === table && (entryOf(cls)?.parents.length ?? 0) > 0);
-  const parents = declaring === undefined ? undefined : entryOf(declaring)?.parents;
-  return parents === undefined ? entry : { ...entry, parents };
+  if (entry.parents.length > 0 || table === undefined) return { entry, declaring: entry.registered };
+  const cls = classesOf(entry.type).find((c) => tableKey(c) === table && (entryOf(c)?.parents.length ?? 0) > 0);
+  const declared = cls === undefined ? undefined : entryOf(cls);
+  return declared === undefined ? { entry, declaring: entry.registered } : { entry: { ...entry, parents: declared.parents }, declaring: declared.registered };
 }
 
 /** Compared without case: SQLite, MSSQL and MySQL on Windows read `Tasks` and `tasks` as one table. */

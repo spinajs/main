@@ -7,7 +7,7 @@ import type { CaptureInterest, CapturedWrite, RowChange, WriteStatement } from '
 import { ormLog } from '../host.js';
 import { idText } from '../ids.js';
 import { requireConnection } from '../records.js';
-import { changelogColumns, entryOf, isResourceModel, nameOf, withTableParents } from '../registry.js';
+import { changelogColumns, entryOf, isResourceModel, nameOf, tableParents } from '../registry.js';
 import type { ModelClass, RelationColumn, ResourceEntry } from '../registry.js';
 import { columnChangesRecorded } from './db-changelog.js';
 import { ChangeLogRecord } from './record.js';
@@ -17,19 +17,21 @@ interface Work {
   readonly model: ModelClass;
   readonly entry: ResourceEntry;
   readonly columns: readonly RelationColumn[];
+  /** The model name parent changes are logged under: the class the IR names the parent source after. */
+  readonly parentModel: string;
 }
 
 function workOf({ kind, model, query }: WriteStatement): Work | undefined {
   const own = entryOf(model);
   if (!own || own.changelog === false) return undefined;
-  const entry = withTableParents(model, own);
+  const { entry, declaring } = tableParents(model, own);
   const columns = changelogColumns(entry);
   if (columns.length === 0) return undefined;
   if (kind === 'update') {
     const written = Object.keys(query.Value ?? {});
     if (!columns.some((c) => written.includes(c.column) || (c.typeColumn !== undefined && written.includes(c.typeColumn)))) return undefined;
   }
-  return { kind, model, entry, columns };
+  return { kind, model, entry, columns, parentModel: nameOf(declaring) };
 }
 
 function refOf(c: RelationColumn, row: Readonly<Record<string, unknown>> | undefined): ResourceRef | null {
@@ -52,7 +54,7 @@ function changesOf(work: Work, rows: readonly RowChange[]): ChangeEntry[] {
         kind: 'column',
         op: before === undefined ? 'add' : after === undefined ? 'remove' : 'put',
         key: `${resourceKey({ type: work.entry.type, id })}#${c.relation}`,
-        payload: { model: nameOf(work.entry.registered), column: c.column, old: from, new: to },
+        payload: { model: c.relation === 'parent' ? work.parentModel : nameOf(work.entry.registered), column: c.column, old: from, new: to },
       });
     }
   }
