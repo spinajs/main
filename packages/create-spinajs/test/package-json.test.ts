@@ -31,4 +31,12 @@ describe('appPackageJson', () => {
     const pkg = appPackageJson(options(), '4.0.0', 'shop');
     expect([pkg.name, pkg.private, pkg.type, pkg.engines.node]).to.deep.equal(['shop', true, 'module', '>=22.0.0']);
   });
+
+  it('adds the orm, its cli and the driver, and keeps the cli for production', () => {
+    const pkg = appPackageJson(options({ template: 'api-orm', db: 'sqlite' }), '4.0.0', 'my-app');
+    expect(Object.keys(pkg.dependencies)).to.deep.equal(['@spinajs/cli', '@spinajs/configuration', '@spinajs/di', '@spinajs/fs', '@spinajs/http', '@spinajs/log', '@spinajs/orm', '@spinajs/orm-cli', '@spinajs/orm-sqlite']);
+    expect(pkg.devDependencies).to.not.have.property('@spinajs/cli');
+    expect(pkg.scripts.migrate).to.equal('spinajs migrate-up');
+    expect(pkg.scripts['migrate:create']).to.equal('spinajs migrate-create --dir ./src/migrations --name');
+  });
 });
