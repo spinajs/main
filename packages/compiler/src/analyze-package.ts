@@ -30,6 +30,8 @@ import { extractSqlDialects } from './extractors/sql-dialects.js';
 import { checkNPlusOne } from './extractors/n-plus-one.js';
 import { declaredDirsOf, isUnderDeclaredDirs, type DirSection } from './extractors/declared-dirs.js';
 import { discoveredBy, type AppDirs, type ScannedEntry } from './extractors/effective-dirs.js';
+import { loadCompilerPlugins } from './plugins/load.js';
+import { orderPlugins } from './plugins/order.js';
 
 export interface AnalyzeOptions extends Partial<AppDirs> {
   tsconfig: string;
@@ -98,11 +100,13 @@ function authzOf(ctx: ExtractorContext, files: readonly ts.SourceFile[], inputs:
   return { authz: { resources: facts.resources, permissions: facts.permissions, entryPoints: facts.entryPoints, findings: found.findings, ignores: facts.ignores, flow: found.flow }, flow };
 }
 
-export function analyzePackage(options: AnalyzeOptions): Promise<ManifestFragment> {
+export async function analyzePackage(options: AnalyzeOptions): Promise<ManifestFragment> {
   const root = resolve(options.packageRoot);
   const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { name: string; version: string; main?: string };
   const loaded = createProgramFromTsconfig(options.tsconfig);
   const ctx = createContext(loaded, pkg.name, root, { schemaDerivation: options.schemaDerivation });
+  const found = await loadCompilerPlugins(root);
+  ctx.diagnostics.push(...found.diagnostics, ...orderPlugins(found.plugins).diagnostics);
   const files = [...loaded.sourceFiles].sort((a, b) => compareCodeUnits(a.fileName, b.fileName));
 
   const run = <T extends { source: SourceRef }>(extractor: Extractor<T>): T[] => sortBySource(files.flatMap((f) => extractor(ctx, f)));
@@ -184,5 +188,5 @@ export function analyzePackage(options: AnalyzeOptions): Promise<ManifestFragmen
     schemas: Object.fromEntries([...Object.entries(ctx.schemas), ...ctx.schemaRegistry].sort(([a], [b]) => compareCodeUnits(a, b))),
     diagnostics: sortDiagnostics(ctx.diagnostics),
   };
-  return Promise.resolve(fragment);
+  return fragment;
 }

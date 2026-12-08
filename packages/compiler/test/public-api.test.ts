@@ -6,7 +6,7 @@ import { summarize } from '../src/doctor/format.js';
 describe('the public API of @spinajs/compiler', () => {
   it('exports what other packages import, and nothing else', async () => {
     const api = await import('../src/index.js');
-    expect(Object.keys(api).sort()).to.deep.equal(['DEFAULT_RULES', 'NoAppDirs', 'analyzePackage', 'buildAppManifest', 'createDoctorContext', 'formatDiagnostics', 'generateConfigTypes', 'runDoctor', 'summarize']);
+    expect(Object.keys(api).sort()).to.deep.equal(['DEFAULT_RULES', 'NoAppDirs', 'analyzePackage', 'buildAppManifest', 'createDoctorContext', 'formatDiagnostics', 'generateConfigTypes', 'locatePlugins', 'runDoctor', 'summarize']);
   });
 
   it("exports the doctor's summarize, not the flow pass's of the same name", async () => {
@@ -27,6 +27,6 @@ describe('the public API of @spinajs/compiler', () => {
       .filter((s) => !isValue(s))
       .map((s) => s.name)
       .sort();
-    expect(types).to.deep.equal(['AnalyzeOptions', 'AppDirs', 'BuildAppOptions', 'ConfigDeclarationsOptions', 'ConfigDeclarationsResult', 'DoctorContext', 'DoctorFormat', 'DoctorRule', 'EffectiveDirs', 'ManifestPolicy']);
+    expect(types).to.deep.equal(['AnalyzeOptions', 'AppDirs', 'BuildAppOptions', 'ConfigDeclarationsOptions', 'ConfigDeclarationsResult', 'DoctorContext', 'DoctorFormat', 'DoctorRule', 'EffectiveDirs', 'ManifestPolicy', 'PluginLocation']);
   });
 });
