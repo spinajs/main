@@ -364,7 +364,8 @@ export class SubjectExecutor {
     }
 
     const { sourceColumn, targetColumn } = this.junctionColumns(delta);
-    const keys = [...pkColumns(delta.JunctionDescriptor), sourceColumn, targetColumn];
+    const junctionKeys = pkColumns(delta.JunctionDescriptor);
+    const keys = [...junctionKeys, sourceColumn, targetColumn];
 
     for (const target of delta.Changed) {
       const junction = delta.Junctions.get(target)!;
@@ -379,7 +380,6 @@ export class SubjectExecutor {
       }
 
       const pk = junction.PrimaryKeyValue;
-      const junctionKeys = pkColumns(junction.ModelDescriptor!);
       const keyed = junctionKeys.length !== 0 && missingKeyColumns(junction, junctionKeys).length === 0;
       if (!keyed) {
         this.assertJunctionOwnerKey(delta, 'update', sourceColumn);
@@ -405,7 +405,7 @@ export class SubjectExecutor {
   /** Refuses a junction statement keyed by an owner without its key: `<source> IS NULL` reaches every link of no owner. */
   protected assertJunctionOwnerKey(delta: IJunctionDelta, write: string, sourceColumn: string): void {
     const keys = pkColumns(delta.Owner.ModelDescriptor!);
-    // A composite owner key has never been checked here: the junction joins on the one source column.
+    // Only a single-column owner key is checked: junction writes bind the owner's key to the one source column.
     if (keys.length === 0 || (keys.length === 1 && missingKeyColumns(delta.Owner, keys).length !== 0)) {
       throw new OrmException(`${write} of relation ${delta.Descriptor.Name} of ${delta.Owner.constructor.name} needs the owner's key value (${sourceColumn})`);
     }

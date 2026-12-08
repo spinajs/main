@@ -236,7 +236,7 @@ export abstract class Relation<R extends ModelBase<R>, O extends ModelBase<O>, Q
     const key = this.Relation?.PrimaryKey;
     const keys = key ? [key] : pkColumns(this.Owner.ModelDescriptor!);
     const column = keys[0];
-    // Without a relation key the owner's PrimaryKeyValue is the join value, and a composite one has never been checked here.
+    // Only a single-column join value is checked; a composite owner key binds no single column and is left alone.
     if (keys.length === 0 || (keys.length === 1 && missingKeyColumns(this.Owner, keys).length !== 0)) {
       throw new OrmException(`${write} of relation ${this.Relation.Name} of ${this.Owner.constructor.name} needs the owner's key value (${column})`);
     }
