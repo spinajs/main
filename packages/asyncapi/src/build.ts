@@ -51,7 +51,8 @@ function commandExtensions(command: SocketCommandEntry): Dict {
     ...(command.options.idempotent !== undefined ? { 'x-idempotent': command.options.idempotent } : {}),
     ...(command.options.ordered !== undefined ? { 'x-ordered': command.options.ordered } : {}),
     ...(command.options.timeoutMs !== undefined ? { 'x-timeout-ms': command.options.timeoutMs } : {}),
-    ...(command.access?.length ? { 'x-authz-permission': [...command.access] } : {}),
+    // [] is a rule whose permissions the build could not read: the guard still runs.
+    ...(command.access ? { 'x-authz-permission': [...command.access] } : {}),
   };
 }
 
