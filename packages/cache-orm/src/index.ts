@@ -10,3 +10,6 @@ export { statementKey } from './statement-key.js';
 export * from './query.js';
 export * from './result-cache.js';
 export * from './port.js';
+export * from './write-tags.js';
+export * from './publish.js';
+export * from './middleware.js';
