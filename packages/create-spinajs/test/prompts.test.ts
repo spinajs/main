@@ -1,8 +1,12 @@
 import 'mocha';
 import { expect } from 'chai';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { PassThrough } from 'node:stream';
 import { parseCliArgs } from '../src/args.js';
 import { UsageError } from '../src/options.js';
-import { resolveOptions } from '../src/prompts.js';
+import { readlineAsker, resolveOptions } from '../src/prompts.js';
 import type { Asker } from '../src/prompts.js';
 
 const scripted = (answers: string[]): Asker & { questions: string[] } => {
@@ -61,5 +65,41 @@ describe('resolveOptions', () => {
     const error = await resolveOptions(parseCliArgs(['--template', 'api', '--db', 'sqlite']), asker, {}).then(() => undefined, (err: unknown) => err);
     expect(error).to.be.instanceOf(UsageError);
     expect(asker.questions).to.be.empty;
+  });
+
+  it('offers only the templates that fit a given database', async () => {
+    const asker = scripted(['shop', 'api', 'full', 'npm', 'y', 'y']);
+    expect((await resolveOptions(parseCliArgs(['--db', 'mysql']), asker, {})).template).to.equal('full');
+    expect(asker.questions.filter((q) => q.startsWith('Template'))).to.deep.equal(['Template (api-orm, full) [api-orm]: ', 'Template (api-orm, full) [api-orm]: ']);
+  });
+
+  it('does not ask for a template when only one fits the database', async () => {
+    const asker = scripted(['shop', 'npm', 'y', 'y']);
+    expect((await resolveOptions(parseCliArgs(['--db', 'none']), asker, {})).template).to.equal('api');
+    expect(asker.questions.filter((q) => q.startsWith('Template'))).to.be.empty;
+  });
+
+  it('asks for another directory when the answer names a non-empty one', async () => {
+    const tmp = mkdtempSync(join(tmpdir(), 'create-spinajs-prompts-'));
+    try {
+      writeFileSync(join(tmp, 'taken.txt'), '');
+      const asker = scripted([tmp, 'shop']);
+      const options = await resolveOptions(parseCliArgs(['--template', 'api', '--pm', 'npm', '--install', '--git']), asker, {});
+      expect(options.directory).to.equal('shop');
+      expect(asker.questions[1]).to.equal(`${tmp} exists and is not empty. Project directory [spinajs-app]: `);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('readlineAsker', () => {
+  it('rejects a pending question with an AbortError when the input ends', async () => {
+    const input = new PassThrough();
+    const asker = readlineAsker(input, new PassThrough());
+    const pending = asker.ask('Template: ');
+    input.end();
+    const error = await pending.then(() => undefined, (err: unknown) => err);
+    expect(error).to.be.instanceOf(Error).with.property('name', 'AbortError');
   });
 });

@@ -1,11 +1,12 @@
 import 'mocha';
 import { expect } from 'chai';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { isCi, run } from '../src/main.js';
+import { isCi, nextSteps, run } from '../src/main.js';
 import type { Io } from '../src/main.js';
 import type { Runner } from '../src/post.js';
+import type { Asker } from '../src/prompts.js';
 
 describe('run', () => {
   let tmp: string;
@@ -73,6 +74,34 @@ describe('run', () => {
     expect(await run([dir, '--yes', '--no-git'], io({ runner: () => 1 }))).to.equal(1);
     expect(existsSync(join(dir, 'package.json'))).to.equal(true);
     expect(err).to.contain('npm install failed');
+  });
+
+  it('asks nothing with --yes in a terminal', async () => {
+    expect(await run([join(tmp, 'shop'), '--yes', '--no-install', '--no-git'], io({ interactive: true }))).to.equal(0);
+  });
+
+  it('closes the asker when the scaffold refuses the directory', async () => {
+    writeFileSync(join(tmp, 'taken.txt'), '');
+    let closed = false;
+    const asker: Asker = {
+      ask: () => Promise.reject(new Error('no question expected')),
+      close: () => void (closed = true),
+    };
+    expect(await run([tmp, '--template', 'api', '--pm', 'npm', '--no-install', '--no-git'], io({ interactive: true, asker: () => asker }))).to.equal(2);
+    expect(closed).to.equal(true);
+  });
+
+  it('exits 130 with a short note when a question is cancelled', async () => {
+    const asker: Asker = {
+      ask: () => Promise.reject(Object.assign(new Error('The operation was aborted'), { name: 'AbortError' })),
+      close: () => undefined,
+    };
+    expect(await run([], io({ interactive: true, asker: () => asker }))).to.equal(130);
+    expect(err).to.equal('Cancelled.\n');
+  });
+
+  it('quotes a next-steps directory that holds a space', () => {
+    expect(nextSteps({ directory: 'my shop', template: 'api', db: 'none', pm: 'npm', install: false, git: false }, 'my shop', false)).to.contain('  cd "my shop"\n');
   });
 
   it('treats CI=true as non-interactive and CI=false as interactive', () => {
