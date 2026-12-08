@@ -159,15 +159,15 @@ export class TenantConnectionRouter extends ConnectionRouter {
     if (!force && this.columns?.orm === orm) return this.columns.read;
 
     const entry = { orm, done: false, read: Promise.resolve() };
-    entry.read = this.onBase(() => readPlacedColumns(orm, schema)).then(
-      () => {
+    entry.read = (async () => {
+      try {
+        await this.onBase(() => readPlacedColumns(orm, schema));
         entry.done = true;
-      },
-      (err: unknown) => {
+      } catch (err) {
         if (this.columns === entry) this.columns = undefined;
         throw err;
-      },
-    );
+      }
+    })();
     this.columns = entry;
     return entry.read;
   }

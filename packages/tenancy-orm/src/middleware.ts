@@ -66,15 +66,7 @@ export class TenantScopeMiddleware extends QueryMiddleware {
       return undefined;
     }
     const name = statementName(query, target.entry);
-    if (target.entry.isolation === 'schema') {
-      // the tenant's own table is the confinement: no predicate, no stamp; a joined row-mode table is confined by onJoin
-      requirePlacement(query, name, scope);
-      if (query instanceof SelectQueryBuilder) {
-        refuseRecursiveQuery(query, name);
-        refuseModellessJoins(query, scope);
-      }
-      return scope?.kind === 'tenant' ? { target, scope, ready: placedColumnsReady(query, name, scope.tenant.id) } : undefined;
-    }
+    if (target.entry.isolation === 'schema') return this.scopePlaced(query, target, scope, name);
     if (scope === undefined) throw new TenantRequired(`tenancy-orm: ${name} needs a tenant scope: run it inside runInTenant(), or leave the scope with a declared reason`);
     refuseEscapeUnderRls(query, scope, name);
     if (query instanceof TruncateTableQueryBuilder && scope.kind === 'tenant') {
@@ -91,6 +83,16 @@ export class TenantScopeMiddleware extends QueryMiddleware {
     }
     this.confineStatement(query, target, scope);
     return { target, scope };
+  }
+
+  /** The tenant's own table is the confinement: no predicate, no stamp; a joined row-mode table is confined by onJoin. */
+  private scopePlaced(query: QueryBuilder, target: TenantTarget, scope: TenantScope | undefined, name: string): { target: TenantTarget; scope: TenantScope; ready?: void | Promise<void> } | undefined {
+    requirePlacement(query, name, scope);
+    if (query instanceof SelectQueryBuilder) {
+      refuseRecursiveQuery(query, name);
+      refuseModellessJoins(query, scope);
+    }
+    return scope?.kind === 'tenant' ? { target, scope, ready: placedColumnsReady(query, name, scope.tenant.id) } : undefined;
   }
 
   /**

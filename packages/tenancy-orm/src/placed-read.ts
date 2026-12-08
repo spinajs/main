@@ -1,13 +1,16 @@
 import type { Class } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
-import { extractModelDescriptor } from '@spinajs/orm';
-import type { ModelBase, Orm } from '@spinajs/orm';
+import { ModelBase, extractModelDescriptor } from '@spinajs/orm';
+import type { Orm } from '@spinajs/orm';
 
 import { isolationOfModel } from './registry.js';
 
 /** The schema-mode models of `orm`. */
 export function placedModels(orm: Orm): Array<Class<ModelBase>> {
-  return orm.Models.map((model) => model.type).filter((type) => isolationOfModel(type) === 'schema');
+  const isModel = (type: unknown): type is Class<ModelBase> => typeof type === 'function' && type.prototype instanceof ModelBase;
+  return orm.Models.map((model): unknown => model.type)
+    .filter(isModel)
+    .filter((type) => isolationOfModel(type) === 'schema');
 }
 
 /** A placed table in the shared schema means its migration ran there: every tenant would read and write that one table. */
