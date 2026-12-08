@@ -3,8 +3,8 @@ import { expect } from 'chai';
 import type { Condition } from '@spinajs/authz';
 import type { PolicyIR } from '@spinajs/authz-ir';
 
-import { CaveatEncoder, Unsupported, actorTypes, outcome, principalTypes, releaseSolver, renderScenario, universes, verifyAssertion } from '../../src/index.js';
-import type { SatSolver } from '../../src/index.js';
+import { CaveatEncoder, Unsupported, actorTypes, bounded, describeCounterexample, describeWidening, outcome, principalTypes, releaseSolver, renderScenario, universes, verifyAssertion } from '../../src/index.js';
+import type { Formula, SatSolver } from '../../src/index.js';
 import { z3Solver } from '../../src/smt/z3.js';
 import { abacIR } from '../fixtures/abac.js';
 import { docsIR } from '../fixtures/docs.js';
@@ -95,6 +95,22 @@ describe('companions and the actor in the bounded engine', () => {
     const cx = { principal: { type: 'user', id: 'u1', companions: [{ type: 'service', id: 'service~companion' }] }, actor: { type: 'agent', id: 'bot-7' }, resource: D1, tuples: [], outcome: { 'doc:update': 'allow' as const } };
     const lines = renderScenario(byAgents(), 'never(public, doc:update)', cx).split(/\r?\n/);
     expect(lines).to.include.members(['companions: ["service:service~companion"]', 'actor: "agent:bot-7"']);
+  });
+
+  it('the text of a counterexample and of a widening names the companions and the actor', () => {
+    const cx = { principal: { type: 'user', id: 'u1', companions: [{ type: 'service', id: 'service~companion' }] }, actor: { type: 'agent', id: 'bot-7' }, resource: D1, tuples: [], outcome: { 'doc:update': 'allow' as const } };
+    const who = 'user:u1 (companions service:service~companion) acting through agent:bot-7';
+    expect(describeCounterexample(cx)).to.equal(`principal ${who} gets doc:update allow on doc:d1`);
+    expect(describeWidening({ holder: 'anyone:doc#abac_permit_doc_update', permission: 'doc:update', before: 'never', after: 'always', widening: true, counterexample: cx })).to.equal(`${who} can now doc:update doc:d1`);
+  });
+
+  it("blocks a rejected model by its companions too, so another choice of companions stays open", async () => {
+    const calls: Array<readonly Formula[]> = [];
+    // The first model has a service companion and no tuples; the evaluator allows doc:update, which the query wants denied.
+    const stub: SatSolver = { solve: (_defs, formulas) => Promise.resolve(calls.push([...formulas]) === 1 ? { holds: new Set(['k:service']), values: new Map() } : undefined) };
+    const v = await bounded(targeted(), { checks: [{ permission: 'doc:update', allowed: false }] }, { k: 2, solver: () => Promise.resolve(stub) });
+    expect(v.result).to.equal('unknown');
+    expect(JSON.stringify(calls[1].at(-1))).to.include('k:service');
   });
 
   describe('with z3', function () {
