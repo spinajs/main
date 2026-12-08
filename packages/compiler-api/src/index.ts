@@ -11,3 +11,4 @@ export * from './decorators.js';
 export * from './decorator-origin.js';
 export * from './packages.js';
 export * from './fragment.js';
+export * from './plugin-list.js';
