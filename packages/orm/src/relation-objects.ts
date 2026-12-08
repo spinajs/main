@@ -533,8 +533,9 @@ export class ManyToManyRelationList<T extends ModelBase, O extends ModelBase> ex
   protected junctionModelDescriptor: IModelDescriptor | null;
 
   /**
-   * Junction rows by member instance. Kept here, not on the target: through the identity map
-   * one target can sit in several owners' lists, each linked by its own junction row.
+   * Junction rows by member instance, the source of truth for links. Kept here rather than on the target: one target
+   * instance can sit in several owners' lists, each linked by its own junction row. `populate()` also sets a member's
+   * `@JunctionTable()` property, as a convenience.
    */
   protected junctions = new Map<T, ModelBase>();
 
@@ -791,10 +792,7 @@ export class ManyToManyRelationList<T extends ModelBase, O extends ModelBase> ex
   }
 }
 
-/**
- * As the eager populate does, a `@JunctionTable()` property of the member gets the junction row it came through. A property
- * typed as another junction model belongs to another relation and is left alone.
- */
+/** A member can be the target of several many-to-many relations; only the property typed as this relation's junction model is this relation's. */
 function setJunctionProperties(member: ModelBase, junction: ModelBase): void {
   for (const jt of member.ModelDescriptor?.JunctionModelProperties ?? []) {
     if (junction instanceof jt.Model) {
