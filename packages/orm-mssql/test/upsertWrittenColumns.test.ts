@@ -162,6 +162,13 @@ describe('mssql upsert of a model: the conflict clause updates only the columns 
     expect(SENT[0], SENT[0]).to.not.contain('WHEN MATCHED THEN UPDATE');
   });
 
+  it('a static upsert of a model without a UNIQUE constraint matches on its key', async () => {
+    await models.UwcOwned.insert({ Id: 1, Name: 'a' }, InsertBehaviour.InsertOrUpdate);
+
+    expect(SENT).to.have.length(1);
+    expect(SENT[0], SENT[0]).to.contain('ON (target.[Id] = source.[Id]) WHEN MATCHED THEN UPDATE SET [Name] = ?');
+  });
+
   it('leaves the creation time out and sets the update time as update() writes it', async () => {
     await new models.UwcStamped({ Id: 1, Name: 'a' }).insert(InsertBehaviour.InsertOrUpdate);
 
