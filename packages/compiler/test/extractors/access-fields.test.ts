@@ -35,10 +35,14 @@ describe('the fields option of @Access', () => {
     expect([filtered('shorthandLet'), filtered('letOptions')]).to.deep.equal([true, true]);
   });
 
+  it('reads a let named as a value as unread, not as its first initializer', () => {
+    expect(filtered('letValue')).to.equal(true);
+  });
+
   it('notes each fields it cannot read once, at the options', () => {
     const note = (options: string) => `the fields option of @Access cannot be read (${options}): recorded as filtering, AUTHZ008 does not check this route`;
     expect(unreadNotes).to.deep.equal(
-      ['{ fields: MODE }', 'UNREAD_OPTIONS', '{ ...UNREAD_OPTIONS }', "{ fields: 'none', ...SHARED }", "{ [KEY]: 'none' }", 'optionsOf()', '{ fields }', 'OPTIONS'].map(note),
+      ['{ fields: MODE }', 'UNREAD_OPTIONS', '{ ...UNREAD_OPTIONS }', "{ fields: 'none', ...SHARED }", "{ [KEY]: 'none' }", 'optionsOf()', '{ fields }', 'OPTIONS', '{ fields: fields }'].map(note),
     );
   });
 });

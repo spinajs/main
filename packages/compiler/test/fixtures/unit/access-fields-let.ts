@@ -10,4 +10,5 @@ OPTIONS = { fields: 'filter' };
 export class LetFieldsController extends BaseController {
   @Get('shorthandLet') @Access('doc:read', { fields }) public shorthandLet(): void {}
   @Get('letOptions') @Access('doc:read', OPTIONS) public letOptions(): void {}
+  @Get('letValue') @Access('doc:read', { fields: fields }) public letValue(): void {}
 }
