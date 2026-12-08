@@ -1,5 +1,5 @@
 import { expect } from 'chai';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { docText, readFragment } from '../src/index.js';
@@ -7,11 +7,13 @@ import { docText, readFragment } from '../src/index.js';
 describe('docText', () => {
   it('normalises a doc comment to LF text', () => {
     expect(docText(' first\r\nsecond\r ')).to.equal('first\nsecond');
+    expect(docText('a\rb')).to.equal('a\nb');
   });
 });
 
 describe('readFragment', () => {
   const dir = mkdtempSync(join(tmpdir(), 'cx-api-'));
+  after(() => rmSync(dir, { recursive: true, force: true }));
   const write = (name: string, content: string): string => {
     const path = join(dir, name);
     writeFileSync(path, content);

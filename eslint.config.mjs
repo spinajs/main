@@ -91,7 +91,7 @@ export default defineConfig(
     // One TypeScript per compile: the engine and every compiler plugin take `ts` from @spinajs/compiler-api.
     files: ['packages/compiler/src/**/*.ts', 'packages/*/src/compiler/**/*.ts'],
     rules: {
-      '@typescript-eslint/no-restricted-imports': ['error', { paths: [{ name: 'typescript', message: "Import { ts } from '@spinajs/compiler-api': a second copy of TypeScript numbers its syntax kinds differently.", allowTypeImports: true }] }],
+      '@typescript-eslint/no-restricted-imports': ['error', { paths: [{ name: 'typescript', message: "Import { ts } from '@spinajs/compiler-api': a second copy of TypeScript numbers its syntax kinds differently.", allowTypeImports: false }] }],
     },
   },
   {
