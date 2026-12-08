@@ -3,10 +3,13 @@ import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import sinon from 'sinon';
 import { CacheService } from '@spinajs/cache';
+import { ConnectionRouter } from '@spinajs/orm';
+import type { ModelBase } from '@spinajs/orm';
+import type { Class } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 import type { TestApp } from '@spinajs/testing';
 import { invalidateModel, invalidateRow } from '../src/index.js';
-import { bootCacheApp, mainDriver, seed, statements } from './support/app.js';
+import { bootCacheApp, mainDriver, seed, sqlite, statements } from './support/app.js';
 import type { StatementSpy } from './support/app.js';
 import { Customer, Invoice, Note } from './support/models.js';
 
@@ -68,5 +71,46 @@ describe('invalidating what the ORM cannot see', function () {
 
   it('refuses a model that is not cacheable', async () => {
     await expect(invalidateModel(Note)).to.be.rejectedWith(InvalidArgument, 'invalidateModel(): Note is not declared cacheable, so nothing of it is cached');
+  });
+});
+
+class CustomerElsewhere extends ConnectionRouter {
+  public route(model: Class<ModelBase> | undefined, base: string): string {
+    return model === Customer ? 'second' : base;
+  }
+
+  public hasOwnTable(model: Class<ModelBase>): boolean {
+    return model !== Customer;
+  }
+}
+
+describe('invalidating a model on a routed connection', function () {
+  this.timeout(30_000);
+
+  let app: TestApp;
+  let seen: string[][];
+  let stop: () => void;
+
+  beforeEach(async () => {
+    app = await bootCacheApp({
+      db: { DefaultConnection: 'main', Connections: [sqlite('main'), sqlite('second')] },
+      register: (container) => container.register(CustomerElsewhere).as(ConnectionRouter),
+    });
+    seen = [];
+    stop = (await app.resolve(CacheService)).bus.subscribe((bumps) => seen.push(bumps.map((bump) => bump.tag)));
+  });
+
+  afterEach(async () => {
+    stop();
+    await app.dispose();
+  });
+
+  it("bumps after the commit of a transaction on the model's routed connection", async () => {
+    await Customer.transaction(async () => {
+      await invalidateRow(Customer, 1);
+      expect(seen).to.deep.eq([]);
+    });
+
+    expect(seen).to.deep.eq([['row:customer:1', 'any:customer']]);
   });
 });

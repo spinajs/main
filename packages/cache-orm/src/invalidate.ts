@@ -2,7 +2,7 @@ import { anyTag, rowTag } from '@spinajs/cache';
 import { DI } from '@spinajs/di';
 import type { Constructor } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
-import { Orm } from '@spinajs/orm';
+import { ORM_CONNECTION, Orm } from '@spinajs/orm';
 import type { ModelBase, OrmDriver } from '@spinajs/orm';
 import { publishTags } from './publish.js';
 import { cacheableOf } from './registry.js';
@@ -17,12 +17,14 @@ function declared(model: Constructor<ModelBase>, call: string): CacheableEntry {
   return entry;
 }
 
-const driverOf = (entry: CacheableEntry): OrmDriver | undefined => DI.get(Orm)?.Connections.get(entry.connection);
+// The model's writes run on the routed driver, and only that driver knows whether a transaction is open.
+const driverOf = (model: Constructor<ModelBase>, entry: CacheableEntry): OrmDriver | undefined =>
+  DI.get(Orm) === undefined ? undefined : (DI.resolve(ORM_CONNECTION, [entry.connection, model]) ?? undefined);
 
 /** For a write the ORM cannot see (raw SQL, another application, a trigger): drops every entry that read the table. */
 export async function invalidateModel(model: Constructor<ModelBase>): Promise<void> {
   const entry = declared(model, 'invalidateModel');
-  await publishTags(driverOf(entry), blindTags(entry));
+  await publishTags(driverOf(model, entry), blindTags(entry));
 }
 
 /** Drops the entries of one row; a model with partitions is dropped whole unless `partitions` names the row's values. */
@@ -31,5 +33,5 @@ export async function invalidateRow(model: Constructor<ModelBase>, key: unknown,
   const id = rowTagKey(entry.descriptor, key);
   const parts = id === undefined ? undefined : partitionTags(entry, { key, before: partitions ?? {} });
   const tags = id === undefined || parts === undefined ? blindTags(entry) : [rowTag(entry.table, id), ...parts, anyTag(entry.table)];
-  await publishTags(driverOf(entry), tags);
+  await publishTags(driverOf(model, entry), tags);
 }
