@@ -361,7 +361,7 @@ class HooksController extends BaseController {
 
 /** Sends a GET and drops the connection after `ms`, before any answer. */
 function abandon(path: string, ms: number): void {
-  const request = http.request({ host: 'localhost', port: appPort(), path: `/${path}`, method: 'GET', headers: { Accept: 'application/json' } });
+  const request = http.request({ host: '127.0.0.1', port: appPort(), path: `/${path}`, method: 'GET', headers: { Accept: 'application/json' } });
   request.on('error', () => {});
   request.end();
   setTimeout(() => request.destroy(), ms);
@@ -484,7 +484,7 @@ describe('Route middleware context hooks', function () {
 
   it('drops the connection of a reply cut short by an error', async () => {
     const outcome = await new Promise<string>((resolve) => {
-      const request = http.request({ host: 'localhost', port: appPort(), path: '/hooks/partialThenThrows', method: 'GET' }, (response) => {
+      const request = http.request({ host: '127.0.0.1', port: appPort(), path: '/hooks/partialThenThrows', method: 'GET' }, (response) => {
         response.on('data', () => {});
         response.on('end', () => resolve('ended'));
         response.on('error', () => resolve('cut'));

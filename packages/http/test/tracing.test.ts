@@ -199,7 +199,7 @@ describe('HTTP server span', function () {
 
     it('records an uncommon method as _OTHER and names the span HTTP', async () => {
       await new Promise<void>((resolve, reject) => {
-        const request = http.request({ host: 'localhost', port: appPort(), path: '/tracing-t2/nowhere', method: 'PURGE' }, (res) => {
+        const request = http.request({ host: '127.0.0.1', port: appPort(), path: '/tracing-t2/nowhere', method: 'PURGE' }, (res) => {
           res.resume();
           res.on('end', resolve);
         });
@@ -221,7 +221,7 @@ describe('HTTP server span', function () {
     });
 
     it('ends the span of a request the client left as aborted', async () => {
-      const request = http.request({ host: 'localhost', port: appPort(), path: '/tracing-t2/slow', method: 'GET' });
+      const request = http.request({ host: '127.0.0.1', port: appPort(), path: '/tracing-t2/slow', method: 'GET' });
       request.on('error', () => {});
       request.end();
       setTimeout(() => request.destroy(), 50);
@@ -234,7 +234,7 @@ describe('HTTP server span', function () {
 
     it('keeps the sent status of a streamed reply the client closed and marks it aborted, not ERROR', async () => {
       await new Promise<void>((resolve, reject) => {
-        const request = http.request({ host: 'localhost', port: appPort(), path: '/tracing-t2/stream', method: 'GET' }, (res) => {
+        const request = http.request({ host: '127.0.0.1', port: appPort(), path: '/tracing-t2/stream', method: 'GET' }, (res) => {
           res.once('data', () => {
             request.destroy();
             resolve();

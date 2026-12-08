@@ -190,7 +190,7 @@ describe('MaintenanceMode in HttpServer', function () {
     const port = appPort();
     mw.enable();
     try {
-      const res = await chai.request(`http://localhost:${port}`).get('/maint/fast').set('Accept', 'application/json');
+      const res = await chai.request(`http://127.0.0.1:${port}`).get('/maint/fast').set('Accept', 'application/json');
       expect(res.status).to.eq(503);
       expect(errorOf(res).code).to.eq('maintenance');
       // after RequestId (Order 1): the refusal can be correlated
@@ -198,7 +198,7 @@ describe('MaintenanceMode in HttpServer', function () {
     } finally {
       mw.disable();
     }
-    expect((await chai.request(`http://localhost:${port}`).get('/maint/fast').set('Accept', 'application/json')).status).to.eq(200);
+    expect((await chai.request(`http://127.0.0.1:${port}`).get('/maint/fast').set('Accept', 'application/json')).status).to.eq(200);
   });
 
   // Last: it stops the server.
