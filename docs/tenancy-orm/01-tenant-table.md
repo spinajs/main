@@ -106,6 +106,8 @@ back, after it dropped the tenant from the cache.
 `transition` announces the tenant with `tenantChanged(id)`, which drops it from the cache of every process the
 `TenantChangeBus` reaches; with the default bus that is the replica that made the change, and other replicas see it when
 their entry expires. A row changed past the service is seen after the same delay, or at once after `tenantChanged(id)`.
+Inside a transaction of the tenancy connection the announcement waits for the commit, and a rollback drops it. A
+failure to announce, or to read the settings again after a write, is logged, not thrown: the write is already committed.
 
 ## Writing a tenant's settings
 
@@ -158,6 +160,8 @@ copy is older than `tenancy.registryCacheMs` (5000 by default): a request, which
 admitting gets the old value at the first read past that interval, which starts the refresh, and the new one after it,
 at most about twice the interval after the write. A failed refresh keeps the last settings and is tried again one
 `tenancy.registryCacheMs` later. With `tenancy.registryCacheMs: 0` only an admission or `loadTenantSettings` reads them again.
+Inside a transaction of the tenancy connection the announcement waits for the commit, and a rollback drops it. A
+failure to announce, or to read the settings again after a write, is logged, not thrown: the write is already committed.
 
 Each write reads the tenant's whole settings object, changes one path and writes the whole object back. In one process
 the writes of one tenant through the container's `TenantSettingsService` take turns, so parallel calls (a settings form that saves each field with its own request to

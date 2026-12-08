@@ -86,6 +86,27 @@ describe('suspending and resuming a tenant', function () {
     expect(seen).to.deep.eq(['acme']);
   });
 
+  it('provisions inside a caller transaction a tenant whose id this process looked up before', async () => {
+    expect(await (await tenantRegistry()).get('newco')).to.eq(undefined);
+
+    const newco = await (await tenancyDriver()).transaction(() => lifecycle.provision({ id: 'newco', slug: 'newco', name: 'New Co' }));
+
+    expect(newco.state).to.eq('active');
+  });
+
+  it('announces a repeated suspension at once, also inside a transaction that its refusal rolls back', async () => {
+    await seedTenant({ id: 'acme' });
+    await lifecycle.suspend('acme', 'unpaid');
+    const seen: Array<string | undefined> = [];
+    const stop = (await app.resolve(TenantChangeBus)).subscribe((change) => seen.push(change.tenant));
+    try {
+      await expect((await tenancyDriver()).transaction(() => lifecycle.suspend('acme', 'unpaid'))).to.be.rejectedWith(InvalidOperation, 'already suspended');
+    } finally {
+      stop();
+    }
+    expect(seen).to.deep.eq(['acme']);
+  });
+
   it('suspends with a reason in database time, refuses admission, and resumes', async () => {
     await seedTenant({ id: 'acme' });
     expect((await admitTenant('acme')).state).to.eq('active');
