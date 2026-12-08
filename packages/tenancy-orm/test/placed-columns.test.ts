@@ -61,6 +61,12 @@ describe('columns of a schema-mode model', function () {
     expect(columns()).to.include('Note');
   });
 
+  it('keeps writes running while they are read again', async () => {
+    const refresh = refreshPlacedColumns('t_acme');
+    await inTenant('acme', () => new PlacedInvoice({ Id: 2, Total: 6, user_id: 1 }).insert());
+    await refresh;
+  });
+
   it('fails the read when the placed table also exists in the shared schema', async () => {
     await placed.base.schema().createTable('td5_invoices', (t) => {
       t.int('Id').primaryKey();
@@ -78,6 +84,7 @@ describe('columns of a schema-mode model', function () {
 
     await expect(refreshPlacedColumns('t_empty')).to.be.rejectedWith(InvalidOperation, 'is missing in schema t_empty');
     expect(columns()).to.include('Total');
+    expect(known(placed)).to.equal(true);
     await refreshPlacedColumns('t_acme');
   });
 });

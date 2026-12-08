@@ -26,9 +26,11 @@ sequenceDiagram
 - `TenantConnectionRouter` is the Orm's `ConnectionRouter`. It routes only connections that hold a schema-mode model,
   and only inside a tenant scope. With no scope and inside `runAcrossTenants()` every lookup gets the base connection.
 - The tenant connection is named `<connection Name>@<tenant id>`. It opens on its first statement. After
-  `tenancy.orm.idleCloseMs` without use it is removed, and the next lookup inside the tenant adds it again.
+  `tenancy.orm.idleCloseMs` without use its pool closes; the connection stays registered, counts toward
+  `tenancy.orm.maxOpenPlacements`, and its next statement opens it again, reading the registry again.
 - The tenant's schema is `TenantRecord.placement.schema`, read from the tenant registry each time the connection
-  opens. The schema must exist and must not be one of the base connection's own schemas.
+  opens. The schema must exist, must not be one of the base connection's own schemas, and must hold every
+  schema-mode table of that connection: a missing one would resolve to a shared table of the same name.
 - The package creates no tenant schema: provision the schema and run its migrations before the tenant's first
   statement.
 
@@ -100,7 +102,8 @@ await forEachTenant(async () => {
 | a tenant the registry does not know | `TenantUnavailable` at the first statement |
 | a tenant without `placement` | `InvalidOperation` at the first statement, also for a shared model on that connection |
 | a tenant whose `placement.schema` does not exist, or is a schema of the base connection (such as `public`) | `InvalidOperation` each time its connection would open. A schema dropped while its tenant connection is open is not noticed until that connection opens again: remove the connection (`orm.removeConnection()`) before dropping the schema |
-| the read of the columns, when a schema-mode table is missing in the tenant schema or also exists in the shared schema | `InvalidOperation` naming `PerPlacement` |
+| a tenant whose schema lacks a schema-mode table of the connection | `InvalidOperation` "... is missing in schema ..." each time its connection would open |
+| the read of the columns, when a schema-mode table also exists in the shared schema | `InvalidOperation` naming `PerPlacement` |
 | the first insert or update on a schema-mode model built before the columns were read | `InvalidOperation` once: "... they are read now, run the statement again" |
 | a schema-mode model on a connection that is not PostgreSQL or PGlite, or on PGlite without `Options.Shared` | `NotSupported` (`TEN006`) |
 | one more tenant connection than `tenancy.orm.maxOpenPlacements` while every one is busy | `RuntimeConnectionLimit` |
@@ -131,7 +134,15 @@ schema and cannot tell apart two tenants' rows with the same id: do not combine 
 The ORM reads a model's columns from its table. A placed table is in no shared schema, so the columns are read once per
 process from a tenant schema: at boot from the first active tenant with a placement, or when the first tenant
 connection opens. A select waits for the read. Call `refreshPlacedColumns(schema)` after the tenant schemas were
-migrated. All tenants are assumed to have the same columns.
+migrated: while it reads, statements keep running on the old columns, and a failed refresh keeps them. All tenants
+are assumed to have the same columns. The read refuses a schema-mode table in the shared schema.
+
+| Function | What it does | When to call it |
+| --- | --- | --- |
+| `refreshPlacedColumns(schema)` | reads the columns again from `schema` | after a migration changed the tenant tables |
+| `warmPlacedColumns(orm)` | reads them from the first active tenant with a placement; nothing when there is none | the package calls it when the Orm resolves; a CLI can call it after migrating |
+| `placedModels(orm)` | the schema-mode models of the Orm | tooling |
+| `tenantRouter()?.columnsKnown(orm)`, `readColumns(orm, schema, force?)`, `readColumnsOf(orm, tenant)` | whether the columns were read in this process; the read behind the functions above, once per Orm, again with `force`, or from a tenant's schema | tooling and tests; otherwise prefer the functions above |
 
 ## Configuration
 
@@ -139,7 +150,7 @@ migrated. All tenants are assumed to have the same columns.
 | --- | --- | --- |
 | `tenancy.orm.isolation` | `'row'` | the mode of a `@Tenant()` model that names none |
 | `tenancy.orm.maxOpenPlacements` | `200` | at most this many tenant connections are registered; the least recently used idle one is removed for the next |
-| `tenancy.orm.idleCloseMs` | `300000` | a tenant connection is removed after this long without a statement; `0` keeps it |
+| `tenancy.orm.idleCloseMs` | `300000` | a tenant connection's pool is closed after this long without a statement; `0` keeps it open |
 | `tenancy.orm.pool` | `{ Min: 0, Max: 2, IdleTimeout: 10000 }` | the pool of every tenant connection; a key set here wins, then these defaults; only `AcquireTimeout` comes from the base connection's `Pool` |
 
 A tenant connection has the options of its base connection (driver, host, credentials) with its own name, search path

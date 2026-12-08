@@ -68,6 +68,7 @@ describe('schema mode', function () {
     expect(await inTenant('globex', totalsOfNotes)).to.deep.equal([undefined]);
     await expect(totalsOfNotes()).to.be.rejectedWith(TenantRequired, 'is in schema mode');
     await expect(everywhere(totalsOfNotes)).to.be.rejectedWith(TenantRequired, 'forEachTenant()');
+    expect(() => SharedNote.query().populate('Invoice').toDB()).to.not.throw();
   });
 
   it('commits a placed and a shared row in one transaction', async () => {

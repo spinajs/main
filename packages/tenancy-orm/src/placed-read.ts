@@ -44,6 +44,15 @@ async function requirePlacedTables(orm: Orm, models: Array<Class<ModelBase>>, sc
   }
 }
 
+/** Every schema-mode table of connection `base` must be in `schema`: the search path resolves a missing one to a shared table. */
+export async function requirePlacedTablesOf(orm: Orm, base: string, schema: string): Promise<void> {
+  const onBase = placedModels(orm).filter((model) => {
+    const connection = extractModelDescriptor(model)?.Connection;
+    return connection ? orm.Connections.get(connection)?.Options.Name === base : false;
+  });
+  await requirePlacedTables(orm, onBase, schema);
+}
+
 /** Reads the columns of the schema-mode models of `orm` from `schema`, through their base connections. */
 export async function readPlacedColumns(orm: Orm, schema: string): Promise<void> {
   const models = placedModels(orm);

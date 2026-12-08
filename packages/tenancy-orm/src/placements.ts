@@ -9,7 +9,7 @@ import { TenantMismatch, TenantRequired, TenantUnavailable, tenantRegistry, tena
 import type { TenantScope } from '@spinajs/tenancy';
 
 import './once.js';
-import { readPlacedColumns } from './placed-read.js';
+import { readPlacedColumns, requirePlacedTablesOf } from './placed-read.js';
 import { hasTenantModels, isolationOfModel, registryVersion } from './registry.js';
 import { TENANCY_ORM_DEFAULTS } from './schema.js';
 
@@ -86,7 +86,7 @@ export class TenantConnectionRouter extends ConnectionRouter {
   private placed: { orm: Orm; version: number; bases: ReadonlySet<string> } | undefined;
 
   // One read of the placed models' columns per Orm, shared by everyone who waits for it.
-  private columns: { orm: Orm; done: boolean; read: Promise<void> } | undefined;
+  private columns: { orm: Orm; known: boolean; read: Promise<void> } | undefined;
 
   public route(_model: Class<ModelBase> | undefined, base: string): string {
     const orm = DI.get(Orm);
@@ -151,20 +151,22 @@ export class TenantConnectionRouter extends ConnectionRouter {
 
   /** Whether the columns of the schema-mode models of `orm` were read from a tenant schema. */
   public columnsKnown(orm: Orm): boolean {
-    return this.columns?.orm === orm && this.columns.done;
+    return this.columns?.orm === orm && this.columns.known;
   }
 
-  /** Reads the columns of every schema-mode model from `schema`: once per Orm, again with `force`. A failed read is forgotten. */
+  /** Reads the columns of every schema-mode model from `schema`: once per Orm, again with `force`. A failed first read is forgotten. */
   public readColumns(orm: Orm, schema: string, force = false): Promise<void> {
-    if (!force && this.columns?.orm === orm) return this.columns.read;
+    const previous = this.columns?.orm === orm ? this.columns : undefined;
+    if (!force && previous) return previous.read;
 
-    const entry = { orm, done: false, read: Promise.resolve() };
+    // a refresh keeps the columns known: the descriptors serve the old columns until the new read replaces them
+    const entry = { orm, known: previous?.known === true, read: Promise.resolve() };
     entry.read = (async () => {
       try {
         await this.onBase(() => readPlacedColumns(orm, schema));
-        entry.done = true;
+        entry.known = true;
       } catch (err) {
-        if (this.columns === entry) this.columns = undefined;
+        if (this.columns === entry) this.columns = previous?.known === true ? { orm, known: true, read: Promise.resolve() } : undefined;
         throw err;
       }
     })();
@@ -224,7 +226,10 @@ export class TenantConnectionRouter extends ConnectionRouter {
 
     // the connection opens before a transaction on it begins, so a transaction never waits for this read
     const orm = DI.get(Orm);
-    if (orm) await this.readColumns(orm, schema);
+    if (orm) {
+      await requirePlacedTablesOf(orm, base, schema);
+      await this.readColumns(orm, schema);
+    }
 
     return { ...current, Options: { ...extraOf(current), Schema: [schema, ...shared] } };
   }

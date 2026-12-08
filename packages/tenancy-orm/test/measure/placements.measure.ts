@@ -81,7 +81,7 @@ async function measure(target: string, orm: Orm, base: PostgresOrmDriver, server
   await new SharedUser({ Id: 1, Name: 'ann' }).insert();
 
   const serverConnections = async (): Promise<number> =>
-    serverLimit === 0 ? 0 : numberIn(await base.executeOnDb('SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database()', [], QueryContext.Select), 'n');
+    serverLimit === 0 ? 0 : numberIn(await base.executeOnDb('SELECT count(*)::int AS n FROM pg_stat_activity', [], QueryContext.Select), 'n');
 
   const openMs: number[] = [];
   let stoppedAt = 'all tenants opened';
@@ -128,6 +128,7 @@ describe('TD5 measurement: tenant connections for many schemas', function () {
     declarePlaced();
     // a port that answers while the server behind it is down fails at the first statement
     live = (await postgresReachable()) && (await dropDatabase().then(() => true, () => false));
+    if (!live && process.env.ORM_TEST_POSTGRES_REQUIRED === '1') throw new Error(`PostgreSQL at ${POSTGRES.Host}:${POSTGRES.Port} is unreachable and ORM_TEST_POSTGRES_REQUIRED=1`);
     if (live) await onAdmin([`CREATE DATABASE "${PG_DATABASE}"`]);
   });
 
