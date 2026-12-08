@@ -635,7 +635,7 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
       close();
       return this._outermost(cb);
     }
-    const inner: ITransactionLevel = { transaction: active, parent: level, held: false, waiting: [], running: new Set() };
+    const inner: ITransactionLevel = { transaction: active, parent: level, held: false, waiting: [], running: new Set(), queued: [] };
 
     try {
       return await this.LevelStorage.run(inner, () => this._savepointScope(active, level, inner, cb));
@@ -713,13 +713,14 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
     // a savepoint ends with its outermost transaction: once the COMMIT or ROLLBACK was sent, its end statement could only fail or reach the wrong session
     try {
       const result = await cb(this);
-      await this._settle(inner);
-      if (active.ended !== true && active.ending !== true) await this._releaseSavepoint(active, name);
+      await this._endSavepoint(inner, () => (active.ended === true || active.ending === true ? Promise.resolve() : this._releaseSavepoint(active, name)));
+      if (outer !== active.level) for (const queued of inner.queued) outer.queued.push(queued);
       return result;
     } catch (err) {
-      await this._settle(inner);
-      active.afterCommit?.splice(queued);
-      if (active.ended !== true && active.ending !== true) await this._rollbackToSavepoint(active, name);
+      await this._endSavepoint(inner, () => {
+        this._dropQueued(active, inner.queued);
+        return active.ended === true || active.ending === true ? Promise.resolve() : this._rollbackToSavepoint(active, name);
+      });
       throw err;
     }
   }
