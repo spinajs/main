@@ -175,7 +175,7 @@ export class Folder extends ModelBase<Folder> {
   @BelongsTo(Folder, 'parent_id')
   public Parent: SingleRelation<Folder>;
 
-  // the same key as Parent, declared from the other side
+  @Recursive()
   @HasMany(Folder, { foreignKey: 'parent_id', primaryKey: 'Id' })
   public Children: Relation<Folder, Folder>;
 }

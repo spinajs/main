@@ -317,7 +317,7 @@ describe('.acrossTenants()', function () {
     expect(await inTenant('t1', () => Invoice.query().from('carrier').acrossTenants('report'))).to.be.an('array');
     expect(codes(await inTenant('t1', () => Invoice.query().populate('Carrier').acrossTenants('report')))).to.deep.eq(['A-1', 'B-1']);
     await expect(inTenant('t1', () => Invoice.query().populate('Carrier'))).to.be.rejectedWith(NotSupported, 'populates the to-one relation Carrier');
-    await expect(inTenant('t1', () => Folder.query().populate('Parent'))).to.be.rejectedWith(NotSupported, 'populates the to-one relation Parent');
+    await expect(inTenant('t1', () => Folder.query().populate('Parent'))).to.be.rejectedWith(NotSupported, '@Recursive() is supported on a has-many relation only: Parent of Folder');
     await expect(inTenant('t1', () => Orphan.query().acrossTenants('report'))).to.be.rejectedWith(InvalidOperation, 'has no column tenant_id');
     expect(() => InvoiceView.query().acrossTenants('report')).to.throw(InvalidOperation, '(InvoiceView)');
   });
