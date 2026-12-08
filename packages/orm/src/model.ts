@@ -1009,9 +1009,9 @@ export class ModelBase<M = unknown> implements IModelBase {
 
     const { query, description } = this.createInsertQuery();
     query.Context.instanceWrite = true;
-    guardRelationKeys(query, [this], 'insert');
     const sResponseMapper = query.Container.resolve(ServerResponseMapper);
     const values = this.toSql();
+    guardRelationKeys(query, [this], 'insert');
 
     switch (insertBehaviour) {
       case InsertBehaviour.InsertOrIgnore:
