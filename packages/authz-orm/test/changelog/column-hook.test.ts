@@ -129,6 +129,19 @@ describe('ColumnChangeObserver', function () {
         expect(replay.project(put, { kind: 'column', model: Doc.name, column: 'folder_id' })?.before).to.deep.include({ new: { type: 'folder', id: 'f1' } });
       });
 
+      it('replay reads a relation column change written through another class of the type that declares the same column on the table', async () => {
+        // The policy IR keeps one class's source for owner; a change written through the other class is the same column.
+        const DocOwner = (await db.define({ name: 'DocOwner', columns: {}, table: db.table(Doc), decorate: (c, p) => { AccessResource('doc')(c); Owner()(p, 'owner_id'); } }, dialect)) as M;
+        await Doc.insert(D1);
+        await DocOwner.update({ owner_id: 'u2' }).where('id', 'd1');
+        const put = (await logged()).find((r) => r.op === 'put' && r.key === 'doc:d1#owner')!;
+        expect(put.payload).to.deep.include({ model: DocOwner.name, column: 'owner_id' });
+
+        const replay = new ColumnHistoryContributor();
+        expect(replay.project(put, { kind: 'column', model: Doc.name, column: 'owner_id' })?.before).to.deep.include({ new: { type: 'user', id: 'u1' } });
+        expect(replay.project(put, { kind: 'column', model: Doc.name, column: 'folder_id' })).to.equal(undefined);
+      });
+
       it('an update logs the old and new value of each relation column it changed, and nothing for other columns', async () => {
         await Doc.insert(D1);
         const seq = (await logged()).at(-1)!.seq;
