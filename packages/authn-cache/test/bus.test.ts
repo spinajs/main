@@ -11,7 +11,7 @@ import { Perf } from '@spinajs/log-common';
 import { createTestApp } from '@spinajs/testing';
 import { TagBusCredentialChangeBus } from '../src/index.js';
 import type { TagTransport } from '../src/index.js';
-import { Node, pair } from './support/node.js';
+import { GapBus, Node, pair } from './support/node.js';
 
 const TOKEN: CredentialChange = { kind: 'token', id: 't-1' };
 const KEY: CredentialChange = { kind: 'key', id: 'k-1' };
@@ -242,6 +242,32 @@ describe('TagBusCredentialChangeBus', () => {
     await a.dispose();
 
     expect(a.reports.some((m) => m.startsWith('Leaving the cache tag bus failed: the tag bus is closed'))).to.eq(true);
+  });
+
+  it('a gap of the tag bus drops every credential once, and dispose stops listening for gaps', async () => {
+    const shared = new GapBus();
+    const [a, b] = track(await pair(shared));
+
+    shared.gap();
+    await b.dispose();
+
+    expect(a.heard).to.deep.eq([ALL]);
+    expect(shared.gaps.size).to.eq(1);
+  });
+
+  it('a gap reported right after the first subscription reaches this bus', async () => {
+    // As RedisTagBus confirms the first subscription a moment after subscribe returned.
+    class ConfirmingBus extends GapBus {
+      public subscribe(fn: (bumps: readonly TagBump[]) => void): () => void {
+        const off = super.subscribe(fn);
+        queueMicrotask(() => this.gap());
+        return off;
+      }
+    }
+    const [node] = track([new Node(new ConfirmingBus())]);
+    await node.ready();
+    await Promise.resolve();
+    expect(node.heard).to.deep.eq([ALL, ALL]);
   });
 
   // Last in the file: DI.dispose() clears the root container's cache.

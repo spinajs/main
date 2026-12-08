@@ -40,6 +40,7 @@ export class TagBusCredentialChangeBus extends CredentialChangeBus {
   private readonly sent = new Set<string>();
   private connection?: Promise<TagTransport>;
   private unsubscribe?: () => void;
+  private stopGaps?: () => void;
   private watching = false;
   private disposed = false;
   private timer?: NodeJS.Timeout;
@@ -83,8 +84,11 @@ export class TagBusCredentialChangeBus extends CredentialChangeBus {
     this.connection = undefined;
     if (connected) await connected.catch(() => undefined);
     const unsubscribe = this.unsubscribe;
+    const stopGaps = this.stopGaps;
     this.unsubscribe = undefined;
+    this.stopGaps = undefined;
     try {
+      stopGaps?.();
       unsubscribe?.();
     } catch (err) {
       // On di.dispose the tag bus may already be disposed; nobody awaits that dispose() to handle a rejection.
@@ -108,6 +112,8 @@ export class TagBusCredentialChangeBus extends CredentialChangeBus {
       const connecting = this.transport().then((transport) => {
         if (this.unsubscribe === undefined) {
           this.unsubscribe = transport.bus.subscribe((bumps) => this.receive(bumps));
+          // In the same step as subscribe: a pub/sub bus may report a gap right after it.
+          this.stopGaps ??= transport.bus.onGap(() => this.deliver({ kind: 'all' }));
           // The credential caches may have stored a check before this subscription was live, and a change made
           // elsewhere meanwhile was not heard: at start, and after a failed start.
           if (this.listeners.size > 0) this.deliver({ kind: 'all' });
