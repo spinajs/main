@@ -33,7 +33,7 @@ function fieldsFilterOf(options: ts.Expression, ctx: ExtractorContext): FieldsFi
 }
 
 const unreadNote = (unread: ts.Expression, permissions: boolean | undefined): string =>
-  !ts.isSpreadElement(unread) ? 'the fields option of @Access' : permissions ? 'the arguments of @Access' : 'the options of @Access';
+  !ts.isSpreadElement(unread) ? 'the fields option of @Access' : permissions ? 'the arguments of @Access' : 'an argument of @Access';
 
 function accessOptions(arg: ts.Expression | undefined, ctx: ExtractorContext): FieldsFilter & { also: string[] } {
   if (!arg) return { also: [], fieldsFilter: false, unreadFields: undefined };

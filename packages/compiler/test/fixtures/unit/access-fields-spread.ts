@@ -16,3 +16,8 @@ export class SpreadAccessController extends BaseController {
   @Get('unread') @Access(...UNREAD_ARGS) public unread(): void {}
   @Get('mixed') @Access('doc:read', ...UNREAD_OPTIONS) public mixed(): void {}
 }
+
+@Access(...UNREAD_ARGS)
+export class UnreadClassController extends BaseController {
+  @Get('x') public x(): void {}
+}

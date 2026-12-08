@@ -46,7 +46,8 @@ describe('the fields option of @Access', () => {
 describe('spread arguments of @Access', () => {
   const unit = createProgramFromTsconfig('test/fixtures/unit/tsconfig.json');
   const ctx = createContext(unit, 'unit', 'test/fixtures/unit');
-  const routes = extractControllers(ctx, unit.sourceFiles.find((f) => f.fileName.endsWith('access-fields-spread.ts'))!)[0].routes;
+  const controllers = extractControllers(ctx, unit.sourceFiles.find((f) => f.fileName.endsWith('access-fields-spread.ts'))!);
+  const routes = controllers[0].routes;
   const route = (handler: string) => routes.find((r) => r.handler === handler)!;
   const filtered = (handler: string): boolean => route(handler).middlewares.some((m) => m.type === 'AuthzFieldsMiddleware');
 
@@ -61,6 +62,11 @@ describe('spread arguments of @Access', () => {
     expect(route('unread').policies).to.deep.equal([[{ type: 'AccessPolicy', options: ['route'] }]]);
   });
 
+  it('keeps the rule of a class-level spread it cannot read, with no permissions and as filtering', () => {
+    const cls = controllers.find((c) => c.className === 'UnreadClassController')!;
+    expect([cls.access, cls.middlewares.some((m) => m.type === 'AuthzFieldsMiddleware')]).to.deep.equal([[], true]);
+  });
+
   it('keeps a literal permission written before an unread spread', () => {
     expect([route('mixed').access, filtered('mixed')]).to.deep.equal([['doc:read'], true]);
   });
@@ -69,7 +75,8 @@ describe('spread arguments of @Access', () => {
     const notes = ctx.diagnostics.filter((d) => d.code === 'CMP001' && d.source?.file.endsWith('access-fields-spread.ts')).map((d) => [d.message, d.source?.line]);
     expect(notes).to.deep.equal([
       ['the arguments of @Access cannot be read (...UNREAD_ARGS): recorded with unread permissions and as filtering, AUTHZ008 does not check this route', 16],
-      ['the options of @Access cannot be read (...UNREAD_OPTIONS): recorded as filtering, AUTHZ008 does not check this route', 17],
+      ['an argument of @Access cannot be read (...UNREAD_OPTIONS): recorded as filtering, AUTHZ008 does not check this route', 17],
+      ['the arguments of @Access cannot be read (...UNREAD_ARGS): recorded with unread permissions and as filtering, AUTHZ008 does not check this route', 20],
     ]);
     expect(routes.flatMap((r) => r.access ?? [])).to.not.include('undefined');
   });
