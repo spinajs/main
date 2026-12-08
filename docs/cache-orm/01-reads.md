@@ -59,6 +59,8 @@ The package reads its settings from `cache.orm`; every key is optional:
 { "cache": { "orm": { "replicaGuardMs": 5000, "onOpaque": "throw", "bulkWrites": "table", "tagLog": { "pollMs": 1000, "retentionHours": 24, "lagWindowMs": 30000, "batch": 1000, "connection": "default" } } } }
 ```
 
+`bulkWrites` takes only `'table'` today: a write whose rows are not known bumps the whole table.
+
 ## Asking for a cache
 
 `.cache({ ttl, swr?, tags?, cache?, consistency? })` on a select caches its rows. `ttl` and `swr` are milliseconds or
