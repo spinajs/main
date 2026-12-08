@@ -2,9 +2,10 @@ import { Injectable } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
 import { SelectQueryBuilder, SelectQueryExtension } from '@spinajs/orm';
 import type { QueryBuilder, QueryExtension } from '@spinajs/orm';
+import { cacheMethod, refuseMergedCache } from './query.js';
 import { readSet } from './read-set.js';
 import type { ReadSet, ReadSetOptions } from './read-set.js';
-import { readTags } from './read-tags.js';
+import { readSetTags } from './read-tags.js';
 import { statementKey } from './statement-key.js';
 
 /** The read set of a select of `_Row` rows; the row type only names the builder's type parameter, which every declaration merged into the builder must. */
@@ -32,12 +33,14 @@ function selectOf(builder: QueryBuilder, method: string): SelectQueryBuilder {
 }
 
 const methods: QueryExtension['methods'] = {
+  cache: cacheMethod,
+
   readSet(this: QueryBuilder, options?: ReadSetOptions): ReadSet {
     return readSet(selectOf(this, 'readSet'), options);
   },
 
   cacheTags(this: QueryBuilder, options?: ReadSetOptions): string[] | undefined {
-    return readTags(readSet(selectOf(this, 'cacheTags'), options));
+    return readSetTags(readSet(selectOf(this, 'cacheTags'), options));
   },
 
   async cacheKey(this: QueryBuilder): Promise<string> {
@@ -47,9 +50,14 @@ const methods: QueryExtension['methods'] = {
   },
 };
 
-/** `readSet()`, `cacheTags()` and `cacheKey()` on select builders, installed when the Orm resolves. */
+/** `cache()`, `readSet()`, `cacheTags()` and `cacheKey()` on select builders, installed when the Orm resolves. */
 @Injectable(SelectQueryExtension)
 export class CacheSelectExtension extends SelectQueryExtension {
   public readonly name = 'cache-orm';
   public readonly methods = methods;
+
+  // Context is not handed over on a merge and the merged query never reaches the result cache: the call would be lost silently.
+  public onMerge(source: QueryBuilder): void {
+    refuseMergedCache(source);
+  }
 }
