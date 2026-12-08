@@ -36,7 +36,7 @@ await runInTenant(tenantOf(event), () => workflows.signal(id, 'paid', event));
 - **A workflow started with no scope or across all tenants** records no tenant, and its activations run with no scope: code in it that touches a tenant model throws (fail closed). Global workflows such as onboarding a new tenant start this way.
 - **An activation whose tenant cannot be entered does not run.** The engine logs the error and keeps the claim until its lease expires, so the instance is tried again after `workflow.leaseTtl`; nothing is lost. Each such claim takes one of the tick's slots (`workflow.concurrency`): at the defaults, a suspended tenant with N due instances takes about N / 600 of one replica's claim capacity.
 - **Instance ids are shared by all tenants.** `__workflow.Id` is the only key: an id an application chooses itself is taken for every tenant once one tenant used it, and the second tenant's `start` of it throws `TenantMismatch`. Put the tenant into the id (`acme:order-17`).
-- **Schema-mode applications.** Workflows of tenants do not run yet in an application whose tenants have their own schema: the engine opens its transactions on the connection it got at boot. Row-mode applications are not affected.
+- **Schema-mode applications.** The engine and the service open their transactions on the workflow connection of the calling scope (`scopedWorkflowDriver()`): inside a tenant whose tables are in a schema of their own, a transactional step, its journal row and the instance's status writes commit in one transaction on the tenant connection, and `start`, `signal` and `retry` work there. Claims, heartbeats and releases stay on the base connection. Row-mode applications are not affected.
 
 ## Related
 

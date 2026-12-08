@@ -12,7 +12,7 @@ import { WorkflowEventModel } from './models/WorkflowEventModel.js';
 import { WorkflowInstanceModel } from './models/WorkflowInstanceModel.js';
 import { WorkflowStepModel } from './models/WorkflowStepModel.js';
 import { WorkflowRegistry, type WorkflowDefinition } from './registry.js';
-import { workflowDriver } from './sql.js';
+import { scopedWorkflowDriver, workflowDriver } from './sql.js';
 import { instanceRef, WorkflowTenancy } from './tenancy.js';
 import { currentTraceParent } from './tracing.js';
 
@@ -121,7 +121,9 @@ export class DefaultWorkflowService extends WorkflowService {
     if (problem) throw new InvalidArgument(`workflow instance id ${problem}`);
     const inputText = jsonText(input, 'workflow input');
     const now = await this.now();
-    const driver = await workflowDriver();
+    // resolves the Orm and checks the alias; the transaction belongs to the caller's scope
+    await workflowDriver();
+    const driver = scopedWorkflowDriver();
     try {
       // A savepoint inside the caller's transaction: on Postgres a failed INSERT would abort all of it.
       await driver.transaction(() =>
@@ -183,7 +185,9 @@ export class DefaultWorkflowService extends WorkflowService {
     // an empty principal is no principal: the authorizer sees `undefined` either way
     const principal = opts.principal === undefined || opts.principal === '' ? null : opts.principal;
     const now = await this.now();
-    const driver = await workflowDriver();
+    // resolves the Orm and checks the alias; the transaction belongs to the caller's scope
+    await workflowDriver();
+    const driver = scopedWorkflowDriver();
     return driver.transaction(async () => {
       const row = await this.lockedInstance(instanceId);
       if (!row) throw new WorkflowNotFound(instanceId);
@@ -234,7 +238,9 @@ export class DefaultWorkflowService extends WorkflowService {
     if (row.Status !== 'failed') throw new WorkflowNotRetryable(`workflow instance '${instanceId}' is ${row.Status}; only a failed instance can be retried`);
     if (row.Reason === 'timeout') throw new WorkflowNotRetryable(`workflow instance '${instanceId}' passed its deadline; a retry would fail it again at once`);
     const now = await this.now();
-    const driver = await workflowDriver();
+    // resolves the Orm and checks the alias; the transaction belongs to the caller's scope
+    await workflowDriver();
+    const driver = scopedWorkflowDriver();
     const compensation = row.Reason === 'compensation-failed';
     const details = (row.Error?.details ?? {}) as { original?: SerializedError | null; originalReason?: string | null };
     // a failed pass resumes with the failure it compensates for; CancelRequested still tells it to end cancelled

@@ -114,12 +114,12 @@ schema and cannot tell apart two tenants' rows with the same id: do not combine 
 ## What stays on the shared connection
 
 - Code that holds a driver from `Orm.Connections.get(name)` is not routed. The framework's own control-plane tables
-  are read that way (audit rows, authz stores, configuration, durable steps, workflow rows): they stay in the shared
+  are read that way (audit rows, authz stores, configuration, durable steps, workflow claims and heartbeats): they stay in the shared
   schema, and their statements run outside a tenant's transaction.
 - `queue.emit()` inside a tenant's transaction writes its outbox row in that transaction, so the message commits or
   rolls back with the tenant's rows (the outbox looks its connections up through the router on every emit).
-- A transactional workflow step does not join a tenant's transaction yet: inside a tenant of a schema-mode application
-  it throws `InvalidOperation` ("... they would commit apart") until the release notes say it does.
+- A workflow of a tenant runs on the tenant connection: its transactional steps, its journal rows and its status writes
+  commit in one transaction there; claims and heartbeats stay on the base connection.
 - In your own code resolve the connection inside the scope (`ormConnection('default')`, `Model.driver()`,
   `Model.transaction()`): a driver you looked up at boot and kept in a field is the base connection.
 - Schema mode separates tenants by the search path, not by database permissions: a tenant connection uses the
