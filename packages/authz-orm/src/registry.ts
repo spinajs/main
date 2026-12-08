@@ -95,6 +95,31 @@ const properties = new WeakMap<ModelClass, PropertyMetadata>();
 let entries = new WeakMap<ModelClass, ResourceEntry | null>();
 let version = 0;
 
+/** Parents no decorator declares, derived from the class (`@spinajs/tenancy-orm/authz`: the tenant column). */
+export type ParentSource = (model: ModelClass) => readonly ParentEntry[];
+
+const parentSources: ParentSource[] = [];
+
+/**
+ * The parents `source` derives join every entry built from now on, in the process that called this. Entries are built
+ * when first read, after every decorator of the class ran, so the order of the class decorators does not matter. Every
+ * call clears the built entries, so a module can have them rebuilt after the input of a known source changed.
+ */
+export function registerParentSource(source: ParentSource): void {
+  if (!parentSources.includes(source)) parentSources.push(source);
+  entries = new WeakMap();
+}
+
+function addDerivedParents(model: ModelClass, parents: ParentEntry[], where: string): void {
+  for (const source of parentSources) {
+    for (const p of source(model)) {
+      const same = parents.find((x) => x.column === p.column);
+      if (same && same.type !== p.type) throw new AuthzConfigError(`${where}: parent column ${p.column} is @Parent('${same.type}') and derived as '${p.type}'`);
+      if (!same) parents.push(Object.freeze({ ...p }));
+    }
+  }
+}
+
 /** Changes whenever a class is registered or forgotten. */
 export const registryVersion = (): number => version;
 
@@ -312,6 +337,7 @@ function buildEntry(model: ModelClass): ResourceEntry | undefined {
     if (same && same.type !== p.type) throw new AuthzConfigError(`${where}: parent column ${p.column} is @Parent('${same.type}') and registered as '${p.type}'`);
     if (!same) parents.push(p);
   }
+  addDerivedParents(model, parents, where);
   if (r.owner !== undefined && owner !== undefined && !sameOwner(r.owner, owner)) throw new AuthzConfigError(`${where}: the owner is @Owner() ${showOwner(owner)} and registered as ${showOwner(r.owner)}`);
   if (r.self !== undefined && self !== undefined && r.self !== self) throw new AuthzConfigError(`${where}: self is @Self() '${self}' and registered as '${r.self}'`);
   for (const [n, c] of Object.entries(r.relations ?? {})) {

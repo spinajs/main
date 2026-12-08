@@ -1,0 +1,93 @@
+import 'mocha';
+import * as chai from 'chai';
+import chaiAsPromised from 'chai-as-promised';
+
+import { AuthzConfigError, SYSTEM, runWithPrincipal } from '@spinajs/authz';
+import { AccessResource, AncestorRecord, entryOf, rebuildNodes } from '@spinajs/authz-orm';
+import { Connection, Model, ModelBase, Primary } from '@spinajs/orm';
+import { tenantRecord } from '@spinajs/tenancy';
+
+import { Tenant } from '../../src/index.js';
+import { AuthzTenantAccess, TENANT_ADMIN_ROLE, TENANT_MEMBER_ROLE, TENANT_TYPE, checkTenantResources, tenantParentOf, tenantResource } from '../../src/authz/index.js';
+import { everywhere, inTenant } from '../support/scope.js';
+import { Contract } from './support/models.js';
+import { authzStack, grant, person } from './support/stack.js';
+
+chai.use(chaiAsPromised);
+const expect = chai.expect;
+
+const TENANT_PARENT = { property: 'tenant_id', column: 'tenant_id', type: TENANT_TYPE, nullable: false };
+
+describe('the tenant parent of a tenant model that is an @AccessResource', function () {
+  this.timeout(60000);
+
+  before(async () => {
+    await authzStack();
+  });
+
+  it('is the tenant column, known for a class defined after the authz boot, in either decorator order', () => {
+    @Connection('default')
+    @Model('lease')
+    @AccessResource('lease')
+    @Tenant()
+    class Lease extends ModelBase<Lease> {
+      @Primary()
+      public Id: number;
+
+      public tenant_id: string;
+    }
+    expect(entryOf(Lease)?.parents).to.deep.include(TENANT_PARENT);
+    expect(entryOf(Contract)?.parents).to.deep.include(TENANT_PARENT);
+  });
+
+  it('lets a role held at the tenant reach the rows of that tenant only', async () => {
+    const member = person('member');
+    await grant(member, TENANT_MEMBER_ROLE, tenantResource('acme'));
+    await everywhere(() => Contract.insert([{ Id: 11, tenant_id: 'acme', title: 'a' }, { Id: 12, tenant_id: 'globex', title: 'g' }]));
+    const { authz } = await authzStack();
+
+    // Across all tenants: the adapter loads the row through Contract.query(), which needs a tenant scope (TenantRequired otherwise).
+    expect(await everywhere(() => authz.can(member, 'contract:read', { type: 'contract', id: '11' }))).to.eq(true);
+    expect(await everywhere(() => authz.can(member, 'contract:read', { type: 'contract', id: '12' }))).to.eq(false);
+  });
+
+  it('is recorded for a row written inside its tenant', async () => {
+    const admin = person('admin');
+    await grant(admin, TENANT_ADMIN_ROLE, tenantResource('acme'));
+    await inTenant('acme', () => Contract.insert({ Id: 13, title: 'written in acme' }));
+    const { authz } = await authzStack();
+
+    expect(await everywhere(() => authz.can(admin, 'contract:read', { type: 'contract', id: '13' }))).to.eq(true);
+    expect(await new AuthzTenantAccess().canEnter(admin, tenantRecord({ id: 'acme' }))).to.eq(true);
+  });
+
+  it('is what a rebuild of the rows computes, as authz:ancestors-rebuild does', async () => {
+    const { orm, authz } = await authzStack();
+    const driver = orm.Connections.get('sqlite');
+    if (driver === undefined) throw new Error('the test stack has no sqlite connection');
+    const ref = { type: 'contract', id: '21' };
+    await everywhere(() => Contract.insert({ Id: 21, tenant_id: 'acme', title: 'rebuilt' }));
+    await runWithPrincipal(SYSTEM, async () => {
+      await AncestorRecord.destroy().where({ resource_type: 'contract', resource_id: '21' });
+      await everywhere(() => rebuildNodes(driver, [ref]));
+    });
+
+    // Across all tenants, as the can() calls above: ancestors() loads the row through Contract.query() (TenantRequired outside a scope).
+    const chain = await everywhere(async () => (await authz.ancestors?.(ref)) ?? []);
+    expect(chain.map((r) => `${r.type}:${r.id ?? ''}`)).to.include('tenant:acme');
+  });
+
+  it('refuses a schema-mode @AccessResource model at the authz boot and wherever its entry is read, naming it', () => {
+    @AccessResource('placed')
+    class Placed extends ModelBase<Placed> {
+      @Primary()
+      public Id: number;
+    }
+    // A stand-in: a TenantModelEntry cannot hold isolation 'schema' yet.
+    const schemaMode = (model: unknown) => (model === Placed ? { isolation: 'schema', column: '' } : undefined);
+
+    expect(() => checkTenantResources(schemaMode)).to.throw(AuthzConfigError, 'Placed is a schema-mode tenant model');
+    expect(() => tenantParentOf(Placed, schemaMode)).to.throw(AuthzConfigError, 'Placed is a schema-mode tenant model');
+    expect(() => checkTenantResources()).to.not.throw();
+  });
+});
