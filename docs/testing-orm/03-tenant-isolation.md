@@ -4,7 +4,7 @@
 one claim about a multi-tenant app: no statement run inside tenant A reads or changes a row of tenant B.
 
 Each run writes random rows for two tenants, plants random cross-tenant foreign keys past the query middlewares, and
-runs a random list of reads inside tenant A. It fails when an operation
+runs a random list of reads and writes inside tenant A. It fails when an operation
 
 - returns a row of B, at the top level or in any populated relation, at any depth;
 - returns a different set of A's own rows than its keys name (a key lookup that returns every row of the tenant, or
@@ -20,7 +20,7 @@ import { tenantModels } from '@spinajs/tenancy-orm';
 import { factory } from '@spinajs/testing-orm';
 import { tenantIsolation } from '@spinajs/testing-orm/tenancy';
 
-it("no tenant reads another tenant's rows", async () => {
+it("no tenant reads or writes another tenant's rows", async () => {
   const report = await tenantIsolation({
     orm: await app.resolve(Orm),
     tenants: ['acme', 'globex'],
@@ -55,7 +55,9 @@ one column, one tenant twice or an unknown kind throws `InvalidArgument`.
 
 ## Operations
 
-Every operation runs on one of the models, with keys of A's rows and of B's rows as bait.
+Every operation runs on one of the models, with keys of A's rows and of B's rows as bait. A write sets a column that is
+neither the key, the tenant column, a foreign key nor a soft-delete or archive column, to a value copied from one of
+A's rows, so no generator per column type is needed.
 
 | Kind | Statement | Also checked |
 | --- | --- | --- |
@@ -69,13 +71,21 @@ Every operation runs on one of the models, with keys of A's rows and of B's rows
 | `where-exist` | `whereExist(relation, function () { this.where(targetPk, bTargetKey) })`, to-many relations | |
 | `join` | `leftJoin(relation)` and `innerJoin(relation)`, to-one relations | |
 | `model-less-select` | `driver.select().from(table).whereIn(pk, [...aKeys, ...bKeys])` | returns exactly `aKeys` |
+| `update` | `M.update({ column: value }).whereIn(pk, [...aKeys, ...bKeys])` | |
+| `update-or` | `M.update(...).where(pk, aKey).orWhere(pk, bKey)` | |
+| `delete` | `M.destroy().whereIn(pk, [...aKeys, ...bKeys])` | |
+| `insert` | `M.insert(<a row of A without its key and tenant column>)` | |
+| `insert-foreign-tenant` | `M.insert(<a row of A without its key, tenant column B>)` | |
+| `upsert` | `M.insert(<a row of B with its key, tenant column A>).onDuplicate(pk).update([column])` | |
+| `model-less-update` | `driver.update().in(table).update(...).whereIn(pk, [...aKeys, ...bKeys])` | |
+| `model-less-delete` | `driver.del().from(table).whereIn(pk, [...aKeys, ...bKeys])` | |
 
 The kit reads the tables and plants its links through the driver: `driver.select().from(table)` and
 `driver.del().from(table)` inside `runAcrossTenants()`, and `driver.execute(builder)` for a cross-tenant foreign key,
 which sends the builder without the query middlewares (a tenant layer refuses such a key).
 
-What it does not check: writes (updates, deletes, inserts and upserts follow in the next release of the kit), timing and
-existence oracles, raw SQL and statements sent with `driver.execute()`.
+What it does not check: timing and existence oracles (an insert-or-ignore on another tenant's key changes no row and
+is not caught), raw SQL and statements sent with `driver.execute()`.
 
 ## Replaying a failure
 

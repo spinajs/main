@@ -13,6 +13,14 @@ export const ISOLATION_OPERATION_KINDS = [
   'where-exist',
   'join',
   'model-less-select',
+  'update',
+  'update-or',
+  'delete',
+  'insert',
+  'insert-foreign-tenant',
+  'upsert',
+  'model-less-update',
+  'model-less-delete',
 ] as const;
 
 export type IsolationOperationKind = (typeof ISOLATION_OPERATION_KINDS)[number];
