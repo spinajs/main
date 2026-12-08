@@ -18,6 +18,8 @@ export interface WitnessTuple {
 /** Concrete authz data and one request on it: what a witness or a counterexample shows. */
 export interface Scenario {
   readonly principal: PrincipalFacts;
+  /** Who acts when it is not the principal. */
+  readonly actor?: PrincipalFacts;
   readonly resource: ObjectRef;
   readonly tuples: readonly WitnessTuple[];
   readonly context?: CaveatContext;
@@ -88,6 +90,6 @@ export function tupleSource(ir: PolicyIR, tuples: readonly WitnessTuple[]): Memo
 export async function outcome(ir: PolicyIR, s: Scenario, permissions: readonly Permission[]): Promise<Record<Permission, Truth>> {
   const evaluator = new IREvaluator(ir, tupleSource(ir, s.tuples), { maxDepth: Math.max(8, s.tuples.length + 1) });
   const out: Record<Permission, Truth> = {};
-  for (const permission of permissions) out[permission] = (await evaluator.check({ principal: s.principal, permission, resource: s.resource, ...(s.context === undefined ? {} : { context: s.context }) })).truth;
+  for (const permission of permissions) out[permission] = (await evaluator.check({ principal: s.principal, ...(s.actor === undefined ? {} : { actor: s.actor }), permission, resource: s.resource, ...(s.context === undefined ? {} : { context: s.context }) })).truth;
   return out;
 }

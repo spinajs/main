@@ -10,7 +10,7 @@ export interface ContextModel {
   readonly values: ReadonlyMap<string, number>;
 }
 
-const ROOTS = new Set(['principal', 'resource', 'env', 'scope']);
+const ROOTS = new Set(['principal', 'actor', 'resource', 'env', 'scope']);
 const UNSAFE = new Set(['__proto__', 'constructor', 'prototype']);
 const COMPARISONS = new Set(['eq', 'ne', 'in', 'nin', 'lt', 'lte', 'gt', 'gte', 'null']);
 
@@ -34,6 +34,10 @@ const refOf = (operand: unknown): string | undefined => (isRecord(operand) && ty
 
 /** The context variable of the principal's id. A model's value for it names the principal of the scenario; it is not a context value. */
 export const PRINCIPAL_ID = 'c:principal.id';
+/** The context variable of the actor's id in a universe with an actor; a model's value names that actor. */
+export const ACTOR_ID = 'c:actor.id';
+/** A free boolean per type a caveat's `principalTypes` lists: the principal has a companion of that type. */
+const COMPANION = 'k:';
 
 /**
  * Caveats as formulas over context variables (V2b): integer and real comparisons, string equality and `in` lists
@@ -48,21 +52,30 @@ export class CaveatEncoder {
   private readonly strings = new Map<string, number>();
   private readonly memo = new Map<string, Formula>();
   private free = 0;
+  private readonly companionTypes = new Set<TypeName>();
+  /** The actor of the caveat being encoded: none for a tuple's caveat, which the engine reads with the principal as the actor. */
+  private acts?: TypeName;
 
-  /** @param principalType - the type of the universe's principal; read as `principal.type` where the domain refuses companions */
+  /**
+   * @param principalType - the type of the universe's principal
+   * @param actorType - the type of the principal that acts apart from it; absent, the principal acts
+   */
   constructor(
     private readonly ir: PolicyIR,
     private readonly principalType?: TypeName,
+    private readonly actorType?: TypeName,
   ) {}
 
-  /** The caveat holds for the request context. */
-  formula(name: string): Formula {
-    let f = this.memo.get(name);
+  /** The caveat holds for the request context; `tuple` marks a conditional tuple's caveat. */
+  formula(name: string, tuple = false): Formula {
+    const key = tuple && this.actorType !== undefined ? `tuple:${name}` : `caveat:${name}`;
+    let f = this.memo.get(key);
     if (f === undefined) {
       const def = Object.prototype.hasOwnProperty.call(this.ir.caveats, name) ? this.ir.caveats[name] : undefined;
       if (def === undefined) throw new Unsupported(`caveat ${name} is not defined`);
-      f = this.condition(def.expr, def.params);
-      this.memo.set(name, f);
+      this.acts = tuple ? undefined : this.actorType;
+      f = and(this.targets(def.principalTypes), this.condition(def.expr, def.params));
+      this.memo.set(key, f);
     }
     return f;
   }
@@ -71,7 +84,7 @@ export class CaveatEncoder {
   context(model: ContextModel): CaveatContext {
     const out: Record<string, unknown> = {};
     for (const [name, type] of this.params) {
-      if (name === PRINCIPAL_ID) continue;
+      if (name === PRINCIPAL_ID || name === ACTOR_ID) continue;
       const n = model.values.get(name) ?? 0;
       const value = type === 'bool' ? model.holds.has(name) : type === 'string' ? this.text(n) : type === 'timestamp' ? new Date(n).toISOString() : n;
       set(out, name.slice(2).split('.'), value);
@@ -84,9 +97,24 @@ export class CaveatEncoder {
     return this.params.has(PRINCIPAL_ID) ? this.text(model.values.get(PRINCIPAL_ID) ?? 0) : undefined;
   }
 
+  /** The id a model gives the actor when a caveat reads `actor.id` in a universe with an actor. */
+  actorId(model: ContextModel): string | undefined {
+    return this.params.has(ACTOR_ID) ? this.text(model.values.get(ACTOR_ID) ?? 0) : undefined;
+  }
+
+  /** The companions a model gives the principal: one per listed type whose variable holds. */
+  companionsOf(model: ContextModel): Array<{ type: string; id: string }> {
+    return [...this.companionTypes].sort().filter((type) => model.holds.has(`${COMPANION}${type}`)).map((type) => ({ type, id: `${type}~companion` }));
+  }
+
+  /** The companion variables the caveats read, for the clause that blocks a rejected model. */
+  companionVariables(): string[] {
+    return [...this.companionTypes].sort().map((type) => `${COMPANION}${type}`);
+  }
+
   /** The context paths the caveats read that a request may lack. The encoding gives each a value, so it never searches a request without one. */
   absentable(): string[] {
-    return [...this.params.keys()].filter((name) => name !== PRINCIPAL_ID).map((name) => name.slice(2)).sort();
+    return [...this.params.keys()].filter((name) => name !== PRINCIPAL_ID && name !== ACTOR_ID).map((name) => name.slice(2)).sort();
   }
 
   /** The string a code stands for: its literal, or a name no literal of the policy has. */
@@ -137,28 +165,43 @@ export class CaveatEncoder {
 
   private referenced(attr: string, ref: string): void {
     this.modelled(ref);
-    // The universes hold only the principal types a caveat names as literals: a type matched through a reference would never be searched.
-    if (attr === 'principal.type' || ref === 'principal.type') {
-      throw new Unsupported(`principal.type compared with ${attr === 'principal.type' ? ref : attr} is not modelled: the search covers the principal types a caveat names as literals`);
+    // The universes hold only the principal and actor types a caveat names as literals: a type matched through a reference would never be searched.
+    for (const path of ['principal.type', 'actor.type']) {
+      if (attr === path || ref === path) throw new Unsupported(`${path} compared with ${attr === path ? ref : attr} is not modelled: the search covers the ${path.split('.')[0]} types a caveat names as literals`);
     }
   }
 
   private boolean(attr: string, op: string, operand: unknown): Formula {
     if (typeof operand !== 'boolean' || (op !== 'eq' && op !== 'ne')) throw new Unsupported(`${op} on boolean ${attr}`);
-    const v = { var: this.declare(attr, 'bool') };
+    const v = { var: this.declare(this.acting(attr), 'bool') };
     return operand === (op === 'eq') ? v : not(v);
   }
 
-  /** Refuses what the engine reads and the reference evaluator cannot confirm: an actor apart from the principal, and a principal with companions. */
+  /** A caveat's `principalTypes`, as the engine's `targetsPrincipal`: the principal's own type, or a companion's unless the domain refuses them. */
+  private targets(types: readonly string[] | undefined): Formula {
+    if (types === undefined) return true;
+    if (this.principalType === undefined) throw new Unsupported('principalTypes are read outside a universe');
+    if (this.ir.principal.companions === 'refuse') return types.includes(this.principalType);
+    for (const t of types) this.companionTypes.add(t);
+    return or(types.includes(this.principalType), ...types.map((t): Formula => ({ var: `${COMPANION}${t}` })));
+  }
+
+  /** `actor.*` is the principal's own where no other principal acts, as the engine reads `req.actor ?? req.principal`. */
+  private acting(path: string): string {
+    return this.acts === undefined && path.startsWith('actor.') ? `principal.${path.slice('actor.'.length)}` : path;
+  }
+
+  /** Refuses what the reference evaluator cannot confirm against the engine: `principal.type` where a policy's principalTypes may match a companion. */
   private modelled(path: string): void {
-    if (path.split('.')[0] === 'actor') throw new Unsupported(`${path} is not modelled: the reference evaluator has no actor apart from the principal`);
     if (path === 'principal.type' && this.ir.principal.companions !== 'refuse') throw new Unsupported("principal.type is not modelled: the ABAC engine also matches a policy's principalTypes against the principal's companions, which the reference evaluator does not have");
   }
 
   private number(path: string, type: CaveatParamType): Term {
-    if (path === 'principal.type') return this.typeOf(path, type, this.principalType);
-    if (path === 'principal.id' && type !== 'string') throw new Unsupported(`principal.id compared as ${type}`);
-    return { num: this.declare(path, type), real: type === 'double' };
+    const read = this.acting(path);
+    if (read === 'principal.type') return this.typeOf(read, type, this.principalType);
+    if (read === 'actor.type') return this.typeOf(read, type, this.acts);
+    if ((read === 'principal.id' || read === 'actor.id') && type !== 'string') throw new Unsupported(`${read} compared as ${type}`);
+    return { num: this.declare(read, type), real: type === 'double' };
   }
 
   /** A principal's type is fixed by the universe, never a solver variable. */
@@ -168,7 +211,7 @@ export class CaveatEncoder {
     return this.literal(value, 'string');
   }
 
-  /** Registers a context variable; only `principal.*`, `resource.*`, `env.*` and `scope.*` reach a request. */
+  /** Registers a context variable; only `principal.*`, `actor.*`, `resource.*`, `env.*` and `scope.*` reach a request. */
   private declare(path: string, type: CaveatParamType): string {
     const root = path.split('.')[0];
     if (!ROOTS.has(root) || path.split('.').some((s) => UNSAFE.has(s))) throw new Unsupported(`attribute ${path} is not a context path`);
