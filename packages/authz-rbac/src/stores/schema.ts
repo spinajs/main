@@ -174,6 +174,8 @@ export const AUTHZ_RBAC_CONFIGURATION_SCHEMA = {
     maxSetDepth: { type: 'integer', minimum: 1, maximum: MAX_SET_DEPTH_LIMIT, default: DEFAULT_MAX_SET_DEPTH },
     // Resource types whose objects keep the subject sets under them: a set is granted only at that object or below it.
     setsWithin: { type: 'array', uniqueItems: true, items: name },
+    // The principal and companion types the policy IR lists on role relations (toIR); the engine reads every type.
+    principalTypes: { type: 'array', minItems: 1, uniqueItems: true, items: { ...name, pattern: '^[^:#*]+$' } },
   },
 };
 

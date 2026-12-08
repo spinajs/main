@@ -445,7 +445,6 @@ describe('authz-rbac: rbacToIR', () => {
     const allowed = (types: unknown) => model.toIR({ config: <T>(path: string, dflt?: T): T => (path === 'principalTypes' && types !== undefined ? (types as T) : (dflt as T)) }).types?.[GLOBAL_OBJECT.type].relations[roleRelation('clerk')]?.allowed;
     expect(allowed(['user', 'group'])).to.deep.equal(['user', 'group', 'user:*', 'group:*']);
     expect(allowed(undefined)).to.deep.equal(['user', 'user:*']);
-    expect(() => allowed('user')).to.throw('authz.rbac.principalTypes must be a non-empty list of principal types');
-    expect(() => allowed([])).to.throw('authz.rbac.principalTypes must be a non-empty list of principal types');
+    for (const bad of ['user', [], ['user', 'user'], ['team#member'], ['user:*'], ['*']]) expect(() => allowed(bad), JSON.stringify(bad)).to.throw('authz.rbac.principalTypes must be a non-empty list of distinct principal types');
   });
 });
