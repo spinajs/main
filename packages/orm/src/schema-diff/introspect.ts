@@ -17,7 +17,7 @@ export async function introspectSchema(driver: OrmDriver, tables: readonly strin
   const columns = new Map<string, IColumnDescriptor[]>();
   const extras: LiveExtras = new Map();
   const schema = driver.Options.Database;
-  // spinajs-orm-ignore ORM102: a driver reads the schema of one table per call; a diff reads a handful of tables
+  // spinajs-orm-ignore ORM102: the driver reads the schema of one table per call; a one-off CLI diff, no batch API to use
   for (const name of tables) {
     // drivers answer null for a missing table, whatever the signature says
     const found = (await driver.tableInfo(name, schema)) as IColumnDescriptor[] | null;
