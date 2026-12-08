@@ -2,7 +2,8 @@ import 'mocha';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import sinon from 'sinon';
-import { CacheService, InProcessTagBus, cache, stampBumps } from '@spinajs/cache';
+import { CACHE_METRICS, CacheService, InProcessTagBus, cache, stampBumps } from '@spinajs/cache';
+import { Perf } from '@spinajs/log-common';
 import type { TestApp } from '@spinajs/testing';
 import { CACHE_TAG_LOG_TABLE, CacheTagLogWriteFailed, DbTagBus } from '../src/index.js';
 import { bootCacheApp, mainDriver, seed, statements } from './support/app.js';
@@ -106,11 +107,13 @@ describe("DbTagBus: the log in the writer's transaction", function () {
 
   it('delivers an autocommitted write here when its append fails, and the write stands', async () => {
     await mainDriver().schema().dropTable(CACHE_TAG_LOG_TABLE);
+    const count = sinon.spy(Perf, 'count');
     await Customer.update({ Name: 'x' }).where('Id', 1);
     const ann: Customer = await Customer.get(1);
 
     expect(ann.Name).to.eq('x');
     expect(seen).to.deep.eq([['row:customer:1', 'any:customer']]);
+    expect(count.calledWithMatch(CACHE_METRICS.error, 1, { op: 'publish' })).to.eq(true);
   });
 
   it('fails a transaction whose invalidations it cannot append, naming the tag log', async () => {
@@ -138,5 +141,17 @@ describe("DbTagBus: the log in the writer's transaction", function () {
     } finally {
       stopFresh();
     }
+  });
+
+  it('stops its tail when the application is disposed, also after a cached read', async () => {
+    await Invoice.where('customer_id', 1).cache({ ttl: '1m' });
+    const bus = await busOf();
+    stop();
+    stop = () => undefined;
+    expect(bus.Polling).to.eq(true);
+    await app.dispose();
+
+    expect(bus.Polling).to.eq(false);
+    app = await bootCacheApp();
   });
 });

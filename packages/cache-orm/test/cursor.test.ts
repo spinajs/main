@@ -39,4 +39,14 @@ describe('LogCursor', () => {
     expect(cursor.gaps()).to.have.length(MAX_GAPS);
     expect(cursor.gaps()[0]).to.eq(10);
   });
+
+  it('trims the oldest gaps past the cap, and gives the dropped ones up', () => {
+    const cursor = new LogCursor(0);
+    cursor.accept([row(6000)], 0);
+    cursor.accept([row(12_000)], 1);
+
+    expect(cursor.gaps()).to.have.length(MAX_GAPS);
+    expect(cursor.gaps()[0]).to.eq(1999);
+    expect(cursor.expire(1, 1000)).to.eq(1998);
+  });
 });

@@ -39,7 +39,8 @@ export async function bootCacheApp(options: CacheAppOptions = {}): Promise<TestA
     config: {
       logger: SILENT_LOGGER,
       db: withReports(options.db ?? SQLITE_DB),
-      cache: { ttlJitter: 0, ...options.cache },
+      // The tail's own selects pass the result cache port and the statement spy; a test that wants polls asks for them.
+      cache: { ttlJitter: 0, orm: { tagLog: { pollMs: 3_600_000 } }, ...options.cache },
     },
     register: options.register,
   });

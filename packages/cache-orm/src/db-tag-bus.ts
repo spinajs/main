@@ -6,7 +6,7 @@ import { Injectable, Singleton } from '@spinajs/di';
 import { Perf } from '@spinajs/log-common';
 import type { OrmDriver } from '@spinajs/orm';
 import { cacheOrmSettings } from './config.js';
-import { logDrivers, tagLogDriver } from './connections.js';
+import { declaredLogDrivers, logDrivers, tagLogDriver } from './connections.js';
 import { LogCursor } from './cursor.js';
 import { CacheTagLogWriteFailed } from './errors.js';
 import { cacheFailed, cacheWarn } from './log.js';
@@ -40,6 +40,8 @@ export class DbTagBus extends TransactionalTagBus {
   protected readonly subscribers = new Set<(bumps: readonly TagBump[]) => void>();
 
   private readonly readiness = new Map<OrmDriver, Readiness>();
+
+  private readonly warned = new Set<OrmDriver>();
 
   private readonly cursors = new Map<OrmDriver, LogCursor>();
 
@@ -114,13 +116,19 @@ export class DbTagBus extends TransactionalTagBus {
     }
   }
 
-  /** Whether the connection has its log table; a missing one is checked again at most once per poll interval. */
-  protected async ready(driver: OrmDriver): Promise<boolean> {
+  /**
+   * Whether the connection has its log table; a missing one is checked again at most once per poll interval. `quiet`
+   * is for a connection no cacheable model declares: the tail reads it in case a router writes there.
+   */
+  protected async ready(driver: OrmDriver, quiet = false): Promise<boolean> {
     const now = this.now();
     const known = this.readiness.get(driver);
     if (known !== undefined && (known.ready || now - known.at < cacheOrmSettings().tagLog.pollMs)) return known.ready;
     const ready = await hasTagLog(driver);
-    if (!ready && known === undefined) cacheWarn({ connection: driver.Options.Name }, missingLog(String(driver.Options.Name)));
+    if (!ready && !quiet && !this.warned.has(driver)) {
+      this.warned.add(driver);
+      cacheWarn({ connection: driver.Options.Name }, missingLog(String(driver.Options.Name)));
+    }
     this.readiness.set(driver, { ready, at: now });
     return ready;
   }
@@ -143,9 +151,10 @@ export class DbTagBus extends TransactionalTagBus {
 
   private async pollAll(): Promise<number> {
     let delivered = 0;
+    const declared = declaredLogDrivers();
     for (const driver of logDrivers()) {
       try {
-        delivered += await this.pollDriver(driver);
+        delivered += await this.pollDriver(driver, !declared.has(driver));
       } catch (error) {
         cacheFailed(undefined, 'poll', error);
       }
@@ -153,8 +162,8 @@ export class DbTagBus extends TransactionalTagBus {
     return delivered;
   }
 
-  private async pollDriver(driver: OrmDriver): Promise<number> {
-    if (!(await this.ready(driver))) return 0;
+  private async pollDriver(driver: OrmDriver, quiet: boolean): Promise<number> {
+    if (!(await this.ready(driver, quiet))) return 0;
     const { lagWindowMs, batch } = cacheOrmSettings().tagLog;
     const now = this.now();
     const cursor = this.cursors.get(driver) ?? (await this.openCursor(driver, now - lagWindowMs));
