@@ -33,7 +33,7 @@ import { bornOf, epoch, invalidateL2 } from './cache/generation.js';
 import { markFault } from './cache/store.js';
 import { principalGate } from './pipeline/principal-gate.js';
 import { envOf } from './context/request.js';
-import { ancestorsOf } from './context/scope.js';
+import { AncestorsTimeout, ancestorsOf, knowsAncestors } from './context/scope.js';
 import { lateType, refuseLateType, requirePermission, requireRef } from './context/late-type.js';
 import { loadRows, prefillAncestors } from './context/rows.js';
 import { resolveObject } from './pipeline/resolve.js';
@@ -186,15 +186,21 @@ export class Authorizer {
       items.flatMap((x) => (x ? [x.ref] : [])),
       shared.cache!,
     );
+    // A type whose ancestors read outlasted modelTimeoutMs once is not read again: N hung refs would cost N timeouts.
+    const timedOut = new Set<ResourceType>();
     const check = async (def: PermissionDef, ref: ResourceRef, subject: unknown): Promise<Decision> => {
       try {
         return (await runAsync(this.pipeline({ principal, permission: def.name }, this.newRun(false, shared), { ref, subject }))).decision;
       } catch (e) {
+        if (e instanceof AncestorsTimeout) timedOut.add(e.ref.type);
         logAt(this.engine, 'error', { error: thrownError(e), permission: def.name, resource: resourceKey(ref) }, 'Authz domain ${domain}: checkAll entry ${permission} on ${resource} failed: ${error}');
         return this.deniedEntry(principal, def.name, ref, ENGINE_FAULT);
       }
     };
-    for (const [i, x] of items.entries()) if (x) out[i] = await check(x.def, x.ref, undefined);
+    const unread = (ref: ResourceRef): boolean => timedOut.has(ref.type) && ref.id !== undefined && !knowsAncestors(this.engine, ref, shared.cache!);
+    for (const [i, x] of items.entries()) {
+      if (x) out[i] = unread(x.ref) ? this.deniedEntry(principal, x.def.name, x.ref, ENGINE_FAULT) : await check(x.def, x.ref, undefined);
+    }
     const conditional = items.flatMap((x, i) => (x && out[i].allowed && out[i].residual.op !== 'true' && x.ref.id !== undefined ? [i] : []));
     if (conditional.length > 0) {
       const rows = await loadRows(this.engine, conditional.map((i) => items[i]!.ref));

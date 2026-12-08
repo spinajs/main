@@ -104,14 +104,15 @@ describe('Authorizer: the per-ref ancestors read is bounded by modelTimeoutMs', 
     expectTimeout(await race(a.ancestors(D1)), D1, 30);
   });
 
-  it('a checkAll entry whose ancestors() never settles fails closed instead of hanging the batch @timing', async () => {
+  it('a checkAll entry whose ancestors() never settles fails closed instead of hanging the batch, and so do the later entries of its type @timing', async () => {
     const adapter = new SlowAncestors((ref, list) => (ref.id === 'd1' ? never() : Promise.resolve(list)));
     const r = await race(make(adapter).checkAll(alice, [{ permission: 'doc:read', resource: D1 }, { permission: 'doc:read', resource: D2 }]));
-    // Without per-entry fault isolation the thrown entry rejects the whole batch; with it, that entry alone is model_error.
+    // Without per-entry fault isolation the thrown entry rejects the whole batch; with it, d1 is model_error and d2,
+    // of the type whose read timed out, is answered model_error without a read.
     if (r.kind === 'value') {
       expect(r.value.map((d: Decision) => [d.resource.id, d.allowed, d.reason?.code])).to.deep.equal([
         ['d1', false, 'model_error'],
-        ['d2', true, undefined],
+        ['d2', false, 'model_error'],
       ]);
     } else expectTimeout(r, D1, 30);
   });

@@ -224,6 +224,26 @@ describe('Authorizer.checkAll', () => {
     expect(log.at('error').map((e) => e.message)).to.deep.equal(['Authz domain root: checkAll entry task:read on task:t1 failed: "scope store down"']);
   });
 
+  it('answers the later entries of a type whose ancestors read timed out model_error, without reading, and checks the rest', async () => {
+    const hung = Array.from({ length: 20 }, (_, i): ResourceRef => ({ type: 'doc', id: `h${i}` }));
+    const docs = new HangingAncestors(['doc']);
+    const started = performance.now();
+    const out = await make([docs, new FakeAdapter(['task'], { rows: taskRows() })], { config: { modelTimeoutMs: 30 } }).checkAll(alice, [
+      ...hung.slice(0, 10).map((resource) => ({ permission: 'doc:read', resource })),
+      { permission: 'task:read', resource: t1 },
+      ...hung.slice(10).map((resource) => ({ permission: 'doc:read', resource })),
+      { permission: 'doc:read', resource: { type: 'doc' } },
+    ]);
+    expect(performance.now() - started).to.be.below(3 * 30 + 150);
+    expect(out.map((d) => [d.resource.id, d.allowed, d.reason?.code])).to.deep.equal([
+      ...hung.slice(0, 10).map((r) => [r.id, false, 'model_error']),
+      ['t1', true, undefined],
+      ...hung.slice(10).map((r) => [r.id, false, 'model_error']),
+      [undefined, true, undefined],
+    ]);
+    expect(docs.ancestorCalls).to.deep.equal([hung[0]]);
+  });
+
   it('keeps check() throwing for the same adapter fault', async () => {
     const authorizer = make([new FailingAncestors(['doc'], 'doc:d2', { rows: docRows() })]);
     let thrown: unknown;
@@ -251,6 +271,14 @@ class FailingAncestors extends FakeAdapter {
   async ancestors(ref: ResourceRef): Promise<readonly ResourceRef[] | null> {
     if (resourceKey(ref) === this.failing) throw new Error('db down');
     return super.ancestors(ref);
+  }
+}
+
+/** No ancestorsMany; ancestors() never settles. */
+class HangingAncestors extends FakeAdapter {
+  ancestors(ref: ResourceRef): Promise<readonly ResourceRef[] | null> {
+    this.ancestorCalls.push(ref);
+    return new Promise(() => undefined);
   }
 }
 

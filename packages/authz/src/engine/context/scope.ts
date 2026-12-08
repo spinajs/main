@@ -61,12 +61,22 @@ export function loadAncestors(engine: Engine, ref: ResourceRef): MaybePromise<re
   return isThenable(raw) ? boundedAncestors(engine, raw, ref) : ancestorList(engine, raw, ref);
 }
 
+/** The ancestors read of `ref` outlasted modelTimeoutMs. */
+export class AncestorsTimeout extends Error {
+  constructor(
+    readonly ref: ResourceRef,
+    ms: number,
+  ) {
+    super(`ancestors of ${resourceKey(ref)} timed out after ${ms} ms`);
+  }
+}
+
 /** A read past modelTimeoutMs throws like a failed one; what it answers later is dropped. */
 async function boundedAncestors(engine: Engine, raw: PromiseLike<unknown>, ref: ResourceRef): Promise<readonly ResourceRef[] | null> {
   const ms = engine.config.modelTimeoutMs;
   const r = await bounded(() => raw, ms);
   if (r.kind === 'error') throw r.error;
-  if (r.kind === 'timeout') throw new Error(`ancestors of ${resourceKey(ref)} timed out after ${ms} ms`);
+  if (r.kind === 'timeout') throw new AncestorsTimeout(ref, ms);
   return ancestorList(engine, r.value, ref);
 }
 
