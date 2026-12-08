@@ -12,7 +12,7 @@ The generated application starts in `src/index.ts`.
 4. It resolves `fsService`. `HttpServer` needs a file provider.
 5. It resolves `Controllers`, which loads the controllers.
 6. It resolves `HttpServer`, calls `start()` and returns the server.
-7. On `SIGINT` or `SIGTERM`, `src/index.ts` calls `server.stop()` and exits with code `0`.
+7. On `SIGINT` or `SIGTERM`, `src/index.ts` calls `server.stop()`, then `DI.dispose()` (which closes the services the container built, such as the scheduler and the ORM connections), and exits with code `0`.
 
 ## Files
 
