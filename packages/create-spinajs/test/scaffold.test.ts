@@ -165,4 +165,19 @@ describe('scaffold', () => {
     expect(readFileSync(join(tmp, 'my-app', '.env'), 'utf8')).to.equal('PORT=3000\nDB_HOST=127.0.0.1\nDB_PORT=3306\nDB_USER=app\nDB_PASSWORD=app\nDB_NAME=app\n');
     expect(readFileSync(join(tmp, 'my-app', 'src/db.ts'), 'utf8')).to.equal("import '@spinajs/orm-mysql';\n");
   });
+
+  it('layers full on api-orm and guards the todo routes', () => {
+    expect(layersOf('full', 'sqlite')).to.deep.equal(['base', 'orm', 'db-sqlite', 'full']);
+    const { files } = scaffold(options({ template: 'full', db: 'sqlite' }), '4.0.0');
+    expect(files).to.include.members(['src/config/authn.ts', 'src/config/authz.ts', 'src/config/db-aliases.ts', 'src/schedules/TodosReport.ts']);
+    const controller = readFileSync(join(tmp, 'my-app', 'src/controllers/TodoController.ts'), 'utf8');
+    expect(controller).to.contain("@Access('todo:list')");
+    expect(controller).to.not.contain('@Public');
+  });
+
+  it('writes a random cookie secret into .env and none into .env.example', () => {
+    scaffold(options({ template: 'full', db: 'sqlite' }), '4.0.0');
+    expect(readFileSync(join(tmp, 'my-app', '.env.example'), 'utf8')).to.equal('PORT=3000\nCOOKIE_SECRET=\n');
+    expect(readFileSync(join(tmp, 'my-app', '.env'), 'utf8')).to.match(/^PORT=3000\nCOOKIE_SECRET=[A-Za-z0-9_-]{43}\n$/);
+  });
 });

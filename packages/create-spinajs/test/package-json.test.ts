@@ -44,4 +44,9 @@ describe('appPackageJson', () => {
     expect(appPackageJson(options({ template: 'api-orm', db: 'postgres' }), '4.0.0', 'x').dependencies).to.have.property('@spinajs/orm-postgres', '4.0.0');
     expect(appPackageJson(options({ template: 'api-orm', db: 'mysql' }), '4.0.0', 'x').dependencies).to.have.property('@spinajs/orm-mysql', '4.0.0');
   });
+
+  it('adds the sign-in, access and scheduler packages for full', () => {
+    const deps = Object.keys(appPackageJson(options({ template: 'full', db: 'sqlite' }), '4.0.0', 'x').dependencies);
+    expect(deps).to.include.members(['@spinajs/authn-http', '@spinajs/authz-rbac', '@spinajs/session-provider-db', '@spinajs/users', '@spinajs/scheduler']);
+  });
 });
