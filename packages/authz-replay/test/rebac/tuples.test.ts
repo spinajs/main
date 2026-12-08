@@ -270,6 +270,10 @@ describe('TupleRowContributor and a tuple moved in place', () => {
     expect(() => c.edges(put(10, rowOn('d1'), rowOn('d2')))).to.throw(StoreUnreadable, /tuple change seq 10 moved a tuple/);
     expect(() => c.edges(put(11, rowOn('d1', 'u2'), rowOn('d1')))).to.throw(StoreUnreadable, /moved a tuple/);
     expect(c.edges(put(12, { ...rowOn('d1'), created_by: 'user:u9' }, rowOn('d1')))).to.have.length(1);
+    // An image that is there but does not decode is unreadable, never absent: the move it may hide stays a gap.
+    const corrupt = { ...rowOn('d1'), caveat: 'draft', caveat_context: '{not json' };
+    expect(() => c.edges(put(13, rowOn('d2'), corrupt))).to.throw(StoreUnreadable, /tuple change seq 13 holds no tuple/);
+    expect(() => c.edges(put(14, corrupt, rowOn('d2')))).to.throw(StoreUnreadable, /tuple change seq 14 holds no tuple/);
     // On d2 at T, then two in-place updates after T, as an application's TupleRecord.update({ object_id }) records them.
     const log = new MemoryChangeLog().cover('tuple', ms(-60 * MIN));
     await log.append([
