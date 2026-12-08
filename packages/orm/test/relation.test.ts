@@ -1377,13 +1377,48 @@ describe('Orm relations tests', () => {
       [child],
     );
 
+    const updateStub = sinon.stub(child, 'update').resolves({} as any);
     const insertStub = sinon.stub(child, 'insert').resolves({} as any);
 
     await list.update();
 
-    // FK rewritten to the new owner AND the re-parented child was persisted
+    // FK rewritten to the new owner AND the re-parented child was persisted, as an update of a loaded row (#1836)
     expect((child as any).OwnerId).to.eq(10);
+    expect(updateStub.calledOnce).to.be.true;
+    expect(insertStub.called).to.be.false;
+  });
+
+  it('update() writes a new child without a key with a plain insert', async () => {
+    await db();
+
+    const owner = new Model1({ Id: 10 });
+    const child: Model1 & { OwnerId?: number } = new Model1();
+
+    const list = new OneToManyRelationList(
+      owner,
+      {
+        TargetModel: Model1 as any,
+        TargetModelType: Model1,
+        Name: 'Children',
+        Type: RelationType.Many,
+        SourceModel: null,
+        ForeignKey: 'OwnerId',
+        PrimaryKey: 'Id',
+        Recursive: false,
+      },
+      [child],
+    );
+
+    const updateStub = sinon.stub(child, 'update').resolves({} as any);
+    const insertStub = sinon.stub(child, 'insert').resolves({} as any);
+
+    await list.update();
+
+    expect(child.OwnerId).to.eq(10);
+    expect(updateStub.called).to.be.false;
     expect(insertStub.calledOnce).to.be.true;
+    // no InsertOrUpdate: an upsert is what @spinajs/tenancy-orm refuses inside a tenant
+    expect(insertStub.firstCall.args).to.deep.eq([]);
   });
 
   it('should find diff  in oneToMany', async () => {
