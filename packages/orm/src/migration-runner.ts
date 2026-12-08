@@ -252,7 +252,8 @@ export class MigrationRunner {
       const groups = this.plan(name, options?.connection);
       return await this.locking(groups, options, async () => {
         const result = await this.applyUp(groups, options);
-        // since a missing table refuses the model's writes, a model of a table up() created stays unusable until then
+        // since a missing table refuses the model's writes, a model of a table up() created stays unusable until then;
+        // wireRelations() reads no column info, so the relations wired by the Orm's resolve stay valid
         if (result.touched.models.length > 0) {
           await this.orm.reloadTableInfo?.({ models: result.touched.models });
         }
