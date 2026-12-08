@@ -52,8 +52,8 @@ export async function readAfter(driver: OrmDriver, after: number, limit: number)
 
 export async function readSeqs(driver: OrmDriver, seqs: readonly number[]): Promise<TagLogRow[]> {
   const found: TagLogRow[] = [];
+  // spinajs-orm-ignore ORM102: the open gaps are read in chunks to stay under the driver's bound-parameter limit
   for (let i = 0; i < seqs.length; i += SEQS_PER_READ) {
-    // spinajs-orm-ignore ORM102: the open gaps are read in chunks to stay under the driver's bound-parameter limit
     const rows: unknown = await driver.select<unknown[]>().from(CACHE_TAG_LOG_TABLE).columns(COLUMNS).whereIn('seq', seqs.slice(i, i + SEQS_PER_READ));
     found.push(...rowsOf(rows));
   }
