@@ -84,9 +84,9 @@ await Carrier.query().whereIn('name', Invoice.query().select('code')); // throws
 
 | Option | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `isolation` | `'row' \| 'schema'` | `tenancy.orm.isolation` | `'schema'` throws `NotSupported`: schema placements are not available yet |
-| `column` | `string \| false` | `tenancy.orm.column` | Name of the tenant column, `[A-Za-z_][A-Za-z0-9_]*`. `false` throws `InvalidArgument` in row mode |
-| `rls` | `boolean` | `tenancy.orm.rls` | Turns on the [transaction rule](04-transactions.md) for the model's connection and, on PostgreSQL and PGlite, the tenant session settings for [row level security](06-row-level-security.md) |
+| `isolation` | `'row' \| 'schema'` | `tenancy.orm.isolation` | `'schema'`: a table per tenant schema, see [Schema mode](#schema-mode) |
+| `column` | `string \| false` | `tenancy.orm.column` | Name of the tenant column, `[A-Za-z_][A-Za-z0-9_]*`. `false` throws `InvalidArgument` in row mode. A schema-mode model has one only when it names it |
+| `rls` | `boolean` | `tenancy.orm.rls` | Row mode only: `true` on a schema-mode model throws `InvalidArgument` at its first use. Turns on the [transaction rule](04-transactions.md) for the model's connection and, on PostgreSQL and PGlite, the tenant session settings for [row level security](06-row-level-security.md) |
 
 An unknown option, or a value of the wrong type, throws `InvalidArgument` at declaration. Registering a class twice with
 the same options is a no-op; with other options it throws `InvalidArgument`.
@@ -95,10 +95,13 @@ the same options is a no-op; with other options it throws `InvalidArgument`.
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `tenancy.orm.isolation` | `string` | `row` | `row`, `schema` | Isolation of a model that sets none. `schema` throws `NotSupported` at the first statement of a transaction (so at boot, in a migration's transaction) and at every statement inside a tenant scope |
+| `tenancy.orm.isolation` | `string` | `row` | `row`, `schema` | Isolation of a model that sets none |
 | `tenancy.orm.column` | `string | false` | `tenant_id` | column name; `false` is refused in row mode, `true` by the schema | Tenant column of a model that sets none |
 | `tenancy.orm.rls` | `boolean` | `false` | `true`, `false` | `rls` of a model that sets none |
 | `tenancy.orm.rlsBypassRole` | `string` | unset | a role name | Role the all-tenants scope lets through under [row level security](06-row-level-security.md) |
+| `tenancy.orm.maxOpenPlacements` | `integer` | `200` | 1 or more | Schema mode: tenant connections kept registered; the least recently used idle one is removed for a new one |
+| `tenancy.orm.idleCloseMs` | `integer` | `300000` | 0 or more | Schema mode: a tenant connection idle this long closes its pool; `0` keeps it open |
+| `tenancy.orm.pool` | `object` | `{ "Min": 0, "Max": 2, "IdleTimeout": 10000 }` | `Min`, `Max`, `IdleTimeout`, `AcquireTimeout` | Schema mode: the pool of a tenant connection, key by key over the base connection's `Pool` |
 
 ```json
 { "tenancy": { "orm": { "isolation": "row", "column": "tenant_id", "rls": false } } }
@@ -137,8 +140,43 @@ Introspection functions, for tooling and other packages:
 | `tenantModelOfTable(table)` | The entry of the tenant model that maps `table`, in any letter case, on any connection |
 | `tenantModels()` | One entry per ORM model that is or descends from a tenant model and has its own table |
 
-`TenantModelEntry` holds `model` (the registered class), `table` (`''` for an abstract base), `isolation` (`'row'`),
-`column` and `rls`, with the model's options laid over `tenancy.orm`.
+| `isolationOfModel(model)` | `'row'`, `'schema'` or `undefined`, without checking the model's other options; never throws |
+
+`TenantModelEntry` holds `model` (the registered class), `table` (`''` for an abstract base), `isolation`, `column`
+(`''` for a schema-mode model that names none) and `rls`, with the model's options laid over `tenancy.orm`.
+
+## Schema mode
+
+On PostgreSQL and PGlite a model declared `@Tenant({ isolation: 'schema' })` (or under `tenancy.orm.isolation: 'schema'`)
+has a table in the schema of every tenant, named by the tenant's `placement: { kind: 'schema', schema }`.
+`TenantConnectionRouter`, registered at import as the Orm's `ConnectionRouter`, sends every lookup of a connection `C`
+that holds such a model, inside tenant `t`, to the connection `C@t`. It is added when first asked for and opens on its
+first statement, with the search path `<tenant schema>, <schemas of C>`: shared tables and a transaction over a placed and
+a shared row keep working.
+
+```ts
+@Connection('default')
+@Model('invoice')
+@Tenant({ isolation: 'schema' })
+export class Invoice extends ModelBase<Invoice> {
+  @Primary()
+  public Id: number;
+}
+
+await runInTenant('acme', () => Invoice.where('Id', 1).first()); // reads "<acme's schema>".invoice
+await forEachTenant(() => Invoice.all());                         // one tenant connection after another
+```
+
+The package does not create tenant schemas: provision the schema and its tables before a tenant uses them.
+
+| Refused | Error |
+| --- | --- |
+| a statement on a schema-mode model with no tenant scope or in the all-tenants scope | `TenantRequired`; visit every tenant with `forEachTenant()` |
+| a statement built inside one tenant and run in another scope, with or without a model | `TenantMismatch` |
+| `.acrossTenants()` on a schema-mode model | `InvalidOperation` |
+| a lookup inside a tenant while a transaction is open on the base connection: the two would commit apart | `InvalidOperation` |
+| a tenant that is not in the registry, has no placement, or whose schema does not exist | `TenantUnavailable`, `InvalidOperation`: the tenant connection does not open |
+| a connection of another database than PostgreSQL or PGlite, or a PGlite connection without `Options.Shared` | `NotSupported` |
 
 ## What is refused
 
@@ -156,7 +194,6 @@ Introspection functions, for tooling and other packages:
 | an update that writes or increments the tenant column. On a model: any key that is no declared column of the model is refused too. Without a model: the tenant column in another letter case, with accents or with surrounding spaces | `InvalidOperation`, in every scope, also when the update does not go through the model |
 | an update with no condition | `InvalidOperation` inside a tenant; write `.where(true)` to update every row of the tenant |
 | an insert or update of a tenant table that sets a foreign key to a tenant model (declared by a `@BelongsTo` on the written model or a `@HasMany` on the target) to a value that names no row of the written row's tenant: a row of another tenant, or no row at all (`InvoiceTag.insert({ tag_id: <a tag of t2> })` inside `t1`) | `TenantMismatch`, in every scope, with or without a model, through `update(data)` too. In the all-tenants scope the tenant is the inserted row's, or for an update that of each row it changes. `NULL` is not checked. A raw SQL value for such a key, and an `increment()` of it, are refused with `InvalidOperation` |
-| `@Tenant({ isolation: 'schema' })` | `NotSupported`: schema placements are not available yet |
 
 `archive()` writes `@Archived` and the instance's pending changes (every column for an instance never loaded or saved); call it inside the row's tenant.
 

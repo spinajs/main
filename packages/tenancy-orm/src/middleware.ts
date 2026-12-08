@@ -9,6 +9,7 @@ import { confine } from './confine.js';
 import { embeddedSelects } from './embedded.js';
 import { refuseForeignTenantKeys } from './foreign-keys.js';
 import { stamp } from './insert.js';
+import { requirePlacement } from './placements.js';
 import { keepUpsertInItsTenant } from './upsert.js';
 import { hasTenantModels, nameOf } from './registry.js';
 import { keepTenantColumn, refuseModellessJoins, refuseRecursiveQuery, refuseTenantColumnSpelling, refuseTenantTableSpelling, requireCondition } from './shapes.js';
@@ -67,6 +68,15 @@ export class TenantScopeMiddleware extends QueryMiddleware {
       return undefined;
     }
     const name = statementName(query, target.entry);
+    if (target.entry.isolation === 'schema') {
+      // the tenant's own table is the confinement: no predicate, no stamp; a joined row-mode table is confined by onJoin
+      requirePlacement(query, name, scope);
+      if (query instanceof SelectQueryBuilder) {
+        refuseRecursiveQuery(query, name);
+        refuseModellessJoins(query, scope);
+      }
+      return scope === undefined ? undefined : { target, scope };
+    }
     if (scope === undefined) throw new TenantRequired(`tenancy-orm: ${name} needs a tenant scope: run it inside runInTenant(), or leave the scope with a declared reason`);
     refuseEscapeUnderRls(query, scope, name);
     if (query instanceof TruncateTableQueryBuilder && scope.kind === 'tenant') {

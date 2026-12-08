@@ -119,7 +119,8 @@ export async function refuseForeignTenantKeys(query: QueryBuilder, target: Tenan
   if (!isConstructor(model)) return;
   for (const key of foreignKeysOf(model)) {
     const targetEntry = tenantModelOf(key.target);
-    if (targetEntry === undefined) continue;
+    // a placed parent lives in the tenant's own schema: a key can only name a row of the tenant the statement runs in
+    if (targetEntry === undefined || targetEntry.isolation === 'schema') continue;
     const written = await writtenValues(query, key.column, model, target.entry, scope);
     if (written.length === 0) continue;
     const found = await rowsNamed(query, key.target, targetEntry, key.targetKey, [...new Set(written.map((w) => w.value))], scope);

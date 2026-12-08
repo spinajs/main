@@ -7,6 +7,9 @@ export type { TenantIsolation, TenantModelEntry, TenantModelOptions } from './re
 export { TENANCY_ORM_CONFIGURATION_SCHEMA, TENANCY_ORM_DEFAULTS } from './schema.js';
 // Registers TenantScopeMiddleware as a QueryMiddleware.
 export { TenantScopeMiddleware } from './middleware.js';
+// Registers TenantConnectionRouter as the ConnectionRouter of the Orm and TenantPlacementMiddleware as a QueryMiddleware.
+export { TenantConnectionRouter, TenantPlacementMiddleware, placementName, tenantRouter } from './placements.js';
+export type { TenantPlacementConnection } from './placements.js';
 // Registers TenantJoinMiddleware as a QueryMiddleware.
 export { TenantJoinMiddleware } from './joins.js';
 // Registers TenantInsertHook as a ModelHook of @spinajs/orm.
