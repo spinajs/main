@@ -17,8 +17,10 @@ interface AccessInfo {
   allowAnonymous?: boolean;
   also: string[];
   fieldsFilter: boolean;
-  /** The options whose `fields` the build cannot read. */
+  /** The options whose `fields` the build cannot read, or a spread of the arguments it cannot read. */
   unreadFields: ts.Expression | undefined;
+  /** The spread the build cannot read is the first argument, so no permission is known. */
+  unreadPermissions?: boolean;
 }
 
 type FieldsFilter = Pick<AccessInfo, 'fieldsFilter' | 'unreadFields'>;
@@ -29,6 +31,9 @@ function fieldsFilterOf(options: ts.Expression, ctx: ExtractorContext): FieldsFi
   if (fields.set && fields.value === undefined) return { fieldsFilter: true, unreadFields: options };
   return { fieldsFilter: fields.set && (fields.value === 'filter' || fields.value === 'filter-rows'), unreadFields: undefined };
 }
+
+const unreadNote = (unread: ts.Expression, permissions: boolean | undefined): string =>
+  !ts.isSpreadElement(unread) ? 'the fields option of @Access' : permissions ? 'the arguments of @Access' : 'the options of @Access';
 
 function accessOptions(arg: ts.Expression | undefined, ctx: ExtractorContext): FieldsFilter & { also: string[] } {
   if (!arg) return { also: [], fieldsFilter: false, unreadFields: undefined };
@@ -41,14 +46,23 @@ function accessOptions(arg: ts.Expression | undefined, ctx: ExtractorContext): F
   return { also, ...fields };
 }
 
+/**
+ * An unread spread keeps the rule with no permissions (or the literal one written before it) and counts as filtering:
+ * dropping it would document a guarded route as unguarded, and a redacted reply as unredacted.
+ */
+function accessArgsOf(d: DecoratorInfo, ctx: ExtractorContext): Omit<AccessInfo, 'allowAnonymous'> {
+  const args = d.args.flatMap((a): readonly ts.Expression[] => (ts.isSpreadElement(a) ? (arrayLiteralOf(a.expression, ctx)?.elements ?? [a]) : [a]));
+  const unread = args.find(ts.isSpreadElement);
+  if (unread && unread === args[0]) return { access: [], also: [], fieldsFilter: true, unreadFields: unread, unreadPermissions: true };
+  const first = literalValue(args[0], ctx);
+  const access = Array.isArray(first) ? first.map(String) : [String(first)];
+  return unread ? { access, also: [], fieldsFilter: true, unreadFields: unread } : { access, ...accessOptions(args[1], ctx) };
+}
+
 export function accessOf(node: ts.HasDecorators, ctx: ExtractorContext): AccessInfo {
   const info: AccessInfo = { also: [], fieldsFilter: false, unreadFields: undefined };
   for (const d of decoratorsOf(node)) {
-    if (d.name === 'Access') {
-      const first = literalValue(d.args[0], ctx);
-      info.access = Array.isArray(first) ? first.map(String) : [String(first)];
-      Object.assign(info, accessOptions(d.args[1], ctx));
-    }
+    if (d.name === 'Access') Object.assign(info, accessArgsOf(d, ctx));
     if (d.name === 'AllowAnonymous') info.allowAnonymous = true;
   }
   return info;
@@ -194,9 +208,9 @@ export function middlewaresOf(node: ts.HasDecorators, ctx: ExtractorContext): Mi
     return factory ? [{ ref: factory, replacesGate: factory.type === FACTORY_MIDDLEWARES.Idempotent.type }] : [];
   });
   const out = asMounted(decorated);
-  const { fieldsFilter, unreadFields } = accessOf(node, ctx);
+  const { fieldsFilter, unreadFields, unreadPermissions } = accessOf(node, ctx);
   // noted here, not in accessOf: middlewaresOf reads a node once, accessOf three times
-  if (unreadFields) ctx.info('CMP001', `the fields option of @Access cannot be read (${unreadFields.getText()}): recorded as filtering, AUTHZ008 does not check this route`, unreadFields);
+  if (unreadFields) ctx.info('CMP001', `${unreadNote(unreadFields, unreadPermissions)} cannot be read (${unreadFields.getText()}): recorded ${unreadPermissions ? 'with unread permissions and ' : ''}as filtering, AUTHZ008 does not check this route`, unreadFields);
   if (fieldsFilter) out.push({ type: 'AuthzFieldsMiddleware', options: [] });
   return out;
 }
