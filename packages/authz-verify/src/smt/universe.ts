@@ -3,7 +3,10 @@ import type { ObjectRef, PolicyIR, RelationDef, Rewrite, TypeName } from '@spina
 
 import { ANY_PRINCIPAL_TYPE } from '../witness.js';
 
-/** `k` objects per declared type (`$global` has its one), the principal and the resource; a principal of a type the IR does not declare stands outside the objects. */
+/**
+ * `k` objects per declared type (`$global` has its one) and, for a type with a marked `self` relation, its companion after
+ * them; the principal and the resource. A principal of a type the IR does not declare stands outside the objects.
+ */
 export interface Universe {
   readonly k: number;
   readonly objects: Readonly<Record<TypeName, readonly ObjectRef[]>>;

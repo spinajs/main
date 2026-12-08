@@ -2,7 +2,7 @@ import { compilePermissionGlob, isPermissionGlob } from '@spinajs/authz';
 import type { Permission } from '@spinajs/authz';
 import type { ObjectRef, OpaqueRef, PolicyIR, TupleSubjectRef, TypeName } from '@spinajs/authz-ir';
 
-import { ACCEPT, ANYONE, RewriteAutomaton, stateKey } from './graph.js';
+import { ANYONE, RewriteAutomaton, stateKey } from './graph.js';
 import type { Edge, StoredRead } from './graph.js';
 import { explore, implies as exactImplies, onlyVia as exactOnlyVia, reachers } from './monotone.js';
 import { namesRelation, selectedReachers } from './select.js';
@@ -244,10 +244,12 @@ function merged(type: TypeName, a: readonly Edge[], b: readonly Edge[]): Scenari
   return { principal: x.principal, resource: x.resource, tuples: [...x.tuples, ...y.tuples.map((t) => ({ ...t, subject: rename(t.subject) }))] };
 }
 
-/** The path ends on a relation marked `companionsHold` where companions are not refused. */
-function heldByCompanions(ir: PolicyIR, edges: readonly Edge[]): boolean {
-  const last = edges[edges.length - 1];
-  return ir.principal.companions !== 'refuse' && last?.to === ACCEPT && ir.types[last.type].relations[last.relation].companionsHold === true;
+/**
+ * A check entering `state` may read a relation marked `companionsHold`, at any depth, where companions are not refused.
+ * Every read counts: `explore` keeps one path per holder, and a longer one behind it may end on the marked relation.
+ */
+function companionsMayHold(ir: PolicyIR, m: RewriteAutomaton, state: string): boolean {
+  return ir.principal.companions !== 'refuse' && m.readsFrom(state).some((r) => own(ir.types[r.type].relations, r.relation) && ir.types[r.type].relations[r.relation].companionsHold === true);
 }
 
 /** Exact `separated` on the monotone fragment: two paths with one principal type give one principal both permissions. */
@@ -258,13 +260,14 @@ async function exactSeparated(ir: PolicyIR, a: Permission, b: Permission): Promi
   const [ea, eb] = [explore(m, sa), explore(m, sb)];
   const opaque = opaqueOf(ir, ea, eb);
   if (!ea.monotone || !eb.monotone) return { result: 'unknown', engine: 'exact', opaque };
+  const companionsMeet = companionsMayHold(ir, m, sa) || companionsMayHold(ir, m, sb);
   let undecided = false;
   for (const x of ea.accepted) {
     for (const y of eb.accepted) {
       const s = merged(ir.permissions[a].type, x.edges, y.edges);
       if (s === undefined) {
-        // A companion holds a marked relation for the principal, so a path ending on one may meet a principal of another type.
-        undecided ||= instantiate(ir.permissions[a].type, x.edges).principal.type === instantiate(ir.permissions[a].type, y.edges).principal.type || heldByCompanions(ir, x.edges) || heldByCompanions(ir, y.edges);
+        // A companion holds a marked relation for the principal, so a principal of another type may meet it.
+        undecided ||= instantiate(ir.permissions[a].type, x.edges).principal.type === instantiate(ir.permissions[a].type, y.edges).principal.type || companionsMeet;
         continue;
       }
       const got = await outcome(ir, s, [a, b]);
@@ -377,7 +380,8 @@ async function isolated(ir: PolicyIR, type: TypeName, except: readonly string[],
 
 /** The object of `type` the principal's grants sit under, and the one the resource lies under: a resource of `type` is its own. */
 function sides(u: Universe, type: TypeName): [ObjectRef, ObjectRef] {
-  const [first, second] = u.objects[type];
+  // A companion appended after the k objects is never a side.
+  const [first, second] = u.objects[type].slice(0, u.k);
   if (second === undefined) throw new Unsupported(`isolated(${type}) needs k >= 2`);
   if (u.resource.type !== type) return [first, second];
   return u.resource.id === first.id ? [second, u.resource] : [first, u.resource];

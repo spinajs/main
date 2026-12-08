@@ -114,6 +114,32 @@ function teamsIR(): PolicyIR {
   };
 }
 
+/** Users and members of a team (a marked relation) view docs; services operate them. */
+function teamViewersIR(): PolicyIR {
+  return {
+    version: 1,
+    types: {
+      $global: { relations: {}, permissions: {} },
+      team: { relations: { member: { allowed: ['user'], source: { kind: 'tuples', store: 'authz_rebac_tuple' }, companionsHold: true } }, permissions: {} },
+      doc: {
+        relations: {
+          viewer: { allowed: ['user', 'team#member'], source: { kind: 'tuples', store: 'authz_rebac_tuple' } },
+          operator: { allowed: ['service'], source: { kind: 'tuples', store: 'authz_rebac_tuple' } },
+        },
+        permissions: { read: { computed: 'viewer' }, op: { computed: 'operator' } },
+      },
+    },
+    permissions: {
+      'doc:read': { type: 'doc', relation: 'read', list: false, source },
+      'doc:op': { type: 'doc', relation: 'op', list: false, source },
+    },
+    caveats: {},
+    combine: { default: { algorithm: 'deny-overrides' } },
+    principal: { ceiling: false, delegation: false, ancestry: 'parent', roles: {} },
+    opaque: [],
+  };
+}
+
 describe('relations marked companionsHold in the bounded engine', () => {
   it("places a companion of each type a marked relation's subjects have, unless companions are refused", () => {
     expect(companionHolders(rolesIR())).to.deep.equal(['service', 'user']);
@@ -135,6 +161,11 @@ describe('relations marked companionsHold in the bounded engine', () => {
     const viewer = { object: { type: 'org', id: 'o1' }, relation: 'role__viewer', subject: { type: 'user', id: 'u2' } };
     const s = withPrincipalId({ principal: { type: 'user', id: 'u1', companions: [{ type: 'user', id: 'u2' }] }, resource: { type: 'doc', id: 'd1' }, tuples: [viewer] }, 'u2');
     expect([s.principal, s.tuples[0].subject]).to.deep.equal([{ type: 'user', id: 'u2', companions: [{ type: 'user', id: 'u2~' }] }, { type: 'user', id: 'u2~' }]);
+  });
+
+  it('separated is not proved where a path behind a holder ends on a marked relation', async () => {
+    const v = await verifyAssertion(teamViewersIR(), { kind: 'separated', a: 'doc:read', b: 'doc:op', on: 'same-resource' }, { k: 2, solver: () => Promise.resolve(undefined) });
+    expect([v.result, v.engine]).to.deep.equal(['unknown', 'bounded']);
   });
 
   describe('with z3', function () {
@@ -205,6 +236,16 @@ describe('relations marked companionsHold in the bounded engine', () => {
       expect((await bounded(authorsIR(false), services, options)).result).to.equal('holds');
       const svc = { kind: 'separated', a: 'doc:svc', b: 'doc:edit', on: 'same-resource' } as const;
       expect((await verifyAssertion(authorsIR(), svc, options)).result).to.equal('violated');
+    });
+
+    it('separated(read, op) is violated by a service whose user companion is a team member', async () => {
+      const v = await verifyAssertion(teamViewersIR(), { kind: 'separated', a: 'doc:read', b: 'doc:op', on: 'same-resource' }, options);
+      expect([v.result, v.counterexample?.principal.companions]).to.deep.equal(['violated', [{ type: 'user', id: 'user~companion' }]]);
+    });
+
+    it('isolated over a type with a marked self relation still needs two objects of it', async () => {
+      const v = await verifyAssertion(teamsIR(), { kind: 'isolated', type: 'team', except: [] }, { ...options, k: 1 });
+      expect([v.result, v.message]).to.deep.equal(['unknown', 'isolated(team) needs k >= 2']);
     });
 
     it('isolated(org) keeps a companion out of the other org', async () => {
