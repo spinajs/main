@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process';
+import { PACKAGE_MANAGERS } from './options.js';
 import type { PackageManager } from './options.js';
 
 /** Runs a command and returns its exit status; null when it could not start. */
@@ -7,7 +8,7 @@ export type Runner = (command: string, args: string[], options: { cwd: string; q
 export const spawnRunner: Runner = (command, args, { cwd, quiet }) => {
   const stdio = quiet ? 'ignore' : 'inherit';
   // npm, pnpm and yarn are .cmd shims on Windows, which only a shell starts; git is a real executable.
-  if (process.platform === 'win32' && command !== 'git') {
+  if (process.platform === 'win32' && PACKAGE_MANAGERS.some((pm) => pm === command)) {
     return spawnSync([command, ...args].join(' '), { cwd, stdio, shell: true }).status;
   }
   return spawnSync(command, args, { cwd, stdio }).status;

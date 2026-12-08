@@ -1,6 +1,6 @@
 import 'mocha';
 import { expect } from 'chai';
-import { initGit, install } from '../src/post.js';
+import { initGit, install, spawnRunner } from '../src/post.js';
 import type { Runner } from '../src/post.js';
 
 const recording = (statuses: Record<string, number | null> = {}) => {
@@ -34,6 +34,11 @@ describe('post steps', () => {
 
   it('keeps the repository when git has no identity to commit with', () => {
     expect(initGit('/app', recording({ 'git rev-parse --is-inside-work-tree': 128, 'git commit -q -m Initial commit from create-spinajs': 128 }).run)).to.equal('initialized');
+  });
+
+  it('passes the arguments of a command that is not a package manager without a shell', () => {
+    const script = 'process.exit(process.argv[1] === "a b & c" ? 0 : 1)';
+    expect(spawnRunner(process.execPath, ['-e', script, 'a b & c'], { cwd: process.cwd(), quiet: true })).to.equal(0);
   });
 
   it('skips git inside another work tree and without git', () => {

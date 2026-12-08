@@ -35,7 +35,7 @@ export const processIo = (): Io => ({
 
 export function nextSteps(options: CreateOptions, dir: string, installed: boolean): string {
   const pm = PM_COMMANDS[options.pm];
-  const lines = ['', 'Next steps:', `  cd ${dir}`];
+  const lines = ['', 'Next steps:', `  cd ${/\s/.test(dir) ? `"${dir}"` : dir}`];
   if (!installed) lines.push(`  ${pm.install}`);
   lines.push(`  ${pm.run} build      compile and write app.manifest.json`, `  ${pm.run} doctor     check routes, injections and configuration`, `  ${pm.run} test`);
   if (options.db === 'postgres' || options.db === 'mysql') lines.push('  docker compose up -d   start the database');
@@ -49,6 +49,17 @@ const messageOf = (error: unknown): string => (error instanceof Error ? error.me
 const usage = (error: unknown, io: Io): number => {
   io.err(`create-spinajs: ${messageOf(error)}\n\n${HELP_TEXT}`);
   return 2;
+};
+
+const failure = (error: unknown, io: Io): number => {
+  if (error instanceof UsageError) return usage(error, io);
+  // readline rejects an open question with an AbortError on Ctrl+C, Ctrl+D or a closed input.
+  if (error instanceof Error && error.name === 'AbortError') {
+    io.err('Cancelled.\n');
+    return 130;
+  }
+  io.err(`create-spinajs: ${messageOf(error)}\n`);
+  return 1;
 };
 
 const GIT_NOTES = {
@@ -84,9 +95,7 @@ export async function run(argv: string[], io: Io = processIo()): Promise<number>
     options = await resolveOptions(args, asker, io.env);
     ({ root } = scaffold(options));
   } catch (error) {
-    if (error instanceof UsageError) return usage(error, io);
-    io.err(`create-spinajs: ${messageOf(error)}\n`);
-    return 1;
+    return failure(error, io);
   } finally {
     asker?.close();
   }
