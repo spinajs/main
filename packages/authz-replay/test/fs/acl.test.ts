@@ -2,6 +2,7 @@ import 'mocha';
 import { expect } from 'chai';
 import '@spinajs/log';
 import '@spinajs/orm-sqlite';
+import { AuditWriteFailed } from '@spinajs/audit';
 import { FS_ACL_CONNECTION, FS_ACL_TABLE, FsAclRecord, OrmFileAclStore } from '@spinajs/authz-fs';
 import { DI } from '@spinajs/di';
 import { extractMigrationDescriptor } from '@spinajs/orm';
@@ -17,6 +18,7 @@ import { TEST_CONFIG, driverOf } from '../support/db.js';
 
 const TRAIL_TABLE = 'authz_state_history';
 const ALICE = { type: 'user', id: 'alice' };
+const failure = (p: Promise<unknown>): Promise<unknown> => p.then(() => undefined, (e: unknown) => e);
 
 /** The test configuration with fs_acl, its model and its migrations on `connection`. */
 const aclOn = (connection: string) => ({
@@ -92,5 +94,46 @@ describe('@spinajs/authz-replay/fs, fs_acl beside the authz tables', function ()
   it('declares both migrations on the alias of FsAclRecord', () => {
     expect(extractMigrationDescriptor(FsAclStateTrail_2026_11_25_02_00_00)?.Connection).to.equal(FS_ACL_CONNECTION);
     expect(extractMigrationDescriptor(FsAclStateCoverage_2026_11_25_02_00_01)?.Connection).to.equal(FS_ACL_CONNECTION);
+  });
+});
+
+describe('@spinajs/authz-replay/fs, fs_acl on a connection of its own', function () {
+  this.timeout(180_000);
+  const app = useTestApp(() => ({ config: aclOn('spare') }));
+  let orm: Orm;
+  let store: OrmFileAclStore;
+
+  beforeEach(async () => {
+    ({ orm } = await migrateTestDatabase(app().container));
+    await DI.resolve(HistoryCoverage).record([FsAclRecord]);
+    store = new OrmFileAclStore();
+  });
+
+  it('puts the trail table and history_coverage beside fs_acl and records there', async () => {
+    const spare = driverOf(orm, 'spare');
+    expect(await spare.schema().tableExists(TRAIL_TABLE)).to.equal(true);
+    expect(await spare.schema().tableExists('history_coverage')).to.equal(true);
+    await store.grant({ fs: 'uploads', path: 'reports', subject: ALICE, relation: 'viewer' });
+    const [id] = await aclIds(spare);
+    expect((await historyOf(FsAclRecord).of(id)).map((e) => e.op)).to.deep.equal(['insert']);
+    expect(await trailRowsOfAcl(spare)).to.equal(1);
+    expect(await trailRowsOfAcl(driverOf(orm, 'sqlite'))).to.equal(0);
+    expect(await DI.resolve(HistoryCoverage).since(AUTHZ_STATE_TRAIL, 'spare', FS_ACL_TABLE)).to.be.instanceOf(Date);
+  });
+
+  it('refuses an ACL write when the trail table is missing beside fs_acl, and keeps no row', async () => {
+    const spare = driverOf(orm, 'spare');
+    await new FsAclStateTrail_2026_11_25_02_00_00().down(spare);
+    const refused = await failure(store.grant({ fs: 'uploads', path: 'reports', subject: ALICE, relation: 'viewer' }));
+    expect(refused).to.be.instanceOf(AuditWriteFailed);
+    expect(String(refused)).to.include(TRAIL_TABLE).and.include('"spare"');
+    expect(await aclIds(spare)).to.deep.equal([]);
+  });
+
+  it('creates nothing where another migration already put both tables beside fs_acl', async () => {
+    const spare = driverOf(orm, 'spare');
+    await new FsAclStateTrail_2026_11_25_02_00_00().up(spare);
+    await new FsAclStateCoverage_2026_11_25_02_00_01().up(spare);
+    expect(await DI.resolve(HistoryCoverage).since(AUTHZ_STATE_TRAIL, 'spare', FS_ACL_TABLE)).to.be.instanceOf(Date);
   });
 });
