@@ -38,3 +38,7 @@ import './capture-scope.js';
 // authz.orm.requireHistory a resource write no history can record is refused.
 import './history-guard.js';
 export { PastModelResourceWriteGuard, ResourceHistoryGuard, UnrecordedResourceWrite } from './history-guard.js';
+// Registers AssertionWriteGuard as a PolicyWriteGuard; it judges nothing until authz.verify.guardAdminWrites is on.
+import './verify/schema.js';
+export { AssertionWriteGuard } from './verify/admin-write-guard.js';
+export type { GuardVerifier } from './verify/admin-write-guard.js';
