@@ -24,6 +24,8 @@ class LevelTxDriver extends OrmDriver {
   public failSavepoint: string | undefined;
 
   public readonly warnings: unknown[][] = [];
+  /** COMMIT settles once this does, to hold the transaction in its end window. */
+  public commitGate: Promise<void> = Promise.resolve();
   /** Called as RELEASE is sent, to issue work from the releasing savepoint's own async path. */
   public onRelease: (name: string) => void = () => undefined;
 
@@ -76,6 +78,7 @@ class LevelTxDriver extends OrmDriver {
 
   protected async _commit(_ctx: ITransactionContext): Promise<void> {
     this.calls.push('commit');
+    await this.commitGate;
   }
 
   protected async _rollback(_ctx: ITransactionContext): Promise<void> {
@@ -472,6 +475,30 @@ describe('OrmDriver savepoints take turns', () => {
     expect(failure).to.be.instanceOf(Error).with.property('message', 'inside fails');
     expect(d.calls).to.deep.equal(['begin', 'savepoint sp_1', 'rollback to sp_1', 'commit', 'dispose']);
     expect(ran).to.deep.equal(['beside']);
+  });
+
+  it('reports no transaction to join while its COMMIT is in flight, except on a driver that keeps ended work on it', async () => {
+    for (const [d, joinable] of [
+      [new LevelTxDriver(), false],
+      [new KeepsEndedDriver(), true],
+    ] as const) {
+      let release: () => void = () => undefined;
+      d.commitGate = new Promise<void>((resolve) => (release = resolve));
+      let current: () => ITransactionContext | undefined = () => undefined;
+      let inside: ITransactionContext | undefined;
+      const outer = d.transaction(async () => {
+        inside = d.CurrentTransaction;
+        current = AsyncResource.bind(() => d.CurrentTransaction);
+      });
+      while (!d.calls.includes('commit')) await tick();
+      const inWindow = current();
+      release();
+      await outer;
+
+      expect(inside, d.constructor.name).to.not.equal(undefined);
+      expect(inWindow, d.constructor.name).to.equal(joinable ? inside : undefined);
+      expect(current(), d.constructor.name).to.equal(undefined);
+    }
   });
 
   it('sends no RELEASE or ROLLBACK TO for a savepoint taken after its transaction ended', async () => {

@@ -99,11 +99,12 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
 
   /**
    * The transaction currently in scope on this async execution path, or `undefined` outside
-   * a transaction.
+   * a transaction. Once its COMMIT or ROLLBACK is sent it is no longer one to join: a caller that
+   * asks (a `transactional` middleware, `TransactionRequired`, the unit of work) opens its own.
    */
   public get CurrentTransaction(): ITransactionContext | undefined {
     const ctx = this.TransactionStorage.getStore();
-    return ctx?.ended === true ? undefined : ctx;
+    return ctx?.ended === true || (ctx?.ending === true && this.ReroutesEndedTransaction) ? undefined : ctx;
   }
 
   /**
@@ -113,8 +114,10 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
    */
   protected readonly ReroutesEndedTransaction: boolean = true;
 
+  // A transaction that is ending still takes its late statements and nested calls: they wait for the end there.
   private _joinedTransaction(): ITransactionContext | undefined {
-    return this.ReroutesEndedTransaction ? this.CurrentTransaction : this.TransactionStorage.getStore();
+    const ctx = this.TransactionStorage.getStore();
+    return this.ReroutesEndedTransaction && ctx?.ended === true ? undefined : ctx;
   }
 
   private _ansiQuotedIdentifiers: boolean | undefined;
