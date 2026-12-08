@@ -135,6 +135,30 @@ describe('caveats: companions and the actor', () => {
     expect(await evaluate(agentsOnly(), 'agents_only', { actor: agent })).to.equal('allow');
   });
 
+  it('reads a caveat on a subject-set tuple and on a tupleset tuple with the principal as the actor', async () => {
+    const ir = agentsOnly();
+    ir.types.doc.relations.editor.allowed.push({ type: 'group#member', caveat: 'agents_only' });
+    ir.types.doc.relations.holder = { allowed: [{ type: 'folder', caveat: 'agents_only' }], source: { kind: 'tuples', store: 'authz_rebac_tuple' } };
+    ir.types.doc.permissions.edit = { union: [{ computed: 'owner' }, { computed: 'editor' }, { tupleToUserset: { tupleset: 'holder', computed: 'owner' } }] };
+    const g1 = { type: 'group', id: 'g1' };
+    const f1 = { type: 'folder', id: 'f1' };
+    const viaSet = new MemoryTupleSource().add(d1, 'editor', { ...g1, relation: 'member', caveat: { name: 'agents_only' } }).add(g1, 'member', u);
+    const viaArrow = new MemoryTupleSource().add(d1, 'holder', { ...f1, caveat: { name: 'agents_only' } }).add(f1, 'owner', u);
+    for (const source of [viaSet, viaArrow]) expect((await new IREvaluator(ir, source).check({ principal: u, actor: agent, permission: 'doc:update', resource: d1, at })).truth).to.equal('deny');
+  });
+
+  it('neither a request context nor a tuple context lends a companion', async () => {
+    const ir = withCaveat('services', { params: {}, expr: { all: [] }, principalTypes: ['service'] });
+    const spoof = [{ type: 'service', id: 'x' }];
+    expect(await evaluate(ir, 'services', { context: { principal: { companions: spoof } } })).to.equal('deny');
+    expect(await evaluate(ir, 'services', {}, { 'principal.companions': spoof })).to.equal('deny');
+  });
+
+  it('a malformed principalTypes that is not a list matches no principal', async () => {
+    const ir = withCaveat('users', { params: {}, expr: { all: [] }, principalTypes: 'users' as unknown as string[] });
+    expect(await evaluate(ir, 'users')).to.equal('deny');
+  });
+
   it('a tuple context cannot set actor.*: the caveat stays denied and the path is not named as supplied', async () => {
     expect(await evaluate(agentsOnly(), 'agents_only', { actor: agent }, { 'actor.type': 'agent' })).to.equal('deny');
     expect(tupleContextPaths({ 'actor.type': 'agent', 'env.hour': 10 })).to.deep.equal(['env.hour']);
