@@ -93,3 +93,22 @@ export default { db: { WriteCapture: { Required: [/* the tables listed already, 
 `DbPolicyStore.put` replaces a policy by a delete and an insert inside the admin transaction, so a replacement is two events of the policy's id a few milliseconds apart, and two changes against `replay.maxChanges`. No decision saw the table between the two statements. A decision taken closer to them than the ambiguity window reads the policy as a gap, as it does for any change that close; keep `replay.commitLagMs` above the longest admin transaction, as for every store. A replay that reads a store holding more policies than `replay.maxKeys` (or `replay.domains.authz.maxKeys`) is `unreplayable` with `history-budget`, and the read of the current rows fetches at most one row past that budget; one whose current row no longer parses makes the whole store a gap (`policy:db`).
 
 What replays. The stored policies are rebuilt from the table as it was at the decision's instant, not from the set the deciding process held in memory: the ABAC model reloads its database policies when a change is announced to it, so a decision of a process that had not reloaded yet can replay as `divergent`. A policy's `when` is evaluated with what the decision record holds: `env.now` is the decision's own instant; other `env.*` values, `scope.*` and principal attributes only when `authz.decisionLog.captureInputs` logged them; `resource.*` and application condition functions never. A policy with an `expiresAt` or a scope other than `$global` is an unknown term. A decision whose outcome depends on one of these is `unreplayable`, never `faithful`: nothing is read again from a live source. List decisions (no resource id) are not replayed.
+
+## RBAC assignments and rules: `@spinajs/authz-replay/rbac`
+
+```ts
+import '@spinajs/authz-replay';
+import '@spinajs/authz-replay/rbac';
+```
+
+The subpath records `authz_assignment` and `authz_rule` (`AssignmentRecord` and `RuleRecord` of `@spinajs/authz-rbac`) on the `authz-state` trail in full mode and registers two row parts: `AssignmentRowContributor` rebuilds the role relations `role__<role>` at a decision's instant, `RuleRowSplicer` splices the stored rules of `DbRuleStore` that were in force then. Install `@spinajs/authz-rbac` with it; it is an optional peer of this package. `authz_rule_subject`, `authz_subject_membership`, `authz_link` and `authz_version` are not recorded: no replay verdict reads them.
+
+Every write of `DbAssignmentStore` and `DbRuleStore` to the two tables is a model write, so both can be added to the tables that must be observed. `db.WriteCapture.Required` is one list for the whole application. Add `authz_assignment` and `authz_rule` to the list you already have, in one configuration source: a second source that sets the key replaces the list of the first, and the tables of the first then leave the check without a word. With both on the list, a process that loads the configuration without this import fails on its first assignment or rule write instead of writing behind the trail's back. Your own code that writes either table through a builder without a model or `AssignmentRecord.truncate()` is refused too; raw SQL is neither recorded nor refused, and a replay then answers from a state that is not the one at the decision's instant.
+
+```ts
+export default { db: { WriteCapture: { Required: [/* the tables listed already, */ 'authz_assignment', 'authz_rule'] } } };
+```
+
+A stored rule cannot be expressed in the policy IR: a rule that can match the permission at the decision's instant stays an opaque term, so the decision is `unreplayable`, never `faithful`; a rule that cannot match it (another resource type, a threshold of other permissions) drops out. A decision logged under a policy compiled before role relations were named `role__<role>` replays as `unreplayable`: its relation `editor` is read as a gap, never as an empty set. An application's own in-place update that moves a grant (another role, scope or subject on the same assignment id) makes every assignment read of a replay that scans it a gap.
+
+A stored rule saved again with the same values and the keys of a nested object in another order records no event, and replay compares the rule's JSON by value, so the rule reads as it was: nothing to do.
