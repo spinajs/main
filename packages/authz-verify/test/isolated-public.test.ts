@@ -96,6 +96,24 @@ describe('isolated(T) with public grants', function () {
     expect(await check(policy(['user'], pages))).to.include({ result: 'holds', engine: 'bounded', bound: 2 });
   });
 
+  it('the default for a public role keeps finding sets across tenants, and never(public) the public member', async () => {
+    const roleMembers = (within: boolean): PolicyIR =>
+      policy([], { ...memberRole, types: { tenant: { relations: { parent: parentOf('$global'), member: { ...tuples(['user', 'user:*', 'tenant#member']), ...(within ? { setsWithin: ['tenant'] } : {}) } }, permissions: {} } } });
+    const solver = { k: 2, solver: () => Promise.resolve(z3) };
+
+    const [byDefault] = await verifyAssertions(roleMembers(true), defineAssertions(() => []), solver);
+    expect(byDefault.label).to.eq('isolated(tenant, except public)');
+    expect(byDefault.verdict.result, JSON.stringify(byDefault.verdict.counterexample)).to.eq('holds');
+
+    const [set] = await verifyAssertions(roleMembers(false), defineAssertions(({ isolated }) => [isolated('tenant', { except: ['public'] })]), solver);
+    expect(set.verdict.result).to.eq('violated');
+    expect(set.verdict.counterexample?.tuples.some((t) => t.subject.relation === 'member')).to.eq(true);
+
+    const everyone = await verdictOf(roleMembers(true), ({ never }) => never({ holder: 'public', permission: 'tenant:enter' }));
+    expect(everyone.result).to.eq('violated');
+    expect(publicMember(everyone)).to.eq(true);
+  });
+
   it('does not hold on a public grant under a condition it cannot read', async () => {
     const v = await check(policy(['user', { type: 'user:*', caveat: 'c' }], { caveats: { c: { params: {}, expr: { fn: 'ip.in', args: {} } } } }));
     expect(v.result).to.eq('unknown');

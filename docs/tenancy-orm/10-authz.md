@@ -131,9 +131,11 @@ To let people of a partner tenant in, give them the role one by one, or use a se
 ## `authz:verify`
 
 When the policy states the rule above (`setsWithin: ['tenant']` on the role relations, which this package's
-configuration gives every app that installs it), `authz:verify` also checks `isolated('tenant')`: a principal whose
-roles all sit inside one tenant reaches nothing in another. It holds because of that rule. State your own
+configuration gives every app that installs it), `authz:verify` also checks `isolated('tenant', { except: ['public'] })`:
+a principal whose roles all sit inside one tenant reaches nothing in another. It holds because of that rule. A grant
+to everyone (`user:*`) reaches every principal by definition, so the default excuses it; `never(public, P)` in the
+assertions file checks those. State your own
 `isolated('tenant', { except: [...] })` in the assertions file to list the holders that may cross (support staff at
 `$global`); it replaces the default. A policy that only has a type named `tenant`, without the rule, gets no default.
-The default runs only for an app that has an assertions file (`authz:verify` needs one to run), and the output does
-not mark the line as a default.
+The default runs only for an app that has an assertions file (`authz:verify` needs one to run), and the output lists
+it as `isolated(tenant, except public)`.
