@@ -183,7 +183,9 @@ itself; the count and the refusals come from a query middleware that `.cache()` 
 
 - a populate select that only inherited `.cache()` and a lookup by key of a model with a `ttl` are not counted;
 - a principal scope that a statement takes over from a scoped sub-query is set after the query middlewares ran, so
-  inside a transaction it is not refused; outside one it is.
+  inside a transaction it is not refused; outside one it is;
+- a `cache` option naming a cache that `cache.caches` does not configure throws `CacheConfigError` only outside a
+  transaction.
 
 ## The primary
 
@@ -197,8 +199,8 @@ reads the primary, so a lagging replica cannot refill the entry with old rows. `
 ## Staleness
 
 With `swr`, a value older than `ttl` is served for up to `swr` more while one refresh per key runs in the background.
-The refresh runs the statement that was served, as its middlewares left it, on the builder's own driver, without hooks
-or hydration.
+The refresh runs the statement that was served, as its middlewares left it, on the connection's primary (the builder's
+own driver; the replica router is not asked), without hooks or hydration.
 
 ## Lookups by key
 

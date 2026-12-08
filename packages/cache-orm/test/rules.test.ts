@@ -7,7 +7,7 @@ import { MemoryCacheStore, anyTag, bulkTag, cache, partTag } from '@spinajs/cach
 import { Perf } from '@spinajs/log-common';
 import { DefaultReplicaRouter, QueryContext, RawQuery, ReplicaRouter, SelectQueryBuilder } from '@spinajs/orm';
 import type { TestApp } from '@spinajs/testing';
-import { CacheUntrackedTable } from '../src/index.js';
+import { CacheUntrackedTable, OrmQueryResultCache } from '../src/index.js';
 import { bootCacheApp, mainDriver, seed, statements } from './support/app.js';
 import type { StatementSpy } from './support/app.js';
 import { Customer, Invoice, Note } from './support/models.js';
@@ -93,12 +93,12 @@ describe('.cache(): transactions, replicas, populate, row lookups, staleness', f
   it('keeps the reload of a save away from the cache, inside the save transaction', async () => {
     const ann: Customer = await Customer.get(1);
     await Customer.get(1);
+    const lookup = sinon.spy(OrmQueryResultCache.prototype, 'lookup');
     ann.Name = 'ann, renamed';
     await ann.save({ reload: true });
 
-    // the invalidation of the write comes after the commit, so a reload served from the cache would answer the old name
-    expect(ann.Name).to.eq('ann, renamed');
-    expect(sql.selects()).to.have.length(2);
+    // two ORM guards keep it out (the transaction, and the onPrimary() of reloadSnapshots); with neither, lookup would run here
+    expect(lookup.callCount).to.eq(0);
   });
 
   it('refuses .cache() inside a transaction as it does outside', async () => {
@@ -126,6 +126,15 @@ describe('.cache(): transactions, replicas, populate, row lookups, staleness', f
     await list();
 
     expect(primary.callCount).to.eq(1);
+  });
+
+  it('leaves a miss whose tags saw no bump to the router', async () => {
+    await list();
+    const primary = sinon.spy(SelectQueryBuilder.prototype, 'onPrimary');
+    await cache().invalidate([partTag('invoice', 'customer_id', '1')]);
+    await Invoice.where('customer_id', 2).orderBy('Id').cache({ ttl: '1m' });
+
+    expect(primary.callCount).to.eq(0);
   });
 
   it('leaves the connection to the router when cache.orm.replicaGuardMs is 0', async () => {

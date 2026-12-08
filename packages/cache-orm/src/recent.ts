@@ -6,13 +6,17 @@ const LIMIT = 50_000;
 export class RecentBumps {
   private readonly at = new Map<string, number>();
 
-  private readonly watched = new WeakSet<object>();
+  private service: CacheService | undefined;
 
-  /** Records every bump the service's bus delivers to this process. */
+  private unsubscribe: (() => void) | undefined;
+
+  /** Records every bump the service's bus delivers to this process; another service (a new app) starts afresh. */
   public watch(service: CacheService): void {
-    if (this.watched.has(service)) return;
-    this.watched.add(service);
-    service.bus.subscribe((bumps) => this.record(bumps));
+    if (this.service === service) return;
+    this.unsubscribe?.();
+    this.at.clear();
+    this.service = service;
+    this.unsubscribe = service.bus.subscribe((bumps) => this.record(bumps));
   }
 
   public record(bumps: readonly TagBump[]): void {
