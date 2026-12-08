@@ -4,7 +4,7 @@ import '@spinajs/log';
 import '@spinajs/orm-sqlite';
 import { AuthzContributor } from '@spinajs/authz';
 import { DI } from '@spinajs/di';
-import { QueryMiddleware } from '@spinajs/orm';
+import { QueryMiddleware, resolveMigrationTool } from '@spinajs/orm';
 import type { Orm } from '@spinajs/orm';
 import { migrateTestDatabase } from '@spinajs/orm/testing';
 import { HistoryConfigError, HistoryCoverage, historyOf } from '@spinajs/orm-history';
@@ -69,6 +69,8 @@ describe('ResourceHistoryContributor', function () {
 
   it('keeps its own registrations its own at a later boot, and finds the columns the app history leaves out', async () => {
     await new ResourceHistoryContributor().contribute('root');
+    // A fresh plan, as in a later process: Report is tracked now, so only this package's own record says it is its own.
+    DI.uncache(ResourceStreams);
     await new ResourceHistoryContributor().contribute('other');
     const streams = DI.resolve(ResourceStreams);
     expect(streams.ofTable('rpc_report')).to.deep.include({ own: true, unrecorded: [] });
@@ -100,5 +102,22 @@ describe('ResourceHistoryContributor', function () {
       readable: false,
       reason: "Clash (resource 'clash') cannot be registered for replay: replay-orm: the entity rpc_clash is registered for ClashTwin already; one model per entity",
     });
+  });
+});
+
+// A migration tool's process before its migration: the Orm has read no column of the tables it is about to create.
+describe('ResourceHistoryContributor before the tables are migrated', function () {
+  this.timeout(60_000);
+  const app = useTestApp(() => ({ config: TEST_CONFIG }));
+
+  afterEach(() => DI.uncache(ResourceStreams));
+
+  it('leaves a model the app tracks unprobed until the Orm has read its table, then finds the one column its history leaves out', async () => {
+    const migrator = await resolveMigrationTool(app().container);
+    await new ResourceHistoryContributor().contribute('root');
+    expect(DI.resolve(ResourceStreams).ofTable('rpc_note')).to.deep.include({ probed: false, unrecorded: [] });
+    await migrator.migrate();
+    await new ResourceHistoryContributor().contribute('root');
+    expect(DI.resolve(ResourceStreams).ofTable('rpc_note')).to.deep.include({ probed: true, unrecorded: [{ relation: 'owner', column: 'owner_id', type: 'user' }] });
   });
 });

@@ -56,11 +56,13 @@ const WORKER = `
   await Doc.update({ folder_id: 'f2' }).where('id', 'r1');
   // What a module imported after the boot does (a subpath that registers a job model, for one).
   registerAccessResource(Late, 'late', { parents: [{ column: 'folder_id', type: 'folder' }] });
+  // Its first write is an update, so the late registration is seen for updates, not only inserts.
+  await Late.update({ folder_id: 'f2' }).where('id', 'l0');
   await Late.insert({ id: 'l1', folder_id: 'f1' });
   await DI.resolve(ResourceStreams).settled();
   const covered = async (entity) => (await DI.resolve(HistoryCoverage).since('authz-state', 'sqlite', entity)) !== undefined;
   const ops = async (model, id) => (await historyOf(model).of(id)).map((e) => e.op);
-  console.log(JSON.stringify({ domains: DI.get(AuthzDomains) !== undefined, atBoot, report: await ops(Doc, 'r1'), late: await ops(Late, 'l1'), covered: [await covered('rpc_report'), await covered('rpc_late')] }));
+  console.log(JSON.stringify({ domains: DI.get(AuthzDomains) !== undefined, atBoot, report: await ops(Doc, 'r1'), late: [...(await ops(Late, 'l0')), ...(await ops(Late, 'l1'))], covered: [await covered('rpc_report'), await covered('rpc_late')] }));
   await DI.get(Orm)?.dispose();
   process.exit(0);
 `;
@@ -78,16 +80,18 @@ describe('a worker process that boots no authz domain', function () {
     await asSystem(async () => {
       await Report.insert({ id: 'r1', folder_id: 'f1', owner_id: 'u1' });
     });
+    // No model of this process maps rpc_late: the row is there before the worker makes Late a resource.
+    await driverOf(orm, 'authz').insert().into('rpc_late').values({ id: 'l0', folder_id: 'f1' });
     const env: NodeJS.ProcessEnv = { ...process.env, RPC_WORKER_CONFIG: JSON.stringify(fileConfig(file)) };
     delete env.NODE_OPTIONS;
     const r = spawnSync(process.execPath, ['--input-type=module', '-e', WORKER], { cwd: PKG_ROOT, encoding: 'utf8', env });
     expect(r.status, r.stderr).to.equal(0);
     const out = r.stdout.trim().split(/\r?\n/);
-    expect(JSON.parse(out[out.length - 1])).to.deep.equal({ domains: false, atBoot: true, report: ['insert', 'update'], late: ['insert'], covered: [true, true] });
+    expect(JSON.parse(out[out.length - 1])).to.deep.equal({ domains: false, atBoot: true, report: ['insert', 'update'], late: ['update', 'insert'], covered: [true, true] });
     expect((await historyOf(Report).of('r1')).map((e) => [e.op, e.after?.folder_id])).to.deep.equal([
       ['insert', 'f1'],
       ['update', 'f2'],
     ]);
-    expect(await driverOf(orm, 'authz').select().from('authz_state_history').where('subject_type', 'rpc_late')).to.have.length(1);
+    expect(await driverOf(orm, 'authz').select().from('authz_state_history').where('subject_type', 'rpc_late')).to.have.length(2);
   });
 });
