@@ -781,12 +781,25 @@ export class ManyToManyRelationList<T extends ModelBase, O extends ModelBase> ex
         // rather than push null into the member list.
         if (member !== null && member !== undefined) {
           this.add(member, row);
+          setJunctionProperties(member, row);
         }
       }
     }
 
     this.Populated = true;
     this.Owner.snapshotRelation(this.Relation.Name);
+  }
+}
+
+/**
+ * As the eager populate does, a `@JunctionTable()` property of the member gets the junction row it came through. A property
+ * typed as another junction model belongs to another relation and is left alone.
+ */
+function setJunctionProperties(member: ModelBase, junction: ModelBase): void {
+  for (const jt of member.ModelDescriptor?.JunctionModelProperties ?? []) {
+    if (junction instanceof jt.Model) {
+      Reflect.set(member, jt.Name, junction);
+    }
   }
 }
 

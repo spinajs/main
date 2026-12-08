@@ -26,6 +26,25 @@ class JtpPostTag extends ModelBase<JtpPostTag> {
 }
 
 @Connection('sqlite')
+@Model('jtp_shelf_tag')
+class JtpShelfTag extends ModelBase<JtpShelfTag> {
+  @Primary()
+  public Id: number;
+
+  public shelf_id: number;
+
+  public tag_id: number;
+
+  public Place: string;
+
+  @BelongsTo('JtpShelf', 'shelf_id', 'Id')
+  public Shelf: SingleRelation<JtpShelf>;
+
+  @BelongsTo('JtpTag', 'tag_id', 'Id')
+  public Tag: SingleRelation<JtpTag>;
+}
+
+@Connection('sqlite')
 @Model('jtp_tag')
 class JtpTag extends ModelBase<JtpTag> {
   @Primary()
@@ -35,6 +54,19 @@ class JtpTag extends ModelBase<JtpTag> {
 
   @JunctionTable()
   public Link: JtpPostTag;
+
+  @JunctionTable()
+  public Shelved: JtpShelfTag;
+}
+
+@Connection('sqlite')
+@Model('jtp_shelf')
+class JtpShelf extends ModelBase<JtpShelf> {
+  @Primary()
+  public Id: number;
+
+  @HasManyToMany(JtpShelfTag, JtpTag, { targetModelPKey: 'Id', sourceModelPKey: 'Id', junctionModelTargetPk: 'tag_id', junctionModelSourcePk: 'shelf_id' })
+  public Tags: Relation<JtpTag, JtpShelf>;
 }
 
 @Connection('sqlite')
@@ -67,6 +99,10 @@ describe('sqlite read of a model with a @JunctionTable() property', function () 
     await connection().executeOnDb('INSERT INTO jtp_post VALUES (1)', [], QueryContext.Insert);
     await connection().executeOnDb("INSERT INTO jtp_tag VALUES (1, 'red')", [], QueryContext.Insert);
     await connection().executeOnDb("INSERT INTO jtp_post_tag VALUES (1, 1, 1, 'first')", [], QueryContext.Insert);
+    await connection().executeOnDb('CREATE TABLE jtp_shelf (Id INTEGER PRIMARY KEY)', [], QueryContext.Schema);
+    await connection().executeOnDb('CREATE TABLE jtp_shelf_tag (Id INTEGER PRIMARY KEY, shelf_id INTEGER NOT NULL, tag_id INTEGER NOT NULL, Place TEXT NULL)', [], QueryContext.Schema);
+    await connection().executeOnDb('INSERT INTO jtp_shelf VALUES (1)', [], QueryContext.Insert);
+    await connection().executeOnDb("INSERT INTO jtp_shelf_tag VALUES (1, 1, 1, 'top')", [], QueryContext.Insert);
     await db().reloadTableInfo();
   });
 
@@ -89,13 +125,28 @@ describe('sqlite read of a model with a @JunctionTable() property', function () 
     expect(tag.Link.Note).to.equal('first');
   });
 
-  it('a lazy populate of the relation leaves the property unset and keeps the junction row on the list', async () => {
+  it('a lazy populate of the relation fills the property with the junction row the list keeps', async () => {
     const post = await JtpPost.where({ Id: 1 }).first();
     await post.Tags.populate();
     const [tag] = [...post.Tags];
 
     expect(tag.Name).to.equal('red');
-    expect(tag.Link).to.equal(undefined);
-    expect(post.Tags.junction<JtpPostTag>(tag)?.Note).to.equal('first');
+    expect(tag.Link).to.be.instanceOf(JtpPostTag);
+    expect(tag.Link.Note).to.equal('first');
+    expect(tag.Link).to.equal(post.Tags.junction<JtpPostTag>(tag));
+  });
+
+  it('a lazy populate leaves a property typed as another junction model unset', async () => {
+    const post = await JtpPost.where({ Id: 1 }).first();
+    const shelf = await JtpShelf.where({ Id: 1 }).first();
+    await post.Tags.populate();
+    await shelf.Tags.populate();
+    const [onPost] = [...post.Tags];
+    const [onShelf] = [...shelf.Tags];
+
+    expect(onPost.Link.Note).to.equal('first');
+    expect(onPost.Shelved).to.equal(undefined);
+    expect(onShelf.Shelved.Place).to.equal('top');
+    expect(onShelf.Link).to.equal(undefined);
   });
 });
