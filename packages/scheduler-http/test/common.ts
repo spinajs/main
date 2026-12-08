@@ -113,9 +113,9 @@ async function boot(opts: IBootOptions, registerScheduler: () => void): Promise<
   await startApp({ controllers: [SchedulesController, RunsController, ErrorsController, MaintenanceController], config: config(opts) });
 }
 
-export async function bootHttp(): Promise<FakeSchedulerService> {
+export async function bootHttp(opts: IBootOptions = {}): Promise<FakeSchedulerService> {
   const fake = new FakeSchedulerService();
-  await boot({}, () => DI.register(() => fake).as(SchedulerService));
+  await boot(opts, () => DI.register(() => fake).as(SchedulerService));
   return fake;
 }
 

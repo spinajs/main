@@ -162,6 +162,23 @@ describe('scheduler-http: SSE endpoints', function () {
       conn.close();
     });
 
+    it('sends the events held before the stream opened in their order', async () => {
+      fake.events.push(statusEvent(1, 'running', OTHER_RUN_ID, 101), progressEvent(2, 20, OTHER_RUN_ID, 102), progressEvent(3, 40, OTHER_RUN_ID, 103), progressEvent(4, 60, OTHER_RUN_ID, 104));
+
+      const conn = await openSse(schedulePath, { ...reader, 'Last-Event-ID': '101' });
+      const frames = events(await conn.waitFor((f) => events(f).length === 3));
+
+      expect(frames.map((f) => f.id)).to.deep.equal(['102', '103', '104']);
+      conn.close();
+    });
+
+    it('unsubscribes when the client of a schedule stream disconnects', async () => {
+      const conn = await openSse(schedulePath, reader);
+      await eventually(() => fake.activeSubscriptions === 1);
+      conn.close();
+      await eventually(() => fake.activeSubscriptions === 0);
+    });
+
     it('answers 404 for an unknown schedule', async () => {
       const res = await req().get('scheduler/schedules/nope/events').set({ ...reader, Accept: 'text/event-stream, application/json;q=0.5' });
       expect(res).to.have.status(404);
@@ -174,7 +191,6 @@ describe('scheduler-http: SSE endpoints', function () {
         const res = await req().get(schedulePath.slice(1)).set({ ...reader, Accept: 'text/event-stream, application/json;q=0.5' });
         expect(res).to.have.status(400);
         expect(res).to.not.have.header('content-type', /text\/event-stream/);
-        expect(fake.activeSubscriptions).to.eq(0);
       } finally {
         Reflect.deleteProperty(fake, 'subscribe');
       }
@@ -204,5 +220,41 @@ describe('scheduler-http: SSE and server shutdown', function () {
     await stopping;
 
     expect(Date.now() - started).to.be.lessThan(2000);
+  });
+});
+
+describe('scheduler-http: SSE schedule stream whose reply never goes out', function () {
+  this.timeout(25000);
+
+  let fake: FakeSchedulerService;
+
+  before(async () => {
+    fake = await bootHttp({ config: { 'http.deadline': { enabled: true, ms: 200 } } });
+  });
+
+  after(async () => {
+    await stopHttp();
+  });
+
+  it('unsubscribes when a deadline answer went out in place of the stream', async () => {
+    fake.reset();
+    fake.schedules = [makeSchedule()];
+    let release = (): void => undefined;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const subscribe = fake.subscribe.bind(fake);
+    fake.subscribe = async (target, listener, options) => {
+      await held;
+      return subscribe(target, listener, options);
+    };
+    try {
+      const res = await req().get(schedulePath.slice(1)).set({ ...reader, Accept: 'text/event-stream, application/json;q=0.5' });
+      expect(res).to.have.status(504);
+
+      release();
+      await eventually(() => fake.subscriptions === 1);
+      await eventually(() => fake.activeSubscriptions === 0);
+    } finally {
+      Reflect.deleteProperty(fake, 'subscribe');
+    }
   });
 });

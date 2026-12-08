@@ -1,4 +1,5 @@
-import { BasePath, Body, Get, Header, HTTP_STATUS_CODE, Ok, Param, Post, SseResponse } from '@spinajs/http';
+import type { ServerResponse } from 'node:http';
+import { BasePath, Body, Get, Header, HTTP_STATUS_CODE, Ok, Param, Post, Res, SseResponse } from '@spinajs/http';
 import type { ISseEvent } from '@spinajs/http';
 import { Access } from '@spinajs/authz-http';
 import { parseSseEventId } from '@spinajs/scheduler';
@@ -29,12 +30,19 @@ class PendingSink implements IEventSink {
   }
 
   public close(): void {
-    if (this.stream) this.stream.close();
-    else this.closed = true;
+    if (this.stream) {
+      this.stream.close();
+      return;
+    }
+    if (this.closed) return;
+    this.closed = true;
+    this.held.length = 0;
+    for (const callback of this.closers.splice(0)) callback();
   }
 
   public onClose(callback: () => void): void {
     if (this.stream) this.stream.onClose(callback);
+    else if (this.closed) callback();
     else this.closers.push(callback);
   }
 
@@ -179,12 +187,15 @@ export class SchedulesController extends SchedulerControllerBase {
    */
   @Get(':name/events')
   @Access(SCHEDULER_READ)
-  public async events(@Param() name: string, @Header('last-event-id', LAST_EVENT_ID_SCHEMA) lastEventId?: string) {
+  public async events(@Param() name: string, @Res() res: ServerResponse, @Header('last-event-id', LAST_EVENT_ID_SCHEMA) lastEventId?: string) {
     await this.Scheduler.getSchedule(name);
 
     // Subscribed before the response: the service may refuse the stream (inside a tenant scope), and once the stream is
     // open the refusal could only be a 200 that closes at once.
     const pending = new PendingSink();
+    // the response may go out without this stream (a deadline answer, a reply an onAfter hook replaced)
+    if (res.destroyed || res.writableEnded) pending.close();
+    else res.once('close', () => pending.close());
     await streamScheduleEvents(pending, this.Scheduler, name, parseSseEventId(lastEventId));
     return new SseResponse((stream) => pending.attach(stream), { HeartbeatMs: this.HeartbeatMs });
   }
