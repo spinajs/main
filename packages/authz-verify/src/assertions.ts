@@ -59,7 +59,8 @@ const keepsSetsWithin = (ir: PolicyIR, type: TypeName): boolean => Object.values
 /**
  * What `verifyAssertions` adds to an app's set: `isolated('tenant', { except: ['public'] })` when the policy states
  * the tenant rule (`authz.rbac.setsWithin: ['tenant']`) and the set states no `isolated` assertion of that type.
- * Public grants are everyone's by definition; `never(public, P)` checks them.
+ * Public grants reach everyone by definition, and in an RBAC policy every role may be granted to `user:*`; the default
+ * cannot tell those apart from a crossing set.
  */
 export function defaultAssertions(ir: PolicyIR, set: AssertionSet): Assertion[] {
   if (!Object.prototype.hasOwnProperty.call(ir.types, TENANT_TYPE) || !keepsSetsWithin(ir, TENANT_TYPE)) return [];

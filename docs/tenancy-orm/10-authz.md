@@ -133,9 +133,13 @@ To let people of a partner tenant in, give them the role one by one, or use a se
 When the policy states the rule above (`setsWithin: ['tenant']` on the role relations, which this package's
 configuration gives every app that installs it), `authz:verify` also checks `isolated('tenant', { except: ['public'] })`:
 a principal whose roles all sit inside one tenant reaches nothing in another. It holds because of that rule. A grant
-to everyone (`user:*`) reaches every principal by definition, so the default excuses it; `never(public, P)` in the
-assertions file checks those. State your own
-`isolated('tenant', { except: [...] })` in the assertions file to list the holders that may cross (support staff at
-`$global`); it replaces the default. A policy that only has a type named `tenant`, without the rule, gets no default.
+to everyone (`user:*`) reaches every principal by definition, so the default excuses it. Because every RBAC role
+relation admits `user:*`, the policy cannot show whether anyone made such a grant inside a tenant: `never(public, P)`
+is violated for every permission a role grants. Find grants to `user:*` at tenant scopes among the stored
+assignments. `public` also matches an anyone term (an ABAC permit to everyone): the default reports each permission
+one reaches as not decided (`AZV003`) and does not search it. State your own `isolated('tenant', …)` in the
+assertions file to list the holders that may cross (support staff at `$global`); it replaces the default. List
+`'public'` in it too, as the default does, or every role is a counterexample:
+`isolated('tenant', { except: ['public', 'role:support@$global'] })`. A policy that only has a type named `tenant`, without the rule, gets no default.
 The default runs only for an app that has an assertions file (`authz:verify` needs one to run), and the output lists
 it as `isolated(tenant, except public)`.
