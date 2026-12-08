@@ -13,6 +13,7 @@
     { "path": "../audit-orm/tsconfig.build.json" },
     { "path": "../authz/tsconfig.build.json" },
     { "path": "../authz-abac/tsconfig.build.json" },
+    { "path": "../authz-fs/tsconfig.build.json" },
     { "path": "../authz-ir/tsconfig.build.json" },
     { "path": "../authz-orm/tsconfig.build.json" },
     { "path": "../authz-rebac/tsconfig.build.json" },
