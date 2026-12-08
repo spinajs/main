@@ -56,4 +56,7 @@ export class AuthzDecisionLogEntry extends ModelBase<AuthzDecisionLogEntry> {
   public logged_at?: DateTime;
 
   public duration_ms!: number | null;
+
+  /** `DecisionRecord.tenant`; null on rows logged before AuthzDecisionLogTenant_2026_11_26_00_00_00. */
+  public tenant!: string | null;
 }

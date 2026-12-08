@@ -1,6 +1,9 @@
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import 'mocha';
+import { Log } from '@spinajs/log-common';
+import * as sinon from 'sinon';
+import { AsyncResource } from 'async_hooks';
 
 import { OrmDriver } from '../src/driver.js';
 import { Builder } from '../src/builders.js';
@@ -20,8 +23,18 @@ class LevelTxDriver extends OrmDriver {
   /** The savepoint whose SAVEPOINT statement fails, as on a lost connection. */
   public failSavepoint: string | undefined;
 
+  public readonly warnings: unknown[][] = [];
+  /** Called as RELEASE is sent, to issue work from the releasing savepoint's own async path. */
+  public onRelease: (name: string) => void = () => undefined;
+
   constructor() {
     super({ Driver: 'level-tx', Name: 'level-tx' });
+    // only warn is called; the abstract Log has no instance to build
+    const log: Log = Object.create(Log.prototype);
+    log.warn = (...args: unknown[]) => {
+      this.warnings.push(args);
+    };
+    this.Log = log;
   }
 
   public statement(label: string, ticks = 1): Promise<void> {
@@ -76,6 +89,7 @@ class LevelTxDriver extends OrmDriver {
   }
 
   protected async _releaseSavepoint(_ctx: ITransactionContext, name: string): Promise<void> {
+    this.onRelease(name);
     this.calls.push(`release ${name}`);
   }
 
@@ -85,6 +99,32 @@ class LevelTxDriver extends OrmDriver {
 
   protected async _dispose(_ctx: ITransactionContext): Promise<void> {
     this.calls.push('dispose');
+  }
+}
+
+/** Sends RELEASE and ROLLBACK TO through withSessionSettings, as sqlite's executeOnDb does. */
+class EndThroughSessionDriver extends LevelTxDriver {
+  public readonly endStartedAtOnce: boolean[] = [];
+
+  public onEnd: () => void = () => undefined;
+
+  protected _releaseSavepoint(_ctx: ITransactionContext, name: string): Promise<void> {
+    return this._end(`release ${name}`);
+  }
+
+  protected _rollbackToSavepoint(_ctx: ITransactionContext, name: string): Promise<void> {
+    return this._end(`rollback to ${name}`);
+  }
+
+  private _end(label: string): Promise<void> {
+    let started = false;
+    const sent = this.withSessionSettings(async () => {
+      started = true;
+      this.calls.push(label);
+    });
+    this.endStartedAtOnce.push(started);
+    this.onEnd();
+    return sent;
   }
 }
 
@@ -354,5 +394,267 @@ describe('OrmDriver savepoints take turns', () => {
     await late;
 
     expect(d.calls).to.deep.equal(['begin', 'savepoint sp_1', 'child:start', 'child:end', 'release sp_1', 'outer:start', 'outer:end', 'commit', 'dispose']);
+  });
+
+  it('sends a statement its savepoint path issues while the savepoint ends to the enclosing level', async () => {
+    const d = new LevelTxDriver();
+    let late: () => Promise<void> = () => Promise.resolve();
+    let ran: Promise<void> = Promise.resolve();
+    d.onRelease = (name) => {
+      if (name === 'sp_1') ran = late();
+    };
+
+    await d.transaction(async () => {
+      await Promise.all([
+        d.transaction(async () => {
+          late = AsyncResource.bind(() => d.statement('late', 2));
+        }),
+        d.transaction(() => d.statement('sibling')),
+      ]);
+      await ran;
+    });
+
+    expect(d.calls.indexOf('late:start')).to.be.greaterThan(d.calls.indexOf('release sp_2'));
+  });
+
+  it('keeps an afterCommit callback queued beside a savepoint that rolls back', async () => {
+    const d = new LevelTxDriver();
+    const ran: string[] = [];
+
+    await d.transaction(async () => {
+      await Promise.all([
+        d
+          .transaction(async () => {
+            await d.afterCommit(() => {
+              ran.push('inner');
+            });
+            await tick();
+            await tick();
+            throw new Error('inner fails');
+          })
+          .catch(() => undefined),
+        (async () => {
+          await tick();
+          await d.afterCommit(() => {
+            ran.push('outer');
+          });
+        })(),
+      ]);
+    });
+
+    expect(ran).to.deep.equal(['outer']);
+  });
+
+  it('drops the afterCommit callbacks of a released savepoint when its enclosing savepoint rolls back', async () => {
+    const d = new LevelTxDriver();
+    const ran: string[] = [];
+
+    await d.transaction(async () => {
+      await d
+        .transaction(async () => {
+          await d.transaction(async () => {
+            await d.afterCommit(() => {
+              ran.push('child');
+            });
+          });
+          throw new Error('parent fails');
+        })
+        .catch(() => undefined);
+      await d.afterCommit(() => {
+        ran.push('outer');
+      });
+    });
+
+    expect(ran).to.deep.equal(['outer']);
+  });
+
+  it('drops a callback that a released child path queues after the child ended when the enclosing savepoint rolls back', async () => {
+    const d = new LevelTxDriver();
+    const ran: string[] = [];
+
+    await d.transaction(async () => {
+      await d
+        .transaction(async () => {
+          await d.transaction(async () => {
+            void (async () => {
+              await tick();
+              await tick();
+              await d.afterCommit(() => {
+                ran.push('late child');
+              });
+            })();
+          });
+          for (let i = 0; i < 6; i++) await tick();
+          throw new Error('parent fails');
+        })
+        .catch(() => undefined);
+    });
+
+    expect(ran).to.deep.equal([]);
+  });
+
+  it('runs a callback function once when the transaction and a rolled-back child of a rolled-back savepoint both queued it', async () => {
+    const d = new LevelTxDriver();
+    let runs = 0;
+    const publish = () => {
+      runs++;
+    };
+
+    await d.transaction(async () => {
+      await d.afterCommit(publish);
+      await d
+        .transaction(async () => {
+          await d
+            .transaction(async () => {
+              await d.afterCommit(publish);
+              throw new Error('child fails');
+            })
+            .catch(() => undefined);
+          throw new Error('parent fails');
+        })
+        .catch(() => undefined);
+    });
+
+    expect(runs).to.equal(1);
+  });
+
+  it('sends the end statement of a savepoint at once, not behind the turn its own savepoint holds', async () => {
+    const d = new EndThroughSessionDriver();
+    const firstEnd = new Promise<void>((resolve) => (d.onEnd = resolve));
+
+    const done = d.transaction(async () => {
+      await d.transaction(() => d.statement('a'));
+      await d
+        .transaction(async () => {
+          await d.statement('b');
+          throw new Error('b fails');
+        })
+        .catch(() => undefined);
+    });
+    // asserted before awaiting the transaction: an end statement queued behind its own savepoint never runs
+    await firstEnd;
+    expect(d.endStartedAtOnce).to.deep.equal([true]);
+    await done;
+
+    expect(d.endStartedAtOnce).to.deep.equal([true, true]);
+    expect(d.calls).to.deep.equal(['begin', 'savepoint sp_1', 'a:start', 'a:end', 'release sp_1', 'savepoint sp_2', 'b:start', 'b:end', 'rollback to sp_2', 'commit', 'dispose']);
+  });
+
+  it('never runs a statement of the savepoint path beside its end statement, however late after the last one it arrives', async () => {
+    const overlaps: number[] = [];
+    for (let k = 0; k < 30; k++) {
+      const d = new LevelTxDriver();
+      await d.transaction(async () => {
+        await d.transaction(async () => {
+          void d.statement('a').then(async () => {
+            for (let i = 0; i < k; i++) await Promise.resolve();
+            return d.statement('late');
+          });
+        });
+        for (let i = 0; i < 4; i++) await tick();
+      });
+      const start = d.calls.indexOf('late:start');
+      const release = d.calls.indexOf('release sp_1');
+      if (start < release && release < d.calls.indexOf('late:end')) overlaps.push(k);
+    }
+
+    expect(overlaps).to.deep.equal([]);
+  });
+});
+
+describe('OrmDriver warns about a turn held while work waits', () => {
+  let clock: sinon.SinonFakeTimers;
+
+  beforeEach(() => {
+    clock = sinon.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+  });
+
+  afterEach(() => {
+    clock.restore();
+  });
+
+  it('warns once when a savepoint holds its level past db.Transaction.TurnWarnMs while a statement waits', async () => {
+    const d = new LevelTxDriver();
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    let duringHold = -1;
+
+    await d.transaction(async () => {
+      const held = d.transaction(() => gate);
+      const waiting = d.statement('waiting');
+      await tick();
+      clock.tick(30000);
+      clock.tick(30000);
+      clock.tick(30000);
+      duringHold = d.warnings.length;
+      release();
+      await Promise.all([held, waiting]);
+    });
+
+    expect(duringHold).to.equal(1);
+    expect(d.warnings).to.have.length(1);
+    expect(d.warnings[0][0]).to.deep.equal({ connection: 'level-tx', depth: 0, heldMs: 30000, waiting: 1 });
+  });
+
+  it('starts the clock again when the turn passes to a waiting savepoint with work still waiting', async () => {
+    const d = new LevelTxDriver();
+    let releaseA: () => void = () => undefined;
+    const gateA = new Promise<void>((resolve) => (releaseA = resolve));
+    let releaseB: () => void = () => undefined;
+    const gateB = new Promise<void>((resolve) => (releaseB = resolve));
+    const counts: number[] = [];
+
+    await d.transaction(async () => {
+      const a = d.transaction(() => gateA);
+      const b = d.transaction(() => gateB);
+      const waiting = d.statement('waiting');
+      await tick();
+      clock.tick(30000);
+      counts.push(d.warnings.length);
+      releaseA();
+      for (let i = 0; i < 4; i++) await tick();
+      clock.tick(29999);
+      counts.push(d.warnings.length);
+      clock.tick(1);
+      counts.push(d.warnings.length);
+      releaseB();
+      await Promise.all([a, b, waiting]);
+    });
+
+    expect(counts).to.deep.equal([1, 1, 2]);
+  });
+
+  it('does not keep the process alive with the warning timer', async () => {
+    const d = new LevelTxDriver();
+    const arm = sinon.spy(globalThis, 'setTimeout');
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    let referenced: boolean[] = [];
+
+    try {
+      await d.transaction(async () => {
+        const held = d.transaction(() => gate);
+        const waiting = d.statement('waiting');
+        await tick();
+        referenced = arm.returnValues.map((timer: NodeJS.Timeout) => timer.hasRef());
+        release();
+        await Promise.all([held, waiting]);
+      });
+    } finally {
+      arm.restore();
+    }
+
+    expect(referenced).to.deep.equal([false]);
+  });
+
+  it('does not warn when the turn passes before db.Transaction.TurnWarnMs', async () => {
+    const d = new LevelTxDriver();
+
+    await d.transaction(async () => {
+      await Promise.all([d.transaction(() => d.statement('short')), d.statement('behind')]);
+    });
+    clock.tick(60000);
+
+    expect(d.warnings).to.deep.equal([]);
   });
 });

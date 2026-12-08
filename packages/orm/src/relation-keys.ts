@@ -1,9 +1,27 @@
 import _ from 'lodash';
 import { OrmException } from './exceptions.js';
 import { RelationType } from './interfaces.js';
-import type { IModelDescriptor } from './interfaces.js';
+import type { IModelDescriptor, IRelationDescriptor } from './interfaces.js';
 import type { ModelBase } from './model.js';
 import { pkColumns } from './primary-keys.js';
+
+/** The target each `@BelongsTo` accepted by `accepts` holds. */
+function heldTargets(model: ModelBase, accepts: (relation: IRelationDescriptor) => boolean): Array<{ relation: IRelationDescriptor; target: object }> {
+  const held: Array<{ relation: IRelationDescriptor; target: object }> = [];
+  for (const [, relation] of model.ModelDescriptor?.Relations ?? []) {
+    if (relation.Type !== RelationType.One || !relation.ForeignKey || !accepts(relation)) {
+      continue;
+    }
+
+    const holder: unknown = Reflect.get(model, relation.Name);
+    const target: unknown = holder !== null && typeof holder === 'object' ? Reflect.get(holder, 'Value') : undefined;
+    if (target !== null && typeof target === 'object') {
+      held.push({ relation, target });
+    }
+  }
+
+  return held;
+}
 
 /**
  * The value `model` writes for every foreign key a @BelongsTo currently manages, keyed by column name. A relation
@@ -19,21 +37,21 @@ import { pkColumns } from './primary-keys.js';
  * can never read the question differently.
  */
 export function effectiveForeignKeys(model: ModelBase): Map<string, unknown> {
-  const effective = new Map<string, unknown>();
+  return new Map(heldTargets(model, (relation) => !relation.Recursive).map(({ relation, target }) => [relation.ForeignKey, Reflect.get(target, relation.PrimaryKey)]));
+}
 
-  for (const [, r] of model.ModelDescriptor?.Relations ?? []) {
-    if (r.Type !== RelationType.One || !r.ForeignKey || r.Recursive) {
-      continue;
-    }
-
-    const relation: unknown = Reflect.get(model, r.Name);
-    const target: unknown = relation !== null && typeof relation === 'object' ? Reflect.get(relation, 'Value') : undefined;
-    if (target !== null && typeof target === 'object') {
-      effective.set(r.ForeignKey, Reflect.get(target, r.PrimaryKey));
+/**
+ * Refuses a write whose belongs-to holds a target without its join-column value: the row would point at no owner. A
+ * `@Recursive` relation is checked only when its raw foreign-key column holds no value, because `toSql()` writes that
+ * column whatever the relation holds. Not part of toSql(): save() serializes a deferred self-reference before its
+ * target has a key.
+ */
+export function refuseTargetWithoutKey(model: ModelBase, write: 'insert' | 'update'): void {
+  for (const { relation, target } of heldTargets(model, (r) => !r.Recursive || _.isNil(Reflect.get(model, r.ForeignKey)))) {
+    if (_.isNil(Reflect.get(target, relation.PrimaryKey))) {
+      throw new OrmException(`${write} of relation ${relation.Name} of ${model.constructor.name} needs the owner's key value (${relation.ForeignKey})`);
     }
   }
-
-  return effective;
 }
 
 /**

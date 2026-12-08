@@ -7,8 +7,10 @@ import type { ConcatExpression, IQueryStatement, OuterColumn, Wrap } from './sta
 import type { ModelData, ModelDataWithRelationData, ModelDataWithRelationDataSearchable, PartialArray, PickRelations, Unbox, WhereFunction } from './types.js';
 import type { IOrmRelation } from './relations.js';
 import type { OrmDriver } from './driver.js';
+import type { BuilderContext } from './builder-context.js';
+import type { IQueryTarget } from './query-target.js';
 import { NewInstance, Singleton } from '@spinajs/di';
-import type { Constructor, IContainer } from '@spinajs/di';
+import type { Class, Constructor, IContainer } from '@spinajs/di';
 import type { ModelBase } from './model.js';
 import { MethodNotImplemented } from '@spinajs/exceptions';
 import { columnToDb } from './column-values.js';
@@ -681,6 +683,9 @@ export interface IModelDescriptor {
    */
   Hidden: string[];
 
+  /** Columns and relations `fill()` does not take unless called with `{ withGuarded: true }`; declared with `@Guarded()`. */
+  Guarded: string[];
+
   /** Columns a request may sort by, declared with `@Sortable()`. */
   Sortable: string[];
 
@@ -948,11 +953,20 @@ export interface IModelBase {
   getFlattenRelationModels(): IModelBase[];
 
   /**
-   * Fills model with data. It only fills properties that exists in database
+   * Fills the model from a database row, every key of it.
    *
-   * @param data - data to fill
+   * @param data - a row
    */
   hydrate(data: Partial<this>): void;
+
+  /**
+   * Fills the model from application or request data: only its columns and relations, and not its `@Guarded()`
+   * ones unless `options.withGuarded` is set.
+   *
+   * @param data - values by column or relation name
+   * @param options - fill options
+   */
+  fill(data: Partial<this>, options?: IFillOptions): void;
 
   /**
    *
@@ -1480,6 +1494,9 @@ export interface ISelectBuilderExtensions<T> { }
 export interface IJoinBuilder {
   JoinStatements: IQueryStatement[];
 
+  /** The ON conditions the query middlewares require of a table this builder joins. A select builder has it. */
+  joinConditions?(join: IJoinDescription, lists?: JoinMiddlewareLists): IQueryStatement[];
+
   clearJoins(): this;
 
   innerJoin(query: RawQuery): this;
@@ -1525,10 +1542,33 @@ export interface IJoinBuilder {
 }
 
 export interface IBuilder<T> extends PromiseLike<T> {
-  middleware(middleware: IBuilderMiddleware<T>): this;
+  /** @deprecated since 4.0: use `attachMiddleware()`. */
+  middleware(middleware: IQueryMiddleware<T>): this;
+  /** @deprecated since 4.0: use `attachMiddleware()`. */
+  middleware(middleware: IQueryMiddleware): this;
 
-  /** The result middlewares registered with `middleware()`, in registration order. */
-  readonly Middlewares: readonly IBuilderMiddleware<T>[];
+  /** The middlewares attached to this builder, in attach order. */
+  readonly Middlewares: readonly IQueryMiddleware[];
+
+  /** What packages keep on this builder; see `Builder.Context`. */
+  Context: BuilderContext;
+
+  /** Adds a query middleware to this builder only; see `Builder.attachMiddleware()`. */
+  attachMiddleware(middleware: IQueryMiddleware<T>): this;
+  attachMiddleware(middleware: IQueryMiddleware): this;
+
+  /** Takes an attached query middleware off this builder; see `Builder.removeMiddleware()`. */
+  removeMiddleware(middleware: IQueryMiddleware | Class<IQueryMiddleware>): this;
+
+  /** Whether this builder's list holds the middleware, registered or attached. */
+  checkMiddleware(middleware: IQueryMiddleware | Class<IQueryMiddleware>): boolean;
+
+  /** The query middlewares of this builder, in `order`. */
+  readonly QueryMiddlewares: readonly IQueryMiddleware[];
+
+  /** The model, table and query method this builder builds: its registered query middlewares are those registered for it. */
+  readonly QueryTarget: IQueryTarget;
+
   toDB(): ICompilerOutput | ICompilerOutput[];
 
   /**
@@ -1553,6 +1593,9 @@ export interface IDeleteQueryBuilder<T> extends IWhereBuilder<T>, ILimitBuilder<
 
 /** The statement a relation list's `sync()` hands to its callback: its orphan delete or soft-delete stamp. Packages add methods to it by declaration merging, as they do for the update and delete builders. */
 export interface IRelationSyncStatement extends IWhereBuilder<unknown> {
+  /** The statement's context; `Context.relationSync` names the relation list that built it. */
+  readonly Context: BuilderContext;
+
   // Keeps the interface non-empty (no-empty-object-type); never set.
   readonly __relationSyncStatement?: never;
 }
@@ -1875,110 +1918,78 @@ export abstract class RawSchemaQueryCompiler implements IQueryCompiler {
  */
 
 /**
- * Middlewares for query builders
- */
-export interface IBuilderMiddleware<T = any[]> {
-  /**
-   *
-   * Executed AFTER query is executed in DB and raw data is fetched
-   * Use it to transform DB data before everything else
-   *
-   * @param data - raw data fetched from DB
-   */
-  afterQuery(data: T): T;
-
-  /**
-   * Executed when model is about to create. Use it to
-   * override model creation logic. If null is returned, default model
-   * is executed
-   *
-   * @param data - raw data to create
-   */
-  modelCreation(data: any): ModelBase | null;
-
-  /**
-   * executed after model was created ( all returned data by query is executed)
-   *
-   * @param data - hydrated data. Models are created and hydrated with data
-   */
-  afterHydration(data: ModelBase[]): Promise<any[] | void>;
-}
-
-/**
- * Hooks into the lifetime of every query builder. The hooks run for EVERY builder type —
- * select, insert, update and delete.
+ * A query middleware: hooks into one query builder's life. Every hook is optional.
  *
- * The two required hooks differ in what the query is guaranteed to contain, and that
- * difference is load-bearing rather than stylistic:
+ * Registered for every builder (`@Injectable(QueryMiddleware)`, `DI.register(M).as(QueryMiddleware)`) or attached to
+ * one (`builder.attachMiddleware(m)`); both kinds sit in one list sorted by `order`, attached after registered among
+ * equal orders.
  *
- * - `afterQueryCreation` runs from the builder's CONSTRUCTOR. The model and the query context
- *   are set; nothing the caller does afterwards has happened yet — no `where()`, no
- *   `update()`, no `values()`. It is the place to ADD a constraint (rbac appends its owner
- *   `WHERE` here) and the wrong place to read or amend the payload, which does not exist yet.
- * - `beforeQueryExecution` runs once per builder, immediately before the driver is called, so
- *   the query is complete. It is the place to inspect or rewrite what is about to be written
- *   (rbac stamps the owner column of an INSERT here, because a value written at construction
- *   would be overwritten by the caller's own `values()` call).
+ * Execution hooks:
+ * - `afterQueryCreation` runs from the builder's CONSTRUCTOR, for registered middlewares only. The model and the
+ *   query context are set; nothing the caller does afterwards has happened yet. It is the place to ADD a constraint
+ *   and the wrong place to read the payload, which does not exist yet.
+ * - `transactional` is asked with the completed builder, only when no transaction is in scope. When one answers
+ *   true, the before hooks, the statement and the after hooks run inside one `driver.transaction()`.
+ * - `beforeQueryExecution` runs once per execution, immediately before the driver call, with the query complete.
+ * - `afterQueryExecution` runs right after the driver call (once per batch on a cursor stream), with the raw result.
  *
- * The optional `afterQueryExecution` runs once per builder right after the driver call, in the
- * same order as `beforeQueryExecution`. When any middleware's optional `transactional` answers
- * true and no transaction is in scope, the builder runs the before hooks, the statement and the
- * after hooks inside one `driver.transaction()`, so a hook that throws also rolls the statement
- * back. Inside a caller's transaction the caller's transaction is used as it is.
+ * Result hooks, skipped by `asRaw()`:
+ * - `afterQuery` transforms the raw rows (once per stream batch).
+ * - `modelCreation` picks the model of a row; asked in reverse pipeline order (highest `order` first, among equal
+ *   orders the last attached first), `null` falls through.
+ * - `afterHydration` runs over the hydrated models, all middlewares in parallel.
  *
+ * Build hook:
+ * - `onJoin` runs for every table a select joins, each time the select's SQL is built (a `toDB()` print included).
+ *
+ * Relation middlewares are attached when the query compiles, normally after the before hooks; they have result hooks
+ * only, so there is no before hook for them to miss.
  * A middleware that throws from any hook aborts the query.
  */
-export abstract class QueryMiddleware {
-  /**
-   * Position in the pipeline: lower runs first, ties keep registration order. Every hook
-   * follows it. authz scopes queries at 100 and intl-orm translates at 1000, so translation
-   * never runs on a query authz has not scoped yet.
-   */
-  public order = 0;
-
-  /**
-   * Called from the builder's constructor, before the caller has added anything to it.
-   *
-   * @param query - the freshly constructed builder
-   */
-  abstract afterQueryCreation(query: QueryBuilder): void;
-
-  /**
-   * Called once per builder immediately before execution, with the query fully assembled.
-   *
-   * May be async. Hooks are awaited in registration order, so one that has to consult the
-   * database before deciding — an rbac rule whose ownership lives in another table — can
-   * do so and still abort the query by throwing.
-   *
-   * @param query - the completed builder
-   */
-  abstract beforeQueryExecution(query: QueryBuilder): void | Promise<void>;
-
-  /**
-   * Called once per builder right after the driver returned, before result middlewares and
-   * hydration. Awaited in the same order as `beforeQueryExecution`; a hook runs only when every
-   * earlier one resolved.
-   *
-   * @param query - the executed builder
-   * @param result - the driver's raw result: rows for a select, the driver's write result otherwise
-   */
-  afterQueryExecution?(query: QueryBuilder, result: unknown): void | Promise<void>;
-
-  /**
-   * Whether this middleware needs the before hooks, the statement and the after hooks in one
-   * transaction. Asked with the completed builder before `beforeQueryExecution`, and only when
-   * no transaction is in scope on the builder's driver. Must answer synchronously.
-   *
-   * @param query - the completed builder
-   */
+export interface IQueryMiddleware<T = unknown> {
+  /** Position in the pipeline: lower runs first, ties keep registration order. authz scopes at 95 and 100, intl-orm translates at 1000. */
+  order?: number;
+  afterQueryCreation?(query: QueryBuilder): void;
   transactional?(query: QueryBuilder): boolean;
+  beforeQueryExecution?(query: QueryBuilder): void | Promise<void>;
+  afterQueryExecution?(query: QueryBuilder, result: unknown): void | Promise<void>;
+  afterQuery?(data: T): T;
+  modelCreation?(row: unknown): ModelBase | null;
+  afterHydration?(models: ModelBase[]): Promise<unknown[] | void>;
+
+  /**
+   * Called for every table a select joins, each time the select's SQL is built: a to-one populate at any depth, a
+   * join the caller wrote, a join inside a populate callback, a many-to-many target. Not called for a raw join, which
+   * is SQL text, nor for the join of a recursive query to itself. Asked of the middlewares registered for the joined
+   * model and table (see `forQueries`) and of those attached to the select. `join.on()` adds a condition to that join's ON.
+   *
+   * Synchronous, and it also runs when `toDB()` is called only to print a query. Decide what needs a database round
+   * trip in `beforeQueryExecution` and keep the decision on the builder. A throw fails the build and so the query.
+   *
+   * @param join - the joined table and the select it is joined into
+   */
+  onJoin?(join: IQueryJoin): void;
 }
 
-export abstract class ModelMiddleware {
-  abstract onDelete(model: ModelBase): Promise<void>;
-  abstract onUpdate(model: ModelBase): Promise<void>;
-  abstract onInsert(model: ModelBase): Promise<void>;
-  abstract onSelect(model: ModelBase): Promise<void>;
+/** @deprecated since 4.0: use `IQueryMiddleware`, every hook of which is optional. */
+export type IBuilderMiddleware<T = unknown[]> = IQueryMiddleware<T>;
+
+/**
+ * The DI token of registered query middlewares, and a base class for them. See `IQueryMiddleware`.
+ * `@Injectable(QueryMiddleware)` puts one into every builder; `@Injectable(QueryMiddleware, { when: forQueries({ ... }) })`
+ * only into the builders, and the joins, of the models, tables and query methods the filter names.
+ */
+export abstract class QueryMiddleware implements IQueryMiddleware {
+  public order = 0;
+
+  afterQueryCreation?(query: QueryBuilder): void;
+  transactional?(query: QueryBuilder): boolean;
+  beforeQueryExecution?(query: QueryBuilder): void | Promise<void>;
+  afterQueryExecution?(query: QueryBuilder, result: unknown): void | Promise<void>;
+  afterQuery?(data: unknown): unknown;
+  modelCreation?(row: unknown): ModelBase | null;
+  afterHydration?(models: ModelBase[]): Promise<unknown[] | void>;
+  onJoin?(join: IQueryJoin): void;
 }
 
 function notConverting(converter: ValueConverter, method: 'toDB' | 'fromDB'): MethodNotImplemented {
@@ -2101,6 +2112,11 @@ export abstract class ObjectToSqlConverter {
 }
 
 
+export interface IFillOptions {
+  /** Take `@Guarded()` columns and relations too. */
+  withGuarded?: boolean;
+}
+
 export interface IDehydrateOptions {
   /**
    * Fields to not include in dehydrate
@@ -2141,6 +2157,39 @@ export interface IJoinedTable {
   readonly table: string | undefined;
   readonly alias: string | undefined;
   readonly model: Constructor<ModelBase> | undefined;
+}
+
+/** The query middlewares one SQL build asked for its joins, per joined model and table. */
+export type JoinMiddlewareLists = Map<Constructor<ModelBase> | undefined, Map<string, readonly IQueryMiddleware[]>>;
+
+/** A table a select joins, as the SQL being built names it. */
+export interface IJoinDescription {
+  readonly table: string;
+  /** The alias the joined columns are read under. */
+  readonly alias: string;
+  /** The model the join names (`leftJoin(Model)`, a join by relation name). A to-one populate names its target through `relation`. */
+  readonly model: Constructor<ModelBase> | undefined;
+  readonly method: JoinMethod;
+  /** The relation the join follows: a to-one populate, or a join by relation name or related model. */
+  readonly relation: IRelationDescriptor | undefined;
+}
+
+/** What `QueryMiddleware.onJoin()` receives. */
+export interface IQueryJoin extends IJoinDescription {
+  /** The select whose SQL is being built. */
+  readonly query: QueryBuilder;
+  /**
+   * True when this build is the compile of a statement a driver is about to run (`driver.execute(builder)`,
+   * `driver.executeStream(builder)`), also for a sub-select or a recursive member compiled inside it. False when
+   * `toDB()` was called by anyone else: to print a query, or by `stream()` on its source before the pages run, and
+   * for a select written into a view, a table clone or an event.
+   */
+  readonly executing: boolean;
+  /**
+   * ANDs `condition` with the rest of this join's ON, in brackets of its own, so an `orWhere` inside it cannot leave
+   * them. `this` is a where builder on the joined table: a column name is qualified with the join's alias.
+   */
+  on(condition: WhereFunction<unknown>): void;
 }
 
 export interface IJoinStatementOptions<R = ModelBase> {
@@ -2225,6 +2274,9 @@ export interface IJoinStatementOptions<R = ModelBase> {
   // to keep whereOnJoin() conditions out of the parent query WHERE
   onStatements?: IQueryStatement[];
 
+  /** The relation this join follows; `QueryMiddleware.onJoin()` reads it. */
+  relation?: IRelationDescriptor;
+
   // joins added inside a populate callback, emitted NESTED inside this join's parens:
   // `LEFT JOIN ( relation_table AS alias INNER JOIN other ON ... ) ON ...`. Flattened into
   // the parent FROM they would filter parent rows - an INNER JOIN there drops every parent
@@ -2284,8 +2336,14 @@ export interface ITransactionLevel {
   /** Statements of this level that started and have not settled. */
   readonly running: Set<Promise<unknown>>;
 
-  /** Set when this savepoint ended; a statement its async path issues later belongs to the nearest enclosing open level. */
+  /** `afterCommit` callbacks queued inside this savepoint, dropped when it rolls back. Empty on the outermost level. */
+  readonly queued: (() => void | Promise<void>)[];
+
+  /** Set in the step that sends this savepoint's end statement; a statement its async path issues later belongs to the nearest enclosing open level. */
   ended?: boolean;
+
+  /** The warning timer of the current hold, armed while work waits; owned by `OrmDriver`. */
+  watch?: NodeJS.Timeout;
 }
 
 /**

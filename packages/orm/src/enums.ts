@@ -31,6 +31,11 @@ export enum QueryMethod {
    * SCHEMA builder query eg. CREATE TABLE ...
    */
   SCHEMA,
+
+  /**
+   * TRUNCATE TABLE query
+   */
+  TRUNCATE,
 }
 
 /**

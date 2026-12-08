@@ -5,8 +5,8 @@ import { Injectable, NewInstance } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
-import { CacheConfigError, CacheScope, CacheStore, CacheValueNotSerializable, MemoryCacheStore, cache } from '../src/index.js';
-import type { CacheStoreRead, TagBump } from '../src/index.js';
+import { CacheConfigError, CacheScope, CacheService, CacheStore, CacheValueNotSerializable, MemoryCacheStore, cache } from '../src/index.js';
+import type { CacheEntry, CacheStoreRead, TagBump } from '../src/index.js';
 
 @NewInstance()
 @Injectable(CacheStore)
@@ -24,6 +24,55 @@ class CountingStore extends MemoryCacheStore {
   public async bump(bumps: readonly TagBump[]): Promise<void> {
     CountingStore.bumped.push(...bumps.map((bump) => bump.tag));
     await super.bump(bumps);
+  }
+}
+
+@NewInstance()
+@Injectable(CacheStore)
+class FlakyStore extends MemoryCacheStore {
+  public static refuseBumps = false;
+  public static gets = 0;
+
+  public async get(key: string): Promise<CacheStoreRead | undefined> {
+    FlakyStore.gets += 1;
+    return super.get(key);
+  }
+
+  public async bump(bumps: readonly TagBump[]): Promise<void> {
+    if (FlakyStore.refuseBumps) throw new Error('store down');
+    await super.bump(bumps);
+  }
+}
+
+/** A shared store that this process cannot reach while `unreachable` is set; its entries outlive the process. */
+@NewInstance()
+@Injectable(CacheStore)
+class LateStore extends CacheStore {
+  public static backing = new MemoryCacheStore();
+  public static unreachable = false;
+
+  public async configure(): Promise<void> {
+    if (LateStore.unreachable) throw new Error('connection refused');
+  }
+
+  public async get(key: string): Promise<CacheStoreRead | undefined> {
+    return LateStore.backing.get(key);
+  }
+
+  public async set(key: string, entry: CacheEntry): Promise<void> {
+    await LateStore.backing.set(key, entry);
+  }
+
+  public async delete(key: string): Promise<void> {
+    await LateStore.backing.delete(key);
+  }
+
+  public async versions(tags: readonly string[]): Promise<readonly string[]> {
+    return LateStore.backing.versions(tags);
+  }
+
+  public async bump(bumps: readonly TagBump[]): Promise<void> {
+    await LateStore.backing.bump(bumps);
   }
 }
 
@@ -50,7 +99,7 @@ class TenantScope extends CacheScope {
   }
 }
 
-const CONFIG = { cache: { ttlJitter: 0, maxTtl: '10m', caches: { default: {}, reports: {}, broken: { store: BrokenStore.name }, missing: { store: 'NoSuchStore' }, counted: { store: CountingStore.name }, refusing: { store: RefusingStore.name }, unreachable: { store: UnreachableStore.name } } } };
+const CONFIG = { cache: { ttlJitter: 0, maxTtl: '10m', caches: { default: {}, reports: {}, broken: { store: BrokenStore.name }, missing: { store: 'NoSuchStore' }, counted: { store: CountingStore.name }, refusing: { store: RefusingStore.name }, unreachable: { store: UnreachableStore.name }, flaky: { store: FlakyStore.name }, late: { store: LateStore.name } } } };
 
 function gate<T>(): { promise: Promise<T>; open: (value: T) => void } {
   let open: (value: T) => void = () => undefined;
@@ -76,6 +125,10 @@ describe('cache()', () => {
     clock = sinon.useFakeTimers({ now: 1_000_000, toFake: ['Date'] });
     TenantScope.current = [];
     CountingStore.bumped = [];
+    FlakyStore.refuseBumps = false;
+    FlakyStore.gets = 0;
+    LateStore.backing = new MemoryCacheStore();
+    LateStore.unreachable = false;
   });
 
   afterEach(async () => {
@@ -249,9 +302,60 @@ describe('cache()', () => {
     expect([await cache().get('k'), CountingStore.bumped]).to.deep.eq([undefined, ['any:t', 'any:t']]);
   });
 
+  // Fails when a name the configuration does not list is kept (a name built per request then grows the service for
+  // good), and when a listed one is built again on every call (it would lose its state between calls).
+  it('keeps no cache for a name the configuration does not list, and one cache for each name it lists', async () => {
+    const service = await app.resolve(CacheService);
+    const names = ['constructor', '__proto__', ...Array.from({ length: 200 }, (_, i) => `report-of-acme/${i}`)];
+    for (const name of names) {
+      expect(() => service.cache(name)).to.not.throw();
+      expect(await rejection(cache(name).get('k'))).to.be.instanceOf(CacheConfigError);
+      expect(service.cache(name)).to.not.eq(service.cache(name));
+    }
+    expect(service.cache('reports')).to.eq(service.cache('reports'));
+    expect(service.cache()).to.eq(service.cache('default'));
+  });
+
   it('reads a store that fails to open as a miss and still returns the computed value', async () => {
     expect(await cache('unreachable').wrap('k', { ttl: '1m' }, async () => 'fresh')).to.eq('fresh');
     await cache('unreachable').set('k', 1, { ttl: '1m' });
     expect(await cache('unreachable').get('k')).to.eq(undefined);
+  });
+
+  // Fails without the replay (the old entry is served once the store answers) and when the store is used meanwhile.
+  it('neither reads nor writes a store that refused a bump until the bump was sent, then reads the old entry as invalid', async () => {
+    await cache('flaky').set('k', 1, { ttl: '1m', tags: ['any:t'] });
+    FlakyStore.refuseBumps = true;
+    await cache('flaky').invalidate(['any:t']);
+    const reads = FlakyStore.gets;
+    expect(await cache('flaky').get('k')).to.eq(undefined);
+    await cache('flaky').set('j', 2, { ttl: '1m' });
+    expect(FlakyStore.gets).to.eq(reads);
+    FlakyStore.refuseBumps = false;
+    expect(await cache('flaky').get('j')).to.eq(undefined);
+    expect(await cache('flaky').get('k')).to.eq(undefined);
+  });
+
+  // Fails when a bump that comes while others are kept is only sent: its refusal loses it, and the store serves the
+  // entry of that tag once it answers.
+  it('keeps a second bump the store refuses while the first is kept', async () => {
+    await cache('flaky').set('a', 1, { ttl: '1m', tags: ['any:a'] });
+    await cache('flaky').set('b', 2, { ttl: '1m', tags: ['any:b'] });
+    FlakyStore.refuseBumps = true;
+    await cache('flaky').invalidate(['any:a']);
+    await cache('flaky').invalidate(['any:b']);
+    FlakyStore.refuseBumps = false;
+    expect([await cache('flaky').get('a'), await cache('flaky').get('b')]).to.deep.eq([undefined, undefined]);
+  });
+
+  // Fails when a bump that came while the store could not be opened is lost: the store, opened later, serves the old entry.
+  it('sends a bump that came while its store could not be opened before the store is used', async () => {
+    await cache('late').set('k', 1, { ttl: '1m', tags: ['any:t'] });
+    await app.dispose();
+    app = await createTestApp({ config: CONFIG, register: (container) => container.register(TenantScope).as(CacheScope) });
+    LateStore.unreachable = true;
+    await cache().invalidate(['any:t']);
+    LateStore.unreachable = false;
+    expect(await cache('late').get('k')).to.eq(undefined);
   });
 });

@@ -1,5 +1,6 @@
-import type { AuthzSection, Diagnostic, Manifest, PolicyRef } from '@spinajs/manifest';
-import { configAt } from '../rule.js';
+import type { AuthzSection, Diagnostic, Manifest, PolicyRef, SourceRef } from '@spinajs/manifest';
+import { configAt, type DoctorContext } from '../rule.js';
+import { ownPackage } from '../own-packages.js';
 
 export type EntryPoint = AuthzSection['entryPoints'][number];
 
@@ -17,8 +18,11 @@ export const permissionsOf = (ref: PolicyRef): string[] => (ref.options ?? []).f
 export const extrasOf = (ref: PolicyRef): AccessExtras | undefined => (ref.options ?? []).find((o): o is AccessExtras => typeof o === 'object' && o !== null);
 export const resourceOf = (permission: string): string => permission.slice(0, Math.max(0, permission.indexOf(':')));
 
-/** Entry points the app declares itself; the framework's own carry their declarations in the 5.0 program. */
-export const ownEntries = (manifest: Manifest): EntryPoint[] => (manifest.authz?.entryPoints ?? []).filter((e) => e.source.package === manifest.app.name);
+/** Entry points of the app and of the packages `spinajs.doctor.ownPackages` lists; the framework's own carry their declarations in the 5.0 program. */
+export const ownEntries = (manifest: Manifest, ctx: Pick<DoctorContext, 'ownPackages'>): EntryPoint[] => {
+  const own = ownPackage(manifest, ctx);
+  return (manifest.authz?.entryPoints ?? []).filter((e) => own(e.source.package));
+};
 
 export type PermissionConfig = { fields?: boolean; types?: string[] };
 
@@ -34,14 +38,18 @@ export function configPermissions(config: Record<string, unknown> | undefined): 
   return out;
 }
 
-/** Drops the findings a `// spinajs-authz-ignore <code>: <reason>` comment on, or just above, their line silences. */
-export function withoutIgnored(manifest: Manifest, findings: Diagnostic[]): Diagnostic[] {
-  const ignores = manifest.authz?.ignores ?? [];
+/** Drops the findings an ignore comment of their code silences, on their line or on the line above it. */
+export function withoutIgnoredBy(ignores: ReadonlyArray<{ code: string; source: SourceRef }>, findings: Diagnostic[]): Diagnostic[] {
   return findings.filter((d) => {
     const at = d.source;
     return !at || !ignores.some((i) => i.code === d.code && i.source.package === at.package && i.source.file === at.file && (i.source.line === at.line || i.source.line === at.line - 1));
   });
 }
 
+/** Drops the findings a `// spinajs-authz-ignore <code>: <reason>` comment on, or just above, their line silences. */
+export function withoutIgnored(manifest: Manifest, findings: Diagnostic[]): Diagnostic[] {
+  return withoutIgnoredBy(manifest.authz?.ignores ?? [], findings);
+}
+
 const KIND_NAMES: Record<EntryPoint['kind'], string> = { route: 'route', 'socket-command': 'socket command', 'socket-event': 'socket event', 'queue-handler': 'queue handler', schedule: 'schedule', cli: 'CLI command' };
-export const entryName = (entry: EntryPoint): string => `${KIND_NAMES[entry.kind]} ${entry.id}`;
+export const entryName = (entry: Pick<EntryPoint, 'kind' | 'id'>): string => `${KIND_NAMES[entry.kind]} ${entry.id}`;

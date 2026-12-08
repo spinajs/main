@@ -7,8 +7,20 @@ declare global {
   }
 }
 export class TypedArray<R> extends Array<R> {
+  /** Set by `for()`: the list is resolved for `Context`, see `RegisterOptions.when`. */
+  public HasContext = false;
+  public Context: unknown = undefined;
+
   constructor(public Type: Class<R> | string) {
     super();
+  }
+
+  /** This list, resolved only with the registrations whose `when` is unset or answers true for `context`. */
+  public for<C>(context: C): this {
+    const copy = new (this.constructor as new (type: Class<R> | string) => this)(this.Type);
+    copy.HasContext = true;
+    copy.Context = context;
+    return copy;
   }
 }
 

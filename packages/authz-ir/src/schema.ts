@@ -26,6 +26,7 @@ export const POLICY_IR_SCHEMA = {
         delegation: { type: 'boolean' },
         ancestry: { $ref: '#/$defs/name' },
         roles: { type: 'object', additionalProperties: { type: 'array', items: { type: 'object', required: ['type', 'relation'], additionalProperties: false, properties: { type: { $ref: '#/$defs/name' }, relation: { $ref: '#/$defs/name' } } } } },
+        companions: { const: 'refuse' },
       },
     },
     opaque: { type: 'array', items: { $ref: '#/$defs/opaqueRef' } },
@@ -51,6 +52,7 @@ export const POLICY_IR_SCHEMA = {
       additionalProperties: false,
       properties: {
         allowed: { type: 'array', items: { $ref: '#/$defs/subjectTypeRef' } },
+        setsWithin: { type: 'array', uniqueItems: true, items: { $ref: '#/$defs/name' } },
         source: {
           oneOf: [
             { type: 'object', required: ['kind', 'store'], additionalProperties: false, properties: { kind: { const: 'tuples' }, store: { type: 'string' } } },

@@ -1,0 +1,34 @@
+{
+  "name": "@spinajs/tracing-e2e",
+  "version": "3.0.23",
+  "private": true,
+  "description": "End-to-end trace tests across http, authz, orm and queue",
+  "type": "module",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "clean": "rimraf lib/ && rimraf tsconfig.tsbuildinfo",
+    "test": "ts-mocha -p tsconfig.json \"test/**/*.test.ts\" --exit",
+    "lint": "cd ../.. && npm run lint -- packages/tracing-e2e"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "@spinajs/authz": "3.0.23",
+    "@spinajs/authz-http": "3.0.23",
+    "@spinajs/authz-testing": "3.0.23",
+    "@spinajs/configuration": "3.0.23",
+    "@spinajs/di": "3.0.23",
+    "@spinajs/fs": "3.0.23",
+    "@spinajs/http": "3.0.23",
+    "@spinajs/log": "3.0.23",
+    "@spinajs/orm": "3.0.23",
+    "@spinajs/orm-sqlite": "3.0.23",
+    "@spinajs/queue": "3.0.23",
+    "@spinajs/tracing": "3.0.23"
+  },
+  "devDependencies": {
+    "chai": "^4.3.7",
+    "chai-http": "^4.3.0"
+  }
+}

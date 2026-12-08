@@ -64,8 +64,6 @@ export class SlowQueryMiddleware extends QueryMiddleware {
   private skipped = 0;
   private options: ExplainOptions | undefined;
 
-  public afterQueryCreation(): void {}
-
   /** The driver must know whether to keep the statement before it runs, so the configuration is read here, once. */
   public beforeQueryExecution(): void {
     this.current();
