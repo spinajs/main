@@ -54,4 +54,27 @@ describe('setAlias() on a compiled query with a belongs-to populate', function (
     const out = query.toDB();
     expect((Array.isArray(out) ? out[0] : out).expression).to.contain('SELECT `k`.`Total` FROM `uow_order` as `k`');
   });
+
+  it('moves a merged column that followed an earlier alias, also on a clone() of a compiled populate', async () => {
+    const query = UowOrder.query();
+    query.mergeBuilder(UowOrder.query().select('Id').select('client_id'));
+    query.populate('Client');
+    query.toDB();
+
+    const orders = await query.clone().setAlias('k');
+
+    expect(orders.map((o) => [o.Id, o.client_id, o.Client.Value?.Name])).to.deep.equal([
+      [1, 2, 'globex'],
+      [2, 1, 'acme'],
+    ]);
+  });
+
+  it('moves a merged column on the previous alias on each setAlias()', () => {
+    const query = UowOrder.query().setAlias('o');
+    query.mergeBuilder(UowOrder.query().setAlias('o').select('Total'));
+    query.setAlias('k').setAlias('m');
+
+    const out = query.toDB();
+    expect((Array.isArray(out) ? out[0] : out).expression).to.contain('SELECT `m`.`Total` FROM `uow_order` as `m`');
+  });
 });

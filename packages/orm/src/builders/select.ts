@@ -264,7 +264,7 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
     const previous = this._tableAlias;
     this._tableAlias = resolvedAlias;
 
-    // A belongs-to populate merges its columns in under the relation's alias; those stay on it.
+    // A merged column under another builder's alias (a belongs-to populate, a join callback) names that table, not ours.
     this._columns.filter((c) => !this._merged.has(c) || isNullOrWhitespace(c.TableAlias) || c.TableAlias === previous).forEach((c) => (c.TableAlias = resolvedAlias));
     this._joinStatements.forEach((c) => (c.TableAlias = resolvedAlias));
     this._statements.forEach((c) => (c.TableAlias = resolvedAlias));
