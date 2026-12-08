@@ -147,6 +147,15 @@ describe('scaffold', () => {
     expect(readFileSync(join(tmp, 'my-app', 'src/controllers/TodoController.ts'), 'utf8')).to.contain("import { Todo } from '../models/Todo.js';");
   });
 
+  it('starts the database first in the README of a PostgreSQL or MySQL app', () => {
+    scaffold(options({ directory: join(tmp, 'pg'), template: 'api-orm', db: 'postgres' }), '4.0.0');
+    scaffold(options({ directory: join(tmp, 'lite'), template: 'api-orm', db: 'sqlite' }), '4.0.0');
+    expect(readFileSync(join(tmp, 'pg', 'README.md'), 'utf8')).to.contain('```sh\ndocker compose up -d\nnpm run build\n');
+    const lite = readFileSync(join(tmp, 'lite', 'README.md'), 'utf8');
+    expect(lite).to.contain('```sh\nnpm run build\n');
+    expect(lite).to.not.contain('docker compose');
+  });
+
   it('registers the driver from the database config, which spinajs migrate-up loads', () => {
     for (const db of ['sqlite', 'postgres', 'mysql'] as const) {
       scaffold(options({ directory: join(tmp, db), template: 'api-orm', db }), '4.0.0');

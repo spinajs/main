@@ -7,7 +7,7 @@ A [SpinaJS](https://github.com/spinajs/main) HTTP API created with `create-spina
 If you created the app with `--no-install`, run `{{install}}` first.
 
 ```sh
-{{run}} build
+{{dbStart}}{{run}} build
 {{run}} migrate
 {{run}} start
 ```
