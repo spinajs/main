@@ -64,9 +64,9 @@ In row mode every returned row gives one event:
 | `kind` | `'read'` |
 | `action` | `'<table>.read'`, for example `patient.read` |
 | `subject` | `{ type: '<table>', id }`, the row's key |
-| `data.columns` | The audited columns the select returned; `['*']` for a select of every column |
+| `data.columns` | The audited columns the select returned; for a select of every column, the rule's `columns`, or `['*']` when the rule has none |
 
-A select that returns no rows records nothing in row mode. A select that returns only the key (`exists()`, a lookup of ids) discloses nothing the caller did not name and records nothing either.
+A select that returns no rows records nothing in row mode. In row mode a select that returns only the key (`exists()`, a lookup of ids) discloses nothing the caller did not name and records nothing either; in query mode it records its statement event with empty `columns`.
 
 In query mode, and in row mode when the rows cannot be named, one statement event is recorded:
 

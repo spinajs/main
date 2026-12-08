@@ -48,7 +48,7 @@ Everything else, the configuration table, rules, redaction, the event's fields a
 `@Audited(action, options)` from `@spinajs/audit/queue` marks a job or event class of `@spinajs/queue`. Importing the module registers `QueueAuditHook`, which records:
 
 - each publish, as a `queue.publish` event with the outcome `attempt` (the transport is called after the hook, so the send itself is not seen);
-- each execution, as an event named `action` with the outcome `ok`, `failed`, or `denied` for a job that failed permanently with the reason `access_denied`. `data.ms` holds the time taken and `data.error` the error's name.
+- each execution, as an event named `action` with the outcome `ok`, `failed`, or `denied` for a handler that throws a `PermanentJobFailure` with the reason `access_denied` (a refusal by `@spinajs/authz-queue` is not seen, see below). `data.ms` holds the time taken and `data.error` the error's name.
 
 ```ts sample
 import { Audited } from '@spinajs/audit/queue';
@@ -76,9 +76,9 @@ export class ExportInvoice extends QueueJob {
 
 The subject is `{ type: <message Name>, id: <MessageId> }`; a `MessageId` wider than the subject column is recorded by its sha256 digest, with the id itself in `data.messageId`. `data` also names the message type, the job id and the initiator.
 
-When the effective `onFailure` is `reject`, an `attempt` event is confirmed before the handler runs; a failed write fails the delivery before the job ran. The outcome event after the handler is never thrown: the job already ran and a throw would make the queue run it again, so a lost outcome is logged on `audit-queue`.
+When the effective `onFailure` is `reject`, both sides fail closed: the `queue.publish` event is confirmed before the transport is called, so a failed write rejects `emit()` with `AuditWriteFailed` and nothing is sent; and an `attempt` event is confirmed before the handler runs, so a failed write fails the delivery before the job ran. The outcome event after the handler is never thrown: the job already ran and a throw would make the queue run it again, so a lost outcome is logged on `audit-queue`.
 
-Import `@spinajs/audit/queue` after `@spinajs/authz-queue`: the hooks nest in registration order, and only then is the job's principal the actor of its events.
+With `@spinajs/authz-queue` installed, `AuthzQueueHook` (order -50) runs outside `QueueAuditHook` (order 0) whatever the import order, so the actor of an execution event is the principal the job runs as. Two consequences: a job that `@Job({ access })` refuses is stopped before `QueueAuditHook` runs and records no event, and on a publish `Initiator` is stamped after the event was recorded, so `data.initiator` is on execution events only.
 
 `@Audited` throws `AuditConfigError` for an empty action, an action over 128 characters, and a second audited class of the same name: the queue tells messages apart by class name. A subclass does not inherit the rule; mark it on its own.
 
@@ -94,7 +94,7 @@ export async function approveInvoice(invoiceId: string, approver: string): Promi
 }
 ```
 
-`record()` takes the write mode from the trail's `onFailure` (`confirmed` for `reject`, `deferred` for `continue`) unless `options.mode` names one; see [Write modes](01-trails-and-guarantees.md#write-modes). Recording inside the transaction of the change with `mode: 'transactional'` makes the event commit and roll back with it.
+`record()` takes the write mode from the trail's `onFailure` (`confirmed` for `reject`, `deferred` for `continue`) unless `options.mode` names one; see [Write modes](01-trails-and-guarantees.md#write-modes). Recording inside the transaction of the change with `mode: 'transactional'` and `transaction` set to its `OrmDriver` makes the event commit and roll back with it; the trail's store must join transactions (`TableAuditStore`, `OutboxAuditStore`).
 
 ## Related
 
