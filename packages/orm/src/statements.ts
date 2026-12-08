@@ -41,6 +41,13 @@ export interface IQueryStatement {
   // ( SelectQueryBuilder.clone() and WhereBuilder.clone() copy it )
   Scope?: boolean;
 
+  /**
+   * The select that took this statement over from another builder (`mergeBuilder()`, `mergeStatements()`,
+   * `mergeStatementsAsGroup()`): the statement reads that builder's alias, so the select's `clone()` copies it without
+   * rebinding it to the copy.
+   */
+  MergedInto?: SelectQueryBuilder;
+
   /** The statements this one holds: a group's conditions, a join's ON conditions and the joins nested in it. */
   nested?(): readonly IQueryStatement[];
 
@@ -60,6 +67,8 @@ export abstract class QueryStatement implements IQueryStatement {
   protected _onJoin: boolean = false;
 
   public Scope = false;
+
+  public MergedInto: SelectQueryBuilder | undefined = undefined;
 
   public get TableAlias(): string {
     return this._tableAlias ?? '';
