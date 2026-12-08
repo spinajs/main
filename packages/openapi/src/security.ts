@@ -21,7 +21,10 @@ export function permissionsOf(route: RouteEntry, controller: ControllerEntry): s
   return ruleOf(route, controller) ?? [];
 }
 
-/** Same vendor extensions `@spinajs/authz-http` writes through swaggerAccess(), so snapshots stay comparable. */
+/**
+ * Same vendor extensions `@spinajs/authz-http` writes through swaggerAccess(), so snapshots stay comparable, except
+ * `x-authz-permission: []` with no `x-authz-resource` for a rule whose permissions the build could not read.
+ */
 export function applyAccess(operation: OpenAPIV3_1.OperationObject, route: RouteEntry, controller: ControllerEntry): void {
   const op = operation as Record<string, unknown>;
   if (isAnonymous(route, controller)) {

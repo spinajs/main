@@ -164,6 +164,18 @@ describe('manifestToOpenApi fix round 1', () => {
       expect(op['x-authz-permission']).to.deep.equal(['user:read']);
     });
 
+    it('keeps the guard of a controller rule whose permissions the build could not read', () => {
+      const op = publicUsers((route, owner) => {
+        delete route.access;
+        delete route.allowAnonymous;
+        owner.access = [];
+        route.public = 'contradiction';
+      });
+      expect(op).to.not.have.property('security');
+      expect(op['x-authz-permission']).to.deep.equal([]);
+      expect(Object.keys(op.responses as Json)).to.include.members(['401', '403']);
+    });
+
     it('leaves a route without the marker under the document security', () => {
       const op = publicUsers(() => undefined);
       expect(op).to.not.have.property('security');
