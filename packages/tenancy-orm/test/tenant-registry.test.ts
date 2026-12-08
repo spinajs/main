@@ -108,6 +108,31 @@ describe('DbTenantRegistry', function () {
     expect(seen).to.deep.eq(['t1']);
   });
 
+  it('announces a move made inside a transaction once it commits, and nothing when it rolls back', async () => {
+    const driver = (await app.resolve(Orm)).Connections.get(TENANCY_CONNECTION);
+    if (!driver) throw new Error('no tenancy connection');
+    const states = await app.resolve(TenantStateService);
+    const seen: Array<string | undefined> = [];
+    const stop = (await app.resolve(TenantChangeBus)).subscribe((change) => seen.push(change.tenant));
+    try {
+      await driver.transaction(async () => {
+        await states.transition('t1', 'suspended');
+        expect(seen).to.deep.eq([]);
+      });
+      expect(seen).to.deep.eq(['t1']);
+
+      const rolledBack = driver.transaction(async () => {
+        await states.transition('t1', 'active');
+        throw new Error('rolled back');
+      });
+      await expect(rolledBack).to.be.rejectedWith('rolled back');
+    } finally {
+      stop();
+    }
+    expect(seen).to.deep.eq(['t1']);
+    expect((await TenantModel.where('id', 't1').first())?.state).to.eq('suspended');
+  });
+
   it('still moves a tenant whose row it cannot read, drops it from the cache, then refuses the row', async () => {
     const cached = await tenantRegistry();
     expect((await cached.get('t1'))?.state).to.eq('active');

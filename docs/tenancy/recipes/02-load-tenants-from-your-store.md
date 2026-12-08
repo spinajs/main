@@ -98,7 +98,7 @@ export async function demo(): Promise<void> {
 
 - `tenantRegistry()` resolves the registry named by `tenancy.registry` once per container, on the first `tenantRegistry()`, `tenantAccess()`, `admitTenant()` or `forEachTenant()` call, and wraps it in a `CachedTenantRegistry`. `.inner` is your registry.
 - The cache keeps `get` and `find` answers, misses included, for `tenancy.registryCacheMs`. It never caches `list`, so `forEachTenant` always reads the current list.
-- `invalidate(id)` forgets that tenant, every slug or domain lookup that found it, and every remembered miss, so it also covers a tenant just created. `invalidate()` forgets everything.
+- `invalidate(id)` forgets that tenant, every slug or domain lookup that found it, and every remembered miss, so it also covers a tenant just created. `invalidate()` forgets everything. `tenantChanged(id)` calls it on every cache the `TenantChangeBus` reaches.
 - A registry whose `cacheable` getter returns `false` is never cached. The shipped `ConfigTenantRegistry` and `MemoryTenantRegistry` answer from memory and return `false`.
 
 Full detail: [Tenant registries](../03-tenant-registries.md).
@@ -146,7 +146,7 @@ Full detail: [Tenant registries](../03-tenant-registries.md).
 
 ## Pitfalls
 
-- **Forgetting `invalidate`.** A tenant suspended in the store stays admitted for up to `registryCacheMs`, and a new tenant stays unknown for as long. Call `invalidate(id)` from the code that changes tenants.
+- **Forgetting `tenantChanged`.** A tenant suspended in the store stays admitted for up to `registryCacheMs`, and a new tenant stays unknown for as long. Call `tenantChanged(id)` from the code that changes tenants.
 - **Changing `tenancy.registry` after the first call.** The name is read once per container. Set it in the configuration, not later in code.
 - **Returning hand-built objects.** A record without `tenantRecord` can miss fields or keep upper-case domains, and a domain lookup then misses.
 - **Setting a large TTL to save calls.** `registryCacheMs` above `60000` fails the boot: it bounds how long a process keeps admitting a tenant it was not told about.

@@ -10,7 +10,7 @@ export interface TenantChange {
 
 /**
  * Tells the registry caches that a tenant changed, so they forget it before `tenancy.registryCacheMs` runs out. The
- * default bus reaches the current process only; `@spinajs/tenancy-cache` registers one that reaches every process.
+ * default bus reaches the current process only; register a bus that reaches other processes to tell them too.
  */
 export abstract class TenantChangeBus extends AsyncService {
   public abstract publish(change: TenantChange): Promise<void>;

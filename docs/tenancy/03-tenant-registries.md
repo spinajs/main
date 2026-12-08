@@ -59,7 +59,7 @@ sequenceDiagram
 
 ### Telling the caches that a tenant changed
 
-`invalidate(id)` reaches the one cache it is called on. `tenantChanged(id)` publishes the change on the `TenantChangeBus`, and every `TenancyServices` listening on that bus calls `invalidate(id)` on its cache and reads the tenant's settings again when it holds them. `tenantChanged()` stands for every tenant; a value that is not a tenant id throws `InvalidArgument`. `@spinajs/tenancy-orm` calls it after every state move of `TenantStateService`, after a provision or suspension of `TenantLifecycle`, and after a settings write of `TenantSettingsService`. Call it after the write is committed: announced inside an open transaction, a lookup made before the commit caches the old record again for up to `tenancy.registryCacheMs`.
+`invalidate(id)` reaches the one cache it is called on. `tenantChanged(id)` publishes the change on the `TenantChangeBus`, and every `TenancyServices` listening on that bus calls `invalidate(id)` on its cache and reads the tenant's settings again when it holds them. `tenantChanged()` stands for every tenant; a value that is not a tenant id throws `InvalidArgument`. `@spinajs/tenancy-orm` calls it after every state move of `TenantStateService`, after a provision or suspension of `TenantLifecycle`, and after a settings write of `TenantSettingsService`; inside a transaction of the tenancy connection it waits for the commit and a rollback drops it. Call it after the write is committed: announced inside an open transaction, a lookup made before the commit caches the old record again for up to `tenancy.registryCacheMs`.
 
 | Bus | Reaches | Registered by |
 | --- | --- | --- |
