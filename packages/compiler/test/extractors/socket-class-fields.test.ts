@@ -45,6 +45,29 @@ describe('the class-level fields option of @SocketAccess', () => {
     const notes = ctx.diagnostics.filter((d) => d.code === 'CMP001' && d.message.startsWith('the fields option of @SocketAccess') && d.source?.file.endsWith('socket-class-fields.ts')).map((d) => [d.message, d.source?.line]);
     expect(notes).to.deep.equal([[`the fields option of @SocketAccess cannot be read ({ fields: MODE }): recorded as filtering, the generated client types the result of each command without its own @SocketAccess as Redacted<T>`, 28]]);
   });
+
+  describe('spread arguments', () => {
+    const spread = () => socket('SpreadSocket');
+    const command = (handler: string) => spread().commands.find((c) => c.handler === handler)!;
+
+    it('records a rule with unread permissions and filtering fields when the spread cannot be read', () => {
+      expect([spread().access, spread().fields]).to.deep.equal([[], 'filter']);
+      expect([command('own').access, command('own').fields]).to.deep.equal([[], 'filter']);
+      expect(command('own').policies).to.deep.equal([[{ type: 'SocketAccessPolicy', options: ['handler'] }]]);
+      expect(row('SpreadSocket')).to.deep.equal(['filter', 'filter', 'filter-rows']);
+    });
+
+    it('reads a const tuple spread as its permission and options', () => {
+      expect([command('rows').access, command('rows').fields]).to.deep.equal([['doc:update'], 'filter-rows']);
+      expect(command('rows').policies).to.deep.equal([[{ type: 'SocketAccessPolicy', options: ['handler'] }, { type: 'OwnerPolicy', options: [] }]]);
+    });
+
+    it('notes each unread spread once, at the spread', () => {
+      const notes = ctx.diagnostics.filter((d) => d.code === 'CMP001' && d.source?.file.endsWith('socket-class-fields.ts') && d.source.line > 55).map((d) => [d.message, d.source?.line]);
+      const note = `the arguments of @SocketAccess cannot be read (...UNREAD_ARGS): recorded with unread permissions and with fields as filtering`;
+      expect(notes).to.deep.equal([[note, 66], [note, 63]]);
+    });
+  });
 });
 
 describe('class-level socket fields from a dependency fragment', function () {

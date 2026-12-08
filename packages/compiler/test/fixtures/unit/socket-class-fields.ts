@@ -1,6 +1,6 @@
 declare function SocketController(prefix?: string): ClassDecorator;
 declare function Command(name?: string): MethodDecorator;
-declare function SocketAccess(permission: string, options?: { fields?: string }): ClassDecorator & MethodDecorator;
+declare function SocketAccess(permission: string, options?: { fields?: string; also?: unknown[] }): ClassDecorator & MethodDecorator;
 declare function classFieldsMode(): string;
 
 const MODE = classFieldsMode();
@@ -53,3 +53,16 @@ export class SubRowsSocket extends FilteredSocket {}
 
 @SocketController('leaf')
 export class LeafSocket extends SubSocket {}
+
+declare class OwnerPolicy {}
+declare function accessArgs(): [string, { fields?: string }];
+const UNREAD_ARGS = accessArgs();
+const ROWS_ARGS = ['doc:update', { fields: 'filter-rows', also: [OwnerPolicy] }] as const;
+
+@SocketController('spread')
+@SocketAccess(...UNREAD_ARGS)
+export class SpreadSocket {
+  @Command() public async plain(): Promise<Doc> { return new Doc(); }
+  @Command() @SocketAccess(...UNREAD_ARGS) public async own(): Promise<Doc> { return new Doc(); }
+  @Command() @SocketAccess(...ROWS_ARGS) public async rows(): Promise<Doc> { return new Doc(); }
+}

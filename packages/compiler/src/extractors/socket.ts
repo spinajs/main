@@ -5,7 +5,7 @@ import { classesIn, type Extractor, type ExtractorContext, type NamedClass } fro
 import { decoratorsOf, findDecorator, identifierName, literalValue, propertyInitializer, type DecoratorInfo } from '../decorators.js';
 import { decoratorOrigin, isFunctionOf } from './decorator-origin.js';
 import { fieldsOf } from './fields-read.js';
-import { literalArgs, policyGroupsOf } from './policies.js';
+import { arrayLiteralOf, literalArgs, policyGroupsOf } from './policies.js';
 import { owningPackage } from '../schema/framework-members.js';
 import { resolveAlias } from '../symbols.js';
 import { isReference } from '../type-shapes.js';
@@ -13,16 +13,39 @@ import { fragmentOf } from '../dependency-bases.js';
 
 type NamedMethod = ts.MethodDeclaration & { name: ts.Identifier };
 
-function socketAccessOf(m: ts.HasDecorators, ctx: ExtractorContext): string[] | undefined {
-  const d = findDecorator(m, 'SocketAccess');
+interface SocketAccessArgs {
+  permission?: ts.Expression;
+  options?: ts.Expression;
+  /** A spread whose array the build cannot find. */
+  unread?: ts.SpreadElement;
+}
+
+/** The arguments of `@SocketAccess` on `node`, with spreads of array constants expanded. */
+function socketAccessArgs(node: ts.HasDecorators, ctx: ExtractorContext): SocketAccessArgs | undefined {
+  const d = findDecorator(node, 'SocketAccess');
   if (!d) return undefined;
-  const v = literalValue(d.args[0], ctx);
+  const args = d.args.flatMap((a): readonly ts.Expression[] => (ts.isSpreadElement(a) ? (arrayLiteralOf(a.expression, ctx)?.elements ?? [a]) : [a]));
+  const unread = args.find(ts.isSpreadElement);
+  return unread ? { unread } : { permission: args[0], options: args[1] };
+}
+
+/** An unread spread keeps the rule with no permissions: dropping it would document a guarded handler as unguarded. */
+function socketAccessOf(m: ts.HasDecorators, ctx: ExtractorContext): string[] | undefined {
+  const args = socketAccessArgs(m, ctx);
+  if (!args) return undefined;
+  if (args.unread) {
+    ctx.info('CMP001', `the arguments of @SocketAccess cannot be read (${args.unread.getText()}): recorded with unread permissions and with fields as filtering`, args.unread);
+    return [];
+  }
+  const v = literalValue(args.permission, ctx);
   return Array.isArray(v) ? v.map(String) : [String(v)];
 }
 
 /** A `fields` the build cannot read counts as `'filter'`: the client must not type a result the server may redact as complete. */
 function socketFieldsOf(node: ts.MethodDeclaration | ts.ClassDeclaration, ctx: ExtractorContext): SocketCommandEntry['fields'] {
-  const options = findDecorator(node, 'SocketAccess')?.args[1];
+  const args = socketAccessArgs(node, ctx);
+  if (args?.unread) return 'filter';
+  const options = args?.options;
   if (!options) return undefined;
   // a handler's options were always read once with notes, a class's never; fieldsOf reads quietly so that nothing is noted twice
   if (ts.isMethodDeclaration(node)) literalValue(options, ctx);
@@ -74,8 +97,8 @@ const HTTP_GUARDS = [
 ] as const;
 
 /** The `also` policies of `@SocketAccess(permission, { also: [A, B] })`, by class name. */
-function alsoOf(node: ts.HasDecorators): string[] {
-  const options = findDecorator(node, 'SocketAccess')?.args[1];
+function alsoOf(node: ts.HasDecorators, ctx: ExtractorContext): string[] {
+  const options = socketAccessArgs(node, ctx)?.options;
   if (!options || !ts.isObjectLiteralExpression(options)) return [];
   const also = propertyInitializer(options, 'also');
   return also && ts.isArrayLiteralExpression(also) ? also.elements.map((e) => identifierName(e) ?? 'unknown') : [];
@@ -89,7 +112,7 @@ function guardsOf(node: ts.HasDecorators, scope: SocketScope, ctx: ExtractorCont
     const written = findDecorator(node, http);
     if (written) ctx.warn('AUTHZ013', `@${http} guards no socket handler: @spinajs/http-socket mounts @${socket}, so this check never runs here`, written.node);
   }
-  if (access) policies.push([{ type: SOCKET_ACCESS_POLICY, options: [scope] }, ...alsoOf(node).map((type) => ({ type, options: [] as unknown[] }))]);
+  if (access) policies.push([{ type: SOCKET_ACCESS_POLICY, options: [scope] }, ...alsoOf(node, ctx).map((type) => ({ type, options: [] as unknown[] }))]);
   return { ...(access ? { access } : {}), policies };
 }
 

@@ -57,7 +57,7 @@ export function accessOf(node: ts.HasDecorators, ctx: ExtractorContext): AccessI
 const HTTP_SOCKET = '@spinajs/http-socket';
 
 /** The array literal `expr` is written as, through wrappers and constants. */
-function arrayLiteralOf(expr: ts.Expression | undefined, ctx: ExtractorContext): ts.ArrayLiteralExpression | undefined {
+export function arrayLiteralOf(expr: ts.Expression | undefined, ctx: ExtractorContext): ts.ArrayLiteralExpression | undefined {
   if (!expr) return undefined;
   if (ts.isArrayLiteralExpression(expr)) return expr;
   const inner = unwrapExpression(expr);
