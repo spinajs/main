@@ -55,13 +55,17 @@ export function refuseTargetWithoutKey(model: ModelBase, write: 'insert' | 'upda
 }
 
 /**
- * The values an UPDATE writes for `changed`. `toSql()` leaves out a relation-managed foreign key that is null while its
- * relation holds nothing, so that an INSERT lets the column default apply; an UPDATE of that change has to write NULL.
+ * The values an UPDATE writes for `changed`. `toSql()` leaves out a relation-managed foreign key that is null or
+ * undefined while its relation holds nothing, and SQLite's converter any undefined property, so that an INSERT lets the
+ * column default apply. An UPDATE writes NULL for such a change, as the other dialects do for an undefined column; only a
+ * relation-managed key set to undefined stays unwritten, on every dialect.
  */
 export function updateValues(model: ModelBase, changed: readonly string[]): Record<string, unknown> {
   const values = _.pick(model.toSql() as Record<string, unknown>, changed);
+  const managedKeys = new Set([...(model.ModelDescriptor?.Relations.values() ?? [])].map((relation) => relation.ForeignKey));
   for (const column of changed) {
-    if (!(column in values) && Reflect.get(model, column) === null) {
+    const value: unknown = Reflect.get(model, column);
+    if (!(column in values) && (value === null || (value === undefined && !managedKeys.has(column)))) {
       values[column] = null;
     }
   }

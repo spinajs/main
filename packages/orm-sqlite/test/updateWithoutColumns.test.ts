@@ -34,6 +34,17 @@ class UpdPlain extends ModelBase<UpdPlain> {
 }
 
 @Connection('sqlite')
+@Model('upd_pair')
+class UpdPair extends ModelBase<UpdPair> {
+  @Primary()
+  public Id: number;
+
+  public Name: string | undefined;
+
+  public Note: string | undefined;
+}
+
+@Connection('sqlite')
 @Model('upd_stamped')
 class UpdStamped extends ModelBase<UpdStamped> {
   @Primary()
@@ -131,6 +142,7 @@ describe('sqlite update with no column to write', function () {
     await bootUow();
     await run('CREATE TABLE upd_owner (Id INTEGER PRIMARY KEY)');
     await run('CREATE TABLE upd_plain (Id INTEGER PRIMARY KEY, Name TEXT NULL)');
+    await run('CREATE TABLE upd_pair (Id INTEGER PRIMARY KEY, Name TEXT NULL, Note TEXT NULL)');
     await run('CREATE TABLE upd_stamped (Id INTEGER PRIMARY KEY, Name TEXT NULL, UpdatedAt TEXT NULL)');
     await run('CREATE TABLE upd_versioned (Id INTEGER PRIMARY KEY, Name TEXT NULL, Ver INTEGER NOT NULL DEFAULT 1)');
     await run('CREATE TABLE upd_owned (Id INTEGER PRIMARY KEY, owner_id INTEGER NULL)');
@@ -138,11 +150,12 @@ describe('sqlite update with no column to write', function () {
   });
 
   beforeEach(async () => {
-    for (const table of ['upd_owner', 'upd_plain', 'upd_stamped', 'upd_versioned', 'upd_owned', 'uow_order_tag', 'uow_tag', 'uow_order']) {
+    for (const table of ['upd_owner', 'upd_plain', 'upd_pair', 'upd_stamped', 'upd_versioned', 'upd_owned', 'uow_order_tag', 'uow_tag', 'uow_order']) {
       await run(`DELETE FROM ${table}`);
     }
     await run('INSERT INTO upd_owner VALUES (1)');
     await run("INSERT INTO upd_plain VALUES (1, 'a')");
+    await run("INSERT INTO upd_pair VALUES (1, 'a', 'n')");
     await run("INSERT INTO upd_stamped VALUES (1, 'a', NULL)");
     await run("INSERT INTO upd_versioned VALUES (1, 'a', 1)");
     await run('INSERT INTO upd_owned VALUES (1, 1)');
@@ -161,17 +174,6 @@ describe('sqlite update with no column to write', function () {
       const seenNow = await observed(() => plain.update());
 
       expect(seenNow).to.deep.eq({ result: { RowsAffected: 0, LastInsertId: 0 }, statements: [], hooks: [], writes: 0 });
-    });
-
-    it('update() after model.Name = undefined resolves without a statement and keeps the row', async () => {
-      const plain = (await UpdPlain.where('Id', 1).first());
-      plain.Name = undefined;
-
-      const seenNow = await observed(() => plain.update());
-
-      expect(seenNow).to.deep.eq({ result: { RowsAffected: 0, LastInsertId: 0 }, statements: [], hooks: [], writes: 0 });
-      expect(plain.Snapshot!.Columns.get('Name')).to.eq('a');
-      expect(await rows('upd_plain')).to.deep.eq([{ Id: 1, Name: 'a' }]);
     });
 
     it('update() after a relation-managed foreign key was set to undefined resolves without a statement', async () => {
@@ -199,28 +201,6 @@ describe('sqlite update with no column to write', function () {
       expect(await rows('upd_owned')).to.deep.eq([{ Id: 1, owner_id: null }]);
     });
 
-    it('insertOrUpdate() of a loaded model after model.Name = undefined resolves without a statement', async () => {
-      const plain = (await UpdPlain.where('Id', 1).first());
-      plain.Name = undefined;
-
-      const seenNow = await observed(() => plain.insertOrUpdate());
-
-      expect(seenNow.statements).to.deep.eq([]);
-      expect(seenNow.result).to.deep.eq({ RowsAffected: 0, LastInsertId: 0 });
-    });
-
-    it('save() after model.Name = undefined writes nothing, as save() with nothing changed', async () => {
-      const plain = (await UpdPlain.where('Id', 1).first());
-      const unchanged = await observed(() => plain.save());
-      plain.Name = undefined;
-
-      const seenNow = await observed(() => plain.save());
-
-      expect(seenNow).to.deep.eq(unchanged);
-      expect(seenNow.result.Updated).to.eq(0);
-      expect(await rows('upd_plain')).to.deep.eq([{ Id: 1, Name: 'a' }]);
-    });
-
     it('save() after a junction column was set to undefined writes no junction row', async () => {
       await UowOrder.insert({ Total: 10 });
       await UowTag.insert({ Name: 'red' });
@@ -233,6 +213,63 @@ describe('sqlite update with no column to write', function () {
       expect(seenNow.statements).to.deep.eq([]);
       expect(seenNow.result.JunctionUpdated).to.eq(0);
       expect(await rows('uow_order_tag')).to.deep.eq([{ Id: 1, order_id: 1, tag_id: 1, Note: 'first red' }]);
+    });
+  });
+
+  describe('a column set to undefined is written NULL, as on MySQL, PostgreSQL and MSSQL', () => {
+    it('update() after model.Name = undefined stores NULL', async () => {
+      await run("INSERT INTO upd_plain VALUES (2, 'b')");
+      const plain = await UpdPlain.where('Id', 1).first();
+      plain.Name = undefined;
+      const capture = captureStatements();
+      try {
+        await plain.update();
+      } finally {
+        capture.restore();
+      }
+
+      expect(updates(capture.statements)).to.deep.eq([['UPDATE `upd_plain` SET `Name` = ? WHERE ( `Id` = ? ) AND `Id` IN (?)', [null, 1, 1]]]);
+      expect(plain.IsDirty).to.eq(false);
+      expect(await rows('upd_plain')).to.deep.eq([
+        { Id: 1, Name: null },
+        { Id: 2, Name: 'b' },
+      ]);
+    });
+
+    it('only the changed column: an undefined column the caller did not change keeps its value', async () => {
+      const pair = await UpdPair.where('Id', 1).first();
+      Reflect.set(pair, 'Note', undefined);
+      pair.takeSnapshot();
+      pair.Name = undefined;
+      const capture = captureStatements();
+      try {
+        await pair.update();
+      } finally {
+        capture.restore();
+      }
+
+      expect(updates(capture.statements)).to.deep.eq([['UPDATE `upd_pair` SET `Name` = ? WHERE `Id` = ?', [null, 1]]]);
+      expect(await rows('upd_pair')).to.deep.eq([{ Id: 1, Name: null, Note: 'n' }]);
+    });
+
+
+    it('insertOrUpdate() of a loaded model after model.Name = undefined stores NULL', async () => {
+      const plain = await UpdPlain.where('Id', 1).first();
+      plain.Name = undefined;
+
+      await plain.insertOrUpdate();
+
+      expect(await rows('upd_plain')).to.deep.eq([{ Id: 1, Name: null }]);
+    });
+
+    it('save() after model.Name = undefined stores NULL', async () => {
+      const plain = await UpdPlain.where('Id', 1).first();
+      plain.Name = undefined;
+
+      const seenNow = await observed(() => plain.save());
+
+      expect(seenNow.result.Updated).to.eq(1);
+      expect(await rows('upd_plain')).to.deep.eq([{ Id: 1, Name: null }]);
     });
   });
 
@@ -281,7 +318,7 @@ describe('sqlite update with no column to write', function () {
       expect(updates(capture.statements)).to.deep.eq([['UPDATE `upd_plain` SET `Name` = ? WHERE ( `Id` = ? ) AND `Id` IN (?)', ['b', 1, 1]]]);
     });
 
-    it('a changed column on an @UpdatedAt model, and an undefined one, which still stamps UpdatedAt', async () => {
+    it('a changed column on an @UpdatedAt model, and an undefined one, written NULL with the stamp', async () => {
       const stamped = (await UpdStamped.where('Id', 1).first());
       stamped.Name = 'b';
       const capture = captureStatements();
@@ -296,11 +333,11 @@ describe('sqlite update with no column to write', function () {
       const stamps = capture.statements.map((s) => s.bindings.find((b: unknown): b is string => typeof b === 'string' && b.includes('T')));
       expect(updates(capture.statements)).to.deep.eq([
         ['UPDATE `upd_stamped` SET `Name` = ?,`UpdatedAt` = ? WHERE `Id` = ?', ['b', stamps[0], 1]],
-        ['UPDATE `upd_stamped` SET `UpdatedAt` = ? WHERE `Id` = ?', [stamps[1], 1]],
+        ['UPDATE `upd_stamped` SET `UpdatedAt` = ?,`Name` = ? WHERE `Id` = ?', [stamps[1], null, 1]],
       ]);
     });
 
-    it('an undefined column on an @Version model still moves the version', async () => {
+    it('an undefined column on an @Version model is written NULL and moves the version', async () => {
       const versioned = (await UpdVersioned.where('Id', 1).first());
       versioned.Name = undefined;
       const capture = captureStatements();
@@ -310,10 +347,10 @@ describe('sqlite update with no column to write', function () {
         capture.restore();
       }
 
-      expect(updates(capture.statements)).to.deep.eq([['UPDATE `upd_versioned` SET `Ver` = ? WHERE `Id` = ? AND `Ver` = ?', [2, 1, 1]]]);
+      expect(updates(capture.statements)).to.deep.eq([['UPDATE `upd_versioned` SET `Name` = ?,`Ver` = ? WHERE `Id` = ? AND `Ver` = ?', [null, 2, 1, 1]]]);
     });
 
-    it('save() of an @Version model with an undefined column moves the version, as update() does', async () => {
+    it('save() of an @Version model with an undefined column writes NULL and moves the version, as update() does', async () => {
       const versioned = await UpdVersioned.where('Id', 1).first();
       versioned.Name = undefined;
       const capture = captureStatements();
@@ -323,7 +360,7 @@ describe('sqlite update with no column to write', function () {
         capture.restore();
       }
 
-      expect(updates(capture.statements)).to.deep.eq([['UPDATE `upd_versioned` SET `Ver` = ? WHERE `Id` = ? AND `Ver` = ?', [2, 1, 1]]]);
+      expect(updates(capture.statements)).to.deep.eq([['UPDATE `upd_versioned` SET `Name` = ?,`Ver` = ? WHERE `Id` = ? AND `Ver` = ?', [null, 2, 1, 1]]]);
     });
   });
 });
