@@ -174,10 +174,10 @@ describe('CsrfOriginGuard (A22, SR-12)', function () {
     });
 
     it('A22 Origin null is refused', async () => expectRefused(await send('POST', { Origin: 'null' })));
-    it('A22 another port is another origin', async () => expectRefused(await send('POST', { Origin: `http://localhost:${appPort() + 1}` })));
-    it('A22 a longer host is another origin', async () => expectRefused(await send('POST', { Origin: `http://localhost.evil.example.net:${appPort()}` })));
+    it('A22 another port is another origin', async () => expectRefused(await send('POST', { Origin: `http://127.0.0.1:${appPort() + 1}` })));
+    it('A22 a longer host is another origin', async () => expectRefused(await send('POST', { Origin: `http://127.0.0.1.evil.example.net:${appPort()}` })));
     it('A22 a longer listed origin is another origin', async () => expectRefused(await send('POST', { Origin: `${PARTNER}.evil.example.net` })));
-    it('A22 another scheme is another origin', async () => expectRefused(await send('POST', { Origin: `https://localhost:${appPort()}` })));
+    it('A22 another scheme is another origin', async () => expectRefused(await send('POST', { Origin: `https://127.0.0.1:${appPort()}` })));
 
     it('A22 an origin that only differs in case or adds a path is not the serialized origin', async () => {
       expectRefused(await send('POST', { Origin: 'HTTPS://partner.example.org' }));
