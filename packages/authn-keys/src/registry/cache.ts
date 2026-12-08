@@ -1,5 +1,5 @@
 import { credentialChangeTags, credentialTag, identityTag } from '@spinajs/authn/bus';
-import type { CredentialChangeBus, IdentityRef, KeyRecord } from '@spinajs/authn/contracts';
+import type { CredentialChange, CredentialChangeBus, IdentityRef, KeyRecord } from '@spinajs/authn/contracts';
 import { LruTtlCache } from '@spinajs/util';
 
 import type { KeyCacheOptions } from '../options/options.js';
@@ -22,7 +22,7 @@ export class CachedKeyStore extends KeyStore {
   ) {
     super();
     this.keys = options.ttlSeconds > 0 ? new LruTtlCache<string, KeyRecord>({ maxEntries: options.maxEntries, ttlMs: options.ttlSeconds * 1000, expireOnClockRewind: true }) : null;
-    this.unsubscribe = this.keys && bus ? bus.subscribe((change) => this.evict(credentialChangeTags(change))) : undefined;
+    this.unsubscribe = this.keys && bus ? bus.subscribe((change) => this.changed(change)) : undefined;
   }
 
   public async insert(key: KeyRecord): Promise<'inserted' | 'duplicate'> {
@@ -76,5 +76,14 @@ export class CachedKeyStore extends KeyStore {
   private evict(tags: string[]): void {
     this.epoch++;
     this.keys?.invalidate(tags);
+  }
+
+  private changed(change: CredentialChange): void {
+    if (change.kind === 'all') {
+      this.epoch++;
+      this.keys?.clear();
+      return;
+    }
+    this.evict(credentialChangeTags(change));
   }
 }
