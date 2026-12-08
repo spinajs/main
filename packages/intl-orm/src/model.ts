@@ -10,6 +10,16 @@ export class Translatable extends ModelBase {
   @Ignore()
   protected Language: string;
 
+  public hydrate(data: Partial<this>) {
+    const language = this.Language;
+    super.hydrate(data);
+
+    // @Ignore() still reads a column the row has, and a table's Language column is not the language loaded
+    if ('Language' in data) {
+      this.Language = language;
+    }
+  }
+
   /**
    * Reloads entity with proper translation
    *
