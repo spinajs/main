@@ -125,7 +125,7 @@ The CLI commands of other packages that open the database (`@spinajs/authn-keys`
 | --- | --- |
 | `schema().createTable()`, `alterTable()` (including `rename()`), `dropTable()`, `cloneTable()`, `createView()`, `dropView()`, `index()` | the table or view names |
 | `createEvent()`, `dropEvent()`, `createDatabase()`, `tableExists()`, any DML | nothing |
-| `schema().raw()`, `dropDatabase()`, another builder in schema context | every table of the connection |
+| `schema().raw()`, `dropDatabase()`, an `index()` drop without `table()`, another builder in schema context | every table of the connection |
 | SQL sent straight to any connection's driver (`executeOnDb()`) inside `up()` | every table of that connection |
 | any migration applied by a custom `OrmMigrationService` | every table of the connection |
 

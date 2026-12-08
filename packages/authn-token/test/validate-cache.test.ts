@@ -1,17 +1,21 @@
 import 'mocha';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { DI } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
 import { AuthnAudit } from '@spinajs/authn/audit';
 import { InProcessCredentialChangeBus } from '@spinajs/authn/bus';
-import type { AuthnContext, IdentityRef, IdentityStatus, TokenCreateOptions } from '@spinajs/authn/contracts';
+import { CredentialChangeBus } from '@spinajs/authn/contracts';
+import type { AuthnContext, CredentialChange, IdentityRef, IdentityStatus, TokenCreateOptions } from '@spinajs/authn/contracts';
 import { FakeClock, FakeIdentityStore } from '@spinajs/authn-testing';
 
 import '../src/generator.js';
 import { DbTokenService, NoTokenProfilesPolicy } from '../src/service/index.js';
 import type { TokenCacheConfig } from '../src/service/index.js';
-import { bootV3Db, insertUserRow, shutdownV3Db, v3Connection } from './v3/db.js';
+import { V3DbConfiguration, bootV3Db, insertUserRow, shutdownV3Db, v3Connection } from './v3/db.js';
 import { tokenServiceOver } from './v3/services.js';
 
 const SECOND = 1000;
@@ -406,5 +410,177 @@ describe('DbTokenService validation cache', function () {
     assert.ok(r.ok);
     assert.deepStrictEqual(await ok(t.plaintext), { ok: false, reason: 'invalid_credentials' });
     assert.ok((await ok(r.plaintext)).ok);
+  });
+});
+
+/** One process's end of a bus between processes: a change reaches every other process, never the publisher's own. */
+class PeerBus extends CredentialChangeBus {
+  public readonly received: CredentialChange[] = [];
+  public down = false;
+  private readonly listeners: ((change: CredentialChange) => void)[] = [];
+
+  constructor(private readonly peers: PeerBus[]) {
+    super();
+    peers.push(this);
+  }
+
+  public publish(change: CredentialChange): Promise<void> {
+    if (this.down) return Promise.reject(new Error('bus down'));
+    for (const peer of this.peers.filter((p) => p !== this)) {
+      peer.received.push(change);
+      peer.listeners.forEach((listener) => listener(change));
+    }
+    return Promise.resolve();
+  }
+
+  public subscribe(listener: (change: CredentialChange) => void): () => void {
+    this.listeners.push(listener);
+    return () => void this.listeners.splice(this.listeners.indexOf(listener), 1);
+  }
+}
+
+function gate(): { readonly passed: Promise<void>; open(): void } {
+  let open!: () => void;
+  const passed = new Promise<void>((resolve) => (open = resolve));
+  return { passed, open };
+}
+
+describe('DbTokenService revocation inside an application transaction', function () {
+  this.timeout(30000);
+
+  let dir = '';
+  let clock: FakeClock;
+
+  before(async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'spinajs-token-revoke-'));
+    // A file, not :memory:: a read from outside the open transaction runs on a read-only handle and sees only
+    // committed rows, as another process would.
+    V3DbConfiguration.Filename = path.join(dir, 'revoke.sqlite');
+    await bootV3Db();
+  });
+
+  after(async () => {
+    await shutdownV3Db();
+    V3DbConfiguration.Filename = ':memory:';
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  beforeEach(() => {
+    clock = new FakeClock();
+    clock.install();
+  });
+
+  afterEach(() => clock.uninstall());
+
+  /** `here` revokes; `there` stands for another process with its own cache on the same bus. */
+  async function processes() {
+    const identities = new FakeIdentityStore();
+    const peers: PeerBus[] = [];
+    const [hereBus, thereBus] = [new PeerBus(peers), new PeerBus(peers)];
+    const over = (bus: PeerBus) => tokenServiceOver<DbTokenService>({ identities, profiles: new NoTokenProfilesPolicy(), auditor: AuthnAudit.over([]), bus });
+    const [here, there] = [await over(hereBus), await over(thereBus)];
+    const ctx = (): AuthnContext => clock.ctx({ purpose: 'request' });
+    const owner = identities.add({ login: randomUUID() });
+    await insertUserRow(owner.id);
+    const t = await here.create(owner, { name: 'revoked', kind: 'pat', expiresAt: new Date(clock.now().getTime() + DAY) }, ctx());
+    assert.ok(t.ok);
+    /** Each side's verdict, validated from outside the transaction, as another request would. */
+    const verdicts = async () => Promise.all([here, there].map(async (s) => s.validate(t.plaintext, ctx()).then((v) => (v.ok ? 'ok' : v.reason))));
+    assert.deepStrictEqual(await verdicts(), ['ok', 'ok'], 'cached on both sides');
+    const revoke = () => here.revoke(owner, t.record.id, ctx());
+    const revokeIn = (body: () => Promise<void>) => v3Connection().transaction(async () => {
+      assert.strictEqual(await revoke(), true);
+      await body();
+    });
+    return { here, owner, ctx, hereBus, thereBus, change: { kind: 'token', id: t.record.id }, verdicts, revoke, revokeIn };
+  }
+
+  it('is refused on both sides after the commit, though both validated again before it', async () => {
+    const p = await processes();
+    const revoked = gate();
+    const commit = gate();
+    const tx = p.revokeIn(async () => {
+      revoked.open();
+      await commit.passed;
+    });
+    await Promise.race([revoked.passed, tx]);
+
+    assert.deepStrictEqual(await p.verdicts(), ['ok', 'ok'], 'not yet committed');
+    commit.open();
+    await tx;
+
+    assert.deepStrictEqual(await p.verdicts(), ['revoked', 'revoked']);
+    assert.deepStrictEqual(p.thereBus.received, [p.change]);
+  });
+
+  it('publishes nothing when the transaction rolls back, also from a nested one whose outer transaction rolls back', async () => {
+    const p = await processes();
+    const revoked = gate();
+    const rollback = gate();
+    const tx = p.revokeIn(async () => {
+      revoked.open();
+      await rollback.passed;
+      throw new Error('roll back');
+    });
+    await Promise.race([revoked.passed, tx]);
+    assert.deepStrictEqual(await p.verdicts(), ['ok', 'ok'], 'before the rollback');
+    rollback.open();
+    await assert.rejects(tx, /roll back/);
+
+    const nested = v3Connection().transaction(async () => {
+      await p.revokeIn(() => Promise.resolve());
+      throw new Error('outer rolls back');
+    });
+    await assert.rejects(nested, /outer rolls back/);
+
+    assert.deepStrictEqual(p.thereBus.received, []);
+    assert.deepStrictEqual(await p.verdicts(), ['ok', 'ok']);
+  });
+
+  it('publishes a revocation that runs after its transaction ended, from a promise the transaction started', async () => {
+    const p = await processes();
+    const ended = gate();
+    let late: Promise<boolean> | undefined;
+    await v3Connection().transaction(async () => {
+      late = ended.passed.then(p.revoke);
+    });
+    ended.open();
+    assert.strictEqual(await late, true);
+
+    assert.deepStrictEqual(p.thereBus.received, [p.change]);
+    assert.deepStrictEqual(await p.verdicts(), ['revoked', 'revoked']);
+  });
+
+  it('keeps a committed revocation when the publish fails: refused here, and there once its cache lifetime ends', async () => {
+    const p = await processes();
+    p.hereBus.down = true;
+    const errors: { kind?: unknown; subject?: unknown }[] = [];
+    const log = (p.here as unknown as { Log: object }).Log;
+    Object.defineProperty(p.here, 'Log', { value: Object.assign(Object.create(log) as object, { error: (fields: { kind?: unknown; subject?: unknown }) => void errors.push(fields) }) });
+
+    await p.revokeIn(() => Promise.resolve());
+
+    assert.deepStrictEqual(
+      errors.map(({ kind, subject }) => ({ kind, subject })),
+      [{ kind: 'token', subject: p.change.id }],
+      'the failure names the token',
+    );
+    assert.deepStrictEqual(await p.verdicts(), ['revoked', 'ok']);
+    clock.tick(10 * SECOND);
+    assert.deepStrictEqual(await p.verdicts(), ['revoked', 'revoked']);
+  });
+
+  it('names the identity when the publish of an identity change fails', async () => {
+    const p = await processes();
+    p.hereBus.down = true;
+    const errors: { kind?: unknown; subject?: unknown }[] = [];
+    const log = (p.here as unknown as { Log: object }).Log;
+    Object.defineProperty(p.here, 'Log', { value: Object.assign(Object.create(log) as object, { error: (fields: { kind?: unknown; subject?: unknown }) => void errors.push(fields) }) });
+
+    await v3Connection().transaction(async () => {
+      await p.here.revokeAllFor(p.owner, p.ctx());
+    });
+
+    assert.deepStrictEqual(errors.map(({ kind, subject }) => ({ kind, subject })), [{ kind: 'identity', subject: `${p.owner.type}:${p.owner.id}` }]);
   });
 });

@@ -445,6 +445,30 @@ describe('OrmDriver savepoints take turns', () => {
     expect(ran).to.deep.equal(['outer']);
   });
 
+  it('rolls back a savepoint that queued an afterCommit callback with its own error, and runs only the callback beside it', async () => {
+    const d = new LevelTxDriver();
+    const ran: string[] = [];
+    let failure: unknown;
+
+    await d.transaction(async () => {
+      await d.afterCommit(() => {
+        ran.push('beside');
+      });
+      failure = await d
+        .transaction(async () => {
+          await d.afterCommit(() => {
+            ran.push('inside');
+          });
+          throw new Error('inside fails');
+        })
+        .catch((err: unknown) => err);
+    });
+
+    expect(failure).to.be.instanceOf(Error).with.property('message', 'inside fails');
+    expect(d.calls).to.deep.equal(['begin', 'savepoint sp_1', 'rollback to sp_1', 'commit', 'dispose']);
+    expect(ran).to.deep.equal(['beside']);
+  });
+
   it('drops the afterCommit callbacks of a released savepoint when its enclosing savepoint rolls back', async () => {
     const d = new LevelTxDriver();
     const ran: string[] = [];
