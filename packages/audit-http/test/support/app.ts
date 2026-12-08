@@ -112,4 +112,4 @@ export function appPort(): number {
   return address.port;
 }
 
-export const req = () => chai.request(`http://localhost:${appPort()}/`);
+export const req = () => chai.request(`http://127.0.0.1:${appPort()}/`);
