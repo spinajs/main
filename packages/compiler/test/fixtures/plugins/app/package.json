@@ -7,8 +7,13 @@
     "@fixture/broken": "1.0.0",
     "@fixture/foreign": "1.0.0",
     "@fixture/misnamed": "1.0.0",
+    "@fixture/odd-field": "1.0.0",
     "@fixture/one": "1.0.0",
+    "@fixture/outside": "1.0.0",
     "@fixture/unbuilt": "1.0.0",
+    "impostor-dep": "1.0.0",
+    "odd-field-dep": "1.0.0",
+    "outside-dep": "1.0.0",
     "plain-dep": "1.0.0",
     "unlisted-plugin": "1.0.0"
   },

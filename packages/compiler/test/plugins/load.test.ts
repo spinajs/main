@@ -2,23 +2,14 @@ import { expect } from 'chai';
 import { join } from 'node:path';
 import type { Diagnostic } from '@spinajs/manifest';
 import { loadCompilerPlugins, locatePlugins } from '../../src/plugins/load.js';
-import { FIXTURES, install } from './support.js';
+import { APP_PACKAGES, FIXTURES, install } from './support.js';
 
 describe('compiler plugin discovery and load', () => {
-  const app = install('app', {
-    '@fixture/broken': 'broken',
-    '@fixture/foreign': 'foreign',
-    '@fixture/misnamed': 'misnamed',
-    '@fixture/one': 'one',
-    '@fixture/two': 'two',
-    '@fixture/unbuilt': 'unbuilt',
-    'plain-dep': 'plain',
-    'unlisted-plugin': 'unlisted',
-  });
+  const app = install('app', APP_PACKAGES);
   const withCode = (diagnostics: Diagnostic[], code: string): Diagnostic[] => diagnostics.filter((d) => d.code === code);
 
   it('finds spinajs.compiler in the dependency closure, by package name', () => {
-    expect(locatePlugins(app).map((l) => l.name)).to.deep.equal(['@fixture/broken', '@fixture/foreign', '@fixture/misnamed', '@fixture/one', '@fixture/two', '@fixture/unbuilt', 'unlisted-plugin']);
+    expect(locatePlugins(app).map((l) => l.name)).to.deep.equal(['@fixture/broken', '@fixture/foreign', '@fixture/misnamed', '@fixture/odd-field', '@fixture/one', '@fixture/outside', '@fixture/two', '@fixture/unbuilt', 'impostor-dep', 'odd-field-dep', 'outside-dep', 'unlisted-plugin']);
   });
 
   it('finds the plugin of the analysed package itself', () => {
@@ -32,14 +23,26 @@ describe('compiler plugin discovery and load', () => {
   });
 
   it('does not load a declared plugin the list does not match, and says so once as info', async () => {
-    const found = withCode((await loadCompilerPlugins(app)).diagnostics, 'PLG001');
+    const found = withCode((await loadCompilerPlugins(app)).diagnostics, 'PLG001').filter((d) => d.message.startsWith('unlisted-plugin '));
     expect(found).to.have.length(1);
     expect(found[0].severity).to.equal('info');
-    expect(found[0].message).to.contain('unlisted-plugin').and.to.contain('spinajs.compilerPlugins').and.to.contain('["@fixture/*"]');
+    expect(found[0].message).to.contain('spinajs.compilerPlugins').and.to.contain('["@fixture/*"]');
+  });
+
+  it('judges a package by the name it is installed under, not the name its package.json claims', async () => {
+    const { diagnostics } = await loadCompilerPlugins(app);
+    expect(diagnostics.filter((d) => d.message.includes('@fixture/impostor'))).to.deep.equal([]);
+    expect(withCode(diagnostics, 'PLG001').map((d) => d.message.split(' ')[0])).to.deep.equal(['impostor-dep', 'unlisted-plugin']);
+  });
+
+  it('refuses a listed spinajs.compiler that is no path inside the package, and leaves an unlisted one out', async () => {
+    const found = withCode((await loadCompilerPlugins(app)).diagnostics, 'PLG002').filter((d) => d.message.includes('not a path inside the package'));
+    expect(found.map((d) => d.message.split(' ')[0])).to.deep.equal(['@fixture/odd-field', '@fixture/outside']);
+    expect(found.map((d) => d.severity)).to.deep.equal(['error', 'error']);
   });
 
   it('fails closed on a missing plugin file and on a module that throws', async () => {
-    const found = withCode((await loadCompilerPlugins(app)).diagnostics, 'PLG002');
+    const found = withCode((await loadCompilerPlugins(app)).diagnostics, 'PLG002').filter((d) => !d.message.includes('not a path inside the package'));
     expect(found.map((d) => d.severity)).to.deep.equal(['error', 'error']);
     expect(found[0].message).to.contain('@fixture/broken').and.to.contain('boom');
     expect(found[1].message).to.contain('@fixture/unbuilt').and.to.contain('build the package first');
