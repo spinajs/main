@@ -80,8 +80,14 @@ describe('sqlite recursive CTE, a condition marked RowFilter', function () {
   });
 
   it('keeps the marked condition in a select without a model', async () => {
-    const query = ownedBy(connection.select().from('rf_node').withRecursive('parent_id', 'Id').where('Id', 1), 'a');
-    expect(names((await query) as Array<{ Name: string }>)).to.deep.eq(['c', 'root']);
+    const query = ownedBy(connection.select<Array<{ Name: string }>>().from('rf_node').withRecursive('parent_id', 'Id').where('Id', 1), 'a');
+    expect(names(await query)).to.deep.eq(['c', 'root']);
+  });
+
+  it('keeps a marked condition beside the group groupWhere() makes of the others', async () => {
+    const query = ownedBy(RfNode.query().withRecursive('parent_id', 'Id').where('Id', 1), 'a').groupWhere();
+    expect(sql(query).expression).to.contain('WHERE `$recursive$`.`owner` = ?');
+    expect(names(await query)).to.deep.eq(['c', 'root']);
   });
 
   it('a clone keeps the mark', () => {
