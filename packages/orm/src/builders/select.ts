@@ -769,6 +769,11 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
     for (const s of statements) this._merged.add(s);
   }
 
+  /** Whether `statement` came from another builder through `mergeBuilder()`, `mergeStatements()` or `mergeStatementsAsGroup()` (a populated to-one relation). */
+  public isMerged(statement: IQueryStatement): boolean {
+    return this._merged.has(statement);
+  }
+
   /**
    * Includes soft-deleted rows in the result set by removing the default
    * `DeletedAt IS NULL` filter added by createQuery for @SoftDelete models.

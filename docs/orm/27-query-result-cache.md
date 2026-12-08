@@ -57,3 +57,17 @@ first, so walk it until it returns `undefined`.
 
 `OrmDriver.sessionSettingsInScope()` returns the merged `ConnectionSessionSettings` a statement issued now would run
 with. Under row-level security they decide which rows a statement sees, so a cache key includes them.
+
+## Read accessors for a cache
+
+A cache describes what a select reads from the compiled builder. These read-only members expose what it needs:
+
+| Member | What it returns |
+|---|---|
+| `SelectQueryBuilder.isMerged(statement)` | whether the statement came from another builder (a populated to-one relation) through `mergeBuilder()`, `mergeStatements()` or `mergeStatementsAsGroup()` |
+| `NativeOrmRelation.RelationQuery` | the query that selects the related rows, on every native relation |
+| `RawQueryStatement.Query`, `Bindings` | the SQL text and the values of a raw fragment |
+| `GroupByStatement.Expression` | the column or raw expression grouped by |
+| `WhereQueryStatement.Not` | whether a group is negated |
+
+`@spinajs/cache-orm` builds its `readSet()`, `cacheTags()` and `cacheKey()` builder methods on them.
