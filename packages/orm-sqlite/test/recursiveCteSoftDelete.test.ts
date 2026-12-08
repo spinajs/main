@@ -1,6 +1,6 @@
 import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
-import { Archived, BelongsTo, Connection, HasMany, ICompilerOutput, Model, ModelBase, Orm, Primary, QueryContext, Recursive, Relation, SingleRelation, SoftDelete } from '@spinajs/orm';
+import { Archived, BelongsTo, Connection, HasMany, HasManyToMany, ICompilerOutput, Model, ModelBase, Orm, Primary, QueryContext, Recursive, Relation, SingleRelation, SoftDelete } from '@spinajs/orm';
 import { DateTime } from 'luxon';
 import { expect } from 'chai';
 import 'mocha';
@@ -80,6 +80,32 @@ class RsdShelf extends ModelBase<RsdShelf> {
   public Parent: SingleRelation<RsdShelf>;
 }
 
+@Connection('sqlite')
+@Model('rsd_graph_link')
+class RsdGraphLink extends ModelBase<RsdGraphLink> {
+  @Primary()
+  public Id: number;
+
+  public from_id: number;
+
+  public to_id: number;
+}
+
+@Connection('sqlite')
+@Model('rsd_graph')
+class RsdGraph extends ModelBase<RsdGraph> {
+  @Primary()
+  public Id: number;
+
+  public Name: string;
+
+  @SoftDelete()
+  public DeletedAt: DateTime;
+
+  @HasManyToMany(RsdGraphLink, 'RsdGraph', { targetModelPKey: 'Id', sourceModelPKey: 'Id', junctionModelSourcePk: 'from_id', junctionModelTargetPk: 'to_id' })
+  public Links: Relation<RsdGraph, RsdGraph>;
+}
+
 const STAMP = '2026-01-01T00:00:00.000Z';
 
 // root -> a (deleted) -> a1 ; root -> b -> b1 (deleted), b2
@@ -91,7 +117,7 @@ const names = (rows: Array<{ Name: string }>) => rows.map((r) => r.Name).sort();
 function targetNames(rows: ModelBase<unknown>[]): string[] {
   return names(
     rows.map((r) => {
-      if (!(r instanceof RsdBranch || r instanceof RsdShelf)) throw new Error(`unexpected row ${String(r)}`);
+      if (!(r instanceof RsdBranch || r instanceof RsdShelf || r instanceof RsdGraph)) throw new Error(`unexpected row ${String(r)}`);
       return r;
     }),
   );
@@ -117,13 +143,17 @@ describe('sqlite recursive CTE of a soft-deleted or archived model', function ()
     await connection.executeOnDb('CREATE TABLE rsd_folder (Id INTEGER PRIMARY KEY, parent_id INTEGER NULL, Name TEXT NOT NULL, ArchivedAt TEXT NULL)', [], QueryContext.Schema);
     await connection.executeOnDb('CREATE TABLE rsd_branch (Id INTEGER PRIMARY KEY, parent_id INTEGER NULL, Name TEXT NOT NULL, DeletedAt TEXT NULL)', [], QueryContext.Schema);
     await connection.executeOnDb('CREATE TABLE rsd_shelf (Id INTEGER PRIMARY KEY, parent_id INTEGER NULL, Name TEXT NOT NULL, ArchivedAt TEXT NULL)', [], QueryContext.Schema);
+    await connection.executeOnDb('CREATE TABLE rsd_graph (Id INTEGER PRIMARY KEY, parent_id INTEGER NULL, Name TEXT NOT NULL, DeletedAt TEXT NULL)', [], QueryContext.Schema);
+    await connection.executeOnDb('CREATE TABLE rsd_graph_link (Id INTEGER PRIMARY KEY, from_id INTEGER NOT NULL, to_id INTEGER NOT NULL)', [], QueryContext.Schema);
     await connection.executeOnDb('CREATE TABLE rsd_plain (Id INTEGER PRIMARY KEY, parent_id INTEGER NULL, Name TEXT NOT NULL)', [], QueryContext.Schema);
     await connection.executeOnDb(`INSERT INTO rsd_node VALUES ${TREE}`, [], QueryContext.Insert);
     await connection.executeOnDb(`INSERT INTO rsd_folder VALUES ${TREE}`, [], QueryContext.Insert);
     await connection.executeOnDb(`INSERT INTO rsd_branch VALUES ${TREE}`, [], QueryContext.Insert);
     await connection.executeOnDb(`INSERT INTO rsd_shelf VALUES ${TREE}`, [], QueryContext.Insert);
+    await connection.executeOnDb(`INSERT INTO rsd_graph VALUES ${TREE}`, [], QueryContext.Insert);
+    await connection.executeOnDb('INSERT INTO rsd_graph_link VALUES (1, 3, 1)', [], QueryContext.Insert);
     await connection.executeOnDb("INSERT INTO rsd_plain VALUES (1, NULL, 'root'), (2, 1, 'a'), (3, 2, 'a1')", [], QueryContext.Insert);
-    await orm.reloadTableInfo({ models: [RsdNode, RsdFolder, RsdBranch, RsdShelf, RsdPlain] });
+    await orm.reloadTableInfo({ models: [RsdNode, RsdFolder, RsdBranch, RsdShelf, RsdGraph, RsdGraphLink, RsdPlain] });
   });
 
   afterEach(() => {
@@ -172,6 +202,11 @@ describe('sqlite recursive CTE of a soft-deleted or archived model', function ()
 
   it('Model.populate() of an @Archived belongs-to target walks no archived row nor the rows under it', async () => {
     expect(targetNames(await RsdShelf.populate('Parent', 3).withRecursive('parent_id', 'Id'))).to.deep.eq(['b', 'b2', 'root']);
+  });
+
+  it('Model.populate() of a many-to-many target walks no soft-deleted row nor the rows under it', async () => {
+    // b (3) links to root (1): the anchor is root
+    expect(targetNames(await RsdGraph.populate('Links', 3).withRecursive('parent_id', 'Id'))).to.deep.eq(['b', 'b2', 'root']);
   });
 
   it('a model without soft delete compiles the statement it compiled before', () => {
