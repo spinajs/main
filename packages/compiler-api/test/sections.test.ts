@@ -32,13 +32,14 @@ describe('the section table', () => {
     expect(present({ ...empty(), findings: [{ code: 'AUTHZ001', severity: 'warning', message: 'x' }] })).to.equal(false);
   });
 
-  it('tenancy exists with a declared entry point, an escape or an ignore, and not with an undeclared entry point', () => {
+  it('tenancy exists with a model, a declared entry point, an escape or an ignore, and not with an undeclared entry point', () => {
     const { empty, present } = OBJECT_SECTIONS.tenancy;
     expect(present(empty())).to.equal(false);
     expect(present({ ...empty(), entryPoints: [{ kind: 'route', id: 'GET /a', tenancy: 'none', source }] })).to.equal(false);
     expect(present({ ...empty(), entryPoints: [{ kind: 'route', id: 'GET /a', tenancy: 'none', declared: 'NoTenant', source }] })).to.equal(true);
     expect(present({ ...empty(), escapes: [{ kind: 'runAcrossTenants', source }] })).to.equal(true);
     expect(present({ ...empty(), ignores: [{ code: 'TEN002', reason: 'report', source }] })).to.equal(true);
+    expect(present({ ...empty(), models: [{ model: 'pkg:Invoice', tenant: { column: 'tenant_id' }, source }] })).to.equal(true);
   });
 
   it('reads section paths', () => {

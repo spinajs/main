@@ -31,6 +31,7 @@ describe('defineCompilerPlugin', () => {
     expect(pluginProblem({ name: 'x', api: 1 })).to.contain('an unknown copy of @spinajs/compiler-api');
     expect(pluginProblem({ name: 'x' })).to.contain('not the result of defineCompilerPlugin()');
     expect(pluginProblem({ api: API_STAMP })).to.contain('not the result of defineCompilerPlugin()');
+    expect(pluginProblem({ name: 1, api: API_STAMP })).to.contain('not the result of defineCompilerPlugin()');
     expect(pluginProblem(undefined)).to.contain('not the result of defineCompilerPlugin()');
   });
 });

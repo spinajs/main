@@ -1,7 +1,5 @@
 # `@spinajs/compiler-api`
 
-What a compiler plugin imports: `defineCompilerPlugin`, the plugin and context types, the `ts` every plugin must use, the marker reader and the symbol, decorator and literal helpers. A plugin imports nothing else from the compiler side.
-
-A package ships its plugin as the `./compiler` subpath and names the built file in `package.json#spinajs.compiler`. The guide is [docs/compiler/plugins.md](../../docs/compiler/plugins.md).
+The contract between `@spinajs/compiler` and the compiler plugins of framework packages: `defineCompilerPlugin`, the plugin and context types, the `ts` every plugin must use, and the manifest section table. It also holds the doctor and schema types the compiler uses. The compiler runs no plugins yet. See [docs/compiler-api](../../docs/compiler-api/README.md).
 
 `@spinajs/compiler` depends on this package; this package depends only on `typescript` and `@spinajs/manifest`.

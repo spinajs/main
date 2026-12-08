@@ -140,6 +140,7 @@ graphify-out/
 !/docs/client/
 !/docs/codemods/
 !/docs/compiler/
+!/docs/compiler-api/
 !/docs/configuration/
 !/docs/configuration-aws-secretmanager-protocol/
 !/docs/configuration-common/
