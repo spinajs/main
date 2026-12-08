@@ -48,12 +48,15 @@ export function withInheritedHandlers(entries: SocketControllerEntry[], ctx: Ext
   return withInherited(entries, ctx.checker, socketDeclarationOf, (decl) => external.socketController(decl), (own, node, ancestor) => inheritFrom(own, node, ancestor, ctx));
 }
 
-/** Only an ancestor's `handler` and `payloadIndex` are read back; a controller that inherits nothing is written as before, so its manifest keeps its hash. */
+/**
+ * Only an ancestor's `payloadIndex` is read back. An event's `handler` stays: a subclass in another package matches its
+ * redeclared events by method, as http-socket does, and without the handler it could only match by event name.
+ */
 export function withoutRetypingHints(entry: SocketControllerEntry): SocketControllerEntry {
   if (entry.bases) return entry;
   return {
     ...entry,
     commands: entry.commands.map(({ payloadIndex: _payloadIndex, ...c }) => c),
-    events: entry.events.map(({ handler: _handler, payloadIndex: _payloadIndex, ...e }) => e),
+    events: entry.events.map(({ payloadIndex: _payloadIndex, ...e }) => e),
   };
 }
