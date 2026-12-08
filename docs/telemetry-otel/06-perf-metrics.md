@@ -68,8 +68,8 @@ OpenTelemetry diagnostic logger also gets one error per failed interval, but it 
 the application installs one (`diag.setLogger`). An `otel.metrics.endpoint` that is not a URL, or a `%` sequence that does not decode in the headers variables, logs
 `otel metrics export not started: no OTLP exporter for <endpoint> (<reason>)` once at `error`, with the endpoint
 redacted in both places, and leaves the sink inactive. In both `<reason>`s, besides the endpoint, userinfo is masked in any
-`scheme://user:password@host` the message quotes; a `user:password@host` without a scheme, or a password with an
-unencoded `/`, `?` or `#`, is not recognised as userinfo and is not masked.
+`scheme://user:password@host` the message quotes, and the query and fragment values of any `scheme://` URL it quotes become `***`; a `user:password@host` without a scheme, or a password with an
+unencoded `/`, `?` or `#`, is not recognised as userinfo, and its start is not masked (after an unencoded `?` or `#`, the rest is masked as a query or a fragment).
 
 `@spinajs/tracing` owns the tracer provider and has no meter provider, so the sink keeps a private `MeterProvider`
 and never registers a global one. Disposing the container disposes the sink: it exports what is left, waits for that

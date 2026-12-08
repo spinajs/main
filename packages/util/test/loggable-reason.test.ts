@@ -112,7 +112,8 @@ describe('loggableReason - the query and fragment of any URL the message quotes'
   const masked: Array<[form: string, text: string, expected: string]> = [
     ['a token in the query', 'POST https://idp/token?access_token=abc&x=1 failed', 'POST https://idp/token?access_token=***&x=*** failed'],
     ['a parameter without a value', 'GET https://idp.example.invalid/x?pl4ntedbare failed', 'GET https://idp.example.invalid/x?*** failed'],
-    ['empty parameters between others', 'GET https://idp.example.invalid/x?a=1&&b=2', 'GET https://idp.example.invalid/x?a=***&&b=***'],
+    ['a parameter with an empty value', 'GET https://idp.example.invalid/x?c2VjcmV0a2V5MTIzNA= failed', 'GET https://idp.example.invalid/x?*** failed'],
+    ['empty parameters between others','GET https://idp.example.invalid/x?a=1&&b=2', 'GET https://idp.example.invalid/x?a=***&&b=***'],
     ['a token in the fragment', 'redirect to https://app.example.invalid/cb#access_token=abc failed', 'redirect to https://app.example.invalid/cb#*** failed'],
     ['a query and a fragment', 'GET https://idp.example.invalid/cb?code=abc#state=xyz', 'GET https://idp.example.invalid/cb?code=***#***'],
     ['a URL with userinfo and a query', 'GET https://u-user:u-pass@idp.example.invalid/t?code=abc', 'GET https://***@idp.example.invalid/t?code=***'],

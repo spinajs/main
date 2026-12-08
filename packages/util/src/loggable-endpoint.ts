@@ -78,10 +78,11 @@ function withoutQueryValues(url: string): string {
   return `${url.slice(0, cut)}${params}${fragment}${url.slice(end)}`;
 }
 
+/** As in `secretParts()`, a parameter with no value or an empty one may be a bare secret, so its name goes too. */
 function maskedParam(param: string): string {
   if (param === '') return param;
   const equals = param.indexOf('=');
-  return equals === -1 ? '***' : `${param.slice(0, equals)}=***`;
+  return equals === -1 || equals === param.length - 1 ? '***' : `${param.slice(0, equals)}=***`;
 }
 
 /** Replaces, left to right, the longest run that starts like one of the echoes and matches it as far as it goes. */
