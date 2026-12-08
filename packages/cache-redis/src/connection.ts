@@ -62,7 +62,7 @@ export class RedisCacheConnection extends AsyncService {
   /** A connection of its own for SUBSCRIBE, closed with this one; it does not resubscribe by itself, RedisTagBus does. */
   public createSubscriber(): Redis {
     // lazyConnect would leave a subscriber that sends no command unconnected, and the bus would never subscribe.
-    const subscriber = this.watch(this.client.duplicate({ autoResubscribe: false, lazyConnect: false }));
+    const subscriber = this.watch(this.client.duplicate({ autoResubscribe: false, lazyConnect: false }), 'cache-redis: the tag bus connection failed; this process hears no invalidation of another until it is back');
     this.subscribers.push(subscriber);
     return subscriber;
   }
@@ -81,12 +81,12 @@ export class RedisCacheConnection extends AsyncService {
   }
 
   /** One log line per outage: ioredis reports every failed reconnect attempt as an error. */
-  protected watch(client: Redis): Redis {
+  protected watch(client: Redis, outage = 'cache-redis: the connection failed; cache calls read misses until it is back'): Redis {
     let down = false;
     client.on('error', (error: unknown) => {
       if (down) return;
       down = true;
-      warnCache({ error }, 'cache-redis: the connection failed; cache calls read misses until it is back');
+      warnCache({ error }, outage);
     });
     client.on('ready', () => {
       down = false;

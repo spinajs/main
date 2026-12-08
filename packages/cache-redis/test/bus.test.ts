@@ -1,12 +1,16 @@
 import { expect } from 'chai';
 import 'mocha';
 import sinon from 'sinon';
+import { ReplyError } from 'ioredis';
 import { CacheService, cache, preferredTagBus, stampBumps } from '@spinajs/cache';
 import type { TagBump } from '@spinajs/cache';
 import type { TestApp } from '@spinajs/testing';
 import { RedisCacheConnection, RedisCacheStore, RedisTagBus } from '../src/index.js';
 import { bumpChannel } from '../src/keys.js';
 import { HOUR, mockApp, settle, until } from './support.js';
+
+// ioredis types ReplyError as any.
+const refusal = (): Error => new (ReplyError as new (message: string) => Error)('NOPERM this user has no permissions to access one of the channels used as arguments');
 
 const gapCounter = (bus: RedisTagBus): (() => number) => {
   let gaps = 0;
@@ -77,6 +81,62 @@ describe('RedisTagBus (ioredis-mock)', () => {
     expect(late()).to.eq(0);
     created.returnValues[0].emit('ready');
     await until(() => gaps() === 2 && late() === 1);
+  });
+
+  it('reports the gap only after Redis confirmed the subscription', async () => {
+    const created = sinon.spy(connection, 'createSubscriber');
+    const bus = new RedisTagBus().useConnection(connection);
+    const gaps = gapCounter(bus);
+    await until(() => gaps() === 1);
+    const subscriber = created.returnValues[0];
+    let confirm: () => void = () => undefined;
+    const confirmed = new Promise<void>((resolve) => {
+      confirm = resolve;
+    });
+    const subscribe = subscriber.subscribe.bind(subscriber);
+    const held = sinon.stub(subscriber, 'subscribe').callsFake(async (...channels: (string | Buffer)[]) => {
+      await confirmed;
+      return subscribe(...channels);
+    });
+    subscriber.emit('ready');
+    await until(() => held.called);
+    await settle();
+    expect(gaps()).to.eq(1);
+    confirm();
+    await until(() => gaps() === 2);
+  });
+
+  it('keeps the connection when Redis refuses SUBSCRIBE, and asks again on it later', async () => {
+    const created = sinon.spy(connection, 'createSubscriber');
+    const bus = new RedisTagBus().useConnection(connection);
+    const gaps = gapCounter(bus);
+    await until(() => gaps() === 1);
+    const subscriber = created.returnValues[0];
+    const disconnect = sinon.spy(subscriber, 'disconnect');
+    const refused = sinon.stub(subscriber, 'subscribe').rejects(refusal());
+    subscriber.emit('ready');
+    await until(() => refused.calledOnce);
+    subscriber.emit('ready');
+    await until(() => refused.calledTwice);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(disconnect.called).to.eq(false);
+    expect(gaps()).to.eq(1);
+    refused.restore();
+    await until(() => gaps() === 2, 3000);
+  });
+
+  it('reconnects when SUBSCRIBE fails without an answer from Redis, and reports no gap', async () => {
+    const created = sinon.spy(connection, 'createSubscriber');
+    const bus = new RedisTagBus().useConnection(connection);
+    const gaps = gapCounter(bus);
+    await until(() => gaps() === 1);
+    const subscriber = created.returnValues[0];
+    const disconnect = sinon.stub(subscriber, 'disconnect');
+    sinon.stub(subscriber, 'subscribe').rejects(new Error('Command timed out'));
+    subscriber.emit('ready');
+    await until(() => disconnect.called);
+    expect(disconnect.firstCall.args).to.deep.eq([true]);
+    expect(gaps()).to.eq(1);
   });
 
   it('closes its subscriber connection when the app is disposed', async () => {

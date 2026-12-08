@@ -2,6 +2,7 @@ import { TagBus } from '@spinajs/cache';
 import type { TagBump } from '@spinajs/cache';
 import { Autoinject, Container, Injectable, Singleton } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
+import { ReplyError } from 'ioredis';
 import type { Redis } from 'ioredis';
 import { RedisCacheConnection } from './connection.js';
 import { bumpChannel } from './keys.js';
@@ -47,6 +48,8 @@ export class RedisTagBus extends TagBus {
   private readonly deliveries = new Set<Delivery>();
   private readonly gapListeners = new Set<() => void>();
   private subscriptions = 0;
+  private refusedDelay = 0;
+  private refusedRetry: ReturnType<typeof setTimeout> | undefined;
 
   /** Listens on `connection` instead of the container's; for a second bus of one process in a test. */
   public useConnection(connection: RedisCacheConnection): this {
@@ -98,8 +101,10 @@ export class RedisTagBus extends TagBus {
       if (from === channel) this.deliver(message);
     });
     subscriber.on('ready', () => {
+      clearTimeout(this.refusedRetry);
       void this.resubscribe(subscriber, channel);
     });
+    subscriber.on('end', () => clearTimeout(this.refusedRetry));
     return connection;
   }
 
@@ -108,10 +113,20 @@ export class RedisTagBus extends TagBus {
     try {
       await subscriber.subscribe(channel);
     } catch (error) {
+      // Redis answered, so a new connection would get the same answer (an ACL user without the channel): reconnecting
+      // at once would loop forever, so the bus asks again on this connection, more slowly each time.
+      if (error instanceof ReplyError) {
+        if (this.refusedDelay === 0) warnCache({ error, channel }, `cache-redis: Redis refused SUBSCRIBE ${channel}; asking again with a growing delay, and this process hears no invalidation of another meanwhile`);
+        this.refusedDelay = Math.min(Math.max(this.refusedDelay * 2, 1000), 30_000);
+        this.refusedRetry = setTimeout(() => void this.resubscribe(subscriber, channel), this.refusedDelay);
+        this.refusedRetry.unref();
+        return;
+      }
       warnCache({ error, channel }, `cache-redis: subscribing to ${channel} failed; reconnecting to try again`);
       subscriber.disconnect(true);
       return;
     }
+    this.refusedDelay = 0;
     this.subscriptions += 1;
     if (this.subscriptions > 1) warnCache({ channel }, `cache-redis: subscribed to ${channel} again; bumps published meanwhile are lost, so this process drops what it holds in memory`);
     for (const fn of [...this.gapListeners]) {

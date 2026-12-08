@@ -8,7 +8,10 @@ bus only where the configuration names it:
 ```
 
 It publishes on `<keyPrefix>bumps` and listens on a subscriber connection of its own, opened from the same
-`cache.redis` and closed with it.
+`cache.redis` and closed with it. With Redis ACLs, the user needs that channel for `SUBSCRIBE` and `PUBLISH`
+(`&cache:bumps` for the default prefix, or `allchannels`); since Redis 7 a new user has no channel. When Redis refuses
+the `SUBSCRIBE`, the bus logs it once and asks again on the same connection after 1 s, doubling up to 30 s, and hears
+no bump until Redis accepts.
 
 ## Lost messages
 

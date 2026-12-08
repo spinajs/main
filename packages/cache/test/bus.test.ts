@@ -210,7 +210,12 @@ describe('TagBus between two processes', () => {
     const register = (container: IContainer) => container.register(GappyBus).as(TagBus);
     await withApp({ config: { cache: { ...CONFIG.cache, bus: GappyBus.name } }, register }, async () => {
       await cache().set('k', 1, { ttl: '1m' });
-      expect(new InProcessTagBus().onGap(() => undefined)).to.be.a('function');
+      let inProcessGaps = 0;
+      const inProcess = new InProcessTagBus();
+      expect(inProcess.onGap(() => (inProcessGaps += 1))).to.be.a('function');
+      await inProcess.publish(stampBumps(['any:t']));
+      await drain();
+      expect(inProcessGaps).to.eq(0);
       GappyBus.gap?.();
       await drain();
       expect(await cache().get('k')).to.eq(undefined);
