@@ -77,7 +77,7 @@ describe('AuthzRbacBinaryIds migration without a MySQL server', function () {
   this.timeout(120000);
 
   /** A MySQL driver that never connects: it answers the information_schema reads and the collision check, and records every statement. */
-  async function fakeMySql(collations: string[], collisions: Record<string, string>[] = []): Promise<{ driver: OrmDriver; statements: string[] }> {
+  async function fakeMySql(collations: string[], collisions: Record<string, string>[] = [], tableCollation = 'utf8mb4_0900_ai_ci'): Promise<{ driver: OrmDriver; statements: string[] }> {
     const { MySqlOrmDriver } = await import('@spinajs/orm-mysql');
     const driver = await DI.child().resolve<OrmDriver>(MySqlOrmDriver, [{ Name: 'rbac-binary-ids-fake', Driver: 'orm-driver-mysql', Host: '127.0.0.1', Port: 9, Database: 'rbac_fake' }]);
     const statements: string[] = [];
@@ -85,7 +85,7 @@ describe('AuthzRbacBinaryIds migration without a MySQL server', function () {
     executor.executeOnDb = async (sql) => {
       statements.push(sql);
       if (sql.includes('`COLLATIONS`')) return collations.map((COLLATION_NAME) => ({ COLLATION_NAME }));
-      if (sql.includes('`TABLES`')) return [{ TABLE_COLLATION: 'utf8mb4_0900_ai_ci' }];
+      if (sql.includes('`TABLES`')) return [{ TABLE_COLLATION: tableCollation }];
       if (/EXISTS/i.test(sql) && sql.includes('`authz_assignment`')) return collisions;
       return [];
     };
@@ -124,10 +124,10 @@ describe('AuthzRbacBinaryIds migration without a MySQL server', function () {
     const checks = statements.filter((s) => /EXISTS/i.test(s));
     expect(checks).to.have.length(4);
     expect(checks[0])
-      .to.include('a.subject_type = b.subject_type AND a.subject_id COLLATE utf8mb4_bin = b.subject_id COLLATE utf8mb4_bin')
-      .and.include('a.scope_id COLLATE utf8mb4_bin = b.scope_id COLLATE utf8mb4_bin')
+      .to.include('a.subject_type = b.subject_type AND CONVERT(a.subject_id USING utf8mb4) COLLATE utf8mb4_bin = CONVERT(b.subject_id USING utf8mb4) COLLATE utf8mb4_bin')
+      .and.include('CONVERT(a.scope_id USING utf8mb4) COLLATE utf8mb4_bin = CONVERT(b.scope_id USING utf8mb4) COLLATE utf8mb4_bin')
       .and.include('AND NOT (a.subject_type = b.subject_type AND a.subject_id = b.subject_id AND a.subject_role = b.subject_role AND a.role = b.role AND a.scope_type = b.scope_type AND a.scope_id = b.scope_id)');
-    expect(checks.find((s) => s.includes('`authz_rule`'))).to.include('a.id COLLATE utf8mb4_bin = b.id COLLATE utf8mb4_bin AND NOT (a.id = b.id)');
+    expect(checks.find((s) => s.includes('`authz_rule`'))).to.include('CONVERT(a.id USING utf8mb4) COLLATE utf8mb4_bin = CONVERT(b.id USING utf8mb4) COLLATE utf8mb4_bin AND NOT (a.id = b.id)');
     expect(statements.indexOf(checks[3])).to.be.below(statements.indexOf(alters(statements)[0]));
     expect(alters(statements)).to.deep.equal(modify(" CHARACTER SET 'utf8mb4' COLLATE 'utf8mb4_bin'"));
   });
@@ -136,7 +136,17 @@ describe('AuthzRbacBinaryIds migration without a MySQL server', function () {
     const { driver, statements } = await fakeMySql(['utf8mb4_0900_bin'], [{ subject_type: 'user', subject_id: 'bob', subject_role: '', role: 'editor', scope_type: 'project', scope_id: 'p1' }]);
 
     await expect(new AuthzRbacBinaryIds_2026_11_26_00_00_00().down(driver)).to.be.rejectedWith(OrmException, /authz_assignment: down would make rows one .*"bob".*nothing was changed/);
+    expect(statements.find((s) => /EXISTS/i.test(s)))
+      .to.include('a.subject_type = b.subject_type AND CONVERT(a.subject_id USING utf8mb4) COLLATE utf8mb4_0900_ai_ci = CONVERT(b.subject_id USING utf8mb4) COLLATE utf8mb4_0900_ai_ci')
+      .and.include('CONVERT(a.scope_id USING utf8mb4) COLLATE utf8mb4_0900_ai_ci = CONVERT(b.scope_id USING utf8mb4) COLLATE utf8mb4_0900_ai_ci');
     expect(alters(statements)).to.deep.equal([]);
+  });
+
+  it('checks a latin1 table under its own charset on down, so COLLATE never meets another charset', async () => {
+    const { driver, statements } = await fakeMySql(['utf8mb4_0900_bin'], [], 'latin1_swedish_ci');
+    await new AuthzRbacBinaryIds_2026_11_26_00_00_00().down(driver);
+
+    expect(statements.find((s) => /EXISTS/i.test(s) && s.includes('`authz_rule`'))).to.include('CONVERT(a.id USING latin1) COLLATE latin1_swedish_ci = CONVERT(b.id USING latin1) COLLATE latin1_swedish_ci AND NOT (a.id = b.id)');
   });
 
   it('down gives the columns back without a collation, keeping NOT NULL and the defaults', async () => {
