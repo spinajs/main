@@ -215,20 +215,6 @@ describe('sqlite update with no column to write', function () {
       expect(updates(capture.statements)).to.deep.eq([['UPDATE `upd_owned` SET `owner_id` = ? WHERE ( `Id` = ? ) AND `Id` IN (?)', [null, 1, 1]]]);
       expect(await rows('upd_owned')).to.deep.eq([{ Id: 1, owner_id: null }]);
     });
-
-    it('save() after a junction column was set to undefined writes no junction row', async () => {
-      await UowOrder.insert({ Total: 10 });
-      await UowTag.insert({ Name: 'red' });
-      await UowOrderTag.insert({ order_id: 1, tag_id: 1, Note: 'first red' });
-      const order = (await UowOrder.where({ Id: 1 }).populate('Tags').first());
-      Reflect.set(order.Tags.junction<UowOrderTag>(order.Tags[0])!, 'Note', undefined);
-
-      const seenNow = await observed(() => order.save());
-
-      expect(seenNow.statements).to.deep.eq([]);
-      expect(seenNow.result.JunctionUpdated).to.eq(0);
-      expect(await rows('uow_order_tag')).to.deep.eq([{ Id: 1, order_id: 1, tag_id: 1, Note: 'first red' }]);
-    });
   });
 
   describe('a column set to undefined is written NULL, as on MySQL, PostgreSQL and MSSQL', () => {
@@ -287,6 +273,24 @@ describe('sqlite update with no column to write', function () {
       await plain.insertOrUpdate();
 
       expect(await rows('upd_plain')).to.deep.eq([{ Id: 1, Name: null }]);
+    });
+
+    it('save() after a junction column was set to undefined writes it NULL', async () => {
+      await UowOrder.insert({ Total: 10 });
+      await UowTag.insert({ Name: 'red' });
+      await UowOrderTag.insert({ order_id: 1, tag_id: 1, Note: 'first red' });
+      const order = await UowOrder.where({ Id: 1 }).populate('Tags').first();
+      Reflect.set(order.Tags.junction<UowOrderTag>(order.Tags[0])!, 'Note', undefined);
+
+      const capture = captureStatements();
+      try {
+        expect((await order.save()).JunctionUpdated).to.eq(1);
+      } finally {
+        capture.restore();
+      }
+
+      expect(updates(capture.statements)).to.deep.eq([['UPDATE `uow_order_tag` SET `Note` = ? WHERE `Id` = ?', [null, 1]]]);
+      expect(await rows('uow_order_tag')).to.deep.eq([{ Id: 1, order_id: 1, tag_id: 1, Note: null }]);
     });
 
     it('save() after model.Name = undefined stores NULL', async () => {

@@ -376,7 +376,7 @@ export class SubjectExecutor {
         continue;
       }
 
-      const values = _.pick(junction.toSql() as Record<string, unknown>, changed);
+      const values = updateValues(junction, changed);
       if (Object.keys(values).length === 0) {
         continue;
       }
