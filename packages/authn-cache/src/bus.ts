@@ -79,8 +79,14 @@ export class TagBusCredentialChangeBus extends CredentialChangeBus {
     const connected = this.connection;
     this.connection = undefined;
     if (connected) await connected.catch(() => undefined);
-    this.unsubscribe?.();
+    const unsubscribe = this.unsubscribe;
     this.unsubscribe = undefined;
+    try {
+      unsubscribe?.();
+    } catch (err) {
+      // On di.dispose the tag bus may already be disposed; nobody awaits that dispose() to handle a rejection.
+      this.report(err, 'Leaving the cache tag bus failed');
+    }
   }
 
   /** Resolved per attempt, not injected: a cache that cannot start yet must not fail the bus, which retries. */

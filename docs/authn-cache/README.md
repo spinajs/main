@@ -73,7 +73,7 @@ await cache().wrap(`profile:${id}`, { ttl: '5m', tags: credentialBusTags({ kind:
 - **Every revocation waits for one tag bus publish** (and, the first time, for the cache to start). A failure never fails the revocation, which is stored before the publish starts.
 - **A process that cannot reach the cache when its credential caches are built** logs "Cannot listen on the cache tag bus, retrying" and retries every 5 seconds. Changes made elsewhere meanwhile reach it when its cache TTL ends; nothing is dropped wholesale, also not after a pub/sub tag bus reconnects.
 - **Revoke after your commit.** A change is delivered locally at once, also inside a transaction. authn's publishers write outside a transaction. When application code revokes inside its own transaction, a request of this process that validates the token before the commit caches it again, and nothing evicts it after the commit (the copy the tag bus delivers back is skipped as this process's own): this process may accept the token until its cache TTL ends.
-- **The bus ends with its container**: `dispose()` runs on the container's `di.dispose` event and leaves the tag bus. A publish after that is delivered to nobody else, counted and logged; the bus does not connect again.
+- **The bus ends with its container**: `dispose()` runs on the container's `di.dispose` event and leaves the tag bus. A publish after that is delivered to no listener, counted and logged; the bus does not connect again.
 
 ## What a missed change costs
 

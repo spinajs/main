@@ -66,6 +66,19 @@ describe("authn's credential caches on two processes", () => {
     });
   }
 
+  it('a validation in flight on one process when the change arrives from the other stores nothing', async () => {
+    const [a, b] = await processes();
+    const there = new TokenValidationCache(CACHE, b);
+    // b read the token rows before the revocation reached it.
+    const since = there.mark();
+
+    await a.publish({ kind: 'token', id: 't-1' });
+    there.set('hash-1', VALIDATION, Date.now() + DAY, since);
+
+    expect(cached(there)).to.eq(undefined);
+    there.dispose();
+  });
+
   it('a key revoked on one process is read again from the store on the other, and found revoked', async () => {
     const [a, b] = await processes();
     const shared = new MemoryKeyStore();
