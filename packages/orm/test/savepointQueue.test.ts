@@ -132,6 +132,12 @@ class EndThroughSessionDriver extends LevelTxDriver {
   }
 }
 
+class StreamingDriver extends LevelTxDriver {
+  public override supportedFeatures(): ISupportedFeature {
+    return { events: false, insertReturning: false, streaming: true };
+  }
+}
+
 /** Keeps work from an ended transaction on that transaction, as orm-mssql does. */
 class KeepsEndedDriver extends LevelTxDriver {
   protected override readonly ReroutesEndedTransaction = false;
@@ -486,10 +492,12 @@ describe('OrmDriver savepoints take turns', () => {
       let release: () => void = () => undefined;
       d.commitGate = new Promise<void>((resolve) => (release = resolve));
       let current: () => ITransactionContext | undefined = () => undefined;
+      let inScope: () => ITransactionContext | undefined = () => undefined;
       let inside: ITransactionContext | undefined;
       const outer = d.transaction(async () => {
         inside = d.CurrentTransaction;
         current = AsyncResource.bind(() => d.CurrentTransaction);
+        inScope = AsyncResource.bind(() => d.TransactionInScope);
       });
       while (!d.calls.includes('commit')) await tick();
       const inWindow = current();
@@ -499,6 +507,7 @@ describe('OrmDriver savepoints take turns', () => {
       expect(inside, d.constructor.name).to.not.equal(undefined);
       expect(inWindow, d.constructor.name).to.equal(joinable ? inside : undefined);
       expect(current(), d.constructor.name).to.equal(undefined);
+      expect(inScope(), d.constructor.name).to.equal(joinable ? inside : undefined);
     }
   });
 
@@ -523,6 +532,23 @@ describe('OrmDriver savepoints take turns', () => {
     expect(inWindow.transaction).to.not.equal(undefined);
     expect(inWindow.picked).to.equal(d);
     expect(pick()).to.equal(replica);
+  });
+
+  it('holds no native cursor for a select issued while the COMMIT is in flight', async () => {
+    const d = new StreamingDriver();
+    let release: () => void = () => undefined;
+    d.commitGate = new Promise<void>((resolve) => (release = resolve));
+    let canStream: () => Promise<boolean> = () => Promise.resolve(true);
+    const outer = d.transaction(async () => {
+      canStream = AsyncResource.bind(() => d.canStreamNatively());
+    });
+    while (!d.calls.includes('commit')) await tick();
+    const inWindow = await canStream();
+    release();
+    await outer;
+
+    expect(inWindow).to.equal(false);
+    expect(await canStream()).to.equal(true);
   });
 
   it('sends no RELEASE or ROLLBACK TO for a savepoint taken after its transaction ended', async () => {

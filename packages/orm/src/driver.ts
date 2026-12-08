@@ -116,7 +116,8 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
 
   /**
    * The transaction a statement issued now runs in or waits for: `CurrentTransaction`, and also while its COMMIT or
-   * ROLLBACK is in flight. A read that must see the transaction's writes routes by it.
+   * ROLLBACK is in flight. On SQL Server also once the transaction ended, so a read there is refused like every late
+   * statement. A read that must see the transaction's writes routes by it.
    */
   public get TransactionInScope(): ITransactionContext | undefined {
     const ctx = this.TransactionStorage.getStore();
