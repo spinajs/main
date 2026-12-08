@@ -3,7 +3,7 @@ import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import { InvalidConfiguration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
-import { MigrationSource, OrmException } from '@spinajs/orm';
+import { MigrationSource, Orm, OrmException } from '@spinajs/orm';
 import { assertInsertOrIgnore, OutboxAmbiguousTransaction, OutboxConnectionNotCovered, OutboxMessageIdConflict, OutboxWriter, QueueHeaders, QueueMessageType, QueueOutboxMigrationSource, QueueService, startOutboxService } from '../src/index.js';
 import { bootOutbox, bootOutboxDb, broker, BuildReport, disposeOutbox, eventually, faultsHit, OrderPlaced, outboxRows, T0 } from './support/outbox-env.js';
 
@@ -84,6 +84,20 @@ describe('queue outbox: writer and emit()', function () {
     await env.uncovered.transaction(() => env.orders.transaction(() => env.queue.emit(new OrderPlaced({ OrderId: 'u3' }))));
     expect(await outboxRows(env.orders)).to.have.length(1);
     expect(broker.sent).to.deep.equal([]);
+  });
+
+  it('looks at the connections on every emit: a transaction on one added after the first emit is not covered', async () => {
+    const env = await bootOutbox();
+    await env.orders.transaction(() => env.queue.emit(new OrderPlaced({ OrderId: 'late-1' })));
+    const orm = await DI.resolve(Orm);
+    orm.addConnection('late', { Driver: 'orm-driver-sqlite', Name: 'late', Filename: ':memory:' });
+    const late = orm.Connections.get('late');
+    if (!late) throw new Error('connection late was not added');
+
+    await expect(late.transaction(() => env.queue.emit(new OrderPlaced({ OrderId: 'late-2' })))).to.be.rejectedWith(OutboxConnectionNotCovered, '"late"');
+    expect(broker.sent).to.deep.equal([]);
+    expect(await outboxRows(env.orders)).to.have.length(1);
+    await orm.removeConnection('late');
   });
 
   it('does not look at transactions while the outbox is off', async () => {

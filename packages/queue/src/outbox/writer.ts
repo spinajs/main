@@ -3,7 +3,7 @@ import { Autoinject, DI, Injectable, Singleton } from '@spinajs/di';
 import { DbClock, FaultInjector } from '@spinajs/durable';
 import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log';
-import { Orm, type OrmDriver } from '@spinajs/orm';
+import { ORM_CONNECTION, Orm, type OrmDriver } from '@spinajs/orm';
 import { isCrash } from '../crash.js';
 import type { IQueueMessage } from '../interfaces.js';
 import { outboxConfig, type IQueueOutboxConfig } from './config.js';
@@ -38,7 +38,6 @@ export class OutboxWriter {
   protected Faults: FaultInjector;
 
   protected config?: IQueueOutboxConfig;
-  protected connections?: OutboxConnections;
   protected synced?: Promise<number>;
   protected syncedAt = 0;
 
@@ -138,15 +137,14 @@ export class OutboxWriter {
     });
   }
 
+  // Per emit and routed: inside a schema-mode tenant `default` is the tenant's own connection, which holds the
+  // transaction, and a connection added after boot may hold one too.
   protected async allConnections(): Promise<OutboxConnections> {
-    if (!this.connections) {
-      const orm = await DI.resolve(Orm);
-      const targets = outboxTargets(orm, this.Config.connections);
-      const covered = new Set(targets.map((t) => t.driver));
-      // Orm.Connections lists one driver under several names (`default`, aliases)
-      const uncovered = [...new Set(orm.Connections.values())].filter((driver) => !covered.has(driver));
-      this.connections = { targets, uncovered };
-    }
-    return this.connections;
+    const orm = await DI.resolve(Orm);
+    const targets = outboxTargets(orm, this.Config.connections, (connection) => DI.resolve(ORM_CONNECTION, [connection]));
+    const covered = new Set(targets.map((t) => t.driver));
+    // Orm.Connections lists one driver under several names (`default`, aliases)
+    const uncovered = [...new Set(orm.Connections.values())].filter((driver) => !covered.has(driver));
+    return { targets, uncovered };
   }
 }
