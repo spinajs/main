@@ -1,0 +1,51 @@
+import { DOMAIN_NAME_PATTERN, changeTagsField, invalidationTags, isValidField } from '@spinajs/authz';
+import type { AuthzChange } from '@spinajs/authz';
+
+const DOMAIN_NAME = new RegExp(DOMAIN_NAME_PATTERN);
+const CHANGE = 'change:';
+
+export const AUTHZ_TAG_PREFIX = 'authz:';
+
+/** The domain part of a change without a domain, or with one that is not a domain name: it concerns every domain. */
+export const EVERY_DOMAIN = '*';
+
+const domainPart = (domain: string | undefined): string => (domain !== undefined && DOMAIN_NAME.test(domain) ? domain : EVERY_DOMAIN);
+
+/** The tag bus tag that carries one tag of a change of `domain`; the other processes rebuild the change from it. */
+export function authzChangeTag(domain: string | undefined, tag: string): string {
+  return `${AUTHZ_TAG_PREFIX}${domainPart(domain)}:${CHANGE}${tag}`;
+}
+
+/**
+ * The tag bus tag of a decision tag of `domain` (an output of `invalidationTags`). A value cached with `@spinajs/cache` that
+ * depends on the decisions of a domain carries these tags, and every change of that domain bumps them.
+ */
+export function authzDecisionTag(domain: string | undefined, tag: string): string {
+  return `${AUTHZ_TAG_PREFIX}${domainPart(domain)}:${tag}`;
+}
+
+export interface AuthzChangeTag {
+  readonly domain: string | undefined;
+  readonly tag: string;
+}
+
+/** The domain and the change tag of a tag written by authzChangeTag; undefined for any other tag, a decision tag included. */
+export function readAuthzChangeTag(tag: string): AuthzChangeTag | undefined {
+  if (!tag.startsWith(AUTHZ_TAG_PREFIX)) return undefined;
+  const rest = tag.slice(AUTHZ_TAG_PREFIX.length);
+  // A domain name never contains ':' (DOMAIN_NAME_PATTERN), so the domain ends at the first one.
+  const end = rest.indexOf(':');
+  if (end < 0) return undefined;
+  const domain = rest.slice(0, end);
+  if (domain !== EVERY_DOMAIN && !DOMAIN_NAME.test(domain)) return undefined;
+  const body = rest.slice(end + 1);
+  if (!body.startsWith(CHANGE)) return undefined;
+  return { domain: domain === EVERY_DOMAIN ? undefined : domain, tag: body.slice(CHANGE.length) };
+}
+
+/** Every tag one change puts on the tag bus: its own tags, then their decision tags. */
+export function changeBusTags(change: Pick<AuthzChange, 'domain' | 'tags'>): string[] {
+  // The caps QueueChangeBus applies: a change it would send as '*' travels as '*' here too.
+  const tags: readonly string[] = isValidField(changeTagsField, change.tags) ? change.tags : ['*'];
+  return [...tags.map((tag) => authzChangeTag(change.domain, tag)), ...invalidationTags(tags).map((tag) => authzDecisionTag(change.domain, tag))];
+}
