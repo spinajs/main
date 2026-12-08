@@ -14,7 +14,7 @@ npm install @spinajs/authz-orm
 import '@spinajs/authz-orm';
 ```
 
-The import registers `OrmResourceAdapter`, `AuthzOrmContributor`, the write observers (`AncestorObserver`, `ColumnChangeObserver`, `ResourceHistoryGuard`, each registered for the writes of `@AccessResource` models only), the query middlewares (`AccessGuardMiddleware`, `AccessListMiddleware`, `PastModelResourceWriteGuard`), the `owner` and `self` plan term compilers and the `authz.orm` config schema. Its package config maps `db.Aliases.authz` to `default` and adds the `authz:ancestors-*` commands to `system.dirs.cli`.
+The import registers `OrmResourceAdapter`, `AuthzOrmContributor`, the write observers (`AncestorObserver`, `ColumnChangeObserver`, `ResourceHistoryGuard`, each registered for the writes of `@AccessResource` models only), the query middlewares (`AccessGuardMiddleware`, `AccessListMiddleware`, `PastModelResourceWriteGuard`), the `owner` and `self` plan term compilers, the `AssertionWriteGuard` policy-write guard, the `authz.orm` config schema and the `authz.verify` config schema. Its package config maps `db.Aliases.authz` to `default` and adds the `authz:ancestors-*` commands to `system.dirs.cli`.
 
 | Entry point | Holds |
 | --- | --- |

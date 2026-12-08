@@ -83,6 +83,8 @@ A refusal fails the batch at the first command a model applied. `execute()` and 
 
 In practice a policy with a `when` needs `z3-solver`. A policy with `principalTypes`, `actorTypes`, a null test, a `scope` or an `expiresAt` is not decided with or without it ([What the bounded engine does not decide](README.md#what-the-bounded-engine-does-not-decide)). Under `onUndecided: 'reject'`, a `policy.put` of such a policy on a permission an assertion names is refused with `AZV003` as long as the assertion was decided before the write. An app that writes such policies sets `onUndecided: 'allow'` and reads the notes.
 
+A write that removes the last policy permitting a permission an assertion names leaves that permission unbound (`AZV006`). Under `'reject'` it is refused with `AZV003` if the assertion was decided before it, although the write only narrows access. Set `onUndecided: 'allow'` for such writes. An assertion on a permission no policy permits yet stays "not decided before or after this write".
+
 An ok result carries `notes` (strings) for what the guard let through without a full answer:
 
 - `not checked: <what>`: policy the IR does not show (see above).

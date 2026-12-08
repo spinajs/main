@@ -152,6 +152,26 @@ describe('AssertionWriteGuard', function () {
     expect(refusal).to.have.property('detail').that.deep.equals({ assertion: 'never(public, doc:read)' });
   });
 
+  it('a refusal names the command a model applied on the probe when the compile after pin() applies none', async () => {
+    let probes = 0;
+    // The model applies a command on the first compile under `pending` only.
+    const toIR = model.toIR.bind(model);
+    model.toIR = (irCtx: IRCompileContext) => (irCtx.pending !== undefined && probes++ > 0 ? toIR({ ...irCtx, pending: { ...irCtx.pending, applied: () => undefined } }) : toIR(irCtx));
+    const guard = new StubbedGuard({ ...PASS, refusal: { code: 'AZV001', assertion: 'never(public, doc:read)', message: 'violated' } });
+    const refusal = await rejected(guard.checkBatch([attributes, forget('d1')], ctx, pin));
+    expect(refusal).to.be.instanceOf(PolicyWriteRefused);
+    expect(refusal).to.deep.include({ index: 1, code: 'AZV001' });
+  });
+
+  it('a missing @spinajs/authz-verify is a configuration error, not a pass', async () => {
+    class MissingPeerGuard extends AssertionWriteGuard {
+      protected override readonly verifyModule = '@spinajs/authz-verify-not-installed';
+    }
+    const failure = await rejected(new MissingPeerGuard().checkBatch([forget('d1')], ctx, pin));
+    expect(failure).to.be.instanceOf(AuthzConfigError);
+    expect(failure).to.have.property('message').that.equals('authz.verify.guardAdminWrites is on: install @spinajs/authz-verify');
+  });
+
   it('a missing assertions module is a configuration error, not a pass', async () => {
     setting('assertions', 'no-such-file.js');
     const failure = await rejected(new StubbedGuard().checkBatch([forget('d1')], ctx, pin));

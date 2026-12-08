@@ -27,9 +27,6 @@ export interface GuardVerifier {
   }>;
 }
 
-// A variable specifier: tsc must not resolve a package no project reference names.
-const VERIFY_MODULE = '@spinajs/authz-verify';
-
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
 const isAssertionSet = (v: unknown): v is AssertionSet => isObject(v) && Array.isArray(v.assertions);
 const isVerifier = (v: unknown): v is GuardVerifier => isObject(v) && typeof v.judgePolicyChange === 'function';
@@ -60,10 +57,13 @@ function pendingOf(commands: readonly AuthzCommand[]): Pending {
 
 const undecidedNote = (u: { assertion: string; was: string }): PolicyWriteNote => ({ text: u.was === 'unknown' ? `not decided before or after this write: ${u.assertion}` : `not decided after this write (authz.verify.onUndecided is 'allow'): ${u.assertion}` });
 
-/** The admin-write guard (Bet 6 V5): refuses a batch whose policy change breaks one of the app's assertions. */
+/** The admin-write guard: refuses a batch whose policy change breaks one of the app's assertions. */
 @Singleton()
 @Injectable(PolicyWriteGuard)
 export class AssertionWriteGuard extends PolicyWriteGuard {
+  // A variable specifier: tsc must not resolve a package no project reference names.
+  protected readonly verifyModule: string = '@spinajs/authz-verify';
+
   @Config('authz.verify.guardAdminWrites', { defaultValue: VERIFY_DEFAULTS.guardAdminWrites })
   protected Enabled: boolean;
 
@@ -98,7 +98,9 @@ export class AssertionWriteGuard extends PolicyWriteGuard {
     const { refusal } = outcome;
     if (refusal !== undefined) {
       const detail = { assertion: refusal.assertion, ...(refusal.counterexample === undefined ? {} : { counterexample: refusal.counterexample }) };
-      throw new PolicyWriteRefused(Math.min(...pending.appliedAt), refusal.code, refusal.message, undefined, detail);
+      // A model that applies a command only on the probe's compile still names the command the refusal stands at.
+      const appliedAt = pending.appliedAt.length > 0 ? pending.appliedAt : probe.appliedAt;
+      throw new PolicyWriteRefused(Math.min(...appliedAt), refusal.code, refusal.message, undefined, detail);
     }
     const violated = outcome.preexisting.map((assertion): PolicyWriteNote => ({ text: `already violated before this write: ${assertion}` }));
     return { judged: true, notes: [...pending.notes, ...violated, ...outcome.undecided.map(undecidedNote)] };
@@ -106,11 +108,12 @@ export class AssertionWriteGuard extends PolicyWriteGuard {
 
   /** `@spinajs/authz-verify`, loaded on the first batch the guard judges. */
   protected async verifier(): Promise<GuardVerifier> {
-    const loaded: unknown = await import(VERIFY_MODULE).catch((e: unknown) => {
-      if (isObject(e) && e.code === 'ERR_MODULE_NOT_FOUND') throw new AuthzConfigError('authz.verify.guardAdminWrites is on: install @spinajs/authz-verify', { cause: e });
+    const loaded: unknown = await import(this.verifyModule).catch((e: unknown) => {
+      // The ts-node/esm loader rethrows a failed resolution without its code, so the message is matched too.
+      if (isObject(e) && (e.code === 'ERR_MODULE_NOT_FOUND' || String(e.message).startsWith(`Cannot find package '${this.verifyModule}'`))) throw new AuthzConfigError('authz.verify.guardAdminWrites is on: install @spinajs/authz-verify', { cause: e });
       throw e;
     });
-    if (!isVerifier(loaded)) throw new AuthzConfigError(`${VERIFY_MODULE} has no judgePolicyChange(): install a version that has the admin-write guard`);
+    if (!isVerifier(loaded)) throw new AuthzConfigError(`${this.verifyModule} has no judgePolicyChange(): install a version that has the admin-write guard`);
     return loaded;
   }
 
