@@ -24,6 +24,16 @@ export class OptionalDateTimeController extends BaseController {
   }
 
   @Get()
+  public jsDate(@Query() at: Date | undefined) {
+    return new Ok({ at: typeof at });
+  }
+
+  @Post()
+  public nullable(@Body() at: DateTime | null, @Body() note: string) {
+    return new Ok({ at: at === null ? 'null' : received(at).at, note });
+  }
+
+  @Get()
   public header(@Header('x-at') at?: DateTime) {
     return new Ok(received(at));
   }

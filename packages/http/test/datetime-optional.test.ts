@@ -28,7 +28,7 @@ async function fixtureManifest(): Promise<Manifest> {
 
 @BasePath({ config: 'datetime-optional.missing', default: '' })
 class UnknownRouteController extends BaseController {
-  public noVerb(@Query() a: string) {
+  public noVerb(@Query() a: DateTime | undefined) {
     return new Ok({ a });
   }
 }
@@ -185,10 +185,23 @@ describe('an absent optional DateTime through a route', function () {
       expect(await received(`raw?at=${encodeURIComponent('{"a":1}')}`)).to.deep.eq({ a: 1 });
     });
 
+    it('does not give luxon DateTime to a JS Date | undefined argument, whose schema is also a date-time', async () => {
+      const res = await req().get('datetime-optional/jsDate?at=2022-06-27T22:05:11.000Z').set('Accept', 'application/json');
+      // as on v4: an Object argument is JSON-parsed
+      expect(res.status, res.text).to.eq(400);
+      expect((res.body as { detail: string }).detail).to.eq("Argument 'at' is invalid JSON");
+    });
+
+    it('leaves an argument typed DateTime | null as it was: null reaches the action', async () => {
+      const res = await req().post('datetime-optional/nullable').send({ at: null, note: 'n' }).set('Accept', 'application/json');
+      expect(res.status, res.text).to.eq(200);
+      expect(res.body).to.deep.eq({ at: 'null', note: 'n' });
+    });
+
     it('marks the served routes and leaves the class descriptor, which every boot shares, unmarked', async () => {
       const served = [...(await app!.resolve(OptionalDateTimeController)).Routes.values()].map((r) => [String(r.Method), r.Parameters.get(0)?.Required]);
 
-      expect(Object.fromEntries(served)).to.deep.eq({ optional: false, union: false, raw: false, header: false, defaulted: false, required: true, bodyField: false, form: false });
+      expect(Object.fromEntries(served)).to.deep.eq({ optional: false, union: false, raw: false, jsDate: false, nullable: true, header: false, defaulted: false, required: true, bodyField: false, form: false });
       expect(descriptorParams().every((p) => !Object.hasOwn(p, 'Required'))).to.eq(true);
     });
   });
