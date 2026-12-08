@@ -116,7 +116,7 @@ Type, nullability and default come from the builder alone, as with MySQL's `MODI
 | `schema().createDatabase(d)` | `CreateDatabaseCompiler` | `SqliteCreateDatabaseQueryCompiler` | throws `NotSupported('sqlite does not support CREATE DATABASE, ...')` |
 | `schema().dropDatabase(d)` | `DropDatabaseCompiler` | `SqliteDropDatabaseQueryCompiler` | throws `NotSupported('sqlite does not support DROP DATABASE, delete the database file instead')` |
 | `schema().createEvent()`, `dropEvent()` | `EventQueryCompiler`, `DropEventQueryCompiler` | `UnsupportedEventQueryCompiler`, `UnsupportedDropEventQueryCompiler` | throw `MethodNotImplemented('orm-driver-sqlite has no native scheduled events')` |
-| `schema().cloneTable()` | `TableCloneQueryCompiler` | not registered | fails to resolve: SQLite has no `CREATE TABLE ... LIKE` |
+| `schema().cloneTable()` | `TableCloneQueryCompiler` | `SqliteTableCloneQueryCompiler` | throws `MethodNotImplemented('table clone is not supported on sqlite')`, shallow or deep: SQLite has no `CREATE TABLE ... LIKE`, and `CREATE TABLE ... AS SELECT` would drop keys, constraints and defaults |
 | `driver.index()` | `IndexQueryCompiler` | `SqliteIndexQueryCompiler` | `CREATE [UNIQUE] INDEX ...`; after `drop()`, `` DROP INDEX `name` `` with no table, as index names are schema-wide |
 
 `tableIndexes()` reads `PRAGMA index_list`/`index_info`. An `INTEGER PRIMARY KEY` is the rowid and has no index of its own, so it is reported as an index named `PRIMARY`. An expression part is left out of the index's columns and marks it `inexact`. `tableForeignKeys()` reads `PRAGMA foreign_key_list`; sqlite keeps no constraint names, so they are reported as `fk_<table>_<id>`.
@@ -342,7 +342,7 @@ export class ViewAwareSqliteDriver extends SqliteOrmDriver {
 - `charset()` and `comment()` are dropped from the DDL.
 - `json` and `bit` columns get no declared type.
 - `truncate()` keeps the `AUTOINCREMENT` counter; new rows continue after the highest key ever used.
-- `cloneTable()` has no SQLite implementation.
+- `cloneTable()` throws `MethodNotImplemented`; create the target table yourself and copy the rows with `INSERT INTO ... SELECT`.
 - `.after()` is ignored.
 - `.modify()` rebuilds the whole table: it copies every row and holds the database's write lock until the copy commits. Several modified columns in one `alterTable()` share one rebuild.
 - With foreign keys enforced, `.modify()` of a table that another table references throws `NotSupported`, and `dropTable()` of it deletes its rows first: referencing rows reject the drop with `ConstraintViolation` (`kind: 'foreign_key'`), or are deleted with it under `ON DELETE CASCADE`. To change such a table, switch the pragma off around the change, outside any transaction (see [Examples](#change-a-referenced-table-with-foreign-keys-enforced)).
