@@ -1,5 +1,6 @@
 import 'mocha';
 import { expect } from 'chai';
+import type { Diagnostic } from '@spinajs/manifest';
 import { formatDiagnostics, summarize } from '../../src/doctor/format.js';
 import { src } from './fixture.js';
 
@@ -37,10 +38,37 @@ describe('formatDiagnostics', () => {
 
   it('json', () => {
     const [line] = formatDiagnostics(diags, 'json');
-    expect(JSON.parse(line)).to.deep.equal({ diagnostics: diags, summary: { error: 2, warning: 1, info: 1 } });
+    expect(JSON.parse(line)).to.deep.equal({ diagnostics: diags, summary: { error: 2, warning: 1, info: 1, packageWarning: 0 } });
   });
 
   it('summarize counts by severity', () => {
-    expect(summarize(diags)).to.deep.equal({ error: 2, warning: 1, info: 1 });
+    expect(summarize(diags)).to.deep.equal({ error: 2, warning: 1, info: 1, packageWarning: 0 });
+  });
+
+  describe('findings of another package', () => {
+    const fromPackage = { code: 'CFG010', severity: 'warning' as const, message: 'configuration schema is not a literal', source: src('src/schemas.ts', 13, '@spinajs/configuration') };
+    const packageError = { ...fromPackage, code: 'DI001', severity: 'error' as const };
+    const own = (d: Diagnostic): boolean => d.source?.package !== '@spinajs/configuration';
+
+    it('summarize counts a warning of another package apart, and its error as an error', () => {
+      expect(summarize([...diags, fromPackage, packageError], own)).to.deep.equal({ error: 3, warning: 1, info: 1, packageWarning: 1 });
+    });
+
+    it('text marks it and counts its warning apart', () => {
+      expect(formatDiagnostics([fromPackage], 'text', own)).to.deep.equal([
+        'warning CFG010   src/schemas.ts:13:1  configuration schema is not a literal (from package @spinajs/configuration)',
+        '0 error(s), 0 warning(s), 0 info, 1 package warning(s)',
+      ]);
+    });
+
+    // Its path is relative to the package, so as a file of the repository it would annotate the wrong file.
+    it('github names its file in the message, not as an annotation file', () => {
+      expect(formatDiagnostics([fromPackage], 'github', own)).to.deep.equal(['::warning title=CFG010::configuration schema is not a literal (from package @spinajs/configuration src/schemas.ts:13)']);
+    });
+
+    it('json marks it and counts its warning apart', () => {
+      const [line] = formatDiagnostics([fromPackage, diags[2]], 'json', own);
+      expect(JSON.parse(line)).to.deep.equal({ diagnostics: [{ ...fromPackage, fromPackage: true }, diags[2]], summary: { error: 0, warning: 1, info: 0, packageWarning: 1 } });
+    });
   });
 });

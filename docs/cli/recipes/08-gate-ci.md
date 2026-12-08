@@ -16,7 +16,7 @@ Fail a pull request when the app's wiring is broken, its API changed incompatibl
 
 ## Steps
 
-1. Build the manifest and check it. `build` exits with `1` on an analyzer error, and on a warning with `--fail-on-warning`. `doctor` reads the manifest; `--config` also checks `system.dirs` and conditional registrations against the loaded configuration, and `--format github` prints workflow annotations.
+1. Build the manifest and check it. `build` exits with `1` on an analyzer error, and on a warning of the app with `--fail-on-warning`; the warnings of installed packages are printed and do not count, in `doctor --fail-on warning` either. `doctor` reads the manifest; `--config` also checks `system.dirs` and conditional registrations against the loaded configuration, and `--format github` prints workflow annotations.
 
 ```bash
 npx spinajs build --tsconfig tsconfig.json --out app.manifest.json --fail-on-warning

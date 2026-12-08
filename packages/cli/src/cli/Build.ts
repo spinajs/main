@@ -64,7 +64,7 @@ type ManifestPolicy = import('@spinajs/compiler').ManifestPolicy;
 @Option('-o, --out <path>', false, 'manifest file to write', 'app.manifest.json')
 @Option('--schemas', false, 'derive JSON Schemas from TypeScript types (default)', true)
 @Option('--no-schemas', false, 'skip schema derivation')
-@Option('--fail-on-warning', false, 'exit with code 1 when the analyzer reports a warning')
+@Option('--fail-on-warning', false, 'exit with code 1 when the analyzer reports a warning of the app; one of an installed package does not count')
 @Option('--allow-no-dirs', false, 'build an app whose system.dirs name none of its folders: nothing loads from the manifest, its classes run only if something registers them')
 @Option('--authz-ir <path>', false, 'policy IR written by authz:compile, recorded in the authz section of the manifest; relative to the application root', 'authz.ir.json')
 export class Build extends CliCommand {
@@ -108,7 +108,7 @@ export class Build extends CliCommand {
   }
 
   public async execute(options: BuildOptions): Promise<void> {
-    const { buildAppManifest, summarize, NoAppDirs } = await this.loadCompiler();
+    const { buildAppManifest, summarize, summaryText, ownFinding, readOwnPackages, NoAppDirs } = await this.loadCompiler();
 
     const tsconfig = physical(resolve(options.tsconfig));
     const appRoot = dirname(tsconfig);
@@ -136,10 +136,11 @@ export class Build extends CliCommand {
       return;
     }
 
-    const lines = manifest.diagnostics.map((d) => `${d.severity} ${d.code} ${d.source ? `${d.source.file}:${d.source.line}` : '-'} ${d.message}`);
-    const summarized = summarize(manifest.diagnostics);
+    const own = ownFinding(manifest, readOwnPackages(appRoot));
+    const lines = manifest.diagnostics.map((d) => `${d.severity} ${d.code} ${d.source ? `${d.source.file}:${d.source.line}` : '-'} ${d.message}${own(d) ? '' : ` (from package ${d.source?.package})`}`);
+    const summarized = summarize(manifest.diagnostics, own);
     const counts = { ...summarized, warning: summarized.warning + cwdWarnings.length };
-    this.write([...cwdWarnings, ...lines, ...this.summaryTable(manifest, counts), `manifest written to ${written}`, ''].join('\n'));
+    this.write([...cwdWarnings, ...lines, ...this.summaryTable(manifest, summaryText(counts)), `manifest written to ${written}`, ''].join('\n'));
 
     if (counts.error > 0 || (options.failOnWarning === true && counts.warning > 0)) process.exitCode = 1;
   }
@@ -181,7 +182,7 @@ export class Build extends CliCommand {
     return { effectiveDirs, defaultDirs: { migrations: defaultMigrationDirs().map(physical) }, requireAppDirs: options.allowNoDirs !== true, runAppRoot };
   }
 
-  private summaryTable(manifest: Manifest, counts: { error: number; warning: number; info: number }): string[] {
+  private summaryTable(manifest: Manifest, diagnostics: string): string[] {
     const loaded = publishedManifest(manifest);
     const rows: [string, string | number][] = [
       ['services', manifest.services.length],
@@ -190,7 +191,7 @@ export class Build extends CliCommand {
       ['not loaded', entriesOf(manifest) - entriesOf(loaded)],
       ['models', manifest.models.length],
       ['schemas', Object.keys(manifest.schemas).length],
-      ['diagnostics', `${counts.error} error(s), ${counts.warning} warning(s), ${counts.info} info`],
+      ['diagnostics', diagnostics],
       ['hash', manifest.hash],
     ];
     return rows.map(([name, value]) => `${name.padEnd(12)}${value}`);

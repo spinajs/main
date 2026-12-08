@@ -8,7 +8,7 @@ spinajs build
 spinajs doctor                       # text, fails on errors
 spinajs doctor --config              # also checks system.dirs and conditional registrations against the loaded configuration
 spinajs doctor --format github       # GitHub Actions annotations
-spinajs doctor --fail-on warning     # exit 1 on warnings too
+spinajs doctor --fail-on warning     # exit 1 on warnings of the app too
 spinajs doctor --manifest dist/app.manifest.json
 ```
 
@@ -207,16 +207,28 @@ TEN010 and TEN011 see what the flow pass can follow. It stops at a call whose ta
 `--format` selects one of three renderings; `runDoctor` sorts diagnostics by severity, then file, line and code.
 
 - `text` (default): one aligned line per diagnostic, then a summary line such as
-  `2 error(s), 1 warning(s), 1 info`. The location column is blank for diagnostics without a source.
-- `json`: a single line, `{"diagnostics":[...],"summary":{"error":0,"warning":0,"info":0}}`.
+  `2 error(s), 1 warning(s), 1 info`. The location column is blank for diagnostics without a source. A
+  finding of an installed package ends with `(from package <name>)`, and the summary counts its warnings apart:
+  `0 error(s), 1 warning(s), 0 info, 26 package warning(s)`.
+- `json`: a single line, `{"diagnostics":[...],"summary":{"error":0,"warning":0,"info":0,"packageWarning":0}}`.
+  A finding of an installed package carries `"fromPackage": true`; `warning` counts the app's warnings only.
 - `github`: workflow annotations, `::error file=<file>,line=<line>,col=<col>,title=<code>::<message>`.
-  `warning` stays `::warning`, `info` becomes `::notice`; without a source the `file=` part is omitted.
+  `warning` stays `::warning`, `info` becomes `::notice`; without a source the `file=` part is omitted. A finding
+  of an installed package has no `file=` part either, since its path is relative to the package: the message ends
+  with `(from package <name> <file>:<line>)`.
   Special characters are escaped as GitHub requires (`%`, CR and LF in messages; also `:` and `,` in `file` and `title`).
 
 ## Exit code
 
 `0` when nothing reaches the `--fail-on` severity (`error` by default), otherwise `1`. The command never
 exits the process itself; the CLI entry does.
+
+Under `--fail-on warning` only the warnings of the app count: those with no source, or whose source is the app or a
+package `spinajs.doctor.ownPackages` lists ([AUTHZ001-AUTHZ009 details](#authz001-authz009-details)). A warning
+whose source is another installed package, such as `CFG003` for a conditional registration inside a
+framework package, is printed and marked but does not fail the run: only its maintainers can fix it. An error
+fails the run wherever its source is, since an unregistered token or a route clash stops the app whichever package
+declares it.
 
 ## Writing a rule
 
