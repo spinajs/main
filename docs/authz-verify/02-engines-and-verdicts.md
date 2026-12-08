@@ -1,6 +1,6 @@
 # Engines and verdicts
 
-Two engines decide an assertion, and neither guesses: what an engine cannot decide is `unknown` with the reason in its message, never `holds`. Every verdict is about principals without a ceiling or delegation, unless an `implies` asks for `narrowed: true`.
+Two engines decide an assertion, and neither guesses: what an engine cannot decide is `unknown` with the reason in its message, never `holds`. Every verdict is about principals without a ceiling or delegation; [Narrowed principals](#narrowed-principals) says which verdicts carry over to principals with them.
 
 ## The exact engine
 
@@ -12,7 +12,7 @@ It decides the monotone fragment of a policy, for every data set: union, `this`,
 
 The bounded engine builds every data set up to `k` objects per type (default 3, `-k` on the command line) and asks an SMT solver, `z3-solver`, for one on which the assertion fails. It searches one universe per principal type that the relations name, and a `user` when they name none. A model the reference evaluator rejects is excluded and the search goes on; after 8 rejections the verdict is `unknown` (`the reference evaluator rejected a model, so the search is not complete`).
 
-A counterexample it finds is `violated`. No counterexample is `holds` with `engine: 'bounded'` and `bound: k` (`AZV007`, `holds only up to k=N (not proven)`): a counterexample with more objects can still exist. An `ipaddress` comparison and a condition function are free variables the solver may set either way, listed as opaque. Without `z3-solver` the bounded engine answers `unknown` with `AZV090`.
+A counterexample it finds is `violated`. No counterexample is `holds` with `engine: 'bounded'` and `bound: k` (`AZV007`, `holds only up to k=N (not proven)`): a counterexample with more objects can still exist. An `ipaddress` comparison, a pattern operator (`like`, `glob`, `wildcard`) and a condition function are free variables the solver may set either way, listed as opaque. Without `z3-solver` the bounded engine answers `unknown` with `AZV090`.
 
 ## What the bounded engine does not decide
 
@@ -38,6 +38,13 @@ A relation with `setsWithin: ['tenant']` (written by `authz-rbac` from `authz.rb
 ## Default assertions
 
 `verifyAssertions` (and so `spinajs authz:verify`) adds `isolated('tenant')` after the set's own assertions when the policy states the tenant rule, a relation with `setsWithin` naming `tenant`, and the set has no `isolated` assertion of type `tenant`. `defaultAssertions(ir, set)` returns what is added; `VerifyOptions.defaults: false` turns it off. A policy that only has a type named `tenant` gets no default: without the rule a set of one tenant may hold a role in another, and the assertion would be violated by construction. `spinajs authz:verify` runs only with an assertions module, so the default applies to an app that has one; the output lists it as `isolated(tenant)` like an own assertion.
+
+## Narrowed principals
+
+- A ceiling only removes allows (its `roles` never lift a deny), and so does `delegation: 'intersect'`, so `never`, `onlyVia`, `separated`, `isolated` and the permission matrix hold for narrowed principals too.
+- Under `delegation: 'inherit'` the evaluator answers for the delegate, so a verdict speaks about the delegate at the end of the chain, not about the agent's own grants.
+- `implies(a, b)` does not survive a ceiling whose `permissions` list `a` and not `b`: it holds for principals without a ceiling and says so with `AZV004` (info) on a policy that compiles ceilings.
+- `implies(a, b, { narrowed: true })` checks ceilings and answers with a counterexample.
 
 ## The verdict
 

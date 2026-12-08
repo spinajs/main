@@ -11,7 +11,7 @@ A `PolicyIR` is plain JSON. Its types and rewrites follow Zanzibar and OpenFGA: 
 | `permissions` | Permission name (`invoice:read`) to its binding: `type`, the `relation` that grants it, `list`, optional `fields` and the `source` it was compiled from (`config:authz.rbac.roles.clerk`, `model:rbac`, `decorator:Invoice.project_id`). |
 | `caveats` | Caveat name to `{ params, expr }`: `expr` is a core `Condition`, `params` types each attribute path it reads (`'resource.status': 'string'`); types are `string`, `int`, `double`, `bool`, `timestamp`, `ipaddress`, `list<string>`. |
 | `combine` | `authz.combine`: a `default` entry and per-type entries, each an algorithm (`deny-overrides`, `permit-overrides`, `first-applicable`, or `{ opaque }` for a custom combinator) and the voting models in order. |
-| `principal` | The narrowing every check goes through: `ceiling`, `delegation`, the `ancestry` tupleset a ceiling's resources walk up (`parent`), `roles` (role name to the stored relations that hold it), and `companions: 'refuse'` when the domain refuses principals with companions. |
+| `principal` | The narrowing every check goes through: `ceiling`, `delegation`, the `ancestry` tupleset a ceiling's resources walk up (`parent`), `roles` (role name to the stored relations that hold it), and `companions: 'refuse'` when the compiler was told that the domain refuses principals with companions (`PrincipalOptions.companions`). |
 | `opaque` | What the IR cannot see: models without `toIR`, custom combinators, condition functions, native filters and opaque rewrites, each `{ kind, name, source? }`. |
 
 ## Relations
@@ -22,7 +22,7 @@ A relation lists the subject types it admits in `allowed`: `'user'`, a subject s
 | --- | --- |
 | `tuples` | A tuple store named by `store`: `authz_rebac_tuple`, the RBAC assignment table, a membership closure. |
 | `column` | A column of the row: `{ model, column, typeColumn? }`, such as `Invoice.project_id` for `parent`. It holds one object, never a subject set. |
-| `ancestor` | The scope chain a `ResourceAdapter` resolves (`via` names the resource type). |
+| `ancestor` | The scope chain a `ResourceAdapter` resolves (`via` names what resolves it: `orm` for the ancestor closure, `$global` for the root link). |
 | `self` | The object itself: the principal is the object. |
 
 `setsWithin: ['tenant']` on a relation keeps the subject sets on it inside the objects of those types ([Subject sets kept inside an object](../authz-verify/02-engines-and-verdicts.md#subject-sets-kept-inside-an-object)).

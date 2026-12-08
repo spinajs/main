@@ -22,8 +22,8 @@ npx spinajs authz:export --ir authz.ir.json -o model.fga
 | --- | --- |
 | `# spina:column {...}`, `# spina:ancestor {...}`, `# spina:self {}` | A relation whose tuples are not stored: a column of the row, the scope chain, the object itself. A relation of the default tuple store has no comment. |
 | `type global # spina:$global` | The `$global` root type: OpenFGA has no `$` in type names. |
-| `# spina:rewrite {...}` | A rewrite OpenFGA cannot express, behind a stand-in type restriction. "Never" and "every principal", under a caveat or not, are exact once the matching tuples are written; anything else (an opaque term, a `priority` chain, a caveat on a rewrite, a condition function) is lossy: it is warned about, and `--strict` fails on it. |
-| `# spina:caveat <name> {...}` | A caveat's own JSON, beside its OpenFGA `condition`. |
+| `# spina:rewrite {...}` | A rewrite OpenFGA cannot express, behind a stand-in type restriction. "Never" and "every principal", under a caveat or not, are exact once the matching tuples are written; anything else (an opaque term, a non-empty `priority` chain, a caveat on a rewrite) is lossy: it is warned about, and `--strict` fails on it. |
+| `# spina:caveat <name> {...}` | A caveat's own JSON, beside its OpenFGA `condition`. A condition CEL cannot express (a condition function, a pattern operator) gets no `condition` block: it is warned about, and `--strict` fails on it. |
 | `# spina:implicit` | A type that a relation names and no fragment declares. |
 | `# spina:ir {...}`, `# spina:permission <name> {...}` | `combine`, `principal`, `opaque` and the permission bindings. |
 

@@ -162,7 +162,7 @@ Plans combine under `deny-overrides`: any `deny-all` wins; no `all` and no permi
 
 The optional `toIR(ctx: IRCompileContext): IRFragment` compiles the model's policy into its part of the policy IR of `@spinajs/authz-ir`: types with stored or column relations and computed rewrites, the relations that permit and deny each permission, caveats for conditions, and an `opaque` entry for whatever the IR cannot express. `ctx.config(path, default)` reads the model's section, `ctx.stored` says whether policy held in database stores is compiled or replaced by a `stored:<model>:<store>` placeholder, and `ctx.pending` carries admin commands to compile as if committed (below).
 
-A model without `toIR` is listed in the IR's `opaque` as `{ kind: 'model', name }`: the verifier reports every assertion that depends on it as not decided, and the policy hash cannot tell its policy changed. What the built-in models compile to, and how fragments are merged: [Compiling models](../authz-ir/02-compiling-models.md).
+A model without `toIR` is listed in the IR's `opaque` as `{ kind: 'model', name }`: the IR holds nothing of its policy, every verifier verdict warns `depends on opaque` (`AZV003`) while an exact `holds` still reads `holds`, and the policy hash cannot tell its policy changed. What the built-in models compile to, and how fragments are merged: [Compiling models](../authz-ir/02-compiling-models.md).
 
 ### Compiling pending admin commands
 
