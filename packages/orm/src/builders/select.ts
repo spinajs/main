@@ -65,6 +65,7 @@ function cloneInto(s: IQueryStatement, into?: SelectQueryBuilder): IQueryStateme
   c.Boolean = s.Boolean;
   c.OnJoin = s.OnJoin;
   c.Scope = s.Scope;
+  c.RowFilter = s.RowFilter;
   if (isRelationGroup(s)) {
     markRelationGroup(c);
   }
