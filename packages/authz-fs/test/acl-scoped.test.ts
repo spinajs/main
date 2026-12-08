@@ -19,7 +19,7 @@ import { Orm } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
 import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
 
-import { AuthzFsAcl_2026_10_17_00_00_00, AuthzUploadMiddleware, FsAcl, FsAclRelation, OrmFileAclStore, fromFsPath } from '../src/index.js';
+import { AuthzFsAcl_2026_10_17_00_00_00, AuthzUploadMiddleware, FS_ACL_CONNECTION, FsAcl, FsAclRecord, FsAclRelation, OrmFileAclStore, fromFsPath } from '../src/index.js';
 import { fileAclStore } from '../src/acl/shared.js';
 import { FakeConfiguration } from './helpers.js';
 import { ALICE, ANY_USER, BOB } from './support/acl-contract.js';
@@ -115,10 +115,18 @@ describe('authz-fs file ACL of a provider whose paths are per scope', function (
     DI.register(FakeConfiguration).as(Configuration);
     DI.register(SqliteOrmDriver).as('orm-driver-sqlite');
     config = await DI.resolve<Configuration>(Configuration);
-    config.set(['db'], { DefaultConnection: 'sqlite', MigrationCheck: 'off', Connections: [{ Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: 'sqlite', Migration: { Table: 'orm_migrations' } }] });
+    // StrictTableCheck off: fs_acl is made after the boot, and MigrationCheck 'off' does not skip the table check.
+    config.set(['db'], {
+      DefaultConnection: 'sqlite',
+      MigrationCheck: 'off',
+      StrictTableCheck: false,
+      Connections: [{ Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: 'sqlite', Migration: { Table: 'orm_migrations' } }],
+      Aliases: { [FS_ACL_CONNECTION]: 'default' },
+    });
     orm = await DI.resolve<Orm>(Orm);
     db = orm.Connections.get('default')!;
     await new AuthzFsAcl_2026_10_17_00_00_00().up(db);
+    await orm.reloadTableInfo({ models: [FsAclRecord] });
     dir = mkdtempSync(join(tmpdir(), 'authz-fs-scoped-'));
     scopedFiles = await scopedProvider(TENANT_FILES, dir);
     DI.register({ Name: SHARED, BasePath: '' }).asMapValue(FILE_PROVIDER_INSTANCES, SHARED);
