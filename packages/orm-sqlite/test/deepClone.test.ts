@@ -53,10 +53,13 @@ describe('deepClone() of a table clone', function () {
 
   it('runs no statement until the builder is awaited', async () => {
     const clone = builder();
+    const run = sinon.spy(clone, 'execute');
 
     clone.deepClone('dc_users', 'dc_users_copy');
     await settle();
 
+    // the builder's own execute() is reached in the adopting microtask, whatever the middlewares await before the driver
+    expect(run.called).to.equal(false);
     expect(execute.called).to.equal(false);
 
     await clone;
@@ -65,11 +68,14 @@ describe('deepClone() of a table clone', function () {
   });
 
   it('runs no statement inside a cloneTable() callback until the schema builder is awaited', async () => {
+    let run: sinon.SinonSpy | undefined;
     const clone = connection.schema().cloneTable((table) => {
+      run = sinon.spy(table, 'execute');
       table.deepClone('dc_users', 'dc_users_copy');
     });
     await settle();
 
+    expect(run?.called).to.equal(false);
     expect(execute.called).to.equal(false);
 
     await clone;
