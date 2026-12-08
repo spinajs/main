@@ -492,7 +492,7 @@ describe('DbTokenService revocation inside an application transaction', function
       assert.strictEqual(await revoke(), true);
       await body();
     });
-    return { here, hereBus, thereBus, change: { kind: 'token', id: t.record.id }, verdicts, revoke, revokeIn };
+    return { here, owner, ctx, hereBus, thereBus, change: { kind: 'token', id: t.record.id }, verdicts, revoke, revokeIn };
   }
 
   it('is refused on both sides after the commit, though both validated again before it', async () => {
@@ -568,5 +568,19 @@ describe('DbTokenService revocation inside an application transaction', function
     assert.deepStrictEqual(await p.verdicts(), ['revoked', 'ok']);
     clock.tick(10 * SECOND);
     assert.deepStrictEqual(await p.verdicts(), ['revoked', 'revoked']);
+  });
+
+  it('names the identity when the publish of an identity change fails', async () => {
+    const p = await processes();
+    p.hereBus.down = true;
+    const errors: { kind?: unknown; subject?: unknown }[] = [];
+    const log = (p.here as unknown as { Log: object }).Log;
+    Object.defineProperty(p.here, 'Log', { value: Object.assign(Object.create(log) as object, { error: (fields: { kind?: unknown; subject?: unknown }) => void errors.push(fields) }) });
+
+    await v3Connection().transaction(async () => {
+      await p.here.revokeAllFor(p.owner, p.ctx());
+    });
+
+    assert.deepStrictEqual(errors.map(({ kind, subject }) => ({ kind, subject })), [{ kind: 'identity', subject: `${p.owner.type}:${p.owner.id}` }]);
   });
 });
