@@ -78,7 +78,7 @@ sequenceDiagram
 | `SoftDelete` | `IModelSoftDeleteDescriptor` | `@SoftDelete()` | `DeletedAt` property name, `''` when unset. |
 | `Archived` | `IModelArchivedDescriptor` | `@Archived()` | `ArchivedAt` property name, `''` when unset. |
 | `Columns` | `IColumnDescriptor[]` | `Orm.reloadTableInfo()`, `@Ignore()`, `@Uuid()` | Table columns. |
-| `TableMissing` | `boolean` (optional) | `Orm.reloadTableInfo()` | `true` when the last read found no table and `Columns` holds the declared columns only: `insert`, `update()`, `insertOrUpdate()`, `save()` and `archive()` of the model, and the junction writes of a junction model, throw until a read finds the table. `dehydrate()` and `toJSON()` also hand back the other own properties a read row hydrated. |
+| `TableMissing` | `boolean` (optional) | `Orm.reloadTableInfo()` | `true` when the last read found no table and `Columns` holds the declared columns only: `insert`, `update()`, `insertOrUpdate()`, `save()` and `archive()` of the model, and the junction writes of a junction model, throw until a read finds the table. `dehydrate()` and `toJSON()` also hand back the model's other own properties, unconverted: the read row's columns, joined or aliased columns and fields the application set; `@Hidden()` keeps one out. |
 | `Converters` | `Map<string, IValueConverterDescriptor>` | converter decorators | Converter class and options per property. See [Converters and hydration](04-converters-and-hydration.md). |
 | `Relations` | `Map<string, IRelationDescriptor>` | relation decorators | See [Relations](06-relations.md). |
 | `JunctionModelProperties` | `IJunctionProperty[]` | `@JunctionTable()` | Properties that receive the junction row of a many-to-many relation. |

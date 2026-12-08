@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
-import { Archived, Connection, extractModelDescriptor, Migration, Model, ModelBase, Orm, OrmDriver, OrmException, OrmMigration, Primary, QueryContext, resolveMigrationTool, Uuid } from '@spinajs/orm';
+import { Archived, BelongsTo, Connection, extractModelDescriptor, Ignore, Migration, Model, ModelBase, Orm, OrmDriver, OrmException, OrmMigration, Primary, QueryContext, resolveMigrationTool, SingleRelation, Uuid } from '@spinajs/orm';
 import { expect } from 'chai';
 import _ from 'lodash';
 import { DateTime } from 'luxon';
@@ -53,6 +53,36 @@ class RArch extends ModelBase<RArch> {
 
   @Archived()
   public ArchivedAt: DateTime;
+
+  public Name: string;
+}
+
+@Connection('sqlite')
+@Model('r_ign')
+class RIgn extends ModelBase<RIgn> {
+  @Primary()
+  public Id: number;
+
+  @Uuid()
+  public Ref: string;
+
+  @Ignore()
+  public Secret: string;
+
+  public Name: string;
+}
+
+@Connection('sqlite')
+@Model('r_kid')
+class RKid extends ModelBase<RKid> {
+  @Primary()
+  public Id: number;
+
+  @Uuid()
+  public Ref: string;
+
+  @BelongsTo(RDec, 'ParentId')
+  public Parent: SingleRelation<RDec>;
 
   public Name: string;
 }
@@ -181,6 +211,27 @@ describe('sqlite: a write through a model whose table was missing when the Orm r
 
       expect(m.toJSON()).to.deep.equal({ Id: 10, Ref: 'seed', Name: 'seed' });
       expect(m.dehydrate({ omit: ['Name'] })).to.deep.equal({ Id: 10, Ref: 'seed' });
+    });
+
+    it('never hands back an @Ignore() property', async () => {
+      await run(`CREATE TABLE s.r_ign ${TABLE}`);
+      await run("INSERT INTO s.r_ign (Id, Ref, Name) VALUES (10, 'seed', 'seed')");
+      const m = await RIgn.where('Id', 10).first();
+      m.Secret = 'kept in memory only';
+
+      expect(m.toJSON()).to.deep.equal({ Id: 10, Ref: 'seed', Name: 'seed' });
+    });
+
+    it('hands back no relation object and no function, and honours skipNull', async () => {
+      await run("CREATE TABLE s.r_kid (Id INTEGER PRIMARY KEY, Ref TEXT, ParentId INTEGER, Name TEXT)");
+      await run("INSERT INTO s.r_kid (Id, Ref, ParentId, Name) VALUES (1, 'kid', 10, 'kid')");
+      const m = await RKid.where('Id', 1).first();
+      Reflect.set(m, 'describe', () => 'a function');
+
+      expect(() => JSON.stringify(m)).to.not.throw();
+      expect(m.toJSON()).to.deep.equal({ Id: 1, Ref: 'kid', ParentId: 10, Name: 'kid' });
+      Reflect.set(m, 'Name', null);
+      expect(m.dehydrate({ skipNull: true })).to.deep.equal({ Id: 1, Ref: 'kid', ParentId: 10 });
     });
 
     it('refuses archive() of a fetched model instead of resolving with ArchivedAt unset', async () => {

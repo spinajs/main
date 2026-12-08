@@ -79,14 +79,16 @@ export class StandardModelDehydrator extends ModelDehydrator {
 }
 
 /**
- * A model whose table was missing at boot knows only its declared columns, while a row read after the table
- * appeared hydrates every column it returned as an own key. Those keys are the row, so they are handed back too.
+ * The descriptor of a model whose table was missing at boot knows only the declared columns, so the row's other
+ * columns are found as the model's own keys; joined or aliased columns and fields the application set are among them.
  */
 function readColumns(model: ModelBase, obj: object, options?: IDehydrateOptions): void {
   const descriptor = model.ModelDescriptor!;
+  // the column loop decided every declared one, `@Ignore()` and virtual columns included
+  const declared = new Set(descriptor.Columns.map((c) => c.Name));
   for (const key of Object.keys(model)) {
     // ModelBase keeps its own state ( container, snapshot, defaults ) in `_`-prefixed fields.
-    if (key.startsWith('_') || key in obj || descriptor.Relations.has(key) || options?.omit?.includes(key)) {
+    if (key.startsWith('_') || declared.has(key) || descriptor.Relations.has(key) || options?.omit?.includes(key)) {
       continue;
     }
 
