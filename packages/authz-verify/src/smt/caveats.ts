@@ -13,6 +13,7 @@ export interface ContextModel {
 const ROOTS = new Set(['principal', 'resource', 'env', 'scope']);
 const UNSAFE = new Set(['__proto__', 'constructor', 'prototype']);
 const COMPARISONS = new Set(['eq', 'ne', 'in', 'nin', 'lt', 'lte', 'gt', 'gte', 'null']);
+
 /** Two constants compare at encode time: a type the universe fixes leaves no comparison behind. */
 function compare(cmp: 'eq' | 'lt' | 'le', a: Term, b: Term): Formula {
   if (typeof a === 'number' && typeof b === 'number') return cmp === 'eq' ? a === b : cmp === 'lt' ? a < b : a <= b;
@@ -118,7 +119,7 @@ export class CaveatEncoder {
   private comparison(attr: string, type: CaveatParamType, op: string, operand: unknown, params: Readonly<Record<string, CaveatParamType>>): Formula {
     const ref = refOf(operand);
     this.modelled(attr);
-    if (ref !== undefined) this.modelled(ref);
+    if (ref !== undefined) this.referenced(attr, ref);
     // A missing attribute is null for the evaluator and the engine; a constant here proves `never` for a permission denied on archived rows only.
     if (op === 'null') throw new Unsupported(`a null test on ${attr} is not modelled: the encoding gives every attribute a value`);
     if (type === 'bool') return this.boolean(attr, op, operand);
@@ -132,6 +133,14 @@ export class CaveatEncoder {
     if (type === 'string' && op !== 'eq' && op !== 'ne') throw new Unsupported(`${op} on string ${attr}`);
     const right = ref === undefined ? this.literal(operand, type) : this.number(ref, params[ref] ?? type);
     return ORDER[op](left, right);
+  }
+
+  private referenced(attr: string, ref: string): void {
+    this.modelled(ref);
+    // The universes hold only the principal types a caveat names as literals: a type matched through a reference would never be searched.
+    if (attr === 'principal.type' || ref === 'principal.type') {
+      throw new Unsupported(`principal.type compared with ${attr === 'principal.type' ? ref : attr} is not modelled: the search covers the principal types a caveat names as literals`);
+    }
   }
 
   private boolean(attr: string, op: string, operand: unknown): Formula {

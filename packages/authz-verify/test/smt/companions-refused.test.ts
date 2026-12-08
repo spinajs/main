@@ -46,6 +46,19 @@ describe("principal.type under authz.principals.companions: 'refuse'", () => {
     expect(() => new CaveatEncoder(approversAndPayers('refuse')).formula('abac_services')).to.throw(Unsupported, 'principal.type is read outside a universe');
   });
 
+  it('refuses principal.type compared with a reference, whose types the search does not cover', async () => {
+    const ir = approversAndPayers('refuse');
+    ir.caveats.abac_services = {
+      params: { 'principal.type': 'string', 'resource.kind': 'string' },
+      expr: { all: [{ attr: 'resource.kind', eq: { ref: 'principal.type' } }, { attr: 'resource.kind', eq: 'robot' }] },
+    };
+    const v = await verifyAssertion(ir, { kind: 'never', holder: 'public', permission: 'doc:update' }, { solver: () => Promise.resolve(unsatisfiable) });
+    expect([v.result, v.message]).to.deep.equal(['unknown', 'principal.type compared with resource.kind is not modelled: the search covers the principal types a caveat names as literals']);
+
+    ir.caveats.abac_services.expr = { attr: 'principal.type', eq: { ref: 'resource.kind' } };
+    expect(refusal(ir, 'service')).to.equal('principal.type compared with resource.kind is not modelled: the search covers the principal types a caveat names as literals');
+  });
+
   it('searches each principal type a caveat names, and one type that none names', () => {
     expect(principalTypes(approversAndPayers())).to.deep.equal(['user']);
     expect(principalTypes(approversAndPayers('refuse'))).to.deep.equal(['service', 'user', 'user~']);

@@ -305,7 +305,7 @@ function random(seed: number): () => number {
 
 const pick = <T>(next: () => number, xs: readonly T[]): T => xs[Math.floor(next() * xs.length)];
 
-/** One comparison: the grammar the encoder accepts (rolls 0 to 7) and the constructs it refuses (8 to 10). */
+/** One comparison: the grammar the encoder accepts (rolls 0 to 7) and the constructs it refuses (8 to 10; 9 is decided under `'refuse'`). */
 function leaf(next: () => number): Condition {
   switch (Math.floor(next() * 11)) {
     case 0:
