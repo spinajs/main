@@ -465,14 +465,16 @@ export class SingleRelation<R extends ModelBase, O extends ModelBase = ModelBase
    * @param callback - optional callback applied to the target query
    */
   public async populate(callback?: (this: SelectQueryBuilder<this>) => void): Promise<void> {
-    const key: unknown = (this._owner as any)[this.Relation!.ForeignKey];
+    const key: unknown = Reflect.get(this._owner, this.Relation!.ForeignKey);
     const relColumn = this._owner.ModelDescriptor?.Columns.find((c) => c.Name === this.Relation!.ForeignKey);
     // Without a key the query has no condition and would load the target table's first row.
     if (key === undefined || key === null) {
       if (!relColumn?.Nullable) {
         throw new InvalidOperation(`cannot populate ${this.Relation!.Name} of ${this._owner.constructor.name}: its ${this.Relation!.ForeignKey} is not set`);
       }
-      this.Value = null;
+      // A null Value reads as a detach when the row is written, so only a stored NULL gives null: an undefined key is
+      // not known (a select that left the column out), and save() must not clear the stored link.
+      this.Value = key === null ? null : undefined;
       this.Populated = true;
       this._owner.snapshotRelation(this.Relation!.Name);
       return;

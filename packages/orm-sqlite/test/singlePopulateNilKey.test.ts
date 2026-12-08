@@ -82,21 +82,47 @@ describe('sqlite SingleRelation.populate() with an owner whose foreign key is no
     DI.clearCache();
   });
 
-  it('gives null without a query for a nullable key that is undefined', async () => {
+  it('leaves Value undefined without a query for a nullable key that is undefined', async () => {
     const owned = new SpnOwned({ Id: 9 });
     // a new model fills the column's default, null; a select that leaves the column out gives undefined
     owned.owner_id = undefined;
 
     expect(await ownerReads(() => owned.Owner.populate())).to.deep.eq([]);
-    expect(owned.Owner.Value).to.eq(null);
+    expect(owned.Owner.Value).to.eq(undefined);
     expect(owned.Owner.Populated).to.eq(true);
   });
 
-  it('gives null without a query for a nullable key that is null', async () => {
+  it('gives null without a query for a nullable key that is null, and a save() after it writes nothing', async () => {
     const owned = await SpnOwned.where('Id', 1).first();
 
     expect(await ownerReads(() => owned.Owner.populate())).to.deep.eq([]);
     expect(owned.Owner.Value).to.eq(null);
+
+    const capture = captureStatements();
+    try {
+      await owned.save();
+      expect(capture.statements.map((s) => s.expression)).to.deep.eq([]);
+    } finally {
+      capture.restore();
+    }
+  });
+
+  it('keeps the stored key of a row whose key is unset: a save() after populate() writes nothing', async () => {
+    const owned = await SpnOwned.where('Id', 2).first();
+    owned.owner_id = undefined;
+
+    expect(await ownerReads(() => owned.Owner.populate())).to.deep.eq([]);
+    expect(owned.Owner.Value).to.eq(undefined);
+
+    const capture = captureStatements();
+    try {
+      await owned.save();
+      expect(capture.statements.filter((s) => s.context !== QueryContext.Select).map((s) => s.expression)).to.deep.eq([]);
+    } finally {
+      capture.restore();
+    }
+    const stored = await SpnOwned.where('Id', 2).first();
+    expect(stored.owner_id).to.eq(3);
   });
 
   it('refuses a key that is not nullable and not set, without a query', async () => {
