@@ -1039,6 +1039,7 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
     assertKeysetNotNull(columns, descriptor);
 
     let last: unknown[] | undefined;
+    // spinajs-orm-ignore ORM102: keyset paging; each page starts after the last key of the page before
     for (;;) {
       const page = this.clone();
       page._pinnedDriver = driver;
