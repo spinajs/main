@@ -1,9 +1,19 @@
 import { InvalidArgument } from '@spinajs/exceptions';
 import { TenantSwitchDenied, loadTenantSettings, runInTenant, tenantChanged, tenantScope } from '@spinajs/tenancy';
 
-/** Tells every listener of the tenant change bus that tenant `id` changed; with @spinajs/tenancy-cache that is every process. */
-export async function announce(id: string): Promise<void> {
-  await tenantChanged(id);
+import { tenancyDriver } from './record.js';
+
+/**
+ * Tells every listener of the tenant change bus that tenant `id` changed (every process, with a bus that reaches other
+ * processes), then runs `then`. Inside a transaction of the tenancy connection both wait for its commit, and a rollback
+ * drops them: announced earlier, a lookup before the commit would cache the old row again for tenancy.registryCacheMs.
+ * The write is committed when they run, so a failure is logged by the driver, not thrown.
+ */
+export async function announce(id: string, then?: () => Promise<void>): Promise<void> {
+  await (await tenancyDriver()).afterCommit(async () => {
+    await tenantChanged(id);
+    await then?.();
+  });
 }
 
 /**

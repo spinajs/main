@@ -50,7 +50,7 @@ export class TenancyServices extends AsyncService {
       this.registry.invalidate(change.tenant);
       const tenant = change.tenant;
       if (tenant !== undefined && this.settings.settingsOf(tenant, 0) !== undefined) {
-        void this.settings.load(tenant).catch((error: unknown) => this.Log.warn({ tenant, error }, 'Tenant ${tenant}: its settings could not be read again; the last ones stay'));
+        void this.settings.reload(tenant).catch((error: unknown) => this.Log.warn({ tenant, error }, 'Tenant ${tenant}: its settings could not be read again; the last ones stay'));
       }
     });
     await super.resolve();
