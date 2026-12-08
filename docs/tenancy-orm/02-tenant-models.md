@@ -171,7 +171,7 @@ The package does not create tenant schemas: provision the schema and its tables 
 
 | Refused | Error |
 | --- | --- |
-| a statement on a schema-mode model with no tenant scope or in the all-tenants scope | `TenantRequired`; visit every tenant with `forEachTenant()` |
+| a statement on a schema-mode model with no tenant scope or in the all-tenants scope, also when it is joined to another model's select | `TenantRequired`; visit every tenant with `forEachTenant()` |
 | a statement built inside one tenant and run in another scope, with or without a model | `TenantMismatch` |
 | `.acrossTenants()` on a schema-mode model | `InvalidOperation` |
 | a lookup inside a tenant while a transaction is open on the base connection: the two would commit apart | `InvalidOperation` |

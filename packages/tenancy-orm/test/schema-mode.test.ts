@@ -8,7 +8,7 @@ import { TenantMismatch, TenantRequired, forEachTenant } from '@spinajs/tenancy'
 
 import { bootPlacedApp, pgliteOf, rowsOn } from './support/pglite.js';
 import type { PlacedApp } from './support/pglite.js';
-import { PlacedInvoice, PlacedLine, RowAccount, SharedUser, declarePlaced, forgetPlaced, provisionSchema } from './support/placed-models.js';
+import { PlacedInvoice, PlacedLine, RowAccount, SharedNote, SharedUser, declarePlaced, forgetPlaced, provisionSchema } from './support/placed-models.js';
 import { everywhere, inTenant } from './support/scope.js';
 import { seedTenant } from './support/tenants.js';
 
@@ -35,6 +35,7 @@ describe('schema mode', function () {
     await placed.orm.reloadTableInfo({ models: [PlacedInvoice, PlacedLine], schema: 't_acme' });
 
     await new SharedUser({ Id: 1, Name: 'ann' }).insert();
+    await new SharedNote({ Id: 1, invoice_id: 10 }).insert();
     await everywhere(() => RowAccount.insert([new RowAccount({ Id: 1, tenant_id: 'acme' }), new RowAccount({ Id: 2, tenant_id: 'globex' })]));
     await inTenant('acme', () => new PlacedInvoice({ Id: 10, Total: 100, user_id: 1 }).insert());
     await inTenant('globex', () => new PlacedInvoice({ Id: 20, Total: 200, user_id: 1 }).insert());
@@ -56,6 +57,16 @@ describe('schema mode', function () {
 
     expect(rows).to.have.length(1);
     expect(JSON.stringify(rows[0])).to.include('ann');
+  });
+
+  it('joins a placed model to a shared row inside a tenant only, on that tenant table', async () => {
+    const totalsOfNotes = async (): Promise<Array<number | undefined>> => (await SharedNote.query().populate('Invoice')).map((note) => note.Invoice.Value?.Total);
+
+    expect(await inTenant('acme', totalsOfNotes)).to.deep.equal([100]);
+    // globex's own table has no invoice 10: the left join finds nothing
+    expect(await inTenant('globex', totalsOfNotes)).to.deep.equal([undefined]);
+    await expect(totalsOfNotes()).to.be.rejectedWith(TenantRequired, 'is in schema mode');
+    await expect(everywhere(totalsOfNotes)).to.be.rejectedWith(TenantRequired, 'forEachTenant()');
   });
 
   it('commits a placed and a shared row in one transaction', async () => {

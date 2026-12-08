@@ -58,6 +58,19 @@ export class PlacedLine extends ModelBase<PlacedLine> {
   public Account: SingleRelation<RowAccount>;
 }
 
+/** A shared table whose rows point at an invoice of the tenant they are read in: a join of a placed table. */
+@Connection('td5')
+@Model('td5_notes')
+export class SharedNote extends ModelBase<SharedNote> {
+  @Primary({ generated: 'assigned' })
+  public Id: number;
+
+  public invoice_id: number;
+
+  @BelongsTo(PlacedInvoice, 'invoice_id', 'Id')
+  public Invoice: SingleRelation<PlacedInvoice>;
+}
+
 @Migration('td5')
 export class Td5Shared_2026_11_25_00_00_00 extends OrmMigration {
   public async up(connection: OrmDriver): Promise<void> {
@@ -68,6 +81,10 @@ export class Td5Shared_2026_11_25_00_00_00 extends OrmMigration {
     await connection.schema().createTable('td5_accounts', (t) => {
       t.int('Id').primaryKey();
       t.string('tenant_id');
+    });
+    await connection.schema().createTable('td5_notes', (t) => {
+      t.int('Id').primaryKey();
+      t.int('invoice_id');
     });
   }
 
