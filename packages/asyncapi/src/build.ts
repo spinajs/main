@@ -47,7 +47,7 @@ function sorted<T>(record: Record<string, T>): Record<string, T> {
 }
 
 function commandExtensions(command: SocketCommandEntry, controller: SocketControllerEntry): Dict {
-  // http-socket applies the command's own @SocketAccess rule, else the controller's
+  // the deciding rule, as @spinajs/openapi writes for a route; http-socket also enforces a controller rule the command overrides here
   const access = command.access ?? controller.access;
   return {
     ...(command.options.idempotent !== undefined ? { 'x-idempotent': command.options.idempotent } : {}),
