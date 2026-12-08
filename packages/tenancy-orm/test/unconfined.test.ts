@@ -1,0 +1,63 @@
+import 'mocha';
+import * as chai from 'chai';
+import chaiAsPromised from 'chai-as-promised';
+import { NotSupported } from '@spinajs/exceptions';
+import { Orm } from '@spinajs/orm';
+import type { OrmDriver, QueryBuilder } from '@spinajs/orm';
+import type { TestApp } from '@spinajs/testing';
+import { bootApp } from './support/app.js';
+import { everywhere, inTenant } from './support/scope.js';
+
+chai.use(chaiAsPromised);
+const expect = chai.expect;
+
+type Row = Record<string, unknown>;
+
+const marked = <T extends QueryBuilder>(query: T): T => {
+  query.Context.unconfined = 'audit trail "history"';
+  return query;
+};
+
+describe('TenantScopeMiddleware, statements on rows no scope confines', function () {
+  this.timeout(30_000);
+
+  let app: TestApp;
+  let driver: OrmDriver;
+  const read = () => marked(driver.select<Row[]>().from('shared_log'));
+  const erase = () => marked(driver.update().in('shared_log').update({ line: 'erased' }).where('line', 'kept'));
+  const lines = async (): Promise<string[]> => (await driver.select<Row[]>().from('shared_log')).map((row) => String(row.line));
+
+  before(async () => {
+    app = await bootApp();
+    const connection = (await app.resolve(Orm)).Connections.get('default');
+    if (!connection) throw new Error('no default connection');
+    driver = connection;
+  });
+
+  after(async () => {
+    await app?.dispose();
+  });
+
+  beforeEach(async () => {
+    await driver.del().from('shared_log').where(true);
+    await driver.insert().into('shared_log').values([{ line: 'kept', tenant_id: 't1' }, { line: 'kept', tenant_id: 't2' }]);
+  });
+
+  it('refuses them inside a tenant, before they read or change a row', async () => {
+    const refused = 'tenancy-orm: audit trail "history" reads or changes the rows of every tenant, which a tenant scope cannot confine; run it outside the tenant scope, or inside runAcrossTenants(reason)';
+    await expect(inTenant('t1', read)).to.be.rejectedWith(NotSupported, refused);
+    await expect(inTenant('t1', erase)).to.be.rejectedWith(NotSupported, refused);
+    expect(await lines()).to.deep.eq(['kept', 'kept']);
+  });
+
+  it('runs them outside any tenant scope and across all tenants', async () => {
+    expect(await read()).to.have.length(2);
+    expect(await everywhere(read)).to.have.length(2);
+    await everywhere(erase);
+    expect(await lines()).to.deep.eq(['erased', 'erased']);
+  });
+
+  it('leaves an unmarked statement on a table without a tenant model alone inside a tenant', async () => {
+    expect(await inTenant('t1', () => driver.select<Row[]>().from('shared_log'))).to.have.length(2);
+  });
+});

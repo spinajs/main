@@ -49,6 +49,8 @@ The trace is the one `AuthzService.explain()` returns for the denied permission 
 5. The answer is a 200 with the `ReplayReport` (`ReplayReportDto` in OpenAPI) for every verdict, `unreplayable` included, or its `tree` with `format=tree` (an empty body for a report without one). Each one writes an `explain` entry (`reason: 'replay <id>'`, the record's permission and resource) through `AuthzService.audit()`, to the `DecisionAudit` the access domain selected (`authz.audit.service`); a hidden domain's 404 writes a `deny` entry naming the refused permission on its type-level resource (`reason: 'replay <id> refused: domain <name>'`), unless `authz.audit.denials` is off. No other answer is audited by the route: an unknown id's 404, a 400, a 429 or a 500 writes nothing, and a 401 or 403 comes from the policy.
 6. While `authz.replay.concurrency` replays run, the answer is 429 `{ error: 'replay_busy' }` with `Retry-After: 5`. A replay refused inside a transaction (`ReplayInTransaction`) is a 500 `{ error: 'replay_refused', message }`, answered rather than thrown so production keeps the message; any other error of the replay is an ordinary 500.
 
+With `@spinajs/tenancy-orm` installed, a request that runs inside a tenant scope cannot read the record: `readDecisionRecord` refuses it with `NotSupported` ([Decision replay](../authz-orm/10-decision-replay.md#important-behaviour)).
+
 A report holds the principal's facts, its captured inputs and the other holders of the relations read. Declare `authz:replay` in `authz.permissions` of the access domain and of every domain whose records it replays (or of their common parent), and grant it like an admin permission.
 
 ## Configuration

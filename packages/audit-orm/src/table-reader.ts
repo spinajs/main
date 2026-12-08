@@ -11,6 +11,9 @@ import { trailTableOn } from './trail-tables.js';
 
 const DELETE_CHUNK = 500;
 
+/** A trail table holds the events of every scope (every tenant's): a package that scopes statements refuses these inside a narrower scope. */
+const unconfined = (trail: TrailConfig): string => `audit trail ${JSON.stringify(trail.name)}`;
+
 type Select = SelectQueryBuilder<unknown>;
 
 function scope(select: Select, filter: AuditFilter): void {
@@ -49,6 +52,7 @@ export class TableAuditReader extends AuditReader {
   async list(trail: TrailConfig, filter: AuditFilter, by: 'seq' | 'at' = 'seq'): Promise<readonly StoredAuditEvent[]> {
     if (filter.kinds?.length === 0 || filter.actions?.length === 0) return [];
     const select: Select = this.driver(trail, filter.source).select().from(this.table(trail));
+    select.Context.unconfined = unconfined(trail);
     if (this.hasSourceColumn()) select.where('source', filter.source ?? trail.connection);
     scope(select, filter);
     span(select, filter);
@@ -103,11 +107,13 @@ export class TableAuditReader extends AuditReader {
 
   private async holds(driver: OrmDriver, trail: TrailConfig, subject: AuditSubject): Promise<boolean> {
     const select: Select = driver.select().from(this.table(trail)).columns(['seq']).where(ofSubject(subject));
+    select.Context.unconfined = unconfined(trail);
     return rowsOf(await select.take(1)).length > 0;
   }
 
   private async redactOn(driver: OrmDriver, trail: TrailConfig, subject: AuditSubject, source?: string): Promise<number> {
     const update = driver.update().in(this.table(trail)).update({ data: REDACTED_DATA });
+    update.Context.unconfined = unconfined(trail);
     if (source !== undefined && this.hasSourceColumn()) update.where('source', source);
     const { RowsAffected } = await update.where(ofSubject(subject)).where(exceptErasureRecords).where('data', '<>', REDACTED_DATA);
     return RowsAffected;

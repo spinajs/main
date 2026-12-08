@@ -5,7 +5,8 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { audit, trailConfig } from '@spinajs/audit';
 import type { AuditEvent, AuditInput, TrailConfig } from '@spinajs/audit';
 import { DI } from '@spinajs/di';
-import type { OrmDriver } from '@spinajs/orm';
+import { QueryMiddleware } from '@spinajs/orm';
+import type { OrmDriver, QueryBuilder } from '@spinajs/orm';
 import { TableAuditReader, auditEventColumns, insertRows, rowsOf, storedColumns } from '../src/index.js';
 import { DIALECTS, TestDb } from './support/db.js';
 import { trailTableOn } from '../src/trail-tables.js';
@@ -103,6 +104,38 @@ describe('TableAuditReader', function () {
       ['erasure', '{"redacted":1}'],
     ]);
     await db.drop('pglite', tableOf('sqlite'));
+  });
+
+  it('marks each statement that reads or erases trail events as one no scope confines, and no write', async function () {
+    if (!db.has('pglite')) this.skip();
+    const trail = trailOf('sqlite');
+    const table = tableOf('sqlite');
+    const seen: string[] = [];
+    class MarkRecorder extends QueryMiddleware {
+      afterQueryCreation(): void {}
+      beforeQueryExecution(query: QueryBuilder): void {
+        if (query.Table === table) seen.push(`${query.constructor.name} ${query.Context.unconfined ?? 'unmarked'}`);
+      }
+      afterQueryExecution(): void {}
+    }
+    await db.migrate('sqlite', table);
+    await db.migrate('pglite', table);
+    DI.register(MarkRecorder).as(QueryMiddleware);
+    DI.uncache(Array.ofType(QueryMiddleware));
+    try {
+      await audit().record({ kind: 'data', action: 'update', subject: patient, data: { n: 1 }, at: day(1) }, { trail });
+      await audit().trail(trail).since(0);
+      await audit().trail(trail).forget({ type: 'patient', id: '99' });
+      const marked = (builder: string): string => `${builder} audit trail "${trail}"`;
+      // record, since, then forget: redact here, record the erasure, redact on pglite, look for the subject there
+      expect(seen).to.deep.eq(['InsertQueryBuilder unmarked', marked('SelectQueryBuilder'), marked('UpdateQueryBuilder'), 'InsertQueryBuilder unmarked', marked('UpdateQueryBuilder'), marked('SelectQueryBuilder')]);
+    } finally {
+      DI.unregister(MarkRecorder);
+      DI.uncache(MarkRecorder);
+      DI.uncache(Array.ofType(QueryMiddleware));
+      await db.drop('sqlite', table);
+      await db.drop('pglite', table);
+    }
   });
 
   for (const other of DIALECTS.filter((d) => d !== 'sqlite')) {

@@ -24,6 +24,12 @@ function statementScope(query: QueryBuilder): TenantScope | undefined {
   return reason === undefined || reason.trim() === '' ? tenantScope() : { kind: 'all', reason };
 }
 
+function refuseUnconfined(query: QueryBuilder): void {
+  const builtBy = query.Context.unconfined;
+  if (builtBy === undefined || statementScope(query)?.kind !== 'tenant') return;
+  throw new NotSupported(`tenancy-orm: ${builtBy} reads or changes the rows of every tenant, which a tenant scope cannot confine; run it outside the tenant scope, or inside runAcrossTenants(reason)`);
+}
+
 /**
  * Row mode (T9): confines every statement built from a tenant model to the tenant scope it runs in. No model or table
  * filter: it also refuses tenant tables reached without their model and through joins.
@@ -37,6 +43,7 @@ export class TenantScopeMiddleware extends QueryMiddleware {
     // hasTenantModels() is read here, not in `when`: a builder may hold a list resolved before the first registerTenantModel().
     // isStatement() covers a registration without the `when`.
     if (!hasTenantModels() || !isStatement(query)) return;
+    refuseUnconfined(query);
     const confined = this.scopeStatement(query);
     this.scopeEmbedded(query);
     if (confined !== undefined) await refuseForeignTenantKeys(query, confined.target, confined.scope);
