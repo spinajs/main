@@ -133,6 +133,24 @@ for (const dialect of DIALECTS) {
         expect(report.reads.filter((r) => r.origin === 'gap').map((r) => [r.kind, /holds no grant/.test(r.reason ?? '')])).to.deep.include(['assignment', true]);
       }));
 
+    it('reads an in-place update that moved a grant after T as unreplayable, never as the grant on either scope', () =>
+      frozen(async (clock) => {
+        const ir = rolesIR(EDIT, PUBLISHED);
+        const g = await assign(user('mo'), 'editor', { type: 'project', id: 'm1' });
+        clock.tick(4 * WINDOW);
+        const allowed = await recordOf(ir, 'mo', 'project:edit', 'm1', true);
+        const denied = await recordOf(ir, 'mo', 'project:edit', 'm2', false);
+        clock.tick(4 * WINDOW);
+        // A model write the capture records, as an application's own move of a grant would be.
+        await AssignmentRecord.update({ scope_id: 'm2' }).where('id', g.id);
+        expect((await historyOf(AssignmentRecord).of(g.id)).map((e) => [e.op, [...e.changed]])).to.deep.equal([
+          ['insert', []],
+          ['update', ['scope_id']],
+        ]);
+        expect((await replayDecision(allowed, trailDeps(ir))).replay).to.equal('unreplayable');
+        expect((await replayDecision(denied, trailDeps(ir))).replay).to.equal('unreplayable');
+      }));
+
     it('3: a caveat over a captured scope attribute replays by the inputs hash; without the capture it is unreplayable, naming it', () =>
       frozen(async (clock) => {
         const ir = rolesIR(EDIT, PUBLISHED);
