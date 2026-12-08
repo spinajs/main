@@ -5,3 +5,7 @@ export * from './config.js';
 export * from './errors.js';
 export * from './registry.js';
 export * from './tags.js';
+export { statementKey } from './statement-key.js';
+export * from './query.js';
+export * from './result-cache.js';
+export * from './port.js';

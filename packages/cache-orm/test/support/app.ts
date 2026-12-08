@@ -1,0 +1,84 @@
+import '@spinajs/log';
+import '@spinajs/orm-sqlite';
+import sinon from 'sinon';
+import { DI } from '@spinajs/di';
+import type { IContainer } from '@spinajs/di';
+import { MigrationTransactionMode, Orm } from '@spinajs/orm';
+import { migrateTestDatabase } from '@spinajs/orm/testing';
+import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
+import { createTestApp } from '@spinajs/testing';
+import type { TestApp } from '@spinajs/testing';
+// registers the query extension and the result cache before the Orm resolves
+import '../../src/index.js';
+import './migrations.js';
+import { Customer, Invoice } from './models.js';
+
+export const SILENT_LOGGER = {
+  targets: [{ name: 'Empty', type: 'BlackHoleTarget', layout: '{message}' }],
+  rules: [{ name: '*', level: 'error', target: 'Empty' }],
+};
+
+export const sqlite = (name: string, filename = ':memory:'): Record<string, unknown> => ({
+  Driver: 'orm-driver-sqlite',
+  Filename: filename,
+  Name: name,
+  Migration: { Table: 'orm_migrations', Transaction: { Mode: MigrationTransactionMode.PerMigration } },
+});
+
+export const SQLITE_DB: Record<string, unknown> = { DefaultConnection: 'main', Connections: [sqlite('main')] };
+
+export interface CacheAppOptions {
+  readonly db?: Record<string, unknown>;
+  readonly cache?: Record<string, unknown>;
+  readonly register?: (container: IContainer) => unknown;
+}
+
+export async function bootCacheApp(options: CacheAppOptions = {}): Promise<TestApp> {
+  const app = await createTestApp({
+    config: {
+      logger: SILENT_LOGGER,
+      db: options.db ?? SQLITE_DB,
+      cache: { ttlJitter: 0, ...options.cache },
+    },
+    register: options.register,
+  });
+  // An application boot only checks migrations; this applies them and resolves the Orm, which takes the result cache at the end of its boot.
+  await migrateTestDatabase(app.container);
+  return app;
+}
+
+export function mainDriver(): SqliteOrmDriver {
+  const driver = DI.get(Orm)?.Connections.get('main');
+  if (!(driver instanceof SqliteOrmDriver)) throw new Error('the main connection is not an open sqlite driver');
+  return driver;
+}
+
+export interface StatementSpy {
+  all(): string[];
+  /** The selects sent, those containing `fragment` when it is given. */
+  selects(fragment?: string): string[];
+  restore(): void;
+}
+
+/** Records the SQL the main connection sends from now on. */
+export function statements(): StatementSpy {
+  const spy = sinon.spy(mainDriver(), 'executeOnDb');
+  const all = (): string[] => spy.getCalls().map((call) => String(call.args[0]));
+  return {
+    all,
+    selects: (fragment) => all().filter((sql) => /^\s*select/i.test(sql) && (fragment === undefined || sql.includes(fragment))),
+    restore: () => spy.restore(),
+  };
+}
+
+export async function seed(): Promise<void> {
+  await Customer.insert([
+    { Id: 1, Name: 'ann' },
+    { Id: 2, Name: 'bob' },
+  ]);
+  await Invoice.insert([
+    { Id: 1, customer_id: 1, Status: 'open', Total: 10 },
+    { Id: 2, customer_id: 1, Status: 'open', Total: 20 },
+    { Id: 3, customer_id: 2, Status: 'open', Total: 30 },
+  ]);
+}

@@ -18,6 +18,7 @@ await Order.where('Id', 1).cacheKey();
 
 | Method | Returns |
 |---|---|
+| `cache(options)` | the same builder, its rows cached (see [Asking for a cache](#asking-for-a-cache)) |
 | `readSet(options?)` | `ReadSet`: the tables the select reads and how narrowly, `opaque` when that cannot be told |
 | `cacheTags(options?)` | the tags of every table read, table names lower-cased: `row:<t>:<key>` and `bulk:<t>` for a `row` read, `part:<t>:<column>=<value>` and `bulk:<t>` for a `part` read, `any:<t>` otherwise; `undefined` for an opaque read set |
 | `cacheKey()` | the key of a cached result before a named cache adds its name and scope segments; equal for the same connection, statement, bindings and session settings |
@@ -57,6 +58,21 @@ The package reads its settings from `cache.orm`; every key is optional:
 ```json
 { "cache": { "orm": { "replicaGuardMs": 5000, "onOpaque": "throw", "bulkWrites": "table", "tagLog": { "pollMs": 1000, "retentionHours": 24, "lagWindowMs": 30000, "batch": 1000, "connection": "default" } } } }
 ```
+
+## Asking for a cache
+
+`.cache({ ttl, swr?, tags?, cache?, consistency? })` on a select caches its rows. `ttl` and `swr` are milliseconds or
+durations such as `'5m'`; `cache` names a cache of `cache.caches` (default: the model's `cache`, else `default`). An
+option that is not valid throws `InvalidArgument` at the call. A hit answers fresh rows, which the ORM hydrates into
+new model instances; changing them does not change the entry.
+
+```ts
+const open = await Invoice.where('customer_id', 5).orderBy('Id').cache({ ttl: '5m' });
+```
+
+`.cache()` stores what was asked in `query.Context.cache`. `clone()` copies it, so a clone is cached like its original;
+a second `.cache()` on one builder replaces the first. `.cache()` in the populate callback of a hasMany relation caches
+that relation's select alone, under its own key and tags.
 
 ## What a select reads
 
@@ -133,3 +149,29 @@ column. Leading whitespace is kept, as every database compares it.
 
 The texts are shared by every process that reads or writes the tags. A change of `tagValue` is a change of the tag
 format: during a rolling deploy the old and the new processes would miss each other's writes until the TTL.
+
+## Keys and tags of a cached select
+
+The key is the connection, the compiled SQL, its bindings and the session settings, after every query middleware ran,
+so an authz or tenant filter is part of it. The tags are those of `cacheTags()` with the declared `partitionBy` columns
+as the only partitions (`part` reads on other columns become `any`), and the main table must be `@Cacheable`. `tags`
+adds the author's own tags.
+
+## What is refused
+
+| Statement with `.cache()` | Result |
+|---|---|
+| reads a table no model declares cacheable, also only joined | `CacheUntrackedTable` |
+| holds a raw fragment, a sub-select, a CTE or a relation callback, and names no `tags` | `CacheOpaqueStatement`; with `cache.orm.onOpaque: 'skip'` it runs uncached and `cache.skip` is counted |
+| is written in the populate callback of a belongsTo or many-to-many relation, or in a join callback | `InvalidOperation` when the statement is built: that query is merged into another statement and never runs on its own. Call `.cache()` on the statement it is merged into |
+
+Each message names the line that called `.cache()`.
+
+## Failures
+
+A failing store, a failing scope provider or any other error of the cache makes the statement run as if nothing were
+cached; `cache.error` is counted with `layer: 'orm'`.
+
+The ORM finds this package's result cache in its container once, at boot. A class registered as `QueryResultCache`
+after the Orm booted hides it, and then every select runs uncached: `.cache()` counts `cache.error` with `op: 'port'`,
+and one warning names the class. Register one result cache, before the boot.

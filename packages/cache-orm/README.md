@@ -1,7 +1,8 @@
 # `@spinajs/cache-orm`
 
-The query cache of the SpinaJS ORM. Importing the package adds three methods to select builders:
+The query cache of the SpinaJS ORM. Importing the package adds four methods to select builders:
 
+- `cache(options)`: caches the rows of the select in `@spinajs/cache`, keyed by its compiled statement and tagged by what it reads.
 - `readSet(options?)`: the tables a select reads and how narrowly (`row`, `part`, `any`), or `opaque`.
 - `cacheTags(options?)`: the tags a cached result of the select carries.
 - `cacheKey()`: the key of a cached result (connection, compiled statement, bindings, session settings).
