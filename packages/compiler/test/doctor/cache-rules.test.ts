@@ -3,7 +3,7 @@ import { expect } from 'chai';
 import type { Manifest, MiddlewareRef } from '@spinajs/manifest';
 import type { DoctorRule } from '../../src/doctor/rule.js';
 import { CACHE_DECLARATIONS } from '../../src/doctor/rules/cache-declarations.js';
-import { misplacedCacheDeclaration, publicWithoutVary } from '../../src/doctor/rules/cache-rules.js';
+import { misplacedCacheDeclaration, publicWithoutVary, sharedRedactedReply } from '../../src/doctor/rules/cache-rules.js';
 import { controller, fixture, route, src } from './fixture.js';
 
 const ctx = { cwd: '/fixture', fileExists: () => true, fragmentMtime: () => undefined, libMtime: () => undefined };
@@ -141,6 +141,48 @@ describe('CACHE004 public without vary', () => {
     expect(findings(publicWithoutVary, m)).to.deep.equal([
       ['CACHE004', 'warning', `Catalog.list ${SHARED}`, 7],
       ['CACHE004', 'warning', `Shared.item ${SHARED}`, 12],
+    ]);
+  });
+});
+
+const FIELDS: MiddlewareRef = { type: 'AuthzFieldsMiddleware', options: [] };
+const responseCache = (options: Record<string, unknown>): MiddlewareRef => ({ type: 'ResponseCacheMiddleware', decoratorArgs: [options] });
+const REDACTED = 'redacts its reply per caller (@Access(…, { fields })) and';
+const KEEP = "Keep it per caller: private: true, or the default scope 'principal'.";
+const PUBLIC = `CacheControl declares public: true, so a shared cache may keep it: one caller's fields would reach another. ${KEEP}`;
+const refused = (scope: string): string => `@ResponseCache declares scope: '${scope}': the application refuses this route when it starts. ${KEEP}`;
+const unread = (what: string): string => `${what} the build cannot read (they are not literals), so it may keep the reply for other callers: one caller's fields would reach another. ${KEEP}`;
+
+describe('CACHE002 redacted reply kept for other callers', () => {
+  it('reports a reply redacted per caller that is public, tenant-wide or shared, or whose declaration the build cannot read', () => {
+    const m = fixture({
+      controllers: [
+        controller({
+          className: 'Invoices',
+          access: ['invoice:read'],
+          routes: [
+            route({ handler: 'catalog', middlewares: [cacheControl(300, { public: true, vary: ['Cookie'] }), FIELDS], source: src('src/invoices.ts', 4) }),
+            route({ handler: 'shared', middlewares: [responseCache({ ttl: '1m', scope: 'shared' }), FIELDS], source: src('src/invoices.ts', 8) }),
+            route({ handler: 'team', middlewares: [responseCache({ ttl: '1m', scope: 'tenant' }), FIELDS], source: src('src/invoices.ts', 12) }),
+            route({ handler: 'mine', middlewares: [responseCache({ ttl: '1m' }), FIELDS] }),
+            route({ handler: 'personal', middlewares: [cacheControl(300, { private: true }), FIELDS] }),
+            route({ handler: 'unread', middlewares: [{ type: 'ResponseCacheMiddleware' }, FIELDS], source: src('src/invoices.ts', 16) }),
+            route({ handler: 'computed', middlewares: [{ type: 'CacheControl' }, FIELDS], source: src('src/invoices.ts', 20) }),
+            route({ handler: 'unreadWhole', middlewares: [{ type: 'ResponseCacheMiddleware' }] }),
+            route({ handler: 'whole', middlewares: [cacheControl(300, { public: true, vary: [] })] }),
+            route({ handler: 'token', middlewares: [cacheControl(300, { public: true }), { type: 'NoStore', options: [] }, FIELDS] }),
+          ],
+        }),
+        controller({ className: 'Reports', access: ['report:read'], middlewares: [FIELDS, cacheControl(60, { public: true })], routes: [route({ handler: 'summary', source: src('src/reports.ts', 6) })] }),
+      ],
+    });
+    expect(findings(sharedRedactedReply, m)).to.deep.equal([
+      ['CACHE002', 'warning', `Invoices.catalog ${REDACTED} ${PUBLIC}`, 4],
+      ['CACHE002', 'warning', `Invoices.shared ${REDACTED} ${refused('shared')}`, 8],
+      ['CACHE002', 'warning', `Invoices.team ${REDACTED} ${refused('tenant')}`, 12],
+      ['CACHE002', 'warning', `Invoices.unread ${REDACTED} ${unread('@ResponseCache has options')}`, 16],
+      ['CACHE002', 'warning', `Invoices.computed ${REDACTED} ${unread('CacheControl has arguments')}`, 20],
+      ['CACHE002', 'warning', `Reports.summary ${REDACTED} ${PUBLIC}`, 6],
     ]);
   });
 });

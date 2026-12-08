@@ -1,6 +1,6 @@
 import type { ControllerEntry, Diagnostic, RouteEntry } from '@spinajs/manifest';
 import { diagnostic, type DoctorRule } from '../rule.js';
-import { cacheControlOptions, effectiveCacheControl, replyKindOf, routeCacheDeclarations } from './cache-declarations.js';
+import { cacheControlOptions, effectiveCacheControl, redactsFields, replyKindOf, routeCacheDeclarations, sharedResponseScope, unreadResponseCache } from './cache-declarations.js';
 import type { CacheDeclarationKind, ReplyKind } from './cache-declarations.js';
 import { reportedAt, routeName } from './inherited.js';
 
@@ -70,5 +70,34 @@ export const publicWithoutVary: DoctorRule = {
           ),
         ),
     );
+  },
+};
+
+const UNREAD = "the build cannot read (they are not literals), so it may keep the reply for other callers: one caller's fields would reach another.";
+
+/** How the route's reply is, or may be, kept for more callers than the one who asked; undefined when it is not. */
+function keptBeyondCaller(c: ControllerEntry, r: RouteEntry): string | undefined {
+  const cacheControl = noStore(r) || noStore(c) ? undefined : effectiveCacheControl(c, r);
+  const options = cacheControl === undefined ? undefined : cacheControlOptions(cacheControl);
+  if (options?.public === true) return "CacheControl declares public: true, so a shared cache may keep it: one caller's fields would reach another.";
+  const scope = sharedResponseScope(r);
+  // ResponseCacheMiddleware.onRegister refuses a tenant or shared scope next to a middleware that shapes the reply per principal
+  if (scope !== undefined) return `@ResponseCache declares scope: '${scope}': the application refuses this route when it starts.`;
+  if (unreadResponseCache(r)) return `@ResponseCache has options ${UNREAD}`;
+  return cacheControl !== undefined && options === undefined ? `CacheControl has arguments ${UNREAD}` : undefined;
+}
+
+function redactedAndShared(c: ControllerEntry, r: RouteEntry): Diagnostic[] {
+  const how = redactsFields(c, r) ? keptBeyondCaller(c, r) : undefined;
+  if (how === undefined) return [];
+  const message = `${routeName(c, r)} redacts its reply per caller (@Access(…, { fields })) and ${how} Keep it per caller: private: true, or the default scope 'principal'.`;
+  return [diagnostic('CACHE002', 'warning', message, reportedAt(c, r))];
+}
+
+export const sharedRedactedReply: DoctorRule = {
+  code: 'CACHE002',
+  describe: 'A reply redacted per caller (@Access with fields) is not cached as public, for a tenant or for everyone',
+  run(manifest) {
+    return manifest.controllers.flatMap((c) => c.routes.flatMap((r) => redactedAndShared(c, r)));
   },
 };

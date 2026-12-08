@@ -31,7 +31,7 @@ import { sqlAmbiguousColumn, sqlDynamic, sqlInsertValueCount, sqlNoDialect, sqlP
 import { acrossTenantsOnSchemaModel, globalTenantMountOptions, rlsWithoutPostgres, schemaModeAccessResource, schemaModeDialect, tenancyEscapeWithoutReason, tenancyMarkWritten, tenancyUndeclared, tenantUniqueIndex } from './tenancy.js';
 import { tenancyRawSql } from './tenancy-sql.js';
 import { flowTenantEscape, flowUnscopedTenantQuery } from './tenancy-reaches.js';
-import { misplacedCacheDeclaration, publicWithoutVary } from './cache-rules.js';
+import { misplacedCacheDeclaration, publicWithoutVary, sharedRedactedReply } from './cache-rules.js';
 
 export const DEFAULT_RULES: DoctorRule[] = [
   unresolvedInjection,
@@ -86,6 +86,7 @@ export const DEFAULT_RULES: DoctorRule[] = [
   rlsWithoutPostgres,
   misplacedCacheDeclaration,
   publicWithoutVary,
+  sharedRedactedReply,
 ];
 
 export {

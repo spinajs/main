@@ -71,3 +71,28 @@ export function replyKindOf(r: RouteEntry): ReplyKind | undefined {
   if (members.some((m) => STREAM.has(m))) return 'stream';
   return members.every((m) => EMPTY.has(m)) ? 'empty' : undefined;
 }
+
+/** `@ResponseCache` of `@spinajs/cache-http`, by the type the manifest records for it. */
+export const RESPONSE_CACHE = 'ResponseCacheMiddleware';
+
+/** The options of a `@ResponseCache` reference; undefined for another type or when the build could not read them. */
+export function responseCacheOptions(ref: MiddlewareRef): Record<string, unknown> | undefined {
+  if (ref.type !== RESPONSE_CACHE) return undefined;
+  const options = ref.decoratorArgs?.[0];
+  return isRecord(options) ? options : undefined;
+}
+
+/** The scope of the route's `@ResponseCache` when it keeps the reply for a tenant or for everyone. */
+export function sharedResponseScope(r: RouteEntry): 'tenant' | 'shared' | undefined {
+  for (const ref of r.middlewares) {
+    const scope = responseCacheOptions(ref)?.scope;
+    if (scope === 'tenant' || scope === 'shared') return scope;
+  }
+  return undefined;
+}
+
+/** A `@ResponseCache` of the route whose options the build could not read, so its scope is unknown. */
+export const unreadResponseCache = (r: RouteEntry): boolean => r.middlewares.some((ref) => ref.type === RESPONSE_CACHE && responseCacheOptions(ref) === undefined);
+
+/** `@Access(…, { fields })` on the route or its class: the build records it as `AuthzFieldsMiddleware`. */
+export const redactsFields = (c: ControllerEntry, r: RouteEntry): boolean => [...r.middlewares, ...c.middlewares].some((m) => m.type === 'AuthzFieldsMiddleware');
