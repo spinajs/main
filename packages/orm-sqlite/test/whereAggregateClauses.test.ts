@@ -109,6 +109,20 @@ describe('WHERE and HAVING conditions', function () {
     });
   });
 
+  it('an update or a delete refuses an aggregate condition instead of dropping it', () => {
+    withAggregateTotal(() => {
+      expect(() => UowOrder.destroy().whereIn('Total', [10]).toDB()).to.throw(InvalidArgument, 'cannot take an aggregate column condition');
+      expect(() => UowOrder.destroy().where('Total', 10).toDB()).to.throw(InvalidArgument, 'cannot take an aggregate column condition');
+      expect(() => UowOrder.update({ Total: 1 }).where('Id', 1).whereIn('Total', [10]).toDB()).to.throw(InvalidArgument, 'cannot take an aggregate column condition');
+    });
+  });
+
+  it('an empty whereIn() on an aggregate column compiles into HAVING', () => {
+    withAggregateTotal(() => {
+      expect(sql(UowOrder.where('Total', 10).orWhere('Total', 'in', []))).to.match(/ HAVING `Total` = \? OR 1 = 0$/);
+    });
+  });
+
   it('whereIn() on a plain column stays in WHERE', () => {
     withAggregateTotal(() => {
       expect(sql(UowOrder.query().whereIn('Id', [1]))).to.match(/ WHERE `Id` IN \(\?\)$/);
