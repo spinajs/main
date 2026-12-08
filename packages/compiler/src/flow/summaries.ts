@@ -1,4 +1,4 @@
-import ts from 'typescript';
+import { ts } from '@spinajs/compiler-api';
 import { builderOf, effectKey, escapeKey, isSystemRunAs, literalReason, runKey, runsQuery, tenantRunOf } from './authz-effects.js';
 import type { AuthzEffect, BuilderKind, EffectScope, EscapeRun, FunctionSummary, PathStep, ReturnedBuilder, SystemRun, TenantScopeKind } from './authz-effects.js';
 import { isFunctionLike, parametersOf } from './call-graph.js';

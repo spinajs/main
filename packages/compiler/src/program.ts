@@ -1,4 +1,4 @@
-import ts from 'typescript';
+import { ts } from '@spinajs/compiler-api';
 import { dirname, resolve, sep } from 'node:path';
 
 export interface LoadedProgram {

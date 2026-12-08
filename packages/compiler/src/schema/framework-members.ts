@@ -1,5 +1,4 @@
-import ts from 'typescript';
-import { baseClassOf, isDeclaredIn } from '@spinajs/compiler-api';
+import { baseClassOf, isDeclaredIn, ts } from '@spinajs/compiler-api';
 
 export { baseClassOf, declaringPackage, extendsFrameworkClass, isDeclaredIn, isSymbolKeyed, owningPackage, type OwningPackage } from '@spinajs/compiler-api';
 

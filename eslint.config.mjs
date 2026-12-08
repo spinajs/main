@@ -88,6 +88,13 @@ export default defineConfig(
     },
   },
   {
+    // One TypeScript per compile: the engine and every compiler plugin take `ts` from @spinajs/compiler-api.
+    files: ['packages/compiler/src/**/*.ts', 'packages/*/src/compiler/**/*.ts'],
+    rules: {
+      '@typescript-eslint/no-restricted-imports': ['error', { paths: [{ name: 'typescript', message: "Import { ts } from '@spinajs/compiler-api': a second copy of TypeScript numbers its syntax kinds differently.", allowTypeImports: true }] }],
+    },
+  },
+  {
     files: ['packages/*/src/**/*.ts'],
     // the test-support packages' database helpers: what they ship is the test database a test asks for
     ignores: ['packages/testing-orm/src/database.ts', 'packages/simulation/src/env.ts'],

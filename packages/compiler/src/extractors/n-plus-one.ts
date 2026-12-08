@@ -1,4 +1,4 @@
-import ts from 'typescript';
+import { ts } from '@spinajs/compiler-api';
 import type { ExtractorContext } from '../context.js';
 import { iterationCallback, iterations, type Iteration } from '../flow/iteration.js';
 import { chainOf, QueryTracer, type QueryValue } from '../flow/query-values.js';

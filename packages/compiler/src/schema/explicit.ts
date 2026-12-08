@@ -1,5 +1,5 @@
 import path from 'node:path';
-import ts from 'typescript';
+import { ts } from '@spinajs/compiler-api';
 import { findDecorator, literalValue } from '../decorators.js';
 import type { DeriveContext, JsonSchema } from './derive.js';
 

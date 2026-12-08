@@ -1,6 +1,5 @@
-import ts from 'typescript';
+import { docText, ts } from '@spinajs/compiler-api';
 import type { RouteEntry } from '@spinajs/manifest';
-import { docText } from '@spinajs/compiler-api';
 import type { ExtractorContext } from '../context.js';
 
 export { docText };

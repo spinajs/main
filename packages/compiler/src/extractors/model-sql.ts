@@ -1,4 +1,4 @@
-import ts from 'typescript';
+import { ts } from '@spinajs/compiler-api';
 import type { ColumnFamily, ColumnSqlSpec, ModelIndex, ModelRelation } from '@spinajs/manifest';
 import type { ExtractorContext } from '../context.js';
 import { decoratorsOf, identifierName, literalValue, propertyInitializer, type DecoratorInfo } from '../decorators.js';

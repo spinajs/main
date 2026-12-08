@@ -1,4 +1,4 @@
-import ts from 'typescript';
+import { ts } from '@spinajs/compiler-api';
 import { decoratorsOf, type DecoratorInfo } from './decorators.js';
 import { extendsFrameworkClass, isDeclaredIn, isSymbolKeyed } from './schema/framework-members.js';
 import { baseChain } from './symbols.js';

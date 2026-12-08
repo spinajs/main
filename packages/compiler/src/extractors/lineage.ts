@@ -1,4 +1,4 @@
-import ts from 'typescript';
+import { ts } from '@spinajs/compiler-api';
 import { baseChain } from '../symbols.js';
 import type { NamedClass } from '../context.js';
 

@@ -1,5 +1,5 @@
 import { isAbstractClass } from './abstract.js';
-import ts from 'typescript';
+import { ts } from '@spinajs/compiler-api';
 import { configuredMountPath, controllerMountPath, DECORATED_PARAM_KIND, idempotencyOf, routeFullPath, servedPath } from '@spinajs/manifest';
 import type { ControllerEntry, ParamEntry, RouteEntry, RouteOverride, RoutePagination, TypeRef } from '@spinajs/manifest';
 import { classesIn, type Extractor, type ExtractorContext, type NamedClass } from '../context.js';

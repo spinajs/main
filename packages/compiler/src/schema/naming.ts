@@ -1,4 +1,4 @@
-import ts from 'typescript';
+import { ts } from '@spinajs/compiler-api';
 import type { DeriveContext } from './derive.js';
 import { wellKnownSchema } from './wellknown.js';
 

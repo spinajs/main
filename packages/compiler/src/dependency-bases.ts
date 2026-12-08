@@ -1,7 +1,6 @@
 import { existsSync } from 'node:fs';
 import { join, relative } from 'node:path';
-import type ts from 'typescript';
-import { readFragment } from '@spinajs/compiler-api';
+import { readFragment, type ts } from '@spinajs/compiler-api';
 import type { ControllerEntry, ManifestFragment, SocketControllerEntry, SourceRef } from '@spinajs/manifest';
 import type { ExtractorContext } from './context.js';
 import type { ExternalBases } from './extractors/inherited-routes.js';

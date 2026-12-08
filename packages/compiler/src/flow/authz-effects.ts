@@ -1,4 +1,4 @@
-import ts from 'typescript';
+import { ts } from '@spinajs/compiler-api';
 import { declarationMarker, markedType, symbolMarker } from '../markers.js';
 import { isAsyncIterable, isAwaitable } from '../type-shapes.js';
 import type { EdgeVia } from './call-graph.js';
