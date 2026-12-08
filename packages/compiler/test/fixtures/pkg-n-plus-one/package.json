@@ -3,5 +3,6 @@
   "version": "1.0.0",
   "type": "module",
   "private": true,
-  "main": "lib/index.js"
+  "main": "lib/index.js",
+  "spinajs": { "compilerPlugins": ["@spinajs/*", "pkg-n-plus-one"] }
 }

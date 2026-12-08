@@ -1,4 +1,4 @@
-import { ts } from '@spinajs/compiler-api';
+import { ts, type MarkerReader } from '@spinajs/compiler-api';
 import { builderOf, effectKey, escapeKey, isSystemRunAs, literalReason, runKey, runsQuery, tenantRunOf } from './authz-effects.js';
 import type { AuthzEffect, BuilderKind, EffectScope, EscapeRun, FunctionSummary, PathStep, ReturnedBuilder, SystemRun, TenantScopeKind } from './authz-effects.js';
 import { isFunctionLike, parametersOf } from './call-graph.js';
@@ -77,16 +77,18 @@ class FunctionAnalysis {
   private readonly escapes = new Map<string, EscapeRun>();
   private readonly executes = new Map<number, BuilderKind>();
   private readonly handedBack: QueryValue[] = [];
+  private readonly checker: ts.TypeChecker;
 
   constructor(
     private readonly graph: CallGraph,
-    private readonly checker: ts.TypeChecker,
+    private readonly markers: MarkerReader,
     private readonly fn: FunctionLike,
     private readonly summaries: ReadonlyMap<FunctionLike, FunctionSummary>,
     /** An entry point or a caller the pass does not see runs `fn`: what it returns is run there, and its parameters come from there. */
     private readonly root: boolean,
   ) {
-    this.tracer = new FlowTracer(checker, graph, summaries);
+    this.checker = markers.checker;
+    this.tracer = new FlowTracer(markers, graph, summaries);
     this.tracer.seedParameters(fn);
   }
 
@@ -141,8 +143,8 @@ class FunctionAnalysis {
   private visit(node: ts.Node, scope: Scope): void {
     if (this.scopesHere(node, scope)) this.tracer.observeScoping(node);
     if (isFunctionLike(node)) this.enter(node, scope);
-    else if (ts.isCallExpression(node) && isSystemRunAs(node, this.checker)) this.systemRun(node, scope);
-    else if (ts.isCallExpression(node) && tenantRunOf(node, this.checker) !== undefined) this.tenantRun(node, scope);
+    else if (ts.isCallExpression(node) && isSystemRunAs(node, this.markers)) this.systemRun(node, scope);
+    else if (ts.isCallExpression(node) && tenantRunOf(node, this.markers) !== undefined) this.tenantRun(node, scope);
     else {
       this.at(node, scope);
       ts.forEachChild(node, (child) => this.visit(child, scope));
@@ -188,7 +190,7 @@ class FunctionAnalysis {
   }
 
   private call(node: ts.CallExpression | ts.NewExpression, scope: Scope): void {
-    if (ts.isCallExpression(node) && tenantScopeOf(this.checker, node) === 'all') this.addEscape({ site: node, path: [] });
+    if (ts.isCallExpression(node) && tenantScopeOf(this.markers, node) === 'all') this.addEscape({ site: node, path: [] });
     const run = this.memberExecution(node);
     if (run !== undefined) this.executed(run, node, scope);
     else if (this.startsAtOnce(node)) this.escaped(node, scope);
@@ -207,7 +209,7 @@ class FunctionAnalysis {
   /** Whether the callee's summary sees what it is handed at `index`: a builder-typed parameter, not rest or destructured. */
   private seeded(fn: FunctionLike, index: number): boolean {
     const parameter = parametersOf(fn).at(index);
-    return parameter !== undefined && parameter.dotDotDotToken === undefined && ts.isIdentifier(parameter.name) && builderOf(this.checker, this.checker.getTypeAtLocation(parameter)) !== undefined;
+    return parameter !== undefined && parameter.dotDotDotToken === undefined && ts.isIdentifier(parameter.name) && builderOf(this.markers, this.checker.getTypeAtLocation(parameter)) !== undefined;
   }
 
   /** `Model.find(pks)` returns a promise, not a builder: the query runs when it is called. */
@@ -246,7 +248,7 @@ class FunctionAnalysis {
 
   /** `runInTenant(t, fn)`, `forEachTenant(fn)`, `runAcrossTenants(reason, fn)`: what the callbacks reach runs in that scope. */
   private tenantRun(node: ts.CallExpression, scope: Scope): void {
-    const tenancy = tenantRunOf(node, this.checker) ?? 'tenant';
+    const tenancy = tenantRunOf(node, this.markers) ?? 'tenant';
     if (tenancy === 'all') this.addEscape({ site: node, path: [] });
     const inner: Scope = { ...scope, tenancy };
     this.visit(node.expression, scope);
@@ -291,7 +293,7 @@ class FunctionAnalysis {
     const e = unwrapExpression(expr);
     if (!ts.isCallExpression(e) || !ts.isPropertyAccessExpression(e.expression)) return undefined;
     const receiver = this.tracer.traced(e.expression.expression);
-    return receiver?.pending === true && runsQuery(this.checker, e) ? receiver.value : undefined;
+    return receiver?.pending === true && runsQuery(this.markers, e) ? receiver.value : undefined;
   }
 
   private isPromise(expr: ts.Expression): boolean {
@@ -388,7 +390,7 @@ function postOrder(roots: readonly FunctionLike[], callees: ReadonlyMap<Function
 const fingerprint = (s: FunctionSummary): string => JSON.stringify([s.effects.map(effectKey).sort(), s.systemRuns.map(runKey).sort(), s.returns ?? null, [...s.executes].sort(), (s.escapes ?? []).map(escapeKey).sort()]);
 
 /** Per-function authz effects reachable from `roots`, computed to a fixed point over the call graph. */
-export function summarize(graph: CallGraph, checker: ts.TypeChecker, roots: readonly FunctionLike[]): FlowSummaries {
+export function summarize(graph: CallGraph, markers: MarkerReader, roots: readonly FunctionLike[]): FlowSummaries {
   const { order, byName, opaque, external } = reach(graph, roots);
   const entered = new Set([...roots, ...byName]);
   const summaries = new Map<FunctionLike, FunctionSummary>();
@@ -396,7 +398,7 @@ export function summarize(graph: CallGraph, checker: ts.TypeChecker, roots: read
   for (let round = 0; round < MAX_ROUNDS && unsettled > 0; round++) {
     unsettled = 0;
     for (const fn of order) {
-      const next = new FunctionAnalysis(graph, checker, fn, summaries, entered.has(fn)).run();
+      const next = new FunctionAnalysis(graph, markers, fn, summaries, entered.has(fn)).run();
       const had = summaries.get(fn);
       if (had === undefined || fingerprint(next) !== fingerprint(had)) unsettled++;
       summaries.set(fn, next);

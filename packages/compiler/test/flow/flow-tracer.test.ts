@@ -1,5 +1,6 @@
 import { expect } from 'chai';
 import ts from 'typescript';
+import { createMarkerReader, readPluginList } from '@spinajs/compiler-api';
 import { builderOf, isSystemRunAs, literalReason, runsQuery } from '../../src/flow/authz-effects.js';
 import { CallGraph } from '../../src/flow/call-graph.js';
 import { FlowTracer } from '../../src/flow/flow-tracer.js';
@@ -11,6 +12,7 @@ import type { FunctionLike } from '../../src/flow/call-graph.js';
 describe('flow: effects and the tracer across calls', () => {
   const loaded = createProgramFromTsconfig('test/fixtures/authz-flow/tsconfig.json');
   const { checker } = loaded;
+  const markers = createMarkerReader(loaded.checker, readPluginList('test/fixtures/authz-flow'));
   const graph = new CallGraph(loaded.program, loaded.sourceFiles);
 
   function nodes<T extends ts.Node>(root: ts.Node, is: (n: ts.Node) => n is T): T[] {
@@ -35,11 +37,11 @@ describe('flow: effects and the tracer across calls', () => {
     return expression;
   }
 
-  const systemRuns = (name: string): ts.CallExpression[] => nodes(fn(name), ts.isCallExpression).filter((c) => isSystemRunAs(c, checker));
+  const systemRuns = (name: string): ts.CallExpression[] => nodes(fn(name), ts.isCallExpression).filter((c) => isSystemRunAs(c, markers));
 
   /** A tracer that has seen the parameters and the statements of `name`. */
   function trace(name: string, summaries: ReadonlyMap<FunctionLike, FunctionSummary>): FlowTracer {
-    const tracer = new FlowTracer(checker, graph, summaries);
+    const tracer = new FlowTracer(markers, graph, summaries);
     tracer.seedParameters(fn(name));
     nodes(fn(name), (_n): _n is ts.Node => true).forEach((n) => tracer.observe(n));
     return tracer;
@@ -47,8 +49,8 @@ describe('flow: effects and the tracer across calls', () => {
 
   it('names the ORM builder a type is and the model it queries', () => {
     const [q, days] = fn('InvoiceService.withAge').parameters;
-    expect(builderOf(checker, checker.getTypeAtLocation(q))).to.deep.equal({ kind: 'select', model: 'Invoice' });
-    expect(builderOf(checker, checker.getTypeAtLocation(days))).to.equal(undefined);
+    expect(builderOf(markers, checker.getTypeAtLocation(q))).to.deep.equal({ kind: 'select', model: 'Invoice' });
+    expect(builderOf(markers, checker.getTypeAtLocation(days))).to.equal(undefined);
   });
 
   it('tells runAs(SYSTEM, reason, fn) and reads a literal reason only', () => {
@@ -61,7 +63,7 @@ describe('flow: effects and the tracer across calls', () => {
     const runAs = (name: string): boolean[] =>
       nodes(fn(name), ts.isCallExpression)
         .filter((c) => ts.isPropertyAccessExpression(c.expression) && c.expression.name.text === 'runAs')
-        .map((c) => isSystemRunAs(c, checker));
+        .map((c) => isSystemRunAs(c, markers));
     expect(runAs('Lookalikes.ownRunAs')).to.deep.equal([false]);
     expect(runAs('Lookalikes.ownSystem')).to.deep.equal([false]);
     expect(runAs('Lookalikes.real')).to.deep.equal([true]);
@@ -198,30 +200,30 @@ describe('flow: effects and the tracer across calls', () => {
     calls.find((c) => ts.isPropertyAccessExpression(c.expression) && c.expression.name.text === member)!;
 
   it('a call runs the query when a part of its result is no builder and is awaitable, async-iterable or untyped, or the type says nothing', () => {
-    expect(runsQuery(checker, named(callsOf('streamed'), 'stream'))).to.equal(true);
-    expect(runsQuery(checker, named(callsOf('paged'), 'paginate'))).to.equal(true);
-    expect(runsQuery(checker, named(callsOf('thenned'), 'then'))).to.equal(true);
-    expect(runsQuery(checker, named(callsOf('untyped'), 'first'))).to.equal(true);
-    expect(runsQuery(checker, named(callsOf('chained'), 'where'))).to.equal(false);
-    expect(runsQuery(checker, named(callsOf('chained'), 'count'))).to.equal(false);
-    expect(runsQuery(checker, callsOf('open')[0])).to.equal(false);
-    expect(runsQuery(checker, callsOf('mixed')[0])).to.equal(true);
-    expect(runsQuery(checker, callsOf('maybeLater')[0])).to.equal(true);
-    expect(runsQuery(checker, callsOf('unconstrained')[0])).to.equal(true);
-    expect(runsQuery(checker, named(callsOf('withScopes'), 'where'))).to.equal(false);
+    expect(runsQuery(markers, named(callsOf('streamed'), 'stream'))).to.equal(true);
+    expect(runsQuery(markers, named(callsOf('paged'), 'paginate'))).to.equal(true);
+    expect(runsQuery(markers, named(callsOf('thenned'), 'then'))).to.equal(true);
+    expect(runsQuery(markers, named(callsOf('untyped'), 'first'))).to.equal(true);
+    expect(runsQuery(markers, named(callsOf('chained'), 'where'))).to.equal(false);
+    expect(runsQuery(markers, named(callsOf('chained'), 'count'))).to.equal(false);
+    expect(runsQuery(markers, callsOf('open')[0])).to.equal(false);
+    expect(runsQuery(markers, callsOf('mixed')[0])).to.equal(true);
+    expect(runsQuery(markers, callsOf('maybeLater')[0])).to.equal(true);
+    expect(runsQuery(markers, callsOf('unconstrained')[0])).to.equal(true);
+    expect(runsQuery(markers, named(callsOf('withScopes'), 'where'))).to.equal(false);
   });
 
   it("an app's subclass of a builder and an open conditional type over one are builders; an insert builder is not followed", () => {
     const paged = nodes(vocabularyFile, ts.isClassDeclaration).find((c) => c.name?.text === 'PagedInvoices')!;
     const insert = nodes(vocabularyFile, ts.isVariableDeclaration).find((v) => v.name.getText() === 'insert')!;
-    expect(builderOf(checker, checker.getTypeAtLocation(paged.name!))?.kind).to.equal('select');
-    const declaredAs = (name: string) => builderOf(checker, checker.getTypeAtLocation(nodes(vocabularyFile, ts.isClassDeclaration).find((c) => c.name?.text === name)!.name!));
+    expect(builderOf(markers, checker.getTypeAtLocation(paged.name!))?.kind).to.equal('select');
+    const declaredAs = (name: string) => builderOf(markers, checker.getTypeAtLocation(nodes(vocabularyFile, ts.isClassDeclaration).find((c) => c.name?.text === name)!.name!));
     expect(['PagedInvoices', 'FixedInvoices', 'MoreFixedInvoices'].map(declaredAs)).to.deep.equal(Array(3).fill({ kind: 'select', model: 'Invoice' }));
-    expect(builderOf(checker, checker.getTypeAtLocation(fn('Vocabulary.overriddenClone').parameters[0]))).to.deep.equal({ kind: 'select', model: 'Invoice' });
-    const declared = (name: string) => builderOf(checker, checker.getTypeAtLocation(nodes(vocabularyFile, ts.isVariableDeclaration).find((v) => v.name.getText() === name)!));
+    expect(builderOf(markers, checker.getTypeAtLocation(fn('Vocabulary.overriddenClone').parameters[0]))).to.deep.equal({ kind: 'select', model: 'Invoice' });
+    const declared = (name: string) => builderOf(markers, checker.getTypeAtLocation(nodes(vocabularyFile, ts.isVariableDeclaration).find((v) => v.name.getText() === name)!));
     expect(['listOfInvoices', 'joined', 'anyNotes'].map(declared)).to.deep.equal(Array(3).fill({ kind: 'select', model: undefined }));
-    expect(builderOf(checker, checker.getTypeAtLocation(callsOf('open')[0]))?.kind).to.equal('select');
-    expect(builderOf(checker, checker.getTypeAtLocation(insert))).to.equal(undefined);
+    expect(builderOf(markers, checker.getTypeAtLocation(callsOf('open')[0]))?.kind).to.equal('select');
+    expect(builderOf(markers, checker.getTypeAtLocation(insert))).to.equal(undefined);
   });
 
   it('a clone() that overrides or redeclares a marked one is a copy, so scoping it leaves the builder unscoped', () => {
@@ -230,9 +232,9 @@ describe('flow: effects and the tracer across calls', () => {
   });
 
   it("scoping and copying are read from the member's marker, so an app's own accessible() scopes nothing", () => {
-    expect(scopeOf(checker, named(callsOf('loose'), 'accessible'))).to.equal(undefined);
+    expect(scopeOf(markers, named(callsOf('loose'), 'accessible'))).to.equal(undefined);
     expect(returnedScope('Vocabulary.loose')).to.deep.equal([true, UNSCOPED]);
-    expect(scopeOf(checker, named(callsOf('scopedHere'), 'accessible'))).to.equal('accessible');
-    expect(memberMarker(checker, named(callsOf('copiedHere'), 'clone'), 'copy')).to.equal('');
+    expect(scopeOf(markers, named(callsOf('scopedHere'), 'accessible'))).to.equal('accessible');
+    expect(memberMarker(markers, named(callsOf('copiedHere'), 'clone'), 'copy')).to.equal('');
   });
 });

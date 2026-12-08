@@ -231,7 +231,7 @@ function checkLoopQueries(checker: ts.TypeChecker, tracer: QueryTracer, body: ts
 }
 
 function analyzeBody(ctx: ExtractorContext, body: ts.Node, strict: boolean): void {
-  const tracer = new QueryTracer(ctx.checker).run(body);
+  const tracer = new QueryTracer(ctx.markers).run(body);
   const report: Report = (code, message, node, loop) => {
     if (isIgnored(loop, code)) return;
     if (strict) ctx.error(code, message, node);

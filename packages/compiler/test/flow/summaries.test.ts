@@ -1,5 +1,6 @@
 import { expect } from 'chai';
 import ts from 'typescript';
+import { createMarkerReader, readPluginList } from '@spinajs/compiler-api';
 import { CallGraph } from '../../src/flow/call-graph.js';
 import { createProgramFromTsconfig } from '../../src/program.js';
 import { summarize } from '../../src/flow/summaries.js';
@@ -7,6 +8,7 @@ import type { FunctionLike } from '../../src/flow/call-graph.js';
 
 describe('flow: summarize', () => {
   const loaded = createProgramFromTsconfig('test/fixtures/authz-flow/tsconfig.json');
+  const markers = createMarkerReader(loaded.checker, readPluginList('test/fixtures/authz-flow'));
   const graph = new CallGraph(loaded.program, loaded.sourceFiles);
 
   function fn(name: string): FunctionLike {
@@ -20,7 +22,7 @@ describe('flow: summarize', () => {
     return found;
   }
 
-  const run = (root: string) => summarize(graph, loaded.checker, [fn(root)]);
+  const run = (root: string) => summarize(graph, markers, [fn(root)]);
   const effectsOf = (root: string) => (run(root).summaries.get(fn(root))?.effects ?? []).map((e) => [e.kind, e.model, e.scoped, e.reason ?? null, e.path.map((s) => `${s.name}:${s.via}`).join(' > ')]);
   const sitesOf = (root: string) => (run(root).summaries.get(fn(root))?.effects ?? []).map((e) => e.site.getText());
 
@@ -205,7 +207,7 @@ describe('flow: summarize', () => {
   });
 
   it('a call chain longer than the round cap settles, whatever else the roots reach', () => {
-    const chain = summarize(graph, loaded.checker, [fn('warmChain'), fn('lastOnly')]);
+    const chain = summarize(graph, markers, [fn('warmChain'), fn('lastOnly')]);
     expect(chain.summaries.get(fn('lastOnly'))?.effects.map((e) => e.scoped)).to.deep.equal(['none']);
     expect(chain.opaqueCalls).to.equal(0);
   });
