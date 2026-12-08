@@ -2,11 +2,11 @@ import 'mocha';
 import { expect } from 'chai';
 import sinon from 'sinon';
 import type { AuthzChange } from '@spinajs/authz';
-import { TestLog, installTestLog } from '@spinajs/authz-testing';
+import { TestLog } from '@spinajs/authz-testing';
 import { CACHE_METRICS, InProcessTagBus, TagBus } from '@spinajs/cache';
 import type { TagBump } from '@spinajs/cache';
 import { DI } from '@spinajs/di';
-import { Perf } from '@spinajs/log-common';
+import { Log, Perf } from '@spinajs/log-common';
 import { TagBusChangeBus } from '../src/index.js';
 import type { TagTransport } from '../src/index.js';
 import { Node, pair } from './support/node.js';
@@ -66,18 +66,22 @@ class UnreachableBus extends TagBusChangeBus {
 }
 
 describe('TagBusChangeBus', () => {
-  let uninstallLog: () => void;
   const nodes: Node[] = [];
   const track = <T extends readonly Node[]>(list: T): T => {
     nodes.push(...list);
     return list;
   };
 
+  // Registered last, so it wins also over the Log of @spinajs/log, which the DbTagBus suite of this package imports.
   before(() => {
-    uninstallLog = installTestLog();
+    DI.register(TestLog).as(Log);
+    TestLog.clear();
   });
 
-  after(() => uninstallLog());
+  after(() => {
+    DI.unregister(TestLog);
+    TestLog.clear();
+  });
 
   afterEach(async () => {
     sinon.restore();

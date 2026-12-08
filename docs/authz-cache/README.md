@@ -61,6 +61,21 @@ Which tag bus carries the changes is the choice of `@spinajs/cache`:
 | `@spinajs/cache-orm`, migrated | `DbTagBus` | every process on the same database, within `cache.orm.tagLog.pollMs` |
 | any `TagBus` named by `cache.bus` | that bus | what that bus reaches |
 
+## With `@spinajs/cache-orm`
+
+`DbTagBus` is the tag bus as soon as `@spinajs/cache-orm` is installed and its migration has run ([the tag log](../cache-orm/03-tag-log.md)):
+
+- `publish` appends one row per tag on `cache.orm.tagLog.connection`. Outside a transaction the rows commit at once, and the change reaches every other process on its next poll (`cache.orm.tagLog.pollMs`, default one second).
+- Inside a transaction on that connection, the rows commit or roll back with it: other processes hear a change only once it has committed. The process that published still hears it at once. If the transaction stays open longer than `cache.orm.tagLog.lagWindowMs` (30 seconds) after the publish, the other processes' readers may pass it over.
+- A process that starts listening hears every change committed after its subscription: its first read of the log reaches back `lagWindowMs`. Keep `lagWindowMs` above `pollMs`. Changes from before the subscription are covered by the local re-sync (see "Important behaviour").
+- The change is durable once its rows are appended. The other processes do not learn of it if the process stops between the admin's commit and the append, or if the append fails. `@spinajs/cache-orm` counts a failed append as `cache.error`, `op: 'publish'`; this bus is not told. See "What a missed change costs".
+- Without the `cache_tag_log` table (the migration has not run), nothing is appended and a change stays on the process that made it. `@spinajs/cache-orm` warns once per connection.
+
+```ts
+// two processes, one database: process B drops alice's decisions on its next poll
+await admin.assign(actor, { subject: { type: 'user', id: 'alice' }, role: 'editor', scope: { type: 'project', id: '7' } });
+```
+
 ## Configuration
 
 The package has no key of its own.
