@@ -77,6 +77,8 @@ describe('write invalidation', function () {
   });
 
   it('reads the primary on the first cached read right after a write', async () => {
+    // past the guard of the bumps the migrations and the seed made
+    sinon.useFakeTimers({ now: Date.now() + 10_000, toFake: ['Date'] });
     await Customer.update({ Name: 'x' }).where('Id', 1);
     const primary = sinon.spy(SelectQueryBuilder.prototype, 'onPrimary');
     await Customer.where('Id', 1).cache({ ttl: '1m' });

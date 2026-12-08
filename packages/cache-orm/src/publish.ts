@@ -10,6 +10,8 @@ export async function publishWriteTags(driver: OrmDriver, tags: readonly string[
   if (tags.length === 0) return;
   try {
     const service = await DI.resolve(CacheService);
+    // Watched before the bump is delivered back: a first watch on a cached read would miss it, or wipe it as the bumps of an older app.
+    recentBumps.watch(service);
     const bus = service.bus;
     if (bus instanceof TransactionalTagBus) {
       const bumps = stampBumps(tags);
@@ -19,8 +21,6 @@ export async function publishWriteTags(driver: OrmDriver, tags: readonly string[
       await driver.afterCommit(() => service.apply(bumps));
       return;
     }
-    // The bus delivers the bump back here; without a watch before it, a write before the first cached read is not recorded.
-    recentBumps.watch(service);
     // Dropped by a rollback and by the rollback of a savepoint it was queued in; at once outside a transaction.
     await driver.afterCommit(() => service.invalidate(tags));
   } catch (error) {
