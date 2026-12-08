@@ -2,7 +2,7 @@ import { NotSupported } from '@spinajs/exceptions';
 import type { Class } from '@spinajs/di';
 import '@spinajs/log';
 // Relation and SingleRelation are value imports: the relation decorators read the property type from the metadata.
-import { BelongsTo, ColumnMethodStatement, Connection, HasMany, Migration, Model, ModelBase, OrmMigration, Primary, QueryMiddleware, Relation, SelectQueryBuilder, SingleRelation, extractModelDescriptor } from '@spinajs/orm';
+import { BelongsTo, ColumnMethodStatement, Connection, DiscriminationMap, HasMany, JoinMethod, Migration, Model, ModelBase, OrmMigration, Primary, QueryMiddleware, Relation, SelectQueryBuilder, SingleRelation, extractModelDescriptor } from '@spinajs/orm';
 import type { IQueryJoin, Orm, OrmDriver, QueryBuilder } from '@spinajs/orm';
 import '@spinajs/orm-sqlite';
 import { currentTenant } from '@spinajs/tenancy';
@@ -12,8 +12,21 @@ import { createTestDatabase } from '../../src/index.js';
 
 export const ISO_CONNECTION = 'iso';
 
+/** A row of iso_parent labelled 'special' is hydrated as this class, not as IsoParent. */
 @Connection(ISO_CONNECTION)
 @Model('iso_parent')
+export class IsoSpecialParent extends ModelBase<IsoSpecialParent> {
+  @Primary()
+  public Id: number;
+
+  public tenant_id: string;
+
+  public label: string;
+}
+
+@Connection(ISO_CONNECTION)
+@Model('iso_parent')
+@DiscriminationMap('label', [{ Key: 'special', Value: IsoSpecialParent }])
 export class IsoParent extends ModelBase<IsoParent> {
   @Primary()
   public Id: number;
@@ -80,13 +93,21 @@ export async function isoRows(tenant: string, size: number): Promise<void> {
   }
 }
 
+/** Parents labelled 'special' only, so every parent row is hydrated as IsoSpecialParent. */
+export async function specialParentRows(tenant: string, size: number): Promise<void> {
+  for (let i = 0; i < size; i++) await IsoParent.insert({ tenant_id: tenant, label: 'special' });
+}
+
 const tableOf = (model: object | undefined): string | undefined => (model === undefined ? undefined : extractModelDescriptor(model)?.TableName);
+
+/** What confineSelectsFor() does with a join onto a confined table: confine its ON, leave it, or refuse an inner join and leave a left one. */
+export type JoinHandling = 'confine' | 'leave' | 'refuse-inner';
 
 /**
  * Confines a select of the named models, and a select without a model of their tables, to the current tenant; and a
- * join onto one of their tables in its ON. Writes are left alone.
+ * join onto one of their tables as `joins` says. Writes are left alone.
  */
-export function confineSelectsFor(names: readonly string[]): Class<QueryMiddleware> {
+export function confineSelectsFor(names: readonly string[], joins: JoinHandling = 'confine'): Class<QueryMiddleware> {
   const tables: readonly string[] = ISOLATED.filter((entry) => names.includes(entry.model.name)).map((entry) => entry.table);
   return class ConfineSelectsForTest extends QueryMiddleware {
     public beforeQueryExecution(query: QueryBuilder): void {
@@ -101,7 +122,11 @@ export function confineSelectsFor(names: readonly string[]): Class<QueryMiddlewa
 
     public onJoin(join: IQueryJoin): void {
       const tenant = currentTenant();
-      if (tenant === undefined || !tables.includes(join.table)) return;
+      if (tenant === undefined || !tables.includes(join.table) || joins === 'leave') return;
+      if (joins === 'refuse-inner') {
+        if (join.method === JoinMethod.INNER) throw new NotSupported('inner join refused for the test');
+        return;
+      }
       join.on(function () {
         this.where('tenant_id', tenant.id);
       });

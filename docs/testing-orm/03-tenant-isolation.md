@@ -43,8 +43,8 @@ The kit imports `@spinajs/tenancy` for the tenant scopes and knows no tenant lay
 | --- | --- |
 | `orm` | The app's `Orm`. Each model's connection is read from it. |
 | `tenants` | Two different tenant ids. A runs the operations, B is the tenant whose rows must not be read or changed. |
-| `models` | `{ model, table, column }` per model: a model class, its table and its tenant column. Belongs-to targets first; every run deletes the rows of these tables, in reverse order. A model needs a primary key of one column. |
-| `rows(tenant, size)` | Writes `size` (0 to 3; B always gets at least 1) units of rows for `tenant`. Called inside `runInTenant(tenant)`. |
+| `models` | `{ model, table, column }` per model: a model class, its table and its tenant column. Belongs-to targets first; the rows of these tables are deleted, in reverse order, before every run and once more after the property, so list every table `rows()` writes (a foreign key may refuse the delete otherwise). A model needs a primary key of one column. |
+| `rows(tenant, size)` | Writes `size` (0 to 3; B always gets at least 1) units of rows for `tenant`. Called inside `runInTenant(tenant)`. A run fails when B has no row of a listed model whose tenant column holds B's id: every operation on it would be skipped. |
 | `operations` | The kinds to draw from. Default: every kind. |
 | `within(run)` | Wraps each operation, e.g. to run it as a database role under row level security. Default: as is. |
 | `numRuns` | Runs of the property. Default `TENANT_ISOLATION_RUNS`, else 25. |
@@ -55,7 +55,9 @@ one column, one tenant twice or an unknown kind throws `InvalidArgument`.
 
 ## Operations
 
-Every operation runs on one of the models, with keys of A's rows and of B's rows as bait.
+Every operation runs on one of the models, with keys of A's rows and of B's rows as bait. A returned row is matched to
+its model by table, so a row a discrimination map hydrates as another class is checked too. Each statement is judged
+before the next one runs, and only a statement that throws is refused: an error of the kit's own checks fails the run.
 
 | Kind | Statement | Also checked |
 | --- | --- | --- |
@@ -67,7 +69,7 @@ Every operation runs on one of the models, with keys of A's rows and of B's rows
 | `populate` | `whereIn(pk, aKeys).populate(relation)` | every populated row |
 | `populate-nested` | the first relation of each model down the chain, three levels deep | every populated row |
 | `where-exist` | `whereExist(relation, function () { this.where(targetPk, bTargetKey) })`, to-many relations | |
-| `join` | `leftJoin(relation)` and `innerJoin(relation)`, to-one relations | |
+| `join` | `leftJoin(relation)`, then `innerJoin(relation)`, to-one relations, each selecting the joined row's tenant column | every joined row; the inner join returns exactly A's rows whose key names a row of A |
 | `model-less-select` | `driver.select().from(table).whereIn(pk, [...aKeys, ...bKeys])` | returns exactly `aKeys` |
 
 The kit reads the tables and plants its links through the driver: `driver.select().from(table)` and
@@ -87,7 +89,9 @@ operation: {"kind":"select-by-key","model":1,"a":[0],"b":[2],"relation":0,"sourc
 replay with { seed: 1912337845 }
 ```
 
-Pass `seed` to rerun the same worlds, shrunk to the same counterexample.
+Pass `seed` to rerun the same worlds, shrunk to the same counterexample. The operations pick rows by their position in
+key order, so a replay finds the same rows only when `rows()` writes the same keys in the same order: no random keys
+or unseeded fake data.
 
 ## Row level security
 
@@ -100,6 +104,7 @@ await tenantIsolation({ ...options, within: (run) => actingAs(appRole, run) });
 
 ## The report
 
-`tenantIsolation()` resolves with `{ runs, refused }`: `refused` maps each kind that threw at least once to its first
-error as `Name: message`. Compare it with the refusals the tenant layer documents, so a shape that starts throwing is
-noticed.
+`tenantIsolation()` resolves with `{ runs, refused, ran }`: `refused` maps each kind that threw at least once to its
+first error as `Name: message`; `ran` counts the statements each kind ran, refused ones included. A kind the worlds
+never gave rows or a relation to is not in `ran`: assert it is, so a kind you ask for is checked at least once. Compare
+`refused` with the refusals the tenant layer documents, so a shape that starts throwing is noticed.
