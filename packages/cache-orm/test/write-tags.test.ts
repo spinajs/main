@@ -107,6 +107,46 @@ describe('the tags of a write', function () {
     expect([before.Name, after.Name]).to.deep.eq(['ann', 'cyd']);
   });
 
+  it('bumps the whole table when the key term is ORed, negated or not an equality', async () => {
+    // each statement changes customer 1, which a narrower tag set would leave cached
+    await Customer.update({ Name: 'a' }).where('Id', 2).orWhere('Name', 'ann');
+    await Customer.update({ Name: 'b' }).whereNot(function () {
+      this.where('Id', 2);
+    });
+    await Customer.update({ Name: 'c' }).whereNotIn('Id', [2]);
+    await Customer.update({ Name: 'd' }).where('Id', '!=', 2);
+
+    expect(seen).to.deep.eq([
+      ['any:customer', 'bulk:customer'],
+      ['any:customer', 'bulk:customer'],
+      ['any:customer', 'bulk:customer'],
+      ['any:customer', 'bulk:customer'],
+    ]);
+  });
+
+  it('names the rows of a WHERE IN on the key', async () => {
+    await Customer.update({ Name: 'z' }).whereIn('Id', [1, 2]);
+
+    expect(seen).to.deep.eq([['row:customer:1', 'row:customer:2', 'any:customer']]);
+  });
+
+  it('bumps the whole table for an insert whose partition value has no tag text, and the list sees the row', async () => {
+    const ofCustomer2 = () => Invoice.where('customer_id', 2).orderBy('Id').cache({ ttl: '1m' });
+    await ofCustomer2();
+    // a given key keeps the insert on the precise path, so only the partition value decides
+    await mainDriver().insert().into('invoice').values({ Id: 10, customer_id: '02', Status: 'open', Total: 5 });
+    const after: Invoice[] = await ofCustomer2();
+
+    expect(seen).to.deep.eq([BLIND]);
+    expect(after.map((invoice) => invoice.Id)).to.deep.eq([3, 10]);
+  });
+
+  it('bumps the whole table for an insert that replaces', async () => {
+    await mainDriver().insert().into('customer').orReplace().values({ Id: 1, Name: 'z' });
+
+    expect(seen).to.deep.eq([['any:customer', 'bulk:customer']]);
+  });
+
   it('bumps nothing for a write that changed no row', async () => {
     await Customer.update({ Name: 'nobody' }).where('Id', 99);
 
