@@ -59,16 +59,8 @@ jobs:
       - name: install
         run: npm ci
 
-      - name: lint
-        run: npm run lint
-
-      - name: type-check
-        run: npm run typecheck
-
-      - name: test deploy scripts
-        run: npm test --workspace deploy
-
-      # The site build may render Mermaid with Chromium; browsers are cached per Playwright version.
+      # astro sync (prelint of lint, and astro check) renders Mermaid with Chromium, as does the site
+      # build, so the browser is installed before lint; browsers are cached per Playwright version.
       - name: detect Playwright
         id: playwright
         run: echo "version=$(node -p "try { require('playwright-core/package.json').version } catch { '' }")" >> "$GITHUB_OUTPUT"
@@ -83,6 +75,15 @@ jobs:
       - name: install Chromium
         if: steps.playwright.outputs.version != ''
         run: npx playwright-core install --with-deps chromium
+
+      - name: lint
+        run: npm run lint
+
+      - name: type-check
+        run: npm run typecheck
+
+      - name: test deploy scripts
+        run: npm test --workspace deploy
 
       - name: build model
         run: npm run build --workspace model --if-present
