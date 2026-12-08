@@ -144,7 +144,7 @@ are capped at 64 bits. An `unsigned` type raises the upper bound to the unsigned
 | `@Connection(name)` | class | `name: string` | Sets `Connection`. See [Connections](01-connections.md). |
 | `@Primary(options?)` | property | `generated?: 'auto' \| 'uuid' \| 'assigned'`, default `'auto'` | Adds the property to `PrimaryKey`. Repeat on several properties for a composite key. |
 | `@CreatedAt()` | property | none | Sets `Timestamps.CreatedAt` and a `DatetimeValueConverter`. The constructor stamps it with `DateTime.utc()`. |
-| `@UpdatedAt()` | property | none | Sets `Timestamps.UpdatedAt` and a `DatetimeValueConverter`. `update()` and `save()` stamp it when another column changed. |
+| `@UpdatedAt()` | property | none | Sets `Timestamps.UpdatedAt` and a `DatetimeValueConverter`. `update()` and `save()` stamp it when another column changed; the static `Model.update(data)` stamps it in every row it matches unless `data` names it. |
 | `@SoftDelete()` | property | none | Sets `SoftDelete.DeletedAt` and a `DatetimeValueConverter`. `destroy()` becomes an `UPDATE` of this column, and selects filter deleted rows out. After an instance `destroy()` the property holds the instant written to the row; a refused one leaves it as it was. |
 | `@Archived()` | property | none | Sets `Archived.ArchivedAt` and a `DatetimeValueConverter`. Selects filter archived rows out. `model.archive()` stamps it. |
 | `@Hidden()` | property or relation | none | Adds the name to `Hidden`. `dehydrate()` and `dehydrateWithRelations()` always omit it, and `ResponseSchema` drops it. `Schema` keeps it. |
@@ -318,7 +318,7 @@ updateModelDescriptor(Invoice, (d) => {
 - Both filters apply only when the column is in `descriptor.Columns`. A model whose table info did
   not load is not filtered.
 - `@UpdatedAt()` is stamped only when at least one other column changed. A no-op `update()` writes
-  nothing.
+  nothing; neither does a static `Model.update({})`, which is refused.
 - `@Ignore()` stops writes, not reads: a query that returns a column with the property's name
   (`select *` on a table that has one) still hydrates it. Changing an `@Ignore()` property does not
   make the model dirty, so `update()` and `save()` write nothing for it alone. A new instance gets no

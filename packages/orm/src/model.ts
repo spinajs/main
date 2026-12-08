@@ -1593,6 +1593,11 @@ export const MODEL_STATIC_MIXINS = staticMixins({
 
     const { query, description } = createQuery(this, UpdateQueryBuilder);
     const values = _toColumnValues(data, description);
+    // An empty update stays refused by the compiler rather than becoming a write of the stamp alone.
+    const updatedAt = description.Timestamps?.UpdatedAt;
+    if (updatedAt && Object.keys(values).length !== 0 && !Object.prototype.hasOwnProperty.call(values, updatedAt)) {
+      Reflect.set(values, updatedAt, columnToDb(description, updatedAt, DateTime.utc()));
+    }
     // a bulk update has no old version to match, but it must still invalidate every copy read before it
     const version = bulkVersionColumn(description, values);
     return version ? query.update(values).increment(version) : query.update(values);
