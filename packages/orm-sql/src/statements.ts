@@ -256,7 +256,7 @@ export class SqlBetweenStatement extends BetweenStatement {
 
     return {
       Bindings: convert ? this._val.map((bound) => (bound instanceof ModelBase ? primaryKeyOf(bound) : convert(bound))) : this._val,
-      Statements: [`${_columnWrap(this.Quoter, this._column, this._tableAlias)} ${exprr} ? AND ?`],
+      Statements: [`${_columnWrap(this.Quoter, this._column, this._tableAlias, this.IsAggregate)} ${exprr} ? AND ?`],
     };
   }
 }
@@ -725,7 +725,7 @@ export class SqlInSetStatement extends InSetStatement {
   public Quoter: IdentifierQuoter;
 
   build(): IQueryStatementResult {
-    const column = _columnWrap(this.Quoter, this._column, this._tableAlias);
+    const column = _columnWrap(this.Quoter, this._column, this._tableAlias, this.IsAggregate);
     const bindings: string[] = [];
 
     const expressions = this.values().map((value) => {
@@ -745,7 +745,7 @@ export class SqlInSetStatement extends InSetStatement {
   }
 
   public clone(): IQueryStatement {
-    return _carryQuoter(new SqlInSetStatement(this._column, this._val, this._not, this._tableAlias!), this);
+    return _carryQuoter(new SqlInSetStatement(this._column, this._val, this._not, this._tableAlias!, this._model), this);
   }
 }
 
@@ -758,7 +758,7 @@ export class SqlStartsWithStatement extends StartsWithStatement {
   public build(): IQueryStatementResult {
     return {
       Bindings: [`${this.pattern()}%`],
-      Statements: [`${_columnWrap(this.Quoter, this._column, this._tableAlias)} LIKE ? ESCAPE '${LIKE_ESCAPE_CHARACTER}'`],
+      Statements: [`${_columnWrap(this.Quoter, this._column, this._tableAlias, this.IsAggregate)} LIKE ? ESCAPE '${LIKE_ESCAPE_CHARACTER}'`],
     };
   }
 
@@ -768,7 +768,7 @@ export class SqlStartsWithStatement extends StartsWithStatement {
   }
 
   public clone(): IQueryStatement {
-    return _carryQuoter(new (this.constructor as new (column: string, prefix: string, tableAlias: string) => SqlStartsWithStatement)(this._column, this._prefix, this._tableAlias!), this);
+    return _carryQuoter(new (this.constructor as new (column: string, prefix: string, tableAlias: string, model?: Constructor<ModelBase>) => SqlStartsWithStatement)(this._column, this._prefix, this._tableAlias!, this._model), this);
   }
 }
 
@@ -783,7 +783,7 @@ export class SqlExactlyStatement extends ExactlyStatement {
 
   public build(): IQueryStatementResult {
     const value = this.value();
-    const column = _columnWrap(this.Quoter, this._column, this._tableAlias);
+    const column = _columnWrap(this.Quoter, this._column, this._tableAlias, this.IsAggregate);
     const exact = this.Expressions.equalsExactly(column, { sql: '?', bindings: [value] });
 
     return {
@@ -793,7 +793,7 @@ export class SqlExactlyStatement extends ExactlyStatement {
   }
 
   public clone(): IQueryStatement {
-    const clone = _carryQuoter(new (this.constructor as new (column: string, value: string, tableAlias: string) => SqlExactlyStatement)(this._column, this._value, this._tableAlias!), this);
+    const clone = _carryQuoter(new (this.constructor as new (column: string, value: string, tableAlias: string, model?: Constructor<ModelBase>) => SqlExactlyStatement)(this._column, this._value, this._tableAlias!, this._model), this);
     clone.Expressions = this.Expressions;
     return clone;
   }
