@@ -41,7 +41,7 @@ export class Encoder {
     readonly universe: Universe,
     private readonly options: EncodeOptions,
   ) {
-    this.caveats = new CaveatEncoder(ir);
+    this.caveats = new CaveatEncoder(ir, universe.principal.type);
   }
 
   /** The principal is allowed `permission` on the resource. */
