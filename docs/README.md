@@ -85,7 +85,7 @@ One folder per package under `docs/`. Each package page lists its features and l
 | Package | What it covers |
 | --- | --- |
 | [`@spinajs/authn`](authn/README.md) | Authentication core |
-| [`authn-http`](authn-http/README.md), [`authn-session`](authn-session/README.md), [`authn-token`](authn-token/README.md), [`authn-local`](authn-local/README.md), [`authn-keys`](authn-keys/README.md), [`authn-oidc`](authn-oidc/README.md), [`authn-totp`](authn-totp/README.md), [`authn-webauthn`](authn-webauthn/README.md), [`authn-orm`](authn-orm/README.md), [`authn-testing`](authn-testing/README.md) | Strategies, sessions, stores and the test kit |
+| [`authn-http`](authn-http/README.md), [`authn-session`](authn-session/README.md), [`authn-token`](authn-token/README.md), [`authn-local`](authn-local/README.md), [`authn-keys`](authn-keys/README.md), [`authn-oidc`](authn-oidc/README.md), [`authn-totp`](authn-totp/README.md), [`authn-webauthn`](authn-webauthn/README.md), [`authn-orm`](authn-orm/README.md), [`authn-cache`](authn-cache/README.md), [`authn-testing`](authn-testing/README.md) | Strategies, sessions, stores and the test kit |
 | [`session-provider-db`](session-provider-db/README.md), [`session-provider-redis`](session-provider-redis/README.md), [`session-provider-dynamodb`](session-provider-dynamodb/README.md) | Session stores |
 | [`@spinajs/authz`](authz/README.md) | Authorization core |
 | [`authz-rbac`](authz-rbac/README.md), [`authz-abac`](authz-abac/README.md), [`authz-rebac`](authz-rebac/README.md) | Access models |

@@ -132,7 +132,7 @@ Password resets call it when `authn.local.reset.revokeTokens` is on (the default
 4. A validation that a revoke overtook while it was reading stores nothing.
 5. `touch` updates the cached `lastUsedAt`, so `TokenStrategy` does not stamp a cached token on every request.
 
-The default bus, `InProcessCredentialChangeBus`, only reaches this process (decision D9). Another process sees a revocation, a ban or a profile change within `ttlSeconds`. `ttlSeconds: 0` turns the cache off.
+The default bus, `InProcessCredentialChangeBus`, only reaches this process (decision D9). Another process sees a revocation, a ban or a profile change within `ttlSeconds`. With [`@spinajs/authn-cache`](../authn-cache/README.md) imported by both processes, a published change (a revocation, a ban through `@spinajs/users`) usually arrives within the cache tag bus delay; `ttlSeconds` stays the bound for one that does not arrive and for a change nothing publishes. `ttlSeconds: 0` turns the cache off.
 
 ### Sweep, `deleteExpired(now)`
 

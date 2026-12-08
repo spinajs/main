@@ -429,6 +429,9 @@
     },
     {
       "path": "packages/create-spinajs/tsconfig.build.json"
+    },
+    {
+      "path": "packages/authn-cache/tsconfig.build.json"
     }
   ]
 }
