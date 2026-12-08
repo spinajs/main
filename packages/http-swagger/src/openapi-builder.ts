@@ -41,6 +41,9 @@ const INTERNAL_PARAMS = new Set<string>([
 /**
  * ParameterType values that represent request body data
  */
+/** Header arguments read as sent: RouteArgs never refuses them, and the manifest records them as not sent. */
+const UNREFUSED_PARAMS = new Set<string>([ParameterType.UserAgent, ParameterType.Referer]);
+
 const BODY_PARAMS = new Set<string>([
   ParameterType.FromBody,
   ParameterType.BodyField,
@@ -249,6 +252,8 @@ export class OpenApiBuilder {
   private document: IOpenApiDocument;
   private tags: Map<string, IOpenApiTag> = new Map();
   private registeredResponses: Set<string> = new Set();
+  /** Standard response components registered with the built-in description, which the first JSDoc text replaces. */
+  private builtInDescriptions: Set<string> = new Set();
   private registeredComponents: Set<string> = new Set();
   /** Per type name: whether its two flavours differ and therefore need two components. */
   private componentClaims: Map<string, { split: boolean }> = new Map();
@@ -325,7 +330,7 @@ export class OpenApiBuilder {
 
       if (!httpMethod) continue;
 
-      const operation = this.buildOperation(
+      const { operation, readsArguments } = this.buildOperation(
         controller.name,
         methodNameStr,
         route,
@@ -337,6 +342,8 @@ export class OpenApiBuilder {
       if (controller.instance) this.applyAccess(operation, controller.instance, methodNameStr);
       this.applyPolicies(operation, docCache, methodNameStr);
       if (controller.instance) this.applyMiddlewares(operation, controller.instance, methodName, route, `${httpMethod.toUpperCase()} ${fullPath}`);
+      // After the middlewares: a 400 one of them documents (idempotency) says more than the generic one.
+      if (readsArguments) this.implyBadRequest(operation);
 
       if (!this.document.paths[fullPath]) {
         this.document.paths[fullPath] = {};
@@ -596,7 +603,7 @@ ${line}` : line;
     methodDoc: IMethodDocumentation | undefined,
     tagName: string,
     fullPath: string,
-  ): IOpenApiOperation {
+  ): { operation: IOpenApiOperation; readsArguments: boolean } {
     const operation: IOpenApiOperation = {
       operationId: `${controllerName}_${methodName}`,
       tags: methodDoc?.tags || [tagName],
@@ -621,6 +628,9 @@ ${line}` : line;
 
     // Parameters other than path ones, kept in argument order.
     const otherParams: IOpenApiParameter[] = [];
+
+    // Query, header, cookie and @FromModel body arguments RouteArgs can refuse; path and body ones are counted below.
+    let otherReads = 0;
 
     // Process route parameters
     for (const [, param] of route.Parameters) {
@@ -650,6 +660,7 @@ ${line}` : line;
           }
 
           otherParams.push(this.registeredParameter(description, name, paramDoc));
+          otherReads++;
         }
 
         continue;
@@ -690,6 +701,9 @@ ${line}` : line;
 
       if (location) {
         otherParams.push(this.buildParameter(param, location, paramDoc, this.emittedParamName(param)));
+        if (!UNREFUSED_PARAMS.has(param.Type)) otherReads++;
+      } else if (param.Type === 'FromDbModel') {
+        otherReads++;
       }
     }
 
@@ -707,13 +721,6 @@ ${line}` : line;
     }
 
     operation.parameters!.push(...otherParams);
-
-    // RouteArgs converts, validates and hydrates every argument read from the request; a value that fails answers 400.
-    const readsArguments = declaredPlaceholders.size + otherParams.length + bodyParams.length + registeredBodies.length > 0;
-    const badRequest = readsArguments && !operation.responses['400'] ? this.registerStandardResponse('400') : undefined;
-    if (badRequest) {
-      operation.responses['400'] = { $ref: `#/components/responses/${badRequest}` };
-    }
 
     // Build request body from body params; a route that reads its body without one may name its type with `@body`.
     if (registeredBodies.length > 0) {
@@ -760,7 +767,16 @@ ${line}` : line;
       delete operation.parameters;
     }
 
-    return operation;
+    // RouteArgs converts, validates and hydrates every argument read from the request; a value that fails answers 400.
+    const readsArguments = declaredPlaceholders.size + otherReads + bodyParams.length + registeredBodies.length > 0;
+    return { operation, readsArguments };
+  }
+
+  /** The 400 of an operation that reads arguments, unless the JSDoc, `@Access` or a middleware documents one. */
+  private implyBadRequest(operation: IOpenApiOperation): void {
+    if (operation.responses['400']) return;
+    const badRequest = this.registerStandardResponse('400');
+    if (badRequest) operation.responses['400'] = { $ref: `#/components/responses/${badRequest}` };
   }
 
   /**
@@ -1628,9 +1644,8 @@ ${line}` : line;
 
     this.ensureErrorSchema();
 
+    const responses = ((this.document.components ??= {}).responses ??= {});
     if (!this.registeredResponses.has(name)) {
-      const components = (this.document.components ??= {});
-      const responses = (components.responses ??= {});
       responses[name] = {
         description: description || STANDARD_RESPONSE_DESCRIPTIONS[statusCode] || name,
         content: {
@@ -1638,6 +1653,10 @@ ${line}` : line;
         },
       };
       this.registeredResponses.add(name);
+      if (!description) this.builtInDescriptions.add(name);
+    } else if (description && this.builtInDescriptions.has(name)) {
+      responses[name].description = description;
+      this.builtInDescriptions.delete(name);
     }
 
     return name;

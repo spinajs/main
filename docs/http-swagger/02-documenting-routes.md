@@ -66,9 +66,9 @@ Express parameters `:name` become `{name}`.
 | `@response <code> text` for a standard code | `$ref: '#/components/responses/<Name>'`; the component's body is the shared `Error` schema |
 | `@response <code> {Type} text` | Inline response with the schema of `Type` |
 | `@response <code> text` for another code | Inline `{ description: text }` |
-| An argument read from the request (path, query, header, cookie, body, form) and no `@response 400` | `400` as `$ref: '#/components/responses/BadRequest'`: the argument is converted, validated and hydrated, and a value that fails answers 400 |
+| An argument read from the request (path, query, header, cookie, body, form, a `@FromModel` key) and no 400 from `@response 400` or a route middleware | `400` as `$ref: '#/components/responses/BadRequest'`: the argument is converted, validated and hydrated, and a value that fails answers 400. A middleware's own 400 (idempotency) stays. `@UserAgent()` and `@Referer()` are read as sent and add none |
 
-Standard codes and their components: `400` `BadRequest`, `401` `Unauthorized`, `403` `Forbidden`, `404` `NotFound`, `405` `MethodNotAllowed`, `406` `NotAcceptable`, `409` `Conflict`, `413` `PayloadTooLarge`, `422` `ValidationError`, `500` `ServerError`. A component is registered on first use; the first JSDoc text for a code becomes its description, else a built-in one.
+Standard codes and their components: `400` `BadRequest`, `401` `Unauthorized`, `403` `Forbidden`, `404` `NotFound`, `405` `MethodNotAllowed`, `406` `NotAcceptable`, `409` `Conflict`, `413` `PayloadTooLarge`, `422` `ValidationError`, `500` `ServerError`. A component is registered on first use; the first JSDoc text for a code becomes its description, else a built-in one, also when an earlier operation registered the component with the built-in text.
 
 `components.schemas.Error` matches the runtime error body: `message` (`string`, required), `code` (`integer`), `stack` (`object`, nullable, dev only).
 

@@ -2,4 +2,4 @@
 "@spinajs/http-swagger": patch
 ---
 
-An operation that reads an argument from the request (path, query, header, cookie, body, form, or a registered argument type) documents `400` as `$ref: '#/components/responses/BadRequest'`, because a value that fails its conversion, validation or hydrator answers 400. A `@response 400` in the JSDoc still wins. The manifest document (`@spinajs/openapi`) already did this.
+An operation that reads an argument from the request (path, query, header, cookie, body, form, or a registered argument type) documents `400` as `$ref: '#/components/responses/BadRequest'`, because a value that fails its conversion, validation or hydrator answers 400. A `@response 400` in the JSDoc and a 400 a route middleware documents (idempotency) still win. `@UserAgent()` and `@Referer()` add none; a `@FromModel` key read from the body adds it. The first JSDoc `@response 400` text describes the `BadRequest` component even when an earlier operation registered it. The manifest document (`@spinajs/openapi`) already implied this 400.
