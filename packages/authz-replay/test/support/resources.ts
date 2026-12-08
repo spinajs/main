@@ -1,10 +1,15 @@
 import { AUTHZ_CONNECTION, SYSTEM, runWithPrincipal } from '@spinajs/authz';
-import { AccessResource, Owner, Parent, Relation, Self } from '@spinajs/authz-orm';
+import type { ChangeKind } from '@spinajs/authz';
+import { HistoricalTupleSource } from '@spinajs/authz-ir';
+import type { PolicyIR } from '@spinajs/authz-ir';
+import { AccessResource, Owner, Parent, Relation, Self, ormToIR } from '@spinajs/authz-orm';
 import { Connection, Migration, Model, ModelBase, OrmMigration, Primary, Uuid } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
 import { registerHistory } from '@spinajs/orm-history';
-import { declareReplayState } from '@spinajs/replay-orm';
+import { HistoryChangeReader, declareReplayState } from '@spinajs/replay-orm';
 
+import { rowKeyState, trailReplay } from '../../src/index.js';
+import type { KindLayout, ResourceColumnContributor } from '../../src/index.js';
 import { TEST_CONFIG } from './db.js';
 
 export const WINDOW = { beforeMs: 60, afterMs: 60 };
@@ -171,3 +176,24 @@ export async function instantBetween(): Promise<Date> {
   await pause(3 * WINDOW.afterMs);
   return at;
 }
+
+/** A tuple source over the history of `models` at `at`, built as the authz replayer builds one. */
+export async function sourceAt(contributor: ResourceColumnContributor, at: Date, models: readonly (typeof ModelBase)[]): Promise<HistoricalTupleSource> {
+  const types = Object.fromEntries(ormToIR({ classes: models }).flatMap((f) => Object.entries(f.types ?? {})));
+  const ir: PolicyIR = { version: 1, types, permissions: {}, caveats: {}, combine: { default: { algorithm: 'deny-overrides' } }, principal: { ceiling: false, delegation: false, ancestry: 'parent', roles: {} }, opaque: [] };
+  const layouts = new Map<ChangeKind, KindLayout>([['column', contributor.layout]]);
+  const view = await trailReplay(new HistoryChangeReader(), layouts).history(at, ['column'], { maxChanges: 1000, maxKeys: 1000, window: WINDOW, precisionMs: 1 });
+  return new HistoricalTupleSource(ir, at, [contributor], view, rowKeyState);
+}
+
+export async function collect<T>(items: AsyncIterable<T>): Promise<T[]> {
+  const out: T[] = [];
+  for await (const item of items) out.push(item);
+  return out;
+}
+
+export const failure = (p: Promise<unknown>): Promise<unknown> =>
+  p.then(
+    () => undefined,
+    (e: unknown) => e,
+  );

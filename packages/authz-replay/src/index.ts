@@ -15,3 +15,5 @@ export { AuthzDecisionReplay } from './decision-replay.js';
 // Importing streams.js registers ResourceHistoryContributor (AuthzContributor), LateResourceRegistration (QueryMiddleware)
 // and the di.resolved.Orm listener that register the relation columns of @AccessResource models for row history.
 export { ResourceHistoryContributor } from './resources/streams.js';
+// Registers ResourceColumnContributor as the row part of the column kind.
+export { ResourceColumnContributor } from './resources/contributor.js';

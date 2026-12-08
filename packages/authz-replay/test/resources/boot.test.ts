@@ -39,7 +39,7 @@ describe('ResourceHistoryContributor', function () {
     expect(DI.getRegisteredTypes(QueryMiddleware) ?? []).to.include(LateResourceRegistration);
   });
 
-  it('records the relation columns of a resource from the moment the ORM is resolved; a domain boot starts the coverage', async () => {
+  it('records the relation columns of a resource from the moment the ORM is resolved; a domain boot of a migration tool records no coverage', async () => {
     await asSystem(async () => {
       await Report.insert({ id: 'r1', folder_id: 'f1', owner_id: 'u1' });
     });
@@ -50,6 +50,8 @@ describe('ResourceHistoryContributor', function () {
     // This harness boots the Orm as a migration tool, which records no coverage; worker.test.ts boots an application.
     expect(await since('rpc_report')).to.equal(undefined);
     await new ResourceHistoryContributor().contribute('root');
+    expect(await since('rpc_report')).to.equal(undefined);
+    await DI.resolve(HistoryCoverage).record(DI.resolve(ResourceStreams).models());
     expect(await since('rpc_report')).to.be.instanceOf(Date);
   });
 
@@ -87,6 +89,7 @@ describe('ResourceHistoryContributor', function () {
     await driverOf(orm, 'sqlite').insert().into('history_coverage').values({ trail: 'authz-state', connection: 'sqlite', entity: 'rpc_quiet', since: new Date('2026-01-01T00:00:00.000Z'), columns: '{"recorded":["folder_id"],"skipped":[]}' });
     expect(await since('rpc_quiet')).to.be.instanceOf(Date);
     await new ResourceHistoryContributor().contribute('root');
+    await DI.resolve(HistoryCoverage).record(DI.resolve(ResourceStreams).models());
     expect(await since('rpc_quiet')).to.equal(undefined);
   });
 

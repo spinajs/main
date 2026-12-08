@@ -47,8 +47,8 @@ const refused = (model: unknown, type: ResourceType, reason: string): RefusedRes
 
 const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
-// A migration tool's Orm boots before the tables a coverage row needs.
-const applicationOrm = (): boolean => DI.get(Orm)?.Container.get(OrmMigrationGuard)?.Enabled !== false;
+// A migration tool's Orm (a deploy, or spinajs authz:replay, which only reads) records no coverage.
+export const applicationOrm = (): boolean => DI.get(Orm)?.Container.get(OrmMigrationGuard)?.Enabled !== false;
 
 /** Every registered `@AccessResource` class, in registration order. */
 export function resourceClasses(): unknown[] {
@@ -191,8 +191,9 @@ export class ResourceStreams {
 }
 
 /**
- * At each domain boot: plans a model registered since the last sync, probes the app's models and records the coverage
- * of every resource model. The registration itself runs when the ORM is resolved (the listener at the end of this file).
+ * At each domain boot: plans a model registered since the last sync, probes the app's models and, for an application's
+ * Orm, records the coverage of every resource model. The registration itself runs when the ORM is resolved (the
+ * listener at the end of this file).
  */
 @Singleton()
 @Injectable(AuthzContributor)
@@ -200,7 +201,8 @@ export class ResourceHistoryContributor extends AuthzContributor {
   async contribute(_domain: string): Promise<AuthzContribution> {
     const streams = DI.resolve(ResourceStreams);
     streams.sync();
-    await streams.settle(streams.models());
+    // A migration tool's process can still boot a domain: configuration-db-source boots the root one after 15 s.
+    await streams.settle(applicationOrm() ? streams.models() : []);
     return {};
   }
 }
