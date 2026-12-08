@@ -123,6 +123,10 @@ export const conditionParam = (path: string): string => path.replace(/[^A-Za-z0-
 
 function conditionLines(name: string, caveat: CaveatDef, skip: (what: string) => void): string[] {
   const head = `# spina:caveat ${name} ${stableStringify(caveat)}`;
+  if (caveat.principalTypes !== undefined) {
+    skip(`condition ${name}: principalTypes match the principal's companions, which an OpenFGA condition cannot read`);
+    return ['', head];
+  }
   try {
     const params = Object.entries(caveat.params).map(([p, t]) => `${conditionParam(p)}: ${t}`);
     return ['', head, `condition ${name}(${params.join(', ')}) {`, `  ${cel(caveat.expr)}`, '}'];

@@ -2,7 +2,7 @@ import 'mocha';
 import { expect } from 'chai';
 import { readFileSync, writeFileSync } from 'node:fs';
 
-import { writeOpenFga } from '../../src/index.js';
+import { readOpenFga, writeOpenFga } from '../../src/index.js';
 import type { PolicyIR } from '../../src/index.js';
 import { docsIR } from '../fixtures/docs.js';
 
@@ -36,5 +36,15 @@ describe('writeOpenFga', () => {
 
   it('refuses what OpenFGA cannot express under strict', () => {
     expect(() => writeOpenFga(docsIR(), { strict: true })).to.throw(/--strict: doc#publish: caveat not_frozen/);
+  });
+
+  it('writes a caveat with principalTypes as a stand-in: an OpenFGA condition cannot read companions', () => {
+    const ir = docsIR();
+    ir.caveats.not_frozen = { ...ir.caveats.not_frozen, principalTypes: ['user'] };
+    const { dsl, warnings } = writeOpenFga(ir);
+    expect(warnings).to.include("condition not_frozen: principalTypes match the principal's companions, which an OpenFGA condition cannot read");
+    expect(dsl).to.not.contain('condition not_frozen(');
+    expect(readOpenFga(dsl).caveats.not_frozen.principalTypes).to.deep.equal(['user']);
+    expect(() => writeOpenFga(ir, { strict: true })).to.throw(/--strict: /);
   });
 });

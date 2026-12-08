@@ -44,4 +44,13 @@ describe('POLICY_IR_SCHEMA', () => {
     expect(validate(refused), JSON.stringify(validate.errors)).to.equal(true);
     expect(validate(other)).to.equal(false);
   });
+
+  it('accepts principalTypes on a caveat: a non-empty list of names', () => {
+    const ir = docsIR();
+    ir.caveats.not_frozen = { ...ir.caveats.not_frozen, principalTypes: ['user'] };
+    const empty = docsIR();
+    empty.caveats.not_frozen = { ...empty.caveats.not_frozen, principalTypes: [] };
+    expect(validate(ir), JSON.stringify(validate.errors)).to.equal(true);
+    expect(validate(empty)).to.equal(false);
+  });
 });

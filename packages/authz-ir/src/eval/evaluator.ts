@@ -24,6 +24,8 @@ export interface TupleSource {
 
 export interface EvalInput {
   principal: PrincipalFacts;
+  /** Who made the request when it is not the principal (`CheckInput.actor`); under `inherit` delegation the agent acts, as in the engine. */
+  actor?: PrincipalFacts;
   permission: Permission;
   /** The id is required except on `$global`, whose one object it names by default. */
   resource: { readonly type: TypeName; readonly id?: string };
@@ -107,11 +109,13 @@ export class IREvaluator {
     if (FORBIDDEN_DELEGATES.has(delegate.type)) return { truth: 'deny', tree: explainNode(label, 'deny', 'principal.delegation') };
     if (hops >= this.maxDepth) return { truth: 'unknown', tree: explainNode(`${label}: delegation deeper than ${this.maxDepth}`, 'unknown', 'limit') };
     if (p.delegation === 'inherit') {
-      const r = await this.asPrincipal(delegate, applied, hops + 1, input, binding);
+      // The engine's runActor: the request's actor, else the request principal, however long the inherit chain.
+      const r = await this.asPrincipal(delegate, applied, hops + 1, { ...input, actor: input.actor ?? p }, binding);
       return { truth: r.truth, tree: explainNode(`${label} (inherit)`, r.truth, 'principal.delegation', [r.tree]) };
     }
     const agent = await this.core(p, applied, input, binding);
-    const on = await this.asPrincipal(delegate, [], hops + 1, input, binding);
+    // The engine checks an intersect delegate as a request of its own, which names no actor.
+    const on = await this.asPrincipal(delegate, [], hops + 1, { ...input, actor: undefined }, binding);
     const truth = and3(agent.truth, on.truth);
     return { truth, tree: explainNode(`${label} (intersect)`, truth, 'principal.delegation', [agent.tree, on.tree]) };
   }
@@ -127,7 +131,7 @@ export class IREvaluator {
       if (ceiling.truth === 'deny') return { truth: 'deny', tree: explainNode(label, 'deny', `permissions.${input.permission}`, children) };
       bound = ceiling.truth;
     }
-    const walker = new Walker({ ir: this.ir, tuples: this.tuples, caveats: this.caveats, input: { principal: p, permission: input.permission, resource: input.resource, context: input.context, at }, maxDepth: this.maxDepth, maxCalls: this.maxCalls, blocked: this.blockedRoles(ceilings) });
+    const walker = new Walker({ ir: this.ir, tuples: this.tuples, caveats: this.caveats, input: { principal: p, actor: input.actor, permission: input.permission, resource: input.resource, context: input.context, at }, maxDepth: this.maxDepth, maxCalls: this.maxCalls, blocked: this.blockedRoles(ceilings) });
     try {
       const step = await walker.node(input.resource, binding.relation, 0);
       children.push(step.node);
