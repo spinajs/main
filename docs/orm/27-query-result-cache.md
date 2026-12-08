@@ -91,10 +91,11 @@ A query middleware reads `query.Context.writeHints`; code that builds a write by
 |---|---|
 | instance `update()` | `key`, `before` (if the instance was loaded), `after` |
 | instance `destroy()`, hard or soft | `key`, `before` (if loaded) |
+| instance `archive()` | `key`, `before` (if loaded), `after` (the pending columns and the `@Archived()` column) |
 | `save()`: the update of a model | `key`, `before`, `after` |
 | `save()`: a junction update by the junction's own key | `key`, `before`, `after` |
 | `save()`: orphan updates and deletes | one `{ key }` per key |
-| every insert; a junction update by the pair; a junction delete; `archive()`; statements written by hand | none |
+| every insert; a junction update by the pair; a junction delete; statements written by hand | none |
 
 An insert's rows are its own values, and a generated key arrives in the driver's answer. No hint costs a query: they
 come from the snapshot taken when the row was loaded.

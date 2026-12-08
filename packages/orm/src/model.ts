@@ -882,6 +882,7 @@ export class ModelBase<M = unknown> implements IModelBase {
     query.Context.instanceWrite = true;
     guardRelationKeys(query, [this], 'update');
     query.update(withVersion(lock, values));
+    query.Context.writeHints = modelWriteHints(this, columns);
     wherePk(query, this.ModelDescriptor!, this.PrimaryKeyValue);
     whereVersion(lock, query);
 

@@ -1,11 +1,24 @@
 import 'mocha';
 import { expect } from 'chai';
 import { DI } from '@spinajs/di';
-import { executeSql, QueryContext, QueryMiddleware, sql } from '@spinajs/orm';
+import { Archived, Connection, executeSql, Model, ModelBase, Primary, QueryContext, QueryMiddleware, sql } from '@spinajs/orm';
 import type { QueryBuilder, WriteHint } from '@spinajs/orm';
+import { DateTime } from 'luxon';
 import { SqliteOrmDriver } from '../src/index.js';
 import { db } from './common.js';
 import { bootUow, captureStatements, registerUowConnection, UowClient, UowOrder, UowOrderItem, UowOrderTag, UowTag } from './uowFixture.js';
+
+@Connection('sqlite')
+@Model('wh_archived')
+class WhArchived extends ModelBase {
+  @Primary()
+  public Id: number;
+
+  public Name: string;
+
+  @Archived()
+  public ArchivedAt: DateTime;
+}
 
 interface ISeenWrite {
   table: string;
@@ -173,6 +186,28 @@ describe('write hints', function () {
     expect(hint.key).to.eq(1);
     expect(hint.before).to.include({ Id: 1, Name: 'ann' });
     expect(hint.after).to.eq(undefined);
+  });
+
+  it('carries the key, the loaded row, the pending columns and the archived-at column of an instance archive', async () => {
+    await sqlite()
+      .schema()
+      .createTable('wh_archived', (t) => {
+        t.int('Id').primaryKey().autoIncrement();
+        t.string('Name');
+        t.dateTime('ArchivedAt');
+      });
+    await db().reloadTableInfo();
+    await WhArchived.insert({ Name: 'kept' });
+    const model: WhArchived = await WhArchived.getOrFail(1);
+    model.Name = 'renamed';
+    seen.length = 0;
+
+    await model.archive();
+
+    const hint = onlyHint(seen[0]);
+    expect(hint.key).to.eq(1);
+    expect(hint.before).to.include({ Id: 1, Name: 'kept' });
+    expect(hint.after).to.deep.equal({ Name: 'renamed', ArchivedAt: model.ArchivedAt });
   });
 
   it('has no old values for an instance that was never loaded', async () => {
