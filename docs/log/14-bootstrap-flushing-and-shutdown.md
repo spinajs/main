@@ -45,9 +45,9 @@
 | Startup hook | `Bootstrapper`, list resolved with `Array.ofType(Bootstrapper)` | `LogBotstrapper` | `InternalLogger` (from `@spinajs/internal-logger`) | Add your own `@Injectable(Bootstrapper)`. Remove the default with `DI.unregister(LogBotstrapper)` before the bootstrap loop, then do its work yourself. |
 | Pre-configuration logger | `InternalLoggerProxy`, returned by the `Log` factory | `InternalLoggerProxy` | | Replace the factory, see [Replacing the logger](17-replacing-the-logger.md#replacing-the-factory). |
 
-### Replacing `LogBotstrapper`: exit after an uncaught exception
+### Replacing `LogBotstrapper`: handling a crash your own way
 
-The default handlers already log, flush (at most 5 s) and exit with 1. To handle a crash another way (another time bound, an alert before the exit), unregister the default and install your own; keep the context and perf wiring.
+The default handlers already log, flush (at most 5 s) and exit with 1. To handle a crash another way (another time bound, an alert before the exit), unregister the default and install your own; keep the context and perf wiring. This one waits at most 2 s for the flush.
 
 ```ts sample
 import { Bootstrapper, DI, Injectable } from '@spinajs/di';
@@ -70,6 +70,7 @@ export class FailFastLogBootstrapper extends Bootstrapper {
       } else {
         console.error(kind, err);
       }
+      setTimeout(() => process.exit(1), 2000);
       void Log.flushAll().finally(() => process.exit(1));
     };
 

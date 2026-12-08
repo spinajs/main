@@ -38,6 +38,7 @@ describe('LogBotstrapper process handlers', function () {
   it('log an uncaught exception and end the process with 1', () => {
     const r = probe('throw');
 
+    expect(r.out).to.contain('Unhandled exception occured');
     expect(r.out).to.contain('probe uncaught exception');
     expect(r.out).to.not.contain('__PROBE__still-running__PROBE__');
     expect(r.status, r.out).to.equal(1);
@@ -46,6 +47,8 @@ describe('LogBotstrapper process handlers', function () {
   it('log an unhandled rejection and end the process with 1', () => {
     const r = probe('reject');
 
+    // Node's own default prints the reason and exits with 1 too: only the logger writes this line
+    expect(r.out).to.contain('Unhandled rejection at Promise');
     expect(r.out).to.contain('probe unhandled rejection');
     expect(r.out).to.not.contain('__PROBE__still-running__PROBE__');
     expect(r.status, r.out).to.equal(1);
@@ -53,6 +56,14 @@ describe('LogBotstrapper process handlers', function () {
 
   it('flush the targets before the exit, so a buffered target writes the fatal entry', () => {
     const r = probe('throw-flush');
+
+    expect(r.out).to.contain('__PROBE__flushed:fatal__PROBE__');
+    expect(r.out).to.not.contain('__PROBE__still-running__PROBE__');
+    expect(r.status, r.out).to.equal(1);
+  });
+
+  it('flush the targets before the exit after an unhandled rejection too', () => {
+    const r = probe('reject-flush');
 
     expect(r.out).to.contain('__PROBE__flushed:fatal__PROBE__');
     expect(r.out).to.not.contain('__PROBE__still-running__PROBE__');
