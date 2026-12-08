@@ -115,6 +115,20 @@ describe('AncestorObserver', function () {
         expect(links.some((l) => l.startsWith('task:21>'))).to.equal(false);
       });
 
+      it('a write through a class of the type without @Parent keeps the links the parents of the type name', async () => {
+        const TaskView = (await db.define({ name: 'TaskView', columns: {}, table: db.table(Task), decorate: (c) => AccessResource('task')(c) }, dialect)) as M;
+        await TaskView.insert({ id: 1, title: 'a', project_id: 'p1' });
+        expect((await ancestorLinks(driver)).filter((l) => l.startsWith('task:1>'))).to.deep.equal(['task:1>org:o1@2', 'task:1>project:p1@1']);
+        await TaskView.update({ project_id: 'p2' }).where('id', 1);
+        expect((await ancestorLinks(driver)).filter((l) => l.startsWith('task:1>'))).to.deep.equal(['task:1>org:o2@2', 'task:1>project:p2@1']);
+      });
+
+      it('a class of the type without @Parent on a table of its own writes no links', async () => {
+        const TaskNote = (await db.define({ name: 'TaskNote', columns: { body: 'TEXT' }, decorate: (c) => AccessResource('task')(c) }, dialect)) as M;
+        await TaskNote.insert({ id: 'n1', body: 'x' });
+        expect((await ancestorLinks(driver)).filter((l) => l.startsWith('task:'))).to.deep.equal([]);
+      });
+
       it('an update of a @Parent column moves the row and its subtree in one transaction', async () => {
         await Task.insert({ id: 1, title: 'a', project_id: 'p1' });
         await Task.update({ project_id: 'p2' }).where('id', 1);
