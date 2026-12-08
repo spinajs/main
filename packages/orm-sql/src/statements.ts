@@ -209,7 +209,12 @@ export class SqlWithRecursiveStatement extends WithRecursiveStatement {
     // `category.parent_id = cte.Id`; the other way round walks towards ancestors, the opposite of
     // what a `@Recursive() @HasMany` relation means.
     const q = (identifier: string) => this.Quoter.quote(identifier);
-    const recursiveMember = this._query.clone().clearRecursive().clearWhere().setAlias('$recursive$');
+    // The caller's where picks the anchor rows and must not stop the walk, so it is cleared; the soft-delete and
+    // archive filters createQuery added say which rows exist at all, so they confine every level of the walk.
+    const recursiveMember = this._query.clone().clearRecursive();
+    const visibility = recursiveMember.Statements.filter((s) => isVisibilityFilter(s, this._query.Model));
+    recursiveMember.clearWhere().Statements.push(...visibility);
+    recursiveMember.setAlias('$recursive$');
     const joinStmt = this.container.resolve(JoinStatement, [
       {
         builder: recursiveMember,
@@ -368,6 +373,16 @@ function primaryKeyOf(model: ModelBase): unknown {
     throw new InvalidArgument(`cannot use model ${model.constructor.name} as a where value: it has a composite primary key (${model.PrimaryKeyName.join(', ')}). Compare the key columns explicitly.`);
   }
   return pk;
+}
+
+/** The filter createQuery adds for a `@SoftDelete` or `@Archived` model, the one `withDeleted()` / `withArchived()` remove. */
+function isVisibilityFilter(statement: IQueryStatement, model: Constructor<ModelBase> | undefined): boolean {
+  if (statement.Scope !== true || !(statement instanceof WhereStatement) || model === undefined) {
+    return false;
+  }
+
+  const descriptor = extractModelDescriptor(model);
+  return [descriptor?.SoftDelete?.DeletedAt, descriptor?.Archived?.ArchivedAt].some((column) => column && statement.Column === column);
 }
 
 /**
