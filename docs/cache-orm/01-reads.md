@@ -23,7 +23,7 @@ await Order.where('Id', 1).cacheKey();
 | `cacheTags(options?)` | the tags of every table read, table names lower-cased: `row:<t>:<key>` and `bulk:<t>` for a `row` read, `part:<t>:<column>=<value>` and `bulk:<t>` for a `part` read, `any:<t>` otherwise; `undefined` for an opaque read set |
 | `cacheKey()` | the key of a cached result before a named cache adds its name and scope segments; equal for the same connection, statement, bindings and session settings |
 
-The tag formats are `rowTag`, `partTag`, `anyTag` and `bulkTag` of [`@spinajs/cache`](../cache/README.md). The three
+The tag formats are `rowTag`, `partTag`, `anyTag` and `bulkTag` of [`@spinajs/cache`](../cache/README.md). The four
 methods exist on select builders only. `readSet()` and `cacheTags()` compile the select.
 
 ## Declaring a model
@@ -170,7 +170,8 @@ Each message names the line that called `.cache()`.
 ## Failures
 
 A failing store, a failing scope provider or any other error of the cache makes the statement run as if nothing were
-cached; `cache.error` is counted with `layer: 'orm'`.
+cached; `cache.error` is counted with `layer: 'orm'`. A configuration error of the cache (`CacheConfigError`, for
+example a `cache` option naming a cache that `cache.caches` does not configure) and the refusals above are thrown.
 
 The ORM finds this package's result cache in its container once, at boot. A class registered as `QueryResultCache`
 after the Orm booted hides it, and then every select runs uncached: `.cache()` counts `cache.error` with `op: 'port'`,

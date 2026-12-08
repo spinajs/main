@@ -5,7 +5,8 @@ import sinon from 'sinon';
 import { CacheScope, anyTag, bulkTag, cache, partTag, rowTag } from '@spinajs/cache';
 import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
 import { Perf } from '@spinajs/log-common';
-import { RawQuery } from '@spinajs/orm';
+import { ConnectionSessionSettings, QueryResultCache, RawQuery, SelectQueryBuilder } from '@spinajs/orm';
+import type { SessionSettings } from '@spinajs/orm';
 import type { TestApp } from '@spinajs/testing';
 import { CacheOpaqueStatement, CacheUntrackedTable, statementKey } from '../src/index.js';
 import { bootCacheApp, mainDriver, seed, statements } from './support/app.js';
@@ -18,6 +19,14 @@ const expect = chai.expect;
 class FailingScope extends CacheScope {
   public segments(): readonly string[] | null {
     throw new Error('scope down');
+  }
+}
+
+let tenantSettings: SessionSettings | undefined;
+// not TenantSettings: builder-methods.test.ts leaves a class of that name registered, and the container keys classes by name
+class TenantSessionSettings extends ConnectionSessionSettings {
+  public settings(): Promise<SessionSettings | undefined> {
+    return Promise.resolve(tenantSettings);
   }
 }
 
@@ -117,6 +126,21 @@ describe('.cache(): reads', function () {
     expect(sql.selects()).to.have.length(0);
   });
 
+  it('refuses .cache() in a join callback, whose query is merged into the statement', () => {
+    const joined = () =>
+      Invoice.where('Id', 1).leftJoin<Customer>(
+        Customer,
+        function () {
+          this.where('Name', 'ann');
+        },
+        function () {
+          this.cache({ ttl: '1m' });
+        },
+      );
+
+    expect(joined).to.throw(InvalidOperation, /\.cache\(\) at (?!at )[\s\S]*reads\.test\.ts[\s\S]*on a query that is merged/);
+  });
+
   it('tags a partition read: another partition keeps it, its own partition and bulk drop it', async () => {
     await ofCustomer(1);
     await cache().invalidate([partTag('invoice', 'customer_id', '2')]);
@@ -186,6 +210,19 @@ describe('.cache(): reads', function () {
     expect(() => Invoice.query().cache({ ttl: 0 })).to.throw(InvalidArgument, '.cache(): ttl must be above 0, got 0');
     expect(() => Invoice.query().cache({ ttl: '1m', ...extra })).to.throw(InvalidArgument, ".cache(): unknown option 'size'");
     expect(() => Invoice.query().cache({ ttl: '1m', tags: [''] })).to.throw(InvalidArgument, '.cache(): tags must be a list of non-empty strings');
+    const swr: object = { swr: true };
+    const consistency: object = { consistency: 'eventually' };
+    const query = Invoice.query();
+
+    expect(() => Invoice.query().cache({ ttl: '1m', ...swr })).to.throw(
+      InvalidArgument,
+      ".cache(): swr must be milliseconds or a duration such as '5m', got true",
+    );
+    expect(() => Invoice.query().cache({ ttl: '1m', cache: '' })).to.throw(InvalidArgument, '.cache(): cache must be a cache name');
+    expect(() => Invoice.query().cache({ ttl: '1m', ...consistency })).to.throw(InvalidArgument, ".cache(): consistency must be 'eventual' or 'strict'");
+    expect(() => {
+      Reflect.apply(query.cache.bind(query), undefined, ['1m']);
+    }).to.throw(InvalidArgument, '.cache(): options must be an object');
   });
 
   it('stores nothing a tag bump made old while the select ran: the next read goes to the database', async () => {
@@ -236,5 +273,36 @@ describe('.cache(): reads', function () {
 
     expect(new Set(keys).size).to.eq(4);
     expect(statementKey('main', compiled, undefined)).to.eq(keys[0]);
+  });
+
+  it('keys a cached select on its connection and on the session settings in scope', async () => {
+    await app.dispose();
+    await boot({ register: (container) => container.register(TenantSessionSettings).as(ConnectionSessionSettings) });
+    const keys: string[] = [];
+    // every cache(name) shares one prototype; stubbing its lookup records the key the port asks for
+    sinon.stub(Object.getPrototypeOf(cache()), 'lookup').callsFake((...args: unknown[]) => {
+      keys.push(String(args[0]));
+      return Promise.resolve({ hit: false, fill: () => Promise.resolve() });
+    });
+    // the port is driven directly, so the sqlite driver never has to apply the session settings
+    const port = await app.resolve(QueryResultCache);
+    const ask = async () => {
+      const query = ofCustomer(1);
+      if (!(query instanceof SelectQueryBuilder)) throw new Error('ofCustomer() built no select builder');
+      const compiled = query.toDB();
+      await port.lookup(query, compiled);
+      return compiled;
+    };
+
+    const compiled = await ask();
+    tenantSettings = { 'app.tenant': 't1' };
+    try {
+      await ask();
+    } finally {
+      tenantSettings = undefined;
+    }
+
+    expect(keys[0]).to.eq(statementKey('main', compiled, undefined));
+    expect(keys[1]).to.eq(statementKey('main', compiled, { 'app.tenant': 't1' }));
   });
 });

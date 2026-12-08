@@ -44,7 +44,7 @@ export function callSite(stack: string = new Error().stack ?? ''): string {
   const frames = stack
     .split('\n')
     .slice(1)
-    .map((line) => line.trim());
+    .map((line) => line.trim().replace(/^at /, ''));
   return frames.find((frame) => !OWN_FRAME.test(frame) && !frame.includes('node:internal')) ?? 'an unknown call site';
 }
 
