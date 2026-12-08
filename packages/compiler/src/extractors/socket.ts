@@ -174,7 +174,7 @@ function boundContractOf(sc: DecoratorInfo, ctx: ExtractorContext): string | und
   }
   ctx.warn(
     'SOCK004',
-    `cannot resolve the contract bound to this socket controller: ${expr.getText()} is neither a defineContract() variable in this package nor exported by a dependency with a manifest fragment; give it an explicit id with defineContract('<id>') or export it from a package with a manifest fragment`,
+    `cannot resolve the contract bound to this socket controller: ${expr.getText()} is neither a defineContract() const in this package (a let or var may be reassigned, so it is not read) nor exported by a dependency with a manifest fragment; give it an explicit id with defineContract('<id>') or export it from a package with a manifest fragment`,
     expr,
   );
   return undefined;

@@ -10,13 +10,19 @@ function parse(file: string): ts.SourceFile | undefined {
   return text === undefined ? undefined : ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
 }
 
-function topLevelConst(sf: ts.SourceFile, name: string): ts.Expression | undefined {
+function topLevelDeclaration(sf: ts.SourceFile, name: string): ts.VariableDeclaration | undefined {
   for (const statement of sf.statements) {
-    if (!ts.isVariableStatement(statement) || !(statement.declarationList.flags & ts.NodeFlags.Const)) continue;
+    if (!ts.isVariableStatement(statement)) continue;
     const found = statement.declarationList.declarations.find((d) => ts.isIdentifier(d.name) && d.name.text === name);
-    if (found) return found.initializer;
+    if (found) return found;
   }
   return undefined;
+}
+
+/** The initializer of a top-level `const`: a `let` or `var` may be reassigned before the value is read. */
+function topLevelConst(sf: ts.SourceFile, name: string): ts.Expression | undefined {
+  const decl = topLevelDeclaration(sf, name);
+  return decl && ts.getCombinedNodeFlags(decl) & ts.NodeFlags.Const ? decl.initializer : undefined;
 }
 
 /** Modules that `export * from`, `export { name } from` or `import { name } from` bring `name` in from. */
@@ -36,8 +42,11 @@ function reexportSources(sf: ts.SourceFile, name: string): { spec: string; expor
 }
 
 function stringConst(sf: ts.SourceFile, name: string, options: ts.CompilerOptions, depth: number): string | undefined {
-  const init = topLevelConst(sf, name);
-  if (init) return stringValue(init, sf, options, depth + 1);
+  // A local binding of any kind shadows what an import brings in, so a local `let` ends the search unread.
+  if (topLevelDeclaration(sf, name)) {
+    const init = topLevelConst(sf, name);
+    return init ? stringValue(init, sf, options, depth + 1) : undefined;
+  }
   if (depth >= MAX_DEPTH) return undefined;
   for (const { spec, exported } of reexportSources(sf, name)) {
     const file = ts.resolveModuleName(spec, sf.fileName, options, ts.sys).resolvedModule?.resolvedFileName;

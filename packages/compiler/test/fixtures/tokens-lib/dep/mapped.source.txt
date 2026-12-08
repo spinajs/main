@@ -1,4 +1,5 @@
 import { token } from '@spinajs/di';
+import './prefixes.js';
 const P = 'mail';
 export const TPL = token<object>(`${P}.tpl`);
 export const CAT = token<object>(P + '.cat');
