@@ -83,7 +83,7 @@ Every one of them needs `authz:assignments.manage` by default. A command on a `l
 | Wildcard | `{ type: 'user', id: '*' }` (stored `user:*`) | Every principal of the type; `anonymous:*` covers anonymous callers. `{ type: '*', ... }` is refused. |
 | Subject set | `{ set: { role: 'team.member', scope: { type: 'team', id: '7' } } }` | Every holder of `team.member` at `team:7`. The set's role must be a `subjectSet` role. |
 
-`RbacSubjectResolver` reads, per check, the assignments of the principal, its companions (the signed-in user behind a share link), the wildcard of each of their types and, for a `group` principal, its member set (`authz.rbac.groupPrincipal`).
+`RbacSubjectResolver` reads, per check, the assignments of the principal, its companions (the signed-in user behind a share link), the wildcard of each of their types and, for a `group` principal, its member set (`authz.rbac.groupPrincipal`). The policy IR reads them the same way: every role relation is marked `companionsHold`, so `authz:verify`'s reference evaluator and decision replay count a companion's assignments as the engine does. The IR lists the subject types of `authz.rbac.principalTypes` (default `['user']`): list there every type your principals and their companions have, or the IR misses that type's assignments.
 
 ### Teams, groups and other subject sets
 
@@ -116,6 +116,7 @@ Without a membership store, sets are one level deep: only the principal's own as
 | `authz.rbac.defaultRoles` | `string[]` | none | role names | Read by `@spinajs/users` when it creates a user; checked at boot by its `DefaultRolesBootCheck`. |
 | `authz.rbac.groupPrincipal` | `{ role?, scopeType? } \| null` | `{ role: 'group.member', scopeType: 'group' }` | a role name and a type, or `null` | The set a `group` principal speaks for; `null` turns it off. |
 | `authz.rbac.maxSetDepth` | integer | `8` | `1` to `64` | Levels a set may lie above a member. |
+| `authz.rbac.principalTypes` | `string[]` | `['user']` | a non-empty list of principal types | The subject types the policy IR lists on role relations, for principals and their companions alike; a type left out is invisible to `authz:verify` and decision replay. |
 | `authz.rbac.setsWithin` | `string[]` | none | resource types | A set under an object of one of these types is granted roles only at that object or below it ([item 6 above](#teams-groups-and-other-subject-sets)). |
 | `authz.rbac.stores.membership` | `string[]` | `['DbMembershipStore']` next to `DbAssignmentStore`, else `[]` | registered store class names | The closure store. |
 | `authz.admin.permissions` | object | none | see [AuthzAdmin](../authz/10-authz-admin.md) | Maps a command kind to your own permission instead of `authz:assignments.manage`. |

@@ -437,4 +437,15 @@ describe('authz-rbac: rbacToIR', () => {
     expect(marks.filter((m) => m.includes(`#${ROLE_RELATION_PREFIX}`))).to.not.be.empty;
     expect(marks.filter((m) => m.includes(`#${ROLE_RELATION_PREFIX}`) !== m.endsWith(':true'))).to.deep.equal([]);
   });
+
+  it('lists the companion types of authz.rbac.principalTypes on every role relation the model compiles', async () => {
+    const roles = [role('clerk', ['invoice:read'])];
+    const model = new RbacModel({ roles: new MemoryRoleStore(roles), assignments: new MemoryAssignmentStore([]), log: { warn: () => undefined } });
+    await model.init(fakeModelInitContext({ model: 'rbac', permissions: registry(PERMISSIONS) }));
+    const allowed = (types: unknown) => model.toIR({ config: <T>(path: string, dflt?: T): T => (path === 'principalTypes' && types !== undefined ? (types as T) : (dflt as T)) }).types?.[GLOBAL_OBJECT.type].relations[roleRelation('clerk')]?.allowed;
+    expect(allowed(['user', 'group'])).to.deep.equal(['user', 'group', 'user:*', 'group:*']);
+    expect(allowed(undefined)).to.deep.equal(['user', 'user:*']);
+    expect(() => allowed('user')).to.throw('authz.rbac.principalTypes must be a non-empty list of principal types');
+    expect(() => allowed([])).to.throw('authz.rbac.principalTypes must be a non-empty list of principal types');
+  });
 });

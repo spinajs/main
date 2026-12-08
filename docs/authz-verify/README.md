@@ -40,6 +40,8 @@ What falls outside that space is not decided (`AZV003`, `not decided: <message>`
 | A null test (`{ attr: 'resource.archivedAt', null: false }`) | `a null test on resource.archivedAt is not modelled: the encoding gives every attribute a value` | A missing attribute is null for the engine. |
 | No counterexample where a permission must be denied (`implies`) and a caveat reads an attribute | `no counterexample up to k=3, which proves nothing here: doc:delete must be denied, and a request that lacks resource.status is not modelled` | A request that lacks the attribute can be denied where every value allows it. A counterexample that is found is still reported. |
 
+The bounded engine reads a relation marked `companionsHold` (every RBAC role, and the `owner`, `self` and `@Relation` columns of `@spinajs/authz-orm`) for the principal alone: its verdicts are about principals without companions. An app with `authz.principals.companions: 'refuse'` has none.
+
 So an ABAC policy with `principalTypes` is not decided by either engine. Exit codes change for some policies compared with earlier releases. An ABAC policy that was not searched before (no relation names a principal type) is searched now, and its assertions can turn from `AZV003` to `AZV001` (exit 1 by default) or `AZV007`. A bounded `holds` that rested on a null test, on an attribute the request may lack, on `principal.type` or on `actor.*` turns into `AZV003`. `--fail-on bounded` fails on both; `--fail-on error` passes `AZV003`.
 
 ## Comparing two policies

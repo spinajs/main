@@ -12,7 +12,7 @@ export interface RbacIROptions {
   readonly model?: string;
   /** The assignment store the role relations read; default 'authz_assignment'. */
   readonly store?: string;
-  /** Principal types an assignment may name; default `['user']`. */
+  /** `authz.rbac.principalTypes`: the principal and companion types an assignment may name; default `['user']`. */
   readonly principalTypes?: readonly string[];
   /** Rules (config and stored) the IR cannot express: each one that can match a permission makes it `unknown` where it would allow. */
   readonly rules?: readonly RuleDef[];
