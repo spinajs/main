@@ -1,7 +1,8 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import type ts from 'typescript';
-import { MANIFEST_VERSION, validateFragment, type ControllerEntry, type ManifestFragment, type SocketControllerEntry, type SourceRef } from '@spinajs/manifest';
+import { readFragment } from '@spinajs/compiler-api';
+import type { ControllerEntry, ManifestFragment, SocketControllerEntry, SourceRef } from '@spinajs/manifest';
 import type { ExtractorContext } from './context.js';
 import type { ExternalBases } from './extractors/inherited-routes.js';
 import { owningPackage, type OwningPackage } from './schema/framework-members.js';
@@ -13,17 +14,6 @@ export interface LocatedFragment {
   owner: OwningPackage;
   fragment?: ManifestFragment;
   problem?: typeof NO_FRAGMENT | typeof UNREADABLE;
-}
-
-function readFragment(path: string): ManifestFragment | undefined {
-  let value: unknown;
-  try {
-    value = JSON.parse(readFileSync(path, 'utf8'));
-  } catch {
-    return undefined;
-  }
-  const version = (value as { manifestVersion?: unknown } | null)?.manifestVersion;
-  return version === MANIFEST_VERSION && validateFragment(value).length === 0 ? (value as ManifestFragment) : undefined;
 }
 
 export function fragmentOf(owner: OwningPackage): LocatedFragment {

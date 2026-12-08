@@ -1,9 +1,9 @@
 import ts from 'typescript';
 import type { RouteEntry } from '@spinajs/manifest';
+import { docText } from '@spinajs/compiler-api';
 import type { ExtractorContext } from '../context.js';
 
-/** A comment as LF text: a CRLF checkout of the same source must give the same manifest, and so the same hash. */
-export const docText = (s: string): string => s.replace(/\r\n?/g, '\n').trim();
+export { docText };
 
 const text = (c: string | ts.NodeArray<ts.JSDocComment> | undefined): string => docText(typeof c === 'string' ? c : c ? c.map((p) => p.text).join('') : '');
 
