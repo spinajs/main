@@ -34,7 +34,9 @@ export const abacCaveatName = (policyId: string): string => `abac_${safe(policyI
 
 /**
  * Policies become caveated union members of `abac_permit_<P>` (permit) or `abac_deny_<P>` (deny) on the permission's
- * resource type (G4). Principal and actor types join the policy's `when` in its caveat. A non-global `scope` and an
+ * resource type (G4). Actor types join the policy's `when` in its caveat (`actor.type in [...]`, read as the engine reads
+ * it); principal types are the caveat's `principalTypes`, which the evaluator matches against the principal and its
+ * companions. A non-global `scope` and an
  * `expiresAt` cannot be read from the IR's data and are `opaque` terms, as are the condition functions a `when` calls.
  */
 export function abacToIR(policies: readonly LoadedPolicy[], registry: PermissionRegistry, options: AbacIROptions = {}): IRFragment {
@@ -90,10 +92,6 @@ function policyTerm(p: LoadedPolicy, caveats: Record<string, CaveatDef>, opaque:
 function policyCaveat(p: LoadedPolicy, caveats: Record<string, CaveatDef>, opaque: OpaqueRef[]): Rewrite {
   const conditions: Condition[] = [];
   const params: Record<string, CaveatParamType> = {};
-  if (p.policy.principalTypes) {
-    conditions.push({ attr: 'principal.type', in: [...p.policy.principalTypes] });
-    params['principal.type'] = 'string';
-  }
   if (p.policy.actorTypes) {
     conditions.push({ attr: 'actor.type', in: [...p.policy.actorTypes] });
     params['actor.type'] = 'string';
@@ -103,9 +101,11 @@ function policyCaveat(p: LoadedPolicy, caveats: Record<string, CaveatDef>, opaqu
     inferParams(p.when, params);
     for (const fn of p.when.facts.functions) if (!opaque.some((o) => o.name === fn)) opaque.push({ kind: 'condition-function', name: fn });
   }
-  if (conditions.length === 0) return EVERYONE;
+  const principalTypes = p.policy.principalTypes === undefined ? undefined : [...p.policy.principalTypes].sort();
+  if (conditions.length === 0 && principalTypes === undefined) return EVERYONE;
   const name = abacCaveatName(p.policy.id);
-  caveats[name] = { params, expr: conditions.length === 1 ? conditions[0] : { all: conditions } };
+  const expr: Condition = conditions.length === 0 ? { all: [] } : conditions.length === 1 ? conditions[0] : { all: conditions };
+  caveats[name] = { params, expr, ...(principalTypes === undefined ? {} : { principalTypes }) };
   return { caveat: name, of: EVERYONE };
 }
 

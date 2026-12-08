@@ -92,14 +92,12 @@ export function principalTypes(ir: PolicyIR): TypeName[] {
       for (const a of rel.allowed.map(parseSubjectTypeRef)) if (a.relation === undefined && a.type !== GLOBAL_TYPE) out.add(rel.source.kind === 'self' ? name : a.type);
     }
   }
-  // Where companions are refused a caveat reads principal.type as the principal's own type, so each type it names is
-  // searched, and one it does not name; the types `principalTypes` list are searched always, as the evaluator matches
-  // them against companions too.
-  const named = ir.principal.companions === 'refuse' ? [...(comparisons(ir).get('principal.type') ?? [])] : [];
-  addNamed(out, new Set([...named, ...targetTypes(ir)]));
+  // Each type a caveat compares principal.type with, or a policy's principalTypes list, is searched, and one type none
+  // names stands for the rest.
+  addNamed(out, new Set([...(comparisons(ir).get('principal.type') ?? []), ...targetTypes(ir)]));
   // An anyone term admits any principal. Every tuple of the search is free, so a principal of a named type that holds
-  // none stands for one of any other type while reading principal.type is refused; only a policy that names no type
-  // needs one to search with.
+  // none stands for one of any other type that no caveat names; only a policy that names no type needs one to search
+  // with.
   if (out.size === 0 && Object.values(ir.types).some((t) => Object.values(t.permissions).some(admitsAnyone))) out.add(ANY_PRINCIPAL_TYPE);
   return [...out].sort();
 }

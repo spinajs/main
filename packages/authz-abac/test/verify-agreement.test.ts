@@ -236,7 +236,7 @@ const CASES: readonly Case[] = [
   {
     name: 'third check: a user with a service companion gets what users get and what services get',
     policies: [permit('approvers', 'doc:read', { principalTypes: ['user'] }), permit('payers', 'doc:update', { principalTypes: ['service'] })],
-    verdicts: { 'separated(doc:read, doc:update)': 'unknown' },
+    verdicts: { 'separated(doc:read, doc:update)': 'violated' },
   },
   {
     name: 'companions refused: approvers and payers are proved separated, since no principal reaches a policy with a companion',
@@ -273,7 +273,7 @@ const CASES: readonly Case[] = [
   {
     name: 'second check: a policy for everyone but services is open for a user',
     policies: [permit('humans', 'doc:update', { when: { not: { attr: 'principal.type', in: ['service'] } } })],
-    verdicts: { [CLOSED]: 'unknown' },
+    verdicts: { [CLOSED]: 'violated' },
   },
   {
     name: 'second check: a policy for the id admin is open for user:admin',
@@ -283,7 +283,7 @@ const CASES: readonly Case[] = [
   {
     name: 'second check: a policy for agents acting for users is open for an agent that acts for a user',
     policies: [permit('delegated', 'doc:update', { principalTypes: ['user'], actorTypes: ['agent'] })],
-    verdicts: { [CLOSED]: 'unknown' },
+    verdicts: { [CLOSED]: 'violated' },
   },
   {
     name: 'an agent policy without principal types is open for an agent acting for anyone',

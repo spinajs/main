@@ -7,7 +7,6 @@ import type { SatSolver } from '../../src/index.js';
 import { z3Solver } from '../../src/smt/z3.js';
 import { abacIR } from '../fixtures/abac.js';
 
-const PRINCIPAL_TYPE = "principal.type is not modelled: the ABAC engine also matches a policy's principalTypes against the principal's companions, which the reference evaluator does not have";
 const separated = { kind: 'separated', a: 'doc:read', b: 'doc:update', on: 'same-resource' } as const;
 const unsatisfiable: SatSolver = { solve: () => Promise.resolve(undefined) };
 
@@ -31,8 +30,8 @@ function refusal(ir: PolicyIR, principalType: string): string {
 }
 
 describe("principal.type under authz.principals.companions: 'refuse'", () => {
-  it('stays refused while companions are allowed', () => {
-    expect(refusal(approversAndPayers(), 'service')).to.equal(PRINCIPAL_TYPE);
+  it("is the universe's principal type, companions allowed or not, once principalTypes are a caveat list", () => {
+    expect(refusal(approversAndPayers(), 'service')).to.equal('encoded');
   });
 
   it("is the universe's principal type once companions are refused", () => {
@@ -60,18 +59,13 @@ describe("principal.type under authz.principals.companions: 'refuse'", () => {
   });
 
   it('searches each principal type a caveat names, and one type that none names', () => {
-    expect(principalTypes(approversAndPayers())).to.deep.equal(['user']);
+    expect(principalTypes(approversAndPayers())).to.deep.equal(['service', 'user', 'user~']);
     expect(principalTypes(approversAndPayers('refuse'))).to.deep.equal(['service', 'user', 'user~']);
     expect(universes(approversAndPayers('refuse'), 2, 'doc').map((u) => u.principal)).to.deep.equal([
       { type: 'service', id: 's1' },
       { type: 'user', id: 'u1' },
       { type: 'user~', id: 'u1' },
     ]);
-  });
-
-  it('question 10: separated(approvers, payers) is not decided while companions are allowed', async () => {
-    const v = await verifyAssertion(approversAndPayers(), separated, { solver: () => Promise.resolve(unsatisfiable) });
-    expect([v.result, v.message]).to.deep.equal(['unknown', PRINCIPAL_TYPE]);
   });
 
   describe('with z3', function () {
