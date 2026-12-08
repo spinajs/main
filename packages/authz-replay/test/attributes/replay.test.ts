@@ -212,5 +212,7 @@ describe('AuthzDecisionReplay: a captured node with more leaves than the key bud
     expect(report.replay).to.equal('unreplayable');
     expect(report.missing.map((m) => [m.input, m.key])).to.deep.include(['history-budget', 'maxKeys']);
     expect(attributeReads(report)).to.deep.equal([]);
+    // The replay's key budget would stop it anyway; the read itself must not hand back a partial node.
+    expect(await new ScopeAttributeRowContributor().current(ORG).then(() => 'read', (e: unknown) => (e instanceof Error ? e.name : e))).to.equal('ReplayBudgetExceeded');
   });
 });
