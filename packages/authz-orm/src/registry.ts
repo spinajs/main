@@ -13,6 +13,8 @@ export interface ParentEntry {
   readonly column: string;
   readonly type: ResourceType;
   readonly nullable: boolean;
+  /** Set on a parent a {@link ParentSource} derived: it does not make its class the one that declares the table's parents (`tableParents`). */
+  readonly derived?: true;
 }
 
 export interface ResourceEntry {
@@ -115,7 +117,7 @@ function addDerivedParents(model: ModelClass, parents: ParentEntry[], where: str
     for (const p of source(model)) {
       const same = parents.find((x) => x.column === p.column);
       if (same && same.type !== p.type) throw new AuthzConfigError(`${where}: parent column ${p.column} is @Parent('${same.type}') and derived as '${p.type}'`);
-      if (!same) parents.push(Object.freeze({ ...p }));
+      if (!same) parents.push(Object.freeze({ ...p, derived: true }));
     }
   }
 }
@@ -259,9 +261,12 @@ export function namedRelation(entry: ResourceEntry, name: string): OwnerColumns 
   return entry.relations !== undefined && Object.hasOwn(entry.relations, name) ? entry.relations[name] : undefined;
 }
 
+const declaresParents = (entry: ResourceEntry | undefined): boolean => entry?.parents.some((p) => p.derived !== true) ?? false;
+
 /**
- * The ancestor links and the parent history of a row belong to its table, which a rebuild and replay read through the
- * class of the type that declares the parents: a class of that type without `@Parent` on the same table writes by them.
+ * The ancestor links and the parent history of a row belong to its table. A class that declares no parent of its own
+ * (`@Parent` or `registerAccessResource`) reads and writes them by every parent, derived ones included, of the first class
+ * of its type on that table that declares some, with its own derived parents beside them; a derived parent declares nothing.
  */
 export function withTableParents(model: ModelClass, entry: ResourceEntry): ResourceEntry {
   return tableParents(model, entry).entry;
@@ -270,10 +275,12 @@ export function withTableParents(model: ModelClass, entry: ResourceEntry): Resou
 /** As `withTableParents`, with the registered class that declares the parents, which their changes are logged under. */
 export function tableParents(model: ModelClass, entry: ResourceEntry): { readonly entry: ResourceEntry; readonly declaring: ModelClass } {
   const table = tableKey(model);
-  if (entry.parents.length > 0 || table === undefined) return { entry, declaring: entry.registered };
-  const cls = classesOf(entry.type).find((c) => tableKey(c) === table && (entryOf(c)?.parents.length ?? 0) > 0);
+  if (declaresParents(entry) || table === undefined) return { entry, declaring: entry.registered };
+  const cls = classesOf(entry.type).find((c) => tableKey(c) === table && declaresParents(entryOf(c)));
   const declared = cls === undefined ? undefined : entryOf(cls);
-  return declared === undefined ? { entry, declaring: entry.registered } : { entry: { ...entry, parents: declared.parents }, declaring: declared.registered };
+  if (declared === undefined) return { entry, declaring: entry.registered };
+  const own = entry.parents.filter((p) => !declared.parents.some((d) => d.column === p.column));
+  return { entry: { ...entry, parents: [...declared.parents, ...own] }, declaring: declared.registered };
 }
 
 /** Compared without case: SQLite, MSSQL and MySQL on Windows read `Tasks` and `tasks` as one table. */

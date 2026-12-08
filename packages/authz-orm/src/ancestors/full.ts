@@ -4,7 +4,7 @@ import type { OrmDriver } from '@spinajs/orm';
 
 import { idText, tableOf } from '../ids.js';
 import { selectFrom } from '../records.js';
-import { classesOf, entryOf, typesAbove } from '../registry.js';
+import { classesOf, entryOf, typesAbove, withTableParents } from '../registry.js';
 import { closeOver } from './closure.js';
 import { AncestorRecord } from './record.js';
 import { AUTHZ_RESOURCE_ANCESTOR_TABLE } from './table.js';
@@ -13,8 +13,8 @@ import type { AncestorRow } from './table.js';
 const linkKey = (r: AncestorRow): string => `${r.resource_type}:${r.resource_id}>${r.ancestor_type}:${r.ancestor_id}`;
 
 /**
- * Every row of `types` with its parents, read whole from each class table through a class that declares `@Parent` (once per
- * table), and the keys of every row of those types, the rows of tables only parentless classes map included.
+ * Every row of `types` with its parents, read whole from each class table by the parents its classes write by (`withTableParents`,
+ * once per table), and the keys of every row of those types, the rows of tables only parentless classes map included.
  */
 async function loadParents(driver: OrmDriver, types: readonly ResourceType[]): Promise<{ nodes: Map<string, ResourceRef[]>; ofType: Map<ResourceType, ResourceRef[]>; existing: Set<string> }> {
   const nodes = new Map<string, ResourceRef[]>();
@@ -26,7 +26,7 @@ async function loadParents(driver: OrmDriver, types: readonly ResourceType[]): P
     const tables = new Set<string>();
     // spinajs-orm-ignore ORM102: one query per distinct class table of the type; the tables differ, so they cannot share a select
     for (const cls of classesOf(type)) {
-      const entry = entryOf(cls)!;
+      const entry = withTableParents(cls, entryOf(cls)!);
       const table = tableOf(cls);
       if (entry.parents.length === 0 || tables.has(table)) continue;
       tables.add(table);

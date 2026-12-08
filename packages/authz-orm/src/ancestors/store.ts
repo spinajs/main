@@ -4,7 +4,7 @@ import type { OrmDriver } from '@spinajs/orm';
 
 import { idLookup, idText, tableOf } from '../ids.js';
 import { selectFrom } from '../records.js';
-import { classesOf, entryOf, registeredTypes } from '../registry.js';
+import { classesOf, entryOf, registeredTypes, withTableParents } from '../registry.js';
 import type { ModelClass } from '../registry.js';
 import type { Link } from './closure.js';
 import { locksRows } from './lock.js';
@@ -38,7 +38,7 @@ export async function readParents(driver: OrmDriver, refs: readonly ResourceRef[
     const tables = new Set<string>();
     // spinajs-orm-ignore ORM102: one whereIn query per distinct class table of the type
     for (const cls of classesOf(type)) {
-      const entry = entryOf(cls)!;
+      const entry = withTableParents(cls, entryOf(cls)!);
       const table = tableOf(cls);
       if (entry.parents.length === 0 || tables.has(table)) continue;
       tables.add(table);

@@ -22,7 +22,7 @@ describe('authz-orm parent sources', () => {
 
       public tenant_id: string;
     }
-    expect(entryOf(Lease)?.parents).to.deep.eq([TENANT]);
+    expect(entryOf(Lease)?.parents).to.deep.eq([{ ...TENANT, derived: true }]);
   });
 
   it('keep a declared parent of the same type once', () => {
@@ -34,7 +34,7 @@ describe('authz-orm parent sources', () => {
       @Parent('tenant')
       public tenant_id: string;
     }
-    expect(entryOf(DeclaredLease)?.parents.filter((p) => p.type === 'tenant')).to.have.length(1);
+    expect(entryOf(DeclaredLease)?.parents.filter((p) => p.type === 'tenant').map((p) => p.derived)).to.deep.eq([undefined]);
   });
 
   it('refuse a derived parent on a column declared as a parent of another type, naming the model', () => {
