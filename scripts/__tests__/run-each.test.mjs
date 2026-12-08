@@ -27,14 +27,23 @@ test('parseArgs refuses a script without the closing --, and an empty command', 
   assert.throws(() => parseArgs(['--']), /usage/);
 });
 
+test('parseArgs refuses a -- inside a command, which would turn the later commands into extra arguments', () => {
+  assert.throws(() => parseArgs(['node', '--test', '--', 'a.mjs', '---', 'mocha', '--']), /may not contain --/);
+});
+
 test('shellQuote leaves plain words alone and quotes the rest for the shell of the platform', () => {
   assert.equal(shellQuote('.mocharc.v3-app.json', 'linux'), '.mocharc.v3-app.json');
   assert.equal(shellQuote('test/**/*.test.ts', 'linux'), `'test/**/*.test.ts'`);
   assert.equal(shellQuote("it's", 'linux'), `'it'\\''s'`);
   assert.equal(shellQuote('', 'linux'), `''`);
   assert.equal(shellQuote('test/*.test.ts', 'win32'), '"test/*.test.ts"');
-  assert.equal(shellQuote('say "hi"', 'win32'), '"say \\"hi\\""');
   assert.equal(shellQuote('C:\\Program Files\\', 'win32'), '"C:\\Program Files\\\\"');
+  assert.equal(shellQuote('a"&b', 'linux'), `'a"&b'`);
+});
+
+test('shellQuote refuses on Windows an argument cmd.exe would not pass through unchanged', () => {
+  assert.throws(() => shellQuote('a"&echo X', 'win32'), /cannot pass a"&echo X through cmd\.exe/);
+  assert.throws(() => shellQuote('%PATH%', 'win32'), /cannot pass %PATH% through cmd\.exe/);
 });
 
 test('runEach runs every command after a failure and names each failed run, a signal or a spawn error included', () => {
@@ -54,13 +63,19 @@ test('runEach runs every command after a failure and names each failed run, a si
   assert.match(failed[2], /^d .*\(spawn ENOENT\)$/);
 });
 
+test('runEach starts nothing when one argument cannot be passed', () => {
+  const lines = [];
+  assert.throws(() => runEach([['a'], ['b', '%X%']], [], (line) => lines.push(line), 'win32'), /cannot pass %X%/);
+  assert.deepEqual(lines, []);
+});
+
 test('the script runs all commands, forwards the extra arguments to each and exits 1 naming the failed run', () => {
   const dir = mkdtempSync(join(tmpdir(), 'spinajs-run-each-'));
   try {
     const echo = join(dir, 'echo.cjs');
     writeFileSync(echo, 'console.log(JSON.stringify(process.argv.slice(2))); process.exit(Number(process.argv[2]));');
     const node = process.execPath;
-    const result = spawnSync(node, [script, node, echo, '3', '---', node, echo, '0', '--', '--grep', 'a "b" c'], { encoding: 'utf8' });
+    const result = spawnSync(node, [script, node, echo, '3', '---', node, echo, '0', '--', '--grep', 'a & b'], { encoding: 'utf8' });
     assert.equal(result.status, 1);
     assert.deepEqual(
       result.stdout
@@ -68,8 +83,8 @@ test('the script runs all commands, forwards the extra arguments to each and exi
         .split(/\r?\n/)
         .map((l) => JSON.parse(l)),
       [
-        ['3', '--grep', 'a "b" c'],
-        ['0', '--grep', 'a "b" c'],
+        ['3', '--grep', 'a & b'],
+        ['0', '--grep', 'a & b'],
       ],
     );
     assert.match(result.stderr, /1 of 2 runs failed/);

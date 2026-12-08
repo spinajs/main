@@ -10,7 +10,7 @@ import { spawnSync } from 'node:child_process';
 import { realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-const USAGE = 'usage: run-each.mjs <command> [--- <command>]... -- [arguments for every command]';
+const USAGE = 'usage: run-each.mjs <command> [--- <command>]... -- [arguments for every command]; a command may not contain --';
 
 // npm appends the arguments of `npm test -- --grep x` to the script, so they land after the script's closing `--`.
 export function parseArgs(argv) {
@@ -21,8 +21,10 @@ export function parseArgs(argv) {
     if (token === '---') commands.push([]);
     else commands.at(-1).push(token);
   }
-  if (commands.some((c) => c.length === 0)) throw new Error(USAGE);
-  return { commands, extra: argv.slice(end + 1) };
+  const extra = argv.slice(end + 1);
+  // A `---` after the first `--` means a command held a `--` of its own and the commands after it became arguments.
+  if (commands.some((c) => c.length === 0) || extra.includes('---')) throw new Error(USAGE);
+  return { commands, extra };
 }
 
 const PLAIN = /^[\w@+=:,./-]+$/;
@@ -30,8 +32,12 @@ const PLAIN = /^[\w@+=:,./-]+$/;
 /** The calling shell already removed its quotes; quote again, or a glob meant for mocha is expanded by `sh` here. */
 export function shellQuote(arg, platform = process.platform) {
   if (PLAIN.test(arg)) return arg;
-  // cmd.exe leaves the quotes to the program's own argv parser, which reads backslashes before a quote as escapes.
-  if (platform === 'win32') return `"${arg.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, '$1$1')}"`;
+  if (platform === 'win32') {
+    // cmd.exe toggles its quoting on every `"`, escaped or not, and expands %NAME% even inside quotes.
+    if (/["%]/.test(arg)) throw new Error(`run-each: cannot pass ${arg} through cmd.exe (it holds " or %)`);
+    // The program's own argv parser reads backslashes before the closing quote as escapes.
+    return `"${arg.replace(/(\\+)$/, '$1$1')}"`;
+  }
   return `'${arg.replace(/'/g, `'\\''`)}'`;
 }
 
@@ -41,10 +47,10 @@ function reason(result) {
   return `exit ${result.status}`;
 }
 
-export function runEach(commands, extra = [], spawn = spawnSync) {
+export function runEach(commands, extra = [], spawn = spawnSync, platform = process.platform) {
+  const lines = commands.map((command) => [...command, ...extra].map((a) => shellQuote(a, platform)).join(' '));
   const failed = [];
-  for (const command of commands) {
-    const line = [...command, ...extra].map((a) => shellQuote(a)).join(' ');
+  for (const line of lines) {
     const result = spawn(line, { shell: true, stdio: 'inherit' });
     if (result.status !== 0) failed.push(`${line} (${reason(result)})`);
   }
@@ -53,16 +59,18 @@ export function runEach(commands, extra = [], spawn = spawnSync) {
 
 function main() {
   let parsed;
+  let failed;
   try {
     parsed = parseArgs(process.argv.slice(2));
+    failed = runEach(parsed.commands, parsed.extra);
   } catch (e) {
     console.error(e.message);
-    process.exit(1);
+    process.exitCode = 1;
+    return;
   }
-  const failed = runEach(parsed.commands, parsed.extra);
   if (failed.length > 0) {
     console.error(`run-each: ${failed.length} of ${parsed.commands.length} runs failed:\n${failed.map((f) => `  ${f}`).join('\n')}`);
-    process.exit(1);
+    process.exitCode = 1;
   }
 }
 
