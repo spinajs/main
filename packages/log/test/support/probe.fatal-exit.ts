@@ -69,7 +69,14 @@ if (mode === 'invalid-unawaited') {
   for (const b of await DI.resolve(Array.ofType(Bootstrapper))) {
     await b.bootstrap();
   }
-  const reason: unknown = mode === 'early-throw-null' ? null : undefined;
+  const reason: unknown =
+    mode === 'early-throw-null'
+      ? null
+      : mode === 'early-reject-object'
+        ? { code: 'E_PROBE_OBJECT' }
+        : mode === 'early-reject-realm'
+          ? (await import('node:vm')).runInNewContext('new Error("probe realm")')
+          : undefined;
   setTimeout(() => {
     if (mode === 'early-throw-null') throw reason;
     void (async () => {

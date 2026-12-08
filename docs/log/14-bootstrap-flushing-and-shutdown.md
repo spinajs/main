@@ -83,7 +83,7 @@ export class FailFastLogBootstrapper extends Bootstrapper {
 ## Important behaviour
 
 - **An uncaught exception or an unhandled rejection ends the process** once `LogBotstrapper` has run outside tests: Node calls going on after one unsafe. The handler logs `fatal`, flushes the targets and exits with 1; a target whose flush does not end within 5 s loses what it still buffers. `logger.exitOnUncaught: false` keeps the process running instead: decide whether that is what you want.
-- **A reason that is not an `Error`** (`throw null`, `Promise.reject()`) is logged as `new Error(String(reason))`, so the handler still logs it and exits with 1, also before the configuration is resolved.
+- **A reason that is not an `Error`** (`throw null`, `Promise.reject()`) or an `Error` of another realm (a `vm` context) is logged as an `Error` whose message shows the reason, with the reason as its `cause`; an `Error` of another realm keeps its own stack. The handler still logs it and exits with 1, also before the configuration is resolved.
 - **A process that ends after one exits with 1.** Both handlers set `process.exitCode = 1`, so a boot that fails at a top-level `await` or in a boot promise nothing catches (an invalid configuration) does not end with 0. An explicit `process.exit(code)` still exits with `code`.
 - `beforeExit` runs only on a clean drain of the event loop. `process.exit()`, signals and crashes skip it: call `await Log.flushAll()` yourself in those paths.
 - File target timers (flush, rotation) are `unref()`'d, so a `FileTarget` does not keep the event loop alive and `beforeExit` still fires.

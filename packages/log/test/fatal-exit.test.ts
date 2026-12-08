@@ -72,6 +72,23 @@ describe('LogBotstrapper process handlers', function () {
     expect(r.status, r.out).to.equal(1);
   });
 
+  it('log the fields of a rejected plain object before the configuration is resolved', () => {
+    const r = probe('early-reject-object');
+
+    expect(r.out).to.contain('E_PROBE_OBJECT');
+    expect(r.status, r.out).to.equal(1);
+  });
+
+  it('keep the stack of an Error from another realm', () => {
+    const r = probe('early-reject-realm');
+
+    expect(r.out).to.contain('probe realm');
+    // the frame of the vm script; a wrapped reason would print the stack of the handler instead
+    expect(r.out).to.contain('evalmachine');
+    expect(r.out).to.not.contain('at asError');
+    expect(r.status, r.out).to.equal(1);
+  });
+
   it('flush the targets before the exit, so a buffered target writes the fatal entry', () => {
     const r = probe('throw-flush');
 

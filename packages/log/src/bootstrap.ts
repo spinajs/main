@@ -4,6 +4,7 @@ import { Log, setLogContextProvider } from "@spinajs/log-common";
 import { ambientLogContext } from "./trace-context.js";
 import { wirePerfScope } from "./perf.js";
 import CONFIGURATION_SCHEMA from "./schemas/log.configuration.js";
+import { inspect, types } from "node:util";
 
 // Long enough for a buffered File / Loki / OTLP target to write the fatal entry, short enough not to hang a crashed app.
 const EXIT_FLUSH_TIMEOUT_MS = 5000;
@@ -25,8 +26,9 @@ function exitAfterFlush(): void {
   void Log.flushAll().then(() => process.exit(1));
 }
 
-// `throw null` or `Promise.reject()` give no Error: reading its message would throw inside the handler and lose the reason.
-const asError = (reason: unknown): Error => (reason instanceof Error ? reason : new Error(String(reason)));
+// `throw null`, `Promise.reject()` or a plain object give no Error, and an Error of another realm fails `instanceof`.
+// `inspect` shows the reason's fields and never throws, as `String()` does for a null-prototype object.
+const asError = (reason: unknown): Error => (reason instanceof Error || types.isNativeError(reason) ? reason : new Error(inspect(reason), { cause: reason }));
 
 const uncaughtExceptionHandler = (thrown: unknown) => {
   const err = asError(thrown);
