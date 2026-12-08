@@ -66,3 +66,11 @@ export class SpreadSocket {
   @Command() @SocketAccess(...UNREAD_ARGS) public async own(): Promise<Doc> { return new Doc(); }
   @Command() @SocketAccess(...ROWS_ARGS) public async rows(): Promise<Doc> { return new Doc(); }
 }
+
+declare function accessOptions(): [{ fields?: string }];
+const UNREAD_OPTIONS = accessOptions();
+
+@SocketController('mixed')
+export class MixedSpreadSocket {
+  @Command() @SocketAccess('doc:read', ...UNREAD_OPTIONS) public async mixed(): Promise<Doc> { return new Doc(); }
+}

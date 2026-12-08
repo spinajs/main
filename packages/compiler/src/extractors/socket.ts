@@ -26,16 +26,20 @@ function socketAccessArgs(node: ts.HasDecorators, ctx: ExtractorContext): Socket
   if (!d) return undefined;
   const args = d.args.flatMap((a): readonly ts.Expression[] => (ts.isSpreadElement(a) ? (arrayLiteralOf(a.expression, ctx)?.elements ?? [a]) : [a]));
   const unread = args.find(ts.isSpreadElement);
-  return unread ? { unread } : { permission: args[0], options: args[1] };
+  if (!unread) return { permission: args[0], options: args[1] };
+  return unread === args[0] ? { unread } : { permission: args[0], unread };
 }
 
 /** An unread spread keeps the rule with no permissions: dropping it would document a guarded handler as unguarded. */
 function socketAccessOf(m: ts.HasDecorators, ctx: ExtractorContext): string[] | undefined {
   const args = socketAccessArgs(m, ctx);
   if (!args) return undefined;
-  if (args.unread) {
+  if (args.unread && !args.permission) {
     ctx.info('CMP001', `the arguments of @SocketAccess cannot be read (${args.unread.getText()}): recorded with unread permissions and with fields as filtering`, args.unread);
     return [];
+  }
+  if (args.unread) {
+    ctx.info('CMP001', `the options of @SocketAccess cannot be read (${args.unread.getText()}): recorded with fields as filtering`, args.unread);
   }
   const v = literalValue(args.permission, ctx);
   return Array.isArray(v) ? v.map(String) : [String(v)];

@@ -65,7 +65,13 @@ describe('the class-level fields option of @SocketAccess', () => {
     it('notes each unread spread once, at the spread', () => {
       const notes = ctx.diagnostics.filter((d) => d.code === 'CMP001' && d.source?.file.endsWith('socket-class-fields.ts') && d.source.line > 55).map((d) => [d.message, d.source?.line]);
       const note = `the arguments of @SocketAccess cannot be read (...UNREAD_ARGS): recorded with unread permissions and with fields as filtering`;
-      expect(notes).to.deep.equal([[note, 66], [note, 63]]);
+      const options = `the options of @SocketAccess cannot be read (...UNREAD_OPTIONS): recorded with fields as filtering`;
+      expect(notes).to.deep.equal([[note, 66], [note, 63], [options, 75]]);
+    });
+
+    it('keeps a literal permission written before an unread spread', () => {
+      const mixed = socket('MixedSpreadSocket').commands.find((c) => c.handler === 'mixed')!;
+      expect([mixed.access, mixed.fields]).to.deep.equal([['doc:read'], 'filter']);
     });
   });
 });
