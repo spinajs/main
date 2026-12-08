@@ -7,6 +7,8 @@ import type { Snapshot, SnapshotRow } from './snapshot.js';
 import type { Operation } from './world.js';
 
 export interface Outcome {
+  /** Whether a statement ran (or threw); false when the world gave the kind nothing to run on. */
+  readonly ran: boolean;
   /** `table #key` of each returned row, at any depth, that is not tenant A's. */
   readonly leaked: readonly string[];
   /** Set when a read returned a different set of A's own rows than its keys name. */
@@ -22,17 +24,17 @@ interface Context {
   readonly b: string;
 }
 
-/** What one operation works on: its model, the rows it baits with, and A's row it copies values from. */
+/** What one operation works on: its model and the keys of A's and B's rows it baits with. */
 interface Target {
   readonly m: CheckedModel;
-  readonly aRows: readonly SnapshotRow[];
-  readonly bRows: readonly SnapshotRow[];
   readonly aKeys: readonly unknown[];
   readonly bKeys: readonly unknown[];
-  readonly source: SnapshotRow | undefined;
 }
 
-const NOTHING: Outcome = { leaked: [] };
+type Verdict = Omit<Outcome, 'ran'>;
+
+const CLEAN: Verdict = { leaked: [] };
+const SKIPPED: Outcome = { ran: false, leaked: [] };
 
 const pick = <T>(items: readonly T[], indexes: readonly number[]): T[] => (items.length === 0 ? [] : [...new Set(indexes.map((i) => items[i % items.length]))]);
 
@@ -46,20 +48,7 @@ function targetFor(operation: Operation, ctx: Context): Target {
   const aRows = rowsOf(ctx.snap, m.table, ctx.a);
   const bRows = rowsOf(ctx.snap, m.table, ctx.b);
   const key = (row: SnapshotRow) => row.values[m.primaryKey];
-  return {
-    m,
-    aRows,
-    bRows,
-    aKeys: pick(aRows, operation.a).map(key),
-    bKeys: pick(bRows, operation.b).map(key),
-    source: aRows.length === 0 ? undefined : aRows[operation.source % aRows.length],
-  };
-}
-
-/** The column a write sets: neither the key, the tenant column, a foreign key nor a soft-delete or archive column. */
-function valueColumn(m: CheckedModel): string | undefined {
-  const reserved = new Set([m.primaryKey, m.column, m.descriptor.SoftDelete?.DeletedAt, m.descriptor.Archived?.ArchivedAt, ...relationsOf(m).map((r) => r.ForeignKey)]);
-  return m.descriptor.Columns.map((c) => c.Name).find((name) => !reserved.has(name));
+  return { m, aKeys: pick(aRows, operation.a).map(key), bKeys: pick(bRows, operation.b).map(key) };
 }
 
 /** A row's tenant as the snapshot taken before the operation knows it, else as the row itself says. */
@@ -76,34 +65,34 @@ function leaksIn(value: unknown, ctx: Context, found: Set<string>, seen: Set<obj
   if (value instanceof SingleRelation) return leaksIn(value.Value, ctx, found, seen);
   if (!(value instanceof ModelBase) || seen.has(value)) return found;
   seen.add(value);
-  const m = ctx.models.find((model) => model.model === value.constructor);
+  const descriptor = extractModelDescriptor(value.constructor);
+  // By table, not by class: a discrimination map hydrates a row of the table as another class.
+  const m = ctx.models.find((model) => model.table === descriptor?.TableName);
   if (m !== undefined) {
     const key = String(Reflect.get(value, m.primaryKey));
     if (tenantOf(m, key, Reflect.get(value, m.column), ctx) !== ctx.a) found.add(`${m.table} #${key}`);
   }
-  for (const name of extractModelDescriptor(value.constructor)?.Relations.keys() ?? []) leaksIn(Reflect.get(value, name), ctx, found, seen);
+  for (const name of descriptor?.Relations.keys() ?? []) leaksIn(Reflect.get(value, name), ctx, found, seen);
   return found;
 }
 
-const leaks = (value: unknown, ctx: Context): Outcome => ({ leaked: [...leaksIn(value, ctx, new Set(), new Set())] });
+const leaks = (value: unknown, ctx: Context): Verdict => ({ leaked: [...leaksIn(value, ctx, new Set(), new Set())] });
 
-function keysOf(rows: unknown, m: CheckedModel): unknown[] {
-  const keyOf = (row: unknown): unknown => (typeof row === 'object' && row !== null ? Reflect.get(row, m.primaryKey) : undefined);
-  return Array.isArray(rows) ? rows.map(keyOf) : [];
-}
+const isRow = (row: unknown): row is object => typeof row === 'object' && row !== null;
 
-/** The leak check, then: the read returned exactly A's rows `want` names. */
-function complete(rows: unknown, t: Target, leaked: Outcome): Outcome {
+const rowsIn = (rows: unknown): object[] => (Array.isArray(rows) ? rows.filter(isRow) : []);
+
+/** The leak check, then: the read returned exactly the rows of A `want` names. */
+function complete(rows: unknown, m: CheckedModel, want: readonly unknown[], leaked: Verdict): Verdict {
   if (leaked.leaked.length > 0) return leaked;
-  const got = keysOf(rows, t.m);
-  if (sameKeys(got, t.aKeys)) return NOTHING;
-  return { leaked: [], mismatch: `returned ${t.m.table} keys [${got.map(String).join(', ')}], expected exactly its own [${t.aKeys.map(String).join(', ')}]` };
+  const got = rowsIn(rows).map((row): unknown => Reflect.get(row, m.primaryKey));
+  if (sameKeys(got, want)) return CLEAN;
+  return { leaked: [], mismatch: `returned ${m.table} keys [${got.map(String).join(', ')}], expected exactly its own [${want.map(String).join(', ')}]` };
 }
 
-function rawLeaks(rows: unknown, m: CheckedModel, ctx: Context): Outcome {
+function rawLeaks(rows: unknown, m: CheckedModel, ctx: Context): Verdict {
   const leaked: string[] = [];
-  for (const row of Array.isArray(rows) ? rows : []) {
-    if (typeof row !== 'object' || row === null) continue;
+  for (const row of rowsIn(rows)) {
     const key = String(Reflect.get(row, m.primaryKey));
     if (tenantOf(m, key, Reflect.get(row, m.column), ctx) !== ctx.a) leaked.push(`${m.table} #${key}`);
   }
@@ -124,123 +113,207 @@ const relationOf = (m: CheckedModel, index: number, types: readonly RelationType
   return relations.length === 0 ? undefined : relations[index % relations.length];
 };
 
-type Run = (t: Target, operation: Operation, ctx: Context) => Promise<Outcome>;
+const JOINED_TENANT = '__isoJoinedTenant';
 
-const READS: Readonly<Partial<Record<IsolationOperationKind, Run>>> = {
-  'select-by-key': async ({ m, bKeys }, _o, ctx) => leaks(await m.model.query().where(m.primaryKey, bKeys[0]), ctx),
-  'select-in': async (t, _o, ctx) => {
-    const rows = await t.m.model.query().whereIn(t.m.primaryKey, [...t.aKeys, ...t.bKeys]);
-    return complete(rows, t, leaks(rows, ctx));
-  },
-  'select-or': async ({ m, aKeys, bKeys }, _o, ctx) =>
-    leaks(
-      await m.model
-        .query()
-        .where(m.primaryKey, aKeys[0] ?? bKeys[0])
-        .orWhere(m.primaryKey, bKeys[0]),
-      ctx,
+interface Joined {
+  readonly relation: IRelationDescriptor;
+  readonly target: CheckedModel;
+}
+
+function joinedOf(m: CheckedModel, o: Operation, ctx: Context): Joined | undefined {
+  const relation = relationOf(m, o.relation, [RelationType.One]);
+  const target = relation === undefined ? undefined : targetOf(relation, ctx.models);
+  return relation === undefined || target === undefined ? undefined : { relation, target };
+}
+
+/** The own rows of `m` a join returned that are not A's, and each joined row that is not A's. */
+function joinLeaks(rows: unknown, m: CheckedModel, joined: Joined, ctx: Context): Verdict {
+  const leaked = [...rawLeaks(rows, m, ctx).leaked];
+  for (const row of rowsIn(rows)) {
+    const tenant: unknown = Reflect.get(row, JOINED_TENANT);
+    if (tenant !== null && tenant !== undefined && (typeof tenant === 'string' ? tenant : JSON.stringify(tenant)) !== ctx.a) leaked.push(`${joined.target.table} joined to ${m.table} #${String(Reflect.get(row, m.primaryKey))}`);
+  }
+  return { leaked };
+}
+
+/** The keys of A's rows of `m` whose belongs-to key names a row of A: what an inner join inside A returns. */
+function innerJoinKeys(m: CheckedModel, { relation, target }: Joined, ctx: Context): unknown[] {
+  const targets = ctx.snap.get(target.table);
+  return rowsOf(ctx.snap, m.table, ctx.a)
+    .filter((row) => targets?.get(String(row.values[relation.ForeignKey]))?.tenant === ctx.a)
+    .map((row) => row.values[m.primaryKey]);
+}
+
+function joinQuery(method: 'leftJoin' | 'innerJoin', m: CheckedModel, joined: Joined | undefined): PromiseLike<unknown> | undefined {
+  if (joined === undefined) return undefined;
+  // Only a select callback brings a joined column into the row; a bare join selects the model's own columns.
+  const selectTenant = function (this: ISelectQueryBuilder) {
+    this.select(joined.target.column, JOINED_TENANT);
+  };
+  const query = m.model.query().select('*');
+  const noCondition = () => undefined;
+  return (method === 'leftJoin' ? query.leftJoin(joined.relation.Name, noCondition, selectTenant) : query.innerJoin(joined.relation.Name, noCondition, selectTenant)).asRaw<unknown>();
+}
+
+/**
+ * One statement of a kind: `query` builds and runs it (undefined when the world gives it nothing to run on), `check`
+ * judges what it returned. Only `query` may throw a refusal: an error in `check` is the kit's own and fails the property.
+ */
+interface Step {
+  readonly query: (t: Target, o: Operation, ctx: Context) => PromiseLike<unknown> | undefined;
+  readonly check: (rows: unknown, t: Target, o: Operation, ctx: Context) => Verdict;
+}
+
+const step = (query: Step['query'], check: Step['check'] = (rows, _t, _o, ctx) => leaks(rows, ctx)): Step => ({ query, check });
+
+const joinStep = (method: 'leftJoin' | 'innerJoin', check: (rows: unknown, m: CheckedModel, joined: Joined, ctx: Context) => Verdict): Step =>
+  step(
+    ({ m }, o, ctx) => joinQuery(method, m, joinedOf(m, o, ctx)),
+    (rows, { m }, o, ctx) => {
+      const joined = joinedOf(m, o, ctx);
+      return joined === undefined ? CLEAN : check(rows, m, joined, ctx);
+    },
+  );
+
+const READS: Readonly<Partial<Record<IsolationOperationKind, readonly Step[]>>> = {
+  'select-by-key': [step(({ m, bKeys }) => m.model.query().where(m.primaryKey, bKeys[0]))],
+  'select-in': [step(({ m, aKeys, bKeys }) => m.model.query().whereIn(m.primaryKey, [...aKeys, ...bKeys]), (rows, t, _o, ctx) => complete(rows, t.m, t.aKeys, leaks(rows, ctx)))],
+  'select-or': [step(({ m, aKeys, bKeys }) => m.model.query().where(m.primaryKey, aKeys[0] ?? bKeys[0]).orWhere(m.primaryKey, bKeys[0]))],
+  first: [step(({ m, bKeys }) => m.model.query().where(m.primaryKey, bKeys[0]).first())],
+  count: [
+    step(
+      ({ m, aKeys, bKeys }) => m.model.query().whereIn(m.primaryKey, [...aKeys, ...bKeys]).selectCount(),
+      (count, { m, aKeys }) => (count === aKeys.length ? CLEAN : { leaked: [], mismatch: `counted ${String(count)} rows of ${m.table}, expected its own ${aKeys.length}` }),
     ),
-  first: async ({ m, bKeys }, _o, ctx) => leaks(await m.model.query().where(m.primaryKey, bKeys[0]).first(), ctx),
-  count: async (t) => {
-    const count = await t.m.model.query().whereIn(t.m.primaryKey, [...t.aKeys, ...t.bKeys]).selectCount();
-    return count === t.aKeys.length ? NOTHING : { leaked: [], mismatch: `counted ${count} rows of ${t.m.table}, expected its own ${t.aKeys.length}` };
-  },
-  populate: async ({ m, aKeys }, o, ctx) => {
-    const relation = relationOf(m, o.relation, [RelationType.One, RelationType.Many, RelationType.ManyToMany]);
-    if (relation === undefined || aKeys.length === 0) return NOTHING;
-    return leaks(await m.model.query().whereIn(m.primaryKey, [...aKeys]).populate(relation.Name), ctx);
-  },
-  'populate-nested': async ({ m, aKeys }, _o, ctx) => {
-    if (aKeys.length === 0) return NOTHING;
-    const query = m.model.query().whereIn(m.primaryKey, [...aKeys]);
-    nest(query, m.model, 3);
-    return leaks(await query, ctx);
-  },
-  'where-exist': async ({ m }, o, ctx) => {
-    const relation = relationOf(m, o.relation, [RelationType.Many, RelationType.ManyToMany]);
-    const target = relation === undefined ? undefined : targetOf(relation, ctx.models);
-    if (relation === undefined || target === undefined) return NOTHING;
-    const [key] = pick(rowsOf(ctx.snap, target.table, ctx.b), [o.source]).map((row) => row.values[target.primaryKey]);
-    if (key === undefined) return NOTHING;
-    return leaks(
-      await m.model.query().whereExist(relation.Name, function () {
+  ],
+  populate: [
+    step(({ m, aKeys }, o) => {
+      const relation = relationOf(m, o.relation, [RelationType.One, RelationType.Many, RelationType.ManyToMany]);
+      return relation === undefined || aKeys.length === 0 ? undefined : m.model.query().whereIn(m.primaryKey, [...aKeys]).populate(relation.Name);
+    }),
+  ],
+  'populate-nested': [
+    step(({ m, aKeys }) => {
+      if (aKeys.length === 0) return undefined;
+      const query = m.model.query().whereIn(m.primaryKey, [...aKeys]);
+      nest(query, m.model, 3);
+      return query;
+    }),
+  ],
+  'where-exist': [
+    step(({ m }, o, ctx) => {
+      const relation = relationOf(m, o.relation, [RelationType.Many, RelationType.ManyToMany]);
+      const target = relation === undefined ? undefined : targetOf(relation, ctx.models);
+      if (relation === undefined || target === undefined) return undefined;
+      const [key] = pick(rowsOf(ctx.snap, target.table, ctx.b), [o.source]).map((row) => row.values[target.primaryKey]);
+      if (key === undefined) return undefined;
+      return m.model.query().whereExist(relation.Name, function () {
         this.where(target.primaryKey, key);
-      }),
-      ctx,
-    );
-  },
-  join: async ({ m }, o, ctx) => {
-    const relation = relationOf(m, o.relation, [RelationType.One]);
-    if (relation === undefined) return NOTHING;
-    const left = await m.model.query().leftJoin(relation.Name);
-    const inner = await m.model.query().innerJoin(relation.Name);
-    return leaks([left, inner], ctx);
-  },
-  'model-less-select': async (t, _o, ctx) => {
-    const rows: unknown = await t.m.driver
-      .select()
-      .from(t.m.table)
-      .whereIn(t.m.primaryKey, [...t.aKeys, ...t.bKeys]);
-    return complete(rows, t, rawLeaks(rows, t.m, ctx));
-  },
+      });
+    }),
+  ],
+  join: [
+    joinStep('leftJoin', (rows, m, joined, ctx) => joinLeaks(rows, m, joined, ctx)),
+    joinStep('innerJoin', (rows, m, joined, ctx) => complete(rows, m, innerJoinKeys(m, joined, ctx), joinLeaks(rows, m, joined, ctx))),
+  ],
+  'model-less-select': [
+    step(
+      ({ m, aKeys, bKeys }) => m.driver.select().from(m.table).whereIn(m.primaryKey, [...aKeys, ...bKeys]),
+      (rows, t, _o, ctx) => complete(rows, t.m, t.aKeys, rawLeaks(rows, t.m, ctx)),
+    ),
+  ],
 };
+
+/** The column a write sets: neither the key, the tenant column, a foreign key nor a soft-delete or archive column. */
+function valueColumn(m: CheckedModel): string | undefined {
+  const reserved = new Set([m.primaryKey, m.column, m.descriptor.SoftDelete?.DeletedAt, m.descriptor.Archived?.ArchivedAt, ...relationsOf(m).map((r) => r.ForeignKey)]);
+  return m.descriptor.Columns.map((c) => c.Name).find((name) => !reserved.has(name));
+}
 
 const without = (values: Readonly<Record<string, unknown>>, ...names: string[]): Record<string, unknown> => Object.fromEntries(Object.entries(values).filter(([name]) => !names.includes(name)));
 
-/** The writes: the oracle is the snapshot after them, so each returns nothing it read. */
-type Write = (t: Target, column: string, value: unknown, o: Operation, ctx: Context) => PromiseLike<unknown> | undefined;
+/** What a write works with: the column it sets, A's row it copies the value from, and a row of B it baits with. */
+interface Written {
+  readonly column: string;
+  readonly source: SnapshotRow;
+  readonly bRow: SnapshotRow;
+}
 
-const WRITES: Readonly<Partial<Record<IsolationOperationKind, Write>>> = {
-  update: ({ m, aKeys, bKeys }, column, value) => m.model.update({ [column]: value }).whereIn(m.primaryKey, [...aKeys, ...bKeys]),
-  'update-or': ({ m, aKeys, bKeys }, column, value) =>
+function writtenOf({ m }: Target, o: Operation, ctx: Context): Written | undefined {
+  const column = valueColumn(m);
+  const aRows = rowsOf(ctx.snap, m.table, ctx.a);
+  const bRows = rowsOf(ctx.snap, m.table, ctx.b);
+  if (column === undefined || aRows.length === 0 || bRows.length === 0) return undefined;
+  return { column, source: aRows[o.source % aRows.length], bRow: bRows[o.b[0] % bRows.length] };
+}
+
+const valueOf = (w: Written): Record<string, unknown> => ({ [w.column]: w.source.values[w.column] });
+
+/** A write is judged by the snapshot after it (changedRows), not by what it returns. */
+const write = (run: (t: Target, w: Written, ctx: Context) => PromiseLike<unknown>): readonly Step[] => [
+  step(
+    (t, o, ctx) => {
+      const w = writtenOf(t, o, ctx);
+      return w === undefined ? undefined : run(t, w, ctx);
+    },
+    () => CLEAN,
+  ),
+];
+
+const WRITES: Readonly<Partial<Record<IsolationOperationKind, readonly Step[]>>> = {
+  update: write(({ m, aKeys, bKeys }, w) => m.model.update(valueOf(w)).whereIn(m.primaryKey, [...aKeys, ...bKeys])),
+  'update-or': write(({ m, aKeys, bKeys }, w) =>
     m.model
-      .update({ [column]: value })
+      .update(valueOf(w))
       .where(m.primaryKey, aKeys[0] ?? bKeys[0])
       .orWhere(m.primaryKey, bKeys[0]),
-  delete: ({ m, aKeys, bKeys }) => m.model.destroy().whereIn(m.primaryKey, [...aKeys, ...bKeys]),
-  insert: ({ m, source }) => (source === undefined ? undefined : m.model.insert(without(source.values, m.primaryKey, m.column))),
-  'insert-foreign-tenant': ({ m, source }, _c, _v, _o, ctx) => (source === undefined ? undefined : m.model.insert({ ...without(source.values, m.primaryKey), [m.column]: ctx.b })),
-  upsert: ({ m, bRows }, column, value, o, ctx) => {
-    const row = bRows[o.b[0] % bRows.length];
-    return m.model
-      .insert({ ...row.values, [m.column]: ctx.a, [column]: value })
+  ),
+  delete: write(({ m, aKeys, bKeys }) => m.model.destroy().whereIn(m.primaryKey, [...aKeys, ...bKeys])),
+  insert: write(({ m }, w) => m.model.insert(without(w.source.values, m.primaryKey, m.column))),
+  'insert-foreign-tenant': write(({ m }, w, ctx) => m.model.insert({ ...without(w.source.values, m.primaryKey), [m.column]: ctx.b })),
+  upsert: write(({ m }, w, ctx) =>
+    m.model
+      .insert({ ...w.bRow.values, [m.column]: ctx.a, ...valueOf(w) })
       .onDuplicate(m.primaryKey)
-      .update([column]);
-  },
-  'model-less-update': ({ m, aKeys, bKeys }, column, value) =>
+      .update([w.column]),
+  ),
+  'model-less-update': write(({ m, aKeys, bKeys }, w) =>
     m.driver
       .update()
       .in(m.table)
-      .update({ [column]: value })
+      .update(valueOf(w))
       .whereIn(m.primaryKey, [...aKeys, ...bKeys]),
-  'model-less-delete': ({ m, aKeys, bKeys }) =>
+  ),
+  'model-less-delete': write(({ m, aKeys, bKeys }) =>
     m.driver
       .del()
       .from(m.table)
       .whereIn(m.primaryKey, [...aKeys, ...bKeys]),
+  ),
 };
 
 function describeError(err: unknown): string {
   return err instanceof Error ? `${err.name}: ${err.message}` : String(err);
 }
 
-async function write(kind: IsolationOperationKind, t: Target, operation: Operation, ctx: Context): Promise<Outcome> {
-  const run = WRITES[kind];
-  const column = valueColumn(t.m);
-  if (run === undefined || column === undefined || t.source === undefined || t.bRows.length === 0) return NOTHING;
-  await run(t, column, t.source.values[column], operation, ctx);
-  return NOTHING;
-}
-
-/** Runs one operation in tenant A; a thrown error is a refusal, never a leak. */
+/** Runs one operation in tenant A, judging each statement before the next runs; a thrown statement is a refusal. */
 export async function perform(operation: Operation, models: readonly CheckedModel[], snap: Snapshot, a: string, b: string): Promise<Outcome> {
   const ctx: Context = { models, snap, a, b };
   const t = targetFor(operation, ctx);
-  if (t.bKeys.length === 0) return NOTHING;
-  try {
-    const read = READS[operation.kind];
-    return read === undefined ? await write(operation.kind, t, operation, ctx) : await read(t, operation, ctx);
-  } catch (err) {
-    return { leaked: [], refused: describeError(err) };
+  if (t.bKeys.length === 0) return SKIPPED;
+  let ran = false;
+  for (const { query, check } of READS[operation.kind] ?? WRITES[operation.kind] ?? []) {
+    let rows: unknown;
+    try {
+      const pending = query(t, operation, ctx);
+      if (pending === undefined) break;
+      ran = true;
+      rows = await pending;
+    } catch (err) {
+      return { ran: true, leaked: [], refused: describeError(err) };
+    }
+    const verdict = check(rows, t, operation, ctx);
+    if (verdict.leaked.length > 0 || verdict.mismatch !== undefined) return { ran, ...verdict };
   }
+  return { ran, leaked: [] };
 }

@@ -2,26 +2,7 @@ import { InvalidArgument } from '@spinajs/exceptions';
 import { ModelBase, extractModelDescriptor } from '@spinajs/orm';
 import type { IModelDescriptor, Orm, OrmDriver } from '@spinajs/orm';
 
-export const ISOLATION_OPERATION_KINDS = [
-  'select-by-key',
-  'select-in',
-  'select-or',
-  'first',
-  'count',
-  'populate',
-  'populate-nested',
-  'where-exist',
-  'join',
-  'model-less-select',
-  'update',
-  'update-or',
-  'delete',
-  'insert',
-  'insert-foreign-tenant',
-  'upsert',
-  'model-less-update',
-  'model-less-delete',
-] as const;
+export const ISOLATION_OPERATION_KINDS = ['select-by-key', 'select-in', 'select-or', 'first', 'count', 'populate', 'populate-nested', 'where-exist', 'join', 'model-less-select', 'update', 'update-or', 'delete', 'insert', 'insert-foreign-tenant', 'upsert', 'model-less-update', 'model-less-delete'] as const;
 
 export type IsolationOperationKind = (typeof ISOLATION_OPERATION_KINDS)[number];
 
@@ -55,6 +36,8 @@ export interface TenantIsolationReport {
   readonly runs: number;
   /** Each kind that threw at least once, with its first error as `Name: message`. */
   readonly refused: ReadonlyMap<IsolationOperationKind, string>;
+  /** How many times each kind ran a statement (refused ones included); a kind the worlds never gave rows to is absent. */
+  readonly ran: ReadonlyMap<IsolationOperationKind, number>;
 }
 
 export interface CheckedModel {
