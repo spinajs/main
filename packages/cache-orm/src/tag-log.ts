@@ -38,3 +38,30 @@ export async function appendTags(driver: OrmDriver, bumps: readonly TagBump[], o
     .into(CACHE_TAG_LOG_TABLE)
     .values(bumps.map((bump) => ({ tag: bump.tag, stamp: bump.version, origin, created_at: at })));
 }
+
+const COLUMNS = ['seq', 'tag', 'stamp', 'origin', 'created_at'];
+// Far below every driver's limit on bound parameters.
+const SEQS_PER_READ = 500;
+
+const rowsOf = (rows: unknown): TagLogRow[] => (Array.isArray(rows) ? rows.map(toTagLogRow).filter((row): row is TagLogRow => row !== undefined) : []);
+
+export async function readAfter(driver: OrmDriver, after: number, limit: number): Promise<TagLogRow[]> {
+  const rows: unknown = await driver.select<unknown[]>().from(CACHE_TAG_LOG_TABLE).columns(COLUMNS).where('seq', '>', after).orderBy('seq').take(limit);
+  return rowsOf(rows);
+}
+
+export async function readSeqs(driver: OrmDriver, seqs: readonly number[]): Promise<TagLogRow[]> {
+  const found: TagLogRow[] = [];
+  for (let i = 0; i < seqs.length; i += SEQS_PER_READ) {
+    // spinajs-orm-ignore ORM102: the open gaps are read in chunks to stay under the driver's bound-parameter limit
+    const rows: unknown = await driver.select<unknown[]>().from(CACHE_TAG_LOG_TABLE).columns(COLUMNS).whereIn('seq', seqs.slice(i, i + SEQS_PER_READ));
+    found.push(...rowsOf(rows));
+  }
+  return found;
+}
+
+/** The highest sequence created at or before `at`; 0 when there is none. */
+export async function lastSeqBefore(driver: OrmDriver, at: number): Promise<number> {
+  const rows: unknown = await driver.select<unknown[]>().from(CACHE_TAG_LOG_TABLE).columns(COLUMNS).where('created_at', '<=', at).orderByDescending('seq').take(1);
+  return rowsOf(rows)[0]?.seq ?? 0;
+}

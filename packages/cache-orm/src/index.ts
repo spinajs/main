@@ -16,5 +16,6 @@ export * from './middleware.js';
 export * from './invalidate.js';
 export * from './tag-log.js';
 export * from './connections.js';
+export * from './cursor.js';
 export * from './db-tag-bus.js';
 export * from './migrations/CacheTagLog_2026_11_17_00_00_00.js';

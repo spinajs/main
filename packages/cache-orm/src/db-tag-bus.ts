@@ -1,18 +1,29 @@
+import { AsyncResource } from 'node:async_hooks';
 import { randomBytes } from 'node:crypto';
 import { TagBus, preferTagBus } from '@spinajs/cache';
 import type { TagBump } from '@spinajs/cache';
 import { Injectable, Singleton } from '@spinajs/di';
+import { Perf } from '@spinajs/log-common';
 import type { OrmDriver } from '@spinajs/orm';
 import { cacheOrmSettings } from './config.js';
-import { tagLogDriver } from './connections.js';
+import { logDrivers, tagLogDriver } from './connections.js';
+import { LogCursor } from './cursor.js';
 import { CacheTagLogWriteFailed } from './errors.js';
 import { cacheFailed, cacheWarn } from './log.js';
 import { TransactionalTagBus } from './publish.js';
 import { recentBumps } from './recent.js';
-import { appendTags, hasTagLog } from './tag-log.js';
+import { appendTags, hasTagLog, lastSeqBefore, readAfter, readSeqs } from './tag-log.js';
+import type { TagLogRow } from './tag-log.js';
 
 const missingLog = (connection: string): string =>
   `cache-orm: cache_tag_log is missing on connection ${connection}; other processes will not see its invalidations. Declare @Migration(<connection>) on a subclass of CacheTagLog_2026_11_17_00_00_00 (docs/cache-orm/03-tag-log.md)`;
+
+export const TAG_LOG_GAP_EXPIRED = 'cache.orm.tagLog.gapExpired';
+
+// Made at module load, outside every request and transaction: no poll may run in the async context of whoever subscribed first.
+const DETACHED = new AsyncResource('cache-orm:tag-log-tail');
+// A full batch is read again at once, up to this many times per poll.
+const MAX_ROUNDS = 10;
 
 interface Readiness {
   readonly ready: boolean;
@@ -29,6 +40,24 @@ export class DbTagBus extends TransactionalTagBus {
   protected readonly subscribers = new Set<(bumps: readonly TagBump[]) => void>();
 
   private readonly readiness = new Map<OrmDriver, Readiness>();
+
+  private readonly cursors = new Map<OrmDriver, LogCursor>();
+
+  private timer: ReturnType<typeof setInterval> | undefined;
+
+  private polling: Promise<number> | undefined;
+
+  public get Polling(): boolean {
+    return this.timer !== undefined;
+  }
+
+  /** Reads every log once and delivers what other processes appended; one poll at a time. */
+  public poll(): Promise<number> {
+    this.polling ??= this.pollAll().finally(() => {
+      this.polling = undefined;
+    });
+    return this.polling;
+  }
 
   /** An invalidation outside a write, logged on cache.orm.tagLog.connection. */
   public async publish(bumps: readonly TagBump[]): Promise<void> {
@@ -51,12 +80,15 @@ export class DbTagBus extends TransactionalTagBus {
     await driver.afterCommit(() => this.deliver(bumps));
   }
 
+  /** The first subscriber starts the tail, the last one to leave stops it. */
   public subscribe(fn: (bumps: readonly TagBump[]) => void): () => void {
     // A wrapper keeps two subscriptions of one function apart.
     const entry = (bumps: readonly TagBump[]): void => fn(bumps);
     this.subscribers.add(entry);
+    this.start();
     return () => {
       this.subscribers.delete(entry);
+      if (this.subscribers.size === 0) this.stop();
     };
   }
 
@@ -91,6 +123,67 @@ export class DbTagBus extends TransactionalTagBus {
     if (!ready && known === undefined) cacheWarn({ connection: driver.Options.Name }, missingLog(String(driver.Options.Name)));
     this.readiness.set(driver, { ready, at: now });
     return ready;
+  }
+
+  private start(): void {
+    if (this.timer !== undefined) return;
+    const pollMs = cacheOrmSettings().tagLog.pollMs;
+    this.timer = DETACHED.runInAsyncScope(() =>
+      setInterval(() => {
+        void this.poll();
+      }, pollMs),
+    );
+    this.timer.unref();
+  }
+
+  private stop(): void {
+    if (this.timer !== undefined) clearInterval(this.timer);
+    this.timer = undefined;
+  }
+
+  private async pollAll(): Promise<number> {
+    let delivered = 0;
+    for (const driver of logDrivers()) {
+      try {
+        delivered += await this.pollDriver(driver);
+      } catch (error) {
+        cacheFailed(undefined, 'poll', error);
+      }
+    }
+    return delivered;
+  }
+
+  private async pollDriver(driver: OrmDriver): Promise<number> {
+    if (!(await this.ready(driver))) return 0;
+    const { lagWindowMs, batch } = cacheOrmSettings().tagLog;
+    const now = this.now();
+    const cursor = this.cursors.get(driver) ?? (await this.openCursor(driver, now - lagWindowMs));
+    let delivered = this.take(cursor, await readSeqs(driver, cursor.gaps()), now);
+    for (let round = 0; round < MAX_ROUNDS; round += 1) {
+      const fresh = await readAfter(driver, cursor.applied, batch);
+      delivered += this.take(cursor, fresh, now);
+      if (fresh.length < batch) break;
+    }
+    const given = cursor.expire(now, lagWindowMs);
+    if (given > 0) Perf.count(TAG_LOG_GAP_EXPIRED, given, { connection: String(driver.Options.Name) });
+    return delivered;
+  }
+
+  /** A new tail starts after the rows that can no longer be uncommitted. */
+  private async openCursor(driver: OrmDriver, before: number): Promise<LogCursor> {
+    const cursor = new LogCursor(await lastSeqBefore(driver, before));
+    this.cursors.set(driver, cursor);
+    return cursor;
+  }
+
+  /** Rows of this instance move the cursor and are not delivered again: they were, at their commit. */
+  private take(cursor: LogCursor, rows: readonly TagLogRow[], now: number): number {
+    const foreign = cursor
+      .accept(rows, now)
+      .filter((row) => row.origin !== this.origin)
+      .map((row) => ({ tag: row.tag, version: row.stamp }));
+    this.deliver(foreign);
+    return foreign.length;
   }
 
   /** The write has committed already: a failed append is counted, and only other processes miss the bump. */
