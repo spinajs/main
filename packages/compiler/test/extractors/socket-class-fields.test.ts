@@ -118,7 +118,7 @@ describe('a manifest without class-level socket fields', function () {
     const committed = readFileSync('test/__snapshots__/pkg-basic.fragment.json', 'utf8');
     const hashOf = (f: ManifestFragment) => hashManifest(mergeFragments(f, [], { app: { name: 'pkg-basic', version: '1.0.0', root: '.', outDir: 'lib' }, packages: [], generatedAt: '2026-01-01T00:00:00.000Z' }));
     expect(`${JSON.stringify(fragment, null, 2)}\n`).to.equal(committed);
-    // the hash this fixture had before SocketControllerEntry gained `fields`
-    expect(hashOf(fragment)).to.equal('3181f19267722882292cc0335bc000a5815094ea3304709ea5df860d4ccf82bf');
+    // Unchanged by `fields`; it changed once since, when socket events kept their `handler`.
+    expect(hashOf(fragment)).to.equal('4178b3c06fafb274c98059937f914c1fe616c411a3a7680048874602483eecc3');
   });
 });

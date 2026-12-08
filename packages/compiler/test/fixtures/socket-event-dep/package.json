@@ -1,0 +1,1 @@
+{ "name": "socket-event-dep", "version": "1.0.0", "type": "module", "private": true, "main": "lib/index.js", "types": "types/sockets.d.ts", "spinajs": { "manifest": "lib/manifest.fragment.json" } }
