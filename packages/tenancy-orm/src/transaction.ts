@@ -3,6 +3,7 @@ import type { OrmDriver, QueryBuilder } from '@spinajs/orm';
 import { TenantSwitchDenied } from '@spinajs/tenancy';
 import type { TenantScope } from '@spinajs/tenancy';
 
+import { tenantRouter } from './placements.js';
 import { rlsModels } from './registry.js';
 
 // The scope the first statement of each open transaction ran in.
@@ -17,9 +18,22 @@ export function scopeChanged(from: string, to: string, driver: OrmDriver): Tenan
   return new TenantSwitchDenied(`tenancy-orm: the tenant scope changed from ${from} to ${to} inside an open transaction on connection ${driver.Options.Name}; a connection that carries tenant session settings keeps one scope per transaction`);
 }
 
-/** Whether statements on `driver` run under tenant session settings: a tenant model on it declares row level security. */
+export function placementScopeChanged(from: string, to: string, driver: OrmDriver): TenantSwitchDenied {
+  return new TenantSwitchDenied(`tenancy-orm: the tenant scope changed from ${from} to ${to} inside an open transaction on the tenant connection ${driver.Options.Name}; a transaction on a tenant's connection stays in that tenant`);
+}
+
+/** Whether `driver` is the connection of one tenant's schema. */
+export function isTenantConnection(driver: OrmDriver): boolean {
+  return tenantRouter()?.placementOf(driver) !== undefined;
+}
+
+/**
+ * Whether statements on `driver` run under tenant session settings: a tenant model on it declares row level security.
+ * A tenant's connection answers for the base connection it derives from, which is the one the models are bound to.
+ */
 export function carriesTenantSettings(driver: OrmDriver): boolean {
-  return rlsModels().some((model) => extractModelDescriptor(model)?.Driver === driver);
+  const base = tenantRouter()?.baseOf(driver) ?? driver;
+  return rlsModels().some((model) => extractModelDescriptor(model)?.Driver === base);
 }
 
 /**
