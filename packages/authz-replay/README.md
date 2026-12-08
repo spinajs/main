@@ -38,6 +38,49 @@ class TupleRowContributor extends RowContributors {
 
 The change reader of a replay comes from `AuthzChangeReaders` (`TrailChangeReaders`: the trails of the models registered with `registerReplayState`, through `@spinajs/replay-orm`).
 
+## Scope attributes
+
+The index import also tracks `authz_scope_attribute`, the table of `DbScopeAttributeStore`, on the `authz-state` trail
+in full mode, and registers `ScopeAttributeRowContributor`, which reads the attributes a decision captured
+(`authz.decisionLog.captureInputs`) back at the decision's instant. Every leaf row is keyed by its `id`
+(`scopeAttributeId(type, id, path)` of `@spinajs/authz-orm`; run migration `AuthzScopeAttributeKey_2026_11_25_00_00_00`
+first), and so is every event of it on the trail:
+
+```ts
+import { ScopeAttributeRecord, scopeAttributeId } from '@spinajs/authz-orm';
+import { historyOf } from '@spinajs/orm-history';
+
+await historyOf(ScopeAttributeRecord).of(scopeAttributeId('org', 'o1', 'level'));
+```
+
+A replaced leaf is a delete event and an insert event of one `id`, never an update. A replay report names an attribute
+read by that `id` (`reads[].key`), where lane L's `@spinajs/authz-orm/replay` names it by its changelog key; the
+divergence of a leaf keeps the name `<scope>#<path>`. Every leaf of a captured node is one key of the replay: a node with
+more leaves than `replay.domains.authz.maxKeys` (default 5,000) is `unreplayable` with the missing input
+`history-budget`.
+
+Import the package in every process that writes attributes. A leaf written by a process without it has no event, and
+a replay reads a leaf without events as unchanged since before the decision. To have such a write refused, add
+`authz_scope_attribute` to `db.WriteCapture.Required`:
+
+```ts
+export default { db: { WriteCapture: { Required: ['authz_scope_attribute' /* , your other tables */] } } };
+```
+
+`db.WriteCapture.Required` is one list for the whole application. Add the table to the list you already have, in one
+configuration source: a second source that sets the key replaces the list of the first, and its tables then leave the
+check without a word. A builder without a model and a truncate of a listed table are refused with
+`WriteCaptureRequired`; raw SQL is neither recorded nor refused.
+
+Write attribute rows through `DbScopeAttributeStore` only. A row whose `id` is not `scopeAttributeId(type, id, path)`
+has its events under that other id, where a replay does not look. Do not `mask`, `hash` or `omit` columns of this table
+in the `authz-state` trail entry: a masked `value_json` turns every read of the leaf into a gap, and a masked
+`scope_type`, `scope_id` or `path` hides the leaf's changes from the node they belong to. A divergence prints the
+captured and the stored value in clear (`recorded`, `replayed`), as the decision log's captured inputs hold them.
+
+If `db.WriteCapture.MaxRows` is set, a `forget` of a node and a write that sets or replaces many leaves count every
+row they reach: above the limit the call is refused with `WriteCaptureLimitExceeded`.
+
 ## Replaying a decision
 
 `AuthzReplayer` (registered for the domain `authz`) runs the replay of `@spinajs/authz-ir` over the row history of the registered parts; `ReplayService.replay('authz', id)` answers the generic report. `AuthzDecisionReplay` answers the `DecisionReplay` port of `@spinajs/authz` with its report, its `ReplayBusy` and its `ReplayInTransaction`:
