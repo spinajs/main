@@ -21,7 +21,12 @@ export async function withActivationSpan<T>(row: WorkflowInstanceModel, fn: (spa
     kind: SpanKind.INTERNAL,
     root: true,
     links: linkTo(row.TraceParent),
-    attributes: { [SpinaAttr.Workflow]: row.Workflow, [SpinaAttr.WorkflowInstance]: row.Id, [SpinaAttr.WorkflowVersion]: row.Version },
+    attributes: {
+      [SpinaAttr.Workflow]: row.Workflow,
+      [SpinaAttr.WorkflowInstance]: row.Id,
+      [SpinaAttr.WorkflowVersion]: row.Version,
+      ...(row.Tenant ? { [SpinaAttr.Tenant]: row.Tenant } : {}),
+    },
   });
   try {
     return await context.with(trace.setSpan(ROOT_CONTEXT, span), () => fn(span));
