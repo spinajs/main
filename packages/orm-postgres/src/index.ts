@@ -685,9 +685,7 @@ export class PostgresOrmDriver extends SqlDriver {
         Aggregate: false,
         Converter: null as any,
         Schema: dbSchema,
-        // A primary key IS a unique constraint. The distinction matters downstream:
-        // `onDuplicate()` builds its conflict target from columns flagged Unique, and without
-        // this a PK-only table upserts into "no unique or primary key columns defined".
+        // A primary key IS a unique constraint.
         Unique: isUnique || isPrimary,
       };
     });
