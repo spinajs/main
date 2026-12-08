@@ -96,7 +96,7 @@ Queue routing keys come from configuration at runtime, so a queue channel carrie
 
 Payload schemas are copied into `components.schemas` without `$id`, `$schema` and `x-*` keys.
 
-A command whose `@SocketAccess` permissions the build could not read (an unread spread, `access: []` in the manifest) gets `x-authz-permission: []`: the guard still runs, so the operation is not shown as unguarded.
+A command whose `@SocketAccess` permissions the build could not read (an unread spread, `access: []` in the manifest) gets `x-authz-permission: []`: the guard still runs, so the operation is not shown as unguarded. Only the command's own `@SocketAccess` is written; a controller's rule is not.
 
 ### Errors
 
