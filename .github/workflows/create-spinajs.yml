@@ -8,6 +8,8 @@ on:
     paths:
       - 'packages/**'
       - 'package-lock.json'
+      - 'tsconfig*.json'
+      - 'scripts/build-fragments.mjs'
       - '.github/workflows/create-spinajs.yml'
   schedule:
     - cron: '30 3 * * *'
@@ -19,12 +21,13 @@ permissions:
 jobs:
   templates:
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
         case: ['api:none', 'api-orm:sqlite']
     concurrency:
-      group: create-spinajs-${{ github.ref }}-${{ matrix.case }}
+      group: create-spinajs-${{ github.event_name }}-${{ github.ref }}-${{ matrix.case }}
       cancel-in-progress: true
     steps:
       - uses: actions/checkout@v4
