@@ -1,10 +1,11 @@
 import ts from 'typescript';
 import type { SourceRef } from '@spinajs/manifest';
 import type { ExtractorContext } from '../context.js';
-import { findDecorator, identifierName, literalValue, propertyInitializer } from '../decorators.js';
+import { findDecorator, identifierName, literalValue, propertyInitializer, type DecoratorInfo } from '../decorators.js';
 import { classSymbolOf, modelIdOf } from './access-resources.js';
 import { declaredDecorator } from './decorator-origin.js';
 import { constantValueOf, memberOf } from './object-literals.js';
+import { arrayLiteralOf } from './policies.js';
 import { classChain, ownMethodOf } from '../symbols.js';
 
 /** What an access ref of an entry point carries after its permissions. */
@@ -68,10 +69,19 @@ function socketResourceOf(options: ts.Expression, ctx: ExtractorContext): Access
   return resource;
 }
 
+/**
+ * The options argument, through a spread of an array constant. A spread the build cannot follow stands for the options:
+ * it reads as options that may set every member, so the entry is recorded open and skipping the input filter.
+ */
+function optionsArgOf(decorator: DecoratorInfo, ctx: ExtractorContext): ts.Expression | undefined {
+  const args = decorator.args.flatMap((a): readonly ts.Expression[] => (ts.isSpreadElement(a) ? (arrayLiteralOf(a.expression, ctx)?.elements ?? [a]) : [a]));
+  return args.find(ts.isSpreadElement) ?? args[1];
+}
+
 /** The `resource` extractor and `allowAnonymous` of the `@Access` / `@SocketAccess` on `node`, and the `unfilteredInput` of `@SocketAccess`. */
 export function accessOptionsOf(node: ts.HasDecorators | undefined, ctx: ExtractorContext): AccessOptions {
   const decorator = node && findDecorator(node, ...ACCESS_DECORATORS);
-  const options = decorator?.args[1];
+  const options = decorator && optionsArgOf(decorator, ctx);
   if (!decorator || !options) return {};
   const unfilteredInput = decorator.name === 'SocketAccess' ? socketUnfilteredInputOf(options, ctx) : undefined;
   const unfiltered = unfilteredInput !== undefined ? { unfilteredInput } : {};

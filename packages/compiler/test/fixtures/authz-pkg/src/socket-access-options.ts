@@ -81,3 +81,25 @@ export class AnonymousClassSocket extends BaseSocketController {
 }
 
 maybeOpen = { allowAnonymous: true };
+
+const RAW_ARGS = ['doc:share', { unfilteredInput: 'raw', allowAnonymous: true, resource: fromPayload('docId', 'doc') }] as const;
+const argsOf = (): [string, { unfilteredInput?: string }] => ['doc:share', {}];
+const UNREAD_ARGS = argsOf();
+
+@SocketController('spreadargs')
+export class SpreadArgsSocket extends BaseSocketController {
+  @Command('tuple')
+  @SocketAccess(...RAW_ARGS)
+  public async tuple(@Payload() payload: Share): Promise<void> { void payload; }
+
+  @Command('unread')
+  @SocketAccess(...UNREAD_ARGS)
+  public async unread(@Payload() payload: Share): Promise<void> { void payload; }
+}
+
+@SocketController('spreadclass')
+@SocketAccess(...UNREAD_ARGS)
+export class SpreadArgsClassSocket extends BaseSocketController {
+  @Command('ping')
+  public async ping(@Payload() payload: Share): Promise<void> { void payload; }
+}

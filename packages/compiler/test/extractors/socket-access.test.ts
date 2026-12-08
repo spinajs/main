@@ -109,6 +109,22 @@ describe('socket access in the manifest, as http-socket mounts it', () => {
     });
   });
 
+  describe('options of spread arguments', () => {
+    // The permissions of a spread are the socket extractor's: only the options object the entry point carries is checked here.
+    const optionsOf = (id: string): unknown => entry(id)?.access[0]?.find((r) => r.type === 'SocketAccessPolicy')?.options?.find((o) => typeof o === 'object');
+
+    it('reads the options of a const tuple spread', () => {
+      expect(optionsOf('spreadargs.tuple')).to.deep.equal({ allowAnonymous: true, resource: { type: 'doc' }, unfilteredInput: 'raw' });
+    });
+
+    it('records a spread it cannot read as open and as skipping the input filter, with its source text as the reason', () => {
+      const unread = { allowAnonymous: true, unfilteredInput: '...UNREAD_ARGS' };
+      expect([optionsOf('spreadargs.unread'), optionsOf('spreadclass.ping')]).to.deep.equal([unread, unread]);
+      const notes = fragment.diagnostics.filter((d) => d.code === 'CMP001' && d.message.includes('of @SocketAccess cannot be read (...UNREAD_ARGS)')).map((d) => d.message.slice(0, d.message.indexOf(' cannot')));
+      expect(notes).to.include.members(['the unfilteredInput option of @SocketAccess', 'the allowAnonymous option of @SocketAccess']);
+    });
+  });
+
   it('is an access ref for the doctor rules', () => {
     expect(accessRefs(entry('share.blob')!).map((r) => r.type)).to.deep.equal(['SocketAccessPolicy', 'SocketAccessPolicy']);
   });
