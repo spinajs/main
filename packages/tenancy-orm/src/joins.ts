@@ -14,13 +14,13 @@ import { requireColumn } from './target.js';
 const CONFINED_BY_ON: readonly JoinMethod[] = [JoinMethod.INNER, JoinMethod.LEFT, JoinMethod.LEFT_OUTER];
 
 /**
- * The ORM joins a many-to-many target with a right join into the relation's junction select. That select's WHERE names
- * junction columns (the owner keys, the EXISTS correlation), so a target row the ON did not match is dropped there.
+ * The ORM joins a many-to-many target with a right join into the relation's junction select. When the junction is a
+ * tenant model, the statement rule's WHERE names its tenant column, so a target row the ON did not match is dropped.
  */
 function confinedByOn(join: IQueryJoin): boolean {
   if (CONFINED_BY_ON.includes(join.method)) return true;
   if (join.method !== JoinMethod.RIGHT && join.method !== JoinMethod.RIGHT_OUTER) return false;
-  if (join.relation?.Type !== RelationType.ManyToMany) return false;
+  if (join.relation?.Type !== RelationType.ManyToMany || tenantModelOf(join.relation.JunctionModel) === undefined) return false;
   const junction = extractModelDescriptor(join.relation.JunctionModel)?.TableName;
   const table: unknown = join.query.Table;
   return junction !== undefined && typeof table === 'string' && table.toLowerCase() === junction.toLowerCase();

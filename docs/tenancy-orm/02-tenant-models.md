@@ -30,7 +30,7 @@ share one table and a tenant column tells the rows apart.
 9. Before the ORM converts a model instance for an insert (`create()`, `getOrCreate()`, `new Model().insert()`, `Model.insert(instance)`, `save()`), `TenantInsertHook`, a `ModelHook` of `@spinajs/orm` with `order = -100`, applies step 7 and 8 to the instance: in a tenant scope it sets an empty tenant column to the tenant and throws `TenantMismatch` for another tenant's id; with no scope it throws `TenantRequired`; in the all-tenants scope the instance must name its tenant. The middleware then checks the statement as for any insert.
 10. `TenantJoinMiddleware` (a `QueryMiddleware`, `order = 80`, registered with `when: forQueries({ methods: [SELECT] })`)
    is asked for every table a select joins, each time its SQL is built. For the table of a tenant model it adds
-   `AND ( <join alias>.<column> = '<tenant>' )` to the join's `ON`; with no scope a statement that is about to run
+   `AND ( <join alias>.<column> = <tenant id, bound> )` to the join's `ON`; with no scope a statement that is about to run
    throws `TenantRequired`, and `toDB()` called by hand prints the join without a tenant condition; a join it cannot
    confine is refused (see [What is refused](#what-is-refused)).
 
@@ -151,7 +151,7 @@ Introspection functions, for tooling and other packages:
 | a builder whose table name maps no model but may name a tenant table for some database: schema-qualified or quoted in the name (`'dbo.invoice'`, `'"invoice"'`), with an accent or a trailing space | `InvalidOperation` inside a tenant and with no scope; name the table as the model does: the connection's schema (on MySQL and SQLite, `.database()`) decides where it is |
 | in a select of a tenant model, a recursive query (`withRecursive()`, a `@Recursive()` has-many populate) | `NotSupported` inside a tenant: the ORM builds the recursive part without the tenant condition |
 | a join of a tenant table that names no tenant model: `populate()` of a to-one relation or a join through a model that is no tenant model on that table, a join by table name | `NotSupported` inside a tenant; allowed in the all-tenants scope |
-| a `RIGHT`, `FULL OUTER` or `CROSS` join of a tenant table | `NotSupported` inside a tenant: such a join also returns joined rows its `ON` does not match; the right join the ORM itself makes into a many-to-many junction select is confined instead |
+| a `RIGHT`, `FULL OUTER` or `CROSS` join of a tenant table | `NotSupported` inside a tenant: such a join also returns joined rows its `ON` does not match; the right join the ORM itself makes into the select of a many-to-many junction that is a tenant model is confined instead, and through a junction that is no tenant model it is refused too |
 | an upsert (`onDuplicate()`, `orReplace()`, `InsertOrUpdate`, `InsertOrReplace`) on a tenant model | `NotSupported` inside a tenant |
 | an update that writes or increments the tenant column. On a model: any key that is no declared column of the model is refused too. Without a model: the tenant column in another letter case, with accents or with surrounding spaces | `InvalidOperation`, in every scope, also when the update does not go through the model |
 | an update with no condition | `InvalidOperation` inside a tenant; write `.where(true)` to update every row of the tenant |
@@ -246,8 +246,10 @@ collation treats as the tenant column is not caught there.
   database yourself: it is raw SQL, which the package does not check.
 - The lazy `populate()` of a many-to-many list on a loaded row (`invoice.Tags.populate()`) is a select of the junction
   model with a to-one populate of the target, so it follows the two rules above instead of being refused.
-- `whereExist()` on a many-to-many relation joins the target into the junction sub-query; the target is confined like
-  any joined tenant table, so another tenant's row is never found.
+- `whereExist()` on a many-to-many relation joins the target into the junction sub-query with a right join; the target
+  is confined like any joined tenant table, so another tenant's row is never found. When the junction model is no
+  tenant model, nothing drops the target rows that right join's `ON` did not match, so inside a tenant it is refused
+  (`NotSupported`).
 - A statement is confined when it executes, and a `clone()` taken afterwards keeps that tenant's condition, in its
   sub-queries too. Run in another tenant it returns no row; run in the all-tenants scope it returns the first tenant's
   rows only. Nothing leaks, but the answer is short. Build the query inside the scope it runs in, or clone a builder
