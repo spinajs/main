@@ -1,3 +1,4 @@
+import { CacheConfigError } from '@spinajs/cache';
 import { Config } from '@spinajs/configuration';
 import { AsyncService, Injectable, Singleton } from '@spinajs/di';
 import { Redis } from 'ioredis';
@@ -42,6 +43,8 @@ export class RedisCacheConnection extends AsyncService {
   /** Put on every key by this package: ioredis would not prefix the keys a script builds. */
   public keyPrefix: string;
 
+  private checking: Promise<Redis> | undefined;
+
   public async resolve(): Promise<void> {
     const { url, keyPrefix, ...options }: RedisCacheOptions = this.Options ?? {};
     this.keyPrefix = keyPrefix ?? DEFAULT_PREFIX;
@@ -52,6 +55,15 @@ export class RedisCacheConnection extends AsyncService {
   public async dispose(): Promise<void> {
     await close(this.client);
     await super.dispose();
+  }
+
+  /**
+   * The client, once Redis said it is not a Cluster node (asked once per connection): on a cluster node the read
+   * script would serve the entries of that node's slots while their bumps fail on other nodes.
+   */
+  public standalone(): Promise<Redis> {
+    this.checking ??= this.check();
+    return this.checking;
   }
 
   protected createClient(url: string | undefined, options: RedisOptions): Redis {
@@ -70,5 +82,19 @@ export class RedisCacheConnection extends AsyncService {
       down = false;
     });
     return client;
+  }
+
+  private async check(): Promise<Redis> {
+    let info: string;
+    try {
+      info = await this.client.info('cluster');
+    } catch (error) {
+      // Not known yet: the next call asks again.
+      this.checking = undefined;
+      throw error;
+    }
+    if (!/^cluster_enabled:1\b/m.test(info)) return this.client;
+    warnCache({}, 'cache-redis: cache.redis points at a Redis Cluster node, which is not supported; every cache call reads a miss');
+    throw new CacheConfigError('cache.redis points at a Redis Cluster node; @spinajs/cache-redis supports standalone Redis and Sentinel only');
   }
 }
