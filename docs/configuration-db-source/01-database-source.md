@@ -5,7 +5,7 @@
 ## How it works
 
 1. `FrameworkConfiguration` resolves every `ConfigurationSource` with `Array.ofType(ConfigurationSource)` and sorts them by `Order`. `ConfiguratioDbSource.Order` is `999`, so it runs after the file sources (`Order` `1`).
-2. `ConfiguratioDbSource.Load(configuration)` reads `configuration_db_source` and fills each missing key from `{ connection: 'default', table: 'configuration' }`.
+2. `ConfiguratioDbSource.Load(configuration)` reads `configuration_db_source` and fills each missing key from `{ connection: 'default', table: 'configuration' }`. When the table or the connection (`default` read as `db.DefaultConnection`) differs from `DbConfig`'s and an option declared so far has `expose` set, it throws, which fails the `Configuration` resolve: `configuration_db_source reads table app_settings on connection config-db, but the exposed options ( app.flag ) are written to and watched in table configuration on connection app, where the DbConfig model is: drop configuration_db_source.table and .connection, or expose nothing`.
 3. `Connect()` reads `db.Connections` from what earlier sources loaded. It throws when the key is missing.
 4. `Connect()` turns the name `default` into the value of `db.DefaultConnection`, then finds the entry whose `Name` matches. It throws when none matches.
 5. When `Orm` is already resolved (`DI.has(Orm)`), `Connect()` takes `Orm.Connections.get(name)` and pings it. A failed ping only logs a warning.
@@ -44,7 +44,7 @@ sequenceDiagram
 | `db.Connections` | `IDriverOptions[]` | none | ORM connection options | Must come from a source with `Order` lower than `999`. |
 | `db.DefaultConnection` | `string` | none | a `Name` from `db.Connections` | Used when `configuration_db_source.connection` is `'default'`. |
 
-The two `configuration_db_source` keys affect the load path only. Exposing and watching always use the `DbConfig` model, bound to the `configuration` table on the `default` connection.
+The two `configuration_db_source` keys affect the load path only. Exposing and watching always use the `DbConfig` model, bound to the `configuration` table on the `default` connection, so the boot refuses another table or connection while an option is exposed (step 2). With nothing exposed, the source reads the other table as a read-only store.
 
 ```js
 // config/db.js, loaded by the file source before the db source runs
@@ -125,7 +125,7 @@ Upgrading: run the migration with the deploy; with `db.MigrationCheck` `fail` th
 
 ## Best practices
 
-- Keep the configuration table on the `default` connection unless you only need read-only loading. `expose` and `watch` always write through `DbConfig` on `default`.
+- Keep the configuration table on the `default` connection unless you only need read-only loading. `expose` and `watch` always write through `DbConfig` on `default`, and an exposed option makes the boot refuse another table or connection.
 - Run [`npx spinajs migrate-up`](../orm/10-migrations.md#deploying-migrations) before the app starts: the bundled migration creates the table, and the `Orm` refuses to resolve while it is pending.
 - Read exposed values through `@Config` or `Configuration.get()`, not through `DbConfig` queries: the configuration already holds the converted value.
 

@@ -5,13 +5,14 @@
 /* eslint-disable @typescript-eslint/no-unsafe-member-access */
 import { InternalLogger } from '@spinajs/internal-logger';
 /* eslint-disable prettier/prettier */
-import { BRANCHES_KEY, Configuration, ConfigurationSource, IConfigLike } from '@spinajs/configuration-common';
+import { BRANCHES_KEY, CONFIGURATION_PROPERTY, Configuration, ConfigurationSource, IConfigEntryOptions, IConfigLike } from '@spinajs/configuration-common';
 import { Autoinject, DI, Injectable, Singleton } from '@spinajs/di';
-import { IDriverOptions, Orm, OrmDriver } from '@spinajs/orm';
+import { extractModelDescriptor, IDriverOptions, Orm, OrmDriver } from '@spinajs/orm';
 import { IConfiguratioDbSourceConfig, IConfigurationEntry } from './types.js';
 import _ from 'lodash';
 import { DbConfigValueConverter } from './converter.js';
 import { SHARED_SCOPE, isBranchRow, wellScoped } from './branch-rows.js';
+import { DbConfig } from './models/DbConfig.js';
 
 @Singleton()
 @Injectable(ConfigurationSource)
@@ -42,6 +43,8 @@ export class ConfiguratioDbSource extends ConfigurationSource {
       table: 'configuration',
       ..._.omitBy(this.Configuration.get<Partial<IConfiguratioDbSourceConfig>>('configuration_db_source', {}), _.isUndefined),
     };
+
+    this.refuseTableApartFromExposed();
 
     try {
       await this.Connect();
@@ -118,6 +121,32 @@ export class ConfiguratioDbSource extends ConfigurationSource {
 
 
 
+  /**
+   * Exposed and watched options are written and polled through `DbConfig`, so a source reading another table or
+   * connection would never load them. Only a source with nothing exposed may read elsewhere, as a read-only store.
+   */
+  protected refuseTableApartFromExposed(): void {
+    const descriptor = extractModelDescriptor(DbConfig)!;
+    const read = { table: this.Options.table, connection: this.connectionName(this.Options.connection) };
+    const written = { table: descriptor.TableName, connection: this.connectionName(descriptor.Connection ?? 'default') };
+    if (read.table === written.table && read.connection === written.connection) {
+      return;
+    }
+
+    const exposed = (DI.get(Array.ofType<{ path: string; options?: IConfigEntryOptions }>(CONFIGURATION_PROPERTY.key)) ?? []).filter((x) => x.options?.expose);
+    if (exposed.length === 0) {
+      return;
+    }
+
+    throw new Error(
+      `configuration_db_source reads table ${read.table} on connection ${read.connection}, but the exposed options ( ${exposed.map((x) => x.path).join(', ')} ) are written to and watched in table ${written.table} on connection ${written.connection}, where the DbConfig model is: drop configuration_db_source.table and .connection, or expose nothing`,
+    );
+  }
+
+  private connectionName(name: string): string {
+    return name === 'default' ? this.Configuration.get<string>('db.DefaultConnection', name) : name;
+  }
+
   protected async CheckTable() {
     const database = this.Connection.Options.Database;
     if (!database) {
@@ -137,7 +166,7 @@ export class ConfiguratioDbSource extends ConfigurationSource {
       throw new Error(`db.Connections configuration is not set, please check your config files or set proper db connection options`);
     }
 
-    const dbConnection = this.Options.connection === 'default' ? this.Configuration.get<string>('db.DefaultConnection', this.Options.connection) : this.Options.connection;
+    const dbConnection = this.connectionName(this.Options.connection);
     const cfgConnectionOptions = dbConnections.find((x) => x.Name === dbConnection);
 
     if (!cfgConnectionOptions) {
