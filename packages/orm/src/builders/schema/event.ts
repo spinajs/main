@@ -1,13 +1,17 @@
 import { Container, Inject, NewInstance } from '@spinajs/di';
+import { QueryMethod } from '../../enums.js';
 import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
 import { QueryContext, DropEventQueryCompiler, EventQueryCompiler } from '../../interfaces.js';
 import type { ICompilerOutput } from '../../interfaces.js';
 import type { OrmDriver } from '../../driver.js';
 import type { DateTime } from 'luxon';
 import type { SchemaTouch } from '../../schema-touches.js';
-import { assertOneOf } from '../internal.js';
+import { assertOneOf, foldSelect, foldWrite, runMergeHooks } from '../internal.js';
 import type { RawQuery } from '../raw.js';
 import { QueryBuilder } from '../base.js';
+import { DeleteQueryBuilder } from '../delete.js';
+import { SelectQueryBuilder } from '../select.js';
+import { UpdateQueryBuilder } from '../update.js';
 
 export type EventIntervalUnit = 'YEAR' | 'QUARTER' | 'MONTH' | 'WEEK' | 'DAY' | 'HOUR' | 'MINUTE' | 'SECOND';
 
@@ -33,6 +37,10 @@ function eventInterval(value: number, unit: EventIntervalUnit): IEventInterval {
 @NewInstance()
 @Inject(Container)
 export class EventQueryBuilder extends QueryBuilder {
+  protected get queryMethod(): QueryMethod {
+    return QueryMethod.SCHEMA;
+  }
+
   public Every?: IEventInterval;
   public FromNow?: IEventInterval;
   public At?: DateTime;
@@ -117,6 +125,15 @@ export class EventQueryBuilder extends QueryBuilder {
   }
 
   public toDB(): ICompilerOutput {
+    for (const action of this.Actions) {
+      if (action instanceof SelectQueryBuilder) {
+        foldSelect(action, this);
+      } else if (action instanceof UpdateQueryBuilder || action instanceof DeleteQueryBuilder) {
+        foldWrite(action, this);
+      } else if (action instanceof QueryBuilder) {
+        runMergeHooks(action, this);
+      }
+    }
     return this._container.resolve<EventQueryCompiler>(EventQueryCompiler, [this]).compile();
   }
 
@@ -130,6 +147,10 @@ export class EventQueryBuilder extends QueryBuilder {
 @NewInstance()
 @Inject(Container)
 export class DropEventQueryBuilder extends QueryBuilder {
+  protected get queryMethod(): QueryMethod {
+    return QueryMethod.SCHEMA;
+  }
+
   public Exists = false;
 
   constructor(container: Container, driver: OrmDriver, name: string) {

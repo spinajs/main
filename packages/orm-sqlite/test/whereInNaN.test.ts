@@ -10,9 +10,10 @@ import { ConnectionConf, db } from './common.js';
 
 const expect = chai.expect;
 
+// Not `Row`: the package glob runs in one process, and DI keeps only the first model class registered under a name.
 @Connection('sqlite')
 @Model('win_row')
-class Row extends ModelBase<Row> {
+class WinRow extends ModelBase<WinRow> {
   @Primary()
   public Id: number;
 
@@ -29,7 +30,7 @@ async function rejection(run: () => PromiseLike<unknown>): Promise<unknown> {
 }
 
 async function ids(): Promise<number[]> {
-  return (await Row.all()).map((r) => r.Id).sort();
+  return (await WinRow.all()).map((r) => r.Id).sort();
 }
 
 describe('sqlite: an IN list holding NaN is refused, not bound as NULL', function () {
@@ -52,7 +53,7 @@ describe('sqlite: an IN list holding NaN is refused, not bound as NULL', functio
     await db().reloadTableInfo();
 
     for (let n = 1; n <= 3; n++) {
-      await Row.insert({ Id: n, N: n });
+      await WinRow.insert({ Id: n, N: n });
     }
   });
 
@@ -61,7 +62,7 @@ describe('sqlite: an IN list holding NaN is refused, not bound as NULL', functio
   });
 
   it('whereNotIn(column, [NaN]) throws instead of returning no rows', async () => {
-    const error = await rejection(async () => await Row.query().whereNotIn('N', [NaN]));
+    const error = await rejection(async () => await WinRow.query().whereNotIn('N', [NaN]));
 
     expect(error).to.be.instanceOf(InvalidArgument);
     expect((error as InvalidArgument).message).to.eq('value cannot be NaN');
@@ -76,11 +77,11 @@ describe('sqlite: an IN list holding NaN is refused, not bound as NULL', functio
   });
 
   it('Model.find() with a NaN key throws', async () => {
-    expect(await rejection(() => Row.find([1, NaN]))).to.be.instanceOf(InvalidArgument);
+    expect(await rejection(() => WinRow.find([1, NaN]))).to.be.instanceOf(InvalidArgument);
   });
 
   it('a list without NaN still selects as before', async () => {
-    expect((await Row.query().whereNotIn('N', [2])).map((r) => r.Id)).to.deep.eq([1, 3]);
-    expect((await Row.query().whereIn('N', [1, 3])).map((r) => r.Id)).to.deep.eq([1, 3]);
+    expect((await WinRow.query().whereNotIn('N', [2])).map((r) => r.Id)).to.deep.eq([1, 3]);
+    expect((await WinRow.query().whereIn('N', [1, 3])).map((r) => r.Id)).to.deep.eq([1, 3]);
   });
 });

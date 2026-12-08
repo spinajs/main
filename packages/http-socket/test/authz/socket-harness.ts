@@ -11,7 +11,8 @@ import { SYSTEM, UNATTENDED, authz, currentPrincipal } from '@spinajs/authz';
 import type { Principal } from '@spinajs/authz';
 // From the lib, as every other package of the process loads it: a second copy would register a second middleware.
 import { AccessResource, Owner } from '@spinajs/authz-orm';
-import { Connection, Model, ModelBase, Orm, Primary, QueryContext } from '@spinajs/orm';
+import { Connection, Model, ModelBase, Orm, OrmMigrationGuard, OrmMigrator, Primary, QueryContext } from '@spinajs/orm';
+import { migrateTestDatabase } from '@spinajs/orm/testing';
 import { hostHarness, testHost } from '@spinajs/authz-testing';
 import type { BehaviourHarness, HarnessSession, OrmModelSpec, OrmQuery, SocketHandle, World } from '@spinajs/authz-testing';
 import { PROTOCOL_VERSION, SocketException, WIRE_EVENTS } from '@spinajs/http-socket-common';
@@ -300,7 +301,7 @@ export function socketHarness(opts: SocketHarnessOptions = {}): BehaviourHarness
       cfg.set('http', { socket: structuredClone({ ...socketConfig.http.socket, transports: ['websocket'], access: { default: 'allow' } }) });
 
       const undo = [testHost.registerInRoot(SocketHttpHost, BehaviourHttpHost), testHost.registerInRoot(SocketPrincipalSource, BehaviourSocketSource)];
-      const orm = new SocketOrm((await DI.resolve(Orm)) as Orm);
+      const orm = new SocketOrm((await migrateTestDatabase()).orm);
       const host = (await DI.resolve(SocketHttpHost)) as BehaviourHttpHost;
       const server = (await DI.resolve(SocketServer)) as SocketServer;
       await new Promise<void>((resolve) => host.Http.listen(0, '127.0.0.1', () => resolve()));
@@ -319,7 +320,7 @@ export function socketHarness(opts: SocketHarnessOptions = {}): BehaviourHarness
           await r.orm.close();
           await r.orm.orm.dispose();
           // The server's singletons hold the AsyncLocalStorage that uninstalling the host uncaches.
-          for (const t of [SocketServer, SocketDispatcher, SocketHub, SocketHandlerRegistry, SocketPrincipalGuard, SocketHttpHost, BehaviourHttpHost, SocketPrincipalSource, BehaviourSocketSource, Orm] as Class<unknown>[]) DI.uncache(t);
+          for (const t of [SocketServer, SocketDispatcher, SocketHub, SocketHandlerRegistry, SocketPrincipalGuard, SocketHttpHost, BehaviourHttpHost, SocketPrincipalSource, BehaviourSocketSource, Orm, OrmMigrator, OrmMigrationGuard] as Class<unknown>[]) DI.uncache(t);
           for (const u of r.undo) u();
           r.restoreConfig();
         }

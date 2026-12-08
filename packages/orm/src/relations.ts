@@ -1,9 +1,9 @@
 /* eslint-disable prettier/prettier */
-import { InvalidOperation } from '@spinajs/exceptions';
+import { InvalidOperation, NotSupported } from '@spinajs/exceptions';
 import { RelationType } from './interfaces.js';
 import type { IRelationDescriptor, IModelDescriptor, ForwardRefFunction, ISelectQueryBuilder, IColumnDescriptor } from './interfaces.js';
 import { JoinStatement } from './statements.js';
-import { NewInstance, DI, Inject, Container } from '@spinajs/di';
+import { DI, NewInstance, Inject, Container } from '@spinajs/di';
 import type { Constructor } from '@spinajs/di';
 
 import { BelongsToPopulateDataMiddleware, BelongsToRelationRecursiveMiddleware, BelongsToRelationResultTransformMiddleware, DiscriminationMapMiddleware, HasManyRelationMiddleware, HasManyToManyRelationMiddleware, QueryRelationMiddleware, VirtualRelationMiddleware } from './middlewares.js';
@@ -15,6 +15,7 @@ import type _ from 'lodash';
 import { JoinMethod } from './enums.js';
 import { extractModelDescriptor } from './descriptor.js';
 import { registerRelation } from './relation-registry.js';
+import { ORM_CONNECTION } from './tokens.js';
 import type { BuilderExecution } from './extensions.js';
 
 
@@ -52,6 +53,9 @@ export interface IOrmRelation {
   Name: string;
 
   Descriptor: IRelationDescriptor;
+
+  /** The select this relation was created on, whose rows it populates. */
+  readonly SourceQuery?: ISelectQueryBuilder;
 
   /**
    * This relation for `query`, a clone of the query it belongs to whose owning relation is `owner`.
@@ -91,6 +95,10 @@ export abstract class OrmRelation implements IOrmRelation {
 
   public get Descriptor() {
     return this._description;
+  }
+
+  public get SourceQuery(): ISelectQueryBuilder {
+    return this._query;
   }
 
   get Alias(): string {
@@ -138,6 +146,11 @@ export abstract class NativeOrmRelation extends OrmRelation {
     return this._description;
   }
 
+  /** The query that selects the related rows: merged into the owning select for a to-one relation, run on its own otherwise. */
+  public get RelationQuery(): ISelectQueryBuilder {
+    return this._relationQuery;
+  }
+
   get Alias(): string {
     return this.parentRelation ? `${this.parentRelation.Alias}.${this._separator}${this._description.Name}${this._separator}` : `${this._separator}${this._description.Name}${this._separator}`;
   }
@@ -146,7 +159,7 @@ export abstract class NativeOrmRelation extends OrmRelation {
     super(_container, _query, _description, parentRelation);
     this._targetModel = this._description.TargetModel;
     this._targetModelDescriptor = _paramCheck(() => extractModelDescriptor(this._targetModel), `Model ${this._targetModel?.name} does not have model descriptor set`);
-    this._driver = _paramCheck(() => DI.resolve<OrmDriver>('OrmConnection', [this._targetModelDescriptor.Connection!]), `Connection ${this._targetModelDescriptor.Connection} is not set in configuration file`);
+    this._driver = _paramCheck(() => DI.resolve(ORM_CONNECTION, [this._targetModelDescriptor.Connection, this._description.TargetModel]), `Connection ${this._targetModelDescriptor.Connection} is not set in configuration file`);
     this._relationQuery = this._container.resolve('SelectQueryBuilder', [this._driver, this._targetModel, this, true, this.relationQueryExecution()]);
     this._separator = this._driver.Options.AliasSeparator ?? '';
 
@@ -245,6 +258,7 @@ export class BelongsToRelation extends NativeOrmRelation {
       joinTableDriver: this._targetModelDescriptor.Driver!,
       onStatements: onStatements.length ? onStatements : undefined,
       nestedJoins: nestedJoins.length ? nestedJoins : undefined,
+      relation: this._description,
     });
 
     this._relationQuery.Relations.forEach((r) => r.compile());
@@ -254,13 +268,13 @@ export class BelongsToRelation extends NativeOrmRelation {
     // grouped: compile() runs after every beforeQueryExecution hook, so a flat orWhere would escape what they added
     this._query.mergeStatementsAsGroup(this._relationQuery, (s) => !s.OnJoin);
 
-    this._query.middleware(new BelongsToPopulateDataMiddleware(this._description, this._relationQuery));
+    this._query.attachMiddleware(new BelongsToPopulateDataMiddleware(this._description, this._relationQuery));
     if (!this.parentRelation || !(this.parentRelation instanceof BelongsToRelation)) {
       // if we are on top of the belongsTo relation stack
       // add transform middleware
       // we do this becouse belongsTo modifies query (not creating new like oneToMany and manyToMany)
       // and we only need to run transform once
-      this._query.middleware(new BelongsToRelationResultTransformMiddleware(this._separator || '$'));
+      this._query.attachMiddleware(new BelongsToRelationResultTransformMiddleware(this._separator || '$'));
     }
 
     this._compiled = true;
@@ -271,11 +285,18 @@ export class BelongsToRelation extends NativeOrmRelation {
 @Inject(Container)
 export class BelongsToRecursiveRelation extends NativeOrmRelation {
   constructor(_container: Container, _query: ISelectQueryBuilder<any>, _description: IRelationDescriptor, _parentRelation?: NativeOrmRelation) {
+    // Refused here, not in the decorator: a throw at class definition would break module load for a model that never populates it.
+    // Before super(), which fails first on a @Query or @Virtual relation: it has no target model.
+    if (_description.Type !== RelationType.Many) {
+      throw new NotSupported(`@Recursive() is supported on a has-many relation only: ${_description.Name} of ${_description.SourceModel?.name ?? _query.Table} is not one; a recursive populate loads descendants, so load the parent chain with a query of its own`);
+    }
+
     super(_container, _query, _description, _parentRelation);
 
     this._relationQuery.withRecursive(this._description.ForeignKey, this._description.PrimaryKey).from(this._targetModelDescriptor.TableName, this.Alias);
+    // Unaliased: the CTE list names columns by their output names, and the tree is built from rows keyed by column.
     selectableColumns(this._targetModelDescriptor).forEach((c) => {
-      this._relationQuery.select(c.Name, `${this.Alias}.${c.Name}`);
+      this._relationQuery.select(c.Name);
     });
   }
 
@@ -289,7 +310,7 @@ export class BelongsToRecursiveRelation extends NativeOrmRelation {
     }
 
     this._relationQuery.Relations.forEach((r) => r.compile());
-    this._query.middleware(new BelongsToRelationRecursiveMiddleware(this._relationQuery, this._description, this._targetModelDescriptor));
+    this._query.attachMiddleware(new BelongsToRelationRecursiveMiddleware(this._relationQuery, this._description, this._targetModelDescriptor));
 
     this._compiled = true;
   }
@@ -317,7 +338,7 @@ export class QueryRelation extends OrmRelation {
       return;
     }
 
-    this._query.middleware(new QueryRelationMiddleware(this._description.Callback!, this._description.Mapper!, this._description));
+    this._query.attachMiddleware(new QueryRelationMiddleware(this._description.Callback!, this._description.Mapper!, this._description));
 
     this._compiled = true;
   }
@@ -342,7 +363,7 @@ export class VirtualRelation extends OrmRelation {
       return;
     }
 
-    this._query.middleware(new VirtualRelationMiddleware(this._relationCallback!, this._description.Callback!, this._description.Mapper!, this._description));
+    this._query.attachMiddleware(new VirtualRelationMiddleware(this._relationCallback!, this._description.Callback!, this._description.Mapper!, this._description));
 
     this._compiled = true;
   }
@@ -374,8 +395,8 @@ export class OneToManyRelation extends NativeOrmRelation {
 
     this._relationQuery.Relations.forEach((r) => r.compile());
 
-    this._query.middleware(new DiscriminationMapMiddleware(this._targetModelDescriptor));
-    this._query.middleware(new HasManyRelationMiddleware(this._relationQuery, this._description, ''));
+    this._query.attachMiddleware(new DiscriminationMapMiddleware(this._targetModelDescriptor));
+    this._query.attachMiddleware(new HasManyRelationMiddleware(this._relationQuery, this._description, ''));
 
     this._compiled = true;
   }
@@ -390,10 +411,6 @@ export class ManyToManyRelation extends NativeOrmRelation {
 
   public get TableJoinQuery() {
     return this._joinQuery;
-  }
-
-  public get RelationQuery() {
-    return this._relationQuery;
   }
 
   protected relationQueryExecution(): BuilderExecution {
@@ -421,8 +438,10 @@ export class ManyToManyRelation extends NativeOrmRelation {
 
     this._joinModelDescriptor = extractModelDescriptor(this._joinModel)!;
 
-    const orm = DI.get<Orm>('Orm')!;
-    const driver = orm.Connections.get(this._joinModelDescriptor.Connection!)!;
+    const driver = DI.resolve(ORM_CONNECTION, [this._joinModelDescriptor.Connection, this._joinModel]);
+    if (!driver) {
+      throw new InvalidOperation(`model ${this._joinModelDescriptor.Name} have invalid connection ${this._joinModelDescriptor.Connection}`);
+    }
 
     const cnt = driver.Container;
 
@@ -478,6 +497,7 @@ export class ManyToManyRelation extends NativeOrmRelation {
         joinTableDatabase: this._targetModelDescriptor.Driver?.Options.Database,
         joinTableForeignKey: this._description.PrimaryKey,
         joinTableDriver: this._targetModelDescriptor.Driver!,
+        relation: this._description,
       }
     )
 
@@ -498,7 +518,7 @@ export class ManyToManyRelation extends NativeOrmRelation {
     this._joinQuery.mergeBuilder(this._relationQuery);
     this._joinQuery.mergeRelations(this._relationQuery);
 
-    this._query.middleware(new HasManyToManyRelationMiddleware(this._joinQuery, joinRelationDescriptor, this._targetModelDescriptor, this._description));
+    this._query.attachMiddleware(new HasManyToManyRelationMiddleware(this._joinQuery, joinRelationDescriptor, this._targetModelDescriptor, this._description));
 
     this._compiled = true;
   }

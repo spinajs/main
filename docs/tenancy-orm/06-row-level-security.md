@@ -103,6 +103,8 @@ That includes raw SQL in a later migration, a seed and a background job.
   `up()`: a change of scope inside an open transaction throws `TenantSwitchDenied` (see
   [Transactions](04-transactions.md)).
 - Schema changes (`ALTER TABLE`, an index, a constraint) are not rows and are not affected.
+- `authz:ancestors-rebuild --all-tenants <reason>` reads every tenant table of the type: run it as the bypass role. As
+  another role it reads no row (see [Tenants in authz](10-authz.md#rebuilding-the-ancestor-table)).
 
 ## Checking that a table is protected
 

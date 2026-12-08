@@ -1,4 +1,4 @@
-// Keys and values arrive as tag text: the ORM renders them (rowTagKey, tagValue of @spinajs/orm), so that the read side
+// Keys and values arrive as tag text: @spinajs/cache-orm renders them (rowTagKey, tagValue), so that the read side
 // and the write side name the same tag; this package does not know column semantics.
 
 /** A lookup by primary key. */

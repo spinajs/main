@@ -417,6 +417,21 @@ describe('DefaultAuthzService', function () {
       expect(audit.of('runAs')).to.have.length(2);
     });
 
+    it('explain passes askedBy to the engine: the explain entry names the caller and the explained principal', async () => {
+      const audit = new RecordingAudit();
+      const d = await domains();
+      const c = d.create('ask');
+      activateIn(c, 'ask', allowing('am'));
+      c.register(instance(audit)).as(DecisionAudit);
+      const svc = await d.service('ask');
+
+      await svc.explain({ principal: alice, permission: 'doc:read', resource: doc1 }, { askedBy: { type: 'user', id: 'bob' } });
+
+      expect(audit.of('explain')).to.have.length(1);
+      expect(audit.of('explain')[0].principal).to.deep.equal({ type: 'user', id: 'bob' });
+      expect(audit.of('explain')[0].subject).to.deep.equal({ type: 'user', id: 'alice' });
+    });
+
     it('does not audit runAs when authz.audit.runAs is false; a failing audit does not fail runAs', async () => {
       setConfig(['authz', 'domains', 'quiet', 'audit'], { runAs: false });
       const quietAudit = new RecordingAudit();
@@ -541,6 +556,21 @@ describe('DefaultAuthzService', function () {
       await bus.publish(change('fs.sub'));
       expect(counts()).to.deep.equal({ root: 2, fs: 3, sub: 4, other: 2 });
       expect(spies.sub[3]).to.deep.equal(['subject:user:alice']);
+    });
+
+    it('applies a local change in every domain and model of the process, as any change', async () => {
+      const d = await domains();
+      const fsModel = silent('fsm');
+      activateIn(d.create('fs'), 'fs', fsModel);
+      const root = await rootService();
+      const fs = await d.service('fs');
+      const spies = { root: spyInvalidate(root), fs: spyInvalidate(fs) };
+      const before = fsModel.invalidations.length;
+
+      await (await DI.resolve(ChangeBus)).publish({ tags: ['*'], at: new Date(0), local: true });
+
+      expect(spies).to.deep.equal({ root: [['*']], fs: [['*']] });
+      expect(fsModel.invalidations.slice(before)).to.deep.include(['*']);
     });
   });
 

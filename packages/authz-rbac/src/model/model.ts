@@ -25,7 +25,8 @@ import { RbacSubjectResolver, WILDCARD_ID, groupPrincipalConfig } from './sets/r
 import { SetsExtension } from './sets/extension.js';
 import type { AssignmentProblem, CompileRolesOptions, RoleGraph } from './roles.js';
 import { isTokenRoleExtension, tokenRoleExtension } from '../token/extension.js';
-import { rbacToIR } from '../ir.js';
+import { rbacToIR, reportRuleWrites } from '../ir.js';
+import { setsWithinIn } from './sets-within.js';
 
 export interface RbacModelOptions {
   readonly roles: RoleStore;
@@ -171,9 +172,10 @@ export class RbacModel extends AuthorizationModel {
   }
 
   /** This model's part of the policy IR, from the roles and grants of `init` and the config rules. @throws AuthzConfigError before `init` */
-  toIR(_ctx: IRCompileContext): IRFragment {
+  toIR(ctx: IRCompileContext): IRFragment {
+    reportRuleWrites(ctx.pending);
     const { config, db } = ruleStoreParts(this.opts.rules);
-    return rbacToIR(this.roleGraph(), this.grantIndex(), this.permissions(), { model: this.name, rules: config?.all() ?? [], storedRules: db?.name });
+    return rbacToIR(this.roleGraph(), this.grantIndex(), this.permissions(), { model: this.name, rules: config?.all() ?? [], storedRules: db?.name, setsWithin: setsWithinIn(ctx) });
   }
 
   applies(permission: PermissionDef, _type: ResourceType): boolean {
@@ -201,6 +203,11 @@ export class RbacModel extends AuthorizationModel {
     // Every stored rule was checked above; the DB store's marker is not a rule.
     const input = { ...read, rowDependentRules: (read.rowDependentRules ?? []).filter((id) => !isDbRulesMarker(id)) };
     return rbacListPlan(rbacState(input, 'cap'));
+  }
+
+  /** Plans read stored roles, assignments, sets and links, whose changes this package announces, and the principal's state; time only through validUntil. */
+  listPlanCacheable(): boolean {
+    return true;
   }
 
   /**
