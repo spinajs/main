@@ -11,7 +11,9 @@ import type { IMiddlewareContext } from '@spinajs/http';
 import { fsService } from '@spinajs/fs';
 import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
 
-import { AuthnRealIp, ClientIp } from '../../src/middleware/client-ip.js';
+// The package entry, which registers AuthnRealIp when loaded: an app imports it before it registers its own RealIp.
+// Run alone, the middleware module would leave that registration to the controller scan, after CdnRealIp.
+import { AuthnRealIp, ClientIp } from '../../src/index.js';
 import { AUTHN_PROBE_PATH } from './probe.js';
 import { TestConfiguration, req, restoreHttpErrorMap, startHttpServer } from '../token-common.js';
 
