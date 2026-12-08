@@ -127,7 +127,7 @@ async function evaluate(record: DecisionRecord, deps: ReplayDeps, o: { maxChange
   const source = new HistoricalTupleSource(spliced.ir, t, deps.contributors, history, deps.keyState, ctx.at);
   let result;
   try {
-    result = await new IREvaluator(spliced.ir, source, { maxDepth: limits.maxDepth, maxCalls: limits.maxCalls }).check({ principal: ctx.principal, permission: record.permission, resource: record.resource.id == null ? { type: record.resource.type } : { type: record.resource.type, id: record.resource.id }, context: ctx.context, at: ctx.at });
+    result = await new IREvaluator(spliced.ir, source, { maxDepth: limits.maxDepth, maxCalls: limits.maxCalls }).check({ principal: ctx.principal, actor: ctx.actor, permission: record.permission, resource: record.resource.id == null ? { type: record.resource.type } : { type: record.resource.type, id: record.resource.id }, context: ctx.context, at: ctx.at });
   } finally {
     run.reads.push(...source.reads);
   }

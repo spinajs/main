@@ -117,10 +117,10 @@ describe('replayDecision', function () {
     expect((await replayDecision(w.record(), w.deps, { truncated: ['resource'] })).missing).to.deep.equal([{ input: 'record', key: 'resource', reason: 'the logged resource key was cut to its column width' }]);
   });
 
-  it('refuses an actor caveat when the actor is not the principal', async () => {
+  it('refuses an actor caveat when the record does not say who acted', async () => {
     const w = await world(irOf({ caveat: 'agentless', of: { computed: 'editor' } }, { agentless: { params: {}, expr: { attr: 'actor.type', eq: 'user' } } }));
     const report = await replayDecision(w.record({ actor: 'agent:a1' }), w.deps);
-    expect(report.missing).to.deep.equal([{ input: 'actor', key: 'agentless', reason: 'the IR reads actor.* as the principal' }]);
+    expect(report.missing).to.deep.equal([{ input: 'actor', key: 'agentless', reason: 'the record does not say who acted' }]);
   });
 
   it('names an app condition function and parameters the record does not hold', async () => {
@@ -294,5 +294,41 @@ describe('replayDecision', function () {
     const dept = irOf({ caveat: 'sales', of: { computed: 'editor' } }, { sales: { params: {}, expr: { attr: 'principal.attributes.$dept', eq: 'sales' } } });
     const withDept = await tapped(dept, user({ $dept: 'sales' }), {}, true);
     expect(await replayDecision(withDept, (await world(dept, new Date(withDept.loggedAt!))).deps)).to.deep.include({ replay: 'faithful', evidence: 'inputs-hash' });
+  });
+});
+
+describe('replayDecision: companions and the actor', function () {
+  this.timeout(30_000);
+
+  const services = (): PolicyIR => irOf({ caveat: 'services', of: { intersection: [] } }, { services: { params: {}, expr: { all: [] }, principalTypes: ['service'] } });
+
+  it('replays an actor caveat with the actor the record names', async () => {
+    const w = await world(irOf({ caveat: 'agentless', of: { computed: 'editor' } }, { agentless: { params: {}, expr: { attr: 'actor.type', eq: 'user' } } }));
+    const record = w.record({ actor: 'agent:a1', allowed: false, facts: { principal: { type: 'user', id: 'u1' }, actor: { type: 'agent', id: 'a1' } } });
+    expect(await replayDecision(record, w.deps)).to.deep.include({ replay: 'faithful', outcome: { recorded: 'deny', replayed: 'deny' } });
+  });
+
+  it("replays companions a policy reads only through principalTypes; the recorded companion is the decision's", async () => {
+    const w = await world(services());
+    const withCompanion = w.record({ facts: { principal: { type: 'user', id: 'u1', companions: ['service:s9'] } } });
+    expect(await replayDecision(withCompanion, w.deps)).to.deep.include({ replay: 'faithful', outcome: { recorded: 'allow', replayed: 'allow' } });
+    const without = await replayDecision(w.record(), w.deps);
+    expect(without.divergence).to.deep.equal([{ part: 'outcome', recorded: 'allow', replayed: 'deny' }]);
+  });
+
+  it('refuses companions a stored relation may hold, and those of a policy compiled before principalTypes read them', async () => {
+    const held = await world(services());
+    const user = await replayDecision(held.record({ facts: { principal: { type: 'user', id: 'u1', companions: ['user:u9'] } } }), held.deps);
+    expect(user.missing).to.deep.include({ input: 'principal.companions', reason: 'a companion of type user may hold doc#editor, which the IR reads for the principal alone' });
+    const old = await world(irOf({ caveat: 'services', of: { intersection: [] } }, { services: { params: { 'principal.type': 'string' }, expr: { attr: 'principal.type', in: ['service'] } } }));
+    const report = await replayDecision(old.record({ facts: { principal: { type: 'user', id: 'u1', companions: ['service:s9'] } } }), old.deps);
+    expect(report.missing).to.deep.include({ input: 'principal.companions', reason: 'the policy was compiled before principalTypes read companions: it reads them as principal.type' });
+  });
+
+  it('a decision denied companions_refused is decided outside the policy', async () => {
+    const w = await world();
+    const report = await replayDecision(w.record({ allowed: false, reason: 'companions_refused' }), w.deps);
+    expect(report.replay).to.equal('unreplayable');
+    expect(report.missing).to.deep.include({ input: 'reason', key: 'companions_refused', reason: 'the engine decided it before or outside the policy' });
   });
 });

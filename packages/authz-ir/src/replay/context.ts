@@ -2,12 +2,12 @@ import { BUILTIN_CONDITION_FUNCTIONS, parseResourceKey, resourceKey } from '@spi
 import type { Condition, DecisionRecord, PrincipalFactsRecord, ReplayMissing } from '@spinajs/authz';
 
 import type { CaveatContext } from '../eval/caveats.js';
-import { GLOBAL_TYPE } from '../ir.js';
+import { GLOBAL_TYPE, parseSubjectTypeRef } from '../ir.js';
 import type { PolicyIR, PrincipalFacts } from '../ir.js';
 import type { ReplayWindow } from './ports.js';
 
 /** Reason codes the engine gives before or outside the policy: the IR does not model them. */
-const OUTSIDE_POLICY: ReadonlySet<string> = new Set(['model_error', 'needs_subject', 'unattended', 'anonymous', 'unknown_resource', 'invalid_request']);
+const OUTSIDE_POLICY: ReadonlySet<string> = new Set(['model_error', 'needs_subject', 'unattended', 'anonymous', 'unknown_resource', 'invalid_request', 'companions_refused']);
 const BUILTIN_FUNCTIONS: ReadonlySet<string> = new Set(BUILTIN_CONDITION_FUNCTIONS.map((f) => f.name));
 const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
 const NUMBER_TAG = /^<number:(NaN|Infinity|-Infinity)>$/;
@@ -41,18 +41,39 @@ export function recordProblems(record: DecisionRecord, truncated: readonly strin
   if (record.reason !== undefined && OUTSIDE_POLICY.has(record.reason)) out.push(missing('reason', 'the engine decided it before or outside the policy', record.reason));
   const principal = parseResourceKey(record.principal).type;
   if (principal === 'system' || principal === 'unattended') out.push(missing('principal', 'SYSTEM and UNATTENDED are decided outside the policy', record.principal));
-  if (companionsOf(record.facts?.principal) || companionsOf(record.facts?.actor)) out.push(missing('principal.companions', 'the IR has no companions'));
   return out;
 }
 
-/** Rule 1 where it needs the policy: narrowing the record cannot reproduce, and actor caveats. */
+/** Rule 1 where it needs the policy: narrowing the record cannot reproduce, companions the IR cannot read, and an actor it cannot name. */
 export function policyProblems(record: DecisionRecord, ir: PolicyIR): ReplayMissing[] {
   const out: ReplayMissing[] = [];
   if (record.facts === undefined && (ir.principal.ceiling || ir.principal.delegation)) out.push(missing('principal-facts', record.loggedAt === undefined ? 'logged before records carried principal facts' : 'the facts were not logged (over 4 KB or unreadable)'));
+  const companions = companionProblem(record, ir);
+  if (companions !== undefined) out.push(missing('principal.companions', companions));
   const actorCaveats = Object.entries(ir.caveats).flatMap(([name, def]) => (conditionReads(def.expr).some((p) => p.startsWith('actor.')) ? [name] : []));
-  if (record.actor !== undefined && record.actor !== record.principal && actorCaveats.length > 0) out.push(missing('actor', 'the IR reads actor.* as the principal', actorCaveats.join(',')));
+  if (record.actor !== undefined && record.actor !== record.principal && actorCaveats.length > 0 && !actorKnown(record.facts)) out.push(missing('actor', 'the record does not say who acted', actorCaveats.join(',')));
   return out;
 }
+
+const companionTypes = (f: PrincipalFactsRecord | undefined): string[] => (f === undefined ? [] : [...(f.companions ?? []).map((key) => parseResourceKey(key).type), ...companionTypes(f.onBehalfOf)]);
+
+/** Companions the IR reads only through `principalTypes`; RBAC also lets a companion's own assignments speak, which the IR does not model. */
+function companionProblem(record: DecisionRecord, ir: PolicyIR): string | undefined {
+  const types = new Set([...companionTypes(record.facts?.principal), ...companionTypes(record.facts?.actor)]);
+  if (types.size === 0) return undefined;
+  for (const [type, def] of Object.entries(ir.types)) {
+    for (const [relation, rel] of Object.entries(def.relations)) {
+      const held = rel.allowed.map(parseSubjectTypeRef).find((a) => a.relation === undefined && types.has(a.type));
+      if (held !== undefined) return `a companion of type ${held.type} may hold ${type}#${relation}, which the IR reads for the principal alone`;
+    }
+  }
+  const caveats = Object.values(ir.caveats);
+  if (!caveats.some((c) => c.principalTypes !== undefined) && caveats.some((c) => conditionReads(c.expr).includes('principal.type'))) return 'the policy was compiled before principalTypes read companions: it reads them as principal.type';
+  return undefined;
+}
+
+/** The record says who acted: its actor's facts, or an inherit chain, whose agent the evaluator makes the actor as the engine did. */
+const actorKnown = (facts: DecisionRecord['facts']): boolean => facts !== undefined && (facts.actor !== undefined || (facts.principal.delegation === 'inherit' && facts.principal.onBehalfOf !== undefined));
 
 function malformedField(r: DecisionRecord): string | undefined {
   const checks: Array<[string, () => boolean]> = [
@@ -79,7 +100,6 @@ function validKey(key: string): boolean {
 const validFacts = (f: unknown): boolean => isRecord(f) && typeof f.type === 'string' && typeof f.id === 'string' && (f.onBehalfOf === undefined || validFacts(f.onBehalfOf));
 const validInputs = (i: unknown): boolean =>
   isRecord(i) && isRecord(i.env) && Array.isArray(i.attributes) && Array.isArray(i.relations) && isRecord(i.modelVersions) && (i.principalState === null || typeof i.principalState === 'string') && (i.actorState === null || typeof i.actorState === 'string');
-const companionsOf = (f: PrincipalFactsRecord | undefined): boolean => f !== undefined && ((f.companions?.length ?? 0) > 0 || companionsOf(f.onBehalfOf));
 
 /** Every context path a condition reads (`attr`, `{ ref }` operands, what built-in functions read), and `fn.<name>` per app function. */
 export const conditionReads = (c: Condition): string[] => readsOf(c);
@@ -108,6 +128,8 @@ function refsIn(v: unknown): string[] {
 /** The principal, the caveat context and the instant a replay evaluates with, and the paths it cannot vouch for. */
 export interface ReplayContext {
   principal: PrincipalFacts;
+  /** The request's actor, when the record logged its facts. */
+  actor?: PrincipalFacts;
   context: CaveatContext;
   /** What caveats and ceilings see: the decision's own instant (`at`), not T. */
   at: Date;
@@ -120,6 +142,8 @@ export function replayContext(record: DecisionRecord): ReplayContext {
   const inputs = record.inputs;
   const state = inputs?.principalState == null ? undefined : principalStateOf(inputs.principalState, unknowable);
   const principal = record.facts === undefined ? bare(record.principal, state) : factsOf(record.facts.principal, state);
+  const actorState = inputs?.actorState == null ? undefined : principalStateOf(inputs.actorState, unknowable, 'actor');
+  const actor = record.facts?.actor === undefined ? undefined : factsOf(record.facts.actor, actorState);
   const at = new Date(record.at);
   const env = inputs === undefined ? {} : (fromCanonical(inputs.env, 'env', unknowable) as Record<string, unknown>);
   const scope = inputs === undefined ? {} : scopeOf(inputs.attributes, unknowable);
@@ -127,7 +151,10 @@ export function replayContext(record: DecisionRecord): ReplayContext {
   const unheld = (path: string): string | undefined => {
     if ([...unknowable].some((u) => path === u || path.startsWith(`${u}.`) || u.startsWith(`${path}.`))) return 'the capture cannot reproduce the value (a bigint, a function, a cycle, or an instant held as a Date or a string)';
     const [root, head] = path.split('.');
-    if (root === 'principal' || root === 'actor') return head === 'type' || head === 'id' || (head === 'attributes' && attributesHeld(principal)) ? undefined : 'only the type, id and captured attributes of the principal are replayed';
+    if (root === 'principal' || root === 'actor') {
+      const held = root === 'actor' && actor !== undefined ? actor.attributes !== undefined : attributesHeld(principal);
+      return head === 'type' || head === 'id' || (head === 'attributes' && held) ? undefined : 'only the type, id and captured attributes of the principal are replayed';
+    }
     if (path === 'env.now') return undefined;
     return captured(root, head);
   };
@@ -138,7 +165,7 @@ export function replayContext(record: DecisionRecord): ReplayContext {
     if (root === 'env') return undefined;
     return root === 'scope' && head !== undefined && own(scope, head) ? undefined : `the decision read no ${head ?? ''} scope node`;
   };
-  return { principal, context, at, unheld };
+  return { principal, ...(actor === undefined ? {} : { actor }), context, at, unheld };
 }
 
 /** Under delegation a caveat may run with any principal of the chain: each must have its captured attributes. */
@@ -157,9 +184,15 @@ function factsOf(f: PrincipalFactsRecord, state: DecodedState | undefined): Prin
       ...(f.ceiling === undefined ? {} : { ceiling: f.ceiling }),
       ...(f.delegation === undefined ? {} : { delegation: f.delegation }),
       ...(f.onBehalfOf === undefined ? {} : { onBehalfOf: factsOf(f.onBehalfOf, state?.onBehalfOf) }),
+      ...(f.companions === undefined ? {} : { companions: f.companions.map(companionRef) }),
     },
     state,
   );
+}
+
+function companionRef(key: string): { type: string; id: string } {
+  const ref = parseResourceKey(key);
+  return { type: ref.type, id: ref.id ?? '' };
 }
 
 // The state was hashed for the request's principal; it says nothing of another one.
@@ -173,7 +206,7 @@ interface DecodedState {
 }
 
 /** `principalState()` JSON: attribute values tagged `{ $undefined }`, `{ $date }`, and `$` keys escaped with one more `$`. */
-function principalStateOf(text: string, unknowable: Set<string>): DecodedState | undefined {
+function principalStateOf(text: string, unknowable: Set<string>, root: 'principal' | 'actor' = 'principal'): DecodedState | undefined {
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
@@ -186,7 +219,7 @@ function principalStateOf(text: string, unknowable: Set<string>): DecodedState |
     const attributes = fromState(s.attributes, `${path}.attributes`, unknowable) as Record<string, unknown>;
     return { type: s.type, id: s.id, attributes, ...(onBehalfOf === undefined ? {} : { onBehalfOf }) };
   };
-  return decode(parsed, 'principal');
+  return decode(parsed, root);
 }
 
 function fromState(v: unknown, path: string, unknowable: Set<string>): unknown {
