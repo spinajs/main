@@ -49,6 +49,7 @@
   },
   "homepage": "https://github.com/spinajs/main#readme",
   "dependencies": {
+    "@opentelemetry/api": "^1.9.0",
     "@spinajs/configuration": "3.0.23",
     "@spinajs/di": "3.0.23",
     "@spinajs/exceptions": "3.0.23",
@@ -56,7 +57,8 @@
     "@spinajs/util": "3.0.23"
   },
   "devDependencies": {
-    "@spinajs/testing": "3.0.23"
+    "@spinajs/testing": "3.0.23",
+    "@spinajs/tracing": "3.0.23"
   },
   "spinajs": {
     "manifest": "lib/manifest.fragment.json"

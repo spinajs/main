@@ -203,7 +203,7 @@ describe('Sqlite - inserted keys', function () {
 
       const skipped = await inserted(IkRow, { Email: 'a', Name: 'dup' }, (q) => q.orIgnore());
 
-      expect(skipped.response).to.deep.eq(packet(0, 2));
+      expect(skipped.response).to.deep.eq(packet(0, 0));
       expect(skipped.keys).to.eq(undefined);
     });
 

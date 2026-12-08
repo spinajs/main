@@ -212,7 +212,7 @@ export class InsertMissingMsSqlDriver extends MsSqlOrmDriver {
 - **An upsert takes one row per statement.** Several rows with `onDuplicate()` throw `NotSupported` before the `MERGE` is sent; a multi-row `MERGE` is not supported yet. Upsert the rows one at a time, in one `transaction()` when they belong together.
 - **`MERGE` matches on every unique column**, joined with `AND`, against the inserted values. It works on a builder query without a model: `driver.insert().into('t').values({...}).onDuplicate('Email').update(['Name'])`.
 - **`SCOPE_IDENTITY()` after a `MERGE` that updated is not reliable.** On a fresh session it is `NULL`; on a pooled session that inserted before, it can be the identity of that earlier insert, in another table. `LastInsertId` of an upsert is therefore no key; the key of a model upserted with `InsertOrUpdate` comes from `OUTPUT`.
-- **Large batches are split.** `MaxBindings` is `2000` and `MaxInsertRows` `1000`, so a multi-row insert becomes several statements of at most 1000 rows and 2000 parameters, run in one transaction.
+- **Large batches are split.** `MaxBindings` is `2000` and `MaxInsertRows` `1000`, so a multi-row insert becomes several statements of at most 1000 rows and 2000 parameters, run in one transaction, or in one savepoint of the caller's transaction.
 
 ## Best practices
 

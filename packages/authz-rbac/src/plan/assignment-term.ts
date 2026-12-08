@@ -5,7 +5,7 @@ import { Injectable, Singleton } from '@spinajs/di';
 import { Wrapper, outer } from '@spinajs/orm';
 import type { ISelectQueryBuilder, IWhereBuilder } from '@spinajs/orm';
 
-import { parsePrincipalSubjectKey } from '../model/sets/keys.js';
+import { parsePrincipalSubjectKey, subjectKeyTag } from '../model/sets/keys.js';
 import { readableExpiry } from '../stores/queries.js';
 import { AUTHZ_ASSIGNMENT_TABLE } from '../stores/tables.js';
 import { RBAC_ASSIGNMENT_PLAN_OP, parseRbacPlanArgs, rbacPlanArgs } from './args.js';
@@ -184,5 +184,10 @@ export class RbacAssignmentTerm extends PlanTermCompiler {
 
   renderSql(args: unknown, ctx: RlsSqlContext): string {
     return rbacAssignmentSql(parseRbacPlanArgs(args), ctx);
+  }
+
+  /** Its SQL reads the assignments of `subjects`; a change of them publishes these tags. */
+  cacheTags(args: unknown): readonly string[] {
+    return [...new Set(parseRbacPlanArgs(args).subjects.map(subjectKeyTag))];
   }
 }

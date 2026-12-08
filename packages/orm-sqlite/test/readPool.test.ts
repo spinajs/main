@@ -107,6 +107,24 @@ describe('Sqlite - read handle pool', function () {
     });
   });
 
+  it('sends a select issued after its own transaction ended to a read handle', async () => {
+    let handle: unknown;
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    let late: Promise<void> = Promise.resolve();
+    await driver.transaction(async () => {
+      // a read the callback forgot to await: it starts after the commit
+      late = (async () => {
+        await gate;
+        handle = internals(driver).handleFor(QueryContext.Select);
+      })();
+    });
+    release();
+    await late;
+
+    expect(internals(driver).ReadPool).to.include(handle);
+  });
+
   it('round-robins selects across the read handles and never the writer', () => {
     const chosen = [1, 2, 3, 4].map(() => internals(driver).handleFor(QueryContext.Select));
 

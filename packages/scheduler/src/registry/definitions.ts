@@ -67,6 +67,11 @@ function normalize(name: string, c: Candidate, input: BuildDefinitionsInput): Sc
   const runOn = o.runOn ?? 'leader';
   if (runOn !== 'leader' && runOn !== 'all') throw new Error(`schedule '${name}': runOn must be leader or all`);
   if (o.emit && runOn === 'all') throw new Error(`schedule '${name}': emit cannot be combined with runOn: all`);
+  const tenancy = o.tenancy ?? 'none';
+  if (tenancy !== 'none' && tenancy !== 'each') throw new Error(`schedule '${name}': tenancy must be none or each`);
+  if (tenancy === 'each' && runOn === 'all') {
+    throw new Error(`schedule '${name}': tenancy 'each' cannot be combined with runOn: all`);
+  }
   if (o.params) {
     const problem = input.validateParamsSchema(o.params);
     if (problem) throw new Error(`schedule '${name}': invalid params schema: ${problem}`);
@@ -93,6 +98,7 @@ function normalize(name: string, c: Candidate, input: BuildDefinitionsInput): Sc
     timeoutMs: o.timeout !== undefined ? parseDuration(o.timeout, `schedule '${name}' timeout`) : undefined,
     pauseAfterFailures: o.pauseAfterFailures,
     enabled: o.enabled ?? true,
+    tenancy,
     task: c.target,
     source: c.source,
   };
@@ -195,6 +201,8 @@ export function serializeDefinition(def: ScheduleDefinition): Record<string, unk
     timeoutMs: def.timeoutMs ?? null,
     pauseAfterFailures: def.pauseAfterFailures ?? null,
     enabled: def.enabled,
+    // absent for 'none': the hash of every definition stored before schedules had tenants stays the same
+    ...(def.tenancy === 'each' ? { tenancy: 'each' } : {}),
     task: def.task.name,
     source: def.source,
   };

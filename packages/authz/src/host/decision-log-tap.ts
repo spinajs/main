@@ -14,7 +14,7 @@ import { isObject } from '../engine/internal/util.js';
 import { thrownError } from './log.js';
 import type { AuthzLog } from './log.js';
 import { principalFacts } from './principal-facts.js';
-import { ambientTraceId } from './storage.js';
+import { ambientTraceId, authzStorage } from './storage.js';
 
 export type DecisionLogMode = 'off' | 'deny' | 'sampled' | 'all';
 
@@ -118,6 +118,8 @@ export class DecisionLogTap extends DecisionTap {
       inputsHash: inputsHashOf(parts),
     };
     if (trace) Object.assign(record, trace);
+    const tenant = ambientTenant();
+    if (tenant !== undefined) record.tenant = tenant;
     if (decision.actor) record.actor = principalKey(decision.actor);
     if (decision.reason) record.reason = decision.reason.code;
     const facts = factsOf(req);
@@ -162,6 +164,19 @@ function traceOf(context: DecisionTraceContext | undefined): { traceId: string; 
   const traceId = ambientTraceId() ?? active?.traceId;
   if (traceId === undefined) return undefined;
   return active?.traceId === traceId ? { traceId, spanId: active.spanId } : { traceId };
+}
+
+// @spinajs/tenancy's TENANT_ID_PATTERN: the scope is read from the store by name, and authz does not depend on tenancy.
+const TENANT_ID = /^[a-z0-9_-]{1,64}$/;
+
+/** The tenant scope `@spinajs/tenancy` keeps in the request store: the tenant id, '*' across all tenants. */
+function ambientTenant(): string | undefined {
+  const scope: unknown = authzStorage().getStore()?.Tenant;
+  if (!isObject(scope)) return undefined;
+  if (scope.kind === 'all') return typeof scope.reason === 'string' && scope.reason !== '' ? '*' : undefined;
+  const tenant: unknown = scope.kind === 'tenant' ? scope.tenant : undefined;
+  const id: unknown = isObject(tenant) ? tenant.id : undefined;
+  return typeof id === 'string' && TENANT_ID.test(id) ? id : undefined;
 }
 
 /** What `inputsHash` hashes, before its reads are sorted. */

@@ -17,6 +17,7 @@ import { MODELS, MIGRATIONS, ORM_RELATION_HAS_MANY_FACTORY, ORM_RELATION_HAS_MAN
 import { MODEL_DESCTRIPTION_SYMBOL, MIGRATION_DESCRIPTION_SYMBOL } from './symbols.js';
 import { extractModelDescriptor, createDefaultModelDescriptor } from './descriptor.js';
 import { captureSourceFile } from './source-file.js';
+import { OrmException } from './exceptions.js';
 
 export { MODEL_DESCTRIPTION_SYMBOL, MIGRATION_DESCRIPTION_SYMBOL } from './symbols.js';
 
@@ -223,12 +224,30 @@ export function Connection(name: string) {
 }
 
 /**
+ * DI keys a registration by class name and keeps the first class of a name, so a second model class of that name would
+ * get no model methods and fail at its first query. The same name on the same table is one module loaded twice (src and
+ * lib): that one is let through.
+ */
+function refuseSameNamedModel(target: Constructor<unknown>, tableName: string): void {
+  // null, not an empty list, before the first model registers
+  const registered: Array<{ readonly name: string }> | null = DI.getRegisteredTypes<unknown>(MODELS.key);
+  const other = (registered ?? []).find((m) => m !== target && m.name === target.name);
+  const otherTable = other ? extractModelDescriptor(other)?.TableName : undefined;
+  if (other && otherTable !== tableName) {
+    throw new OrmException(
+      `model ${target.name} on table ${tableName}: another model class named ${target.name} is registered already, on table ${otherTable}; models are registered by class name, so rename one of them`,
+    );
+  }
+}
+
+/**
  * TableName model decorator, assigns table from database to model
  *
  * @param name - table name in database that is referred by this model
  */
 export function Model(tableName: string, options?: ModelOptions) {
   return extractDecoratorDescriptor((model: IModelDescriptor, target: any) => {
+    refuseSameNamedModel(target, tableName);
     DI.register(target).asToken(MODELS);
     model.TableName = tableName;
     model.Name = target.name;
@@ -423,6 +442,21 @@ export function Hidden() {
       model.Hidden.push(propertyKey);
     }
   });
+}
+
+/**
+ * Marks a column or relation application data may not set: `fill()` skips it unless called with
+ * `{ withGuarded: true }`, and so do the constructor, `create()`, `getOrCreate()`, `getOrNew()`, `update(data)` and
+ * orm-http model arguments. The request JSON schema leaves it out. Server code sets it by assignment.
+ * Additive down an inheritance chain, like `@Hidden()`.
+ */
+export function Guarded(): PropertyDecorator {
+  // typed, unlike `Hidden()`: one more untyped return would push this file past its lint suppression baseline
+  return extractDecoratorPropertyDescriptor((model: IModelDescriptor, _target: any, propertyKey: string) => {
+    if (!model.Guarded.includes(propertyKey)) {
+      model.Guarded.push(propertyKey);
+    }
+  }) as PropertyDecorator;
 }
 
 /**
