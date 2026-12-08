@@ -1,6 +1,6 @@
 import { BelongsTo, Connection, Migration, Model, ModelBase, OrmMigration, Primary, QueryContext } from '@spinajs/orm';
 import type { Orm, OrmDriver, SingleRelation } from '@spinajs/orm';
-import type { PgliteOrmDriver } from '@spinajs/orm-pglite';
+import type { PostgresOrmDriver } from '@spinajs/orm-postgres';
 
 import { registerTenantModel } from '../../src/index.js';
 import { unregisterTenantModel } from '../../src/registry.js';
@@ -109,7 +109,7 @@ let provisioned = 0;
  * Creates a tenant's schema with the placed tables in it, as provisioning will. Dropped first: the PGlite instance is
  * shared by every file of one mocha process, and another file may have left a schema of that name.
  */
-export async function provisionSchema(orm: Orm, base: PgliteOrmDriver, schema: string): Promise<void> {
+export async function provisionSchema(orm: Orm, base: PostgresOrmDriver, schema: string): Promise<void> {
   await base.executeOnDb(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`, [], QueryContext.Schema);
   await base.executeOnDb(`CREATE SCHEMA "${schema}"`, [], QueryContext.Schema);
 

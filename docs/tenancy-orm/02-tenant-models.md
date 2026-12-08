@@ -84,7 +84,7 @@ await Carrier.query().whereIn('name', Invoice.query().select('code')); // throws
 
 | Option | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `isolation` | `'row' \| 'schema'` | `tenancy.orm.isolation` | `'schema'`: a table per tenant schema, see [Schema mode](#schema-mode) |
+| `isolation` | `'row' \| 'schema'` | `tenancy.orm.isolation` | `'schema'`: a table per tenant schema, see [Schema mode](05-schema-mode.md) |
 | `column` | `string \| false` | `tenancy.orm.column` | Name of the tenant column, `[A-Za-z_][A-Za-z0-9_]*`. `false` throws `InvalidArgument` in row mode. A schema-mode model has one only when it names it |
 | `rls` | `boolean` | `tenancy.orm.rls` | Row mode only: `true` on a schema-mode model throws `InvalidArgument` at its first use. Turns on the [transaction rule](04-transactions.md) for the model's connection and, on PostgreSQL and PGlite, the tenant session settings for [row level security](06-row-level-security.md) |
 
@@ -148,36 +148,9 @@ Introspection functions, for tooling and other packages:
 
 ## Schema mode
 
-On PostgreSQL and PGlite a model declared `@Tenant({ isolation: 'schema' })` (or under `tenancy.orm.isolation: 'schema'`)
-has a table in the schema of every tenant, named by the tenant's `placement: { kind: 'schema', schema }`.
-`TenantConnectionRouter`, registered at import as the Orm's `ConnectionRouter`, sends every lookup of a connection `C`
-that holds such a model, inside tenant `t`, to the connection `C@t`. It is added when first asked for and opens on its
-first statement, with the search path `<tenant schema>, <schemas of C>`: shared tables and a transaction over a placed and
-a shared row keep working.
-
-```ts
-@Connection('default')
-@Model('invoice')
-@Tenant({ isolation: 'schema' })
-export class Invoice extends ModelBase<Invoice> {
-  @Primary()
-  public Id: number;
-}
-
-await runInTenant('acme', () => Invoice.where('Id', 1).first()); // reads "<acme's schema>".invoice
-await forEachTenant(() => Invoice.all());                         // one tenant connection after another
-```
-
-The package does not create tenant schemas: provision the schema and its tables before a tenant uses them.
-
-| Refused | Error |
-| --- | --- |
-| a statement on a schema-mode model with no tenant scope or in the all-tenants scope, also when it is joined to another model's select | `TenantRequired`; visit every tenant with `forEachTenant()` |
-| a statement built inside one tenant and run in another scope, with or without a model | `TenantMismatch` |
-| `.acrossTenants()` on a schema-mode model | `InvalidOperation` |
-| a lookup inside a tenant while a transaction is open on the base connection: the two would commit apart | `InvalidOperation` |
-| a tenant that is not in the registry, has no placement, or whose schema does not exist or is one of the base connection's shared schemas (such as `public`) | `TenantUnavailable`, `InvalidOperation`: the tenant connection does not open |
-| a connection of another database than PostgreSQL or PGlite, or a PGlite connection without `Options.Shared` | `NotSupported` |
+On PostgreSQL and PGlite a model declared `@Tenant({ isolation: 'schema' })` has a table in every tenant's schema and
+runs inside a tenant on a connection of that tenant. The rules below are for row mode; see
+[Schema mode](05-schema-mode.md) for that mode, what it refuses and how it is sized.
 
 ## What is refused
 

@@ -100,7 +100,7 @@ export const bootRlsApp = (): Promise<RlsApp> => bootWith({ Driver: 'orm-driver-
 
 export const POSTGRES = { Host: 'localhost', Port: Number(process.env.ORM_TEST_POSTGRES_PORT ?? 15432), User: 'postgres', Password: 'postgres' };
 
-function postgresReachable(): Promise<boolean> {
+export function postgresReachable(): Promise<boolean> {
   return new Promise((resolve) => {
     const socket = createConnection({ host: POSTGRES.Host, port: POSTGRES.Port });
     const done = (ok: boolean): void => {
@@ -113,7 +113,7 @@ function postgresReachable(): Promise<boolean> {
   });
 }
 
-async function onAdmin(statements: readonly string[]): Promise<void> {
+export async function onAdmin(statements: readonly string[]): Promise<void> {
   const admin = await DI.child().resolve<PostgresOrmDriver>(PostgresOrmDriver, [{ Name: 'tenancy-orm-pg-admin', Driver: 'orm-driver-postgres', ...POSTGRES, Database: 'postgres', Pool: { Max: 1 } }]);
   await admin.connect();
   try {
