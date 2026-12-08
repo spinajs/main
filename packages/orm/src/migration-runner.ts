@@ -72,6 +72,8 @@ export interface IMigrationRunnerHost {
   Connections: Map<string, OrmDriver>;
   /** The models `up()` can report as touched; without it the report names none. */
   Models?: Array<ClassInfo<ModelBase>>;
+  /** Called by `up()` with the touched models; the `Orm` reads their table info again. */
+  reloadTableInfo?(options: { models: Array<Class<ModelBase>> }): Promise<void>;
 }
 
 /** What a run changed, so that only those models get their table info read again. */
@@ -241,12 +243,21 @@ export class MigrationRunner {
    * result from a typo is indistinguishable from "already up to date", so the CLI would exit 0
    * reporting "0 migrations applied" and the operator would believe the schema is current.
    *
+   * Then the host re-reads the table info of the models the applied migrations touched ( `touched.models` ).
+   *
    * The whole call holds one lock per connection ( `withRunLock()` ), taken before anything is read.
    */
   public up(name?: string, options?: IMigrationUpOptions): Promise<IMigrationUpResult> {
     return runAsMigration(async () => {
       const groups = this.plan(name, options?.connection);
-      return await this.locking(groups, options, () => this.applyUp(groups, options));
+      return await this.locking(groups, options, async () => {
+        const result = await this.applyUp(groups, options);
+        // since a missing table refuses the model's writes, a model of a table up() created stays unusable until then
+        if (result.touched.models.length > 0) {
+          await this.orm.reloadTableInfo?.({ models: result.touched.models });
+        }
+        return result;
+      });
     });
   }
 
