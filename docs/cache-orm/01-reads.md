@@ -32,8 +32,6 @@ methods exist on select builders only. `readSet()` and `cacheTags()` compile the
 table cacheable. Only such tables are tracked: their writes invalidate entries, and only statements on them may be
 cached.
 
-In this release a declaration records the model and its options; `.cache()` and the cached lookups by key use them.
-
 ```ts
 import { Cacheable } from '@spinajs/cache-orm';
 
@@ -61,8 +59,9 @@ The package reads its settings from `cache.orm`; every key is optional:
 
 ## Asking for a cache
 
-`.cache({ ttl, swr?, tags?, cache?, consistency? })` on a select caches its rows. `ttl` and `swr` are milliseconds or
-durations such as `'5m'`; `cache` names a cache of `cache.caches` (default: the model's `cache`, else `default`). An
+`.cache({ ttl, swr?, tags?, cache?, consistency? })` on a select caches its rows. It also applies to the statement's
+populate selects, each cached under its own key and tags. `ttl` and `swr` are milliseconds or durations such as
+`'5m'`; `cache` names a cache of `cache.caches` (default: the model's `cache`, else `default`). An
 option that is not valid throws `InvalidArgument` at the call. A hit answers fresh rows, which the ORM hydrates into
 new model instances; changing them does not change the entry.
 
@@ -163,9 +162,48 @@ adds the author's own tags.
 |---|---|
 | reads a table no model declares cacheable, also only joined | `CacheUntrackedTable` |
 | holds a raw fragment, a sub-select, a CTE or a relation callback, and names no `tags` | `CacheOpaqueStatement`; with `cache.orm.onOpaque: 'skip'` it runs uncached and `cache.skip` is counted |
+| is scoped to the principal (`query.Context.principalScopes` is set: authz's `.accessible()`, `.withAccess()`, `.withFields()`, `.within()`, any other package that adds its name there, or a sub-query that is scoped) | `CacheOpaqueStatement` naming the sources, also with `tags`, until `v4-cz-03-accessible-cacheable` |
 | is written in the populate callback of a belongsTo or many-to-many relation, or in a join callback | `InvalidOperation` when the statement is built: that query is merged into another statement and never runs on its own. Call `.cache()` on the statement it is merged into |
 
-Each message names the line that called `.cache()`.
+Each message names the line that called `.cache()`. A populate select that only inherited `.cache()` never throws: it
+runs uncached and `cache.skip` is counted with the reason (`untracked`, `opaque` or `principal`).
+
+## Transactions
+
+Inside a transaction the cache is not used: a select there is neither answered from the cache nor stored in it, and
+`cache.skip` is counted with `reason: 'transaction'`. That holds for your own `transaction()`, a savepoint inside it,
+the transaction of `save()` and one the ORM opens for a query middleware. The cost: a read inside a transaction always
+reaches the database. The reason: at REPEATABLE READ (MySQL's default) the database promises the same answer for the
+same read during the transaction, and at SERIALIZABLE Postgres checks every read for conflicts; a cached answer is a
+read the database never sees and may be newer or older than the transaction's snapshot. Read outside the transaction
+what may come from the cache.
+
+A statement that may not be cached throws inside a transaction as it does outside. The ORM skips the cache there by
+itself; the count and the refusals come from a query middleware that `.cache()` attaches to its statement, so:
+
+- a populate select that only inherited `.cache()` and a lookup by key of a model with a `ttl` are not counted;
+- a principal scope that a statement takes over from a scoped sub-query is set after the query middlewares ran, so
+  inside a transaction it is not refused; outside one it is.
+
+## The primary
+
+A select marked `onPrimary()` and its populate selects never use the cache; `.cache()` on such a select caches nothing.
+
+## Replicas
+
+A miss within `cache.orm.replicaGuardMs` (default 5000) of an invalidation of one of its tags that this process saw
+reads the primary, so a lagging replica cannot refill the entry with old rows. `0` turns the guard off.
+
+## Staleness
+
+With `swr`, a value older than `ttl` is served for up to `swr` more while one refresh per key runs in the background.
+The refresh runs the statement that was served, as its middlewares left it, on the builder's own driver, without hooks
+or hydration.
+
+## Lookups by key
+
+A lookup by primary key of a model declared with a `ttl` (`Model.get(id)`, `where(key, id)`) is cached for that long
+without `.cache()`, tagged with its row. Any other statement on the model is cached only when it asks.
 
 ## Failures
 

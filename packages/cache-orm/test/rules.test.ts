@@ -222,12 +222,11 @@ describe('.cache(): transactions, replicas, populate, row lookups, staleness', f
     const held = new Promise<void>((resolve) => {
       release = resolve;
     });
-    const versions = MemoryCacheStore.prototype.versions;
     let calls = 0;
-    sinon.stub(MemoryCacheStore.prototype, 'versions').callsFake(async function (this: MemoryCacheStore, tags: readonly string[]) {
+    const versions = sinon.stub(MemoryCacheStore.prototype, 'versions').callsFake(async function (this: MemoryCacheStore, tags: readonly string[]) {
       calls += 1;
       if (calls === 2) await held;
-      return versions.call(this, tags);
+      return versions.wrappedMethod.call(this, tags);
     });
 
     const served = stale();

@@ -39,8 +39,14 @@ function opaqueMessage(site: string, tables: readonly string[]): string {
   return `.cache() at ${site}: the statement on ${quoted(tables)} holds a raw fragment, a sub-select, a CTE or a relation callback, so what it reads cannot be described. Name the tags it depends on with .cache({ tags }), or set cache.orm.onOpaque to 'skip'`;
 }
 
+function principalMessage(site: string, sources: readonly string[]): string {
+  return `.cache() at ${site}: the statement is scoped to the principal by ${sources.join(', ')}; what that filter reads cannot be described before v4-cz-03-accessible-cacheable, and tags cannot name it. Remove .cache() from this statement`;
+}
+
 /** What the statement's own `.cache()` asked for. */
 function planAsked(query: SelectQueryBuilder, mark: CacheQueryMark): StatementPlan | undefined {
+  const scopes = query.Context.principalScopes;
+  if (scopes !== undefined) throw new CacheOpaqueStatement(principalMessage(mark.site, scopes));
   const name = mark.cache ?? cacheableOf(query.Model)?.cache ?? DEFAULT_CACHE;
   const read = describeReads(query);
   const found = readTags(read.tables);
@@ -101,6 +107,8 @@ export function planStatement(query: SelectQueryBuilder): StatementPlan | undefi
   return inherited === undefined ? planRowLookup(query) : planInherited(query, inherited);
 }
 
+const isRows = (value: unknown): value is unknown[] => Array.isArray(value);
+
 const isRefusal = (error: unknown): boolean => error instanceof CacheOpaqueStatement || error instanceof CacheUntrackedTable;
 
 /** One execution's miss: the ORM hands it the driver's rows, so this package keeps nothing per builder. */
@@ -152,7 +160,7 @@ export class OrmQueryResultCache extends QueryResultCache {
     if (found.hit) {
       // A copy taken now: the refresh starts after the caller has the rows and may have changed the builder.
       if (found.stale) this.revalidate(query.clone(), key, plan);
-      return Array.isArray(found.value) ? found.value : undefined;
+      return isRows(found.value) ? found.value : undefined;
     }
     if (recentBumps.within(plan.options.tags ?? [], cacheOrmSettings().replicaGuardMs)) query.onPrimary();
     // lookup() read the tag versions before it answered and the ORM runs the driver only after this resolves, so a bump
@@ -164,7 +172,7 @@ export class OrmQueryResultCache extends QueryResultCache {
   protected revalidate(query: SelectQueryBuilder, key: string, plan: StatementPlan): void {
     const refresh = async (): Promise<unknown[]> => {
       const rows: unknown = await query.Driver.execute(query);
-      if (!Array.isArray(rows)) throw new InvalidOperation('cache-orm: a refreshed select answered no rows');
+      if (!isRows(rows)) throw new InvalidOperation('cache-orm: a refreshed select answered no rows');
       return rows;
     };
     void cache(plan.cache)
