@@ -2,18 +2,7 @@ import { InvalidArgument } from '@spinajs/exceptions';
 import { ModelBase, extractModelDescriptor } from '@spinajs/orm';
 import type { IModelDescriptor, Orm, OrmDriver } from '@spinajs/orm';
 
-export const ISOLATION_OPERATION_KINDS = [
-  'select-by-key',
-  'select-in',
-  'select-or',
-  'first',
-  'count',
-  'populate',
-  'populate-nested',
-  'where-exist',
-  'join',
-  'model-less-select',
-] as const;
+export const ISOLATION_OPERATION_KINDS = ['select-by-key', 'select-in', 'select-or', 'first', 'count', 'populate', 'populate-nested', 'where-exist', 'join', 'model-less-select'] as const;
 
 export type IsolationOperationKind = (typeof ISOLATION_OPERATION_KINDS)[number];
 

@@ -123,13 +123,8 @@ export function confineSelectsFor(names: readonly string[], joins: JoinHandling 
     public onJoin(join: IQueryJoin): void {
       const tenant = currentTenant();
       if (tenant === undefined || !tables.includes(join.table) || joins === 'leave') return;
-      if (joins === 'refuse-inner') {
-        if (join.method === JoinMethod.INNER) throw new NotSupported('inner join refused for the test');
-        return;
-      }
-      join.on(function () {
-        this.where('tenant_id', tenant.id);
-      });
+      if (joins === 'refuse-inner' && join.method === JoinMethod.INNER) throw new NotSupported('inner join refused for the test');
+      if (joins === 'confine') join.on(function () { this.where('tenant_id', tenant.id); });
     }
   };
 }

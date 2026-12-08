@@ -166,17 +166,19 @@ interface Step {
 
 const step = (query: Step['query'], check: Step['check'] = (rows, _t, _o, ctx) => leaks(rows, ctx)): Step => ({ query, check });
 
+const joinStep = (method: 'leftJoin' | 'innerJoin', check: (rows: unknown, m: CheckedModel, joined: Joined, ctx: Context) => Verdict): Step =>
+  step(
+    ({ m }, o, ctx) => joinQuery(method, m, joinedOf(m, o, ctx)),
+    (rows, { m }, o, ctx) => {
+      const joined = joinedOf(m, o, ctx);
+      return joined === undefined ? CLEAN : check(rows, m, joined, ctx);
+    },
+  );
+
 const READS: Readonly<Record<IsolationOperationKind, readonly Step[]>> = {
   'select-by-key': [step(({ m, bKeys }) => m.model.query().where(m.primaryKey, bKeys[0]))],
   'select-in': [step(({ m, aKeys, bKeys }) => m.model.query().whereIn(m.primaryKey, [...aKeys, ...bKeys]), (rows, t, _o, ctx) => complete(rows, t.m, t.aKeys, leaks(rows, ctx)))],
-  'select-or': [
-    step(({ m, aKeys, bKeys }) =>
-      m.model
-        .query()
-        .where(m.primaryKey, aKeys[0] ?? bKeys[0])
-        .orWhere(m.primaryKey, bKeys[0]),
-    ),
-  ],
+  'select-or': [step(({ m, aKeys, bKeys }) => m.model.query().where(m.primaryKey, aKeys[0] ?? bKeys[0]).orWhere(m.primaryKey, bKeys[0]))],
   first: [step(({ m, bKeys }) => m.model.query().where(m.primaryKey, bKeys[0]).first())],
   count: [
     step(
@@ -211,28 +213,12 @@ const READS: Readonly<Record<IsolationOperationKind, readonly Step[]>> = {
     }),
   ],
   join: [
-    step(
-      ({ m }, o, ctx) => joinQuery('leftJoin', m, joinedOf(m, o, ctx)),
-      (rows, { m }, o, ctx) => {
-        const joined = joinedOf(m, o, ctx);
-        return joined === undefined ? CLEAN : joinLeaks(rows, m, joined, ctx);
-      },
-    ),
-    step(
-      ({ m }, o, ctx) => joinQuery('innerJoin', m, joinedOf(m, o, ctx)),
-      (rows, { m }, o, ctx) => {
-        const joined = joinedOf(m, o, ctx);
-        return joined === undefined ? CLEAN : complete(rows, m, innerJoinKeys(m, joined, ctx), joinLeaks(rows, m, joined, ctx));
-      },
-    ),
+    joinStep('leftJoin', (rows, m, joined, ctx) => joinLeaks(rows, m, joined, ctx)),
+    joinStep('innerJoin', (rows, m, joined, ctx) => complete(rows, m, innerJoinKeys(m, joined, ctx), joinLeaks(rows, m, joined, ctx))),
   ],
   'model-less-select': [
     step(
-      ({ m, aKeys, bKeys }) =>
-        m.driver
-          .select()
-          .from(m.table)
-          .whereIn(m.primaryKey, [...aKeys, ...bKeys]),
+      ({ m, aKeys, bKeys }) => m.driver.select().from(m.table).whereIn(m.primaryKey, [...aKeys, ...bKeys]),
       (rows, t, _o, ctx) => complete(rows, t.m, t.aKeys, rawLeaks(rows, t.m, ctx)),
     ),
   ],
