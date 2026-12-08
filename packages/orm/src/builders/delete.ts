@@ -51,6 +51,13 @@ export class DeleteQueryBuilder<T> extends QueryBuilder<IUpdateResult> {
     this._runCreationHooks();
   }
 
+  /** Conditions written before this call carry the alias they were written under; they follow the new one. */
+  public setAlias(alias: string) {
+    super.setAlias(alias);
+    this._statements.forEach((s) => (s.TableAlias = alias));
+    return this;
+  }
+
   protected _whereFloor?: number;
 
   /** Refuses to execute until the caller adds a WHERE; constraints already present (middleware ones) do not count. */

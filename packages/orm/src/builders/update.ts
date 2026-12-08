@@ -64,6 +64,13 @@ export class UpdateQueryBuilder<T> extends QueryBuilder<IUpdateResult> {
     return this;
   }
 
+  /** Conditions written before this call carry the alias they were written under; they follow the new one. */
+  public setAlias(alias: string) {
+    super.setAlias(alias);
+    this._statements.forEach((s) => (s.TableAlias = alias));
+    return this;
+  }
+
   public update(value: {}) {
     this._value = value;
     return this;
