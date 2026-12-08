@@ -23,7 +23,7 @@ import { UnitOfWork } from './unit-of-work.js';
 import { quoterOf } from './quoting.js';
 import { registerModelBase } from './model-registry.js';
 import { columnToDb, hydratedKey, hydratedValue } from './column-values.js';
-import { assertUpdateKey, effectiveForeignKeys, insertValues, refuseTargetWithoutKey, updateValues, writeBackRelationKeys } from './relation-keys.js';
+import { assertUpdateKey, effectiveForeignKeys, insertValues, missingKeyColumns, refuseTargetWithoutKey, updateValues, writeBackRelationKeys } from './relation-keys.js';
 import { rowHooks, withRowHooks } from './model-hook-runner.js';
 import type { RowHooks } from './model-hook-runner.js';
 import { modelDriver } from './model-driver.js';
@@ -807,12 +807,12 @@ export class ModelBase<M = unknown> implements IModelBase {
    * deletes enitt from db. If model have SoftDelete decorator, model is marked as deleted
    */
   public async destroy() {
-    // Not `!pk`: a composite key is an always-truthy tuple, and 0 or '' is a key.
-    const pk = this.PrimaryKeyValue;
-    const missing = Array.isArray(pk) ? pk.some((v) => v === null || v === undefined) : pk === null || pk === undefined;
-    if (missing) {
+    const keys = pkColumns(this.ModelDescriptor!);
+    if (keys.length === 0 || missingKeyColumns(this, keys).length !== 0) {
       return;
     }
+
+    const pk = this.PrimaryKeyValue;
 
     const query = (this.constructor as typeof ModelBase).destroy(pk) as unknown as DeleteQueryBuilder<ModelBase> | UpdateQueryBuilder<ModelBase>;
     query.Context.instanceWrite = true;

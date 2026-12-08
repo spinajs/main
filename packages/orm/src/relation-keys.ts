@@ -91,17 +91,21 @@ export function insertValues(model: ModelBase): Record<string, unknown> {
   return values;
 }
 
+/** The key columns `source` holds no value for. Only `null` and `undefined` are missing; `0` and `''` are keys. */
+export function missingKeyColumns(source: object, columns: readonly string[]): string[] {
+  return columns.filter((column) => {
+    const value: unknown = Reflect.get(source, column);
+    return value === null || value === undefined;
+  });
+}
+
 /**
  * Refuses an UPDATE of a row whose key value is missing: `wherePk()` would compile `<pk> IS NULL`, which matches no row,
  * and the statement would resolve as a success. Only `null` and `undefined` are missing; `0` and `''` are keys. A model
  * without a primary key column is left to `wherePk()`'s own refusal.
  */
 export function assertUpdateKey(descriptor: IModelDescriptor, source: object): void {
-  const missing = pkColumns(descriptor).filter((column) => {
-    const value: unknown = Reflect.get(source, column);
-    return value === null || value === undefined;
-  });
-
+  const missing = missingKeyColumns(source, pkColumns(descriptor));
   if (missing.length !== 0) {
     throw new OrmException(`update of ${descriptor.Name} needs its primary key value (${missing.join(', ')})`);
   }

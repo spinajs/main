@@ -17,7 +17,7 @@ import { OrphanPolicy, RelationType, ServerResponseMapper } from './interfaces.j
 import type { ISaveOptions, ISaveResult } from './interfaces.js';
 import type { ModelBase } from './model.js';
 import { assertAssignedKeys, generateClientSideKeys, pkColumns, pkGeneration, setPkValue, whereAnyPk, wherePk } from './primary-keys.js';
-import { assertUpdateKey, insertValues, updateValues } from './relation-keys.js';
+import { assertUpdateKey, insertValues, missingKeyColumns, updateValues } from './relation-keys.js';
 import type { ISortedPlan } from './subject-sorter.js';
 import { settleVersion, startVersion, versionLock, whereVersion, withVersion } from './versioning.js';
 import type { IJunctionDelta, IOrphanDelta, IPendingForeignKey, Subject } from './subject.js';
@@ -280,11 +280,8 @@ export class SubjectExecutor {
   protected backfillKey(subject: Subject, key: Record<string, unknown> | undefined, needsKeyBack: boolean): void {
     const descriptor = subject.Descriptor;
 
-    // A composite key is a tuple, and a tuple is ALWAYS truthy — check every part.
-    const current = subject.Model.PrimaryKeyValue;
-    const missing = Array.isArray(current) ? current.some((v) => v === null || v === undefined) : current === null || current === undefined;
-
-    if (!missing || pkColumns(descriptor).length === 0) {
+    const keys = pkColumns(descriptor);
+    if (keys.length === 0 || missingKeyColumns(subject.Model, keys).length === 0) {
       return;
     }
 
@@ -382,7 +379,8 @@ export class SubjectExecutor {
       }
 
       const pk = junction.PrimaryKeyValue;
-      const keyed = Array.isArray(pk) ? pk.every((v) => v !== null && v !== undefined) : pk !== null && pk !== undefined;
+      const junctionKeys = pkColumns(junction.ModelDescriptor!);
+      const keyed = junctionKeys.length !== 0 && missingKeyColumns(junction, junctionKeys).length === 0;
       if (!keyed) {
         this.assertJunctionOwnerKey(delta, 'update', sourceColumn);
       }
@@ -406,8 +404,9 @@ export class SubjectExecutor {
 
   /** Refuses a junction statement keyed by an owner without its key: `<source> IS NULL` reaches every link of no owner. */
   protected assertJunctionOwnerKey(delta: IJunctionDelta, write: string, sourceColumn: string): void {
-    const ownerKey: unknown = delta.Owner.PrimaryKeyValue;
-    if (ownerKey === null || ownerKey === undefined) {
+    const keys = pkColumns(delta.Owner.ModelDescriptor!);
+    // A composite owner key has never been checked here: the junction joins on the one source column.
+    if (keys.length === 0 || (keys.length === 1 && missingKeyColumns(delta.Owner, keys).length !== 0)) {
       throw new OrmException(`${write} of relation ${delta.Descriptor.Name} of ${delta.Owner.constructor.name} needs the owner's key value (${sourceColumn})`);
     }
   }
