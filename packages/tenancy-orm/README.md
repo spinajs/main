@@ -7,8 +7,8 @@ column, a statement with no tenant scope throws, and a shape the middleware cann
 
 Not covered yet: raw joins (SQL text); the static `Model.populate(relation, owner)`; raw SQL, and
 `driver.execute(builder)` / `executeStream(builder)`, which skip the statement rule (their joins are confined, except
-a right join written from a many-to-many junction model);
-schema builders, a view over a tenant table or a table clone with data included.
+a right join written from a many-to-many junction model that is a tenant model); schema builders, a view over a tenant
+table or a table clone with data included.
 
 On PostgreSQL and PGlite, `@Tenant({ rls: true })` and the migration `spinajs tenant:rls` writes put row level security
 on the table, which covers raw SQL too.
