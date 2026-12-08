@@ -35,3 +35,14 @@ A transaction may take a sequence number before another one and commit after it.
 skipped and reads it again on each poll for `cache.orm.tagLog.lagWindowMs` (default 30000); a new tail starts after the
 rows created that long before it started. An invalidation whose transaction stays open longer than the window after
 its write is missed by other processes and bounded by the entry's TTL; `cache.orm.tagLog.gapExpired` counts it.
+
+## Retention
+
+`pruneTagLog()` deletes rows older than `cache.orm.tagLog.retentionHours` (default 24). With `@spinajs/scheduler`,
+import `@spinajs/cache-orm/scheduler` to run it hourly on the leader (`cache.orm.tagLog.retention`).
+
+## Cost
+
+Every write to a cacheable model's table inserts one row per tag (two to four for a keyed write) in its transaction;
+writes to other tables insert nothing. An application that runs in one process can set `cache.bus` to
+`InProcessTagBus` and skip the insert.
