@@ -4,7 +4,7 @@ import { extractModelDescriptor } from '@spinajs/orm';
 import type { ICompilerOutput } from '@spinajs/orm';
 import { expect } from 'chai';
 import 'mocha';
-import { bootUow, registerUowConnection, UowOrder } from './uowFixture.js';
+import { bootUow, registerUowConnection, UowClient, UowOrder } from './uowFixture.js';
 
 function sql(query: { toDB(): ICompilerOutput | ICompilerOutput[] }): string {
   const out = query.toDB();
@@ -74,6 +74,44 @@ describe('WHERE and HAVING conditions', function () {
       });
 
       expect(() => query.orWhere('Total', 10)).to.throw(InvalidArgument, 'an OR between a WHERE condition and an aggregate (HAVING) condition');
+    });
+  });
+
+  it('whereIn() on an aggregate column compiles into HAVING', () => {
+    withAggregateTotal(() => {
+      expect(sql(UowOrder.query().whereIn('Total', [10]))).to.match(/ HAVING `Total` IN \(\?\)$/).and.not.match(/ WHERE /);
+      expect(sql(UowOrder.where('Id', 1).whereNotIn('Total', [10]))).to.match(/ WHERE `Id` = \? HAVING `Total` NOT IN \(\?\)$/);
+      // an aggregate is a select alias, never a column of the aliased table
+      expect(sql(UowOrder.query().setAlias('o').whereIn('Total', [10]))).to.match(/ HAVING `Total` IN \(\?\)$/);
+    });
+  });
+
+  it('whereIn() of a sub-select on an aggregate column compiles into HAVING', () => {
+    withAggregateTotal(() => {
+      expect(sql(UowOrder.query().whereIn('Total', UowClient.query().select('Id')))).to.match(/ HAVING `Total` IN \( SELECT /).and.not.match(/ WHERE /);
+      expect(sql(UowOrder.query().setAlias('o').whereIn('Total', UowClient.query().select('Id')))).to.match(/ HAVING `Total` IN \( SELECT /);
+    });
+  });
+
+  it('an OR between a WHERE condition and an aggregate in condition throws at the call', () => {
+    withAggregateTotal(() => {
+      expect(() => UowOrder.where('Id', 1).orWhere('Total', 'in', [10])).to.throw(InvalidArgument, 'an OR between a WHERE condition and an aggregate (HAVING) condition');
+    });
+  });
+
+  it('an aggregate in condition inside a group throws instead of being dropped', () => {
+    withAggregateTotal(() => {
+      const query = UowOrder.where(function () {
+        this.whereIn('Total', [10]);
+      });
+
+      expect(() => query.toDB()).to.throw(InvalidArgument, 'a where group cannot hold an aggregate column condition');
+    });
+  });
+
+  it('whereIn() on a plain column stays in WHERE', () => {
+    withAggregateTotal(() => {
+      expect(sql(UowOrder.query().whereIn('Id', [1]))).to.match(/ WHERE `Id` IN \(\?\)$/);
     });
   });
 

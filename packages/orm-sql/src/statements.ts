@@ -146,7 +146,7 @@ export class SqlLazyQueryStatement extends LazyQueryStatement {
     this.callback?.call(group);
 
     // An update or a delete has no HAVING, and a callback that adds nothing would leave it with fewer conditions than it was written with.
-    if (group.Statements.some((s) => s instanceof WhereStatement && s.IsAggregate)) {
+    if (group.Statements.some((s) => 'IsAggregate' in s && s.IsAggregate === true)) {
       throw new InvalidArgument('a Lazy where callback of an update or a delete cannot add an aggregate column condition');
     }
 
@@ -655,7 +655,7 @@ export class SqlInStatement extends InStatement {
   }
 
   public build(): IQueryStatementResult {
-    const column = this._column instanceof Wrap ? this._builder.Container.resolve<WrapStatement>(this._column.Wrapper, [this._column.Column, this._builder.TableAlias]).wrap() : _columnWrap(this.Quoter, this._column, this._builder.TableAlias);
+    const column = this._column instanceof Wrap ? this._builder.Container.resolve<WrapStatement>(this._column.Wrapper, [this._column.Column, this._builder.TableAlias]).wrap() : _columnWrap(this.Quoter, this._column, this._builder.TableAlias, this.IsAggregate);
 
     // `IN ()` is a syntax error, so degenerate to a constant predicate with the same meaning:
     // nothing can be in an empty set, and everything is outside of it.
@@ -1040,7 +1040,7 @@ export class SqlInQueryStatement extends InQueryStatement {
 
   public build(): IQueryStatementResult {
     const compiled = this._builder.toDB();
-    const column = _columnWrap(this.Quoter, this._column, this._ownerBuilder.TableAlias);
+    const column = _columnWrap(this.Quoter, this._column, this._ownerBuilder.TableAlias, this.IsAggregate);
     const keyword = this._not ? 'NOT IN' : 'IN';
 
     return {
