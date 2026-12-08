@@ -15,6 +15,7 @@ for (const [name, load] of Object.entries(SUITES)) {
 
     it(`passes seeds 1..${seedsOf(name)}`, async () => {
       const suite = await load();
+      expect(suite.name).to.equal(name);
       const failures: string[] = [];
       for (let seed = 1; seed <= seedsOf(name); seed++) {
         const report = await runSuite(suite, seed);

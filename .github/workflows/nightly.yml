@@ -15,6 +15,7 @@ permissions:
 
 jobs:
   simulation:
+    name: simulation (${{ matrix.suite }}, ${{ matrix.shard }})
     runs-on: ubuntu-latest
     timeout-minutes: 300
 
