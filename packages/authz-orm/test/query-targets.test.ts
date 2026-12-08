@@ -13,7 +13,6 @@ import { AccessGuardMiddleware } from '../src/guard/middleware.js';
 import { PastModelResourceWriteGuard } from '../src/history-guard.js';
 import { AccessResource, registerAccessResource } from '../src/index.js';
 import { AccessListMiddleware } from '../src/lists/middleware.js';
-import { SubQueryMarksMiddleware } from '../src/lists/sub-query.js';
 import { unregisterResource } from '../src/registry.js';
 import { TestDb } from './support/db.js';
 
@@ -59,7 +58,7 @@ describe('authz-orm query middleware registrations', function () {
     [`delete of ${label}`, () => createQuery(model(), DeleteQueryBuilder).query],
   ];
 
-  // Every kind of builder the four middlewares were asked about before they were registered for some queries only.
+  // Every kind of builder the middlewares were asked about before they were registered for some queries only.
   const cases = (): Case[] => [
     ...ofModel('a resource', () => Doc),
     ...ofModel('a resource subclass', () => SubDoc),
@@ -114,27 +113,10 @@ describe('authz-orm query middleware registrations', function () {
     ]);
   });
 
-  it('SubQueryMarksMiddleware: every select, update and delete, with a model or without one', () => {
-    expect(listedIn(SubQueryMarksMiddleware)).to.deep.equal([
-      'select of a resource',
-      'update of a resource',
-      'delete of a resource',
-      'select of a resource subclass',
-      'update of a resource subclass',
-      'delete of a resource subclass',
-      'select of a plain model',
-      'update of a plain model',
-      'delete of a plain model',
-      'model-less select of a resource table',
-      'model-less update of a resource table',
-      'model-less delete of a resource table',
-    ]);
-  });
-
   it('lists none of them for a query without a method, and only the access list for one of a resource', () => {
     const listed = (target: IQueryTarget): string[] =>
       DI.resolve(Array.ofType(QueryMiddleware).for(target))
-        .filter((m) => m instanceof AccessListMiddleware || m instanceof AccessGuardMiddleware || m instanceof PastModelResourceWriteGuard || m instanceof SubQueryMarksMiddleware)
+        .filter((m) => m instanceof AccessListMiddleware || m instanceof AccessGuardMiddleware || m instanceof PastModelResourceWriteGuard)
         .map((m) => m.constructor.name);
     expect(listed({ model: undefined, table: db.table(Doc), method: undefined })).to.deep.equal([]);
     expect(listed({ model: Doc, table: db.table(Doc), method: undefined })).to.deep.equal(['AccessListMiddleware']);

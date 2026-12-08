@@ -329,7 +329,6 @@ describe('TenantScopeMiddleware, a tenant select inside another statement', func
       expect(names(await inTenant('t1', () => outer.clone()))).to.deep.eq(['dA1']);
     });
 
-    // authz-orm's refusal of a marked sub-query (order 90) walks the same members after this middleware (80).
     it('leaves every embedded builder where the walk of SubQuery and nested() finds it', async () => {
       const reachable = (statements: readonly IQueryStatement[]): object[] =>
         statements.flatMap((statement) => [...(statement.SubQuery ? [statement.SubQuery, ...reachable(statement.SubQuery.Statements)] : []), ...reachable(statement.nested?.() ?? [])]);
@@ -338,7 +337,6 @@ describe('TenantScopeMiddleware, a tenant select inside another statement', func
       const outer = Carrier.query().where('name', 'A-1').orWhere('name', 'B-1').whereIn('name', inner);
       await compiled('t1', outer);
       expect(reachable(outer.Statements)).to.have.ordered.members([inner, deepest]);
-      expect(tenancy.order).to.be.below(90);
     });
 
     it('refuses to run on its own a sub-query that was embedded first, and confines it once', async () => {

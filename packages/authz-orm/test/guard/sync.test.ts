@@ -656,4 +656,38 @@ describe("authz-orm guard: a relation list's sync()", function () {
 
     expect(await db.rows(Note)).to.deep.equal([]);
   });
+
+  it('a filtering mark on a sub-query of a sync() statement is refused: it would narrow the sync()', async () => {
+    env('test');
+    const p = await post();
+    kinds[0].fill(p, false);
+    const err = await as(() =>
+      settle(() =>
+        p.comments.sync(function () {
+          this.unscoped('replace the list').whereIn('id', Comment.query().accessible('comment:read').select('id'));
+        }),
+      ),
+    );
+
+    expect(err).to.be.instanceOf(AuthzConfigError);
+    expect((err as Error).message).to.match(/a sync\(\) is never partial/);
+    expect(await kinds[0].state()).to.deep.equal(kinds[0].before);
+  });
+
+  it('a filtering mark on a sub-query nested in a sub-query of a sync() statement is refused', async () => {
+    env('test');
+    const p = await post();
+    kinds[0].fill(p, false);
+    const err = await as(() =>
+      settle(() =>
+        p.comments.sync(function () {
+          this.unscoped('replace the list').whereIn('id', Comment.query().select('id').whereIn('id', Comment.query().accessible('comment:read').select('id')));
+        }),
+      ),
+    );
+
+    expect(err).to.be.instanceOf(AuthzConfigError);
+    expect((err as Error).message).to.match(/a sync\(\) is never partial/);
+    expect(await kinds[0].state()).to.deep.equal(kinds[0].before);
+  });
 });
