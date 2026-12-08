@@ -24,7 +24,10 @@ table itself when it starts.
      leaves the model, and a converter mapped from a column's old type goes with it;
    - resolves each `descriptor.Converters` entry from the connection container and sets it as the
      column's `Converter`, when the converter class is registered there;
-   - flags `IsForeignKey` on every column of the model that a `@BelongsTo` or a recursive relation names as its `ForeignKey`. A `@HasMany` or many-to-many `ForeignKey` is a column of the other table and flags nothing here, also when a column here has the same name (a many-to-many's `targetModelPKey` `Id`);
+   - flags `IsForeignKey` on every column of the model that a `@BelongsTo` or a recursive
+     relation names as its `ForeignKey`. A `@HasMany` or many-to-many `ForeignKey` is a column of
+     the other table and flags nothing here, also when a column here has the same name (a
+     many-to-many's `targetModelPKey` `Id`);
    - gives a column with no converter the one registered in `__orm_db_value_converters__` under
      its lower-cased `NativeType`;
    - builds `descriptor.Schema` and `descriptor.ResponseSchema` (see

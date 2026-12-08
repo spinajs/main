@@ -2085,7 +2085,11 @@ function belongsToKey(model: ModelBase<unknown>, relation: IRelationDescriptor):
  * key. A has-many or many-to-many names a column of the other table, which may share a name with a column here ( `Id` ).
  */
 export function relationKeyColumns(descriptor: IModelDescriptor): Set<string> {
-  return new Set([...descriptor.Relations.values()].filter((r) => r.Type === RelationType.One || r.Recursive).map((r) => r.ForeignKey));
+  return new Set([...descriptor.Relations.values()].filter(writesOwnKey).map((r) => r.ForeignKey));
+}
+
+function writesOwnKey(relation: IRelationDescriptor): boolean {
+  return relation.Type === RelationType.One || relation.Recursive;
 }
 
 export abstract class ModelToSqlConverter {
@@ -2099,7 +2103,7 @@ export abstract class ModelToSqlConverter {
     const descriptor = model.ModelDescriptor!;
     const keys: Record<string, unknown> = {};
 
-    for (const relation of descriptor.Relations.values()) {
+    for (const relation of [...descriptor.Relations.values()].filter(writesOwnKey)) {
       const decided = relation.Type === RelationType.One ? belongsToKey(model, relation) : undefined;
       if (decided) {
         keys[relation.ForeignKey] = columnToDb(descriptor, relation.ForeignKey, decided.value, model);
