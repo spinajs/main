@@ -48,7 +48,8 @@ export class FromBody extends RouteArgs {
     // would wrongly fall through to passing the whole body).
     const hasNamedField = Object.prototype.hasOwnProperty.call(req.body, param.Name);
     const isSingleBodyParam = [...route.Parameters.values()].filter((p) => p.Type === ParameterType.FromBody).length === 1;
-    const arg = hasNamedField ? (req.body as Record<string, unknown>)[param.Name] : isSingleBodyParam ? req.body : null;
+    const wholeBody = isSingleBodyParam && !this.readsValue(param);
+    const arg = hasNamedField ? (req.body as Record<string, unknown>)[param.Name] : wholeBody ? req.body : null;
 
     try {
       const result = await this.tryHydrateParam(arg, param, route);
@@ -57,5 +58,12 @@ export class FromBody extends RouteArgs {
     } finally {
       dropSensitive(req, param);
     }
+  }
+
+  /** A value ( `ArgHydrator.ReadsValue` ) is never a whole body: a missing key is an absent value. */
+  protected readsValue(param: IRouteParameter): boolean {
+    const metadata: unknown = param.RuntimeType ? this.getHydrator(param) : undefined;
+    const hydrator = typeof metadata === 'object' && metadata !== null && 'hydrator' in metadata ? metadata.hydrator : undefined;
+    return typeof hydrator === 'function' && 'ReadsValue' in hydrator && hydrator.ReadsValue === true;
   }
 }

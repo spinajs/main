@@ -71,6 +71,14 @@ describe('route argument wire format', () => {
     expect(wireOf('prim')).to.deep.equal({ email: { in: 'body', name: 'email', shape: 'field' } });
   });
 
+  it('@Body: a single value-hydrated argument (DateTime, a hydrator with static ReadsValue = true) is a field, as FromBody reads it', () => {
+    expect(wireOf('dateBody')).to.deep.equal({ at: { in: 'body', name: 'at', shape: 'field' } });
+    expect(wireOf('valueBody')).to.deep.equal({ price: { in: 'body', name: 'price', shape: 'field' } });
+    expect(wireOf('inheritedValueBody')).to.deep.equal({ s: { in: 'body', name: 's', shape: 'field' } });
+    expect(wireOf('overriddenValueBody')).to.deep.equal({ s: { in: 'body', shape: 'whole' } });
+    expect(wireOf('hydratedBody')).to.deep.equal({ h: { in: 'body', shape: 'whole' } });
+  });
+
   it('@Body counts every FromBody argument, @PKey and @Uuid(ParameterType.FromBody) included, as FromBody.extract does', () => {
     expect(wireOf('keyedBody')).to.deep.equal({
       dto: { in: 'body', name: 'dto', shape: 'field' },

@@ -7,6 +7,8 @@ import _ from 'lodash';
 
 @Injectable()
 export class DateTimeHydrator extends ArgHydrator {
+  public static override readonly ReadsValue: boolean = true;
+
   public async hydrate(input: unknown, parameter: IRouteParameter): Promise<DateTime | undefined> {
     if (isAbsent(input)) {
       // Only the manifest tells `at?: DateTime` from `at: DateTime`; an action typed `DateTime` must not receive undefined.

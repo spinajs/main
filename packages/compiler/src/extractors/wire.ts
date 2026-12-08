@@ -72,6 +72,30 @@ function hydratedBy(type: ts.Type): string | undefined {
   return undefined;
 }
 
+const isTrue = (node: ts.Node | undefined): boolean => node?.kind === ts.SyntaxKind.TrueKeyword || (node !== undefined && ts.isLiteralTypeNode(node) && node.literal.kind === ts.SyntaxKind.TrueKeyword);
+
+/** `static ReadsValue = true` on the hydrator class or the nearest base class declaring it, as `ArgHydrator` declares it. */
+function declaresReadsValue(hydrator: ts.Expression, checker: ts.TypeChecker, depth = 0): boolean {
+  let symbol = checker.getSymbolAtLocation(hydrator);
+  if (symbol && symbol.flags & ts.SymbolFlags.Alias) symbol = checker.getAliasedSymbol(symbol);
+  const decl = symbol?.declarations?.find(ts.isClassDeclaration);
+  if (!decl || depth > 16) return false;
+  const own = decl.members.find((m): m is ts.PropertyDeclaration => ts.isPropertyDeclaration(m) && m.name.getText() === 'ReadsValue' && (ts.getCombinedModifierFlags(m) & ts.ModifierFlags.Static) !== 0);
+  if (own) return isTrue(own.initializer) || isTrue(own.type);
+  const base = decl.heritageClauses?.find((h) => h.token === ts.SyntaxKind.ExtendsKeyword)?.types[0]?.expression;
+  return base !== undefined && declaresReadsValue(base, checker, depth + 1);
+}
+
+/** A type whose hydrator reads one value ( `ArgHydrator.ReadsValue` ): `FromBody` reads it from its key, never as the whole body. */
+function readsValue(type: ts.Type, checker: ts.TypeChecker): boolean {
+  if (hydratedBy(type) === 'DateTimeHydrator') return true;
+  for (const decl of type.getSymbol()?.declarations ?? []) {
+    const hydrator = ts.isClassDeclaration(decl) ? findDecorator(decl, 'Hydrator')?.args[0] : undefined;
+    if (hydrator && declaresReadsValue(hydrator, checker)) return true;
+  }
+  return false;
+}
+
 /** `value` or `json` for a parameter read from one string (query key, url segment, header, cookie, form field). */
 function stringShape(type: ts.Type, p: ts.ParameterDeclaration, ctx: ExtractorContext): 'value' | 'json' {
   if (isScalarType(type, ctx.checker)) return 'value';
@@ -138,7 +162,8 @@ const RULES: Record<string, (i: WireInput) => ParamWire> = {
   PKey: primaryKey,
   Uuid: primaryKey,
   Header: (i) => keyed('header', nonEmpty(i.firstArg) ?? i.name, () => stringShape(i.type, i.p, i.ctx)),
-  Body: (i) => (i.route.bodyParams === 1 && !isScalarType(i.type, i.ctx.checker) ? { in: 'body', shape: 'whole' } : { in: 'body', name: i.name, shape: 'field' }),
+  Body: (i) =>
+    i.route.bodyParams === 1 && !isScalarType(i.type, i.ctx.checker) && !readsValue(i.ctx.checker.getNonNullableType(i.type), i.ctx.checker) ? { in: 'body', shape: 'whole' } : { in: 'body', name: i.name, shape: 'field' },
   File: file,
   CsvFile: file,
   JsonFile: file,

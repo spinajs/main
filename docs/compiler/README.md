@@ -124,8 +124,8 @@ A service, value or controller that is registered conditionally carries a `condi
 | `@Header(key?)` | `header` | `key`, else the parameter name, lower-cased | `value` when scalar, else `json` |
 | `@HeadersField()` | `header` | | `whole` |
 | `@Cookie()` | `cookie` | parameter name | `value` when scalar, else `json` |
-| `@Body()`, the only `FromBody` argument of the route, not scalar | `body` | | `whole` |
-| `@Body()`, one of several `FromBody` arguments (`@PKey`/`@Uuid(ParameterType.FromBody)` count too), or scalar | `body` | parameter name | `field` (`body[name]`) |
+| `@Body()`, the only `FromBody` argument of the route, not scalar and not read as one value | `body` | | `whole` |
+| `@Body()`, one of several `FromBody` arguments (`@PKey`/`@Uuid(ParameterType.FromBody)` count too), scalar, or read as one value: luxon `DateTime`, or a `@Hydrator(X)` class whose `X` (or the nearest base class declaring it) has `static ReadsValue = true` as the literal `true` | `body` | parameter name | `field` (`body[name]`) |
 | `@BodyField()`, `@RawBody()`, `@FromXml()`, `@RequestStream()` | `body` | | `whole` |
 | `@ContentDigest()` | `header` | `content-digest` | `value` |
 | `@File()`, `@CsvFile()`, `@JsonFile()` | `multipart` | parameter name | `value`; array type: `multiple: true` |
