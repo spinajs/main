@@ -362,9 +362,9 @@ describe('.acrossTenants()', function () {
         this.acrossTenants('report');
       }),
     ).not.to.throw();
-    // A recursive relation's query is sent as a statement of its own.
+    // A recursive relation's query is sent as a statement of its own. Only a has-many may be @Recursive() (#1581).
     expect(() =>
-      Folder.query().populate('Parent', function () {
+      Folder.query().populate('Children', function () {
         this.acrossTenants('report');
       }),
     ).not.to.throw();
