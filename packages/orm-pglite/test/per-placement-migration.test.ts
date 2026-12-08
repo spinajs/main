@@ -89,6 +89,10 @@ describe('per-placement migrations on PGlite', function () {
     expect((await runner.pending(undefined, 'ppc', 'ppc#t1')).map((e) => e.name)).to.deep.equal([]);
     expect(names((await runner.up(undefined, { connection: 'ppc', placement: 'ppc#t1' })).executed)).to.deep.equal([]);
 
+    expect((await runner.status({ connection: 'ppc', placement: 'ppc#t1' })).map((e) => e.name)).to.deep.equal(['PpcPlaced_2026_11_25_00_00_01']);
+    expect(names(await runner.down(undefined, { connection: 'ppc', placement: 'ppc#t1' }))).to.deep.equal(['PpcPlaced_2026_11_25_00_00_01']);
+    expect((await runner.status({ connection: 'ppc' })).map((e) => [e.name, e.applied])).to.deep.equal([['PpcShared_2026_11_25_00_00_00', true]]);
+
     await orm.removeConnection('ppc#t1');
   });
 

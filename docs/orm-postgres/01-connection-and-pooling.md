@@ -182,7 +182,7 @@ WHERE l.locktype = 'advisory' AND l.objsubid = 2;
 ## Important behaviour
 
 - `search_path` is a session setting. The driver sets it per pooled client through the pool's `connect` event. The `SET` is not awaited there; `pg` queues it ahead of the first query on that client.
-- A failed `SET search_path` on a new client is logged at `warn` (`could not set search_path to <Schema> for <Name>`) and the client is still used, with the server's default `search_path`.
+- With one name in `Options.Schema`, a failed `SET search_path` on a new client is logged at `warn` (`could not set search_path to <Schema> for <Name>`) and the client is still used, with the server's default `search_path`.
 - `Options.Schema` is quoted as an identifier: `Schema: 'Sales'` sets `search_path` to the case-sensitive schema `"Sales"`, not `sales`.
 - With a list as `Options.Schema`, a new client whose `SET search_path` fails is ended instead of used: on the server's default path a statement would read other schemas than the list names. With one name the failure is logged and the client is used, as before.
 - A schema named in a list is not created and need not exist: PostgreSQL skips a missing schema of the path silently.

@@ -285,7 +285,7 @@ await orm.removeConnection('default#t_acme');
   that is not the placement connection of the run.
 - `MigrationRunner.resolve()` does not reach a migration marked `PerPlacement`: it throws that the migration's
   connection is not configured.
-- `@spinajs/tenancy-orm` runs these migrations for every tenant; see its docs.
+- `@spinajs/tenancy-orm` will run these migrations for every tenant (schema mode, not released yet).
 
 ## Running migrations
 
