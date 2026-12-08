@@ -108,8 +108,25 @@ describe('TenantConnectionRouter', function () {
     await expect(inTenant('lost', () => SharedUser.where('Id', 1).first())).to.be.rejectedWith(InvalidOperation, 'the schema "t_lost" of tenant "lost" does not exist');
   });
 
+  it('fails closed for a tenant whose schema is a shared schema of the base', async () => {
+    const [{ s: shared }] = (await rowsOn(pgliteOf(placed.orm, 'td5'), 'SELECT current_schema() AS s')) as Array<{ s: string }>;
+    await seedTenant({ id: 'flat', placement: { kind: 'schema', schema: shared } });
+
+    await expect(inTenant('flat', () => SharedUser.where('Id', 1).first())).to.be.rejectedWith(InvalidOperation, `the schema "${shared}" of tenant "flat" is a shared schema of connection td5`);
+  });
+
   it('lays tenancy.orm.pool over the pool of the base connection (SM-10, SM-12)', () => {
     expect(tenantPool({ Min: 3, Max: 20, AcquireTimeout: 5000 }, undefined)).to.deep.equal({ Min: 0, Max: 2, IdleTimeout: 10000, AcquireTimeout: 5000 });
     expect(tenantPool(undefined, { Max: 4, IdleTimeout: 0 })).to.deep.equal({ Min: 0, Max: 4, IdleTimeout: 0, AcquireTimeout: undefined });
+  });
+
+  it('forgets a tenant connection the Orm no longer has when it registers the next one', async () => {
+    const acme = await inTenant('acme', () => Promise.resolve(ormConnection('td5')));
+    await placed.orm.removeConnection('td5@acme');
+    await seedTenant({ id: 'later', placement: { kind: 'schema', schema: 't_later' } });
+
+    await inTenant('later', () => Promise.resolve(ormConnection('td5')));
+
+    expect(router().placementOf(acme)).to.equal(undefined);
   });
 });

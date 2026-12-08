@@ -199,6 +199,9 @@ export class TenantConnectionRouter extends ConnectionRouter {
       maxOpen: maxOpenPlacements,
       prepare: (current) => this.onBase(() => this.withTenantSchema(current, tenant, shared, base)),
     });
+    for (const known of this.placements.keys()) {
+      if (!orm.Connections.has(known)) this.placements.delete(known);
+    }
     this.placements.set(name, { base, tenant });
   }
 
@@ -210,6 +213,9 @@ export class TenantConnectionRouter extends ConnectionRouter {
     }
 
     const schema = record.placement.schema;
+    if (shared.includes(schema)) {
+      throw new InvalidOperation(`tenancy-orm: the schema "${schema}" of tenant "${tenant}" is a shared schema of connection ${base}, so it holds no table of its own; give the tenant a schema of its own`);
+    }
     // BET7-I-F13: PostgreSQL skips a schema of the search path that does not exist, and the tenant would run on the shared one alone
     const found = await executeSql(sql`SELECT 1 AS found FROM pg_namespace WHERE nspname = ${schema}`, { connection: base });
     if (found.length === 0) {
