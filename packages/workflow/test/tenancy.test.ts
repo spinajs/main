@@ -28,6 +28,7 @@ const scope = new AsyncLocalStorage<string>();
 const ALL = '*';
 const seenIn: Array<string | undefined> = [];
 let confining = false;
+let refusing = false;
 
 // DI keeps a registration for the rest of the process: switched off, it answers what NoWorkflowTenancy answers.
 class ScopedTenancy extends WorkflowTenancy {
@@ -48,6 +49,7 @@ class ScopedTenancy extends WorkflowTenancy {
   }
 
   public aroundActivation<T>(target: WorkflowInstanceRef, next: () => Promise<T>): Promise<T> {
+    if (refusing && target.tenant !== null) return Promise.reject(new Error('tenant not admitted'));
     return confining && target.tenant !== null ? scope.run(target.tenant, next) : next();
   }
 
@@ -86,6 +88,7 @@ describe('workflow instances and tenants', () => {
 
   afterEach(() => {
     confining = false;
+    refusing = false;
   });
 
   after(disposeTestEnv);
@@ -142,6 +145,17 @@ describe('workflow instances and tenants', () => {
       const row = await instance(id);
       expect([row.Status, row.ClaimedBy]).to.deep.eq([id === acme ? 'running' : 'waiting', null]);
     }
+  });
+
+  it('keeps an instance whose tenant cannot be entered claimed and unchanged until its lease expires', async () => {
+    confining = true;
+    const { id } = await scope.run('acme', () => service.start('tn-wait', null));
+    refusing = true;
+    await r1.tick();
+    const row = await instance(id);
+    expect(seenIn).to.deep.eq([]);
+    expect([row.Status, row.Error ?? null]).to.deep.eq(['running', null]);
+    expect(row.ClaimedBy).to.not.eq(null);
   });
 
   it('refuses a signal, a cancel, a retry and a second start from another tenant, and hides the instance there', async () => {

@@ -57,6 +57,14 @@ describe('@spinajs/tenancy/workflow', () => {
     await runAcrossTenants('support ticket 88', async () => tenancy().assertWritable(ACME, 'cancel'));
   });
 
+  it('logs a write across all tenants with its reason', async () => {
+    const logged: unknown[][] = [];
+    const watched = new TenantWorkflowTenancy();
+    Object.defineProperty(watched, 'Log', { value: { info: (...args: unknown[]) => void logged.push(args) } });
+    await runAcrossTenants('support ticket 88', async () => watched.assertWritable(ACME, 'cancel'));
+    expect(logged).to.deep.eq([[{ instance: 'wf-1', tenant: 'acme', action: 'cancel', reason: 'support ticket 88' }, 'Workflow instance ${instance} of tenant ${tenant}: ${action} across tenants (${reason})']]);
+  });
+
   it('runs an activation inside its tenant once admitted, and one of no tenant with no scope', async () => {
     expect(await tenancy().aroundActivation(ACME, async () => tenantScope())).to.deep.include({ kind: 'tenant' });
     expect((await tenancy().aroundActivation(ACME, async () => tenantScope())) ?? {}).to.have.nested.property('tenant.id', 'acme');
