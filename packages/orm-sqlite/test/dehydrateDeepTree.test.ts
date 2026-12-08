@@ -1,6 +1,6 @@
 import { DI } from '@spinajs/di';
-import { Connection, Model } from '@spinajs/orm';
-import type { IDehydrateOptions, ModelDataWithRelationData } from '@spinajs/orm';
+import { Connection, Model, OrmException, StandardModelWithRelationsDehydrator } from '@spinajs/orm';
+import type { IDehydrateOptions, ModelBase, ModelDataWithRelationData } from '@spinajs/orm';
 import { expect } from 'chai';
 import 'mocha';
 
@@ -12,6 +12,15 @@ import { bootUow, registerUowConnection, UowNode } from './uowFixture.js';
 class MarkedNode extends UowNode {
   public dehydrateWithRelations(options?: IDehydrateOptions): ModelDataWithRelationData<this> {
     return { ...super.dehydrateWithRelations(options), Marked: true };
+  }
+}
+
+/** A registered dehydrator that post-processes every model it dehydrates. */
+class StripName extends StandardModelWithRelationsDehydrator {
+  public dehydrate(model: ModelBase, options?: IDehydrateOptions) {
+    const data: Record<string, unknown> = super.dehydrate(model, options);
+    delete data.Name;
+    return data;
   }
 }
 
@@ -100,5 +109,63 @@ describe('sqlite dehydrateWithRelations() of a deep relation tree', function () 
     }
 
     expect(marked).to.deep.equal(['n2000']);
+  });
+
+  it('dehydrates a node with an instance override through its own method', () => {
+    const root = new UowNode({ Id: 1, Name: 'root', parent_id: 0 });
+    const a = new UowNode({ Id: 2, Name: 'a', parent_id: 1 });
+    root.Children.push(a);
+    Object.defineProperty(a, 'dehydrateWithRelations', {
+      value: function (this: UowNode, ...args: [IDehydrateOptions?]) {
+        return { ...UowNode.prototype.dehydrateWithRelations.apply(this, args), Marked: true };
+      },
+    });
+
+    expect((root.dehydrateWithRelations() as unknown as INodeData).Children?.[0].Marked).to.equal(true);
+  });
+
+  it('refuses a relation cycle instead of looping', () => {
+    const root = new UowNode({ Id: 1, Name: 'root', parent_id: 0 });
+    const a = new UowNode({ Id: 2, Name: 'a', parent_id: 1 });
+    root.Children.push(a);
+    // what Children.populate() wires
+    a.Parent.Value = root;
+
+    expect(() => root.dehydrateWithRelations()).to.throw(OrmException, /leads back/);
+  });
+
+  it('dehydrates a model met twice, not in a cycle, at both places', () => {
+    const root = new UowNode({ Id: 1, Name: 'root', parent_id: 0 });
+    const a = new UowNode({ Id: 2, Name: 'a', parent_id: 1 });
+    const b = new UowNode({ Id: 3, Name: 'b', parent_id: 1 });
+    const shared = new UowNode({ Id: 4, Name: 'shared', parent_id: 2 });
+    root.Children.push(a);
+    root.Children.push(b);
+    a.Children.push(shared);
+    b.Children.push(shared);
+
+    const data = root.dehydrateWithRelations() as unknown as INodeData;
+
+    expect(data.Children?.map((c) => c.Children?.[0].Name)).to.deep.equal(['shared', 'shared']);
+  });
+
+  it('calls a registered dehydrator subclass for every nested model', () => {
+    DI.register(StripName).as(StandardModelWithRelationsDehydrator);
+    DI.uncache(StandardModelWithRelationsDehydrator);
+    try {
+      const root = new UowNode({ Id: 1, Name: 'root', parent_id: 0 });
+      const a = new UowNode({ Id: 2, Name: 'a', parent_id: 1 });
+      root.Children.push(a);
+      a.Children.push(new UowNode({ Id: 3, Name: 'a1', parent_id: 2 }));
+
+      expect(root.dehydrateWithRelations()).to.deep.equal({
+        Id: 1,
+        parent_id: 0,
+        Children: [{ Id: 2, parent_id: 1, Children: [{ Id: 3, parent_id: 2, Children: [] }] }],
+      });
+    } finally {
+      DI.unregister(StandardModelWithRelationsDehydrator, StripName);
+      DI.uncache(StandardModelWithRelationsDehydrator);
+    }
   });
 });

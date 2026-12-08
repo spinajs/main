@@ -81,6 +81,13 @@ interface IPendingMember {
   place: (data: unknown) => void;
 }
 
+/** Popped after a member's subtree: the member is no longer on the current path. */
+interface ILeaveStep {
+  leave: ModelBase;
+}
+
+type IPendingStep = IPendingMember | ILeaveStep;
+
 /** True when the class or the instance replaces `dehydrateWithRelations()`, as `UserBase` does to filter its metadata. */
 function overridesDehydrate(model: ModelBase): boolean {
   let standard: unknown;
@@ -96,20 +103,34 @@ export class StandardModelWithRelationsDehydrator extends StandardModelDehydrato
   // An explicit stack, not recursion: a deep tree (a long parent chain) overflowed the call stack.
   public dehydrate(model: ModelBase<unknown>, options?: IDehydrateOptions): any {
     const root = {};
-    const pending: IPendingMember[] = [];
+    const pending: IPendingStep[] = [];
+    // A subclass that post-processes dehydrate() must see every nested model, so its tree recurses as before.
+    const ownWalk = this.dehydrate === StandardModelWithRelationsDehydrator.prototype.dehydrate;
+    // The ORM wires back-references itself (a populated child's parent relation), so a cycle is a real input.
+    const onPath = new Set<ModelBase>([model]);
     this.dehydrateNode(model, options, root, pending);
 
     for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
+      if ('leave' in next) {
+        onPath.delete(next.leave);
+        continue;
+      }
+
       const { model: member, options: parentOptions, place } = next;
+      if (onPath.has(member)) {
+        throw new OrmException(`dehydrateWithRelations(): a relation of ${member.constructor.name} leads back to a model it is nested in (a populated back-reference); omit that relation`);
+      }
 
       // A member that dehydrates its own way, or with another dehydrator, is asked as before; only its subtree recurses.
-      if (overridesDehydrate(member) || member.Container.resolve(StandardModelWithRelationsDehydrator).constructor !== this.constructor) {
+      if (!ownWalk || overridesDehydrate(member) || member.Container.resolve(StandardModelWithRelationsDehydrator).constructor !== this.constructor) {
         place(member.dehydrateWithRelations({ ...parentOptions, omit: [] }));
         continue;
       }
 
       const obj = {};
       place(obj);
+      onPath.add(member);
+      pending.push({ leave: member });
       this.dehydrateNode(member, { ...parentOptions, omit: [...(member.ModelDescriptor?.Hidden ?? [])] }, obj, pending);
     }
 
@@ -117,7 +138,7 @@ export class StandardModelWithRelationsDehydrator extends StandardModelDehydrato
   }
 
   /** Fills `obj` with the model's columns and queues its populated relation members, first member on top. */
-  protected dehydrateNode(model: ModelBase, options: IDehydrateOptions | undefined, obj: Record<string, unknown>, pending: IPendingMember[]): void {
+  protected dehydrateNode(model: ModelBase, options: IDehydrateOptions | undefined, obj: Record<string, unknown>, pending: IPendingStep[]): void {
     Object.assign(obj, super.dehydrate(model, options));
     const relArr = [...model.ModelDescriptor!.Relations.values()];
     const members: IPendingMember[] = [];
