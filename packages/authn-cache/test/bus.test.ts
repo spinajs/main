@@ -45,6 +45,16 @@ class DownBus extends TagBus {
   }
 }
 
+/** A tag bus that was disposed first: leaving it throws. */
+class ClosedBus extends InProcessTagBus {
+  public subscribe(fn: (bumps: readonly TagBump[]) => void): () => void {
+    super.subscribe(fn);
+    return () => {
+      throw new Error('the tag bus is closed');
+    };
+  }
+}
+
 /** Built by a container, on a tag bus the test can count. */
 class ConnectedBus extends TagBusCredentialChangeBus {
   public static readonly shared = new CountingBus();
@@ -210,6 +220,14 @@ describe('TagBusCredentialChangeBus', () => {
 
     expect(shared.active).to.eq(1);
     expect(b.reports.some((m) => m.startsWith('Publishing a credential change on the cache tag bus failed'))).to.eq(true);
+  });
+
+  it('a tag bus that fails when left does not fail dispose: the failure is reported', async () => {
+    const [a] = track(await pair(new ClosedBus()));
+
+    await a.dispose();
+
+    expect(a.reports.some((m) => m.startsWith('Leaving the cache tag bus failed: the tag bus is closed'))).to.eq(true);
   });
 
   // Last in the file: DI.dispose() clears the root container's cache.
