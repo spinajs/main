@@ -70,8 +70,35 @@ export class StandardModelDehydrator extends ModelDehydrator {
       (obj as any)[c.Name] = v;
     });
 
+    if (model.ModelDescriptor!.TableMissing) {
+      readColumns(model, obj, options);
+    }
+
     return obj;
   }
+}
+
+/**
+ * A model whose table was missing at boot knows only its declared columns, while a row read after the table
+ * appeared hydrates every column it returned as an own key. Those keys are the row, so they are handed back too.
+ */
+function readColumns(model: ModelBase, obj: object, options?: IDehydrateOptions): void {
+  const descriptor = model.ModelDescriptor!;
+  for (const key of Object.keys(model)) {
+    // ModelBase keeps its own state ( container, snapshot, defaults ) in `_`-prefixed fields.
+    if (key.startsWith('_') || key in obj || descriptor.Relations.has(key) || options?.omit?.includes(key)) {
+      continue;
+    }
+
+    const v: unknown = Reflect.get(model, key);
+    if (typeof v !== 'function' && !skipsValue(v, options)) {
+      Reflect.set(obj, key, v);
+    }
+  }
+}
+
+function skipsValue(v: unknown, options?: IDehydrateOptions): boolean {
+  return (!!options?.skipNull && v === null) || (!!options?.skipUndefined && v === undefined) || (!!options?.skipEmptyArray && Array.isArray(v) && v.length === 0);
 }
 
 export class StandardModelWithRelationsDehydrator extends StandardModelDehydrator {

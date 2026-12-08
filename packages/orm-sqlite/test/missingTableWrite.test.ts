@@ -176,6 +176,13 @@ describe('sqlite: a write through a model whose table was missing when the Orm r
       });
     }
 
+    it('hands back the read columns of a fetched model, not only the declared ones', async () => {
+      const m = await RDec.where('Id', 10).first();
+
+      expect(m.toJSON()).to.deep.equal({ Id: 10, Ref: 'seed', Name: 'seed' });
+      expect(m.dehydrate({ omit: ['Name'] })).to.deep.equal({ Id: 10, Ref: 'seed' });
+    });
+
     it('refuses archive() of a fetched model instead of resolving with ArchivedAt unset', async () => {
       await run('CREATE TABLE s.r_arch (Id INTEGER PRIMARY KEY, Ref TEXT, ArchivedAt TEXT, Name TEXT)');
       await run("INSERT INTO s.r_arch (Id, Ref, Name) VALUES (1, 'r', 'seed')");
@@ -291,6 +298,15 @@ describe('sqlite: a write through a model whose table was missing when the Orm r
         { Id: 10, Name: 'changed' },
       ]);
       expect(extractModelDescriptor(RDec)!.TableMissing).to.equal(false);
+    });
+
+    it('still hands back only the columns it read, not a column added after the read', async () => {
+      await run('ALTER TABLE r_dec ADD COLUMN Extra TEXT');
+      await run("UPDATE r_dec SET Extra = 'x'");
+      const m = await RDec.where('Id', 10).first();
+
+      expect(Reflect.get(m, 'Extra')).to.equal('x');
+      expect(m.toJSON()).to.deep.equal({ Id: 10, Ref: 'seed', Name: 'seed' });
     });
   });
 });

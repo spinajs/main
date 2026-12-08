@@ -76,6 +76,8 @@ const invoice = new Invoice({ Total: 5, IsAdmin: true } as Partial<Invoice>);
    - skips a `Virtual` column without a value;
    - throws `OrmException` (`Field <name> cannot be null`) for a non-key, non-nullable column holding `null`, `undefined` or `''`, unless `ignoreNullable` is set;
    - writes `column.Converter.toDB(value, model, column, converterOptions, options)`, then applies `skipNull`, `skipUndefined` and `skipEmptyArray`.
+
+   For a model whose table was missing when the Orm read it (`descriptor.TableMissing`), it then adds the model's other own properties as they are, without a converter: a row read after the table appeared hydrates every column it returns, while the descriptor knows only the declared ones. It skips names starting with `_`, relations, functions and names in `omit`, and applies `skipNull`, `skipUndefined` and `skipEmptyArray`.
 3. `StandardModelWithRelationsDehydrator` adds relations. A `@BelongsTo` holding a model (populated or attached) becomes that model, dehydrated recursively; one holding none is absent. A `@HasMany` or many-to-many relation becomes an array, `[]` when empty. Nested models start from an empty `omit` list and apply their own `@Hidden()`.
 4. `toJSON()` returns `dehydrate()`, so `JSON.stringify(model)` carries columns only, no relations.
 
