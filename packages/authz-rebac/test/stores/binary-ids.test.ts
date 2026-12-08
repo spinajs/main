@@ -92,6 +92,8 @@ describe('AuthzRebacBinaryIds migration without a MySQL server', function () {
     await new AuthzRebacBinaryIds_2026_11_26_00_01_00().up(driver);
 
     expect(alters(statements).join('\n')).to.match(/COLLATE 'utf8mb4_bin'/).and.not.match(/0900/);
+    // No unique key holds the ids, so the collision check runs no query here.
+    expect(statements.filter((sql) => /EXISTS/i.test(sql))).to.deep.eq([]);
   });
 
   it('down gives the columns back without a collation, so they take the table default', async () => {

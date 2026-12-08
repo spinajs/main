@@ -31,7 +31,10 @@ async function tableCollation(connection: OrmDriver, table: string): Promise<str
 
 /** MySQL DDL is not transactional: every key of every table is checked before the first ALTER, which would stop with ER_DUP_ENTRY. */
 async function refuseCollisions(connection: OrmDriver, table: string, key: readonly string[], ids: readonly string[], collation: string, step: 'up' | 'down'): Promise<void> {
-  const same = key.map((c) => (ids.includes(c) ? `a.${c} COLLATE ${collation} = b.${c} COLLATE ${collation}` : `a.${c} = b.${c}`)).join(' AND ');
+  // COLLATE on a column of another character set (latin1, the 5.7 and MariaDB default) is error 1253; a collation's
+  // name starts with its character set.
+  const inTarget = (side: string, c: string): string => `CONVERT(${side}.${c} USING ${collation.split('_')[0]}) COLLATE ${collation}`;
+  const same = key.map((c) => (ids.includes(c) ? `${inTarget('a', c)} = ${inTarget('b', c)}` : `a.${c} = b.${c}`)).join(' AND ');
   const today = key.map((c) => `a.${c} = b.${c}`).join(' AND ');
   const rows = await connection
     .select<Record<string, string>[]>()
