@@ -31,6 +31,8 @@ methods exist on select builders only. `readSet()` and `cacheTags()` compile the
 table cacheable. Only such tables are tracked: their writes invalidate entries, and only statements on them may be
 cached.
 
+In this release a declaration records the model and its options; `.cache()` and the cached lookups by key use them.
+
 ```ts
 import { Cacheable } from '@spinajs/cache-orm';
 

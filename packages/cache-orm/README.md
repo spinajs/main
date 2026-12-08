@@ -8,3 +8,5 @@ The query cache of the SpinaJS ORM. Importing the package adds three methods to 
 
 `tagValue()` and `rowTagKey()` give a column value and a primary key the one text a tag uses. See
 `docs/cache-orm/README.md`.
+
+A select is cached when it calls `.cache({ ttl })` or when its model declares a `ttl` with `@Cacheable`; every write the ORM makes to a model declared `@Cacheable` invalidates exactly the entries that read the rows it changed, after its transaction commits.
