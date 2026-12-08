@@ -1,11 +1,13 @@
 import { DI } from '@spinajs/di';
-import { InsertBehaviour, ModelBase, wherePk } from '@spinajs/orm';
+import { Ignore, InsertBehaviour, ModelBase, wherePk } from '@spinajs/orm';
 import _ from 'lodash';
 import { IntlResource } from './models/IntlResource.js';
 import { Configuration } from '@spinajs/configuration-common';
 import { guessLanguage } from '@spinajs/intl';
 import { DateTime } from 'luxon';
 export class Translatable extends ModelBase {
+  // The language the entity holds and saves into, not a column: a table may have a Language column of its own.
+  @Ignore()
   protected Language: string;
 
   /**

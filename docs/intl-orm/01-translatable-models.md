@@ -96,7 +96,7 @@ Members of `Translatable`:
 | `translate(lang?)` | yes | Loads the rows of this entity and language into the properties; sets `Language`. |
 | `setLanguage(lang)` | rarely | Sets `Language` without loading anything. Called by `IntlModelMiddleware` after a query translation. |
 | `update(data?)` | yes | Default language: `ModelBase.update(data)`. Other languages: the split write above. |
-| `Language` (protected) | read in subclasses | The language the entity holds and saves into. |
+| `Language` (protected) | read in subclasses | The language the entity holds and saves into. Declared `@Ignore()`: never written as a column and not in `dehydrate()`; a table column of that name is still read into it, as for any `@Ignore()` property. |
 
 ### `Translatable`: custom base model
 
