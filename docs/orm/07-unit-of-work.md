@@ -58,7 +58,7 @@ sequenceDiagram
 | Phase | Method | What it writes |
 | --- | --- | --- |
 | Inserts | `SubjectExecutor.runInserts()` | One `INSERT` per model, in sorted order. Pending foreign keys are read from their targets just before each statement. |
-| Updates | `SubjectExecutor.runUpdates()` | One `UPDATE ... WHERE <pk>` per model with a non-empty diff, primary key columns excluded. Deferred self-references are written here. |
+| Updates | `SubjectExecutor.runUpdates()` | One `UPDATE ... WHERE <pk>` per model with a non-empty diff, primary key columns excluded. A model whose changed columns `toSql()` does not write (an `undefined` property on SQLite) gets no statement and does not count in `Updated`; the same holds for a junction row. Deferred self-references are written here. |
 | Junctions | `SubjectExecutor.runJunctions()` | Per many-to-many delta: junction `INSERT`s first, then junction `DELETE`s scoped to the owner. |
 | Orphans | `SubjectExecutor.runOrphans()` | `nullify` and `soft-delete` as `UPDATE`s first, then `delete` as `DELETE`s. |
 
@@ -160,7 +160,7 @@ The ORM takes a snapshot when a `SELECT` hydrates a model, after `insert()`, `up
 - **Snapshots move inside the transaction.** Models are re-snapshotted as their statements succeed. A rollback, of `save()` or of an enclosing transaction, does not restore them: the in-memory models read clean, and new ones carry a snapshot and a key that are not in the database.
 - **The identity map is shared per transaction.** Several `save()` calls inside one caller transaction share one `IdentityMap`. The first instance saved for a row is canonical: a later save of a different instance of the same row walks the first instance, so edits made only on the second instance are not written.
 - **The identity map keys on table name.** A `@DiscriminationMap` subclass instance and its base-class instance of the same row are one entry. See [Discrimination maps](14-discrimination-maps.md).
-- **One connection per graph.** A related model on another `@Connection` name throws `OrmException` before anything is written. Save each connection's graph separately.
+- **One connection per graph.** A related model on another connection throws `OrmException` before anything is written. Save each connection's graph separately. Names that resolve to one driver are one connection: the connection's `Name`, `default` when `db.DefaultConnection` names it, and every `db.Aliases` entry that points at it. So are two connections that declare the same `SharedServer` and the same `Driver`: their rows go through the root's transaction.
 - **Self-referencing trees insert in one call.** A category and its new parent category insert parent first; when two new rows of one table point at each other, one foreign key is written by a follow-up `UPDATE`. A cycle across two tables throws `OrmCycleException`.
 - **`reload` is last-write-wins, not conflict detection.** A column you edited keeps your value; a column you did not touch adopts the current database value and is not written. Two callers editing the same column still race. A row deleted meanwhile is re-inserted (its snapshot is cleared).
 - **Model inserts are one statement per row.** `chunk` does not batch them, because each generated key is needed by the next statement.

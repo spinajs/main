@@ -9,7 +9,7 @@ SQLite is the driver with `RETURNING` (`insertReturning: true`), so it reads gen
    - `.returning(columns)` sets `Returning` and switches to `QueryContext.InsertReturning`. It throws `NotSupported` on drivers without `insertReturning`; SQLite has it.
    - `.onDuplicate(columns?)` switches to `QueryContext.Upsert` and returns an `OnDuplicateQueryBuilder`. Without `columns`, the conflict target is the model's columns flagged `Unique`. `.update(columns)` names the columns to overwrite.
 2. **Compile.** `toDB()` resolves `InsertQueryCompiler`: `SqliteInsertQueryCompiler.compile()` joins `into()`, `columns()`, `values()`, `upsort()` and `returning()`:
-   - `into()`: ``INSERT [OR IGNORE] [OR REPLACE] INTO `table` ``.
+   - `into()`: ``INSERT [OR IGNORE] [OR REPLACE] INTO [`database`.]`table` [as `alias`]``, through `TableAliasCompiler` like select, update and delete: `database(name)`, `into(table, name)` or the connection's `Database` qualifies the table with an attached database, and `setAlias()` adds the alias.
    - `columns()` / `values()`: an auto-increment primary key is left out when no row supplies it, else rendered `NULL` in the rows that do not; `null` renders `NULL`. SQLite has no `DEFAULT` inside `VALUES`, so `undefined` is handled per column:
      - no row supplies the column: it is left out, and the table default applies;
      - some rows supply it: the others render `NULL` when the column is known (model inserts) to be nullable without a default; otherwise compiling throws `InvalidArgument('insert into <t>: a row has no value for column <c> ...')`.
@@ -223,7 +223,7 @@ export class TrimmingSqliteDriver extends SqliteOrmDriver {
 ## Important behaviour
 
 - `RETURNING` rows arrive in insert order, which is how a batch of `auto`-key models gets one key each.
-- `LastInsertId` of a plain `Insert` is `sqlite3`'s `lastID`: the **last** row id of the statement, or of an earlier statement on the connection when this one inserted nothing.
+- `LastInsertId` of a plain `Insert` is `sqlite3`'s `lastID`: the row id of the **last** row the statement wrote, also when an `orIgnore()` insert skipped some of its rows. An insert that wrote no row (every row skipped by `orIgnore()`, a `RAISE(IGNORE)` trigger) reports `RowsAffected: 0` and `LastInsertId: 0`, as MySQL and PostgreSQL do. Before, it reported `lastID` of the connection's previous insert, which may be a row of another table or another tenant. A `WITHOUT ROWID` table has no row id: there `LastInsertId` still holds the connection's previous row id; read the key from `RETURNING` rows.
 - `INTEGER PRIMARY KEY DESC` is not a rowid alias (an SQLite quirk), so the table info does not flag it `AutoIncrement`. A row inserted without a key stores `NULL` as its key and reports no key; a model inserted without one keeps `Id` `null`. Supply the key, or declare an integer key without `DESC`.
 - The key of a `WITHOUT ROWID` table is not flagged `AutoIncrement` either. A row whose key is `null` fails before it reaches SQLite with `InvalidArgument('value column <c> cannot be null')`, also when the column has a `DEFAULT`; a row that leaves the key out gets the default. A model inserted without a key sends `null` unless the column has a default. The model's request schema requires the key, and `getOrNew()` keeps a key the caller passes.
 - For `uuid` and `assigned` keys `LastInsertId` means nothing: SQLite's internal row id on a plain insert, `0` from `RETURNING` rows. The model keeps the key it generated; check `RowsAffected` for success.

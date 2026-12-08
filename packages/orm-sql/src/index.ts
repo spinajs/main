@@ -1,9 +1,9 @@
 import { SqlTableAliasCompiler, SqlSelectQueryCompiler, SqlUpdateQueryCompiler, SqlDeleteQueryCompiler, SqlInsertQueryCompiler, SqlTableQueryCompiler, SqlOrderByQueryCompiler, SqlIndexQueryCompiler, SqlForeignKeyQueryCompiler, SqlGroupByCompiler, SqlDropTableQueryCompiler, SqlRawSchemaQueryCompiler, SqlDropViewQueryCompiler, SqlCreateDatabaseQueryCompiler, SqlDropDatabaseQueryCompiler, UnsupportedSessionSettingsCompiler } from './compilers.js';
 /* eslint-disable prettier/prettier */
 import { SqlDatetimeValueConverter, SqlSetConverter, SqlBooleanValueConverter, SqlTimeValueConverter } from './converters.js';
-import { SetValueConverter, ColumnCompareStatement, ColumnConditionStatement, GroupByStatement, DateTimeWrapper, DateWrapper, TextWrapper, OrmDriver, InStatement, InQueryStatement, RawQueryStatement, SqlExpressions, BetweenStatement, WhereStatement, ColumnStatement, ColumnMethodStatement, ExistsQueryStatement, ColumnRawStatement, WhereQueryStatement, SelectQueryCompiler, UpdateQueryCompiler, DeleteQueryCompiler, InsertQueryCompiler, TableQueryCompiler, OrderByQueryCompiler, JoinStatement, IndexQueryCompiler, WithRecursiveStatement, ForeignKeyQueryCompiler, GroupByQueryCompiler, TableAliasCompiler, DatetimeValueConverter, DropTableCompiler, QueryContext, Builder, BooleanValueConverter, LazyQueryStatement, TimeValueConverter, InSetStatement, StartsWithStatement, RawSchemaQueryCompiler, DropViewCompiler, CreateDatabaseCompiler, DropDatabaseCompiler, SessionSettingsQueryCompiler, StreamNotSupported, QueryBuilder, recordStatement, statementRecording, trackRawSql, isExplainable } from '@spinajs/orm';
+import { SetValueConverter, ColumnCompareStatement, ColumnConditionStatement, GroupByStatement, DateTimeWrapper, DateWrapper, TextWrapper, OrmDriver, InStatement, InQueryStatement, RawQueryStatement, SqlExpressions, BetweenStatement, WhereStatement, ColumnStatement, ColumnMethodStatement, ExistsQueryStatement, ColumnRawStatement, WhereQueryStatement, SelectQueryCompiler, UpdateQueryCompiler, DeleteQueryCompiler, InsertQueryCompiler, TableQueryCompiler, OrderByQueryCompiler, JoinStatement, IndexQueryCompiler, WithRecursiveStatement, ForeignKeyQueryCompiler, GroupByQueryCompiler, TableAliasCompiler, DatetimeValueConverter, DropTableCompiler, QueryContext, Builder, BooleanValueConverter, LazyQueryStatement, TimeValueConverter, InSetStatement, StartsWithStatement, ExactlyStatement, RawSchemaQueryCompiler, DropViewCompiler, CreateDatabaseCompiler, DropDatabaseCompiler, SessionSettingsQueryCompiler, StreamNotSupported, QueryBuilder, recordStatement, statementRecording, trackRawSql, isExplainable, asExecutionBuild } from '@spinajs/orm';
 import type { ICompilerOutput } from '@spinajs/orm';
-import { SqlInStatement, SqlRawStatement, SqlBetweenStatement, SqlWhereStatement, SqlColumnStatement, SqlColumnMethodStatement, SqlExistsQueryStatement, SqlInQueryStatement, SqlColumnRawStatement, SqlWhereQueryStatement, SqlColumnCompareStatement, SqlColumnConditionStatement, SqlJoinStatement, SqlWithRecursiveStatement, SqlGroupByStatement, SqlDateTimeWrapper, SqlDateWrapper, SqlTextWrapper, SqlLazyQueryStatement, SqlInSetStatement, SqlStartsWithStatement } from './statements.js';
+import { SqlInStatement, SqlRawStatement, SqlBetweenStatement, SqlWhereStatement, SqlColumnStatement, SqlColumnMethodStatement, SqlExistsQueryStatement, SqlInQueryStatement, SqlColumnRawStatement, SqlWhereQueryStatement, SqlColumnCompareStatement, SqlColumnConditionStatement, SqlJoinStatement, SqlWithRecursiveStatement, SqlGroupByStatement, SqlDateTimeWrapper, SqlDateWrapper, SqlTextWrapper, SqlLazyQueryStatement, SqlInSetStatement, SqlStartsWithStatement, SqlExactlyStatement } from './statements.js';
 import { Perf } from '@spinajs/log-common';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { markSpanErrorType } from '@spinajs/tracing';
@@ -67,7 +67,7 @@ export abstract class SqlDriver extends OrmDriver {
 
   public execute(builder: Builder<any>) {
     try {
-      const [compiled, rawSql] = trackRawSql(() => builder.toDB());
+      const [compiled, rawSql] = trackRawSql(() => asExecutionBuild(() => builder.toDB()));
       const labels = { driver: String(this.Options.Driver ?? 'unknown'), context: String(builder.QueryContext) };
 
       if (Array.isArray(compiled)) {
@@ -144,7 +144,7 @@ export abstract class SqlDriver extends OrmDriver {
       throw new StreamNotSupported(`driver ${this.Options.Driver} cannot hold a cursor here`);
     }
 
-    const compiled = builder.toDB() as ICompilerOutput;
+    const compiled = asExecutionBuild(() => builder.toDB()) as ICompilerOutput;
     const expression = compiled.expression ?? '';
     const bindings = compiled.bindings ?? [];
     this.logQuery(expression, bindings, builder);
@@ -228,6 +228,7 @@ export abstract class SqlDriver extends OrmDriver {
     this.Container.register(SqlBooleanValueConverter).as(BooleanValueConverter);
     this.Container.register(SqlInSetStatement).as(InSetStatement);
     this.Container.register(SqlStartsWithStatement).as(StartsWithStatement);
+    this.Container.register(SqlExactlyStatement).as(ExactlyStatement);
 
 
     this.Container.register(SqlRawSchemaQueryCompiler).as(RawSchemaQueryCompiler);

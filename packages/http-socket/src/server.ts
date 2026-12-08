@@ -10,7 +10,7 @@ import { AuthzConfigError, UNATTENDED, Unauthenticated } from '@spinajs/authz';
 import type { Principal } from '@spinajs/authz';
 import { DisconnectNotice, EventFrame, MAX_ID_LENGTH, PROTOCOL_VERSION, SYSTEM_EVENTS, ShutdownNotice, SocketError, SocketException, WIRE_EVENTS, isId } from '@spinajs/http-socket-common';
 import { ISocketAuthState, ISocketClientState, ISocketHandshake, ISocketServerConfig, SocketConnectionContext, SocketHttpHost, SocketPrincipalSource } from './interfaces.js';
-import { storeConnectionContext } from './connection-context.js';
+import { contextsAllowRecovery, storeConnectionContext } from './connection-context.js';
 import { RealIp } from '@spinajs/http';
 import { SocketConnection, toHandshake } from './connection.js';
 import { missedByBoot } from './access.js';
@@ -342,7 +342,7 @@ export class SocketServer extends AsyncService {
       const restore: Restore = adapter.restoreSession.bind(adapter);
       const guarded: Restore = async (pid, offset) => {
         const session = await restore(pid, offset);
-        return session && this.Guard.restorable(session.data) ? session : null;
+        return session && this.Guard.restorable(session.data) && (await this.recoveryAllowed(session.data)) ? session : null;
       };
       adapter.restoreSession = guarded as typeof adapter.restoreSession;
     };
@@ -453,6 +453,18 @@ export class SocketServer extends AsyncService {
       }
     }
     return Object.fromEntries(context);
+  }
+
+  /** Asks the SocketConnectionContexts that check recoveries; a failure refuses the recovery, which forces a full handshake. */
+  protected async recoveryAllowed(data: unknown): Promise<boolean> {
+    if (!this.Container.hasRegistered(SocketConnectionContext)) return true;
+    try {
+      const contributors: SocketConnectionContext[] = (await this.Container.resolve(Array.ofType(SocketConnectionContext))) ?? [];
+      return await contextsAllowRecovery(contributors, data);
+    } catch (err) {
+      this.Log.warn({ error: err }, 'A recovered socket was refused: a connection context failed to check it');
+      return false;
+    }
   }
 
   protected onConnection(socket: Socket): void {

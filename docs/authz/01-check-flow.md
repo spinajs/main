@@ -23,9 +23,9 @@ A check answers one question: may this principal do this action on this resource
 2. **Permission.** `Authorizer.pipeline()` looks the permission up in the domain's registry. An unregistered name throws `UnknownPermission`. `fresh: true` on the input, or `consistency: 'fresh'` on the permission, marks the check fresh.
 3. **Resource.** No resource means the type-level ref `{ type: <resource part of the permission> }`. An object goes to the first `ResourceAdapter` whose `accepts()` is true; its `refOf()` gives the ref and the object becomes the subject. A `{ type, id? }` object is used as the ref. A type outside the permission's `types` (other than `$global`) throws `AuthzConfigError`.
 4. **Route.** The route table gives the combining algorithm and the models for `(permission, type)`, from `authz.combine`. A pair with no route runs `deny-overrides` over no model, so it denies `no_access`.
-5. **Principal gate.** `SYSTEM` (the exported object itself) is allowed at once: no model runs, every field except `neverRead` is granted, and the check is audited as `system`. A non-object, `UNATTENDED`, or any principal of type `system` or `unattended` that is not the singleton is denied `unattended`.
+5. **Principal gate.** `SYSTEM` (the exported object itself) is allowed at once: no model runs, every field except `neverRead` is granted, and the check is audited as `system`. A non-object, `UNATTENDED`, or any principal of type `system` or `unattended` that is not the singleton is denied `unattended`. With `authz.principals.companions: 'refuse'` a principal that carries `companions`, or acts through `onBehalfOf` for one that does, is denied `companions_refused` here; the request's own `actor` is not read for companions.
 6. **Delegation.** A principal with `onBehalfOf` is resolved with `resolveDelegation()`. `intersect` (the default) also runs the delegate's own check later and ANDs it in; `inherit` runs the models as the delegate with the agent as the actor. A chain longer than `authz.engine.maxDelegation`, or a cycle, throws `AuthzConfigError`; a forbidden delegate denies `delegate`.
-7. **Ancestors.** A ref with an `id` asks its adapter, else its `ScopeResolver`, for `ancestors(ref)`: `[self, parent, ..., GLOBAL]`. `null` denies `unknown_resource`. A type with neither gets `[ref, GLOBAL]`.
+7. **Ancestors.** A ref with an `id` asks its adapter, else its `ScopeResolver`, for `ancestors(ref)`: `[self, parent, ..., GLOBAL]`. `null` denies `unknown_resource`. A type with neither gets `[ref, GLOBAL]`. A read that fails, or takes longer than `authz.engine.modelTimeoutMs`, throws out of the check; what the adapter answers after the timeout is dropped.
 8. **Cache.** Without a subject, outside `explain` and when not fresh, the engine reads the L1 map, then the L2 `DecisionCache` ([Caching and change propagation](06-caching-and-change-propagation.md)). A hit ends the check.
 9. **Ceiling.** The principal's `ceiling` (and each `inherit` delegate's) is applied before any model runs: permission globs, resources and expiry. A failing ceiling denies `ceiling` (or its own `reason`); a resource ceiling narrows the residual.
 10. **Models.** The routed models are filtered by `capabilities.principalTypes`. Each runs `evaluate(req, ctx)` within `authz.engine.modelTimeoutMs`. Under `deny-overrides` they run concurrently; under `permit-overrides` and `first-applicable` they run in plan order and stop at the deciding vote. A model that throws, times out or returns a malformed vote is indeterminate: its vote becomes permit `FALSE`, deny `TRUE`, reason `model_error`.
@@ -33,7 +33,7 @@ A check answers one question: may this principal do this action on this resource
 12. **Subject.** When the check has a subject, the residual is evaluated against the row and becomes `TRUE` or `FALSE`. A row that fails denies `residual_false`.
 13. **Fields.** For an allow, the readable and writable fields are combined from the votes, minus `authz.fields.neverRead`, and intersected with an `intersect` delegate's fields.
 14. **Reason.** For a denial, the reason with the lowest `(priority, sortKey)` among the core denials and the votes' true `denies` wins (B36). No candidate gives `no_access`, or `residual_false` after a subject.
-15. **Finish.** The `Decision` is frozen. A denial is audited as `deny` (`authz.audit.denials`); an `explain` call attaches the trace and is audited as `explain`. A cacheable decision is stored in L1 and L2.
+15. **Finish.** The `Decision` is frozen. A denial is audited as `deny` (`authz.audit.denials`); an `explain` call attaches the trace and is audited as `explain` only, a denied one included. A cacheable decision is stored in L1 and L2.
 
 ```mermaid
 sequenceDiagram
@@ -107,6 +107,7 @@ The decision reports one reason: the lowest `priority`, then the lowest `sortKey
 | --- | --- | --- |
 | `unknown_resource` | 0 | Core: `ancestors()` answered `null`; `checkAll` found no row. |
 | `unattended` | 0 | Core: the principal gate. |
+| `companions_refused` | 500 (unlisted; the gate denies with this reason alone) | Core: the principal gate, under `authz.principals.companions: 'refuse'`. |
 | `anonymous` | 0 | <!-- TODO(docs-hook): verify which package raises 'anonymous' --> |
 | `role_denied` | 150 | RBAC deny roles. |
 | `ceiling` | 200 | Core: the principal's ceiling. |
@@ -114,7 +115,7 @@ The decision reports one reason: the lowest `priority`, then the lowest `sortKey
 | `no_access` | 400 | Core: no model permits. |
 | `role_too_low`, `tag_missing`, `provenance` | 410, 420, 430 | RBAC. |
 | `needs_subject` | 500 | A model whose deny needs the row when none was given. |
-| `model_error` | 900 | Core: an indeterminate vote, a failed combinator, binder or field step. |
+| `model_error` | 900 | Core: an indeterminate vote, a failed combinator, binder or field step; a `checkAll` entry whose row load failed or whose check threw. |
 | `residual_false` | 900 | Core: the row did not match the residual. |
 | `invalid_request` | 500 (not listed) | Core: a `checkAll` entry with an unregistered permission or a wrong type. |
 
@@ -125,7 +126,7 @@ The decision reports one reason: the lowest `priority`, then the lowest `sortKey
 | `authz.combine.default.algorithm` | `string` | `'deny-overrides'` | a built-in or registered `Combinator` name | Algorithm for every type without its own entry. |
 | `authz.combine.default.models` | `string[]` | every model of the domain | model names | Models routed by default, in order. |
 | `authz.combine.types.<type>` | `{ algorithm, models? }` | none | as above | Algorithm and models for one resource type. |
-| `authz.engine.modelTimeoutMs` | `integer` | `2000` | `>= 1` | Time a model's `evaluate`, `listPlan`, `preload` or an adapter load may take. |
+| `authz.engine.modelTimeoutMs` | `integer` | `2000` | `>= 1` | Time a model's `evaluate`, `listPlan`, `preload`, an adapter load or an `ancestors()` read may take. |
 | `authz.engine.maxDelegation` | `integer` | `2` | `>= 0` | Longest `onBehalfOf` chain. |
 | `authz.engine.explain` | `boolean` | `false` | | Builds a trace for every check and logs it at debug. Only `explain()` attaches it to the decision. |
 | `authz.fields.neverRead` | `string[]` | `['Password']` | field globs | Removed from `read` and `write` for every principal, `SYSTEM` included (B17). |

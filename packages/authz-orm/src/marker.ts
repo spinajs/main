@@ -1,6 +1,7 @@
 import type { Permission, ResourceRef } from '@spinajs/authz';
 
-const MARKS = Symbol.for('@spinajs/authz-orm:marks');
+/** Why an access mark cannot filter a select that calls `withRecursive()`. */
+export const RECURSIVE_QUERY = 'on a recursive query (withRecursive()): its recursive part is built without the where, so the rows the walk adds would not be filtered. Load the tree with .unscoped(reason) and filter it, or read the rows the walk found with their own .accessible() query';
 
 /** What `.accessible()`, `.unscoped()` and `.withAccess()` (lane L4) declared on one builder. */
 export interface AccessMarks {
@@ -17,10 +18,4 @@ export interface AccessMarks {
   readonly within?: readonly (readonly ResourceRef[])[];
 }
 
-export function marksOf(builder: object): AccessMarks | undefined {
-  return (builder as Record<symbol, AccessMarks | undefined>)[MARKS];
-}
-
-export function setMarks(builder: object, marks: AccessMarks): void {
-  Object.defineProperty(builder, MARKS, { value: Object.freeze({ ...marks }), configurable: true, writable: true, enumerable: false });
-}
+export const SUB_QUERY_ROWS = 'on a sub-query has no effect: it adds columns to the rows a query returns, and a sub-query returns none to the caller. Remove it from the sub-query; to filter a sub-query by access, call .accessible() on it';

@@ -25,7 +25,8 @@ import { RbacSubjectResolver, WILDCARD_ID, groupPrincipalConfig } from './sets/r
 import { SetsExtension } from './sets/extension.js';
 import type { AssignmentProblem, CompileRolesOptions, RoleGraph } from './roles.js';
 import { isTokenRoleExtension, tokenRoleExtension } from '../token/extension.js';
-import { rbacToIR } from '../ir.js';
+import { rbacToIR, reportRuleWrites } from '../ir.js';
+import { setsWithinIn } from './sets-within.js';
 
 export interface RbacModelOptions {
   readonly roles: RoleStore;
@@ -83,6 +84,8 @@ export class RbacModel extends AuthorizationModel {
   private readonly warnedListRules = new Set<string>();
   private warnedMaxPlanSubjects = false;
   private storedRulesAt?: { readonly version: string; readonly rules: readonly RuleDef[] };
+  /** Moves on every invalidate, so a request does not keep a membership read from before it. */
+  private invalidations = 0;
   /*
    * Role reload on a RoleStore version change: every stale mark bumps roleMarks; the
    * roles are fresh while rolesFreshAt has caught up. A reload records the mark it started at, so a
@@ -169,9 +172,10 @@ export class RbacModel extends AuthorizationModel {
   }
 
   /** This model's part of the policy IR, from the roles and grants of `init` and the config rules. @throws AuthzConfigError before `init` */
-  toIR(_ctx: IRCompileContext): IRFragment {
+  toIR(ctx: IRCompileContext): IRFragment {
+    reportRuleWrites(ctx.pending);
     const { config, db } = ruleStoreParts(this.opts.rules);
-    return rbacToIR(this.roleGraph(), this.grantIndex(), this.permissions(), { model: this.name, rules: config?.all() ?? [], storedRules: db?.name });
+    return rbacToIR(this.roleGraph(), this.grantIndex(), this.permissions(), { model: this.name, rules: config?.all() ?? [], storedRules: db?.name, setsWithin: setsWithinIn(ctx) });
   }
 
   applies(permission: PermissionDef, _type: ResourceType): boolean {
@@ -201,6 +205,11 @@ export class RbacModel extends AuthorizationModel {
     return rbacListPlan(rbacState(input, 'cap'));
   }
 
+  /** Plans read stored roles, assignments, sets and links, whose changes this package announces, and the principal's state; time only through validUntil. */
+  listPlanCacheable(): boolean {
+    return true;
+  }
+
   /**
    * A live rule, config or stored, that can match `permission` on `type` narrows checks a
    * plan cannot follow, so the list fails closed. Rules stored before the permission became `list: true`
@@ -210,7 +219,8 @@ export class RbacModel extends AuthorizationModel {
   private async refuseListRules(permission: Permission, type: ResourceType, now: Date): Promise<void> {
     const { config, db } = ruleStoreParts(this.opts.rules);
     const rules = [...(config?.all() ?? []), ...(db ? await this.storedRules(db) : [])];
-    const live = (r: RuleDef) => r.expiresAt == null || r.expiresAt.getTime() > now.getTime();
+    // An invalid Date is live: every rule narrows, so one the store could not read refuses the list.
+    const live = (r: RuleDef) => r.expiresAt == null || !(r.expiresAt.getTime() <= now.getTime());
     const blocking = rules.find((r) => live(r) && ruleCanMatch(r, permission, type));
     if (!blocking) return;
     const text = `rbac: rule '${blocking.id}' (${blocking.kind}, source: ${blocking.source}) can apply to ${permission} on ${JSON.stringify(type)}, so lists of it are refused; delete or narrow the rule`;
@@ -353,16 +363,20 @@ export class RbacModel extends AuthorizationModel {
     };
   }
 
-  /** One store read per request and member key list; the assignment cache is the cross-request cache. */
-  private setsOf(memberKeys: readonly string[], ctx: EvaluationContext): Promise<readonly { readonly setKey: string; readonly expiresAt?: Date }[]> {
+  /**
+   * Kept per request and member key list once read, until the next invalidate; the assignment cache is
+   * the cross-request cache. A read still in flight is not shared: a check inside a savepoint that
+   * awaited a read another check issued on the enclosing level would wait for a statement queued
+   * behind its own savepoint. A failed read is not kept.
+   */
+  private async setsOf(memberKeys: readonly string[], ctx: EvaluationContext): Promise<readonly MemberSet[]> {
     const key = `${SETS_MEMO}${ctx.now.getTime()}:${JSON.stringify([...memberKeys].sort())}`;
-    let read = ctx.cache.get(key) as Promise<readonly { readonly setKey: string; readonly expiresAt?: Date }[]> | undefined;
-    if (!read) {
-      read = this.opts.membership!.setsOf(memberKeys, ctx.now);
-      ctx.cache.set(key, read);
-      read.catch(() => ctx.cache.delete(key));
-    }
-    return read;
+    const known = ctx.cache.get(key);
+    if (known instanceof KnownSets && known.invalidations === this.invalidations) return known.sets;
+    const invalidations = this.invalidations;
+    const sets = await this.opts.membership!.setsOf(memberKeys, ctx.now);
+    if (invalidations === this.invalidations) ctx.cache.set(key, new KnownSets(invalidations, sets));
+    return sets;
   }
 
   /**
@@ -385,6 +399,7 @@ export class RbacModel extends AuthorizationModel {
    * store version and recompiles when it changed.
    */
   invalidate(tags: readonly string[]): void {
+    this.invalidations++;
     if (!this.loaded) return;
     this.loaded.assignments.invalidate(tags);
     if (touchesRoles(tags, this.name)) this.roleMarks++;
@@ -586,5 +601,14 @@ function cacheConfig(ctx: ModelInitContext): { ttlMs: number; maxEntries: number
 const ROLES_PROBE: Permission = 'rbac:roles';
 
 const SETS_MEMO = '\u0000rbac:sets:';
+
+type MemberSet = { readonly setKey: string; readonly expiresAt?: Date };
+
+class KnownSets {
+  constructor(
+    readonly invalidations: number,
+    readonly sets: readonly MemberSet[],
+  ) {}
+}
 
 const STORED_RULES_PAGE = 500;

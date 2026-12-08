@@ -6,9 +6,9 @@ A filter column can carry its own SQL: `IColumnFilter.query` receives the client
 
 1. Declare the column with `@Filterable(operators, queryFunc)` on the model, or as `{ column, operators, query }` in an `IColumnFilter[]` list.
 2. The schema still limits the column to `operators`. The query function never sees an operator outside that list. It takes any string, number, boolean, array or `null` as `Value`, for every operator, unless the column declares a `value` schema; then `Value` is checked by operator as for a plain column (see [Value schema](03-filtering.md#value-schema)).
-3. `SelectQueryBuilder.filter()` checks the column and operator as for any column.
+3. `SelectQueryBuilder.filter()` checks the column and operator as for any column. An operator that takes a value and gets none (no `Value` in the entry) is refused with `InvalidArgument` (`Operator 'neq' for column 'Role' requires a value, got: undefined`, code `VALUE_REQUIRED`, a `400`) before the query function runs, as for a plain column. `isnull`, `notnull`, `exists` and `n-exists` take no value and are not checked.
 4. It calls `query(operator, value)` and invokes the returned `WhereFunction` with the current group builder as `this`.
-5. The built-in operator and its value check are skipped: the function owns both.
+5. The built-in operator and the rest of its value check are skipped: the function owns both.
 
 ## Decorators
 
@@ -72,7 +72,7 @@ export class Person extends ModelBase<Person> {
 ## Important behaviour
 
 - The operator passed to `query` is a `FilterableOperators` value (`eq`, `like`, `b-like`...). Passing it straight to `where()` fails for `eq`, `neq`, `b-like`, `e-like` and the others that are not SQL.
-- No value check runs in `.filter()` for a custom column, and the schema checks only that `Value` is a string, number, boolean, array or `null`, and does not coerce it. Declare `value` to have the schema check it by operator, or validate `value` yourself and throw `InvalidArgument` for a `400`.
+- For a custom column `.filter()` checks only that an operator that takes a value has one; `null`, `''` and an empty array reach the function as sent. The schema checks only that `Value` is a string, number, boolean, array or `null`, and does not coerce it. Declare `value` to have the schema check it by operator, or validate `value` yourself and throw `InvalidArgument` for a `400`.
 - `filterColumns()` returns `value` too, and an inline list passed to `@Filter(list)` honours it.
 - No escaping runs either. A `like` built as `` `%${value}%` `` lets the client's `%` and `_` act as wildcards: a value of `%` matches every row. Pass `LikeLiteral.contains(value)` (or `startsWith` / `endsWith`) as the operand instead, as the built-in operators do.
 - The function's conditions form one bracketed condition, joined to the other entries at the same level by that level's `op`, like a built-in column.

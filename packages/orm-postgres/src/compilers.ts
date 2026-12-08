@@ -115,10 +115,11 @@ export class PostgresOnDuplicateQueryCompiler extends SqlOnDuplicateQueryCompile
 
     const returning = this._builder.getReturning();
     const returningExpression = returning.length === 0 ? '' : ` RETURNING ${returning[0] === '*' ? '*' : returning.map((c: string) => this.Quoter.quote(c)).join(',')}`;
+    const action = this._builder.getColumnsToUpdate().length === 0 ? 'DO NOTHING' : `DO UPDATE SET ${columns}`;
 
     return {
       bindings,
-      expression: `ON CONFLICT (${conflictTarget}) DO UPDATE SET ${columns}${returningExpression}`,
+      expression: `ON CONFLICT (${conflictTarget}) ${action}${returningExpression}`,
     };
   }
 }
@@ -415,6 +416,9 @@ export class PostgresDefaultValueBuilder<T> extends SqlDefaultValueBuilder<T> {
  * does not exist, while the tables sat in `public` (wherever an unqualified CREATE TABLE lands,
  * per search_path). Unqualified references are exactly right here; if schema support is ever
  * modelled, it enters through a dedicated option, not through `Database`.
+ *
+ * Any other name is refused: dropped, it sent the statement to the search_path table of the
+ * same name, so a caller who named another schema read or wrote this one.
  */
 @NewInstance()
 export class PostgresTableAliasCompiler implements TableAliasCompiler {
@@ -422,6 +426,12 @@ export class PostgresTableAliasCompiler implements TableAliasCompiler {
   public Quoter: IdentifierQuoter;
 
   public compile(builder: Parameters<TableAliasCompiler['compile']>[0], tbl?: string) {
+    if (builder.Database && builder.Database !== builder.Driver?.Options.Database) {
+      throw new NotSupported(
+        `postgres: .database('${builder.Database}') on ${String(tbl ?? builder.Table)} names another database or a schema, which a PostgreSQL statement does not qualify: it would run on the table of the connection's search_path. Choose the schema with the connection's Options.Schema (or SET search_path)`,
+      );
+    }
+
     let table = this.Quoter.quote(tbl ? tbl : builder.Table);
 
     if (builder.TableAlias) {

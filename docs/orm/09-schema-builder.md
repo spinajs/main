@@ -183,7 +183,7 @@ await connection.schema().alterTable('invoices', (table) => {
 | MSSQL | `COLLATE Latin1_General_100_BIN2`, and a `string()` column is written `NVARCHAR(n)`: a binary collation on `VARCHAR` limits it to code page 1252 |
 | SQLite | none: `BINARY` is the default collation |
 
-MySQL's `_bin` collations and MSSQL's `=` still ignore trailing blanks. To compare a column that is not `exact()` byte for byte, use `SqlExpressions.equalsExactly()`; see [SQL helpers](17-sql-helpers.md#dialect-expressions).
+MySQL's `_bin` collations and MSSQL's `=` still ignore trailing blanks. To compare byte for byte, trailing blanks included, use `whereExactly(column, value)` on a builder, or `SqlExpressions.equalsExactly()` in raw SQL; see [SQL helpers](17-sql-helpers.md#dialect-expressions).
 
 ### Indexes
 
@@ -293,6 +293,7 @@ See the dialect pages for the details: [MySQL](../orm-mysql/06-schema-views-and-
 - `toDB()` compiles without executing. Use it to preview the SQL a builder produces.
 - `alterTable` and a deep `cloneTable` compile to several statements. `SqlDriver.execute()` sends them one after another, in compile order. Outside a transaction a pooled driver may run each on a different connection.
 - Schema statements pass through query middlewares like every other builder: `QueryMiddleware.beforeQueryExecution()` runs before the driver call. See [Query builder](05-query-builder.md).
+- A select builder given as a view body, as an event action or as the filter of a deep table clone is compiled into the schema statement and never runs on its own. `QueryExtension.onMerge` runs for it, and for every select embedded in it (`whereIn()`, `whereExist()`, groups, joins), each time the statement compiles, `toDB()` included, and may refuse the statement: `@spinajs/authz-orm` refuses one that carries `.accessible()` or `.within()`. An event action that is an update or a delete goes through `onMerge` itself, and so does every select in its conditions. No query middleware filters these selects.
 - Names that reach the SQL unquoted are validated, not escaped: view options and event units against fixed lists in `@spinajs/orm`, and database charset and collation names against `[A-Za-z0-9_]` in `@spinajs/orm-sql`.
 - DDL is not transactional on MySQL: a migration transaction does not undo a `CREATE TABLE`. See [MySQL: DDL is not transactional](../orm-mysql/06-schema-views-and-events.md#ddl-is-not-transactional) and [Migrations](10-migrations.md#transaction-modes).
 - `TableQueryBuilder.ifExists()` emits `IF NOT EXISTS` in the SQL compilers, despite its name.

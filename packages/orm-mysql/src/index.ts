@@ -6,7 +6,7 @@ import { Injectable, NewInstance } from '@spinajs/di';
 // emit the same query twice. QueryBuilder / TransactionCallback / ITransaction are gone with
 // the old `{ commit, rollback }` transaction shape this branch replaced. ConnectionState /
 // IPoolMetrics are orm-infra's connection-resilience + pool-telemetry work.
-import { QueryContext, OrmDriver, IColumnDescriptor, TableExistsCompiler, OrmException, ServerResponseMapper, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionOptions, ConnectionState, IPoolMetrics, InSetStatement, IdentifierQuoter, OnDuplicateQueryCompiler, ColumnQueryCompiler, AlterColumnQueryCompiler, AlterTableQueryCompiler, TableCloneQueryCompiler, LimitQueryCompiler, TruncateTableQueryCompiler, RecursiveQueryCompiler, DefaultValueBuilder, DropEventQueryCompiler, EventQueryCompiler, CreateViewCompiler, LiteralQuoter, InsertQueryCompiler, NowExpression, TextWrapper, SqlExpressions, LiveForeignKey, LiveIndex, groupIndexColumns, referentialRule, SqlDialect, MigrationLock, DatetimeValueConverter } from '@spinajs/orm';
+import { QueryContext, OrmDriver, IColumnDescriptor, TableExistsCompiler, OrmException, ServerResponseMapper, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionOptions, ConnectionState, IPoolMetrics, InSetStatement, IdentifierQuoter, OnDuplicateQueryCompiler, ColumnQueryCompiler, AlterColumnQueryCompiler, AlterTableQueryCompiler, TableCloneQueryCompiler, LimitQueryCompiler, TruncateTableQueryCompiler, RecursiveQueryCompiler, DefaultValueBuilder, DropEventQueryCompiler, EventQueryCompiler, CreateViewCompiler, LiteralQuoter, InsertQueryCompiler, NowExpression, TextWrapper, SqlExpressions, LiveForeignKey, LiveIndex, groupIndexColumns, referentialRule, SqlDialect, MigrationLock, DatetimeValueConverter, TransactionAborted } from '@spinajs/orm';
 import { MYSQL_SQL_DIALECT } from './sql-dialect.js';
 export { MYSQL_SQL_DIALECT } from './sql-dialect.js';
 import { BacktickIdentifierQuoter, SqlAlterColumnQueryCompiler, SqlAlterTableQueryCompiler, SqlDefaultValueBuilder, SqlDropEventQueryCompiler, SqlEventQueryCompiler, SqlLimitQueryCompiler, SqlOnDuplicateQueryCompiler, SqlTableCloneQueryCompiler, SqlTruncateTableQueryCompiler, SqlWithRecursiveCompiler, escapeIdentifier, SqlDriver, RowQueue } from '@spinajs/orm-sql';
@@ -40,6 +40,12 @@ export * from './migration-lock.js';
 
 export interface IMySqlTransactionContext extends ITransactionContext {
   connection: PoolConnection;
+
+  /** The error after which InnoDB rolled the whole transaction back; every later statement, savepoint and commit of it is refused. */
+  rolledBackBy?: unknown;
+
+  /** COMMIT or ROLLBACK answered OK: the session holds no open transaction, so autocommit can be restored. */
+  ended?: boolean;
 }
 
 /**
@@ -51,6 +57,16 @@ export interface IMySqlTransactionContext extends ITransactionContext {
  * row stays text - a rarer and worse inconsistency than the one this fixes.
  */
 const MYSQL_NUMERIC_DEFAULT_TYPES = new Set(['tinyint', 'smallint', 'mediumint', 'int', 'integer', 'bigint', 'float', 'double']);
+
+// InnoDB rolls the whole transaction back on a deadlock and on a full lock table (ha_innodb.cc marks both for rollback);
+// on a lock wait timeout only under innodb_rollback_on_timeout. Every other error undoes the failed statement only.
+const ER_LOCK_DEADLOCK = 1213;
+const ER_LOCK_TABLE_FULL = 1206;
+const ER_LOCK_WAIT_TIMEOUT = 1205;
+
+function errnoOf(err: unknown): unknown {
+  return typeof err === 'object' && err !== null && 'errno' in err ? err.errno : undefined;
+}
 
 /**
  * A column's DEFAULT, as the type of the column it belongs to.
@@ -159,7 +175,7 @@ export class MySqlOrmDriver extends SqlDriver {
   protected isRetryableError(err: unknown): boolean {
     // Inside a transaction the connection carried uncommitted state. Reconnecting and replaying
     // one statement would silently apply it OUTSIDE the transaction, so the error must surface.
-    if (this.TransactionStorage.getStore()) {
+    if (this.CurrentTransaction) {
       return false;
     }
 
@@ -188,7 +204,8 @@ export class MySqlOrmDriver extends SqlDriver {
     // Check if we're inside a transaction context and use that connection.
     // The context comes from the base driver, so `connection` is typed loosely there; only
     // this driver's `_begin` ever populates it, and it always puts a PoolConnection in.
-    const txContext = this.TransactionStorage.getStore() as IMySqlTransactionContext | undefined;
+    // An ended transaction's context is none: its connection is back in the pool.
+    const txContext = this.CurrentTransaction as IMySqlTransactionContext | undefined;
 
     return new Promise((resolve, reject) => {
       const fail = (err: unknown) =>
@@ -211,6 +228,10 @@ export class MySqlOrmDriver extends SqlDriver {
             done();
 
             if (err) {
+              if (txContext !== undefined && queryable === txContext.connection) {
+                void self.noteServerRollback(txContext, err).finally(() => fail(err));
+                return;
+              }
               return fail(err);
             }
 
@@ -245,6 +266,11 @@ export class MySqlOrmDriver extends SqlDriver {
       };
 
       if (txContext?.connection) {
+        const refused = this.refusedByServer(txContext);
+        if (refused !== undefined) {
+          reject(refused);
+          return;
+        }
         // A transaction owns its connection for its whole lifetime — releasing it after one
         // statement would hand the rest of the transaction to a different connection.
         run(txContext.connection, () => undefined);
@@ -737,11 +763,15 @@ export class MySqlOrmDriver extends SqlDriver {
   }
 
   /**
-   * Pulls the pooled connection out of a transaction context. The base class only ever hands
+   * Narrows a transaction context to this driver's. The base class only ever hands
    * us contexts this driver's own `_begin` produced, so the cast is safe.
    */
+  private mysqlContext(ctx: ITransactionContext): IMySqlTransactionContext {
+    return ctx as IMySqlTransactionContext;
+  }
+
   private txConnection(ctx: ITransactionContext): PoolConnection {
-    return (ctx as IMySqlTransactionContext).connection;
+    return this.mysqlContext(ctx).connection;
   }
 
   /**
@@ -755,69 +785,134 @@ export class MySqlOrmDriver extends SqlDriver {
     });
   }
 
-  protected _begin(options?: ITransactionOptions): Promise<ITransactionContext> {
+  protected async _begin(options?: ITransactionOptions): Promise<ITransactionContext> {
+    const connection = await new Promise<PoolConnection>((resolve, reject) => {
+      this.acquire((err, acquired) => (err ? reject(err) : resolve(acquired!)));
+    });
+
+    if (options?.isolation) {
+      try {
+        // isolation levels are a fixed, validated enum — never caller-supplied free text
+        await this.runOnConnection(connection, `SET TRANSACTION ISOLATION LEVEL ${options.isolation}`);
+      } catch (err) {
+        connection.release();
+        throw err;
+      }
+    }
+
+    try {
+      // After a deadlock InnoDB has rolled the transaction back; with autocommit on, a statement already queued
+      // behind the failed one would commit on its own. With it off, that statement opens an implicit transaction
+      // that the driver's ROLLBACK discards.
+      await this.runOnConnection(connection, 'SET autocommit = 0');
+      await new Promise<void>((resolve, reject) => {
+        connection.beginTransaction((err) => (err ? reject(err) : resolve()));
+      });
+    } catch (err) {
+      // a half-set session is never pooled
+      connection.destroy();
+      throw err;
+    }
+
+    return { connection, depth: 0 };
+  }
+
+  protected _commit(ctx: ITransactionContext): Promise<void> {
+    const tx = this.mysqlContext(ctx);
+    const refused = this.refusedByServer(tx);
+    if (refused !== undefined) return Promise.reject(refused);
+
     return new Promise((resolve, reject) => {
-      this.acquire((err, acquired) => {
-        if (err) {
-          reject(err);
-          return;
-        }
-        const connection = acquired!;
-
-        const begin = () => {
-          connection.beginTransaction((err) => {
-            if (err) {
-              connection.release();
-              reject(err);
-              return;
-            }
-
-            resolve({ connection, depth: 0 });
-          });
-        };
-
-        if (options?.isolation) {
-          // isolation levels are a fixed, validated enum — never caller-supplied free text
-          this.runOnConnection(connection, `SET TRANSACTION ISOLATION LEVEL ${options.isolation}`).then(begin, (err) => {
-            connection.release();
-            reject(err);
-          });
-          return;
-        }
-
-        begin();
+      tx.connection.commit((err) => {
+        if (err) return reject(err);
+        tx.ended = true;
+        resolve();
       });
     });
   }
 
-  protected _commit(ctx: ITransactionContext): Promise<void> {
-    return new Promise((resolve, reject) => {
-      this.txConnection(ctx).commit((err) => (err ? reject(err) : resolve()));
-    });
-  }
-
   protected _rollback(ctx: ITransactionContext): Promise<void> {
+    const tx = this.mysqlContext(ctx);
     return new Promise((resolve, reject) => {
-      this.txConnection(ctx).rollback((err?: unknown) => (err ? reject(err) : resolve()));
+      tx.connection.rollback((err) => {
+        if (err) return reject(err);
+        tx.ended = true;
+        resolve();
+      });
     });
   }
 
   // savepoint names cannot be bound parameters, so they are inlined through the identifier
   // escaper rather than passed as `?`
   protected _savepoint(ctx: ITransactionContext, name: string): Promise<void> {
-    return this.runOnConnection(this.txConnection(ctx), `SAVEPOINT ${escapeIdentifier(name)}`);
+    const refused = this.refusedByServer(this.mysqlContext(ctx));
+    return refused !== undefined ? Promise.reject(refused) : this.runOnConnection(this.txConnection(ctx), `SAVEPOINT ${escapeIdentifier(name)}`);
   }
 
   protected _releaseSavepoint(ctx: ITransactionContext, name: string): Promise<void> {
-    return this.runOnConnection(this.txConnection(ctx), `RELEASE SAVEPOINT ${escapeIdentifier(name)}`);
+    const refused = this.refusedByServer(this.mysqlContext(ctx));
+    return refused !== undefined ? Promise.reject(refused) : this.runOnConnection(this.txConnection(ctx), `RELEASE SAVEPOINT ${escapeIdentifier(name)}`);
   }
 
   protected _rollbackToSavepoint(ctx: ITransactionContext, name: string): Promise<void> {
+    // the server dropped the savepoint with the transaction: the caller keeps the error that ended it
+    if (this.refusedByServer(this.mysqlContext(ctx)) !== undefined) return Promise.resolve();
     return this.runOnConnection(this.txConnection(ctx), `ROLLBACK TO SAVEPOINT ${escapeIdentifier(name)}`);
   }
 
+  /**
+   * Restoring autocommit commits a transaction that is still open, so it is sent only after COMMIT or ROLLBACK answered.
+   * A connection whose restore was not confirmed is destroyed: left at autocommit 0 in the pool, it would never commit
+   * a write of its next user.
+   */
   protected async _dispose(ctx: ITransactionContext): Promise<void> {
-    this.txConnection(ctx).release();
+    const { connection, ended } = this.mysqlContext(ctx);
+    const restored =
+      ended === true &&
+      (await this.restoreAutocommit(connection).then(
+        () => true,
+        () => false,
+      ));
+    if (restored) connection.release();
+    else connection.destroy();
+  }
+
+  /** Puts the session of a transaction that ended back into autocommit, the mode every statement outside a transaction expects. */
+  protected restoreAutocommit(connection: PoolConnection): Promise<void> {
+    return this.runOnConnection(connection, 'SET autocommit = 1');
+  }
+
+  /** The error every later statement, savepoint and commit of a transaction the server rolled back gets; `undefined` while it did not. */
+  private refusedByServer(ctx: IMySqlTransactionContext): TransactionAborted | undefined {
+    const cause = ctx.rolledBackBy;
+    if (cause === undefined) return undefined;
+    return new TransactionAborted(
+      `transaction on connection ${this.Options.Name} was rolled back by MySQL when a statement failed with errno ${String(errnoOf(cause))} (a deadlock, a full lock table, or a lock wait timeout under innodb_rollback_on_timeout); the transaction is over: its later statements are refused and it cannot commit; retry the whole transaction, not the statement`,
+      cause,
+    );
+  }
+
+  private async noteServerRollback(ctx: IMySqlTransactionContext, err: unknown): Promise<void> {
+    const errno = errnoOf(err);
+    if (errno === ER_LOCK_DEADLOCK || errno === ER_LOCK_TABLE_FULL || (errno === ER_LOCK_WAIT_TIMEOUT && (await this.rollsBackOnTimeout(ctx.connection)))) {
+      ctx.rolledBackBy = err;
+    }
+  }
+
+  /** The error does not tell; the variable is global and fixed at server start. A failed read counts as "rolled back". */
+  private rollsBackOnTimeout(connection: PoolConnection): Promise<boolean> {
+    return new Promise((resolve) => {
+      try {
+        connection.query('SELECT @@innodb_rollback_on_timeout AS on_timeout', (err, rows) => {
+          const first: unknown = Array.isArray(rows) ? rows[0] : undefined;
+          const value = typeof first === 'object' && first !== null && 'on_timeout' in first ? first.on_timeout : undefined;
+          resolve(err !== null || Number(value) === 1);
+        });
+      } catch {
+        // a query that throws synchronously (a destroyed connection) must still settle the failed statement
+        resolve(true);
+      }
+    });
   }
 }
 

@@ -1,4 +1,4 @@
-import { insertModel, updateModel } from '@spinajs/orm';
+import { createQuery, DeleteQueryBuilder, insertModel, updateModel } from '@spinajs/orm';
 import { _check_arg, _gt, _non_nil, _is_email, _non_empty, _trim, _is_number, _is_string, _default, _max_length, toArray } from '@spinajs/util';
 import _ from 'lodash';
 import { emailDeferred, IEmailAttachement } from '@spinajs/email';
@@ -617,14 +617,19 @@ export function assertLoginNotReserved(login: string): void {
 
 /**
  * Hard-deletes a row `create()` has just inserted, with its metadata. `destroy()` would only soft
- * delete it and keep its login and email taken. A failure here is logged, not thrown: the caller is
- * already reporting the error that made it discard the row.
+ * delete it and keep its login and email taken; the deletes keep their models, so the query
+ * middlewares and write observers of `UserMetadataBase` and the user model see them. The row is
+ * deleted through the class `draftOf` inserted it with. A failure here is logged, not thrown: the
+ * caller is already reporting the error that made it discard the row.
  */
-async function discardInsertedUser(u: User): Promise<void> {
+async function discardInsertedUser(u: User, UserModel: typeof User): Promise<void> {
   try {
-    const driver = User.query().Driver;
-    await driver.del().from(UserMetadataBase.getModelDescriptor().TableName).where('user_id', u.Id);
-    await driver.del().from(User.getModelDescriptor().TableName).where('Id', u.Id);
+    await createQuery(UserMetadataBase, DeleteQueryBuilder).query.where('user_id', u.Id);
+    const { RowsAffected } = await createQuery(UserModel, DeleteQueryBuilder).query.where('Id', u.Id);
+    // A middleware may narrow the delete instead of refusing it; the account then stays without an error.
+    if (RowsAffected !== 1) {
+      DI.resolve(Log, ['rbac']).warn({ userId: u.Id, userUuid: u.Uuid, rows: RowsAffected }, 'Removing the account ${userUuid} (id ${userId}) after its creation failed deleted ${rows} rows; delete it by hand.');
+    }
   } catch (err) {
     DI.resolve(Log, ['rbac']).error({ error: err, userUuid: u.Uuid }, 'Could not remove the account ${userUuid} after its creation failed; delete it by hand.');
   }
@@ -664,9 +669,9 @@ interface CreatePlan {
 /** Columns of the unsaved user that only `create()` sets, that come through `data`, or that are credential state. */
 const DRAFT_OWN_COLUMNS = new Set(['Uuid', 'Password', 'Email', 'Login', 'Id', 'PasswordSetAt', 'DeletedAt']);
 
-/** The unsaved user `create()` inserts; a hook's columns go first, so the account's Uuid and password marker stay `create()`'s. */
-function draftOf(uuid: string, plan: CreatePlan, now: DateTime<true>): User {
-  return new User({
+/** The unsaved user `create()` inserts, of the application's user model; a hook's columns go first, so the account's Uuid and password marker stay `create()`'s. */
+function draftOf(UserModel: typeof User, uuid: string, plan: CreatePlan, now: DateTime<true>): User {
+  return new UserModel({
     ...(plan.id !== undefined ? { Id: plan.id } : {}),
     RegisteredAt: now,
     CreatedAt: now,
@@ -781,7 +786,7 @@ export async function create(data: ICreateUserData, roles?: string[], actor: Pri
 
   const now = DateTime.now();
   const plan: CreatePlan = { ...(data.Id !== undefined ? { id: data.Id } : {}), email, login, ...(metadata !== undefined ? { metadata } : {}), roleNames, columns: {} };
-  const view = () => userView(draftOf(uuid, plan, now)) as UserDraft;
+  const view = () => userView(draftOf(userModel(), uuid, plan, now)) as UserDraft;
   const hookData = (): UsersCreateData => ({ Email: email, Login: login, ...(data.Id !== undefined ? { Id: data.Id } : {}), ...(metadata !== undefined ? { Metadata: metadata } : {}) });
 
   return runUserAction(
@@ -793,7 +798,8 @@ export async function create(data: ICreateUserData, roles?: string[], actor: Pri
 }
 
 async function insertCreated(uuid: string, plan: CreatePlan, now: DateTime<true>, password: string | undefined, passwords: PasswordService, actor: Principal): Promise<ICreateUserResult> {
-  const u = draftOf(uuid, plan, now);
+  const UserModel = userModel();
+  const u = draftOf(UserModel, uuid, plan, now);
   await insertModel(u);
 
   const ref = userRef(u.Uuid);
@@ -815,7 +821,7 @@ async function insertCreated(uuid: string, plan: CreatePlan, now: DateTime<true>
 
     await assignGlobalRoles(u.Uuid, plan.roleNames, { reason: 'users:create', field: 'roles', actor });
   } catch (err) {
-    await discardInsertedUser(u);
+    await discardInsertedUser(u, UserModel);
     throw err;
   }
 

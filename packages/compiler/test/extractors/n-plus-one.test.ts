@@ -1,7 +1,9 @@
 import { expect } from 'chai';
 import { readFileSync } from 'node:fs';
 import type { Diagnostic } from '@spinajs/manifest';
-import { checkNPlusOne, createContext, createProgramFromTsconfig, isStrictOrm } from '../../src/index.js';
+import { createContext } from '../../src/context.js';
+import { checkNPlusOne, isStrictOrm } from '../../src/extractors/n-plus-one.js';
+import { createProgramFromTsconfig } from '../../src/program.js';
 
 function analyze(fixture: string): { strict: boolean; diagnostics: Diagnostic[] } {
   const loaded = createProgramFromTsconfig(`test/fixtures/${fixture}/tsconfig.json`);
@@ -25,9 +27,9 @@ describe('N+1 rules ORM101 and ORM102', () => {
   const { strict, diagnostics } = analyze('pkg-n-plus-one');
   const inCases = diagnostics.filter((d) => d.source?.file === 'src/cases.ts');
 
-  it('has 12 positive and 13 negative cases', () => {
+  it('has 13 positive and 13 negative cases', () => {
     const text = readFileSync(CASES, 'utf8');
-    expect(text.match(/export (async )?function positive\d\d/g)).to.have.length(12);
+    expect(text.match(/export (async )?function positive\d\d/g)).to.have.length(13);
     expect(text.match(/export (async )?function negative\d\d/g)).to.have.length(13);
   });
 

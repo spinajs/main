@@ -23,7 +23,7 @@ Members meant for subclasses:
 | `Order` | getter | `999` | Load at another point. Keep it above the source that provides `db.Connections`. |
 | `Load(configuration)` | method | full flow of [Database configuration source](01-database-source.md) | Select other rows, add filters, map paths. |
 | `Connect()` | protected method | finds the connection in `db.Connections`, reuses the ORM's or opens a driver connection; sets `this.Connection` | Use another connection lookup, or close what you open. |
-| `CheckTable()` | protected method | `this.Connection.schema().tableExists(this.Options.table)` | Check a view, a schema-qualified name, or skip the check. |
+| `CheckTable()` | protected method | `this.Connection.tableInfo(this.Options.table, Database) !== null` when the connection sets `Database`, else `this.Connection.schema().tableExists(this.Options.table)` | Check a view, a schema-qualified name, or skip the check. |
 | `Connection` | protected `OrmDriver` | set by `Connect()` | Read for your own queries. |
 | `Options` | protected `IConfiguratioDbSourceConfig` | `{ connection, table }` | Read or extend with keys of your own. |
 | `Configuration` | protected `Configuration` | the configuration being loaded | Read keys loaded by earlier sources. |

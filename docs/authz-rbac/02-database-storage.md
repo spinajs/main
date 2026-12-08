@@ -32,7 +32,8 @@ sequenceDiagram
   participant DB as authz connection
   A->>B: transaction(domain, fn)
   B->>DB: ensure authz_version row
-  B->>DB: BEGIN; UPDATE authz_version (domain lock)
+  B->>DB: BEGIN
+  B->>DB: UPDATE authz_version (domain lock)
   B->>S: fn({ driver })
   S->>S: requireTransaction(AssignmentRecord, tx)
   S->>DB: INSERT / UPDATE authz_assignment
@@ -185,6 +186,76 @@ Index `authz_rule_scope` on `(scope_type, scope_id, kind)`.
 
 Index `authz_admin_idempotency_expires` on `expires_at`.
 
+### Unreadable `expires_at`
+
+An `expires_at` that holds a value no datetime converter reads (text written by hand, a MySQL zero date, a PostgreSQL
+`infinity`) is not read as "never expires", and never as "expired" where that would lift a restriction. The checks
+that load such an assignment answer `model_error` (fail closed) and the engine logs the assignment id; when the
+assignment makes its principal a member of a subject set, every check of that principal is refused, because the set
+may hold a deny role. Such a rule refuses the checks of its path (`AuthzConfigError` naming the rule; a rule at GLOBAL,
+or high in the tree, refuses every check under it) and the lists of a permission it can match: every rule narrows, so
+dropping it would widen access. Such a link denies `link_invalid`; a membership read that meets such a row fails with
+`AuthzConfigError` naming the member and the set. AuthzAdmin writes that recompute that subject's memberships, and
+`authz:membership-rebuild`, refuse until such an assignment is repaired (SQL) when its role makes a set member;
+revoking it by id still works, and setting a new expiry on it is checked as a grant. The impersonation and
+credential-admin guards of `@spinajs/users` count such an assignment's role as held, so a protected role stays
+protected. Only SQL `NULL` means no expiry.
+
+The change log's JSON payloads, AuthzAdmin events (`RoleAssigned`, `AssignmentChanged`, `LinkUpdated`) and the admin
+HTTP listing serialise such an expiry as `null`
+(`Date.prototype.toJSON`), so an admin UI shows the row as "no expiry", and a client that writes the listed
+`expiresAt` back (`PATCH` with `null`) makes such an assignment permanent (the guard treats that as a grant): find the
+rows with SQL instead. The change log stores such an expiry as `null` too, so `authz:replay` of a decision taken while
+the row was unreadable reads the assignment as never expiring.
+
+Before upgrading, find the rows in `authz_assignment`, `authz_rule` and `authz_link` (key `id`) and
+`authz_subject_membership` (key `member_key, set_key`, no `id`) with the queries below (the same `WHERE` for each
+table) and repair them with a real instant, or with `NULL` where the row must never expire:
+
+```sql
+-- PostgreSQL
+SELECT id, expires_at::text FROM authz_assignment WHERE NOT isfinite(expires_at) OR expires_at > '275760-09-13 00:00:00+00';
+-- MySQL
+SELECT id, CAST(expires_at AS CHAR) FROM authz_assignment WHERE CAST(expires_at AS CHAR) LIKE '%-00%';
+-- SQLite
+SELECT id, expires_at FROM authz_assignment WHERE expires_at IS NOT NULL AND NOT (julianday(expires_at) IS NOT NULL
+  AND date(substr(expires_at, 1, 10), '+0 days') = substr(expires_at, 1, 10)
+  AND trim(expires_at, char(32, 9, 10, 11, 12, 13)) = expires_at
+  AND (length(expires_at) = 10 OR expires_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9][T ][0-9][0-9]:[0-9][0-9]*')
+  AND substr(expires_at, 12, 2) <> '24' AND NOT (substr(expires_at, 11, 1) = 'T' AND instr(expires_at, ' ') > 0)
+  AND instr(expires_at, '  ') = 0 AND length(CAST(expires_at AS BLOB)) = length(expires_at));
+-- one row at a time, after deciding what it should be; write the instant as the store does
+UPDATE authz_assignment SET expires_at = '2027-01-01 00:00:00+00' WHERE id = ?;      -- PostgreSQL
+UPDATE authz_assignment SET expires_at = '2027-01-01 00:00:00' WHERE id = ?;         -- MySQL: the wall clock of the connection's TimeZone (UTC unless configured otherwise)
+UPDATE authz_assignment SET expires_at = '2027-01-01T00:00:00.000Z' WHERE id = ?;    -- SQLite: ISO 8601 in UTC, the form the store writes
+```
+
+The SQLite query also lists values the converter does read: digits only (seconds since 1970, or an ISO basic date
+such as `20261019`), a number, a bare year or year-month (`2026`, `2026-10`), and spellings SQLite does not parse but
+luxon does (an ISO week or ordinal date, a lower-case `t`, an offset written `+0200` or beyond ±14:59, a comma
+fraction, a zone name, a blob, `T24:00`). Leave such a row as it is when that instant is the one meant. MSSQL's datetime types hold no such value; MSSQL is not in this package's tests (the flag's
+SQL was run read-only as valid T-SQL in review).
+
+Repair an assignment first: `authz:membership-rebuild` then rewrites the membership rows (it does not read the old
+ones). After upgrading, run `authz:membership-verify`: a membership recomputed before this release from such an
+assignment is stored as never expiring; the command refuses, naming the assignment, until it is repaired, and then
+lists the membership as changed when the repaired assignment has an expiry; `authz:membership-rebuild` rewrites it.
+The stores' SQL filter keeps such a value whatever the database's order makes of it (a PostgreSQL `-infinity`, a
+MySQL `0000-00-00` or zero month, SQLite text such as `''`), so the model refuses the row as above instead of a deny
+assignment, a rule or a membership holding it being dropped, on SQLite, PostgreSQL, PGlite and MySQL alike (checks;
+on MySQL a list filtered by the policy plan runs only when the connection's collation matches the tables', until the
+authz id columns are binary: SX-26). Lists
+filtered by the policy plan (`rbac.assignment`) and PostgreSQL row level security read such a row the same way: it
+grants nothing, and a deny role it assigns stays in force. The SQLite values the query above over-lists are read by
+the converter but not by SQL: the stores' filter keeps them for the converter to judge, and those two SQL forms count
+no grant and keep every deny that holds one. The admin user listing's role filter (`users-http`) still compares
+`expires_at` in SQL and lists such a holder until the row is repaired. Row level security policies are SQL that
+`authz:rls --out <dir>` wrote into a migration, so they keep comparing `expires_at` as before until they are replaced.
+A regenerated migration creates the policies again and fails on a database that holds them (`policy … already
+exists`): run the `DROP POLICY IF EXISTS …` statements of the old `AuthzRls_*` migration's `DOWN` list, then
+`migrate-up` with the new one, in one deployment step (in between the tables keep `FORCE ROW LEVEL SECURITY` with no
+policy and show no rows).
+
 ### Migrations
 
 | Migration | Connection | Does |
@@ -242,6 +313,7 @@ export class ExpiringAssignmentStore extends DbAssignmentStore {
 - **Lazy ORM.** The records exist only after the `Orm` boots. Import `@spinajs/authz-rbac` before the `Orm` resolves, so it binds the records.
 - **Post-boot migrations.** A migration that creates the authz tables after the ORM booted (a test that migrates by hand, with `db.MigrationCheck: 'off'`) needs `db.StrictTableCheck: false` and then `orm.reloadTableInfo({ strict: true })` before the stores read.
 - **Two clocks.** Store reads judge expiry by `AuthzClock`; `.accessible()` lists judge it by the database's now ([List filter term](01-list-filter-term.md)).
+- **Bulk revokes in statements of at most 500 rows.** `revokeWhere`, `revokeSubjects` and `forgetScope` of `DbAssignmentStore`, and `forgetScope` of `DbRuleStore` (the rules of the scope and their `authz_rule_subject` rows), delete the rows they found in statements of at most 500 rows, one after another in the caller's transaction, never side by side. The store does not undo the statements before a failure itself: the transaction rolls back when the call throws, as `AuthzAdmin`'s does; a caller that catches the error and commits keeps the rows the earlier statements deleted, without the version bump and the changelog entries. With row history on `authz_assignment` or `authz_rule` (`registerHistory(AssignmentRecord)` or `registerHistory(RuleRecord)` of [`@spinajs/orm-history`](../orm-history/01-tracking-models.md)) each statement is one capture of its rows; with `db.WriteCapture.MaxRows` (default `0`, no limit) below 500 the stores cut their deletes to that size, so the capture never refuses a revoke or a forgotten scope for its size.
 - **Version bumps.** One admin batch bumps `authz_version` once per write, in one transaction. Do not rely on the count.
 - **Same grant twice.** Granting the same subject, role and scope again updates tags, expiry and grantor of the row and keeps its id, `created_at` and `source`.
 - **No length checks.** A role over 128 characters, a subject id over 64 or tags over 512 give a raw database error on PostgreSQL; SQLite stores them. A subject key longer than the `subject_key` column is refused (`invalid_command`).

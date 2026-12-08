@@ -1,7 +1,6 @@
 ---
 "@spinajs/authz-http": minor
 "@spinajs/telemetry": major
-"@spinajs/studio": patch
 ---
 
 `@spinajs/authz-http` exports `SlotAccessPolicy` and `SlotAccessContributor`: one endpoint guarded by a configuration slot `<module>.auth.policies.<endpoint>` (`'AccessPolicy'` checks `<module>.auth.permissions.<endpoint>`, any other value names a registered policy) with the opt-in development skip, plus `skipsAuthInDevelopment`, `isExplicitDevelopment`, `configuredEnvOf` and the types `DevelopmentSkipSettings`, `EnvLike`, `SlotSettings`. `TelemetryAccessPolicy` and `StudioAccessPolicy` are built on it with unchanged names, configuration and answers.

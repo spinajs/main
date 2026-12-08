@@ -21,7 +21,7 @@ import { extractCommands } from './extractors/commands.js';
 import { extractQueueMessages } from './extractors/queue.js';
 import { accessResources } from './extractors/access-resources.js';
 import { authzSectionOf, type AuthzInputs } from './extractors/authz.js';
-import { authzFlowOf } from './extractors/authz-flow.js';
+import { authzFlowOf, flowPassOf, type FlowPass } from './extractors/authz-flow.js';
 import { tenantModelsOf, withTenants } from './extractors/tenant-models.js';
 import { tenancyOf } from './extractors/tenancy.js';
 import { extractWorkflows } from './extractors/workflows.js';
@@ -37,21 +37,21 @@ export interface AnalyzeOptions extends Partial<AppDirs> {
   /** Derive JSON Schemas from TypeScript types (default true). */
   schemaDerivation?: boolean;
   /**
-   * For a package that others depend on: list a controller, socket controller, schedule, command or migration only when its
-   * file is under a dir the package's own config declares for that section. Directory discovery finds exactly those; the
-   * rest is registered by importing the package, or not at all (an opt-in subpath, an abstract base).
+   * For a package that others depend on: list a controller, socket controller, schedule, command, migration or workflow
+   * only when its file is under a dir the package's own config declares for that section. Directory discovery finds exactly
+   * those; the rest is registered by importing the package, or not at all (an opt-in subpath, an abstract base).
    */
   declaredDirsOnly?: boolean;
   /**
-   * For an app: with `effectiveDirs`, mark a controller, socket controller, schedule, command or migration `mountedBy` unless
-   * a file under those dirs exports it. The dirs map back to the sources through the tsconfig `outDir` and `rootDir`.
-   * Without them nothing is marked.
+   * For an app: with `effectiveDirs`, mark a controller, socket controller, schedule, command, migration or workflow
+   * `mountedBy` unless a scan of those dirs brings it in. The dirs map back to the sources through the tsconfig `outDir`
+   * and `rootDir`. Without them nothing is marked.
    */
 }
 
 const compareSource = (a: SourceRef, b: SourceRef): number => compareCodeUnits(a.file, b.file) || a.line - b.line || a.col - b.col;
 
-export function sortBySource<T extends { source: SourceRef }>(entries: T[]): T[] {
+function sortBySource<T extends { source: SourceRef }>(entries: T[]): T[] {
   return [...entries].sort((a, b) => compareSource(a.source, b.source));
 }
 
@@ -62,7 +62,7 @@ function sortDiagnostics(diagnostics: Diagnostic[]): Diagnostic[] {
   });
 }
 
-export function outDirOf(rootDir: string, outDir: string | undefined): string {
+function outDirOf(rootDir: string, outDir: string | undefined): string {
   return outDir ? relative(rootDir, outDir).split(sep).join('/') || '.' : 'lib';
 }
 
@@ -88,13 +88,14 @@ export function configFilesOf(packageRoot: string): string[] {
   return out.sort(compareCodeUnits);
 }
 
-/** The extractors' authz facts, with the findings and coverage of the flow pass. */
-function authzOf(ctx: ExtractorContext, files: readonly ts.SourceFile[], inputs: AuthzInputs, handlers: Pick<AuthzInputs, 'controllers' | 'socketControllers'>, models: readonly ModelEntry[]): AuthzSection | undefined {
+/** The extractors' authz facts with the findings and coverage of the flow pass, and the pass, which the tenancy section reads too. */
+function authzOf(ctx: ExtractorContext, files: readonly ts.SourceFile[], inputs: AuthzInputs, handlers: Pick<AuthzInputs, 'controllers' | 'socketControllers'>, models: readonly ModelEntry[]): { authz?: AuthzSection; flow?: FlowPass } {
   const facts = authzSectionOf(ctx, files, inputs);
-  if (facts === undefined) return undefined;
-  const flow = authzFlowOf(ctx, files, facts, handlers, new Set(models.map((m) => m.className)));
+  if (facts === undefined) return {};
+  const flow = flowPassOf(ctx, files, facts.entryPoints, handlers);
+  const found = authzFlowOf(ctx, files, facts, handlers, new Set(models.map((m) => m.className)), flow);
   // Key order as the fragments on disk have it: findings before ignores.
-  return { resources: facts.resources, permissions: facts.permissions, entryPoints: facts.entryPoints, findings: flow.findings, ignores: facts.ignores, flow: flow.flow };
+  return { authz: { resources: facts.resources, permissions: facts.permissions, entryPoints: facts.entryPoints, findings: found.findings, ignores: facts.ignores, flow: found.flow }, flow };
 }
 
 export function analyzePackage(options: AnalyzeOptions): Promise<ManifestFragment> {
@@ -134,16 +135,17 @@ export function analyzePackage(options: AnalyzeOptions): Promise<ManifestFragmen
   const migrations = scanned('migrations', extractMigrations);
   const schedules = scanned('schedules', extractSchedules);
   const commands = scanned('commands', extractCommands);
-  const workflows = run(extractWorkflows);
-  discovered?.requireDirs(controllers.length + socketControllers.length + migrations.length + schedules.length + commands.length);
+  const workflows = scanned('workflows', extractWorkflows);
+  discovered?.requireDirs(controllers.length + socketControllers.length + migrations.length + schedules.length + commands.length + workflows.length);
   const marked = <T extends ScannedEntry>(section: DirSection, entries: T[]): T[] => (discovered ? discovered.filter(section, entries) : entries);
   const extracted = run(extractModels);
   const tenantModels = tenantModelsOf(ctx, files, extracted);
   const { models: typedModels, resources } = accessResources(ctx, files, extracted);
   const models = withTenants(typedModels, tenantModels);
-  // The written socket entries drop each event's `handler` (`withoutRetypingHints`); the flow pass starts there.
+  // The written socket entries drop each event's `handler` (`withoutRetypingHints`); the authz section and the flow pass
+  // read the handler's own decorators, so both start from the unstripped entries.
   const socketHandlers = effectiveSockets.slice(0, ownSockets.length).filter((c) => isListed('socketControllers', c));
-  const authz = authzOf(ctx, files, { controllers, socketControllers, schedules, commands, resources }, { controllers, socketControllers: socketHandlers }, models);
+  const { authz, flow } = authzOf(ctx, files, { controllers, socketControllers, schedules, commands, resources }, { controllers, socketControllers: socketHandlers }, models);
 
   const sqlQueries = run(extractSqlQueries);
   const sqlDialects = run(extractSqlDialects);
@@ -174,11 +176,11 @@ export function analyzePackage(options: AnalyzeOptions): Promise<ManifestFragmen
     commands: marked('commands', commands),
     ...(discovered?.scanFiles.length ? { scanFiles: discovered.scanFiles } : {}),
     queueMessages,
-    ...(workflows.length ? { workflows } : {}),
+    ...(workflows.length ? { workflows: marked('workflows', workflows) } : {}),
     ...(sqlQueries.length ? { sqlQueries } : {}),
     ...(sqlDialects.length ? { sqlDialects } : {}),
     ...(authz ? { authz } : {}),
-    ...tenancyOf(ctx, files, { controllers, schedules, queueMessages, authz, models: tenantModels }),
+    ...tenancyOf(ctx, files, { controllers, schedules, queueMessages, authz, models: tenantModels, flow }),
     schemas: Object.fromEntries([...Object.entries(ctx.schemas), ...ctx.schemaRegistry].sort(([a], [b]) => compareCodeUnits(a, b))),
     diagnostics: sortDiagnostics(ctx.diagnostics),
   };

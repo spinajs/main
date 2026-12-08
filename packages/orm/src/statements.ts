@@ -1,4 +1,4 @@
-import type { IJoinStatementOptions, IJoinedTable } from './interfaces.js';
+import type { IJoinBuilder, IJoinStatementOptions, IJoinedTable, JoinMiddlewareLists } from './interfaces.js';
 import type { SelectQueryBuilder, WhereBuilder, RawQuery, QueryBuilder } from './builders.js';
 import { ColumnMethods, SqlOperator, WhereBoolean } from './enums.js';
 import { NewInstance, Container, Inject } from '@spinajs/di';
@@ -34,6 +34,19 @@ export interface IQueryStatement {
   // instead of parent query WHERE ( a statement's own clone() drops it, SelectQueryBuilder.clone() copies it )
   OnJoin?: boolean;
 
+  // a condition the ORM added (createQuery's soft-delete and archive filters, a keyset page predicate, a belongsTo
+  // populate callback's group, the owner key of a lazy relation populate, the correlation predicate of a whereExist()
+  // sub-select): compiled ANDed
+  // with the other statements as one group; withDeleted() / withArchived() remove only a marked filter on their column
+  // ( SelectQueryBuilder.clone() and WhereBuilder.clone() copy it )
+  Scope?: boolean;
+
+  /** The statements this one holds: a group's conditions, a join's ON conditions and the joins nested in it. */
+  nested?(): readonly IQueryStatement[];
+
+  /** The select this statement compiles into its own SQL as a sub-query. */
+  readonly SubQuery?: SelectQueryBuilder;
+
   build(): IQueryStatementResult;
 
   clone(parent?: QueryBuilder | SelectQueryBuilder | WhereBuilder<any>): IQueryStatement;
@@ -45,6 +58,8 @@ export abstract class QueryStatement implements IQueryStatement {
   protected _boolean: WhereBoolean = WhereBoolean.AND;
 
   protected _onJoin: boolean = false;
+
+  public Scope = false;
 
   public get TableAlias(): string {
     return this._tableAlias ?? '';
@@ -97,6 +112,16 @@ export abstract class RawQueryStatement extends QueryStatement {
     this._bindings = bindings || [];
   }
 
+  // Not `_query`: that getter notes raw SQL for the compile that is running.
+  public get Query(): string {
+    return this._text;
+  }
+
+  public get Bindings(): readonly unknown[] {
+    const bindings: readonly unknown[] = this._bindings;
+    return bindings;
+  }
+
   public abstract build(): IQueryStatementResult;
 }
 
@@ -119,6 +144,10 @@ export abstract class GroupByStatement extends QueryStatement {
     this._expr = expression;
   }
 
+  public get Expression(): string | RawQuery {
+    return this._expr;
+  }
+
   public abstract build(): IQueryStatementResult;
 }
 
@@ -127,13 +156,16 @@ export abstract class BetweenStatement extends QueryStatement {
   protected _val: any[];
   protected _not: boolean;
   protected _column: string;
+  /** What the bounds are converted with, as `where(column, 'between', ...)` converts them; without it they are bound as given. */
+  protected _conversion?: { container: IContainer; model?: Constructor<ModelBase> };
 
-  constructor(column: string, val: any[], not: boolean, tableAlias: string) {
+  constructor(column: string, val: any[], not: boolean, tableAlias: string, conversion?: { container: IContainer; model?: Constructor<ModelBase> }) {
     super(tableAlias);
 
     this._val = val || [];
     this._not = not || false;
     this._column = column || '';
+    this._conversion = conversion;
   }
 
   public abstract build(): IQueryStatementResult;
@@ -158,6 +190,27 @@ export abstract class WhereQueryStatement extends QueryStatement {
 
   public get Builder(): WhereBuilder<any> {
     return this._builder;
+  }
+
+  public get TableAlias(): string {
+    return super.TableAlias;
+  }
+
+  public set TableAlias(alias: string) {
+    super.TableAlias = alias;
+    // The nested builder reads its parent's alias live; a group a belongs-to populate merged in reads the relation's.
+    if (this._builder.TableAlias === alias) {
+      this._builder.Statements.forEach((s) => (s.TableAlias = alias));
+    }
+  }
+
+  /** True for the group `whereNot(fn)` builds: `NOT ( … )`. */
+  public get Not(): boolean {
+    return this._not;
+  }
+
+  public nested(): readonly IQueryStatement[] {
+    return this._builder.Statements;
   }
 
   public abstract build(): IQueryStatementResult;
@@ -344,6 +397,16 @@ export abstract class JoinStatement extends QueryStatement {
         _options.queryCallback.call(this._whereBuilder);
       }
 
+      // Stamped here, not by giving the builder this alias: a where group would keep a copy of the alias past nestUnder(),
+      // and a sort by one of the callback's select aliases names an output column, which no table alias qualifies.
+      const alias = this.Joined.alias;
+      const columns = joinModelDescriptor!.Columns ?? [];
+      // A select alias wins over a column of the same name, as validateSorts() and the database resolve it.
+      const outputs: unknown[] = [...this._whereBuilder.getColumns().map((c) => ('Alias' in c ? c.Alias : undefined)), ...this._whereBuilder.getOrderable()];
+      this._whereBuilder.getSorts().forEach((s) => {
+        if (s.tableAlias === undefined && !outputs.includes(s.column) && columns.some((c) => c.Name === s.column && !c.Virtual)) s.tableAlias = alias;
+      });
+
       // Merge columns/sort from the join sub-builder, but NOT its WHERE
       // statements — those are emitted in the JOIN's ON clause by build() so a
       // LEFT JOIN stays a LEFT JOIN (otherwise the condition lands in the main
@@ -352,7 +415,11 @@ export abstract class JoinStatement extends QueryStatement {
     }
   }
 
-  public abstract build(): IQueryStatementResult;
+  /**
+   * `into` is the builder whose SQL this join is part of; its query middlewares may add to the ON. `lists` holds the
+   * middlewares the joins of this build were asked with, so a table joined twice resolves them once.
+   */
+  public abstract build(into?: IJoinBuilder, lists?: JoinMiddlewareLists): IQueryStatementResult;
 
   /** What this join reads, named as `SqlJoinStatement.build()` names it; a raw join names nothing. */
   public get Joined(): IJoinedTable {
@@ -363,6 +430,11 @@ export abstract class JoinStatement extends QueryStatement {
     const separator = (descriptor ? descriptor.Driver : joinTableDriver)?.Options.AliasSeparator ?? '';
     const alias = joinTableAlias ? joinTableAlias : descriptor ? `${separator}${descriptor.Name}${separator}` : undefined;
     return { table: descriptor ? descriptor.TableName : joinTable, alias, model: joinModel };
+  }
+
+  public nested(): readonly IQueryStatement[] {
+    const own = this._whereBuilder === undefined ? [] : this._whereBuilder.Statements;
+    return [...own, ...(this._options.onStatements ?? []), ...(this._options.nestedJoins ?? [])];
   }
 
   /**
@@ -400,8 +472,14 @@ export abstract class JoinStatement extends QueryStatement {
       return;
     }
 
+    const merged = this.Joined.alias;
     const owner = separator ? ownerAlias.split(separator).join('') : ownerAlias;
-    this._options.joinTableAlias = `${separator}${owner}.${descriptor.Name}${separator}`;
+    const nested = `${separator}${owner}.${descriptor.Name}${separator}`;
+    this._options.joinTableAlias = nested;
+    // The callback's sorts were merged under the alias this join had; they must name the one it compiles with.
+    this._options.builder?.getSorts().forEach((s) => {
+      if (s.tableAlias === merged) s.tableAlias = nested;
+    });
   }
 }
 
@@ -414,6 +492,11 @@ export abstract class InStatement extends QueryStatement {
 
   constructor(column: string | Wrap, val: any[], not: boolean, builder: SelectQueryBuilder<any>) {
     super();
+
+    // A driver binds NaN as NULL, and `NOT IN (..., NULL)` matches no row at all.
+    if (val?.some((v) => Number.isNaN(v))) {
+      throw new InvalidArgument(`value cannot be NaN`);
+    }
 
     this._val = val || [];
     this._not = not || false;
@@ -444,6 +527,10 @@ export abstract class SelectQueryStatement extends QueryStatement {
     this._builder = builder;
   }
 
+  public get SubQuery(): SelectQueryBuilder {
+    return this._builder;
+  }
+
   public abstract build(): IQueryStatementResult;
 }
 
@@ -455,6 +542,11 @@ export abstract class ExistsQueryStatement extends SelectQueryStatement {
     super(builder);
 
     this._not = not || false;
+  }
+
+  /** True for `NOT ( … )` of this sub-select. */
+  public get Not(): boolean {
+    return this._not;
   }
 
   public abstract build(): IQueryStatementResult;
@@ -480,6 +572,11 @@ export abstract class InQueryStatement extends SelectQueryStatement {
     this._column = column || '';
     this._not = not || false;
     this._ownerBuilder = ownerBuilder;
+  }
+
+  /** True for `NOT ( … )` of this sub-select. */
+  public get Not(): boolean {
+    return this._not;
   }
 
   public abstract build(): IQueryStatementResult;
@@ -582,6 +679,33 @@ export abstract class StartsWithStatement extends QueryStatement {
     }
 
     return this._prefix;
+  }
+}
+
+/**
+ * `column = value` byte for byte. MySQL's and SQL Server's `=` ignore trailing spaces even on a binary collation, so
+ * each dialect adds its `SqlExpressions.equalsExactly()` beside the plain equality, which stays for the index seek.
+ */
+@NewInstance()
+export abstract class ExactlyStatement extends QueryStatement {
+  protected _column: string;
+  protected _value: string;
+
+  constructor(column: string, value: string, tableAlias: string) {
+    super(tableAlias);
+
+    this._column = column || '';
+    this._value = value;
+  }
+
+  public abstract build(): IQueryStatementResult;
+
+  protected value(): string {
+    if (typeof this._value !== 'string') {
+      throw new InvalidArgument(`whereExactly(${this._column}) takes a string value, got ${this._value === null ? 'null' : typeof this._value}`);
+    }
+
+    return this._value;
   }
 }
 
@@ -727,6 +851,22 @@ export abstract class ColumnConditionStatement extends QueryStatement {
 
   public get Alias(): string {
     return this._alias;
+  }
+
+  public get TableAlias(): string {
+    return super.TableAlias;
+  }
+
+  public set TableAlias(alias: string) {
+    super.TableAlias = alias;
+    // The nested builder reads its parent's alias live; a group a belongs-to populate merged in reads the relation's.
+    if (this._builder.TableAlias === alias) {
+      this._builder.Statements.forEach((s) => (s.TableAlias = alias));
+    }
+  }
+
+  public nested(): readonly IQueryStatement[] {
+    return this._builder.Statements;
   }
 
   public abstract build(): IQueryStatementResult;

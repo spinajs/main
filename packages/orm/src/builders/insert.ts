@@ -9,6 +9,7 @@ import { InsertQueryCompiler, QueryContext } from '../interfaces.js';
 import type { IColumnsBuilder, ICompilerOutput, IUpdateResult } from '../interfaces.js';
 import type { ColumnStatement } from '../statements.js';
 import type { OrmDriver } from '../driver.js';
+import type { ModelBulkOperation } from '../model-hooks.js';
 import { extractModelDescriptor } from '../descriptor.js';
 import { adoptStatements } from '../explain/execution.js';
 import { RawQuery } from './raw.js';
@@ -46,6 +47,10 @@ export function mergeInsertResults(results: unknown[]): unknown {
 /** @spinajs query insert */
 @NewInstance()
 export class InsertQueryBuilder extends QueryBuilder<IUpdateResult> {
+  protected get queryMethod(): QueryMethod {
+    return QueryMethod.INSERT;
+  }
+
   public DuplicateQueryBuilder: OnDuplicateQueryBuilder;
 
   protected _values: any[][];
@@ -86,7 +91,6 @@ export class InsertQueryBuilder extends QueryBuilder<IUpdateResult> {
   constructor(container: Container, driver: OrmDriver, model: Constructor<any>) {
     super(container, driver, model);
 
-    this._method = QueryMethod.INSERT;
     this._columns = [];
     this._values = [];
 
@@ -95,7 +99,7 @@ export class InsertQueryBuilder extends QueryBuilder<IUpdateResult> {
     // Inserts get the same middleware pass as the other three builders. Note that a
     // middleware which needs to see or amend the row payload must use
     // `beforeQueryExecution` instead — at construction time `values()` has not been called.
-    this._queryMiddlewares.forEach((x) => x.afterQueryCreation(this));
+    this._runCreationHooks();
   }
 
   /**
@@ -215,8 +219,18 @@ export class InsertQueryBuilder extends QueryBuilder<IUpdateResult> {
     return this;
   }
 
+  /**
+   * Sets the table that rows are inserted into.
+   *
+   * @param table - sql table name
+   * @param schema - schema or database name, as `database()` sets it
+   */
   public into(table: string, schema?: string) {
-    this.setTable(table, schema);
+    this.setTable(table);
+    if (schema) {
+      this.database(schema);
+    }
+
     return this;
   }
 
@@ -240,7 +254,8 @@ export class InsertQueryBuilder extends QueryBuilder<IUpdateResult> {
    */
   public splitByDriverLimits(): InsertQueryBuilder[] {
     const maxBindings = this._driver.MaxBindings;
-    const perRow = Math.max(this._columns.length, 1);
+    // a RawQuery value is written as SQL and binds its own values, so a row can bind more than one value per column
+    const perRow = this._values.reduce((most, row) => Math.max(most, row.reduce((n: number, v: unknown) => n + (v instanceof RawQuery ? v.Bindings.length : 1), 0)), Math.max(this._columns.length, 1));
     // raw ON CONFLICT / ON DUPLICATE KEY columns bind once per statement, not once per row
     const reserved = _.flatMap(this.DuplicateQueryBuilder?.getColumnsToUpdate() ?? [], (c: string | RawQuery): unknown[] => (c instanceof RawQuery ? c.Bindings ?? [] : [])).length;
     const rowsPerStatement = Math.min(this._driver.MaxInsertRows,Math.floor((maxBindings - reserved) / perRow));
@@ -261,6 +276,10 @@ export class InsertQueryBuilder extends QueryBuilder<IUpdateResult> {
     return chunks;
   }
 
+  protected bulkOperation(): ModelBulkOperation {
+    return 'insert';
+  }
+
   protected _executeOnDriver(): Promise<IUpdateResult> {
     const chunks = this.splitByDriverLimits();
 
@@ -278,8 +297,8 @@ export class InsertQueryBuilder extends QueryBuilder<IUpdateResult> {
       return mergeInsertResults(results) as IUpdateResult;
     };
 
-    // the statements are one insert to the caller: they commit or roll back together
-    return this._driver.CurrentTransaction ? run() : this._driver.transaction(run);
+    // one insert to the caller: they commit or roll back together, inside the caller's transaction as a savepoint
+    return this._driver.transaction(run);
   }
 
   /** A shallow copy that compiles `rows` instead of the whole payload; it is never executed itself. */

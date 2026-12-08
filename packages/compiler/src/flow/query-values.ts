@@ -1,6 +1,7 @@
 import ts from 'typescript';
 import { symbolMarker } from '../markers.js';
-import { isModelType } from '../model-members.js';
+import { isModelType, modelOf } from '../model-members.js';
+import { unwrapExpression } from '../symbols.js';
 
 export interface QueryValue {
   /** The expression the value was read from. */
@@ -10,6 +11,8 @@ export interface QueryValue {
   populated: Set<string>;
   scoped: { accessible: boolean; unscoped: boolean };
   shape: 'many' | 'one';
+  /** `.acrossTenants(reason)` was called on the builder. */
+  acrossTenants?: boolean;
 }
 
 /** A query result, or a builder nobody awaited yet (`pending`). */
@@ -26,27 +29,19 @@ export interface Chain {
 const MANY_OF_MANY = new Set(['filter', 'slice', 'sort', 'reverse', 'concat', 'toSorted', 'toReversed']);
 const ONE_OF_MANY = new Set(['find', 'findLast', 'at', 'pop', 'shift']);
 
-export function unwrap(expr: ts.Expression): ts.Expression {
-  let current = expr;
-  while (ts.isParenthesizedExpression(current) || ts.isAsExpression(current) || ts.isNonNullExpression(current) || ts.isSatisfiesExpression(current) || ts.isTypeAssertionExpression(current)) {
-    current = current.expression;
-  }
-  return current;
-}
-
 /** `a.b(x).c(y)` as its root `a` and the calls `b` and `c`, in source order. */
 export function chainOf(expr: ts.Expression): Chain | undefined {
   const calls: Chain['calls'] = [];
-  let current = unwrap(expr);
+  let current = unwrapExpression(expr);
   while (ts.isCallExpression(current) && ts.isPropertyAccessExpression(current.expression)) {
     calls.unshift({ name: current.expression.name.text, call: current });
-    current = unwrap(current.expression.expression);
+    current = unwrapExpression(current.expression.expression);
   }
   return calls.length > 0 ? { root: current, calls } : undefined;
 }
 
 /** The model class `expr` evaluates to (`Post` in `Post.where(...)`), found by the instance its constructor builds. */
-export function modelClassName(checker: ts.TypeChecker, expr: ts.Expression): string | undefined {
+function modelClassName(checker: ts.TypeChecker, expr: ts.Expression): string | undefined {
   const instance = checker
     .getTypeAtLocation(expr)
     .getConstructSignatures()
@@ -59,8 +54,9 @@ export function modelShape(checker: ts.TypeChecker, type: ts.Type): { model: str
   const bare = checker.getNonNullableType(type);
   const many = checker.isArrayType(bare);
   const element = many ? checker.getTypeArguments(bare as ts.TypeReference)[0] : bare;
-  if (!element || !isModelType(checker, element)) return undefined;
-  return { model: element.getSymbol()?.name ?? 'unknown', shape: many ? 'many' : 'one' };
+  const model = element && modelOf(checker, element);
+  if (!model) return undefined;
+  return { model: model.getSymbol()?.name ?? 'unknown', shape: many ? 'many' : 'one' };
 }
 
 const withPrefixes = (paths: string[]): string[] => paths.flatMap((path) => path.split('.').map((_, i, parts) => parts.slice(0, i + 1).join('.')));
@@ -75,7 +71,7 @@ const isThisPopulate = (node: ts.Node): node is ts.CallExpression =>
   ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === 'populate' && node.expression.expression.kind === ts.SyntaxKind.ThisKeyword;
 
 /** `populate('a')`, `populate(['a', 'b'])`, and `populate('a', function () { this.populate('b') })`, which loads `a.b`. */
-export function populatedPaths(call: ts.CallExpression): string[] {
+function populatedPaths(call: ts.CallExpression): string[] {
   const [first, callback] = call.arguments;
   const heads = headsOf(first);
   const nested: string[] = [];
@@ -92,7 +88,7 @@ export function populatedPaths(call: ts.CallExpression): string[] {
 const fresh = (model: string, node: ts.Node): QueryValue => ({ node, model, populated: new Set(), scoped: { accessible: false, unscoped: false }, shape: 'many' });
 
 function copy(value: QueryValue, node: ts.Node, shape: QueryValue['shape'] = value.shape): QueryValue {
-  return { node, model: value.model, populated: new Set(value.populated), scoped: { ...value.scoped }, shape };
+  return { node, model: value.model, populated: new Set(value.populated), scoped: { ...value.scoped }, shape, ...(value.acrossTenants === true ? { acrossTenants: true } : {}) };
 }
 
 export function memberMarker(checker: ts.TypeChecker, call: ts.CallExpression, role: string): string | undefined {
@@ -104,10 +100,16 @@ export function scopeOf(checker: ts.TypeChecker, call: ts.CallExpression): 'acce
   return marker === 'accessible' || marker === 'unscoped' ? marker : undefined;
 }
 
+/** `@spinajs tenant-scope all` on the member called: the statement runs across tenants. */
+export function tenantScopeOf(checker: ts.TypeChecker, call: ts.CallExpression): 'all' | undefined {
+  return memberMarker(checker, call, 'tenant-scope') === 'all' ? 'all' : undefined;
+}
+
 export function scopeBy(checker: ts.TypeChecker, value: QueryValue, call: ts.CallExpression): void {
   const scope = scopeOf(checker, call);
   if (scope === 'accessible') value.scoped.accessible = true;
   else if (scope === 'unscoped') value.scoped.unscoped = true;
+  if (tenantScopeOf(checker, call) === 'all') value.acrossTenants = true;
 }
 
 function applyCalls(checker: ts.TypeChecker, value: QueryValue, calls: Chain['calls']): void {
@@ -139,7 +141,7 @@ export class QueryTracer {
   }
 
   public traced(expr: ts.Expression): Traced | undefined {
-    const e = unwrap(expr);
+    const e = unwrapExpression(expr);
     if (ts.isAwaitExpression(e)) return this.awaited(e);
     if (ts.isIdentifier(e)) return this.ofSymbol(e);
     if (ts.isElementAccessExpression(e)) return this.picked(this.traced(e.expression), e);

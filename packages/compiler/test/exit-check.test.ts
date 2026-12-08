@@ -1,6 +1,8 @@
 import { expect } from 'chai';
 import ts from 'typescript';
-import { analyzePackage, createContext, createProgramFromTsconfig } from '../src/index.js';
+import { analyzePackage } from '../src/analyze-package.js';
+import { createContext } from '../src/context.js';
+import { createProgramFromTsconfig } from '../src/program.js';
 
 const HTTP_TSCONFIG = '../http/tsconfig.build.json';
 
@@ -19,7 +21,7 @@ describe('exit check: packages/http analyzes cleanly', function () {
     const ctx = createContext(loaded, '@spinajs/http', '../http');
     let expected = 0;
     const walk = (n: ts.Node): void => {
-      if (ts.isClassDeclaration(n) && n.name && ctx.isSubclassOf(n, 'BaseController')) expected++;
+      if (ts.isClassDeclaration(n) && n.name && ctx.isSubclassOf(n, 'BaseController', '@spinajs/http')) expected++;
       ts.forEachChild(n, walk);
     };
     loaded.sourceFiles.forEach((f) => walk(f));

@@ -171,7 +171,10 @@ metric; a data-derived name such as `` `page-${i}` `` grows the series without b
 `ScheduledAt` and `Params`. Its job id is a UUIDv5 of `daily-digest:<scheduled ISO
 time>` for scheduled and catch-up runs, and of `daily-digest:run:<run id>` for manual
 runs and retries (`queue_jobs.JobId` is 36 characters; the readable key is in the
-run's message). The run ends `emitted`, and every loop replica's tick mirrors the
+run's message). A run of a tenant's instance takes its UUID from a namespace of its own,
+and a scheduled or catch-up run also prefixes the key with the tenant
+(`acme:daily-digest:<scheduled ISO time>`; a manual run or retry keeps
+`daily-digest:run:<run id>`), so two tenants' runs of one occurrence never share a job id. The run ends `emitted`, and every loop replica's tick mirrors the
 `queue_jobs` row onto it until it ends `succeeded`, `failed` or `dead` (progress
 capped at 99 until success).
 
@@ -201,7 +204,7 @@ capped at 99 until success).
 | `scheduler:prune` | schedules a loop replica orphaned, and runs, logs and errors past retention |
 
 - Every command resolves `SchedulerService`, which injects the `Orm`, so it boots the ORM, which fails while a migration is pending: run `npx spinajs migrate-up` first.
-- Every command accepts `--json`. Exit codes: `0` ok, `1` run did not succeed (with `--wait`/`--local`) or unexpected error, `2` invalid parameters (also a bad `--limit` or an unknown `--status`), `3` conflict or invalid state, `4` not found.
+- Every command accepts `--json`. Exit codes: `0` ok, `1` run did not succeed (with `--wait`/`--local`) or unexpected error, `2` invalid parameters (also a bad `--limit` or an unknown `--status`), `3` conflict or invalid state, `4` not found, `5` a call the tenant scope cannot make (a per-tenant schedule without `--tenant`, `prune` or a schedule stream inside a tenant; HTTP 400 through `@spinajs/scheduler-http`).
 - `--follow` reads the HTTP live stream of `@spinajs/scheduler-http` when `scheduler.cli.http.baseUrl` (and `headers`) is set, otherwise it subscribes in-process. With `--json` it prints one event per line, then the result. It reconnects with `Last-Event-ID`, retries a refused connection or a 502/503/504 for up to 60 s, and gives up after 5 streams in a row without an event.
 - `--local` claims and executes the run in the CLI process (implies `--wait`; follows in-process). Automatic retries run in the same process once due by database time; a retry another replica claims is followed. A `--local` run of an emit schedule stops at `emitted` (exit 1): the CLI does not mirror queue jobs. `--local` replaces a system-cron `npx spinajs scheduler:run` when no replica runs the loop.
 
@@ -242,6 +245,8 @@ age-based journal deletions. Turn it off with
 `scheduler.retention.enabled: false` or a config entry
 `{ name: 'scheduler-retention', enabled: false }`. `scheduler:prune` runs the same
 purge on demand and also removes orphaned schedules.
+
+Per-tenant schedules and what the service shows in each tenant scope: [docs/scheduler](../../docs/scheduler/README.md#per-tenant-schedules).
 
 ## Testing your schedules
 

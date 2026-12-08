@@ -44,10 +44,12 @@ function identityColumn(insert: InsertQueryBuilder): string | undefined {
 }
 
 // Measured on MySQL 8.4: INSERT and INSERT IGNORE count 1 for the inserted row and 0 for a skipped one; REPLACE 1 plus
-// the rows it deleted; ON DUPLICATE KEY UPDATE 1 inserted, 2 updated (the insert id is then the updated row's key).
+// the rows it deleted; ON DUPLICATE KEY UPDATE 1 inserted, 2 updated (the insert id is then the updated row's key), and
+// for an unchanged row 1 under mysql2's default FOUND_ROWS flag, 0 without it. An unchanged row reports an insert id
+// only through the `Id = LAST_INSERT_ID(Id)` the compiler prepends; without it the id is 0 and no key is taken.
 function wroteOneRow(rowsAffected: number, insert: InsertQueryBuilder): boolean {
   if (insert.Replace) return rowsAffected >= 1;
-  if (insert.Update) return !insert.Ignore && (rowsAffected === 1 || rowsAffected === 2);
+  if (insert.Update) return !insert.Ignore && rowsAffected >= 0 && rowsAffected <= 2;
   return rowsAffected === 1;
 }
 

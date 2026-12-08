@@ -3,11 +3,14 @@
 /* eslint-disable @typescript-eslint/no-empty-interface */
 /* eslint-disable prettier/prettier */
 import { InvalidOperation, InvalidArgument, MethodNotImplemented, NotSupported } from '@spinajs/exceptions';
-import { ORM_DB_VALUE_CONVERTERS, SessionSettingsQueryBuilder, SessionSettingsQueryCompiler, LimitBuilder, DropTableQueryBuilder, AlterColumnQueryBuilder, TableCloneQueryCompiler, ColumnStatement, OnDuplicateQueryBuilder, IJoinCompiler, DeleteQueryBuilder, IColumnsBuilder, IColumnsCompiler, ICompilerOutput, ILimitBuilder, LimitQueryCompiler, IGroupByCompiler, InsertQueryBuilder, IOrderByBuilder, IWhereBuilder, IWhereCompiler, OrderByBuilder, QueryBuilder, SelectQueryBuilder, UpdateQueryBuilder, SelectQueryCompiler, TableQueryCompiler, TableQueryBuilder, ColumnQueryBuilder, ColumnQueryCompiler, RawQuery, IQueryBuilder, OrderByQueryCompiler, OnDuplicateQueryCompiler, IJoinBuilder, IndexQueryCompiler, IndexQueryBuilder, IRecursiveCompiler, IWithRecursiveBuilder, ForeignKeyBuilder, ForeignKeyQueryCompiler, IGroupByBuilder, AlterTableQueryBuilder, CloneTableQueryBuilder, AlterTableQueryCompiler, ColumnAlterationType, AlterColumnQueryCompiler, TableAliasCompiler, DropTableCompiler, ValueConverter, DropEventQueryBuilder, EventQueryBuilder, EventQueryCompiler, DropEventQueryCompiler, LiteralQuoter, WhereStatement, IHavingCompiler, LazyQueryStatement, IQueryStatement, IQueryStatementResult, WhereBoolean, RawSchemaQueryCompiler, RawSchemaQueryBuilder, DropViewQueryBuilder, DropViewCompiler, IdentifierQuoter, CreateDatabaseCompiler, CreateDatabaseQueryBuilder, DropDatabaseCompiler, DropDatabaseQueryBuilder, SqlExpressions } from '@spinajs/orm';
+import { ColumnMethodStatement, ORM_DB_VALUE_CONVERTERS, SessionSettingsQueryBuilder, SessionSettingsQueryCompiler, LimitBuilder, DropTableQueryBuilder, AlterColumnQueryBuilder, TableCloneQueryCompiler, ColumnStatement, OnDuplicateQueryBuilder, IJoinCompiler, DeleteQueryBuilder, IColumnsBuilder, IColumnsCompiler, ICompilerOutput, ILimitBuilder, LimitQueryCompiler, IGroupByCompiler, InsertQueryBuilder, IOrderByBuilder, IWhereBuilder, IWhereCompiler, OrderByBuilder, QueryBuilder, SelectQueryBuilder, UpdateQueryBuilder, SelectQueryCompiler, TableQueryCompiler, TableQueryBuilder, ColumnQueryBuilder, ColumnQueryCompiler, RawQuery, IQueryBuilder, OrderByQueryCompiler, OnDuplicateQueryCompiler, IJoinBuilder, IndexQueryCompiler, IndexQueryBuilder, IRecursiveCompiler, IWithRecursiveBuilder, ForeignKeyBuilder, ForeignKeyQueryCompiler, IGroupByBuilder, AlterTableQueryBuilder, CloneTableQueryBuilder, AlterTableQueryCompiler, ColumnAlterationType, AlterColumnQueryCompiler, TableAliasCompiler, DropTableCompiler, ValueConverter, DropEventQueryBuilder, EventQueryBuilder, EventQueryCompiler, DropEventQueryCompiler, LiteralQuoter, WhereStatement, IHavingCompiler, LazyQueryStatement, IQueryStatement, IQueryStatementResult, WhereBoolean, RawSchemaQueryCompiler, RawSchemaQueryBuilder, DropViewQueryBuilder, DropViewCompiler, IdentifierQuoter, CreateDatabaseCompiler, CreateDatabaseQueryBuilder, DropDatabaseCompiler, DropDatabaseQueryBuilder, SqlExpressions, extractModelDescriptor, pkColumns, pkGeneration, asExecutionBuild } from '@spinajs/orm';
 import { use } from 'typescript-mix';
 import { NewInstance, Inject, Container, IContainer, Autoinject } from '@spinajs/di';
 import _ from 'lodash';
 import { inlineBindings } from './literals.js';
+import { JoinStatement, quoterOf } from '@spinajs/orm';
+import type { JoinMiddlewareLists, ModelBase } from '@spinajs/orm';
+import type { Constructor } from '@spinajs/di';
 
 /**
  * Central identifier escaping for the MySQL-flavoured dialect.
@@ -155,7 +158,9 @@ export class SqlWithRecursiveCompiler implements IRecursiveCompiler {
   public recursive(builder: IWithRecursiveBuilder): ICompilerOutput {
     const statement = builder.CteRecursive!.build();
 
-    let exprr = `WITH RECURSIVE recursive_cte(${statement.Statements[0]}) AS`;
+    // An empty `recursive_cte()` is a syntax error; without a list the CTE takes the anchor's columns.
+    const columnList = statement.Statements[0] ? `(${statement.Statements[0]})` : '';
+    let exprr = `WITH RECURSIVE recursive_cte${columnList} AS`;
     exprr += ` ( `;
 
     exprr += statement.Statements[1];
@@ -266,26 +271,15 @@ export class SqlColumnsCompiler implements IColumnsCompiler {
 export class SqlWhereCompiler implements IWhereCompiler {
   public where(builder: Pick<IWhereBuilder<unknown>, 'Statements'>) {
     const bindings: any[] = [];
-
-    // Lazy statements must be built FIRST: their build() may have side effects
-    // that append further statements to the builder (e.g. a correlated EXISTS
-    // sub-query registers its correlation predicate lazily). Building them now and
-    // reusing the result guarantees the side effect runs exactly once, and lets the
-    // non-lazy pass below pick up any statements the lazy build appended. The lazy
-    // results are then emitted after the non-lazy ones (preserving legacy ordering).
-    const lazyEntries = (builder.Statements.filter((x) => x instanceof LazyQueryStatement) as unknown as LazyQueryStatement[]).map((stmt) => ({
-      boolean: (stmt as unknown as IQueryStatement).Boolean,
-      result: stmt.build(),
-    }));
-
-    const nonLazyEntries = (builder.Statements as WhereStatement[])
-      .filter((x) => !x.IsAggregate)
-      .filter((x) => !(x instanceof LazyQueryStatement))
-      .map((stmt) => ({ boolean: stmt.Boolean, result: stmt.build() }));
+    // Deferred statements are built first, each once: a correlated EXISTS registers its correlation from such a build.
+    const deferred = new Map<IQueryStatement, IQueryStatementResult>(builder.Statements.filter((s) => s instanceof LazyQueryStatement).map((s) => [s, s.build()]));
+    const built = (builder.Statements as WhereStatement[])
+      .filter((s) => !s.IsAggregate)
+      .map((s): IBuiltCondition => ({ boolean: s.Boolean, result: deferred.get(s) ?? s.build(), scope: s.Scope, deferred: deferred.has(s) }));
 
     return {
       bindings,
-      expression: joinBuiltStatements(nonLazyEntries.concat(lazyEntries), bindings),
+      expression: joinScoped(inEmitOrder(built), bindings),
     };
   }
 }
@@ -293,6 +287,75 @@ export class SqlWhereCompiler implements IWhereCompiler {
 interface IBuiltStatement {
   boolean: WhereBoolean;
   result: IQueryStatementResult;
+  scope?: boolean;
+}
+
+/**
+ * The ORM's own conditions (the soft-delete and archive scopes, a keyset page predicate, the correlation of a
+ * whereExist() sub-select) are ANDed with the other
+ * statements as one group, so an OR among those cannot reach past them: `<scopes> AND ( a OR b ) AND <keyset>`. The
+ * marked statements after the last other one stay after the group, the rest go first. A clause without a top-level OR
+ * compiles as it always did.
+ */
+function joinScoped(statements: IBuiltStatement[], bindings: any[]): string {
+  const flatBindings: any[] = [];
+  const flat = joinBuiltStatements(statements, flatBindings);
+  if (!statements.some((s) => s.scope) || !hasTopLevelOr(flat)) {
+    bindings.push(...flatBindings);
+    return flat;
+  }
+
+  const groupBindings: any[] = [];
+  const conditions = joinBuiltStatements(statements.filter((s) => !s.scope), groupBindings);
+  const group: IBuiltStatement = { boolean: WhereBoolean.AND, result: { Statements: [hasTopLevelOr(conditions) ? `( ${conditions} )` : conditions], Bindings: groupBindings } };
+
+  const last = statements.findLastIndex((s) => !s.scope);
+  const before = statements.slice(0, last + 1).filter((s) => s.scope);
+  const after = statements.slice(last + 1);
+  const anded = (marked: IBuiltStatement[]) => marked.map((s) => ({ ...s, boolean: WhereBoolean.AND }));
+
+  return joinBuiltStatements([...anded(before), group, ...anded(after)], bindings);
+}
+
+interface IBuiltCondition extends IBuiltStatement {
+  deferred: boolean;
+}
+
+/**
+ * Deferred statements have always been emitted last, and SQL-text assertions across the repository encode that; AND
+ * is commutative, so an all-AND list keeps that order. With an OR the written order stands, but for a deferred
+ * statement the ORM marked (a whereExist() correlation): joinScoped() ANDs it after the group either way.
+ */
+function inEmitOrder(built: IBuiltCondition[]): IBuiltStatement[] {
+  const ored = built.slice(1).some((b) => b.boolean === WhereBoolean.OR);
+  const last = (b: IBuiltCondition) => b.deferred && (!ored || b.scope === true);
+  const ordered = [...built.filter((b) => !last(b)), ...built.filter(last)];
+
+  // a leading connector is ignored where it is written; moved behind another statement it would join it
+  return ored ? ordered : ordered.map((b) => ({ ...b, boolean: WhereBoolean.AND }));
+}
+
+// Quoted text, a lone quote, a parenthesis, `||`, or a word with its qualifier (`t.or` is a column, not the keyword).
+const SQL_TOKENS = /'[^']*'|"[^"]*"|`[^`]*`|\[[^\]]*\]|['"`[]|[()]|\|\||\w[\w$.]*/g;
+const LONE_QUOTE = /^['"`[]$/;
+const OR_TOKEN = /^(x?or|\|\|)$/i;
+
+/**
+ * Whether `sql` may have an OR (XOR, MySQL's `||`) outside parentheses and quoted text. It answers yes whenever it
+ * cannot rule one out: an unbalanced quote or parenthesis, a comment or a backslash counts as one.
+ */
+function hasTopLevelOr(sql: string): boolean {
+  // comments and backslash escapes are not read: grouping costs nothing, a missed OR leaks rows
+  if (/--|\/\*|#|\\/.test(sql)) return true;
+
+  let depth = 0;
+  for (const [part] of sql.matchAll(SQL_TOKENS)) {
+    if (part === '(') depth++;
+    if (part === ')') depth--;
+    if (depth < 0 || LONE_QUOTE.test(part) || (depth === 0 && OR_TOKEN.test(part))) return true;
+  }
+
+  return depth !== 0;
 }
 
 /**
@@ -344,13 +407,35 @@ export class SqlHavingCompiler implements IHavingCompiler {
 @NewInstance()
 export class SqlJoinCompiler implements IJoinCompiler {
   public join(builder: IJoinBuilder) {
-    const result = builder.JoinStatements.map((s) => s.build());
+    const lists: JoinMiddlewareLists = new Map();
+    const result = builder.JoinStatements.map((s) => (s instanceof JoinStatement ? s.build(builder, lists) : s.build()));
 
     return {
       bindings: _.flatMap(result, (r) => r.Bindings),
       expression: _.flatMap(result, (r) => r.Statements).join(' '),
     };
   }
+}
+
+const columnNames = (model: Constructor<ModelBase>): string[] => (extractModelDescriptor(model)?.Columns ?? []).map((c) => c.Name);
+
+/** Why a column of the join `alias` may not be read beside the model's `own` columns, or undefined when it may. */
+function joinedColumnClash(modelName: string, own: Set<string>, alias: string, joinedModel: Constructor<ModelBase> | undefined, c: ColumnStatement, column: string): string | undefined {
+  // A join without a model runs no callback, so its columns come from a populate callback, and the populated
+  // relation reads its columns under its own prefix anyway.
+  const populated = (selected: string, read: string) => `The populated relation already reads ${read}; remove ${selected} from the populate callback`;
+  if (c.IsWildcard) {
+    // without a model the joined table's columns are unknown, so any column of the model may come with it
+    const clashes = (joinedModel ? columnNames(joinedModel) : [...own]).filter((name) => own.has(name));
+    const advice = joinedModel ? `Select each joined column under another name, such as select('${clashes[0]}', '${joinedModel.name}${clashes[0]}')` : populated(`select('*')`, 'its columns');
+    return clashes.length === 0 ? undefined : `${modelName} query: the join ${alias} selects *, which brings ${clashes.join(', ')} that ${modelName} has too; the row would give ${modelName} the joined values. ${advice}`;
+  }
+
+  if (!own.has(c.Alias || column)) {
+    return undefined;
+  }
+  const advice = joinedModel ? `Select it under another name: select('${column}', '${joinedModel.name}${column}')` : populated(c.Alias ? `select('${column}', '${c.Alias}')` : `select('${column}')`, column);
+  return `${modelName} query: the join ${alias} selects ${column}${c.Alias ? ` as ${c.Alias}` : ''}, a column ${modelName} has too; the row would give ${modelName} the joined value. ${advice}`;
 }
 
 // tslint:disable-next-line
@@ -372,6 +457,11 @@ export class SqlSelectQueryCompiler extends SqlQueryCompiler<SelectQueryBuilder>
       if (this._builder.RowLock) {
         throw new NotSupported('row locks are not supported on a recursive CTE query');
       }
+
+      this.refuseRecursivePaging();
+      this.refuseRecursiveOrdering();
+      this.refuseRecursiveAggregates();
+      this.refuseRecursiveJoins();
 
       return this.recursive(this._builder as IWithRecursiveBuilder);
     }
@@ -406,6 +496,35 @@ export class SqlSelectQueryCompiler extends SqlQueryCompiler<SelectQueryBuilder>
     };
   }
 
+  /** Checked at compile, not in take() / skip(): paging may be set before or after withRecursive() and survives clone(). */
+  private refuseRecursivePaging(): void {
+    const { limit = -1, offset = -1 } = this._builder.getLimits();
+    if (limit > 0 || offset > 0) {
+      throw new NotSupported(`paging (take / skip / first / selectCount / paginate) is not supported on a recursive CTE query of ${this._builder.Table}: filter the anchor rows instead`);
+    }
+  }
+
+  private refuseRecursiveOrdering(): void {
+    if (this._builder.getSorts().length > 0) {
+      throw new NotSupported(`ordering (orderBy / orderByDescending / order) is not supported on a recursive CTE query of ${this._builder.Table}: sort the rows in code`);
+    }
+  }
+
+  private refuseRecursiveAggregates(): void {
+    const aggregate = this._builder.getColumns().some((c) => c instanceof ColumnMethodStatement);
+    const having = this._builder.Statements.some((s) => 'IsAggregate' in s && s.IsAggregate === true);
+    if (aggregate || this._builder.GroupStatements.length > 0 || having) {
+      throw new NotSupported(`aggregates and grouping (count / min / max / sum / avg / groupBy / having) are not supported on a recursive CTE query of ${this._builder.Table}: aggregate the rows in code`);
+    }
+  }
+
+  /** Reads the joins after the relations compiled, so a belongs-to populate's join is among them. */
+  private refuseRecursiveJoins(): void {
+    if (this._builder.JoinStatements.length > 0) {
+      throw new NotSupported(`joins (innerJoin / leftJoin / rightJoin / fullOuterJoin / crossJoin / join, or a belongs-to populate) are not supported on a recursive CTE query of ${this._builder.Table}: load the joined rows with a query of their own`);
+    }
+  }
+
   protected limit() {
     const compiler = this._container.resolve<LimitQueryCompiler>(LimitQueryCompiler, [this._builder as ILimitBuilder<unknown>]);
     return compiler.compile();
@@ -424,11 +543,51 @@ export class SqlSelectQueryCompiler extends SqlQueryCompiler<SelectQueryBuilder>
     }
 
     if (this._builder.getColumns().length === 0) {
+      // `*` would add the joined tables' columns, and a model hydrated from that row takes its key from the last `Id`.
+      // The join compiled first, so the alias is set.
+      if (this._builder.JoinStatements.length > 0 && this._builder.Model) {
+        return { expression: `${_stmt}${quoterOf(this._builder).quote(this._builder.TableAlias || this._builder.Table)}.*`, bindings: [] };
+      }
       return { expression: _stmt + '*', bindings: [] };
+    }
+
+    const model = this._builder.Model;
+    if (this._builder.JoinStatements.length > 0 && model) {
+      this.refuseJoinedColumnsOverModel(model);
+      // a raw join sets no alias, so the model's own `*` would compile bare and bring the joined columns too
+      if (!this._builder.TableAlias) {
+        for (const c of this._builder.getColumns()) {
+          if (c instanceof ColumnStatement && c.IsWildcard && !c.TableAlias) {
+            c.TableAlias = this._builder.Table;
+          }
+        }
+      }
     }
 
     const columns = this.columns(this._builder);
     return { expression: _stmt + columns.expression, bindings: columns.bindings };
+  }
+
+  /**
+   * A row holds one value per name, so a joined column read under a column name of the model replaces the model's
+   * own value, its key too, and a write of that model then reaches another row. A column is joined when its alias is
+   * a join's: the model's table can stand under another alias (a builder merged into this one).
+   */
+  private refuseJoinedColumnsOverModel(model: Constructor<ModelBase>): void {
+    const own = new Set(columnNames(model));
+    const joins = new Map(this._builder.JoinStatements.filter((j) => j instanceof JoinStatement).map((j) => [j.Joined.alias, j.Joined]));
+
+    for (const c of this._builder.getColumns()) {
+      if (!(c instanceof ColumnStatement) || c instanceof ColumnMethodStatement) {
+        continue;
+      }
+      const joined = joins.get(c.TableAlias);
+      const column = c.Column;
+      const clash = joined?.alias && typeof column === 'string' ? joinedColumnClash(model.name, own, joined.alias, joined.model, c, column) : undefined;
+      if (clash) {
+        throw new InvalidArgument(clash);
+      }
+    }
   }
 
   protected from() {
@@ -460,6 +619,10 @@ export class SqlUpdateQueryCompiler extends SqlQueryCompiler<UpdateQueryBuilder<
       throw new InvalidArgument(`update of ${this._builder.Table} has no where clause; add .where(true) to update every row`);
     }
 
+    if (!set.expression) {
+      throw new InvalidArgument(`update of ${this._builder.Table} sets no column`);
+    }
+
     const bindings = [];
     bindings.push(...(set.bindings ?? []));
     bindings.push(...(where.bindings ?? []));
@@ -476,6 +639,12 @@ export class SqlUpdateQueryCompiler extends SqlQueryCompiler<UpdateQueryBuilder<
 
     for (const prop of Object.keys(this._builder.Value)) {
       const v = (this._builder.Value as never)[`${prop}`] as any;
+
+      if (v instanceof RawQuery) {
+        exprr.push(`${this.Quoter.quote(prop)} = ${v.Query}`);
+        bindings.push(...v.Bindings);
+        continue;
+      }
 
       exprr.push(`${this.Quoter.quote(prop)} = ?`);
 
@@ -557,7 +726,13 @@ export class SqlOnDuplicateQueryCompiler implements OnDuplicateQueryCompiler {
   }
 
   public compile() {
-    const columns = this._builder
+    const reportKey = this.reportKey();
+
+    if (this._builder.getColumnsToUpdate().length === 0) {
+      return { bindings: [], expression: reportKey === undefined ? this.doNothing() : `ON DUPLICATE KEY UPDATE ${reportKey}` };
+    }
+
+    const assignments = this._builder
       .getColumnsToUpdate()
       .map((c: string | RawQuery): string => {
         if (_.isString(c)) {
@@ -569,8 +744,7 @@ export class SqlOnDuplicateQueryCompiler implements OnDuplicateQueryCompiler {
         } else {
           return c.Query;
         }
-      })
-      .join(',');
+      });
 
     // Only RawQuery update columns contribute bindings - VALUES(col) needs
     // none. flatMap keeps raw bindings flat; returning the array itself
@@ -581,8 +755,64 @@ export class SqlOnDuplicateQueryCompiler implements OnDuplicateQueryCompiler {
 
     return {
       bindings,
-      expression: `ON DUPLICATE KEY UPDATE ${columns}`,
+      expression: `ON DUPLICATE KEY UPDATE ${(reportKey === undefined ? assignments : [reportKey, ...assignments]).join(',')}`,
     };
+  }
+
+  /**
+   * MySQL reports the conflicting row's key only when the update changes a value. Setting the key through
+   * LAST_INSERT_ID() changes nothing in the row and makes the statement report it, so a model without its key gets it.
+   * Only a model's single AUTO_INCREMENT key: that is the key MySQL's insert id stands for.
+   */
+  protected reportKey(): string | undefined {
+    const model = this._builder.getParent().Model;
+    const descriptor = model === undefined ? undefined : extractModelDescriptor(model);
+    if (!descriptor) {
+      return undefined;
+    }
+
+    const keys = pkColumns(descriptor);
+    if (keys.length !== 1 || pkGeneration(descriptor, keys[0]) !== 'auto' || descriptor.Columns.find((c) => c.Name === keys[0])?.AutoIncrement !== true) {
+      return undefined;
+    }
+
+    const key = this.Quoter.quote(keys[0]);
+    return `${key} = LAST_INSERT_ID(${key})`;
+  }
+
+  /**
+   * An empty update list leaves a conflicting row as it is. MySQL has no ON DUPLICATE KEY form that does nothing, and
+   * INSERT IGNORE would also turn the row's other errors into warnings, so a column is set to itself.
+   */
+  protected doNothing(): string {
+    const column = this.noOpColumn();
+    if (column === undefined) {
+      throw new InvalidArgument('invalid column count');
+    }
+
+    const quoted = this.Quoter.quote(column);
+    return `ON DUPLICATE KEY UPDATE ${quoted} = ${quoted}`;
+  }
+
+  /** The conflict column, else the first column the insert writes. */
+  protected noOpColumn(): string | undefined {
+    const [conflict] = this._builder.getColumn();
+    if (conflict !== undefined) {
+      return conflict;
+    }
+
+    const parent = this._builder.getParent();
+    if (!(parent instanceof InsertQueryBuilder)) {
+      return undefined;
+    }
+
+    for (const statement of parent.getColumns()) {
+      if (statement instanceof ColumnStatement && typeof statement.Column === 'string') {
+        return statement.Column;
+      }
+    }
+
+    return undefined;
   }
 }
 
@@ -722,6 +952,11 @@ export class SqlInsertQueryCompiler extends SqlQueryCompiler<InsertQueryBuilder>
 
         if (v === null) {
           return 'NULL';
+        }
+
+        if (v instanceof RawQuery) {
+          bindings.push(...v.Bindings);
+          return v.Query;
         }
 
         bindings.push(this.tryConvertValue(v));
@@ -948,9 +1183,10 @@ export class SqlTableCloneQueryCompiler extends TableCloneQueryCompiler {
     };
 
     if (!this.builder.Shallow) {
+      const filter = this.builder.Filter;
       const fOut =
-        this.builder.Filter !== undefined
-          ? this.builder.Filter.toDB()
+        filter !== undefined
+          ? asExecutionBuild(() => filter.toDB(), false)
           : {
             bindings: [],
 
@@ -1348,7 +1584,7 @@ export class SqlEventQueryCompiler extends EventQueryCompiler {
       return [inlineBindings(action.Query, action.Bindings, this.Literals)];
     }
 
-    const compiled = action.toDB();
+    const compiled = asExecutionBuild(() => action.toDB(), false);
     return (Array.isArray(compiled) ? compiled : [compiled]).map((output) => inlineBindings(output.expression!, output.bindings!, this.Literals));
   }
 }

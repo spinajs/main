@@ -2,7 +2,9 @@ import { expect } from 'chai';
 import { buildRoutePath } from '@spinajs/http';
 import type { IRoute } from '@spinajs/http';
 import { servedPath, type ControllerEntry } from '@spinajs/manifest';
-import { createProgramFromTsconfig, createContext, extractControllers } from '../../src/index.js';
+import { createContext } from '../../src/context.js';
+import { extractControllers } from '../../src/extractors/controllers.js';
+import { createProgramFromTsconfig } from '../../src/program.js';
 
 describe('controller and route paths', () => {
   const unit = createProgramFromTsconfig('test/fixtures/unit/tsconfig.json');
@@ -38,5 +40,9 @@ describe('controller and route paths', () => {
         expect(r.fullPath, `${c.className}.${r.handler}`).to.equal(servedPath(buildRoutePath(c.mountPath!, { Path: r.path, Method: r.handler } as IRoute)));
       }
     }
+  });
+
+  it('does not take a class for a controller because its base is named BaseController', () => {
+    expect(controllers.map((c) => c.className)).to.not.include('LookalikeController');
   });
 });

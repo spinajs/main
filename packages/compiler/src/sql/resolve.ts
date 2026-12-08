@@ -37,17 +37,44 @@ export const nameKey = (name: string): string => name.toLowerCase();
 const PORTABLE = /^(number|string|boolean|bigint|Date)$/;
 const STRING_LITERALS = /^("[^"]*"|'[^']*')( \| ("[^"]*"|'[^']*'))*$/;
 
-export function rowType(text: string): string {
+function rowType(text: string): string {
   return PORTABLE.test(text) || STRING_LITERALS.test(text) ? text : 'unknown';
 }
 
 /** A fragment older than `ModelColumn.sql` still says boolean, bigint or Date through the TS type. */
 const TS_FAMILIES: Readonly<Record<string, ColumnFamily>> = { boolean: 'boolean', bigint: 'bigint', Date: 'datetime' };
 
+const LIST_TYPE = /^(readonly .+\[\]|.+\[\]|Array<.+>|ReadonlyArray<.+>)$/;
+
+/** The members of a union type text, split only outside brackets: `Array<string | null> | undefined` has two. */
+function unionMembers(text: string): string[] {
+  const members: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < text.length; i++) {
+    const char = text.charAt(i);
+    if (char === '<' || char === '(' || char === '[' || char === '{') depth++;
+    else if (char === '>' || char === ')' || char === ']' || char === '}') depth--;
+    else if (depth === 0 && text.startsWith(' | ', i)) {
+      members.push(text.slice(start, i));
+      start = i + 3;
+    }
+  }
+  return [...members, text.slice(start)];
+}
+
+/** `T[]`, `readonly T[]`, `Array<T>` or `ReadonlyArray<T>`, once `null` and `undefined` are left out of the union. */
+function isListType(text: string): boolean {
+  const members = unionMembers(text).filter((member) => member !== 'null' && member !== 'undefined');
+  return members.length === 1 && LIST_TYPE.test(members[0]);
+}
+
 export function columnRowType(column: ModelColumn, profile: SqlDialectProfile): TypedColumn {
   const family = column.sql?.family ?? TS_FAMILIES[column.type.text];
   const raw = family ? profile.families[family] : undefined;
-  return { name: column.name, ts: raw ?? rowType(column.type.text), nullable: column.nullable, ...(family ? { family } : {}) };
+  // Raw SQL bypasses converters: a list kept in a text column (`@Set()` joins it with commas) comes back as that text.
+  const stored = raw === undefined && family === 'text' && isListType(column.type.text) ? 'string' : undefined;
+  return { name: column.name, ts: raw ?? stored ?? rowType(column.type.text), nullable: column.nullable, ...(family ? { family } : {}) };
 }
 
 const indexes = new WeakMap<Manifest, WeakMap<SqlDialectProfile, Map<string, Map<string, TableInfo>>>>();

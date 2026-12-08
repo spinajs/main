@@ -1,7 +1,8 @@
 import { Log } from '@spinajs/log-common';
+import { Configuration } from '@spinajs/configuration-common';
 /* eslint-disable prettier/prettier */
 import { ModelToSqlConverter, NowExpression, ObjectToSqlConverter } from './interfaces.js';
-import type { IColumnDescriptor, IDriverOptions, IPoolOptions, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionOptions } from './interfaces.js';
+import type { IColumnDescriptor, IDriverOptions, IPoolOptions, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionLevel, ITransactionOptions } from './interfaces.js';
 import { SyncService, DI, Container, Autoinject } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { UpdateQueryBuilder, SelectQueryBuilder, IndexQueryBuilder, DeleteQueryBuilder, InsertQueryBuilder, SchemaQueryBuilder, TruncateTableQueryBuilder, RawQuery, SessionSettingsQueryBuilder } from './builders.js';
@@ -34,6 +35,11 @@ export type { LiveForeignKey, LiveIndex } from './introspection.js';
 export type TransactionCallback<R = any> = (driver: OrmDriver) => Promise<R>;
 
 const STATE_CHANGE_TEMPLATE = 'connection ${connection} is ${state} (was ${previousState})';
+const TURN_WARN_MS = 30000;
+const TURN_WARN_TEMPLATE = 'statements on connection ${connection} have waited ${heldMs} ms for a savepoint that holds its turn at depth ${depth} (${waiting} waiting); a savepoint callback that awaits work of its enclosing transaction never ends';
+
+/** Recorded for a write that names no table: a raw fragment, a schema statement that changes the whole connection. */
+const ALL_TABLES = '*';
 
 export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> extends SyncService {
   /**
@@ -62,6 +68,9 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
    * inherits it.
    */
   protected TransactionStorage = new AsyncLocalStorage<ITransactionContext | undefined>();
+
+  /** The savepoint level of this async path. Entered only by a nested `transaction()`, so a driver that takes no savepoint never enables it. */
+  private readonly LevelStorage = new AsyncLocalStorage<ITransactionLevel>();
 
   /**
    * Isolation levels this driver honours. Empty by default: a driver that declares nothing
@@ -93,7 +102,19 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
    * a transaction.
    */
   public get CurrentTransaction(): ITransactionContext | undefined {
-    return this.TransactionStorage.getStore();
+    const ctx = this.TransactionStorage.getStore();
+    return ctx?.ended === true ? undefined : ctx;
+  }
+
+  /**
+   * Whether work from an ended transaction's async context may take a transaction of its own (a nested `transaction()`,
+   * a statement under session settings) and run `afterCommit` callbacks at once. A driver whose client refuses a
+   * request on a finished transaction (mssql) answers `false`, so that refusal stands.
+   */
+  protected readonly ReroutesEndedTransaction: boolean = true;
+
+  private _joinedTransaction(): ITransactionContext | undefined {
+    return this.ReroutesEndedTransaction ? this.CurrentTransaction : this.TransactionStorage.getStore();
   }
 
   private _ansiQuotedIdentifiers: boolean | undefined;
@@ -178,6 +199,7 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
    */
   public releaseTransactionStorage(): void {
     this.TransactionStorage.disable();
+    this.LevelStorage.disable();
   }
 
   /**
@@ -579,7 +601,10 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
    *
    * Calling it again while a transaction is already in scope on this async path does **not**
    * open a second, independent transaction: it takes a savepoint, so a failing nested block
-   * rolls back only its own work.
+   * rolls back only its own work. Savepoints taken from one level run one at a time, in call
+   * order, and the level's other statements wait while one is open. Nothing a level queued runs
+   * after it ends: a savepoint is released, and the transaction commits or rolls back, only once
+   * the savepoints and statements of its queue ran.
    * Callbacks queued with {@link afterCommit} run after the outermost commit, before this resolves.
    * On a driver whose `supportedFeatures().concurrentTransactions` is `false`, outermost calls
    * run one at a time, in call order.
@@ -592,29 +617,157 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
       throw new OrmException(`isolation level ${options.isolation} not supported by driver ${this.Options.Driver}`);
     }
 
-    const active = this.TransactionStorage.getStore();
+    const active = this._joinedTransaction();
 
     // already inside a transaction — nest with a savepoint rather than opening a second one
     if (active) {
-      const name = `sp_${++active.depth}`;
-      // Savepoints of one transaction run one after another, so everything queued past this
-      // mark was queued inside this savepoint.
-      const queued = active.afterCommit?.length ?? 0;
-
-      await this._savepoint(active, name);
-
-      try {
-        const result = await cb(this);
-        await this._releaseSavepoint(active, name);
-        return result;
-      } catch (err) {
-        active.afterCommit?.splice(queued);
-        await this._rollbackToSavepoint(active, name);
-        throw err;
-      }
+      return this._nested(active, cb);
     }
 
     return this._outermost(cb, options);
+  }
+
+  private async _nested<R>(active: ITransactionContext, cb: TransactionCallback<R>): Promise<R> {
+    const level = this._levelOf(active);
+    const close = await this._openOn(level);
+    if ((active.ended === true || active.ending === true) && this.ReroutesEndedTransaction) {
+      // its turn came once the outermost transaction's end statement started: it runs as a call made after the end
+      close();
+      return this._outermost(cb);
+    }
+    const inner: ITransactionLevel = { transaction: active, parent: level, held: false, waiting: [], running: new Set() };
+
+    try {
+      return await this.LevelStorage.run(inner, () => this._savepointScope(active, level, inner, cb));
+    } finally {
+      inner.ended = true;
+      close();
+    }
+  }
+
+  /** Waits for the turn of `level` and for the statements running there; the result ends the turn. */
+  private async _openOn(level: ITransactionLevel): Promise<() => void> {
+    if (level.held) await this._waitTurn(level, true);
+    else level.held = true;
+    // sqlite3 runs one handle's statements in parallel: one sent just before SAVEPOINT could run after it
+    await Promise.allSettled(level.running);
+    return () => this._passTurn(level);
+  }
+
+  private _waitTurn(level: ITransactionLevel, savepoint: boolean): Promise<void> {
+    if (level.waiting.length === 0) this._watchTurn(level);
+    return new Promise<void>((resolve) => level.waiting.push({ savepoint, resume: resolve }));
+  }
+
+  /** The statements queued before the next savepoint start now; that savepoint then holds the turn. */
+  private _passTurn(level: ITransactionLevel): void {
+    clearTimeout(level.watch);
+    level.watch = undefined;
+    for (let next = level.waiting.shift(); next !== undefined; next = level.waiting.shift()) {
+      next.resume();
+      if (next.savepoint) {
+        if (level.waiting.length > 0) this._watchTurn(level);
+        return;
+      }
+    }
+    level.held = false;
+  }
+
+  /** One warning when work has waited `db.Transaction.TurnWarnMs` for the turn of `level`; the clock starts with the first waiter, not when the savepoint took the turn. */
+  private _watchTurn(level: ITransactionLevel): void {
+    const ms = DI.get(Configuration)?.get<number>('db.Transaction.TurnWarnMs', TURN_WARN_MS) ?? TURN_WARN_MS;
+    if (ms <= 0) return;
+    level.watch = setTimeout(() => {
+      let depth = 0;
+      for (let up = level.parent; up !== undefined; up = up.parent) depth++;
+      this.Log?.warn({ connection: this.Options.Name, depth, heldMs: ms, waiting: level.waiting.length }, TURN_WARN_TEMPLATE);
+    }, ms);
+    // a hung savepoint must not also keep a finished process alive
+    level.watch.unref();
+  }
+
+  /** Until no savepoint is open on `level` and none of its statements runs or waits. */
+  private async _settle(level: ITransactionLevel): Promise<void> {
+    while (level.held || level.running.size > 0) {
+      if (level.held) await this._waitTurn(level, false);
+      // a statement the same hand-over resumed behind this waiter is tracked one reaction later
+      await Promise.allSettled(level.running);
+    }
+  }
+
+  /**
+   * Ends `inner` in the step that found it settled: from then on its path's statements belong to the enclosing level.
+   * The end statement runs on a level of its own, since sqlite sends it through executeOnDb on this path.
+   */
+  private async _endSavepoint(inner: ITransactionLevel, end: () => Promise<void>): Promise<void> {
+    while (inner.held || inner.running.size > 0) await this._settle(inner);
+    inner.ended = true;
+    const closing: ITransactionLevel = { transaction: inner.transaction, held: false, waiting: [], running: new Set(), queued: [] };
+    return this.LevelStorage.run(closing, end);
+  }
+
+  private async _savepointScope<R>(active: ITransactionContext, outer: ITransactionLevel, inner: ITransactionLevel, cb: TransactionCallback<R>): Promise<R> {
+    const name = `sp_${++active.depth}`;
+    await this._savepoint(active, name);
+
+    // a savepoint ends with its outermost transaction: once the COMMIT or ROLLBACK was sent, its end statement could only fail or reach the wrong session
+    try {
+      const result = await cb(this);
+      await this._settle(inner);
+      if (active.ended !== true && active.ending !== true) await this._releaseSavepoint(active, name);
+      return result;
+    } catch (err) {
+      await this._settle(inner);
+      active.afterCommit?.splice(queued);
+      if (active.ended !== true && active.ending !== true) await this._rollbackToSavepoint(active, name);
+      throw err;
+    }
+  }
+
+  private _dropQueued(active: ITransactionContext, dropped: readonly (() => void | Promise<void>)[]): void {
+    const queue = active.afterCommit;
+    if (queue === undefined) return;
+    for (const cb of dropped) {
+      const at = queue.lastIndexOf(cb);
+      if (at !== -1) queue.splice(at, 1);
+    }
+  }
+
+  /** The level a statement of this async path belongs to: its savepoint's, or the nearest enclosing one still open. */
+  private _levelOf(ctx: ITransactionContext): ITransactionLevel {
+    let level = this.LevelStorage.getStore();
+    if (level === undefined || level.transaction !== ctx) return (ctx.level ??= { transaction: ctx, held: false, waiting: [], running: new Set(), queued: [] });
+    while (level.ended === true && level.parent !== undefined) level = level.parent;
+    return level;
+  }
+
+  /** Runs a statement of `ctx` once no savepoint is open on its level, and tracks it until it settles. */
+  private _inTurn<R>(ctx: ITransactionContext, run: () => Promise<R>): Promise<R> {
+    const level = this._levelOf(ctx);
+    return level.held ? this._waitTurn(level, false).then(() => this._afterTurn(ctx, level, run)) : this._afterTurn(ctx, level, run);
+  }
+
+  /** A statement that reaches its turn once its transaction ended, or while its COMMIT or ROLLBACK is in flight, is late. */
+  private _afterTurn<R>(ctx: ITransactionContext, level: ITransactionLevel, run: () => Promise<R>): Promise<R> {
+    if (ctx.ended !== true && (ctx.ending !== true || !this.ReroutesEndedTransaction)) return this._track(level, run);
+    return this.ReroutesEndedTransaction ? this.outsideTransaction(() => this.withSessionSettings(run)) : run();
+  }
+
+  private _track<R>(level: ITransactionLevel, run: () => Promise<R>): Promise<R> {
+    const running = run();
+    const settled: Promise<unknown> = running.then(
+      () => level.running.delete(settled),
+      () => level.running.delete(settled),
+    );
+    level.running.add(settled);
+    return running;
+  }
+
+  /** Nothing that entered the turn queue of `ctx` may run after its COMMIT or ROLLBACK: it runs first, and `end` starts in the step that found the queue empty. */
+  private async _drainTransaction(ctx: ITransactionContext, end: () => Promise<void>): Promise<void> {
+    const level = ctx.level;
+    while (level !== undefined && (level.held || level.running.size > 0)) await this._settle(level);
+    return end();
   }
 
   private async _outermost<R>(cb: TransactionCallback<R>, options?: ITransactionOptions, settings?: SessionSettings): Promise<R> {
@@ -632,6 +785,11 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
     return this._mergeSessionSettings(this._sessionSettingsProviders());
   }
 
+  /** The session settings a statement issued now would run with; a result cache keys on them. */
+  public sessionSettingsInScope(): Promise<SessionSettings | undefined> {
+    return this.sessionSettings();
+  }
+
   private _sessionSettingsProviders(): ConnectionSessionSettings[] {
     // Drivers built outside DI (test doubles) have no container until resolve() runs.
     return this.Container?.resolve(Array.ofType(ConnectionSessionSettings)) ?? [];
@@ -644,12 +802,14 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
   }
 
   /**
-   * Drivers route every statement through this. Outside a transaction, statements that carry session settings run in a
-   * transaction of their own: the settings are transaction-local, so they never stay on a pooled connection.
-   * Without providers `run` starts synchronously, so a driver's own statement ordering is unchanged.
+   * Drivers route every statement through this. Inside a transaction a statement waits while a savepoint is open on its
+   * level. Outside one, statements that carry session settings run in a transaction of their own: the settings are
+   * transaction-local, so they never stay on a pooled connection. Without providers and without an open savepoint `run`
+   * starts synchronously, so a driver's own statement ordering is unchanged.
    */
   protected withSessionSettings<R>(run: () => Promise<R>): Promise<R> {
-    if (this.TransactionStorage.getStore() !== undefined) return run();
+    const active = this._joinedTransaction();
+    if (active !== undefined) return this._inTurn(active, run);
     const providers = this._sessionSettingsProviders();
     if (providers.length === 0) return run();
     return this._mergeSessionSettings(providers).then((settings) => (settings === undefined ? run() : this._outermost(run, undefined, settings)));
@@ -679,13 +839,25 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
         if (apply !== undefined) await this.execute(apply);
         return cb(this);
       });
-      await this._commit(ctx);
+      await this._drainTransaction(ctx, () => {
+        ctx.ending = true;
+        return this._commit(ctx);
+      });
     } catch (err) {
       // swallow a rollback failure so it cannot mask whatever actually went wrong
-      await this._rollback(ctx).catch(() => undefined);
+      await this._drainTransaction(ctx, () => {
+        ctx.ending = true;
+        return this._rollback(ctx).catch(() => undefined);
+      });
       throw err;
     } finally {
-      await this._dispose(ctx);
+      // set only after _dispose: orm-mysql's _dispose reads `ended` as "COMMIT or ROLLBACK answered" and restores
+      // autocommit only then; `ending` already re-routes late work while _dispose runs
+      try {
+        await this._dispose(ctx);
+      } finally {
+        ctx.ended = true;
+      }
     }
 
     return { result, afterCommit: ctx.afterCommit ?? [] };
@@ -709,11 +881,11 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
    * Runs `cb` after the outermost transaction in scope commits, or at once when none is open.
    * Queued callbacks run in registration order once the connection is released, before
    * `transaction()` resolves. A rollback drops what was queued inside the part it rolls back:
-   * everything for the outermost transaction, everything since the savepoint began for a
+   * everything for the outermost transaction, what was queued inside the savepoint for a
    * savepoint. A callback that throws is logged and never rethrown.
    */
   public async afterCommit(cb: () => void | Promise<void>): Promise<void> {
-    const active = this.TransactionStorage.getStore();
+    const active = this._joinedTransaction();
 
     if (!active) {
       await this._runAfterCommit([cb]);
@@ -721,6 +893,40 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
     }
 
     (active.afterCommit ??= []).push(cb);
+    const level = this._levelOf(active);
+    if (level !== active.level) level.queued.push(cb);
+  }
+
+  /**
+   * Adds what a write changed to the written tables of the transaction in scope; outside one it does nothing. The
+   * builders call it for every write they execute.
+   */
+  public recordWrite(tables: readonly string[] | 'all'): void {
+    const active = this.TransactionStorage.getStore();
+    if (active === undefined) {
+      return;
+    }
+
+    const written = (active.WrittenTables ??= []);
+    if (tables === 'all') {
+      written.push(ALL_TABLES);
+    } else {
+      written.push(...tables.map((t) => t.toLowerCase()));
+    }
+  }
+
+  /**
+   * The tables the transaction in scope has written, lower-cased, in first-write order; `'all'` once a write named no
+   * table; `undefined` outside a transaction. A table stays listed after the savepoint that wrote it rolled back.
+   */
+  public writtenTables(): string[] | 'all' | undefined {
+    const active = this.TransactionStorage.getStore();
+    if (active === undefined) {
+      return undefined;
+    }
+
+    const written = active.WrittenTables ?? [];
+    return written.includes(ALL_TABLES) ? 'all' : [...new Set(written)];
   }
 
   private async _runAfterCommit(callbacks: readonly (() => void | Promise<void>)[]): Promise<void> {

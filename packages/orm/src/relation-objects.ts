@@ -15,18 +15,10 @@ import type { OrmDriver } from './driver.js';
 import { extractModelDescriptor } from './descriptor.js';
 import { hydratedKey, hydratedValue } from './column-values.js';
 import { assertAssignedKeys, generateClientSideKeys, isCompositePk, pkColumns, pkKeyStringFor, pkValueOf, setPkValue, whereNotAnyPk } from './primary-keys.js';
-import { startVersion, startVersionOf } from './versioning.js';
+import { refuseWriteOfMissingTable, startVersion, startVersionOf } from './versioning.js';
 import { OrmException } from './exceptions.js';
-
-const relationSyncs = new WeakMap<object, { readonly relation: string; readonly owner: Constructor<ModelBase> }>();
-
-/**
- * What built this statement, when a relation list's `sync()` or `update()` did. It answers in the `sync()` callback and
- * from `beforeQueryExecution` on, not in `afterQueryCreation`: that hook runs inside the builder's constructor.
- */
-export function relationSyncOf(query: object): { readonly relation: string; readonly owner: Constructor<ModelBase> } | undefined {
-  return relationSyncs.get(query);
-}
+import { ORM_CONNECTION } from './tokens.js';
+import type { IQueryStatement } from './statements.js';
 
 /**
  * Runs a `sync()` callback on the statement itself, so marks other packages put on it stay on it. The where statements
@@ -58,6 +50,17 @@ function applySyncCallback(statement: IRelationSyncStatement, callback?: (this: 
       this.Statements.push(...added);
     });
   }
+}
+
+/** Adds the owner key of a lazy populate marked like createQuery's scopes, so an OR of the populate callback cannot capture it. */
+function whereOwnerKey<Q extends { Statements: IQueryStatement[] }>(query: Q, addKey: (query: Q) => void): Q {
+  const from = query.Statements.length;
+  addKey(query);
+  for (const statement of query.Statements.slice(from)) {
+    statement.Scope = true;
+  }
+
+  return query;
 }
 
 /**
@@ -206,7 +209,8 @@ export abstract class Relation<R extends ModelBase<R>, O extends ModelBase<O>, Q
     this.TargetModelDescriptor = extractModelDescriptor(this.Model);
 
     if (this.TargetModelDescriptor) {
-      this.Driver = DI.resolve<OrmDriver>('OrmConnection', [this.TargetModelDescriptor.Connection]);
+      const driver = DI.resolve(ORM_CONNECTION, [this.TargetModelDescriptor.Connection, this.Relation.TargetModel]);
+      if (driver) this.Driver = driver;
     }
   }
 
@@ -226,9 +230,18 @@ export abstract class Relation<R extends ModelBase<R>, O extends ModelBase<O>, Q
     return key ? (this.Owner as any)[key] : this.Owner.PrimaryKeyValue;
   }
 
-  /** Makes `relationSyncOf` name this relation for a statement the list built itself. */
-  protected ownStatement<B extends object>(query: B): B {
-    relationSyncs.set(query, Object.freeze({ relation: this.Relation.Name, owner: this.Owner.constructor as Constructor<ModelBase> }));
+  /** Refuses a write keyed by the owner when the owner has no join value: `<fk> IS NULL` would reach every orphan row. */
+  protected assertOwnerKey(write: string): void {
+    const column = this.Relation?.PrimaryKey ?? pkColumns(this.Owner.ModelDescriptor!)[0];
+    const value: unknown = this.OwnerJoinValue;
+    if (value === null || value === undefined) {
+      throw new OrmException(`${write} of relation ${this.Relation.Name} of ${this.Owner.constructor.name} needs the owner's key value (${column})`);
+    }
+  }
+
+  /** Names this relation on a statement the list built itself. */
+  protected ownStatement<B extends QueryBuilder>(query: B): B {
+    query.Context.relationSync = { relation: this.Relation.Name, owner: this.Owner.constructor as Constructor<ModelBase> };
     return query;
   }
 
@@ -455,7 +468,9 @@ export class SingleRelation<R extends ModelBase, O extends ModelBase = ModelBase
     const targetDescriptor = extractModelDescriptor(this.Relation!.TargetModel);
     const joinColumn = this.Relation!.PrimaryKey || targetDescriptor!.PrimaryKey[0];
 
-    query.where({ [joinColumn]: (this._owner as any)[this.Relation!.ForeignKey] });
+    whereOwnerKey(query, (q) => {
+      q.where({ [joinColumn]: (this._owner as any)[this.Relation!.ForeignKey] });
+    });
 
     if (callback) {
       callback.apply(query);
@@ -601,6 +616,7 @@ export class ManyToManyRelationList<T extends ModelBase, O extends ModelBase> ex
     * @param callback - applied, with the builder as `this`, to the orphan delete of junction rows before it runs
     */
   public async sync(callback?: (this: IRelationSyncStatement) => void) {
+    this.assertOwnerKey('sync');
     await this.Driver.transaction(async () => {
       await this._update();
       await this._dbDiff(this, callback);
@@ -613,6 +629,7 @@ export class ManyToManyRelationList<T extends ModelBase, O extends ModelBase> ex
    * untouched.
    */
   public async update() {
+    this.assertOwnerKey('update');
     await this.Driver.transaction(async () => {
       await this._update();
     });
@@ -643,6 +660,9 @@ export class ManyToManyRelationList<T extends ModelBase, O extends ModelBase> ex
    * the link.
    */
   protected async _update() {
+    // before the read of existing links, whose where() on a junction key column the model does not know fails with a misleading message
+    refuseWriteOfMissingTable(this.junctionModelDescriptor!);
+
     // Soft-deleted and archived junction rows count as links too, so they are not inserted a second time.
     const existingQuery = this.ownStatement(this.junctionQuery(SelectQueryBuilder<unknown>)).withDeleted().withArchived().onPrimary().where(this.Relation.JunctionModelSourceModelFKey_Name!, this.OwnerJoinValue);
     const existingRows = (await existingQuery.asRaw<Record<string, unknown>[]>()) ?? [];
@@ -734,6 +754,16 @@ export class ManyToManyRelationList<T extends ModelBase, O extends ModelBase> ex
     // unrelated to the target class name, and class names do not survive minification.
     const targetModelRelation = this.junctionRelationFor(this.Relation.TargetModel);
 
+    // `<fk> IS NULL` would load every link of no owner as this owner's
+    const joinValue: unknown = this.OwnerJoinValue;
+    if (joinValue === null || joinValue === undefined) {
+      this.length = 0;
+      this.junctions.clear();
+      this.Populated = true;
+      this.Owner.snapshotRelation(this.Relation.Name);
+      return;
+    }
+
     const query = (this.Relation.JunctionModel as any).where((this as any).Relation.JunctionModelSourceModelFKey_Name, this.OwnerJoinValue).populate(
       this.Relation.TargetModel, callback
     )
@@ -758,6 +788,11 @@ export class ManyToManyRelationList<T extends ModelBase, O extends ModelBase> ex
     this.Populated = true;
     this.Owner.snapshotRelation(this.Relation.Name);
   }
+}
+
+function hasKey(model: ModelBase, descriptor: IModelDescriptor): boolean {
+  const key: unknown = pkValueOf(model, descriptor);
+  return Array.isArray(key) ? key.every((p) => p !== null && p !== undefined) : key !== null && key !== undefined;
 }
 
 @NewInstance()
@@ -815,7 +850,20 @@ export class OneToManyRelationList<T extends ModelBase, O extends ModelBase> ext
    * constructor is not the declared target. Only attach's back-reference wiring is kept.
    */
   public async populate<Q extends typeof ModelBase>(callback?: (this: ISelectQueryBuilder<T[]> & Q['_queryScopes']) => void): Promise<void> {
-    const query = (this.Relation.TargetModel as any).where(this.Relation.ForeignKey, this.OwnerJoinValue);
+    // `<fk> IS NULL` would load every row of no owner as this owner's
+    const joinValue: unknown = this.OwnerJoinValue;
+    if (joinValue === null || joinValue === undefined) {
+      this.length = 0;
+      this.Populated = true;
+      this.Owner.snapshotRelation(this.Relation.Name);
+      return;
+    }
+
+    const { query } = createQuery(this.Relation.TargetModel, SelectQueryBuilder<T[]>);
+    query.select('*');
+    whereOwnerKey(query, (q) => {
+      q.where(this.Relation.ForeignKey, joinValue);
+    });
     if (callback) {
       callback.apply(query);
     }
@@ -855,6 +903,7 @@ export class OneToManyRelationList<T extends ModelBase, O extends ModelBase> ext
    *        `@SoftDelete` target ) before it runs
    */
   public async sync(callback?: (this: IRelationSyncStatement) => void) {
+    this.assertOwnerKey('sync');
     await this.Driver.transaction(async () => {
       await this._update();
       await this._dbDiff(this, callback);
@@ -867,6 +916,7 @@ export class OneToManyRelationList<T extends ModelBase, O extends ModelBase> ext
    * Only dirty models are updated.
    */
   public async update() {
+    this.assertOwnerKey('update');
     await this.Driver.transaction(async () => {
       await this._update();
     });
@@ -888,8 +938,13 @@ export class OneToManyRelationList<T extends ModelBase, O extends ModelBase> ext
     // the key assignment above - or any other write - moved it away from its snapshot.
     const dirty = this.filter((x) => x.IsDirty);
 
+    // A loaded member writes only what changed and a new one without a key is a plain insert: neither is an upsert,
+    // which @spinajs/tenancy-orm refuses inside a tenant. A new member that carries a key may name an existing row, so
+    // it stays an upsert.
     for (const f of dirty) {
-      await f.insert(InsertBehaviour.InsertOrUpdate);
+      if (!f.IsNew) await f.update();
+      else if (hasKey(f, this.TargetModelDescriptor!)) await f.insert(InsertBehaviour.InsertOrUpdate);
+      else await f.insert();
     }
   }
 

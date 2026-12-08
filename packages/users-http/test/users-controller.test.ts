@@ -10,7 +10,7 @@ import { DefaultQueueService } from '@spinajs/queue';
 import { Ok } from '@spinajs/http';
 import { FreshAuth } from '@spinajs/authn-http';
 import { ScriptedActionHook } from '@spinajs/authn-testing';
-import { Forbidden } from '@spinajs/exceptions';
+import { Forbidden, InvalidArgument } from '@spinajs/exceptions';
 import { PaginationDTO, IFilterRequest, FilterableLogicalOperators } from '@spinajs/orm-http';
 import type { Sort } from '@spinajs/orm-http';
 
@@ -175,6 +175,37 @@ describe('Admin user controllers', function () {
 
       expect(data).to.have.lengthOf(1);
       expect(data[0].Login).to.eq('admin');
+    });
+
+    // The route's schema lets any value but an object reach the Role filter (it has no `value` schema), so these are
+    // what a request can send.
+    const roleLogins = async (Operator: string, Value: unknown) => (await body<{ Login: string }[]>(await usersController.list(await admin(), BY_CREATED, [], undefined, filterReq('Role', Operator, Value)))).map((u) => u.Login).sort();
+
+    it('answers a Role filter whose value is no role name with InvalidArgument instead of listing every user', async () => {
+      for (const operator of ['neq', 'nin-set', 'eq', 'in-set']) {
+        for (const value of [null, '', '   ', 5, true, [null], ['admin', ''], []]) {
+          let logins: string[] | undefined;
+          let error: unknown;
+          try {
+            logins = await roleLogins(operator, value);
+          } catch (err) {
+            error = err;
+          }
+
+          expect(logins, `${operator} ${JSON.stringify(value)}`).to.eq(undefined);
+          expect(error).to.be.instanceOf(InvalidArgument);
+          expect((error as Error).message).to.eq(`Operator '${operator}' for column 'Role' takes one or more role names`);
+        }
+      }
+    });
+
+    it('filters by a valid role name with every Role operator, and by an unknown one', async () => {
+      expect(await roleLogins('eq', 'admin')).to.deep.eq(['admin', 'admin2']);
+      expect(await roleLogins('neq', 'admin')).to.deep.eq(['inactive', 'user']);
+      expect(await roleLogins('in-set', ['admin'])).to.deep.eq(['admin', 'admin2']);
+      expect(await roleLogins('nin-set', ['admin'])).to.deep.eq(['inactive', 'user']);
+      expect(await roleLogins('eq', 'nosuchrole')).to.deep.eq([]);
+      expect(await roleLogins('neq', 'nosuchrole')).to.deep.eq(['admin', 'admin2', 'inactive', 'user']);
     });
 
     it('matches a user:niceName like filter value literally, LIKE wildcards included', async () => {

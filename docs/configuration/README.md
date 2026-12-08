@@ -26,6 +26,11 @@ npm install @spinajs/configuration
 | [Config-selected services](08-config-selected-services.md) | Pick implementations by name in config: `@AutoinjectService`, `@AutoinjectNamedService`, `@AutoinjectNamedServices`, `service()` |
 | [Replacing the configuration service](09-replacing-the-configuration-service.md) | Subclass `FrameworkConfiguration` (tests, workers), write your own `Configuration`, one per child container |
 | [Browser configuration](10-browser-configuration.md) | `BrowserFrameworkConfiguration` and the `@spinajs/configuration/browser` entry, with no `fs`, `glob` or `ajv` |
+| [Configuration branches](11-configuration-branches.md) | `$branches` in any source, `ConfigurationBranchResolver`, `isBranched`, `activeBranches`, `check` / `checkBranchValues` |
+
+## Recipes
+
+Step-by-step guides for common tasks, from validated config sections and secrets to runtime changes, test configurations and per-region values: [configuration recipes](recipes/README.md).
 
 ## Quick start
 

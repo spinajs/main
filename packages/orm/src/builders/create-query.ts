@@ -1,6 +1,6 @@
 import { DI } from '@spinajs/di';
 import type { Class } from '@spinajs/di';
-import { MODELS } from '../tokens.js';
+import { MODELS, ORM_CONNECTION } from '../tokens.js';
 import { OrmConnectionMissing, OrmNotResolved } from '../exceptions.js';
 import type { QueryScope } from '../interfaces.js';
 import type { OrmDriver } from '../driver.js';
@@ -14,6 +14,14 @@ import { UpdateQueryBuilder } from './update.js';
 
 export function _descriptor(model: Class<any>) {
   return extractModelDescriptor(model);
+}
+
+function whereScope(query: SelectQueryBuilder, column: string): void {
+  query.whereNull(column);
+  const statement = query.Statements.at(-1);
+  if (statement) {
+    statement.Scope = true;
+  }
 }
 
 /**
@@ -38,7 +46,7 @@ export function createQuery<T extends QueryBuilder>(model: Class<any>, query: Cl
     throw new OrmNotResolved(`${model.name}: the Orm has not created its connections yet; inject or resolve the Orm first`);
   }
 
-  const own = DI.resolve<OrmDriver>('OrmConnection', [dsc.Connection]);
+  const own = DI.resolve(ORM_CONNECTION, [dsc.Connection, model]);
 
   if (!own) {
     throw new OrmConnectionMissing(`model ${model.name} have invalid connection ${dsc.Connection}, please check your db config file or model connection name`, dsc.Connection!);
@@ -67,7 +75,7 @@ export function createQuery<T extends QueryBuilder>(model: Class<any>, query: Cl
     }
   }
 
-  qr.middleware(new DiscriminationMapMiddleware(dsc));
+  qr.attachMiddleware(new DiscriminationMapMiddleware(dsc));
   qr.setTable(dsc.TableName);
 
   // Soft-delete read filtering: by default exclude rows that have been soft
@@ -78,14 +86,14 @@ export function createQuery<T extends QueryBuilder>(model: Class<any>, query: Cl
   // impossible anyway, and the guard keeps queries working when table info
   // has not (yet) surfaced the column.
   if (qr instanceof SelectQueryBuilder && dsc.SoftDelete?.DeletedAt && dsc.Columns?.some((c) => c.Name === dsc.SoftDelete.DeletedAt)) {
-    (qr as unknown as SelectQueryBuilder).whereNull(dsc.SoftDelete.DeletedAt);
+    whereScope(qr, dsc.SoftDelete.DeletedAt);
   }
 
   // Archive read filtering, symmetric with the soft-delete block above: by default exclude rows
   // that have been archived ( ArchivedAt IS NOT NULL ). SelectQueryBuilder.withArchived() removes
   // this default statement. Same column-presence guard, for the same reason.
   if (qr instanceof SelectQueryBuilder && dsc.Archived?.ArchivedAt && dsc.Columns?.some((c) => c.Name === dsc.Archived.ArchivedAt)) {
-    (qr as unknown as SelectQueryBuilder).whereNull(dsc.Archived.ArchivedAt);
+    whereScope(qr, dsc.Archived.ArchivedAt);
   }
 
   if (own.Options.Database) {

@@ -5,12 +5,12 @@ import type { CurrentItem, HistoryEdge, KeyState, ObjectRef, OpaqueRef, PolicyIR
 import { Injectable, Singleton } from '@spinajs/di';
 
 import type { AssignmentSubject, RuleDef } from './contracts.js';
-import { rbacDenyRelation } from './ir.js';
+import { ROLE_RELATION_PREFIX, rbacDenyRelation, roleRelation } from './ir.js';
 import { ruleCanMatch } from './model/list/support.js';
 import { rowToAssignment } from './stores/assignment-row.js';
 import { scopeToColumns, subjectToColumns } from './stores/columns.js';
 import { DB_RULE_STORE_NAME, rowToRule } from './stores/db-rule-store.js';
-import { AssignmentRecord, RuleRecord, RuleSubjectRecord } from './stores/records.js';
+import { AssignmentRecord, RuleRecord, RuleSubjectRecord, withExpirySet } from './stores/records.js';
 import type { RuleSubjectFields } from './stores/records.js';
 import { AUTHZ_ASSIGNMENT_TABLE } from './stores/tables.js';
 
@@ -31,16 +31,17 @@ const objectOf = (scope: Record<string, unknown>): ObjectRef | undefined =>
 
 const scopeOf = (object: ObjectRef): ResourceRef => (object.type === GLOBAL_TYPE ? GLOBAL : { type: object.type, id: object.id });
 
+/** The role an RBAC role relation holds; undefined for any other name. */
+const roleOf = (relation: RelationName): string | undefined => (relation.startsWith(ROLE_RELATION_PREFIX) && relation.length > ROLE_RELATION_PREFIX.length ? relation.slice(ROLE_RELATION_PREFIX.length) : undefined);
+
 function subjectOf(s: unknown): TupleSubjectRef | undefined {
   if (!isRecord(s)) return undefined;
   if (isRecord(s.set)) {
     const scope = isRecord(s.set.scope) ? objectOf(s.set.scope) : undefined;
-    return scope === undefined || typeof s.set.role !== 'string' ? undefined : { ...scope, relation: s.set.role };
+    return scope === undefined || typeof s.set.role !== 'string' ? undefined : { ...scope, relation: roleRelation(s.set.role) };
   }
   return typeof s.type === 'string' && typeof s.id === 'string' ? { type: s.type, id: s.id } : undefined;
 }
-
-const assignmentSubject = (s: TupleSubjectRef): AssignmentSubject => (s.relation === undefined ? { type: s.type, id: s.id } : { set: { role: s.relation, scope: scopeOf(s) } });
 
 function instant(v: unknown): number | null | undefined {
   if (v === null) return null;
@@ -77,13 +78,24 @@ export class AssignmentHistoryContributor extends HistoryContributors {
     return undefined;
   }
 
+  /** A store relation without the prefix comes from an IR compiled before role relations had it: a gap, never an empty set. */
+  parts(_type: TypeName, relation: RelationName): readonly RelationName[] | undefined {
+    return roleOf(relation) === undefined ? [] : undefined;
+  }
+
   async current(object: ObjectRef, relation: RelationName): Promise<CurrentItem<TupleSubjectRef>[]> {
-    const rows = await AssignmentRecord.query().onPrimary().where('role', relation).where(scopeToColumns(scopeOf(object)));
+    const role = roleOf(relation);
+    if (role === undefined) return [];
+    const rows = await withExpirySet(AssignmentRecord.query().onPrimary().where('role', role).where(scopeToColumns(scopeOf(object))));
     return rows.map((row) => this.item(row, (g) => g.subject, object));
   }
 
   async currentReverse(subject: TupleSubjectRef, relation: RelationName, objectType: TypeName): Promise<CurrentItem<ObjectRef>[]> {
-    const rows = await AssignmentRecord.query().onPrimary().where('role', relation).where('scope_type', objectType).where(subjectToColumns(assignmentSubject(subject)));
+    const role = roleOf(relation);
+    const setRole = subject.relation === undefined ? undefined : roleOf(subject.relation);
+    if (role === undefined || (subject.relation !== undefined && setRole === undefined)) return [];
+    const holder: AssignmentSubject = setRole === undefined ? { type: subject.type, id: subject.id } : { set: { role: setRole, scope: scopeOf(subject) } };
+    const rows = await withExpirySet(AssignmentRecord.query().onPrimary().where('role', role).where('scope_type', objectType).where(subjectToColumns(holder)));
     return rows.map((row) => this.item(row, (g) => g.scope, { type: objectType, id: row.scope_id }));
   }
 
@@ -91,7 +103,7 @@ export class AssignmentHistoryContributor extends HistoryContributors {
   edges(change: ChangeRecord): HistoryEdge[] {
     const g = grantOf(change.payload) ?? grantOf(change.before);
     if (g === undefined) throw new StoreUnreadable(`assignment change seq ${change.seq} holds no grant`);
-    return [{ key: change.key, object: g.scope, relation: g.role, subject: g.subject }];
+    return [{ key: change.key, object: g.scope, relation: roleRelation(g.role), subject: g.subject }];
   }
 
   /** Live at `at` as the store's `whereLive` reads it: no expiry, or one strictly after `at`. */
@@ -151,7 +163,7 @@ export class RuleSplicer extends StoredPolicySplicers {
   /** Every rule, expired ones included: the splicer does not know the `now` an expiry was judged at, so it never drops one. */
   async current(store: string): Promise<Array<{ key: string; image: unknown }>> {
     if (store !== DB_RULE_STORE_NAME) return [];
-    const rows = await RuleRecord.query().onPrimary();
+    const rows = await withExpirySet(RuleRecord.query().onPrimary());
     const subjects = new Map<string, RuleSubjectFields[]>();
     for (const s of rows.length === 0 ? [] : await RuleSubjectRecord.query().onPrimary()) {
       const of = subjects.get(s.rule_id) ?? [];

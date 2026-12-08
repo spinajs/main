@@ -899,6 +899,13 @@ export const manifestSchema: Record<string, any> = {
             "type": "string"
           }
         },
+        "fields": {
+          "type": "string",
+          "enum": [
+            "filter",
+            "filter-rows"
+          ]
+        },
         "policies": {
           "type": "array",
           "items": {
@@ -906,6 +913,12 @@ export const manifestSchema: Record<string, any> = {
             "items": {
               "$ref": "#/definitions/PolicyRef"
             }
+          }
+        },
+        "middlewares": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/MiddlewareRef"
           }
         },
         "commands": {
@@ -1028,6 +1041,15 @@ export const manifestSchema: Record<string, any> = {
             }
           }
         },
+        "payloadSchema": {
+          "type": "string"
+        },
+        "middlewares": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/MiddlewareRef"
+          }
+        },
         "payloadIndex": {
           "type": "number"
         },
@@ -1062,6 +1084,9 @@ export const manifestSchema: Record<string, any> = {
         },
         "payloadIndex": {
           "type": "number"
+        },
+        "payloadSchema": {
+          "type": "string"
         },
         "access": {
           "type": "array",
@@ -1966,6 +1991,23 @@ export const manifestSchema: Record<string, any> = {
                     },
                     "target": {
                       "type": "string"
+                    },
+                    "typeColumn": {
+                      "type": "string"
+                    },
+                    "nullable": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "unread": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "typeColumn",
+                          "nullable"
+                        ]
+                      }
                     }
                   },
                   "required": [
@@ -2194,6 +2236,12 @@ export const manifestSchema: Record<string, any> = {
           "items": {
             "$ref": "#/definitions/TenancyIgnore"
           }
+        },
+        "reaches": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/TenancyReach"
+          }
         }
       },
       "required": [
@@ -2290,7 +2338,8 @@ export const manifestSchema: Record<string, any> = {
           "type": "string",
           "enum": [
             "acrossTenants",
-            "runAcrossTenants"
+            "runAcrossTenants",
+            "mark"
           ]
         },
         "reason": {
@@ -2327,6 +2376,48 @@ export const manifestSchema: Record<string, any> = {
         "source"
       ]
     },
+    "TenancyReach": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "query",
+            "escape"
+          ]
+        },
+        "entry": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "$ref": "#/definitions/TenancyEntryKind"
+            },
+            "id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "id"
+          ]
+        },
+        "model": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/definitions/SourceRef"
+        }
+      },
+      "required": [
+        "kind",
+        "entry",
+        "path",
+        "source"
+      ]
+    },
     "GlobalMiddlewareRef": {
       "type": "object",
       "properties": {
@@ -2334,6 +2425,10 @@ export const manifestSchema: Record<string, any> = {
           "type": "string"
         },
         "fromClass": {
+          "type": "boolean",
+          "const": true
+        },
+        "withOptions": {
           "type": "boolean",
           "const": true
         }

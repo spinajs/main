@@ -47,6 +47,8 @@ export function rbacListPlan(s: RbacState): ModelListPlan {
   const add = (l: LiveAssignment, extra: { readonly scopeTypes?: readonly string[]; readonly tag?: string; readonly relation?: string } = {}) => {
     const scopeTypes = intersect(input.roles.get(l.assignment.role)?.scopeTypes, extra.scopeTypes);
     if (scopeTypes && scopeTypes.length === 0) return;
+    // The term's SQL drops the assignment once it expires, by the database clock; nothing announces that.
+    bound(l.expiresAt);
     const entry: RbacPlanRole = { role: l.assignment.role, ...(scopeTypes ? { scopeTypes } : {}), ...(extra.tag !== undefined ? { tag: extra.tag } : {}), ...(l.onlyBelow ? { descendantsOnly: true } : {}), ...(extra.relation ? { relation: extra.relation } : {}) };
     entries.set(JSON.stringify(entry), entry);
   };
@@ -90,7 +92,8 @@ export function rbacListPlan(s: RbacState): ModelListPlan {
 
   if (!all && entries.size === 0 && relations.size === 0) return Object.freeze({ kind: 'abstain' });
   const denyRoles = sortedUnique(denying.map((l) => l.role));
-  const deny: PlanTerm[] = denyRoles.length === 0 ? [] : [term(RBAC_ASSIGNMENT_PLAN_OP, rbacPlanArgs({ ...holders(s, true), roles: denyRoles.map((role) => ({ role })), global: true }))];
+  for (const l of denying) bound(l.expiresAt);
+  const deny: PlanTerm[] = denyRoles.length === 0 ? [] : [term(RBAC_ASSIGNMENT_PLAN_OP, rbacPlanArgs({ ...holders(s, true, bound), roles: denyRoles.map((role) => ({ role })), global: true, deny: true }))];
   if (all) return finish(deny.length === 0 ? { kind: 'all' } : { kind: 'all', deny: Object.freeze(deny) });
   const permit: PlanTerm[] = [...(entries.size > 0 ? [term(RBAC_ASSIGNMENT_PLAN_OP, rbacPlanArgs({ ...holders(s, false, bound), roles: [...entries.values()], global: false }))] : []), ...[...relations].sort(compareStrings).map((r) => relationTerm(r, input.request.principal))];
   return finish({ kind: 'terms', permit: Object.freeze(permit), deny: Object.freeze(deny) });

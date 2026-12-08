@@ -1,10 +1,12 @@
 import ts from 'typescript';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import type { Diagnostic, RuntimeTypeRef, SourceRef, TypeRef } from '@spinajs/manifest';
+import type { DecoratorInfo } from './decorators.js';
+import { isAbstractClass } from './extractors/abstract.js';
 import type { LoadedProgram } from './program.js';
 import { runtimeRefOf, type RuntimeTypeFields } from './runtime-ref.js';
 import { deriveSchema, type DeriveOptions, type JsonSchema } from './schema/derive.js';
-import { isQueueFrameworkMember } from './schema/framework-members.js';
+import { baseClassOf, classNamedInChain, declaringPackage, extendsFrameworkClass, isQueueFrameworkMember } from './schema/framework-members.js';
 import { sanitizeName } from './schema/naming.js';
 import { unwrapTransparent, wrapperName } from './schema/wrappers.js';
 
@@ -25,7 +27,10 @@ export interface ExtractorContext {
   schemas: Record<string, unknown>;
   /** Schemas derived from TypeScript types, keyed by `$id`. */
   schemaRegistry: Map<string, JsonSchema>;
-  isSubclassOf(classNode: ts.ClassDeclaration, baseName: string): boolean;
+  /** The `//` comment ranges of each file, read once for every pass that looks for ignore comments. */
+  lineComments: Map<ts.SourceFile, readonly ts.CommentRange[]>;
+  /** A base class of `classNode` is `baseName` as `packageName` declares it; a class of that name declared elsewhere is none. */
+  isSubclassOf(classNode: ts.ClassDeclaration, baseName: string, packageName: string): boolean;
   info(code: string, message: string, node?: ts.Node): void;
   warn(code: string, message: string, node?: ts.Node): void;
   error(code: string, message: string, node?: ts.Node): void;
@@ -37,6 +42,30 @@ export function isClassOrInterfaceType(type: ts.Type): boolean {
 }
 
 export type Extractor<T> = (ctx: ExtractorContext, file: ts.SourceFile) => T[];
+
+export type NamedClass = ts.ClassDeclaration & { name: ts.Identifier };
+
+export const isNamedClass = (node: ts.Node): node is NamedClass => ts.isClassDeclaration(node) && node.name !== undefined;
+
+/** Every named class of `file` that `wanted` accepts, nested ones included, in source order. */
+export function classesIn(file: ts.SourceFile, wanted: (node: NamedClass) => boolean): NamedClass[] {
+  const out: NamedClass[] = [];
+  const visit = (node: ts.Node): void => {
+    if (isNamedClass(node) && wanted(node)) out.push(node);
+    ts.forEachChild(node, visit);
+  };
+  visit(file);
+  return out;
+}
+
+/** The top-level named classes of `file` with the decorator `pick` finds; an abstract one only with `withAbstract`. */
+export function decoratedClasses(file: ts.SourceFile, pick: (node: NamedClass) => DecoratorInfo | undefined, withAbstract = false): Array<{ node: NamedClass; decorator: DecoratorInfo }> {
+  return file.statements.flatMap((st) => {
+    if (!isNamedClass(st) || (!withAbstract && isAbstractClass(st))) return [];
+    const decorator = pick(st);
+    return decorator ? [{ node: st, decorator }] : [];
+  });
+}
 
 function ownerName(node: ts.Node): string | undefined {
   for (let current: ts.Node | undefined = node; current; current = current.parent) {
@@ -70,16 +99,11 @@ export function createContext(loaded: LoadedProgram, packageName: string, packag
       diagnostics.push({ code, severity, message, ...(node ? { source: sourceRef(node) } : {}) });
     };
 
-  const baseChain = (type: ts.Type, seen = new Set<ts.Type>()): string[] => {
-    if (seen.has(type) || !(type.flags & ts.TypeFlags.Object) || !isClassOrInterfaceType(type)) return [];
-    seen.add(type);
-    return checker.getBaseTypes(type as ts.InterfaceType).flatMap((b) => [b.getSymbol()?.name ?? '', ...baseChain(b, seen)]);
-  };
-
   const inPackage = (node: ts.Node): boolean => {
     const rel = relative(root, resolve(node.getSourceFile().fileName));
     return !!rel && !rel.startsWith('..') && !isAbsolute(rel) && !rel.split(sep).includes('node_modules');
   };
+  const reportedLookalikes = new Set<string>();
 
   const textOf = (payload: ts.Type): string =>
     wrapperName(checker, payload) ?? checker.typeToString(payload, undefined, ts.TypeFormatFlags.NoTruncation | ts.TypeFormatFlags.UseAliasDefinedOutsideCurrentScope);
@@ -131,11 +155,24 @@ export function createContext(loaded: LoadedProgram, packageName: string, packag
     schemas: {},
     sourceRef,
     schemaRegistry,
+    lineComments: new Map(),
     typeRef,
     plainTypeRef: (type) => ({ text: textOf(unwrapTransparent(checker, type)) }),
     runtimeRef: (type, node) => runtimeTypeFields(type, node).ref,
     runtimeTypeFields,
-    isSubclassOf: (classNode, baseName) => baseChain(checker.getTypeAtLocation(classNode)).includes(baseName),
+    isSubclassOf: (classNode, baseName, basePackage) => {
+      const base = baseClassOf(checker, checker.getTypeAtLocation(classNode));
+      if (base === undefined) return false;
+      if (extendsFrameworkClass(checker, base, baseName, basePackage)) return true;
+      // A vendored copy without package.json, an ambient shim or a renamed fork is the framework's class to the runtime.
+      const lookalike = classNamedInChain(checker, base, baseName);
+      const key = `${classNode.getSourceFile().fileName}:${classNode.pos}:${baseName}`;
+      if (lookalike !== undefined && classNode.name !== undefined && inPackage(classNode) && !reportedLookalikes.has(key)) {
+        reportedLookalikes.add(key);
+        info('CMP011', `${classNode.name.text} extends a class named ${baseName} declared in ${declaringPackage(lookalike)}, not the one of ${basePackage}: it is not treated as one`, classNode);
+      }
+      return false;
+    },
     info,
     warn: push('warning'),
     error: push('error'),

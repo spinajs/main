@@ -1,10 +1,10 @@
 import { Injectable, isConstructor } from '@spinajs/di';
 import type { Constructor, IContainer } from '@spinajs/di';
-import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
+import { InvalidArgument, InvalidOperation, NotSupported } from '@spinajs/exceptions';
 import { use } from 'typescript-mix';
-import { ColumnMethods, QueryMethod, WhereBoolean, SqlOperator, SortOrder } from '../enums.js';
+import { ColumnMethods, QueryMethod, WhereBoolean, SortOrder } from '../enums.js';
 import { SelectQueryCompiler, QueryContext, RelationType, BooleanValueConverter } from '../interfaces.js';
-import type { IKeysetPageOptions, IModelDescriptor, IStreamOptions, KeysetPage, RowLockMode, ICompilerOutput, ILimitBuilder, IQueryLimit, ISort, IWhereBuilder, IJoinBuilder, IBuilderMiddleware, IWithRecursiveBuilder, ITypedColumnsBuilder } from '../interfaces.js';
+import type { IKeysetPageOptions, IModelDescriptor, IStreamOptions, KeysetPage, RowLockMode, ICompilerOutput, ILimitBuilder, IQueryLimit, ISort, IWhereBuilder, IJoinBuilder, IQueryMiddleware, IWithRecursiveBuilder, ITypedColumnsBuilder, IJoinDescription, IQueryJoin, JoinMiddlewareLists } from '../interfaces.js';
 import { ColumnMethodStatement, WhereStatement, WhereQueryStatement, ColumnRawStatement, ColumnConditionStatement, ColumnStatement, JoinStatement } from '../statements.js';
 import type { IQueryStatement } from '../statements.js';
 import type { Unbox, WhereFunction } from '../types.js';
@@ -15,19 +15,23 @@ import type { IOrmRelation } from '../relations.js';
 import { relationOf } from '../relation-registry.js';
 import { isNullOrWhitespace } from '@spinajs/util';
 import { extractModelDescriptor } from '../descriptor.js';
-import { DataException, InvalidCursor, StreamNotSupported } from '../exceptions.js';
+import { DataException, InvalidCursor, OrmException, StreamNotSupported } from '../exceptions.js';
 import { applyKeysetPredicate, assertKeysetNotNull, decodeCursor, keysetColumns, keysetFamilies, keysetOfSorts, keysetPage, keysetValues } from '../keyset.js';
 import type { KeysetColumn } from '../keyset.js';
 import { sqlDialectOf } from '../sql-dialect.js';
 import { hasPk } from '../primary-keys.js';
 import { executeRecorded, inMigrationRun } from '../schema-touches.js';
 import { ReplicaRouter, wroteInScope } from '../replica-router.js';
-import { readRouteOf, withReadRoute } from '../read-route.js';
+import { QueryResultCache } from '../result-cache.js';
+import { noteRawSql, trackRawSql } from '../explain/raw-sql.js';
+import { loadsForCommittedRead, readRouteOf, withReadRoute } from '../read-route.js';
 import { ConnectionState } from '../resilience.js';
 import type { IRelationSort } from './internal.js';
 import { isRelationGroup, markRelationGroup, runCloneHooks, runMergeHooks } from './internal.js';
+import { embeddedIn, selectStatements } from './embedded.js';
 import type { BuilderExecution, BuilderState } from '../extensions.js';
 import { QueryBuilder } from './base.js';
+import { hasExecutionHooks } from './execution-hooks.js';
 import { LimitBuilder } from './limit.js';
 import { OrderByBuilder } from './order-by.js';
 import { ColumnsBuilder } from './columns.js';
@@ -35,6 +39,9 @@ import { GroupByBuilder } from './group-by.js';
 import { JoinBuilder } from './join.js';
 import { WithRecursiveBuilder } from './with-recursive.js';
 import { WhereBuilder } from './where.js';
+import { asExecutionBuild, isExecutionBuild } from '../execution-build.js';
+
+const MERGED_INTO_JOIN: BuilderExecution = { kind: 'merged', into: 'join' };
 
 /** A select builder whose row type changed; the model's query scopes stay on it. */
 export type SelectNarrowed<B, T, R> = SelectQueryBuilder<Rebox<T, R>> & ScopesOf<B>;
@@ -47,8 +54,25 @@ const DEFAULT_STREAM_BATCH = 500;
 
 const isAggregate = (s: IQueryStatement): boolean => 'IsAggregate' in s && s.IsAggregate === true;
 
+function joinedModel(join: IJoinDescription): Constructor<ModelBase> | undefined {
+  const target = join.model ?? join.relation?.TargetModel;
+  return isConstructor(target) ? target : undefined;
+}
+
+/** A statement clone is built from scratch, so the connector, the whereOnJoin() flag and the ORM's marks are copied by hand. */
+function cloneInto(s: IQueryStatement, into?: SelectQueryBuilder): IQueryStatement {
+  const c = s.clone(into);
+  c.Boolean = s.Boolean;
+  c.OnJoin = s.OnJoin;
+  c.Scope = s.Scope;
+  if (isRelationGroup(s)) {
+    markRelationGroup(c);
+  }
+  return c;
+}
+
 /** Reads the driver's value of a selectCondition() column as a boolean. */
-class BooleanColumnMiddleware implements IBuilderMiddleware<any> {
+class BooleanColumnMiddleware implements IQueryMiddleware {
   constructor(
     private readonly alias: string,
     private readonly converter: BooleanValueConverter,
@@ -66,17 +90,15 @@ class BooleanColumnMiddleware implements IBuilderMiddleware<any> {
 
     return data;
   }
-
-  public modelCreation(): ModelBase | null {
-    return null;
-  }
-
-  public async afterHydration(): Promise<void> {}
 }
 
 /** @spinajs query select */
 @Injectable(SelectQueryBuilder)
 export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
+  protected get queryMethod(): QueryMethod {
+    return QueryMethod.SELECT;
+  }
+
   /**
    * column query props
    */
@@ -101,8 +123,6 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
    * where query props
    */
   protected _statements: IQueryStatement[] = [];
-
-  protected _boolean: WhereBoolean;
 
   protected _joinStatements: IQueryStatement[] = [];
 
@@ -213,9 +233,6 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
       this._execution = Object.freeze(execution);
     }
     this._distinct = false;
-    this._method = QueryMethod.SELECT;
-
-    this._boolean = WhereBoolean.AND;
 
     this._sorts = [];
     this._orderable = [];
@@ -230,7 +247,7 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
     this.QueryContext = QueryContext.Select;
 
     if (applyMiddlewares) {
-      this._queryMiddlewares.forEach((x) => x.afterQueryCreation(this));
+      this._runCreationHooks();
     }
   }
 
@@ -260,6 +277,9 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
 
   /** The connection the last execution read; the relation loads of its rows read the same one. */
   protected _readDriver?: OrmDriver;
+
+  // State of one execution, not of the builder: clone() must not copy it.
+  private _executionCompile: { readonly compiled: ICompilerOutput; readonly rawSql: boolean } | undefined;
 
   public onPrimary(): this {
     this._onPrimary = true;
@@ -293,7 +313,66 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
     return routed ? read : undefined;
   }
 
+  /**
+   * None for a stream page, a select of a migration step, a select inside a transaction (it may read the transaction's
+   * own uncommitted writes), and a select whose caller needs the committed rows: it asked for the primary or locks rows
+   * before it ran (the write capture's key read, a read of its own write), or it loads the relations of a select that did.
+   */
+  protected resultCache(): QueryResultCache | undefined {
+    const cache = this._container.get<QueryResultCache>(QueryResultCache) ?? undefined;
+    if (cache === undefined || this._pinnedDriver !== undefined || inMigrationRun() || this._driver.CurrentTransaction !== undefined) {
+      return undefined;
+    }
+
+    if (this._readsCommittedRows() || loadsForCommittedRead(this._driver)) {
+      return undefined;
+    }
+
+    return cache;
+  }
+
+  /** Up to the select whose populate() created this one, also past the query of a to-one populate, which never runs. */
+  private _readsCommittedRows(): boolean {
+    return this._onPrimary || this._rowLock !== undefined || (this._populatedFrom()?._readsCommittedRows() ?? false);
+  }
+
+  // populatedFrom() of populated-from.ts, which imports this module and so cannot be imported here
+  private _populatedFrom(): SelectQueryBuilder | undefined {
+    const source = this._owner?.SourceQuery;
+    return source instanceof SelectQueryBuilder ? source : undefined;
+  }
+
+  /** `Builder` calls this between the before and the after hooks, so a hit replaces only the driver round trip. */
   protected async _executeOnDriver(): Promise<T> {
+    const cache = this.resultCache();
+    if (cache === undefined) {
+      return this._readWithFailover();
+    }
+
+    // The compile of this execution, tracked and marked like the driver's own, which it replaces.
+    const [compiled, rawSql] = trackRawSql(() => asExecutionBuild(() => this.toDB()));
+    this._executionCompile = { compiled, rawSql };
+    try {
+      const answer = await cache.lookup(this, compiled);
+      if (Array.isArray(answer)) {
+        return answer as T;
+      }
+
+      const rows = await this._readWithFailover();
+      if (answer !== undefined && Array.isArray(rows)) {
+        await answer.store(rows);
+      }
+
+      return rows;
+    } finally {
+      this._executionCompile = undefined;
+      // The flag was unset, or lookup would not have run: an onPrimary() of lookup chose this execution's connection
+      // only, and the populates of these rows and a later clone must not take it for the caller's.
+      this._onPrimary = false;
+    }
+  }
+
+  private async _readWithFailover(): Promise<T> {
     const driver = this.executionDriver();
     this._readDriver = driver;
     try {
@@ -327,7 +406,7 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
   // The relation middlewares run their selects inside this scope (afterHydration), so they read where the rows came from.
   protected _materialize(result: T): Promise<T> {
     const read = this._readDriver;
-    return read === undefined ? super._materialize(result) : withReadRoute(this._driver, read, () => super._materialize(result));
+    return read === undefined ? super._materialize(result) : withReadRoute(this._driver, read, () => super._materialize(result), this._readsCommittedRows());
   }
 
   /**
@@ -345,17 +424,11 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
     builder._tableAlias = this._tableAlias;
     builder._correlationSource = this._correlationSource;
 
-    // a statement clone is built from scratch, so the connector and the whereOnJoin() flag are copied by hand
     const copy = (s: IQueryStatement) => {
       const merged = this._merged.has(s);
-      const c = merged ? s.clone() : s.clone(builder);
-      c.Boolean = s.Boolean;
-      c.OnJoin = s.OnJoin;
+      const c = cloneInto(s, merged ? undefined : builder);
       if (merged) {
         builder._merged.add(c);
-      }
-      if (isRelationGroup(s)) {
-        markRelationGroup(c);
       }
       return c;
     };
@@ -373,7 +446,6 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
     builder._groupStatements = this._groupStatements.map(copy);
 
     builder._relations = this._relations.map((r) => r.cloneFor?.(builder, owner) ?? r);
-    builder._middlewares = [...this._middlewares];
 
     /**
      * ------------------------------------------------------------------
@@ -382,16 +454,19 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
     builder._limit = { ...this._limit };
     builder._sorts = this._sorts.map((s) => ({ ...s }));
     builder._orderable = [...this._orderable];
-    builder._boolean = this._boolean;
     builder._distinct = this._distinct;
     builder._rowLock = this._rowLock;
     builder._cteStatement = this._cteStatement ? this._cteStatement.clone(builder) : undefined;
     builder._first = this._first;
     builder._nonSelect = this._nonSelect;
     builder._queryMiddlewares = [...this._queryMiddlewares];
+    builder._attachedQueryMiddlewares = [...this._attachedQueryMiddlewares];
+    builder._registeredFor = this._registeredFor;
+    builder.Context = { ...this.Context };
     builder._database = this._database;
     builder._onPrimary = this._onPrimary;
 
+    this._carryPrepared(builder);
     runCloneHooks(this, builder);
 
     return builder as any;
@@ -521,12 +596,17 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
   }
 
   public mergeBuilder(builder: SelectQueryBuilder, includeStatements = true) {
+    // A CTE never crosses a merge: its statement compiles the builder that created it, so adopting it would walk the merged table.
+    if (builder._cteStatement) {
+      // A join's builder has a model but no FROM.
+      throw new NotSupported(`withRecursive() is not supported in a belongs-to populate or a join callback: the recursive query of ${builder.Table ?? extractModelDescriptor(builder.Model)?.TableName} cannot be merged into the query of ${this.Table}; run it on its own`);
+    }
+
     // First, so that a hook which refuses the merge leaves this builder as it was.
     runMergeHooks(builder, this);
     this._markMerged(builder._columns);
     this._columns = this._columns.concat(builder._columns);
-    this._cteStatement = builder._cteStatement;
-    this._distinct = builder._distinct;
+    this._distinct = this._distinct || builder._distinct;
     // Fold the merged builder's sorts into this query's sorts (multi-column
     // ORDER BY). If the merged builder has no sorts, this keeps our own.
     // Stamped with the merged builder's alias: a belongsTo relation rides in the parent FROM as a
@@ -553,11 +633,33 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
 
   public mergeRelations(builder: SelectQueryBuilder) {
     this._relations = this._relations.concat(builder._relations);
-    this._middlewares = this._middlewares.concat(builder._middlewares);
+    // result-only middlewares follow the merge; an attached execution middleware stays with its builder
+    for (const middleware of builder._attachedQueryMiddlewares) {
+      if (!hasExecutionHooks(middleware)) {
+        this.attachMiddleware(middleware);
+      }
+    }
   }
 
   public mergeStatements(builder: SelectQueryBuilder, callback?: (statement: IQueryStatement) => boolean) {
     const stms = callback ? builder._statements.filter(callback) : builder._statements;
+    // A join names its source by its builder's alias. An unaliased builder's FROM is gone after the merge, so its joins and
+    // conditions become this query's own: bound to this query, they read its alias at compile time, also after setAlias().
+    if (builder._joinStatements.length > 0 && !builder.TableAlias) {
+      const joins = builder._joinStatements.map((s) => cloneInto(s, this));
+      // the columns a join callback selected, already taken over by mergeBuilder(), belong to the join copies now
+      const joined = builder._joinedColumnCopies(joins);
+      const own = new Set(builder._columns);
+      const rebound = (c: IQueryStatement) => {
+        const copy = cloneInto(c, this);
+        copy.TableAlias = this.TableAlias;
+        return copy;
+      };
+      this._columns = this._columns.map((c) => joined.get(c) ?? (own.has(c) ? rebound(c) : c));
+      this._joinStatements = this._joinStatements.concat(joins);
+      this._statements = this._statements.concat(stms.map((s) => cloneInto(s, this)));
+      return;
+    }
     this._markMerged(builder._joinStatements);
     this._markMerged(stms);
     this._joinStatements = this._joinStatements.concat(builder._joinStatements);
@@ -567,13 +669,15 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
   /**
    * Like {@link mergeStatements}, but the WHERE statements `filter` keeps arrive as one AND group, so an
    * `orWhere()` among them cannot widen this query past its own conditions. Aggregate statements, which a WHERE
-   * group would drop, and the groups `builder` took over from its nested relations stay flat beside it.
+   * group would drop, and the groups `builder` took over from its nested relations stay flat beside it. The group is
+   * marked as a condition the ORM added, so an `orWhere()` of this query cannot capture it either.
    */
   public mergeStatementsAsGroup(builder: SelectQueryBuilder, filter: (statement: IQueryStatement) => boolean) {
     const grouped = builder._statements.filter((s) => filter(s) && builder._ownsCondition(s));
     if (grouped.length > 0) {
       const group = new WhereBuilder<T>(builder as unknown as WhereBuilder<T>).adopt(grouped);
       const statement = this._container.resolve<WhereQueryStatement>(WhereQueryStatement, [group, false]);
+      statement.Scope = true;
       this._markMerged([statement]);
       markRelationGroup(statement);
       this._statements.push(statement);
@@ -618,27 +722,69 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
     return this;
   }
 
+  /**
+   * The ON conditions the query middlewares require of `join`, a table this select joins. The join statement asks each
+   * time the SQL is built and nothing is kept, so a clone or a stream page never reads another run's answer.
+   */
+  public joinConditions(join: IJoinDescription, lists: JoinMiddlewareLists = new Map()): IQueryStatement[] {
+    let conditions: SelectQueryBuilder | undefined;
+    const target: IQueryJoin = {
+      ...join,
+      query: this,
+      executing: isExecutionBuild(),
+      on: (condition) => {
+        conditions ??= this._joinConditionBuilder(join);
+        conditions.where(condition);
+      },
+    };
+
+    for (const middleware of this._joinMiddlewares(join, lists)) {
+      middleware.onJoin?.(target);
+    }
+
+    return conditions?.Statements ?? [];
+  }
+
+  /** The middlewares registered for the joined table and those attached to this select, resolved once per build. */
+  private _joinMiddlewares(join: IJoinDescription, lists: JoinMiddlewareLists): readonly IQueryMiddleware[] {
+    const model = joinedModel(join);
+    let byTable = lists.get(model);
+    if (byTable === undefined) {
+      byTable = new Map();
+      lists.set(model, byTable);
+    }
+
+    let list = byTable.get(join.table);
+    if (list === undefined) {
+      list = this._middlewaresFor({ model, table: join.table, method: QueryMethod.SELECT });
+      byTable.set(join.table, list);
+    }
+    return list;
+  }
+
+  // Made without afterQueryCreation: it only holds conditions, and a middleware must not treat it as a query.
+  private _joinConditionBuilder(join: IJoinDescription): SelectQueryBuilder {
+    const builder = this._container.resolve<SelectQueryBuilder>('SelectQueryBuilder', [this._driver, joinedModel(join), undefined, false, MERGED_INTO_JOIN]);
+    builder.setTable(join.table, join.alias);
+    return builder;
+  }
+
   private _markMerged(statements: IQueryStatement[]) {
     for (const s of statements) this._merged.add(s);
+  }
+
+  /** Whether `statement` came from another builder through `mergeBuilder()`, `mergeStatements()` or `mergeStatementsAsGroup()` (a populated to-one relation). */
+  public isMerged(statement: IQueryStatement): boolean {
+    return this._merged.has(statement);
   }
 
   /**
    * Includes soft-deleted rows in the result set by removing the default
    * `DeletedAt IS NULL` filter added by createQuery for @SoftDelete models.
+   * A `whereNull(DeletedAt)` the query added itself is a condition of its own and stays.
    */
   public withDeleted(): this {
-    const descriptor = extractModelDescriptor(this._model);
-    const deletedAt = descriptor?.SoftDelete?.DeletedAt;
-
-    if (!deletedAt) {
-      return this;
-    }
-
-    this._statements = this._statements.filter((s) => {
-      return !(s instanceof WhereStatement && s.Column === deletedAt && s.Operator === SqlOperator.NULL);
-    });
-
-    return this;
+    return this._withoutScope(extractModelDescriptor(this._model)?.SoftDelete?.DeletedAt);
   }
 
   /**
@@ -646,16 +792,13 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
    * filter added by createQuery for @Archived models. Mirror of {@link withDeleted}.
    */
   public withArchived(): this {
-    const descriptor = extractModelDescriptor(this._model);
-    const archivedAt = descriptor?.Archived?.ArchivedAt;
+    return this._withoutScope(extractModelDescriptor(this._model)?.Archived?.ArchivedAt);
+  }
 
-    if (!archivedAt) {
-      return this;
+  private _withoutScope(column: string | undefined): this {
+    if (column) {
+      this._statements = this._statements.filter((s) => !(s.Scope === true && s instanceof WhereStatement && s.Column === column));
     }
-
-    this._statements = this._statements.filter((s) => {
-      return !(s instanceof WhereStatement && s.Column === archivedAt && s.Operator === SqlOperator.NULL);
-    });
 
     return this;
   }
@@ -697,14 +840,15 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
   private _joinBelongsToForCount(): void {
     const belongsTo = relationOf(RelationType.One);
     const joined = this._relations.filter((r) => r instanceof belongsTo);
-    const kept = { middlewares: this._middlewares.length, sorts: this._sorts, distinct: this._distinct, cte: this._cteStatement };
+    const kept = { all: this._queryMiddlewares, attached: this._attachedQueryMiddlewares, sorts: this._sorts, distinct: this._distinct, cte: this._cteStatement };
 
     this._relations = [];
     for (const relation of joined) {
       relation.compile();
     }
 
-    this._middlewares = this._middlewares.slice(0, kept.middlewares);
+    this._queryMiddlewares = kept.all;
+    this._attachedQueryMiddlewares = kept.attached;
     this._sorts = kept.sorts;
     this._distinct = kept.distinct;
     this._cteStatement = kept.cte;
@@ -713,6 +857,9 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
   public selectCount(column?: DeclaredColumn<Unbox<T>>, as?: string): Promise<number>;
   public selectCount<C extends ColumnRef<Unbox<T>>>(column?: LiteralColumn<Unbox<T>, C>, as?: string): Promise<number>;
   public selectCount(column?: string, as?: string) {
+    // Refused before count() changes the query, which the statement it is attached to still compiles.
+    const refused = this._attachedRefusal();
+    if (refused !== undefined) return Promise.reject(refused);
     const a = as ?? 'count';
 
     // postgres returns COUNT(*) as a bigint string
@@ -745,7 +892,7 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
     const builder = new WhereBuilder<T>(this as unknown as WhereBuilder<T>);
     condition.call(builder);
     this._columns.push(this._container.resolve<ColumnConditionStatement>(ColumnConditionStatement, [builder, alias]));
-    this.middleware(new BooleanColumnMiddleware(alias, this._container.resolve<BooleanValueConverter>(BooleanValueConverter)));
+    this.attachMiddleware(new BooleanColumnMiddleware(alias, this._container.resolve<BooleanValueConverter>(BooleanValueConverter)));
     return this;
   }
 
@@ -759,9 +906,33 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
   }
 
   public toDB(): ICompilerOutput {
+    const kept = this._executionCompile;
+    if (kept !== undefined) {
+      // The driver compiles inside trackRawSql(): it has to hear about raw text although nothing is built again.
+      if (kept.rawSql) {
+        noteRawSql();
+      }
+      return kept.compiled;
+    }
+
     this.validateSorts();
     const compiler = this._container.resolve<SelectQueryCompiler>(SelectQueryCompiler, [this]);
-    return compiler.compile();
+    return this._compileStatement(this._correlationSource !== undefined, () => compiler.compile());
+  }
+
+  protected async _beforeExecution(query: QueryBuilder, depth = 0, execution: object = {}): Promise<void> {
+    const refused = depth === 0 ? this._attachedRefusal() : undefined;
+    if (refused !== undefined) throw refused;
+    await super._beforeExecution(query, depth, execution);
+  }
+
+  // Middlewares treat an attached query as one whose rows reach nobody; run on its own it would return them.
+  private _attachedRefusal(): InvalidOperation | undefined {
+    return this._correlationSource === undefined ? undefined : new InvalidOperation(`a query on ${this.Table} is attached to another query as a sub-query and cannot run as a statement of its own; run query.clone().correlateWith(undefined) for its own rows, or clone() it before it is attached`);
+  }
+
+  protected _embeddedQueries(): QueryBuilder[] {
+    return embeddedIn(selectStatements(this));
   }
 
   /**
@@ -829,16 +1000,9 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
     yield* this._streamByKeyset(batchSize, driver);
   }
 
-  /** Same test as `Builder._run`: a query middleware (authz-orm's row filter) that needs a transaction gets one per page. */
-  private _wantsTransaction(): boolean {
-    return this._queryMiddlewares.some((m) => m.transactional?.(this) === true);
-  }
-
   protected async *_streamFromCursor(driver: OrmDriver, batchSize: number): AsyncGenerator<unknown> {
     this._readDriver = driver;
-    for (const middleware of this._queryMiddlewares) {
-      await middleware.beforeQueryExecution(this);
-    }
+    await this._beforeExecution(this);
 
     // recorded like `_run`, so the migration tool's dry run sees the tables a stream reads
     const rows = await executeRecorded(driver, () => this.schemaTouches(), () => Promise.resolve(driver.executeStream(this, { batchSize })));
@@ -858,9 +1022,7 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
   }
 
   private async _streamBatch(rows: unknown[]): Promise<unknown[]> {
-    for (const middleware of this._queryMiddlewares) {
-      await middleware.afterQueryExecution?.(this, rows);
-    }
+    await this._runAfterHooks(this, rows);
 
     return (await this._materialize(rows as unknown as T)) as unknown as unknown[];
   }
@@ -910,6 +1072,8 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
   }
 
   public async paginate(options: IKeysetPageOptions<Unbox<T>>): Promise<KeysetPage<Unbox<T>>> {
+    const refused = this._attachedRefusal();
+    if (refused !== undefined) throw refused;
     this._assertPageable(options);
 
     const descriptor = extractModelDescriptor(this._model) ?? undefined;
@@ -949,12 +1113,24 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
    * the same data error can come from the query's own conditions or from a relation load.
    */
   private async _cursorRefused(columns: KeysetColumn[], values: unknown[], side: 'after' | 'before'): Promise<boolean> {
-    const probe = new SelectQueryBuilder<T>(this._container, this._driver, this._model, undefined, false);
-    // no row of the probe reaches the caller, so the query middlewares (row filters, translation) have nothing to guard
-    probe._queryMiddlewares = [];
+    // with the model's row filters: on a database that refuses a value per row, rows the caller may not read must not decide
+    const probe = new SelectQueryBuilder<T>(this._container, this._driver, this._model);
+    // a row filter can be switched on by a per-query mark (authz-orm's accessible/within, tenancy-orm's acrossTenants)
+    probe.Context = { ...this.Context };
+    for (const middleware of this._attachedQueryMiddlewares) probe.attachMiddleware(middleware);
+    runCloneHooks(this, probe);
+    // where the page read, as a stream pins its pages: a lagging replica or the round robin's next one holds other rows
+    probe._pinnedDriver = this._readDriver ?? this.executionDriver();
     probe.setTable(this._table);
     if (this._database) {
       probe.database(this._database);
+    }
+    // createQuery's visibility filters, which this module cannot import
+    const descriptor = extractModelDescriptor(this._model);
+    for (const hidden of [descriptor?.SoftDelete?.DeletedAt, descriptor?.Archived?.ArchivedAt]) {
+      if (hidden && descriptor?.Columns?.some((c) => c.Name === hidden)) {
+        probe.whereNull(hidden);
+      }
     }
     // not `*`: a column computed at read time can refuse its own row data, which says nothing about the cursor
     probe.select(columns[0].column);
@@ -966,7 +1142,11 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
       await probe.asRaw();
       return false;
     } catch (err) {
-      return err instanceof DataException;
+      // a middleware's refusal says nothing about the cursor; another database error (an aborted transaction) keeps the page's error
+      if (err instanceof OrmException) {
+        return err instanceof DataException;
+      }
+      throw err;
     }
   }
 

@@ -73,6 +73,23 @@ export class UowMigration_2026_07_26_00_00_00 extends OrmMigration {
       table.int('Id').primaryKey().autoIncrement().unique();
       table.string('target_code');
     });
+
+    // Keys stored through a converter (binary uuid), so a key read back raw is not the model value.
+    await connection.schema().createTable('uow_bin_target', (table) => {
+      table.binary('Id', 16).primaryKey();
+      table.string('Name');
+    });
+
+    await connection.schema().createTable('uow_bin_owner', (table) => {
+      table.int('Id').primaryKey().autoIncrement().unique();
+      table.binary('target_id', 16);
+    });
+
+    await connection.schema().createTable('uow_bin_link', (table) => {
+      table.int('Id').primaryKey().autoIncrement().unique();
+      table.int('owner_id');
+      table.binary('target_id', 16);
+    });
   }
 
   // eslint-disable-next-line @typescript-eslint/no-empty-function

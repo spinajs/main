@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import { AuthzEventSink, GLOBAL, SYSTEM } from '@spinajs/authz';
+import { AuthzEventSink, SYSTEM } from '@spinajs/authz';
 import type { AuthzCommand, AuthzEvent, Principal, PrincipalRef, ResourceRef } from '@spinajs/authz';
 import { Config } from '@spinajs/configuration';
 import { Injectable, Singleton } from '@spinajs/di';
@@ -10,7 +10,7 @@ import { DateTime } from 'luxon';
 
 import { GROUP_TYPE, TEAM_ADMIN_ROLE, TEAM_MEMBER_ROLE, TEAM_OWNER_ROLE, TEAM_PURGED_EVENT, TEAM_TYPE, TeamService } from '../api.js';
 import type { CreateTeamInput, MemberEntry, Page, Paged, PrincipalTeams, PurgeReport, Teammates, TeamSubject, TeamView, UpdateTeamInput } from '../api.js';
-import { asSystem, assertAllowed, domainContainer, execute, teamsDomain } from '../host.js';
+import { asSystem, assertAllowed, domainContainer, execute, rootScope, teamsDomain } from '../host.js';
 import { deleteInvitations } from '../invitations/rows.js';
 import { anyTeam, liveGroup, liveTeam, teamLineage } from '../lookup.js';
 import { principalTeammates, principalTeams } from '../membership.js';
@@ -20,7 +20,7 @@ import { teamRef } from '../refs.js';
 import { assertSubjectExists, readSubject, toAssignmentSubject } from '../subjects.js';
 import { readDescription, readId, readName, readPage, readRole, readScope, readSlug } from '../validate.js';
 import { dateOf, toTeamView } from '../views.js';
-import { createdBy, isSystem, ownerOf, pageOf, reasonOf, undoOnFailure } from './common.js';
+import { createdBy, isSystem, ownerOf, pageOf, reasonOf, undoOnFailure, undoOrReportBoth } from './common.js';
 import { archivedAttribute, linkSubTeam, unlink, unlinkSubTeam } from './links.js';
 import { holdsAt, listMembers, structuralLink } from './members.js';
 
@@ -42,22 +42,30 @@ export class DefaultTeamService extends TeamService {
     const description = readDescription(input?.description);
     const owner = ownerOf(actor, input?.owner);
     const parent = input?.parentId == null ? null : await liveTeam(input.parentId, 'parentId');
-    await assertAllowed(actor, 'team:create', parent ? teamRef(parent.id) : GLOBAL);
+    await assertAllowed(actor, 'team:create', parent ? teamRef(parent.id) : rootScope().root());
     await this.assertSlugFree(slug);
 
     const now = DateTime.now();
     const team = new Team({ id: randomUUID(), parent_id: parent?.id ?? null, slug, name, description, archived_at: null, deleted_at: null, created_by: createdBy(actor), created_at: now, updated_at: now });
     const scope = teamRef(team.id);
     const linkTo = parent && this.SubTeamsInParent ? parent.id : null;
-    // Authz first (lane decision 12): a crash after it leaves inert assignments, never a team without an owner.
+    // The owner before the row: a crash after it leaves an inert assignment, never a team without an owner.
     // SYSTEM: the actor holds nothing on the new team yet; it passed team:create above.
     const commands: AuthzCommand[] = [{ kind: 'assignment.grant', subject: owner, role: TEAM_OWNER_ROLE, scope }, archivedAttribute(team.id, false)];
-    if (linkTo) commands.push(linkSubTeam(team.id, linkTo));
     await execute(SYSTEM, commands, reasonOf('create', actor));
-    await undoOnFailure(
-      () => asSystem(() => team.insert()),
-      () => execute(SYSTEM, [{ kind: 'assignment.revokeWhere', scope, subject: owner, role: TEAM_OWNER_ROLE }, { kind: 'scope.setAttributes', scope, patch: { archived: null } }, ...(linkTo ? [unlinkSubTeam(team.id, linkTo)] : [])], reasonOf('create-undo', actor)),
-    );
+    const undoOwner = () => execute(SYSTEM, [{ kind: 'assignment.revokeWhere', scope, subject: owner, role: TEAM_OWNER_ROLE }, { kind: 'scope.setAttributes', scope, patch: { archived: null } }], reasonOf('create-undo', actor));
+    await undoOnFailure(() => asSystem(() => team.insert()), undoOwner);
+    // The sub-team link after the row, as for a group: a crash before it leaves a sub-team whose members do not reach the parent.
+    if (linkTo) {
+      await undoOrReportBoth(
+        () => execute(SYSTEM, [linkSubTeam(team.id, linkTo)], reasonOf('create', actor)),
+        async () => {
+          await asSystem(() => team.destroy());
+          await undoOwner();
+        },
+        `teams:create ${team.id}`,
+      );
+    }
     return toTeamView(team);
   }
 
@@ -99,7 +107,7 @@ export class DefaultTeamService extends TeamService {
     const team = await liveTeam(id, 'id');
     const parent = parentId === null ? null : await liveTeam(parentId, 'parentId');
     await assertAllowed(actor, 'team:update', teamRef(team.id));
-    await assertAllowed(actor, 'team:create', parent ? teamRef(parent.id) : GLOBAL);
+    await assertAllowed(actor, 'team:create', parent ? teamRef(parent.id) : rootScope().root());
     const from = team.parent_id ?? null;
     const to = parent?.id ?? null;
     if (from === to) return toTeamView(team);

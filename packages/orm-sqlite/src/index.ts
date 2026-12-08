@@ -23,7 +23,7 @@ export * from './explain.js';
 // orm-foundation; ConnectionState / IPoolMetrics are the connection-resilience additions from
 // orm-infra. QueryBuilder / TransactionCallback / ITransaction went with the old
 // `{ commit, rollback }` shape.
-import { ORM_DB_VALUE_CONVERTERS, DatetimeValueConverter, IColumnDescriptor, QueryContext, ColumnQueryCompiler, AlterColumnQueryCompiler, TableQueryCompiler, OrmDriver, OrderByQueryCompiler, JoinStatement, OnDuplicateQueryCompiler, InsertQueryCompiler, TableExistsCompiler, DefaultValueBuilder, TruncateTableQueryCompiler, ModelToSqlConverter, OrmException, ValueConverter, ServerResponseMapper, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionOptions, ConnectionState, IPoolMetrics, InSetStatement, InStatement, StartsWithStatement, backoffDelay, IdentifierQuoter, LimitQueryCompiler, RecursiveQueryCompiler, AlterTableQueryCompiler, CreateDatabaseCompiler, DropDatabaseCompiler, CreateViewCompiler, LiteralQuoter, EventQueryCompiler, DropEventQueryCompiler, NowExpression, SqlExpressions, IndexQueryCompiler, Builder, AlterTableQueryBuilder, AlterColumnQueryBuilder, ColumnAlterationType, LiveForeignKey, LiveIndex, compareByName, referentialRule, SqlDialect, RawQuery, StreamNotSupported } from '@spinajs/orm';
+import { ORM_DB_VALUE_CONVERTERS, DatetimeValueConverter, IColumnDescriptor, QueryContext, ColumnQueryCompiler, AlterColumnQueryCompiler, TableQueryCompiler, OrmDriver, OrderByQueryCompiler, JoinStatement, OnDuplicateQueryCompiler, InsertQueryCompiler, TableExistsCompiler, DefaultValueBuilder, TruncateTableQueryCompiler, ModelToSqlConverter, OrmException, ValueConverter, ServerResponseMapper, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionOptions, ConnectionState, IPoolMetrics, InSetStatement, InStatement, StartsWithStatement, backoffDelay, IdentifierQuoter, LimitQueryCompiler, RecursiveQueryCompiler, AlterTableQueryCompiler, CreateDatabaseCompiler, DropDatabaseCompiler, CreateViewCompiler, LiteralQuoter, EventQueryCompiler, DropEventQueryCompiler, NowExpression, SqlExpressions, IndexQueryCompiler, Builder, AlterTableQueryBuilder, AlterColumnQueryBuilder, TableExistsQueryBuilder, ColumnAlterationType, LiveForeignKey, LiveIndex, compareByName, referentialRule, SqlDialect, RawQuery, StreamNotSupported } from '@spinajs/orm';
 import { SQLITE_SQL_DIALECT } from './sql-dialect.js';
 export { SQLITE_SQL_DIALECT } from './sql-dialect.js';
 import sqlite3 from 'sqlite3';
@@ -71,6 +71,9 @@ export class SqliteServerResponseMapper extends ServerResponseMapper {
 }
 
 const quoteSqliteIdentifier = (identifier: string) => `"${identifier.replace(/"/g, '""')}"`;
+
+/** `PRAGMA schema.name("argument")`, unqualified without a schema. */
+const pragmaOf = (name: string, argument: string, schema?: string) => `PRAGMA ${schema ? `${quoteSqliteIdentifier(schema)}.` : ''}${name}(${quoteSqliteIdentifier(argument)})`;
 
 const QUOTED_DEFAULT = /^'((?:[^']|'')*)'$/;
 const NUMERIC_DEFAULT = /^[+-]?\d+(\.\d+)?$/;
@@ -157,7 +160,7 @@ export class SqliteOrmDriver extends SqlDriver {
    * override this rather than `handleFor` to change the routing.
    */
   protected usesWriter(queryContext: QueryContext): boolean {
-    return this.ReadPool.length === 0 || queryContext !== QueryContext.Select || this.TransactionStorage.getStore() !== undefined;
+    return this.ReadPool.length === 0 || queryContext !== QueryContext.Select || this.CurrentTransaction !== undefined;
   }
 
   /** Picks the handle for a query: the writer when `usesWriter` says so, otherwise the next read handle. */
@@ -194,7 +197,7 @@ export class SqliteOrmDriver extends SqlDriver {
    * for them.
    */
   private gatedStatement(stmt: string, params: unknown[], queryContext: QueryContext): Promise<unknown> {
-    if (this.TransactionStorage.getStore() !== undefined || !this.usesWriter(queryContext)) {
+    if (this.CurrentTransaction !== undefined || !this.usesWriter(queryContext)) {
       return this.runStatement(stmt, params, queryContext);
     }
 
@@ -244,7 +247,7 @@ export class SqliteOrmDriver extends SqlDriver {
 
   protected isRetryableError(err: unknown): boolean {
     // replaying one statement of a transaction that hit a lock is not safe; the caller rolls back
-    if (this.TransactionStorage.getStore()) {
+    if (this.CurrentTransaction) {
       return false;
     }
 
@@ -317,7 +320,8 @@ export class SqliteOrmDriver extends SqlDriver {
 
             resolve({
               RowsAffected: this.changes,
-              LastInsertId: this.lastID,
+              // An insert that wrote no row (OR IGNORE, a RAISE(IGNORE) trigger) leaves lastID at the connection's previous insert.
+              LastInsertId: this.changes === 0 ? 0 : this.lastID,
               Returning: [],
             });
           });
@@ -644,7 +648,15 @@ export class SqliteOrmDriver extends SqlDriver {
     if (builder instanceof AlterTableQueryBuilder && builder.Columns.some((c) => (c as AlterColumnQueryBuilder).AlterType === ColumnAlterationType.Modify)) {
       return this.modifyByRebuild(builder);
     }
+    if (builder instanceof TableExistsQueryBuilder) {
+      return this.tableExistsIfAttached(builder);
+    }
     return super.execute(builder);
+  }
+
+  // `<schema>.sqlite_master` of a database that is not attached fails with "no such table"; `tableInfo()` reads such a schema as holding no table.
+  private async tableExistsIfAttached(builder: TableExistsQueryBuilder): Promise<unknown> {
+    return (await this.isAttached(builder.Database)) ? super.execute(builder) : [];
   }
 
   protected async modifyByRebuild(builder: AlterTableQueryBuilder): Promise<void> {
@@ -699,13 +711,13 @@ export class SqliteOrmDriver extends SqlDriver {
     await this.schema().raw(`DELETE FROM ${this.Container.resolve(IdentifierQuoter).quoteQualified(table)} WHERE 0`);
   }
 
-  public async tableInfo(name: string, _schema?: string): Promise<IColumnDescriptor[]> {
+  public async tableInfo(name: string, schema?: string): Promise<IColumnDescriptor[]> {
     // The map is cached by `Orm.registerDefaultConverters()`; a driver used without a booted Orm ( a bare
     // MigrationRunner's `ensureStorage()` probe, a driver resolved on its own ) has none. An empty map degrades as an
     // unrecognised column type does: `DefaultValue` keeps the raw `dflt_value`.
     const converters = this.Container.get(ORM_DB_VALUE_CONVERTERS) ?? new Map<string, Class<ValueConverter>>();
 
-    const tblInfo = (await this.executeOnDb(`PRAGMA table_info(${quoteSqliteIdentifier(name)});`, [] as any, QueryContext.Select)) as ITableInfo[];
+    const tblInfo = (await this.isAttached(schema)) ? ((await this.executeOnDb(`${pragmaOf('table_info', name, schema)};`, [] as any, QueryContext.Select)) as ITableInfo[]) : [];
 
     if (!tblInfo || !Array.isArray(tblInfo) || tblInfo.length === 0) {
       return null as any;
@@ -713,10 +725,10 @@ export class SqliteOrmDriver extends SqlDriver {
 
     // only a single-column unique index makes its column unique on its own: onDuplicate() turns
     // Unique columns into the conflict target, which must match one index exactly
-    const indexes = await this.readIndexes(name);
+    const indexes = await this.readIndexes(name, schema);
     const uIndices = indexes.filter((i) => i.unique === 1 && i.columns.length === 1).map((i) => i.columns[0]);
 
-    const foreignKeys = await this.readForeignKeys(name);
+    const foreignKeys = await this.readForeignKeys(name, schema);
 
     // PRAGMA table_info reports `pk` as the 1-BASED POSITION within the primary key, not a
     // boolean. Every column with pk > 0 is part of the key.
@@ -753,22 +765,24 @@ export class SqliteOrmDriver extends SqlDriver {
         AutoIncrement: rowidAlias && r.pk === 1,
         Name: r.name,
         Converter: null as any,
-        Schema: _schema ? _schema : this.Options.Database,
+        Schema: schema ? schema : this.Options.Database,
         Unique: uIndices.includes(r.name),
       };
     });
   }
 
-  public async tableIndexes(name: string, _schema?: string): Promise<LiveIndex[]> {
+  public async tableIndexes(name: string, schema?: string): Promise<LiveIndex[]> {
+    if (!(await this.isAttached(schema))) return [];
+
     // PRAGMA index_info names an expression part null; it is left out, as the other drivers leave it out.
-    const indexes: LiveIndex[] = (await this.readIndexes(name)).map((i) => {
+    const indexes: LiveIndex[] = (await this.readIndexes(name, schema)).map((i) => {
       const columns = i.columns.filter((c) => typeof c === 'string');
       return { name: i.name, columns, unique: i.unique === 1, primary: i.origin === 'pk', ...(columns.length < i.columns.length ? { inexact: true } : {}) };
     });
 
     if (!indexes.some((i) => i.primary)) {
       // An INTEGER PRIMARY KEY is the rowid itself and has no index of its own to list.
-      const info = (await this.executeOnDb(`PRAGMA table_info(${quoteSqliteIdentifier(name)})`, [], QueryContext.Select)) as ITableInfo[];
+      const info = (await this.executeOnDb(pragmaOf('table_info', name, schema), [], QueryContext.Select)) as ITableInfo[];
       const key = info.filter((c) => c.pk > 0).sort((a, b) => a.pk - b.pk).map((c) => c.name);
       if (key.length > 0) {
         indexes.push({ name: 'PRIMARY', columns: key, unique: true, primary: true });
@@ -789,8 +803,10 @@ export class SqliteOrmDriver extends SqlDriver {
     });
   }
 
-  public async tableForeignKeys(name: string, _schema?: string): Promise<LiveForeignKey[]> {
-    const keys = [...(await this.readForeignKeys(name))].sort((a, b) => a.id - b.id || a.seq - b.seq);
+  public async tableForeignKeys(name: string, schema?: string): Promise<LiveForeignKey[]> {
+    if (!(await this.isAttached(schema))) return [];
+
+    const keys = [...(await this.readForeignKeys(name, schema))].sort((a, b) => a.id - b.id || a.seq - b.seq);
 
     return keys.map((fk) => ({
       // sqlite keeps no constraint name in its catalog
@@ -803,20 +819,30 @@ export class SqliteOrmDriver extends SqlDriver {
     }));
   }
 
+  /**
+   * A database attached after the Orm booted is unknown while it reflects its models, and a qualified pragma fails on
+   * it: its tables read as missing until `reloadTableInfo()`. `temp` is not listed before its first table.
+   */
+  private async isAttached(schema?: string): Promise<boolean> {
+    if (!schema || schema.toLowerCase() === 'temp') return true;
+    const found = await this.executeOnDb('SELECT 1 FROM pragma_database_list WHERE name = ? COLLATE NOCASE', [schema], QueryContext.Select);
+    return Array.isArray(found) && found.length > 0;
+  }
+
   /** PRAGMA index_list with each index's columns in key order. */
-  private async readIndexes(name: string): Promise<Array<IIndexInfoList & { columns: string[] }>> {
-    const list = (await this.executeOnDb(`PRAGMA index_list(${quoteSqliteIdentifier(name)})`, [], QueryContext.Select)) as IIndexInfoList[];
+  private async readIndexes(name: string, schema?: string): Promise<Array<IIndexInfoList & { columns: string[] }>> {
+    const list = (await this.executeOnDb(pragmaOf('index_list', name, schema), [], QueryContext.Select)) as IIndexInfoList[];
     const indexes: Array<IIndexInfoList & { columns: string[] }> = [];
 
     for (const index of list) {
-      const info = (await this.executeOnDb(`PRAGMA index_info(${quoteSqliteIdentifier(index.name)})`, [], QueryContext.Select)) as IIndexInfo[];
+      const info = (await this.executeOnDb(pragmaOf('index_info', index.name, schema), [], QueryContext.Select)) as IIndexInfo[];
       indexes.push({ ...index, columns: [...info].sort((a, b) => a.seqno - b.seqno).map((c) => c.name) });
     }
 
     return indexes;
   }
 
-  private async readForeignKeys(name: string): Promise<IForeignKeyList[]> {
-    return (await this.executeOnDb(`PRAGMA foreign_key_list(${quoteSqliteIdentifier(name)})`, [], QueryContext.Select)) as IForeignKeyList[];
+  private async readForeignKeys(name: string, schema?: string): Promise<IForeignKeyList[]> {
+    return (await this.executeOnDb(pragmaOf('foreign_key_list', name, schema), [], QueryContext.Select)) as IForeignKeyList[];
   }
 }

@@ -35,13 +35,30 @@ The workspace root is the nearest ancestor, the working directory included, whos
 
 A directory that does not exist is skipped. A file reached through more than one directory (a workspace package is also reached through its `node_modules` symlink) loads once, at the last place it is reached.
 
+## Branch folders
+
+`branches/<kind>/<id>/` directly in an app config dir (rows 3-7 above) holds the config files of the [configuration branch](11-configuration-branches.md) `<kind>:<id>`, at any depth below it, with the same file patterns and environment suffixes as shared files:
+
+```
+config/
+  mail.json                      shared
+  branches/
+    tenant/acme/mail.json        tenant:acme
+    tenant/acme/mail.prod.json   tenant:acme when APP_ENV is prod
+    region/eu/mail.js            region:eu
+```
+
+A branch file has the shape of a shared one. The source loads branch files after every shared file of its format, the plain files before the environment files, into `$branches`; a folder file wins over a `$branches` key written in a shared file of the same format. The shared search skips `branches/` of an app dir. Package config dirs have no branch folders. The folder name is `branches` exactly, on every platform: `Branches/` is an ordinary shared folder, also on a case-insensitive file system.
+
+A file directly in `branches/` or `branches/<kind>/`, or a folder name that makes no lower-case branch name (`Tenant/acme`), fails the load with `InvalidConfiguration` naming it.
+
 ## With a manifest
 
 In a build without decorator metadata, `Configuration.resolve()` also imports the classes that `manifest.classProperties` names, before it returns (see [Building without decorator metadata](../manifest/README.md#building-without-decorator-metadata)).
 
 When the effective `system.manifest.mode` is `prefer` or `require` and a manifest is loaded (see [the manifest runtime](../manifest/README.md#runtime)), rows 1 and 2 are replaced by the config files the manifest lists for each `@spinajs/*` package (`packages[].configFiles`), at the same position and in the same order the glob gives: packages installed in a nearer `node_modules` first, then by name. Every other row, the deduplication and the merge are unchanged, so the result is the configuration the `node_modules` walk gives.
 
-The compiler lists every package of the app's installed dependency closure, transitive dependencies included (see [`locateFragments`](../compiler/README.md#the-fragment-contract)). The two modes still differ in these cases:
+The compiler lists every package of the app's installed dependency closure, transitive dependencies included (see [the fragment contract](../compiler/README.md#the-fragment-contract)). The two modes still differ in these cases:
 
 - **Installed but not depended on.** The walk loads every `@spinajs/*` package under `node_modules`, also one only another workspace member pulled in. The manifest lists only what the app's `dependencies`, `devDependencies`, `optionalDependencies` and installed `peerDependencies` reach. In a monorepo, where the root `node_modules/@spinajs` holds every workspace package, the walk loads far more than the app uses.
 - **Listed but not installed.** The manifest lists what the build install held; the run-time install can hold less (`npm prune --omit=dev`, an absent optional peer). Such a package is skipped with a debug line, like the walk does. In `require` mode a missing direct `dependency` of the app is an error instead.

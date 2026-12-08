@@ -1,3 +1,5 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { ROOT_CONTEXT, context } from '@opentelemetry/api';
 import { v4 as uuidv4 } from 'uuid';
 import { AsyncService, Autoinject, DI, IInstanceCheck, Injectable, PerInstanceCheck } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log-common';
@@ -20,7 +22,18 @@ import { RunEventWriter } from './run/RunEventWriter.js';
 import { RunFinalizer } from './run/RunFinalizer.js';
 import { SchedulerSignals } from './signals.js';
 import { DefinitionSync } from './store/DefinitionSync.js';
+import { ScheduleInstances } from './store/ScheduleInstances.js';
+import { ScheduleTenancy } from './tenancy.js';
 import { LeaseStore, OccurrenceInput, RunExpiry } from './store/LeaseStore.js';
+import {
+  GLOBAL_TENANT,
+  instanceId,
+  runScheduleKey,
+  runsOf,
+  runTenantOf,
+  scheduleKey,
+  type ScheduleKey,
+} from './store/keys.js';
 import { defaultReplicaId } from './store/replica.js';
 import { Clock, DbClock, TimerHandle } from '@spinajs/durable';
 import { fireTime } from './time/occurrences.js';
@@ -35,6 +48,11 @@ export interface SchedulerInstanceOptions {
    * sync then never orphans or rewrites schedule rows (see `DefinitionSyncOptions.owner`). Default true.
    */
   syncOwner?: boolean;
+}
+
+// A tick owes nothing to the request or command that woke it: no request store (tenant, principal, authz answers), no trace parent.
+function detached<T>(loop: (fn: () => T) => T, fn: () => T): T {
+  return loop(() => DI.resolve(AsyncLocalStorage).exit(() => context.with(ROOT_CONTEXT, fn)));
 }
 
 interface NewRun {
@@ -97,6 +115,9 @@ export class Scheduler extends AsyncService implements IInstanceCheck {
   @Autoinject(InlineRunner)
   protected Inline: InlineRunner;
 
+  @Autoinject(ScheduleInstances)
+  protected Instances: ScheduleInstances;
+
   public readonly ReplicaId: string;
   public Leases: LeaseStore;
   protected Executor: RunExecutor;
@@ -108,10 +129,14 @@ export class Scheduler extends AsyncService implements IInstanceCheck {
   protected running = false;
   protected stopping = false;
   protected ticking: Promise<void> | undefined;
+  // Not the context of whoever wakes the loop later: that may hold a request, a trace or an open transaction.
+  protected readonly loopContext = AsyncLocalStorage.snapshot();
   /** Database time of the last tick. */
   protected lastTickAt: number | undefined;
   /** Next occurrence of each `runOn: 'all'` schedule on this replica. */
   protected localNext = new Map<string, number | null>();
+  /** Database time of the last finished reconcile pass. */
+  protected reconciledAt: number | undefined;
 
   constructor(public readonly Options: SchedulerInstanceOptions = {}) {
     super();
@@ -148,7 +173,7 @@ export class Scheduler extends AsyncService implements IInstanceCheck {
   }
 
   public tickOnce(): Promise<void> {
-    this.ticking ??= this.doTick().finally(() => (this.ticking = undefined));
+    this.ticking ??= detached(this.loopContext, () => this.doTick()).finally(() => (this.ticking = undefined));
     return this.ticking;
   }
 
@@ -202,10 +227,12 @@ export class Scheduler extends AsyncService implements IInstanceCheck {
 
   protected schedule(delayMs: number): void {
     if (this.timer !== undefined) this.Timers.clearTimeout(this.timer);
-    this.timer = this.Timers.setTimeout(() => {
-      this.timer = undefined;
-      void this.timerTick();
-    }, delayMs);
+    this.timer = detached(this.loopContext, () =>
+      this.Timers.setTimeout(() => {
+        this.timer = undefined;
+        void this.timerTick();
+      }, delayMs),
+    );
   }
 
   protected async timerTick(): Promise<void> {
@@ -255,11 +282,43 @@ export class Scheduler extends AsyncService implements IInstanceCheck {
     if (this.stopping) return;
     const now = await this.Clock.sync();
     this.lastTickAt = now;
+    await this.reconcile(now);
     await this.reapExpired(now);
     await this.fireDue(now);
     await this.claimQueued(now);
     await this.fireLocal(now);
     await this.Mirror.sync(now);
+  }
+
+  /** Per-tenant instances follow the active tenants every `reconcileInterval`; a pass stopped by its write budget continues on the next tick. */
+  protected async reconcile(now: number): Promise<void> {
+    if (this.Options.syncOwner === false) return;
+    if (this.reconciledAt !== undefined && now - this.reconciledAt < this.config.tenancy.reconcileInterval) return;
+    try {
+      if (await this.Instances.reconcile(this.Registry.all(), now)) this.reconciledAt = now;
+    } catch (err) {
+      this.reconciledAt = now;
+      this.Log.error(
+        err as Error,
+        'scheduler: the instances of per-tenant schedules could not follow the tenants; they stay as they are',
+      );
+    }
+  }
+
+  /** Runs of tenant instances on this replica stay below `scheduler.tenancy.concurrency`. */
+  protected tenantSlotFree(): boolean {
+    let running = 0;
+    for (const h of this.active.values()) if (h.tenant !== GLOBAL_TENANT) running += 1;
+    return running < this.config.tenancy.concurrency;
+  }
+
+  /**
+   * A replica that cannot put a tenant's run in its tenant leaves tenant instances and runs due for one that can: no
+   * tenant source, or the source says the hook that enters its tenants is not registered.
+   */
+  protected async mayRunTenant(): Promise<boolean> {
+    if (!(await Promise.resolve(DI.resolve(ScheduleTenancy))).entersRuns()) return false;
+    return this.tenantSlotFree();
   }
 
   /** `runOn: 'all'`: every replica fires from its own in-memory next occurrence, without the schedule lease. */
@@ -268,10 +327,12 @@ export class Scheduler extends AsyncService implements IInstanceCheck {
     if (local.length === 0) return;
     const halted = new Set(
       (
-        await ScheduleModel.query().whereIn(
-          'Name',
-          local.map((d) => d.name),
-        )
+        await ScheduleModel.query()
+          .where('Tenant', GLOBAL_TENANT)
+          .whereIn(
+            'Name',
+            local.map((d) => d.name),
+          )
       )
         .filter((r) => r.Paused || r.Orphaned)
         .map((r) => r.Name),
@@ -288,10 +349,10 @@ export class Scheduler extends AsyncService implements IInstanceCheck {
       if (halted.has(def.name)) continue;
 
       if (this.runsScheduleLocally(def.name)) {
-        await this.recordWithoutRunning(def, 'skipped', due, now, 'overlap', null);
+        await this.recordWithoutRunning(def, scheduleKey(def.name), 'skipped', due, now, 'overlap', null);
         continue;
       }
-      const run = await this.createRun(def, {
+      const run = await this.createRun(def, scheduleKey(def.name), {
         status: 'running',
         trigger: 'schedule',
         scheduledAt: due,
@@ -304,19 +365,19 @@ export class Scheduler extends AsyncService implements IInstanceCheck {
   }
 
   /**
-   * A non-forced local run holds its schedule's lease. Once that lease expires (a stalled heartbeat),
+   * A non-forced local run holds its instance's lease. Once that lease expires (a stalled heartbeat),
    * the database lets this replica take it again, so only this check keeps a second run out.
    */
-  protected holdsScheduleLocally(schedule: string): boolean {
+  protected holdsScheduleLocally(key: ScheduleKey): boolean {
     for (const h of this.active.values()) {
-      if (h.schedule === schedule && !this.forced.has(h.runId)) return true;
+      if (h.schedule === key.name && h.tenant === key.tenant && !this.forced.has(h.runId)) return true;
     }
     return false;
   }
 
-  /** Any run of the schedule on this replica, forced or not, its inline runs included. */
+  /** Any run of the global schedule on this replica, forced or not, its inline runs included. */
   protected runsScheduleLocally(schedule: string): boolean {
-    for (const h of this.active.values()) if (h.schedule === schedule) return true;
+    for (const h of this.active.values()) if (h.schedule === schedule && h.tenant === GLOBAL_TENANT) return true;
     return this.Inline.isRunningLocally(schedule, this.ReplicaId);
   }
 
@@ -326,7 +387,7 @@ export class Scheduler extends AsyncService implements IInstanceCheck {
     if (this.active.has(run.Id)) return false;
     // a manual run of a `runOn: 'all'` schedule is forced, but must not overlap this replica's own runs of it
     if (this.Registry.find(run.Schedule)?.runOn === 'all') return !this.runsScheduleLocally(run.Schedule);
-    return run.Forced || !this.holdsScheduleLocally(run.Schedule);
+    return run.Forced || !this.holdsScheduleLocally(runScheduleKey(run));
   }
 
   /** Claims a queued or retrying run with the normal lease rules and executes it in this process. */
@@ -355,18 +416,33 @@ export class Scheduler extends AsyncService implements IInstanceCheck {
       if (this.stopping) return;
       const def = this.Registry.find(row.Name);
       if (!def || !def.enabled || def.runOn !== 'leader' || row.NextRunAt === null) continue;
+      // a row of the other kind is orphaned by the next sync; until then it must not fire
+      if ((def.tenancy === 'each') !== (row.Tenant !== GLOBAL_TENANT)) continue;
       if (now < fireTime(def, row.NextRunAt)) continue;
-      await this.fireOccurrence(def, row.NextRunAt, now);
+      // a tenant instance waits for a free slot: its row stays due for a later tick or another replica
+      if (row.Tenant !== GLOBAL_TENANT && !(await this.mayRunTenant())) continue;
+      await this.fireOccurrence(def, { name: row.Name, tenant: row.Tenant }, row.NextRunAt, now);
     }
   }
 
-  protected async fireOccurrence(def: ScheduleDefinition, expected: number, now: number): Promise<void> {
+  protected async fireOccurrence(
+    def: ScheduleDefinition,
+    key: ScheduleKey,
+    expected: number,
+    now: number,
+  ): Promise<void> {
     const plan = planOccurrence(def, expected, now);
-    const input: OccurrenceInput = { name: def.name, expectedNextRunAt: expected, nextRunAt: plan.next, now };
+    const input: OccurrenceInput = {
+      name: key.name,
+      tenant: key.tenant,
+      expectedNextRunAt: expected,
+      nextRunAt: plan.next,
+      now,
+    };
 
-    if (plan.kind === 'run' && !this.holdsScheduleLocally(def.name) && (await this.Leases.tryClaimOccurrence(input))) {
+    if (plan.kind === 'run' && !this.holdsScheduleLocally(key) && (await this.Leases.tryClaimOccurrence(input))) {
       const message = plan.skipped ? `caught up; ${missedCount(plan)} earlier occurrence(s) were not run` : null;
-      const run = await this.createRun(def, {
+      const run = await this.createRun(def, key, {
         status: 'running',
         trigger: plan.trigger,
         scheduledAt: plan.scheduledAt,
@@ -378,10 +454,15 @@ export class Scheduler extends AsyncService implements IInstanceCheck {
       return;
     }
 
-    await this.onNotClaimed(def, plan, input);
+    await this.onNotClaimed(def, key, plan, input);
   }
 
-  protected async onNotClaimed(def: ScheduleDefinition, plan: OccurrencePlan, input: OccurrenceInput): Promise<void> {
+  protected async onNotClaimed(
+    def: ScheduleDefinition,
+    key: ScheduleKey,
+    plan: OccurrencePlan,
+    input: OccurrenceInput,
+  ): Promise<void> {
     // a catch-up occurrence waits for the lease instead of being skipped
     if (plan.kind === 'run' && plan.trigger === 'catch-up') return;
     // the replica that advances NextRunAt owns the decision for this occurrence
@@ -389,13 +470,13 @@ export class Scheduler extends AsyncService implements IInstanceCheck {
 
     if (plan.kind === 'misfire') {
       const message = `missed ${missedCount(plan)} occurrence(s)`;
-      await this.recordWithoutRunning(def, 'misfired', plan.scheduledAt, input.now, 'misfire', message);
+      await this.recordWithoutRunning(def, key, 'misfired', plan.scheduledAt, input.now, 'misfire', message);
       return;
     }
 
-    const running = await this.runningRunId(def.name);
-    if (def.overlap === 'queue' && !(await this.hasQueued(def.name))) {
-      const run = await this.createRun(def, {
+    const running = await this.runningRunId(key);
+    if (def.overlap === 'queue' && !(await this.hasQueued(key))) {
+      const run = await this.createRun(def, key, {
         status: 'queued',
         trigger: plan.trigger,
         scheduledAt: plan.scheduledAt,
@@ -408,15 +489,16 @@ export class Scheduler extends AsyncService implements IInstanceCheck {
       return;
     }
 
-    await this.recordWithoutRunning(def, 'skipped', plan.scheduledAt, input.now, 'overlap', running);
+    await this.recordWithoutRunning(def, key, 'skipped', plan.scheduledAt, input.now, 'overlap', running);
   }
 
-  protected async hasQueued(schedule: string): Promise<boolean> {
-    return Number(await RunModel.count((b) => b.where('Schedule', schedule).where('Status', 'queued'))) > 0;
+  protected async hasQueued(key: ScheduleKey): Promise<boolean> {
+    return Number(await RunModel.count((b) => b.where(runsOf(key)).where('Status', 'queued'))) > 0;
   }
 
-  protected async runningRunId(schedule: string): Promise<string | null> {
-    const r = await RunModel.where('Schedule', schedule)
+  protected async runningRunId(key: ScheduleKey): Promise<string | null> {
+    const r = await RunModel.query()
+      .where(runsOf(key))
       .where('Status', 'running')
       .orderByDescending('StartedAt')
       .first();
@@ -425,6 +507,7 @@ export class Scheduler extends AsyncService implements IInstanceCheck {
 
   protected async recordWithoutRunning(
     def: ScheduleDefinition,
+    key: ScheduleKey,
     status: 'skipped' | 'misfired',
     scheduledAt: number,
     now: number,
@@ -432,7 +515,7 @@ export class Scheduler extends AsyncService implements IInstanceCheck {
     detail: string | null,
   ): Promise<void> {
     const message = status === 'skipped' && detail ? `run ${detail} was still in progress` : detail;
-    const run = await this.createRun(def, {
+    const run = await this.createRun(def, key, {
       status,
       trigger: 'schedule',
       scheduledAt,
@@ -446,10 +529,11 @@ export class Scheduler extends AsyncService implements IInstanceCheck {
     await this.Finalizer.finalized({ run, def, status, error: null, now, countsAsFailure: false });
   }
 
-  protected createRun(def: ScheduleDefinition, o: NewRun): Promise<RunModel> {
+  protected createRun(def: ScheduleDefinition, key: ScheduleKey, o: NewRun): Promise<RunModel> {
     return RunModel.create({
       Id: uuidv4(),
       Schedule: def.name,
+      Tenant: runTenantOf(key),
       Trigger: o.trigger,
       TriggeredBy: null,
       ParentRunId: null,
@@ -477,42 +561,59 @@ export class Scheduler extends AsyncService implements IInstanceCheck {
   }
 
   protected async claimQueued(now: number): Promise<void> {
-    // oldest first, one claim attempt per schedule per tick keeps queued runs in order
+    // oldest first, one claim attempt per instance per tick keeps queued runs in order
     const tried = new Set<string>();
-    // each page skips the schedules already paged, so one schedule's long queue cannot hide the others
+    // a page skips the global schedules already paged, so one schedule's long queue cannot hide the others; the
+    // cursor moves past the runs that stayed queued (a held lease, a full replica), so no page is read twice
     const paged: string[] = [];
+    let after: RunModel | undefined;
     for (;;) {
-      const page = await this.dueRuns(now, paged);
+      const page = await this.dueRuns(now, paged, after);
       for (const run of page) {
         if (this.stopping) return;
-        // a handle still in its grace period ends the attempt itself first
-        if (run.CancelRequested && !this.active.has(run.Id)) {
-          await this.endCancelled(run, this.Registry.find(run.Schedule), now);
-          continue;
-        }
-        if (!run.Forced) {
-          if (tried.has(run.Schedule)) continue;
-          tried.add(run.Schedule);
-        }
-        if (!this.mayClaimLocally(run)) continue;
-        const def = this.Registry.find(run.Schedule);
-        if (!def) continue;
-        if (await this.Leases.claimRun(run, now)) this.launch(run, def);
+        await this.tryClaimQueued(run, now, tried);
       }
       if (page.length < CLAIM_PAGE_SIZE) return;
-      for (const run of page) if (!paged.includes(run.Schedule)) paged.push(run.Schedule);
+      for (const run of page) if (run.Tenant === null && !paged.includes(run.Schedule)) paged.push(run.Schedule);
+      after = page[page.length - 1];
     }
   }
 
-  protected async dueRuns(now: number, skipSchedules: string[]): Promise<RunModel[]> {
+  protected async tryClaimQueued(run: RunModel, now: number, tried: Set<string>): Promise<void> {
+    // a handle still in its grace period ends the attempt itself first
+    if (run.CancelRequested && !this.active.has(run.Id)) {
+      await this.endCancelled(run, this.Registry.find(run.Schedule), now);
+      return;
+    }
+    if (!run.Forced) {
+      const instance = instanceId(runScheduleKey(run));
+      if (tried.has(instance)) return;
+      tried.add(instance);
+    }
+    if (run.Tenant !== null && !(await this.mayRunTenant())) return;
+    if (!this.mayClaimLocally(run)) return;
+    const def = this.Registry.find(run.Schedule);
+    if (!def) return;
+    if (await this.Leases.claimRun(run, now)) this.launch(run, def);
+  }
+
+  protected async dueRuns(now: number, skipSchedules: string[], after?: RunModel): Promise<RunModel[]> {
     const due = RunModel.query()
       .whereIn('Status', ['queued', 'retrying'])
       .where(function (this: IWhereBuilder<unknown>) {
         // a cancelled retry ends now, not when its backoff is over
         this.whereNull('NextAttemptAt').orWhere('NextAttemptAt', '<=', now).orWhere('CancelRequested', true);
       });
-    const query = skipSchedules.length ? due.whereNotIn('Schedule', skipSchedules) : due;
-    return await query.orderBy('CreatedAt').take(CLAIM_PAGE_SIZE);
+    if (skipSchedules.length) due.whereNotIn('Schedule', skipSchedules);
+    if (after) {
+      const { CreatedAt, Id } = after;
+      due.where(function (this: IWhereBuilder<unknown>) {
+        this.where('CreatedAt', '>', CreatedAt).orWhere(function (this: IWhereBuilder<unknown>) {
+          this.where('CreatedAt', CreatedAt).where('Id', '>', Id);
+        });
+      });
+    }
+    return await due.orderBy('CreatedAt').orderBy('Id').take(CLAIM_PAGE_SIZE);
   }
 
   /**

@@ -21,6 +21,9 @@ export interface IConfigurationEntry {
   // int, float, string, json, date, time, datetime, boolean
   // if json, it will be parset as such
   Type: ConfigurationEntryType;
+
+  /** 'shared', absent before the Scope column existed, or a branch name. */
+  Scope?: string;
 }
 
 export interface IConfigurationEntryMeta {

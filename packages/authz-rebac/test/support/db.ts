@@ -21,9 +21,41 @@ export interface TestDb {
   dispose(): Promise<void>;
 }
 
+type Executor = { executeOnDb(sql: string, bindings: unknown[], context: QueryContext): Promise<unknown> };
+
 /** Runs plain SQL (`?` placeholders); `executeOnDb` lives on the SQL drivers, not on `OrmDriver`. */
 export function rawQuery(driver: OrmDriver, sql: string, bindings: unknown[] = [], context: QueryContext = QueryContext.Select): Promise<any> {
-  return (driver as unknown as { executeOnDb(sql: string, bindings: unknown[], context: QueryContext): Promise<any> }).executeOnDb(sql, bindings, context);
+  return (driver as unknown as Executor).executeOnDb(sql, bindings, context);
+}
+
+export interface SpiedStatement {
+  readonly sql: string;
+  readonly bindings: readonly unknown[];
+}
+
+/** Runs `work` with `hook` awaited before every statement `driver` runs; a statement the hook answers true for fails instead of running. */
+export async function interceptDuring(driver: OrmDriver, work: () => Promise<unknown>, hook: (sql: string, bindings: readonly unknown[]) => boolean | Promise<boolean>): Promise<void> {
+  const target = driver as unknown as Executor;
+  const original = target.executeOnDb.bind(target);
+  target.executeOnDb = async (sql, bindings, context) => {
+    if (await hook(sql, bindings ?? [])) throw new Error('refused by the test');
+    return original(sql, bindings, context);
+  };
+  try {
+    await work();
+  } finally {
+    target.executeOnDb = original;
+  }
+}
+
+/** The statements `driver` runs during `work` that match `pattern`, SELECTs by default. A statement `refuse` answers true for fails instead of running. */
+export async function statementsDuring(driver: OrmDriver, work: () => Promise<unknown>, pattern: RegExp = /^\s*select\b/i, refuse: (sql: string) => boolean = () => false): Promise<SpiedStatement[]> {
+  const seen: SpiedStatement[] = [];
+  await interceptDuring(driver, work, (sql, bindings) => {
+    if (pattern.test(sql)) seen.push({ sql, bindings: [...bindings] });
+    return refuse(sql);
+  });
+  return seen;
 }
 
 const PG_SERVER = { Host: '127.0.0.1', Port: Number(process.env.ORM_TEST_POSTGRES_PORT ?? 15432), User: 'postgres', Password: 'postgres' };
@@ -38,7 +70,7 @@ async function pgAdmin<T>(fn: (admin: OrmDriver) => Promise<T>): Promise<T> {
   }
 }
 
-/** A database of its own on the docker Postgres, jit off as a host sets it; skips the suite when the server is unreachable. */
+/** A database of its own on the docker Postgres, jit off as a host sets it; skips the suite when the server is unreachable, unless ORM_TEST_POSTGRES_REQUIRED=1. */
 async function createPgDatabase(ctx: Mocha.Context, suite: string): Promise<string> {
   const name = `rebac_${suite}_${randomBytes(4).toString('hex')}`;
   try {
@@ -47,6 +79,7 @@ async function createPgDatabase(ctx: Mocha.Context, suite: string): Promise<stri
       await rawQuery(admin, `ALTER DATABASE "${name}" SET jit = off`, [], QueryContext.Schema);
     });
   } catch (err) {
+    if (process.env.ORM_TEST_POSTGRES_REQUIRED === '1') throw new Error(`Postgres at ${PG_SERVER.Host}:${PG_SERVER.Port} is unreachable and ORM_TEST_POSTGRES_REQUIRED=1: ${(err as Error).message}`, { cause: err });
     console.warn(`      Postgres at ${PG_SERVER.Host}:${PG_SERVER.Port} is unreachable, suite skipped: ${(err as Error).message}`);
     ctx.skip();
   }

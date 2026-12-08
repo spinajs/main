@@ -3,7 +3,7 @@ import { DateTime } from 'luxon';
 import { OrmException } from './exceptions.js';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { ModelToSqlConverter, RelationType, ValueConverter, ObjectToSqlConverter } from './interfaces.js';
-import type { IUniversalConverterOptions, IColumnDescriptor, IModelDescriptor } from './interfaces.js';
+import type { IUniversalConverterOptions, IColumnDescriptor, IDehydrateOptions, IModelDescriptor } from './interfaces.js';
 import { ModelBase } from './model.js';
 import { columnToDb } from './column-values.js';
 import { pkColumns, pkGeneration } from './primary-keys.js';
@@ -28,15 +28,27 @@ function fromEpoch(value: number, unit: DateTimeUnit): DateTime {
   return unit === 'milliseconds' ? DateTime.fromMillis(value, { zone: 'utc' }) : DateTime.fromSeconds(value, { zone: 'utc' });
 }
 
+function describeInvalid(value: unknown): string {
+  if (DateTime.isDateTime(value)) {
+    return `an invalid DateTime (${value.invalidReason ?? 'invalid'})`;
+  }
+  if (value instanceof Date) {
+    return 'an Invalid Date';
+  }
+  return typeof value === 'number' ? `the number ${value}` : 'a value';
+}
+
 /**
- * Normalises a value a datetime converter accepts into a valid DateTime in UTC, or null for no value or
- * an invalid date. Text without an offset is read as UTC, a number as `unit` since the epoch.
+ * Normalises a value a datetime converter accepts into a valid DateTime in UTC, or null for no value
+ * (`null`, `undefined`, `''`). Text without an offset is read as UTC, a number as `unit` since the epoch.
+ * A present value that is no valid instant throws: written as NULL it would read as "no limit".
  */
 export function toInstant(value: unknown, column?: string, unit: DateTimeUnit = 'seconds'): DateTime | null {
   if (value === null || value === undefined || value === '') {
     return null;
   }
 
+  const target = column === undefined ? 'parameter' : `column ${column}`;
   let dt: DateTime;
   if (DateTime.isDateTime(value)) {
     dt = value;
@@ -50,13 +62,17 @@ export function toInstant(value: unknown, column?: string, unit: DateTimeUnit = 
       dt = DateTime.fromSQL(value, { zone: 'utc' });
     }
     if (!dt.isValid) {
-      throw new InvalidArgument(`column ${column}: "${value}" is not an ISO 8601 or SQL datetime`);
+      throw new InvalidArgument(`${target}: "${value}" is not an ISO 8601 or SQL datetime`);
     }
   } else {
-    throw new InvalidArgument(`column ${column}: a ${value.constructor?.name ?? typeof value} is not a datetime`);
+    throw new InvalidArgument(`${target}: a ${value.constructor?.name ?? typeof value} is not a datetime`);
   }
 
-  return dt.isValid ? dt.toUTC() : null;
+  if (!dt.isValid) {
+    throw new InvalidArgument(`${target}: ${describeInvalid(value)} is not a valid instant`);
+  }
+
+  return dt.toUTC();
 }
 
 /**
@@ -93,8 +109,13 @@ export function instantFromDb(value: unknown, unit: DateTimeUnit = 'seconds'): D
 
 export class JsonValueConverter extends ValueConverter {
   /** `null` and `undefined` stay as they are, so a nullable column holds SQL NULL rather than the text `null`. */
-  public toDB(value: any): any {
+  public toDB(value: any, _model?: ModelBase, _column?: IColumnDescriptor, _options?: unknown, ...dehydrating: [IDehydrateOptions?]): any {
     if (value === null || value === undefined) {
+      return value;
+    }
+
+    // dehydrate() passes a fifth argument: a payload carries the value itself, a statement carries JSON text
+    if (dehydrating.length > 0) {
       return value;
     }
 
@@ -127,17 +148,27 @@ export class JsonValueConverter extends ValueConverter {
  */
 export class UuidConverter extends ValueConverter {
   /** 16 bytes are already the database form ( a key read back raw, a value copied from a row ) and are returned as they are. */
-  public toDB(value: string | Uint8Array) {
+  public toDB(value: string | Uint8Array, model?: ModelBase, column?: IColumnDescriptor, options?: unknown): Buffer | Uint8Array | null;
+  /** `dehydrate()` passes the dehydrate options, `undefined` included, and gets the dashed text. */
+  public toDB(value: string | Uint8Array, model: ModelBase | undefined, column: IColumnDescriptor | undefined, options: unknown, dehydrateOptions: IDehydrateOptions | undefined): string | null;
+  public toDB(value: string | Uint8Array, _model?: ModelBase, _column?: IColumnDescriptor, _options?: unknown, ...dehydrating: [IDehydrateOptions?]): Buffer | Uint8Array | string | null {
     if (!value) {
       return null;
     }
 
+    // dehydrate() passes a fifth argument: a payload carries the dashed text, a statement the 16 bytes
+    const toText = dehydrating.length > 0;
+
     if (typeof value !== 'string') {
       if (value.length === 16) {
-        return value;
+        return toText ? this.fromDB(value) : value;
       }
 
       throw new InvalidArgument(`a uuid in database form is 16 bytes, got ${value.length}`);
+    }
+
+    if (toText) {
+      return value;
     }
 
     const buffer = Buffer.alloc(16);
@@ -166,15 +197,20 @@ export class UuidConverter extends ValueConverter {
   }
 }
 
+function isoInstant(value: unknown, column?: IColumnDescriptor): string | null {
+  return toInstant(value, column?.Name)?.toISO() ?? null;
+}
+
 /**
  * Universal converter for "type column" tables - text columns whose runtime
  * type is decided by a sibling column (named by `options.TypeColumn`).
  *
  * Values are stored & read in canonical form: numbers as decimal text, booleans
  * as `'true'` / `'false'`, dates / times / datetimes as ISO 8601, json as JSON.
+ * A datetime is an instant by the rules of the datetime converters: written in UTC, read as a DateTime in UTC.
  */
 export class UniversalValueConverter extends ValueConverter {
-  public toDB(value: any, model: ModelBase, _column: IColumnDescriptor, options: IUniversalConverterOptions) {
+  public toDB(value: any, model: ModelBase, column: IColumnDescriptor, options: IUniversalConverterOptions) {
     // null / undefined can't be type-converted - persist as-is
     if (value === null || value === undefined) {
       return value;
@@ -185,7 +221,7 @@ export class UniversalValueConverter extends ValueConverter {
       case 'boolean':
         return value ? 'true' : 'false';
       case 'datetime':
-        return (value as DateTime).toISO();
+        return isoInstant(value, column);
       case 'date':
         return (value as DateTime).toISODate();
       case 'time':
@@ -211,6 +247,7 @@ export class UniversalValueConverter extends ValueConverter {
       case 'boolean':
         return value === 'true';
       case 'datetime':
+        return instantFromDb(value);
       case 'date':
       case 'time':
         return DateTime.fromISO(value as string);

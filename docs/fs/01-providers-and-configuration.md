@@ -45,8 +45,8 @@ sequenceDiagram
 | `fs.defaultProvider` | `string` | required | a provider `name` | Provider used by the helper functions when you pass none. `fsService` fails to boot without it; it does **not** check that the name exists. |
 | `fs.providers` | `IProviderConfiguration[]` | required | | Providers created at boot. |
 | `fs.providers[].name` | `string` | required | unique name | Lookup key for `getFs()`, `@FileSystem()` and `fs://name/...`. |
-| `fs.providers[].service` | `string` | required | class name of a provider registered under `fs`: `fsNative`, `fsTemp`, `fsS3`, `fsFTP`, `fsOneDrive`, or your own | Class created for this entry. |
-| `fs.providers[].provider` | `string` | | another provider `name` | Dependency: that provider is created first. `fsTemp` reads it as its backend. |
+| `fs.providers[].service` | `string` | required | class name of a provider registered under `fs`: `fsNative`, `fsTemp`, `fsReadOnly`, `fsS3`, `fsFTP`, `fsOneDrive`, or your own | Class created for this entry. `fsReadOnly` reads from its backend and refuses every write (see [Wrapping providers](13-wrapping-providers.md#fsreadonly)). |
+| `fs.providers[].provider` | `string` | | another provider `name` | Dependency: that provider is created first. `fsTemp` and `fsReadOnly` read it as their backend. |
 | `fs.providers[].*` | | | | Every other key goes to the provider's constructor. See [Local provider](03-local-provider.md#configuration) and [Temp file system](04-temp-file-system.md#configuration). |
 | `fs.hasher.defaultAlgorithm` | `string` | `sha256` | any `crypto.getHashes()` name | See [File hashing](09-file-hashing.md#configuration). |
 | `fs.fileInfo.*` | | | | See [File metadata](10-file-metadata.md#configuration). |
@@ -84,7 +84,7 @@ export default config;
 | File provider | `fs` (the string `'fs'` is the same registry key), `PerInstanceCheck`: one instance per `name` | `fsNative` | `fsTemp`; `fsS3`, `fsFTP`, `fsOneDrive` in their packages | Register a subclass of `fs` with `@Injectable('fs')` and `@PerInstanceCheck()`, then set `service` to its class name. See [Custom providers](06-custom-providers.md). |
 | `fsService` | `fsService` class, singleton (`AsyncService`) | `fsService` | none | Subclass and `DI.register(MyFsService).as(fsService)`. See [Boot service and provider lookup](08-boot-service-and-provider-lookup.md). |
 | `FsBootstrapper` (`FsBootsrapper` is a deprecated alias) | `Bootstrapper`, singleton | `FsBootstrapper` | none | Register your own `'__file_provider__'` factory after it ran. See [Boot service and provider lookup](08-boot-service-and-provider-lookup.md#provider-lookup-factory). |
-| Middlewares | `FsMiddleware`, all registrations as `Array.ofType(FsMiddleware)`, resolved on every top-level action | none | `AuthzFsMiddleware` in `@spinajs/authz-fs` (order `100`) | `@Injectable(FsMiddleware)` on the class. See [Middlewares](07-middlewares.md). |
+| Middlewares | `FsMiddleware`, the registrations whose `when` accepts the action, as `Array.ofType(FsMiddleware).for(target)`, resolved on every top-level action | `ReadOnlyFsGuard` (order `-900`, enabled for a `ReadOnly` provider) | `AuthzFsMiddleware` in `@spinajs/authz-fs` (order `100`) | `@Injectable(FsMiddleware)` on the class, `@Injectable(FsMiddleware, { when })` for some actions only. See [Middlewares](07-middlewares.md). |
 
 ### Getting a provider
 

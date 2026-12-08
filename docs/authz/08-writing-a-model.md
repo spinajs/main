@@ -26,9 +26,12 @@ A model is a class that extends `AuthorizationModel` and votes on checks. RBAC a
 | `summarize(principal, at, ctx)` | no | The roles and permissions the principal holds at `at`. Without it `covers()` is always false in a domain that routes the model. |
 | `listSupport(permission, type)` | no | `true`, or `{ reason }` when the model cannot plan the list. Absent: it cannot. |
 | `listPlan(req, ctx)` | no | The model's list plan; called only when `listSupport` answered `true`. |
+| `listPlanCacheable(permission, type)` | no | `true` when every list plan of the pair may be kept beyond its request ([Plans a cache may keep](#plans-a-cache-may-keep)). Absent: none may. |
 | `invalidate(tags)` | no | Drop the model's own caches for these change tags. |
 | `version()` | no | A string that changes when the model's data changes (a config hash). Part of every cache key. |
 | `dispose()` | no | Release resources. |
+| `toIR(ctx)` | no | The model's part of the policy IR. Without it the model is opaque to analysis. With `ctx.pending` it compiles admin commands as if they had committed ([Compiling pending admin commands](#compiling-pending-admin-commands)). |
+| `refresh()` | no | Re-read the model's stores and resolve when what it holds is current; a policy write guard calls it before it judges a batch. A model that reads only config has none. |
 
 ### Capabilities
 
@@ -66,12 +69,14 @@ Build filters with the exported helpers: `TRUE`, `FALSE`, `and(...)`, `or(...)`,
 | Member | Use |
 | --- | --- |
 | `domain`, `now`, `permissions` | The domain, the check's instant, the registry. |
-| `ancestors(ref)`, `attributes(ref)` | Ancestors and scope attributes of any node, memoised per request. |
+| `ancestors(ref)`, `attributes(ref)` | Ancestors and scope attributes of any node, kept per request once read (below). |
 | `conditions` | The domain's `ConditionCompiler` ([Conditions](07-conditions.md)). |
 | `relation(type, name)` | The `RelationResolver` of a relation. |
 | `check(req)` | A nested check; its tags flow into the outer decision's cache entry. |
-| `cache` | A per-request, per-model, per-principal `Map` for memos. |
+| `cache` | A per-request, per-model, per-principal `Map` for memos; a value rests on the nested checks its decision made. |
 | `trace(step)` | Adds a step to an `explain()` trace. |
+
+**What a request shares, and when.** The engine keeps a node's ancestors and scope attributes in the request's L1 map once the read has settled: every later check of the request, nested `ctx.check()` calls and `checkAll` included, gets the kept answer without a read. A read still running is never handed to a second caller, so two checks that overlap on a node's first read each read it. Inside one ORM transaction the savepoints take turns ([Transactions](../orm/08-transactions.md)): a check in a nested `transaction()` that awaited the read another check had started on the enclosing level would wait for a statement queued behind its own savepoint, and never settle. A failed or timed-out read is not kept, so the next check reads again; a read that settles after an `invalidate()` is not kept, and what the request kept before an `invalidate()` is read again after it.
 
 ## Registration
 
@@ -153,6 +158,17 @@ Activate it with `authz.models: ['SuspensionModel']`. With `authz.combine.defaul
 
 Plans combine under `deny-overrides`: any `deny-all` wins; no `all` and no permit term gives `none` with `no_access` (H16). A failure, a timeout or a malformed plan becomes `deny-all` with `model_error`. A model that grants a `list: true` permission only by reading the row must not claim `listSupport`: rule 12 then refuses the permission at boot, so a list and a check of each of its rows always agree.
 
+### Compiling pending admin commands
+
+A [policy write guard](10-authz-admin.md#policy-write-guards) judges the policy a batch would leave before the batch commits. It compiles each model's IR with `IRCompileContext.pending`: `{ commands, applied(command), unchecked(command, what) }`, the whole batch in order.
+
+- A model applies every pending command that changes or deletes policy it stores, a `scope.forget` that deletes its stored policy at the node included, and calls `applied(command)` for each. It ignores every other kind: assignments, links, tuples and attributes are data, not policy.
+- A command that changes policy the model compiles only to an opaque term (a rule, a scope, an expiry) is reported with `unchecked(command, what)`; `what` names it in the guard's reply ("rule writes"). Report it whether or not the model also applied it: no analysis sees the change.
+- `pending` needs `stored: 'include'`; a model whose stored policy is a placeholder throws `AuthzConfigError` for it.
+- Before it compiles, the guard calls `refresh()` on every model that has it. A model that reads stores re-reads them and resolves when what it holds is current, so the guard judges committed policy; it rejects when the read fails. `AbacModel.refresh()` also rejects inside an ORM transaction, where a read could see rows that then roll back.
+
+ABAC applies `policy.put`, `policy.delete` and `scope.forget`, and reports a change of a policy's scope or expiry as unchecked. RBAC reports `rule.put`, `rule.delete` and the rules a `scope.forget` deletes as unchecked (`reportRuleWrites`).
+
 ### Custom combining algorithm
 
 A `Combinator` merges the votes of one route. `combine(votes)` must be synchronous and return `{ allow, deciding? }`.
@@ -180,12 +196,49 @@ Route it with `authz: { combine: { types: { payout: { algorithm: 'unanimous', mo
 ## Important behaviour
 
 - **Throw on missing or failed data; never vote "no".** A thrown or timed-out vote is indeterminate (`model_error`): it fails closed and is never cached. A "no" vote looks like a clean answer and gets cached.
-- **Memoise the promise of a load in `ctx.cache`, or memoise nothing.** A placeholder written before the load settles is read by a concurrent check as a clean answer.
+- **Memoise a settled answer in `ctx.cache`, never a placeholder or the promise of a load still running.** A placeholder written before the load settles is read by a concurrent check as a clean answer; a running load awaited by a check inside a nested ORM `transaction()` waits for a statement queued behind that check's savepoint, as above. A check that finds no settled answer loads for itself.
+- **A memoised `ctx.check()` answer keeps what it rested on.** Each `ctx.cache` value carries the tags and the earliest `validUntil` of the nested checks its decision made, preload included. A decision that reads the value rests on them as if it had made the check, and the value is gone once that `validUntil` has passed: the next read misses and the check runs again. A value whose decision made no nested check is kept as it was. Every member that returns values counts as a read, `size` and iteration included, so iterate the memo only when the decision rests on all of it. A value carries `cacheable: false` and unknown tags of those nested checks too: a decision that reads it is then not cached, or not in the L2. The bound belongs to the `ctx.cache` entry, not to what is inside it. A `ctx.check()` answer put into a value an earlier decision stored (a `Map`, an object or an array under one key), or kept anywhere outside `ctx.cache` (a field of the model, a closure), is not seen: a decision that reads it is cached as if it rested on nothing, and stays allowed after the nested grant ends or is revoked. Store each nested answer, once it has settled, under a key of its own: ``ctx.cache.set(`check:${grantee.id}`, await ctx.check(...))``, never `answers.set(grantee.id, ...)` and never the promise of a check still running. Each context gets its own view of the memo, so two decisions of a request share the entries, not the `Map` object. Read the memo through its methods; `structuredClone` and `util.inspect` see the view's own, empty storage.
 - **Key every cache on everything the answer depends on**: principal state, permission, resource, scope, version. A missing part leaks one answer into another request.
 - **Never derive a cacheable vote from `principal.identity` or `env`**; the cache key holds neither. Set `cacheable: false` on such a vote.
 - **Report reasons with priorities.** One `denies[]` entry per deny source, each with `reason.priority` (lower wins) and, for ties, `sortKey`.
 - **Declare honest capabilities.** A residual op left out of `residuals` is refused; a `sync: 'always'` model that does IO breaks `filterNow`.
 - **`init` registers, nothing else.** A model that calls `ctx.registerPermissions()` after `init` returned gets `AuthzConfigError`.
+
+## Plans a cache may keep
+
+`accessPlan` makes a plan for one request. A cache that keeps the rows a plan filtered, per principal, may do so only
+when the plan carries `cache` (`AccessPlanCache`). The engine sets it when every model that planned says so, the call
+passed no `env`, the permission is not `consistency: 'fresh'`, no model failed, and every nested `ctx.check()` the
+plans rested on could be cached:
+
+```ts
+class MyModel extends AuthorizationModel {
+  // true only when every plan of permission on type rests on stored state whose changes this model publishes on the
+  // ChangeBus, and on time only through validUntil: never on env, actor or session facts
+  listPlanCacheable(permission: PermissionDef, type: ResourceType): boolean {
+    return true;
+  }
+}
+```
+
+`plan.cache` holds a key (the domain, the principal's whole state, the permission, the type, the models' `version()`
+values and the store generation a consistency token named), the tags of a type-level
+decision of the principal (`*`, `model:<name>` of the planning models, `subject:` of the principal, its companions and
+its delegation chain, `scope:*`, plus the tags of nested checks and loaded scope nodes) and a TTL:
+`authz.cache.ttlSeconds`, capped by `validUntil` and by the `validUntil` of every nested check the plans rested on. A
+model without the method keeps nothing, and a method that throws
+counts as no. `@spinajs/authz-abac` does not implement it, because its plans are decided with the request's env. A
+cache outside authz turns these tags into its own through the `AuthzCacheTags` port (`render(domain, tags)`, undefined
+when the domain's changes do not reach that cache); `@spinajs/authz` registers no implementation, so without one
+nothing is cached.
+
+- **Answer `true` only for state you announce.** A plan kept for a principal is dropped only by a change that bumps one
+  of its tags, or by its TTL. A plan that rests on anything else (the env, the time of day, a table no change names)
+  would keep showing rows after access was revoked.
+- **Any scope change drops every kept plan of the domain.** A plan's tags always hold `scope:*`, and a change that names
+  a `scope:<type:id>` drops `scope:*` too, as it drops every type-level decision: correct, but coarse.
+- **A `none` plan is kept without the expiry of the deny that made it**: the principal sees no rows until the TTL ends,
+  even when the deny expired earlier.
 
 ## Best practices
 

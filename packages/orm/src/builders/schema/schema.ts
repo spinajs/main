@@ -1,4 +1,5 @@
 import { Container, Inject, NewInstance } from '@spinajs/di';
+import { QueryMethod } from '../../enums.js';
 import { RawSchemaQueryCompiler } from '../../interfaces.js';
 import type { ICompilerOutput } from '../../interfaces.js';
 import type { OrmDriver } from '../../driver.js';
@@ -121,6 +122,10 @@ export class SchemaQueryBuilder {
 @NewInstance()
 @Inject(Container)
 export class RawSchemaQueryBuilder extends QueryBuilder {
+  protected get queryMethod(): QueryMethod {
+    return QueryMethod.SCHEMA;
+  }
+
   public Query: string;
   public Bindings: any[];
 

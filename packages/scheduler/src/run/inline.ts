@@ -8,6 +8,7 @@ import type { AbortReason, RunStatus, TriggeredBy } from '../contract.js';
 import type { ScheduleDefinition } from '../interfaces.js';
 import { RunModel } from '../models/RunModel.js';
 import { LeaseStore } from '../store/LeaseStore.js';
+import { GLOBAL_TENANT, runsOf, runTenantOf, type ScheduleKey } from '../store/keys.js';
 import { withRunContext } from './current.js';
 import type { ExecutionOutcome } from './outcome.js';
 import type { RunContext } from './RunContext.js';
@@ -57,6 +58,11 @@ export class InlineRunExecutor extends RunExecutor {
     return context.active();
   }
 
+  /** An inline run keeps the scope of the code that started it. */
+  protected override hooked<T>(_run: RunModel, work: () => Promise<T>): Promise<T> {
+    return work();
+  }
+
   protected override invoke(def: ScheduleDefinition, ctx: RunContext): Promise<unknown> {
     const body = this.bodies.get(ctx.runId);
     if (!body) return super.invoke(def, ctx);
@@ -96,19 +102,25 @@ export class InlineRunner {
     return this.Executor;
   }
 
-  public async run<T>(def: ScheduleDefinition, body: InlineBody<T>, opts: InlineRunOptions = {}): Promise<T> {
+  public async run<T>(
+    def: ScheduleDefinition,
+    body: InlineBody<T>,
+    opts: InlineRunOptions = {},
+    tenant: string = GLOBAL_TENANT,
+  ): Promise<T> {
+    const key: ScheduleKey = { name: def.name, tenant };
     // the caller sees the failure: an automatic retry would run the schedule's task, not this body
     const inlineDef: ScheduleDefinition = { ...def, retry: undefined, emit: undefined };
     const local = def.runOn === 'all';
     if (local) this.enterLocal(def.name);
     try {
-      const run = await this.claim(inlineDef, opts, local);
+      const run = await this.claim(inlineDef, opts, local, key);
       let end: InlineEnd | undefined;
       try {
         end = await this.executor().runBody(run, inlineDef, body);
       } catch (err) {
         if (!run.Forced && !isCrashError(err)) {
-          await this.Leases.releaseScheduleLease(def.name, this.Clock.now()).catch(() => false);
+          await this.Leases.releaseScheduleLease(key, this.Clock.now()).catch(() => false);
         }
         throw err;
       }
@@ -134,12 +146,17 @@ export class InlineRunner {
   }
 
   /** `local`: a `runOn: 'all'` run, which must not overlap a run of the schedule this replica holds (as the loop's). */
-  protected async claim(def: ScheduleDefinition, opts: InlineRunOptions, local: boolean): Promise<RunModel> {
+  protected async claim(
+    def: ScheduleDefinition,
+    opts: InlineRunOptions,
+    local: boolean,
+    key: ScheduleKey,
+  ): Promise<RunModel> {
     const now = await this.Clock.sync();
-    const lease = local ? null : await this.Leases.takeScheduleLease(def.name, now);
-    if (lease === false) throw new ScheduleOverlap(def.name, await this.runningRunId(def.name));
+    const lease = local ? null : await this.Leases.takeScheduleLease(key, now);
+    if (lease === false) throw new ScheduleOverlap(def.name, await this.runningRunId(key));
     if (local) {
-      const mine = await this.heldRunId(def.name, now);
+      const mine = await this.heldRunId(key, now);
       if (mine) throw new ScheduleOverlap(def.name, mine);
     }
 
@@ -147,6 +164,7 @@ export class InlineRunner {
       return await RunModel.create({
         Id: uuidv4(),
         Schedule: def.name,
+        Tenant: runTenantOf(key),
         Trigger: 'manual',
         TriggeredBy: triggeredBy(opts.triggeredBy),
         ParentRunId: null,
@@ -168,13 +186,14 @@ export class InlineRunner {
         ResumeFrom: null,
       });
     } catch (err) {
-      if (lease === 'free' && !isCrashError(err)) await this.Leases.releaseScheduleLease(def.name, now);
+      if (lease === 'free' && !isCrashError(err)) await this.Leases.releaseScheduleLease(key, now);
       throw err;
     }
   }
 
-  protected async heldRunId(schedule: string, now: number): Promise<string | null> {
-    const r = await RunModel.where('Schedule', schedule)
+  protected async heldRunId(key: ScheduleKey, now: number): Promise<string | null> {
+    const r = await RunModel.query()
+      .where(runsOf(key))
       .where('Status', 'running')
       .where('LeaseOwner', this.Leases.ReplicaId)
       .where('LeaseUntil', '>', now)
@@ -182,8 +201,9 @@ export class InlineRunner {
     return r?.Id ?? null;
   }
 
-  protected async runningRunId(schedule: string): Promise<string | null> {
-    const r = await RunModel.where('Schedule', schedule)
+  protected async runningRunId(key: ScheduleKey): Promise<string | null> {
+    const r = await RunModel.query()
+      .where(runsOf(key))
       .where('Status', 'running')
       .orderByDescending('StartedAt')
       .first();

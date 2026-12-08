@@ -7,8 +7,10 @@ import { ModelBase, Orm, extractModelDescriptor } from '@spinajs/orm';
 import type { ModelBaseClass } from '@spinajs/orm';
 
 import { asOfFrom, assertInstant } from './as-of.js';
+import { currentRows, currentWhere, possibleKeys, tableOf } from './current.js';
 import { HISTORY_OPS } from './encode.js';
 import { toHistoryEntry } from './entry.js';
+import { latestOf } from './latest.js';
 import { HistoryConfigError } from './errors.js';
 import { HistorySpecs } from './registry.js';
 import type { HistorySpec } from './registry.js';
@@ -26,13 +28,17 @@ function limitOf(q: HistoryQuery | undefined): number {
 
 /** Transactional events live on the connection of the write, so that is where a model's history is read. */
 function sourceOf(spec: HistorySpec): string {
-  const d = extractModelDescriptor(spec.model)?.Driver;
-  if (!d) throw new HistoryConfigError(`orm-history: ${spec.model.name} has no ORM connection yet (is the ORM booted?)`);
-  return d.Options.Name;
+  return tableOf(spec).driver.Options.Name;
 }
 
 // The same text as the write side's captureKeyText for a string, a safe integer and a bigint, the only keys recorded.
-const keyOf = (id: string | number | bigint): string => auditSubjectId(id) ?? String(id);
+function keyOf(id: string | number | bigint): string {
+  // A number this large may be a rounded key; its text would name another row, and forget() would erase that row's history.
+  if (typeof id === 'number' && Number.isInteger(id) && !Number.isSafeInteger(id)) {
+    throw new HistoryConfigError(`orm-history: ${String(id)} is a number outside the safe integer range that may have been rounded; pass the key as a string or a bigint`);
+  }
+  return auditSubjectId(id) ?? String(id);
+}
 
 function assertCursor(name: string, seq: number): void {
   if (!Number.isInteger(seq) || seq < 0) throw new HistoryConfigError(`orm-history: ${name} must be an integer of 0 or more`);
@@ -113,6 +119,13 @@ function modelHistory(model: ModelBaseClass, spec: HistorySpec | undefined): Mod
     byActor: async (actor, q) => listed((query) => trail().byActor(actor, query), { ...windowOf(spec, q, q?.afterSeq), subjectType: spec.entity }, q),
     asOf: async (id, at) => asOfFrom(trail(), spec, sourceOf(spec), keyOf(id), at),
     forget: async (id) => forgetOn(trail(), spec, { type: spec.entity, id: keyOf(id) }),
+    latestBefore: async (ids, at) => {
+      assertInstant('at', at);
+      return latestOf(trail(), spec.entity, sourceOf(spec), [...possibleKeys(spec, ids).keys()], at);
+    },
+    latest: async (ids) => latestOf(trail(), spec.entity, sourceOf(spec), [...possibleKeys(spec, ids).keys()]),
+    current: async (ids) => currentRows(spec, ids),
+    currentWhere: async (where, limit) => currentWhere(spec, where, limit),
   };
 }
 
@@ -140,6 +153,9 @@ export class OrmModelHistorySource extends ModelHistorySource {
     const pk: unknown = row.PrimaryKeyValue;
     if (typeof pk !== 'string' && typeof pk !== 'number' && typeof pk !== 'bigint') {
       throw new HistoryConfigError(`orm-history: this ${model.name} has no primary key value yet, so it has no history; save it first`);
+    }
+    if (typeof pk === 'number' && Number.isInteger(pk) && !Number.isSafeInteger(pk)) {
+      throw new HistoryConfigError(`orm-history: the key of this ${model.name} is ${String(pk)}, a number outside the safe integer range that may have been rounded by the driver; read the key column as a string or a bigint (@Int64('string') or @Int64('bigint'))`);
     }
     return { entries: (q) => all.of(pk, q), asOf: (at) => all.asOf(pk, at), forget: () => all.forget(pk) };
   }

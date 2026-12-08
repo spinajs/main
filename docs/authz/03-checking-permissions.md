@@ -17,7 +17,7 @@
 | `can(principal, permission, resource?, subject?)` | `Promise<boolean>` | Branch on access. Returns `decision.allowed`, which is also true for a conditional allow. |
 | `assert(principal, permission, resource?, subject?)` | `Promise<Decision>` | Guard an operation. Throws `AccessDenied` (a 403 `Forbidden` carrying `decision`) on a denial. |
 | `check(input)` | `Promise<Decision>` | Get the whole decision: fields, roles, reason, `validUntil`. |
-| `explain(input)` | `Promise<Decision>` | Debug a decision: every model is evaluated, caches are bypassed, `decision.trace` is set and the call is audited as `explain`. |
+| `explain(input, { askedBy }?)` | `Promise<Decision>` | Debug a decision: every model is evaluated, caches are bypassed, `decision.trace` is set and the call is audited as `explain` (never as `deny`). `askedBy` names who asked: the audit entry's `principal`, with the explained principal as `subject`. |
 | `inspect?(input)` | `Promise<Decision>` | Optional. A decision for admin tools, not an access attempt: never audited, reads and stores no decision cache, models read fresh. Never guard an action with it ([Holders](13-holders.md#inspect)). |
 | `ancestors?(ref)` | `Promise<ResourceRef[] \| null>` | Optional. The path a check of `ref` walks, `[ref, ...ancestors, GLOBAL]`; `null` for an unknown resource. |
 | `checkMany(principal, permissions, resource?)` | `Promise<Map<Permission, Decision>>` | Several permissions on one resource (which buttons to show). The resource is resolved once; the checks share one request cache. |
@@ -65,6 +65,7 @@ A model may permit "if the row matches", such as an `owner` grant. Checked on a 
 2. One `ancestorsMany()` call per type fills the request cache, where the adapter has it.
 3. Each entry is checked. An allowed entry with a residual is checked again against its row, loaded with one `loadMany()` call per type, else `load()` per ref.
 4. No row denies `unknown_resource`; a failed load denies `model_error`; an adapter that cannot load leaves the answer conditional.
+5. An entry whose check throws, for example because its adapter's `ancestors()` rejects, is logged at error and denied with `model_error`; the other entries are still answered. `check`, `can` and `assert` throw that error to the caller instead.
 
 ## Access plans
 

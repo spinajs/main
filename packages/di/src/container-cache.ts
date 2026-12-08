@@ -125,6 +125,21 @@ export class ContainerCache {
     return false;
   }
 
+  /**
+   * A class resolved by itself that hits an instance cached under its name but not built from it: another class of the
+   * same name was resolved first. A value bound under the name is served as it is, whatever its class.
+   */
+  private noteOtherClassOfName(targetType: string | Class<any> | TypedArray<any>, instance: unknown): void {
+    if (typeof targetType !== 'function' || typeof instance !== 'object' || instance === null || instance instanceof targetType) {
+      return;
+    }
+    const name = getTypeName(targetType);
+    if (this.container.Registry.hasValue(name)) {
+      return;
+    }
+    this.container.Registry.warnSameName(name, name);
+  }
+
   /** Cached instances under `key` win over values registered under the same key. */
   public get(key: string | Class<any> | TypedArray<any>, parent?: boolean): any {
     const name = getTypeName(key);
@@ -186,6 +201,7 @@ export class ContainerCache {
     if (this.has(targetType, parent)) {
       const cached = this.get(targetType, parent);
       const instance = Array.isArray(cached) ? cached[0] : cached;
+      this.noteOtherClassOfName(targetType, instance);
 
       // A type cached under its own key would otherwise be silently MISSING from the collection.
       if (isTypedArray(sourceType) && getTypeName(targetType) !== sourceTypeKey) {
@@ -303,6 +319,26 @@ export class ContainerCache {
       this.creatingKeys.delete(keyName);
       return _checkCache(instance);
     }
+  }
+
+  /**
+   * The instance `getOrCreate(list, targetType, ...)` would return for the singleton at `slot` without building, waiting,
+   * warning or touching the collection under `key`: the one cached under `targetType` that the collection holds at `slot`.
+   */
+  public listedSingleton(key: string, targetType: Class<unknown>, slot: number): object | undefined {
+    const slots = this.slots.get(key);
+    if (!slots) {
+      return undefined;
+    }
+
+    // get() gives [] where has() is false
+    const cached: unknown = this.get(targetType);
+    const instance = Array.isArray(cached) ? (cached[0] as unknown) : cached;
+    if (typeof instance !== 'object' || instance === null || !(instance instanceof targetType) || slots.get(instance) !== slot) {
+      return undefined;
+    }
+
+    return this.cache.get(key)?.includes(instance) ? instance : undefined;
   }
 
   private joinCollection<T>(sourceTypeKey: string, result: Promise<T> | T, slot?: number): Promise<T> | T {

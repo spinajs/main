@@ -9,10 +9,11 @@
     "binaries"
   ],
   "ignore": [
-    "packages/*/lib/**"
+    "packages/*/lib/**",
+    "docs-platform/**",
+    "packages/create-spinajs/templates/**"
   ],
   "typedoc": false,
-  "ignoreWorkspaces": ["packages/studio-ui"],
   "rules": {
     "dependencies": "warn",
     "devDependencies": "warn",

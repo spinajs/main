@@ -1,8 +1,11 @@
 import ts from 'typescript';
 import type { GlobalMiddlewareRef, MiddlewareRef, PolicyRef } from '@spinajs/manifest';
 import type { ExtractorContext } from '../context.js';
-import { decoratorsOf, identifierName, literalValue, type DecoratorInfo } from '../decorators.js';
+import { decoratorsOf, identifierName, literalValue, propertyInitializer, type DecoratorInfo } from '../decorators.js';
 import { decoratorOrigin, originOf } from './decorator-origin.js';
+import { fieldsOf } from './fields-read.js';
+import { initializerOf, isPlainJson, objectLiteralOf } from './object-literals.js';
+import { unwrapExpression } from '../symbols.js';
 
 const refOf = (expr: ts.Expression | undefined, ctx: ExtractorContext): string => {
   const value = identifierName(expr) ?? literalValue(expr, ctx);
@@ -14,19 +17,32 @@ interface AccessInfo {
   allowAnonymous?: boolean;
   also: string[];
   fieldsFilter: boolean;
+  /** The options whose `fields` the build cannot read. */
+  unreadFields: ts.Expression | undefined;
 }
 
-function accessOptions(arg: ts.Expression | undefined, ctx: ExtractorContext): { also: string[]; fieldsFilter: boolean } {
-  if (!arg || !ts.isObjectLiteralExpression(arg)) return { also: [], fieldsFilter: false };
-  const alsoProp = arg.properties.find((p): p is ts.PropertyAssignment => ts.isPropertyAssignment(p) && p.name.getText() === 'also');
-  const also = alsoProp && ts.isArrayLiteralExpression(alsoProp.initializer) ? alsoProp.initializer.elements.map((e) => refOf(e, ctx)) : [];
-  const fields = (literalValue(arg, ctx) as { fields?: string } | undefined)?.fields;
-  const fieldsFilter = fields === 'filter' || fields === 'filter-rows';
-  return { also, fieldsFilter };
+type FieldsFilter = Pick<AccessInfo, 'fieldsFilter' | 'unreadFields'>;
+
+/** A `fields` the build cannot read counts as filtering: a redacted reply must not be documented or cached as unredacted. */
+function fieldsFilterOf(options: ts.Expression, ctx: ExtractorContext): FieldsFilter {
+  const fields = fieldsOf(options, { checker: ctx.checker, info: () => undefined });
+  if (fields.set && fields.value === undefined) return { fieldsFilter: true, unreadFields: options };
+  return { fieldsFilter: fields.set && (fields.value === 'filter' || fields.value === 'filter-rows'), unreadFields: undefined };
+}
+
+function accessOptions(arg: ts.Expression | undefined, ctx: ExtractorContext): FieldsFilter & { also: string[] } {
+  if (!arg) return { also: [], fieldsFilter: false, unreadFields: undefined };
+  const fields = fieldsFilterOf(arg, ctx);
+  if (!ts.isObjectLiteralExpression(arg)) return { also: [], ...fields };
+  const alsoInit = propertyInitializer(arg, 'also');
+  const also = alsoInit && ts.isArrayLiteralExpression(alsoInit) ? alsoInit.elements.map((e) => refOf(e, ctx)) : [];
+  // read once with notes, as before: fieldsFilterOf reads quietly so that nothing is noted twice
+  literalValue(arg, ctx);
+  return { also, ...fields };
 }
 
 export function accessOf(node: ts.HasDecorators, ctx: ExtractorContext): AccessInfo {
-  const info: AccessInfo = { also: [], fieldsFilter: false };
+  const info: AccessInfo = { also: [], fieldsFilter: false, unreadFields: undefined };
   for (const d of decoratorsOf(node)) {
     if (d.name === 'Access') {
       const first = literalValue(d.args[0], ctx);
@@ -38,15 +54,53 @@ export function accessOf(node: ts.HasDecorators, ctx: ExtractorContext): AccessI
   return info;
 }
 
-export function policyGroupsOf(node: ts.HasDecorators, ctx: ExtractorContext, scope: 'route' | 'class'): PolicyRef[][] {
+const HTTP_SOCKET = '@spinajs/http-socket';
+
+/** The array literal `expr` is written as, through wrappers and constants. */
+function arrayLiteralOf(expr: ts.Expression | undefined, ctx: ExtractorContext): ts.ArrayLiteralExpression | undefined {
+  if (!expr) return undefined;
+  if (ts.isArrayLiteralExpression(expr)) return expr;
+  const inner = unwrapExpression(expr);
+  if (inner !== expr) return arrayLiteralOf(inner, ctx);
+  return ts.isIdentifier(expr) ? arrayLiteralOf(initializerOf(ctx.checker.getSymbolAtLocation(expr), ctx), ctx) : undefined;
+}
+
+/** The members of `@SocketPolicyGroup([{ Type, Options }, ...])` of `@spinajs/http-socket`, each with its own options. */
+function socketPolicyGroup(d: DecoratorInfo, ctx: ExtractorContext): PolicyRef[] {
+  const origin = decoratorOrigin(d, ctx);
+  if (origin?.name !== 'SocketPolicyGroup' || origin.package !== HTTP_SOCKET || !d.args[0]) return [];
+  const group = arrayLiteralOf(d.args[0], ctx);
+  // Without the group the handler looks unguarded to AUTHZ003, though the server runs the group.
+  if (!group) ctx.info('CMP001', `the group of @SocketPolicyGroup cannot be read (${d.args[0].getText()}): AUTHZ003 may report this handler`, d.args[0]);
+  return (group?.elements ?? []).flatMap((element): PolicyRef[] => {
+    const member = objectLiteralOf(element, ctx);
+    if (!member) return [];
+    const type = propertyInitializer(member, 'Type');
+    if (!type) return [];
+    const options = propertyInitializer(member, 'Options');
+    const values = options ? literalValue(options, ctx) : [];
+    return [{ type: refOf(type, ctx), options: Array.isArray(values) ? (values as unknown[]) : [] }];
+  });
+}
+
+/**
+ * The policy groups `node`'s transport mounts: each transport reads only its own descriptor, which only its own policy
+ * decorator writes, and `@Access` writes http's.
+ */
+export function policyGroupsOf(node: ts.HasDecorators, ctx: ExtractorContext, scope: 'route' | 'class', transport: 'http' | 'socket'): PolicyRef[][] {
+  const policyDecorator = transport === 'http' ? 'Policy' : 'SocketPolicy';
   const groups: PolicyRef[][] = [];
   for (const d of decoratorsOf(node)) {
-    if (d.name !== 'Policy' && d.name !== 'SocketPolicy') continue;
+    // The runtime ignores an empty group.
+    const grouped = transport === 'socket' ? socketPolicyGroup(d, ctx) : [];
+    if (grouped.length) groups.push(grouped);
+    if (d.name !== policyDecorator) continue;
     const first = d.args[0];
     const members = first && ts.isArrayLiteralExpression(first) ? [...first.elements] : first ? [first] : [];
     const options = d.args.slice(1).map((a) => literalValue(a, ctx));
     if (members.length) groups.push(members.map((m) => ({ type: refOf(m, ctx), options })));
   }
+  if (transport === 'socket') return groups;
   const { access, also } = accessOf(node, ctx);
   if (access) groups.push([{ type: 'AccessPolicy', options: [scope] }, ...also.map((type) => ({ type, options: [] as unknown[] }))]);
   return groups;
@@ -85,16 +139,8 @@ export const FACTORY_MIDDLEWARES: Readonly<Record<string, FactoryMiddleware>> = 
 /** The decorator names that mount a middleware, as declared; an import alias of one is not listed. */
 export const MIDDLEWARE_DECORATORS: readonly string[] = ['Middleware', ...Object.keys(FACTORY_MIDDLEWARES)];
 
-function isPlainJson(value: unknown): boolean {
-  if (value === null || typeof value === 'string' || typeof value === 'boolean') return true;
-  if (typeof value === 'number') return Number.isFinite(value);
-  if (Array.isArray(value)) return value.every(isPlainJson);
-  if (typeof value === 'object' && Object.getPrototypeOf(value) === Object.prototype) return Object.values(value).every(isPlainJson);
-  return false;
-}
-
 /** The literal values of `args`, or nothing when one of them is not plain JSON in the source. */
-function literalArgs(args: readonly ts.Expression[], ctx: ExtractorContext): unknown[] | undefined {
+export function literalArgs(args: readonly ts.Expression[], ctx: ExtractorContext): unknown[] | undefined {
   const values = args.map((a) => literalValue(a, ctx));
   return values.every(isPlainJson) ? values : undefined;
 }
@@ -148,14 +194,18 @@ export function middlewaresOf(node: ts.HasDecorators, ctx: ExtractorContext): Mi
     return factory ? [{ ref: factory, replacesGate: factory.type === FACTORY_MIDDLEWARES.Idempotent.type }] : [];
   });
   const out = asMounted(decorated);
-  if (accessOf(node, ctx).fieldsFilter) out.push({ type: 'AuthzFieldsMiddleware', options: [] });
+  const { fieldsFilter, unreadFields } = accessOf(node, ctx);
+  // noted here, not in accessOf: middlewaresOf reads a node once, accessOf three times
+  if (unreadFields) ctx.info('CMP001', `the fields option of @Access cannot be read (${unreadFields.getText()}): recorded as filtering, AUTHZ008 does not check this route`, unreadFields);
+  if (fieldsFilter) out.push({ type: 'AuthzFieldsMiddleware', options: [] });
   return out;
 }
 
 /**
- * `http.routes.middlewares` as the runtime reads it: a name, a class, or `{ service, options }`, recorded by type name only.
- * Options are config values, which may hold secrets or objects that do not serialize. An entry the runtime refuses is left
- * out; `spinajs doctor` (CFG004) reports a name nothing registers.
+ * `http.routes.middlewares` as the runtime reads it: a name, a class, or `{ service, options }`, recorded by type name, and
+ * as `withOptions` when it passes options. Their values are config values, which may hold secrets or objects that do not
+ * serialize, and are never recorded. An entry the runtime refuses is left out; `spinajs doctor` (CFG004) reports a name
+ * nothing registers.
  */
 export function globalRouteMiddlewaresOf(entries: unknown): GlobalMiddlewareRef[] {
   if (!Array.isArray(entries)) return [];
@@ -163,11 +213,12 @@ export function globalRouteMiddlewaresOf(entries: unknown): GlobalMiddlewareRef[
     if (typeof service === 'string') return { type: service };
     return typeof service === 'function' && service.name ? { type: service.name, fromClass: true } : undefined;
   };
-  return entries.flatMap((entry: unknown) => {
+  return entries.flatMap((entry: unknown): GlobalMiddlewareRef[] => {
     if (entry !== null && typeof entry === 'object' && !Array.isArray(entry)) {
       const { service, options } = entry as { service?: unknown; options?: unknown };
       const found = ref(service);
-      return found && (options === undefined || Array.isArray(options)) ? [found] : [];
+      if (!found || (options !== undefined && !Array.isArray(options))) return [];
+      return [Array.isArray(options) && options.length > 0 ? { ...found, withOptions: true } : found];
     }
     const found = ref(entry);
     return found ? [found] : [];

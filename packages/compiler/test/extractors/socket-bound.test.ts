@@ -1,6 +1,8 @@
 import { expect } from 'chai';
 import { hashManifest, mergeFragments, type Manifest, type ManifestFragment, type SocketContractEntry } from '@spinajs/manifest';
-import { createProgramFromTsconfig, createContext, extractSocketContracts, extractSocketControllers } from '../../src/index.js';
+import { createContext } from '../../src/context.js';
+import { extractSocketContracts, extractSocketControllers } from '../../src/extractors/socket.js';
+import { createProgramFromTsconfig } from '../../src/program.js';
 import { socketContract } from '../../src/doctor/rules/socket-contract.js';
 import { createDoctorContext, DEFAULT_RULES } from '../../src/doctor/index.js';
 import { fixture } from '../doctor/fixture.js';
@@ -22,6 +24,18 @@ describe('socket controllers bound to a contract', () => {
 
   it('takes the contract id from a literal defineContract argument, else from the variable name', () => {
     expect(contracts.map((c) => c.id)).to.deep.equal(['unit:GREET_CONTRACT', 'greet.v1']);
+  });
+
+  it('does not take a call of an application function named defineContract for a contract', () => {
+    const unit = createProgramFromTsconfig('test/fixtures/unit/tsconfig.json');
+    const lookalike = unit.sourceFiles.find((f) => f.fileName.endsWith('contract-lookalike.ts'))!;
+    expect(extractSocketContracts(createContext(unit, 'unit', 'test/fixtures/unit'), lookalike)).to.deep.equal([]);
+  });
+
+  it("takes the real defineContract through @spinajs/http-socket under an alias, as a namespace member, or through an application's re-export", () => {
+    const unit = createProgramFromTsconfig('test/fixtures/unit/tsconfig.json');
+    const paths = unit.sourceFiles.find((f) => f.fileName.endsWith('contract-paths.ts'))!;
+    expect(extractSocketContracts(createContext(unit, 'unit', 'test/fixtures/unit'), paths).map((c) => c.id)).to.deep.equal(['unit:VIA_SOCKET', 'unit:VIA_NAMESPACE', 'unit:VIA_APP']);
   });
 
   it('the doctor rule is a default rule and reports a missing handler, a result mismatch', () => {

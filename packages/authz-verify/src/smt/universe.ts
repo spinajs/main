@@ -1,13 +1,17 @@
 import { GLOBAL_OBJECT, GLOBAL_TYPE, parseSubjectTypeRef } from '@spinajs/authz-ir';
-import type { ObjectRef, PolicyIR, TypeName } from '@spinajs/authz-ir';
+import type { ObjectRef, PolicyIR, Rewrite, TypeName } from '@spinajs/authz-ir';
 
-/** `k` objects per type (`$global` has its one), the principal and the resource among them. */
+import { ANY_PRINCIPAL_TYPE } from '../witness.js';
+
+/** `k` objects per declared type (`$global` has its one), the principal and the resource; a principal of a type the IR does not declare stands outside the objects. */
 export interface Universe {
   readonly k: number;
   readonly objects: Readonly<Record<TypeName, readonly ObjectRef[]>>;
   readonly principal: ObjectRef;
   readonly resource: ObjectRef;
 }
+
+const own = (o: object, k: string): boolean => Object.prototype.hasOwnProperty.call(o, k);
 
 const initial = (type: TypeName): string => /[a-z]/i.exec(type)?.[0].toLowerCase() ?? 'x';
 
@@ -17,14 +21,31 @@ function objects(ir: PolicyIR, k: number): Record<TypeName, ObjectRef[]> {
   return out;
 }
 
-/** Types a principal can have: direct and wildcard subjects of stored relations, and types with a `self` relation. */
+/** A rewrite that admits every principal, `{ intersection: [] }` (what `abacToIR` emits), anywhere inside `r`. */
+function admitsAnyone(r: Rewrite): boolean {
+  if ('intersection' in r) return r.intersection.length === 0 || r.intersection.some(admitsAnyone);
+  if ('union' in r) return r.union.some(admitsAnyone);
+  if ('exclusion' in r) return admitsAnyone(r.exclusion.base) || admitsAnyone(r.exclusion.subtract);
+  if ('caveat' in r) return admitsAnyone(r.of);
+  if ('priority' in r) return r.priority.some((e) => admitsAnyone(e.when));
+  return false;
+}
+
+/**
+ * Types a principal can have: direct and wildcard subjects of stored relations, and types with a `self` relation.
+ * A subject type the IR does not declare counts as well: a compiled RBAC policy names `user` in `allowed` lists only.
+ */
 export function principalTypes(ir: PolicyIR): TypeName[] {
   const out = new Set<TypeName>();
   for (const [name, type] of Object.entries(ir.types)) {
     for (const rel of Object.values(type.relations)) {
-      for (const a of rel.allowed.map(parseSubjectTypeRef)) if (a.relation === undefined && a.type !== GLOBAL_TYPE && Object.prototype.hasOwnProperty.call(ir.types, a.type)) out.add(rel.source.kind === 'self' ? name : a.type);
+      for (const a of rel.allowed.map(parseSubjectTypeRef)) if (a.relation === undefined && a.type !== GLOBAL_TYPE) out.add(rel.source.kind === 'self' ? name : a.type);
     }
   }
+  // An anyone term admits any principal. Every tuple of the search is free, so a principal of a named type that holds
+  // none stands for one of any other type while reading principal.type is refused; only a policy that names no type
+  // needs one to search with.
+  if (out.size === 0 && Object.values(ir.types).some((t) => Object.values(t.permissions).some(admitsAnyone))) out.add(ANY_PRINCIPAL_TYPE);
   return [...out].sort();
 }
 
@@ -35,10 +56,11 @@ export function principalTypes(ir: PolicyIR): TypeName[] {
  */
 export function universes(ir: PolicyIR, k: number, resourceType: TypeName): Universe[] {
   const all = objects(ir, k);
-  if (!Object.prototype.hasOwnProperty.call(all, resourceType)) return [];
+  if (!own(all, resourceType)) return [];
   const out: Universe[] = [];
   for (const type of principalTypes(ir)) {
-    const principal = all[type][0];
+    // No relation holds on an undeclared type, so its principal needs no objects of its type beside it.
+    const principal = own(all, type) ? all[type][0] : { type, id: `${initial(type)}1` };
     out.push({ k, objects: all, principal, resource: all[resourceType][0] });
     if (type === resourceType && all[type].length > 1) out.push({ k, objects: all, principal, resource: all[resourceType][1] });
   }

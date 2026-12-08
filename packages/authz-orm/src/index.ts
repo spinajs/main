@@ -20,9 +20,12 @@ export { AncestorObserver } from './ancestors/middleware.js';
 import './guard/middleware.js';
 export { AccessGuardMiddleware } from './guard/middleware.js';
 export { guardMode } from './guard/env.js';
+export { GuardConfinement } from './guard/confinement.js';
+export type { Confinement } from './guard/confinement.js';
 // Registers AuthzOrmContributor: the domain boot checks the resource connection.
 export { AuthzOrmContributor, checkResourceConnections } from './contributor.js';
 export * from './lists/index.js';
+export type { AccessMarks } from './marker.js';
 export * from './rls/index.js';
 // `@spinajs/authz-orm/changelog`: registers DbChangeLog as the ChangeLog and the changelog migration.
 export * from './changelog/index.js';
@@ -31,3 +34,7 @@ import './changelog/column-hook.js';
 export { ColumnChangeObserver } from './changelog/column-hook.js';
 // Registers SystemCaptureReadScope as the CaptureReadScope: the write capture's key select runs as SYSTEM.
 import './capture-scope.js';
+// Registers ResourceHistoryGuard (a WriteObserver) and PastModelResourceWriteGuard (a QueryMiddleware): under
+// authz.orm.requireHistory a resource write no history can record is refused.
+import './history-guard.js';
+export { PastModelResourceWriteGuard, ResourceHistoryGuard, UnrecordedResourceWrite } from './history-guard.js';

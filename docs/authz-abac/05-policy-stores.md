@@ -18,6 +18,7 @@ A `PolicyStore` is where `AbacModel` reads its policies. The package ships three
 | --- | --- | --- | --- | --- |
 | `authz.abac.stores` | `string[]` | `['ConfigPolicyStore']` | `ConfigPolicyStore`, `DbPolicyStore` | Stores `new AbacModel()` builds when no `stores` option is passed. |
 | `authz.abac.policies` | `object[]` | `[]` | policy objects ([Policies](02-policies.md#policy-fields)) | Policies the built `ConfigPolicyStore` holds. |
+| `authz.abac.cache.policiesCheckSeconds` | `number` | `60` | 0 or more, not `null` | How often the model compares its stores' `version()` with the versions read before its last load and reloads when one moved ([the store check](01-abac-model.md#important-behaviour)); `0`: never. |
 | `authz.abac.connection` | none | none | none | Removed: `AbacModel.init` fails with an `AuthzConfigError` naming `db.Aliases.authz`. |
 
 A model with another `name` reads `authz.<name>.*`. The schema `AUTHZ_ABAC_CONFIGURATION_SCHEMA` checks `authz.abac` only; it is registered at import and again by `AbacConfigBootstrapper`. `ABAC_STORE_NAMES` and `ABAC_DEFAULT_STORES` hold the allowed and default store names.
@@ -51,7 +52,8 @@ The `PolicyStore` contract:
 | --- | --- |
 | `readonly name: string` | Store name; the default `source` of its policies, and the store named in errors. |
 | `load(): Promise<readonly Policy[]>` | Every policy, as plain objects. The model checks them; the store need not. |
-| `version(): Promise<string>` | A value that changes when the policies change. `AbacModel` does not read it; it hashes what it loaded. |
+| `version(): Promise<string>` | A value that changes whenever `load()` would return other policies, also after a change made outside this process. The model's store check compares it with the value read before its last load ([the store check](01-abac-model.md#important-behaviour)); a value that never changes means a change reaches the model only through an invalidation. A store that cannot tell returns a new value on every call, and is then loaded again at every check. |
+| `inTransaction?(): boolean` | Optional. `true` when a `load()` made now would run inside an ORM transaction (its reads would see that transaction's rows or snapshot), `false` when it would not. While a reload is pending, a check whose stores all answer `false` waits for the one shared reload; otherwise it reads the stores itself and the model keeps nothing it read. An `invalidate()` while a store answers `true` starts no reload; the next check outside a transaction starts it. A store without the member counts as inside for checks, but its invalidations still start the reload at once: inside a transaction that reload reads through it and is kept (a rolled-back permit keeps granting), so a store whose reads can join an ORM transaction must implement the member. Every check that finds the policies behind, outside a transaction too, reads it once more until a background reload lands (after a failed one: the retry, `retryMs` doubling to 60 s). `DbPolicyStore` answers from the ORM's current transaction; `ConfigPolicyStore` and `MemoryPolicyStore` answer `false`. |
 
 ### Policy store: custom implementation
 
@@ -80,6 +82,11 @@ export class JsonFilePolicyStore extends PolicyStore {
   async version(): Promise<string> {
     return String((await stat(this.path)).mtimeMs);
   }
+
+  // A file read never joins an ORM transaction, so checks may share the model's reload.
+  inTransaction(): boolean {
+    return false;
+  }
 }
 
 // Config: authz: { models: ['FilePoliciesModel'] }
@@ -97,7 +104,7 @@ export function reloadFilePolicies(): void {
 ## Important behaviour
 
 - **One failing store fails the load.** At boot that fails the domain; at a reload the model keeps routing on its last good policies and retries.
-- **Stores are read together.** `load()` runs on every store at once, so the slowest store sets the load time, and requests of the model wait for it during a reload.
+- **Stores are read together.** `load()` runs on every store at once, so the slowest store sets the load time, and requests of the model wait for it during a reload; inside a transaction a check reads them itself.
 - **Ids are global to the model.** Two stores with one policy id fail the index.
 - **A config-only model is static.** It ignores invalidations and can be `sync: 'always'`; adding any other store, even an empty `MemoryPolicyStore`, makes it `'never'`.
 - **`MemoryPolicyStore` does not check.** Its `put` stores what it gets; the model checks at the next load. Through `AuthzAdmin` the handler checks first.

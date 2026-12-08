@@ -1,6 +1,7 @@
 import { expect } from 'chai';
 import ts from 'typescript';
-import { createProgramFromTsconfig, createContext } from '../src/index.js';
+import { createContext } from '../src/context.js';
+import { createProgramFromTsconfig } from '../src/program.js';
 
 const loaded = createProgramFromTsconfig('test/fixtures/unit/tsconfig.json');
 const ctx = createContext(loaded, 'unit', 'test/fixtures/unit');
@@ -13,20 +14,31 @@ describe('ExtractorContext', () => {
   it('sourceRef is package-relative with forward slashes and 1-based line', () => {
     expect(ctx.sourceRef(cls('Base'))).to.deep.equal({ file: 'context.ts', line: 1, col: 1, package: 'unit' });
   });
-  it('isSubclassOf walks the whole chain', () => {
-    expect(ctx.isSubclassOf(cls('Leaf'), 'Base')).to.be.true;
-    expect(ctx.isSubclassOf(cls('Base'), 'Leaf')).to.be.false;
+  // The unit fixture has no package.json of its own: its classes belong to the nearest named one above it.
+  const OWN = '@spinajs/compiler';
+
+  it('isSubclassOf walks the whole chain of base classes, without the class itself', () => {
+    expect(ctx.isSubclassOf(cls('Leaf'), 'Base', OWN)).to.be.true;
+    expect(ctx.isSubclassOf(cls('Base'), 'Leaf', OWN)).to.be.false;
+    expect(ctx.isSubclassOf(cls('Base'), 'Base', OWN)).to.be.false;
+  });
+  it('isSubclassOf matches the base by the package that declares it', () => {
+    expect(ctx.isSubclassOf(cls('Leaf'), 'Base', '@spinajs/http')).to.be.false;
   });
   it('isSubclassOf does not throw on a base that is a non-class object type', () => {
     const casted = loaded.sourceFiles.find((f) => f.fileName.endsWith('casted-base.ts'))!;
     const weird = casted.statements.find((st): st is ts.ClassDeclaration => ts.isClassDeclaration(st))!;
-    expect(ctx.isSubclassOf(weird, 'Base')).to.be.false;
+    expect(ctx.isSubclassOf(weird, 'Base', OWN)).to.be.false;
   });
   it('typeRef unwraps Promise and Ok', () => {
     const svc = cls('Svc');
     expect(ctx.typeRef(returnOf(method(svc, 'one')), svc).text).to.equal('Dto');
     expect(ctx.typeRef(returnOf(method(svc, 'two')), svc).text).to.equal('Dto[]');
     expect(ctx.typeRef(returnOf(method(svc, 'three')), svc).text).to.equal('void');
+  });
+  it('does not unwrap a class that only shares the name of an http response', () => {
+    const lookalike = cls('Lookalike');
+    expect(ctx.typeRef(returnOf(method(lookalike, 'made')), lookalike).text).to.equal('Created<Dto>');
   });
   it('diagnostics carry severity and source', () => {
     ctx.warn('X001', 'hello', cls('Base'));
@@ -61,5 +73,36 @@ describe('ExtractorContext', () => {
       expect(collisions).to.have.length(1);
       expect(collisions[0].message).to.include('spinajs/unit/Hinted');
     });
+  });
+});
+
+describe('ExtractorContext.isSubclassOf across install layouts', () => {
+  const layouts = createProgramFromTsconfig('test/fixtures/subclass-layouts/tsconfig.json');
+  const at = createContext(layouts, 'layouts', 'test/fixtures/subclass-layouts');
+  const source = layouts.sourceFiles.find((f) => f.fileName.endsWith('classes.ts'))!;
+  const of = (name: string) => source.statements.find((s): s is ts.ClassDeclaration => ts.isClassDeclaration(s) && s.name?.text === name)!;
+  const NAMES = ['Direct', 'ViaBarrel', 'ViaRenamedBarrel', 'ViaDuplicate', 'ViaVendored', 'ViaShim', 'ViaFork', 'Unrelated'];
+
+  it('matches the framework class through a barrel and in a second install, and names the class it does not match', () => {
+    const matched = NAMES.map((n) => [n, at.isSubclassOf(of(n), 'BaseController', '@spinajs/http')]);
+    // asked twice, as the controller extractor does: one diagnostic per class
+    for (const n of NAMES) at.isSubclassOf(of(n), 'BaseController', '@spinajs/http');
+
+    expect(matched).to.deep.equal([
+      ['Direct', true],
+      ['ViaBarrel', true],
+      ['ViaRenamedBarrel', true],
+      ['ViaDuplicate', true],
+      ['ViaVendored', false],
+      ['ViaShim', false],
+      ['ViaFork', false],
+      ['Unrelated', false],
+    ]);
+    const lines = at.diagnostics.filter((d) => d.code === 'CMP011').map((d) => `${d.severity} ${d.message}`);
+    expect(lines).to.have.length(3);
+    expect(lines[0]).to.equal('info ViaVendored extends a class named BaseController declared in @spinajs/compiler, not the one of @spinajs/http: it is not treated as one');
+    // The shim's owner is a file of the fixture: no package.json above it names a package other than the compiler's own.
+    expect(lines[1]).to.match(/^info ViaShim extends a class named BaseController declared in \S+, not the one of @spinajs\/http: it is not treated as one$/);
+    expect(lines[2]).to.equal('info ViaFork extends a class named BaseController declared in @acme/http-patched, not the one of @spinajs/http: it is not treated as one');
   });
 });

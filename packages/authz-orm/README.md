@@ -13,8 +13,8 @@ explicitly.
 import '@spinajs/authz-orm';   // registers the adapter, the write middleware and the list compilers
 ```
 
-Migrations: `AuthzResourceAncestor_2026_10_14_00_00_00` (`authz_resource_ancestor`),
-`AuthzScopeAttribute_2026_10_02_00_00_00` (`authz_scope_attribute`), `AuthzChangeLog_2026_11_04_00_00_00`
+Migrations: `AuthzResourceAncestor_2026_10_14_00_00_00` (`authz_resource_ancestor`), `AuthzResourceLock_2026_11_30_00_00_00` (`authz_resource_lock`),
+`AuthzScopeAttribute_2026_10_02_00_00_00` and `AuthzScopeAttributeKey_2026_11_25_00_00_00` (`authz_scope_attribute`), `AuthzChangeLog_2026_11_04_00_00_00`
 (`authz_change_log`, `authz_policy_version`), `AuthzAudit_2026_10_01_00_00_00`
 (`authz_audit`). The ancestor, scope-attribute and changelog tables live on the connection of the authz stores, the
 ORM alias `authz` (`db.Aliases.authz`, which this package's config maps to `default`), which must be the database
@@ -294,12 +294,25 @@ instant kept, text verbatim), `readPolicyVersion(policyHash)` reads it back. Imp
 (with `@spinajs/scheduler` installed) to prune the changelog daily: schedule `authz.changelog.retention` deletes the
 changes older than `authz.changelog.retentionDays` (default 400); `pruneChangeLog()` does it on demand.
 
+## Writes that must reach the history
+
+With `authz.orm.requireHistory: true` an insert, a delete, or an update of a relation column, a type column or the
+primary key of an `@AccessResource` model that no history observer records (`WriteObserver.keepsHistory`, set by
+`@spinajs/orm-history`) fails with `UnrecordedResourceWrite` before it runs. A history that does not record every relation
+and type column (column mode that leaves one out, `exclude`, a masked `@Hidden()` relation column), or whose interest does not
+state `unrecorded`, does not count. Off by default. Set it in the configuration
+every process shares, so that a process writing resource rows without `@spinajs/authz-replay` cannot leave holes in the
+history replay reads. A write of a resource table past its model (a builder without a model, `insertChunked`,
+`deleteChunked`, `purgeBatch`, `Model.truncate()`) is refused too, because no history can record it; raw SQL is not
+checked ([docs/authz-orm/04-access-resources.md](../../docs/authz-orm/04-access-resources.md#writes-that-must-reach-the-history)).
+
 ## Config
 
 | Key | Default | Meaning |
 |---|---|---|
 | `authz.orm.domain` | `'root'` | the domain whose service plans lists and whose stores a delete cleans up |
 | `authz.orm.accessField` | `'$access'` | the per-row access key of `.withAccess()` |
+| `authz.orm.requireHistory` | `false` | refuse a resource write no history observer records |
 | `authz.changelog.retentionDays` | `400` | how long the retention job keeps changelog rows |
 
 ## From 3.0.0-rc.1

@@ -16,13 +16,15 @@ export default defineConfig(
       '**/lib/**',
       '**/*.d.ts',
       '**/test/fixtures/**',
+      // An npm project of its own with its own eslint.config.mjs; its dependencies are not in the root install.
+      'docs-platform/**',
       // The Next.js fixture's build output and generated client.
       'fixtures/*/.next/**',
       'fixtures/*/generated/**',
-      // A Vite + ckit app: its @coderush/* imports only resolve where ckit is linked; packages/studio-ui/eslint.config.mjs lints it there.
-      'packages/studio-ui/**',
       // Their tsconfig.json does not include test/, so the typed rules have no program for it.
       'packages/{di,exceptions,fs-onedrive,orm-threading,session-provider-redis,templates-csv,threading,util}/test/**',
+      // Files copied into new apps; they compile only inside a generated app.
+      'packages/create-spinajs/templates/**',
     ],
   },
   {
@@ -65,7 +67,7 @@ export default defineConfig(
   },
   {
     // The O6 strict packages. typed-sql checks only files with an app.manifest.json between them and their package.json, which a library has not, so this is inert until one is built (A15).
-    files: ['packages/{scheduler,authz-rbac,authn-orm,upload,users,users-http,teams,authn-token,session-provider-db,authz-orm,authz-rebac,authn-webauthn,email-verification-orm,orm-http,orm-threading,audit-orm,tenancy-orm,orm-history}/src/**/*.ts'],
+    files: ['packages/{scheduler,authz-rbac,authn-orm,upload,users,users-http,teams,authn-token,session-provider-db,authz-orm,authz-rebac,authn-webauthn,email-verification-orm,orm-http,orm-threading,audit-orm,tenancy-orm,orm-history,cache-orm}/src/**/*.ts'],
     plugins: { '@spinajs/orm': orm },
     rules: { '@spinajs/orm/typed-sql': 'error' },
   },

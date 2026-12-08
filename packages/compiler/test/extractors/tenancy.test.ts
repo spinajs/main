@@ -1,7 +1,9 @@
 import { expect } from 'chai';
 import { mergeFragments, type ControllerEntry, type Manifest, type ManifestFragment, type MiddlewareRef, type RouteEntry } from '@spinajs/manifest';
 import ts from 'typescript';
-import { analyzePackage, createContext, createProgramFromTsconfig } from '../../src/index.js';
+import { analyzePackage } from '../../src/analyze-package.js';
+import { createContext } from '../../src/context.js';
+import { createProgramFromTsconfig } from '../../src/program.js';
 import { programDeclares } from '../../src/extractors/decorator-origin.js';
 import { isDeclaredIn } from '../../src/schema/framework-members.js';
 import { escapesIn } from '../../src/extractors/tenancy-escapes.js';
@@ -27,6 +29,10 @@ describe('tenant models', () => {
 
   it('marks a model by its own @Tenant, its nearest tenant base class, a literal registerTenantModel call or the fragment of a dependency', () => {
     expect(fragment.models.map((m) => [m.className, m.tenant])).to.deep.equal([
+      ['CastAs', {}],
+      ['CastParen', {}],
+      ['CastSatisfies', {}],
+      ['CastNonNull', {}],
       ['Fake', undefined],
       ['Ledger', { isolation: 'schema', column: false }],
       ['Invoice', {}],
@@ -50,6 +56,27 @@ describe('tenant models', () => {
     expect(plain.models).to.have.length(3);
     expect(plain.models.filter((m) => 'tenant' in m)).to.deep.equal([]);
   });
+
+  it('reads a class registered through a cast, parentheses, satisfies or a non-null assertion, and warns nothing for it', () => {
+    expect(fragment.models.filter((m) => m.className.startsWith('Cast')).map((m) => [m.className, m.tenant])).to.deep.equal([
+      ['CastAs', {}],
+      ['CastParen', {}],
+      ['CastSatisfies', {}],
+      ['CastNonNull', {}],
+    ]);
+    expect(fragment.diagnostics.filter((d) => d.code === 'TEN016').map((d) => d.source?.file)).to.deep.equal(['src/loop.ts']);
+  });
+
+  it('warns TEN016 at a registerTenantModel call whose argument names no class, and registers nothing for it', () => {
+    expect(fragment.diagnostics.filter((d) => d.code === 'TEN016')).to.deep.equal([
+      {
+        code: 'TEN016',
+        severity: 'warning',
+        message: 'registerTenantModel() is called with an argument that names no class, so the build cannot tell which model it makes a tenant model: the manifest does not list it and no tenancy rule checks it. Call registerTenantModel once per class, with the class',
+        source: { file: 'src/loop.ts', line: 4, col: 51, package: 'tenancy-pkg' },
+      },
+    ]);
+  });
 });
 
 describe('tenancy entry points', () => {
@@ -64,6 +91,10 @@ describe('tenancy entry points', () => {
 
   it('lists the tenant models of the package with where each is declared, then a model of another package it registers, from its declarations or its sources', () => {
     expect(tenancy.models.map((m) => [m.model, m.tenant, m.source.line])).to.deep.equal([
+      ['tenancy-pkg:CastAs', {}, 24],
+      ['tenancy-pkg:CastParen', {}, 25],
+      ['tenancy-pkg:CastSatisfies', {}, 26],
+      ['tenancy-pkg:CastNonNull', {}, 27],
       ['tenancy-pkg:Ledger', { isolation: 'schema', column: false }, 6],
       ['tenancy-pkg:Invoice', {}, 14],
       ['tenancy-pkg:Payment', { column: 'org_id', rls: true }, 22],
@@ -265,23 +296,48 @@ describe('tenancy escapes and ignores', () => {
       ['runAcrossTenants', undefined, undefined],
       ['runAcrossTenants', undefined, undefined],
       ['runAcrossTenants', undefined, undefined],
+      ['acrossTenants', 'relinks the lines of every tenant', undefined],
+      ['mark', undefined, undefined],
+      ['mark', undefined, undefined],
     ]);
   });
 
   it('leaves the member out when the reason is a call, a constant, a template with substitutions, a concatenation or blank', () => {
-    expect(tenancy.escapes.filter((e) => !('reason' in e)).map((e) => e.kind)).to.deep.equal(['acrossTenants', ...Array<string>(5).fill('runAcrossTenants')]);
+    expect(tenancy.escapes.filter((e) => !('reason' in e)).map((e) => e.kind)).to.deep.equal(['acrossTenants', ...Array<string>(5).fill('runAcrossTenants'), 'mark', 'mark']);
   });
 
   it('skips a method and a function of the same name that the tenancy packages do not declare', () => {
-    expect(tenancy.escapes.map((e) => e.source.file).filter((file) => file !== 'src/escapes.ts')).to.deep.equal([]);
+    expect(tenancy.escapes.filter((e) => e.kind !== 'mark').map((e) => e.source.file).filter((file) => file !== 'src/escapes.ts')).to.deep.equal([]);
   });
 
   it('points an acrossTenants escape at the method name, where an ignore comment goes', () => {
     expect(tenancy.escapes[0].source).to.deep.equal({ file: 'src/escapes.ts', line: 8, col: 25, package: 'tenancy-pkg' });
   });
 
+  it('lists an acrossTenants in the callback of a relation sync(), whose statement names no model', () => {
+    const escape = tenancy.escapes.find((e) => e.reason === 'relinks the lines of every tenant');
+    expect(escape).to.deep.equal({ kind: 'acrossTenants', reason: 'relinks the lines of every tenant', source: { file: 'src/escapes.ts', line: 35, col: 10, package: 'tenancy-pkg' } });
+  });
+
+  it('records a hand-written across-tenants mark, by its symbol key or by the Context member tenancy-orm declares, and not a read of it', () => {
+    expect(tenancy.escapes.filter((e) => e.kind === 'mark').map((e) => e.source)).to.deep.equal([
+      { file: 'src/marks.ts', line: 3, col: 16, package: 'tenancy-pkg' },
+      { file: 'src/marks.ts', line: 11, col: 17, package: 'tenancy-pkg' },
+    ]);
+  });
+
+  it('records no mark in @spinajs/tenancy-orm, which owns it', () => {
+    const loaded = createProgramFromTsconfig('test/fixtures/tenancy-pkg/tsconfig.json');
+    const owner = createContext(loaded, '@spinajs/tenancy-orm', 'test/fixtures/tenancy-pkg');
+    expect(escapesIn(loaded.sourceFiles, owner).filter((e) => e.kind === 'mark')).to.deep.equal([]);
+  });
+
   it('records spinajs-tenancy-ignore comments; one without a reason takes none from the next line', () => {
     expect(tenancy.ignores).to.deep.equal([{ code: 'TEN002', reason: 'the usage export reads every tenant on purpose', source: { file: 'src/ignored.ts', line: 1, col: 1, package: 'tenancy-pkg' } }]);
+  });
+
+  it('reads a tenancy ignore marker only where it starts a // comment', () => {
+    expect(tenancy.ignores.filter((i) => i.source.file === 'src/quoted-marker.ts')).to.deep.equal([]);
   });
 });
 

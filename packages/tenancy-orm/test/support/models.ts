@@ -1,5 +1,7 @@
-import { BelongsTo, Column, Connection, HasMany, HasManyToMany, Migration, Model, ModelBase, OrmMigration, Primary, Recursive, Relation, SingleRelation } from '@spinajs/orm';
+import { Archived, BelongsTo, Column, Connection, HasMany, HasManyToMany, Migration, Model, ModelBase, OrmMigration, Primary, Recursive, Relation, SingleRelation, SoftDelete } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
+// a value import: @SoftDelete and @Archived read the property type from the decorator metadata
+import { DateTime } from 'luxon';
 
 import { Tenant } from '../../src/index.js';
 
@@ -172,12 +174,21 @@ export class Folder extends ModelBase<Folder> {
   @Recursive()
   @BelongsTo(Folder, 'parent_id')
   public Parent: SingleRelation<Folder>;
+
+  @Recursive()
+  @HasMany(Folder, { foreignKey: 'parent_id', primaryKey: 'Id' })
+  public Children: Relation<Folder, Folder>;
 }
 
 // A subclass of a tenant model with a table of its own.
 @Connection('default')
 @Model('archived_note')
 export class ArchivedNote extends Note {}
+
+// A subclass of a tenant model with a table of its own that inherits its @HasMany.
+@Connection('default')
+@Model('archived_invoice')
+export class ArchivedInvoice extends Invoice {}
 
 // No table of its own: the tables of its subclasses are tenant tables. Row level security makes their connection keep
 // one tenant scope per transaction.
@@ -196,7 +207,42 @@ export class Ledger extends TenantOwned<Ledger> {
   public entry: string;
 }
 
-const TABLES = ['carrier', 'invoice', 'invoice_line', 'note', 'orphan', 'archived_note', 'ledger', 'folder', 'depot', 'tag', 'invoice_tag'];
+@Connection('default')
+@Model('memo')
+@Tenant()
+export class Memo extends ModelBase<Memo> {
+  @Primary()
+  public Id: number;
+
+  @Column({ family: 'text', length: 64 })
+  public tenant_id: string;
+
+  public title: string;
+
+  @SoftDelete()
+  public DeletedAt: DateTime;
+
+  @Archived()
+  public ArchivedAt: DateTime;
+}
+
+// Its code is unique without regard to letter case: the database matches "abc" to "ABC", a text comparison does not.
+@Connection('default')
+@Model('badge')
+@Tenant()
+export class Badge extends ModelBase<Badge> {
+  @Primary()
+  public Id: number;
+
+  @Column({ family: 'text', length: 64 })
+  public tenant_id: string;
+
+  public code: string;
+
+  public label: string;
+}
+
+const TABLES = ['carrier', 'invoice', 'invoice_line', 'note', 'orphan', 'archived_note', 'ledger', 'folder', 'depot', 'tag', 'invoice_tag', 'memo', 'shared_log', 'archived_invoice', 'badge'];
 
 @Migration('default')
 export class TenancyOrmTest_2026_11_16_00_00_00 extends OrmMigration {
@@ -206,6 +252,13 @@ export class TenancyOrmTest_2026_11_16_00_00_00 extends OrmMigration {
       table.string('name', 64).notNull();
     });
     await connection.schema().createTable('invoice', (table) => {
+      table.int('Id').primaryKey().autoIncrement();
+      table.string('tenant_id', 64).notNull();
+      table.string('code', 32).notNull();
+      table.string('status', 16).notNull();
+      table.int('carrier_id');
+    });
+    await connection.schema().createTable('archived_invoice', (table) => {
       table.int('Id').primaryKey().autoIncrement();
       table.string('tenant_id', 64).notNull();
       table.string('code', 32).notNull();
@@ -260,6 +313,26 @@ export class TenancyOrmTest_2026_11_16_00_00_00 extends OrmMigration {
       table.int('invoice_id').notNull();
       table.int('tag_id').notNull();
       table.string('note', 32);
+    });
+    await connection.schema().createTable('memo', (table) => {
+      table.int('Id').primaryKey().autoIncrement();
+      table.string('tenant_id', 64).notNull();
+      table.string('title', 32).notNull();
+      table.dateTime('DeletedAt');
+      table.dateTime('ArchivedAt');
+    });
+    await connection.schema().createTable('badge', (table) => {
+      table.int('Id').primaryKey().autoIncrement();
+      table.string('tenant_id', 64).notNull();
+      table.string('code', 32).notNull().unique().collation('NOCASE');
+      table.string('label', 32).notNull();
+    });
+    await connection.index().table('badge').name('badge_label_code').unique().columns(['label', 'code']);
+    // No model maps it; it has a column named like the tenant column, which nothing reads.
+    await connection.schema().createTable('shared_log', (table) => {
+      table.int('Id').primaryKey().autoIncrement();
+      table.string('tenant_id', 64);
+      table.string('line', 32).notNull();
     });
     await connection.index().table('invoice').name('invoice_tenant').columns(['tenant_id']);
   }

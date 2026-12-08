@@ -1,6 +1,7 @@
 import { Injectable } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
 import { InvalidArgument, InvalidOption } from '@spinajs/exceptions';
+import { isPlainObject } from '@spinajs/util';
 import { TENANT_STATES, TenantRegistry } from './contracts.js';
 import type { TenantPlacement, TenantRecord, TenantRef, TenantState } from './contracts.js';
 import { tenantRef } from './scope.js';
@@ -62,8 +63,6 @@ export abstract class ListedTenantRegistry extends TenantRegistry {
   }
 }
 
-const isObject = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value);
-
 const textOf = (value: unknown): string | undefined => (typeof value === 'string' && value !== '' ? value : undefined);
 
 const stateOf = (value: unknown): TenantState | undefined => TENANT_STATES.find((state) => state === value);
@@ -71,12 +70,12 @@ const stateOf = (value: unknown): TenantState | undefined => TENANT_STATES.find(
 const textsOf = (value: unknown): string[] => (Array.isArray(value) ? value.filter((item: unknown): item is string => typeof item === 'string') : []);
 
 function placementOf(value: unknown): TenantPlacement | undefined {
-  return isObject(value) && value.kind === 'schema' && typeof value.schema === 'string' ? { kind: 'schema', schema: value.schema } : undefined;
+  return isPlainObject(value) && value.kind === 'schema' && typeof value.schema === 'string' ? { kind: 'schema', schema: value.schema } : undefined;
 }
 
 // The configuration schema checks the shape at boot; this narrows what it let through, entry by entry.
 function listedTenant(entry: unknown, index: number): TenantRecord {
-  if (!isObject(entry) || typeof entry.id !== 'string') {
+  if (!isPlainObject(entry) || typeof entry.id !== 'string') {
     throw new InvalidOption(`tenancy.tenants[${index}] needs an id`);
   }
   const state = stateOf(entry.state);
@@ -90,7 +89,7 @@ function listedTenant(entry: unknown, index: number): TenantRecord {
     state,
     domains: textsOf(entry.domains),
     placement: placementOf(entry.placement),
-    settings: isObject(entry.settings) ? entry.settings : undefined,
+    settings: isPlainObject(entry.settings) ? entry.settings : undefined,
   });
 }
 

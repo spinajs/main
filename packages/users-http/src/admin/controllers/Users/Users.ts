@@ -185,9 +185,10 @@ const USER_FILTER: IColumnFilter<User>[] = [
     column: 'Role',
     operators: ['eq', 'neq', 'in-set', 'nin-set'],
     query: (operator: FilterableOperators, value: any) => {
-      const roles = (Array.isArray(value) ? value : [value]).map((r) => String(r));
-      if (roles.length === 0) {
-        throw new InvalidArgument('The Role filter needs at least one role', 'Role');
+      const roles: unknown[] = Array.isArray(value) ? value : [value];
+      // `null` or '' would be searched as a role of that name, which nobody holds: `neq` then lists every user.
+      if (roles.length === 0 || roles.some((r) => typeof r !== 'string' || r.trim() === '')) {
+        throw new InvalidArgument(`Operator '${operator}' for column 'Role' takes one or more role names`, 'Role');
       }
 
       const holders = userModel()

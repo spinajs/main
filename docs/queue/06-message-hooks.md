@@ -6,13 +6,13 @@ A `QueueMessageHook` runs code before every emit and around every message handle
 
 Emitting, in `DefaultQueueService.emit(message)`:
 
-1. It resolves `Array.ofType(QueueMessageHook)` from DI.
+1. It resolves `Array.ofType(QueueMessageHook).for(target)` from DI, where `target` is an `IQueueMessageTarget` with `phase` `'emit'`: only the hooks whose registration has no `when`, or a `when` that accepts the message, are built (see [Registering for some messages](#registering-for-some-messages)).
 2. It awaits `hook.beforeEmit(message)` for each hook, in the reverse of the handling chain: the highest `order` first, and among hooks of one order the last registered first. The outermost hook on handling writes last, so what it restores is what it stamped. A hook may change the message.
 3. A hook that throws rejects `emit()`; no transport sees the message.
 
 Handling, in the consumer built by `DefaultQueueService.consume()`:
 
-1. It resolves `Array.ofType(QueueMessageHook)` again, on every call.
+1. It resolves `Array.ofType(QueueMessageHook).for(target)` again, on every call, with `phase` `'handle'`.
 2. It nests the hooks: the hook of the lowest `order` is outermost (among equals, the first registered), the last one calls the real work.
 3. The chain wraps, each separately: a job's `execute()`, a job's `onFailed()`, and the `callback` given to `consume()`.
 4. `message` is the hydrated message instance, so `jobOptions(message)` and `message.Initiator` are available.
@@ -37,6 +37,7 @@ sequenceDiagram
 | Export | Kind | Meaning |
 | --- | --- | --- |
 | `QueueMessageHook` | abstract class | `beforeEmit(message): void \| Promise<void>`; `aroundHandle<T>(message, next: () => Promise<T>): Promise<T>`; `order: number` (default `0`), its place in the chain |
+| `IQueueMessageTarget` | interface | `name`, `type`, `phase: 'emit' \| 'handle'`: what the `when` of a hook registration is asked about |
 | `IQueueInitiator` | interface | `type`, `id`, optional `ceiling`: the shape a hook writes to `message.Initiator` |
 | `JobOptions` | interface | `runAs?: 'initiator' \| 'system'`, `access?`, `resource?`, `tenancy?: 'carry' \| 'required' \| 'none'`: the `@Job()` options a hook interprets |
 | `jobOptions(message)` | function | the options of the message's own class; an unknown `runAs` or `tenancy` is left out |
@@ -45,7 +46,7 @@ sequenceDiagram
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Message hook | `QueueMessageHook`, a list resolved with `Array.ofType(QueueMessageHook)` on every emit and handle; each hook is a singleton | none: with no hooks, messages pass unchanged | `AuthzQueueHook` (`@spinajs/authz-queue`): stamps the current principal as `Initiator` and runs the handler as the initiator, as `SYSTEM`, or unattended, from `@Job({ runAs })`, order `-50`. `TenantQueueHook` (`@spinajs/tenancy/queue`): carries the tenant scope in the `x-spinajs-tenant` header and runs the handler in it, from `@Job({ tenancy })`, order `-100` | `@Injectable(QueueMessageHook)` on your class, or `DI.register(MyHook).as(QueueMessageHook)`. Remove one with `DI.unregister(TheirHook)`. Extend a shipped hook by subclassing it and registering the subclass instead |
+| Message hook | `QueueMessageHook`, a list resolved with `Array.ofType(QueueMessageHook).for(target)` on every emit and handle, holding the hooks whose `when` accepts the message; each hook is a singleton | none: with no hooks, messages pass unchanged | `AuthzQueueHook` (`@spinajs/authz-queue`): stamps the current principal as `Initiator` and runs the handler as the initiator, as `SYSTEM`, or unattended, from `@Job({ runAs })`, order `-50`. `TenantQueueHook` (`@spinajs/tenancy/queue`): carries the tenant scope in the `x-spinajs-tenant` header and runs the handler in it, from `@Job({ tenancy })`, order `-100` | `@Injectable(QueueMessageHook)` on your class, or `DI.register(MyHook).as(QueueMessageHook)`; `@Injectable(QueueMessageHook, { when })` for some messages only. Remove one with `DI.unregister(TheirHook)`. Extend a shipped hook by subclassing it and registering the subclass instead |
 
 ### Message hook: custom implementation
 
@@ -80,6 +81,47 @@ export function currentCorrelationId(): string | undefined {
 }
 ```
 
+### Registering for some messages
+
+A registration can carry a condition on the message: `@Injectable(QueueMessageHook, { when })` or `DI.register(MyHook).as(QueueMessageHook, { when })`. `when` gets an `IQueueMessageTarget` and runs before the hook is built, once per emit and once per pass through the handling chain (around `execute()`, around the `consume()` callback, around `onFailed()`), so a hook no message asks for is never constructed, and a message it ignores costs only the condition.
+
+| `IQueueMessageTarget` member | Meaning |
+| --- | --- |
+| `name` | The message class name, as `message.Name`. |
+| `type` | `QueueMessageType.Job` or `QueueMessageType.Event`. |
+| `phase` | `'emit'`: the list runs `beforeEmit()`; `'handle'`: it runs `aroundHandle()`. One registration serves both, so a hook that only acts while handling can say so here. |
+
+```ts sample
+import { Injectable } from '@spinajs/di';
+import { IQueueMessage, IQueueMessageTarget, Job, QueueJob, QueueMessageHook } from '@spinajs/queue';
+
+@Job()
+export class SendInvoice extends QueueJob {
+  public async execute(): Promise<void> {
+    // send it
+  }
+}
+
+// Built when the first SendInvoice is handled; it runs neither on emit nor for any other message.
+@Injectable(QueueMessageHook, { when: (t: IQueueMessageTarget) => t.phase === 'handle' && t.name === SendInvoice.name })
+export class InvoiceTimingHook extends QueueMessageHook {
+  public beforeEmit(): void {}
+
+  public async aroundHandle<T>(message: IQueueMessage, next: () => Promise<T>): Promise<T> {
+    const started = Date.now();
+    try {
+      return await next();
+    } finally {
+      console.log(`${message.Name} took ${Date.now() - started} ms`);
+    }
+  }
+}
+```
+
+Put in `when` what is fixed for a message class: its name, its type, the phase, a registry filled when the class is declared. Keep in the hook what exists only at run time: the message's fields (`Initiator`, `Headers`), the ambient principal or tenant, and the hook's own configuration, which `when` cannot see because the instance does not exist yet. The order of the hooks a message gets is the one described above; a hook left out by its `when` takes no place in it.
+
+A `when` that throws fails the step that asked it, as a throwing hook would: on emit, `emit()` rejects and no transport sees the message; around `execute()` or the `consume()` callback, the attempt fails and is retried or dead-lettered; around `onFailed()` the error is only logged, so `onFailed()` does not run.
+
 ## Important behaviour
 
 - **The queue never sets `Initiator`.** Without a hook that stamps it, jobs have no initiator and their rows have `InitiatorType` and `InitiatorId` null.
@@ -87,7 +129,7 @@ export function currentCorrelationId(): string | undefined {
 - **`beforeEmit()` sees the object passed to `emit()`.** For the static `emit()` this is a plain object, so `jobOptions(message)` returns `{}` there; read `runAs` in `aroundHandle()`.
 - **`@Job()` options are not inherited.** `jobOptions(message)` reads the message's own class, so a subclass without a `@Job({ tenancy })` of its own is `carry`, even when its parent is `required`. Repeat the options on every job class that needs them.
 - **A job with a `consume()` callback goes through the chain twice**: once around `execute()`, once around the callback. A failed job goes through it a third time around `onFailed()`.
-- **`@NewInstance()` hooks are ignored.** `Array.ofType` leaves out `@NewInstance()` and factory registrations, so such a hook never runs.
+- **A `@NewInstance()` or factory hook is built on every pass through a chain**: on every emit, and on every pass through the handling chain (around `execute()`, around the `consume()` callback, around `onFailed()`). The list is resolved for a message, and such a list includes `@NewInstance()` and factory registrations. Register a plain singleton class unless the hook needs a fresh instance per message.
 - **Hook errors are not swallowed**, except around `onFailed()`, where they are logged.
 
 ## Best practices
@@ -170,5 +212,5 @@ DI.register(SlowHandlerHook).as(QueueMessageHook);
 - [Events and jobs](01-events-and-jobs.md): `@Job({ runAs })` and the emit and consume flows.
 - [Job tracking](03-job-tracking.md): how `Initiator` becomes the row owner.
 - [Tracking hooks](07-tracking-hooks.md): the other hook, around the queue's own database queries.
-- [Multiple implementations](../di/06-multiple-implementations.md): `Array.ofType` and registration order.
-- [Queue tenant scope](../tenancy/01-queue-tenant-scope.md): the hook that carries the tenant with a message.
+- [Multiple implementations](../di/06-multiple-implementations.md): `Array.ofType`, registration order and lists for a context.
+- `TenantQueueHook` of `@spinajs/tenancy/queue`: the hook that carries the tenant with a message.

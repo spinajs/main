@@ -52,6 +52,40 @@ function refOf(key: unknown): IdentityRef | undefined {
   return { type: key.slice(0, at).replace(/%(25|3A)/g, (_, code: string) => (code === '25' ? '%' : ':')), id: key.slice(at + 1) };
 }
 
+function unreadableRevocationField(stored: IStoredSession): 'Impersonator' | 'ExternalKey' | undefined {
+  if (stored.Impersonator !== undefined && !refOf(stored.Impersonator)?.id) {
+    return 'Impersonator';
+  }
+  return stored.ExternalKey !== undefined && typeof stored.ExternalKey !== 'string' ? 'ExternalKey' : undefined;
+}
+
+/** JSON.parse's SyntaxError and the Map reader's TypeError quote the stored value; decodeSessionData's InvalidArgument names only a type. */
+function withoutStoredText(err: unknown, message: string): unknown {
+  if (err instanceof SyntaxError) {
+    return new SyntaxError(message);
+  }
+  return err instanceof TypeError ? new TypeError(message) : err;
+}
+
+/**
+ * ioredis copies a failed command's arguments onto its error as `command`, and onto each queued
+ * error of a transaction in `previousErrors`: session keys, stored values, the AUTH password.
+ * There is no client option to leave them out.
+ */
+function withoutCommand<T>(err: T): T {
+  if (err instanceof Error) {
+    Reflect.deleteProperty(err, 'command');
+    if ('previousErrors' in err && Array.isArray(err.previousErrors)) {
+      for (const previous of err.previousErrors) {
+        if (previous instanceof Error) {
+          Reflect.deleteProperty(previous, 'command');
+        }
+      }
+    }
+  }
+  return err;
+}
+
 /**
  * Redis-backed session store (ioredis).
  *
@@ -78,7 +112,7 @@ export class RedisSessionStore extends SessionProvider {
 
   public async resolve() {
     this.Client = this.createClient();
-    this.Client.on('error', (err: Error) => this.Log.error(err, 'Redis connection error'));
+    this.Client.on('error', (err: Error) => this.Log.error(withoutCommand(err), 'Redis connection error'));
   }
 
   public async dispose() {
@@ -92,99 +126,118 @@ export class RedisSessionStore extends SessionProvider {
     }
   }
 
-  public async restore(sessionId: string): Promise<ISession | null> {
-    const raw = await this.Client.get(this.sessionKey(sessionId));
-    if (!raw) {
-      return null;
-    }
+  public restore(sessionId: string): Promise<ISession | null> {
+    return this.run(async () => {
+      const raw = await this.Client.get(this.sessionKey(sessionId));
+      if (!raw) {
+        return null;
+      }
 
-    const session = this.toSession(sessionId, raw);
-    if (!session) {
-      return null;
-    }
+      const session = this.toSession(sessionId, raw);
+      if (!session) {
+        return null;
+      }
 
-    if (this.isExpired(session)) {
-      await this.delete(sessionId);
-      return null;
-    }
+      if (this.isExpired(session)) {
+        await this.delete(sessionId);
+        return null;
+      }
 
-    return session;
+      return session;
+    });
   }
 
-  public async save(session: ISession): Promise<void> {
-    if (session.Expiration === undefined) {
-      this.applyInitialExpiration(session);
-    }
-
-    const key = this.sessionKey(session.SessionId);
-    const previousRaw = await this.Client.get(key);
-    const previous = previousRaw ? this.toSession(session.SessionId, previousRaw, true) : null;
-
-    const stored: IStoredSession = {
-      Subject: principalKey(session.Subject),
-      Impersonator: session.Impersonator ? principalKey(session.Impersonator) : undefined,
-      State: session.State,
-      Creation: session.Creation.toISO()!,
-      Expiration: session.Expiration ? session.Expiration.toISO()! : undefined,
-      Data: encodeSessionData(session.Data),
-      ...(session.ExternalKey !== undefined ? { ExternalKey: session.ExternalKey } : {}),
-    };
-
-    const sets = this.indexSetsOf(session).map((s) => s.key);
-    const multi = this.Client.multi().set(key, JSON.stringify(stored));
-    this.expireAt(multi, key, session.Expiration);
-    for (const set of sets) {
-      multi.sadd(set, session.SessionId);
-    }
-    for (const old of previous ? this.indexSetsOf(previous) : []) {
-      if (!sets.includes(old.key)) {
-        multi.srem(old.key, session.SessionId);
+  public save(session: ISession): Promise<void> {
+    return this.run(async () => {
+      if (session.Expiration === undefined) {
+        this.applyInitialExpiration(session);
       }
-    }
-    await this.exec(multi);
+
+      const key = this.sessionKey(session.SessionId);
+      const previousRaw = await this.Client.get(key);
+      const previous = previousRaw ? this.toSession(session.SessionId, previousRaw, true) : null;
+
+      const stored: IStoredSession = {
+        Subject: principalKey(session.Subject),
+        Impersonator: session.Impersonator ? principalKey(session.Impersonator) : undefined,
+        State: session.State,
+        Creation: session.Creation.toISO()!,
+        Expiration: session.Expiration ? session.Expiration.toISO()! : undefined,
+        Data: encodeSessionData(session.Data),
+        ...(session.ExternalKey !== undefined ? { ExternalKey: session.ExternalKey } : {}),
+      };
+
+      const sets = this.indexSetsOf(session).map((s) => s.key);
+      const multi = this.Client.multi().set(key, JSON.stringify(stored));
+      this.expireAt(multi, key, session.Expiration);
+      for (const set of sets) {
+        multi.sadd(set, session.SessionId);
+      }
+      for (const old of previous ? this.indexSetsOf(previous) : []) {
+        if (!sets.includes(old.key)) {
+          multi.srem(old.key, session.SessionId);
+        }
+      }
+      await this.exec(multi);
+    });
   }
 
   /**
-   * Update-only: writes Expiration and Data of a row that still exists, is
-   * live and is stored in the caller's State (SR-07), through a
-   * compare-and-set on the value it read; a lost race reads again.
+   * Update-only: renews the STORED row of a session that still exists, is
+   * live and is stored in the caller's State (SR-07), and writes the view's
+   * Data, through a compare-and-set on the value it read; a lost race reads
+   * again. The view's Expiration and Creation are never read.
    */
-  public async touch(session: ISession): Promise<boolean> {
-    const current = session.Expiration;
-    this.applyRenewedExpiration(session);
-    const key = this.sessionKey(session.SessionId);
+  public touch(session: ISession): Promise<boolean> {
+    return this.run(async () => {
+      const key = this.sessionKey(session.SessionId);
 
-    for (let attempt = 0; attempt < TOUCH_ATTEMPTS; attempt++) {
-      const raw = await this.Client.get(key);
-      const row = raw ? this.toSession(session.SessionId, raw, true) : null;
-      if (!raw || !row || row.State !== session.State || this.isExpired(row)) {
-        session.Expiration = current;
-        return false;
+      for (let attempt = 0; attempt < TOUCH_ATTEMPTS; attempt++) {
+        const raw = await this.Client.get(key);
+        const row = raw ? this.toSession(session.SessionId, raw, true) : null;
+        if (!raw || !row || row.State !== session.State || this.isExpired(row)) {
+          return false;
+        }
+        const storedRow = JSON.parse(raw) as IStoredSession;
+        if (!this.hasReadableCreation(storedRow)) {
+          return false;
+        }
+
+        // Renewed from `raw`, the value the script compares, so a concurrent write cannot slip in. The row keeps its
+        // own identity fields; a pending row also keeps its stored expiration verbatim (A09).
+        const renewed = new UserSession({ ...row, Data: session.Data });
+        this.applyRenewedExpiration(renewed);
+        const pending = row.State === 'pending';
+        const expiration = pending ? row.Expiration : renewed.Expiration;
+        const next = JSON.stringify({ ...storedRow, Expiration: pending ? storedRow.Expiration : (renewed.Expiration?.toISO() ?? undefined), Data: encodeSessionData(renewed.Data) });
+        const written = await this.Client.eval(TOUCH_SCRIPT, 1, key, raw, next, expiration ? String(expiration.toMillis()) : '');
+        if (Number(written) === 1) {
+          if (pending) {
+            return false;
+          }
+          session.Expiration = renewed.Expiration;
+          return !this.expirationEquals(row.Expiration, renewed.Expiration);
+        }
       }
 
-      // The row keeps its own identity fields.
-      const next = JSON.stringify({ ...(JSON.parse(raw) as IStoredSession), Expiration: session.Expiration?.toISO() ?? undefined, Data: encodeSessionData(session.Data) });
-      const written = await this.Client.eval(TOUCH_SCRIPT, 1, key, raw, next, session.Expiration ? String(session.Expiration.toMillis()) : '');
-      if (Number(written) === 1) {
-        return !this.expirationEquals(current, session.Expiration);
-      }
-    }
-
-    session.Expiration = current;
-    throw new Error(`Session touch lost ${TOUCH_ATTEMPTS} races in a row`);
+      throw new Error(`Session touch lost ${TOUCH_ATTEMPTS} races in a row`);
+    });
   }
 
-  public async delete(sessionId: string): Promise<boolean> {
-    const key = this.sessionKey(sessionId);
-    const raw = await this.Client.get(key);
-    const row = raw ? this.toSession(sessionId, raw, true) : null;
+  public delete(sessionId: string): Promise<boolean> {
+    return this.run(async () => {
+      const key = this.sessionKey(sessionId);
+      const raw = await this.Client.get(key);
+      // Quiet: this read only finds the index sets, and restore deletes through here a row it has just logged.
+      const row = raw ? this.toSession(sessionId, raw, true, true) : null;
 
-    const multi = this.Client.multi().del(key);
-    for (const set of row ? this.indexSetsOf(row) : []) {
-      multi.srem(set.key, sessionId);
-    }
-    const [deleted] = await this.exec(multi);
-    return deleted === 1;
+      const multi = this.Client.multi().del(key);
+      for (const set of row ? this.indexSetsOf(row) : []) {
+        multi.srem(set.key, sessionId);
+      }
+      const [deleted] = await this.exec(multi);
+      return deleted === 1;
+    });
   }
 
   /**
@@ -192,109 +245,117 @@ export class RedisSessionStore extends SessionProvider {
    * up, so a row saved during the call (a rotation racing a ban) also ends.
    * Only rows that are live when read count.
    */
-  public async deleteBySubject(subject: IdentityRef, opts?: { includeImpersonations?: boolean; except?: string }): Promise<number> {
-    const seen = new Set<string>();
-    let count = 0;
+  public deleteBySubject(subject: IdentityRef, opts?: { includeImpersonations?: boolean; except?: string }): Promise<number> {
+    return this.run(async () => {
+      const seen = new Set<string>();
+      let count = 0;
 
-    for (;;) {
-      const found = await this.lookup(subject, opts?.includeImpersonations, (id) => id !== opts?.except && !seen.has(id));
-      if (found.ids.length === 0) {
-        return count;
-      }
-      found.ids.forEach((id) => seen.add(id));
+      for (;;) {
+        const found = await this.lookup(subject, opts?.includeImpersonations, (id) => id !== opts?.except && !seen.has(id));
+        if (found.ids.length === 0) {
+          return count;
+        }
+        found.ids.forEach((id) => seen.add(id));
 
-      const multi = this.Client.multi();
-      for (const row of found.rows) {
-        multi.del(this.sessionKey(row.SessionId));
-        for (const set of this.indexSetsOf(row)) {
-          multi.srem(set.key, row.SessionId);
+        const multi = this.Client.multi();
+        for (const row of found.rows) {
+          multi.del(this.sessionKey(row.SessionId));
+          for (const set of this.indexSetsOf(row)) {
+            multi.srem(set.key, row.SessionId);
+          }
+        }
+        this.prune(multi, found.stale);
+        const results = await this.exec(multi);
+
+        // Each matched row queued its DEL first, then its SREMs.
+        let at = 0;
+        for (const row of found.rows) {
+          if (Number(results[at]) === 1 && !this.isExpired(row)) {
+            count++;
+          }
+          at += 1 + this.indexSetsOf(row).length;
         }
       }
-      this.prune(multi, found.stale);
-      const results = await this.exec(multi);
-
-      // Each matched row queued its DEL first, then its SREMs.
-      let at = 0;
-      for (const row of found.rows) {
-        if (Number(results[at]) === 1 && !this.isExpired(row)) {
-          count++;
-        }
-        at += 1 + this.indexSetsOf(row).length;
-      }
-    }
+    });
   }
 
-  public async listBySubject(subject: IdentityRef, opts?: { includeImpersonations?: boolean }): Promise<ISession[]> {
-    const found = await this.lookup(subject, opts?.includeImpersonations, () => true);
-    const live = found.rows.filter((s) => !this.isExpired(s));
-    const expired = found.rows.filter((s) => this.isExpired(s));
+  public listBySubject(subject: IdentityRef, opts?: { includeImpersonations?: boolean }): Promise<ISession[]> {
+    return this.run(async () => {
+      const found = await this.lookup(subject, opts?.includeImpersonations, () => true);
+      const live = found.rows.filter((s) => !this.isExpired(s));
+      const expired = found.rows.filter((s) => this.isExpired(s));
 
-    if (expired.length > 0 || found.stale.length > 0) {
-      const multi = this.Client.multi();
-      for (const row of expired) {
-        multi.del(this.sessionKey(row.SessionId));
-        for (const set of this.indexSetsOf(row)) {
-          multi.srem(set.key, row.SessionId);
+      if (expired.length > 0 || found.stale.length > 0) {
+        const multi = this.Client.multi();
+        for (const row of expired) {
+          multi.del(this.sessionKey(row.SessionId));
+          for (const set of this.indexSetsOf(row)) {
+            multi.srem(set.key, row.SessionId);
+          }
         }
+        this.prune(multi, found.stale);
+        await this.exec(multi);
       }
-      this.prune(multi, found.stale);
-      await this.exec(multi);
-    }
 
-    return live;
+      return live;
+    });
   }
 
   /** List-then-delete over the external set, repeated as deleteBySubject; members whose row is gone or carries another key are pruned. */
-  public async deleteByExternalKey(externalKey: string): Promise<number> {
-    const set = this.externalIndexKey(externalKey);
-    const seen = new Set<string>();
-    let count = 0;
+  public deleteByExternalKey(externalKey: string): Promise<number> {
+    return this.run(async () => {
+      const set = this.externalIndexKey(externalKey);
+      const seen = new Set<string>();
+      let count = 0;
 
-    for (;;) {
-      const ids = (await this.Client.smembers(set)).filter((id) => !seen.has(id));
-      if (ids.length === 0) {
-        return count;
-      }
-      ids.forEach((id) => seen.add(id));
-
-      const values = await this.Client.mget(...ids.map((id) => this.sessionKey(id)));
-      const rows: ISession[] = [];
-      const stale: [string, string][] = [];
-      ids.forEach((id, i) => {
-        const raw = values[i];
-        const row = raw ? this.toSession(id, raw, true) : null;
-        if (row && row.ExternalKey === externalKey) {
-          rows.push(row);
-        } else {
-          stale.push([set, id]);
+      for (;;) {
+        const ids = (await this.Client.smembers(set)).filter((id) => !seen.has(id));
+        if (ids.length === 0) {
+          return count;
         }
-      });
+        ids.forEach((id) => seen.add(id));
 
-      const multi = this.Client.multi();
-      for (const row of rows) {
-        multi.del(this.sessionKey(row.SessionId));
-        for (const s of this.indexSetsOf(row)) {
-          multi.srem(s.key, row.SessionId);
+        const values = await this.Client.mget(...ids.map((id) => this.sessionKey(id)));
+        const rows: ISession[] = [];
+        const stale: [string, string][] = [];
+        ids.forEach((id, i) => {
+          const raw = values[i];
+          const row = raw ? this.toSession(id, raw, true) : null;
+          if (row && row.ExternalKey === externalKey) {
+            rows.push(row);
+          } else {
+            stale.push([set, id]);
+          }
+        });
+
+        const multi = this.Client.multi();
+        for (const row of rows) {
+          multi.del(this.sessionKey(row.SessionId));
+          for (const s of this.indexSetsOf(row)) {
+            multi.srem(s.key, row.SessionId);
+          }
+        }
+        this.prune(multi, stale);
+        const results = await this.exec(multi);
+
+        let at = 0;
+        for (const row of rows) {
+          if (Number(results[at]) === 1 && !this.isExpired(row)) {
+            count++;
+          }
+          at += 1 + this.indexSetsOf(row).length;
         }
       }
-      this.prune(multi, stale);
-      const results = await this.exec(multi);
-
-      let at = 0;
-      for (const row of rows) {
-        if (Number(results[at]) === 1 && !this.isExpired(row)) {
-          count++;
-        }
-        at += 1 + this.indexSetsOf(row).length;
-      }
-    }
+    });
   }
 
-  public async truncate(): Promise<void> {
-    // Only keys this store owns (session rows and index sets); never a blind FLUSHDB.
-    await this.scanSessionKeys(async (keys) => {
-      await this.Client.del(...keys);
-    }, this.keyPatterns());
+  public truncate(): Promise<void> {
+    return this.run(async () => {
+      // Only keys this store owns (session rows and index sets); never a blind FLUSHDB.
+      await this.scanSessionKeys(async (keys) => {
+        await this.Client.del(...keys);
+      }, this.keyPatterns());
+    });
   }
 
   protected createClient(): Redis {
@@ -409,21 +470,23 @@ export class RedisSessionStore extends SessionProvider {
    * The session of a stored value; null for a value without a readable Subject.
    * `lenient` (lookups, touch): an unparseable value is absent, and a row whose
    * Data does not decode keeps the owner its fields give with an empty Data, so
-   * one bad row cannot make a revokeAll throw.
+   * one bad row cannot make a revokeAll throw. `quiet`: an unreadable
+   * Expiration is not logged.
    */
-  protected toSession(sessionId: string, raw: string, lenient = false): ISession | null {
+  protected toSession(sessionId: string, raw: string, lenient = false, quiet = false): ISession | null {
     let stored: IStoredSession;
     let data: Map<string, unknown>;
     try {
       stored = JSON.parse(raw) as IStoredSession;
       if (!stored || typeof stored !== 'object') {
-        throw new Error(`Session ${sessionId} is not a JSON object`);
+        // The session id is the storage key of a bearer credential, so neither line names it; the subject is not read yet.
+        throw new Error('A stored session value is not a JSON object');
       }
     } catch (err) {
       if (!lenient) {
-        throw err;
+        throw withoutStoredText(err, 'A stored session value is not JSON');
       }
-      this.Log.warn(`Unreadable value of session ${sessionId} skipped`);
+      this.Log.warn('A stored session value is not a JSON object; it is skipped');
       return null;
     }
 
@@ -436,9 +499,9 @@ export class RedisSessionStore extends SessionProvider {
       data = decodeSessionData(stored.Data);
     } catch (err) {
       if (!lenient) {
-        throw err;
+        throw withoutStoredText(err, `A session of ${stored.Subject} has Data that does not decode`);
       }
-      this.Log.warn(`Session ${sessionId} has undecodable Data, read without its Data`);
+      this.Log.warn(`A session of ${stored.Subject} has Data that does not decode; it is read with an empty Data`);
       data = new Map();
     }
 
@@ -447,17 +510,47 @@ export class RedisSessionStore extends SessionProvider {
       Subject: subject,
       Impersonator: refOf(stored.Impersonator),
       State: stored.State === 'active' ? 'active' : 'pending',
-      Creation: DateTime.fromISO(stored.Creation),
-      Expiration: stored.Expiration ? this.instant(stored.Expiration) : undefined,
+      Creation: this.creationOf(stored.Creation),
+      Expiration: this.expirationOf(stored, quiet),
       Data: data,
       ExternalKey: typeof stored.ExternalKey === 'string' ? stored.ExternalKey : undefined,
     });
   }
 
-  /** An Expiration that does not parse counts as already passed. */
-  protected instant(iso: string): DateTime {
-    const at = DateTime.fromISO(iso);
-    return at.isValid ? at : DateTime.fromMillis(0);
+  /**
+   * Revocations find a row by its Impersonator and ExternalKey: one present but
+   * unreadable would leave the session live after its revocation, so the row
+   * counts as expired. Only an absent field means none.
+   */
+  protected expirationOf(stored: IStoredSession, quiet: boolean): DateTime | undefined {
+    const field = unreadableRevocationField(stored);
+    if (field === undefined) {
+      return stored.Expiration === undefined ? undefined : this.instant(stored.Expiration, stored.Subject, quiet);
+    }
+    if (!quiet) {
+      this.Log.warn(`A session of ${stored.Subject} has an ${field} the store cannot read; it is treated as expired`);
+    }
+    return DateTime.fromMillis(0);
+  }
+
+  /** Only an absent Expiration means "never": a present value that is not ISO text naming a valid instant counts as already passed. */
+  protected instant(value: unknown, subject: string, quiet = false): DateTime {
+    // luxon reads the number 2099 as the ISO year 2099; the store only ever writes text.
+    const at = typeof value === 'string' ? DateTime.fromISO(value) : undefined;
+    if (at?.isValid) {
+      return at;
+    }
+    if (!quiet) {
+      // The session id is the storage key of a bearer credential: the warning names the subject only.
+      this.Log.warn(`A session of ${subject} has an Expiration that is not an ISO 8601 instant; it is treated as expired`);
+    }
+    return DateTime.fromMillis(0);
+  }
+
+  /** An unreadable Creation is past every lifetime cap; left invalid, SlidingCappedExpiration renews to an invalid instant that touch writes as "never". */
+  protected creationOf(value: unknown): DateTime {
+    const at = typeof value === 'string' ? DateTime.fromISO(value) : undefined;
+    return at?.isValid ? at : DateTime.fromMillis(0);
   }
 
   protected expireAt(multi: ChainableCommander, key: string, expiration: DateTime | undefined): void {
@@ -465,6 +558,15 @@ export class RedisSessionStore extends SessionProvider {
       multi.pexpireat(key, expiration.toMillis());
     } else {
       multi.persist(key);
+    }
+  }
+
+  /** Every public method that talks to Redis runs its body here, so its own later calls cannot skip the strip. */
+  protected async run<T>(fn: () => Promise<T>): Promise<T> {
+    try {
+      return await fn();
+    } catch (err) {
+      throw withoutCommand(err);
     }
   }
 
@@ -482,5 +584,13 @@ export class RedisSessionStore extends SessionProvider {
       return a === b;
     }
     return a.toMillis() === b.toMillis();
+  }
+
+  /**
+   * Without it touch has nothing to renew from (a capped cap would be written as no expiration). Judged on the
+   * stored text, so it holds whatever instant a read maps an unreadable Creation to.
+   */
+  protected hasReadableCreation(stored: IStoredSession): boolean {
+    return typeof stored.Creation === 'string' && DateTime.fromISO(stored.Creation).isValid;
   }
 }

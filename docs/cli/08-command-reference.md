@@ -27,6 +27,7 @@ These work with every command. `@spinajs/configuration` consumes them and the ar
 | `generate:client` | `@spinajs/client` | Writes a typed HTTP client and socket contracts |
 | `generate:config-types` | `@spinajs/compiler` | Writes the `ConfigPaths` declarations |
 | `configuration:dump` | none | Logs the resolved configuration |
+| `authz:verify` | `@spinajs/authz-verify` | Checks an app's authorization assertions against its policy IR |
 
 The packages in the "Needs" column are optional peers of `@spinajs/cli`. A command whose package is missing fails with `install <package> to use <command>` (`upgrade`: `Install @spinajs/codemods to use upgrade: npm i -D @spinajs/codemods`).
 
@@ -84,7 +85,7 @@ spinajs manifest:diff <base> <head> [--format <format>] [--fail-on <level>] [-o,
 | --- | --- | --- |
 | `<base>`, `<head>` | required | Two manifest files, the earlier and the later |
 | `--format <format>` | `markdown` | `markdown` or `json` |
-| `--fail-on <level>` | none | `breaking`: exit 1 when the diff holds a breaking change |
+| `--fail-on <level>` | none | `breaking`: exit 1 when the diff holds a breaking change or the head lost its policy IR. `widening`: that, and access that widened or could not be compared |
 | `-o, --out <path>` | stdout | Write the report to this file. Stdout also carries the framework log, so use `--out` whenever a tool reads the report |
 
 Details, classification and the CI workflow: [Manifest diff and CI](../manifest/diff-and-ci.md).
@@ -105,7 +106,7 @@ spinajs generate:openapi [-m, --manifest <path>] [-o, --out <path>] [--title <ti
 | `--base-path <path>` | none | Literal path prefix, for example where a proxy mounts the app |
 | `--route-prefix <prefix>` | `http.controllers.route.prefix` of the configuration | The route prefix the router applies |
 
-See [`@spinajs/openapi`](../openapi/README.md).
+With `http.etag: false` in the configuration the document shows no `ETag` and no 304 on cached routes. See [`@spinajs/openapi`](../openapi/README.md).
 
 ### `generate:asyncapi`
 
@@ -155,9 +156,9 @@ spinajs generate:client [-m, --manifest <path>] [-o, --out <path>] [--module <na
 
 All generated files come from one read of the manifest, so they never disagree. A flag whose generator is not part of the installed `@spinajs/client` fails before anything is written, with `<flag> is not available in this version`. Each generator is released separately, in a 4.x minor, so a flag is accepted from the release that carries its generator; `--check` is available now.
 
-Diagnostics of the generators (`ZOD001`...`ZOD005`, `MOCK001`, `MSW001`) are printed to stderr, one per line: `client.zod.ts: warning ZOD002 app/UserDto#/properties/email: <message>`. A warning never changes the exit code. With `--zod-unsupported error` the zod diagnostics are errors: nothing is written, `--check` compares nothing, the line `<n> generator diagnostic(s) are errors (--zod-unsupported error); no file was written or checked` follows the diagnostics on stderr, and the exit code is 1, as for a stale file under `--check`. The mock and MSW diagnostics are always warnings. The codes are explained in [zod schemas](../client/zod.md#what-cannot-be-mapped).
+Diagnostics of the generators (`ZOD001`...`ZOD005`, `MOCK001`, `MSW001`) are printed to stderr, one per line: `client.zod.ts: warning ZOD002 app/UserDto#/properties/email: <message>`. A warning never changes the exit code. With `--zod-unsupported error` the zod diagnostics are errors: nothing is written, `--check` compares nothing, the line `<n> generator diagnostic(s) are errors (--zod-unsupported error); no file was written or checked` follows the diagnostics on stderr, and the exit code is 1, as for a stale file under `--check`. The mock and MSW diagnostics are always warnings.
 
-`--import-extension none` needs `.ts` files: TypeScript resolves an extensionless import to `client.ts`, never to `client.mts`.
+`--import-extension none` needs `.ts` files: TypeScript resolves an extensionless import to `client.ts`, never to `client.mts`. With an `--out` ending in `.mts` the command refuses it, writes nothing and fails with `generateClientFiles: importExtension 'none' needs fileExtension '.ts'; TypeScript does not resolve an extensionless import to .mts`. `generateClientFiles({ fileExtension: '.mts', importExtension: 'none' })` throws the same error.
 
 `--check` replaces `generate:client` followed by `git diff --exit-code` in CI. It checks only the files the given flags generate, so a companion file left over from a dropped flag is not reported. Pass the same flags the app uses locally. It compares text with line endings normalised, so a Windows checkout with `autocrlf` is not reported as stale.
 
@@ -185,6 +186,23 @@ spinajs configuration:dump [-p, --path <path>]
 
 Logs the whole resolved configuration as JSON, or the value at `--path`.
 
+### `authz:verify`
+
+```sh
+spinajs authz:verify [--ir <path>] [-a, --assertions <path>] [-f, --format <format>] [-k, --bound <k>] [--require-solver] [--fail-on <severity>]
+```
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `--ir <path>` | `authz.ir.json` | Canonical policy IR (JSON) |
+| `-a, --assertions <path>` | `authz.assertions.js` | Module whose default export is `defineAssertions(...)` |
+| `-f, --format <format>` | `text` | `text`, `json` or `github` |
+| `-k, --bound <k>` | `3` | Objects per type for the bounded engine, a whole number from 1 to 64 |
+| `--require-solver` | off | Report a missing `z3-solver` (`AZV090`) as an error |
+| `--fail-on <severity>` | `error` | `warning`, `error` or `bounded`: the lowest severity that gives exit code 1; `bounded` gives it on an error and on every assertion that is not proven exactly: a bounded holds (`AZV007`) and an undecided verdict (`AZV003` "not decided", `AZV090`), but not on an exact holds that only warns (`AZV003` "depends on opaque") |
+
+`-k` sets how many objects of each type the bounded engine builds while it looks for a counterexample (`isolated` needs at least 2). `holds only up to k=N (not proven)` (`AZV007`, a warning) means no counterexample has at most N objects per type, not that none exists at any size. Any other value (`0`, `1.5`, `2abc`, `65`) is a usage error, reported while the command line is parsed, before the IR or the assertions are read: `error: option '-k, --bound <k>' argument '0' is invalid. The bound must be a whole number from 1 to 64.` The cap exists because time and memory grow between k² and k³: on a two-type test policy `-k 64` took about 19 s and 674 MB, and `-k 128` 78 s and 1.7 GB.
+
 ## Commands of other packages
 
 | Command | Package | What it does |
@@ -205,6 +223,7 @@ The `@spinajs/orm-cli` commands are described in [`@spinajs/orm-cli`](../orm-cli
 | `build` | An analyzer error, `CMP007`, `CLI002`, or a warning with `--fail-on-warning` |
 | `doctor` | A diagnostic reaches `--fail-on` (default `error`) |
 | `upgrade` | A transform failed on a file |
-| `manifest:diff` | `--fail-on breaking` and the diff holds a breaking change |
+| `manifest:diff` | `--fail-on breaking` and the diff is breaking or the head lost its policy IR; `--fail-on widening` and, in addition, access widened or could not be compared |
+| `authz:verify` | A diagnostic reaches `--fail-on` (default `error`); under `--fail-on bounded` an error, a bounded holds (`AZV007`) or an undecided assertion (`AZV003` "not decided", `AZV090`) |
 
 A command that throws (a missing optional package, an unreadable manifest in `manifest:diff` or a generator) makes the bin log the message and exit with code `-1` ([Running the CLI](01-running-the-cli.md#exit-codes)). The generators set no exit code of their own.

@@ -85,6 +85,8 @@ try {
 
 The client is plain `fetch`, browser-safe, and throws `ProblemError` for every non-2xx reply. Options, and how to add behaviour to the generated types without editing them: [`@spinajs/client`](client/README.md#options).
 
+`--zod` writes `client.zod.ts` with zod schemas that accept exactly what the server's validation accepts, checked against the server's own validator in the test suite, and a diagnostic wherever zod has to accept more. `routeSchemas` gives each route argument its schema for a form resolver. See [zod schemas](client/zod.md).
+
 ### Socket contracts the server enforces
 
 `@SocketController('docs', { contract: DOCS_CONTRACT })` binds a controller to a contract declared with `defineContract<C>('<id>')`. In `prefer` and `require` the server compares the handlers with the contract at startup and validates every incoming payload with Ajv against the contract schema before the handler runs. A bad payload answers `invalid_argument`. In `require` a mismatch fails the boot. The mode matrix is on [Server-enforced contracts](http-socket/02-controllers.md#server-enforced-contracts); the contract type itself is on [Typed contracts](http-socket-common/06-typed-contracts.md).
@@ -137,6 +139,15 @@ npm i -D @spinajs/codemods
 npx spinajs upgrade --to 4 --dry-run
 ```
 
+### Durable workflows
+
+`@spinajs/workflow` runs durable workflows on the app's own database: journaled steps, sleeps, signals with
+permissions, sagas and `ctx.emit` through the transactional outbox. Steps run at least once; transactional steps run
+exactly once on the workflow connection; emits are delivered at-least-once with duplicate suppression (a stable
+`MessageId`, and `queue.deduplicateEvents` on the consumer). Journal keys are counted per branch, and `ctx.all` names
+the branches of a fan-out. `@spinajs/workflow-http` and `@spinajs/authz-workflow` add the operator API and authorized
+signals. See [the workflow docs](workflow/README.md).
+
 ## From build to a running app
 
 For a new app, after installing the packages you use (`@spinajs/di`, `@spinajs/http` and so on) and `@spinajs/cli` and `@spinajs/compiler` as dev dependencies:
@@ -152,7 +163,7 @@ For a new app, after installing the packages you use (`@spinajs/di`, `@spinajs/h
    The environment wins over the config file. `system.manifest.path` defaults to `app.manifest.json` and is relative to the working directory.
 4. **Run** the app. Ship `app.manifest.json` with `lib/`. Where the app's directory is not the one the manifest was built in, set `SPINAJS_MANIFEST_ROOT` ([Runtime modes](manifest/README.md#runtime-modes)).
 
-An app that ships without `node_modules` (a single-file bundle) is shown in [Single-file bundle](manifest/README.md#single-file-bundle) and [the example app](http-socket-example/11-bundle.md).
+An app that ships without `node_modules` (a single-file bundle) is shown in [Bundle](manifest/README.md#bundle) and [the example app](http-socket-example/11-bundle.md).
 
 ### When to rebuild the manifest
 
@@ -224,3 +235,4 @@ A pipeline that builds, checks the wiring and fails when committed generated fil
 | Testing | [`@spinajs/testing`](testing/README.md) |
 | Configuration | [`@spinajs/configuration`](configuration/README.md) |
 | DI | [`@spinajs/di`](di/README.md) |
+| Durable workflows | [`@spinajs/workflow`](workflow/README.md), [guarantees](workflow/05-operations.md#guarantees) |

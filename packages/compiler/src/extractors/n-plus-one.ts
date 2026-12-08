@@ -1,9 +1,10 @@
 import ts from 'typescript';
 import type { ExtractorContext } from '../context.js';
 import { iterationCallback, iterations, type Iteration } from '../flow/iteration.js';
-import { chainOf, QueryTracer, unwrap, type QueryValue } from '../flow/query-values.js';
-import { isModelType, isRelationType, ORM } from '../model-members.js';
+import { chainOf, QueryTracer, type QueryValue } from '../flow/query-values.js';
+import { isRelationType, modelOf, ORM, relationOf } from '../model-members.js';
 import { extendsFrameworkClass, isDeclaredIn } from '../schema/framework-members.js';
+import { baseChain, unwrapExpression } from '../symbols.js';
 
 type Code = 'ORM101' | 'ORM102';
 type Report = (code: Code, message: string, node: ts.Node, loop: ts.Node) => void;
@@ -11,8 +12,7 @@ type Report = (code: Code, message: string, node: ts.Node, loop: ts.Node) => voi
 const IGNORE = /^\/\/\s*spinajs-orm-ignore\s+(ORM10[12])\s*:(.*)$/;
 const NOT_READS = new Set(['insert', 'update', 'destroy', 'create', 'truncate', 'transaction']);
 const SELECT_BUILDERS = new Set(['ISelectQueryBuilder', 'SelectQueryBuilder']);
-// Members of Relation/SingleRelation that need no populate: the loader, its flag, and the mutators (relation-objects.ts:186-305, 338-377, 426).
-const GUARD_MEMBERS = new Set(['populate', 'Populated', 'add', 'set', 'remove', 'attach', 'detach', 'union', 'intersection', 'diff', 'empty', 'clear', 'sync']);
+const RELATION_CLASSES: ReadonlySet<string> = new Set(['Relation', 'SingleRelation']);
 const LOOP_QUERY = 'N+1: a query is awaited inside a loop; load the rows once before the loop ( whereIn, populate ) or batch them';
 
 const strictness = new WeakMap<ts.Program, boolean>();
@@ -63,9 +63,28 @@ function isIgnored(loop: ts.Node, code: Code): boolean {
 }
 
 function relationMember(checker: ts.TypeChecker, owner: ts.Type, name: string): boolean {
-  if (!isModelType(checker, owner)) return false;
-  const property = owner.getProperty(name);
+  const property = modelOf(checker, owner)?.getProperty(name);
   return !!property && isRelationType(checker, checker.getNonNullableType(checker.getTypeOfSymbol(property)));
+}
+
+/** The `Relation` or `SingleRelation` class of `@spinajs/orm` that `type` is or extends. */
+function relationClassOf(checker: ts.TypeChecker, type: ts.Type): ts.ClassDeclaration | undefined {
+  for (const current of [type, ...baseChain(checker, type)]) {
+    const declaration = current.getSymbol()?.declarations?.find(ts.isClassDeclaration);
+    if (declaration?.name && RELATION_CLASSES.has(declaration.name.text) && isDeclaredIn(declaration, ORM)) return declaration;
+  }
+  return undefined;
+}
+
+/**
+ * `name` is a member the relation class declares itself: the loader, its flag or a mutator, which need no populate.
+ * `Value` is the loaded row, and what a list relation inherits from `Array` reads its rows.
+ */
+function isRelationOwnMember(checker: ts.TypeChecker, relation: ts.Type, name: string): boolean {
+  if (name === 'Value') return false;
+  const part = relationOf(checker, relation);
+  const declaration = part && relationClassOf(checker, part);
+  return !!declaration && declaration.members.some((m) => m.name !== undefined && ts.isIdentifier(m.name) && m.name.text === name);
 }
 
 /** `node` widened past the `!` and parentheses around it. */
@@ -89,7 +108,8 @@ function relationPath(checker: ts.TypeChecker, item: ts.Identifier): Array<{ pat
     const access = current.parent;
     const owner = checker.getNonNullableType(checker.getTypeAtLocation(current));
     current = outer(access);
-    if (access.name.text === 'Value' && extendsFrameworkClass(checker, owner, 'SingleRelation', ORM)) continue;
+    const relation = relationOf(checker, owner);
+    if (access.name.text === 'Value' && relation && extendsFrameworkClass(checker, relation, 'SingleRelation', ORM)) continue;
     if (!relationMember(checker, owner, access.name.text)) break;
     path.push(access.name.text);
     out.push({ path: path.join('.'), node: access, current });
@@ -101,7 +121,8 @@ function relationPath(checker: ts.TypeChecker, item: ts.Identifier): Array<{ pat
 function unpopulatedRead(checker: ts.TypeChecker, item: ts.Identifier, populated: Set<string>, populatedBefore: Array<{ path: string; end: number }>): { path: string; node: ts.PropertyAccessExpression } | undefined {
   for (const { path, node, current } of relationPath(checker, item)) {
     const next = current.parent;
-    if (isAssigned(current) || (ts.isPropertyAccessExpression(next) && GUARD_MEMBERS.has(next.name.text))) return undefined;
+    const guarded = ts.isPropertyAccessExpression(next) && isRelationOwnMember(checker, checker.getNonNullableType(checker.getTypeAtLocation(current)), next.name.text);
+    if (isAssigned(current) || guarded) return undefined;
     if (populated.has(path) || populatedBefore.some((p) => p.path === path && p.end <= node.getStart())) continue;
     return { path, node };
   }
@@ -165,7 +186,7 @@ function isSelectBuilder(type: ts.Type): boolean {
 function isQuery(checker: ts.TypeChecker, tracer: QueryTracer, operand: ts.Expression): boolean {
   const chain = chainOf(operand);
   const last = chain?.calls[chain.calls.length - 1];
-  if (chain && last?.name === 'populate' && isRelationType(checker, checker.getNonNullableType(checker.getTypeAtLocation(chain.root)))) return true;
+  if (chain && last?.name === 'populate' && relationOf(checker, checker.getNonNullableType(checker.getTypeAtLocation(chain.root)))) return true;
   if (tracer.traced(operand)?.pending) return !chain?.calls.some((c) => NOT_READS.has(c.name));
   return isSelectBuilder(checker.getTypeAtLocation(operand));
 }
@@ -200,7 +221,7 @@ function returnedByAsyncArrow(node: ts.Node): ts.Expression | undefined {
 function checkLoopQueries(checker: ts.TypeChecker, tracer: QueryTracer, body: ts.Node, report: Report): void {
   const visit = (node: ts.Node): void => {
     const operand = ts.isAwaitExpression(node) ? node.expression : returnedByAsyncArrow(node);
-    if (operand && isQuery(checker, tracer, unwrap(operand))) {
+    if (operand && isQuery(checker, tracer, unwrapExpression(operand))) {
       const loop = enclosingLoop(checker, node, body);
       if (loop) report('ORM102', LOOP_QUERY, ts.isAwaitExpression(node) ? node : operand, loop);
     }

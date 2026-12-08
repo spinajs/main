@@ -898,6 +898,13 @@
             "type": "string"
           }
         },
+        "fields": {
+          "type": "string",
+          "enum": [
+            "filter",
+            "filter-rows"
+          ]
+        },
         "policies": {
           "type": "array",
           "items": {
@@ -905,6 +912,12 @@
             "items": {
               "$ref": "#/definitions/PolicyRef"
             }
+          }
+        },
+        "middlewares": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/MiddlewareRef"
           }
         },
         "commands": {
@@ -1027,6 +1040,15 @@
             }
           }
         },
+        "payloadSchema": {
+          "type": "string"
+        },
+        "middlewares": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/MiddlewareRef"
+          }
+        },
         "payloadIndex": {
           "type": "number"
         },
@@ -1061,6 +1083,9 @@
         },
         "payloadIndex": {
           "type": "number"
+        },
+        "payloadSchema": {
+          "type": "string"
         },
         "access": {
           "type": "array",
@@ -1965,6 +1990,23 @@
                     },
                     "target": {
                       "type": "string"
+                    },
+                    "typeColumn": {
+                      "type": "string"
+                    },
+                    "nullable": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "unread": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "typeColumn",
+                          "nullable"
+                        ]
+                      }
                     }
                   },
                   "required": [
@@ -2193,6 +2235,12 @@
           "items": {
             "$ref": "#/definitions/TenancyIgnore"
           }
+        },
+        "reaches": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/TenancyReach"
+          }
         }
       },
       "required": [
@@ -2289,7 +2337,8 @@
           "type": "string",
           "enum": [
             "acrossTenants",
-            "runAcrossTenants"
+            "runAcrossTenants",
+            "mark"
           ]
         },
         "reason": {
@@ -2326,6 +2375,48 @@
         "source"
       ]
     },
+    "TenancyReach": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "query",
+            "escape"
+          ]
+        },
+        "entry": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "$ref": "#/definitions/TenancyEntryKind"
+            },
+            "id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "id"
+          ]
+        },
+        "model": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/definitions/SourceRef"
+        }
+      },
+      "required": [
+        "kind",
+        "entry",
+        "path",
+        "source"
+      ]
+    },
     "GlobalMiddlewareRef": {
       "type": "object",
       "properties": {
@@ -2333,6 +2424,10 @@
           "type": "string"
         },
         "fromClass": {
+          "type": "boolean",
+          "const": true
+        },
+        "withOptions": {
           "type": "boolean",
           "const": true
         }

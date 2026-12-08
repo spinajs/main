@@ -3,18 +3,20 @@ import { DECLARED_ENTRY_TENANCY, TENANT_MIDDLEWARE, undeclaredTenancy } from '@s
 import type { AuthzSection, ControllerEntry, ManifestFragment, QueueMessageEntry, ScheduleEntry, TenancyDeclaration, TenancyEntryPoint, TenancyModel, TenancySection } from '@spinajs/manifest';
 import type { ExtractorContext } from '../context.js';
 import { decoratorsOf, type DecoratorInfo } from '../decorators.js';
-import { baseClassOf } from '../schema/framework-members.js';
+import { classChain, ownMethodOf } from '../symbols.js';
 import { classesBySource } from './access-options.js';
 import { routeEntryId, sourceKey } from './authz.js';
 import { decoratorOrigin, originOf, programDeclares } from './decorator-origin.js';
 import { ignoreCommentsIn } from './ignore-comments.js';
 import { literalText } from './string-arg.js';
 import { escapesIn } from './tenancy-escapes.js';
+import type { FlowPass } from './authz-flow.js';
+import { tenancyReachesOf } from './tenancy-flow.js';
 
 export const TENANCY_HTTP = '@spinajs/tenancy-http';
 
 const ROUTE_DECORATORS = ['TenantRoute', 'NoTenant', 'AllTenants'] as const;
-const IGNORE = /\/\/[^\S\r\n]*spinajs-tenancy-ignore[^\S\r\n]+(TEN\d{3})[^\S\r\n]*:[^\S\r\n]*(.*\S)/g;
+const IGNORE = /^\/\/[^\S\r\n]*spinajs-tenancy-ignore[^\S\r\n]+(TEN\d{3})[^\S\r\n]*:[^\S\r\n]*(\S.*?)\s*$/;
 
 type EntryPoint = AuthzSection['entryPoints'][number];
 
@@ -29,6 +31,8 @@ export interface TenancyInputs {
   queueMessages: QueueMessageEntry[];
   authz: AuthzSection | undefined;
   models: TenancyModel[];
+  /** The flow pass of the `authz` section; without it the section lists no reaches. */
+  flow?: FlowPass;
 }
 
 /** A hand-written `@Middleware(TenantMiddleware, ...)`: it decides the route at run time, but the build reads no declaration from it (M21). */
@@ -57,22 +61,6 @@ function mountOn(node: ts.HasDecorators | undefined, ctx: ExtractorContext): Mou
   return undefined;
 }
 
-/** The controller class and its base classes, nearest first. A base that is only a declaration file is listed and carries no decorator. */
-function classChain(cls: ts.ClassDeclaration | undefined, ctx: ExtractorContext): ts.ClassDeclaration[] {
-  const out: ts.ClassDeclaration[] = [];
-  const symbol = cls?.name && ctx.checker.getSymbolAtLocation(cls.name);
-  let current: ts.Type | undefined = symbol ? ctx.checker.getDeclaredTypeOfSymbol(symbol) : undefined;
-  for (let hops = 0; current && hops < 32; hops++) {
-    const declaration = current.getSymbol()?.declarations?.find(ts.isClassDeclaration);
-    if (declaration) out.push(declaration);
-    current = baseClassOf(ctx.checker, current);
-  }
-  return out;
-}
-
-const methodNamed = (cls: ts.ClassDeclaration, name: string): ts.MethodDeclaration | undefined =>
-  cls.members.find((m): m is ts.MethodDeclaration => ts.isMethodDeclaration(m) && ts.isIdentifier(m.name) && m.name.text === name);
-
 /** The first of `nodes` that carries a mount. */
 function nearestMount(nodes: Array<ts.HasDecorators | undefined>, ctx: ExtractorContext): Mount | undefined {
   for (const node of nodes) {
@@ -90,10 +78,10 @@ function nearestMount(nodes: Array<ts.HasDecorators | undefined>, ctx: Extractor
 function routeDeclarations(controllers: ControllerEntry[], classes: Map<string, ts.ClassDeclaration>, ctx: ExtractorContext): Map<string, Declaration> {
   const out = new Map<string, Declaration>();
   for (const controller of controllers) {
-    const chain = classChain(classes.get(sourceKey(controller.source)), ctx);
+    const chain = classChain(ctx.checker, classes.get(sourceKey(controller.source)));
     const ofClass = nearestMount(chain, ctx);
     for (const route of controller.routes) {
-      const mount = nearestMount(chain.map((cls) => methodNamed(cls, route.handler)), ctx) ?? ofClass;
+      const mount = nearestMount(chain.map((cls) => ownMethodOf(cls, route.handler)), ctx) ?? ofClass;
       if (mount && mount !== HAND_MOUNTED) out.set(routeEntryId(route), mount);
     }
   }
@@ -141,7 +129,9 @@ function entryPointsOf(inputs: TenancyInputs, files: readonly ts.SourceFile[], c
 export function tenancySectionOf(ctx: ExtractorContext, files: readonly ts.SourceFile[], inputs: TenancyInputs): TenancySection | undefined {
   const section: TenancySection = { models: inputs.models, entryPoints: entryPointsOf(inputs, files, ctx), escapes: escapesIn(files, ctx), ignores: ignoreCommentsIn(files, ctx, IGNORE) };
   const declares = section.models.length > 0 || section.entryPoints.some((e) => e.declared !== undefined) || section.escapes.length > 0 || section.ignores.length > 0;
-  return declares ? section : undefined;
+  if (!declares) return undefined;
+  const reaches = inputs.flow === undefined ? [] : tenancyReachesOf(inputs.flow, ctx, inputs.models);
+  return reaches.length > 0 ? { ...section, reaches } : section;
 }
 
 /** The `tenancy` member of a fragment, to spread into it: `analyzePackage` has no room for another branch. */
