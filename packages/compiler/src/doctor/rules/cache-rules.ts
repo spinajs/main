@@ -33,13 +33,25 @@ export const misplacedCacheDeclaration: DoctorRule = {
   },
 };
 
+type Declares = Pick<RouteEntry, 'middlewares'>;
+
 const guarded = (x: Pick<RouteEntry, 'policies' | 'access'>): boolean => x.policies.length > 0 || (x.access?.length ?? 0) > 0;
+
+// NoStore sets Cache-Control before CacheControl's onAfter, which then keeps it
+const noStore = (x: Declares): boolean => x.middlewares.some((m) => m.type === 'NoStore');
+
+// both a route's and its controller's CacheControl add their vary to the reply, whichever sets Cache-Control
+function namesVary(x: Declares): boolean {
+  const ref = x.middlewares.find((m) => m.type === 'CacheControl');
+  return ref !== undefined && cacheControlOptions(ref)?.vary !== undefined;
+}
 
 /** `public` and no `vary` on a route whose reply depends on who asks. */
 function sharedAcrossUsers(c: ControllerEntry, r: RouteEntry): boolean {
+  if (noStore(r) || noStore(c)) return false;
   const ref = effectiveCacheControl(c, r);
   const options = ref === undefined ? undefined : cacheControlOptions(ref);
-  return options?.public === true && options.vary === undefined && (guarded(r) || guarded(c));
+  return options?.public === true && !namesVary(r) && !namesVary(c) && (guarded(r) || guarded(c));
 }
 
 export const publicWithoutVary: DoctorRule = {
