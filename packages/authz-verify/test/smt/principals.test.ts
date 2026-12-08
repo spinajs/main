@@ -75,8 +75,17 @@ describe('the bounded engine on the compiled RBAC policy, with z3', function () 
     expect(r.verdict.counterexample?.tuples.map((t) => t.relation)).to.include.members([...clerk, 'owner']);
   });
 
-  it('still proves what holds: onlyVia(invoice:read, [role:accountant, role:clerk])', async () => {
+  // Every role relation admits user:* (#1773), and a role selector selects named holders only: a clerk role granted to
+  // user:* is the public path.
+  it('finds the clerk role granted to user:*: onlyVia(invoice:read, [role:accountant, role:clerk]) is violated', async () => {
     const [r] = await onlyVia(['role:accountant', 'role:clerk']);
+    expect([r.verdict.result, r.verdict.engine]).to.deep.equal(['violated', 'bounded']);
+    const clerk = Object.entries(compiledRbac().principal.roles).filter(([role]) => role === 'clerk').flatMap(([, places]) => places.map((p) => p.relation));
+    expect(r.verdict.counterexample?.tuples.filter((t) => clerk.includes(t.relation) && t.subject.id === '*')).to.not.be.empty;
+  });
+
+  it('still proves what holds: onlyVia(invoice:read, [role:accountant, role:clerk, public])', async () => {
+    const [r] = await onlyVia(['role:accountant', 'role:clerk', 'public']);
     expect(r.verdict).to.deep.include({ result: 'holds', engine: 'bounded', bound: 2 });
   });
 });
