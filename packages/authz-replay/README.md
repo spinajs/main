@@ -93,3 +93,30 @@ export default { db: { WriteCapture: { Required: [/* the tables listed already, 
 `DbPolicyStore.put` replaces a policy by a delete and an insert inside the admin transaction, so a replacement is two events of the policy's id a few milliseconds apart, and two changes against `replay.maxChanges`. No decision saw the table between the two statements. A decision taken closer to them than the ambiguity window reads the policy as a gap, as it does for any change that close; keep `replay.commitLagMs` above the longest admin transaction, as for every store. A replay that reads a store holding more policies than `replay.maxKeys` (or `replay.domains.authz.maxKeys`) is `unreplayable` with `history-budget`, and the read of the current rows fetches at most one row past that budget; one whose current row no longer parses makes the whole store a gap (`policy:db`).
 
 What replays. The stored policies are rebuilt from the table as it was at the decision's instant, not from the set the deciding process held in memory: the ABAC model reloads its database policies when a change is announced to it, so a decision of a process that had not reloaded yet can replay as `divergent`. A policy's `when` is evaluated with what the decision record holds: `env.now` is the decision's own instant; other `env.*` values, `scope.*` and principal attributes only when `authz.decisionLog.captureInputs` logged them; `resource.*` and application condition functions never. A policy with an `expiresAt` or a scope other than `$global` is an unknown term. A decision whose outcome depends on one of these is `unreplayable`, never `faithful`: nothing is read again from a live source. List decisions (no resource id) are not replayed.
+
+## File ACLs: `@spinajs/authz-replay/fs`
+
+```ts
+import '@spinajs/authz-replay';
+import '@spinajs/authz-replay/fs';
+```
+
+The subpath records `fs_acl`, the rows of `FsAclRecord` (`@spinajs/authz-fs`, an optional peer of this package), on the `authz-state` trail in full mode: every grant, revoke, owner stamp, delete and move is an event of the row's id, read with `historyOf(FsAclRecord)`. The table can then be listed among the tables that must be observed:
+
+```ts
+export default { db: { WriteCapture: { Required: ['fs_acl'] } } };
+```
+
+`db.WriteCapture.Required` is one list for the whole application. Add `fs_acl` to the list you already have, in one configuration source: a second source that sets the key replaces the list of the first, and the tables of the first then leave the check without a word. A builder without a model and `FsAclRecord.truncate()` on a listed table are refused too; raw SQL is neither recorded nor refused. A process that writes file ACLs without this import writes them unrecorded unless the list names `fs_acl`; with it, that process fails on its first ACL write.
+
+History events are written in the ACL write's transaction, on the connection of `fs_acl` (the alias `authz-fs-acl`). `FsAclStateTrail_2026_11_25_02_00_00` and `FsAclStateCoverage_2026_11_25_02_00_01` create the trail table and `history_coverage` there when that connection is not the authz one (or the default one, for the coverage) and does not hold the table yet. Do not add a migration of your own for these two tables on that connection.
+
+Upgrade order: run `npx spinajs migrate-up`, then start the release that has the import. With `db.MigrationCheck: 'fail'` (the default) a boot before that stops and names the pending migrations. With the check off, every ACL write fails with `AuditWriteFailed` (`... in authz_state_history on connection "<name>" failed; is the table migrated there`) and changes nothing; a file operation that updates ACL rows afterwards (an upload with owner stamping, a move, a delete) has then changed the file and fails. During a rolling deploy the nodes of the old release write `fs_acl` unrecorded: stop them first if the history must be complete from its first instant.
+
+Pointing `db.Aliases['authz-fs-acl']` at another connection later: `migrate-up` creates both tables there, and the history written so far stays on the old connection, where `historyOf(FsAclRecord)` no longer reads it. If the alias may ever point back, delete the `fs_acl` row of `history_coverage` on the old connection when you move: it would otherwise claim the time spent elsewhere. Rolling these migrations back drops both tables on that connection with every event in them.
+
+The trail must stay a table trail without payload masks: with another `store`, or with `omit`, `mask` or `hash` paths on `audit.trails['authz-state']`, the rows are still recorded but replay treats `fs_acl` as not covered.
+
+The subpath registers no row part: the policy IR has no term for a relation a `RelationResolver` answers and binds every `fs:*` permission to the type `fs` only, so file decisions are not replayed from this history yet. Until the policy and `@spinajs/authz-replay/fs` are updated, an allowed `fs:*` decision on a file or a directory replays as `divergent` whatever granted it (a role or an ACL row); that verdict is a known false one, not an authorization error. A denied one replays `faithful`.
+
+File ACL rows are not per tenant: one tenant's row answers for the same path in every tenant, and the events of every tenant are one entity of the trail, with the application's paths. A provider whose paths are per scope (`ScopedPaths`, such as a tenant provider of `@spinajs/tenancy/fs`) is refused for file ACLs, so `fs_acl` holds no row for it.
