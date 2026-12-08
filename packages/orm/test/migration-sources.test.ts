@@ -262,6 +262,86 @@ describe('FilesystemMigrationSource default directories - build, bare migrations
   });
 });
 
+describe('FilesystemMigrationSource default directories - one import per migration name', () => {
+  // `dist` is scanned before `build`, the way `src` is scanned before `lib`
+  const firstDir = DEFAULT_MIGRATION_DIRS[2];
+  const secondDir = DEFAULT_MIGRATION_DIRS[3];
+
+  function writeMarkedMigration(dir: string, name: string, marker: string): void {
+    const importDir = path.relative(dir, path.join(process.cwd(), 'src')).replace(/\\/g, '/');
+
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(
+      path.join(dir, `${name}.ts`),
+      [
+        `import { OrmDriver } from '${importDir}/driver.js';`,
+        `import { OrmMigration } from '${importDir}/interfaces.js';`,
+        '',
+        `((globalThis as unknown as Record<string, string[]>).__migrationSideEffects__ ??= []).push('${marker}');`,
+        '',
+        `export class ${name} extends OrmMigration {`,
+        '  public async up(_connection: OrmDriver): Promise<void> {}',
+        '  public async down(_connection: OrmDriver): Promise<void> {}',
+        '}',
+        '',
+      ].join('\n'),
+    );
+  }
+
+  function cleanup(dir: string): void {
+    fs.rmSync(dir, { recursive: true, force: true });
+
+    const parent = path.dirname(dir);
+    if (fs.existsSync(parent) && fs.readdirSync(parent).length === 0) {
+      fs.rmdirSync(parent);
+    }
+  }
+
+  afterEach(() => {
+    cleanup(firstDir);
+    cleanup(secondDir);
+    MigrationSourcesConf.Dirs = [FIXTURES];
+  });
+
+  it('imports a migration name found in two default directories once, from the first', async () => {
+    const name = 'DefaultDirsTwice_2026_07_29_10_11_00';
+    writeMarkedMigration(firstDir, name, `${name}@first`);
+    writeMarkedMigration(secondDir, name, `${name}@second`);
+
+    MigrationSourcesConf.Dirs = [];
+    const found = (await discover()).filter((f) => f.name === name);
+
+    expect(found, 'one class per migration name').to.have.lengthOf(1);
+    expect(path.dirname(found[0].file)).to.equal(firstDir);
+    expect(sideEffects).to.include(`${name}@first`);
+    expect(sideEffects, 'the copy in the later directory must not be imported').to.not.include(`${name}@second`);
+  });
+
+  it('imports the later copy when the first one fails to import', async () => {
+    const name = 'DefaultDirsFirstBroken_2026_07_29_10_12_00';
+    fs.mkdirSync(firstDir, { recursive: true });
+    fs.writeFileSync(path.join(firstDir, `${name}.ts`), "throw new Error('boom - intentional ts import failure');\n");
+    writeMarkedMigration(secondDir, name, `${name}@second`);
+
+    MigrationSourcesConf.Dirs = [];
+    const found = (await discover()).filter((f) => f.name === name);
+
+    expect(found).to.have.lengthOf(1);
+    expect(path.dirname(found[0].file)).to.equal(secondDir);
+  });
+
+  it('still imports every configured directory', async () => {
+    const name = 'ConfiguredDirsTwice_2026_07_29_10_13_00';
+    writeMarkedMigration(firstDir, name, `${name}@first`);
+    writeMarkedMigration(secondDir, name, `${name}@second`);
+
+    MigrationSourcesConf.Dirs = [firstDir, secondDir];
+    await discover();
+
+    expect(sideEffects).to.include.members([`${name}@first`, `${name}@second`]);
+  });
+});
+
 describe('FilesystemMigrationSource import failures', () => {
   let scratch: string;
 

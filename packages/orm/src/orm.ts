@@ -519,8 +519,7 @@ export class Orm extends AsyncService {
    * - env resolution happens per ENTRY, before anything is merged, because it is the entry's FILE
    *   that carries the suffix;
    * - dedupe merges entries sharing a class name - the normal case, since a file discovered on
-   *   disk is also registered through DI by the import that discovered it, and `src` and `lib`
-   *   hold the same class twice;
+   *   disk is also registered through DI by the import that discovered it;
    * - filtering happens here rather than in `MigrationRunner.plan()` so a migration belonging to
    *   another environment never enters `Orm.Migrations` at all, and is therefore absent from
    *   `up`, `down` AND `status` alike.

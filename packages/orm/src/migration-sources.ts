@@ -17,8 +17,8 @@ import { MIGRATIONS } from './tokens.js';
 /**
  * Fallback for `system.dirs.migrations` when that key is absent or empty - see the comment on it
  * in `config/orm.ts` for why the defaults live here rather than shipping in the config value
- * itself. One entry per build layout a project might have been compiled to; a migration reachable
- * through more than one resolves to the same class name twice and is deduped by `Orm`.
+ * itself. One entry per build layout a project might have been compiled to; a migration file name found in more than
+ * one is imported once, from the first directory whose copy imports.
  */
 export const DEFAULT_MIGRATION_DIRS: string[] = defaultMigrationDirs();
 
@@ -116,9 +116,21 @@ export class FilesystemMigrationSource extends MigrationSource {
 
     const result: Array<ClassInfo<OrmMigration>> = [];
 
+    // `src/migrations/X.ts` and `lib/migrations/X.js` are two builds of one migration: importing both makes two classes
+    // of one name, which the DI reports as a collision. Configured directories are all imported, so a real collision
+    // between two folders an operator named is still reported.
+    const importedNames = new Set<string>();
+
     // the same file is reachable from two configured directories ( `lib/migrations` and a path
     // that resolves to it ), and importing it twice would report the same class twice
     for (const file of _.uniq(files)) {
+      const fileName = path.basename(file, path.extname(file));
+
+      if (!isConfigured && importedNames.has(fileName)) {
+        this.Log.trace({ file }, 'Migration file ${file} was already imported from an earlier default directory - skipped');
+        continue;
+      }
+
       this.Log.trace({ file }, 'Loading migration file ${file}');
 
       let module: Record<string, unknown>;
@@ -157,27 +169,38 @@ export class FilesystemMigrationSource extends MigrationSource {
         continue;
       }
 
-      for (const [name, exported] of Object.entries(module)) {
-        if (typeof exported !== 'function' || !(exported.prototype instanceof OrmMigration)) {
-          continue;
-        }
+      importedNames.add(fileName);
 
-        const className = (exported as Class<OrmMigration>).name || name;
+      result.push(...this.migrationsExportedBy(file, module));
+    }
 
-        // The same anchor `parseMigrationFileEnv` reads a file's own tag through: a class whose
-        // name carries no `_yyyy_MM_dd_HH_mm_ss` timestamp is not a migration, however it got
-        // harvested - a shared abstract base class living directly in a scanned directory
-        // (`BaseSeedMigration.ts`), or a barrel (`index.ts`) that re-exports one from elsewhere.
-        // Without this gate, `Orm.registerMigration` throws on it later, naming this FILE - the
-        // barrel or the base class's own file, never a migration anyone meant to register - and
-        // takes the whole boot down. Skipped here instead, at trace.
-        if (!MIGRATION_FILE_REGEXP.test(className)) {
-          this.Log.trace({ file, className }, '${file} exports ${className}, which extends OrmMigration but carries no _yyyy_MM_dd_HH_mm_ss timestamp - not a migration, skipped');
-          continue;
-        }
+    return result;
+  }
 
-        result.push({ file, name: className, type: exported as Class<OrmMigration> });
+  /** The `OrmMigration` subclasses `module` exports whose class name carries a migration timestamp. */
+  protected migrationsExportedBy(file: string, module: Record<string, unknown>): Array<ClassInfo<OrmMigration>> {
+    const result: Array<ClassInfo<OrmMigration>> = [];
+
+    for (const [name, exported] of Object.entries(module)) {
+      if (typeof exported !== 'function' || !(exported.prototype instanceof OrmMigration)) {
+        continue;
       }
+
+      const className = (exported as Class<OrmMigration>).name || name;
+
+      // The same anchor `parseMigrationFileEnv` reads a file's own tag through: a class whose
+      // name carries no `_yyyy_MM_dd_HH_mm_ss` timestamp is not a migration, however it got
+      // harvested - a shared abstract base class living directly in a scanned directory
+      // (`BaseSeedMigration.ts`), or a barrel (`index.ts`) that re-exports one from elsewhere.
+      // Without this gate, `Orm.registerMigration` throws on it later, naming this FILE - the
+      // barrel or the base class's own file, never a migration anyone meant to register - and
+      // takes the whole boot down. Skipped here instead, at trace.
+      if (!MIGRATION_FILE_REGEXP.test(className)) {
+        this.Log.trace({ file, className }, '${file} exports ${className}, which extends OrmMigration but carries no _yyyy_MM_dd_HH_mm_ss timestamp - not a migration, skipped');
+        continue;
+      }
+
+      result.push({ file, name: className, type: exported as Class<OrmMigration> });
     }
 
     return result;
