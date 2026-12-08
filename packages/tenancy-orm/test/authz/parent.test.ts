@@ -2,13 +2,14 @@ import 'mocha';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 
-import { AuthzConfigError, SYSTEM, runWithPrincipal } from '@spinajs/authz';
+import { AuthzConfigError, AuthzContributor, SYSTEM, runWithPrincipal } from '@spinajs/authz';
 import { AccessResource, AncestorRecord, entryOf, rebuildNodes } from '@spinajs/authz-orm';
 import { Connection, Model, ModelBase, Primary } from '@spinajs/orm';
+import { DI } from '@spinajs/di';
 import { tenantRecord } from '@spinajs/tenancy';
 
 import { Tenant } from '../../src/index.js';
-import { AuthzTenantAccess, TENANT_ADMIN_ROLE, TENANT_MEMBER_ROLE, TENANT_TYPE, checkTenantResources, tenantParentOf, tenantResource } from '../../src/authz/index.js';
+import { AuthzTenantAccess, TENANT_ADMIN_ROLE, TENANT_MEMBER_ROLE, TENANT_TYPE, TenantResourceCheck, checkTenantResources, tenantParentOf, tenantResource } from '../../src/authz/index.js';
 import { everywhere, inTenant } from '../support/scope.js';
 import { Contract } from './support/models.js';
 import { authzStack, grant, person } from './support/stack.js';
@@ -36,7 +37,18 @@ describe('the tenant parent of a tenant model that is an @AccessResource', funct
 
       public tenant_id: string;
     }
+    @Connection('default')
+    @Model('lease_b')
+    @Tenant()
+    @AccessResource('lease_b')
+    class LeaseB extends ModelBase<LeaseB> {
+      @Primary()
+      public Id: number;
+
+      public tenant_id: string;
+    }
     expect(entryOf(Lease)?.parents).to.deep.include(TENANT_PARENT);
+    expect(entryOf(LeaseB)?.parents).to.deep.include(TENANT_PARENT);
     expect(entryOf(Contract)?.parents).to.deep.include(TENANT_PARENT);
   });
 
@@ -89,5 +101,16 @@ describe('the tenant parent of a tenant model that is an @AccessResource', funct
     expect(() => checkTenantResources(schemaMode)).to.throw(AuthzConfigError, 'Placed is a schema-mode tenant model');
     expect(() => tenantParentOf(Placed, schemaMode)).to.throw(AuthzConfigError, 'Placed is a schema-mode tenant model');
     expect(() => checkTenantResources()).to.not.throw();
+    expect(DI.getRegisteredTypes(AuthzContributor)).to.include(TenantResourceCheck);
+  });
+
+  it('leaves a row-mode @AccessResource model without a primary key to the other boot checks, as every such model', () => {
+    @AccessResource('keyless')
+    class Keyless extends ModelBase<Keyless> {
+      public tenant_id: string;
+    }
+    const rowMode = (model: unknown) => (model === Keyless ? { isolation: 'row', column: 'tenant_id' } : undefined);
+
+    expect(() => checkTenantResources(rowMode)).to.not.throw();
   });
 });

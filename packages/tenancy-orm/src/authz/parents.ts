@@ -3,6 +3,7 @@ import type { AuthzContribution } from '@spinajs/authz';
 import { classesOf, entryOf, registerParentSource, registeredTypes } from '@spinajs/authz-orm';
 import type { ParentEntry } from '@spinajs/authz-orm';
 import { Injectable, Singleton } from '@spinajs/di';
+import { extractModelDescriptor } from '@spinajs/orm';
 
 import { nameOf, onTenantModelRegistered, tenantModelOf } from '../registry.js';
 import { TENANT_TYPE } from './names.js';
@@ -40,7 +41,8 @@ export function checkTenantResources(lookup: TenantLookup = tenantModelOf): void
       const tenant = lookup(model);
       if (tenant === undefined) continue;
       if (tenant.isolation !== 'row') throw new AuthzConfigError(schemaModeRefusal(model, type));
-      // Only tenant models: AuthzOrmContributor deliberately keeps a model without a primary key from failing the boot.
+      // Key first, as checkResourceKeys: entryOf throws for a model without a primary key, which must not fail the boot.
+      if ((extractModelDescriptor(model)?.PrimaryKey ?? []).length === 0) continue;
       entryOf(model);
     }
   }
