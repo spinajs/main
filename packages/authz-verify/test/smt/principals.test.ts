@@ -75,13 +75,19 @@ describe('the bounded engine on the compiled RBAC policy, with z3', function () 
     expect(r.verdict.counterexample?.tuples.map((t) => t.relation)).to.include.members([...clerk, 'owner']);
   });
 
-  // Every role relation admits user:* (#1773), and a role selector selects named holders only: a clerk role granted to
-  // user:* is the public path.
-  it('finds the clerk role granted to user:*: onlyVia(invoice:read, [role:accountant, role:clerk]) is violated', async () => {
+  // Every role relation admits user:* (#1773), and a role selector selects named holders only: a role granted to user:*
+  // is the public path. Which role z3 picks is its choice.
+  it('finds a role granted to user:*: onlyVia(invoice:read, [role:accountant, role:clerk]) is violated', async () => {
     const [r] = await onlyVia(['role:accountant', 'role:clerk']);
     expect([r.verdict.result, r.verdict.engine]).to.deep.equal(['violated', 'bounded']);
-    const clerk = Object.entries(compiledRbac().principal.roles).filter(([role]) => role === 'clerk').flatMap(([, places]) => places.map((p) => p.relation));
-    expect(r.verdict.counterexample?.tuples.filter((t) => clerk.includes(t.relation) && t.subject.id === '*')).to.not.be.empty;
+    const roles = Object.values(compiledRbac().principal.roles).flatMap((places) => places.map((p) => p.relation));
+    expect(r.verdict.counterexample?.tuples.some((t) => roles.includes(t.relation) && t.subject.id === '*')).to.equal(true);
+  });
+
+  it('finds a named holder: onlyVia(invoice:read, [public]) is violated', async () => {
+    const [r] = await onlyVia(['public']);
+    expect([r.verdict.result, r.verdict.engine]).to.deep.equal(['violated', 'bounded']);
+    expect(r.verdict.counterexample?.tuples.some((t) => t.subject.id !== '*')).to.equal(true);
   });
 
   it('still proves what holds: onlyVia(invoice:read, [role:accountant, role:clerk, public])', async () => {
