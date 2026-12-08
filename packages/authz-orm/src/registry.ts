@@ -279,7 +279,11 @@ export function tableParents(model: ModelClass, entry: ResourceEntry): { readonl
   const cls = classesOf(entry.type).find((c) => tableKey(c) === table && declaresParents(entryOf(c)));
   const declared = cls === undefined ? undefined : entryOf(cls);
   if (declared === undefined) return { entry, declaring: entry.registered };
-  const own = entry.parents.filter((p) => !declared.parents.some((d) => d.column === p.column));
+  for (const p of entry.parents) {
+    const same = declared.parents.find((d) => d.column === p.column);
+    if (same && same.type !== p.type) throw new AuthzConfigError(`${nameOf(model)} (resource '${entry.type}'): parent column ${p.column} is @Parent('${same.type}') on ${nameOf(declared.registered)} and derived as '${p.type}'`);
+  }
+  const own =entry.parents.filter((p) => !declared.parents.some((d) => d.column === p.column));
   return { entry: { ...entry, parents: [...declared.parents, ...own] }, declaring: declared.registered };
 }
 

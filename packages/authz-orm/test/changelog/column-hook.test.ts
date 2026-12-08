@@ -130,27 +130,48 @@ describe('ColumnChangeObserver', function () {
         expect(replay.project(put, { kind: 'column', model: Doc.name, column: 'folder_id' })?.before).to.deep.include({ new: { type: 'folder', id: 'f1' } });
       });
 
-      it('a parent column update through a class with only derived parents is logged under the class that declares the parents', async () => {
+      /** Job `@Parent('project')` and a parentless JobView on its table; the tenant column is derived for `derivedFor`. */
+      async function withTenantJobs(derivedFor: 'JobView' | 'both', body: (Job: M, JobView: M) => Promise<void>): Promise<void> {
         const derived = new Set<unknown>();
-        // As @spinajs/tenancy-orm/authz derives the tenant column for every class of a tenant model.
+        // As @spinajs/tenancy-orm/authz derives the tenant column for the classes of a tenant model.
         const tenantColumn: ParentSource = (model) => (derived.has(model) ? [{ property: 'tenant', column: 'tenant', type: 'tenant', nullable: true }] : []);
         registerParentSource(tenantColumn);
         try {
           const Job = (await db.define({ name: 'Job', columns: { project_id: 'TEXT', tenant: 'TEXT' }, decorate: (c, p) => { AccessResource('job')(c); Parent('project')(p, 'project_id'); } }, dialect)) as M;
           const JobView = (await db.define({ name: 'JobView', columns: {}, table: db.table(Job), decorate: (c) => AccessResource('job')(c) }, dialect)) as M;
-          derived.add(Job).add(JobView);
+          derived.add(JobView);
+          if (derivedFor === 'both') derived.add(Job);
           // Again: clears the entries built while defining, before `derived` named the classes.
           registerParentSource(tenantColumn);
+          await body(Job, JobView);
+        } finally {
+          derived.clear();
+          registerParentSource(tenantColumn);
+        }
+      }
+
+      it('a parent column update through a class with only derived parents is logged under the class that declares the parents', async () => {
+        await withTenantJobs('both', async (Job, JobView) => {
           await Job.insert({ id: 'j1', project_id: 'p1', tenant: 't1' });
           await JobView.update({ project_id: 'p2' }).where('id', 'j1');
           const put = (await logged()).filter((r) => r.op === 'put');
           expect(summary(put)).to.deep.equal([['put', 'job:j1#parent', { type: 'project', id: 'p1' }, { type: 'project', id: 'p2' }]]);
           expect(put[0].payload).to.deep.equal({ model: Job.name, column: 'project_id', old: { type: 'project', id: 'p1' }, new: { type: 'project', id: 'p2' } });
           expect(new ColumnHistoryContributor().edges(put[0]).map((e) => e.subject)).to.deep.equal([{ type: 'project', id: 'p1' }, { type: 'project', id: 'p2' }]);
-        } finally {
-          derived.clear();
-          registerParentSource(tenantColumn);
-        }
+        });
+      });
+
+      it('a derived parent the class that declares the parents does not have is logged under the class that writes it, where replay reads it', async () => {
+        await withTenantJobs('JobView', async (Job, JobView) => {
+          await JobView.insert({ id: 'j1', project_id: 'p1', tenant: 't1' });
+          const log = await logged();
+          expect(log.map((r) => (r.payload as { model: string; column: string })).map((p) => [p.model, p.column])).to.deep.equal([
+            [Job.name, 'project_id'],
+            [JobView.name, 'tenant'],
+          ]);
+          const replay = new ColumnHistoryContributor();
+          expect(log.map((r) => replay.edges(r).length)).to.deep.equal([1, 1]);
+        });
       });
 
       it('replay reads a relation column change written through another class of the type that declares the same column on the table', async () => {

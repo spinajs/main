@@ -2,10 +2,11 @@ import * as chai from 'chai';
 import 'mocha';
 
 import { AuthzConfigError } from '@spinajs/authz';
-import { ModelBase, Primary } from '@spinajs/orm';
+import { Model, ModelBase, Primary } from '@spinajs/orm';
 
 import { AccessResource, Parent, entryOf, registerParentSource, typesAbove } from '../src/index.js';
 import type { ParentEntry } from '../src/index.js';
+import { tableParents, unregisterResource } from '../src/registry.js';
 
 const expect = chai.expect;
 
@@ -47,6 +48,33 @@ describe('authz-orm parent sources', () => {
       public tenant_id: string;
     }
     expect(() => entryOf(ClashLease)).to.throw(AuthzConfigError, "ClashLease (resource 'clash_lease'): parent column tenant_id is @Parent('org') and derived as 'tenant'");
+  });
+
+  it('refuse a derived parent of a class without @Parent on a column another class of the table declares as a parent of another type', () => {
+    @Model('clash_rooms')
+    @AccessResource('clash_room')
+    class ClashRoom extends ModelBase<ClashRoom> {
+      @Primary()
+      public Id: number;
+
+      @Parent('org')
+      public tenant_id: string;
+    }
+    @Model('clash_rooms')
+    @AccessResource('clash_room')
+    class ClashRoomLease extends ModelBase<ClashRoomLease> {
+      @Primary()
+      public Id: number;
+
+      public tenant_id: string;
+    }
+    try {
+      expect(() => tableParents(ClashRoomLease, entryOf(ClashRoomLease)!)).to.throw(AuthzConfigError, "ClashRoomLease (resource 'clash_room'): parent column tenant_id is @Parent('org') on ClashRoom and derived as 'tenant'");
+    } finally {
+      // Registered for this file only: the policy compile of a later file reads every registered class.
+      unregisterResource(ClashRoom);
+      unregisterResource(ClashRoomLease);
+    }
   });
 
   it('follow only NOT NULL parents to the types a row lies under, derived ones only where a source derives them', () => {
