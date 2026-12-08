@@ -99,6 +99,17 @@ describe('reply wrappers are http responses by their declaring package', () => {
     expect(refs.Forbidden.text).to.equal('Forbidden');
     expect(refs.Forbidden.schema).to.be.a('string');
   });
+  it('unwraps a nullable Promise, also through an alias, to its payload and keeps it nullable', () => {
+    expect(Object.fromEntries(Object.entries(refsOf('NullablePromises')).map(([k, v]) => [k, v.text]))).to.deep.equal({
+      PromiseOrNull: 'Payload | null',
+      AsyncOkOrUndefined: 'Payload | undefined',
+      AliasOrNullOrUndefined: 'Payload | null | undefined',
+      PromisedOkOrNull: 'Payload | null',
+    });
+  });
+  it('leaves a union of several wrappers, or one with void, as it was', () => {
+    expect(refsOf('NullableUnions')).to.deep.equal({ PromiseOrOk: { text: 'Ok | Promise' }, PromiseOrVoid: { text: 'Promise' } });
+  });
   it('keeps the wrappers that are not http classes by name', () => {
     expect([...TRANSPARENT_WRAPPERS]).to.have.members(['Promise', 'ModelDataWithRelationData', 'ModelData']);
   });
