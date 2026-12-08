@@ -171,6 +171,8 @@ describe('TenantScopeMiddleware, statements without a model', function () {
       { Id: 801, name: 'mine', invoice_id: a1.Id },
       { Id: 802, name: 'theirs', invoice_id: b1.Id },
     ]);
+    await inTenant('t1', () => driver.insert().into('invoice_line').values({ invoice_id: a1.Id, sku: 'L-1' }));
+    await inTenant('t2', () => driver.insert().into('invoice_line').values({ invoice_id: b1.Id, sku: 'L-2' }));
     try {
       const inner = () => driver.select<Row[]>().from('depot').columns(['name']).innerJoin({ joinTable: 'invoice', joinTableAlias: 'inv', sourceTablePrimaryKey: 'invoice_id', joinTableForeignKey: 'Id', joinTableDriver: driver });
       expect((await inTenant('t1', inner)).map((row) => String(row.name)).sort()).to.deep.eq(['mine']);
@@ -181,12 +183,18 @@ describe('TenantScopeMiddleware, statements without a model', function () {
       // A shared table joined by name is no tenant table.
       const shared = () => driver.select<Row[]>().from('invoice').leftJoin({ joinTable: 'carrier', joinTableAlias: 'c', sourceTablePrimaryKey: 'carrier_id', joinTableForeignKey: 'Id', joinTableDriver: driver });
       expect(codes(await inTenant('t1', shared))).to.deep.eq(['A-1', 'A-2']);
+      // Both tables carry tenant_id: the statement rule and the join's ON must each name their own.
+      const fromTenant = () => driver.select<Row[]>().from('invoice_line').innerJoin({ joinTable: 'invoice', joinTableAlias: 'inv', sourceTablePrimaryKey: 'invoice_id', joinTableForeignKey: 'Id', joinTableDriver: driver });
+      expect((await inTenant('t1', fromTenant)).map((row) => String(row.sku))).to.deep.eq(['L-1']);
+      const spelledNoScope = () => driver.select().from('depot').innerJoin({ joinTable: 'main.Invoice', joinTableAlias: 'inv', sourceTablePrimaryKey: 'invoice_id', joinTableForeignKey: 'Id', joinTableDriver: driver });
+      await expect(Promise.resolve(spelledNoScope())).to.be.rejectedWith(TenantRequired, 'needs a tenant scope');
       for (const name of ['"invoice"', 'main.Invoice']) {
         const spelled = () => driver.select().from('depot').innerJoin({ joinTable: name, joinTableAlias: 'inv', sourceTablePrimaryKey: 'invoice_id', joinTableForeignKey: 'Id', joinTableDriver: driver });
         await expect(inTenant('t1', spelled)).to.be.rejectedWith(InvalidOperation, 'names a table a database may take for tenant table invoice of Invoice');
       }
     } finally {
       await driver.del().from('depot').whereIn('Id', [801, 802]);
+      await everywhere(() => driver.del().from('invoice_line').whereIn('sku', ['L-1', 'L-2']));
     }
   });
 
@@ -195,7 +203,7 @@ describe('TenantScopeMiddleware, statements without a model', function () {
       const { expression, bindings } = driver.select().from('depot').leftJoin({ joinTable: 'invoice', joinTableAlias: 'inv', sourceTablePrimaryKey: 'invoice_id', joinTableForeignKey: 'Id', joinTableDriver: driver }).toDB();
       return Promise.resolve(`${expression ?? ''} [${(bindings ?? []).join(', ')}]`);
     });
-    expect(sql).to.contain('`inv`.`tenant_id` = ?').and.to.contain('[t1]');
+    expect(sql).to.contain('`inv`.`Id` AND ( `inv`.`tenant_id` = ? )').and.to.contain('[t1]');
   });
 
   it('lets a write that a WriteObserver captures run inside a tenant, and hands it the rows of that tenant', async () => {
