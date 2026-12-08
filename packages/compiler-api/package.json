@@ -1,0 +1,54 @@
+{
+  "name": "@spinajs/compiler-api",
+  "version": "3.0.23",
+  "description": "The contract between @spinajs/compiler and the compiler plugins that framework packages ship",
+  "main": "./lib/index.js",
+  "exports": {
+    ".": {
+      "types": "./lib/index.d.ts",
+      "import": "./lib/index.js"
+    }
+  },
+  "type": "module",
+  "private": false,
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "build": "npm run clean && npm run compile",
+    "compile": "tsc -b tsconfig.build.json",
+    "clean": "rimraf lib/ && rimraf tsconfig.tsbuildinfo",
+    "pretest": "npm run compile",
+    "test": "ts-mocha -p tsconfig.json \"test/**/*.test.ts\"",
+    "coverage": "c8 npm run test",
+    "lint": "cd ../.. && npm run lint -- packages/compiler-api"
+  },
+  "files": [
+    "lib/**/*"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/spinajs/main.git"
+  },
+  "keywords": [
+    "spinajs",
+    "compiler",
+    "plugin"
+  ],
+  "author": "SpinaJS <spinajs@coderush.pl> (https://github.com/spinajs/main)",
+  "license": "MIT",
+  "dependencies": {
+    "@spinajs/manifest": "3.0.23",
+    "typescript": "~5.9.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.14.1"
+  },
+  "types": "./lib/index.d.ts",
+  "spinajs": {
+    "manifest": "lib/manifest.fragment.json"
+  }
+}
