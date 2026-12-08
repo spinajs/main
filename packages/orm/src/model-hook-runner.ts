@@ -7,7 +7,7 @@ import type { OrmDriver } from './driver.js';
 import type { InsertBehaviour } from './interfaces.js';
 import type { ModelBase } from './model.js';
 import { ModelHook } from './model-hooks.js';
-import type { ModelBulkContext, ModelBulkOperation, ModelHookEvent, ModelHookSource, ModelRowContext, ModelRowEvent, ModelRowHook, ModelRowOperation } from './model-hooks.js';
+import type { ModelBulkContext, ModelBulkOperation, ModelHookEvent, ModelHookSource, ModelHookTarget, ModelRowContext, ModelRowEvent, ModelRowHook, ModelRowOperation } from './model-hooks.js';
 import { hasDeclaredHooks, hookTypesOf, methodHooksOf } from './model-hook-registry.js';
 import type { MethodHook } from './model-hook-registry.js';
 
@@ -35,13 +35,23 @@ const orderOf = (order: number): number => (Number.isFinite(order) ? order : 0);
 
 const handles = (hook: ModelHook, events: readonly ModelHookEvent[]): boolean => events.some((event) => typeof hook[event] === 'function');
 
-/** App-wide hooks, then hooks attached with `@ModelHooks()`, then hook methods; the stable sort keeps that among equal orders. */
-function participantsOf(model: Class<ModelBase>, events: readonly ModelHookEvent[], appWide: readonly ModelHook[]): Participant[] {
+/** No hook registered (a class, a factory or a value) and none declared on any model: the path of an application without hooks. */
+const noHooks = (): boolean => !DI.check(ModelHook) && !DI.has(ModelHook) && !hasDeclaredHooks();
+
+// A list for a context is not cached by DI, so callers resolve it once per model of a call.
+const registeredFor = (model: ModelHookTarget): ModelHook[] => DI.resolve(Array.ofType(ModelHook).for<ModelHookTarget>(model));
+
+/**
+ * Registered hooks, then hooks attached with `@ModelHooks()`, then hook methods; the stable sort keeps that among equal orders.
+ * A registered hook its `appliesTo` rejects still runs when it is attached to the model.
+ */
+function participantsOf(model: Class<ModelBase>, events: readonly ModelHookEvent[]): Participant[] {
   const list: Participant[] = [];
   const seen = new Set<unknown>();
-  for (const hook of appWide) {
+  for (const hook of registeredFor(model)) {
+    if (!handles(hook, events) || !hook.appliesTo(model)) continue;
     seen.add(hook.constructor);
-    if (handles(hook, events) && hook.appliesTo(model)) list.push({ order: orderOf(hook.order), hook });
+    list.push({ order: orderOf(hook.order), hook });
   }
   for (const type of hookTypesOf(model)) {
     if (seen.has(type)) continue;
@@ -94,16 +104,14 @@ export class RowHooks {
 
 /** The hooks of `operation` for `instances`; `undefined` when none applies, which is the path of an application without hooks. */
 export function rowHooks(operation: ModelRowOperation, source: ModelHookSource, driver: OrmDriver, instances: readonly ModelBase[], behaviour?: InsertBehaviour): RowHooks | undefined {
-  if (instances.length === 0) return undefined;
-  const appWide = DI.resolve(Array.ofType(ModelHook));
-  if (appWide.length === 0 && !hasDeclaredHooks()) return undefined;
+  if (instances.length === 0 || noHooks()) return undefined;
 
   const events = EVENTS[operation].filter((event): event is ModelRowEvent => event !== undefined);
   const byModel = new Map<Constructor<ModelBase>, readonly Participant[]>();
   const rows: HookedRow[] = [];
   for (const instance of instances) {
     const model = instance.constructor as Constructor<ModelBase>;
-    const participants = byModel.get(model) ?? participantsOf(model, events, appWide);
+    const participants = byModel.get(model) ?? participantsOf(model, events);
     byModel.set(model, participants);
     if (participants.length > 0) rows.push({ participants, target: { operation, source, model, instance, driver, behaviour } });
   }
@@ -152,11 +160,9 @@ export class BulkHooks {
  */
 export function bulkHooks(query: QueryBuilder, operation: ModelBulkOperation | undefined): BulkHooks | undefined {
   const model = query.Model;
-  if (operation === undefined || model === undefined || query.Context.instanceWrite === true) return undefined;
-  const appWide = DI.resolve(Array.ofType(ModelHook));
-  if (appWide.length === 0 && !hasDeclaredHooks()) return undefined;
+  if (operation === undefined || model === undefined || query.Context.instanceWrite === true || noHooks()) return undefined;
 
-  const hooks = participantsOf(model, BULK_EVENTS, appWide).flatMap((p) => (p.hook === undefined ? [] : [p.hook]));
+  const hooks = participantsOf(model, BULK_EVENTS).flatMap((p) => (p.hook === undefined ? [] : [p.hook]));
   if (hooks.length === 0) return undefined;
 
   const transactional = hooks.some((hook) => hook.transactional?.(operation, model) === true);

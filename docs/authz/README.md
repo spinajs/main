@@ -7,6 +7,7 @@ It knows no model: RBAC and ABAC are plug-ins, and the app registers them. It do
 - Moving a 2.x app: [the migration guide](./migration-guide.md). What is still open in `3.0.0-rc.1` is in [its section 11](./migration-guide.md#11-open-items-in-300-rc1).
 - Authentication (who is calling) is a separate family: [docs/authn](../authn/README.md).
 - A file-by-file map of the tables, stores and check pipeline of the whole family: [storage-and-check-flow.md](./storage-and-check-flow.md).
+- Task-first guides with working code: [Recipes](./recipes/README.md).
 
 ## Install
 

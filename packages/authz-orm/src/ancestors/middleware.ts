@@ -8,7 +8,7 @@ import { idText } from '../ids.js';
 
 import { ormLog } from '../host.js';
 import { requireConnection } from '../records.js';
-import { entryOf, hasChildTypes, nameOf } from '../registry.js';
+import { entryOf, hasChildTypes, isResourceModel, nameOf } from '../registry.js';
 import type { ModelClass, ResourceEntry } from '../registry.js';
 import { cleanupDeleted } from './cleanup.js';
 import { ensureLockRows, lockRows, locksRows } from './lock.js';
@@ -72,10 +72,21 @@ function refuseUnreadReplace(write: CapturedWrite, model: ModelClass): void {
 }
 
 /**
+ * The capture only counts rows whose key has no text (a REAL, a date, an unsafe integer), so a deleted one cannot be
+ * named to forget its scopes. Delete and replace work is transactional, so throwing rolls the statement back.
+ */
+function refuseKeylessDelete(write: CapturedWrite, model: ModelClass): void {
+  if (write.keylessRows === 0) return;
+  const phrase = write.kind === 'delete' ? 'a delete' : write.kind === 'insert' && write.query.Replace ? 'an orReplace()' : undefined;
+  if (phrase === undefined) return;
+  throw new AuthzConfigError(`authz-orm: ${phrase} of ${nameOf(model)} reaches rows whose key the write capture cannot read, so the grants of the rows it deletes could not be forgotten; give the rows of an access resource string, integer or @Uuid() keys`);
+}
+
+/**
  * Keeps authz_resource_ancestor right for writes of `@AccessResource` models (design §6.4). It never changes a query:
  * the ORM write capture reads the rows a write reaches, and this writes the table in the write's own transaction.
  */
-@Injectable(WriteObserver)
+@Injectable(WriteObserver, { when: (statement: WriteStatement) => isResourceModel(statement.model) })
 export class AncestorObserver extends WriteObserver {
   private readonly work = new WeakMap<object, Work | null>();
   private readonly warned = new WeakSet<ModelClass>();
@@ -119,8 +130,10 @@ export class AncestorObserver extends WriteObserver {
       }
       return;
     }
+    refuseKeylessDelete(write, work.model);
     if (work.kind === 'visibility') {
-      await publishMoved(write.driver, refsOf(visibilityChangedRows(work.entry, write.rows)));
+      // A row the capture cannot name may have been hidden or shown.
+      await publishMoved(write.driver, write.keylessRows > 0 ? '*' : refsOf(visibilityChangedRows(work.entry, write.rows)));
       if (write.kind !== 'insert') return;
     }
     if (work.kind === 'update') {

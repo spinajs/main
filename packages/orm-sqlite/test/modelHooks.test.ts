@@ -1,7 +1,7 @@
 import { DI } from '@spinajs/di';
 import type { Class } from '@spinajs/di';
 import { AfterDelete, AfterInsert, AfterUpdate, Archived, BeforeDelete, BeforeInsert, BeforeUpdate, BelongsTo, Connection, Model, ModelBase, ModelHook, ModelHooks, Primary, SoftDelete, UpdatedAt, Version } from '@spinajs/orm';
-import type { ITransactionContext, ModelRowContext, OrmDriver, SingleRelation } from '@spinajs/orm';
+import type { ITransactionContext, ModelHookTarget, ModelRowContext, OrmDriver, SingleRelation } from '@spinajs/orm';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import { DateTime } from 'luxon';
@@ -230,6 +230,12 @@ class Late extends ModelHook {
 
 const APP_WIDE = [Early, Plain, Late];
 
+class ForHookBase extends ModelHook {
+  public beforeInsert(ctx: ModelRowContext): void {
+    record(`base-when:beforeInsert:${ctx.model.name}`);
+  }
+}
+
 function sqlite(): OrmDriver {
   const driver = db().Connections.get('sqlite');
   if (!driver) throw new Error('no sqlite connection');
@@ -456,5 +462,45 @@ describe('model hooks on instance writes (sqlite)', function () {
     expect(transaction.callCount).to.eq(1);
     expect(TRANSACTIONS).to.deep.eq([callers]);
     expect(await rows('hook_item')).to.have.length(0);
+  });
+
+  it("runs a hook attached with @ModelHooks() whatever its registration's when or appliesTo answers", async () => {
+    DI.register(Attached).as(ModelHook, { when: () => false });
+    try {
+      await new HookItem({ Sku: 'a' }).insert();
+    } finally {
+      DI.unregister(Attached);
+      DI.clearCache();
+    }
+    expect(CALLS).to.include('attached:beforeInsert:instance');
+
+    CALLS.length = 0;
+    sinon.stub(Attached.prototype, 'appliesTo').returns(false);
+    DI.register(Attached).as(ModelHook);
+    try {
+      await new HookItem({ Sku: 'b' }).insert();
+    } finally {
+      DI.unregister(Attached);
+    }
+    expect(CALLS.filter((call) => call.startsWith('attached:'))).to.deep.eq(['attached:beforeInsert:instance', 'attached:afterInsert']);
+  });
+
+  it('gives when the concrete class: a base class matches its subclasses only through prototype instanceof', async () => {
+    DI.register(ForHookBase).as(ModelHook, { when: (model: ModelHookTarget) => model === HookBase });
+    try {
+      await new HookItem({ Sku: 'a' }).insert();
+    } finally {
+      DI.unregister(ForHookBase);
+      DI.clearCache();
+    }
+    expect(CALLS).to.not.include('base-when:beforeInsert:HookItem');
+
+    DI.register(ForHookBase).as(ModelHook, { when: (model: ModelHookTarget) => model.prototype instanceof HookBase });
+    try {
+      await new HookItem({ Sku: 'b' }).insert();
+    } finally {
+      DI.unregister(ForHookBase);
+    }
+    expect(CALLS).to.include('base-when:beforeInsert:HookItem');
   });
 });

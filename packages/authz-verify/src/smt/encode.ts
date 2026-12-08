@@ -64,10 +64,25 @@ export class Encoder {
     return { var: key };
   }
 
-  /** At-most-one constraints of column relations. */
+  /** At-most-one constraints of column relations, and the `setsWithin` rule of every subject-set tuple. */
   constraints(): Formula[] {
     const out: Formula[] = [];
+    // A copy: under() adds the parent tuples it reads, column tuples among them, so the at-most-one loop runs after it.
+    for (const [name, t] of [...this.tuples]) out.push(...this.within(name, t));
     for (const vars of this.columns.values()) for (let i = 0; i < vars.length; i++) for (let j = i + 1; j < vars.length; j++) out.push(not(and({ var: vars[i] }, { var: vars[j] })));
+    return out;
+  }
+
+  /** The tuple stands only where every object of a `setsWithin` type above its set lies above its object too. */
+  private within(name: string, t: WitnessTuple): Formula[] {
+    if (t.subject.relation === undefined || !own(this.ir.types, t.object.type)) return [];
+    const relations = this.ir.types[t.object.type].relations;
+    const types = own(relations, t.relation) ? (relations[t.relation].setsWithin ?? []) : [];
+    const set: ObjectRef = { type: t.subject.type, id: t.subject.id };
+    const out: Formula[] = [];
+    for (const type of types) {
+      for (const top of own(this.universe.objects, type) ? this.universe.objects[type] : []) out.push(or(not({ var: name }), not(this.under(set, top)), this.under(t.object, top)));
+    }
     return out;
   }
 

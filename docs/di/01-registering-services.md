@@ -31,13 +31,13 @@ A registration tells the container which class, factory or value to hand out for
 
 | Decorator | Target | Options | Effect |
 | --- | --- | --- | --- |
-| `@Injectable(as?)` | class | `as`: base class or string key | Registers the class under `as` (when given) and under itself, in the root container |
+| `@Injectable(as?, options?)` | class | `as`: base class or string key; `options`: those of `as()` below | Registers the class under `as` (when given, with `options`) and under itself, in the root container |
 
 ## `IBind` methods
 
 | Method | Effect |
 | --- | --- |
-| `as(key, options?)` | Registers the implementation under `key` (a class or a string). With `{ replace: true }` a class already in the list under `key` (same name) moves to the end, so the last registration wins |
+| `as(key, options?)` | Registers the implementation under `key` (a class or a string). With `{ replace: true }` a class already in the list under `key` (same name) moves to the end, so the last registration wins. With `{ when: (context) => boolean }` the registration is only in lists resolved for a context it answers true for, see [Registrations for a context](06-multiple-implementations.md#registrations-for-a-context) |
 | `asSelf()` | Registers a class under its own name; throws `BindException('cannot register as self non class')` for a factory or a value |
 | `asValue(key, override = false)` | Stores the object as is under `key`; see [Values and value maps](09-values-and-value-maps.md) |
 | `asMapValue(key, hashKey)` | Adds the object to a `Map` stored under `key`, at `hashKey` |

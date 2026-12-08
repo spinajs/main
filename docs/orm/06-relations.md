@@ -49,11 +49,32 @@ Filtering with `whereExist()`:
 2. A ready sub-query (an `ISelectQueryBuilder`) becomes an `ExistsQueryStatement` directly. It is correlated with the builder the call is made on, so `whereColumn(column, '=', outer(column))` inside it names that builder; a sub-query already correlated with another query throws `InvalidArgument`. See [Query builder](05-query-builder.md#filtering).
 3. A relation name resolves the relation descriptor with `getRelationDescriptor()`, then the `ExistsRelationHandler` whose `Type` matches. No handler throws `OrmException` (`no ExistsRelationHandler registered for relation type ...`). Query and Virtual relations have none.
 4. The handler returns a correlated sub-query, which the builder wraps in `EXISTS` / `NOT EXISTS`:
-   - `OneExistsRelationHandler` (belongs-to) always adds `<ForeignKey> IS NOT NULL`. Only with a callback does it add an `EXISTS` on the target table, correlated on `<target>.<PrimaryKey> = <source>.<ForeignKey>`.
+   - `OneExistsRelationHandler` (belongs-to) without a callback adds `<ForeignKey> IS NOT NULL` (`whereExist`) or `<ForeignKey> IS NULL` (`whereNotExists`) and no sub-query. With a callback it returns a sub-query on the target table, correlated on `<target>.<PrimaryKey> = <source>.<ForeignKey>`; `whereExist` also adds `<ForeignKey> IS NOT NULL`, `whereNotExists` adds nothing beside its `NOT EXISTS`, so a row with a NULL key is kept. The handler learns which of the two it builds from the optional last argument `negated` of `ExistsRelationHandler.apply()`.
    - `ManyExistsRelationHandler` (has-many) correlates the target table on `<target>.<ForeignKey> = <source>.<primary key>`. The callback filters the target.
    - `ManyToManyExistsRelationHandler` correlates the junction table on its source column. With a callback it right-joins the target table and applies the callback there.
-5. The sub-query alias is `<table>_exists`. The outer alias is read at compile time, so a later `setAlias()` and `clone()` stay correct.
+5. The sub-query alias is `<table>_exists`. A sub-query nested in one that already reads under that alias (a self relation written inside its own `whereExist()` callback: `Parent` inside `Parent`) takes the first alias not used by the queries it is nested in, up to the nearest join (a many-to-many target or a join callback, where `outer()` stops as well): `<table>_exists2`, `<table>_exists3`, ...; a many-to-many target joined inside a join of the same model joins as `$Model2$`; each level then correlates with its own parent. The outer alias is read at compile time, so a later `setAlias()` and `clone()` stay correct.
 6. The belongs-to and has-many correlation stays outside an `OR` of the callback: `whereExist('Items', function () { this.where('Sku', 'B').orWhere('Sku', 'Q') })` compiles `WHERE ( Sku = ? OR Sku = ? ) AND order_id = <outer>.Id`; a soft-delete or archive filter of the target comes first.
+7. The sub-query is not a statement of its own, but query middlewares treat it like one: when the outer statement executes, [`beforeQueryExecution` runs for the sub-query](05-query-builder.md#sub-queries) too. For a many-to-many relation that sub-query selects from the junction model; the target is a join inside it.
+
+### Relation columns in conditions
+
+A dotted column names a column of a related model: `'Order.Total'`, `'Order.Client.Name'`.
+
+- At the top of a select, `where('Order.Total', 10)` populates `Order` and filters inside it. For a belongs-to that filters the parent rows; for a has-many or many-to-many it filters only the populated children.
+- Under `orWhere` / `orWhereNot`, inside a group or a `whereAny()` branch, on an update or delete and inside a `whereExist()` callback, the condition is `EXISTS` over the relation:
+
+```ts
+await OrderItem.where('Sku', 'B').orWhere('Order.Total', 10);
+// WHERE Sku = ? OR ( order_id IS NOT NULL AND EXISTS ( SELECT * FROM orders as orders_exists
+//   WHERE orders_exists.Total = ? AND orders_exists.Id = order_items.order_id ) )
+```
+
+- A has-many or many-to-many hop matches when any related row matches. Each further segment nests one more `EXISTS`.
+- A path that reaches the same table twice, or continues past a many-to-many relation, throws `InvalidArgument`; write the nesting with `whereExist()` callbacks instead.
+- The `EXISTS` is a group: next to a condition on an aggregate column of the query it follows the `HAVING` rules (an `OR` between them throws at the call). A condition on an aggregate column of the related model goes into the sub-query's own `HAVING`.
+- The sub-query applies the related model's own `@SoftDelete` scope and, with `@spinajs/tenancy-orm` in row mode, its tenant condition, as `whereExist()` does. It is not filtered by the related model's access policy: `.accessible()` filters the outer query only. A top-level `where('Order.Total', 10)` joins the relation instead and does not apply the related model's soft delete, so it can match a soft-deleted order where the `EXISTS` forms do not.
+- Inside a sub-query of the same table (a self relation inside `whereExist('Parent', ...)`) a relation column takes the next free alias (`<table>_exists2`) and correlates with the sub-query it is written in.
+- The object form says the same with objects: `where({ Order: { Total: 10 } })`, `where({ Order: { Client: { Name: 'acme' } } })`, `where({ Items: [{ Sku: 'A' }, { Sku: 'B' }] })`. It is always an `EXISTS`, also at the top of a select, and populates nothing. A list of several objects is a `whereAny()` inside the sub-query, so an element with a key on an aggregate column of the related model throws `InvalidArgument` (a branch on an aggregate column, see [Query builder](05-query-builder.md)). An object that walks one table twice in a row (`{ Parent: { Parent: { Name: 'x' } } }`) nests one sub-query per level.
 
 ## Decorators
 
@@ -64,7 +85,7 @@ Filtering with `whereExist()`:
 | `@HasMany(targetModel, options?)` | Property typed `Relation<T, Owner>` | `IHasManyDecoratorOptions`: `foreignKey`, `primaryKey`, `orphan`, `factory`, `type` | One-to-many list, `RelationType.Many`. Loaded by a second query. |
 | `@HasManyToMany(junctionModel, targetModel, options?)` | Property typed `Relation<T, Owner>` | `IHasManyToManyDecoratorOptions`: `sourceModelPKey`, `targetModelPKey`, `junctionModelSourcePk`, `junctionModelTargetPk`, `joinMode`, `orphan`, `factory`, `type` | Many-to-many list through `junctionModel`, `RelationType.ManyToMany`. |
 | `@JunctionTable()` | Property of the many-to-many target model, typed as the junction model | none | Receives the junction row's columns as a junction model instance when the target is loaded through a many-to-many populate. |
-| `@Recursive()` | A relation property, placed above its relation decorator | none | Sets `Recursive: true`. Populate loads the whole tree with a recursive CTE. Throws `InvalidOperation` when the relation is not declared yet. |
+| `@Recursive()` | A relation property, placed above its relation decorator | none | Sets `Recursive: true`. Populate loads the whole tree with a recursive CTE. Each owner gets its own subtree, whether or not it has a parent. A join or a belongs-to populate in the populate callback is refused with `NotSupported`. Throws `InvalidOperation` when the relation is not declared yet. Supported on `@HasMany` only; populating a recursive relation of another kind (`@BelongsTo`, `@HasManyToMany`, `@Query`, `@Virtual`) throws `NotSupported`. |
 | `@Query(callback, mapper)` | Property typed `Relation<T, Owner>` | `callback(owners)` returns a select builder. `mapper(owner, rows)` returns one model or an array. | Custom relation, `RelationType.Query`. Read-only. |
 | `@Virtual(relationClass?)` | Property typed as a `Relation` subclass | `relationClass`: defaults to the property's declared type, which comes from the manifest in a [build without decorator metadata](../manifest/README.md#building-without-decorator-metadata) | Custom relation, `RelationType.Virtual`. Populate calls `relationClass.populate()` once per owner. |
 
@@ -152,7 +173,8 @@ Setting the foreign-key column to `null` on a model whose relation holds nothing
 - **The conditions of a populate callback stay together.** A belongs-to callback's conditions, raw conditions included, reach the parent query's WHERE as one parenthesized AND group, so an `orWhere()` in the callback cannot widen the parent query past its own conditions or past what a `beforeQueryExecution` middleware added (an `.accessible()` plan, a tenant filter): `where('Id', 1)` with a populate of `Name = 'a' OR Name = 'b'` compiles to `Id = 1 AND ( Name = 'a' OR Name = 'b' )`, and a callback that starts with `orWhere()` is ANDed like any other. A nested belongs-to populate's group is ANDed beside its parent relation's group, not inside it, and aggregate conditions stay in HAVING. A has-many, many-to-many or recursive populate groups the callback's conditions before the parent key filter: `( a OR b ) AND fk IN (…)`. A nested belongs-to populate's group is ANDed beside that group too: `( a OR b ) AND ( nested ) AND fk IN (…)`.
 - **The relation's own condition stays outside an `OR` of the application.** A top-level `orWhere()` of the parent query does not capture a belongs-to callback's group: `where('Sku', 'A').orWhere('Sku', 'B')` with a populate of `Total = 20` compiles to `( Sku = ? OR Sku = ? ) AND ( Total = ? )` and returns only the rows whose related row matches, nested belongs-to groups included. A lazy `populate(callback)` on a loaded model (`order.Items.populate(...)`, `item.Order.populate(...)`) keeps the owner key outside the callback's `OR`: `order_id = ? AND ( Sku = ? OR Sku = ? )` reads this owner's rows only, and `withDeleted()` or `withArchived()` in the callback removes the soft-delete or archive filter, never the key. A query or callback without a top-level `OR` compiles to the same SQL as before.
 - An `orWhere()` in a populate callback also binds against the conditions the relation query got elsewhere (a query middleware of the related model, an earlier `populate()` of the same relation, a `where('Relation.Column', …)` on the parent), as it always has; write such an OR inside a nested `where(function () { … })` to keep it to the callback's own conditions.
-- Joins added inside a belongs-to populate callback nest inside that relation's `LEFT JOIN`. They do not filter parent rows.
+- Joins added inside a belongs-to populate callback nest inside that relation's `LEFT JOIN`. They do not filter parent rows. A nested join without an explicit alias is named after the relation and the joined model: `$Order.UowClient$`, and on SQLite `$Order_UowClient$`, because SQLite does not resolve a dotted alias inside the parentheses from the outer select list. A join under a nested populate (`populate('Order', function () { this.populate('Client', function () { this.leftJoin(...); }); })`) still fails on SQLite (`no such column: $Order$.$Client$.Id`): the nested populate's own alias sits inside those parentheses.
+- A belongsTo populate is a join on the owner's statement. A query middleware cannot filter the target through `beforeQueryExecution`; it adds a condition to the join with [`onJoin`](05-query-builder.md#conditions-on-joined-tables).
 - `Model.query()`, `Model.select()` and `Model.where()` all return full owners under a belongs-to populate, nested and multiple populates included; the owner's `*` is emitted once. An explicit owner column list, such as `query().select('Id')`, is kept as it is.
 - A populated belongs-to whose foreign key is `NULL` is empty: `Value` is `undefined` and `Populated` is `true`. The same holds when relations are populated under it (`populate('Plan.Forecast')` on an owner without a plan), at any depth.
 - Has-many and many-to-many run one extra query per relation, not per owner. When the parent query returns no rows, the extra query is skipped.
@@ -160,7 +182,13 @@ Setting the foreign-key column to `null` on a model whose relation holds nothing
 - `compile()` runs once per relation object. Calling `toDB()` twice produces the same SQL.
 - `clone()` copies a relation that has not compiled through the optional `IOrmRelation.cloneFor(query, owner)`, so it compiles into the clone alone. A custom relation without `cloneFor` is shared by the clone and compiles into the original query only.
 - `populate()` matches relation names case-insensitively. The static `Model.populate(relation, owner)` uses `Relations.has()` and is case-sensitive.
-- The static `Model.populate(relation, owner)` returns a builder for the related rows. It throws `OrmException` for Query and Virtual relations.
+- The static `Model.populate(relation, owner)` returns a builder for the related rows. It throws `OrmException` for Query and Virtual relations. The builder is a query of the target model, so query middlewares (soft delete, tenancy, authz-orm `.accessible()` and its guard) apply the target model's rules.
+- For a belongs-to or many-to-many relation, the target keys are read when the builder runs, by queries of the owner's model (and the junction model), so query middlewares confine them too: an owner they hide gives no rows, and so does an owner whose foreign key is null. A belongs-to owner passed as a model instance whose foreign key is set is not read again; its key is added when the builder runs, like the others. An instance whose foreign key reads null (not loaded, or null) is read again.
+  - The owner and junction reads carry no access mark. authz-orm checks the owner read as a single-object load of the owner's model: in a route whose decision is conditional, guard mode `throw` refuses it with `AuthzConfigError`. A junction model with `@AccessResource` is refused in mode `throw` too. The owner is not filtered by an owner permission: load it with `.accessible()` first and pass the instance when that matters.
+  - `withDeleted()`, `onPrimary()` and `database()` on the builder apply to the target query only; the owner and junction reads use their models' defaults, so a soft-deleted owner gives no rows.
+  - Used as a sub-query (`whereIn(column, Model.populate(...))`), the keys are read when the outer statement runs, as for any sub-query's middlewares. `toDB()` alone compiles without them. Each keyset page of `stream()` reads them again.
+  - The builder holds the owner's key only when it runs; `toDB()` and a builder sent with `driver.execute()`/`executeStream()` read every target row: await or stream it.
+  - The keys are added by a query middleware of order 96, after the authz-orm guard (95): an application query middleware ordered before it sees the target query without its keys. The caller's conditions become one group before the keys are ANDed, so an `orWhere()` on the builder stays inside the owner's targets.
 - `Orm` resolves every `TargetModel` by class name when it starts. An unknown name throws `OrmException` (`type <T> not found for relation <name> in model <M> in file <file>`).
 - The junction model of a `@HasManyToMany` must be a registered model. Otherwise eager populate throws `InvalidOperation` (`model <J> not exists in orm module`).
 - `ManyToManyRelationList.populate()` finds the junction's relations by target class. The junction model must declare a `@BelongsTo` to both sides, or it throws `OrmException` (`junction model <J> of relation <name> declares no relation targeting <T>; add a @BelongsTo for it`). `update()` and `sync()` do not need them.
@@ -169,12 +197,14 @@ Setting the foreign-key column to `null` on a model whose relation holds nothing
 - A model with a `@JunctionTable()` property cannot be hydrated outside a many-to-many populate. `JunctionModelPropertyHydrator` hydrates the junction model from `values.JunctionModel`, which is then missing.
 - `Populated` separates "loaded and empty" from "never loaded". `save()` skips relations that were never loaded. See [Unit of work](./07-unit-of-work.md).
 - Lists built by a `@Recursive()` populate are plain `OneToManyRelationList` objects without `Populated` set.
+- The recursive query of a `@Recursive()` populate selects the target's columns without aliases, so its rows are keyed by column name.
 - `SingleRelation.populate()` uses `firstOrFail()` when the owner's foreign key column is not nullable, so a missing target throws.
 - `OneToManyRelationList.populate()` sets each child's back-reference relation (the child relation with the same `ForeignKey`) to the owner. It does not mark the owner dirty.
 - The `populate()` of a has-many, many-to-many or metadata list whose owner has no join value (its relation source column, the key by default, is `null` or `undefined`: a model never saved, or a saved one whose non-key source column is NULL) resolves with an empty, populated list and sends no statement. `0` and `''` are join values. Querying `<foreign key> IS NULL` instead would load every row of the table that belongs to no owner. The batched `populate()` of a query finds no rows for such an owner either, and `SingleRelation.populate()` (belongs-to) is unchanged.
 - `remove()`, `set()`, `union()`, `diff()` and `intersection()` change memory only. Persist with `sync()`, `update()` or `save()`.
 - Set operations without a comparator compare by primary key. A model without primary key columns throws `OrmException` (`set operation compares by primary key, but the model declares no primary key columns ...`). Unsaved models are equal only to themselves.
 - `slice()`, `filter()`, `map()` and `splice()` on a relation return a plain `Array`, not a relation.
+- `OneToManyRelationList.update()` and `sync()` write each member that has a change, after setting its foreign key to the owner. A loaded member gets `update()` of its changed columns (the moved foreign key included); a row deleted since loading is not written again and nothing reports it; a version column (`@Version`) makes the update fail instead. A new member (never in the database) without a key value gets a plain `insert()`. A new member that carries a key value is still written with `insert(InsertBehaviour.InsertOrUpdate)`, because that key may name an existing row: the row of that key takes the member's values and owner, whichever owner it had: a known defect, do not build member lists from client-supplied keys; inside a tenant such a member is refused. A member without a change writes nothing. Inside a tenant `@spinajs/tenancy-orm` lets the update and the plain insert run and refuses the upsert.
 - `OneToManyRelationList.sync()` deletes the target rows that point at the owner but are missing from the list. A `@SoftDelete` target is stamped instead. It does **not** read the orphan policy; only `save()` does.
 - `sync()` needs a saved owner. When the owner's value in the relation's source column is `null` or `undefined` (a model never saved has the key `null`), `sync()` and `update()` of either list, a metadata relation's `update()` and `delete(key)`, `save()` of a new, changed or removed many-to-many link (a changed link with its own key excepted), `save()` of a has-many child or a belongs-to whose owner has no key, and `insert()` / `update()` of a model whose belongs-to holds a target without its join-column value throw `OrmException` (`<sync | update | insert | delete> of relation <name> of <Owner> needs the owner's key value (<column>)`) before any statement: `WHERE <foreign key> IS NULL` would reach every row of the table that belongs to no owner. `0` and `''` are keys. Insert or `save()` the owner first.
 - `sync(callback)` applies `callback`, with the builder as `this`, to every update and delete statement it builds itself, after the statement is built and before it runs: the one-to-many orphan delete (the soft-delete stamp, an update, for a `@SoftDelete` target) and the many-to-many orphan delete of junction rows. It is not applied to the many-to-many select of existing links or to the inserts. A condition it adds narrows what the statement removes (see [Replace an order's tags](#replace-an-orders-tags)). `update()` takes no callback.
@@ -201,7 +231,7 @@ Setting the foreign-key column to `null` on a model whose relation holds nothing
   - An unsaved member is still inserted with `InsertBehaviour.InsertOrUpdate` before its link.
 - `ManyQueryRelationList` is read-only. `remove()`, `set()`, `union()`, `diff()`, `intersection()`, `sync()`, `update()` and `populate()` throw `OrmException` synchronously.
 - `ModelBase.attach(model)` adds the model to **every** relation whose target is the model's class. With two relations to the same model, push into the specific relation instead.
-- `whereNotExists()` on a belongs-to relation without a callback adds `<ForeignKey> IS NOT NULL`, the same clause as `whereExist()`.
+- `whereNotExists()` on a belongs-to relation keeps the rows without a parent: `<ForeignKey> IS NULL` without a callback, `NOT EXISTS (...)` with one (a row with a NULL key has no parent to match). Without a callback only the key is tested: a key pointing at a missing, soft-deleted or filtered-out parent counts as a parent. With a callback the target's soft-delete, archive and query-middleware conditions stay inside the sub-query, so such a row counts as without a parent.
 - The builder method is `whereExist()`; the static model method is `whereExists()`.
 - Without an explicit `orphan`, `save()` nullifies a removed child's foreign key. When that column is reflected as `NOT NULL`, it throws `OrmException` instead of deleting. `OrphanPolicy`: `Nullify` (`'nullify'`), `Delete` (`'delete'`), `SoftDelete` (`'soft-delete'`), `Disable` (`'disable'`). See [Unit of work](./07-unit-of-work.md).
 - `@Hidden()` on a relation property drops it from `dehydrateWithRelations()` and from the response schema. See [Models](./02-models.md) and [JSON schema](./11-json-schema.md).
@@ -276,11 +306,12 @@ await order.Items.sync();
 ```
 
 ```ts
-// Don't: on a belongs-to relation this compiles to "customer_id IS NOT NULL"
+// Don't: without a callback only the key is tested, so an order whose customer row
+// was soft-deleted is not an orphan here
 const orphans = await Order.query().whereNotExists('Customer');
 
-// Do: test the foreign key column
-const orphans = await Order.query().whereNull('customer_id');
+// Do: a callback reads the customer through its model's query
+const orphans = await Order.query().whereNotExists('Customer', function () {});
 ```
 
 ## Examples
@@ -560,8 +591,6 @@ export async function loadCategoryTree(): Promise<Category[]> {
   return await Category.query().whereNull('parent_id').populate('Children');
 }
 ```
-
-<!-- TODO(docs-hook): verify @Recursive() on a @BelongsTo relation (only the self-referencing @HasMany form is covered by tests) -->
 
 ### Attach each customer's open orders with a custom query
 

@@ -50,6 +50,7 @@ export * from './subject-executor.js';
 export * from './unit-of-work.js';
 export * from './driver.js';
 export * from './explain/index.js';
+export { asExecutionBuild } from './execution-build.js';
 export * from './introspection.js';
 export * from './quoting.js';
 export * from './wrappers.js';
@@ -68,4 +69,7 @@ export * from './schema-diff/index.js';
 // Import directly from './metadata.js' if needed.
 export * from './session-settings.js';
 export * from './replica-router.js';
+export * from './connection-router.js';
 export * from './capture/index.js';
+export { forQueries } from './query-target.js';
+export type { IQueryTarget, IQueryTargetFilter } from './query-target.js';

@@ -2,8 +2,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { buildDocsIndexFromRepo } from './build-index.ts';
-
-export const DEFAULT_SITE_ORIGIN = 'https://docs.example.com';
+import { DEFAULT_SITE_ORIGIN } from './site-origin.ts';
 
 export interface CliIo {
   env: Record<string, string | undefined>;

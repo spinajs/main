@@ -1,6 +1,6 @@
 import { Autoinject, Container, IContainer, Inject, NewInstance } from '@spinajs/di';
 import { MethodNotImplemented, NotSupported } from '@spinajs/exceptions';
-import { TableExistsCompiler, TableExistsQueryBuilder, ICompilerOutput, ColumnQueryCompiler, ForeignKeyQueryCompiler, ColumnQueryBuilder, TableAliasCompiler, IQueryBuilder, ColumnStatement, RawQuery, InsertQueryBuilder, OrmException, IdentifierQuoter, CreateDatabaseCompiler, CreateDatabaseQueryBuilder, DropDatabaseCompiler, DropDatabaseQueryBuilder, CreateViewQueryBuilder, IOrderByBuilder, AlterColumnQueryBuilder, AlterColumnQueryCompiler, ColumnAlterationType } from '@spinajs/orm';
+import { TableExistsCompiler, TableExistsQueryBuilder, ICompilerOutput, ColumnQueryCompiler, ForeignKeyQueryCompiler, ColumnQueryBuilder, TableAliasCompiler, IQueryBuilder, ColumnStatement, RawQuery, InsertQueryBuilder, OrmException, IdentifierQuoter, CreateDatabaseCompiler, CreateDatabaseQueryBuilder, DropDatabaseCompiler, DropDatabaseQueryBuilder, CreateViewQueryBuilder, IOrderByBuilder, IWithRecursiveBuilder, AlterColumnQueryBuilder, AlterColumnQueryCompiler, ColumnAlterationType } from '@spinajs/orm';
 import type { IColumnDescriptor } from '@spinajs/orm';
 import { SqlColumnQueryCompiler, SqlDeleteQueryCompiler, SqlSelectQueryCompiler, SqlInsertQueryCompiler, SqlLimitQueryCompiler, SqlOrderByQueryCompiler, SqlTableQueryCompiler, SqlOnDuplicateQueryCompiler, assertCharsetName, SqlCreateViewQueryCompiler, SqlDefaultValueBuilder, SqlAlterTableQueryCompiler, SqlAlterColumnQueryCompiler } from '@spinajs/orm-sql';
 import _ from 'lodash';
@@ -33,17 +33,6 @@ export class MsSqlOnDuplicateQueryCompiler extends SqlOnDuplicateQueryCompiler {
       throw new OrmException(`no unique columns defined in table ${this._builder.getParent().Table}`);
     }
 
-    const columns = this._builder
-      .getColumnsToUpdate()
-      .map((c: string | RawQuery): string => {
-        if (_.isString(c)) {
-          return `${this.Quoter.quote(c)} = ?`;
-        } else {
-          return c.Query;
-        }
-      })
-      .join(',');
-
     const parent = this._builder.getParent() as InsertQueryBuilder;
 
     // The source and the update read row 0, and WHEN NOT MATCHED THEN INSERT takes one VALUES row. A split insert
@@ -55,11 +44,17 @@ export class MsSqlOnDuplicateQueryCompiler extends SqlOnDuplicateQueryCompiler {
     }
 
     const valueMap = (parent.getColumns() as ColumnStatement[]).map((c) => c.Column);
-    const bindings = _.flatMap(this._builder.getColumnsToUpdate(), (c: string | RawQuery): unknown[] => (_.isString(c) ? [parent.Values[0][valueMap.indexOf(c)]] : (c.Bindings ?? [])));
+    const valueOf = (column: string): unknown => parent.Values[0][valueMap.indexOf(column)];
+    // the row's values are read again here: a RawQuery value is written as its SQL, its bindings in place, as in VALUES
+    const sqlOf = (value: unknown): string => (value instanceof RawQuery ? value.Query : '?');
+    const bound = (value: unknown): unknown[] => (value instanceof RawQuery ? value.Bindings : [value]);
 
-    const wBindings = unique.map((c) => {
-      return parent.Values[0][valueMap.indexOf(c)];
-    });
+    const columns = this._builder
+      .getColumnsToUpdate()
+      .map((c: string | RawQuery): string => (_.isString(c) ? `${this.Quoter.quote(c)} = ${sqlOf(valueOf(c))}` : c.Query))
+      .join(',');
+    const bindings = _.flatMap(this._builder.getColumnsToUpdate(), (c: string | RawQuery): unknown[] => (_.isString(c) ? bound(valueOf(c)) : (c.Bindings ?? [])));
+    const wBindings = unique.flatMap((c) => bound(valueOf(c)));
 
     // The source is built from the inserted values: selected from the target table it is
     // empty for a new row, and WHEN NOT MATCHED would never fire.
@@ -67,7 +62,7 @@ export class MsSqlOnDuplicateQueryCompiler extends SqlOnDuplicateQueryCompiler {
       bindings: wBindings.concat(bindings),
       expression:
         `MERGE INTO ${table} WITH (HOLDLOCK) AS target ` +
-        `USING (SELECT ${unique.map((c) => `? AS ${this.Quoter.quote(c)}`).join(', ')}) AS source ` +
+        `USING (SELECT ${unique.map((c) => `${sqlOf(valueOf(c))} AS ${this.Quoter.quote(c)}`).join(', ')}) AS source ` +
         `ON (${unique.map((c) => `target.${this.Quoter.quote(c)} = source.${this.Quoter.quote(c)}`).join(' AND ')}) ` +
         (this._builder.getColumnsToUpdate().length === 0 ? '' : `WHEN MATCHED THEN UPDATE SET ${columns} `) +
         `WHEN NOT MATCHED THEN `,
@@ -419,6 +414,24 @@ export class MsSqlSelectQueryCompiler extends SqlSelectQueryCompiler {
     const lock = this._builder.RowLock;
     if (lock === undefined) return super.from();
     return `${super.from()} ${lock === 'update' ? 'WITH (UPDLOCK, ROWLOCK)' : 'WITH (REPEATABLEREAD, ROWLOCK)'}`;
+  }
+
+  /**
+   * T-SQL has no `RECURSIVE` keyword, and stops a recursive CTE after 100 levels unless the statement sets a limit.
+   * 1000 is MySQL's limit: a cycle in the data fails at the server instead of running until a timeout.
+   */
+  public recursive(builder: IWithRecursiveBuilder): ICompilerOutput {
+    if (this._builder.IsDistinct) {
+      throw new NotSupported(`distinct() is not supported on a recursive CTE query of ${this._builder.Table} on SQL Server, which forbids DISTINCT in the recursive member: remove duplicate rows in code`);
+    }
+
+    const statement = builder.CteRecursive!.build();
+    const columnList = statement.Statements[0] ? `(${statement.Statements[0]})` : '';
+
+    return {
+      bindings: statement.Bindings,
+      expression: `WITH recursive_cte${columnList} AS ( ${statement.Statements[1]} UNION ALL ${statement.Statements[2]} ) SELECT * FROM recursive_cte OPTION (MAXRECURSION 1000)`,
+    };
   }
 }
 

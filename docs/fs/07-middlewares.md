@@ -6,7 +6,7 @@ An `FsMiddleware` runs before and after every public file method of every provid
 
 1. You call a public method of a provider, eg. `getFs('archive').write('a.txt', 'x')`.
 2. The method builds one `FsTarget` per path it touches and normalises each path with `normalizeFsPath` (see [Path normalisation](#path-normalisation)). A bad path rejects here, even with no middleware registered.
-3. `executeFsAction()` resolves `Array.ofType(FsMiddleware)` from DI, sorts it by `order` ascending (ties keep registration order) and drops every middleware whose `isEnabled(fs)` answers `false` for all the filesystems the action touches.
+3. `executeFsAction()` resolves `Array.ofType(FsMiddleware).for(target)` from DI, where `target` is an `FsActionTarget`: only the registrations whose `when` is unset or accepts the action are built (see [Registering for some filesystems](#registering-for-some-filesystems)). It sorts them by `order` ascending (ties keep registration order) and drops every middleware whose `isEnabled(fs)` answers `false` for all the filesystems the action touches.
 4. Each remaining middleware runs `before(ctx)` in that order. A throw aborts the action; no provider IO has run.
 5. The provider's protected `doX` hook runs with the normalised paths and the (possibly replaced) `ctx.args`, inside the action frame.
 6. Each middleware that has `after` runs `after(ctx, result)` in the same order. Its return value replaces the result, except for the stream of `writeStream`.
@@ -56,19 +56,55 @@ sequenceDiagram
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `FsMiddleware` | `FsMiddleware`, every registration, resolved as `Array.ofType(FsMiddleware)` on every top-level action; the lifetime is the class's own (singleton unless decorated otherwise) | `ReadOnlyFsGuard` (`order` `-900`, enabled for a `ReadOnly` provider: see [Wrapping providers](13-wrapping-providers.md#readonlyfsguard)) | `AuthzFsMiddleware` (`@spinajs/authz-fs`, `order` `100`) | `@Injectable(FsMiddleware)` or `DI.register(MyMiddleware).as(FsMiddleware)`. Every registration runs; there is no replacing. A registration made before an action is seen by it, so import order against `fsService` does not matter. |
+| `FsMiddleware` | `FsMiddleware`, every registration whose `when` accepts the action, resolved as `Array.ofType(FsMiddleware).for(target)` on every top-level action; the lifetime is the class's own (singleton unless decorated otherwise) | `ReadOnlyFsGuard` (`order` `-900`, enabled for a `ReadOnly` provider: see [Wrapping providers](13-wrapping-providers.md#readonlyfsguard)) | `AuthzFsMiddleware` (`@spinajs/authz-fs`, `order` `100`) | `@Injectable(FsMiddleware)` or `DI.register(MyMiddleware).as(FsMiddleware)`. Every registration runs; there is no replacing. A registration made before an action is seen by it, so import order against `fsService` does not matter. |
 
-Register by class. `Array.ofType` cannot run a middleware registered through a DI factory or an instance, so while one is registered every file action throws `InvalidOperation` naming it.
+Register by class. A middleware registered through a DI factory or an instance is refused, whatever its `when`: while one is registered every file action throws `InvalidOperation` naming it.
 
 ### Members
 
 | Member | Contract |
 | --- | --- |
 | `order` | `number`, default `0`. Lower runs first, in `before` and in `after`. `AuthzFsMiddleware` has `order = 100`. |
-| `isEnabled?(fs)` | Asked for every distinct filesystem of the action: the provider called and the filesystem of each target. The middleware runs when any answer is `true`. Absent means `true`. |
+| `isEnabled?(fs)` | Asked for every distinct filesystem of the action: the provider called and the filesystem of each target. The middleware runs when any answer is `true`. Absent means `true`. Asked only of a middleware whose `when` accepted the action. |
 | `before(ctx)` | Required. Throw to refuse the action. |
 | `after?(ctx, result)` | Optional. Runs once the IO succeeded. Return the result to pass on: your return value replaces it. For `writeStream` the hooks run later and their results are ignored. |
 | `failed?(ctx, error, phase)` | Optional. Runs when the action is refused (`phase` `'before'`), its IO throws (`'action'`) or an `after` hook throws once the IO was done (`'after'`). Called for every middleware of the chain, also one whose `before` did not run. Cannot change the error; what it throws is dropped for the caller and logged at `warn` through the `fs` logger. `FsFailurePhase` is the type of `phase`. |
+
+### Registering for some filesystems
+
+A registration can carry a condition on the action: `@Injectable(FsMiddleware, { when })`. `when` gets an `FsActionTarget` and runs before the middleware is built, so a middleware no action asks for is never constructed.
+
+| `FsActionTarget` member | Meaning |
+| --- | --- |
+| `filesystems` | Every distinct filesystem the action touches: the provider called, then the filesystem of each target. |
+| `action` | The public method name, as `ctx.action`. |
+
+```ts sample
+import { Injectable } from '@spinajs/di';
+import { FsActionContext, FsActionTarget, FsMiddleware } from '@spinajs/fs';
+
+const CHANGES = new Set(['write', 'append', 'writeStream', 'upload', 'mkdir', 'rm', 'copy', 'move', 'rename', 'zip', 'unzip']);
+
+// Built on the first changing action that touches `archive`, as source or destination; it never runs for any other action.
+@Injectable(FsMiddleware, { when: (t: FsActionTarget) => CHANGES.has(t.action) && t.filesystems.some((f) => f.Name === 'archive') })
+export class ArchiveChangeLog extends FsMiddleware {
+  public readonly changes: string[] = [];
+
+  public async before(): Promise<void> {
+    // nothing to check
+  }
+
+  public async after(ctx: FsActionContext, result: unknown): Promise<unknown> {
+    const changed = ctx.targets.filter((t) => t.fs.Name === 'archive' && t.access.some((a) => a === 'write' || a === 'delete'));
+    if (changed.length > 0) this.changes.push(`${ctx.action} ${changed.map((t) => t.path).join(', ')}`);
+    return result;
+  }
+}
+```
+
+`when` and `isEnabled` can be combined; `isEnabled` is asked only when `when` accepted the action. Put a fact fixed when the provider is published in `when` (its name, its class, the action); keep a fact read at run time in `isEnabled` or `before`: the middleware's own configuration, which `when` cannot see because the instance does not exist yet, or a provider property that depends on the current scope, such as `ReadOnly` of a wrapper on a tenant provider. `ReadOnlyFsGuard` keeps `isEnabled` for that reason.
+
+`when` runs on every action, once per registration that has one, so keep it as cheap as `isEnabled`. A `when` that throws rejects the action with that error before any `before` hook, and no `failed` hook runs.
 
 ### `FsActionContext`
 
@@ -200,9 +236,9 @@ A provider extra that touches files declares its targets and calls `runAction(ac
 
 ## Best practices
 
-- Filter in `isEnabled(fs)` by provider name or `fs instanceof`, so a middleware does not run for providers it ignores.
+- Filter by provider name, `fs instanceof` or action in `when`, so a middleware is neither built nor run for providers it ignores. Use `isEnabled(fs)` for what only the instance knows.
 - Check `ctx.targets`, not `ctx.fs`: a `copy`, `move` or `zip` also touches a destination on another provider.
-- Keep `before` fast: it runs on every call.
+- Keep `before` fast: it runs on every call. So does every `when`, once per registration.
 - Pick `order` knowing `AuthzFsMiddleware` runs at `100`: a lower value runs before its check, a higher one after.
 - Pass data from `before` to `after` through `ctx.state`, keyed by a module-level `Symbol`.
 
