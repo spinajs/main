@@ -43,6 +43,8 @@ What falls outside that space is not decided (`AZV003`, `not decided: <message>`
 
 Where the IR records `principal.companions: 'refuse'` (the domain's `authz.principals.companions`), `principal.type` is read as the principal's own type and each type a caveat names is searched, plus one type none names, so an ABAC policy with `principalTypes` is decided. In such a domain the engine denies every principal that carries a companion (`companions_refused`).
 
+The bounded engine reads a relation marked `companionsHold` (every RBAC role, and the `owner`, `self` and `@Relation` columns of `@spinajs/authz-orm`) for the principal alone: its verdicts are about principals without companions. An app with `authz.principals.companions: 'refuse'` has none.
+
 Elsewhere an ABAC policy with `principalTypes` is not decided by either engine.
 
 Exit codes change for some policies compared with earlier releases. In a domain that refuses companions, an assertion over a policy with `principalTypes` turns from `AZV003` to `holds`, `AZV001` or `AZV007`. An ABAC policy that was not searched before (no relation names a principal type) is searched now, and its assertions can turn from `AZV003` to `AZV001` (exit 1 by default) or `AZV007`. A bounded `holds` that rested on a null test, on an attribute the request may lack or on `principal.type` turns into `AZV003`. A policy that reads `actor.*` (ABAC `actorTypes`) is decided now: its assertions turn from `AZV003` to `holds`, `AZV001` or `AZV007`. `--fail-on bounded` fails on both; `--fail-on error` passes `AZV003`.

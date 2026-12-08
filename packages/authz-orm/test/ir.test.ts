@@ -32,14 +32,14 @@ describe('authz-orm: ormToIR', () => {
           invoice: {
             relations: {
               parent: { allowed: ['project'], source: { kind: 'column', model: 'Invoice', column: 'project_id' } },
-              owner: { allowed: ['user'], source: { kind: 'column', model: 'Invoice', column: 'author_id' } },
-              reviewer: { allowed: ['user', 'service'], source: { kind: 'column', model: 'Invoice', column: 'reviewer_id', typeColumn: 'reviewer_type' } },
+              owner: { allowed: ['user'], source: { kind: 'column', model: 'Invoice', column: 'author_id' }, companionsHold: true },
+              reviewer: { allowed: ['user', 'service'], source: { kind: 'column', model: 'Invoice', column: 'reviewer_id', typeColumn: 'reviewer_type' }, companionsHold: true },
             },
             permissions: {},
           },
         },
       },
-      { model: 'orm:Profile', types: { profile: { relations: { self: { allowed: ['user'], source: { kind: 'column', model: 'Profile', column: 'user_id' } } }, permissions: {} } } },
+      { model: 'orm:Profile', types: { profile: { relations: { self: { allowed: ['user'], source: { kind: 'column', model: 'Profile', column: 'user_id' }, companionsHold: true } }, permissions: {} } } },
     ]);
   });
 
