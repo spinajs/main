@@ -5,6 +5,7 @@ import { NotSupported } from '@spinajs/exceptions';
 import { Orm } from '@spinajs/orm';
 import type { OrmDriver, QueryBuilder } from '@spinajs/orm';
 import type { TestApp } from '@spinajs/testing';
+import { hasTenantModels, withoutTenantModels } from '../src/registry.js';
 import { bootApp } from './support/app.js';
 import { everywhere, inTenant } from './support/scope.js';
 
@@ -13,10 +14,13 @@ const expect = chai.expect;
 
 type Row = Record<string, unknown>;
 
-const marked = <T extends QueryBuilder>(query: T): T => {
-  query.Context.unconfined = 'audit trail "history"';
+const marked = <T extends QueryBuilder>(query: T, builtBy = 'audit trail "history"'): T => {
+  query.Context.unconfined = builtBy;
   return query;
 };
+
+const refusal = (builtBy: string): string =>
+  `tenancy-orm: ${builtBy} reads or changes the rows of every tenant, which a tenant scope cannot confine; run it outside the tenant scope, or inside runAcrossTenants(reason)`;
 
 describe('TenantScopeMiddleware, statements on rows no scope confines', function () {
   this.timeout(30_000);
@@ -44,7 +48,7 @@ describe('TenantScopeMiddleware, statements on rows no scope confines', function
   });
 
   it('refuses them inside a tenant, before they read or change a row', async () => {
-    const refused = 'tenancy-orm: audit trail "history" reads or changes the rows of every tenant, which a tenant scope cannot confine; run it outside the tenant scope, or inside runAcrossTenants(reason)';
+    const refused = refusal('audit trail "history"');
     await expect(inTenant('t1', read)).to.be.rejectedWith(NotSupported, refused);
     await expect(inTenant('t1', erase)).to.be.rejectedWith(NotSupported, refused);
     expect(await lines()).to.deep.eq(['kept', 'kept']);
@@ -55,6 +59,22 @@ describe('TenantScopeMiddleware, statements on rows no scope confines', function
     expect(await everywhere(read)).to.have.length(2);
     await everywhere(erase);
     expect(await lines()).to.deep.eq(['erased', 'erased']);
+  });
+
+  it('refuses them inside a tenant while no tenant model is registered', async () => {
+    const restore = withoutTenantModels();
+    try {
+      expect(hasTenantModels()).to.eq(false);
+      await expect(inTenant('t1', () => marked(driver.select<Row[]>().from('shared_log'), 'readDecisionRecord'))).to.be.rejectedWith(NotSupported, refusal('readDecisionRecord'));
+    } finally {
+      restore();
+    }
+  });
+
+  it('refuses a marked select compiled into an unmarked statement inside a tenant', async () => {
+    const embedded = () => driver.select<Row[]>().from('shared_log').whereIn('line', marked(driver.select<Row[]>().select('line').from('shared_log')));
+    await expect(inTenant('t1', embedded)).to.be.rejectedWith(NotSupported, refusal('audit trail "history"'));
+    expect(await everywhere(embedded)).to.have.length(2);
   });
 
   it('leaves an unmarked statement on a table without a tenant model alone inside a tenant', async () => {

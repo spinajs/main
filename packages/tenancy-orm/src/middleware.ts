@@ -40,10 +40,11 @@ export class TenantScopeMiddleware extends QueryMiddleware {
   public order = 80;
 
   async beforeQueryExecution(query: QueryBuilder): Promise<void> {
+    // Ahead of the gate: rows of every tenant (the decision log) exist while no tenant model is registered.
+    refuseUnconfined(query);
     // hasTenantModels() is read here, not in `when`: a builder may hold a list resolved before the first registerTenantModel().
     // isStatement() covers a registration without the `when`.
     if (!hasTenantModels() || !isStatement(query)) return;
-    refuseUnconfined(query);
     const confined = this.scopeStatement(query);
     this.scopeEmbedded(query);
     if (confined !== undefined) await refuseForeignTenantKeys(query, confined.target, confined.scope);

@@ -176,3 +176,14 @@ export function unregisterTenantModel(model: object): void {
   registrations.delete(model);
   nearest = new WeakMap();
 }
+
+/** Test seam: forget every registration; the returned function restores them. */
+export function withoutTenantModels(): () => void {
+  const saved = new Map(registrations);
+  registrations.clear();
+  nearest = new WeakMap();
+  return () => {
+    for (const [model, options] of saved) registrations.set(model, options);
+    nearest = new WeakMap();
+  };
+}
