@@ -1,6 +1,6 @@
-# Mutation testing of the authz decision code
+# Mutation testing of the authz decision code and the workflow engine
 
-Stryker mutates the authz engine, the IR reference evaluator and the three model packages; a gate fails a run when a
+Stryker mutates the authz engine, the IR reference evaluator, the three model packages and the workflow engine core; a gate fails a run when a
 target's score drops more than 2 points below a baseline that only a person raises, in a reviewed pull request.
 
 Files: `targets.json` (targets, tolerance, CI concurrency, triage focus), `baseline.json` (CI scores),
@@ -18,6 +18,7 @@ Files: `targets.json` (targets, tolerance, CI concurrency, triage focus), `basel
 | `authz-rbac` | `src/model/**/*.ts`, `!src/model/memory.ts` | three shards, `authz-rbac-model-<shard>` (below) | none |
 | `authz-rebac` | `src/model/**/*.ts`, `src/namespace/compile.ts` | `authz-rebac-model` | none |
 | `authz-abac` | `src/model/**/*.ts`, `!src/model/stores/**`, `!src/model/schema.ts` | `authz-abac-model` | none |
+| `workflow` | `src/{context,lineage,gate,journal,policy,engine}.ts` | nine shards, `workflow-<shard>` (below) | `src/lineage.ts` |
 
 Each package has a `stryker.config.json` (mocha runner, ts-node ESM loader in `testRunnerNodeArgs`, per-test coverage,
 `inPlace`, `ignoreStatic`, `timeoutMS` 10000) and a `.mocharc.stryker.json` with its test selection. Stryker's mocha
@@ -25,7 +26,7 @@ runner ignores the `node-option` entries of `.mocharc`, hence the separate file.
 
 ### Shards
 
-The engine and the RBAC model take longer than the 90-minute budget ("Runtime"), so CI runs them as shards: one
+The engine, the RBAC model and the workflow engine take longer than the 90-minute budget ("Runtime"), so CI runs them as shards: one
 `stryker.<shard>.config.json` next to `stryker.config.json` each, the same settings with a part of the `mutate` set, a
 report of its own (`reports/mutation/<shard>/mutation.json`) and a temp folder of its own, and one entry in
 `targets.json`. The whole-package `stryker.config.json` stays for local runs and triage; `mutation-shards.test.mjs`
@@ -57,13 +58,42 @@ shard whose score dropped: record that run with `update-baseline.mjs --run <id> 
 shard, and say in the pull request that the drop is the re-cut. A new shard has no baseline entry and is recorded the
 same way ("The baseline").
 
+The workflow engine is cut inside two files: `context.ts` (980 mutants) and `engine.ts` (722) each take longer than the
+150-minute step alone, so their shards name line ranges (`src/context.ts:366-539`, Stryker's `<file>:<from>-<to>`).
+Stryker keeps a mutant only when its whole location lies inside a range, so a boundary must fall between statements
+that no mutant spans; the cuts below were chosen that way and balance the mutant counts.
+
+| Target | Config `mutate` (under `src/`) | Mutants | Projected CI minutes |
+|---|---|---|---|
+| `workflow-context-1` | `context.ts:1-365` | 246 | ~80 |
+| `workflow-context-2` | `context.ts:366-539` | 263 | ~85 |
+| `workflow-context-3` | `context.ts:540-718` | 223 | ~72 |
+| `workflow-context-4` | `context.ts:719-898` | 248 | ~80 |
+| `workflow-engine-1` | `engine.ts:1-306` | 239 | ~77 |
+| `workflow-engine-2` | `engine.ts:307-468` | 242 | ~78 |
+| `workflow-engine-3` | `engine.ts:469-627` | 241 | ~78 |
+| `workflow-gate` | `gate.ts`, `policy.ts` | 208 | ~67 |
+| `workflow-lineage` | `lineage.ts`, `journal.ts` | 222 | ~71 |
+
+The projections use the rate of a complete local run of `lineage.ts` (about 58 s per mutant per worker, "Runtime"),
+plus 5 to 8 minutes of initial test run per shard.
+
+**Re-cut the ranges whenever `context.ts` or `engine.ts` changes.** Any edit moves lines, and
+`mutation-shards.test.mjs` fails until the ranges match the file again: the ranges of a file must start at line 1, follow
+each other without a gap or an overlap, end at the file's last line, and together hold every mutant of the file (it
+counts them with Stryker's instrumenter, so a boundary through a statement fails it). To re-cut: count the mutants
+per line with `@stryker-mutator/instrumenter`, pick boundaries between statements near equal counts, edit the
+`mutate` line of each `stryker.<shard>.config.json`, and run `npm run test:scripts`.
+
 Left out, and why:
 
 - **Stores and persistence** (abac `model/stores/**`, rbac `model/memory.ts`, every `src/stores/**`): they hold data,
   and the decision logic is what is measured. The store-contract suites cover them.
 - **Test files that boot a database** (sqlite or Postgres through `test/support/db.ts` or `db-harness`): a dry run must
   not need a server, and a DI boot per mutant would dominate the run. The `ignore` list of each `.mocharc.stryker.json`
-  names them.
+  names them. Exception: in-memory SQLite (`packages/workflow`, `bootTestEnv` with `Filename: ':memory:'`) is not a
+  server: those tests stay in, and their boot is in the measured dry-run time. Only `test/integration/**` (live
+  PostgreSQL and MySQL) is left out there.
 - **Test files with a test slower than 5 s** under the reduced run counts: Stryker reruns every covering test of each
   mutant. Dropped after profiling:
 
@@ -213,6 +243,7 @@ minutes are for 3 workers at the same speed per worker.
 | `authz-rbac-model` | 4,934 | 1,518 | 112 s | stopped at 60 min with 3,173 of 4,841 tested; Stryker estimated 74 min more | 117 (linear) to ~180 (Stryker's estimate) | does not fit: three shards |
 | `authz-rebac-model` | 1,050 | 113 | 16 s | complete in 72 min, 124 timeouts (118 in `namespace/compile.ts`) | ~85 to ~96 | borderline, not sharded (below) |
 | `authz-abac-model` | 1,222 | 204 | 15 s | complete in 10 min | ~8 to 13 | fits |
+| `workflow` (six files) | 2,132 | 248 | 4 min 47 s to 8 min 6 s | `lineage.ts` complete (71 mutants, 22.45 tests per mutant) in 23 min of mutation at 3 workers: about 58 s per mutant per worker | ~690 | does not fit: nine shards, two files cut by line range |
 
 The budget is **90 minutes of Stryker per target**. The `stryker` step stops at 150 minutes and the job at 170, so a
 target between 90 and 150 minutes still reports a score; a job cut off fails, and the gate fails its target as "no

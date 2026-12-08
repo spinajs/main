@@ -1,6 +1,6 @@
 name: mutation
 
-# Stryker mutation testing of the authz decision code ( scripts/mutation/README.md ). One job per target of
+# Stryker mutation testing of the authz decision code and the workflow engine ( scripts/mutation/README.md ). One job per target of
 # scripts/mutation/targets.json, then a gate that fails when a score is more than `tolerance` points below
 # scripts/mutation/baseline.json. The workflow never writes the baseline: scripts/mutation/update-baseline.mjs copies the
 # candidate of a run into place in a reviewed commit. GitHub starts `schedule` and `workflow_dispatch` runs only from
@@ -29,6 +29,8 @@ on:
       - 'packages/*/stryker*.json'
       - 'packages/*/.mocharc.stryker.json'
       - 'scripts/mutation/**'
+      - 'packages/workflow/src/**'
+      - 'packages/workflow/test/**'
       - '.github/workflows/mutation.yml'
 
 permissions:

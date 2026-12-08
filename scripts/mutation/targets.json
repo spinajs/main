@@ -10,6 +10,15 @@
     { "name": "authz-rbac-model-ladder", "package": "authz-rbac", "config": "stryker.ladder.config.json", "concurrency": 3, "focus": [] },
     { "name": "authz-rbac-model-rest", "package": "authz-rbac", "config": "stryker.rest.config.json", "concurrency": 3, "focus": [] },
     { "name": "authz-rebac-model", "package": "authz-rebac", "config": "stryker.config.json", "concurrency": 3, "focus": [] },
-    { "name": "authz-abac-model", "package": "authz-abac", "config": "stryker.config.json", "concurrency": 3, "focus": [] }
+    { "name": "authz-abac-model", "package": "authz-abac", "config": "stryker.config.json", "concurrency": 3, "focus": [] },
+    { "name": "workflow-context-1", "package": "workflow", "config": "stryker.context-1.config.json", "concurrency": 3, "focus": [] },
+    { "name": "workflow-context-2", "package": "workflow", "config": "stryker.context-2.config.json", "concurrency": 3, "focus": [] },
+    { "name": "workflow-context-3", "package": "workflow", "config": "stryker.context-3.config.json", "concurrency": 3, "focus": [] },
+    { "name": "workflow-context-4", "package": "workflow", "config": "stryker.context-4.config.json", "concurrency": 3, "focus": [] },
+    { "name": "workflow-engine-1", "package": "workflow", "config": "stryker.engine-1.config.json", "concurrency": 3, "focus": [] },
+    { "name": "workflow-engine-2", "package": "workflow", "config": "stryker.engine-2.config.json", "concurrency": 3, "focus": [] },
+    { "name": "workflow-engine-3", "package": "workflow", "config": "stryker.engine-3.config.json", "concurrency": 3, "focus": [] },
+    { "name": "workflow-gate", "package": "workflow", "config": "stryker.gate.config.json", "concurrency": 3, "focus": [] },
+    { "name": "workflow-lineage", "package": "workflow", "config": "stryker.lineage.config.json", "concurrency": 3, "focus": ["src/lineage.ts"] }
   ]
 }
