@@ -6379,11 +6379,8 @@
     }
   },
   "packages/orm/src/dehydrators.ts": {
-    "@typescript-eslint/no-unsafe-call": {
-      "count": 1
-    },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 12
+      "count": 4
     },
     "complexity": {
       "count": 1

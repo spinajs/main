@@ -79,6 +79,8 @@ interface IPendingMember {
   model: ModelBase;
   options: IDehydrateOptions;
   place: (data: unknown) => void;
+  owner: ModelBase;
+  relation: string;
 }
 
 /** Popped after a member's subtree: the member is no longer on the current path. */
@@ -118,7 +120,7 @@ export class StandardModelWithRelationsDehydrator extends StandardModelDehydrato
 
       const { model: member, options: parentOptions, place } = next;
       if (onPath.has(member)) {
-        throw new OrmException(`dehydrateWithRelations(): a relation of ${member.constructor.name} leads back to a model it is nested in (a populated back-reference); omit that relation`);
+        throw new OrmException(`dehydrateWithRelations(): ${next.owner.constructor.name}.${next.relation} leads back to ${member.constructor.name}, a model it is nested in (a populated back-reference); omit that relation`);
       }
 
       // A member that dehydrates its own way, or with another dehydrator, is asked as before; only its subtree recurses.
@@ -153,7 +155,7 @@ export class StandardModelWithRelationsDehydrator extends StandardModelDehydrato
         if (related) {
           // set now so the key keeps its place among the relations
           obj[val.Name] = undefined;
-          members.push({ model: related, options: options ?? {}, place: (data) => (obj[val.Name] = data) });
+          members.push({ model: related, options: options ?? {}, place: (data) => (obj[val.Name] = data), owner: model, relation: val.Name });
         } else if (obj[val.Name] instanceof SingleRelation) {
           // `@Filterable` on a `@BelongsTo` property creates a Virtual column whose value
           // is the raw SingleRelation wrapper. When the relation is not populated that
@@ -177,7 +179,7 @@ export class StandardModelWithRelationsDehydrator extends StandardModelDehydrato
         if (list) {
           const out: unknown[] = [];
           obj[val.Name] = out;
-          [...list].forEach((x, i) => members.push({ model: x, options: options ?? {}, place: (data) => (out[i] = data) }));
+          [...list].forEach((x, i) => members.push({ model: x, options: options ?? {}, place: (data) => (out[i] = data), owner: model, relation: val.Name }));
         }
       }
     }

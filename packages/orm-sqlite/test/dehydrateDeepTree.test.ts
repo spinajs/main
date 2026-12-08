@@ -128,10 +128,17 @@ describe('sqlite dehydrateWithRelations() of a deep relation tree', function () 
     const root = new UowNode({ Id: 1, Name: 'root', parent_id: 0 });
     const a = new UowNode({ Id: 2, Name: 'a', parent_id: 1 });
     root.Children.push(a);
-    // what Children.populate() wires
-    a.Parent.Value = root;
+    // what Children.populate() wires; a loop is synchronous, so mocha's timeout cannot stop it: fail on a repeated walk instead
+    let reads = 0;
+    Object.defineProperty(a.Parent, 'Value', {
+      configurable: true,
+      get: () => {
+        if (++reads > 3) throw new Error('the cycle was walked again');
+        return root;
+      },
+    });
 
-    expect(() => root.dehydrateWithRelations()).to.throw(OrmException, /leads back/);
+    expect(() => root.dehydrateWithRelations()).to.throw(OrmException, 'UowNode.Parent leads back to UowNode');
   });
 
   it('dehydrates a model met twice, not in a cycle, at both places', () => {
