@@ -66,6 +66,7 @@ Express parameters `:name` become `{name}`.
 | `@response <code> text` for a standard code | `$ref: '#/components/responses/<Name>'`; the component's body is the shared `Error` schema |
 | `@response <code> {Type} text` | Inline response with the schema of `Type` |
 | `@response <code> text` for another code | Inline `{ description: text }` |
+| An argument read from the request (path, query, header, cookie, body, form) and no `@response 400` | `400` as `$ref: '#/components/responses/BadRequest'`: the argument is converted, validated and hydrated, and a value that fails answers 400 |
 
 Standard codes and their components: `400` `BadRequest`, `401` `Unauthorized`, `403` `Forbidden`, `404` `NotFound`, `405` `MethodNotAllowed`, `406` `NotAcceptable`, `409` `Conflict`, `413` `PayloadTooLarge`, `422` `ValidationError`, `500` `ServerError`. A component is registered on first use; the first JSDoc text for a code becomes its description, else a built-in one.
 

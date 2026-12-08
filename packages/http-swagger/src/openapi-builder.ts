@@ -708,6 +708,13 @@ ${line}` : line;
 
     operation.parameters!.push(...otherParams);
 
+    // RouteArgs converts, validates and hydrates every argument read from the request; a value that fails answers 400.
+    const readsArguments = declaredPlaceholders.size + otherParams.length + bodyParams.length + registeredBodies.length > 0;
+    const badRequest = readsArguments && !operation.responses['400'] ? this.registerStandardResponse('400') : undefined;
+    if (badRequest) {
+      operation.responses['400'] = { $ref: `#/components/responses/${badRequest}` };
+    }
+
     // Build request body from body params; a route that reads its body without one may name its type with `@body`.
     if (registeredBodies.length > 0) {
       operation.requestBody = this.registeredRequestBody(controllerName, methodName, registeredBodies, bodyParams);
