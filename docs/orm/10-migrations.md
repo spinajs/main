@@ -283,8 +283,9 @@ await orm.removeConnection('default#t_acme');
   are then created in that schema, and the run does not find the shared ones.
 - Inside `up()` and `down()` use the driver you are handed, not model classes: a model looks its connection up, and
   that is not the placement connection of the run.
-- `MigrationRunner.resolve()` does not reach a migration marked `PerPlacement`: it throws that the migration's
-  connection is not configured.
+- A failed placement run leaves a FAILED row in the placement's tracking table, and later runs on that placement stop
+  at it. Clear it with `runner.resolve(name, action, { connection, placement })`; without `placement`, `resolve()`
+  does not reach a migration marked `PerPlacement` and throws that its connection is not configured.
 - `@spinajs/tenancy-orm` will run these migrations for every tenant (schema mode, not released yet).
 
 ## Running migrations

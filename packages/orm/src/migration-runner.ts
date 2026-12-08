@@ -429,9 +429,11 @@ export class MigrationRunner {
    * forever, so drift is never detectable for that row again.
    *
    * It holds the connection's run lock, so it cannot rewrite a row under a run in progress.
+   *
+   * A `PerPlacement` migration is resolved on a placement connection: pass `connection` and `placement` as to `up()`.
    */
-  public async resolve(name: string, action: MigrationResolveAction): Promise<void> {
-    for (const [driver, units] of this.plan(name)) {
+  public async resolve(name: string, action: MigrationResolveAction, options?: { connection?: string; placement?: string }): Promise<void> {
+    for (const [driver, units] of this.plan(name, options?.connection, false, options?.placement)) {
       const unit = units.find((u) => u.name === name);
 
       if (unit) {
