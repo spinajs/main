@@ -4,7 +4,7 @@ import type { ExtractorContext } from '../context.js';
 import { findDecorator, identifierName, literalValue, propertyInitializer } from '../decorators.js';
 import { classSymbolOf, modelIdOf } from './access-resources.js';
 import { declaredDecorator } from './decorator-origin.js';
-import { memberOf } from './object-literals.js';
+import { constantValueOf, memberOf } from './object-literals.js';
 import { classChain, ownMethodOf } from '../symbols.js';
 
 /** What an access ref of an entry point carries after its permissions. */
@@ -50,13 +50,35 @@ function socketUnfilteredInputOf(options: ts.Expression, ctx: ExtractorContext):
   return options.getText();
 }
 
-/** The literal `resource` extractor and `allowAnonymous` of the `@Access` / `@SocketAccess` on `node`, and the `unfilteredInput` of `@SocketAccess`. */
+/** `allowAnonymous` of `@SocketAccess`: one the build cannot read may open the entry, so the record says it is open. */
+function socketAllowAnonymousOf(options: ts.Expression, ctx: ExtractorContext): boolean {
+  const read = memberOf(options, 'allowAnonymous', { checker: ctx.checker, info: () => undefined });
+  if (!read.set) return false;
+  const constant = read.value ? constantValueOf(read.value, ctx) : undefined;
+  if (constant && (typeof constant.value === 'boolean' || constant.value === null)) return constant.value === true;
+  ctx.info('CMP001', `the allowAnonymous option of @SocketAccess cannot be read (${(read.value ?? options).getText()}): recorded as letting unauthenticated callers reach the engine`, options);
+  return true;
+}
+
+function socketResourceOf(options: ts.Expression, ctx: ExtractorContext): AccessOptions['resource'] {
+  const read = memberOf(options, 'resource', { checker: ctx.checker, info: () => undefined });
+  if (!read.set) return undefined;
+  const resource = read.value ? extractorOf(read.value, ctx) : undefined;
+  if (!resource) ctx.info('CMP001', `the resource option of @SocketAccess cannot be read (${(read.value ?? options).getText()}): AUTHZ007 does not check it`, options);
+  return resource;
+}
+
+/** The `resource` extractor and `allowAnonymous` of the `@Access` / `@SocketAccess` on `node`, and the `unfilteredInput` of `@SocketAccess`. */
 export function accessOptionsOf(node: ts.HasDecorators | undefined, ctx: ExtractorContext): AccessOptions {
   const decorator = node && findDecorator(node, ...ACCESS_DECORATORS);
   const options = decorator?.args[1];
   if (!decorator || !options) return {};
   const unfilteredInput = decorator.name === 'SocketAccess' ? socketUnfilteredInputOf(options, ctx) : undefined;
   const unfiltered = unfilteredInput !== undefined ? { unfilteredInput } : {};
+  if (decorator.name === 'SocketAccess') {
+    const resource = socketResourceOf(options, ctx);
+    return { ...(socketAllowAnonymousOf(options, ctx) ? { allowAnonymous: true as const } : {}), ...(resource ? { resource } : {}), ...unfiltered };
+  }
   if (!ts.isObjectLiteralExpression(options)) return unfiltered;
   const resourceExpr = propertyInitializer(options, 'resource');
   const resource = resourceExpr && extractorOf(resourceExpr, ctx);

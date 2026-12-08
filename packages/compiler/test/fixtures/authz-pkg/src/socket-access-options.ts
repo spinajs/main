@@ -1,6 +1,6 @@
 import { BaseController, BasePath, Get } from '@spinajs/http';
 import { Access } from '@spinajs/authz-http';
-import { BaseSocketController, Command, Payload, SocketAccess, SocketController } from '@spinajs/http-socket';
+import { BaseSocketController, Command, Payload, SocketAccess, SocketController, fromPayload } from '@spinajs/http-socket';
 import { Share } from './socket-access.js';
 
 const SIGNED = { unfilteredInput: 'the payload is a signed blob' };
@@ -41,3 +41,43 @@ export class SignedSocket extends BaseSocketController {
   @Command('upload')
   public async upload(@Payload() payload: Share): Promise<void> { void payload; }
 }
+
+const OPEN = { allowAnonymous: true };
+let maybeOpen = { allowAnonymous: false };
+const SHARED_DOC = { resource: fromPayload('docId', 'doc') };
+
+@SocketController('anon')
+export class AnonymousOptionsSocket extends BaseSocketController {
+  @Command('constant')
+  @SocketAccess('doc:share', OPEN)
+  public async constant(@Payload() payload: Share): Promise<void> { void payload; }
+
+  @Command('spread')
+  @SocketAccess('doc:share', { ...OPEN })
+  public async spread(@Payload() payload: Share): Promise<void> { void payload; }
+
+  @Command('quoted')
+  @SocketAccess('doc:share', { 'allowAnonymous': true })
+  public async quoted(@Payload() payload: Share): Promise<void> { void payload; }
+
+  @Command('closed')
+  @SocketAccess('doc:share', { allowAnonymous: false })
+  public async closed(@Payload() payload: Share): Promise<void> { void payload; }
+
+  @Command('unread')
+  @SocketAccess('doc:share', maybeOpen)
+  public async unread(@Payload() payload: Share): Promise<void> { void payload; }
+
+  @Command('resource')
+  @SocketAccess('doc:share', SHARED_DOC)
+  public async resource(@Payload() payload: Share): Promise<void> { void payload; }
+}
+
+@SocketController('anonclass')
+@SocketAccess('doc:share', OPEN)
+export class AnonymousClassSocket extends BaseSocketController {
+  @Command('ping')
+  public async ping(@Payload() payload: Share): Promise<void> { void payload; }
+}
+
+maybeOpen = { allowAnonymous: true };
