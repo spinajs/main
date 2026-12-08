@@ -1,0 +1,107 @@
+import 'mocha';
+import { expect } from 'chai';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { envFrom, fillTokens, scaffold, targetPath } from '../src/scaffold.js';
+import { layersOf } from '../src/templates.js';
+import { UsageError } from '../src/options.js';
+import type { CreateOptions } from '../src/options.js';
+
+const API_FILES = [
+  '.env',
+  '.env.example',
+  '.gitignore',
+  '.mocharc.json',
+  'AGENTS.md',
+  'CLAUDE.md',
+  'README.md',
+  'package.json',
+  'src/app.ts',
+  'src/config/fs.ts',
+  'src/config/http.ts',
+  'src/config/logger.ts',
+  'src/config/system.ts',
+  'src/controllers/HealthController.ts',
+  'src/controllers/TodoController.ts',
+  'src/dto/CreateTodoDto.ts',
+  'src/env.ts',
+  'src/index.ts',
+  'test/health.test.ts',
+  'test/support/app.ts',
+  'test/support/env.ts',
+  'test/todos.test.ts',
+  'tsconfig.json',
+  'tsconfig.test.json',
+];
+
+describe('scaffold', () => {
+  let tmp: string;
+  const options = (over: Partial<CreateOptions> = {}): CreateOptions => ({ directory: join(tmp, 'my-app'), template: 'api', db: 'none', pm: 'npm', install: false, git: false, ...over });
+
+  beforeEach(() => {
+    tmp = mkdtempSync(join(tmpdir(), 'create-spinajs-test-'));
+  });
+
+  afterEach(() => {
+    rmSync(tmp, { recursive: true, force: true });
+  });
+
+  it('layers the api template on base', () => {
+    expect(layersOf('api', 'none')).to.deep.equal(['base', 'api']);
+  });
+
+  it('writes the api template', () => {
+    const { files } = scaffold(options(), '4.0.0');
+    expect(files).to.deep.equal(API_FILES);
+    for (const file of files) expect(existsSync(join(tmp, 'my-app', file)), file).to.equal(true);
+  });
+
+  it('names the app after the current directory for "."', () => {
+    mkdirSync(join(tmp, 'Shop API'));
+    const cwd = process.cwd();
+    process.chdir(join(tmp, 'Shop API'));
+    try {
+      scaffold(options({ directory: '.' }), '4.0.0');
+    } finally {
+      process.chdir(cwd);
+    }
+    const pkg = JSON.parse(readFileSync(join(tmp, 'Shop API', 'package.json'), 'utf8')) as { name: string };
+    expect(pkg.name).to.equal('shop-api');
+  });
+
+  it('turns a leading underscore into a dot', () => {
+    expect(targetPath('_gitignore')).to.equal('.gitignore');
+    expect(targetPath('src/_hidden/a.ts')).to.equal('src/.hidden/a.ts');
+    expect(targetPath('src/app.ts')).to.equal('src/app.ts');
+  });
+
+  it('fills the package manager commands into the markdown files', () => {
+    scaffold(options({ pm: 'pnpm' }), '4.0.0');
+    const readme = readFileSync(join(tmp, 'my-app', 'README.md'), 'utf8');
+    expect(readme).to.contain('pnpm build');
+    expect(readme).to.contain('# my-app');
+    expect(readme).to.not.contain('{{');
+  });
+
+  it('leaves an unknown token as it is', () => {
+    expect(fillTokens('{{name}} {{other}}', { name: 'shop' })).to.equal('shop {{other}}');
+  });
+
+  it('fills every empty *_SECRET value of .env', () => {
+    expect(envFrom('PORT=3000\nCOOKIE_SECRET=\nAPI_SECRET=kept\n', () => 'r4nd0m')).to.equal('PORT=3000\nCOOKIE_SECRET=r4nd0m\nAPI_SECRET=kept\n');
+  });
+
+  it('writes .npmrc for pnpm and .yarnrc.yml for yarn', () => {
+    scaffold(options({ directory: join(tmp, 'p'), pm: 'pnpm' }), '4.0.0');
+    scaffold(options({ directory: join(tmp, 'y'), pm: 'yarn' }), '4.0.0');
+    expect(readFileSync(join(tmp, 'p', '.npmrc'), 'utf8')).to.equal('node-linker=hoisted\n');
+    expect(readFileSync(join(tmp, 'y', '.yarnrc.yml'), 'utf8')).to.equal('nodeLinker: node-modules\n');
+  });
+
+  it('refuses a directory that is not empty', () => {
+    mkdirSync(join(tmp, 'my-app'));
+    writeFileSync(join(tmp, 'my-app', 'keep.txt'), 'x');
+    expect(() => scaffold(options(), '4.0.0')).to.throw(UsageError, 'is not empty');
+  });
+});

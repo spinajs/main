@@ -14,6 +14,8 @@ export interface DoctorContext {
   libMtime(pkg: string): number | undefined;
   /** `package.json#spinajs.orm.dialects` of the app (D6): a profile name or driver token per connection. */
   sqlDialects?: Readonly<Record<string, string>>;
+  /** `package.json#spinajs.doctor.ownPackages` of the app: packages whose AUTHZ findings doctor reports as the app's own. */
+  ownPackages?: readonly string[];
 }
 
 export function diagnostic(code: string, severity: Diagnostic['severity'], message: string, source?: SourceRef): Diagnostic {

@@ -1,10 +1,10 @@
 import { AuthzConfigError } from '@spinajs/authz';
 import { Configuration } from '@spinajs/configuration';
 import { DI, Injectable } from '@spinajs/di';
-import { DeleteQueryBuilder, InsertQueryBuilder, MODELS, QueryMiddleware, TruncateTableQueryBuilder, UpdateQueryBuilder, WriteObserver, extractModelDescriptor } from '@spinajs/orm';
+import { DeleteQueryBuilder, InsertQueryBuilder, MODELS, QueryMethod, QueryMiddleware, TruncateTableQueryBuilder, UpdateQueryBuilder, WriteObserver, extractModelDescriptor, forQueries } from '@spinajs/orm';
 import type { CaptureInterest, QueryBuilder, WriteStatement } from '@spinajs/orm';
 
-import { changelogColumns, entryOf, nameOf, registeredClasses } from './registry.js';
+import { changelogColumns, entryOf, isResourceModel, nameOf, registeredClasses } from './registry.js';
 import type { ModelClass, ResourceEntry } from './registry.js';
 
 /** A write of an `@AccessResource` model that no history observer records, refused under `authz.orm.requireHistory`. */
@@ -42,7 +42,8 @@ function judgedColumns({ kind, model, query }: WriteStatement): readonly string[
   return judged(entry, undefined);
 }
 
-const observers = (): WriteObserver[] => DI.resolve(Array.ofType(WriteObserver));
+// The list the write capture asks for this statement: an observer whose `when` rejects it never takes the write.
+const observersOf = (statement: WriteStatement): WriteObserver[] => DI.resolve(Array.ofType(WriteObserver).for<WriteStatement>(statement));
 
 /**
  * Of the first history observer that takes the write, the columns it does not record, or the observer itself when its
@@ -51,7 +52,7 @@ const observers = (): WriteObserver[] => DI.resolve(Array.ofType(WriteObserver))
  */
 function unrecordedBy(statement: WriteStatement, columns: readonly string[]): readonly string[] | WriteObserver | undefined {
   let shortfall: readonly string[] | WriteObserver | undefined;
-  for (const observer of observers()) {
+  for (const observer of observersOf(statement)) {
     const interest = observer.keepsHistory === true ? observer.interest(statement) : undefined;
     if (!interest) continue;
     const { columns: read, unrecorded } = interest;
@@ -76,7 +77,8 @@ const UNRECORDED: CaptureInterest = { columns: [], transactional: false };
  * its key, relation or type columns, unless one history-keeping `WriteObserver` takes it and records every relation
  * and type column: replay would read the row's earlier relations as its state.
  */
-@Injectable(WriteObserver)
+// authz.orm.requireHistory stays in interest(): a registration's `when` reads no configuration.
+@Injectable(WriteObserver, { when: (statement: WriteStatement) => isResourceModel(statement.model) })
 export class ResourceHistoryGuard extends WriteObserver {
   public interest(statement: WriteStatement): CaptureInterest | undefined {
     const columns = judgedColumns(statement);
@@ -123,10 +125,9 @@ const knownModels = (): Set<ModelClass> => new Set([...(DI.getRegisteredTypes(MO
  * With `authz.orm.requireHistory` on, refuses a judged write of a resource table that does not go through the table's
  * own model: the capture hands it to no `WriteObserver`, so no history records it. Raw SQL stays the one way out.
  */
-@Injectable(QueryMiddleware)
+// No model or table filter: the writes it exists for bypass the model, and a table may become a resource's after the builder is made.
+@Injectable(QueryMiddleware, { when: forQueries({ methods: [QueryMethod.INSERT, QueryMethod.UPDATE, QueryMethod.DELETE, QueryMethod.TRUNCATE] }) })
 export class PastModelResourceWriteGuard extends QueryMiddleware {
-  public afterQueryCreation(_query: QueryBuilder): void {}
-
   public beforeQueryExecution(query: QueryBuilder): void {
     const phrase = pastWrite(query);
     if (phrase === undefined) return;
