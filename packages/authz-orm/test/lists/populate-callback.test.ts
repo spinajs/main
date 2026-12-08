@@ -8,10 +8,9 @@ import { RecordingAudit, testHost } from '@spinajs/authz-testing';
 import { NewInstance } from '@spinajs/di';
 import type { Constructor, IContainer } from '@spinajs/di';
 import { BelongsTo, HasMany, HasManyToMany, ManyToManyRelation, ModelBase, Recursive, Relation, SelectQueryBuilder, SingleRelation } from '@spinajs/orm';
-import type { IOrmRelation, OrmDriver } from '@spinajs/orm';
+import type { BuilderContext, IOrmRelation, OrmDriver } from '@spinajs/orm';
 
 import { AccessResource, PlanTermCompiler } from '../../src/index.js';
-import { setMarks } from '../../src/marker.js';
 import { TestDb } from '../support/db.js';
 import { createAncestorTable, dropAncestorTable } from '../support/ancestors.js';
 import { FlagTerm } from '../support/flag-term.js';
@@ -30,6 +29,7 @@ type Q = PromiseLike<ModelBase[]> & {
   populate(relation: string, callback: (this: Q, relation: IOrmRelation) => void): Q;
   leftJoin(relation: string, on: (this: Q) => void, queryCallback: (this: Q) => void): Q;
   where(column: string, value: unknown): Q;
+  Context: BuilderContext;
 };
 type ListPopulate = { populate(callback: (this: Q) => void): Promise<void> };
 type M = Omit<typeof ModelBase, 'query'> & { query(): Q };
@@ -288,7 +288,7 @@ describe('authz marks in a populate callback', function () {
         Note.query()
           .accessible('note:read')
           .populate('tag', function () {
-            setMarks(this, { accessible: 'tag:read' });
+            this.Context.authz = { accessible: 'tag:read' };
           }),
       );
     } catch (e) {

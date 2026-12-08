@@ -4,10 +4,9 @@
 
 ## How it works
 
-1. Importing `@spinajs/intl-orm` registers `IntlQueryMiddleware` with `@Injectable(QueryMiddleware)`.
-2. Every query builder constructor resolves `Array.ofType(QueryMiddleware)` and sorts it by `order`. `IntlQueryMiddleware.order` is `1000`, so it runs after middlewares with a lower order, eg. the access guard of `@spinajs/authz-orm`.
-3. `afterQueryCreation()` does nothing.
-4. `beforeQueryExecution(builder)` runs for every builder type and stops at the first check that fails:
+1. Importing `@spinajs/intl-orm` registers `IntlQueryMiddleware` with `@Injectable(QueryMiddleware, { when: forQueries({ models, methods: [QueryMethod.SELECT] }) })`, where `models` accepts a model with a `@Translate()` column or a relation (see [Registering for some queries](../orm/05-query-builder.md#registering-for-some-queries)). Only selects of such models hold it; inserts, updates, deletes, schema builders and queries without a model do not.
+2. A builder sorts its middlewares by `order`. `IntlQueryMiddleware.order` is `1000`, so it runs after middlewares with a lower order, eg. the access guard of `@spinajs/authz-orm`.
+3. `beforeQueryExecution(builder)` stops at the first check that fails (checks 4 and 5 and the select test of 6 repeat the registration condition, for a subclass registered without it):
    1. `DI.has(Configuration)` is false: no default language can be read, skip.
    2. On Node (`AsyncLocalStorage` exists), the current store of `DI.get(AsyncLocalStorage)` has `noTranslate === true`: skip.
    3. `builder.AllowTranslate === false`: skip.
@@ -15,7 +14,7 @@
    5. The model descriptor has no `@Translate()` column (`Translatable`, set by the decorator) and no relation: skip, as there is nothing to translate. Internal models of other packages therefore read the same in every language.
    6. The builder is not a `SelectQueryBuilder`, or `builder.translated` is set: skip.
    7. `guessLanguage()` reads the `language` of the current `AsyncLocalStorage` store, else `intl.defaultLocale`. When it differs from `defaultLanguage()`, the middleware calls `builder.translate(lang)`.
-5. The query then compiles and runs; [`IntlModelRelation`](03-translation-relation.md) loads the translations after hydration.
+4. The query then compiles and runs; [`IntlModelRelation`](03-translation-relation.md) loads the translations after hydration.
 
 ```mermaid
 sequenceDiagram
@@ -53,7 +52,7 @@ intl: {
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `IntlQueryMiddleware` | `QueryMiddleware` list (`@Injectable(QueryMiddleware)`), also under its own class; singleton. Resolved with `Array.ofType(QueryMiddleware)` by every builder constructor, sorted by `order`. | `IntlQueryMiddleware` | none | Subclass it and override `beforeQueryExecution()`; register the subclass with `@Injectable(QueryMiddleware)`, then `DI.unregister(IntlQueryMiddleware)` and `DI.uncache(QueryMiddleware)` before the first query. Change `order` in the subclass to move it in the pipeline. |
+| `IntlQueryMiddleware` | `QueryMiddleware` list, registered for selects of models with a `@Translate()` column or a relation (step 1), also under its own class; singleton. | `IntlQueryMiddleware` | none | Subclass it and override `beforeQueryExecution()`; register the subclass with `@Injectable(QueryMiddleware)`, then `DI.unregister(IntlQueryMiddleware)` and `DI.uncache(QueryMiddleware)` before the first query. The subclass does not inherit the registration condition: without a `when` every builder holds it, and the inherited checks still skip what the stock one skips. Change `order` in the subclass to move it in the pipeline. |
 | `AllowTranslate` | Not in DI: augmented `ISelectQueryBuilder` property | `undefined` | none | Set `false` on one builder to skip it. |
 | `IIntlAsyncStorage` (`@spinajs/intl`) | The store of the DI `AsyncLocalStorage` | filled by `@spinajs/intl-http` per request | your own `store.run({ language })` | Run code in a store with `language` set to translate it outside HTTP, or with `noTranslate: true` to keep its selects untranslated. |
 
@@ -62,8 +61,7 @@ Members of `IntlQueryMiddleware`:
 | Member | Meant to be overridden | Behaviour |
 | --- | --- | --- |
 | `order` | yes | `1000`. Lower runs first. |
-| `beforeQueryExecution(builder)` | yes | The checks in step 4, then `translate()`. Synchronous. |
-| `afterQueryCreation(builder)` | rarely | No-op. |
+| `beforeQueryExecution(builder)` | yes | The checks in step 3, then `translate()`. Synchronous. |
 
 ### `IntlQueryMiddleware`: custom implementation
 
@@ -94,7 +92,7 @@ export function useTranslatableOnlyMiddleware(): void {
 
 ## Important behaviour
 
-- Every select of a model with a `@Translate` column or a relation gets `translate()`; a model with neither is skipped (step 4.5). For a model without `@Translate` columns, `translate()` adds no `intl_resources` query and only translates the populated relations.
+- Every select of a model with a `@Translate` column or a relation gets `translate()`; a model with neither is skipped (step 3.5). For a model without `@Translate` columns, `translate()` adds no `intl_resources` query and only translates the populated relations.
 - Inserts, updates and deletes are never translated. Saving in a language is [`Translatable.update()`](01-translatable-models.md)'s job.
 - `guessLanguage()` reads `DI.get(AsyncLocalStorage)`, which returns only an instance that something already resolved. `@spinajs/http` controllers resolve it; standalone code calls `DI.resolve(AsyncLocalStorage)` before `store.run()`.
 - On a runtime without `AsyncLocalStorage` (browser, Electron renderer), the store check is skipped and `guessLanguage()` returns `intl.defaultLocale`, so nothing is translated.
@@ -180,6 +178,6 @@ export async function buildEnglishFeed(): Promise<string[]> {
 ## Related
 
 - [Query translation](02-query-translation.md): the `translate()` call this middleware makes.
-- [Query builder](../orm/05-query-builder.md#querymiddleware-hooks): `QueryMiddleware` hooks and ordering.
+- [Query builder](../orm/05-query-builder.md#query-middleware-hooks): `QueryMiddleware` hooks and ordering.
 - [Multiple implementations](../di/06-multiple-implementations.md): `Array.ofType`, `DI.unregister()` and list resolution.
 - `@spinajs/intl-http`: `IntHttpMiddleware` fills `language` in the request store.

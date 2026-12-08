@@ -17,12 +17,19 @@ export interface AuthzEffect {
   readonly model: string;
   readonly scoped: EffectScope;
   readonly reason?: string;
+  /** The tenant scope the statement runs in; absent when the code shows none. */
+  readonly tenancy?: TenantScopeKind;
   readonly site: ts.Node;
   readonly path: readonly PathStep[];
 }
 export interface SystemRun {
   readonly site: ts.CallExpression;
   readonly reason?: string;
+  readonly path: readonly PathStep[];
+}
+/** An `.acrossTenants(reason)` or `runAcrossTenants(reason, fn)` call: the code leaves the tenant scope there. */
+export interface EscapeRun {
+  readonly site: ts.CallExpression;
   readonly path: readonly PathStep[];
 }
 /** A kind and model a builder may be: one of a union type, of a choice or of a call with several targets. */
@@ -37,11 +44,15 @@ export interface ReturnedBuilder {
   readonly param?: number;
   /** Every kind and model the builder may be, when it may be more than one. */
   readonly variants?: readonly BuilderVariant[];
+  /** The builder runs across tenants (`.acrossTenants(reason)`). */
+  readonly acrossTenants?: boolean;
 }
 
 export interface FunctionSummary {
   readonly effects: readonly AuthzEffect[];
   readonly systemRuns: readonly SystemRun[];
+  /** The escapes across tenants the function reaches; absent when there are none. */
+  readonly escapes?: readonly EscapeRun[];
   /** A builder the function hands back unexecuted (only a function that is not async can); `param` when it came in as that parameter. */
   readonly returns?: ReturnedBuilder;
   /** Parameter index to the kind of builder the function executes from it without scoping it. */
@@ -139,6 +150,15 @@ export function isSystemRunAs(call: ts.CallExpression, checker: ts.TypeChecker):
   return symbolMarker(checker, checker.getSymbolAtLocation(ts.isPropertyAccessExpression(first) ? first.name : first), 'system-principal') !== undefined;
 }
 
+/** The tenant scope code runs in: one tenant, or across tenants. */
+export type TenantScopeKind = 'tenant' | 'all';
+
+/** `@spinajs tenant-run <tenant|all>` on the function called: the callbacks it is handed run in that scope. */
+export function tenantRunOf(call: ts.CallExpression, checker: ts.TypeChecker): TenantScopeKind | undefined {
+  const value = declarationMarker(checker.getResolvedSignature(call)?.getDeclaration(), 'tenant-run');
+  return value === 'tenant' || value === 'all' ? value : undefined;
+}
+
 /** A string literal or a template without substitutions, when it is not blank. */
 export function literalReason(expr: ts.Expression | undefined): string | undefined {
   return expr !== undefined && (ts.isStringLiteral(expr) || ts.isNoSubstitutionTemplateLiteral(expr)) && expr.text.trim() !== '' ? expr.text : undefined;
@@ -146,6 +166,7 @@ export function literalReason(expr: ts.Expression | undefined): string | undefin
 
 const place = (node: ts.Node): string => `${node.getSourceFile().fileName}:${node.pos}`;
 
-/** What makes two effects the same one: its query site, kind, model and scope. The path is not part of it. */
-export const effectKey = (e: AuthzEffect): string => `${place(e.site)}:${e.kind}:${e.model}:${e.scoped}:${e.reason ?? ''}`;
+/** What makes two effects the same one: its query site, kind, model and scopes. The path is not part of it. */
+export const effectKey = (e: AuthzEffect): string => `${place(e.site)}:${e.kind}:${e.model}:${e.scoped}:${e.reason ?? ''}${e.tenancy === undefined ? '' : `:${e.tenancy}`}`;
 export const runKey = (r: SystemRun): string => `${place(r.site)}:${r.reason ?? ''}`;
+export const escapeKey = (r: EscapeRun): string => place(r.site);

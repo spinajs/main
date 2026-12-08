@@ -5,7 +5,7 @@ import chaiAsPromised from 'chai-as-promised';
 import { DefaultSessionIssuer, UserSession as Session, SessionExpirationProvider, encodeSessionData, storageKeyOf } from '@spinajs/authn-session';
 import type { ISession } from '@spinajs/authn-session';
 import type { AuthnFacts } from '@spinajs/authn/contracts';
-import { DateTime } from 'luxon';
+import { DateTime, Settings } from 'luxon';
 import { DI, Injectable } from '@spinajs/di';
 import { Log } from '@spinajs/log';
 import { RedisSessionStore } from '../src/index.js';
@@ -209,8 +209,8 @@ describe('redis session provider', function () {
 
         const restored = await store.restore(id);
         expect(restored, label).to.not.be.null;
-        await store.touch(restored!);
-        expect(await store.restore(id), `${label}: renewed past its cap`).to.equal(null);
+        expect(await store.touch(restored!), `${label}: touch`).to.be.false;
+        expect((await store.restore(id))!.Expiration!.toMillis(), `${label}: the stored end`).to.equal(restored!.Expiration!.toMillis());
       }
     });
 

@@ -20,7 +20,15 @@ function compiledRbac(): PolicyIR {
   return parsed;
 }
 
-const notAsked: SatSolver = { solve: () => Promise.reject(new Error('the solver was asked although there is nothing to search')) };
+/** `doc:update` reads only the doc's parent, which no principal holds: nothing to search with. */
+function closedIR(): PolicyIR {
+  const ir = abacIR();
+  ir.types.doc.permissions = { only_parent: { computed: 'parent' } };
+  ir.permissions = { 'doc:update': { type: 'doc', relation: 'only_parent', list: false, source: { origin: 'test' } } };
+  return ir;
+}
+
+const notAsked: SatSolver ={ solve: () => Promise.reject(new Error('the solver was asked although there is nothing to search')) };
 
 describe('the bounded engine and principal types the IR does not declare', () => {
   it('searches users in the compiled RBAC policy, which declares no user type', () => {
@@ -32,7 +40,7 @@ describe('the bounded engine and principal types the IR does not declare', () =>
 
   it('answers unknown, never holds, when there is nothing to search', async () => {
     const options = { k: 2, solver: () => Promise.resolve(notAsked) };
-    const noPrincipal = await bounded(abacIR(), { checks: [{ permission: 'doc:update', allowed: true }] }, options);
+    const noPrincipal = await bounded(closedIR(), { checks: [{ permission: 'doc:update', allowed: true }] }, options);
     expect([noPrincipal.result, noPrincipal.message]).to.deep.equal(['unknown', 'no relation of the IR names a principal type, so there is no principal to search with']);
     const ir = compiledRbac();
     ir.permissions['note:read'] = { type: 'note', relation: 'read', list: false, source: { origin: 'test' } };
