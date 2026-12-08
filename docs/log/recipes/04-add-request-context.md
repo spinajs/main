@@ -10,7 +10,7 @@ Find every line one request or one background job wrote, across all services and
 
 ## What you need
 
-- Packages: `@spinajs/log`, `@spinajs/di`, `@spinajs/configuration`
+- Packages: `@spinajs/log`, `@spinajs/di`, `@spinajs/configuration`, `@spinajs/tracing`
 - The bootstrap loop in your entry file. `LogBotstrapper.bootstrap()` installs the provider that copies the context into entries; without it, entries get no ambient fields.
 - Inside HTTP actions: `@spinajs/http`. Its `RequestId` middleware already puts `requestId`, `traceId` and `spanId` into the context. See [Request storage and tracing](../../http/19-request-storage-and-tracing.md).
 
@@ -18,14 +18,15 @@ Find every line one request or one background job wrote, across all services and
 
 1. Run the bootstrap loop once at startup.
 2. For work outside an HTTP action, wrap each unit in `LogContext.with({ ...fields }, fn)`. Every log call inside `fn`, at any depth and after any `await`, gets those fields.
-3. Continue the caller's trace: `newTraceContext(job.traceparent)` keeps its `traceId` and makes a new `spanId`, or starts a new trace when there is none.
-4. Send the trace on with outgoing calls: a `traceparent` header built by `formatTraceparent()`.
+3. Continue the caller's trace: `childTraceIds(extractTraceContext({ traceparent }))` of `@spinajs/tracing` keeps its `traceId` and makes a new `spanId`, or starts a new trace when there is none.
+4. Send the trace on with outgoing calls: a `traceparent` header built by `traceparentOf()` of `@spinajs/tracing`.
 5. Add values found later with `LogContext.set(key, value)`.
 
 ```ts sample
 import { Bootstrapper, DI } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
-import { Log, LogContext, formatTraceparent, newTraceContext } from '@spinajs/log';
+import { Log, LogContext } from '@spinajs/log';
+import { childTraceIds, extractTraceContext, traceparentOf } from '@spinajs/tracing';
 
 interface IInvoiceJob {
   id: string;
@@ -41,7 +42,7 @@ async function renderInvoice(invoiceId: number): Promise<number> {
 }
 
 async function runInvoiceJob(job: IInvoiceJob): Promise<void> {
-  const trace = newTraceContext(job.traceparent);
+  const trace = childTraceIds(extractTraceContext(job.traceparent ? { traceparent: job.traceparent } : {}));
   const log = DI.resolve(Log, ['jobs.invoices']);
 
   await LogContext.with({ jobId: job.id, tenant: job.tenant, traceId: trace.traceId, spanId: trace.spanId }, async () => {
@@ -50,7 +51,7 @@ async function runInvoiceJob(job: IInvoiceJob): Promise<void> {
     const pages = await renderInvoice(job.invoiceId);
     LogContext.set('pages', pages);
 
-    const headers = { traceparent: formatTraceparent(trace) };
+    const headers = { traceparent: traceparentOf(trace) };
     log.info({ target: 'mailer.internal', traceparent: headers.traceparent }, 'calling ${target}');
 
     log.success('job done');
@@ -92,14 +93,14 @@ A placeholder with no value renders empty, so one layout serves requests and job
 - Ambient fields have the lowest precedence. Fields of the call and logger variables override them.
 - Only scalars (`string`, `number`, `boolean`, `bigint`) reach entries. Objects are dropped, except a `Principal` (rendered as `type:id`) and a tenancy `Tenant` (rendered as the tenant id).
 
-See [Async context and tracing](../12-async-context-and-tracing.md) for the full API and the `traceparent` helpers.
+See [Async context and tracing](../12-async-context-and-tracing.md) for the full API. The `traceparent` helpers of `@spinajs/log` (`newTraceContext`, `formatTraceparent`, `parseTraceparent`) are deprecated; use the `@spinajs/tracing` functions above.
 
 ## Variations
 
 - **Read the context.** `LogContext.active()` returns the current store, or `{}` outside one, eg. to copy `traceId` into a queued message so the job that runs it later can continue the trace.
 - **Callbacks registered later.** An `EventEmitter` listener or a timer callback added inside a context runs outside it. Wrap it: `emitter.on('done', LogContext.bind(() => log.info('upload finished')))`.
 - **Process-wide fields.** Add `host`, `region` or a release tag to every line with your own provider, set after the bootstrap loop: `setLogContextProvider(() => ({ region: 'eu-west-1', ...scalarContext(LogContext.active()) }))`. See [Replacing the context provider](../12-async-context-and-tracing.md#replacing-the-context-provider).
-- **Parse a header yourself.** `parseTraceparent(value)` returns `{ traceId, parentId, sampled, ... }`, or `null` for a malformed header.
+- **Parse a header yourself.** `extractTraceContext({ traceparent: value })` of `@spinajs/tracing` returns an OpenTelemetry context; `trace.getSpanContext(ctx)` of `@opentelemetry/api` gives its `traceId`, `spanId` and `traceFlags`, or `undefined` for a malformed header.
 
 ## Pitfalls
 

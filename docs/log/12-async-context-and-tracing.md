@@ -1,6 +1,6 @@
 # Async context and tracing
 
-`LogContext` holds ambient fields for the current async operation (a request, a job). Every entry logged inside it, by any logger, at any depth, gets those fields without passing them around. W3C `traceparent` helpers put a shared trace id into that context.
+`LogContext` holds ambient fields for the current async operation (a request, a job). Every entry logged inside it, by any logger, at any depth, gets those fields without passing them around. The trace ids in that context come from `@spinajs/tracing`; the `traceparent` helpers of this package are deprecated.
 
 ## How it works
 
@@ -8,7 +8,7 @@
 2. `LogBotstrapper.bootstrap()` calls `setLogContextProvider(() => scalarContext(LogContext.active()))`.
 3. `createLogMessageObject()` calls the provider for every entry and merges the result at the **lowest** precedence: core fields, logger variables and call fields override it. A provider that throws is ignored.
 4. `scalarContext()` keeps only `string`, `number`, `boolean` and `bigint` values, plus `Principal` rendered as `type:id` and `Tenant` rendered as the tenant id. Objects, arrays, dates, `null` and functions are dropped.
-5. In `@spinajs/http`, the `RequestId` middleware sets `requestId`, continues an inbound `traceparent` (or starts a trace) with `newTraceContext()`, stores `traceId` and `spanId` in `req.storage`, and sends `traceparent` and `x-request-id` response headers.
+5. In `@spinajs/http`, the `RequestId` middleware sets `requestId`, takes the ids of the active server span (`activeTraceIds()` of `@spinajs/tracing`) or, without one, continues an inbound `traceparent` with `extractTraceContext()` and `childTraceIds()`, stores `traceId` and `spanId` in `req.storage`, and sends the `traceparent` (`traceparentOf()`) and `x-request-id` response headers.
 
 ```mermaid
 sequenceDiagram
@@ -33,11 +33,13 @@ sequenceDiagram
 | `LogContext.bind(fn)` | Returns `fn` bound to the current store, for callbacks run later (timers, emitters). Returns `fn` itself outside a context. |
 | `scalarContext(ctx)` | The scalar projection used for log entries. |
 | `setLogContextProvider(fn)` | Replaces the provider `createLogMessageObject()` calls. From `@spinajs/log-common`, re-exported. |
-| `parseTraceparent(value)` | `{ version, traceId, parentId, flags, sampled }`, or `null` for missing, malformed, version `ff` or all-zero ids. Case-insensitive. |
-| `newTraceContext(inbound?)` | Continues a valid inbound header (same `traceId` and `sampled`, new `spanId`) or starts a sampled trace. |
-| `formatTraceparent(ctx)` | `00-<traceId>-<spanId>-<01 \| 00>`. |
-| `randomTraceId()`, `randomSpanId()` | 32 and 16 lowercase hex chars from `crypto.getRandomValues`. |
-| `ITraceContext` | `{ traceId, spanId, sampled }`. |
+| `parseTraceparent(value)` | Status: Deprecated. Use `extractTraceContext` of `@spinajs/tracing`. `{ version, traceId, parentId, flags, sampled }`, or `null` for missing, malformed, version `ff` or all-zero ids. Case-insensitive. |
+| `newTraceContext(inbound?)` | Status: Deprecated. Use `activeTraceIds` / `childTraceIds` of `@spinajs/tracing`. Continues a valid inbound header (same `traceId` and `sampled`, new `spanId`) or starts a sampled trace. |
+| `formatTraceparent(ctx)` | Status: Deprecated. Use `traceparentOf` or `injectTraceContext` of `@spinajs/tracing`. `00-<traceId>-<spanId>-<01 \| 00>`. |
+| `randomTraceId()`, `randomSpanId()` | Status: Deprecated. Use `childTraceIds` of `@spinajs/tracing`. 32 and 16 lowercase hex chars from `crypto.getRandomValues`. |
+| `ITraceContext` | Status: Deprecated. Use `TraceIds` of `@spinajs/tracing`. `{ traceId, spanId, sampled }`. |
+
+The deprecated helpers are removed in 5.0. They mint ids of their own, outside any span, so a trace they continue never reaches the tracing backend.
 
 ## Services and extension points
 
@@ -81,7 +83,7 @@ export async function bootApp(): Promise<void> {
 ## Best practices
 
 - Wrap each unit of background work (queue job, cron tick, socket message) in `LogContext.with({ jobId, ... }, ...)`.
-- Propagate traces on outgoing calls: send `formatTraceparent(...)` built from the current `traceId`.
+- Propagate traces on outgoing calls: `injectTraceContext(headers)` of `@spinajs/tracing` writes the current `traceparent` into the headers.
 - Keep ambient keys short and stable (`requestId`, `tenant`, `jobId`); they appear on every line and every JSON record.
 
 ## Patterns and antipatterns
@@ -100,7 +102,8 @@ await LogContext.with({ jobId }, () => processInvoice(invoice));
 
 ```ts sample
 import { DI } from '@spinajs/di';
-import { Log, LogContext, formatTraceparent, newTraceContext } from '@spinajs/log';
+import { Log, LogContext } from '@spinajs/log';
+import { activeTraceIds, childTraceIds, extractTraceContext, traceparentOf } from '@spinajs/tracing';
 
 interface IJob {
   id: string;
@@ -110,7 +113,7 @@ interface IJob {
 }
 
 export async function runJob(job: IJob, handler: (payload: IJob['payload']) => Promise<void>): Promise<void> {
-  const trace = newTraceContext(job.traceparent);
+  const trace = childTraceIds(extractTraceContext(job.traceparent ? { traceparent: job.traceparent } : {}));
   const log = DI.resolve(Log, ['jobs.invoices']);
 
   await LogContext.with({ jobId: job.id, tenant: job.tenant, traceId: trace.traceId, spanId: trace.spanId }, async () => {
@@ -118,7 +121,7 @@ export async function runJob(job: IJob, handler: (payload: IJob['payload']) => P
 
     await fetch('http://billing.internal/render', {
       method: 'POST',
-      headers: { traceparent: formatTraceparent(trace), 'content-type': 'application/json' },
+      headers: { traceparent: traceparentOf(trace), 'content-type': 'application/json' },
       body: JSON.stringify(job.payload),
     });
 
@@ -129,8 +132,8 @@ export async function runJob(job: IJob, handler: (payload: IJob['payload']) => P
 
 export function enqueueFromRequest(payload: IJob['payload']): IJob {
   const ctx = LogContext.active();
-  const traceparent = typeof ctx.traceId === 'string' && typeof ctx.spanId === 'string' ? formatTraceparent({ traceId: ctx.traceId, spanId: ctx.spanId, sampled: true }) : undefined;
-  return { id: crypto.randomUUID(), tenant: String(ctx.tenant ?? 'default'), traceparent, payload };
+  const ids = activeTraceIds();
+  return { id: crypto.randomUUID(), tenant: String(ctx.tenant ?? 'default'), traceparent: ids ? traceparentOf(ids) : undefined, payload };
 }
 ```
 
@@ -139,3 +142,4 @@ export function enqueueFromRequest(payload: IJob['payload']): IJob {
 - [Layouts](03-layouts.md): print `${requestId}` or `${traceId}` on text lines.
 - [Performance measurement](15-performance-measurement.md): the per-request `perf` accumulator lives in the same store.
 - `@spinajs/http`: the `RequestId` middleware and the per-action store.
+- [`@spinajs/tracing`](../tracing/README.md): the trace ids, `traceparent` propagation and spans.
