@@ -90,6 +90,17 @@ class IouCoded extends ModelBase<IouCoded> {
   public Name: string;
 }
 
+@Connection('sqlite')
+@Model('iou_tcoded')
+class IouTCoded extends ModelBase<IouTCoded> {
+  @Primary({ generated: 'assigned' })
+  public Id: string;
+
+  public Code: string;
+
+  public Name: string;
+}
+
 function sqlite(): SqliteOrmDriver {
   const connection = db().Connections.get('sqlite');
   if (!(connection instanceof SqliteOrmDriver)) {
@@ -135,11 +146,12 @@ describe('sqlite: insertOrUpdate() takes 0 as a key where insert() would store i
     await run('CREATE TABLE iou_bigint (Id INTEGER PRIMARY KEY, Name TEXT NULL)');
     await run('CREATE TABLE iou_pair (A INTEGER, B INTEGER, Name TEXT NULL, PRIMARY KEY (A, B))');
     await run('CREATE TABLE iou_coded (Id INTEGER PRIMARY KEY, Code TEXT NOT NULL UNIQUE, Name TEXT NULL)');
+    await run('CREATE TABLE iou_tcoded (Id TEXT PRIMARY KEY, Code TEXT NOT NULL UNIQUE, Name TEXT NULL)');
     await db().reloadTableInfo();
   });
 
   beforeEach(async () => {
-    for (const table of ['iou_auto', 'iou_assigned', 'iou_text', 'iou_uuid', 'iou_int64', 'iou_bigint', 'iou_pair', 'iou_coded']) {
+    for (const table of ['iou_auto', 'iou_assigned', 'iou_text', 'iou_uuid', 'iou_int64', 'iou_bigint', 'iou_pair', 'iou_coded', 'iou_tcoded']) {
       await run(`DELETE FROM ${table}`);
     }
     await run("INSERT INTO iou_auto VALUES (5, 'stored5')");
@@ -148,6 +160,7 @@ describe('sqlite: insertOrUpdate() takes 0 as a key where insert() would store i
     await run("INSERT INTO iou_uuid VALUES ('', 'storedE'), ('k', 'storedK')");
     await run("INSERT INTO iou_pair VALUES (1, 0, 'stored0'), (1, 2, 'stored2')");
     await run("INSERT INTO iou_coded VALUES (1, 'a', 'storedA')");
+    await run("INSERT INTO iou_tcoded VALUES ('k', 'a', 'storedA')");
   });
 
   after(() => {
@@ -254,7 +267,7 @@ describe('sqlite: insertOrUpdate() takes 0 as a key where insert() would store i
     });
   });
 
-  describe('static insert(row, InsertOrUpdate) conflicts on the key of a table without a unique column', () => {
+  describe('static insert(row, InsertOrUpdate) conflicts on the one unique column the row carries, else on the key', () => {
     async function staticUpsert(fn: () => PromiseLike<unknown>) {
       const capture = captureStatements();
       try {
@@ -296,6 +309,25 @@ describe('sqlite: insertOrUpdate() takes 0 as a key where insert() would store i
       expect(out.error).to.eq(undefined);
       expect(out.writes.map(([sql]) => sql)).to.deep.eq(['INSERT INTO `iou_coded` (`Id`,`Code`,`Name`) VALUES (?,?,?) ON CONFLICT(`Code`) DO UPDATE SET `Code` = excluded.`Code`,`Name` = excluded.`Name` RETURNING *;']);
       expect(await rowsOf('iou_coded')).to.deep.eq([{ Id: 1, Code: 'a', Name: 'new' }]);
+    });
+
+    it('a text key flagged unique and a unique column: a row with another key updates the row that holds the value', async () => {
+      const out = await staticUpsert(() => IouTCoded.insert({ Id: 'z', Code: 'a', Name: 'new' }, InsertBehaviour.InsertOrUpdate));
+
+      expect(out.error).to.eq(undefined);
+      expect(out.writes.map(([sql]) => sql)).to.deep.eq(['INSERT INTO `iou_tcoded` (`Id`,`Code`,`Name`) VALUES (?,?,?) ON CONFLICT(`Code`) DO UPDATE SET `Code` = excluded.`Code`,`Name` = excluded.`Name` RETURNING *;']);
+      expect(await rowsOf('iou_tcoded')).to.deep.eq([{ Id: 'k', Code: 'a', Name: 'new' }]);
+    });
+
+    it('a table with a composite key and no unique column updates the stored row', async () => {
+      const out = await staticUpsert(() => IouPair.insert({ A: 1, B: 2, Name: 'new' }, InsertBehaviour.InsertOrUpdate));
+
+      expect(out.error).to.eq(undefined);
+      expect(out.writes.map(([sql]) => sql)).to.deep.eq(['INSERT INTO `iou_pair` (`A`,`B`,`Name`) VALUES (?,?,?) ON CONFLICT(`A`,`B`) DO UPDATE SET `Name` = excluded.`Name` RETURNING *;']);
+      expect(await rowsOf('iou_pair')).to.deep.eq([
+        { A: 1, B: 0, Name: 'stored0' },
+        { A: 1, B: 2, Name: 'new' },
+      ]);
     });
   });
 });
