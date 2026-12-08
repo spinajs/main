@@ -314,13 +314,17 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
   }
 
   /**
-   * None for a stream page, a select of a migration step, and a select whose caller needs the committed rows: it asked
-   * for the primary or locks rows before it ran (the write capture's key read, a read of its own write), or it loads
-   * the relations of a select that did.
+   * None for a stream page, a select of a migration step, a select inside a transaction (it may read the transaction's
+   * own uncommitted writes), and a select whose caller needs the committed rows: it asked for the primary or locks rows
+   * before it ran (the write capture's key read, a read of its own write), or it loads the relations of a select that did.
    */
   protected resultCache(): QueryResultCache | undefined {
     const cache = this._container.get<QueryResultCache>(QueryResultCache) ?? undefined;
-    if (cache === undefined || this._pinnedDriver !== undefined || inMigrationRun() || this._readsCommittedRows() || loadsForCommittedRead(this._driver)) {
+    if (cache === undefined || this._pinnedDriver !== undefined || inMigrationRun() || this._driver.CurrentTransaction !== undefined) {
+      return undefined;
+    }
+
+    if (this._readsCommittedRows() || loadsForCommittedRead(this._driver)) {
       return undefined;
     }
 
