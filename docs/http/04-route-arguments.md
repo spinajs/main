@@ -30,6 +30,8 @@ File and form arguments (`@File`, `@Files`, `@CsvFile`, `@JsonFile`, `@Form`, `@
    - `number`: `Number(value)`; `''` becomes `undefined`, `0` stays `0`;
    - `bigint`: `BigInt(value)`; a bad value throws `InvalidArgument` (400);
    - `boolean`: `true` for `true`, `1` or the string `'true'` in any case; otherwise `false`.
+
+   With `strictNullChecks`, TypeScript records `x: string | undefined` (also `number | undefined`, `boolean | undefined`) as `Object` in the decorator metadata, while `x?: string` stays `String`. Such an argument is still read as its scalar when the schema of step 3 says `type` `string`, `number`, `integer` or `boolean`, or, without one, when the manifest's derived schema does: header `Last-Event-ID: 101` stays the string `'101'`, `?q=hello` stays `'hello'`. Without a schema and without a manifest nothing names the scalar, and the argument is read as `object` below: `?q=101` becomes the number `101`, `?q=hello` answers 400. Write `x?: string` for an optional scalar.
 5. **Other types**:
    - with a [hydrator](06-argument-hydrators.md) on the type, the raw value is validated, then the hydrator builds the result;
    - `@Type(Array.ofType(X))`: a JSON string is parsed, the value must be an array (else `InvalidArgument`), each item becomes `new X(item)`, then the array is validated;

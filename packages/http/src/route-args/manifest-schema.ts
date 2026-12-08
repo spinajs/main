@@ -27,8 +27,28 @@ const DERIVED_KINDS: Partial<Record<string, ManifestValidationOptions>> = {
   [ParameterType.Headers]: WHOLE_FROM_STRINGS,
 };
 
-/** Throws `ValidationFailed` for invalid data, else returns the value the argument is built from. */
-export type DerivedArgCheck = (data: unknown) => unknown;
+/** A JSON Schema `type` a request value is read as without parsing it as JSON. */
+export type ScalarSchemaType = 'string' | 'number' | 'integer' | 'boolean';
+
+/**
+ * Throws `ValidationFailed` for invalid data, else returns the value the argument is built from. `scalar` is the derived
+ * schema's type when it is a plain scalar: an argument typed `string | undefined` is recorded as `Object`, and only the
+ * manifest still knows it is a string.
+ */
+export type DerivedArgCheck = ((data: unknown) => unknown) & { readonly scalar?: ScalarSchemaType };
+
+const SCALAR_TYPES: readonly string[] = ['string', 'number', 'integer', 'boolean'] satisfies readonly ScalarSchemaType[];
+
+/** The scalar a schema names by its `type` alone; a well-known type ( `x-spinajs-type` ) has a hydrator of its own. */
+export function scalarSchemaTypeOf(schema: unknown): ScalarSchemaType | undefined {
+  if (typeof schema !== 'object' || schema === null || 'x-spinajs-type' in schema || !('type' in schema)) return undefined;
+  const { type } = schema;
+  return typeof type === 'string' && isScalarSchemaType(type) ? type : undefined;
+}
+
+function isScalarSchemaType(type: string): type is ScalarSchemaType {
+  return SCALAR_TYPES.includes(type);
+}
 
 export type DerivedArgValidators = ReadonlyMap<IRouteParameter, DerivedArgCheck>;
 
@@ -145,10 +165,10 @@ function locatedIn(err: ValidationFailed, wire: ParamWire | undefined): Validati
  * that assigns what it gets, and a model hydrated from it, must not receive undeclared keys: the argument gets a copy
  * with the declared root keys only, `req.body` stays as sent.
  */
-function checkOf(validator: ManifestValidator, check: DerivedCheck): DerivedArgCheck {
+function checkOf(validator: ManifestValidator, check: DerivedCheck, schema: unknown): DerivedArgCheck {
   const validate: ManifestDataValidator = validator.validator(check.id, check.options);
   const declared = check.options === WHOLE_BODY ? validator.closedRootProperties(check.id) : undefined;
-  return (data) => {
+  const run = (data: unknown): unknown => {
     try {
       validate(data);
     } catch (err) {
@@ -156,6 +176,8 @@ function checkOf(validator: ManifestValidator, check: DerivedCheck): DerivedArgC
     }
     return declared ? declaredOnly(data, declared) : data;
   };
+  const scalar = scalarSchemaTypeOf(schema);
+  return scalar ? Object.assign(run, { scalar }) : run;
 }
 
 function derivedCheckOf(declared: ParamEntry | undefined, param: IRouteParameter, route: IRoute): DerivedCheck | undefined {
@@ -196,7 +218,7 @@ export function derivedValidatorsOf({ container, controller, lineage, route, mou
     if (!check) continue;
 
     try {
-      validators.set(param, checkOf(manifestValidatorOf(manifest), check));
+      validators.set(param, checkOf(manifestValidatorOf(manifest), check, manifest.schemas[check.id]));
     } catch (err) {
       const problem = `argument ${check.name} of ${controller}::${String(route.Method)} cannot be validated: ${(err as Error).message}`;
       if (effective.settings.mode === 'require') {
