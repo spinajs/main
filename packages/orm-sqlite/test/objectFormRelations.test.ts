@@ -80,9 +80,13 @@ describe('object form with relation keys', function () {
     expect(() => UowOrder.where({ Items: { Sku: 'A' } }).toDB()).to.throw(InvalidArgument);
   });
 
-  // WB07-Q1, answer A as built: an undefined value one level down widens an OR, where `orWhere({ Qty: undefined })` adds nothing
+  // WB07-Q1, answer A as built: an undefined value one level down widens an OR; ORM-WHERE-OBJECT-UNDEFINED-Q1 (b) refuses `orWhere({ Qty: undefined })`
   it('a relation object whose only value is undefined matches every row with a related row', async () => {
     expect(skus(await UowOrderItem.where('Sku', 'NOPE').orWhere({ Order: { Total: undefined } }).order('Id'))).to.deep.equal(['A', 'B']);
-    expect(skus(await UowOrderItem.where('Sku', 'NOPE').orWhere({ Qty: undefined }).order('Id'))).to.deep.equal([]);
+    expect(totals(await UowOrder.where('Total', 0).orWhere({ Items: [{ Sku: undefined }, { Sku: 'Z' }] }).order('Id'))).to.deep.equal([10, 20]);
+  });
+
+  it('a plain object whose only key is undefined throws instead of adding no condition', () => {
+    expect(() => UowOrderItem.where('Sku', 'NOPE').orWhere({ Qty: undefined })).to.throw(InvalidArgument, /every key is undefined \(Qty\)/);
   });
 });

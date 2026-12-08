@@ -524,7 +524,13 @@ export class WhereBuilder<T> implements IWhereBuilder<T> {
 
   /** `{ a: 1, b: 2 }` is `a = 1 AND b = 2`; ORed with what precedes, those keys stay one group. */
   private addObject(connector: WhereBoolean, obj: object): this {
+    const keys = Object.keys(obj);
     const entries: [string, unknown][] = Object.entries(obj).filter(([, value]) => value !== undefined);
+    // Skipping every key would leave no condition: a narrowed delete or update would reach every row.
+    if (keys.length > 0 && entries.length === 0) {
+      throw new InvalidArgument(`where() got an object whose every key is undefined (${keys.join(', ')}); it would match every row. Leave the condition out, or pass null for IS NULL`);
+    }
+
     if (connector === WhereBoolean.OR && entries.length > 1) {
       return this.pushBuilt(WhereBoolean.OR, false, (group) => group.addObject(WhereBoolean.AND, obj));
     }
@@ -557,10 +563,13 @@ export class WhereBuilder<T> implements IWhereBuilder<T> {
   /** A related row matching the object exists; for a list, one matching any element. An empty list matches no row. */
   private addRelatedRows(connector: WhereBoolean, relation: IRelationDescriptor, value: object): void {
     const rows: unknown[] = Array.isArray(value) ? value : [value];
-    const conditions = rows.filter((row): row is object => _.isPlainObject(row));
-    if (conditions.length !== rows.length) {
+    const plain = rows.filter((row): row is object => _.isPlainObject(row));
+    if (plain.length !== rows.length) {
       throw new InvalidArgument(`where(): ${relation.Name} takes objects of conditions on ${relation.TargetModel.name}`);
     }
+
+    // a related-row object without values still means "has a related row", as `{}` does
+    const conditions = plain.map((row) => _.omitBy(row, (v) => v === undefined));
 
     this.pushBuilt(connector, false, (group) =>
       group.whereExist(relation.Name, function (this: IWhereBuilder<unknown>) {
