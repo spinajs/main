@@ -29,7 +29,7 @@ The command exits 1 when a diagnostic of the `--fail-on` severity or worse is pr
 
 ## What the bounded engine does not decide
 
-The bounded engine answers `holds` only for what its search covers of what the real engine accepts. It searches `k` objects per type, one principal without companions that acts for itself, under any id, and requests where every attribute a caveat reads is present. A policy whose relations name no principal type, such as an ABAC policy that permits "every principal", is searched with a `user`. A caveat that reads `principal.id` names the counterexample's principal, so a condition on the id and the owner check (`{ attr: 'resource.ownerId', eq: { ref: 'principal.id' } }`) are decided.
+The bounded engine answers `holds` only for what its search covers of what the real engine accepts. It searches `k` objects per type and one principal under any id, with a companion of each type a caveat's `principalTypes` lists or without one, acting for itself or with an actor apart from it where a caveat reads `actor.*` (one of each type `actor.type` is compared with, and one of a type none names), and requests where every attribute a caveat reads is present. A policy whose relations name no principal type, such as an ABAC policy that permits "every principal", is searched with a `user`. A caveat that reads `principal.id` names the counterexample's principal, so a condition on the id and the owner check (`{ attr: 'resource.ownerId', eq: { ref: 'principal.id' } }`) are decided.
 
 What falls outside that space is not decided (`AZV003`, `not decided: <message>`), never guessed:
 
@@ -37,7 +37,7 @@ What falls outside that space is not decided (`AZV003`, `not decided: <message>`
 | --- | --- | --- |
 | A caveat that reads `principal.type`, such as an ABAC policy's `principalTypes`, while the IR does not record `principal.companions: 'refuse'` | `principal.type is not modelled: the ABAC engine also matches a policy's principalTypes against the principal's companions, which the reference evaluator does not have` | The engine also accepts a principal whose companion has the type. |
 | A caveat that compares `principal.type` with a reference (`{ attr: 'resource.kind', eq: { ref: 'principal.type' } }`) | `principal.type compared with resource.kind is not modelled: the search covers the principal types a caveat names as literals` | The search covers only the principal types a caveat names as literals; a type matched through a reference is never searched. |
-| A caveat that reads `actor.*`, such as `actorTypes` | `actor.type is not modelled: the reference evaluator has no actor apart from the principal` | The engine lets an agent act for a user. |
+| A caveat that compares `actor.type` with a reference | `actor.type compared with resource.kind is not modelled: the search covers the actor types a caveat names as literals` | As for `principal.type`: an actor type matched through a reference is never searched. |
 | A null test (`{ attr: 'resource.archivedAt', null: false }`) | `a null test on resource.archivedAt is not modelled: the encoding gives every attribute a value` | A missing attribute is null for the engine. |
 | No counterexample where a permission must be denied (`implies`) and a caveat reads an attribute | `no counterexample up to k=3, which proves nothing here: doc:delete must be denied, and a request that lacks resource.status is not modelled` | A request that lacks the attribute can be denied where every value allows it. A counterexample that is found is still reported. |
 
@@ -45,7 +45,7 @@ Where the IR records `principal.companions: 'refuse'` (the domain's `authz.princ
 
 Elsewhere an ABAC policy with `principalTypes` is not decided by either engine.
 
-Exit codes change for some policies compared with earlier releases. In a domain that refuses companions, an assertion over a policy with `principalTypes` turns from `AZV003` to `holds`, `AZV001` or `AZV007`. An ABAC policy that was not searched before (no relation names a principal type) is searched now, and its assertions can turn from `AZV003` to `AZV001` (exit 1 by default) or `AZV007`. A bounded `holds` that rested on a null test, on an attribute the request may lack, on `principal.type` or on `actor.*` turns into `AZV003`. `--fail-on bounded` fails on both; `--fail-on error` passes `AZV003`.
+Exit codes change for some policies compared with earlier releases. In a domain that refuses companions, an assertion over a policy with `principalTypes` turns from `AZV003` to `holds`, `AZV001` or `AZV007`. An ABAC policy that was not searched before (no relation names a principal type) is searched now, and its assertions can turn from `AZV003` to `AZV001` (exit 1 by default) or `AZV007`. A bounded `holds` that rested on a null test, on an attribute the request may lack or on `principal.type` turns into `AZV003`. A policy that reads `actor.*` (ABAC `actorTypes`) is decided now: its assertions turn from `AZV003` to `holds`, `AZV001` or `AZV007`. `--fail-on bounded` fails on both; `--fail-on error` passes `AZV003`.
 
 ## Comparing two policies
 
