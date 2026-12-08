@@ -31,6 +31,10 @@
     "./scheduler": {
       "types": "./lib/scheduler.d.ts",
       "import": "./lib/scheduler.js"
+    },
+    "./entries": {
+      "types": "./lib/entries.d.ts",
+      "import": "./lib/entries.js"
     }
   },
   "typesVersions": {
@@ -52,6 +56,9 @@
       ],
       "scheduler": [
         "lib/scheduler.d.ts"
+      ],
+      "entries": [
+        "lib/entries.d.ts"
       ]
     }
   },

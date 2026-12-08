@@ -130,6 +130,16 @@ type no `@Parent` names in the running process, the write fails with `AuthzConfi
 module that declares parents (for tenants: `@spinajs/tenancy-orm/authz`) in every process that writes such rows.
 `authz:ancestors-verify` prints the same line next to the extra rows of such a type.
 
+A module can add parents no decorator declares: `registerParentSource((model) => [...])` makes every entry built from
+then on carry the parents the source derives for its class (`@spinajs/tenancy-orm/authz` derives the tenant column).
+A derived parent on a column that is a `@Parent` of another type fails when the entry is read. The source is known only
+in a process that loaded the module, which is why `authz:ancestors-rebuild` refuses to drop links it cannot see.
+
+`typesAbove(type, { required: true })` follows NOT NULL parents only, declared and derived: the types a row of `type`
+cannot exist without (`authz.rbac.setsWithin` reads it). `@spinajs/authz-orm/entries` exports `classesOf`, `entryOf`,
+`registeredTypes` and `typesAbove` without what the main entry registers at import (the adapter, the ancestor
+migration, the query middleware, the write observers, the contributor), for packages that only read the entries.
+
 Both run as `SYSTEM`. A `type` with no `@AccessResource` model fails with `no @AccessResource model has type '<type>'` and exit code 1, except for `authz:ancestors-rebuild <type> --prune`. Both read whole tables: every table of the type and of every type above it (`typesAbove()`).
 
 ## Important behaviour
