@@ -80,6 +80,11 @@ describe('socket access in the manifest, as http-socket mounts it', () => {
       ]);
     });
 
+    it('are those of @SocketAccess when @Access is written above it, which guards no socket handler', () => {
+      expect(entry('stacked.above')?.access).to.deep.equal(reason('checked by the issuer'));
+      expect(entry('stackedclass.upload')?.access).to.deep.equal(reason('the payload is a signed blob'));
+    });
+
     it('are not read from the options of @Access, which skips no filter', () => {
       expect(entry('GET /options/computed')?.access).to.deep.equal([[{ type: 'AccessPolicy', options: ['doc:share'] }]]);
     });

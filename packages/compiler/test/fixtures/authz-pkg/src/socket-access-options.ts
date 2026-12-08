@@ -41,3 +41,20 @@ export class SignedSocket extends BaseSocketController {
   @Command('upload')
   public async upload(@Payload() payload: Share): Promise<void> { void payload; }
 }
+
+/** `@Access` written above `@SocketAccess` guards nothing on a socket handler (AUTHZ013); the options are those of `@SocketAccess`. */
+@SocketController('stacked')
+export class StackedAccessSocket extends BaseSocketController {
+  @Command('above')
+  @Access('doc:read')
+  @SocketAccess('doc:share', { unfilteredInput: 'checked by the issuer' })
+  public async above(@Payload() payload: Share): Promise<void> { void payload; }
+}
+
+@SocketController('stackedclass')
+@Access('doc:read')
+@SocketAccess('doc:share', SIGNED)
+export class StackedClassSocket extends BaseSocketController {
+  @Command('upload')
+  public async upload(@Payload() payload: Share): Promise<void> { void payload; }
+}

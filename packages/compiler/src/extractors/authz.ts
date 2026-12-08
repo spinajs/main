@@ -86,13 +86,16 @@ function routeEntryPoints(controllers: ControllerEntry[], classes: Map<string, t
   });
 }
 
+const SOCKET_ACCESS = ['SocketAccess'];
+
 function socketEntryPoints(controllers: SocketControllerEntry[], classes: Map<string, ts.ClassDeclaration>, ctx: ExtractorContext): EntryPoint[] {
   return controllers.flatMap((c) => {
     const cls = classes.get(sourceKey(c.source));
-    const classScope = { permissions: c.access, options: classAccessOptionsOf(cls, ctx) };
+    // http-socket mounts only @SocketAccess; an @Access written above it must not hide its options.
+    const classScope = { permissions: c.access, options: classAccessOptionsOf(cls, ctx, SOCKET_ACCESS) };
     const fullName = (name: string): string => (c.prefix ? `${c.prefix}.${name}` : name);
     const access = (handler: { handler?: string; access?: string[]; policies?: PolicyRef[][] }): PolicyRef[][] =>
-      withPermissions(combineScopes(c.policies ?? [], handler.policies ?? []), { class: classScope, route: { permissions: handler.access, options: accessOptionsOf(methodOf(cls, handler.handler, ctx), ctx) } });
+      withPermissions(combineScopes(c.policies ?? [], handler.policies ?? []), { class: classScope, route: { permissions: handler.access, options: accessOptionsOf(methodOf(cls, handler.handler, ctx), ctx, SOCKET_ACCESS) } });
     return [
       ...c.commands.map((cmd) => ({ kind: 'socket-command' as const, id: fullName(cmd.name), access: access(cmd), source: cmd.source })),
       ...c.events.map((ev) => ({ kind: 'socket-event' as const, id: fullName(ev.name), access: access(ev), source: c.source })),
