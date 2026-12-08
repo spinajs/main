@@ -146,6 +146,17 @@ describe('WHERE and HAVING conditions', function () {
     });
   });
 
+  it('a cloned query keeps between, in-set, starts-with and exactly on an aggregate column in HAVING', () => {
+    withAggregateTotal(() => {
+      const aliased = () => UowOrder.query().setAlias('o');
+      for (const query of [aliased().whereBetween('Total', [1, 5]), aliased().whereInSet('Total', ['a']), aliased().whereStartsWith('Total', '1'), aliased().whereExactly('Total', '1')]) {
+        const compiled = sql(query.clone());
+        expect(compiled).to.match(/ HAVING .*`Total`/).and.not.match(/ WHERE /);
+        expect(compiled).to.not.contain('`o`.`Total`');
+      }
+    });
+  });
+
   it('whereBetween(), whereInSet(), whereStartsWith() and whereExactly() on an aggregate column inside a group throw', () => {
     withAggregateTotal(() => {
       for (const add of [
