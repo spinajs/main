@@ -412,6 +412,8 @@ the target of a many-to-many relation.
 | `executing` | `true` when the SQL is built for a statement the driver is about to run, `false` when `toDB()` was called to print it or by `stream()` on its source. |
 | `on(condition)` | ANDs `condition` with the rest of the `ON`, in brackets of its own. `this` is a where builder on the joined table and its model (`model`, else `relation.TargetModel`): a column name is qualified with the join's alias. |
 
+With a `QueryResultCache` registered ([Query result cache seams](27-query-result-cache.md)) the select builder compiles the statement itself, once, before the cache is asked, and the driver runs that compilation. That compile is the compile of an execution too: `executing` is `true` in it.
+
 ```ts sample
 import { Injectable } from '@spinajs/di';
 import { Connection, forQueries, Model, ModelBase, Primary, QueryMiddleware } from '@spinajs/orm';

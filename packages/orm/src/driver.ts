@@ -782,6 +782,11 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
     return this._mergeSessionSettings(this._sessionSettingsProviders());
   }
 
+  /** The session settings a statement issued now would run with; a result cache keys on them. */
+  public sessionSettingsInScope(): Promise<SessionSettings | undefined> {
+    return this.sessionSettings();
+  }
+
   private _sessionSettingsProviders(): ConnectionSessionSettings[] {
     // Drivers built outside DI (test doubles) have no container until resolve() runs.
     return this.Container?.resolve(Array.ofType(ConnectionSessionSettings)) ?? [];

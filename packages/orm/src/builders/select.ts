@@ -22,6 +22,8 @@ import { sqlDialectOf } from '../sql-dialect.js';
 import { hasPk } from '../primary-keys.js';
 import { executeRecorded, inMigrationRun } from '../schema-touches.js';
 import { ReplicaRouter, wroteInScope } from '../replica-router.js';
+import { QueryResultCache } from '../result-cache.js';
+import { noteRawSql, trackRawSql } from '../explain/raw-sql.js';
 import { readRouteOf, withReadRoute } from '../read-route.js';
 import { ConnectionState } from '../resilience.js';
 import type { IRelationSort } from './internal.js';
@@ -37,7 +39,7 @@ import { GroupByBuilder } from './group-by.js';
 import { JoinBuilder } from './join.js';
 import { WithRecursiveBuilder } from './with-recursive.js';
 import { WhereBuilder } from './where.js';
-import { isExecutionBuild } from '../execution-build.js';
+import { asExecutionBuild, isExecutionBuild } from '../execution-build.js';
 
 const MERGED_INTO_JOIN: BuilderExecution = { kind: 'merged', into: 'join' };
 
@@ -276,6 +278,9 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
   /** The connection the last execution read; the relation loads of its rows read the same one. */
   protected _readDriver?: OrmDriver;
 
+  // State of one execution, not of the builder: clone() must not copy it.
+  private _executionCompile: { readonly compiled: ICompilerOutput; readonly rawSql: boolean } | undefined;
+
   public onPrimary(): this {
     this._onPrimary = true;
     return this;
@@ -308,7 +313,62 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
     return routed ? read : undefined;
   }
 
+  /**
+   * None for a stream page, a select of a migration step, and a select whose caller needs the committed rows: it asked
+   * for the primary or locks rows before it ran (the write capture's key read, a read of its own write), or it loads
+   * the relations of a select that did.
+   */
+  protected resultCache(): QueryResultCache | undefined {
+    const cache = this._container.get<QueryResultCache>(QueryResultCache) ?? undefined;
+    if (cache === undefined || this._pinnedDriver !== undefined || inMigrationRun() || this._readsCommittedRows()) {
+      return undefined;
+    }
+
+    return cache;
+  }
+
+  /** Up to the select whose populate() created this one, also past the query of a to-one populate, which never runs. */
+  private _readsCommittedRows(): boolean {
+    return this._onPrimary || this._rowLock !== undefined || (this._populatedFrom()?._readsCommittedRows() ?? false);
+  }
+
+  // populatedFrom() of populated-from.ts, which imports this module and so cannot be imported here
+  private _populatedFrom(): SelectQueryBuilder | undefined {
+    const source = this._owner?.SourceQuery;
+    return source instanceof SelectQueryBuilder ? source : undefined;
+  }
+
+  /** `Builder` calls this between the before and the after hooks, so a hit replaces only the driver round trip. */
   protected async _executeOnDriver(): Promise<T> {
+    const cache = this.resultCache();
+    if (cache === undefined) {
+      return this._readWithFailover();
+    }
+
+    // The compile of this execution, tracked and marked like the driver's own, which it replaces.
+    const [compiled, rawSql] = trackRawSql(() => asExecutionBuild(() => this.toDB()));
+    this._executionCompile = { compiled, rawSql };
+    try {
+      const answer = await cache.lookup(this, compiled);
+      if (Array.isArray(answer)) {
+        return answer as T;
+      }
+
+      const rows = await this._readWithFailover();
+      if (answer !== undefined && Array.isArray(rows)) {
+        await answer.store(rows);
+      }
+
+      return rows;
+    } finally {
+      this._executionCompile = undefined;
+      // The flag was unset, or lookup would not have run: an onPrimary() of lookup chose this execution's connection
+      // only, and the populates of these rows and a later clone must not take it for the caller's.
+      this._onPrimary = false;
+    }
+  }
+
+  private async _readWithFailover(): Promise<T> {
     const driver = this.executionDriver();
     this._readDriver = driver;
     try {
@@ -837,6 +897,15 @@ export class SelectQueryBuilder<T = any> extends QueryBuilder<T> {
   }
 
   public toDB(): ICompilerOutput {
+    const kept = this._executionCompile;
+    if (kept !== undefined) {
+      // The driver compiles inside trackRawSql(): it has to hear about raw text although nothing is built again.
+      if (kept.rawSql) {
+        noteRawSql();
+      }
+      return kept.compiled;
+    }
+
     this.validateSorts();
     const compiler = this._container.resolve<SelectQueryCompiler>(SelectQueryCompiler, [this]);
     return this._compileStatement(this._correlationSource !== undefined, () => compiler.compile());
