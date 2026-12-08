@@ -512,14 +512,20 @@ export class SqlJoinStatement extends JoinStatement {
     return selfBracketed ? ` AND ${compiled.expression}` : ` AND ( ${compiled.expression} )`;
   }
 
-  /** What a joined table name is prefixed with; the database here, a dialect may name a schema or nothing. */
-  protected tableQualifier(driver: OrmDriver): string | undefined {
+  /**
+   * What a joined table name is prefixed with; the database here, a dialect may name a schema or nothing. `executing` is
+   * the connection the statement runs on, when it is known.
+   */
+  protected tableQualifier(driver: OrmDriver, _executing?: OrmDriver): string | undefined {
     return driver.Options.Database;
   }
 
-  /** A source or joined table as the statement names it; a dialect whose qualified name has more parts overrides this. */
-  protected qualifiedTable(driver: OrmDriver, table: string): string {
-    const qualifier = this.tableQualifier(driver);
+  /**
+   * A source or joined table as the statement names it; a dialect whose qualified name has more parts overrides this.
+   * `executing` is the connection the statement runs on, when it is known.
+   */
+  protected qualifiedTable(driver: OrmDriver, table: string, executing?: OrmDriver): string {
+    const qualifier = this.tableQualifier(driver, executing);
     return qualifier ? `${this.Quoter.quote(qualifier)}.${this.Quoter.quote(table)}` : this.Quoter.quote(table);
   }
 
@@ -579,11 +585,11 @@ export class SqlJoinStatement extends JoinStatement {
     const joinedTable = joinTable;
 
     if (sourceTableAlias) {
-      sourceTable = `${this.qualifiedTable(sourceModelDriver, sourceTable)} as ${this.Quoter.quote(sourceTableAlias)}`;
+      sourceTable = `${this.qualifiedTable(sourceModelDriver, sourceTable, this._options.builder?.Driver)} as ${this.Quoter.quote(sourceTableAlias)}`;
     }
 
     if (joinTableAlias) {
-      joinTable = `${this.qualifiedTable(joinModelDriver, joinTable)} as ${this.Quoter.quote(joinTableAlias)}`;
+      joinTable = `${this.qualifiedTable(joinModelDriver, joinTable, this._options.builder?.Driver)} as ${this.Quoter.quote(joinTableAlias)}`;
     }
 
     const primaryKey = `${this.Quoter.quote(sourceTableAlias ?? sourceTable)}.${this.Quoter.quote(this._options.sourceTablePrimaryKey as string)}`;
