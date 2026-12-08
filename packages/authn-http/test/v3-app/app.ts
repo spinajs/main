@@ -42,7 +42,7 @@ export function appPort(): number {
   return port;
 }
 
-export const appOrigin = (): string => `http://localhost:${appPort()}`;
+export const appOrigin = (): string => `http://127.0.0.1:${appPort()}`;
 export const COOKIE_SECRET = 'v3-app-' + 'Zq8Lw2Rt'.repeat(6);
 
 export const dir = (path: string) => resolve(normalize(join(process.cwd(), 'test', path)));
