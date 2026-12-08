@@ -70,6 +70,30 @@ class RktOwner extends ModelBase {
 }
 
 @Connection('sqlite')
+@Model('rkt_num_link')
+class RktNumLink extends ModelBase {
+  @Primary()
+  public Id: number;
+
+  public owner_id: number;
+
+  public tag_id: number;
+}
+
+// The mirror of RktOwner's tags: a TEXT owner key linked through an INTEGER junction column.
+@Connection('sqlite')
+@Model('rkt_text_owner')
+class RktTextOwner extends ModelBase {
+  @Primary()
+  public Id: string;
+
+  public Name: string;
+
+  @HasManyToMany(RktNumLink, RktTag, { targetModelPKey: 'Id', sourceModelPKey: 'Id', junctionModelTargetPk: 'tag_id', junctionModelSourcePk: 'owner_id' })
+  public Tags: Relation<RktTag, RktTextOwner>;
+}
+
+@Connection('sqlite')
 @Model('rkt_node')
 class RktNode extends ModelBase<RktNode> {
   @Primary()
@@ -103,6 +127,8 @@ describe('sqlite populate() whose relation keys hydrate as different types', fun
     await run('CREATE TABLE rkt_tag (Id INTEGER PRIMARY KEY, Name TEXT)');
     await run('CREATE TABLE rkt_link (Id INTEGER PRIMARY KEY, owner_id TEXT, tag_id INTEGER)');
     await run('CREATE TABLE rkt_node (Id INTEGER PRIMARY KEY, Name TEXT, parent_id TEXT NULL)');
+    await run('CREATE TABLE rkt_text_owner (Id TEXT PRIMARY KEY, Name TEXT)');
+    await run('CREATE TABLE rkt_num_link (Id INTEGER PRIMARY KEY, owner_id INTEGER, tag_id INTEGER)');
     await db().reloadTableInfo();
 
     await run("INSERT INTO rkt_owner VALUES (1, 'o1', 'A', '20'), (2, 'o2', 'B', '10')");
@@ -110,10 +136,18 @@ describe('sqlite populate() whose relation keys hydrate as different types', fun
     await run("INSERT INTO rkt_tag VALUES (1, 't1'), (2, 't2')");
     await run("INSERT INTO rkt_link VALUES (1, '1', 1), (2, '1', 2), (3, '2', 2)");
     await run("INSERT INTO rkt_node VALUES (1, 'root', NULL), (2, 'a', '1'), (3, 'b', '1'), (4, 'a1', '2')");
+    await run("INSERT INTO rkt_text_owner VALUES ('1', 'x1'), ('2', 'x2')");
+    await run('INSERT INTO rkt_num_link VALUES (1, 1, 2), (2, 2, 1), (3, 2, 2)');
   });
 
   afterEach(() => {
     DI.clearCache();
+  });
+
+  it('a many-to-many with a TEXT owner key and an INTEGER junction column gives each owner its own targets', async () => {
+    const owners = await RktTextOwner.query().orderBy('Id').populate('Tags');
+
+    expect(owners.map((o) => names(o.Tags))).to.deep.equal([['t2'], ['t1', 't2']]);
   });
 
   it('a has-many with a TEXT foreign key gives each owner its own children', async () => {

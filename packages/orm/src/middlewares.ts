@@ -29,9 +29,8 @@ export class HasManyRelationMiddleware implements IQueryMiddleware {
       async afterHydration(relationData: ModelBase[]) {
         relationData.forEach((d) => ((d as any).__relationKey__ = self._description.Name));
         data.forEach((d: any) => {
-          const relData = relationData.filter((rd) => {
-            return relationKey(d[self._description.PrimaryKey]) === relationKey((rd as any)[self._description.ForeignKey]);
-          });
+          const ownerKey = relationKey(d[self._description.PrimaryKey]);
+          const relData = relationData.filter((rd) => ownerKey === relationKey((rd as any)[self._description.ForeignKey]));
 
           if (self._description.Factory) {
             d[self._description.Name] = self._description.Factory(d, self._description, d.Container, relData);
@@ -174,7 +173,8 @@ export class HasManyToManyRelationMiddleware implements IQueryMiddleware {
         relationData.forEach((d) => ((d as any).__relationKey__ = self._description.Name));
 
         data.forEach((d) => {
-          const relData = relationData.filter((rd) => relationKey((rd as any).JunctionModel[self._description.ForeignKey]) === relationKey((d as any)[self._description.PrimaryKey]));
+          const ownerKey = relationKey((d as any)[self._description.PrimaryKey]);
+          const relData = relationData.filter((rd) => relationKey((rd as any).JunctionModel[self._description.ForeignKey]) === ownerKey);
           // The real @HasManyToMany descriptor, not the synthetic join one — see the
           // constructor doc. Falls back to the synthetic descriptor so a caller that does
           // not supply it keeps the previous ( broken but unchanged ) behaviour.
