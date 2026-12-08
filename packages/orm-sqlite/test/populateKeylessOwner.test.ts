@@ -210,6 +210,15 @@ describe('sqlite populate() of an owner without its join value', function () {
       expect(names(owner.Tags)).to.deep.eq([]);
       expect(sent).to.deep.eq([]);
     });
+
+    it('for the belongs-to side of a row whose foreign key is NULL, as null', async () => {
+      const link = await PkoLink.get(2);
+      sent = [];
+      await link.Owner.populate();
+
+      expect(link.Owner.Value).to.eq(null);
+      expect(sent).to.deep.eq([]);
+    });
   });
 
   describe('as before', () => {
@@ -237,16 +246,6 @@ describe('sqlite populate() of an owner without its join value', function () {
       expect(names(owner.Items)).to.deep.eq(['zero']);
       expect(names(owner.ByCode)).to.deep.eq(['zero']);
       expect(names(owner.Tags)).to.deep.eq(['t1']);
-    });
-
-    it('populates the belongs-to side of a row whose foreign key is NULL with a statement, finding nothing', async () => {
-      const link = await PkoLink.get(2);
-      sent = [];
-      await link.Owner.populate();
-
-      expect(link.Owner.Value ?? undefined).to.eq(undefined);
-      expect(sent).to.have.lengthOf(1);
-      expect(sent[0]).to.contain('`Id` IS NULL');
     });
 
     it('populates many owners in one query as before, a NULL source column finding nothing', async () => {

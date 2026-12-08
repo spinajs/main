@@ -5,6 +5,7 @@ import { DI, NewInstance } from '@spinajs/di';
 import type { Class, Constructor, ResolveResult } from '@spinajs/di';
 import { DateTime } from 'luxon';
 import { isThenable } from '@spinajs/util';
+import { InvalidOperation } from '@spinajs/exceptions';
 import { createQuery, DeleteQueryBuilder, InsertQueryBuilder, QueryBuilder, SelectQueryBuilder, UpdateQueryBuilder } from './builders.js';
 import { autoKeyColumns, constructedJunctionColumns, junctionRow, settleJunction } from './junction-rows.js';
 import type { IJunctionColumns, IJunctionLink } from './junction-rows.js';
@@ -464,19 +465,31 @@ export class SingleRelation<R extends ModelBase, O extends ModelBase = ModelBase
    * @param callback - optional callback applied to the target query
    */
   public async populate(callback?: (this: SelectQueryBuilder<this>) => void): Promise<void> {
+    const key: unknown = (this._owner as any)[this.Relation!.ForeignKey];
+    const relColumn = this._owner.ModelDescriptor?.Columns.find((c) => c.Name === this.Relation!.ForeignKey);
+    // Without a key the query has no condition and would load the target table's first row.
+    if (key === undefined || key === null) {
+      if (!relColumn?.Nullable) {
+        throw new InvalidOperation(`cannot populate ${this.Relation!.Name} of ${this._owner.constructor.name}: its ${this.Relation!.ForeignKey} is not set`);
+      }
+      this.Value = null;
+      this.Populated = true;
+      this._owner.snapshotRelation(this.Relation!.Name);
+      return;
+    }
+
     const query = createQuery(this.Relation!.TargetModel, SelectQueryBuilder<ModelBase>).query;
     const targetDescriptor = extractModelDescriptor(this.Relation!.TargetModel);
     const joinColumn = this.Relation!.PrimaryKey || targetDescriptor!.PrimaryKey[0];
 
     whereOwnerKey(query, (q) => {
-      q.where({ [joinColumn]: (this._owner as any)[this.Relation!.ForeignKey] });
+      q.where({ [joinColumn]: key });
     });
 
     if (callback) {
       callback.apply(query);
     }
 
-    const relColumn = this._owner.ModelDescriptor?.Columns.find((c) => c.Name === this.Relation!.ForeignKey);
     if (relColumn?.Nullable) {
       this.Value = await query.first();
     } else {
