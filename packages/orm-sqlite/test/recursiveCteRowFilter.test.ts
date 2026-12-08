@@ -1,7 +1,7 @@
 import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { Connection, HasMany, Model, ModelBase, Orm, Primary, QueryContext, Recursive, Relation } from '@spinajs/orm';
-import type { ICompilerOutput, ISelectQueryBuilder } from '@spinajs/orm';
+import type { ICompilerOutput, IWhereBuilder } from '@spinajs/orm';
 import { expect } from 'chai';
 import 'mocha';
 import '@spinajs/log';
@@ -35,7 +35,7 @@ function sql(query: { toDB(): ICompilerOutput | ICompilerOutput[] }): ICompilerO
 }
 
 /** `owner = value`, marked as a condition of every row the statement reads. */
-function ownedBy<Q extends ISelectQueryBuilder<unknown>>(query: Q, value: string): Q {
+function ownedBy<Q extends IWhereBuilder<unknown>>(query: Q, value: string): Q {
   query.where('owner', value);
   const condition = query.Statements.at(-1);
   if (condition === undefined) throw new Error('where() added no statement');
