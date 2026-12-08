@@ -53,4 +53,11 @@ describe('IREvaluator: companions and the actor', () => {
     // The agent's own check passes (a user companion, an agent acting); the delegate's names no actor, so actor.type is the user's.
     expect(await truth({ principal: { ...agent, onBehalfOf: user, delegation: 'intersect', companions: [user] }, actor: agent })).to.equal('deny');
   });
+
+  it('under intersect the agent decides with the request actor', async () => {
+    const delegate: PrincipalFacts = { type: 'agent', id: 'a2', companions: [user] };
+    const p: PrincipalFacts = { ...agent, companions: [user], onBehalfOf: delegate, delegation: 'intersect' };
+    expect(await truth({ principal: p })).to.equal('allow');
+    expect(await truth({ principal: p, actor: { type: 'user', id: 'u2' } })).to.equal('deny');
+  });
 });

@@ -40,11 +40,12 @@ describe('writeOpenFga', () => {
 
   it('writes a caveat with principalTypes as a stand-in: an OpenFGA condition cannot read companions', () => {
     const ir = docsIR();
-    ir.caveats.not_frozen = { ...ir.caveats.not_frozen, principalTypes: ['user'] };
+    ir.types.doc.permissions.publish = { computed: 'edit' };
+    ir.caveats.office_hours = { ...ir.caveats.office_hours, principalTypes: ['user'] };
     const { dsl, warnings } = writeOpenFga(ir);
-    expect(warnings).to.include("condition not_frozen: principalTypes match the principal's companions, which an OpenFGA condition cannot read");
-    expect(dsl).to.not.contain('condition not_frozen(');
-    expect(readOpenFga(dsl).caveats.not_frozen.principalTypes).to.deep.equal(['user']);
-    expect(() => writeOpenFga(ir, { strict: true })).to.throw(/--strict: /);
+    expect(warnings).to.deep.equal(["condition office_hours: principalTypes match the principal's companions, which an OpenFGA condition cannot read"]);
+    expect(dsl).to.not.contain('condition office_hours(');
+    expect(readOpenFga(dsl).caveats.office_hours.principalTypes).to.deep.equal(['user']);
+    expect(() => writeOpenFga(ir, { strict: true })).to.throw(/--strict: condition office_hours: principalTypes/);
   });
 });

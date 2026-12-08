@@ -80,7 +80,8 @@ function heldCaveats(ir: PolicyIR, problems: string[]): Record<string, CaveatDef
   for (const [name, def] of Object.entries(ir.caveats)) {
     const outside = Object.keys(def.params).filter((p) => !REBAC_CAVEAT_ROOTS.some((r) => p.startsWith(r)));
     const invalid = validateCaveats({ [name]: def });
-    if (outside.length > 0) problems.push(`caveat ${name}: ReBAC caveats read env.* and principal.* only, not ${outside.join(', ')}`);
+    if (def.principalTypes !== undefined) problems.push(`caveat ${name}: ReBAC caveats have no principalTypes`);
+    else if (outside.length > 0) problems.push(`caveat ${name}: ReBAC caveats read env.* and principal.* only, not ${outside.join(', ')}`);
     else if (invalid.length > 0) problems.push(`caveat ${name}: ${invalid.map((d) => d.message).join('; ')}`);
     else out[name] = structuredClone(def);
   }

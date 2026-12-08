@@ -46,7 +46,11 @@ export class CaveatEvaluator {
     this.compiler = new DefaultConditionCompiler(functions);
   }
 
-  /** `tupleContext` comes from a conditional tuple and is keyed by parameter path (`'resource.status'`); it wins over the request context. */
+  /**
+   * `tupleContext` comes from a conditional tuple and is keyed by parameter path (`'resource.status'`); it wins over the
+   * request context. Passing one (`{}` for a tuple that stores none) marks a tuple's caveat, which reads the principal
+   * as the actor, as the ReBAC engine does.
+   */
   async evaluate(name: string, input: CaveatInput, tupleContext?: Readonly<Record<string, unknown>>): Promise<Truth> {
     if (!own(this.ir.caveats, name)) return 'unknown';
     const def = this.ir.caveats[name];
@@ -80,7 +84,7 @@ function asPrincipal(facts: PrincipalFacts, overlay: unknown): Principal {
 /** `principalTypes` as `targetsPrincipal` of the ABAC engine reads them: the principal's type or a companion's. */
 function targetsPrincipal(def: CaveatDef, p: Principal): boolean {
   const types = def.principalTypes;
-  return types === undefined || [p.type, ...(p.companions ?? []).map((c) => c.type)].some((t) => types.includes(t));
+  return types === undefined || (Array.isArray(types) && [p.type, ...(p.companions ?? []).map((c) => c.type)].some((t) => types.includes(t)));
 }
 
 // The clock is the evaluation instant; a stored tuple cannot fix it (as RebacCaveats in @spinajs/authz-rebac). A path
