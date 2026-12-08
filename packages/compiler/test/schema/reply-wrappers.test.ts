@@ -10,10 +10,10 @@ const loaded = createProgramFromTsconfig('test/fixtures/unit/tsconfig.json');
 const ctx = createContext(loaded, 'unit', 'test/fixtures/unit');
 const file = loaded.sourceFiles.find((f) => f.fileName.endsWith('reply-wrappers.ts'))!;
 
-function refsOf(table: string, at = { ctx, file }): Record<string, { text: string; schema?: string }> {
+function refsOf(table: string, at = { ctx, file }, hinted = false): Record<string, { text: string; schema?: string }> {
   const declaration = at.file.statements.find((s): s is ts.InterfaceDeclaration => ts.isInterfaceDeclaration(s) && s.name.text === table)!;
   const properties = at.ctx.checker.getPropertiesOfType(at.ctx.checker.getTypeAtLocation(declaration));
-  return Object.fromEntries(properties.map((p) => [p.name, at.ctx.typeRef(at.ctx.checker.getTypeOfSymbolAtLocation(p, declaration), declaration)]));
+  return Object.fromEntries(properties.map((p) => [p.name, at.ctx.typeRef(at.ctx.checker.getTypeOfSymbolAtLocation(p, declaration), declaration, hinted ? `${table}.${p.name}` : undefined)]));
 }
 const each = (text: (name: string) => string, schema: (name: string) => string) =>
   Object.fromEntries(NAMES.map((name) => [name, { text: text(name), schema: schema(name) }]));
@@ -106,9 +106,17 @@ describe('reply wrappers are http responses by their declaring package', () => {
       AliasOrNullOrUndefined: 'Payload | null | undefined',
       PromisedOkOrNull: 'Payload | null',
     });
+    const refs = refsOf('NullablePromises', undefined, true);
+    for (const [name, ref] of Object.entries(refs)) expect(ref.schema, name).to.be.a('string');
+    expect(ctx.schemaRegistry.get(refs.PromiseOrNull.schema!)).to.deep.include({ anyOf: [{ $ref: 'spinajs/unit/Payload' }, { type: 'null' }] });
   });
   it('leaves a union of several wrappers, or one with void, as it was', () => {
-    expect(refsOf('NullableUnions')).to.deep.equal({ PromiseOrOk: { text: 'Ok | Promise' }, PromiseOrVoid: { text: 'Promise' } });
+    expect(refsOf('NullableUnions')).to.deep.equal({ PromiseOrOk: { text: 'Ok | Promise' }, PromiseOrVoid: { text: 'Promise' }, PromiseVoidOrNull: { text: 'Promise' } });
+  });
+  it('stops on a Promise that is its own payload, nullable', () => {
+    const refs = refsOf('RecursivePromises');
+    expect(Object.keys(refs)).to.deep.equal(['SelfOrNull', 'Looping']);
+    for (const [name, ref] of Object.entries(refs)) expect(ref.text, name).to.be.a('string');
   });
   it('keeps the wrappers that are not http classes by name', () => {
     expect([...TRANSPARENT_WRAPPERS]).to.have.members(['Promise', 'ModelDataWithRelationData', 'ModelData']);

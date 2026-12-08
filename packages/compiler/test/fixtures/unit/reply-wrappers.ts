@@ -216,4 +216,12 @@ export interface NullablePromises {
 export interface NullableUnions {
   PromiseOrOk: Promise<Payload> | Http.Ok<Payload> | null;
   PromiseOrVoid: Promise<Payload> | void;
+  PromiseVoidOrNull: Promise<void> | null;
+}
+
+type SelfOrNull = Promise<SelfOrNull> | null;
+type Looping = Promise<Looping | null>;
+export interface RecursivePromises {
+  SelfOrNull: SelfOrNull;
+  Looping: Looping;
 }
