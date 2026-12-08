@@ -42,7 +42,7 @@
     "rimraf": "./node_modules/rimraf/bin.js",
     "clean": "rimraf lib/ && rimraf tsconfig.tsbuildinfo",
     "pretest": "npm run compile",
-    "test": "node -e \"const run = (c) => require('child_process').spawnSync(c, { shell: true, stdio: 'inherit' }).status; const first = run('ts-mocha -p tsconfig.json'); const second = run('ts-mocha -p tsconfig.json --config .mocharc.http.json'); process.exit(first === 0 && second === 0 ? 0 : 1)\"",
+    "test": "node ../../scripts/run-each.mjs ts-mocha -p tsconfig.json --- ts-mocha -p tsconfig.json --config .mocharc.http.json --",
     "coverage": "c8 npm run test",
     "build-docs": "rimraf docs && typedoc --options typedoc.json src/",
     "format": "prettier --write \"src/**/*.ts\"",
