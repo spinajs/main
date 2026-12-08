@@ -62,6 +62,15 @@ describe('RBAC stores on MySQL: ids are compared byte for byte', function () {
 
     expect((await store.forSubjects([{ type: 'user', id: 'bob' }], AT)).map((a) => a.id)).to.deep.equal(['a3']);
   });
+
+  it('migrates down and up again once no two ids differ only by case or accents', async () => {
+    await db.driver.del().from('authz_assignment').whereIn('id', ['a2', 'a4']);
+    const migration = new AuthzRbacBinaryIds_2026_11_26_00_00_00();
+    await migration.down(db.driver);
+    await migration.up(db.driver);
+
+    expect((await db.container.resolve(DbAssignmentStore).forSubjects([{ type: 'user', id: 'bob' }], AT)).map((a) => a.id)).to.deep.equal(['a3']);
+  });
 });
 
 describe('AuthzRbacBinaryIds migration without a MySQL server', function () {
@@ -114,6 +123,11 @@ describe('AuthzRbacBinaryIds migration without a MySQL server', function () {
 
     const checks = statements.filter((s) => /EXISTS/i.test(s));
     expect(checks).to.have.length(4);
+    expect(checks[0])
+      .to.include('a.subject_type = b.subject_type AND a.subject_id COLLATE utf8mb4_bin = b.subject_id COLLATE utf8mb4_bin')
+      .and.include('a.scope_id COLLATE utf8mb4_bin = b.scope_id COLLATE utf8mb4_bin')
+      .and.include('AND NOT (a.subject_type = b.subject_type AND a.subject_id = b.subject_id AND a.subject_role = b.subject_role AND a.role = b.role AND a.scope_type = b.scope_type AND a.scope_id = b.scope_id)');
+    expect(checks.find((s) => s.includes('`authz_rule`'))).to.include('a.id COLLATE utf8mb4_bin = b.id COLLATE utf8mb4_bin AND NOT (a.id = b.id)');
     expect(statements.indexOf(checks[3])).to.be.below(statements.indexOf(alters(statements)[0]));
     expect(alters(statements)).to.deep.equal(modify(" CHARACTER SET 'utf8mb4' COLLATE 'utf8mb4_bin'"));
   });
