@@ -9,7 +9,7 @@ import type { TestApp } from '@spinajs/testing';
 import { TenantRequired } from '@spinajs/tenancy';
 import { bootApp } from './support/app.js';
 import { seedJoins } from './support/joins.js';
-import { Carrier, Depot, Invoice, InvoiceLine, InvoiceTag, Tag } from './support/models.js';
+import { Carrier, Depot, DepotTag, Invoice, InvoiceLine, InvoiceTag, Tag } from './support/models.js';
 import { everywhere, inTenant } from './support/scope.js';
 
 chai.use(chaiAsPromised);
@@ -245,6 +245,9 @@ describe('TenantJoinMiddleware, joins of tenant tables', function () {
 
   it('refuses a join it cannot confine', async () => {
     await expect(inTenant('t1', () => Depot.select().rightJoin('Invoice'))).to.be.rejectedWith(NotSupported, 'is a RIGHT JOIN, which also returns joined rows its ON does not match');
+    await expect(inTenant('t1', () => Depot.select().fullOuterJoin('Invoice'))).to.be.rejectedWith(NotSupported, 'is a FULL OUTER JOIN, which also returns joined rows its ON does not match');
+    await expect(inTenant('t1', () => Depot.select().crossJoin('Invoice'))).to.be.rejectedWith(NotSupported, 'is a CROSS JOIN, which also returns joined rows its ON does not match');
+    await expect(inTenant('t1', () => Depot.select().rightOuterJoin('Invoice'))).to.be.rejectedWith(NotSupported, 'is a RIGHT OUTER JOIN, which also returns joined rows its ON does not match');
     // A right join the caller writes with a many-to-many relation is no junction select: still refused.
     const tags = extractModelDescriptor(Invoice)?.Relations.get('Tags');
     await expect(
@@ -255,6 +258,34 @@ describe('TenantJoinMiddleware, joins of tenant tables', function () {
       inTenant('t1', () => Depot.select().leftJoin({ joinTable: 'invoice', joinTableAlias: 'inv', sourceTablePrimaryKey: 'invoice_id', joinTableForeignKey: 'Id', joinTableDriver: driver })),
     ).to.be.rejectedWith(NotSupported, 'does not read it through a tenant model (no model)');
     await expect(Promise.resolve(Depot.select().innerJoin('Invoice'))).to.be.rejectedWith(TenantRequired, 'needs a tenant scope');
+  });
+
+  it('refuses the right join into a junction that is no tenant model, whose WHERE does not drop the rows its ON missed', async () => {
+    const [d1] = await Depot.where('name', 'd1');
+    const [own] = await inTenant('t1', () => Tag.insert({ name: 'depot own' }).then(() => Tag.where('name', 'depot own')));
+    await DepotTag.insert({ depot_id: d1.Id, tag_id: own.Id });
+    const tags = extractModelDescriptor(Depot)?.Relations.get('Tags');
+    // Written from the junction model: every tag that matches no link comes back as an unmatched right-side row.
+    const fromJunction = () => DepotTag.select().rightJoin({ joinModel: Tag, joinTableForeignKey: 'Id', sourceTablePrimaryKey: 'tag_id', relation: tags });
+    const tagged = () => Depot.where('name', 'd1').whereExist('Tags', function () {
+      this.where('name', 'depot own');
+    });
+
+    await expect(inTenant('t1', fromJunction)).to.be.rejectedWith(NotSupported, 'is a RIGHT JOIN');
+    await expect(inTenant('t1', tagged)).to.be.rejectedWith(NotSupported, 'is a RIGHT JOIN');
+    expect((await everywhere(tagged)).map((depot) => depot.name)).to.deep.eq(['d1']);
+  });
+
+  it('confines a join written inside a populate callback', async () => {
+    const parent = (tenant: string) =>
+      inTenant(tenant, () =>
+        Depot.where('name', 'd3').populate('Parent', function () {
+          this.innerJoin('Invoice');
+        }),
+      );
+
+    expect((await parent('t1')).map((depot) => depot.Parent.Value?.name ?? null)).to.deep.eq([null]);
+    expect((await parent('t2')).map((depot) => depot.Parent.Value?.name ?? null)).to.deep.eq(['d2']);
   });
 
   it('confines a join a later middleware adds', async () => {
