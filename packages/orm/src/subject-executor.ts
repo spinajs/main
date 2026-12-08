@@ -21,6 +21,7 @@ import { assertUpdateKey, updateValues } from './relation-keys.js';
 import type { ISortedPlan } from './subject-sorter.js';
 import { settleVersion, startVersion, versionLock, whereVersion, withVersion } from './versioning.js';
 import type { IJunctionDelta, IOrphanDelta, IPendingForeignKey, Subject } from './subject.js';
+import { keyWriteHints, modelWriteHints } from './write-hints.js';
 
 /** Rows per batched statement when the caller does not say. */
 export const DEFAULT_SAVE_CHUNK = 100;
@@ -160,6 +161,7 @@ export class SubjectExecutor {
         const { query } = this.query(subject.Model.constructor, UpdateQueryBuilder);
         query.Context.instanceWrite = true;
         const update = query.update(values);
+        query.Context.writeHints = modelWriteHints(subject.Model, subject.ChangedColumns);
         wherePk(update, subject.Descriptor, subject.Model.PrimaryKeyValue);
         whereVersion(lock, update);
         settleVersion(lock, await update, subject.Model);
@@ -390,6 +392,7 @@ export class SubjectExecutor {
 
       if (keyed) {
         wherePk(update, delta.JunctionDescriptor, pk);
+        query.Context.writeHints = modelWriteHints(junction, changed);
       } else {
         update.where(sourceColumn, delta.Owner.PrimaryKeyValue).where(targetColumn, target.PrimaryKeyValue);
       }
@@ -474,6 +477,7 @@ export class SubjectExecutor {
     for (const batch of this.chunked(delta.PrimaryKeys)) {
       const { query } = this.query(delta.Descriptor.TargetModel, UpdateQueryBuilder);
       const update = query.update(payload);
+      query.Context.writeHints = keyWriteHints(delta.TargetDescriptor, batch);
       whereAnyPk(update, delta.TargetDescriptor, batch);
       await update;
 
@@ -488,6 +492,7 @@ export class SubjectExecutor {
   protected async deleteOrphans(delta: IOrphanDelta, result: ISaveResult): Promise<void> {
     for (const batch of this.chunked(delta.PrimaryKeys)) {
       const { query } = this.query(delta.Descriptor.TargetModel, DeleteQueryBuilder);
+      query.Context.writeHints = keyWriteHints(delta.TargetDescriptor, batch);
       whereAnyPk(query as DeleteQueryBuilder<unknown>, delta.TargetDescriptor, batch);
       await query;
 

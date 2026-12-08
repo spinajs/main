@@ -78,3 +78,41 @@ A cache describes what a select reads from the compiled builder. These read-only
 | `WhereQueryStatement.Not` | whether a group is negated |
 
 `@spinajs/cache-orm` builds its `readSet()`, `cacheTags()` and `cacheKey()` builder methods on them.
+
+## What a write changed
+
+The member `writeHints` of a write builder's `Context` lists the rows the statement changes when the code that built it
+held them, as `WriteHint { key, before?, after? }`: `key` is the row's primary key as the model holds it (a scalar, or
+a tuple or object for a composite key), `before` every column of the row as it was loaded, `after` the columns the
+statement writes. A cache renders `key` into its own tag text. A column missing from `before` has an unknown old value.
+A query middleware reads `query.Context.writeHints`; code that builds a write by hand may set it; nothing in the ORM reads it.
+
+| Statement | Hints |
+|---|---|
+| instance `update()` | `key`, `before` (if the instance was loaded), `after` |
+| instance `destroy()`, hard or soft | `key`, `before` (if loaded) |
+| `save()`: the update of a model | `key`, `before`, `after` |
+| `save()`: a junction update by the junction's own key | `key`, `before`, `after` |
+| `save()`: orphan updates and deletes | one `{ key }` per key |
+| every insert; a junction update by the pair; a junction delete; `archive()`; statements written by hand | none |
+
+An insert's rows are its own values, and a generated key arrives in the driver's answer. No hint costs a query: they
+come from the snapshot taken when the row was loaded.
+
+A statement without hints, and a hint without `before` (an instance that was never loaded) or without the column a
+cache partitions by, cannot name the rows' old values: a cache treats such a write as a write of the whole table.
+`before` and `after` hold the row's values, personal data included: a hint is for invalidation in the process that
+runs the statement; do not log it or keep it.
+
+## The tables a transaction has written
+
+`OrmDriver.writtenTables()` answers, inside a transaction, the lower-cased tables its statements have written so far
+(`'all'` after a write that named no table, such as an `executeSql()` fragment), and `undefined` outside one. A
+savepoint that rolls back leaves its tables listed: the list may name a table nothing committed wrote, never miss
+one. A table is listed before its statement runs, so a statement that
+failed is listed too: a chunked insert inside your transaction runs its chunks without a savepoint, and a failing later
+chunk leaves the earlier ones written. A cache uses the list to know which tables the transaction changed, for
+instance to drop their entries once it commits.
+
+A statement sent to the driver directly (`executeOnDb()`) passes no builder: it is not listed, carries no hint and no
+query middleware sees it. Invalidate what it changed by hand.

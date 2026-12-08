@@ -18,6 +18,7 @@ import { SingleRelation } from './relation-objects.js';
 import type { Relation } from './relation-objects.js';
 import { baselineValue, createSnapshot, snapshotEquals, snapshotValue } from './snapshot.js';
 import type { IModelChange, IModelSnapshot } from './snapshot.js';
+import { modelWriteHints } from './write-hints.js';
 import { UnitOfWork } from './unit-of-work.js';
 import { quoterOf } from './quoting.js';
 import { registerModelBase } from './model-registry.js';
@@ -816,6 +817,7 @@ export class ModelBase<M = unknown> implements IModelBase {
 
     const query = (this.constructor as typeof ModelBase).destroy(pk) as unknown as DeleteQueryBuilder<ModelBase> | UpdateQueryBuilder<ModelBase>;
     query.Context.instanceWrite = true;
+    query.Context.writeHints = modelWriteHints(this);
     const operation = this.ModelDescriptor!.SoftDelete?.DeletedAt ? 'soft-delete' : 'delete';
 
     // `any` as before: the early return above resolves to undefined, which IModelBase.destroy() does not declare
@@ -973,6 +975,7 @@ export class ModelBase<M = unknown> implements IModelBase {
     const { query } = this.createUpdateQuery();
     query.Context.instanceWrite = true;
     query.update(values);
+    query.Context.writeHints = modelWriteHints(this, changed);
     wherePk(query, this.ModelDescriptor!, this.PrimaryKeyValue);
     whereVersion(lock, query);
 

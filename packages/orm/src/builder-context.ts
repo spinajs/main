@@ -1,5 +1,6 @@
 import type { Constructor } from '@spinajs/di';
 import type { ModelBase } from './model.js';
+import type { WriteHint } from './write-hints.js';
 
 /** The relation list whose `sync()` or `update()` built a statement: the relation's property name on the owner, and the owner's model class. */
 export interface RelationSyncOrigin {
@@ -19,6 +20,10 @@ export interface BuilderContext {
    * and from `beforeQueryExecution` on, not in `afterQueryCreation`: that hook runs inside the builder's constructor.
    */
   relationSync?: RelationSyncOrigin;
+
+  /** The rows this write changes, set by the code that holds them before the statement runs; undefined when nobody did. */
+  writeHints?: readonly WriteHint[];
+
   /** Set by the ORM on the statement of an instance write, which runs row hooks instead of the bulk pair. */
   instanceWrite?: true;
 }

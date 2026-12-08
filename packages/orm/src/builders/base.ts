@@ -149,6 +149,11 @@ export class Builder<T = any> implements IBuilder<T> {
     // check that is the difference between enforcing and pretending to.
     await this._beforeExecution(query);
 
+    if (this._nonSelect) {
+      // Before the driver: a statement that fails part way may already have written (a chunked insert has no savepoint).
+      this._driver.recordWrite(this.writeTargets());
+    }
+
     const result = await executeRecorded(this._driver, () => this.schemaTouches(), () => this._executeOnDriver());
     if (this._nonSelect) {
       markWrite(this._driver);
@@ -236,6 +241,11 @@ export class Builder<T = any> implements IBuilder<T> {
     if (compiling !== undefined) {
       copy._preparedFor = this._preparedFor;
     }
+  }
+
+  /** What a write of this builder changed, for the written tables of the transaction in scope. */
+  protected writeTargets(): SchemaTouch {
+    return this.QueryContext === QueryContext.Schema ? this.schemaTouches() : 'all';
   }
 
   /** The connection one execution runs on. A model select may read a replica; everything else runs on the builder's own. */
@@ -564,6 +574,14 @@ export class QueryBuilder<T = any> extends Builder<T> implements IQueryBuilder {
 
   public from(table: string, alias?: string): this {
     return this.setTable(table, alias);
+  }
+
+  protected writeTargets(): SchemaTouch {
+    if (this.QueryContext === QueryContext.Schema || isNullOrWhitespace(this._table)) {
+      return super.writeTargets();
+    }
+
+    return [this._table];
   }
 
   /** What a query extension method may read from the builder. */

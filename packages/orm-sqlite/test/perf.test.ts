@@ -133,4 +133,18 @@ describe('orm-sqlite query cost with no result cache registered', () => {
     const inDriver = spans.reduce((sum, m) => sum + (m.durationMs ?? 0), 0);
     console.log(`select x${RUNS}: ${((elapsed / RUNS) * 1000).toFixed(1)} us each, ${((inDriver / RUNS) * 1000).toFixed(1)} us of it in the driver`);
   });
+
+  it(`times ${RUNS} inserts`, async () => {
+    const driver = db().Connections.get('sqlite')!;
+    sink.metrics.length = 0;
+
+    const started = performance.now();
+    for (let i = 0; i < RUNS; i++) {
+      await driver.insert().into('test_owned').values({ owner_id: i, Val: 'x' });
+    }
+    const elapsed = performance.now() - started;
+
+    expect(spansOf(sink)).to.have.length(RUNS);
+    console.log(`insert x${RUNS}: ${((elapsed / RUNS) * 1000).toFixed(1)} us each`);
+  });
 });
