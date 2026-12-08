@@ -35,6 +35,7 @@ export class TagBusChangeBus extends ChangeBus {
   private readonly log = engineLog('authz-cache-bus');
   private connection?: Promise<TagTransport>;
   private unsubscribe?: () => void;
+  private stopGaps?: () => void;
   private missed = false;
   private watching = false;
   private disposed = false;
@@ -83,6 +84,8 @@ export class TagBusChangeBus extends ChangeBus {
     if (connected) await connected.catch(() => undefined);
     this.unsubscribe?.();
     this.unsubscribe = undefined;
+    this.stopGaps?.();
+    this.stopGaps = undefined;
   }
 
   /** Resolved per attempt, not injected: a cache that cannot start yet must not fail the bus, which retries. */
@@ -96,6 +99,8 @@ export class TagBusChangeBus extends ChangeBus {
     if (this.connection === undefined) {
       const connecting = this.transport().then((transport) => {
         this.unsubscribe ??= transport.bus.subscribe((bumps) => this.receive(bumps));
+        // The tag bus may have lost changes (a pub/sub reconnect): drop everything, as after a deaf start.
+        this.stopGaps ??= transport.bus.onGap(() => this.deliverEverything());
         this.resync();
         return transport;
       });
@@ -135,6 +140,10 @@ export class TagBusChangeBus extends ChangeBus {
   private resync(): void {
     if (!this.missed) return;
     this.missed = false;
+    this.deliverEverything();
+  }
+
+  private deliverEverything(): void {
     const resync: AuthzChange = { tags: Object.freeze(['*']), at: new Date(), local: true };
     this.deliver(Object.freeze(resync));
   }

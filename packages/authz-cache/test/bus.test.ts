@@ -41,6 +41,22 @@ class DownBus extends TagBus {
   }
 }
 
+/** A tag bus that can lose deliveries: the test reports the gap. */
+class GapBus extends InProcessTagBus {
+  public readonly gaps = new Set<() => void>();
+
+  public onGap(fn: () => void): () => void {
+    this.gaps.add(fn);
+    return () => {
+      this.gaps.delete(fn);
+    };
+  }
+
+  public gap(): void {
+    for (const fn of [...this.gaps]) fn();
+  }
+}
+
 /** Built by a container, listening on a tag bus the test can count. */
 class ConnectedBus extends TagBusChangeBus {
   public static readonly shared = new CountingBus();
@@ -286,6 +302,39 @@ describe('TagBusChangeBus', () => {
     await new Promise((resolve) => setTimeout(resolve, 10));
 
     expect(shared.active).to.eq(1);
+  });
+
+  it('a gap of the tag bus drops every decision of this process once, puts nothing on the tag bus, and dispose stops listening for gaps', async () => {
+    const shared = new GapBus();
+    const seen: string[] = [];
+    shared.subscribe((bumps) => seen.push(...bumps.map((bump) => bump.tag)));
+    const [a, b] = track(await pair(shared));
+
+    shared.gap();
+    await b.dispose();
+
+    expect(a.heard.map((c) => [c.domain, c.tags, c.local])).to.deep.eq([[undefined, ['*'], true]]);
+    expect(Object.isFrozen(a.heard[0])).to.eq(true);
+    expect(seen).to.deep.eq([]);
+    expect(shared.gaps.size).to.eq(1);
+  });
+
+  it('a gap reported right after the first subscription reaches this bus', async () => {
+    class ConfirmingBus extends GapBus {
+      public subscribe(fn: (bumps: readonly TagBump[]) => void): () => void {
+        const off = super.subscribe(fn);
+        queueMicrotask(() => this.gap());
+        return off;
+      }
+    }
+    const [node] = track([new Node(new ConfirmingBus())]);
+    await node.ready();
+    await Promise.resolve();
+
+    expect(node.heard.map((c) => [c.tags, c.local])).to.deep.eq([
+      [['*'], true],
+      [['*'], true],
+    ]);
   });
 
   // Last in the file: DI.dispose() clears the root container's cache.
