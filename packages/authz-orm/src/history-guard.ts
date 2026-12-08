@@ -4,7 +4,7 @@ import { DI, Injectable } from '@spinajs/di';
 import { DeleteQueryBuilder, InsertQueryBuilder, MODELS, QueryMethod, QueryMiddleware, TruncateTableQueryBuilder, UpdateQueryBuilder, WriteObserver, extractModelDescriptor, forQueries } from '@spinajs/orm';
 import type { CaptureInterest, QueryBuilder, WriteStatement } from '@spinajs/orm';
 
-import { changelogColumns, entryOf, isResourceModel, nameOf, registeredClasses } from './registry.js';
+import { changelogColumns, entryOf, isResourceModel, nameOf, registeredClasses, withTableParents } from './registry.js';
 import type { ModelClass, ResourceEntry } from './registry.js';
 
 /** A write of an `@AccessResource` model that no history observer records, refused under `authz.orm.requireHistory`. */
@@ -36,8 +36,9 @@ function judged(entry: ResourceEntry, written: ReadonlySet<string> | undefined):
 const writtenBy = (query: UpdateQueryBuilder<unknown>): ReadonlySet<string> => new Set([...Object.keys(query.Value ?? {}), ...query.Increments.keys()]);
 
 function judgedColumns({ kind, model, query }: WriteStatement): readonly string[] | undefined {
-  const entry = entryOf(model);
-  if (!entry) return undefined;
+  const own = entryOf(model);
+  if (!own) return undefined;
+  const entry = withTableParents(model, own);
   if (kind === 'update') return judged(entry, writtenBy(query));
   return judged(entry, undefined);
 }

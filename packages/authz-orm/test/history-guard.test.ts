@@ -205,6 +205,15 @@ describe('ResourceHistoryGuard', function () {
       expect(await db.rows(Doc)).to.deep.equal([D1]);
     });
 
+    it('judges a write through a class of the type without @Parent on the same table by the parents of the class that declares them', async () => {
+      const DocView = (await db.define({ name: 'DocView', columns: {}, table: db.table(Doc), decorate: (c) => AccessResource('doc')(c) })) as M;
+      testHost.config().set(FLAG, true);
+      expect(await rejection(DocView.insert({ id: 'd1', folder_id: 'f1' }))).to.be.instanceOf(UnrecordedResourceWrite).with.property('message', refusal('insert', DocView, 'doc'));
+      await db.insertRaw(Doc, D1);
+      expect(await rejection(DocView.update({ folder_id: 'f2' }).where('id', 'd1'))).to.be.instanceOf(UnrecordedResourceWrite).with.property('message', refusal('update', DocView, 'doc'));
+      expect(await db.rows(Doc)).to.deep.equal([D1]);
+    });
+
     it('counts a type column and the primary key like a relation column, and lets an update of any other column through', async () => {
       testHost.config().set(FLAG, true);
       await db.insertRaw(Doc, D1);

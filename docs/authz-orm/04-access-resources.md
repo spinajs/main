@@ -87,6 +87,7 @@ await Doc.update({ folder_id: 'f2' }).where('id', 'd1');
 | --- | --- |
 | an insert or a delete of the model | always |
 | an update, `reparent()`, a relation list's `sync()` | when it writes a `@Parent`, `@Owner` or `@Relation` column, the type column of one, or the primary key; an update of any other column (`@Self`, a soft delete, a restore) passes |
+| a model of the type without `@Parent`, on a table where another model of the type declares it | as above, with the declaring model's `@Parent` columns counted as its own ([Ancestor table](06-ancestor-table.md)) |
 | a model with `{ changelog: false }`, or without relation columns | never |
 | a write past the model: a builder without a model (`driver.insert()`, `driver.update()`, `driver.del()`, `driver.truncate()`), `insertChunked`, `deleteChunked`, `purgeBatch`, `Model.truncate()`, a model builder pointed at the table with `into()`, `in()` or `from()` | as a write of the model would be, a truncate always; a judged one is always refused, whatever history the process has, because no history observer is handed it: `PastModelResourceWriteGuard` throws `UnrecordedResourceWrite` (`… goes past its model Doc, so no history observer records folder_id, owner_id, …`) |
 | raw SQL (`driver.schema().raw()`, `RawQuery`), a builder handed to `driver.execute()` directly, a schema builder, a cascade or trigger in the database | never: no write builder reaches the check |
