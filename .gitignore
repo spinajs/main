@@ -121,6 +121,7 @@ graphify-out/
 !/docs/authn-webauthn/
 !/docs/authz/
 !/docs/authz-abac/
+!/docs/authz-cache/
 !/docs/authz-convert/
 !/docs/authz-fs/
 !/docs/authz-http/

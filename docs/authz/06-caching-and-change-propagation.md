@@ -18,7 +18,7 @@ The engine caches decisions at two levels and drops them by tag when authorizati
 
 ### Invalidating
 
-7. `AuthzAdmin` commits a batch, then publishes `AuthzChange { domain, tags, actor, at }` on the `ChangeBus` ([AuthzAdmin](10-authz-admin.md#how-it-works)). `@spinajs/authz-orm` publishes on the same bus after a committed delete or move of an `@AccessResource` row ([the ancestor table](../authz-orm/06-ancestor-table.md#publishing-a-move)). A bus may also deliver a change marked `local: true` to its own process only (for example `TagBusChangeBus` of `@spinajs/authz-cache`, once installed, when it starts listening or lost deliveries): it is never published, the domains invalidate as for any change, and a subscriber that forwards changes out of the process skips it (the webhook sink of `@spinajs/authz-http`).
+7. `AuthzAdmin` commits a batch, then publishes `AuthzChange { domain, tags, actor, at }` on the `ChangeBus` ([AuthzAdmin](10-authz-admin.md#how-it-works)). `@spinajs/authz-orm` publishes on the same bus after a committed delete or move of an `@AccessResource` row ([the ancestor table](../authz-orm/06-ancestor-table.md#publishing-a-move)). A bus may also deliver a change marked `local: true` to its own process only (for example [`TagBusChangeBus`](../authz-cache/README.md) of `@spinajs/authz-cache` when it starts listening or lost deliveries): it is never published, the domains invalidate as for any change, and a subscriber that forwards changes out of the process skips it (the webhook sink of `@spinajs/authz-http`).
 8. Every domain's `DefaultAuthzService` is subscribed. A change for its domain or an ancestor domain calls `Authorizer.invalidate(tags)`.
 9. `invalidate` moves the generation (every L1 entry and preload mark of older requests is dropped), maps the tags to L2 tags (`subject:`, `link:`, `model:` and `scope:` pass; `scope:` also drops `scope:*`; any other tag drops everything) and calls `model.invalidate(tags)` on each model.
 10. A model whose `version()` changes also moves the generation, recompiles the route table and clears the L2.
@@ -76,7 +76,7 @@ export default {
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | `DecisionCache` | `DecisionCache`, a factory: one instance per domain, given `{ maxEntries, clock }` | `LruDecisionCache` | your own | `DI.register((c, opts) => new MyCache(opts)).as(DecisionCache)` before boot. It must be a factory: a cache an `Authorizer` already used fails the boot. |
-| `ChangeBus` | `ChangeBus`, `@Singleton` | `InProcessChangeBus` (this process only) | `QueueChangeBus` in [`@spinajs/authz-queue`](../authz-queue/README.md) | Register a class and name it in `authz.bus.service`. |
+| `ChangeBus` | `ChangeBus`, `@Singleton` | `InProcessChangeBus` (this process only) | `QueueChangeBus` in [`@spinajs/authz-queue`](../authz-queue/README.md), `TagBusChangeBus` in [`@spinajs/authz-cache`](../authz-cache/README.md) | Register a class and name it in `authz.bus.service`. |
 | `AccessChangeRouter` | `@Singleton`, started by the root domain | `AccessChangeRouter` | none | Extend through audiences and transports. |
 | `ChangeAudience` | `ChangeAudience`, every registration | `RbacChangeAudience` in `@spinajs/authz-rbac` | your own | `@Injectable(ChangeAudience)`; answer `{ principals: string[] \| '*', objects? }`. |
 | `AccessPushTransport` | `AccessPushTransport`, every registration | SSE in `@spinajs/authz-http`, the socket in `@spinajs/http-socket` | your own | `@Injectable(AccessPushTransport)`; implement `push(principals, event)`. |
@@ -123,7 +123,7 @@ DI.register((_c, opts?: LruDecisionCacheOptions) => new CountingDecisionCache(op
 
 ## Important behaviour
 
-- **The in-process bus does not cross nodes.** With `InProcessChangeBus`, a change written on one node never invalidates another node's caches; they serve old decisions until their TTL. An app on several nodes sets `authz.bus.service: 'QueueChangeBus'`.
+- **The in-process bus does not cross nodes.** With `InProcessChangeBus`, a change written on one node never invalidates another node's caches; they serve old decisions until their TTL, and an ABAC model with a database store keeps its policies until its next store check (`authz.abac.cache.policiesCheckSeconds`, 60 s) ([What a missed change costs](../authz-cache/README.md#what-a-missed-change-costs)). An app on several nodes sets `authz.bus.service: 'QueueChangeBus'`, or `'TagBusChangeBus'` with the cache packages ([`@spinajs/authz-cache`](../authz-cache/README.md)).
 - **Each node pushes to its own clients only.** The router runs on every node that hears the change.
 - **Fresh is not free.** A `fresh` check reads the store on every call. Model snapshots (role definitions, rules) may still be served until the bus delivers a change.
 - **A failing cache never fails a check.** A `get` or `set` that throws is logged; an `invalidate` that throws stops L2 use until a full invalidation succeeds.
@@ -134,5 +134,6 @@ DI.register((_c, opts?: LruDecisionCacheOptions) => new CountingDecisionCache(op
 - [How a check works](01-check-flow.md): where the cache steps sit.
 - [AuthzAdmin](10-authz-admin.md): the writer that publishes changes.
 - [`@spinajs/authz-queue`](../authz-queue/README.md): `QueueChangeBus` for several nodes.
+- [`@spinajs/authz-cache`](../authz-cache/README.md): `TagBusChangeBus` for several nodes, on the tag bus of `@spinajs/cache`.
 - [`@spinajs/authz-http`](../authz-http/README.md): `GET /user/access/events` (SSE) and `X-Access-Epoch`.
 - [`@spinajs/http-socket`](../http-socket/README.md): pushes `authz.changed` over sockets.

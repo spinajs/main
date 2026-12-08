@@ -1,0 +1,109 @@
+# `@spinajs/authz-cache`
+
+Carries authorization changes between processes on the tag bus of [`@spinajs/cache`](../cache/README.md). A role, grant or policy changed on one process drops the cached decisions of every process that tag bus reaches. With `@spinajs/cache-orm` installed the tag bus is the tag log in the application's own database, so no message broker and no Redis are needed.
+
+The decision cache does not move: each process keeps its own ([Caching and change propagation](../authz/06-caching-and-change-propagation.md)). This package changes only how a change reaches the other processes.
+
+## Install
+
+```sh
+npm install @spinajs/authz-cache
+```
+
+Import it once in the entry of every process, before the authz domains boot, and name the bus:
+
+```ts
+import '@spinajs/authz-cache';
+```
+
+```ts
+export default {
+  authz: { bus: { service: 'TagBusChangeBus' } },
+};
+```
+
+## How it works
+
+Publishing, on the process that made the change:
+
+1. `AuthzAdmin` publishes an `AuthzChange` (`domain?`, `tags`, `actor?`, `at`) after its commit; `@spinajs/authz-orm` does the same after a committed delete, move, soft delete, archive or rebuild of an `@AccessResource` row.
+2. `TagBusChangeBus.publish(change)` hands it to this process's subscribers at once.
+3. It writes the change as tag bus tags: each tag of the change as `authz:<domain>:change:<tag>`, and each decision tag that `invalidationTags` of `@spinajs/authz` maps them to as `authz:<domain>:<tag>`. A change without a domain, or with one that is not a domain name, uses `*` as its domain. A change with more than 1000 tags, or with a tag longer than 256 characters, travels as the single tag `*`.
+4. It stamps one bump per tag, remembers the stamps, bumps the tags in this process's cache stores and publishes the bumps on `CacheService.bus`.
+
+Receiving, on every process:
+
+5. The tag bus delivers bumps. Bumps this process published are recognised by their stamps and skipped: its subscribers heard the change already.
+6. The change tags of one delivery are grouped by domain. Each group becomes one `AuthzChange` with the tags as they were published, `at` set to the time it arrived and no `actor`.
+7. Every authz domain the change concerns invalidates its decision caches and passes the tags to its models, as for a change made on this process.
+8. The cache stores apply every bump, decision tags included, so a value cached with `@spinajs/cache` that carries the decision tags of the domain is dropped too.
+
+```mermaid
+sequenceDiagram
+  participant Admin as AuthzAdmin (process A)
+  participant BusA as TagBusChangeBus (A)
+  participant Tags as CacheService.bus
+  participant BusB as TagBusChangeBus (B)
+  participant Domain as authz domain (B)
+  Admin->>BusA: publish(change) after commit
+  BusA->>BusA: deliver to A's subscribers
+  BusA->>Tags: bumps authz:<d>:change:<tag>, authz:<d>:<decision tag>
+  Tags->>BusA: echo, skipped by stamp
+  Tags->>BusB: bumps
+  BusB->>Domain: AuthzChange { domain, tags, at }
+```
+
+Which tag bus carries the changes is the choice of `@spinajs/cache`:
+
+| Installed | `CacheService.bus` | A change reaches |
+| --- | --- | --- |
+| `@spinajs/cache` | `InProcessTagBus` | this process only |
+| `@spinajs/cache-orm`, migrated | `DbTagBus` | every process on the same database, within `cache.orm.tagLog.pollMs` |
+| any `TagBus` named by `cache.bus` | that bus | what that bus reaches |
+
+## Configuration
+
+The package has no key of its own.
+
+| Key | Owner | Meaning here |
+| --- | --- | --- |
+| `authz.bus.service` | `@spinajs/authz` | `'TagBusChangeBus'` selects this bus. Unset, the last registered `ChangeBus` is used: this one when the package was imported last. |
+| `cache.bus` | `@spinajs/cache` | The tag bus that carries the changes. |
+| `authz.cache.ttlSeconds` | `@spinajs/authz` | How long a cached decision lives. A process that missed a change keeps the old answer at least that long: see "What a missed change costs". |
+
+## Services and extension points
+
+| Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
+| --- | --- | --- | --- | --- |
+| Change bus | `ChangeBus`, singleton, picked by `authz.bus.service` | `TagBusChangeBus` once named or imported last | `InProcessChangeBus` (`@spinajs/authz`), `QueueChangeBus` (`@spinajs/authz-queue`) | Subclass `TagBusChangeBus`: override the protected `retryMs` (listen retry delay) or `transport()` (where the tag bus and the local apply come from), register it with `DI.register(MyBus).as(ChangeBus)` and name it in `authz.bus.service`. |
+
+`authzChangeTag`, `authzDecisionTag`, `readAuthzChangeTag` and `changeBusTags` are exported for code that tags cached values with decision tags or reads the bus itself.
+
+## Important behaviour
+
+- **The publishing process hears a change once**, before the tag bus round trip.
+- **A publish the tag bus refuses does not fail, and is not sent again.** The local subscribers heard the change and the local cache stores applied it; the failure is counted (`cache.error`, `op: 'publish'`) and logged. Other processes keep the old answer as long as "What a missed change costs" says.
+- **A process re-syncs once when it starts listening.** Its domains subscribe at boot, before the bus listens on the tag bus; once it listens (at once, or after retries every 5 seconds when the cache could not start), its domains drop every cached decision and reload their models once: changes published meanwhile may have passed it by. This "everything changed" is marked `local`: it is not sent to other processes, and the webhook sink of `@spinajs/authz-http` does not forward it. A subscriber of your own that forwards changes out of the process should skip `change.local` too.
+- **The bus ends with its container**: `dispose()` runs on the `di.dispose` event of the container that resolved it, so `DI.dispose()` stops its retry and leaves the tag bus. A change published after that is not sent.
+- **Other processes receive the tags, not the actor.** `at` is the time the change arrived, and changes of one delivery to one domain arrive as one change.
+- **A change is delivered locally at once, also inside a transaction.** Every publisher of the framework publishes after its commit. Do the same in your own code: a process that hears a change before its commit reads the old state again and keeps it.
+- **Choose one bus, in every process.** `QueueChangeBus` and `TagBusChangeBus` both carry changes between processes. Import one of the two packages, in every process that reads or changes authorization data, and name the bus in `authz.bus.service` in the configuration all processes share. With the key unset the last imported bus is used, so two processes with different imports end up on different buses and never hear each other, and a process without the import uses `InProcessChangeBus` and tells nobody. A misspelt key under `authz.bus` is not reported: it counts as unset.
+
+## What a missed change costs
+
+The bus shortens the time a revoked permission stays in force on the other processes; it does not bound it. A process misses a change when the tag bus refused the publish, when the publishing process stopped between its commit and the publish, or when the write published nothing: a tuple, assignment, rule or policy written straight to its store instead of through `AuthzAdmin`. What ends the old answer on that process:
+
+| What changed | What ends the old answer | Default |
+| --- | --- | --- |
+| an RBAC role assignment | `authz.rbac.cache.assignmentsTtlSeconds`, then `authz.cache.ttlSeconds` | up to 60 s + 60 s |
+| a role definition in a database role store | `authz.rbac.cache.rolesCheckSeconds`, checked when a request preloads (the HTTP principal middleware, `runAs`); a process that only calls `check` does not check | about 60 s |
+| a ReBAC tuple | `authz.cache.ttlSeconds` | 60 s |
+| an ABAC policy in a database store | the model's store check, `authz.abac.cache.policiesCheckSeconds` ([The ABAC model](../authz-abac/01-abac-model.md#important-behaviour)) | about 60 s; up to 120 s while the store refuses its reads |
+
+A value cached with `@spinajs/cache` under decision tags in a store other processes share is dropped only by a change that arrives: a reload the ABAC store check or the RBAC role check starts bumps no tag, so such a value keeps the old answer until its own lifetime ends.
+
+## Related
+
+- [Caching and change propagation](../authz/06-caching-and-change-propagation.md): what a domain does with a change.
+- [`@spinajs/authz-queue`](../authz-queue/04-queue-change-bus.md): the change bus over a message broker.
+- [`@spinajs/cache`](../cache/README.md): tags, versions and the tag bus.
