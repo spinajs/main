@@ -1,0 +1,19 @@
+{
+  "name": "plugins-app",
+  "version": "1.0.0",
+  "type": "module",
+  "private": true,
+  "dependencies": {
+    "@fixture/broken": "1.0.0",
+    "@fixture/foreign": "1.0.0",
+    "@fixture/misnamed": "1.0.0",
+    "@fixture/one": "1.0.0",
+    "@fixture/unbuilt": "1.0.0",
+    "plain-dep": "1.0.0",
+    "unlisted-plugin": "1.0.0"
+  },
+  "devDependencies": {
+    "@fixture/two": "1.0.0"
+  },
+  "spinajs": { "compilerPlugins": ["@fixture/*"] }
+}

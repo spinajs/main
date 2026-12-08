@@ -1,0 +1,1 @@
+{ "name": "bad-list-app", "version": "1.0.0", "type": "module", "private": true, "dependencies": { "@fixture/one": "1.0.0" }, "spinajs": { "compilerPlugins": "everything" } }
