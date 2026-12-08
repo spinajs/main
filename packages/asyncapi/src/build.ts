@@ -46,13 +46,15 @@ function sorted<T>(record: Record<string, T>): Record<string, T> {
   return Object.fromEntries(Object.entries(record).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
 }
 
-function commandExtensions(command: SocketCommandEntry): Dict {
+function commandExtensions(command: SocketCommandEntry, controller: SocketControllerEntry): Dict {
+  // http-socket applies the command's own @SocketAccess rule, else the controller's
+  const access = command.access ?? controller.access;
   return {
     ...(command.options.idempotent !== undefined ? { 'x-idempotent': command.options.idempotent } : {}),
     ...(command.options.ordered !== undefined ? { 'x-ordered': command.options.ordered } : {}),
     ...(command.options.timeoutMs !== undefined ? { 'x-timeout-ms': command.options.timeoutMs } : {}),
     // [] is a rule whose permissions the build could not read: the guard still runs.
-    ...(command.access ? { 'x-authz-permission': [...command.access] } : {}),
+    ...(access ? { 'x-authz-permission': [...access] } : {}),
   };
 }
 
@@ -130,7 +132,7 @@ function addCommand(b: Builder, controller: SocketControllerEntry, command: Sock
   }
   channels[address] = { address, messages };
 
-  operations[`${key}.send`] = { action: 'send', channel: { $ref: chan }, messages: [{ $ref: `${chan}/messages/request` }], ...commandExtensions(command) };
+  operations[`${key}.send`] = { action: 'send', channel: { $ref: chan }, messages: [{ $ref: `${chan}/messages/request` }], ...commandExtensions(command, controller) };
   operations[`${key}.receive`] = {
     action: 'receive',
     channel: { $ref: chan },
