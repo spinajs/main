@@ -1,3 +1,1 @@
-import { defineCompilerPlugin } from '@spinajs/compiler-api';
-
-export default defineCompilerPlugin({ name: 'unlisted-plugin' });
+throw new Error('an unlisted plugin must never be imported');
