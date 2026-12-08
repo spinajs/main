@@ -16,7 +16,7 @@ spinajs doctor --manifest dist/app.manifest.json
 
 | Code | Severity | What it checks |
 |---|---|---|
-| DI001 | error | an injected token nothing registers |
+| DI001 | error | an injected token nothing registers; a non-abstract class injected by `@Inject`, `@Autoinject` (without `{ check: true }`) or `@LazyInject` is not reported, since the container constructs it |
 | DI002 | error / warning | a dependency cycle between services (warning when an `optional` or `@LazyInject` edge breaks it) |
 | DI003 | error / warning | an asynchronous service injected into a synchronous one, or `DI.resolve()` of an asynchronous service without `await` |
 | HTTP001 | error | two routes with the same method and path, compared as Express does: case-insensitive, parameter names and trailing slashes ignored (`/users/:id` and `/Users/:userId` clash) |

@@ -1,4 +1,4 @@
-import { Autoinject, Inject, Injectable } from '@spinajs/di';
+import { Autoinject, Inject, Injectable, LazyInject } from '@spinajs/di';
 
 export class Plain {}
 export abstract class Contract {}
@@ -16,4 +16,8 @@ export class Consumer {
   @Autoinject(Plain, { check: true }) public checkedExplicit: Plain;
   @Autoinject(Plain) public explicitPlain: Plain;
   @Autoinject(Plain) public all: Plain[];
+  @LazyInject() public lazyPlain: Plain;
+  @LazyInject(Plain) public lazyExplicit: Plain;
+  @LazyInject() public lazyContract: Contract;
+  @LazyInject(Plain) public lazyAll: Plain[];
 }

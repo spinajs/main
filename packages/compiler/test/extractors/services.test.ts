@@ -39,7 +39,7 @@ describe('extractServices', () => {
       { property: 'allMailers', token: 'Mailer', optional: false, array: true },
       { property: 'greeting', token: 'Configuration', optional: false, array: false },
       { property: 'log', token: 'Log', optional: false, array: false },
-      { property: 'lazyClock', token: 'Clock', optional: false, array: false, lazy: true },
+      { property: 'lazyClock', token: 'Clock', optional: false, array: false, lazy: true, concrete: true },
     ]);
   });
   it('Greeter: records awaited and un-awaited imperative DI.resolve calls', () => {
