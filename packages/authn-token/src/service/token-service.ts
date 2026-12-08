@@ -821,7 +821,8 @@ export class DbTokenService extends TokenService {
     try {
       await this.Bus?.publish(change);
     } catch (err) {
-      this.Log.error({ error: err, kind: change.kind }, 'Could not publish a ${kind} credential change');
+      const subject = change.kind === 'identity' ? `${change.identity.type}:${change.identity.id}` : change.id;
+      this.Log.error({ error: err, kind: change.kind, subject }, 'Could not publish a ${kind} credential change for ${subject}');
     }
   }
 

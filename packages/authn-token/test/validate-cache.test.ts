@@ -487,11 +487,12 @@ describe('DbTokenService revocation inside an application transaction', function
     /** Each side's verdict, validated from outside the transaction, as another request would. */
     const verdicts = async () => Promise.all([here, there].map(async (s) => s.validate(t.plaintext, ctx()).then((v) => (v.ok ? 'ok' : v.reason))));
     assert.deepStrictEqual(await verdicts(), ['ok', 'ok'], 'cached on both sides');
+    const revoke = () => here.revoke(owner, t.record.id, ctx());
     const revokeIn = (body: () => Promise<void>) => v3Connection().transaction(async () => {
-      assert.strictEqual(await here.revoke(owner, t.record.id, ctx()), true);
+      assert.strictEqual(await revoke(), true);
       await body();
     });
-    return { hereBus, thereBus, change: { kind: 'token', id: t.record.id }, verdicts, revokeIn };
+    return { here, hereBus, thereBus, change: { kind: 'token', id: t.record.id }, verdicts, revoke, revokeIn };
   }
 
   it('is refused on both sides after the commit, though both validated again before it', async () => {
@@ -536,12 +537,34 @@ describe('DbTokenService revocation inside an application transaction', function
     assert.deepStrictEqual(await p.verdicts(), ['ok', 'ok']);
   });
 
+  it('publishes a revocation that runs after its transaction ended, from a promise the transaction started', async () => {
+    const p = await processes();
+    const ended = gate();
+    let late: Promise<boolean> | undefined;
+    await v3Connection().transaction(async () => {
+      late = ended.passed.then(p.revoke);
+    });
+    ended.open();
+    assert.strictEqual(await late, true);
+
+    assert.deepStrictEqual(p.thereBus.received, [p.change]);
+    assert.deepStrictEqual(await p.verdicts(), ['revoked', 'revoked']);
+  });
+
   it('keeps a committed revocation when the publish fails: refused here, and there once its cache lifetime ends', async () => {
     const p = await processes();
     p.hereBus.down = true;
+    const errors: { kind?: unknown; subject?: unknown }[] = [];
+    const log = (p.here as unknown as { Log: object }).Log;
+    Object.defineProperty(p.here, 'Log', { value: Object.assign(Object.create(log) as object, { error: (fields: { kind?: unknown; subject?: unknown }) => void errors.push(fields) }) });
 
     await p.revokeIn(() => Promise.resolve());
 
+    assert.deepStrictEqual(
+      errors.map(({ kind, subject }) => ({ kind, subject })),
+      [{ kind: 'token', subject: p.change.id }],
+      'the failure names the token',
+    );
     assert.deepStrictEqual(await p.verdicts(), ['revoked', 'ok']);
     clock.tick(10 * SECOND);
     assert.deepStrictEqual(await p.verdicts(), ['revoked', 'revoked']);
