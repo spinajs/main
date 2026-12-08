@@ -98,6 +98,7 @@ export const POLICY_IR_SCHEMA = {
       properties: {
         params: { type: 'object', additionalProperties: { enum: ['string', 'int', 'double', 'bool', 'timestamp', 'ipaddress', 'list<string>'] } },
         expr: { type: 'object' },
+        principalTypes: { type: 'array', minItems: 1, items: { $ref: '#/$defs/name' } },
       },
     },
     permissionBinding: {

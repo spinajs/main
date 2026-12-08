@@ -57,6 +57,15 @@ describe('irToRebacConfig with conditional subject types', () => {
     expect(config.problems).to.deep.equal([]);
   });
 
+  it('drops a subject type whose caveat has principalTypes: the ReBAC engine reads only the expression', () => {
+    const ir = readOpenFga(MODEL);
+    ir.caveats.office_ip = { ...ir.caveats.office_ip, principalTypes: ['service'] };
+    const config = irToRebacConfig(ir);
+    expect(config.caveats.office_ip).to.equal(undefined);
+    expect(config.namespaces.doc.relations?.viewer).to.deep.equal(['user']);
+    expect(config.problems).to.include('caveat office_ip: ReBAC caveats have no principalTypes');
+  });
+
   it('drops every subject type whose caveat ReBAC cannot hold or the model does not define, never only its caveat', () => {
     const config = irToRebacConfig(readOpenFga(LOSSY));
     expect(config.caveats).to.have.all.keys('not_expired', 'office_ip');
