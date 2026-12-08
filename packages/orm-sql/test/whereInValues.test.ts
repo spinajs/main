@@ -137,7 +137,7 @@ describe('whereIn and whereNotIn refuse NaN as where() does', () => {
 });
 
 describe('whereNotIn refuses null and undefined, whereIn keeps them', () => {
-  const refusal = 'whereNotIn() cannot exclude null or undefined; filter them out, or add orWhere(column, null) for NULL rows';
+  const refusal = 'whereNotIn() cannot exclude null or undefined; filter them out, or for NULL rows group it: where(function () { this.whereNotIn(column, list).orWhere(column, null); })';
 
   beforeEach(async () => {
     DI.register(ConnectionConf).as(Configuration);
