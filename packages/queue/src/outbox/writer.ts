@@ -137,8 +137,8 @@ export class OutboxWriter {
     });
   }
 
-  // Per emit and routed: inside a schema-mode tenant `default` is the tenant's own connection, which holds the
-  // transaction, and a connection added after boot may hold one too.
+  // Per emit and through the connection router: the router may answer another driver for a name in each scope, and a
+  // connection added after boot may hold the transaction.
   protected async allConnections(): Promise<OutboxConnections> {
     const orm = await DI.resolve(Orm);
     const targets = outboxTargets(orm, this.Config.connections, (connection) => DI.resolve(ORM_CONNECTION, [connection]));

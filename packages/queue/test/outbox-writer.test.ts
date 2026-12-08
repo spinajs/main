@@ -91,13 +91,16 @@ describe('queue outbox: writer and emit()', function () {
     await env.orders.transaction(() => env.queue.emit(new OrderPlaced({ OrderId: 'late-1' })));
     const orm = await DI.resolve(Orm);
     orm.addConnection('late', { Driver: 'orm-driver-sqlite', Name: 'late', Filename: ':memory:' });
-    const late = orm.Connections.get('late');
-    if (!late) throw new Error('connection late was not added');
+    try {
+      const late = orm.Connections.get('late');
+      if (!late) throw new Error('connection late was not added');
 
-    await expect(late.transaction(() => env.queue.emit(new OrderPlaced({ OrderId: 'late-2' })))).to.be.rejectedWith(OutboxConnectionNotCovered, '"late"');
-    expect(broker.sent).to.deep.equal([]);
-    expect(await outboxRows(env.orders)).to.have.length(1);
-    await orm.removeConnection('late');
+      await expect(late.transaction(() => env.queue.emit(new OrderPlaced({ OrderId: 'late-2' })))).to.be.rejectedWith(OutboxConnectionNotCovered, '"late"');
+      expect(broker.sent).to.deep.equal([]);
+      expect(await outboxRows(env.orders)).to.have.length(1);
+    } finally {
+      await orm.removeConnection('late');
+    }
   });
 
   it('does not look at transactions while the outbox is off', async () => {
