@@ -319,6 +319,25 @@ describe('TagBusChangeBus', () => {
     expect(shared.gaps.size).to.eq(1);
   });
 
+  it('dispose stops listening for gaps also when leaving the tag bus throws, and reports it', async () => {
+    class DisposedBus extends GapBus {
+      public subscribe(fn: (bumps: readonly TagBump[]) => void): () => void {
+        super.subscribe(fn);
+        return () => {
+          throw new Error('the tag bus is disposed');
+        };
+      }
+    }
+    const shared = new DisposedBus();
+    const [node] = track([new Node(shared)]);
+    await node.ready();
+
+    await node.dispose();
+
+    expect(shared.gaps.size).to.eq(0);
+    expect(TestLog.messages('error').filter((m) => m.includes('leaving the tag bus failed'))).to.have.length(1);
+  });
+
   it('a gap reported right after the first subscription reaches this bus', async () => {
     class ConfirmingBus extends GapBus {
       public subscribe(fn: (bumps: readonly TagBump[]) => void): () => void {
