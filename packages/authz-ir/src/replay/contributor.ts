@@ -109,7 +109,7 @@ export interface AttributeHistoryContributor {
   current(scope: ResourceRef): Promise<AttributeLeafImage[]>;
   /**
    * The change as the check reads it: payload and before-image as `AttributeLeafImage`s, the shape `current` returns,
-   * or null where an image names no leaf. Default: the change as logged.
+   * or null where an image names no leaf; a null before-image is read as one not logged. Default: the change as logged.
    */
   project?(change: ReplayChange): ReplayChange;
 }
