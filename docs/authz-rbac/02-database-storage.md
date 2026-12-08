@@ -109,8 +109,8 @@ checks the unique keys over these columns (`authz_assignment_uq`, the primary ke
 column, so a stop half-way (a lost connection) leaves the columns already changed converted, and a rerun converts them
 again. `down` stops the same way once two ids that differ only by case or accents both exist. List such pairs by hand
 with, for `subject_id` of `authz_assignment_uq`:
-`SELECT a.id FROM authz_assignment a JOIN authz_assignment b ON a.subject_type = b.subject_type AND a.subject_id COLLATE utf8mb4_0900_ai_ci = b.subject_id COLLATE utf8mb4_0900_ai_ci AND a.subject_role = b.subject_role AND a.role = b.role AND a.scope_type = b.scope_type AND a.scope_id = b.scope_id AND a.subject_id <> b.subject_id`
-(the collation of `down`: the table's default; for `up` on a server without `utf8mb4_0900_bin`, `utf8mb4_bin`).
+`SELECT a.id FROM authz_assignment a JOIN authz_assignment b ON a.subject_type = b.subject_type AND CONVERT(a.subject_id USING utf8mb4) COLLATE utf8mb4_0900_ai_ci = CONVERT(b.subject_id USING utf8mb4) COLLATE utf8mb4_0900_ai_ci AND a.subject_role = b.subject_role AND a.role = b.role AND a.scope_type = b.scope_type AND a.scope_id = b.scope_id AND a.subject_id <> b.subject_id`
+(the collation of `down`: the table's default, with its character set, the part of its name before the first `_`, in place of `utf8mb4`; for `up` on a server without `utf8mb4_0900_bin`, `utf8mb4_bin`).
 
 ### `authz_assignment`
 
