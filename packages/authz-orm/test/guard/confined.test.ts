@@ -186,4 +186,28 @@ describe('authz-orm guard, a select confined by a middleware ahead of it', funct
     );
     expect(wider).to.be.instanceOf(AuthzConfigError);
   });
+
+  it('refuses the confined load of one key made recursive: it reads the row and every descendant', async () => {
+    type RQ = W & { withRecursive(key: string, pk: string): RQ };
+    const Node = (await db.define({
+      name: 'Node',
+      columns: { parent_id: 'TEXT', title: 'TEXT' },
+      rows: [
+        { id: 'n1', parent_id: null, title: 'a' },
+        { id: 'n2', parent_id: 'n1', title: 'a' },
+        { id: 'n3', parent_id: 'n2', title: 'a' },
+      ],
+      decorate: (c) => AccessResource('node')(c),
+    })) as unknown as { where(inner: (this: W) => void): RQ };
+    const load = () =>
+      Node.where(function () {
+        this.where('id', 'n1');
+      }).where('title', 'a') as RQ;
+    const ids = async (rows: PromiseLike<ModelBase[]>) => ((await rows) as unknown as { id: string }[]).map((r) => r.id).sort();
+
+    expect(await as(async () => await ids(load()))).to.deep.eq(['n1']);
+    const err = await failureOf(as(async () => await ids(load().withRecursive('parent_id', 'id'))));
+    expect(err).to.be.instanceOf(AuthzConfigError);
+    expect((err as Error).message).to.match(/a recursive select of Node\S* .* runs without \.unscoped\(reason\) or runAs\(SYSTEM\)/);
+  });
 });
