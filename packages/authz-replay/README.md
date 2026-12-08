@@ -96,7 +96,7 @@ What replays. The stored policies are rebuilt from the table as it was at the de
 
 ## Relation columns of `@AccessResource` models
 
-When a process resolves its ORM, the package registers the relation columns of every `@AccessResource` model for row history: `@Parent`, `@Owner` and `@Relation` columns and their type columns, on the trail `authz-state`, in column mode, so no other column is copied and an update that writes none of them records nothing. No authz domain has to boot: a queue worker, a seed or a CLI command that imports the package records its writes like the web process. The coverage of each table starts at the first application boot (or authz domain boot) after the upgrade.
+When a process resolves its ORM, the package registers the relation columns of every `@AccessResource` model for row history: `@Parent`, `@Owner` and `@Relation` columns and their type columns, on the trail `authz-state`, in column mode, so no other column is copied and an update that writes none of them records nothing. No authz domain has to boot: a queue worker, a seed or a CLI command that imports the package records its writes like the web process. The coverage of each table starts at the first boot of an application's ORM after the upgrade (see "Reading them back").
 
 ```ts
 @AccessResource('doc')                          // recorded: the relation columns, from the process's ORM boot on
@@ -115,3 +115,15 @@ When a process resolves its ORM, the package registers the relation columns of e
 - An update that writes the primary key of a recorded model fails (`HistoryWriteError`): delete and insert the row.
 - `Model.history().forget(id)` on a recorded model removes the images of that row's events; every decision older than those events then replays its column reads as gaps.
 - A relation list's `sync()` and `reparent()` write through the model, so their changes are recorded.
+
+### Reading them back
+
+`ResourceColumnContributor` is the row part of the `column` kind. A replay key names a row, `<table>/<row id>`, and every relation column of the row shares it; a read takes its own column from each recorded change of the row, also from one that changed another column, so a column written past the history shows as a gap (`a write outside the changelog`).
+
+```ts
+{ kind: 'column', key: 'docs/7', origin: 'history', seq: 412 }
+```
+
+A read is a gap, never an absent relation, when the history cannot vouch for it: the type is not registered in this process (its ORM is not resolved), a column is not recorded, an event lacks a column this process declares (a node of an older deploy), a value is no id, or the row was forgotten.
+
+Only a process that records the writes records coverage: one whose ORM boots as an application's (a server, a worker). A process whose ORM a migration tool booted (`spinajs authz:replay`, which only reads, or `npx spinajs migrate-up`) records none, also for a model it first meets at a read and also when an authz domain boots in it (`@spinajs/configuration-db-source` boots the root domain in a process without an HTTP server once `@spinajs/configuration-http` guards its table), so a resource table no application has recorded reads as a gap (`the column history starts nowhere (not covered)`) until an application's boot records it.
