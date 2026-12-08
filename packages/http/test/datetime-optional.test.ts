@@ -170,10 +170,25 @@ describe('an absent optional DateTime through a route', function () {
       expect(form.body).to.deep.eq({ at: 'undefined' });
     });
 
+    it('reads an argument typed DateTime | undefined, which TypeScript records as Object, as a DateTime', async () => {
+      expect(descriptorParams().some((p) => p.RuntimeType === Object), 'the fixture route keeps its Object metadata').to.eq(true);
+      expect(await received('union?at=2022-06-27T22:05:11.000Z')).to.eq(1656367511000);
+      expect(await received('union?at=1656367511')).to.eq(1656367511000);
+      expect(await received(`union?at=${encodeURIComponent('Date: Mon, 27 Jun 2022 22:05:11 GMT')}`)).to.eq(1656367511000);
+      expect(await received('union')).to.eq('undefined');
+
+      const refused = await req().get('datetime-optional/union?at=true').set('Accept', 'application/json');
+      expect(refused.status, refused.text).to.eq(400);
+    });
+
+    it('leaves an Object argument the manifest does not name DateTime to JSON', async () => {
+      expect(await received(`raw?at=${encodeURIComponent('{"a":1}')}`)).to.deep.eq({ a: 1 });
+    });
+
     it('marks the served routes and leaves the class descriptor, which every boot shares, unmarked', async () => {
       const served = [...(await app!.resolve(OptionalDateTimeController)).Routes.values()].map((r) => [String(r.Method), r.Parameters.get(0)?.Required]);
 
-      expect(Object.fromEntries(served)).to.deep.eq({ optional: false, header: false, defaulted: false, required: true, bodyField: false, form: false });
+      expect(Object.fromEntries(served)).to.deep.eq({ optional: false, union: false, raw: false, header: false, defaulted: false, required: true, bodyField: false, form: false });
       expect(descriptorParams().every((p) => !Object.hasOwn(p, 'Required'))).to.eq(true);
     });
   });

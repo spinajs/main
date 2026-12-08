@@ -14,6 +14,16 @@ export class OptionalDateTimeController extends BaseController {
   }
 
   @Get()
+  public union(@Query() at: DateTime | undefined) {
+    return new Ok(received(at));
+  }
+
+  @Get()
+  public raw(@Query() at: Record<string, unknown> | undefined) {
+    return new Ok({ at: at ?? 'undefined' });
+  }
+
+  @Get()
   public header(@Header('x-at') at?: DateTime) {
     return new Ok(received(at));
   }
