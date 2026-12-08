@@ -2,6 +2,7 @@ import { CacheService, TagBus, stampBumps } from '@spinajs/cache';
 import type { TagBump } from '@spinajs/cache';
 import { DI } from '@spinajs/di';
 import type { OrmDriver } from '@spinajs/orm';
+import { CacheTagLogWriteFailed } from './errors.js';
 import { cacheFailed } from './log.js';
 
 /** A bus whose bumps of a write commit or roll back with the write's transaction and reach this process after its commit. */
@@ -9,7 +10,7 @@ export abstract class TransactionalTagBus extends TagBus {
   abstract publishIn(driver: OrmDriver, bumps: readonly TagBump[]): Promise<void>;
 }
 
-/** Hands the tags of a write on `driver` to the cache after its transaction commits. Never throws. */
+/** Hands the tags of a write on `driver` to the cache after its transaction commits. Throws only CacheTagLogWriteFailed. */
 export async function publishWriteTags(driver: OrmDriver, tags: readonly string[]): Promise<void> {
   if (tags.length === 0) return;
   try {
@@ -26,6 +27,7 @@ export async function publishWriteTags(driver: OrmDriver, tags: readonly string[
     // Dropped by a rollback and by the rollback of a savepoint it was queued in; at once outside a transaction.
     await driver.afterCommit(() => service.invalidate(tags));
   } catch (error) {
+    if (error instanceof CacheTagLogWriteFailed) throw error;
     cacheFailed(undefined, 'publish', error);
   }
 }

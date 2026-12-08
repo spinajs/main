@@ -18,7 +18,7 @@ function derive(query: QueryBuilder, result: unknown): string[] | undefined {
   }
 }
 
-/** Turns every executed write to a cacheable model's table into tag bumps. Never throws. */
+/** Turns every executed write to a cacheable model's table into tag bumps. Throws only CacheTagLogWriteFailed. */
 @Injectable(QueryMiddleware)
 export class CacheInvalidationMiddleware extends QueryMiddleware {
   // First of the after hooks: one that throws later must not keep an autocommitted write from invalidating.

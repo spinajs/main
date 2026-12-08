@@ -5,3 +5,6 @@ export class CacheOpaqueStatement extends Exception {}
 
 /** `.cache()` on a statement that reads the table of a model not declared cacheable. */
 export class CacheUntrackedTable extends Exception {}
+
+/** A DbTagBus append that failed inside the writer's transaction; the transaction fails with it. */
+export class CacheTagLogWriteFailed extends Exception {}
