@@ -438,6 +438,7 @@ export class MsSqlSelectQueryCompiler extends SqlSelectQueryCompiler {
 @NewInstance()
 export class MsSqlDeleteQueryCompiler extends SqlDeleteQueryCompiler {
   public compile() {
+    this.refuseAggregateConditions();
     const _bindings = [];
     const _from = this.from();
     const _where = this.where(this._builder);
