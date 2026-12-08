@@ -37,7 +37,7 @@ class Rules implements StoredPolicySplicer {
   edge(c: ChangeRecord): StoredEdge {
     return { store: 'db', key: c.key };
   }
-  splice(_at: StoredPlaceholder, items: ReadonlyArray<{ key: string; state: KeyState }>): { term: Rewrite } {
+  splice(_at: StoredPlaceholder, items: ReadonlyArray<{ key: string; state: KeyState }>): ReturnType<StoredPolicySplicer['splice']> {
     const gaps = items.filter((i) => !i.state.known).map((i): Rewrite => ({ opaque: `rbac rule ${i.key}` }));
     return { term: gaps.length > 0 ? { union: gaps } : { priority: [] } };
   }
@@ -323,6 +323,49 @@ describe('replayDecision: companions and the actor', function () {
     const old = await world(irOf({ caveat: 'services', of: { intersection: [] } }, { services: { params: { 'principal.type': 'string' }, expr: { attr: 'principal.type', in: ['service'] } } }));
     const report = await replayDecision(old.record({ facts: { principal: { type: 'user', id: 'u1', companions: ['service:s9'] } } }), old.deps);
     expect(report.missing).to.deep.include({ input: 'principal.companions', reason: 'the policy was compiled before principalTypes read companions: it reads them as principal.type' });
+  });
+
+  it('refuses companions a stored policy spliced in at T reads as principal.type', async () => {
+    const w = await world(irOf({ union: [{ computed: 'editor' }, { opaque: 'stored:rbac:db' }] }));
+    w.rules.splice = () => ({ term: { caveat: 'stored_services', of: { intersection: [] } }, caveats: { stored_services: { params: { 'principal.type': 'string' }, expr: { attr: 'principal.type', in: ['service'] } } } });
+    const record = w.record({ principal: 'user:u2', facts: { principal: { type: 'user', id: 'u2', companions: ['service:s9'] } } });
+    const report = await replayDecision(record, w.deps);
+    expect(report.replay).to.equal('unreplayable');
+    expect(report.missing).to.deep.include({ input: 'principal.companions', reason: 'the policy was compiled before principalTypes read companions: it reads them as principal.type' });
+  });
+
+  it('refuses a companion a stored relation may hold on the delegation chain and on the actor', async () => {
+    const w = await world();
+    const reason = { input: 'principal.companions', reason: 'a companion of type user may hold doc#editor, which the IR reads for the principal alone' };
+    const chained = await replayDecision(w.record({ facts: { principal: { type: 'agent', id: 'a1', delegation: 'inherit', onBehalfOf: { type: 'user', id: 'u1', companions: ['user:u9'] } } } }), w.deps);
+    expect(chained.missing).to.deep.include(reason);
+    const acting = await replayDecision(w.record({ actor: 'agent:a1', facts: { principal: { type: 'user', id: 'u1' }, actor: { type: 'agent', id: 'a1', companions: ['user:u9'] } } }), w.deps);
+    expect(acting.missing).to.deep.include(reason);
+  });
+
+  it('replays an actor caveat under inherit: the agent of the chain is the actor', async () => {
+    const w = await world(irOf({ caveat: 'agentless', of: { computed: 'editor' } }, { agentless: { params: {}, expr: { attr: 'actor.type', eq: 'user' } } }));
+    const record = w.record({ actor: 'agent:a1', allowed: false, facts: { principal: { type: 'agent', id: 'a1', delegation: 'inherit', onBehalfOf: { type: 'user', id: 'u1' } } } });
+    expect(await replayDecision(record, w.deps)).to.deep.include({ replay: 'faithful', outcome: { recorded: 'deny', replayed: 'deny' } });
+  });
+
+  it("holds the actor's attributes from its own captured state", async () => {
+    const w = await world();
+    const inputs = (attributes: unknown) => ({ env: {}, attributes: [], relations: [], modelVersions: {}, principalState: null, actorState: JSON.stringify({ type: 'agent', id: 'a1', attributes }) });
+    const facts = { principal: { type: 'user', id: 'u1' }, actor: { type: 'agent', id: 'a1' } };
+    const plain = replayContext(w.record({ actor: 'agent:a1', facts, inputs: inputs({ x: 'on' }) }));
+    expect(plain.unheld('actor.attributes.x')).to.equal(undefined);
+    expect(plain.unheld('principal.attributes.x')).to.be.a('string');
+    const lost = replayContext(w.record({ actor: 'agent:a1', facts, inputs: inputs({ x: { $date: 'not a date' } }) }));
+    expect(lost.unheld('actor.attributes.x')).to.be.a('string');
+  });
+
+  it('reads malformed companions as a malformed record', async () => {
+    const w = await world();
+    for (const companions of [['not a key'], 'user:u9']) {
+      const report = await replayDecision(w.record({ facts: { principal: { type: 'user', id: 'u1', companions: companions as string[] } } }), w.deps);
+      expect(report.missing, JSON.stringify(companions)).to.deep.equal([{ input: 'record', reason: 'the record is malformed: facts' }]);
+    }
   });
 
   it('a decision denied companions_refused is decided outside the policy', async () => {
