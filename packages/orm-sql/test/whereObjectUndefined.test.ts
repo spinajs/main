@@ -47,6 +47,20 @@ describe('where() with an object whose every key is undefined', () => {
     expect(() => sqb().select('*').from('orders').where('Kind', 'x').andWhere({ OwnerId: undefined })).to.throw(InvalidArgument, refused);
   });
 
+  it('throws inside a group and in a whereAny() / whereAll() / whereNone() branch', () => {
+    expect(() =>
+      sqb()
+        .select('*')
+        .from('orders')
+        .where(function () {
+          this.where({ OwnerId: undefined });
+        }),
+    ).to.throw(InvalidArgument, refused);
+    expect(() => sqb().select('*').from('orders').whereAny({ OwnerId: undefined }, { Kind: 'x' })).to.throw(InvalidArgument, refused);
+    expect(() => sqb().select('*').from('orders').whereAll({ OwnerId: undefined }, { Kind: 'x' })).to.throw(InvalidArgument, refused);
+    expect(() => sqb().select('*').from('orders').whereNone({ OwnerId: undefined })).to.throw(InvalidArgument, refused);
+  });
+
   it('names every key when there are several', () => {
     expect(() => sqb().select('*').from('orders').orWhere({ OwnerId: undefined, Kind: undefined })).to.throw(InvalidArgument, /\(OwnerId, Kind\)/);
   });
