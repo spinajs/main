@@ -104,7 +104,7 @@ does not count. In `configs.recommended` as a warning in 4.x (`spinajs doctor` A
 
 An http controller must not take `@Req()` or `@Res()` parameters or call `bodyField()`: its input goes through route
 arguments (`@Body`, `@Query`, `@Param`, `@Header`, `@Cookie`, typed arg decorators), which validate it. A controller
-is a class that extends a `…Controller` class or has a route method. The rule reads the syntax tree only and is not in
+is a class that extends a `â€¦Controller` class or has a route method. The rule reads the syntax tree only and is not in
 `configs.recommended`; the root `eslint.config.mjs` turns it on for `packages/{authn,authz}*/src`.
 
 ### Options
