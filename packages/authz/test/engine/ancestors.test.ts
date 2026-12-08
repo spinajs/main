@@ -109,12 +109,63 @@ describe('Authorizer: the per-ref ancestors read is bounded by modelTimeoutMs', 
     const r = await race(make(adapter).checkAll(alice, [{ permission: 'doc:read', resource: D1 }, { permission: 'doc:read', resource: D2 }]));
     // Without per-entry fault isolation the thrown entry rejects the whole batch; with it, d1 is model_error and d2,
     // of the type whose read timed out, is answered model_error without a read.
+    expect(r.kind).to.equal('value');
     if (r.kind === 'value') {
       expect(r.value.map((d: Decision) => [d.resource.id, d.allowed, d.reason?.code])).to.deep.equal([
         ['d1', false, 'model_error'],
         ['d2', false, 'model_error'],
       ]);
-    } else expectTimeout(r, D1, 30);
+    }
+    expect(adapter.ancestorCalls).to.deep.equal([D1]);
+  });
+
+  it('checkAll still checks an entry of the timed-out type whose ancestors the request already read @timing', async () => {
+    const adapter = new SlowAncestors((ref, list) => (ref.id === 'd1' ? never() : Promise.resolve(list)));
+    const r = await race(
+      make(adapter).checkAll(alice, [
+        { permission: 'doc:read', resource: D2 },
+        { permission: 'doc:read', resource: D1 },
+        { permission: 'doc:read', resource: D2 },
+      ]),
+    );
+    expect(r.kind).to.equal('value');
+    if (r.kind === 'value') {
+      expect(r.value.map((d: Decision) => [d.resource.id, d.allowed, d.reason?.code])).to.deep.equal([
+        ['d2', true, undefined],
+        ['d1', false, 'model_error'],
+        ['d2', true, undefined],
+      ]);
+    }
+    expect(adapter.ancestorCalls).to.deep.equal([D2, D1]);
+  });
+
+  it('checkAll stops no type when the ancestors read of a model times out: the model votes indeterminate, so each entry pays its own timeout @timing', async () => {
+    const F2: ResourceRef = { type: 'folder', id: 'f2' };
+    const adapter = new SlowAncestors((ref, list) => (ref.type === 'folder' ? never() : Promise.resolve(list)));
+    const readsFolder = new StaticModel('m', {
+      vote: async (req, ctx): Promise<Vote> => {
+        if (req.resource.type === 'doc') await ctx.ancestors(F2);
+        return { model: 'm', permitWhen: TRUE, denyWhen: FALSE, cacheable: true };
+      },
+    });
+    const registry = registryOf([{ name: 'doc:read', types: ['doc', 'folder'] }]);
+    const a = new Authorizer({ domain: 'root', registry, models: [readsFolder], adapters: [adapter], clock: fakeClock().clock, audit: new RecordingAudit(), log: new RecordingLog(), config: { modelTimeoutMs: 30 } });
+    const r = await race(
+      a.checkAll(alice, [
+        { permission: 'doc:read', resource: D1 },
+        { permission: 'doc:read', resource: F2 },
+        { permission: 'doc:read', resource: D2 },
+      ]),
+    );
+    expect(r.kind).to.equal('value');
+    if (r.kind === 'value') {
+      expect(r.value.map((d: Decision) => [d.resource.id, d.allowed, d.reason?.code])).to.deep.equal([
+        ['d1', false, 'model_error'],
+        ['f2', false, 'model_error'],
+        ['d2', false, 'model_error'],
+      ]);
+    }
+    expect(adapter.ancestorCalls).to.deep.equal([D1, F2, F2, D2, F2]);
   });
 
   it('a value ancestors() answers after the timeout is neither used nor kept for a later check of the request @timing', async () => {

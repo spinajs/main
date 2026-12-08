@@ -224,7 +224,7 @@ describe('Authorizer.checkAll', () => {
     expect(log.at('error').map((e) => e.message)).to.deep.equal(['Authz domain root: checkAll entry task:read on task:t1 failed: "scope store down"']);
   });
 
-  it('answers the later entries of a type whose ancestors read timed out model_error, without reading, and checks the rest', async () => {
+  it('answers the later entries of a type whose ancestors read timed out model_error, without reading, and checks the rest @timing', async () => {
     const hung = Array.from({ length: 20 }, (_, i): ResourceRef => ({ type: 'doc', id: `h${i}` }));
     const docs = new HangingAncestors(['doc']);
     const started = performance.now();
