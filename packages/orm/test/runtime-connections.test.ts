@@ -122,6 +122,15 @@ describe('connections added at run time', () => {
     expect(a.events).to.deep.equal(['connect']);
   });
 
+  it('evicts nothing for a connection it refuses', async () => {
+    orm().addConnection('a', LATE, { maxOpen: 1 });
+    await added('a').statement(nothing);
+
+    expect(() => orm().addConnection('b', { ...LATE, Driver: 'sqlite' }, { maxOpen: 1 })).to.throw(OrmException, 'hands out one shared instance');
+    expect(orm().Connections.has('a')).to.equal(true);
+    expect(added('a').events).to.deep.equal(['connect']);
+  });
+
   it('refuses to pass maxOpen when every run-time connection is busy', async () => {
     orm().addConnection('a', LATE, { maxOpen: 2 });
     orm().addConnection('b', LATE, { maxOpen: 2 });

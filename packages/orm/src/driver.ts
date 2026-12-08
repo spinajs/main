@@ -221,6 +221,9 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
 
   private _lastUse = 0;
 
+  /** Bumped by every close: an open that started before it must not mark the connection open or reset a newer open. */
+  private _generation = 0;
+
   /**
    * Makes this a connection that opens on first use: `connect()` runs before its first statement or transaction, after
    * `prepare`, whose result is merged into `Options`. `Orm.addConnection()` calls it before it hands the driver out.
@@ -264,27 +267,37 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
   }
 
   private async _open(deferred: { prepare?: (options: IDriverOptions) => Promise<IDriverOptions> }): Promise<void> {
+    const generation = this._generation;
     try {
       await this._closing;
       if (deferred.prepare) {
         Object.assign(this.Options, await deferred.prepare(this.Options));
       }
       await this.connect();
-      this._isOpen = true;
+      if (generation === this._generation) this._isOpen = true;
     } catch (err) {
-      this._opening = undefined;
+      if (generation === this._generation) this._opening = undefined;
       throw err;
     }
   }
 
   private async _tracked<R>(run: () => Promise<R>): Promise<R> {
-    this._inFlight++;
+    const done = this.trackUse();
     try {
       return await run();
     } finally {
+      done();
+    }
+  }
+
+  /** Counts a long-running read (a cursor) as use of a deferred connection until the returned function is called. */
+  protected trackUse(): () => void {
+    if (this._deferred === undefined) return () => undefined;
+    this._inFlight++;
+    return () => {
       this._inFlight--;
       this._lastUse = Date.now();
-    }
+    };
   }
 
   /**
@@ -297,7 +310,8 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
       return run();
     }
 
-    return this._tracked(() => (this._isOpen ? run() : opening.then(run)));
+    // retire() may have run while this waited for the open
+    return this._tracked(() => (this._isOpen ? run() : opening.then(() => (this._retired ? Promise.reject(this._removed()) : run()))));
   }
 
   /**
@@ -312,6 +326,7 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
 
     this._opening = undefined;
     this._isOpen = false;
+    this._generation++;
     this._closing = opening
       .then(() => this.disconnect())
       .then(
@@ -328,6 +343,7 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
   public async retire(): Promise<void> {
     this._retired = true;
     this._isOpen = false;
+    this._generation++;
     const opening = this._opening;
     this._opening = undefined;
     await opening?.catch(() => undefined);

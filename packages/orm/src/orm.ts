@@ -715,7 +715,7 @@ export class Orm extends AsyncService {
       throw new OrmException(`ORM connection ${name}: a connection added at run time has no read replicas`);
     }
 
-    this.makeRoomFor(name, lifetime.maxOpen);
+    const evicted = this.evictionFor(name, lifetime.maxOpen);
 
     const driver = this.Container.resolve<OrmDriver>(options.Driver, [{ ...options, Name: name }]);
     if (driver instanceof Promise) {
@@ -727,6 +727,12 @@ export class Orm extends AsyncService {
       throw new OrmException(`ORM connection ${name}: driver ${options.Driver} hands out one shared instance; a connection needs a driver object of its own (@NewInstance())`);
     }
 
+    for (const victim of evicted) {
+      this.removeConnection(victim).catch((err: unknown) => {
+        this.Log.warn({ error: err, connection: victim }, 'closing the evicted connection ${connection} failed');
+      });
+    }
+
     driver.deferConnect(lifetime.prepare);
     this.Connections.set(name, driver);
     this.Runtime.set(name, { driver, idleCloseMs: lifetime.idleCloseMs, capped: lifetime.maxOpen !== undefined });
@@ -734,8 +740,9 @@ export class Orm extends AsyncService {
   }
 
   /**
-   * Takes a connection added at run time away: the name is free at once, the pool closes once its statements have
-   * ended, and a driver someone still holds refuses further statements. A name nobody has is ignored.
+   * Takes a connection added at run time away: the name is free at once and the pool closes; work still running on the
+   * driver fails with `OrmConnectionRemoved` at its next statement, as does any later use of the driver. A name nobody
+   * has is ignored.
    */
   public removeConnection(name: string): Promise<void> {
     const entry = this.Runtime.get(name);
@@ -762,13 +769,13 @@ export class Orm extends AsyncService {
   }
 
   /**
-   * Removes the least recently used idle run-time connections until one more fits under `maxOpen`. Only connections
+   * The least recently used idle run-time connections to remove so that one more fits under `maxOpen`. Only connections
    * that were themselves added with `maxOpen` count and can be removed: a connection added without it has another owner.
    */
-  protected makeRoomFor(name: string, maxOpen?: number): void {
+  protected evictionFor(name: string, maxOpen?: number): string[] {
     const capped = [...this.Runtime].filter(([, entry]) => entry.capped);
     if (maxOpen === undefined || capped.length < maxOpen) {
-      return;
+      return [];
     }
 
     const excess = capped.length - maxOpen + 1;
@@ -778,11 +785,7 @@ export class Orm extends AsyncService {
       throw new RuntimeConnectionLimit(`ORM connection ${name} would be one more than the at most ${maxOpen} connections added at run time, and none of them is idle`);
     }
 
-    for (const [victim] of idle.slice(0, excess)) {
-      this.removeConnection(victim).catch((err: unknown) => {
-        this.Log.warn({ error: err, connection: victim }, 'closing the evicted connection ${connection} failed');
-      });
-    }
+    return idle.slice(0, excess).map(([victim]) => victim);
   }
 
   private armIdleSweep(idleCloseMs?: number): void {
