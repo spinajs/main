@@ -1,5 +1,5 @@
 import { DI } from '@spinajs/di';
-import { Connection, HasManyToMany, JunctionTable, Model, ModelBase, Primary, QueryContext, Relation } from '@spinajs/orm';
+import { BelongsTo, Connection, HasManyToMany, JunctionTable, Model, ModelBase, Primary, QueryContext, Relation, SingleRelation } from '@spinajs/orm';
 import { expect } from 'chai';
 import 'mocha';
 import { SqliteOrmDriver } from '../src/index.js';
@@ -17,6 +17,12 @@ class JtpPostTag extends ModelBase<JtpPostTag> {
   public tag_id: number;
 
   public Note: string;
+
+  @BelongsTo('JtpPost', 'post_id', 'Id')
+  public Post: SingleRelation<JtpPost>;
+
+  @BelongsTo('JtpTag', 'tag_id', 'Id')
+  public Tag: SingleRelation<JtpTag>;
 }
 
 @Connection('sqlite')
@@ -81,5 +87,15 @@ describe('sqlite read of a model with a @JunctionTable() property', function () 
 
     expect(tag.Link).to.be.instanceOf(JtpPostTag);
     expect(tag.Link.Note).to.equal('first');
+  });
+
+  it('a lazy populate of the relation leaves the property unset and keeps the junction row on the list', async () => {
+    const post = await JtpPost.where({ Id: 1 }).first();
+    await post.Tags.populate();
+    const [tag] = [...post.Tags];
+
+    expect(tag.Name).to.equal('red');
+    expect(tag.Link).to.equal(undefined);
+    expect(post.Tags.junction<JtpPostTag>(tag)?.Note).to.equal('first');
   });
 });
