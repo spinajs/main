@@ -44,18 +44,18 @@ const parser = new DefaultConditionCompiler();
 /** A `user` type that a relation names, so the universes hold users u1, u2 beside the principal, as an app with RBAC or ReBAC has. */
 const USERS: IRFragment = { model: 'types', types: { user: { relations: {}, permissions: {} }, doc: { relations: { owner: { allowed: ['user'], source: { kind: 'tuples', store: 'test' } } }, permissions: {} } } };
 
-function compile(policies: readonly Draft[]): PolicyIR {
+function compile(policies: readonly Draft[], companions?: 'refuse'): PolicyIR {
   const loaded = policies.map((p, i) => loadPolicy({ ...p, source: 'config' }, i, { source: 'config' }, (c, where) => parser.parse(c, where)));
-  const { ir, conflicts } = mergeFragments([abacToIR(loaded, registry()), USERS]);
+  const { ir, conflicts } = mergeFragments([abacToIR(loaded, registry()), USERS], companions === undefined ? {} : { principal: { companions } });
   if (conflicts.length > 0) throw new Error(`the policies do not merge: ${JSON.stringify(conflicts)}`);
   return ir;
 }
 
-async function engine(policies: readonly Draft[]): Promise<Authorizer> {
+async function engine(policies: readonly Draft[], companions?: 'refuse'): Promise<Authorizer> {
   const reg = registry();
   const model = new AbacModel({ stores: [new ConfigPolicyStore(policies.map((p) => ({ ...p, source: 'config' })))] });
   await model.init(fakeModelInitContext({ permissions: reg }));
-  return new Authorizer({ domain: 'root', models: [model], registry: reg, conditions: new DefaultConditionCompiler(), clock: () => NOW });
+  return new Authorizer({ domain: 'root', models: [model], registry: reg, conditions: new DefaultConditionCompiler(), clock: () => NOW, ...(companions === undefined ? {} : { config: { companions } }) });
 }
 
 const IDS = ['u1', 'u2', 'admin', 'nobody'];
@@ -108,8 +108,8 @@ interface Answer {
 }
 
 /** What the ABAC engine answers for every request. */
-async function ask(policies: readonly Draft[]): Promise<Answer[]> {
-  const authorizer = await engine(policies);
+async function ask(policies: readonly Draft[], companions?: 'refuse'): Promise<Answer[]> {
+  const authorizer = await engine(policies, companions);
   const out: Answer[] = [];
   for (const { principal, row } of probes(policies)) {
     const allowed: Record<string, boolean> = {};
@@ -128,9 +128,9 @@ function breaks(a: Assertion, allowed: Readonly<Record<string, boolean>>): boole
 }
 
 /** The verdict of every assertion on the policies. Throws where one is `holds` and a request the ABAC engine answers breaks it. */
-async function agree(policies: readonly Draft[], solving: Solving): Promise<Record<string, string>> {
-  const ir = compile(policies);
-  const answers = await ask(policies);
+async function agree(policies: readonly Draft[], solving: Solving, companions?: 'refuse'): Promise<Record<string, string>> {
+  const ir = compile(policies, companions);
+  const answers = await ask(policies, companions);
   const verdicts: Record<string, string> = {};
   for (const assertion of ASSERTIONS) {
     const label = describeAssertion(assertion);
@@ -215,6 +215,7 @@ interface Case {
   readonly policies: readonly Draft[];
   /** The verdicts this case is about, by assertion label; the others are only held to the gate. */
   readonly verdicts: Readonly<Record<string, 'holds' | 'violated' | 'unknown'>>;
+  readonly companions?: 'refuse';
 }
 
 const permit = (id: string, permission: string, extra: Partial<Draft> = {}): Draft => ({ id, effect: 'permit', permissions: [permission], ...extra });
@@ -236,6 +237,18 @@ const CASES: readonly Case[] = [
     name: 'third check: a user with a service companion gets what users get and what services get',
     policies: [permit('approvers', 'doc:read', { principalTypes: ['user'] }), permit('payers', 'doc:update', { principalTypes: ['service'] })],
     verdicts: { 'separated(doc:read, doc:update)': 'unknown' },
+  },
+  {
+    name: 'companions refused: approvers and payers are proved separated, since no principal reaches a policy with a companion',
+    companions: 'refuse',
+    policies: [permit('approvers', 'doc:read', { principalTypes: ['user'] }), permit('payers', 'doc:update', { principalTypes: ['service'] })],
+    verdicts: { 'separated(doc:read, doc:update)': 'holds' },
+  },
+  {
+    name: 'companions refused: a policy for everyone but services is open for a user',
+    companions: 'refuse',
+    policies: [permit('humans', 'doc:update', { when: { not: { attr: 'principal.type', in: ['service'] } } })],
+    verdicts: { [CLOSED]: 'violated' },
   },
   {
     name: 'third check: a policy for the id u2 is open for user:u2, although the universe has a u2 of its own',
@@ -349,7 +362,7 @@ function policy(next: () => number, id: string): Draft {
 const MAX_REQUESTS = 3000;
 
 /** Runs `sets` drawn policy sets through the gate; how many verdicts were of each kind. */
-async function drawn(seed: number, sets: number, solving: Solving): Promise<Record<string, number>> {
+async function drawn(seed: number, sets: number, solving: Solving, companions?: 'refuse'): Promise<Record<string, number>> {
   const next = random(seed);
   const tally: Record<string, number> = { holds: 0, violated: 0, unknown: 0 };
   let kept = 0;
@@ -358,15 +371,17 @@ async function drawn(seed: number, sets: number, solving: Solving): Promise<Reco
     const policies = [policy(next, 'p1'), ...(next() < 0.6 ? [policy(next, 'p2')] : [])];
     if (probes(policies).length > MAX_REQUESTS) continue;
     kept++;
-    for (const result of Object.values(await agree(policies, solving))) tally[result]++;
+    for (const result of Object.values(await agree(policies, solving, companions))) tally[result]++;
   }
   return tally;
 }
 
 async function fixed(c: Case, solving: Solving): Promise<void> {
-  const verdicts = await agree(c.policies, solving);
+  const verdicts = await agree(c.policies, solving, c.companions);
   for (const [label, want] of Object.entries(c.verdicts)) expect([label, verdicts[label]]).to.deep.equal([label, want]);
 }
+
+const carries = (p: Principal): boolean => (p.companions?.length ?? 0) > 0 || (p.onBehalfOf !== undefined && carries(p.onBehalfOf));
 
 describe('authz-verify against the ABAC engine', function () {
   this.timeout(600_000);
@@ -380,6 +395,23 @@ describe('authz-verify against the ABAC engine', function () {
       const tally = await drawn(20261117, 40, solving);
       expect(tally.holds, 'the draw proves nothing').to.be.greaterThan(0);
       expect(tally.violated, 'the draw finds no violation').to.be.greaterThan(0);
+    });
+
+    it('under refuse the engine denies every request whose principal carries a companion', async () => {
+      const policies = [permit('readers', 'doc:read'), permit('typed', 'doc:read', { principalTypes: ['user'] })];
+      const authorizer = await engine(policies, 'refuse');
+      const refused: Array<string | undefined> = [];
+      for (const { principal, row } of probes(policies)) {
+        if (!carries(principal)) continue;
+        refused.push((await authorizer.check({ principal, permission: 'doc:read', resource: { type: 'doc', id: 'd1' }, subject: row })).reason?.code);
+      }
+      expect(refused.length).to.be.greaterThan(0);
+      expect(new Set(refused)).to.deep.equal(new Set(['companions_refused']));
+    });
+
+    it('under refuse, answers holds for no drawn policy set that a request of the engine breaks', async () => {
+      const tally = await drawn(20261119, 20, solving, 'refuse');
+      expect(tally.holds, 'the draw proves nothing').to.be.greaterThan(0);
     });
   });
 
@@ -399,6 +431,10 @@ describe('authz-verify against the ABAC engine', function () {
 
     it('answers holds for no drawn policy set that a request of the engine breaks', async () => {
       await drawn(20261118, 15, solving);
+    });
+
+    it('under refuse, answers holds for no drawn policy set that a request of the engine breaks', async () => {
+      await drawn(20261120, 10, solving, 'refuse');
     });
   });
 });
