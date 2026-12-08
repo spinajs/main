@@ -1,12 +1,13 @@
 import { Injectable } from '@spinajs/di';
-import { NotSupported } from '@spinajs/exceptions';
+import { InvalidOperation, NotSupported } from '@spinajs/exceptions';
 import { JoinMethod, QueryMethod, QueryMiddleware, RelationType, extractModelDescriptor, forQueries } from '@spinajs/orm';
 import type { IQueryJoin } from '@spinajs/orm';
 import { TenantRequired } from '@spinajs/tenancy';
 import type { TenantScope } from '@spinajs/tenancy';
 
-import { hasTenantModels, nameOf, tenantModelOf, tenantModelOfTable } from './registry.js';
+import { hasTenantModels, nameOf, tenantModelOf, tenantModelOfTable, tenantTableOf } from './registry.js';
 import type { TenantModelEntry } from './registry.js';
+import { tenantTableSpelledAs } from './shapes.js';
 import { statementScope } from './statement-scope.js';
 import { requireColumn } from './target.js';
 
@@ -40,15 +41,23 @@ function tenantOf(join: IQueryJoin, scope: TenantScope | undefined, what: string
   throw new TenantRequired(`tenancy-orm: ${what} needs a tenant scope: run it inside runInTenant(), or leave the scope with a declared reason`);
 }
 
-function confinable(join: IQueryJoin, joined: unknown, entry: TenantModelEntry | undefined, what: string): TenantModelEntry {
-  if (entry === undefined) {
+/** The tenant model a join reads: the one it names, or for a join by table name, the one that maps the table. */
+function joinedTable(join: IQueryJoin, joined: unknown): { readonly model: unknown; readonly entry: TenantModelEntry } | undefined {
+  if (joined === undefined) return tenantTableOf(join.table);
+  const entry = tenantModelOf(joined);
+  return entry === undefined ? undefined : { model: joined, entry };
+}
+
+function confinable(join: IQueryJoin, joined: unknown, what: string): TenantModelEntry {
+  const target = joinedTable(join, joined);
+  if (target === undefined) {
     throw new NotSupported(`tenancy-orm: ${what} does not read it through a tenant model (${joined === undefined ? 'no model' : nameOf(joined)}), so it cannot be filtered by tenant; join the tenant model, or run it inside runAcrossTenants(reason)`);
   }
   if (!confinedByOn(join)) {
     throw new NotSupported(`tenancy-orm: ${what} is a ${join.method}, which also returns joined rows its ON does not match; use a left or an inner join, or run it inside runAcrossTenants(reason)`);
   }
-  requireColumn(joined, entry);
-  return entry;
+  requireColumn(target.model, target.entry);
+  return target.entry;
 }
 
 /**
@@ -64,14 +73,18 @@ export class TenantJoinMiddleware extends QueryMiddleware {
   onJoin(join: IQueryJoin): void {
     if (!hasTenantModels()) return;
     const joined = join.model ?? join.relation?.TargetModel;
-    const entry = tenantModelOf(joined);
-    if (entry === undefined && tenantModelOfTable(join.table) === undefined) return;
+    const mapped = tenantModelOf(joined) !== undefined || tenantModelOfTable(join.table) !== undefined;
+    const spelled = mapped ? undefined : tenantTableSpelledAs(join.table);
+    if (!mapped && spelled === undefined) return;
     const scope = statementScope(join.query);
     if (scope?.kind === 'all') return;
     const what = joinName(join);
     const tenant = tenantOf(join, scope, what);
     if (tenant === undefined) return;
-    const { column } = confinable(join, joined, entry, what);
+    if (spelled !== undefined) {
+      throw new InvalidOperation(`tenancy-orm: ${what} names a table a database may take for tenant table ${spelled.table} of ${nameOf(spelled.model)}; name it ${spelled.table}`);
+    }
+    const { column } = confinable(join, joined, what);
     join.on(function () {
       this.where(column, tenant);
     });

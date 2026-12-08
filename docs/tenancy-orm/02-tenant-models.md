@@ -29,7 +29,8 @@ share one table and a tenant column tells the rows apart.
    column of the model, still throws `InvalidOperation`.
 9. Before the ORM converts a model instance for an insert (`create()`, `getOrCreate()`, `new Model().insert()`, `Model.insert(instance)`, `save()`), `TenantInsertHook`, a `ModelHook` of `@spinajs/orm` with `order = -100`, applies step 7 and 8 to the instance: in a tenant scope it sets an empty tenant column to the tenant and throws `TenantMismatch` for another tenant's id; with no scope it throws `TenantRequired`; in the all-tenants scope the instance must name its tenant. The middleware then checks the statement as for any insert.
 10. `TenantJoinMiddleware` (a `QueryMiddleware`, `order = 80`, registered with `when: forQueries({ methods: [SELECT] })`)
-   is asked for every table a select joins, each time its SQL is built. For the table of a tenant model it adds
+   is asked for every table a select joins, each time its SQL is built. For a tenant table, joined through its tenant
+   model or by its name, it adds
    `AND ( <join alias>.<column> = <tenant id, bound> )` to the join's `ON`; with no scope a statement that is about to run
    throws `TenantRequired`, and `toDB()` called by hand prints the join without a tenant condition; a join it cannot
    confine is refused (see [What is refused](#what-is-refused)).
@@ -147,10 +148,9 @@ Introspection functions, for tooling and other packages:
 | with no tenant scope: any statement on a tenant table, or one that holds a [sub-query](#sub-queries) on a tenant model, or a select that joins a tenant table, when it runs | `TenantRequired` |
 | a builder that goes through another model: a model that is no tenant model on a tenant table, a tenant model on another table, a many-to-many populate that involves a tenant model; table names match in any letter case | `NotSupported` inside a tenant; allowed in the all-tenants scope |
 | `truncate` of a tenant table (`driver.truncate('invoice')`, `Model.truncate()`) | `NotSupported` inside a tenant: it would empty the table for every tenant; allowed in the all-tenants scope |
-| a select without a model that joins a tenant table by name or model (`driver.select().from('depot').leftJoin({ joinTable: 'invoice', ... })`) | `NotSupported` inside a tenant, `TenantRequired` with no scope; allowed in the all-tenants scope |
-| a builder whose table name maps no model but may name a tenant table for some database: schema-qualified or quoted in the name (`'dbo.invoice'`, `'"invoice"'`), with an accent or a trailing space | `InvalidOperation` inside a tenant and with no scope; name the table as the model does: the connection's schema (on MySQL and SQLite, `.database()`) decides where it is |
+| a builder whose table name maps no model but may name a tenant table for some database: schema-qualified or quoted in the name (`'dbo.invoice'`, `'"invoice"'`), with an accent or a trailing space | `InvalidOperation` inside a tenant and with no scope; name the table as the model does: the connection's schema (on MySQL and SQLite, `.database()`) decides where it is. A join by such a name is refused inside a tenant, and with no scope throws `TenantRequired` |
 | in a select of a tenant model, a recursive query (`withRecursive()`, a `@Recursive()` has-many populate) | `NotSupported` inside a tenant: the ORM builds the recursive part without the tenant condition |
-| a join of a tenant table that names no tenant model: `populate()` of a to-one relation or a join through a model that is no tenant model on that table, a join by table name | `NotSupported` inside a tenant; allowed in the all-tenants scope |
+| a join of a tenant table through a model that is no tenant model on that table, by `populate()` of a to-one relation or by a join; a join by table name is confined instead (see [Statements without a model](#statements-without-a-model)) | `NotSupported` inside a tenant; allowed in the all-tenants scope |
 | a `RIGHT`, `FULL OUTER` or `CROSS` join of a tenant table | `NotSupported` inside a tenant: such a join also returns joined rows its `ON` does not match; the right join the ORM itself makes into the select of a many-to-many junction that is a tenant model is confined instead, and through a junction that is no tenant model it is refused too |
 | an upsert (`onDuplicate()`, `orReplace()`, `InsertOrUpdate`, `InsertOrReplace`) on a tenant model | `NotSupported` inside a tenant |
 | an update that writes or increments the tenant column. On a model: any key that is no declared column of the model is refused too. Without a model: the tenant column in another letter case, with accents or with surrounding spaces | `InvalidOperation`, in every scope, also when the update does not go through the model |
@@ -183,6 +183,17 @@ added to a statement on it, also when it has a column named like the tenant colu
 such a table: inside a tenant it returns every tenant's rows. To find the tables of your schema that no tenant model
 maps, compare them with `tenantModels()`. SQL text (`driver.execute('...')`,
 `sql` templates) is not a builder and is not confined.
+
+A join by table name (`leftJoin({ joinTable: 'invoice', ... })`, with or without a model on the select) of a tenant
+table gets the tenant condition in its `ON`, from the tenant model that maps the table; a right, full or cross join of
+a tenant table is refused inside a tenant. A join of a table name a database may take for a tenant table
+(`'"invoice"'`, `'dbo.invoice'`) is refused inside a tenant with `InvalidOperation`, as such a statement is.
+
+```ts
+await runInTenant('acme', () =>
+  driver.select().from('depot').innerJoin({ joinTable: 'invoice', joinTableAlias: 'inv', sourceTablePrimaryKey: 'invoice_id', joinTableForeignKey: 'Id', joinTableDriver: driver }),
+); // the ON gets inv.tenant_id = 'acme': only the depots linked to acme's invoices
+```
 
 The foreign keys checked are those a `@BelongsTo` declares on the written model and those a tenant model's `@HasMany`
 declares on it: `InvoiceLine.insert({ invoice_id: <an invoice of t2> })` inside `t1` is refused although only

@@ -254,9 +254,7 @@ describe('TenantJoinMiddleware, joins of tenant tables', function () {
       inTenant('t1', () => Invoice.select().rightJoin({ joinModel: Tag, joinTableForeignKey: 'Id', sourceTablePrimaryKey: 'Id', relation: tags })),
     ).to.be.rejectedWith(NotSupported, 'is a RIGHT JOIN');
     await expect(inTenant('t1', () => Depot.select().innerJoin('View'))).to.be.rejectedWith(NotSupported, 'does not read it through a tenant model (InvoiceView)');
-    await expect(
-      inTenant('t1', () => Depot.select().leftJoin({ joinTable: 'invoice', joinTableAlias: 'inv', sourceTablePrimaryKey: 'invoice_id', joinTableForeignKey: 'Id', joinTableDriver: driver })),
-    ).to.be.rejectedWith(NotSupported, 'does not read it through a tenant model (no model)');
+    expect(await inTenant('t1', () => Depot.select().leftJoin({ joinTable: 'invoice', joinTableAlias: 'inv', sourceTablePrimaryKey: 'invoice_id', joinTableForeignKey: 'Id', joinTableDriver: driver }))).to.be.an('array');
     await expect(Promise.resolve(Depot.select().innerJoin('Invoice'))).to.be.rejectedWith(TenantRequired, 'needs a tenant scope');
   });
 
