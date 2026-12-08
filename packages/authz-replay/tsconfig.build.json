@@ -15,6 +15,7 @@
     { "path": "../authz-abac/tsconfig.build.json" },
     { "path": "../authz-ir/tsconfig.build.json" },
     { "path": "../authz-orm/tsconfig.build.json" },
+    { "path": "../authz-rbac/tsconfig.build.json" },
     { "path": "../authz-rebac/tsconfig.build.json" },
     { "path": "../di/tsconfig.build.json" },
     { "path": "../exceptions/tsconfig.build.json" },

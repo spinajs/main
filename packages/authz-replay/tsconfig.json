@@ -14,6 +14,7 @@
     { "path": "../authz-abac/tsconfig.json" },
     { "path": "../authz-ir/tsconfig.json" },
     { "path": "../authz-orm/tsconfig.json" },
+    { "path": "../authz-rbac/tsconfig.json" },
     { "path": "../authz-rebac/tsconfig.json" },
     { "path": "../di/tsconfig.json" },
     { "path": "../exceptions/tsconfig.json" },
@@ -23,6 +24,7 @@
     { "path": "../replay-orm/tsconfig.json" },
     { "path": "../log/tsconfig.json" },
     { "path": "../orm-sqlite/tsconfig.json" },
+    { "path": "../orm-pglite/tsconfig.json" },
     { "path": "../testing/tsconfig.json" }
   ]
 }
