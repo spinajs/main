@@ -513,6 +513,22 @@ export interface IDriverOptions {
   DefaultConnection?: boolean;
 }
 
+/** How long a connection added with `Orm.addConnection()` lives. */
+export interface IRuntimeConnectionLifetime {
+  /** Close the pool after this long without a statement or an open transaction; the next statement opens it again. Unset: it stays open. */
+  idleCloseMs?: number;
+
+  /**
+   * When this connection is added, at most this many of the run-time connections added with `maxOpen` stay registered:
+   * the least recently used idle ones are removed first, and with none idle the call throws `RuntimeConnectionLimit`.
+   * Unset: no limit, and this connection is neither counted nor removed for another one's limit.
+   */
+  maxOpen?: number;
+
+  /** Awaited before each open; its result is merged into the options. A rejection fails the statement that needed the connection. */
+  prepare?: (options: IDriverOptions) => Promise<IDriverOptions>;
+}
+
 /**
  * Options a migration may declare alongside its connection.
  */

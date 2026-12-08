@@ -6,12 +6,12 @@ import { AsyncService, Autoinject, Container, DI, isConstructor } from '@spinajs
 import type { ClassInfo, Class, IContainer } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log-common';
 import _ from 'lodash';
-import type { IColumnDescriptor, IDriverOptions, IModelDescriptor, ModelColumnSource, OrmMigration } from './interfaces.js';
+import type { IColumnDescriptor, IDriverOptions, IModelDescriptor, IRuntimeConnectionLifetime, ModelColumnSource, OrmMigration } from './interfaces.js';
 import { MODEL_STATIC_MIXINS, updateModelDescriptor } from './model.js';
 import type { ModelBase } from './model.js';
 import type { OrmDriver } from './driver.js';
 import { InvalidOperation } from '@spinajs/exceptions';
-import { OrmConnectionMissing, OrmException, PendingMigrationsException } from './exceptions.js';
+import { OrmConnectionMissing, OrmException, PendingMigrationsException, RuntimeConnectionLimit } from './exceptions.js';
 import { DateTime } from 'luxon';
 import { extractModelDescriptor, extractOwnMigrationDescriptor } from './descriptor.js';
 import { buildModelJsonSchema } from './schema.js';
@@ -153,6 +153,11 @@ export class Orm extends AsyncService {
 
   /** Decides which connection a lookup by name gets: the last `ConnectionRouter` registered when the connections were created. */
   public Router: ConnectionRouter;
+
+  /** The connections `addConnection()` registered, by name. */
+  protected Runtime = new Map<string, { driver: OrmDriver; idleCloseMs?: number; capped: boolean }>();
+
+  private _idleSweep: ReturnType<typeof setInterval> | null = null;
 
   /** The boot check this Orm ran, or skipped when a migration tool resolved it disabled. */
   protected MigrationGuard: OrmMigrationGuard;
@@ -693,6 +698,108 @@ export class Orm extends AsyncService {
     return driver ?? null;
   }
 
+  /**
+   * Registers a connection after boot. It opens when its first statement or transaction needs it, never here, so a
+   * lookup of `name` works at once. It has no read replicas and no health-check timer.
+   */
+  public addConnection(name: string, options: IDriverOptions, lifetime: IRuntimeConnectionLifetime = {}): void {
+    if (this.Connections.has(name)) {
+      throw new OrmException(`ORM connection ${name} already exists`);
+    }
+
+    if (!this.Container.hasRegistered(options.Driver)) {
+      throw new OrmException(`ORM connection driver ${options.Driver} not registerd`);
+    }
+
+    if ((options.Replicas ?? []).length > 0) {
+      throw new OrmException(`ORM connection ${name}: a connection added at run time has no read replicas`);
+    }
+
+    this.makeRoomFor(name, lifetime.maxOpen);
+
+    const driver = this.Container.resolve<OrmDriver>(options.Driver, [{ ...options, Name: name }]);
+    if (driver instanceof Promise) {
+      throw new OrmException(`ORM connection ${name}: driver ${options.Driver} resolves asynchronously and cannot be added at run time`);
+    }
+
+    // a driver class without @NewInstance() is one object for the container: it already serves another connection
+    if ([...this.Connections.values()].includes(driver)) {
+      throw new OrmException(`ORM connection ${name}: driver ${options.Driver} hands out one shared instance; a connection needs a driver object of its own (@NewInstance())`);
+    }
+
+    driver.deferConnect(lifetime.prepare);
+    this.Connections.set(name, driver);
+    this.Runtime.set(name, { driver, idleCloseMs: lifetime.idleCloseMs, capped: lifetime.maxOpen !== undefined });
+    this.armIdleSweep(lifetime.idleCloseMs);
+  }
+
+  /**
+   * Takes a connection added at run time away: the name is free at once, the pool closes once its statements have
+   * ended, and a driver someone still holds refuses further statements. A name nobody has is ignored.
+   */
+  public removeConnection(name: string): Promise<void> {
+    const entry = this.Runtime.get(name);
+    if (!entry) {
+      return this.Connections.has(name) ? Promise.reject(new OrmException(`ORM connection ${name} was created at boot and cannot be removed`)) : Promise.resolve();
+    }
+
+    this.Runtime.delete(name);
+    this.Connections.delete(name);
+    return entry.driver.retire();
+  }
+
+  /** Closes the run-time connections idle for their `idleCloseMs` and resolves with their names. Runs on a timer of the Orm. */
+  public async closeIdleConnections(now: number = Date.now()): Promise<string[]> {
+    const closed: string[] = [];
+
+    for (const [name, entry] of [...this.Runtime]) {
+      if (entry.idleCloseMs !== undefined && entry.idleCloseMs > 0 && (await entry.driver.closeIfIdle(entry.idleCloseMs, now))) {
+        closed.push(name);
+      }
+    }
+
+    return closed;
+  }
+
+  /**
+   * Removes the least recently used idle run-time connections until one more fits under `maxOpen`. Only connections
+   * that were themselves added with `maxOpen` count and can be removed: a connection added without it has another owner.
+   */
+  protected makeRoomFor(name: string, maxOpen?: number): void {
+    const capped = [...this.Runtime].filter(([, entry]) => entry.capped);
+    if (maxOpen === undefined || capped.length < maxOpen) {
+      return;
+    }
+
+    const excess = capped.length - maxOpen + 1;
+    const idle = capped.filter(([, entry]) => entry.driver.Idle).sort(([, a], [, b]) => a.driver.LastUse - b.driver.LastUse);
+
+    if (idle.length < excess) {
+      throw new RuntimeConnectionLimit(`ORM connection ${name} would be one more than the at most ${maxOpen} connections added at run time, and none of them is idle`);
+    }
+
+    for (const [victim] of idle.slice(0, excess)) {
+      this.removeConnection(victim).catch((err: unknown) => {
+        this.Log.warn({ error: err, connection: victim }, 'closing the evicted connection ${connection} failed');
+      });
+    }
+  }
+
+  private armIdleSweep(idleCloseMs?: number): void {
+    if (idleCloseMs === undefined || idleCloseMs <= 0 || this._idleSweep !== null) {
+      return;
+    }
+
+    // half the first period asked for, at least a second: a later, shorter period closes at most one sweep late
+    this._idleSweep = setInterval(
+      () => {
+        void this.closeIdleConnections();
+      },
+      Math.max(1000, Math.floor(idleCloseMs / 2)),
+    );
+    this._idleSweep.unref();
+  }
+
   private async createReplicas(primaryOptions: IDriverOptions, primary: OrmDriver): Promise<void> {
     const replicas: OrmDriver[] = [];
 
@@ -727,6 +834,16 @@ export class Orm extends AsyncService {
   }
 
   public async dispose(): Promise<void> {
+    if (this._idleSweep) {
+      clearInterval(this._idleSweep);
+      this._idleSweep = null;
+    }
+
+    // an Orm made without its constructor (test doubles) has no Runtime map
+    for (const name of [...(this.Runtime?.keys() ?? [])]) {
+      await this.removeConnection(name).catch(() => undefined);
+    }
+
     for (const [, value] of this.Connections) {
       value.stopHealthCheck();
       await value.disconnect();
