@@ -37,7 +37,7 @@ export const PRINCIPAL_ID = 'c:principal.id';
 /** The context variable of the actor's id in a universe with an actor; a model's value names that actor. */
 export const ACTOR_ID = 'c:actor.id';
 /** A free boolean per type a caveat's `principalTypes` lists: the principal has a companion of that type. */
-const COMPANION = 'k:';
+export const COMPANION = 'k:';
 
 /**
  * Caveats as formulas over context variables (V2b): integer and real comparisons, string equality and `in` lists
@@ -100,11 +100,6 @@ export class CaveatEncoder {
   /** The id a model gives the actor when a caveat reads `actor.id` in a universe with an actor. */
   actorId(model: ContextModel): string | undefined {
     return this.params.has(ACTOR_ID) ? this.text(model.values.get(ACTOR_ID) ?? 0) : undefined;
-  }
-
-  /** The companions a model gives the principal: one per listed type whose variable holds. */
-  companionsOf(model: ContextModel): Array<{ type: string; id: string }> {
-    return [...this.companionTypes].sort().filter((type) => model.holds.has(`${COMPANION}${type}`)).map((type) => ({ type, id: `${type}~companion` }));
   }
 
   /** The companion variables the caveats read, for the clause that blocks a rejected model. */

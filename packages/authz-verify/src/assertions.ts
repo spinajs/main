@@ -12,6 +12,7 @@ import type { Formula } from './smt/formula.js';
 import { narrowedImplies } from './narrowing.js';
 import { bounded } from './smt/solve.js';
 import type { BoundedOptions, BoundedQuery } from './smt/solve.js';
+import { companionHolders, namesPrincipal } from './smt/universe.js';
 import type { Universe } from './smt/universe.js';
 import { confirm, matchesHolder, opaqueOf } from './verdict.js';
 import type { Counterexample, Verdict } from './verdict.js';
@@ -255,7 +256,8 @@ async function exactSeparated(ir: PolicyIR, a: Permission, b: Permission): Promi
     for (const y of eb.accepted) {
       const s = merged(ir.permissions[a].type, x.edges, y.edges);
       if (s === undefined) {
-        undecided ||= instantiate(ir.permissions[a].type, x.edges).principal.type === instantiate(ir.permissions[a].type, y.edges).principal.type;
+        // A companion's tuples on a marked relation hold for the principal, so two principal types may meet in one.
+        undecided ||= instantiate(ir.permissions[a].type, x.edges).principal.type === instantiate(ir.permissions[a].type, y.edges).principal.type || companionHolders(ir).length > 0;
         continue;
       }
       const got = await outcome(ir, s, [a, b]);
@@ -330,7 +332,7 @@ function holderAdmits(ir: PolicyIR, selectors: readonly string[], mode: 'without
       const outside = reach.every((r) => !r.behind.has(key) || readsOf(key).some((x) => namesRelation(ir, r.held, x.type, x.relation)));
       return outside || reach.some((r) => namesRelation(ir, r.held, t.object.type, t.relation) || r.behind.has(at));
     }
-    const names = wildcard || (t.subject.type === u.principal.type && t.subject.id === u.principal.id);
+    const names = wildcard || namesPrincipal(u, t.subject);
     // Here a public tuple on a named relation, or a member behind a subject set on it, still serves that holder.
     return !names || reach.some((r) => onHolder(ir, r.selector, t) || onRelation(ir, r.selector, t) || (r.behind.has(at) && (wildcard || r.selector === r.held)));
   };
@@ -380,7 +382,7 @@ function boundary(e: Encoder, u: Universe, type: TypeName): Formula[] {
   // A principal that is itself the resource is inside it: reaching itself crosses nothing.
   const out: Formula[] = [and(e.under(u.resource, t2), not(e.under(u.resource, t1))), not(e.under(u.principal, t2))];
   for (const [name, t] of [...e.tuples]) {
-    if (t.subject.relation === undefined && t.subject.type === u.principal.type && t.subject.id === u.principal.id) out.push(or(not({ var: name }), inside(t.object)));
+    if (t.subject.relation === undefined && namesPrincipal(u, t.subject)) out.push(or(not({ var: name }), inside(t.object)));
   }
   return out;
 }

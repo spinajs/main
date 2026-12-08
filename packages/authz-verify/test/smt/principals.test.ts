@@ -65,10 +65,11 @@ describe('the bounded engine on the compiled RBAC policy, with z3', function () 
 
   const onlyVia = (holders: string[]): Promise<AssertionResult[]> => verifyAssertions(compiledRbac(), defineAssertions((kit) => [kit.onlyVia('invoice:read', holders)]), { k: 2, solver: () => Promise.resolve(z3) });
 
-  it('finds the clerk who reads the invoice she owns: onlyVia(invoice:read, [role:accountant]) is violated', async () => {
-    const [r] = await onlyVia(['role:accountant']);
+  it('finds the clerk who reads the invoice she owns: onlyVia(invoice:read, [role:accountant, public]) is violated', async () => {
+    // public keeps out the role granted to user:*, which a principal of any type gets through a user companion.
+    const [r] = await onlyVia(['role:accountant', 'public']);
     expect([r.verdict.result, r.verdict.engine, r.diagnostics[0]?.code]).to.deep.equal(['violated', 'bounded', 'AZV001']);
-    expect(r.verdict.counterexample?.principal).to.deep.equal({ type: 'user', id: 'u1' });
+    expect(r.verdict.counterexample?.principal).to.deep.include({ type: 'user', id: 'u1' });
     expect(r.verdict.counterexample?.outcome).to.deep.equal({ 'invoice:read': 'allow' });
     // Read from the IR, because z-29 renames role relations (role__clerk) and regenerates the golden.
     const clerk = Object.entries(compiledRbac().principal.roles).filter(([role]) => role === 'clerk').flatMap(([, places]) => places.map((p) => p.relation));

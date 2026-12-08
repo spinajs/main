@@ -10,6 +10,8 @@ export interface Universe {
   readonly principal: ObjectRef;
   /** The principal that acts when it is not `principal` (an agent under `inherit`, a request's `actor`); absent, the principal acts. */
   readonly actor?: ObjectRef;
+  /** The companions the principal may carry, one per type; the model's `k:<type>` says which it carries. */
+  readonly companions?: readonly ObjectRef[];
   readonly resource: ObjectRef;
 }
 
@@ -64,6 +66,34 @@ function comparisons(ir: PolicyIR): Map<string, Set<string>> {
 /** Every type a caveat's `principalTypes` list. */
 function targetTypes(ir: PolicyIR): Set<TypeName> {
   return new Set(Object.values(ir.caveats).flatMap((def) => def.principalTypes ?? []));
+}
+
+/**
+ * The types whose stored subjects hold a relation marked `companionsHold` for the principal they accompany: the
+ * direct and wildcard subject types, and the own type of a `self` relation. None where the domain refuses companions.
+ */
+export function companionHolders(ir: PolicyIR): TypeName[] {
+  const out = new Set<TypeName>();
+  if (ir.principal.companions === 'refuse') return [];
+  for (const [name, type] of Object.entries(ir.types)) {
+    for (const rel of Object.values(type.relations)) {
+      if (rel.companionsHold !== true) continue;
+      if (rel.source.kind === 'self') out.add(name);
+      else for (const a of rel.allowed.map(parseSubjectTypeRef)) if (a.relation === undefined && a.type !== GLOBAL_TYPE) out.add(a.type);
+    }
+  }
+  return [...out].sort();
+}
+
+/** The companions a universe places: one of each type that holds a marked relation or that a caveat's `principalTypes` list. */
+function companionsOf(ir: PolicyIR): ObjectRef[] {
+  if (ir.principal.companions === 'refuse') return [];
+  return [...new Set([...companionHolders(ir), ...targetTypes(ir)])].sort().map((type) => ({ type, id: `${type}~companion` }));
+}
+
+/** Whether the subject is the principal or one of the companions it may carry. */
+export function namesPrincipal(u: Universe, s: ObjectRef): boolean {
+  return [u.principal, ...(u.companions ?? [])].some((p) => p.type === s.type && p.id === s.id);
 }
 
 /** A principal type nothing in the policy names: it stands for every such type. */
@@ -123,14 +153,18 @@ export function universes(ir: PolicyIR, k: number, resourceType: TypeName): Univ
   if (!own(all, resourceType)) return [];
   // No literal a policy can write starts with '~', and the model's value of actor.id renames the actor anyway.
   const actors: Array<ObjectRef | undefined> = [undefined, ...actorTypes(ir).map((type) => ({ type, id: '~actor' }))];
+  const companions = companionsOf(ir);
+  // A marked self relation holds for a companion that is the resource itself.
+  const selfHeld = companions.find((c) => c.type === resourceType && Object.values(ir.types[resourceType].relations).some((r) => r.companionsHold === true && r.source.kind === 'self'));
   const out: Universe[] = [];
   for (const type of principalTypes(ir)) {
     // No relation holds on an undeclared type, so its principal needs no objects of its type beside it.
     const principal = own(all, type) ? all[type][0] : { type, id: `${initial(type)}1` };
     for (const actor of actors) {
-      const base = { k, objects: all, principal, ...(actor === undefined ? {} : { actor }) };
+      const base = { k, objects: all, principal, ...(actor === undefined ? {} : { actor }), ...(companions.length === 0 ? {} : { companions }) };
       out.push({ ...base, resource: all[resourceType][0] });
       if (type === resourceType && all[type].length > 1) out.push({ ...base, resource: all[resourceType][1] });
+      if (selfHeld !== undefined) out.push({ ...base, resource: selfHeld });
     }
   }
   return out;
