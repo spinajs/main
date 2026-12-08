@@ -160,7 +160,7 @@ describe('write hints', function () {
     await client.update();
 
     const hint = onlyHint(seen[0]);
-    expect(hint.id).to.eq('1');
+    expect(hint.key).to.eq(1);
     expect(hint.before).to.include({ Id: 1, Name: 'ann' });
     expect(hint.after).to.deep.equal({ Name: 'amy' });
   });
@@ -170,7 +170,7 @@ describe('write hints', function () {
     await client.destroy();
 
     const hint = onlyHint(seen[0]);
-    expect(hint.id).to.eq('1');
+    expect(hint.key).to.eq(1);
     expect(hint.before).to.include({ Id: 1, Name: 'ann' });
     expect(hint.after).to.eq(undefined);
   });
@@ -179,7 +179,7 @@ describe('write hints', function () {
     await new UowClient({ Id: 1, Name: 'zed' }).update();
 
     const hint = onlyHint(seen[0]);
-    expect(hint.id).to.eq('1');
+    expect(hint.key).to.eq(1);
     expect(hint.before).to.eq(undefined);
     expect(hint.after).to.deep.equal({ Name: 'zed' });
   });
@@ -206,10 +206,10 @@ describe('write hints', function () {
     }
 
     expect(statements.map((s) => s.context)).to.deep.equal([QueryContext.Update, QueryContext.Delete, QueryContext.Delete]);
-    expect(seen.map((w) => [w.table, w.hints?.map((h) => h.id)])).to.deep.equal([
-      ['uow_order', ['1']],
+    expect(seen.map((w) => [w.table, w.hints?.map((h) => h.key)])).to.deep.equal([
+      ['uow_order', [1]],
       ['uow_order_tag', undefined],
-      ['uow_order_item', ['1', '2']],
+      ['uow_order_item', [1, 2]],
     ]);
 
     const hint = onlyHint(seen[0]);
@@ -225,7 +225,7 @@ describe('write hints', function () {
     client.Orders.empty();
     await client.save();
 
-    expect(seen.map((w) => [w.table, w.hints])).to.deep.equal([['uow_order', [{ id: '1' }, { id: '2' }]]]);
+    expect(seen.map((w) => [w.table, w.hints])).to.deep.equal([['uow_order', [{ key: 1 }, { key: 2 }]]]);
   });
 
   it('carries the key and the changed junction column of a keyed junction update', async () => {
@@ -234,7 +234,7 @@ describe('write hints', function () {
     await order.save();
 
     const hint = onlyHint(seen.find((w) => w.table === 'uow_order_tag'));
-    expect(hint).to.deep.include({ id: '1', after: { Note: 'new' } });
+    expect(hint).to.deep.include({ key: 1, after: { Note: 'new' } });
     expect(hint.before).to.include({ Note: '' });
   });
 });

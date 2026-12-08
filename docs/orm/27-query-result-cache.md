@@ -75,17 +75,18 @@ A cache describes what a select reads from the compiled builder. These read-only
 ## What a write changed
 
 The member `writeHints` of a write builder's `Context` lists the rows the statement changes when the code that built it
-held them, as `WriteHint { id, before?, after? }`: `id` is `rowTagKey` of the row's key, `before` every column of the
-row as it was loaded, `after` the columns the statement writes. A column missing from `before` has an unknown old value.
+held them, as `WriteHint { key, before?, after? }`: `key` is the row's primary key as the model holds it (a scalar, or
+a tuple or object for a composite key), `before` every column of the row as it was loaded, `after` the columns the
+statement writes. A cache renders `key` into its own tag text. A column missing from `before` has an unknown old value.
 A query middleware reads `query.Context.writeHints`; code that builds a write by hand may set it; nothing in the ORM reads it.
 
 | Statement | Hints |
 |---|---|
-| instance `update()` | `id`, `before` (if the instance was loaded), `after` |
-| instance `destroy()`, hard or soft | `id`, `before` (if loaded) |
-| `save()`: the update of a model | `id`, `before`, `after` |
-| `save()`: a junction update by the junction's own key | `id`, `before`, `after` |
-| `save()`: orphan updates and deletes | one `{ id }` per key |
+| instance `update()` | `key`, `before` (if the instance was loaded), `after` |
+| instance `destroy()`, hard or soft | `key`, `before` (if loaded) |
+| `save()`: the update of a model | `key`, `before`, `after` |
+| `save()`: a junction update by the junction's own key | `key`, `before`, `after` |
+| `save()`: orphan updates and deletes | one `{ key }` per key |
 | every insert; a junction update by the pair; a junction delete; `archive()`; statements written by hand | none |
 
 An insert's rows are its own values, and a generated key arrives in the driver's answer. No hint costs a query: they
