@@ -2011,6 +2011,14 @@ describe('insert query builder', () => {
     expect(result.bindings).to.include.members([1, 'spine@spine.pl']);
   });
 
+  it('on duplicate without update() compiles as update([])', () => {
+    const insert = () => iqb().into('users').values({ id: 1, active: true, email: 'spine@spine.pl' });
+    const result = insert().onDuplicate('id').toDB() as ICompilerOutput;
+
+    expect(result).to.deep.equal(insert().onDuplicate('id').update([]).toDB());
+    expect(result.expression).to.contain('INSERT INTO `users` (`id`,`active`,`email`) VALUES (?,?,?) ON DUPLICATE KEY UPDATE ');
+  });
+
   it('multi row insert with on duplicate updates each row from its own values (B13)', () => {
     const result = iqb()
       .into('users')
