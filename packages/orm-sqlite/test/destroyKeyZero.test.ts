@@ -1,14 +1,12 @@
 import { DI } from '@spinajs/di';
 import { Connection, Model, ModelBase, Primary, QueryContext } from '@spinajs/orm';
 import * as chai from 'chai';
-import chaiAsPromised from 'chai-as-promised';
 import 'mocha';
 import { SqliteOrmDriver } from '../src/index.js';
 import { db } from './common.js';
 import { bootUow, captureStatements, registerUowConnection, rows } from './uowFixture.js';
 import type { ICapturedStatement } from './uowFixture.js';
 
-chai.use(chaiAsPromised);
 const expect = chai.expect;
 
 @Connection('sqlite')
