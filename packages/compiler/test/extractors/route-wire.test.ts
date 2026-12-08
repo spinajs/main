@@ -76,6 +76,9 @@ describe('route argument wire format', () => {
     expect(wireOf('valueBody')).to.deep.equal({ price: { in: 'body', name: 'price', shape: 'field' } });
     expect(wireOf('inheritedValueBody')).to.deep.equal({ s: { in: 'body', name: 's', shape: 'field' } });
     expect(wireOf('overriddenValueBody')).to.deep.equal({ s: { in: 'body', shape: 'whole' } });
+    expect(wireOf('emittedValueBody')).to.deep.equal({ s: { in: 'body', name: 's', shape: 'field' } });
+    expect(wireOf('sourceValueBody')).to.deep.equal({ c: { in: 'body', name: 'c', shape: 'field' } });
+    expect(wireOf('inheritedHydratorBody')).to.deep.equal({ u: { in: 'body', name: 'u', shape: 'field' } });
     expect(wireOf('hydratedBody')).to.deep.equal({ h: { in: 'body', shape: 'whole' } });
   });
 

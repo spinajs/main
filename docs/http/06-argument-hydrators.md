@@ -83,11 +83,11 @@ export class PricesController extends BaseController {
 
 `MoneyHydrator` is `@NewInstance()` because it takes constructor options: a singleton would keep the options of whichever `@Hydrator` resolved it first.
 
-A hydrator that reads one value, as `MoneyHydrator` reads one string, declares `public static override readonly ReadsValue = true`. Then the only `@Body()` argument of its type reads `body[name]`, as `DateTimeHydrator` does, and a body without that field is an absent value. Without it (the default `false`), the only `@Body()` argument receives the whole body when the body has no field of its name. `spinajs build` reads the flag too, for the wire format of the manifest and the generated client: it must be the literal `true` on the hydrator class itself.
+A hydrator that reads one value, as `MoneyHydrator` reads one string, declares `public static override readonly ReadsValue = true`. Then the only `@Body()` argument of its type reads `body[name]`, as `DateTimeHydrator` does, and a body without that field is an absent value. Without it (the default `false`), the only `@Body()` argument receives the whole body when the body has no field of its name. `spinajs build` reads the flag too, for the wire format of the manifest and the generated client: it must be the literal `true` (`= true`, or the type `true`) on the hydrator class or the nearest base class that declares it. A type that inherits its `@Hydrator` from a base class reads the flag of that hydrator, at run time and in the build.
 
 ### `DateTimeHydrator`: custom implementation
 
-Replace the date parsing for every `DateTime` argument, for example to read Unix **milliseconds** from JavaScript clients and to refuse unparsable dates. Extend `ArgHydrator` (or subclass `DateTimeHydrator`, exported from the package entry) and register your class under the string key `'DateTimeHydrator'`, which is the key the class registers under.
+Replace the date parsing for every `DateTime` argument, for example to read Unix **milliseconds** from JavaScript clients and to refuse unparsable dates. Extend `ArgHydrator` (or subclass `DateTimeHydrator`, exported from the package entry) and register your class under the string key `'DateTimeHydrator'`, which is the key the class registers under. A `@Body()` `DateTime` argument is read from the body field of its name whatever hydrator replaces this one, so the replacement need not declare `ReadsValue`.
 
 ```ts sample
 import { DI } from '@spinajs/di';

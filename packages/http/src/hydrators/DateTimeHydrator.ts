@@ -7,7 +7,7 @@ import _ from 'lodash';
 
 @Injectable()
 export class DateTimeHydrator extends ArgHydrator {
-  public static override readonly ReadsValue: boolean = true;
+  public static override readonly ReadsValue = true;
 
   public async hydrate(input: unknown, parameter: IRouteParameter): Promise<DateTime | undefined> {
     if (isAbsent(input)) {

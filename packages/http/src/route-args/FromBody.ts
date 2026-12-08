@@ -2,6 +2,7 @@ import { RouteArgs } from './RouteArgs.js';
 import { IRouteParameter, ParameterType, IRouteCall, IRoute } from '../interfaces.js';
 import * as express from 'express';
 import { Injectable } from '@spinajs/di';
+import { DateTime } from 'luxon';
 
 /**
  * Takes the `sensitive` fields of the option off `req.body`, and the raw bytes with them, once the argument holds its
@@ -60,8 +61,12 @@ export class FromBody extends RouteArgs {
     }
   }
 
-  /** A value ( `ArgHydrator.ReadsValue` ) is never a whole body: a missing key is an absent value. */
+  /**
+   * A value ( `ArgHydrator.ReadsValue` ) is never a whole body: a missing key is an absent value. A `DateTime` is one
+   * whatever hydrator an app attached to it, as the compiler's wire format records it.
+   */
   protected readsValue(param: IRouteParameter): boolean {
+    if (param.RuntimeType === DateTime) return true;
     const metadata: unknown = param.RuntimeType ? this.getHydrator(param) : undefined;
     const hydrator = typeof metadata === 'object' && metadata !== null && 'hydrator' in metadata ? metadata.hydrator : undefined;
     return typeof hydrator === 'function' && 'ReadsValue' in hydrator && hydrator.ReadsValue === true;

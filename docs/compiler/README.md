@@ -125,7 +125,7 @@ A service, value or controller that is registered conditionally carries a `condi
 | `@HeadersField()` | `header` | | `whole` |
 | `@Cookie()` | `cookie` | parameter name | `value` when scalar, else `json` |
 | `@Body()`, the only `FromBody` argument of the route, not scalar and not read as one value | `body` | | `whole` |
-| `@Body()`, one of several `FromBody` arguments (`@PKey`/`@Uuid(ParameterType.FromBody)` count too), scalar, or read as one value: luxon `DateTime`, or a `@Hydrator(X)` class whose `X` (or the nearest base class declaring it) has `static ReadsValue = true` as the literal `true` | `body` | parameter name | `field` (`body[name]`) |
+| `@Body()`, one of several `FromBody` arguments (`@PKey`/`@Uuid(ParameterType.FromBody)` count too), scalar, or read as one value: luxon `DateTime`, or a `@Hydrator(X)` class, or a subclass of one, whose `X` (or the nearest base class declaring it) has `static ReadsValue = true` as the literal `true`. `DateTime \| undefined` and `DateTime \| null` count as `DateTime`; at run time a `@Body()` whose recorded type stays `Object` (a required `DateTime \| null`, `{ required: true }` on `at?: DateTime`, every such argument of a manifest built with `--no-schemas`) still receives the whole body when the key is missing, which a client that sends the key, as a generated one does, never meets | `body` | parameter name | `field` (`body[name]`) |
 | `@BodyField()`, `@RawBody()`, `@FromXml()`, `@RequestStream()` | `body` | | `whole` |
 | `@ContentDigest()` | `header` | `content-digest` | `value` |
 | `@File()`, `@CsvFile()`, `@JsonFile()` | `multipart` | parameter name | `value`; array type: `multiple: true` |

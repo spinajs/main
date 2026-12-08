@@ -8,7 +8,7 @@ import { Intl } from '@spinajs/intl';
 import type { TestApp } from '@spinajs/testing';
 
 import { httpApp, req, TestConfiguration } from './common.js';
-import { BaseController, BasePath, Body, Controllers, DateTimeHydrator, FormField, Get, Header, HttpServer, Ok, Param, ParameterType, Post, Query } from '../src/index.js';
+import { ArgHydrator, BaseController, BasePath, Body, Controllers, DateTimeHydrator, FormField, Get, Header, HttpServer, Ok, Param, ParameterType, Post, Query } from '../src/index.js';
 import type { IRouteParameter } from '../src/index.js';
 
 const AT: IRouteParameter = { Index: 0, Type: ParameterType.FromQuery, RuntimeType: DateTime, Name: 'at' };
@@ -221,6 +221,25 @@ describe('DateTimeHydrator through a route', function () {
       // No manifest here, so an absent date is the invalid DateTime of a required argument.
       expect(res.status, `${JSON.stringify(sent)}: ${res.text}`).to.eq(200);
       expect(res.body).to.deep.eq({ millis: null });
+    }
+  });
+
+  it('reads the only @Body() DateTime from its key also under a replacement hydrator that does not declare ReadsValue', async () => {
+    class WholeBodyRefused extends ArgHydrator {
+      public async hydrate(input: unknown): Promise<DateTime> {
+        if (typeof input === 'object' && input !== null) throw new BadRequest('received the whole body');
+        return input === null || input === undefined ? DateTime.invalid('absent') : DateTime.fromSeconds(Number(input));
+      }
+    }
+    // What HttpBootstrapper does for the last hydrator registered as DateTimeHydrator.
+    const attached: unknown = Reflect.getMetadata('custom:arg_hydrator', DateTime);
+    Reflect.defineMetadata('custom:arg_hydrator', { hydrator: WholeBodyRefused, options: null }, DateTime);
+    try {
+      const res = await req().post('datetime-hydrator/only-body').send({ other: 1 }).set('Accept', 'application/json');
+      expect(res.status, res.text).to.eq(200);
+      expect(res.body).to.deep.eq({ millis: null });
+    } finally {
+      Reflect.defineMetadata('custom:arg_hydrator', attached, DateTime);
     }
   });
 

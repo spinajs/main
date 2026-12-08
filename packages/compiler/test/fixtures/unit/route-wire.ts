@@ -13,6 +13,10 @@ declare class ArgHydrator { static readonly ReadsValue: boolean }
 declare class ValueHydrator extends ArgHydrator { static readonly ReadsValue: true }
 declare class StrictValueHydrator extends ValueHydrator {}
 declare class ObjectHydrator extends ArgHydrator {}
+// As tsc emits `DateTimeHydrator` into its .d.ts, and an app class that extends it.
+declare class EmittedValueHydrator extends ArgHydrator { static readonly ReadsValue = true; }
+declare class AppValueHydrator extends EmittedValueHydrator {}
+class SourceValueHydrator extends ArgHydrator { public static override readonly ReadsValue = true; }
 export enum ParameterType { FromQuery = 'FromQuery', FromParams = 'FromParams', FromHeader = 'FromHeader', FromBody = 'FromBody' }
 export enum Color { Red = 'red', Blue = 'blue' }
 
@@ -28,6 +32,11 @@ export class Money { public amount!: string }
 export class Strict { public amount!: string }
 @Hydrator(ObjectHydrator)
 export class Shape { public amount!: string }
+@Hydrator(AppValueHydrator)
+export class Stamp { public raw!: string }
+@Hydrator(SourceValueHydrator)
+export class Code { public raw!: string }
+export class UsdMoney extends Money {}
 
 @BasePath('wire')
 export class WireController extends BaseController {
@@ -60,6 +69,15 @@ export class WireController extends BaseController {
 
   @Post('overridden-value-body')
   public overriddenValueBody(@Body() s: Shape): void {}
+
+  @Post('emitted-value-body')
+  public emittedValueBody(@Body() s: Stamp): void {}
+
+  @Post('source-value-body')
+  public sourceValueBody(@Body() c: Code): void {}
+
+  @Post('inherited-hydrator-body')
+  public inheritedHydratorBody(@Body() u: UsdMoney): void {}
 
   @Post('hydrated-body')
   public hydratedBody(@Body() h: Hydrated): void {}
