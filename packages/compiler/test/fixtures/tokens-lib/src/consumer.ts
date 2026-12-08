@@ -15,6 +15,8 @@ export const LOCAL_DYNAMIC = token<object>(compute());
 let L = 'local';
 L = 'changed';
 export const LOCAL_LET = token<object>(`${L}.tpl`);
+export let LET_TOKEN = token<object>('let.tpl');
+LET_TOKEN = token<object>('let.other');
 
 @Injectable()
 @Inject(nomap.Cache as never, malformed.Cache as never, missing.Cache as never, nonliteral.Cache as never)
@@ -27,6 +29,10 @@ export class Readable {}
 @Injectable()
 @Inject(LOCAL_LET as never)
 export class LetKeyed {}
+
+@Injectable()
+@Inject(LET_TOKEN as never)
+export class LetToken {}
 
 @Injectable()
 @Inject(MISSING_KEY as never)

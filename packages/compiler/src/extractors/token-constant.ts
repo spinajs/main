@@ -73,6 +73,7 @@ export function tokenConstantKey(expr: ts.Expression | undefined, ctx: Extractor
   const init = decl.initializer && unwrapExpression(decl.initializer);
   if (!init) return declaredKey(decl, expr, ctx);
   if (!ts.isCallExpression(init) || !isTokenFactory(init.expression, ctx)) return undefined;
+  if (!(ts.getCombinedNodeFlags(decl) & ts.NodeFlags.Const)) return unresolved(decl, 'it is a let or var, which may be reassigned', expr, ctx);
   const arg = init.arguments[0];
   const key = arg && evaluateKey(arg, programResolver(ctx));
   return key ?? unresolved(decl, 'its key is not a literal string', expr, ctx);
