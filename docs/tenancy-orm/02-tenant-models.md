@@ -28,6 +28,11 @@ share one table and a tenant column tells the rows apart.
    statements get no tenant predicate, but an update that writes the tenant column, or sets a key that is no declared
    column of the model, still throws `InvalidOperation`.
 9. Before the ORM converts a model instance for an insert (`create()`, `getOrCreate()`, `new Model().insert()`, `Model.insert(instance)`, `save()`), `TenantInsertHook`, a `ModelHook` of `@spinajs/orm` with `order = -100`, applies step 7 and 8 to the instance: in a tenant scope it sets an empty tenant column to the tenant and throws `TenantMismatch` for another tenant's id; with no scope it throws `TenantRequired`; in the all-tenants scope the instance must name its tenant. The middleware then checks the statement as for any insert.
+10. `TenantJoinMiddleware` (a `QueryMiddleware`, `order = 80`, registered with `when: forQueries({ methods: [SELECT] })`)
+   is asked for every table a select joins, each time its SQL is built. For the table of a tenant model it adds
+   `AND ( <join alias>.<column> = <tenant id, bound> )` to the join's `ON`; with no scope a statement that is about to run
+   throws `TenantRequired`, and `toDB()` called by hand prints the join without a tenant condition; a join it cannot
+   confine is refused (see [What is refused](#what-is-refused)).
 
 On a connection with tenant settings, step 4 also applies the [one scope per transaction](04-transactions.md) rule.
 
@@ -118,6 +123,7 @@ tenant.
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | `TenantScopeMiddleware` | `QueryMiddleware`, registered with `@Injectable(QueryMiddleware)` at import | `TenantScopeMiddleware` | none | Subclass it and override `confineStatement(query, target, scope)`, which runs for a statement of the tenant model on its own table, and inside a tenant for a statement without a model (`driver.select()`, `insert()`, `update()`, `del()`) on a tenant table. Every registered `QueryMiddleware` runs, so register the subclass with `DI.register(MyMiddleware).as(QueryMiddleware)` after `DI.unregister(TenantScopeMiddleware)`, before the first query is built, or both run |
+| `TenantJoinMiddleware` | `QueryMiddleware`, registered with `@Injectable(QueryMiddleware, { when: forQueries({ methods: [SELECT] }) })` at import | `TenantJoinMiddleware` | none | It implements only `onJoin`, the rule for joined tables. Replace it the same way as `TenantScopeMiddleware`; without it joined tenant tables are not confined |
 | `TenantInsertHook` | `ModelHook`, registered at import with `@Injectable(ModelHook, { when })` whose `when` accepts the tenant models and their subclasses, so it is built and asked only for them | `TenantInsertHook` | none | Subclass it and override `beforeInsert(ctx)`; register the subclass after `DI.unregister(TenantInsertHook)`, or both run, preferably with the same condition: `DI.register(MyHook).as(ModelHook, { when: (model) => tenantModelOf(model) !== undefined })`. Registered without `when` (`DI.register(MyHook).as(ModelHook)`), it is built for every model but still runs only for tenant models, through the inherited `appliesTo` |
 
 `order = 80` puts it ahead of the authz query middlewares (90 to 100), so their filter wraps a statement that is
@@ -138,13 +144,14 @@ Introspection functions, for tooling and other packages:
 
 | Statement | Error |
 |---|---|
-| with no tenant scope: any statement on a tenant table, or one that holds a [sub-query](#sub-queries) on a tenant model | `TenantRequired` |
+| with no tenant scope: any statement on a tenant table, or one that holds a [sub-query](#sub-queries) on a tenant model, or a select that joins a tenant table, when it runs | `TenantRequired` |
 | a builder that goes through another model: a model that is no tenant model on a tenant table, a tenant model on another table, a many-to-many populate that involves a tenant model; table names match in any letter case | `NotSupported` inside a tenant; allowed in the all-tenants scope |
 | `truncate` of a tenant table (`driver.truncate('invoice')`, `Model.truncate()`) | `NotSupported` inside a tenant: it would empty the table for every tenant; allowed in the all-tenants scope |
 | a select without a model that joins a tenant table by name or model (`driver.select().from('depot').leftJoin({ joinTable: 'invoice', ... })`) | `NotSupported` inside a tenant, `TenantRequired` with no scope; allowed in the all-tenants scope |
 | a builder whose table name maps no model but may name a tenant table for some database: schema-qualified or quoted in the name (`'dbo.invoice'`, `'"invoice"'`), with an accent or a trailing space | `InvalidOperation` inside a tenant and with no scope; name the table as the model does: the connection's schema (on MySQL and SQLite, `.database()`) decides where it is |
-| in a select of a tenant model, `populate()` of any to-one relation, and a recursive query (`withRecursive()`, a `@Recursive` relation) | `NotSupported` inside a tenant: the ORM merges a to-one relation's conditions into the statement after the middleware ran, and builds the recursive part without them |
-| in a select of a model that is no tenant model, `populate()` of a to-one relation whose target is a tenant model, at any depth of to-one relations | `NotSupported` inside a tenant; load it with a query of its own |
+| in a select of a tenant model, a recursive query (`withRecursive()`, a `@Recursive()` has-many populate) | `NotSupported` inside a tenant: the ORM builds the recursive part without the tenant condition |
+| a join of a tenant table that names no tenant model: `populate()` of a to-one relation or a join through a model that is no tenant model on that table, a join by table name | `NotSupported` inside a tenant; allowed in the all-tenants scope |
+| a `RIGHT`, `FULL OUTER` or `CROSS` join of a tenant table | `NotSupported` inside a tenant: such a join also returns joined rows its `ON` does not match; the right join the ORM itself makes into the select of a many-to-many junction that is a tenant model is confined instead, and through a junction that is no tenant model it is refused too |
 | an upsert (`onDuplicate()`, `orReplace()`, `InsertOrUpdate`, `InsertOrReplace`) on a tenant model | `NotSupported` inside a tenant |
 | an update that writes or increments the tenant column. On a model: any key that is no declared column of the model is refused too. Without a model: the tenant column in another letter case, with accents or with surrounding spaces | `InvalidOperation`, in every scope, also when the update does not go through the model |
 | an update with no condition | `InvalidOperation` inside a tenant; write `.where(true)` to update every row of the tenant |
@@ -192,11 +199,11 @@ The middleware sees query builders, not SQL text. It does not see `sql` template
 fragments inside a builder, or a `Lazy` condition. `driver.execute(builder)` and `executeStream(builder)` skip the query
 middlewares, so a builder run that way is not confined either.
 
+A join is confined when its SQL is built, also inside `driver.execute(builder)`; a raw join (`innerJoin(RawQuery)`) is
+SQL text and is not.
+
 It also does not look into:
 
-- a join you write yourself on a model's select (`leftJoin(Model)`), including the target table a many-to-many
-  `whereExist('relation')` joins to its junction select (the junction select itself is confined); a select without a
-  model that joins a tenant table is refused instead (see above);
 - the static `Model.populate(relation, owner)`, which reads through a join the framework builds;
 - a foreign-key column that no relation declares, neither a `@BelongsTo` on its own model nor a `@HasMany` on the
   model it names, and the foreign keys of a table that is no tenant model (a shared model may name a row of any
@@ -215,7 +222,9 @@ On PostgreSQL and PGlite, a model with `rls` and the migration of `tenant:rls` m
 statement to the tenant in scope: see [Row level security](06-row-level-security.md).
 
 Schema builders are not checked: a view over a tenant table, a table clone with data, or an event action carries every
-tenant's rows, also through a select compiled into it.
+tenant's rows, also through a select compiled into it. A select compiled into a view, a table clone or an event gets
+the join's tenant condition only when it is created inside a tenant scope, and then it stores that tenant's id: create
+schema objects outside a tenant scope.
 An update or insert without a model is checked by the spelling of its keys, so a name that only the database's
 collation treats as the tenant column is not caught there.
 
@@ -223,6 +232,25 @@ collation treats as the tenant column is not caught there.
 
 - The caller's conditions are grouped before the tenant predicate is added, so an `orWhere` cannot leave the tenant.
 - A hasMany populate and every page of `stream()` are statements of their own and are confined the same way.
+- A table a select joins is confined when it is the table of a tenant model: a to-one `populate()` at any depth, from a
+  tenant model or a shared one, a join you write (`leftJoin(Model)`, `innerJoin('Relation')`), a join inside a populate
+  callback. The tenant condition goes into the join's `ON`. A row whose foreign key points at another tenant's row
+  comes back with the relation empty; the row itself stays. An inner join drops it.
+- A condition on the joined columns (in the populate callback, or `where('Customer.name', ...)`) cannot match another
+  tenant's row, so it drops the row that populates it.
+- In the all-tenants scope and with `.acrossTenants()` on the select a joined table is not confined.
+- The join rule runs every time the SQL is built, also when `toDB()` is called only to print a query. SQL printed with
+  `toDB()` is not the SQL that runs. Inside a tenant the printed join carries the tenant condition, but the printed
+  `WHERE` does not: that is added when the select runs. Outside a tenant scope the print carries no tenant condition at
+  all and does not throw, while the same select throws `TenantRequired` when it runs. Do not send printed SQL to the
+  database yourself: it is raw SQL, which the package does not check.
+- The lazy `populate()` of a many-to-many list on a loaded row (`invoice.Tags.populate()`) is a select of the junction
+  model with a to-one populate of the target, so it follows the two rules above instead of being refused.
+- `whereExist()` with a callback on a many-to-many relation joins the target into the junction sub-query with a
+  right join; the target is confined like any joined tenant table, so another tenant's row is never found. When the
+  junction model is no tenant model it is refused inside a tenant (`NotSupported`): the package cannot tell that
+  sub-query from a right join written by hand from the junction model, whose `WHERE` drops nothing. Declare the
+  junction a tenant model (`@Tenant()` and a tenant column), or test the target in a sub-select with an inner join.
 - A statement is confined when it executes, and a `clone()` taken afterwards keeps that tenant's condition, in its
   sub-queries too. Run in another tenant it returns no row; run in the all-tenants scope it returns the first tenant's
   rows only. Nothing leaks, but the answer is short. Build the query inside the scope it runs in, or clone a builder
@@ -263,12 +291,12 @@ collation treats as the tenant column is not caught there.
 ## Patterns and antipatterns
 
 ```ts
-// Don't: the relation's conditions are merged after the middleware ran, so this throws NotSupported in a tenant
-await Invoice.where('Id', 7).populate('customer');
+// Don't: a right join also returns the customers no invoice matches, so it throws NotSupported in a tenant
+await Invoice.query().rightJoin('Customer');
 
-// Do: load the to-one target with a query of its own
-const invoice = await Invoice.where('Id', 7).first();
-const customer = await Customer.where('Id', invoice.customer_id).first();
+// Do: populate the relation; another tenant's customer reads as no relation
+const [invoice] = await Invoice.where('Id', 7).populate('Customer');
+invoice.Customer.Value; // undefined when customer_id points outside the tenant
 ```
 
 ```ts

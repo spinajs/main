@@ -1,6 +1,6 @@
 import { InvalidOperation, NotSupported } from '@spinajs/exceptions';
-import { ColumnStatement, JoinStatement, RelationType, extractModelDescriptor } from '@spinajs/orm';
-import type { IQueryStatement, ISelectQueryBuilder, InsertQueryBuilder, QueryBuilder, SelectQueryBuilder, UpdateQueryBuilder } from '@spinajs/orm';
+import { ColumnStatement, JoinStatement, extractModelDescriptor } from '@spinajs/orm';
+import type { IQueryStatement, InsertQueryBuilder, QueryBuilder, SelectQueryBuilder, UpdateQueryBuilder } from '@spinajs/orm';
 import { TenantRequired } from '@spinajs/tenancy';
 import type { TenantScope } from '@spinajs/tenancy';
 
@@ -8,45 +8,11 @@ import { nameOf, tenantModelOfTable, tenantModels } from './registry.js';
 import type { TenantModelEntry } from './registry.js';
 import { verbOf } from './target.js';
 
-/**
- * Selects the tenant predicate would cover only in part: when the query compiles, after every hook, the ORM merges a
- * to-one relation's conditions into the main WHERE ungrouped, and builds the recursive member of a CTE without it.
- */
-export function refusePartlyFiltered(query: SelectQueryBuilder, name: string): void {
-  const toOne = query.Relations.find((relation) => relation.Descriptor.Type === RelationType.One);
-  if (toOne !== undefined) {
-    throw new NotSupported(`tenancy-orm: ${name} populates the to-one relation ${toOne.Name}, whose conditions are not filtered by tenant yet (v4-td-03a-to-one-join-tenant); load it in a query of its own, or run it inside runAcrossTenants(reason)`);
-  }
+/** The compiler builds the recursive member of a CTE without the WHERE, so the tenant predicate would reach the anchor only. */
+export function refuseRecursiveQuery(query: SelectQueryBuilder, name: string): void {
   if (query.CteRecursive !== undefined) {
     throw new NotSupported(`tenancy-orm: ${name} is a recursive query, whose recursive part is not filtered by tenant yet (v4-td-03f-recursive-tenant); walk the tree with queries of its own, or run it inside runAcrossTenants(reason)`);
   }
-}
-
-/** Paths of the to-one relations populated on `query`, through chains of to-one relations, that join a tenant table. */
-function joinedTenantTables(query: ISelectQueryBuilder, path: string, found: string[]): string[] {
-  for (const relation of query.Relations) {
-    // A to-many relation runs as a statement of its own and is confined, or refused, there.
-    if (relation.Descriptor.Type !== RelationType.One) continue;
-    const name = `${path}${relation.Name}`;
-    relation.execute(function () {
-      if (tenantModelOfTable(this.Table) !== undefined) found.push(name);
-      else joinedTenantTables(this, `${name}.`, found);
-    });
-  }
-  return found;
-}
-
-/**
- * B13, for a select that is not a tenant model's own (part 2 refuses every to-one populate there): a to-one populate is
- * a join on this statement, which the tenant predicate never reaches.
- */
-export function refuseJoinedTenantTables(query: SelectQueryBuilder, scope: TenantScope | undefined): void {
-  if (scope?.kind === 'all') return;
-  const [path] = joinedTenantTables(query, '', []);
-  if (path === undefined) return;
-  const what = `populate('${path}') on ${nameOf(query.Model)}`;
-  if (scope === undefined) throw new TenantRequired(`tenancy-orm: ${what} joins a tenant model and needs a tenant scope: run it inside runInTenant(), or leave the scope with a declared reason`);
-  throw new NotSupported(`tenancy-orm: ${what} joins a tenant model on the same statement, and a joined table is not filtered by tenant yet (v4-td-03a-to-one-join-tenant); load it with a query of its own`);
 }
 
 // What a database may still take for the same column name: MySQL ignores letter case, accents and trailing spaces.
