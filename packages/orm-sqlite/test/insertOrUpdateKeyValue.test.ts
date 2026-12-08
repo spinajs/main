@@ -91,6 +91,38 @@ class IouCoded extends ModelBase<IouCoded> {
 }
 
 @Connection('sqlite')
+@Model('iou_ncoded')
+class IouNCoded extends ModelBase<IouNCoded> {
+  @Primary()
+  public Id: number;
+
+  public Code: string | null;
+
+  public Name: string;
+}
+
+@Connection('sqlite')
+@Model('iou_slugged')
+class IouSlugged extends ModelBase<IouSlugged> {
+  @Primary()
+  public Id: number;
+
+  public Code: string;
+
+  public Slug: string;
+
+  public Name: string;
+}
+
+@Connection('sqlite')
+@Model('iou_nokey')
+class IouNoKey extends ModelBase<IouNoKey> {
+  public Code: string;
+
+  public Name: string;
+}
+
+@Connection('sqlite')
 @Model('iou_tcoded')
 class IouTCoded extends ModelBase<IouTCoded> {
   @Primary({ generated: 'assigned' })
@@ -147,11 +179,14 @@ describe('sqlite: insertOrUpdate() takes 0 as a key where insert() would store i
     await run('CREATE TABLE iou_pair (A INTEGER, B INTEGER, Name TEXT NULL, PRIMARY KEY (A, B))');
     await run('CREATE TABLE iou_coded (Id INTEGER PRIMARY KEY, Code TEXT NOT NULL UNIQUE, Name TEXT NULL)');
     await run('CREATE TABLE iou_tcoded (Id TEXT PRIMARY KEY, Code TEXT NOT NULL UNIQUE, Name TEXT NULL)');
+    await run('CREATE TABLE iou_ncoded (Id INTEGER PRIMARY KEY, Code TEXT NULL UNIQUE, Name TEXT NULL)');
+    await run('CREATE TABLE iou_slugged (Id INTEGER PRIMARY KEY, Code TEXT NOT NULL UNIQUE, Slug TEXT NOT NULL UNIQUE, Name TEXT NULL)');
+    await run('CREATE TABLE iou_nokey (Code TEXT NULL UNIQUE, Name TEXT NULL)');
     await db().reloadTableInfo();
   });
 
   beforeEach(async () => {
-    for (const table of ['iou_auto', 'iou_assigned', 'iou_text', 'iou_uuid', 'iou_int64', 'iou_bigint', 'iou_pair', 'iou_coded', 'iou_tcoded']) {
+    for (const table of ['iou_auto', 'iou_assigned', 'iou_text', 'iou_uuid', 'iou_int64', 'iou_bigint', 'iou_pair', 'iou_coded', 'iou_tcoded', 'iou_ncoded', 'iou_slugged', 'iou_nokey']) {
       await run(`DELETE FROM ${table}`);
     }
     await run("INSERT INTO iou_auto VALUES (5, 'stored5')");
@@ -161,6 +196,8 @@ describe('sqlite: insertOrUpdate() takes 0 as a key where insert() would store i
     await run("INSERT INTO iou_pair VALUES (1, 0, 'stored0'), (1, 2, 'stored2')");
     await run("INSERT INTO iou_coded VALUES (1, 'a', 'storedA')");
     await run("INSERT INTO iou_tcoded VALUES ('k', 'a', 'storedA')");
+    await run("INSERT INTO iou_ncoded VALUES (5, NULL, 'stored5')");
+    await run("INSERT INTO iou_slugged VALUES (1, 'a', 's', 'storedA')");
   });
 
   after(() => {
@@ -328,6 +365,28 @@ describe('sqlite: insertOrUpdate() takes 0 as a key where insert() would store i
         { A: 1, B: 0, Name: 'stored0' },
         { A: 1, B: 2, Name: 'new' },
       ]);
+    });
+
+    it('a row with its key and a null unique value conflicts on the key', async () => {
+      const out = await staticUpsert(() => IouNCoded.insert({ Id: 5, Code: null, Name: 'new' }, InsertBehaviour.InsertOrUpdate));
+
+      expect(out.error).to.eq(undefined);
+      expect(await rowsOf('iou_ncoded')).to.deep.eq([{ Id: 5, Code: null, Name: 'new' }]);
+    });
+
+    it('a row with several unique columns keeps the untargeted form, which sqlite refuses as before', async () => {
+      const out = await staticUpsert(() => IouSlugged.insert({ Code: 'a', Slug: 's', Name: 'new' }, InsertBehaviour.InsertOrUpdate));
+
+      expect(out.error).to.be.instanceOf(Error);
+      expect(String(out.error)).to.match(/ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint/);
+      expect(await rowsOf('iou_slugged')).to.deep.eq([{ Id: 1, Code: 'a', Slug: 's', Name: 'storedA' }]);
+    });
+
+    it('a model without a primary key and a row without its unique value inserts, as before', async () => {
+      const out = await staticUpsert(() => IouNoKey.insert({ Name: 'n' }, InsertBehaviour.InsertOrUpdate));
+
+      expect(out.error).to.eq(undefined);
+      expect(await rowsOf('iou_nokey')).to.deep.eq([{ Code: null, Name: 'n' }]);
     });
   });
 });
