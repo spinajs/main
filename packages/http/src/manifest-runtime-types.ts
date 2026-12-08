@@ -1,8 +1,9 @@
+import { DateTime } from 'luxon';
 import type { IContainer } from '@spinajs/di';
 import { effectiveManifestOf, type EffectiveManifest } from '@spinajs/configuration';
 import { InvalidOperation } from '@spinajs/exceptions';
 import type { Log } from '@spinajs/log';
-import { resolveTypeRef, type ParamEntry, type RouteEntry } from '@spinajs/manifest';
+import { resolveTypeRef, type Manifest, type ParamEntry, type RouteEntry } from '@spinajs/manifest';
 import { routeParamSchemaFor } from './decorators.js';
 import { RouteType, type IRoute, type IRouteParameter } from './interfaces.js';
 import { describes, routeEntryOf, type LineageClass } from './route-args/manifest-schema.js';
@@ -15,12 +16,22 @@ export interface ManifestRuntimeTypesOptions {
   /** The controller's class and its bases, its own first: a route may be inherited. */
   lineage: readonly LineageClass[];
   routes: Routes;
-  /** Read only for a route with an untyped argument: a `@BasePath({ config })` controller reads its configuration. */
+  /** Read only for a route with an untyped or an `Object` argument: a `@BasePath({ config })` controller reads its configuration. */
   mountPath: () => string;
   log: Log;
 }
 
 const isUntyped = (route: IRoute): boolean => [...route.Parameters.values()].some((p) => p.RuntimeType === undefined);
+
+// Under strictNullChecks TypeScript records `Object` for `DateTime | undefined`; the manifest still names the type.
+const mayBeDateTime = (route: IRoute): boolean => [...route.Parameters.values()].some((p) => p.RuntimeType === Object);
+
+/** The compiler's `x-spinajs-type`, set only for luxon's `DateTime` (`compiler/src/schema/wellknown.ts`). */
+function namesDateTime(declared: ParamEntry, manifest: Manifest): boolean {
+  const id = declared.runtimeType.schema;
+  const schema = id === undefined ? undefined : manifest.schemas[id];
+  return typeof schema === 'object' && schema !== null && 'x-spinajs-type' in schema && schema['x-spinajs-type'] === 'DateTime';
+}
 
 async function typeOf(param: IRouteParameter, declared: ParamEntry | undefined, effective: EffectiveManifest): Promise<unknown> {
   if (!declared?.runtimeType.ref) {
@@ -39,9 +50,15 @@ async function typedParameters(route: IRoute, effective: EffectiveManifest, opti
   const parameters: IRoute['Parameters'] = new Map(route.Parameters);
 
   for (const param of route.Parameters.values()) {
+    const declared = entry?.params.find((p) => p.index === param.Index);
+    // Only an optional argument: `DateTime | null` is `Object` too, but required and with the same schema, and its
+    // `null` must still reach the action instead of an invalid DateTime.
+    if (param.RuntimeType === Object && declared?.required === false && describes(declared, param) && namesDateTime(declared, effective.manifest!)) {
+      parameters.set(param.Index, { ...param, RuntimeType: DateTime, RouteParamSchema: routeParamSchemaFor(DateTime) });
+      continue;
+    }
     if (param.RuntimeType !== undefined) continue;
 
-    const declared = entry?.params.find((p) => p.index === param.Index);
     try {
       const RuntimeType = await typeOf(param, declared, effective);
       parameters.set(param.Index, { ...param, RuntimeType, RouteParamSchema: routeParamSchemaFor(RuntimeType) });
@@ -68,14 +85,18 @@ function reportUntyped(route: IRoute, { controller, log }: ManifestRuntimeTypesO
  * A build without decorator metadata leaves `RuntimeType` undefined; the manifest names each argument's type
  * ( `TypeRef.ref` ). The class descriptor is shared by every boot in the process and by subclasses, so a route that
  * needs a type gets a copy: the rest of the boot and the requests read the map this returns, which is `routes` itself
- * when nothing was missing. An argument the manifest cannot type fails the boot in `require` and stays untyped, with a
- * logged error, otherwise.
+ * when no route has an untyped argument, or an `Object` argument with a manifest. An argument the manifest cannot type
+ * fails the boot in `require` and stays untyped, with a logged error, otherwise. With a manifest, an optional `Object`
+ * argument the manifest names luxon's `DateTime` gets `DateTime`, so `DateTimeHydrator` reads it; any other
+ * `Object` argument is left as it is.
  */
 export async function routesWithRuntimeTypes(options: ManifestRuntimeTypesOptions): Promise<Routes> {
-  const untyped = [...options.routes].filter(([, route]) => isUntyped(route));
+  const effective = effectiveManifestOf(options.container);
+  // As in routesWithRequired(): an unknown route type must fail in resolve() before a configured mount path is read.
+  const unknownType = [...options.routes.values()].some((r) => r.InternalType === RouteType.UNKNOWN);
+  const untyped = [...options.routes].filter(([, route]) => isUntyped(route) || (Boolean(effective?.manifest) && !unknownType && mayBeDateTime(route)));
   if (untyped.length === 0) return options.routes;
 
-  const effective = effectiveManifestOf(options.container);
   const typed: Routes = new Map(options.routes);
   for (const [member, route] of untyped) {
     if (effective?.manifest) {

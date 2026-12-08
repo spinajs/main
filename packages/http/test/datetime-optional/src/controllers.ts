@@ -14,6 +14,31 @@ export class OptionalDateTimeController extends BaseController {
   }
 
   @Get()
+  public union(@Query() at: DateTime | undefined) {
+    return new Ok(received(at));
+  }
+
+  @Get()
+  public raw(@Query() at: Record<string, unknown> | undefined) {
+    return new Ok({ at: at ?? 'undefined' });
+  }
+
+  @Get()
+  public jsDate(@Query() at: Date | undefined) {
+    return new Ok({ at: typeof at });
+  }
+
+  @Post()
+  public nullable(@Body() at: DateTime | null, @Body() note: string) {
+    return new Ok({ at: at === null ? 'null' : received(at).at, note });
+  }
+
+  @Post()
+  public nullableOptional(@Body() at: DateTime | null | undefined, @Body() note: string) {
+    return new Ok({ at: at === null ? 'null' : received(at).at, note });
+  }
+
+  @Get()
   public header(@Header('x-at') at?: DateTime) {
     return new Ok(received(at));
   }
@@ -31,6 +56,11 @@ export class OptionalDateTimeController extends BaseController {
   @Post()
   public bodyField(@Body() at?: DateTime, @Body() note?: string) {
     return new Ok({ ...received(at), note: note ?? null });
+  }
+
+  @Post()
+  public onlyBody(@Body() at?: DateTime) {
+    return new Ok(received(at));
   }
 
   @Post()
