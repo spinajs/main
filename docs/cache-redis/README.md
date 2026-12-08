@@ -78,3 +78,5 @@ process that kept the bump has used Redis, at most `cache.maxTtl` after the writ
   entries are valid again, at most `cache.maxTtl` (one hour by default) after the write they missed (an entry ends
   `cache.maxTtl` after its versions were read). Delete the `<keyPrefix>*` keys after a restore, and keep
   `cache.maxTtl` short for data where a failover must not show old values.
+
+See [Tag bus over Redis pub/sub](01-tag-bus.md) for `RedisTagBus` and the server suite.
