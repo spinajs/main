@@ -273,6 +273,24 @@ export class PostgresOrmDriver extends SqlDriver {
     }
   }
 
+  private async queryOnPooledClient(finalQuery: string, params: any[]): Promise<pg.QueryResult> {
+    const client = await this.acquireClient();
+    let abandoned = false;
+
+    try {
+      return await client.query(finalQuery, params);
+    } catch (err) {
+      // Without the server's answer (pg's query_timeout) the statement may still run on this session: pooled, the next caller would queue behind it.
+      abandoned = !(err instanceof pg.DatabaseError);
+      if (abandoned) {
+        void this.cancelAbandoned(client);
+      }
+      throw err;
+    } finally {
+      client.release(abandoned);
+    }
+  }
+
   protected async _executeOnDbOnce(stmt: string, params: any[], context: QueryContext): Promise<any> {
     const finalQuery = toDriverStatement(stmt, params);
 
@@ -288,21 +306,7 @@ export class PostgresOrmDriver extends SqlDriver {
         // land on another pooled connection.
         result = await this.queryInTransaction(txContext, finalQuery, params);
       } else {
-        const client = await this.acquireClient();
-        let abandoned = false;
-
-        try {
-          result = await client.query(finalQuery, params);
-        } catch (err) {
-          // Without the server's answer (pg's query_timeout) the statement may still run on this session: pooled, the next caller would queue behind it.
-          abandoned = !(err instanceof pg.DatabaseError);
-          if (abandoned) {
-            void this.cancelAbandoned(client);
-          }
-          throw err;
-        } finally {
-          client.release(abandoned);
-        }
+        result = await this.queryOnPooledClient(finalQuery, params);
       }
 
       switch (context) {
