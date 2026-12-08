@@ -273,12 +273,12 @@ export class PostgresOrmDriver extends SqlDriver {
     }
   }
 
-  private async queryOnPooledClient(finalQuery: string, params: any[]): Promise<pg.QueryResult> {
+  private async queryOnPooledClient(sql: string, params: unknown[]): Promise<pg.QueryResult> {
     const client = await this.acquireClient();
     let abandoned = false;
 
     try {
-      return await client.query(finalQuery, params);
+      return await client.query(sql, params);
     } catch (err) {
       // Without the server's answer (pg's query_timeout) the statement may still run on this session: pooled, the next caller would queue behind it.
       abandoned = !(err instanceof pg.DatabaseError);
