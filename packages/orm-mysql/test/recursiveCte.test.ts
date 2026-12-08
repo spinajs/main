@@ -59,3 +59,35 @@ describe('mysql recursive CTE compile', function () {
     );
   });
 });
+
+describe('mysql recursive CTE column list', function () {
+  this.timeout(15000);
+
+  afterEach(() => {
+    DI.clearCache();
+  });
+
+  // Returns a factory: a builder is thenable, so an async function returning it would run it.
+  const recursive = async () => {
+    const driver = await DI.child().resolve(MySqlOrmDriver, [{ Name: 'mysql-recursive-compile', Driver: 'orm-driver-mysql', Database: 'shop' }]);
+    return () => driver.Container.resolve(SelectQueryBuilder, [driver]).withRecursive('parent_id', 'Id').from('categories').columns(['Id', 'parent_id']).where('Id', 1);
+  };
+
+  it('names an aliased column by its alias', async () => {
+    const result = (await recursive())().select('Name', 'nm').toDB();
+
+    expect(result.expression).to.eq(
+      'WITH RECURSIVE recursive_cte(`Id`,`parent_id`,`nm`) AS ( SELECT `Id`,`parent_id`,`Name` as `nm` FROM `categories` WHERE `Id` = ? UNION ALL SELECT `$recursive$`.`Id`,`$recursive$`.`parent_id`,`$recursive$`.`Name` as `nm` FROM `categories` as `$recursive$` INNER JOIN `recursive_cte` as `$recursive_cte$` ON `$recursive$`.`parent_id` = `$recursive_cte$`.`Id` ) SELECT * FROM recursive_cte',
+    );
+  });
+
+  it('names a selectCondition() column by its alias', async () => {
+    const result = (await recursive())()
+      .selectCondition('isRoot', function (this: { whereNull(column: string): unknown }) {
+        this.whereNull('parent_id');
+      })
+      .toDB();
+
+    expect(result.expression).to.contain('WITH RECURSIVE recursive_cte(`Id`,`parent_id`,`isRoot`) AS ( SELECT `Id`,`parent_id`,CASE WHEN `parent_id` IS NULL THEN 1 ELSE 0 END AS `isRoot` FROM `categories`');
+  });
+});

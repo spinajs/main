@@ -1,5 +1,6 @@
 import 'mocha';
 import { expect } from 'chai';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { promisify } from 'node:util';
@@ -11,13 +12,13 @@ import '@spinajs/orm-sqlite';
 import type { Principal } from '@spinajs/principal';
 import { Job, QueueJob, SystemTask } from '@spinajs/queue';
 import type { IMessageOptions, QueueMessage } from '@spinajs/queue';
-import { Clock, DbTimeSource, FakeClock, RunModel, ScheduleModel, Scheduler, ScheduledTask, defineSchedule, undefineSchedule } from '@spinajs/scheduler';
+import { Clock, DbTimeSource, FakeClock, RunModel, ScheduleModel, ScheduleRunHook, Scheduler, ScheduledTask, defineSchedule, undefineSchedule } from '@spinajs/scheduler';
 import type { RunContext, ScheduleRunInfo } from '@spinajs/scheduler';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
-import { MemoryTenantRegistry, TenantAccess, TenantUnavailable, currentTenant, requireTenant, runAcrossTenants, runInTenant, tenantRegistry, tenantScope } from '../src/index.js';
+import { ConfigTenantRegistry, MemoryTenantRegistry, TenantAccess, TenantRegistry, TenantUnavailable, currentTenant, requireTenant, runAcrossTenants, runInTenant, tenantRegistry, tenantScope } from '../src/index.js';
 import type { TenantRecord, TenantScope } from '../src/index.js';
-import { TENANT_SCHEDULE_HOOK_ORDER, TenantScheduleRunHook } from '../src/scheduler.js';
+import { TENANT_SCHEDULE_HOOK_ORDER, TenantScheduleRunHook, TenantScheduleTenancy } from '../src/scheduler.js';
 import { tenancyApp } from './support/app.js';
 
 export const SCHEDULER_TENANTS = [
@@ -66,6 +67,38 @@ describe('@spinajs/tenancy/scheduler: the run hook', () => {
       if (!(refused instanceof TenantUnavailable)) throw new Error(`expected TenantUnavailable for ${tenant}, got ${String(refused)}`);
       expect(refused.reason).to.eq(reason);
     }
+  });
+});
+
+class StateBlindTenantRegistry extends ConfigTenantRegistry {
+  public override list(): AsyncIterable<TenantRecord> {
+    return super.list();
+  }
+}
+
+describe('@spinajs/tenancy/scheduler: the tenants of per-tenant schedules', () => {
+  let app: TestApp | undefined;
+  const tenancy = new TenantScheduleTenancy();
+
+  afterEach(() => app?.dispose());
+
+  it('lists the active tenants of the registry', async () => {
+    app = await tenancyApp({ tenants: SCHEDULER_TENANTS });
+    expect(await tenancy.activeTenants()).to.deep.eq(['acme']);
+  });
+
+  it('gives a suspended tenant no instance also when the registry ignores the state filter', async () => {
+    app = await tenancyApp({ tenants: SCHEDULER_TENANTS, registry: 'StateBlindTenantRegistry' }, (container) =>
+      container.register(StateBlindTenantRegistry).as(TenantRegistry),
+    );
+    expect(await tenancy.activeTenants()).to.deep.eq(['acme']);
+  });
+
+  it('tells one tenant, no tenant scope and all tenants apart', async () => {
+    app = await tenancyApp({ tenants: SCHEDULER_TENANTS });
+    expect(await runInTenant('acme', () => Promise.resolve(tenancy.visibility()))).to.deep.eq({ kind: 'tenant', id: 'acme' });
+    expect(tenancy.visibility()).to.deep.eq({ kind: 'none' });
+    expect(await runAcrossTenants('ops', () => Promise.resolve(tenancy.visibility()))).to.deep.eq({ kind: 'all' });
   });
 });
 
@@ -153,6 +186,13 @@ class DenyingTenantAccess extends TenantAccess {
   }
 }
 
+// An application's hook at the default order, so inside the tenancy hook, that runs the body in an empty request store.
+class LeavesTheTenant extends ScheduleRunHook {
+  public aroundRun<T>(_run: ScheduleRunInfo, next: () => Promise<T>): Promise<T> {
+    return (DI.resolve(AsyncLocalStorage) as AsyncLocalStorage<object>).run({}, next);
+  }
+}
+
 const user: Principal = { type: 'user', id: 'u1', authenticated: true, source: 'test', attributes: { tenants: ['acme'] } };
 const T0 = '2026-01-05T10:00:00Z';
 const sqlite = (name: string) => ({ Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: name, Migration: { Table: 'orm_migrations', Transaction: { Mode: MigrationTransactionMode.PerMigration } } });
@@ -233,6 +273,43 @@ describe('@spinajs/tenancy/scheduler: runs of the scheduler loop', function () {
       { tenant: 'acme', ctx: 'acme', principal: 'unattended' },
       { tenant: 'globex', ctx: 'globex', principal: 'unattended' },
     ]);
+  });
+
+  it('refuses a run whose body would start outside its tenant, whatever the hooks claim', async () => {
+    await boot();
+    DI.register(LeavesTheTenant).as(ScheduleRunHook);
+    try {
+      await instance('observe', 'acme');
+      await queued('observe', 'acme');
+      await tick();
+
+      const run = await runOfInstance('observe', 'acme');
+      expect(seen).to.deep.eq([]);
+      expect(run.Status).to.eq('failed');
+      expect(run.Error?.message).to.match(/belongs to tenant 'acme' and its body would start with scope 'none'/);
+    } finally {
+      DI.unregister(ScheduleRunHook, LeavesTheTenant);
+    }
+  });
+
+  it('leaves tenant runs queued, counts nothing, when its hook is not registered', async () => {
+    await boot();
+    DI.unregister(ScheduleRunHook, TenantScheduleRunHook);
+    try {
+      for (const tenant of ['acme', 'globex']) {
+        await instance('observe', tenant);
+        await queued('observe', tenant);
+      }
+      await tick();
+
+      expect(seen).to.deep.eq([]);
+      for (const tenant of ['acme', 'globex']) {
+        expect((await runOfInstance('observe', tenant)).Status, tenant).to.eq('queued');
+        expect((await ScheduleModel.where({ Name: 'observe', Tenant: tenant }).first()).ConsecutiveFailures, tenant).to.eq(0);
+      }
+    } finally {
+      DI.register(TenantScheduleRunHook).as(ScheduleRunHook);
+    }
   });
 
   it('fails a global run that touches tenant data with TenantRequired, even when the loop runs across all tenants', async () => {

@@ -3,7 +3,7 @@ import { ITransactionContext, ITransactionOptions, ValueConverter, DatetimeValue
 import { join, normalize, resolve } from 'path';
 import { IColumnDescriptor, ColumnQueryCompiler, DropTableCompiler, TableExistsCompiler, SelectQueryCompiler, ICompilerOutput, DeleteQueryCompiler, InsertQueryCompiler, UpdateQueryCompiler, TableQueryCompiler, QueryBuilder, Builder, SelectQueryBuilder, DefaultValueBuilder, RawQuery, IMigrationRecord, MIGRATION_TABLE_NAME, SlowQueryMiddleware, InsertQueryBuilder, extractModelDescriptor, pkColumns } from '../src/index.js';
 import { OrmDriver } from './../src/driver.js';
-import { DbPropertyHydrator, NonDbPropertyHydrator, ModelHydrator, OneToOneRelationHydrator, JunctionModelPropertyHydrator, OneToManyRelationHydrator } from './../src/hydrators.js';
+import { DbPropertyHydrator, NonDbPropertyHydrator, ModelHydrator, OneToOneRelationHydrator, JunctionModelPropertyHydrator, OneToManyRelationHydrator, ModelInputHydrator, ColumnInputHydrator, RelationValueInputHydrator, OneToManyRelationInputHydrator, OneToOneRelationInputHydrator } from './../src/hydrators.js';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import { Bootstrapper, DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
@@ -1379,6 +1379,8 @@ export function registerFakes(c: IContainer): void {
   c.register(FakeTableQueryCompiler).as(TableQueryCompiler);
   c.register(DbPropertyHydrator).as(ModelHydrator);
   c.register(NonDbPropertyHydrator).as(ModelHydrator);
+  c.register(ColumnInputHydrator).as(ModelInputHydrator);
+  c.register(RelationValueInputHydrator).as(ModelInputHydrator);
   c.register(FakeConverter).as(DatetimeValueConverter);
   c.register(FakeColumnStatement).as(ColumnStatement);
   c.register(FakeJoinStatement).as(JoinStatement);
@@ -1389,6 +1391,8 @@ export function registerRelationHydrators(c: IContainer): void {
   c.register(OneToOneRelationHydrator).as(ModelHydrator);
   c.register(JunctionModelPropertyHydrator).as(ModelHydrator);
   c.register(OneToManyRelationHydrator).as(ModelHydrator);
+  c.register(OneToManyRelationInputHydrator).as(ModelInputHydrator);
+  c.register(OneToOneRelationInputHydrator).as(ModelInputHydrator);
 }
 
 /** The compilers and builders the migration suites reach for on top of `registerFakes`. */

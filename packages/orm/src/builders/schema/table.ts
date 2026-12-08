@@ -1,16 +1,21 @@
 import { Container, Inject, NewInstance } from '@spinajs/di';
-import { ColumnType } from '../../enums.js';
+import { ColumnType, QueryMethod } from '../../enums.js';
 import { TruncateTableQueryCompiler, TableQueryCompiler, AlterTableQueryCompiler, QueryContext, TableExistsCompiler, DropTableCompiler, TableCloneQueryCompiler } from '../../interfaces.js';
 import type { ICompilerOutput } from '../../interfaces.js';
 import type { OrmDriver } from '../../driver.js';
 import type { SchemaTouch } from '../../schema-touches.js';
 import { QueryBuilder } from '../base.js';
+import { foldSelect } from '../internal.js';
 import { SelectQueryBuilder } from '../select.js';
 import { ForeignKeyBuilder } from './foreign-key.js';
 import { ColumnQueryBuilder, AlterColumnQueryBuilder } from './column.js';
 
 @NewInstance()
 export class TableExistsQueryBuilder extends QueryBuilder {
+  protected get queryMethod(): QueryMethod {
+    return QueryMethod.SCHEMA;
+  }
+
   constructor(container: Container, driver: OrmDriver, name: string) {
     super(container, driver, undefined);
 
@@ -25,6 +30,10 @@ export class TableExistsQueryBuilder extends QueryBuilder {
 
 @NewInstance()
 export class DropTableQueryBuilder extends QueryBuilder {
+  protected get queryMethod(): QueryMethod {
+    return QueryMethod.SCHEMA;
+  }
+
   public Exists: boolean;
 
   constructor(container: Container, driver: OrmDriver, name: string, database?: string) {
@@ -56,6 +65,10 @@ export class DropTableQueryBuilder extends QueryBuilder {
 
 @NewInstance()
 export class AlterTableQueryBuilder extends QueryBuilder {
+  protected get queryMethod(): QueryMethod {
+    return QueryMethod.SCHEMA;
+  }
+
   protected _columns: ColumnQueryBuilder[];
 
   public NewTableName: string;
@@ -132,6 +145,10 @@ export class AlterTableQueryBuilder extends QueryBuilder {
 
 @NewInstance()
 export class TableQueryBuilder extends QueryBuilder {
+  protected get queryMethod(): QueryMethod {
+    return QueryMethod.SCHEMA;
+  }
+
   public int: (name: string) => ColumnQueryBuilder;
   public bigint: (name: string) => ColumnQueryBuilder;
   public tinyint: (name: string) => ColumnQueryBuilder;
@@ -261,6 +278,10 @@ export class TableQueryBuilder extends QueryBuilder {
 @NewInstance()
 @Inject(Container)
 export class TruncateTableQueryBuilder extends QueryBuilder {
+  protected get queryMethod(): QueryMethod {
+    return QueryMethod.TRUNCATE;
+  }
+
   constructor(protected container: Container, protected driver: OrmDriver) {
     super(container, driver);
   }
@@ -273,6 +294,10 @@ export class TruncateTableQueryBuilder extends QueryBuilder {
 @NewInstance()
 @Inject(Container)
 export class CloneTableQueryBuilder extends QueryBuilder {
+  protected get queryMethod(): QueryMethod {
+    return QueryMethod.SCHEMA;
+  }
+
   protected _cloneSrc: string;
 
   protected _temporary: boolean;
@@ -345,6 +370,9 @@ export class CloneTableQueryBuilder extends QueryBuilder {
   }
 
   public toDB(): ICompilerOutput[] {
+    if (this._filter instanceof SelectQueryBuilder) {
+      foldSelect(this._filter, this);
+    }
     return this._container.resolve<TableCloneQueryCompiler>(TableCloneQueryCompiler, [this]).compile();
   }
 }

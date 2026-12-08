@@ -4,8 +4,8 @@ import { DI } from '@spinajs/di';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import 'mocha';
-import { DeleteQueryBuilder, InsertQueryBuilder, OrmException, QueryBuilder, QueryMiddleware, SelectQueryBuilder, SortOrder, UpdateQueryBuilder, WhereBoolean, extractModelDescriptor, relationSyncOf } from '@spinajs/orm';
-import type { IModelDescriptor, IRelationSyncStatement } from '@spinajs/orm';
+import { DeleteQueryBuilder, InsertQueryBuilder, OrmException, QueryBuilder, QueryMiddleware, SelectQueryBuilder, SortOrder, UpdateQueryBuilder, WhereBoolean, extractModelDescriptor } from '@spinajs/orm';
+import type { IModelDescriptor, IRelationSyncStatement, RelationSyncOrigin } from '@spinajs/orm';
 import { bootUow, captureStatements, registerUowConnection, rows, UowOrder, UowOrderItem, UowOrderTag, UowTag } from './uowFixture.js';
 import { SdOwner } from './models/sd/SdOwner.js';
 import { SdItem } from './models/sd/SdItem.js';
@@ -32,11 +32,11 @@ function statementOf(query: object): string {
 }
 
 function originOf(query: object): string {
-  const origin = relationSyncOf(query);
+  const origin = query instanceof QueryBuilder ? query.Context.relationSync : undefined;
   return origin ? `${origin.owner.name}.${origin.relation}` : 'none';
 }
 
-/** Every statement a write runs, with the model it was built on and what `relationSyncOf` answers for it. */
+/** Every statement a write runs, with the model it was built on and its `Context.relationSync`. */
 class StatementRecorder extends QueryMiddleware {
   afterQueryCreation(): void {}
 
@@ -453,7 +453,7 @@ describe('Relation set operations against the database', function () {
   });
 
   describe('the callback of sync()', () => {
-    it('receives the orphan delete of a one-to-many sync(), already named by relationSyncOf, and not its inserts', async () => {
+    it('receives the orphan delete of a one-to-many sync(), already named in Context.relationSync, and not its inserts', async () => {
       await UowOrder.insert({ Total: 10 });
       await UowOrderItem.insert({ Sku: 'A', Qty: 1, order_id: 1 });
       await UowOrderItem.insert({ Sku: 'B', Qty: 2, order_id: 1 });
@@ -461,9 +461,9 @@ describe('Relation set operations against the database', function () {
       order.Items.remove((i) => i.Sku === 'B');
       order.Items.push(new UowOrderItem({ Sku: 'C', Qty: 3 }));
 
-      const received: Array<[string, ReturnType<typeof relationSyncOf>]> = [];
+      const received: Array<[string, RelationSyncOrigin | undefined]> = [];
       await order.Items.sync(function () {
-        received.push([statementOf(this), relationSyncOf(this)]);
+        received.push([statementOf(this), this.Context.relationSync]);
       });
 
       expect(received).to.deep.eq([['delete UowOrderItem', { relation: 'Items', owner: UowOrder }]]);
@@ -701,6 +701,33 @@ describe('Relation set operations against the database', function () {
 
       expect(sql).to.deep.eq(['DELETE FROM `uow_order_item` WHERE `order_id` = ? AND `Id` NOT IN (?) AND ( `Sku` = ? OR `Qty` = ? )']);
       expect(await items()).to.deep.eq(['1:A', '2:X', '2:Y']);
+    });
+
+    it('turns a relation column of the callback into an EXISTS inside the callback group', async () => {
+      const order = await twoOrders();
+
+      const sql = await compiled('DELETE', () =>
+        order.Items.sync(function () {
+          this.where('Order.Total', 10);
+        }),
+      );
+
+      expect(sql).to.deep.eq(['DELETE FROM `uow_order_item` WHERE `order_id` = ? AND `Id` NOT IN (?) AND ( ( `order_id` IS NOT NULL AND EXISTS ( SELECT * FROM `uow_order` as `uow_order_exists` WHERE `uow_order_exists`.`Total` = ? AND `uow_order_exists`.`Id` = `uow_order_item`.`order_id` ) ) )']);
+      expect(await items()).to.deep.eq(['1:A', '2:X', '2:Y']);
+    });
+
+    it('keeps an orWhere on a relation column inside the owner', async () => {
+      const order = await twoOrders();
+
+      // X and Y meet the OR, through their Qty or their order's Total, but belong to order 2; B meets neither side
+      const sql = await compiled('DELETE', () =>
+        order.Items.sync(function () {
+          this.where('Qty', 1).orWhere('Order.Total', 20);
+        }),
+      );
+
+      expect(sql[0]).to.contain(' WHERE `order_id` = ? AND `Id` NOT IN (?) AND ( `Qty` = ? OR ( `order_id` IS NOT NULL AND EXISTS ( ');
+      expect(await items()).to.deep.eq(['1:A', '1:B', '2:X', '2:Y']);
     });
 
     describe('an async callback', () => {
