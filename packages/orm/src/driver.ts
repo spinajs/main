@@ -756,7 +756,7 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
     const outside = () => this.outsideTransaction(() => this.withSessionSettings(run));
     // Run once the end settled: a write committed on its own while a ROLLBACK is in flight would otherwise queue its
     // afterCommit callbacks on the transaction, and the rollback would drop them.
-    return this._afterEnd(ctx).then(outside);
+    return ctx.ended === true || ctx.end === undefined ? outside() : ctx.end.then(outside);
   }
 
   private _afterEnd(ctx: ITransactionContext): Promise<void> {
