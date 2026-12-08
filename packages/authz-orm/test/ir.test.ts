@@ -2,10 +2,14 @@ import * as chai from 'chai';
 import 'mocha';
 import { IREvaluator, MemoryTupleSource, mergeFragments, validateIR } from '@spinajs/authz-ir';
 import type { IRFragment } from '@spinajs/authz-ir';
-import { ModelBase, Primary } from '@spinajs/orm';
+import type { ChangeRecord } from '@spinajs/authz';
+import { Model, ModelBase, Primary } from '@spinajs/orm';
 
-import { AccessResource, Owner, Parent, Relation, Self, ormToIR, registerAccessResource } from '../src/index.js';
+import { AccessResource, Owner, Parent, Relation, Self, ormToIR, registerAccessResource, registerParentSource } from '../src/index.js';
+import type { ParentSource } from '../src/index.js';
 import { resetRegistry } from '../src/registry.js';
+import type { ModelClass } from '../src/registry.js';
+import { ColumnHistoryContributor } from '../src/replay/column-source.js';
 
 const expect = chai.expect;
 
@@ -70,6 +74,62 @@ describe('authz-orm: ormToIR', () => {
     const fragments = ormToIR();
     expect(fragments.map((f) => f.model)).to.deep.equal(['orm:Job']);
     expect(Object.keys(fragments[0].types!.job.relations)).to.deep.equal(['parent', 'owner']);
+  });
+
+  /** A parentless JobView registered before Job `@Parent('project')` on its table; the tenant column is derived for `derivedFor`. */
+  function withTenantJobs(derivedFor: 'JobView' | 'both', body: (Job: ModelClass, JobView: ModelClass) => void): void {
+    const derived = new Set<unknown>();
+    // As @spinajs/tenancy-orm/authz derives the tenant column for the classes of a tenant model.
+    const tenantColumn: ParentSource = (model) => (derived.has(model) ? [{ property: 'tenant_id', column: 'tenant_id', type: 'tenant', nullable: false }] : []);
+    registerParentSource(tenantColumn);
+    try {
+      @Model('ir_jobs')
+      @AccessResource('job')
+      class JobView extends ModelBase {
+        @Primary() public id: number;
+      }
+      @Model('ir_jobs')
+      @AccessResource('job')
+      class Job extends ModelBase {
+        @Primary() public id: number;
+        @Parent('project') public project_id: number;
+      }
+      derived.add(JobView);
+      if (derivedFor === 'both') derived.add(Job);
+      // Again: clears the entries built while the classes were decorated, before `derived` named them.
+      registerParentSource(tenantColumn);
+      body(Job, JobView);
+    } finally {
+      derived.clear();
+      registerParentSource(tenantColumn);
+    }
+  }
+
+  it('names the parents of a class with only derived parents after the class that declares them, so the classes of one table agree', () => {
+    withTenantJobs('both', (Job) => {
+      const fragments = ormToIR();
+      // The view first: its fragment is the one mergeFragments would keep.
+      expect(fragments.map((f) => f.model)).to.deep.equal(['orm:JobView', 'orm:Job']);
+      const { ir, conflicts } = mergeFragments(fragments);
+      expect(conflicts).to.deep.equal([]);
+      expect(ir.types.job.relations).to.deep.include({
+        parent_project_id: { allowed: ['project'], source: { kind: 'column', model: Job.name, column: 'project_id' } },
+        parent_tenant_id: { allowed: ['tenant'], source: { kind: 'column', model: Job.name, column: 'tenant_id' } },
+        parent: { allowed: ['project', 'tenant'], source: { kind: 'ancestor', via: 'orm' } },
+      });
+    });
+  });
+
+  it('names a derived parent only the class without @Parent has after that class, as the changelog logs it and replay reads it', () => {
+    withTenantJobs('JobView', (Job, JobView) => {
+      const { relations } = mergeFragments(ormToIR()).ir.types.job;
+      expect(relations.parent_project_id?.source).to.deep.equal({ kind: 'column', model: Job.name, column: 'project_id' });
+      expect(relations.parent_tenant_id?.source).to.deep.equal({ kind: 'column', model: JobView.name, column: 'tenant_id' });
+      const replay = new ColumnHistoryContributor();
+      const add: ChangeRecord = { seq: 1, at: new Date(0), kind: 'column', op: 'add', key: 'job:j1#parent', payload: { model: JobView.name, column: 'tenant_id', old: null, new: { type: 'tenant', id: 't1' } }, before: null, actor: null, traceId: null };
+      expect(replay.edges(add).map((e) => e.relation)).to.deep.equal(['parent_tenant_id']);
+      expect(replay.parts('job', 'parent', { kind: 'ancestor', via: 'orm' })).to.have.members(['parent_project_id', 'parent_tenant_id']);
+    });
   });
 
   it('merges with a permission fragment into an IR the evaluator reads from columns', async () => {
