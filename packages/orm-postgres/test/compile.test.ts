@@ -165,6 +165,13 @@ describe('postgres SQL compilation', function () {
       expect(() => sqb().withRecursive('Parent_Id', 'Id').from('roles').columns(['Parent_Id']).groupBy('Parent_Id').toDB()).to.throw(NotSupported, 'aggregates and grouping (count / min / max / sum / avg / groupBy / having) are not supported on a recursive CTE query of roles: aggregate the rows in code');
     });
 
+    it('refuses joins', () => {
+      connection().Options.Options = { ...connection().Options.Options, Schema: 'app' };
+      const query = sqb().withRecursive('Parent_Id', 'Id').from('roles');
+
+      expect(() => query.leftJoin({ joinTable: 'tags', joinTableAlias: 't', joinTableForeignKey: 'role_id', sourceTablePrimaryKey: 'Id', joinTableDriver: query.Driver }).toDB()).to.throw(NotSupported, 'joins (innerJoin / leftJoin / rightJoin / fullOuterJoin / crossJoin / join, or a belongs-to populate) are not supported on a recursive CTE query of roles: load the joined rows with a query of their own');
+    });
+
     it('never qualifies the CTE reference with the schema', () => {
       connection().Options.Options = { ...connection().Options.Options, Schema: 'app' };
 

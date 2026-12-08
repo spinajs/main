@@ -48,6 +48,14 @@ describe('mssql recursive CTE compile', function () {
     expect(result.bindings).to.deep.eq([2, 3]);
   });
 
+  it('refuses joins before the dialect compiles them', async () => {
+    const driver = await DI.child().resolve(MsSqlOrmDriver, [{ Name: 'mssql-recursive-compile', Driver: 'orm-driver-mssql', Database: 'test' }]);
+
+    const query = driver.Container.resolve(SelectQueryBuilder, [driver]).withRecursive('parent_id', 'Id').from('categories').leftJoin({ joinTable: 'tags', joinTableAlias: 't', joinTableForeignKey: 'category_id', sourceTablePrimaryKey: 'Id', joinTableDriver: driver });
+
+    expect(() => query.toDB()).to.throw(NotSupported, 'joins (innerJoin / leftJoin / rightJoin / fullOuterJoin / crossJoin / join, or a belongs-to populate) are not supported on a recursive CTE query of categories: load the joined rows with a query of their own');
+  });
+
   it('writes no column list and selects the recursing table only when no column is selected', async () => {
     const result = query(await mssqlDriver()).withRecursive('parent_id', 'Id').from('categories').where('Id', 1).toDB();
 
