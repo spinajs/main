@@ -17,10 +17,23 @@ Then open <http://localhost:3000/health>. Set `PORT` in `.env` to use another po
 ## First user
 
 ```sh
-{{exec}} spinajs rbac:user-create -e ada@example.com -l ada -p '<password>' -r member
+read -rs PASSWORD
+{{exec}} spinajs rbac:user-create -e ada@example.com -l ada -p "$PASSWORD" -r member
+{{exec}} spinajs rbac:user-activate ada true
 ```
 
-Sign in with `POST /auth/login`; the session cookie then opens `/todos`. `.env` holds a random `COOKIE_SECRET` made for this app; keep it out of git.
+`read -rs` asks for the password without echoing it, so it stays out of the shell history (on Windows run it in Git Bash or WSL). A new account is inactive until `rbac:user-activate` turns it on.
+
+Sign in, then call a guarded route with the session cookie:
+
+```sh
+curl -c cookies.txt -H 'content-type: application/json' -d "{\"login\":\"ada\",\"password\":\"$PASSWORD\"}" http://localhost:3000/auth/login
+curl -b cookies.txt http://localhost:3000/todos
+```
+
+A browser or another client that sends the session cookie on `POST`, `PUT` or `DELETE` must send an `Origin` header of the app itself: the CSRF guard refuses the request otherwise.
+
+`.env` holds a random `COOKIE_SECRET` made for this app; keep it out of git.
 
 ## Scripts
 
@@ -53,7 +66,7 @@ Sign in with `POST /auth/login`; the session cookie then opens `/todos`. `.env` 
 
 ## Production
 
-Run `{{run}} build`, then ship `lib/`, `app.manifest.json`, `package.json` and the lock file. Install production dependencies only and start with `SPINAJS_MANIFEST_MODE=require`: the app loads only what the manifest lists and stops at boot when the manifest is missing or stale. Run `npx spinajs migrate-up` as a deploy step before the new version starts. See [Deploying a manifest-built app](https://github.com/spinajs/main/blob/master/docs/manifest/deploying.md).
+Run `{{run}} build`, then ship `lib/`, `app.manifest.json`, `package.json` and the lock file. Install production dependencies only and start with `SPINAJS_MANIFEST_MODE=require`: the app loads only what the manifest lists and stops at boot when the manifest is missing or stale. Run `npx spinajs migrate-up` as a deploy step before the new version starts. `.env` is not shipped: set `COOKIE_SECRET` in the production environment to a long random value, for example the output of `node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"`. Without it the app refuses to boot. See [Deploying a manifest-built app](https://github.com/spinajs/main/blob/master/docs/manifest/deploying.md).
 
 ## Telemetry
 

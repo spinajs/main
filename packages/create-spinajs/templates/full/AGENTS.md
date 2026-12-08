@@ -25,7 +25,7 @@ The manifest is a snapshot of the code: a controller, route or DTO added after t
 | Path | What |
 | --- | --- |
 | `src/index.ts` | Entry: starts the server, stops it on SIGINT and SIGTERM |
-| `src/app.ts` | Boot order: bootstrappers, configuration, ORM, controllers, HTTP server |
+| `src/app.ts` | Imports the sign-in and access packages at the top; boot order: bootstrappers, configuration, ORM, controllers, HTTP server, then the scheduler |
 | `src/controllers/` | HTTP controllers |
 | `src/dto/` | Request body types |
 | `src/models/` | ORM models; `src/app.ts` imports each one |
@@ -47,7 +47,10 @@ The manifest is a snapshot of the code: a controller, route or DTO added after t
 ## Access and sign-in
 
 - Declare every permission in `src/config/authz.ts` (`authz.permissions`) and grant it to a role (`authz.rbac.roles`). The app refuses to boot on a permission `@Access` names but the config does not declare.
-- Users sign in with `POST /auth/login` (`@spinajs/authn-http`). Create one with `{{exec}} spinajs rbac:user-create -e ada@example.com -l ada -p '<password>' -r member` after `{{run}} migrate`.
+- Users sign in with `POST /auth/login` and the body `{ "login": "...", "password": "..." }` (`@spinajs/authn-http`). After `{{run}} migrate`, create one with `{{exec}} spinajs rbac:user-create -e ada@example.com -l ada -p "$PASSWORD" -r member` (read the password with `read -rs PASSWORD`, never type it into the command) and turn it on with `{{exec}} spinajs rbac:user-activate ada true`. In tests, `create()` and `activate()` from `@spinajs/users` do the same (`test/todos.test.ts`).
+- An unsafe request (`POST`, `PUT`, `DELETE`) that carries the session cookie needs an `Origin` header of the app itself, or the CSRF guard answers 403.
+- `src/config/authz.ts` declares `authz:assignments.manage` because granting a role goes through `AuthzAdmin`, which checks it even for the CLI; keep it.
+- Production needs `COOKIE_SECRET` in the environment (`.env` is not shipped); without it the app refuses to boot.
 - Schedules live in `src/schedules/` and run while the app runs.
 
 ## Documentation
