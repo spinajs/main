@@ -22,6 +22,17 @@ class FailingBus extends TagBus {
 
 class PreferredBus extends FailingBus {}
 
+class GappyBus extends InProcessTagBus {
+  public static gap: (() => void) | undefined;
+
+  public onGap(fn: () => void): () => void {
+    GappyBus.gap = fn;
+    return () => {
+      GappyBus.gap = undefined;
+    };
+  }
+}
+
 class LateBus extends FailingBus {}
 
 class SecretScope extends CacheScope { public segments(): readonly string[] { return ['tenant-secret']; } }
@@ -193,5 +204,17 @@ describe('TagBus between two processes', () => {
     expect(wire.sent.flat().map((bump) => Object.keys(bump).sort())).to.deep.eq([['tag', 'version']]);
     const carried = JSON.stringify(wire.sent);
     for (const secret of ['customer-key', 'value-secret', 'tenant-secret']) expect(carried).to.not.contain(secret);
+  });
+
+  it('drops what its caches hold in memory when the bus reports a gap, and stops listening on dispose', async () => {
+    const register = (container: IContainer) => container.register(GappyBus).as(TagBus);
+    await withApp({ config: { cache: { ...CONFIG.cache, bus: GappyBus.name } }, register }, async () => {
+      await cache().set('k', 1, { ttl: '1m' });
+      expect(new InProcessTagBus().onGap(() => undefined)).to.be.a('function');
+      GappyBus.gap?.();
+      await drain();
+      expect(await cache().get('k')).to.eq(undefined);
+    });
+    expect(GappyBus.gap).to.eq(undefined);
   });
 });

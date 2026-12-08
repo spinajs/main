@@ -106,6 +106,17 @@ export class MemoryCacheStore extends CacheStore {
     this.forget(now);
   }
 
+  public async clearLocal(): Promise<void> {
+    this.clearNow();
+  }
+
+  /** Drops every entry and every version; the epoch moves, so a tiered read in flight copies nothing into this tier. */
+  public clearNow(): void {
+    this.entries.clear();
+    this.tagVersions.clear();
+    this.bumpsApplied += 1;
+  }
+
   // Re-inserted, so the map stays ordered by last use and forget() stops at the first version still in use.
   private keep(tag: string, version: string, now: number): string {
     this.tagVersions.delete(tag);
