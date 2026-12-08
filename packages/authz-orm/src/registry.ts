@@ -390,14 +390,18 @@ export function registeredClasses(): ModelClass[] {
   return [...registrations.keys()];
 }
 
-/** The parent types of `type`'s classes, transitively, nearest first; `type` itself only when it is its own ancestor type. */
-export function typesAbove(type: ResourceType): ResourceType[] {
+/**
+ * The parent types of `type`'s classes, transitively, nearest first; `type` itself only when it is its own ancestor type.
+ * With `required`, only NOT NULL parents are followed: the types a row of `type` cannot exist without.
+ */
+export function typesAbove(type: ResourceType, options: { readonly required?: boolean } = {}): ResourceType[] {
   const out: ResourceType[] = [];
   const queue: ResourceType[] = [type];
   while (queue.length > 0) {
     const t = queue.shift()!;
     for (const c of classesOf(t)) {
       for (const p of entryOf(c)?.parents ?? []) {
+        if (options.required === true && p.nullable) continue;
         if (out.includes(p.type) || p.type === type) continue;
         out.push(p.type);
         queue.push(p.type);

@@ -4,7 +4,7 @@ import 'mocha';
 import { AuthzConfigError } from '@spinajs/authz';
 import { ModelBase, Primary } from '@spinajs/orm';
 
-import { AccessResource, Parent, entryOf, registerParentSource } from '../src/index.js';
+import { AccessResource, Parent, entryOf, registerParentSource, typesAbove } from '../src/index.js';
 import type { ParentEntry } from '../src/index.js';
 
 const expect = chai.expect;
@@ -47,5 +47,54 @@ describe('authz-orm parent sources', () => {
       public tenant_id: string;
     }
     expect(() => entryOf(ClashLease)).to.throw(AuthzConfigError, "ClashLease (resource 'clash_lease'): parent column tenant_id is @Parent('org') and derived as 'tenant'");
+  });
+
+  it('follow only NOT NULL parents to the types a row lies under, derived ones only where a source derives them', () => {
+    @AccessResource('ward_lease')
+    class WardLease extends ModelBase<WardLease> {
+      @Primary()
+      public Id: number;
+
+      public tenant_id: string;
+    }
+    @AccessResource('ward_clause')
+    class WardClause extends ModelBase<WardClause> {
+      @Primary()
+      public Id: number;
+
+      @Parent('ward_lease')
+      public lease_id: number;
+    }
+    @AccessResource('ward_note')
+    class WardNote extends ModelBase<WardNote> {
+      @Primary()
+      public Id: number;
+
+      @Parent('ward_lease', { nullable: true })
+      public lease_id: number;
+    }
+    // A tenant model as a process without @spinajs/tenancy-orm/authz builds it: no source derives its tenant column.
+    @AccessResource('ward_contract')
+    class WardContract extends ModelBase<WardContract> {
+      @Primary()
+      public Id: number;
+
+      public tenant_id: string;
+    }
+    @AccessResource('ward_deed')
+    class WardDeed extends ModelBase<WardDeed> {
+      @Primary()
+      public Id: number;
+
+      @Parent('tenant')
+      public tenant_id: string;
+    }
+    expect([WardLease, WardClause, WardNote, WardContract, WardDeed].map((c) => entryOf(c)?.type)).to.deep.eq(['ward_lease', 'ward_clause', 'ward_note', 'ward_contract', 'ward_deed']);
+    expect(typesAbove('ward_lease', { required: true })).to.deep.eq(['tenant']);
+    expect(typesAbove('ward_clause', { required: true })).to.deep.eq(['ward_lease', 'tenant']);
+    expect(typesAbove('ward_note', { required: true })).to.deep.eq([]);
+    expect(typesAbove('ward_note')).to.deep.eq(['ward_lease', 'tenant']);
+    expect(typesAbove('ward_contract', { required: true })).to.deep.eq([]);
+    expect(typesAbove('ward_deed', { required: true })).to.deep.eq(['tenant']);
   });
 });
