@@ -108,7 +108,7 @@ export class Build extends CliCommand {
   }
 
   public async execute(options: BuildOptions): Promise<void> {
-    const { buildAppManifest, summarize, summaryText, ownFinding, readOwnPackages, NoAppDirs } = await this.loadCompiler();
+    const { buildAppManifest, summarize, summaryText, packageMark, ownFinding, readOwnPackages, NoAppDirs } = await this.loadCompiler();
 
     const tsconfig = physical(resolve(options.tsconfig));
     const appRoot = dirname(tsconfig);
@@ -137,7 +137,7 @@ export class Build extends CliCommand {
     }
 
     const own = ownFinding(manifest, readOwnPackages(appRoot));
-    const lines = manifest.diagnostics.map((d) => `${d.severity} ${d.code} ${d.source ? `${d.source.file}:${d.source.line}` : '-'} ${d.message}${own(d) ? '' : ` (from package ${d.source?.package})`}`);
+    const lines = manifest.diagnostics.map((d) => `${d.severity} ${d.code} ${d.source ? `${d.source.file}:${d.source.line}` : '-'} ${d.message}${packageMark(d, own)}`);
     const summarized = summarize(manifest.diagnostics, own);
     const counts = { ...summarized, warning: summarized.warning + cwdWarnings.length };
     this.write([...cwdWarnings, ...lines, ...this.summaryTable(manifest, summaryText(counts)), `manifest written to ${written}`, ''].join('\n'));

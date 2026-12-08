@@ -1,7 +1,7 @@
 import 'mocha';
 import { expect } from 'chai';
 import type { Diagnostic } from '@spinajs/manifest';
-import { formatDiagnostics, summarize } from '../../src/doctor/format.js';
+import { formatDiagnostics, packageMark, summarize } from '../../src/doctor/format.js';
 import { src } from './fixture.js';
 
 const diags = [
@@ -64,6 +64,22 @@ describe('formatDiagnostics', () => {
     // Its path is relative to the package, so as a file of the repository it would annotate the wrong file.
     it('github names its file in the message, not as an annotation file', () => {
       expect(formatDiagnostics([fromPackage], 'github', own)).to.deep.equal(['::warning title=CFG010::configuration schema is not a literal (from package @spinajs/configuration src/schemas.ts:13)']);
+    });
+
+    it('marks every finding it counts apart, one whose source names no package included', () => {
+      const unnamed = { ...fromPackage, source: src('src/schemas.ts', 13, '') };
+      const notOwn = (): boolean => false;
+      expect(formatDiagnostics([unnamed], 'text', notOwn)).to.deep.equal([
+        'warning CFG010   src/schemas.ts:13:1  configuration schema is not a literal (from package )',
+        '0 error(s), 0 warning(s), 0 info, 1 package warning(s)',
+      ]);
+      expect(formatDiagnostics([unnamed], 'github', notOwn)).to.deep.equal(['::warning title=CFG010::configuration schema is not a literal (from package  src/schemas.ts:13)']);
+      expect(JSON.parse(formatDiagnostics([unnamed], 'json', notOwn)[0])).to.deep.include({ diagnostics: [{ ...unnamed, fromPackage: true }] });
+    });
+
+    it('packageMark is empty for an own finding', () => {
+      expect(packageMark(diags[0], () => true)).to.equal('');
+      expect(packageMark(fromPackage, own)).to.equal(' (from package @spinajs/configuration)');
     });
 
     it('json marks it and counts its warning apart', () => {

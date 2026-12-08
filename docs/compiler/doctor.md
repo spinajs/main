@@ -230,6 +230,10 @@ framework package, is printed and marked but does not fail the run: only its mai
 fails the run wherever its source is, since an unregistered token or a route clash stops the app whichever package
 declares it.
 
+There is no flag for the strict gate, in which every package's warning counts. To get it, list every package as the
+app's own: `{ "spinajs": { "doctor": { "ownPackages": ["*", "*/*"] } } }`. A `*` never crosses a `/`, so the scoped
+packages need the second pattern. `spinajs build --fail-on-warning` reads the same list.
+
 ## Writing a rule
 
 A rule is `{ code, describe, run(manifest, ctx) }` and must be pure: fs, env and config come through

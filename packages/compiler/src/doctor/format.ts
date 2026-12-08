@@ -31,24 +31,24 @@ function location(d: Diagnostic): string {
   return d.source ? `${d.source.file}:${d.source.line}:${d.source.col}` : '';
 }
 
+/** What `spinajs build` and `spinajs doctor` append to a finding that is not the app's own: ` (from package <name>)`, else ''. */
+export function packageMark(d: Diagnostic, own: (d: Diagnostic) => boolean, at = ''): string {
+  return own(d) ? '' : ` (from package ${d.source?.package ?? ''}${at})`;
+}
+
 export function formatDiagnostics(diagnostics: Diagnostic[], format: DoctorFormat, own: (d: Diagnostic) => boolean = everyOwn): string[] {
   const summary = summarize(diagnostics, own);
-  const fromPackage = (d: Diagnostic): string | undefined => (own(d) ? undefined : d.source?.package);
-  if (format === 'json') return [JSON.stringify({ diagnostics: diagnostics.map((d) => (fromPackage(d) ? { ...d, fromPackage: true } : d)), summary })];
+  if (format === 'json') return [JSON.stringify({ diagnostics: diagnostics.map((d) => (own(d) ? d : { ...d, fromPackage: true })), summary })];
   if (format === 'github') {
     return diagnostics.map((d) => {
-      const pkg = fromPackage(d);
       // A package's path is relative to the package: as an annotation file it would name a file of the repository.
-      const at = d.source && !pkg ? `file=${escapeProp(d.source.file)},line=${d.source.line},col=${d.source.col},` : '';
-      const message = pkg && d.source ? `${d.message} (from package ${pkg} ${d.source.file}:${d.source.line})` : d.message;
+      const at = d.source && own(d) ? `file=${escapeProp(d.source.file)},line=${d.source.line},col=${d.source.col},` : '';
+      const message = `${d.message}${packageMark(d, own, d.source ? ` ${d.source.file}:${d.source.line}` : '')}`;
       return `::${GITHUB_LEVEL[d.severity]} ${at}title=${escapeProp(d.code)}::${escapeData(message)}`;
     });
   }
   const width = Math.max(0, ...diagnostics.map((d) => location(d).length));
-  const lines = diagnostics.map((d) => {
-    const pkg = fromPackage(d);
-    return `${d.severity.padEnd(7)} ${d.code.padEnd(8)} ${location(d).padEnd(width)}  ${d.message}${pkg ? ` (from package ${pkg})` : ''}`;
-  });
+  const lines = diagnostics.map((d) => `${d.severity.padEnd(7)} ${d.code.padEnd(8)} ${location(d).padEnd(width)}  ${d.message}${packageMark(d, own)}`);
   lines.push(summaryText(summary));
   return lines;
 }
