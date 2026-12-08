@@ -1,7 +1,8 @@
 /* eslint-disable prettier/prettier */
 import { DI } from '@spinajs/di';
-import type { Constructor } from '@spinajs/di';
+import type { Class, Constructor } from '@spinajs/di';
 import { createQuery, SelectQueryBuilder } from './builders.js';
+import { ORM_CONNECTION } from './tokens.js';
 import { extractModelDescriptor } from './descriptor.js';
 import type { OrmDriver } from './driver.js';
 import { OptimisticLockError, OrmException } from './exceptions.js';
@@ -36,7 +37,7 @@ export class UnitOfWork {
       throw new OrmException(`model ${root.constructor.name} has no descriptor, use the @Model decorator`);
     }
 
-    const driver = DI.resolve<OrmDriver>('OrmConnection', [descriptor.Connection]);
+    const driver = DI.resolve(ORM_CONNECTION, [descriptor.Connection, root.constructor]);
 
     if (!driver) {
       throw new OrmException(`model ${descriptor.Name} has invalid connection ${descriptor.Connection}`);
@@ -91,14 +92,15 @@ export class UnitOfWork {
 
   /**
    * Whether rows of `connection` can be written through `root`'s transaction: it is the root's
-   * own connection, or one on the same server ( equal `SharedServer`, same driver ).
+   * own connection ( by its name or by a name that resolves to it: `default`, a `db.Aliases` entry ), or
+   * one on the same server ( equal `SharedServer`, same driver ).
    */
-  public static sharesTransaction(root: OrmDriver, connection: string | null): boolean {
-    if (connection === root.Options.Name) {
+  public static sharesTransaction(root: OrmDriver, connection: string | null, model?: Class<ModelBase>): boolean {
+    const other = DI.resolve(ORM_CONNECTION, [connection, model]);
+    if (other === root) {
       return true;
     }
 
-    const other = connection ? DI.resolve<OrmDriver | null>('OrmConnection', [connection]) : null;
     return !!other && !!root.Options.SharedServer && other.Options.SharedServer === root.Options.SharedServer && other.Options.Driver === root.Options.Driver;
   }
 
@@ -121,7 +123,7 @@ export class UnitOfWork {
         continue;
       }
 
-      if (!UnitOfWork.sharesTransaction(driver, descriptor.Connection)) {
+      if (!UnitOfWork.sharesTransaction(driver, descriptor.Connection, model.constructor)) {
         refuse(descriptor.Name, descriptor.Connection);
       }
 
@@ -132,7 +134,7 @@ export class UnitOfWork {
         }
 
         const junction = extractModelDescriptor(relation.JunctionModel);
-        if (junction && !UnitOfWork.sharesTransaction(driver, junction.Connection)) {
+        if (junction && !UnitOfWork.sharesTransaction(driver, junction.Connection, relation.JunctionModel)) {
           refuse(junction.Name, junction.Connection);
         }
       }
@@ -176,7 +178,7 @@ export class UnitOfWork {
 
     for (const [ctor, group] of byConstructor) {
       const descriptor = extractModelDescriptor(ctor)!;
-      const { query } = createQuery(ctor, SelectQueryBuilder, true, descriptor.Connection === root.Options.Name ? undefined : root);
+      const { query } = createQuery(ctor, SelectQueryBuilder, true, DI.resolve(ORM_CONNECTION, [descriptor.Connection, ctor]) === root ? undefined : root);
 
       // The row decides between an update and an insert: no result cache may answer for it.
       const select = (query as SelectQueryBuilder<unknown>).select('*').onPrimary();

@@ -2,7 +2,7 @@ import 'mocha';
 import { expect } from 'chai';
 
 import { DI } from '@spinajs/di';
-import { extractModelDescriptor, InsertQueryBuilder, Model, ModelBase, Primary } from '@spinajs/orm';
+import { extractModelDescriptor, InsertQueryBuilder, Model, ModelBase, Primary, RawQuery } from '@spinajs/orm';
 import type { IColumnDescriptor } from '@spinajs/orm';
 
 import { MySqlOrmDriver } from '../src/index.js';
@@ -30,7 +30,7 @@ const column = (Name: string, PrimaryKey: boolean, AutoIncrement: boolean): ICol
 });
 
 @Model('uk_auto')
-class AutoKey extends ModelBase<AutoKey> {
+class UpsertAutoKey extends ModelBase<UpsertAutoKey> {
   @Primary()
   public Id: number;
 
@@ -38,7 +38,7 @@ class AutoKey extends ModelBase<AutoKey> {
 }
 
 @Model('uk_counter')
-class CounterKey extends ModelBase<CounterKey> {
+class UpsertCounterKey extends ModelBase<UpsertCounterKey> {
   @Primary()
   public Id: number;
 
@@ -46,7 +46,7 @@ class CounterKey extends ModelBase<CounterKey> {
 }
 
 @Model('uk_assigned')
-class AssignedKey extends ModelBase<AssignedKey> {
+class UpsertAssignedKey extends ModelBase<UpsertAssignedKey> {
   @Primary({ generated: 'assigned' })
   public Id: number;
 
@@ -54,7 +54,7 @@ class AssignedKey extends ModelBase<AssignedKey> {
 }
 
 @Model('uk_pair')
-class PairKey extends ModelBase<PairKey> {
+class UpsertPairKey extends ModelBase<UpsertPairKey> {
   @Primary()
   public A: number;
 
@@ -64,10 +64,10 @@ class PairKey extends ModelBase<PairKey> {
   public Name: string;
 }
 
-extractModelDescriptor(AutoKey)!.Columns = [column('Id', true, true), column('Name', false, false)];
-extractModelDescriptor(CounterKey)!.Columns = [column('Id', true, false), column('Name', false, false)];
-extractModelDescriptor(AssignedKey)!.Columns = [column('Id', true, true), column('Name', false, false)];
-extractModelDescriptor(PairKey)!.Columns = [column('A', true, true), column('B', true, false), column('Name', false, false)];
+extractModelDescriptor(UpsertAutoKey)!.Columns = [column('Id', true, true), column('Name', false, false)];
+extractModelDescriptor(UpsertCounterKey)!.Columns = [column('Id', true, false), column('Name', false, false)];
+extractModelDescriptor(UpsertAssignedKey)!.Columns = [column('Id', true, true), column('Name', false, false)];
+extractModelDescriptor(UpsertPairKey)!.Columns = [column('A', true, true), column('B', true, false), column('Name', false, false)];
 
 describe('mysql upsert of a model with an AUTO_INCREMENT key', function () {
   this.timeout(15000);
@@ -76,7 +76,7 @@ describe('mysql upsert of a model with an AUTO_INCREMENT key', function () {
     DI.clearCache();
   });
 
-  async function upsertOf(model: typeof ModelBase | undefined, row: Record<string, unknown>, update: string[], conflict?: string) {
+  async function upsertOf(model: typeof ModelBase | undefined, row: Record<string, unknown>, update: Array<string | RawQuery>, conflict?: string) {
     const driver = await DI.resolve(MySqlOrmDriver, [{ Name: 'mysql-upsert-key-test', Driver: 'orm-driver-mysql' }]);
     const insert = driver.Container.resolve(InsertQueryBuilder, [driver, model]).into('t').values(row);
     insert.onDuplicate(conflict).update(update);
@@ -85,26 +85,40 @@ describe('mysql upsert of a model with an AUTO_INCREMENT key', function () {
 
   describe('sets the key through LAST_INSERT_ID(), so a conflicting row reports it even when nothing changes', () => {
     it('before the columns to update', async () => {
-      const result = await upsertOf(AutoKey, { Name: 'n' }, ['Name']);
+      const result = await upsertOf(UpsertAutoKey, { Name: 'n' }, ['Name']);
 
       expect(result.expression).to.eq('INSERT INTO `t` (`Name`) VALUES (?) ON DUPLICATE KEY UPDATE `Id` = LAST_INSERT_ID(`Id`),`Name` = VALUES(`Name`)');
       expect(result.bindings).to.deep.eq(['n']);
     });
 
     it('as the whole clause when the update list is empty', async () => {
-      expect((await upsertOf(AutoKey, { Name: 'n' }, [], 'Name')).expression).to.eq('INSERT INTO `t` (`Name`) VALUES (?) ON DUPLICATE KEY UPDATE `Id` = LAST_INSERT_ID(`Id`)');
+      expect((await upsertOf(UpsertAutoKey, { Name: 'n' }, [], 'Name')).expression).to.eq('INSERT INTO `t` (`Name`) VALUES (?) ON DUPLICATE KEY UPDATE `Id` = LAST_INSERT_ID(`Id`)');
+    });
+
+    it("before a mixed list, as a model's upsert sends it with the update time bound as update() writes it", async () => {
+      const result = await upsertOf(AutoKey, { Name: 'n' }, ['Name', RawQuery.create('`UpdatedAt` = ?', ['2026-12-03 00:00:00.000'])]);
+
+      expect(result.expression).to.eq('INSERT INTO `t` (`Name`) VALUES (?) ON DUPLICATE KEY UPDATE `Id` = LAST_INSERT_ID(`Id`),`Name` = VALUES(`Name`),`UpdatedAt` = ?');
+      expect(result.bindings).to.deep.eq(['n', '2026-12-03 00:00:00.000']);
+    });
+
+    it("before a mixed list, as a model's upsert sends it with the update time bound as update() writes it", async () => {
+      const result = await upsertOf(AutoKey, { Name: 'n' }, ['Name', RawQuery.create('`UpdatedAt` = ?', ['2026-12-03 00:00:00.000'])]);
+
+      expect(result.expression).to.eq('INSERT INTO `t` (`Name`) VALUES (?) ON DUPLICATE KEY UPDATE `Id` = LAST_INSERT_ID(`Id`),`Name` = VALUES(`Name`),`UpdatedAt` = ?');
+      expect(result.bindings).to.deep.eq(['n', '2026-12-03 00:00:00.000']);
     });
 
     it('also when the row carries its key: the conflict is then on that key', async () => {
-      expect((await upsertOf(AutoKey, { Id: 5, Name: 'n' }, ['Name'], 'Id')).expression).to.eq('INSERT INTO `t` (`Id`,`Name`) VALUES (?,?) ON DUPLICATE KEY UPDATE `Id` = LAST_INSERT_ID(`Id`),`Name` = VALUES(`Name`)');
+      expect((await upsertOf(UpsertAutoKey, { Id: 5, Name: 'n' }, ['Name'], 'Id')).expression).to.eq('INSERT INTO `t` (`Id`,`Name`) VALUES (?,?) ON DUPLICATE KEY UPDATE `Id` = LAST_INSERT_ID(`Id`),`Name` = VALUES(`Name`)');
     });
   });
 
   describe('is not added where the database generates no key or no model is known', () => {
     for (const [label, model] of [
-      ['a key that is not AUTO_INCREMENT', CounterKey],
-      ['an assigned key', AssignedKey],
-      ['a composite key', PairKey],
+      ['a key that is not AUTO_INCREMENT', UpsertCounterKey],
+      ['an assigned key', UpsertAssignedKey],
+      ['a composite key', UpsertPairKey],
       ['no model', undefined],
     ] as const) {
       it(label, async () => {

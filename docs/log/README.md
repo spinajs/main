@@ -35,6 +35,10 @@ Import it once for its side effects: the import registers the `Log` factory, eve
 | [Replacing the logger](17-replacing-the-logger.md) | The `Log` factory and the `__logImplementation__` registration: subclass or replace `FrameworkLogger` |
 | [Browser build](18-browser-build.md) | The `browser` export condition: `BrowserConsoleTarget`, synchronous `LogContext`, persisted levels |
 
+## Recipes
+
+Step-by-step guides for common tasks, from routing and rotating files to request context, alert sinks and log assertions in tests: [log recipes](recipes/README.md).
+
 ## Extension points at a glance
 
 | Extension point | DI token and lifetime | Default | Page |

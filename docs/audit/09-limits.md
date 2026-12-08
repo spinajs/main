@@ -16,6 +16,7 @@ What a reader of the trail, and an operator of it, must not assume.
 ## Reading
 
 - Reads apply no authorization scoping.
+- **A key above JavaScript's safe integer range read as a number has no subject id.** node-sqlite3, and mysql2 with `@spinajs/orm-mysql`'s defaults, return such an integer rounded (`9007199254740993` as `9007199254740992`, another row's key). `@AuditReads` then records the read as one event for the statement (`data.keyless: true`, no row id) instead of under the neighbour's id. A select whose result holds such a row among others is recorded as that one event for all of them: the reads of the other rows are not under their ids either. The event has no subject, so `Model.audit()` and `row.audit()` do not list it; read it from the trail (`audit().trail(name).since(seq)`, action `<table>.read`, `data.keyless: true`). Then `row.audit()` of such a row throws `AuditConfigError`, and `Model.audit().of(<such a number>)` rejects with it. A key a driver returns exactly (a `bigint`, or a string as PostgreSQL, PGlite and SQL Server return `BIGINT`) keeps its decimal text: pass it to `of()` as a string or a bigint.
 - Events of one trail on several connections, or from several shipping applications, are not one ordered stream: `seq` orders one table on one connection. An archive's `seq` is arrival order; order it by `at`.
 - `at` is the producer's clock (or a value it passed). The trail does not order events by real time across processes.
 - `at` keeps milliseconds on every dialect (`DATETIME(3)` on MySQL, `DATETIMEOFFSET(3)` on MSSQL).

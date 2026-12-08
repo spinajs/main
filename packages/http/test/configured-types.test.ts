@@ -2,8 +2,10 @@ import 'mocha';
 import { expect } from 'chai';
 import { Intl } from '@spinajs/intl';
 import { DI, Injectable, NewInstance } from '@spinajs/di';
+import type { IContainer } from '@spinajs/di';
 import { InvalidOption } from '@spinajs/exceptions';
 import type { Configuration } from '@spinajs/configuration';
+import { testManifest, withManifest } from '@spinajs/testing';
 
 import { httpApp, TestConfiguration } from './common.js';
 import { BaseController, BasePath, Controllers, ErrorHandlerService, File, FileInfoMiddleware, FileUploadMiddleware, Get, Ok, Post, resolveConfigErrorHandlers, resolveConfiguredTypes, RouteMiddleware } from '../src/index.js';
@@ -202,11 +204,18 @@ describe('configured services per key', () => {
         }
       };
 
+    // The controller listing is cached per process and keyed by the manifest: an empty manifest of its own makes the
+    // listing read the empty dirs above instead of an earlier suite's test/controllers, which have upload routes.
+    const ownListing = (controller: typeof BaseController) => (c: IContainer) => {
+      withManifest(testManifest(), 'off')(c);
+      c.register(controller).as(BaseController);
+    };
+
     it('fails the boot of a controller with an upload route, naming the key and the name', async () => {
       const err = await rejectionOf(async () => {
         const app = await httpApp({
           configuration: uploadConfig(['NoSuchUploadMiddleware']),
-          register: (c) => c.register(UploadController).as(BaseController),
+          register: ownListing(UploadController),
           resolve: [Intl, Controllers],
         });
         await app.dispose();
@@ -218,7 +227,7 @@ describe('configured services per key', () => {
     it('is not read by a controller without upload routes', async () => {
       const app = await httpApp({
         configuration: uploadConfig(['NoSuchUploadMiddleware']),
-        register: (c) => c.register(NoUploadController).as(BaseController),
+        register: ownListing(NoUploadController),
         resolve: [Intl, Controllers],
       });
       await app.dispose();
