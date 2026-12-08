@@ -56,6 +56,16 @@ describe('authz_resource_ancestor on MySQL: ids are compared byte for byte', fun
     expect((refused as Error).message).to.match(/authz_resource_ancestor: down would make rows one .*"ABC".*nothing was changed/);
     expect(await parentsOf('abc')).to.deep.equal(['f1']);
   });
+
+  it('migrates down and up again once no two ids differ only by case or accents', async () => {
+    await db!.driver('mysql').del().from(AUTHZ_RESOURCE_ANCESTOR_TABLE).whereIn('resource_id', ['ABC', 'ábc']);
+    const migration = new AuthzResourceAncestorBinaryIds_2026_11_27_00_00_00();
+    await migration.down(db!.driver('mysql'));
+    await migration.up(db!.driver('mysql'));
+
+    expect(await parentsOf('abc')).to.deep.equal(['f1']);
+    expect(await parentsOf('abc ')).to.deep.equal(['f1']);
+  });
 });
 
 describe('AuthzResourceAncestorBinaryIds migration without a MySQL server', function () {
@@ -94,7 +104,9 @@ describe('AuthzResourceAncestorBinaryIds migration without a MySQL server', func
 
     const checks = statements.filter((s) => /EXISTS/i.test(s));
     expect(checks).to.have.length(1);
-    expect(checks[0]).to.include('a.resource_id COLLATE utf8mb4_bin = b.resource_id COLLATE utf8mb4_bin').and.include('a.ancestor_id COLLATE utf8mb4_bin = b.ancestor_id COLLATE utf8mb4_bin');
+    expect(checks[0]).to.include(
+      'a.resource_type = b.resource_type AND a.resource_id COLLATE utf8mb4_bin = b.resource_id COLLATE utf8mb4_bin AND a.ancestor_type = b.ancestor_type AND a.ancestor_id COLLATE utf8mb4_bin = b.ancestor_id COLLATE utf8mb4_bin AND NOT (a.resource_type = b.resource_type AND a.resource_id = b.resource_id AND a.ancestor_type = b.ancestor_type AND a.ancestor_id = b.ancestor_id)',
+    );
     expect(statements.indexOf(checks[0])).to.be.below(statements.indexOf(alters(statements)[0]));
     expect(alters(statements)).to.deep.equal(modify(" CHARACTER SET 'utf8mb4' COLLATE 'utf8mb4_bin'"));
   });
