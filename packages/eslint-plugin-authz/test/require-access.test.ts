@@ -53,6 +53,10 @@ ruleTester.run('require-access', requireAccess, {
       code: code("class C extends BaseController { @Get() @Access('file:read') public read() {} @Post() public write() {} }"),
       errors: [unguarded('C', 'write')],
     },
+    {
+      code: code("class C extends BaseController { @Get() @Public('probe') public a() {} @Post() public b() {} }"),
+      errors: [unguarded('C', 'b')],
+    },
     { code: code("class C extends BaseController { @Get() @Unscoped('export') public read() {} }"), errors: [unguarded('C', 'read')] },
     { code: code('class C extends BaseController { @http.Get() public read() {} }'), errors: [unguarded('C', 'read')] },
     { code: code("class C extends BaseController { @Get() public 'read-all'() {} }"), errors: [unguarded('C', 'read-all')] },
