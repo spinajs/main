@@ -134,7 +134,7 @@ describe('history reads', function () {
         }
       });
 
-      it('reaches the trail only through marked statements, which a scope that refuses them stops', async () => {
+      it('reaches the trail through scoped statements for the lists and forget, and asks for every scope on the reads that answer a state', async () => {
         await Invoice.insert({ id: 'r1', status: 'a' });
         class RefuseUnconfined extends QueryMiddleware {
           afterQueryCreation(): void {}
@@ -143,25 +143,29 @@ describe('history reads', function () {
           }
           afterQueryExecution(): void {}
         }
-        const reads: Record<string, () => Promise<unknown>> = {
+        const scoped: Record<string, () => Promise<unknown>> = {
           of: () => Invoice.history().of('r1'),
           since: () => Invoice.history().since(0),
           byActor: () => Invoice.history().byActor('user:u1'),
+          forget: () => Invoice.history().forget('r1'),
+        };
+        const everyScope: Record<string, () => Promise<unknown>> = {
           asOf: () => Invoice.history().asOf('r1', new Date()),
           latest: () => Invoice.history().latest(['r1']),
           latestBefore: () => Invoice.history().latestBefore(['r1'], new Date()),
-          forget: () => Invoice.history().forget('r1'),
+          'since with allScopes': () => Invoice.history().since(0, { allScopes: true }),
         };
         DI.register(RefuseUnconfined).as(QueryMiddleware);
         DI.uncache(Array.ofType(QueryMiddleware));
         try {
-          for (const [name, read] of Object.entries(reads)) {
+          for (const [name, read] of Object.entries(everyScope)) {
             const refused = await read().then(
               () => undefined,
               (e: unknown) => (e instanceof Error ? e.message : String(e)),
             );
             expect(refused, name).to.eq('refused: audit trail "history"');
           }
+          for (const [name, read] of Object.entries(scoped)) await expect(read(), name).to.be.fulfilled;
           expect((await Invoice.history().current(['r1'])).get('r1')).to.deep.include({ status: 'a' });
           expect((await Invoice.history().currentWhere({ status: 'a' }, 10)).size).to.eq(1);
         } finally {

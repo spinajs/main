@@ -136,6 +136,8 @@ export interface AuditFilter {
   readonly to?: Date;
   readonly order: 'asc' | 'desc';
   readonly limit: number;
+  /** `AuditQuery.allScopes`. */
+  readonly allScopes?: true;
 }
 
 export interface AuditTamper {
@@ -264,6 +266,11 @@ export interface AuditQuery {
   readonly source?: string;
   /** By seq; default 'asc'. */
   readonly order?: 'asc' | 'desc';
+  /**
+   * The read needs the events of every scope, not only those of the scope it runs in. A table trail marks it so that a
+   * package that confines statements (`@spinajs/tenancy-orm`) refuses it inside a narrower scope instead of confining it.
+   */
+  readonly allScopes?: true;
 }
 
 export interface AuditTrail {

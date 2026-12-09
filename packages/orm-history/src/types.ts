@@ -37,6 +37,8 @@ export interface HistoryQuery {
    * `limit` entries match or the list ends: bound a long history with `from`, `to` or `afterSeq`.
    */
   readonly changed?: readonly string[];
+  /** The read needs every scope's entries, as a replay rebuilding rows does; inside a tenant scope tenancy-orm refuses it instead of confining it. */
+  readonly allScopes?: true;
 }
 
 export type AsOf =
