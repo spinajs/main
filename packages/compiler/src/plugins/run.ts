@@ -54,10 +54,15 @@ function put<S extends ArraySectionName>(store: { [P in S]?: Array<EntryOf<P>> }
   store[name] = entries;
 }
 
-/** Every hook sees the same entries; frozen, a hook that writes into one throws (PLG011) instead of changing it for every plugin. */
+const isPlainData = (value: object): boolean => Array.isArray(value) || [Object.prototype, null].includes(Object.getPrototypeOf(value));
+
+/**
+ * Every hook sees the same entries; frozen, a hook that writes into one throws (PLG011) instead of changing it for every plugin.
+ * Frozen before its fields, so a cycle ends; a class instance (a ts node or type, which the checker writes to later) is left alone.
+ */
 function frozen<T extends object>(value: T): T {
-  for (const field of Object.values(value)) if (typeof field === 'object' && field !== null && !Object.isFrozen(field)) frozen(field);
   Object.freeze(value);
+  for (const field of Object.values(value)) if (typeof field === 'object' && field !== null && isPlainData(field) && !Object.isFrozen(field)) frozen(field);
   return value;
 }
 
@@ -209,9 +214,18 @@ export class PluginRun<C extends PluginContext> {
   private amended<S extends ArraySectionName>(plugin: Runnable<C>, name: S, entry: EntryOf<S>, amend: (entry: EntryOf<S>, ctx: C) => EntryOf<S>): EntryOf<S> {
     const ctx = this.contexts.get(plugin);
     if (ctx === undefined) return entry;
-    const result = this.guarded(plugin, `amend.${name}`, () => amend(entry, ctx));
+    const result = this.guarded(plugin, `amend.${name}`, () => {
+      const amended = amend(entry, ctx);
+      // A fragment is JSON: an entry it cannot hold (a cycle, a bigint) fails here, as the plugin's error, not when the fragment is written.
+      JSON.stringify(amended);
+      return amended;
+    });
     if (result === undefined) return entry;
-    if (isObject(result) && keepsFields(entry, result)) return frozen(result);
+    if (!isObject(result)) {
+      this.reportOnce(`PLG009:${plugin.name}:${name}`, error('PLG009', `compiler plugin ${plugin.name} returned no ${name} entry from amend, so the entry is kept as it was`));
+      return entry;
+    }
+    if (keepsFields(entry, result)) return frozen(result);
     this.reportOnce(`PLG009:${plugin.name}:${name}`, error('PLG009', `compiler plugin ${plugin.name} changed or removed a field of a ${name} entry in amend; amend may only add fields, so the entry is kept as it was`));
     return entry;
   }
