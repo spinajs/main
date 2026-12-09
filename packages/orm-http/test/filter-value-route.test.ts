@@ -84,7 +84,7 @@ export class FvrRow extends ModelBase {
   public Id: number;
 
   // declared before S, so an integer leaf would be tried first
-  @Filterable(['eq', 'neq', 'gte', 'in', 'between', 'isnull'])
+  @Filterable(['eq', 'neq', 'gte', 'in', 'nin', 'between', 'isnull'])
   public N: number;
 
   @Filterable(['gte'])
@@ -333,6 +333,17 @@ describe('FilterModelRouteArg checks filter values against the operator and the 
     expect400(await refusal([{ Column: 'N', Operator: 'gte', Value: null }]));
     expect400(await refusal([{ Column: 'N', Operator: 'in', Value: [1, null] }]));
     expect400(await refusal([{ Column: 'N', Operator: 'between', Value: [null, 2] }]));
+  });
+
+  it('answers 400 for a nin list holding null, which NOT IN would turn into no rows', async () => {
+    expect400(await refusal([{ Column: 'N', Operator: 'nin', Value: [1, null] }]));
+    expect(await rows([{ Column: 'N', Operator: 'nin', Value: [1] }])).to.deep.equal([2, 3]);
+  });
+
+  it('refuses a nin list holding null or undefined in filter() called from code with InvalidArgument', () => {
+    for (const value of [[1, null], [1, undefined]]) {
+      expect(() => rowStatics.query([{ Column: 'N', Operator: 'nin', Value: value }]), JSON.stringify(value)).to.throw(InvalidArgument, /whereNotIn\(\) cannot exclude null or undefined/);
+    }
   });
 
   // 3.0.29 behaviour from code: `where(col, '=', null)` compiles to IS NULL, `!=` to IS NOT NULL
