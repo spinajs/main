@@ -14,6 +14,9 @@ import '../../src/index.js';
 import './migrations.js';
 import { Customer, Invoice } from './models.js';
 
+/** A non-transactional bus publishes after the commit by itself; DbTagBus carries the bumps in the transaction. */
+export const TAG_BUSES = ['InProcessTagBus', 'DbTagBus'] as const;
+
 export const SILENT_LOGGER = {
   targets: [{ name: 'Empty', type: 'BlackHoleTarget', layout: '{message}' }],
   rules: [{ name: '*', level: 'error', target: 'Empty' }],
