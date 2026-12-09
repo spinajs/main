@@ -80,6 +80,15 @@ export class MySqlInsertQueryCompiler extends SqlInsertQueryCompiler {
 
     return `INSERT${this._builder.Ignore ? ' IGNORE' : ''} INTO ${table}`;
   }
+
+  // MySQL has no DEFAULT VALUES; an empty column list and an empty row ask for the same.
+  protected keyOnlyColumns(): string {
+    return '()';
+  }
+
+  protected keyOnlyValues(): string {
+    return 'VALUES ()';
+  }
 }
 
 /**

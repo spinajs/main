@@ -918,9 +918,51 @@ export class SqlInsertQueryCompiler extends SqlQueryCompiler<InsertQueryBuilder>
     return 'NULL';
   }
 
+  /**
+   * Whether this insert is a row of no column of a model whose every column is a key the database generates. Such a
+   * row is all defaults, which the dialect spells without a column list ({@link keyOnlyColumns}, {@link keyOnlyValues}).
+   * A row of no column of any other model lost its values, so it stays refused.
+   */
+  protected isKeyOnlyRow(): boolean {
+    // SQLite refuses an upsert clause after DEFAULT VALUES.
+    if (this.keptColumnIndices().length !== 0 || this._builder.Update) {
+      return false;
+    }
+
+    const descriptor = this._builder.Model ? extractModelDescriptor(this._builder.Model) : null;
+    if (!descriptor) {
+      return false;
+    }
+
+    const columns = descriptor.Columns.filter((c) => !c.Virtual && !c.Ignore);
+    if (columns.length === 0 || !columns.every((c) => pkColumns(descriptor).includes(c.Name) && pkGeneration(descriptor, c.Name) === 'auto')) {
+      return false;
+    }
+
+    // Postgres and MSSQL have no multi-row DEFAULT VALUES.
+    if (this._builder.Values.length > 1) {
+      throw new InvalidArgument(`an insert of ${this._builder.Values.length} rows of ${descriptor.TableName} without a column: insert them one by one`);
+    }
+
+    return true;
+  }
+
+  /** The column list of a {@link isKeyOnlyRow} insert: none, as `DEFAULT VALUES` takes no list. */
+  protected keyOnlyColumns(): string {
+    return '';
+  }
+
+  protected keyOnlyValues(): string {
+    return 'DEFAULT VALUES';
+  }
+
   protected values() {
     if (this._builder.Values.length === 0) {
       throw new InvalidArgument('values count invalid');
+    }
+
+    if (this.isKeyOnlyRow()) {
+      return { bindings: [], data: this.keyOnlyValues() };
     }
 
     const kept = this.keptColumnIndices();
@@ -972,6 +1014,10 @@ export class SqlInsertQueryCompiler extends SqlQueryCompiler<InsertQueryBuilder>
   }
 
   protected columns() {
+    if (this.isKeyOnlyRow()) {
+      return this.keyOnlyColumns();
+    }
+
     const columns = this.keptColumnIndices()
       .map((i) => {
         // eslint-disable-next-line security/detect-object-injection

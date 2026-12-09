@@ -114,7 +114,7 @@ Which dialect binds which class: [Adding a new SQL dialect](07-adding-a-sql-dial
 - `columns()` and `values()` both derive their shape from that decision, so every tuple matches the column list.
 - Per value: `undefined` emits `DEFAULT`, `null` emits `NULL`, anything else is bound as `?` after `tryConvertValue()` (a converter registered for the value's constructor name in `__orm_db_value_converters__`).
 - A non-nullable, non-auto-increment column with `null` or `undefined` throws `InvalidArgument('value column <name> cannot be null')`.
-- No rows throws `InvalidArgument('values count invalid')`; no columns throws `InvalidArgument('invalid column count')`.
+- No rows throws `InvalidArgument('values count invalid')`; no columns throws `InvalidArgument('invalid column count')`, except for a model whose every column is an `auto` primary key (`isKeyOnlyRow()`). Its one row is all defaults: `keyOnlyColumns()` and `keyOnlyValues()` render it, `DEFAULT VALUES` here (SQLite, PostgreSQL, MSSQL) and `() VALUES ()` on MySQL. Two or more such rows throw `InvalidArgument('an insert of <n> rows of <table> without a column: insert them one by one')`, and an upsert of one still throws `invalid column count`: SQLite takes no `ON CONFLICT` after `DEFAULT VALUES`.
 - `orIgnore()` adds `IGNORE`. `orReplace()` sets `Replace`, which this class does **not** render (MySQL and SQLite override `into()`); it only suppresses the upsert clause.
 - `onDuplicate()` sets `Update`; the upsert tail comes from `OnDuplicateQueryCompiler` unless `Replace` is also set.
 - A `RawQuery` column is emitted as is, not through the quoter.

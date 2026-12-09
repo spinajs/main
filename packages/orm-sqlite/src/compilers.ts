@@ -223,6 +223,10 @@ export class SqliteInsertQueryCompiler extends SqlInsertQueryCompiler {
       throw new InvalidArgument('values count invalid');
     }
 
+    if (this.isKeyOnlyRow()) {
+      return { bindings: [], data: this.keyOnlyValues() };
+    }
+
     const kept = this.keptColumnIndices();
     const columns = this._builder.getColumns() as ColumnStatement[];
     const bindings: unknown[] = [];
