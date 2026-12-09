@@ -15,11 +15,11 @@ interface Forward {
   index: number;
   steps: Step[];
   rest: boolean;
-  /** The length of the path a cycle started from: one read against results not final yet may grow MAX_STEPS past it. */
+  /** The length of the registration path a cycle started from; a cycle may add MAX_STEPS past it and the own path. */
   base: number;
 }
 
-// How many steps a cycle may add to a path past the longest path its function writes into the cycle.
+// How many steps a cycle may add to a path past the longest path its function writes into the cycle and the base.
 const MAX_STEPS = 4;
 // How many paths a cycle built a function keeps; a walker over many properties builds exponentially many.
 const MAX_CYCLIC = 256;
@@ -147,7 +147,7 @@ const releaseReadersOf = (index: number, frameDeps: Set<number>, cut: boolean): 
 /**
  * A function inside a cycle is read against the partial result of the function the cycle re-enters. Such a result is not
  * settled, and the re-entered function is read again until its result stops growing, so the order calls are met in does
- * not matter. The fixpoint exists because a path a cycle builds is bounded (see `readForwards`).
+ * not matter unless a path is cut. The fixpoint exists because a path a cycle builds is bounded (see `readForwards`).
  */
 function forwardsOf(fn: FunctionWithBody, ctx: ExtractorContext): Forward[] {
   const done = settled.get(fn);
@@ -189,7 +189,7 @@ const keyOf = ({ index, steps, rest }: Forward): string => JSON.stringify([index
 
 /**
  * A forward read from a result that is not final yet (a cycle) may grow with each round (`f(o) { f(o.inner) }`). It is
- * dropped once the steps the cycle added pass MAX_STEPS plus the longest path the function writes into such a call, and
+ * dropped once it is longer than MAX_STEPS plus the longest path the function writes into such a call plus its base, and
  * at most MAX_CYCLIC of them, the shortest, are kept. A function that drops one, or reads the result of one that did, is
  * marked.
  */
@@ -223,9 +223,8 @@ function readForwards(fn: FunctionWithBody, ctx: ExtractorContext): Forward[] {
     ts.forEachChild(node, visit);
   };
   visit(fn.body);
-  const bound = MAX_STEPS + ownLongest;
   const fresh = [...cyclic].filter(([key]) => !kept.has(key)).map(([, forward]) => forward);
-  const within = fresh.filter((f) => f.steps.length <= Math.max(bound, MAX_STEPS + f.base)).sort((a, b) => a.steps.length - b.steps.length);
+  const within = fresh.filter((f) => f.steps.length <= MAX_STEPS + ownLongest + f.base).sort((a, b) => a.steps.length - b.steps.length);
   if (within.length < fresh.length || within.length > MAX_CYCLIC) cut = true;
   if (cut) truncated.add(fn);
   return [...kept.values(), ...within.slice(0, MAX_CYCLIC)];
@@ -247,7 +246,7 @@ function forwardedArguments(node: ts.Node, ctx: ExtractorContext, onCut?: () => 
   if (!callee) return [];
   const args = argumentsOf(node);
   const forwards = forwardsOf(callee, ctx);
-  if (onCut && truncated.has(callee) && forwards.length > 0) onCut();
+  if (onCut && truncated.has(callee)) onCut();
   const final = settled.has(callee);
   return forwards.flatMap((forward) => {
     const { index, steps, rest } = forward;

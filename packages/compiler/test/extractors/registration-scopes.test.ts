@@ -153,14 +153,15 @@ describe('registrations in bootstrap() and in forwarding functions', () => {
   });
 
   describe('CFG010 through cycles that build paths or rotate parameters', () => {
-    const extract = (name: string): { lines: Array<number | undefined>; notes: Array<number | undefined>; reads: number; ms: number } => {
+    const extract = (name: string): { lines: Array<number | undefined>; notes: Array<number | undefined>; modules: string[]; reads: number; ms: number } => {
       const ctx = createContext(loaded, 'registration-scopes', 'test/fixtures/registration-scopes');
       const before = forwarderReads.count;
       const started = performance.now();
-      extractConfigModules(ctx, fileOf(name));
+      const modules = extractConfigModules(ctx, fileOf(name)).map((m) => `${m.module}@${m.source?.line}`);
       return {
         lines: ctx.diagnostics.filter((d) => d.code === 'CFG010').map((d) => d.source?.line),
         notes: ctx.diagnostics.filter((d) => d.code === 'CMP001' && d.message.startsWith('schema forwarding')).map((d) => d.source?.line),
+        modules,
         reads: forwarderReads.count - before,
         ms: performance.now() - started,
       };
@@ -193,6 +194,22 @@ describe('registrations in bootstrap() and in forwarding functions', () => {
       expect(lines).to.deep.equal([13, 13, 13, 13, 13, 14, 14, 14, 14, 14]);
       expect(notes).to.deep.equal([4, 7, 10, 13, 14]);
     });
+    for (const [name, first] of [
+      ['cut-empty', 3],
+      ['cut-empty-reversed', 4],
+    ] as const) {
+      it(`does not cut a path a function writes into a cycle that registers a long path (${name})`, () => {
+        const { lines, notes, modules } = extract(`src/${name}.ts`);
+        expect(lines).to.deep.equal([13, 14, 15]);
+        expect(modules).to.deep.equal(['cut-empty@16']);
+        expect(notes).to.deep.equal([first, 7, 10, 13, 14, 15, 16]);
+      });
+    }
+    it('notes a call of a function whose read of a cut cycle came back empty', () => {
+      const { lines, notes } = extract('src/relay-cut.ts');
+      expect(lines).to.deep.equal([18, 19]);
+      expect(notes).to.deep.equal([3, 6, 10, 13, 16, 17, 18, 19]);
+    });
     it('keeps the 256 shortest paths a walker over many properties builds, and one long step a function writes into its cycle', () => {
       const { lines, notes, reads, ms } = extract('src/walker.ts');
       expect(lines).to.deep.equal([11, 11, 12, 12, 12, 12, 12, 17, 17]);
@@ -217,7 +234,8 @@ describe('registrations in bootstrap() and in forwarding functions', () => {
         const ctx = createContext(program, 'random', dir);
         extractConfigModules(ctx, program.sourceFiles.find((f) => f.fileName.endsWith(`/${name}`))!);
       }
-      expect(forwarderReads.count - before).to.be.at.most(2100);
+      // 2216 measured: a cycle keeps paths up to MAX_STEPS past its own and its registration's lengths together.
+      expect(forwarderReads.count - before).to.be.at.most(2300);
     });
   });
 
