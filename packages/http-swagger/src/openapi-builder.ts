@@ -1573,12 +1573,16 @@ ${line}` : line;
       ...(required.length > 0 ? { required } : {}),
     };
 
+    const root = wholeBody ? this.expandNamedSchemas(this.schemaFromParam(wholeBody.param, wholeBody.doc?.type)) : undefined;
+    // A root that is no object (an array, a scalar) leaves no place for the other fields, so it stands alone.
+    const schema = !root ? fields : root.$ref || root.type === 'object' ? { allOf: [root, fields] } : root;
+
     return {
       ...(wholeBody ? { description: wholeBody.doc?.description } : {}),
       required: true,
       content: {
         [contentType]: {
-          schema: wholeBody ? { allOf: [this.expandNamedSchemas(this.schemaFromParam(wholeBody.param, wholeBody.doc?.type)), fields] } : fields,
+          schema,
         },
       },
     };
