@@ -1280,9 +1280,11 @@ function _uniqueConstraints(description: IModelDescriptor): string[][] {
     }
   }
 
-  // A constraint holding a key column is implied by the key: UNIQUE (TenantId, Id) is no business key.
-  const keys = new Set(pkColumns(description));
-  return [...single, ...[...named.values()].filter((columns) => !columns.some((c) => keys.has(c)))];
+  // A constraint holding the whole key is implied by it: UNIQUE (TenantId, Id) is no business key.
+  const keys = pkColumns(description);
+  const sets = [...single, ...[...named.values()].filter((columns) => !(keys.length > 0 && keys.every((k) => columns.includes(k))))];
+  // A redundant unique index on the columns of a UNIQUE is the same target.
+  return _.uniqBy(sets, (columns) => JSON.stringify([...columns].sort()));
 }
 
 /**

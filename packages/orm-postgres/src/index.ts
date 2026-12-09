@@ -658,15 +658,16 @@ export class PostgresOrmDriver extends SqlDriver {
       QueryContext.Select,
     )) as IConstraintInfo[];
 
-    // The unique indexes ON CONFLICT can infer, a UNIQUE constraint's included: not deferrable, no predicate, no expression.
+    // The unique indexes ON CONFLICT can infer, a UNIQUE constraint's included: valid, not deferrable, no predicate, no
+    // expression. Only the key columns: INCLUDE columns follow them in indkey and are not part of the target.
     const targets = (await this.executeOnDb(
       `SELECT i.relname AS index_name, a.attname AS column_name
        FROM pg_index ix
        JOIN pg_class t ON t.oid = ix.indrelid
        JOIN pg_namespace ns ON ns.oid = t.relnamespace
        JOIN pg_class i ON i.oid = ix.indexrelid
-       JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = ANY (ix.indkey::int2[])
-       WHERE ix.indisunique AND NOT ix.indisprimary AND ix.indimmediate AND ix.indpred IS NULL AND ix.indexprs IS NULL
+       JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = ANY ((ix.indkey::int2[])[0:ix.indnkeyatts - 1])
+       WHERE ix.indisunique AND NOT ix.indisprimary AND ix.indisvalid AND ix.indimmediate AND ix.indpred IS NULL AND ix.indexprs IS NULL
          AND t.relname = ? AND ns.nspname = ?`,
       [name, dbSchema],
       QueryContext.Select,

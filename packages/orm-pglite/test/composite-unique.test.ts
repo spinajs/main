@@ -86,6 +86,42 @@ class PglCuIndexed extends ModelBase {
   public Name: string;
 }
 
+@Connection(CONNECTION)
+@Model('pgl_cu_included')
+class PglCuIncluded extends ModelBase {
+  @Primary()
+  public Id: number;
+
+  public Code: string;
+
+  public Name: string;
+}
+
+@Connection(CONNECTION)
+@Model('pgl_cu_redundant')
+class PglCuRedundant extends ModelBase {
+  @Primary()
+  public Id: number;
+
+  public Code: string;
+
+  public Name: string;
+}
+
+@Connection(CONNECTION)
+@Model('pgl_cu_tenant_key')
+class PglCuTenantKey extends ModelBase {
+  @Primary()
+  public TenantId: number;
+
+  @Primary()
+  public Id: number;
+
+  public Code: string;
+
+  public Name: string;
+}
+
 describe('a composite UNIQUE constraint on PGlite', function () {
   this.timeout(60000);
 
@@ -111,11 +147,19 @@ describe('a composite UNIQUE constraint on PGlite', function () {
     // a foreign key of another table may carry the name of this table's UNIQUE constraint
     await driver.executeOnDb('CREATE TABLE pgl_cu_named ("Id" serial PRIMARY KEY, "Code" text CONSTRAINT pgl_cu_shared UNIQUE, "Ref" int)', [], QueryContext.Schema);
     await driver.executeOnDb('CREATE TABLE pgl_cu_named_ref ("Id" serial PRIMARY KEY, "Ref" int CONSTRAINT pgl_cu_shared REFERENCES pgl_cu_named ("Id"))', [], QueryContext.Schema);
+    await driver.executeOnDb('CREATE TABLE pgl_cu_included ("Id" serial PRIMARY KEY, "Code" text, "Name" text, UNIQUE ("Code") INCLUDE ("Name"))', [], QueryContext.Schema);
+    await driver.executeOnDb('CREATE TABLE pgl_cu_redundant ("Id" serial PRIMARY KEY, "Code" text UNIQUE, "Name" text)', [], QueryContext.Schema);
+    await driver.executeOnDb('CREATE UNIQUE INDEX pgl_cu_redundant_again ON pgl_cu_redundant ("Code")', [], QueryContext.Schema);
+    await driver.executeOnDb('CREATE TABLE pgl_cu_tenant_key ("TenantId" int, "Id" serial, "Code" text NOT NULL, "Name" text, PRIMARY KEY ("TenantId", "Id"), UNIQUE ("TenantId", "Code"))', [], QueryContext.Schema);
+    // neither is a conflict target: an expression part, and a table of the same name in another schema
+    await driver.executeOnDb('CREATE UNIQUE INDEX pgl_cu_code_lower ON pgl_cu_code ("TenantId", lower("Code"))', [], QueryContext.Schema);
+    await driver.executeOnDb('CREATE SCHEMA pgl_cu_other', [], QueryContext.Schema);
+    await driver.executeOnDb('CREATE TABLE pgl_cu_other.pgl_cu_member ("Id" serial PRIMARY KEY, "Name" text UNIQUE)', [], QueryContext.Schema);
     await orm.reloadTableInfo();
   });
 
   beforeEach(async () => {
-    await driver.executeOnDb('TRUNCATE pgl_cu_code, pgl_cu_member, pgl_cu_tenant, pgl_cu_deferred, pgl_cu_indexed RESTART IDENTITY', [], QueryContext.Schema);
+    await driver.executeOnDb('TRUNCATE pgl_cu_code, pgl_cu_member, pgl_cu_tenant, pgl_cu_deferred, pgl_cu_indexed, pgl_cu_included, pgl_cu_redundant, pgl_cu_tenant_key RESTART IDENTITY', [], QueryContext.Schema);
   });
 
   after(async () => {
@@ -217,6 +261,30 @@ describe('a composite UNIQUE constraint on PGlite', function () {
     const ref = (await driver.tableInfo('pgl_cu_named')).find((c) => c.Name === 'Ref');
 
     expect([ref?.Unique, ref?.UniqueConstraints]).to.deep.eq([false, undefined]);
+  });
+
+  it('the INCLUDE columns of a unique index are not part of its target', async () => {
+    await new PglCuIncluded({ Code: 'a', Name: 'first' }).insert();
+
+    await new PglCuIncluded({ Code: 'a', Name: 'second' }).insert(InsertBehaviour.InsertOrUpdate);
+
+    expect(await rows('pgl_cu_included')).to.deep.eq([{ Id: 1, Code: 'a', Name: 'second' }]);
+  });
+
+  it('a redundant unique index on the columns of a UNIQUE is the same target', async () => {
+    await new PglCuRedundant({ Code: 'a', Name: 'first' }).insert();
+
+    await new PglCuRedundant({ Code: 'a', Name: 'second' }).insert(InsertBehaviour.InsertOrUpdate);
+
+    expect(await rows('pgl_cu_redundant')).to.deep.eq([{ Id: 1, Code: 'a', Name: 'second' }]);
+  });
+
+  it('with a composite key, a UNIQUE sharing only part of it is a business key', async () => {
+    await new PglCuTenantKey({ TenantId: 1, Code: 'a', Name: 'first' }).insert();
+
+    await PglCuTenantKey.insert({ TenantId: 1, Code: 'a', Name: 'second' }, InsertBehaviour.InsertOrUpdate);
+
+    expect(await rows('pgl_cu_tenant_key')).to.deep.eq([{ TenantId: 1, Id: 1, Code: 'a', Name: 'second' }]);
   });
 
   it('getOrNew() finds the row of the composite UNIQUE it is given', async () => {
