@@ -55,7 +55,8 @@ request's tenant. A team, group or invitation of another tenant gets the answer 
 
 Import `@spinajs/teams-http/tenancy` as well: it marks `POST /invitations/accept` `@NoTenant()`, since a newcomer is in
 no tenant yet and the token is the authorisation; the acceptance then runs inside the invitation's tenant. Import it
-before the HTTP server mounts the controllers: a later import is not seen, and the route stays tenant-required (404).
+before the HTTP server mounts the controllers: a later import is not seen, and the route stays tenant-required (404, or 403 with
+`tenancy.http.unknownTenant: 403`).
 A session bound to another tenant also passes this route and joins the invitation's tenant; that is intended, since the
 token is the authorisation.
 
