@@ -32,7 +32,7 @@ function mounted(options: IRateLimitOptions, configured: unknown) {
   // Own properties shadow the @Autoinject and @Config getters of the prototype.
   Object.defineProperty(mw, 'Store', { value: new MemoryThrottleStore() });
   Object.defineProperty(mw, 'Ipv6Prefix', { value: 64 });
-  Object.defineProperty(mw, 'Configuration', { value: { get: (key: string) => (key === options.config ? configured : undefined) } });
+  Object.defineProperty(mw, 'Configuration', { value: { get: (key: string) => (key === options.config ? configured : undefined), isBranched: () => false } });
   Object.defineProperty(mw, 'Validator', { value: validator });
   const set: string[] = [];
   const enabled = mw.isEnabled({} as IRoute, {} as IController);

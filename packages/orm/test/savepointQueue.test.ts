@@ -128,6 +128,11 @@ class EndThroughSessionDriver extends LevelTxDriver {
   }
 }
 
+/** Keeps work from an ended transaction on that transaction, as orm-mssql does. */
+class KeepsEndedDriver extends LevelTxDriver {
+  protected override readonly ReroutesEndedTransaction = false;
+}
+
 describe('OrmDriver savepoints take turns', () => {
   it('runs two savepoints started together one after the other', async () => {
     const d = new LevelTxDriver();
