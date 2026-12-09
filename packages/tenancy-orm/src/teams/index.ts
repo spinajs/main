@@ -16,3 +16,5 @@ export { TEAM_MEMBERS_ADMIT } from './names.js';
 // Registers TenantTeamMembershipHook as the TeamMembershipHook: joining a team makes a tenant member.
 export { TenantTeamMembershipHook, holdsDirectly } from './membership.js';
 export { tenancyAuthzContainer } from '../authz/host.js';
+export { removeTenantMember } from './removal.js';
+export type { RemovedFromTenant } from './removal.js';
