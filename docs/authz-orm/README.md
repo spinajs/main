@@ -14,7 +14,7 @@ npm install @spinajs/authz-orm
 import '@spinajs/authz-orm';
 ```
 
-The import registers `OrmResourceAdapter`, `AuthzOrmContributor`, the write observers (`AncestorObserver`, `ColumnChangeObserver`, `ResourceHistoryGuard`, each registered for the writes of `@AccessResource` models only), the query middlewares (`AccessGuardMiddleware`, `AccessListMiddleware`, `PastModelResourceWriteGuard`), the `owner` and `self` plan term compilers and the `authz.orm` config schema. Its package config maps `db.Aliases.authz` to `default` and adds the `authz:ancestors-*` commands to `system.dirs.cli`.
+The import registers `OrmResourceAdapter`, `AuthzOrmContributor`, the write observers (`AncestorObserver`, `ColumnChangeObserver`, `ResourceHistoryGuard`, each registered for the writes of `@AccessResource` models only), the query middlewares (`AccessGuardMiddleware`, `AccessListMiddleware`, `PastModelResourceWriteGuard`), the `owner` and `self` plan term compilers, the `AssertionWriteGuard` policy-write guard, the `authz.orm` config schema and the `authz.verify` config schema. Its package config maps `db.Aliases.authz` to `default` and adds the `authz:ancestors-*` commands to `system.dirs.cli`.
 
 | Entry point | Holds |
 | --- | --- |
@@ -37,6 +37,7 @@ The import registers `OrmResourceAdapter`, `AuthzOrmContributor`, the write obse
 | [The runtime guard](07-runtime-guard.md) | `AccessGuardMiddleware` flags a multi-row select of a resource without `.accessible()`, `.unscoped()` or `SYSTEM`. |
 | [Database audit](08-database-audit.md) | `DbDecisionAudit` writes the audit trail to `authz_audit`. |
 | [Policy versions](09-policy-versions.md) | The policy hash decision records cite, its `authz_policy_version` row, `authz.changelog.policyVersion` and `spinajs authz:compile`. |
+| [The admin-write guard](../authz-verify/05-admin-write-guard.md) | `AssertionWriteGuard` and `authz.verify.*` (`guardAdminWrites`, `assertions`, `onUndecided`, `bound`, `timeoutMs`): admin batches that change the policy are judged against the app's assertions before they are applied. Needs the optional peer `@spinajs/authz-verify`. |
 | [Decision replay](10-decision-replay.md) | `@spinajs/authz-orm/replay` and `spinajs authz:replay`: a logged decision replayed at its instant, `faithful`, `divergent` or `unreplayable`. |
 
 New to the package: read [Declaring access resources](04-access-resources.md), then [Single-object checks](05-single-object-checks.md) and [Access lists](01-access-lists.md).
