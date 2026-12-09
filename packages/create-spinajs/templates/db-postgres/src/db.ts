@@ -1,0 +1,1 @@
+import '@spinajs/orm-postgres';

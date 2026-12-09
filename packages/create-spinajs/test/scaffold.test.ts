@@ -148,6 +148,15 @@ describe('scaffold', () => {
     expect(readFileSync(join(tmp, 'my-app', 'src/controllers/TodoController.ts'), 'utf8')).to.contain("import { Todo } from '../models/Todo.js';");
   });
 
+  it('starts the database first in the README of a PostgreSQL or MySQL app', () => {
+    scaffold(options({ directory: join(tmp, 'pg'), template: 'api-orm', db: 'postgres' }), '4.0.0');
+    scaffold(options({ directory: join(tmp, 'lite'), template: 'api-orm', db: 'sqlite' }), '4.0.0');
+    expect(readFileSync(join(tmp, 'pg', 'README.md'), 'utf8')).to.contain('```sh\ndocker compose up -d\nnpm run build\n');
+    const lite = readFileSync(join(tmp, 'lite', 'README.md'), 'utf8');
+    expect(lite).to.contain('```sh\nnpm run build\n');
+    expect(lite).to.not.contain('docker compose');
+  });
+
   it('adds the migrations folder in a config file of its own and keeps the base system config', () => {
     scaffold(options({ template: 'api-orm', db: 'sqlite' }), '4.0.0');
     const base = readFileSync(new URL('../templates/base/src/config/system.ts', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
@@ -161,7 +170,30 @@ describe('scaffold', () => {
   });
 
   it('registers the driver from the database config, which spinajs migrate-up loads', () => {
-    scaffold(options({ template: 'api-orm', db: 'sqlite' }), '4.0.0');
-    expect(readFileSync(join(tmp, 'my-app', 'src/config/db.ts'), 'utf8')).to.contain("import '../db.js';");
+    for (const db of ['sqlite', 'postgres', 'mysql'] as const) {
+      scaffold(options({ directory: join(tmp, db), template: 'api-orm', db }), '4.0.0');
+      expect(readFileSync(join(tmp, db, 'src/config/db.ts'), 'utf8'), db).to.contain("import '../db.js';");
+    }
   });
+
+  it('adds docker-compose.yml and the connection values for PostgreSQL', () => {
+    const { files } = scaffold(options({ template: 'api-orm', db: 'postgres' }), '4.0.0');
+    expect(files).to.include('docker-compose.yml');
+    expect(readFileSync(join(tmp, 'my-app', '.env'), 'utf8')).to.equal('PORT=3000\nDB_HOST=127.0.0.1\nDB_PORT=5432\nDB_USER=app\nDB_PASSWORD=app\nDB_NAME=app\n');
+  });
+
+  it('adds docker-compose.yml and the connection values for MySQL', () => {
+    scaffold(options({ template: 'api-orm', db: 'mysql' }), '4.0.0');
+    expect(readFileSync(join(tmp, 'my-app', '.env'), 'utf8')).to.equal('PORT=3000\nDB_HOST=127.0.0.1\nDB_PORT=3306\nDB_USER=app\nDB_PASSWORD=app\nDB_NAME=app\n');
+    expect(readFileSync(join(tmp, 'my-app', 'src/db.ts'), 'utf8')).to.equal("import '@spinajs/orm-mysql';\n");
+  });
+
+  for (const db of ['postgres', 'mysql'] as const) {
+    it(`takes the ${db} credentials from the environment only, never from a fallback`, () => {
+      scaffold(options({ template: 'api-orm', db }), '4.0.0');
+      const config = readFileSync(join(tmp, 'my-app', 'src/config/db.ts'), 'utf8');
+      for (const key of ['DB_HOST', 'DB_USER', 'DB_PASSWORD', 'DB_NAME']) expect(config).to.contain(`process.env.${key},`);
+      expect(readFileSync(join(tmp, 'my-app', 'README.md'), 'utf8')).to.contain('`DB_PASSWORD`');
+    });
+  }
 });
