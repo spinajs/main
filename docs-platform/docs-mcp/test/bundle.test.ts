@@ -3,7 +3,24 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 
-import { buildBundle, forbiddenInputs } from '../src/bundle.ts';
+import { assertPackageInputs, buildBundle, forbiddenInputs } from '../src/bundle.ts';
+
+describe('assertPackageInputs', () => {
+  it('accepts package-mode modules and dependencies', () => {
+    expect(() => {
+      assertPackageInputs(['../local/src/packaged/main.ts', '..\\core\\src\\server\\server.ts', '../model/src/site-origin.ts', '../node_modules/zod/index.js']);
+    }).not.toThrow();
+  });
+
+  it('refuses any other module of the repository, listed as checkout-only or not', () => {
+    expect(() => {
+      assertPackageInputs(['../local/src/packaged/main.ts', '../local/src/repo.ts']);
+    }).toThrow(/checkout-only modules: \.\.\/local\/src\/repo\.ts$/);
+    expect(() => {
+      assertPackageInputs(['../model/src/files.ts', '../local/src/watch.ts']);
+    }).toThrow(/files\.ts.*watch\.ts/);
+  });
+});
 
 describe('forbiddenInputs', () => {
   it('flags checkout-only modules with either slash style', () => {

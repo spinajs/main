@@ -1,3 +1,5 @@
+import { PACKAGE_PACK_BUDGET } from './package-index.ts';
+
 const MIB = 1024 * 1024;
 
 export interface PackFile {
@@ -12,8 +14,14 @@ export interface PackResultJson {
   files: PackFile[];
 }
 
-// 2026-12-09 (1,248 pages): 6.6 MiB packed, 27.4 MiB unpacked.
-export const PACK_BUDGET = { tarballBytes: 8 * MIB, unpackedBytes: 32 * MIB };
+// dist/ is about 2.8 MiB unminified; the rest is the index, which PACKAGE_PACK_BUDGET caps.
+const DIST_ALLOWANCE = 6 * MIB;
+
+// 2026-12-09 (1,248 pages): 6.6 MiB packed, 27.4 MiB unpacked; the tarball is about a quarter of the unpacked size.
+export const PACK_BUDGET = {
+  tarballBytes: 12 * MIB,
+  unpackedBytes: PACKAGE_PACK_BUDGET.pagesBytes + PACKAGE_PACK_BUDGET.searchBytes + DIST_ALLOWANCE,
+};
 
 const ALLOWED = [
   /^package\.json$/,
