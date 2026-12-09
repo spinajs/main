@@ -103,7 +103,11 @@ export class TokenValidationCache {
 
   public evict(change: CredentialChange): void {
     this.epoch++;
-    this.entries?.invalidate(credentialChangeTags(change));
+    if (change.kind === 'all') {
+      this.entries?.clear();
+    } else {
+      this.entries?.invalidate(credentialChangeTags(change));
+    }
   }
 
   public dispose(): void {

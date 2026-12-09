@@ -16,6 +16,7 @@ import { Node, pair } from './support/node.js';
 const TOKEN: CredentialChange = { kind: 'token', id: 't-1' };
 const KEY: CredentialChange = { kind: 'key', id: 'k-1' };
 const ALICE: CredentialChange = { kind: 'identity', identity: { type: 'user', id: 'alice' } };
+const ALL: CredentialChange = { kind: 'all' };
 
 async function until(done: () => boolean): Promise<void> {
   for (let i = 0; i < 200 && !done(); i++) await new Promise((resolve) => setTimeout(resolve, 5));
@@ -174,7 +175,7 @@ describe('TagBusCredentialChangeBus', () => {
     expect(b.reports.filter((m) => m.startsWith('A credential change listener failed'))).to.have.length(2);
   });
 
-  it('a process that could not reach the cache retries until it listens, and invents no change of its own', async () => {
+  it('a process that could not reach the cache retries until it listens, then drops every credential once', async () => {
     const shared = new InProcessTagBus();
     const [late] = track([new Node(shared, 2)]);
     await until(() => late.reports.filter((m) => m.startsWith('Cannot listen on the cache tag bus')).length === 2);
@@ -183,7 +184,20 @@ describe('TagBusCredentialChangeBus', () => {
 
     await other.publish(KEY);
 
-    expect(late.heard).to.deep.eq([KEY]);
+    expect(late.heard).to.deep.eq([ALL, KEY]);
+    expect(other.heard, 'a first connection with no failed attempt drops once too').to.deep.eq([ALL, KEY]);
+  });
+
+  it("an 'all' change empties the caches of this process only: nothing goes on the tag bus", async () => {
+    const shared = new InProcessTagBus();
+    const [a, b] = track(await pair(shared));
+    const publish = sinon.spy(shared, 'publish');
+
+    await a.publish(ALL);
+
+    expect(a.heard).to.deep.eq([ALL]);
+    expect(b.heard).to.deep.eq([]);
+    expect([publish.callCount, a.applied, a.reports]).to.deep.eq([0, [], []]);
   });
 
   it('in an application it rides the tag bus of the CacheService of its own container', async function () {
@@ -203,7 +217,7 @@ describe('TagBusCredentialChangeBus', () => {
 
       expect(bus).to.be.instanceOf(TagBusCredentialChangeBus);
       expect(sent).to.deep.eq(['authn:token:t-1', 'authn:key:k-1']);
-      expect(heard).to.deep.eq([TOKEN, KEY]);
+      expect(heard).to.deep.eq([TOKEN, ALL, KEY]);
     } finally {
       await app.dispose();
     }

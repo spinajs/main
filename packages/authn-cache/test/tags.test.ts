@@ -20,6 +20,7 @@ describe('credential changes on the tag bus', () => {
     expect(credentialBusTags({ kind: 'key', id: 'k-1' })).to.deep.eq(['authn:key:k-1']);
     expect(credentialBusTags({ kind: 'identity', identity: ALICE })).to.deep.eq([`authn:${identityTag(ALICE)}`]);
     expect(credentialBusTags({ kind: 'identity', identity: ALICE })).to.deep.eq(['authn:identity:user:alice']);
+    expect(credentialBusTags({ kind: 'all' })).to.deep.eq([]);
   });
 
   it('reads every change back from its tag', () => {
@@ -30,7 +31,7 @@ describe('credential changes on the tag bus', () => {
   });
 
   it('reads nothing from any other tag', () => {
-    for (const other of ['authn:', 'authn:token:', 'authn:key', 'authn:session:s-1', 'authn:identity:nocolon', 'authn:identity::x', 'authn:identity:user:', 'authz:fs:change:x', 'authz:token:t-1', 'cache:key:k-1', 'any:invoice', 'xauthn:token:t-1']) {
+    for (const other of ['authn:', 'authn:token:', 'authn:key', 'authn:session:s-1', 'authn:all', 'authn:all:x', 'authn:identity:nocolon', 'authn:identity::x', 'authn:identity:user:', 'authz:fs:change:x', 'authz:token:t-1', 'cache:key:k-1', 'any:invoice', 'xauthn:token:t-1']) {
       expect(readCredentialBusTag(other), other).to.eq(undefined);
     }
   });
