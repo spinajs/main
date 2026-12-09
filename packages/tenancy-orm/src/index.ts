@@ -1,6 +1,4 @@
 import './once.js';
-// Registers the built-in PostgreSQL and PGlite placement driver.
-import './placement-postgres.js';
 
 export { Tenant, registerTenantModel } from './decorators.js';
 export { isolationOfModel, tenantModelOf, tenantModelOfTable, tenantModels, unregisterTenantModel } from './registry.js';

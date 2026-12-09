@@ -2,7 +2,7 @@
 
 A model declared `@Tenant({ isolation: 'schema' })` has one table in every tenant's schema and none in the shared
 schema. Inside a tenant the ORM runs every statement of that model's connection on a connection of the tenant, whose
-`search_path` is the tenant's schema followed by the shared ones. Works on PostgreSQL and PGlite.
+`search_path` is the tenant's schema followed by the shared ones. It needs the placement driver of the database, a package of its own: [`@spinajs/tenancy-orm-postgres`](../tenancy-orm-postgres/README.md) or [`@spinajs/tenancy-orm-pglite`](../tenancy-orm-pglite/README.md).
 
 ## How it works
 
@@ -33,6 +33,27 @@ sequenceDiagram
   schema-mode table of that connection: a missing one would resolve to a shared table of the same name.
 - The package creates no tenant schema: provision the schema and run its migrations before the tenant's first
   statement.
+
+## Installing the engine
+
+```ts
+import '@spinajs/tenancy-orm';
+import '@spinajs/tenancy-orm-postgres';   // tests on PGlite: '@spinajs/tenancy-orm-pglite'
+```
+
+`@spinajs/tenancy-orm` holds the tenant rules of schema mode and asks a `TenantPlacementDriver` for what only the
+database knows. The engine package registers its driver on import; import it before the Orm resolves.
+
+| `TenantPlacementDriver` | What `tenancy-orm` asks |
+| --- | --- |
+| `supports(base)` | whether the driver places connections like `base`; of the drivers that do, the last registered is used |
+| `sharedSchemas(base)` | the schemas the base connection reads, in order |
+| `withSchemas(options, schemas)` | the options of a connection that reads `schemas`, in that order |
+| `schemaExists(base, schema)` | whether the tenant's schema exists, before its connection opens |
+| `tablesIn(base, schema)` | the tables of the tenant's schema, to find a missing schema-mode table |
+
+A driver for another database is a class that extends `TenantPlacementDriver`, registered with
+`@Injectable(TenantPlacementDriver)`.
 
 ## Declaring a placed model
 
@@ -105,7 +126,8 @@ await forEachTenant(async () => {
 | a tenant whose schema lacks a schema-mode table of the connection | `InvalidOperation` "... is missing in schema ..." each time its connection would open |
 | the read of the columns, when a schema-mode table also exists in the shared schema | `InvalidOperation` naming `PerPlacement` |
 | the first insert or update on a schema-mode model built before the columns were read | `InvalidOperation` once: "... they are read now, run the statement again" |
-| a schema-mode model on a connection that is not PostgreSQL or PGlite, or on PGlite without `Options.Shared` | `NotSupported` (`TEN006`) |
+| a schema-mode model on a connection no imported placement driver supports | `NotSupported` (`TEN006`): "no placement driver supports connection ..." at the first lookup inside a tenant |
+| a PGlite connection without `Options.Shared` | `NotSupported` (`TEN006`), from `@spinajs/tenancy-orm-pglite` |
 | one more tenant connection than `tenancy.orm.maxOpenPlacements` while every one is busy | `RuntimeConnectionLimit` |
 
 A schema-mode model that is also an `@AccessResource` is not refused yet. Authz keeps its tables in the shared
@@ -169,7 +191,7 @@ the server down for every tenant.
 
 ## Measured
 
-`test/measure/placements.measure.ts` (not part of the suite) opens a tenant connection for each of 500 schemas, with
+`packages/tenancy-orm-pglite/test/measure/placements.measure.ts` in `@spinajs/tenancy-orm-pglite` (not part of the suite) opens a tenant connection for each of 500 schemas, with
 the `tenancy.orm.pool` defaults and every connection kept registered:
 
 ```text
