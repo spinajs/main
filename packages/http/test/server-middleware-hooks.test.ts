@@ -277,7 +277,7 @@ class ServerHooksConfiguration extends TestConfiguration {
 /** A GET without decompression: the headers as sent. */
 function rawGet(path: string, headers: Record<string, string>): Promise<{ status: number; headers: http.IncomingHttpHeaders }> {
   return new Promise((resolve, reject) => {
-    const request = http.request({ host: 'localhost', port: appPort(), path, method: 'GET', headers }, (response) => {
+    const request = http.request({ host: '127.0.0.1', port: appPort(), path, method: 'GET', headers }, (response) => {
       response.resume();
       response.on('end', () => resolve({ status: response.statusCode ?? 0, headers: response.headers }));
     });

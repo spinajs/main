@@ -135,3 +135,71 @@ describe('whereIn and whereNotIn refuse NaN as where() does', () => {
     expect(result.bindings).to.deep.eq([0, null, Infinity]);
   });
 });
+
+describe('whereNotIn refuses null and undefined, whereIn keeps them', () => {
+  const refusal = 'whereNotIn() cannot exclude null or undefined; filter them out, or for NULL rows group it: where(function () { this.whereNotIn(column, list).orWhere(column, null); })';
+
+  beforeEach(async () => {
+    DI.register(ConnectionConf).as(Configuration);
+    DI.register(FakeSqliteDriver).as('sqlite');
+    await DI.resolve(Orm);
+  });
+
+  afterEach(() => {
+    DI.clearCache();
+  });
+
+  for (const list of [[1, null], [1, undefined], [null]]) {
+    const shown = list.map((v) => String(v)).join(', ');
+
+    it(`whereNotIn([${shown}]) throws`, () => {
+      expect(() => sqb().select('*').from('users').whereNotIn('id', list)).to.throw(InvalidArgument, refusal);
+    });
+
+    it(`where(column, 'not in', [${shown}]) throws`, () => {
+      expect(() => sqb().select('*').from('users').where('id', 'not in', list)).to.throw(InvalidArgument, refusal);
+    });
+  }
+
+  it('whereIn([1, null]) and whereIn([1, undefined]) compile as before', () => {
+    const withNull = compiled(sqb().select('*').from('users').whereIn('id', [1, null]));
+    expect(withNull.expression).to.eq('SELECT * FROM `users` WHERE `id` IN (?,?)');
+    expect(withNull.bindings).to.deep.eq([1, null]);
+
+    expect(compiled(sqb().select('*').from('users').whereIn('id', [1, undefined])).expression).to.eq('SELECT * FROM `users` WHERE `id` IN (?,?)');
+  });
+
+  it('a NOT IN list of 0, false and an empty string compiles as before', () => {
+    const result = compiled(sqb().select('*').from('users').whereNotIn('id', [0, false, '']));
+
+    expect(result.expression).to.eq('SELECT * FROM `users` WHERE `id` NOT IN (?,?,?)');
+    // the sqlite dialect binds false as 0
+    expect(result.bindings).to.deep.eq([0, 0, '']);
+  });
+});
+
+describe('whereIn and whereNotIn check the column only against a table that was found', () => {
+  beforeEach(async () => {
+    DI.register(ConnectionConf).as(Configuration);
+    DI.register(FakeSqliteDriver).as('sqlite');
+    await DI.resolve(Orm);
+  });
+
+  afterEach(() => {
+    DI.clearCache();
+  });
+
+  // FakeSqliteDriver reports every table missing, so the model has no column list read from its table.
+  it('a model whose table was not found takes any column, as relation loading needs for an undeclared foreign key', () => {
+    expect(compiled(GapInJson.query().whereIn('Bogus' as never, [1])).expression).to.contain('`Bogus` IN (?)');
+    expect(compiled(GapInJson.query().whereNotIn('Data', [{ a: 1 }])).expression).to.contain('`Data` NOT IN (?)');
+  });
+
+  it('where() keeps refusing an unknown column of the same model', () => {
+    expect(() => GapInJson.query().where('Bogus' as never, 1)).to.throw(InvalidArgument, 'column Bogus not exists in model GapInJson');
+  });
+
+  it('a builder without a model takes any column', () => {
+    expect(compiled(sqb().select('*').from('users').whereIn('Bogus', [1])).expression).to.eq('SELECT * FROM `users` WHERE `Bogus` IN (?)');
+  });
+});

@@ -432,6 +432,9 @@
     },
     {
       "path": "packages/authn-cache/tsconfig.build.json"
+    },
+    {
+      "path": "packages/authz-cache/tsconfig.build.json"
     }
   ]
 }
