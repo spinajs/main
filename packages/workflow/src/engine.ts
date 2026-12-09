@@ -21,6 +21,7 @@ import { WorkflowStepModel } from './models/WorkflowStepModel.js';
 import { WorkflowRegistry, type RegisteredWorkflow } from './registry.js';
 import { workflowDriver } from './sql.js';
 import { InstanceStore } from './store.js';
+import { instanceRef, WorkflowTenancy } from './tenancy.js';
 import { withActivationSpan } from './tracing.js';
 import { resolveWorkflowConfig, type WorkflowConfig } from './workflow-config.js';
 
@@ -239,15 +240,11 @@ export class WorkflowEngine extends AsyncService implements IInstanceCheck {
   protected async dueInstances(now: number, defs: RegisteredWorkflow[], limit: number): Promise<WorkflowInstanceModel[]> {
     const signalled = await this.signalledInstances(now, defs, Math.max(1, Math.floor(limit / 4)));
     const seen = new Set(signalled.map((r) => r.Id));
-    const timed = await WorkflowInstanceModel.query()
-      .onPrimary()
-      .whereIn('Status', DUE_STATUSES)
-      .where(leaseFree(now))
-      .where(registeredVersions(defs))
-      .where(dueNow(now))
-      .orderBy('UpdatedAt')
-      .take(limit);
-    return [...signalled, ...timed.filter((r) => !seen.has(r.Id))].slice(0, limit);
+    const timed = WorkflowInstanceModel.query().onPrimary().whereIn('Status', DUE_STATUSES).where(leaseFree(now)).where(registeredVersions(defs)).where(dueNow(now));
+    // in SQL, not skipped after the read: due instances of a tenant would otherwise take every slot of the limit
+    if (!this.entersTenants()) timed.whereNull('Tenant');
+    const rows = await timed.orderBy('UpdatedAt').take(limit);
+    return [...signalled, ...rows.filter((r) => !seen.has(r.Id))].slice(0, limit);
   }
 
   /** Waiting instances with a pending event of the name they wait for: the signal landed while they were being parked. */
@@ -267,7 +264,7 @@ export class WorkflowEngine extends AsyncService implements IInstanceCheck {
       .whereColumn('Key', '<', concat('wait:', outer('Name'), '$'));
     anyName.whereExist(pendingWait);
     // filtered before the LIMIT: unregistered versions must not take the reserved slots
-    return WorkflowInstanceModel.query()
+    const query = WorkflowInstanceModel.query()
       .onPrimary()
       .where('Status', 'waiting')
       .where(leaseFree(now))
@@ -276,9 +273,14 @@ export class WorkflowEngine extends AsyncService implements IInstanceCheck {
         this.whereExist(named).orWhere(function () {
           this.where('WaitingFor', '*').whereExist(anyName);
         });
-      })
-      .orderBy('UpdatedAt')
-      .take(limit);
+      });
+    if (!this.entersTenants()) query.whereNull('Tenant');
+    return query.orderBy('UpdatedAt').take(limit);
+  }
+
+  /** False in a process without `@spinajs/tenancy/workflow`: an instance of a tenant waits for a replica that can enter it. */
+  protected entersTenants(): boolean {
+    return DI.resolve(WorkflowTenancy).entersActivations();
   }
 
   /** Rejects only with a crash; any other error of the engine's own is logged. */
@@ -313,6 +315,19 @@ export class WorkflowEngine extends AsyncService implements IInstanceCheck {
       await this.store.release(instanceId, epoch);
       return;
     }
+    return DI.resolve(WorkflowTenancy).aroundActivation(instanceRef(row), () => this.activateRow(instanceId, row, definition, epoch, claimedAt, signals, abort));
+  }
+
+  /** One activation of a loaded instance, inside its tenant: the span, the run pass and every compensation. */
+  protected activateRow(
+    instanceId: string,
+    row: WorkflowInstanceModel,
+    definition: RegisteredWorkflow,
+    epoch: number,
+    claimedAt: number,
+    signals: Signals,
+    abort: (reason: AbortReason) => void,
+  ): Promise<void> {
     return withActivationSpan(row, async (span) => {
       const journal = await Journal.load(instanceId);
       const deadline = definition.timeoutMs === null ? null : row.CreatedAt + definition.timeoutMs;
