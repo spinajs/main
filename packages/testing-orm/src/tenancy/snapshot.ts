@@ -18,16 +18,22 @@ export type Snapshot = ReadonlyMap<string, ReadonlyMap<string, SnapshotRow>>;
 
 const byKey = (x: SnapshotRow, y: SnapshotRow): number => x.key.localeCompare(y.key, 'en', { numeric: true });
 
+const plain = (value: unknown): unknown => (value instanceof Uint8Array ? Buffer.from(value).toString('hex') : typeof value === 'bigint' ? value.toString() : value);
+
 function canonical(values: Readonly<Record<string, unknown>>): string {
   return JSON.stringify(
     Object.keys(values)
       .sort()
-      .map((name) => {
-        const value = values[name];
-        return [name, value instanceof Uint8Array ? Buffer.from(value).toString('hex') : typeof value === 'bigint' ? value.toString() : value];
-      }),
+      .map((name) => [name, plain(values[name])]),
   );
 }
+
+/** A tenant column value as text; the snapshot and the join check read a tenant the same way. */
+export const tenantText = (value: unknown): string =>
+  typeof value === 'string' ? value : typeof value === 'number' || typeof value === 'bigint' ? value.toString() : value instanceof Uint8Array ? Buffer.from(value).toString() : (JSON.stringify(value) ?? '');
+
+/** Whether two column values are equal as the snapshot compares them. */
+export const sameValue = (x: unknown, y: unknown): boolean => JSON.stringify(plain(x)) === JSON.stringify(plain(y));
 
 const isRow = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
 
@@ -38,22 +44,33 @@ export async function snapshot(models: readonly CheckedModel[]): Promise<Snapsho
     const rows = new Map<string, SnapshotRow>();
     for (const values of Array.isArray(result) ? result.filter(isRow) : []) {
       const key = String(values[m.primaryKey]);
-      rows.set(key, { key, tenant: String(values[m.column]), values, canonical: canonical(values) });
+      rows.set(key, { key, tenant: tenantText(values[m.column]), values, canonical: canonical(values) });
     }
     tables.set(m.table, rows);
   }
   return tables;
 }
 
-/** The rows of `tenant` in `table`, in key order. */
-export function rowsOf(snap: Snapshot, table: string, tenant: string): SnapshotRow[] {
-  return [...(snap.get(table)?.values() ?? [])].filter((row) => row.tenant === tenant).sort(byKey);
+/** The rows of `table` in key order, of `tenant` only when one is given. */
+export function rowsOf(snap: Snapshot, table: string, tenant?: string): SnapshotRow[] {
+  return [...(snap.get(table)?.values() ?? [])].filter((row) => tenant === undefined || row.tenant === tenant).sort(byKey);
 }
 
 export async function reset(models: readonly CheckedModel[]): Promise<void> {
   for (const m of [...models].reverse()) {
     await runAcrossTenants('tenantIsolation reset', async () => await m.driver.del().from(m.table).where(true));
   }
+}
+
+/** Adds each table's unique index columns: a column's Unique flag misses an index of several columns. */
+export function withUniqueIndexes(models: readonly CheckedModel[]): Promise<CheckedModel[]> {
+  return Promise.all(
+    models.map(async (m) => {
+      const indexes = (await m.driver.tableIndexes?.(m.table)) ?? [];
+      const columns = indexes.filter((index) => index.unique && !index.primary).flatMap((index) => index.columns);
+      return { ...m, unique: new Set([...m.unique, ...columns]) };
+    }),
+  );
 }
 
 /** The isolated model a relation points at, if any. */
