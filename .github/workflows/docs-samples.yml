@@ -18,6 +18,10 @@ permissions:
 jobs:
   samples:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency:
+      group: docs-samples-${{ github.ref }}
+      cancel-in-progress: true
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
