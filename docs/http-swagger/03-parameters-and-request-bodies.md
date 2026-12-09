@@ -81,7 +81,7 @@ A placeholder without an argument is still documented, so a handler that never r
 | Body arguments | Content type | Schema |
 | --- | --- | --- |
 | One, not a form or file | `application/json` | That argument's schema; `description` from its `@param`; `required: true` |
-| One `@Body()` a `DateTime` or a type whose hydrator declares `ReadsValue` | `application/json` | `{ type: 'object', properties: { <name>: schema } }`, with `required: [<name>]` only for `@Body({ required: true })`, as `FromBody` reads `body[name]` |
+| One `@Body()` a primitive (`string`, `number`, `boolean`, `bigint`), a `DateTime` or a type whose hydrator declares `ReadsValue` | `application/json` | `{ type: 'object', properties: { <name>: schema } }`, with `required: [<name>]` only for `@Body({ required: true })`, as `FromBody` reads `body[name]` |
 | Several, none a form or file | `application/json` | `{ type: 'object', properties }`, one property per argument name |
 | Several, none a form or file, exactly one of them `@Body()`, not read as one value | `application/json` | `{ allOf: [<its schema>, { type: 'object', properties }] }`: `FromBody` counts only `@Body()` arguments, so it reads that one as the whole body; the other arguments are one property per name; `description` from its `@param` |
 | Any `@File()`, `@Files()`, `@Form()`, `@FormField()`, `@CsvFile()`, `@JsonFile()` | `multipart/form-data` | `{ type: 'object', properties }`, one property per argument name |

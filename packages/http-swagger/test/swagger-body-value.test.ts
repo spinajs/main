@@ -90,6 +90,15 @@ describe('Swagger: the only @Body() argument read as one value', function () {
     expect(Object.keys(bodySchema(Cents, 'price')?.properties ?? {})).to.deep.eq(['price']);
   });
 
+  it('documents a lone @Body() primitive as the field of its name, as FromBody reads it', () => {
+    for (const type of [String, Number, Boolean]) {
+      const schema = bodySchema(type, 'value');
+
+      expect(Object.keys(schema?.properties ?? {}), type.name).to.deep.eq(['value']);
+      expect(schema?.properties?.value?.type, type.name).to.eq(type.name.toLowerCase());
+    }
+  });
+
   it('keeps documenting a lone @BodyField() date as the whole body, as BodyField passes it', () => {
     expect(bodySchema(DateTime, 'at', undefined, ParameterType.BodyField)).to.not.have.nested.property('properties.at');
   });
