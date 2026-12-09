@@ -6,7 +6,7 @@
 
 `DI.resolve(Cli)` calls `Cli.resolve()`:
 
-1. `await super.resolve()`, then `await this.Listed`, keeps its `@Command` classes as `Commands` does, and warns about the dropped entries ([Command discovery](05-command-discovery.md)).
+1. `await super.resolve()`, then `await this.Listed`, and keeps its `@Command` classes as `Commands` does ([Command discovery](05-command-discovery.md)); the dropped entries are warned about when the commands are built (step 4).
 2. Creates the program: name `spinajs`, description `SpinaJS command line interface`, version from `@spinajs/cli/package.json` (`0.0.0` when not found).
 3. Routes commander's error output to `this.Log.error()` with `configureOutput({ writeErr })` on the program and every command; help and version still go to stdout. Enables `showSuggestionAfterError` everywhere and `showHelpAfterError` on the program.
 4. Builds one commander command per discovered class ([Commands](02-commands.md), [Arguments and options](03-arguments-and-options.md)), passing every description, summary and help text through `translate()`. Calls `exitOverride()` on each, so commander throws instead of calling `process.exit()`.
