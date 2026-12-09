@@ -1,6 +1,7 @@
 import { Container, IContainer, Inject, NewInstance } from '@spinajs/di';
-import { ColumnType, CreateViewQueryBuilder, TableExistsCompiler, TableExistsQueryBuilder, ICompilerOutput, InsertQueryBuilder, TableAliasCompiler } from '@spinajs/orm';
-import { SqlColumnQueryCompiler, SqlCreateViewQueryCompiler, SqlInsertQueryCompiler } from '@spinajs/orm-sql';
+import { NotSupported } from '@spinajs/exceptions';
+import { ColumnType, CreateViewQueryBuilder, TableExistsCompiler, TableExistsQueryBuilder, ICompilerOutput, InsertQueryBuilder, IWithRecursiveBuilder, TableAliasCompiler } from '@spinajs/orm';
+import { SqlColumnQueryCompiler, SqlCreateViewQueryCompiler, SqlInsertQueryCompiler, SqlSelectQueryCompiler } from '@spinajs/orm-sql';
 
 @NewInstance()
 export class MySqlTableExistsCompiler implements TableExistsCompiler {
@@ -60,6 +61,17 @@ export class MySqlCreateViewCompiler extends SqlCreateViewQueryCompiler {
 
   protected _checkOption(): string {
     return this.checkOptionSql();
+  }
+}
+
+@NewInstance()
+export class MySqlSelectQueryCompiler extends SqlSelectQueryCompiler {
+  public recursive(builder: IWithRecursiveBuilder): ICompilerOutput {
+    if (this._builder.IsDistinct) {
+      throw new NotSupported(`distinct() is not supported on a recursive CTE query of ${this._builder.Table} on MySQL, which forbids DISTINCT in the recursive member: remove duplicate rows in code`);
+    }
+
+    return super.recursive(builder);
   }
 }
 

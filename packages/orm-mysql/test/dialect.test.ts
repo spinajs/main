@@ -2,7 +2,7 @@ import 'mocha';
 import { expect } from 'chai';
 
 import { DI } from '@spinajs/di';
-import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
+import { InvalidArgument, InvalidOperation, NotSupported } from '@spinajs/exceptions';
 import { IDriverOptions, IdentifierQuoter, InSetStatement, SchemaQueryBuilder, WhereBoolean } from '@spinajs/orm';
 import '@spinajs/log';
 
@@ -83,6 +83,33 @@ describe('mysql dialect', function () {
 
     expect(err).to.be.instanceOf(InvalidOperation);
     expect((err as Error).message).to.eq('lockTableShared must run inside a transaction');
+  });
+
+  describe('recursive CTE', () => {
+    const tree = () => driver.select().from('categories').columns(['Id', 'parent_id']).withRecursive('parent_id', 'Id');
+
+    it('refuses distinct(), which MySQL forbids in the recursive member', () => {
+      expect(() => tree().distinct().toDB()).to.throw(NotSupported, 'distinct() is not supported on a recursive CTE query of categories on MySQL, which forbids DISTINCT in the recursive member: remove duplicate rows in code');
+    });
+
+    it('refuses distinct() before anything is sent', async () => {
+      const sent: string[] = [];
+      driver.executeOnDb = (stmt: string) => (sent.push(stmt), Promise.resolve([]));
+
+      const err = await Promise.resolve(tree().distinct()).then(
+        () => undefined,
+        (e: unknown) => e,
+      );
+
+      expect(err).to.be.instanceOf(NotSupported);
+      expect(sent).to.deep.eq([]);
+    });
+
+    it('compiles a recursive query without distinct() as before', () => {
+      expect(tree().toDB().expression).to.eq(
+        'WITH RECURSIVE recursive_cte(`Id`,`parent_id`) AS ( SELECT `Id`,`parent_id` FROM `categories` UNION ALL SELECT `$recursive$`.`Id`,`$recursive$`.`parent_id` FROM `categories` as `$recursive$` INNER JOIN `recursive_cte` as `$recursive_cte$` ON `$recursive$`.`parent_id` = `$recursive_cte$`.`Id` ) SELECT * FROM recursive_cte',
+      );
+    });
   });
 
   describe('set membership', () => {
