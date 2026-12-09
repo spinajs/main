@@ -104,8 +104,8 @@ export async function analyzePackage(options: AnalyzeOptions): Promise<ManifestF
   const root = resolve(options.packageRoot);
   const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { name: string; version: string; main?: string };
   const loaded = createProgramFromTsconfig(options.tsconfig);
-  const ctx = createContext(loaded, pkg.name, root, { schemaDerivation: options.schemaDerivation });
   const found = await loadCompilerPlugins(root);
+  const ctx = createContext(loaded, pkg.name, root, { schemaDerivation: options.schemaDerivation, trusted: found.trusted });
   ctx.diagnostics.push(...found.diagnostics, ...orderPlugins(found.plugins).diagnostics);
   const files = [...loaded.sourceFiles].sort((a, b) => compareCodeUnits(a.fileName, b.fileName));
 

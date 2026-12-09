@@ -1,5 +1,5 @@
 import { ts } from '@spinajs/compiler-api';
-import { declarationMarker, markedType, symbolMarker } from '../markers.js';
+import type { MarkerReader } from '@spinajs/compiler-api';
 import { isAsyncIterable, isAwaitable } from '../type-shapes.js';
 import type { EdgeVia } from './call-graph.js';
 import { modelShape } from './query-values.js';
@@ -85,8 +85,8 @@ function partsOf(checker: ts.TypeChecker, type: ts.Type, seen = new Set<ts.Type>
  * The kind `part` is marked with and the type arguments `part` gives the marked builder. The ORM authorizes no
  * insert, so an insert builder is not followed.
  */
-function markedQuery(checker: ts.TypeChecker, part: ts.Type): { kind: QueryKind; typeArguments: readonly ts.Type[] } | undefined {
-  const marked = markedType(checker, part, 'query');
+function markedQuery(markers: MarkerReader, part: ts.Type): { kind: QueryKind; typeArguments: readonly ts.Type[] } | undefined {
+  const marked = markers.markedType(part, 'query');
   if (marked === undefined || marked.value === 'insert') return undefined;
   // Reading an unknown value as `other` would hide every query of that builder.
   if (!isFollowed(marked.value)) {
@@ -104,30 +104,31 @@ const modelOf = (checker: ts.TypeChecker, argument: ts.Type | undefined): string
  * Every builder `type` is or may be (`Builder & T['_queryScopes']`, `Builder | undefined`, `B extends Builder`, the
  * builder members of a union, a subclass of one), with the model of its type argument.
  */
-export function buildersOf(checker: ts.TypeChecker, type: ts.Type): Array<{ kind: BuilderKind; model: string | undefined }> {
+export function buildersOf(markers: MarkerReader, type: ts.Type): Array<{ kind: BuilderKind; model: string | undefined }> {
   const out: Array<{ kind: BuilderKind; model: string | undefined }> = [];
-  for (const part of partsOf(checker, type)) {
-    const query = markedQuery(checker, part);
+  for (const part of partsOf(markers.checker, type)) {
+    const query = markedQuery(markers, part);
     if (query === undefined) continue;
     // A composed base argument (`T[]`) is not mapped, so it names no model.
-    const model = modelOf(checker, query.typeArguments[0]);
+    const model = modelOf(markers.checker, query.typeArguments[0]);
     if (!out.some((b) => b.kind === query.kind && b.model === model)) out.push({ kind: query.kind, model });
   }
   return out;
 }
 
 /** The first builder `type` may be; `buildersOf` gives them all. */
-export function builderOf(checker: ts.TypeChecker, type: ts.Type): { kind: BuilderKind; model: string | undefined } | undefined {
-  return buildersOf(checker, type).at(0);
+export function builderOf(markers: MarkerReader, type: ts.Type): { kind: BuilderKind; model: string | undefined } | undefined {
+  return buildersOf(markers, type).at(0);
 }
 
 /**
  * What a static model member starts, read from what it returns: a builder gives its kind, a promise of rows is a
  * select, anything else (an insert, a count, an existence test) is `other`.
  */
-export function staticKind(checker: ts.TypeChecker, call: ts.CallExpression): BuilderKind {
+export function staticKind(markers: MarkerReader, call: ts.CallExpression): BuilderKind {
+  const { checker } = markers;
   const type = checker.getTypeAtLocation(call);
-  const builder = builderOf(checker, type);
+  const builder = builderOf(markers, type);
   if (builder !== undefined) return builder.kind;
   const awaited = checker.getAwaitedType(type);
   return awaited !== undefined && modelShape(checker, awaited) !== undefined ? 'select' : 'other';
@@ -137,25 +138,27 @@ export function staticKind(checker: ts.TypeChecker, call: ts.CallExpression): Bu
  * A call on a traced builder ran the query when its result says nothing (no part, as an unconstrained type parameter),
  * or any part is untyped, or is no followed builder and can be awaited or iterated asynchronously.
  */
-export function runsQuery(checker: ts.TypeChecker, call: ts.CallExpression): boolean {
+export function runsQuery(markers: MarkerReader, call: ts.CallExpression): boolean {
+  const { checker } = markers;
   const result = checker.getTypeAtLocation(call);
   const parts = partsOf(checker, result);
-  return isUntyped(result) || parts.length === 0 || parts.some((part) => isUntyped(part) || (markedQuery(checker, part) === undefined && (isAwaitable(checker, part) || isAsyncIterable(checker, part))));
+  return isUntyped(result) || parts.length === 0 || parts.some((part) => isUntyped(part) || (markedQuery(markers, part) === undefined && (isAwaitable(checker, part) || isAsyncIterable(checker, part))));
 }
 
 /** `x.runAs(SYSTEM, reason, fn)`: the member called is marked `@spinajs run-as` and its principal `@spinajs system-principal`. */
-export function isSystemRunAs(call: ts.CallExpression, checker: ts.TypeChecker): boolean {
-  if (call.arguments.length < 3 || declarationMarker(checker.getResolvedSignature(call)?.getDeclaration(), 'run-as') === undefined) return false;
+export function isSystemRunAs(call: ts.CallExpression, markers: MarkerReader): boolean {
+  const { checker } = markers;
+  if (call.arguments.length < 3 || markers.declaration(checker.getResolvedSignature(call)?.getDeclaration(), 'run-as') === undefined) return false;
   const first = call.arguments[0];
-  return symbolMarker(checker, checker.getSymbolAtLocation(ts.isPropertyAccessExpression(first) ? first.name : first), 'system-principal') !== undefined;
+  return markers.symbol(checker.getSymbolAtLocation(ts.isPropertyAccessExpression(first) ? first.name : first), 'system-principal') !== undefined;
 }
 
 /** The tenant scope code runs in: one tenant, or across tenants. */
 export type TenantScopeKind = 'tenant' | 'all';
 
 /** `@spinajs tenant-run <tenant|all>` on the function called: the callbacks it is handed run in that scope. */
-export function tenantRunOf(call: ts.CallExpression, checker: ts.TypeChecker): TenantScopeKind | undefined {
-  const value = declarationMarker(checker.getResolvedSignature(call)?.getDeclaration(), 'tenant-run');
+export function tenantRunOf(call: ts.CallExpression, markers: MarkerReader): TenantScopeKind | undefined {
+  const value = markers.declaration(markers.checker.getResolvedSignature(call)?.getDeclaration(), 'tenant-run');
   return value === 'tenant' || value === 'all' ? value : undefined;
 }
 

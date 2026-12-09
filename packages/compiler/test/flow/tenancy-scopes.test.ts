@@ -1,5 +1,6 @@
 import { expect } from 'chai';
 import ts from 'typescript';
+import { createMarkerReader, readPluginList } from '@spinajs/compiler-api';
 // The declaring modules, not `src/index.js` or `src/flow/index.js`: Phase 2's cx-22 cuts the first and deletes the second.
 import { createProgramFromTsconfig } from '../../src/program.js';
 import { tenantRunOf } from '../../src/flow/authz-effects.js';
@@ -9,7 +10,7 @@ import { tenantScopeOf } from '../../src/flow/query-values.js';
 import { summarize } from '../../src/flow/summaries.js';
 
 const loaded = createProgramFromTsconfig('test/fixtures/tenancy-flow/tsconfig.json');
-const { checker } = loaded;
+const markers = createMarkerReader(loaded.checker, readPluginList('test/fixtures/tenancy-flow'));
 
 function file(name: string): ts.SourceFile {
   const found = loaded.sourceFiles.find((f) => f.fileName.endsWith(`/src/${name}`));
@@ -32,12 +33,12 @@ const callee = (call: ts.CallExpression): string => (ts.isPropertyAccessExpressi
 describe('flow: the markers of the tenancy packages', () => {
   it('reads tenant-scope on the seven acrossTenants declarations of @spinajs/tenancy-orm', () => {
     const across = calls(file('vocabulary.ts')).filter((c) => callee(c) === 'acrossTenants');
-    expect(across.map((c) => tenantScopeOf(checker, c))).to.deep.equal(Array<string>(7).fill('all'));
+    expect(across.map((c) => tenantScopeOf(markers, c))).to.deep.equal(Array<string>(7).fill('all'));
   });
 
   it('reads tenant-run on runInTenant, runAcrossTenants and forEachTenant of @spinajs/tenancy, and on no other call', () => {
     const runs = calls(file('services.ts')).flatMap((c) => {
-      const run = tenantRunOf(c, checker);
+      const run = tenantRunOf(c, markers);
       return run === undefined ? [] : [[callee(c), run]];
     });
     expect(runs).to.deep.equal([['runInTenant', 'tenant'], ['runAcrossTenants', 'all'], ['forEachTenant', 'tenant']]);
@@ -45,7 +46,7 @@ describe('flow: the markers of the tenancy packages', () => {
 
   it('reads no marker on a function or a method of the same name that the tenancy packages do not declare', () => {
     const lookalikes = calls(file('lookalike.ts')).filter((c) => ['runInTenant', 'acrossTenants'].includes(callee(c)));
-    expect(lookalikes.map((c) => [callee(c), tenantRunOf(c, checker) ?? null, tenantScopeOf(checker, c) ?? null])).to.deep.equal([
+    expect(lookalikes.map((c) => [callee(c), tenantRunOf(c, markers) ?? null, tenantScopeOf(markers, c) ?? null])).to.deep.equal([
       ['acrossTenants', null, null],
       ['runInTenant', null, null],
     ]);
@@ -66,7 +67,7 @@ describe('flow: summaries in a tenant scope', () => {
     return found;
   }
 
-  const summaryOf = (root: string) => summarize(graph, checker, [fn(root)]).summaries.get(fn(root));
+  const summaryOf = (root: string) => summarize(graph, markers, [fn(root)]).summaries.get(fn(root));
   const effectsOf = (root: string) => (summaryOf(root)?.effects ?? []).map((e) => [e.kind, e.model, e.tenancy ?? null, e.path.map((s) => `${s.name}:${s.via}`).join(' > ')]);
   const escapesOf = (root: string) => (summaryOf(root)?.escapes ?? []).map((x) => [callee(x.site), x.path.map((s) => s.name).join(' > ')]);
 

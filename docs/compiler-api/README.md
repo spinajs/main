@@ -20,7 +20,7 @@ The contract between `@spinajs/compiler` and the compiler plugins that framework
 | `decoratorsOf()`, `declaredDecorator()`, `decoratorOrigin()`, `originOf()`, `isFunctionOf()`, `programDeclares()`, `DecoratorInfo` | Find a decorator or a function by the name and the package that declare it, whatever name it is imported under. |
 | `literalValue()`, `initializerOf()`, `calleeName()`, `identifierName()`, `propertyNameText()`, `propertyInitializer()`, `isArrayOfType()`, `LiteralContext` | Read a value written in the source without running it. A variable counts only when it is a `const`: a `let` or `var` may be reassigned before the value is read. |
 | `owningPackage()`, `declaringPackage()`, `isDeclaredIn()`, `baseClassOf()`, `extendsFrameworkClass()`, `isSymbolKeyed()`, `OwningPackage` | The package that declares a node, and a base class matched by its name and its declaring package, so a user class of the same name does not count. |
-| `declarationMarker()`, `symbolMarker()`, `markedType()`, `typeMarker()`, `MARKER_TAG` | Read the `@spinajs <role> [value]` JSDoc markers framework packages write on their declarations. |
+| `createMarkerReader()`, `markerValues()`, `MARKER_TAG`, `MarkerReader`, `MarkedType` | Read the `@spinajs <role> [value]` JSDoc markers framework packages write on their declarations. A marker counts only when the plugin list (`spinajs.compilerPlugins`) matches the package that declares it. |
 | `isAwaitable()`, `isAsyncIterable()`, `isReference()`, `NULLISH` | Type shape tests. |
 
 ## Example

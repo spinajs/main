@@ -1,5 +1,6 @@
 import { expect } from 'chai';
 import ts from 'typescript';
+import { createMarkerReader, readPluginList } from '@spinajs/compiler-api';
 import { buildersOf } from '../src/flow/authz-effects.js';
 import { modelShape } from '../src/flow/query-values.js';
 import { createProgramFromTsconfig } from '../src/program.js';
@@ -9,6 +10,7 @@ import { extendsFrameworkClass } from '../src/schema/framework-members.js';
 describe('model readers: intersections such as populate() rows', () => {
   const loaded = createProgramFromTsconfig('test/fixtures/pkg-n-plus-one/tsconfig.json');
   const { checker } = loaded;
+  const markers = createMarkerReader(loaded.checker, readPluginList('test/fixtures/pkg-n-plus-one'));
   const file = loaded.sourceFiles.find((f) => f.fileName.endsWith('readers.ts'));
   const declared = (name: string): ts.Type => {
     const declaration = file?.statements.filter(ts.isVariableStatement).flatMap((s) => [...s.declarationList.declarations]).find((d) => d.name.getText() === name);
@@ -85,6 +87,6 @@ describe('model readers: intersections such as populate() rows', () => {
 
   it('the builder populate() returns is no row, but the flow pass reads its model', () => {
     expect(modelShape(checker, returned('builder'))).to.equal(undefined);
-    expect(buildersOf(checker, returned('builder'))).to.deep.equal([{ kind: 'select', model: 'Post' }]);
+    expect(buildersOf(markers, returned('builder'))).to.deep.equal([{ kind: 'select', model: 'Post' }]);
   });
 });

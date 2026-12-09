@@ -5,6 +5,8 @@ A framework package tells the compiler what one of its declarations is with a JS
     /** Rows of one model. @spinajs query select */
     export interface ISelectQueryBuilder<T> { … }
 
+A marker counts only when `spinajs.compilerPlugins` in the `package.json` of the analysed package matches the package that declares it (default `["@spinajs/*"]`). A marker of any other package is ignored, and one `PLG010` info per file names it. A package that marks its own code lists itself: `"compilerPlugins": ["@spinajs/*", "my-app"]`.
+
 The compiler resolves the symbol a piece of application code uses (through imports and re-exports) and reads the tag. A type inherits a marker from its base classes and from the interfaces a class or interface extends; an interface a class only implements passes nothing on. A user declaration with the same name carries no tag and plays no role, and renaming or moving the declaration keeps its role.
 
 A value is one word. Text after it is comment text. A marker reaches other packages through the `.d.ts`, so the package must build with `removeComments` off (the repository default). A package that writes markers has a `tsdoc.json` that extends the repository's root one, because typed lint reads `tsdoc.json` from the package folder.

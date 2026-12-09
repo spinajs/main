@@ -1,1 +1,1 @@
-{ "name": "markers-fixture", "version": "1.0.0", "type": "module", "private": true }
+{ "name": "markers-fixture", "version": "1.0.0", "type": "module", "private": true, "spinajs": { "compilerPlugins": ["@spinajs/*", "markers-fixture"] } }
