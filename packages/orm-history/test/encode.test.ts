@@ -26,9 +26,11 @@ describe('history encoding', () => {
     expect(toHistoryValue({ a: 1 })).to.deep.eq({ a: 1 });
   });
 
-  it('writes an invalid date as null, as JSON does, and reads it as unchanged', () => {
-    expect(toHistoryValue(new Date(NaN))).to.eq(null);
+  // mysql2 hands a zero DATETIME over as an invalid date; null would read back as SQL NULL (an expiry of none).
+  it('writes an invalid date as a marker that is no value, not as null, and reads it as unchanged', () => {
+    expect(toHistoryValue(new Date(NaN))).to.deep.eq({ $invalidDate: true });
     expect(historyEntryOf(spec(), { id: '1', before: { id: 1, at: new Date(NaN) }, after: { id: 1, at: new Date(NaN) } })).to.eq(undefined);
+    expect(historyEntryOf(spec(), { id: '1', before: { id: 1, at: null }, after: { id: 1, at: new Date(NaN) } })).to.deep.eq({ id: '1', op: 'update', data: { before: { at: null }, after: { id: 1, at: { $invalidDate: true } }, changed: ['at'] } });
   });
 
   it('records an insert as its row and a delete as the row it removed', () => {

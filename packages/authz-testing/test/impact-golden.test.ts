@@ -25,7 +25,7 @@ const SCOPES: IRFragment = {
   types: {
     org: { relations: {}, permissions: {} },
     project: { relations: { parent: { allowed: ['org'], source: { kind: 'ancestor', via: 'adapter' } } }, permissions: {} },
-    invoice: { relations: { parent: { allowed: ['project'], source: { kind: 'column', model: 'Invoice', column: 'project_id' } }, owner: { allowed: ['user'], source: { kind: 'column', model: 'Invoice', column: 'author_id' } } }, permissions: {} },
+    invoice: { relations: { parent: { allowed: ['project'], source: { kind: 'column', model: 'Invoice', column: 'project_id' } }, owner: { allowed: ['user'], source: { kind: 'column', model: 'Invoice', column: 'author_id' }, companionsHold: true } }, permissions: {} },
   },
 };
 

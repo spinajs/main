@@ -11,6 +11,7 @@ import type { ColumnStatement } from '../statements.js';
 import type { OrmDriver } from '../driver.js';
 import type { ModelBulkOperation } from '../model-hooks.js';
 import { extractModelDescriptor } from '../descriptor.js';
+import { pkColumns } from '../primary-keys.js';
 import { adoptStatements } from '../explain/execution.js';
 import { RawQuery } from './raw.js';
 import { QueryBuilder } from './base.js';
@@ -237,8 +238,10 @@ export class InsertQueryBuilder extends QueryBuilder<IUpdateResult> {
   public onDuplicate(column?: string | string[]): OnDuplicateQueryBuilder {
     let columnToCheck = column;
     if (!columnToCheck && this._model) {
-      const dsc = extractModelDescriptor(this._model);
-      columnToCheck = dsc!.Columns.filter((c) => c.Unique).map((c) => c.Name);
+      const dsc = extractModelDescriptor(this._model)!;
+      const unique = dsc.Columns.filter((c) => c.Unique).map((c) => c.Name);
+      // SQLite's rowid alias (INTEGER PRIMARY KEY) and MSSQL's key are not reported unique: the key is the conflict target then
+      columnToCheck = unique.length > 0 ? unique : pkColumns(dsc);
     }
 
     this._update = true;

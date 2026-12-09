@@ -50,9 +50,9 @@ function socketUnfilteredInputOf(options: ts.Expression, ctx: ExtractorContext):
   return options.getText();
 }
 
-/** The literal `resource` extractor and `allowAnonymous` of the `@Access` / `@SocketAccess` on `node`, and the `unfilteredInput` of `@SocketAccess`. */
-export function accessOptionsOf(node: ts.HasDecorators | undefined, ctx: ExtractorContext): AccessOptions {
-  const decorator = node && findDecorator(node, ...ACCESS_DECORATORS);
+/** The literal `resource` extractor and `allowAnonymous` of the `@Access` / `@SocketAccess` on `node`, and the `unfilteredInput` of `@SocketAccess`; `decorators` narrows which of them count. */
+export function accessOptionsOf(node: ts.HasDecorators | undefined, ctx: ExtractorContext, decorators: readonly string[] = ACCESS_DECORATORS): AccessOptions {
+  const decorator = node && findDecorator(node, ...decorators);
   const options = decorator?.args[1];
   if (!decorator || !options) return {};
   const unfilteredInput = decorator.name === 'SocketAccess' ? socketUnfilteredInputOf(options, ctx) : undefined;
@@ -65,9 +65,9 @@ export function accessOptionsOf(node: ts.HasDecorators | undefined, ctx: Extract
 }
 
 /** The class-level options as the runtime inherits them: the nearest class of the chain that declares `@Access` / `@SocketAccess`. */
-export function classAccessOptionsOf(cls: ts.ClassDeclaration | undefined, ctx: ExtractorContext): AccessOptions {
-  const declaring = classChain(ctx.checker, cls).find((decl) => findDecorator(decl, ...ACCESS_DECORATORS));
-  return declaring ? accessOptionsOf(declaring, ctx) : {};
+export function classAccessOptionsOf(cls: ts.ClassDeclaration | undefined, ctx: ExtractorContext, decorators: readonly string[] = ACCESS_DECORATORS): AccessOptions {
+  const declaring = classChain(ctx.checker, cls).find((decl) => findDecorator(decl, ...decorators));
+  return declaring ? accessOptionsOf(declaring, ctx, decorators) : {};
 }
 
 /** The method `name` a class has, its own or inherited. */

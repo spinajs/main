@@ -66,10 +66,6 @@ export class TestMigration_2022_02_08_01_13_00 extends OrmMigration {
       table.string('Name');
     });
 
-    // `.unique()` is required for sync()/upsert: InsertQueryBuilder.onDuplicate() derives its
-    // conflict columns from Columns.filter(c => c.Unique) and ignores PrimaryKey, so a
-    // primary-key-only table throws "no unique or primary key columns defined". Every existing
-    // fixture that is sync()'d ( test_many, has_many_1, ... ) declares .unique() for the same reason.
     await connection.schema().createTable('composite_child', (table) => {
       table.int('Id').primaryKey().autoIncrement().unique();
       table.int('tenant_id');

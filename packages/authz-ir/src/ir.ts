@@ -42,6 +42,8 @@ export interface RelationDef {
     | { kind: 'resolver'; type: TypeName; relation: RelationName }; // a RelationResolver's answer, served as data by a TupleSource that knows it
   /** A subject set on this relation sits only on objects under every object of these types its own object lies under (`authz.rbac.setsWithin`). */
   setsWithin?: TypeName[];
+  /** A stored subject that is one of the principal's companions holds the relation for the principal too (RBAC: a companion's assignments speak for it). */
+  companionsHold?: true;
 }
 
 export type Rewrite =
@@ -61,6 +63,8 @@ export type CaveatParamType = 'string' | 'int' | 'double' | 'bool' | 'timestamp'
 export interface CaveatDef {
   params: Record<string, CaveatParamType>;
   expr: Condition;
+  /** An ABAC policy's `principalTypes`: the caveat holds only where the principal's type, or a companion's, is listed (ANDed with `expr`). */
+  principalTypes?: string[];
 }
 
 export type FieldRules = FieldSet;
@@ -130,6 +134,8 @@ export interface PrincipalFacts {
   readonly type: string;
   readonly id: string;
   readonly attributes?: Readonly<Record<string, unknown>>;
+  /** The principals travelling with this one (a share link's signed-in user); a caveat's `principalTypes` match their types too. */
+  readonly companions?: readonly { readonly type: string; readonly id: string }[];
   readonly ceiling?: {
     readonly roles?: readonly string[];
     readonly permissions?: readonly string[];
@@ -166,4 +172,9 @@ export function parseSubjectTypeRef(ref: SubjectTypeRef): ParsedSubjectType {
   const hash = text.indexOf('#');
   if (hash < 0) return { type: text, wildcard: false, ...base };
   return { type: text.slice(0, hash), relation: text.slice(hash + 1), wildcard: false, ...base };
+}
+
+/** Whether the IR marks any relation `companionsHold`: one that marks none may have been compiled before relations carried the mark. */
+export function readsCompanions(ir: PolicyIR): boolean {
+  return Object.values(ir.types).some((t) => Object.values(t.relations).some((r) => r.companionsHold === true));
 }
