@@ -44,7 +44,8 @@ given up, also those dropped beyond the 10000 the tail keeps per connection.
 
 A tail that starts on an empty log, as retention leaves an idle one, takes its first row at the autoincrement's
 high-water mark. It reads up to 10000 sequences below that row again for `lagWindowMs`, since a late commit may be
-among them, and does not count them when it gives them up.
+among them, and does not count them when it gives them up. A tail that starts inside a log counts the gaps below its
+first row like any other: they are sequences in flight when the process started.
 
 ## Retention
 
