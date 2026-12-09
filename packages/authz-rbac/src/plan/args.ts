@@ -15,6 +15,13 @@ export interface RbacPlanRole {
   readonly relation?: string;
 }
 
+/** Roles whose live assignments carry a tag for the principal in a row level security policy. */
+export interface RbacTagHolders {
+  readonly roles: readonly string[];
+  /** The scope types these roles may be held at; absent: any. */
+  readonly scopeTypes?: readonly string[];
+}
+
 export interface RbacAssignmentPlanArgs {
   /** subjectKeyOf keys whose assignments count: the principal's own and those of the sets it reaches. */
   readonly subjects: readonly string[];
@@ -23,12 +30,27 @@ export interface RbacAssignmentPlanArgs {
   readonly global: boolean;
   /** The term subtracts (a deny role): an assignment whose expiry the database cannot read still counts, fail closed. */
   readonly deny?: true;
+  /**
+   * Row level security only: whose assignments count for a role's `tag` besides the granting one (the permit roles,
+   * grouped by the scope types they may be held at). Absent: only the granting assignment's own tag counts.
+   */
+  readonly tagHolders?: readonly RbacTagHolders[];
 }
 
-const ARG_KEYS = ['subjects', 'roles', 'global', 'deny'];
+const ARG_KEYS = ['subjects', 'roles', 'global', 'deny', 'tagHolders'];
+const HOLDER_KEYS = ['roles', 'scopeTypes'];
 const ROLE_KEYS = ['role', 'scopeTypes', 'tag', 'descendantsOnly', 'relation'];
 
 const sorted = (list: readonly string[]): readonly string[] => Object.freeze(sortedUnique(list));
+
+function canonicalHolders(groups: readonly RbacTagHolders[]): readonly RbacTagHolders[] {
+  const out = new Map<string, RbacTagHolders>();
+  for (const g of groups) {
+    const group: RbacTagHolders = Object.freeze({ roles: sorted(g.roles), ...(g.scopeTypes ? { scopeTypes: sorted(g.scopeTypes) } : {}) });
+    out.set(JSON.stringify(group), group);
+  }
+  return Object.freeze([...out].sort(([x], [y]) => compareStrings(x, y)).map(([, g]) => g));
+}
 
 /** Canonical args: equal plans are equal JSON (cache keys, statement caches). */
 export function rbacPlanArgs(a: RbacAssignmentPlanArgs): RbacAssignmentPlanArgs {
@@ -38,7 +60,7 @@ export function rbacPlanArgs(a: RbacAssignmentPlanArgs): RbacAssignmentPlanArgs 
     roles.set(JSON.stringify(role), role);
   }
   const list = [...roles].sort(([x], [y]) => compareStrings(x, y)).map(([, r]) => r);
-  return Object.freeze({ subjects: sorted(a.subjects), roles: Object.freeze(list), global: a.global, ...(a.deny === true ? { deny: true as const } : {}) });
+  return Object.freeze({ subjects: sorted(a.subjects), roles: Object.freeze(list), global: a.global, ...(a.deny === true ? { deny: true as const } : {}), ...(a.tagHolders === undefined ? {} : { tagHolders: canonicalHolders(a.tagHolders) }) });
 }
 
 /** @throws Error naming the problem, for anything but the exact shape: a compiler must not guess at args it does not know. */
@@ -64,5 +86,15 @@ export function parseRbacPlanArgs(args: unknown): RbacAssignmentPlanArgs {
     if (relation !== undefined && (typeof relation !== 'string' || !/^[A-Za-z][A-Za-z0-9_.-]*$/.test(relation))) fail(`roles[${i}].relation must be a relation name`);
     return { role: role as string, ...(scopeTypes !== undefined ? { scopeTypes: names(scopeTypes, `roles[${i}].scopeTypes`) } : {}), ...(tag !== undefined ? { tag: tag as string } : {}), ...(descendantsOnly ? { descendantsOnly: true } : {}), ...(relation !== undefined ? { relation: relation as string } : {}) };
   });
-  return rbacPlanArgs({ subjects: names(args.subjects, 'subjects'), roles, global: args.global as boolean, ...(args.deny === true ? { deny: true as const } : {}) });
+  let tagHolders: RbacTagHolders[] | undefined;
+  if (args.tagHolders !== undefined) {
+    if (!Array.isArray(args.tagHolders)) fail('tagHolders must be an array');
+    tagHolders = (args.tagHolders as unknown[]).map((g, i): RbacTagHolders => {
+      if (!isObject(g)) return fail(`tagHolders[${i}] must be an object`);
+      const extra = Object.keys(g).filter((k) => !HOLDER_KEYS.includes(k));
+      if (extra.length > 0) fail(`tagHolders[${i}] has unknown key(s) ${extra.join(', ')}`);
+      return { roles: names(g.roles, `tagHolders[${i}].roles`), ...(g.scopeTypes !== undefined ? { scopeTypes: names(g.scopeTypes, `tagHolders[${i}].scopeTypes`) } : {}) };
+    });
+  }
+  return rbacPlanArgs({ subjects: names(args.subjects, 'subjects'), roles, global: args.global as boolean, ...(args.deny === true ? { deny: true as const } : {}), ...(tagHolders === undefined ? {} : { tagHolders }) });
 }
