@@ -4,6 +4,8 @@ import { DecisionReplay, ReplayBusy, ReplayInTransaction, resourceKey } from '@s
 import type { ReplayOptions, ReplayReport, ReplayTreeNode, ReplayVerdict } from '@spinajs/authz';
 import { Argument, Command, Option, SystemTask } from '@spinajs/cli';
 
+import type { ModelBase } from '@spinajs/orm';
+
 import { AuthzOrmCliCommand } from '../base.js';
 
 interface ReplayCliOptions {
@@ -43,9 +45,20 @@ export class ReplayCommand extends AuthzOrmCliCommand {
   /** How long to wait before asking again while `authz.replay.concurrency` replays run in this process. */
   public RetryMs = 1000;
 
-  public async execute(decisionId: string, options: ReplayCliOptions = {}): Promise<void> {
-    // registers DbDecisionReplay and the decision log and changelog models it reads
+  protected async records(): Promise<ReadonlyArray<typeof ModelBase>> {
+    // registers DbDecisionReplay
     await import('../../replay/index.js');
+    const [{ AuthzDecisionLogEntry }, { ChangeLogRecord }, { HorizonRecord, LostRecord }, { PolicyVersionRecord }, { ScopeAttributeRecord, ScopeAttributeVersionRecord }] = await Promise.all([
+      import('../../audit/decision-log-model.js'),
+      import('../../changelog/record.js'),
+      import('../../changelog/horizon.js'),
+      import('../../changelog/policy-version.js'),
+      import('../../scope-attributes/records.js'),
+    ]);
+    return [AuthzDecisionLogEntry, ChangeLogRecord, HorizonRecord, LostRecord, PolicyVersionRecord, ScopeAttributeRecord, ScopeAttributeVersionRecord];
+  }
+
+  public async execute(decisionId: string, options: ReplayCliOptions = {}): Promise<void> {
     await this.command(
       () => ({ format: choice(options.format, 'text', FORMATS, '--format'), failOn: choice(options.failOn, 'divergent', FAIL_ON, '--fail-on'), replay: maxChangesOf(options.maxChanges) }),
       async ({ format, failOn, replay }) => {

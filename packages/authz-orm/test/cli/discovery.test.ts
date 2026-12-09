@@ -87,8 +87,8 @@ describe('authz-orm cli discovery', function () {
       expect(modelsAtOrmBoot('ancestors-verify.js', 'AncestorsVerifyCommand', [])).to.include('AncestorRecord');
     });
 
-    it('authz:replay: the decision log, changelog and scope attribute records', () => {
-      expect(modelsAtOrmBoot('replay.js', 'ReplayCommand', ['0190a4b2-0000-7000-8000-000000000000', {}])).to.include.members(['AuthzDecisionLogEntry', 'ChangeLogRecord', 'ScopeAttributeRecord', 'ScopeAttributeVersionRecord']);
+    it('authz:replay: the decision log, changelog, horizon, policy version and scope attribute records', () => {
+      expect(modelsAtOrmBoot('replay.js', 'ReplayCommand', ['0190a4b2-0000-7000-8000-000000000000', {}])).to.include.members(['AuthzDecisionLogEntry', 'ChangeLogRecord', 'HorizonRecord', 'LostRecord', 'PolicyVersionRecord', 'ScopeAttributeRecord', 'ScopeAttributeVersionRecord']);
     });
 
     it('authz:compile: PolicyVersionRecord with --record only', () => {
