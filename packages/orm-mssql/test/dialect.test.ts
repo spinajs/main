@@ -231,6 +231,45 @@ describe('mssql statements', function () {
     expect(id).to.include({ AutoIncrement: true });
   });
 
+  it('names the unique indexes of a column, empty for a UNIQUE column in none that can be a target', async () => {
+    const column = (COLUMN_NAME: string) => ({ COLUMN_NAME, DATA_TYPE: 'int', IS_NULLABLE: 'NO', CHARACTER_MAXIMUM_LENGTH: null, IS_IDENTITY: 0 });
+    const indexReads: unknown[][] = [];
+    driver.executeOnDb = (stmt: string, params: unknown[]) => {
+      if (stmt.includes('sys.indexes')) indexReads.push(params);
+      return Promise.resolve(
+        stmt.includes('INFORMATION_SCHEMA.COLUMNS')
+          ? ['Id', 'TenantId', 'Code', 'Slug', 'Email', 'Name'].map(column)
+          : stmt.includes('INFORMATION_SCHEMA.TABLE_CONSTRAINTS')
+          ? [
+              { COLUMN_NAME: 'Id', CONSTRAINT_TYPE: 'PRIMARY KEY' },
+              { COLUMN_NAME: 'TenantId', CONSTRAINT_TYPE: 'UNIQUE' },
+              { COLUMN_NAME: 'Code', CONSTRAINT_TYPE: 'UNIQUE' },
+              { COLUMN_NAME: 'Slug', CONSTRAINT_TYPE: 'UNIQUE' },
+            ]
+          : stmt.includes('sys.indexes')
+          ? [
+              { index_name: 'uq_tenant_code', column_name: 'TenantId' },
+              { index_name: 'uq_tenant_code', column_name: 'Code' },
+              { index_name: 'ix_email', column_name: 'Email' },
+            ]
+          : [],
+      );
+    };
+
+    const columns = await driver.tableInfo('users');
+
+    expect(Object.fromEntries(columns.map((c) => [c.Name, c.UniqueConstraints]))).to.deep.eq({
+      Id: undefined,
+      TenantId: ['uq_tenant_code'],
+      Code: ['uq_tenant_code'],
+      Slug: [],
+      Email: ['ix_email'],
+      Name: undefined,
+    });
+    // no Options.Schema: the indexes of the table in any schema, as its columns are read
+    expect(indexReads).to.deep.eq([['users']]);
+  });
+
   it('upserts from the inserted values, on every unique column, without a model', () => {
     const out = sql(driver.insert().into('users').values({ Email: 'e', Tenant: 't', Name: 'n' }).onDuplicate(['Email', 'Tenant']).update(['Name']));
 

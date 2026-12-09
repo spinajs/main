@@ -1135,8 +1135,8 @@ export interface IColumnDescriptor {
 
   /**
    * The names of the unique indexes (a UNIQUE constraint's included) that hold the column and that an upsert can
-   * target, each as a whole: set, even empty, by a driver that reads them (PostgreSQL), and then it alone decides the
-   * column's conflict targets. Unset: a `Unique` column is a target of its own.
+   * target, each as a whole: set, even empty, by a driver that reads them (PostgreSQL, SQL Server), and then it alone
+   * decides the column's conflict targets. Unset: a `Unique` column is a target of its own.
    */
   UniqueConstraints?: string[];
 
