@@ -662,8 +662,9 @@ export class PostgresOrmDriver extends SqlDriver {
 
     // The unique indexes ON CONFLICT can infer, a UNIQUE constraint's included: valid, not deferrable, no predicate, no
     // expression. Only the key columns: INCLUDE columns follow them in indkey and are not part of the target.
+    // indnullsnotdistinct is PostgreSQL 15+; read through to_jsonb, an older server has no such key and the query still runs.
     const targets = (await this.executeOnDb(
-      `SELECT i.relname AS index_name, a.attname AS column_name
+      `SELECT i.relname AS index_name, a.attname AS column_name, (to_jsonb(ix) ->> 'indnullsnotdistinct')::boolean IS TRUE AS nulls_not_distinct
        FROM pg_index ix
        JOIN pg_class t ON t.oid = ix.indrelid
        JOIN pg_namespace ns ON ns.oid = t.relnamespace
@@ -673,12 +674,13 @@ export class PostgresOrmDriver extends SqlDriver {
          AND t.relname = ? AND ns.nspname = ?`,
       [name, dbSchema],
       QueryContext.Select,
-    )) as Array<{ index_name: string; column_name: string }>;
+    )) as Array<{ index_name: string; column_name: string; nulls_not_distinct: boolean }>;
 
     return tblInfo.map((r: ITableColumnInfo) => {
       const isPrimary = constraints.find((c) => c.constraint_type === 'PRIMARY KEY' && c.column_name === r.column_name) !== undefined;
       const isUnique = constraints.some((c) => c.constraint_type === 'UNIQUE' && c.column_name === r.column_name);
       const uniqueConstraints = targets.filter((t) => t.column_name === r.column_name).map((t) => t.index_name);
+      const nullsNotDistinct = targets.filter((t) => t.column_name === r.column_name && t.nulls_not_distinct).map((t) => t.index_name);
 
       return {
         // udt_name is the concrete type ( int4, varchar, numeric ); data_type spells the
@@ -706,6 +708,7 @@ export class PostgresOrmDriver extends SqlDriver {
         // A primary key IS a unique constraint.
         Unique: isUnique || isPrimary,
         ...(isUnique || uniqueConstraints.length > 0 ? { UniqueConstraints: uniqueConstraints } : {}),
+        ...(nullsNotDistinct.length > 0 ? { NullsNotDistinct: nullsNotDistinct } : {}),
       };
     });
   }

@@ -1141,6 +1141,12 @@ export interface IColumnDescriptor {
   UniqueConstraints?: string[];
 
   /**
+   * The names among `UniqueConstraints` of the indexes that treat NULLs as equal (PostgreSQL 15+
+   * `UNIQUE NULLS NOT DISTINCT`): a row holding NULL in the column still conflicts there.
+   */
+  NullsNotDistinct?: string[];
+
+  /**
    * Is uuid generated column
    */
   Uuid: boolean | undefined;
