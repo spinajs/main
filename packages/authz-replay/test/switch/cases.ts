@@ -1,6 +1,6 @@
 import { expect } from 'chai';
 
-import { DecisionLogTap, TRUE } from '@spinajs/authz';
+import { DecisionLogTap, SYSTEM, TRUE, runWithPrincipal } from '@spinajs/authz';
 import type { DecisionRecord, PolicyHashSource, Principal, ReplayReport, ResourceRef } from '@spinajs/authz';
 import { canonicalize, policyHash } from '@spinajs/authz-ir';
 import type { PolicyIR } from '@spinajs/authz-ir';
@@ -194,17 +194,21 @@ export const SWITCH_CASES: readonly SwitchCase[] = [
     name: 'a tuple, an assignment and a relation column changed after the decision',
     async run(stack) {
       const session = await stack.session(worldOf(PARENTS, false));
+      const orm = session.lane?.orm;
+      if (orm === undefined) throw new Error('the e2e session has no orm lane');
       const { id: grant } = await stack.assign(VIEWER_P0);
       await stack.tuples.write([{ object: D1, relation: 'viewer', subject: { type: 'user', id: 'u0' } }], [], ROOT);
       const record = await stack.decided(session, 'u0', 'task:read', T0);
       await pause(PAUSE_MS);
       await stack.inTx((tx) => stack.assignments.revoke(grant, ROOT, tx));
       await stack.tuples.write([], [{ object: D1, relation: 'viewer', subject: { type: 'user', id: 'u0' } }], ROOT);
+      await runWithPrincipal(SYSTEM, () => orm.run({ op: 'update', model: 'Task', values: { project_id: 'p1' }, where: { id: 't0' } }));
       return { id: record.id };
     },
     check(r) {
       faithfulAllow(r, 'outcome');
       expect(readsOf(r, 'assignment').some((x) => x.origin === 'history'), JSON.stringify(r.reads)).to.equal(true);
+      expect(readsOf(r, 'column').some((x) => x.origin === 'history'), JSON.stringify(r.reads)).to.equal(true);
     },
   },
   {
