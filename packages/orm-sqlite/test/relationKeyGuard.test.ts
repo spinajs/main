@@ -152,10 +152,11 @@ describe('sqlite: the belongs-to key check runs as the first middleware of a mod
     expect((await rowsOf('zz_guard_stamped'))[0]?.Sku).to.eq('a');
   });
 
-  it('an update() whose only change is the key an unsaved target cannot give resolves without a statement and without a refusal', async () => {
-    // order_id null: with a loaded key the foreign key itself is a change, and toSql() writes its column.
+  it('an update() with nothing changed while its belongs-to holds an unsaved target resolves without a statement and without a refusal', async () => {
+    // order_id null, as the unsaved target's key: with a loaded key the foreign key itself would be a change.
     const child = loaded(new UowOrderItem({ Id: 1, Sku: 'item 1', Qty: 1, order_id: null }));
     child.Order.Value = unsavedOrder();
+    expect(child.changeSet()).to.deep.eq([]);
 
     const out = await attempt(() => child.update());
 
