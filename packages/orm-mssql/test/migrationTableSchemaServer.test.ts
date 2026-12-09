@@ -133,4 +133,13 @@ describe('mssql migration table in another schema (live server)', function () {
     expect(ran).to.eql(['app']);
     expect(await schemasHolding('spinajs_migration')).to.eql(['app']);
   });
+
+  it('passes when the table is in the connection schema and in another schema too', async () => {
+    await plain.executeOnDb('CREATE TABLE dbo.spinajs_migration (Id INT)', [], QueryContext.Schema);
+    expect(await schemasHolding('spinajs_migration')).to.eql(['app', 'dbo']);
+
+    const status = await runner('ox76-app', app, Ox76_App_2031_01_01_00_00_00).status({ readOnly: true });
+    expect(status.map((s) => s.applied)).to.eql([true]);
+    await expect(runner('ox76-app', app, Ox76_App_2031_01_01_00_00_00).up()).to.be.fulfilled;
+  });
 });

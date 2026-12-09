@@ -77,7 +77,9 @@ export function otherCatalog(catalog: string | undefined, database: string | und
 
 /** The connection's `Options.Schema`, the schema its queries name a table in; undefined without one (also an empty one). */
 export function connectionSchema(options: IDriverOptions): string | undefined {
-  return (options.Options as { Schema?: string } | undefined)?.Schema || undefined;
+  const extra: unknown = options.Options;
+  const schema = typeof extra === 'object' && extra !== null && 'Schema' in extra ? extra.Schema : undefined;
+  return typeof schema === 'string' && schema !== '' ? schema : undefined;
 }
 
 /** The `INFORMATION_SCHEMA` filter on the connection's `Options.Schema`; none without one. */
@@ -102,7 +104,7 @@ export function msSqlTableName(quoter: IdentifierQuoter, table: string, database
 @NewInstance()
 export class MsSqlJoinStatement extends SqlJoinStatement {
   protected qualifiedTable(driver: OrmDriver, table: string): string {
-    return msSqlTableName(this.Quoter, table, driver.Options.Database, (driver.Options.Options as { Schema?: string } | undefined)?.Schema);
+    return msSqlTableName(this.Quoter, table, driver.Options.Database, connectionSchema(driver.Options));
   }
 }
 

@@ -1,7 +1,7 @@
 import { DefaultMigrationService, OrmException, QueryContext } from '@spinajs/orm';
 import type { IMigrationRecord, TableQueryBuilder } from '@spinajs/orm';
 import type { MsSqlOrmDriver } from './index.js';
-import { connectionSchema } from './statements.js';
+import { connectionSchema, msSqlEscapeIdentifier } from './statements.js';
 
 /**
  * Refuses to run when `Options.Schema` is set and a migration table sits only in another schema of the database.
@@ -26,7 +26,7 @@ export class MsSqlMigrationService extends DefaultMigrationService {
     if (!schema) return;
 
     const rows: Array<{ s: string }> = await this.driver.executeOnDb(
-      'SELECT TABLE_SCHEMA AS s FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_NAME=? AND NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_NAME=? AND TABLE_SCHEMA=?)',
+      'SELECT TABLE_SCHEMA AS s FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_NAME=? AND NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_NAME=? AND TABLE_SCHEMA=?) ORDER BY TABLE_SCHEMA',
       [name, name, schema],
       QueryContext.Select,
     );
@@ -35,7 +35,7 @@ export class MsSqlMigrationService extends DefaultMigrationService {
 
     const found = rows.map((r) => r.s).join(', ');
     throw new OrmException(
-      `Migration table ${name} of connection ${this.driver.Options.Name} is in schema ${found}, but Options.Schema is ${schema}: move ${this.table} and ${this.lockTable} there first ( ALTER SCHEMA [${schema}] TRANSFER [${rows[0].s}].[${name}] ) or remove Options.Schema`,
+      `Migration table ${name} of connection ${this.driver.Options.Name} is in schema ${found}, but Options.Schema is ${schema}: move ${this.table} and ${this.lockTable} there first ( ALTER SCHEMA ${msSqlEscapeIdentifier(schema)} TRANSFER ${msSqlEscapeIdentifier(rows[0].s)}.${msSqlEscapeIdentifier(name)} ) or remove Options.Schema`,
     );
   }
 }
