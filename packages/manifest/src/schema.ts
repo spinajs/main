@@ -1474,6 +1474,9 @@ export const manifestSchema: Record<string, any> = {
         },
         "unique": {
           "type": "boolean"
+        },
+        "nullsNotDistinct": {
+          "type": "boolean"
         }
       },
       "required": [

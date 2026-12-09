@@ -223,7 +223,8 @@ export interface ColumnSqlSpec {
   inferred?: boolean;
 }
 
-export interface ModelIndex { name?: string; columns: string[]; unique: boolean }
+/** `nullsNotDistinct`: a unique index that treats NULLs as equal (PostgreSQL 15+ `NULLS NOT DISTINCT`); absent in fragments older than the field. */
+export interface ModelIndex { name?: string; columns: string[]; unique: boolean; nullsNotDistinct?: boolean }
 
 export interface ModelColumn {
   name: string;

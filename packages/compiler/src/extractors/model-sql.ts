@@ -101,6 +101,7 @@ export function modelIndexes(node: ts.ClassDeclaration, ctx: ExtractorContext): 
       if (!Array.isArray(columns) || columns.length === 0 || !columns.every((c) => typeof c === 'string')) return [];
       const name = stringValue(propertyInitializer(d.args[1], 'name'), ctx);
       const unique = literalValue(propertyInitializer(d.args[1], 'unique'), ctx) === true;
-      return [{ ...(name ? { name } : {}), columns, unique }];
+      const nullsNotDistinct = literalValue(propertyInitializer(d.args[1], 'nullsNotDistinct'), ctx) === true;
+      return [{ ...(name ? { name } : {}), columns, unique, ...(nullsNotDistinct ? { nullsNotDistinct } : {}) }];
     });
 }

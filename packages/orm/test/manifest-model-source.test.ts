@@ -98,6 +98,21 @@ describe('manifest model source', () => {
     ]);
   });
 
+  it('lists in NullsNotDistinct only the unique indexes flagged nullsNotDistinct', () => {
+    const entry = model('Item', 'items', [id(), col('TenantId', { family: 'integer' }), col('Code', { family: 'text' }), col('Sku', { family: 'text', unique: true })], {
+      indexes: [
+        { columns: ['TenantId', 'Code'], unique: true, nullsNotDistinct: true },
+        { name: 'items_tenant_sku', columns: ['TenantId', 'Sku'], unique: true },
+      ],
+    });
+    expect(manifestColumns(entry, POSTGRES).map((c) => [c.Name, c.UniqueConstraints, c.NullsNotDistinct])).to.deep.equal([
+      ['Id', undefined, undefined],
+      ['TenantId', ['uq_items_TenantId_Code', 'items_tenant_sku'], ['uq_items_TenantId_Code']],
+      ['Code', ['uq_items_TenantId_Code'], ['uq_items_TenantId_Code']],
+      ['Sku', ['items_tenant_sku', 'uq_items_Sku'], undefined],
+    ]);
+  });
+
   it('names no unique constraint for a key column that also states unique, as migrate-diff creates none', () => {
     const entry = model('Tag', 'tags', [col('Id', { family: 'integer', unique: true }, { primary: true }), col('Name', { family: 'text' })]);
     expect(manifestColumns(entry, POSTGRES).map((c) => [c.Name, c.Unique, c.UniqueConstraints])).to.deep.equal([

@@ -3,6 +3,7 @@ import { DateTime } from 'luxon';
 import { Version } from './version.js';
 
 @Model('tags')
+@Index(['Name'], { unique: true, nullsNotDistinct: true })
 export class Tag extends ModelBase<Tag> {
   @Primary() public Id: number;
   public Name: string;
