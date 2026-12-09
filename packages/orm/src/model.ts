@@ -1869,7 +1869,7 @@ export const MODEL_STATIC_MIXINS = staticMixins({
 
     // check for all unique columns ( unique constrain )
     // skip columns that don't have a value in the provided data
-    description.Columns.filter((c) => c.Unique || c.PrimaryKey).forEach((c) => {
+    description.Columns.filter((c) => c.Unique || c.PrimaryKey || (c.UniqueConstraints?.length ?? 0) > 0).forEach((c) => {
       const value = (data as any)?.[c.Name];
       if (value !== undefined) {
         query.andWhere(c.Name, value);

@@ -53,7 +53,10 @@ function uniqueKey(entry: ModelEntry, sql: ColumnSqlSpec, dialect: SqlDialectPro
   return sql.nativeType !== undefined ? sql.nativeType.toLowerCase() !== rowid : !familiesOf(rowid, dialect)?.includes(sql.family);
 }
 
-/** The model's unique constraints as migrate-diff creates them: its unique `@Index`es and each `@Column({ unique })`. */
+/**
+ * The model's unique constraints: its unique `@Index`es and each non-key `@Column({ unique })`. Each is named as
+ * migrate-diff names the indexes it creates; the name only groups the columns of one constraint.
+ */
 function uniqueIndexes(entry: ModelEntry): ModelIndex[] {
   const single = entry.columns.filter((c) => !c.primary && columnSpecOf(c).unique === true).map((c): ModelIndex => ({ columns: [c.name], unique: true }));
   return [...(entry.indexes ?? []).filter((i) => i.unique), ...single];
@@ -79,7 +82,9 @@ export function manifestColumns(entry: ModelEntry, dialect?: SqlDialectProfile):
       AutoIncrement: autoIncrementOf({ sql, primary: column.primary }),
       Converter: null,
       Schema: undefined,
-      Unique: (column.primary && uniqueKey(entry, sql, dialect)) || sql.unique === true || constraints.length > 0,
+      // A composite's member is not Unique: the untargeted onDuplicate() names every Unique column, which then matches
+      // no constraint on sqlite or mssql. UniqueConstraints still groups it.
+      Unique: (column.primary && uniqueKey(entry, sql, dialect)) || sql.unique === true || unique.some((i) => i.columns.length === 1 && i.columns[0] === column.name),
       ...(constraints.length > 0 ? { UniqueConstraints: constraints } : {}),
       Uuid: false,
       Ignore: false,

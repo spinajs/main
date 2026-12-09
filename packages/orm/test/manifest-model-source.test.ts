@@ -79,19 +79,29 @@ describe('manifest model source', () => {
     expect(unique(account, { ...POSTGRES, uniquePrimaryKey: 'none' })).to.deep.equal(['Ref']);
   });
 
-  it('names the unique constraints that hold each column, as migrate-diff creates them, and flags their columns Unique', () => {
-    const entry = model('Member', 'members', [id(), col('TenantId', { family: 'integer' }), col('Code', { family: 'text' }), col('Email', { family: 'text', unique: true }), col('Name', { family: 'text' })], {
+  it('names the unique constraints that hold each column, and flags only the column of a single-column one Unique', () => {
+    const entry = model('Member', 'members', [id(), col('TenantId', { family: 'integer' }), col('Code', { family: 'text' }), col('Email', { family: 'text', unique: true }), col('Slug', { family: 'text' }), col('Name', { family: 'text' })], {
       indexes: [
         { columns: ['TenantId', 'Code'], unique: true },
         { name: 'members_tenant_email', columns: ['TenantId', 'Email'], unique: true },
+        { columns: ['Slug'], unique: true },
         { columns: ['Name'], unique: false },
       ],
     });
     expect(manifestColumns(entry, POSTGRES).map((c) => [c.Name, c.Unique, c.UniqueConstraints])).to.deep.equal([
       ['Id', true, undefined],
-      ['TenantId', true, ['uq_members_TenantId_Code', 'members_tenant_email']],
-      ['Code', true, ['uq_members_TenantId_Code']],
+      ['TenantId', false, ['uq_members_TenantId_Code', 'members_tenant_email']],
+      ['Code', false, ['uq_members_TenantId_Code']],
       ['Email', true, ['members_tenant_email', 'uq_members_Email']],
+      ['Slug', true, ['uq_members_Slug']],
+      ['Name', false, undefined],
+    ]);
+  });
+
+  it('names no unique constraint for a key column that also states unique, as migrate-diff creates none', () => {
+    const entry = model('Tag', 'tags', [col('Id', { family: 'integer', unique: true }, { primary: true }), col('Name', { family: 'text' })]);
+    expect(manifestColumns(entry, POSTGRES).map((c) => [c.Name, c.Unique, c.UniqueConstraints])).to.deep.equal([
+      ['Id', true, undefined],
       ['Name', false, undefined],
     ]);
   });
