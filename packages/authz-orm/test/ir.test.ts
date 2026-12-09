@@ -7,7 +7,7 @@ import { Model, ModelBase, Primary } from '@spinajs/orm';
 
 import { AccessResource, Owner, Parent, Relation, Self, ormToIR, registerAccessResource, registerParentSource } from '../src/index.js';
 import type { ParentSource } from '../src/index.js';
-import { resetRegistry } from '../src/registry.js';
+import { nameOf, resetRegistry } from '../src/registry.js';
 import type { ModelClass } from '../src/registry.js';
 import { ColumnHistoryContributor } from '../src/replay/column-source.js';
 
@@ -76,24 +76,23 @@ describe('authz-orm: ormToIR', () => {
     expect(Object.keys(fragments[0].types!.job.relations)).to.deep.equal(['parent', 'owner']);
   });
 
-  /** A parentless JobView registered before Job `@Parent('project')` on its table; the tenant column is derived for `derivedFor`. */
-  function withTenantJobs(derivedFor: 'JobView' | 'both', body: (Job: ModelClass, JobView: ModelClass) => void): void {
+  /** A parentless JobView and Job `@Parent('project')` on one table, `first` registered first; the tenant column is derived for `derivedFor`. */
+  function withTenantJobs(derivedFor: 'JobView' | 'both', body: (Job: ModelClass, JobView: ModelClass) => void, first: 'Job' | 'JobView' = 'JobView'): void {
     const derived = new Set<unknown>();
     // As @spinajs/tenancy-orm/authz derives the tenant column for the classes of a tenant model.
     const tenantColumn: ParentSource = (model) => (derived.has(model) ? [{ property: 'tenant_id', column: 'tenant_id', type: 'tenant', nullable: false }] : []);
     registerParentSource(tenantColumn);
     try {
       @Model('ir_jobs')
-      @AccessResource('job')
       class JobView extends ModelBase {
         @Primary() public id: number;
       }
       @Model('ir_jobs')
-      @AccessResource('job')
       class Job extends ModelBase {
         @Primary() public id: number;
         @Parent('project') public project_id: number;
       }
+      for (const cls of first === 'JobView' ? [JobView, Job] : [Job, JobView]) AccessResource('job')(cls);
       derived.add(JobView);
       if (derivedFor === 'both') derived.add(Job);
       // Again: clears the entries built while the classes were decorated, before `derived` named them.
@@ -119,6 +118,24 @@ describe('authz-orm: ormToIR', () => {
       });
     });
   });
+
+  for (const first of ['JobView', 'Job'] as const) {
+    it(`gives every class of one table the parents derived for any of them, ${first} registered first, so their fragments agree`, () => {
+      withTenantJobs(
+        'JobView',
+        (Job, JobView) => {
+          const { ir, conflicts } = mergeFragments(ormToIR());
+          expect(conflicts).to.deep.equal([]);
+          expect(ir.types.job.relations).to.deep.include({
+            parent_project_id: { allowed: ['project'], source: { kind: 'column', model: nameOf(Job), column: 'project_id' } },
+            parent_tenant_id: { allowed: ['tenant'], source: { kind: 'column', model: nameOf(JobView), column: 'tenant_id' } },
+            parent: { allowed: ['project', 'tenant'], source: { kind: 'ancestor', via: 'orm' } },
+          });
+        },
+        first,
+      );
+    });
+  }
 
   it('names a derived parent only the class without @Parent has after that class, as the changelog logs it and replay reads it', () => {
     withTenantJobs('JobView', (Job, JobView) => {

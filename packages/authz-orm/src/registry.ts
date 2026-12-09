@@ -263,28 +263,41 @@ export function namedRelation(entry: ResourceEntry, name: string): OwnerColumns 
 
 const declaresParents = (entry: ResourceEntry | undefined): boolean => entry?.parents.some((p) => p.derived !== true) ?? false;
 
+/** The parents of a row's table, and for each parent column the class whose own entry has it: its changes are logged and named under that class. */
+export interface TableParents {
+  readonly entry: ResourceEntry;
+  readonly sources: ReadonlyMap<string, ModelClass>;
+}
+
 /**
  * The ancestor links and the parent history of a row belong to its table. A class that declares no parent of its own
- * (`@Parent` or `registerAccessResource`) reads and writes them by every parent, derived ones included, of the first class
- * of its type on that table that declares some, with its own derived parents beside them; a derived parent declares nothing.
+ * (`@Parent` or `registerAccessResource`) reads and writes them by the parents of the first class of its type on that
+ * table that declares some; a derived parent declares nothing. Every class there also takes the parents derived for any
+ * class there, so the classes of a table agree whichever registered first.
  */
 export function withTableParents(model: ModelClass, entry: ResourceEntry): ResourceEntry {
   return tableParents(model, entry).entry;
 }
 
-/** As `withTableParents`, with the registered class that declares the parents, which their changes are logged under. */
-export function tableParents(model: ModelClass, entry: ResourceEntry): { readonly entry: ResourceEntry; readonly declaring: ModelClass } {
+const parentOrigin = (p: ParentEntry, from: ModelClass): string => (p.derived === true ? `derived as '${p.type}' on ${nameOf(from)}` : `@Parent('${p.type}') on ${nameOf(from)}`);
+
+/** As `withTableParents`, with the class each parent column is logged and named under. */
+export function tableParents(model: ModelClass, entry: ResourceEntry): TableParents {
   const table = tableKey(model);
-  if (declaresParents(entry) || table === undefined) return { entry, declaring: entry.registered };
-  const cls = classesOf(entry.type).find((c) => tableKey(c) === table && declaresParents(entryOf(c)));
-  const declared = cls === undefined ? undefined : entryOf(cls);
-  if (declared === undefined) return { entry, declaring: entry.registered };
-  for (const p of entry.parents) {
-    const same = declared.parents.find((d) => d.column === p.column);
-    if (same && same.type !== p.type) throw new AuthzConfigError(`${nameOf(model)} (resource '${entry.type}'): parent column ${p.column} is @Parent('${same.type}') on ${nameOf(declared.registered)} and derived as '${p.type}'`);
-  }
-  const own =entry.parents.filter((p) => !declared.parents.some((d) => d.column === p.column));
-  return { entry: { ...entry, parents: [...declared.parents, ...own] }, declaring: declared.registered };
+  const classes = table === undefined ? [] : classesOf(entry.type).flatMap((c) => (tableKey(c) === table ? (entryOf(c) ?? []) : []));
+  const base = declaresParents(entry) ? entry : (classes.find(declaresParents) ?? entry);
+  const found = new Map<string, { readonly parent: ParentEntry; readonly from: ModelClass }>();
+  const add = (parent: ParentEntry, from: ModelClass): void => {
+    const same = found.get(parent.column);
+    if (same === undefined) found.set(parent.column, { parent, from });
+    else if (same.parent.type !== parent.type) throw new AuthzConfigError(`${nameOf(model)} (resource '${entry.type}'): parent column ${parent.column} is ${parentOrigin(same.parent, same.from)} and ${parentOrigin(parent, from)}`);
+  };
+  for (const p of base.parents) add(p, base.registered);
+  for (const e of [...classes, entry]) for (const p of e.parents) if (p.derived === true) add(p, e.registered);
+  const parents = [...found.values()].map((f) => f.parent);
+  const sources = new Map([...found].map(([column, f]) => [column, f.from]));
+  const same = parents.length === entry.parents.length && parents.every((p) => entry.parents.includes(p));
+  return { entry: same ? entry : { ...entry, parents }, sources };
 }
 
 /** Compared without case: SQLite, MSSQL and MySQL on Windows read `Tasks` and `tasks` as one table. */

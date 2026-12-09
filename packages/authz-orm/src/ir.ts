@@ -15,8 +15,8 @@ export interface OrmIROptions {
  * (with several parent columns, `parent_<column>` each plus `parent` read from the ancestor closure), `@Owner`
  * is `owner`, `@Self` is `self` and `@Relation(name)` is `name`, all read from the row, never from a tuple
  * table. Inherited decorators and `registerAccessResource` options are included, as `entryOf` merges them. A class
- * without declared parents takes the parents of its table (`tableParents`), named after the class that declares them
- * as the changelog logs them, so the fragments of the classes of one table do not conflict.
+ * takes the parents of its table (`tableParents`), each named after the class whose own entry has it, as the changelog
+ * logs them, so the fragments of the classes of one table do not conflict.
  */
 export function ormToIR(options: OrmIROptions = {}): IRFragment[] {
   const out: IRFragment[] = [];
@@ -32,9 +32,8 @@ function typeOf(cls: ModelClass, entry: ResourceEntry, principalTypes: readonly 
   const model = nameOf(cls);
   const column = (c: string, typeColumn?: string, of = model): RelationDef['source'] => ({ kind: 'column', model: of, column: c, ...(typeColumn === undefined ? {} : { typeColumn }) });
   const principal = (c: OwnerColumns): RelationDef => ({ allowed: c.typeColumn === undefined ? ['user'] : [...principalTypes], source: column(c.column, c.typeColumn) });
-  const { entry: table, declaring } = tableParents(cls, entry);
-  const declared = new Set((entryOf(declaring)?.parents ?? []).map((p) => p.column));
-  const parent = (c: string): RelationDef['source'] => column(c, undefined, declared.has(c) ? nameOf(declaring) : model);
+  const { entry: table, sources } = tableParents(cls, entry);
+  const parent = (c: string): RelationDef['source'] => column(c, undefined, nameOf(sources.get(c) ?? cls));
   const parents = table.parents;
   if (parents.length === 1) relations.parent = { allowed: [parents[0].type], source: parent(parents[0].column) };
   if (parents.length > 1) {

@@ -69,7 +69,7 @@ describe('authz-orm parent sources', () => {
       public tenant_id: string;
     }
     try {
-      expect(() => tableParents(ClashRoomLease, entryOf(ClashRoomLease)!)).to.throw(AuthzConfigError, "ClashRoomLease (resource 'clash_room'): parent column tenant_id is @Parent('org') on ClashRoom and derived as 'tenant'");
+      expect(() => tableParents(ClashRoomLease, entryOf(ClashRoomLease)!)).to.throw(AuthzConfigError, "ClashRoomLease (resource 'clash_room'): parent column tenant_id is @Parent('org') on ClashRoom and derived as 'tenant' on ClashRoomLease");
     } finally {
       // Registered for this file only: the policy compile of a later file reads every registered class.
       unregisterResource(ClashRoom);

@@ -161,6 +161,19 @@ describe('ColumnChangeObserver', function () {
         });
       });
 
+      it('a parent derived for one class of the table only is logged under that class, whichever class writes it', async () => {
+        await withTenantJobs('JobView', async (Job, JobView) => {
+          await Job.insert({ id: 'j1', project_id: 'p1', tenant: 't1' });
+          const log = await logged();
+          expect(log.map((r) => (r.payload as { model: string; column: string })).map((p) => [p.model, p.column])).to.deep.equal([
+            [Job.name, 'project_id'],
+            [JobView.name, 'tenant'],
+          ]);
+          const replay = new ColumnHistoryContributor();
+          expect(log.map((r) => replay.edges(r).map((e) => e.relation))).to.deep.equal([['parent_project_id'], ['parent_tenant']]);
+        });
+      });
+
       it('a derived parent the class that declares the parents does not have is logged under the class that writes it, where replay reads it', async () => {
         await withTenantJobs('JobView', async (Job, JobView) => {
           await JobView.insert({ id: 'j1', project_id: 'p1', tenant: 't1' });
