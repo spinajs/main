@@ -1,0 +1,29 @@
+# Diagnostic codes
+
+Every code `spinajs doctor` and `spinajs build` can report, what it means and how to fix it.
+
+Each diagnostic has a severity: `error`, `warning` or `info`. `spinajs doctor` exits with `1` when a diagnostic reaches the `--fail-on` severity (`error` by default; `--fail-on warning` fails on warnings too), otherwise with `0`. `spinajs build` prints its diagnostics and a count per severity. It exits with `1` when a diagnostic is an `error`, or a `warning` with `--fail-on-warning`; `CMP007` and `CLI002` also stop it before the manifest is kept. See [`spinajs doctor`](../doctor.md) and [the compiler](../README.md#diagnostics).
+
+In the Output of each page, line numbers count from the first line after the sample's file-name comment.
+
+Pages for the other prefixes (`CFG`, `BLD`, `ORM`, `SCH`, `SOCK`, `AUTHZ`, `WF`, `SQL`, `TEN`, `CMP`, `CLI`, `TYP`) follow; until then their codes are listed in [doctor](../doctor.md#rules) and [the compiler](../README.md#diagnostics).
+
+## DI: dependency injection
+
+| Code | Severity | Reported by | What it finds |
+| --- | --- | --- | --- |
+| [DI001](DI001.md) | error | `spinajs doctor` | An injected token nothing registers. |
+| [DI002](DI002.md) | error / warning | `spinajs doctor` | A dependency cycle between services (warning when an `optional` or `@LazyInject` edge breaks it). |
+| [DI003](DI003.md) | error / warning | `spinajs doctor` | An asynchronous service injected into a synchronous one, or `DI.resolve()` of an asynchronous service without `await`. |
+
+## HTTP: routes and controllers
+
+| Code | Severity | Reported by | What it finds |
+| --- | --- | --- | --- |
+| [HTTP001](HTTP001.md) | error | `spinajs doctor` | Two routes with the same method and path, compared as Express does. |
+| [HTTP002](HTTP002.md) | error | `spinajs doctor` | A route with no `@Access`, `@Policy`, `@AllowAnonymous` or `@Public` on it or on its class. |
+| [HTTP003](HTTP003.md) | warning | `spinajs doctor` | A route answering at a path with `//`. |
+| [HTTP004](HTTP004.md) | warning | `spinajs doctor` | A route that an earlier parameterised route of the same controller and method shadows. |
+| [HTTP005](HTTP005.md) | warning | `spinajs doctor` | A whole-body `@Body() x: T` or `@AsModel() x: T` where `T` has a property `x`. |
+| [HTTP006](HTTP006.md) | warning | `spinajs doctor` | A route marked `@Public` that also has `@Access` or `@Policy` on it or on its class. |
+| [HTTP007](HTTP007.md) | warning | `spinajs doctor`, `spinajs build` | A route that returns `Page<T>` or `CursorPage<T>` but has no page parameter. |
