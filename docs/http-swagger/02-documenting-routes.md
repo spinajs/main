@@ -82,7 +82,10 @@ Standard codes and their components: `400` `BadRequest`, `401` `Unauthorized`, `
 | `object` | `{ type: 'object' }` |
 | `array` | array of strings |
 | `X[]`, `Array<X>` | array of `X`, nested for `X[][]` |
+| `DateTime` | `{ type: 'string', format: 'date-time' }` |
 | any other name | a named type, resolved to a component by the [schema providers](04-named-schemas-and-schema-providers.md) |
+
+A luxon `DateTime` is ISO text on the wire. It is documented as a `date-time` string wherever it appears: in a `{Type}`, a declared return type, or a property of a returned type. The schema providers are never asked for it.
 
 ### File downloads
 

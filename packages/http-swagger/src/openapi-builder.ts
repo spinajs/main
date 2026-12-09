@@ -245,12 +245,17 @@ function availablePlaceholders(placeholders: string[]): string {
   return placeholders.length > 0 ? `Available placeholders: ${placeholders.join(', ')}.` : 'The route declares no path placeholders at all.';
 }
 
+const isDateTime = (type: unknown): boolean => type === DateTime;
+
+/** A fresh node every call: `expandNamedSchemas` mutates the nodes it walks. */
+const dateTimeSchema = (): IOpenApiSchema => ({ type: 'string', format: 'date-time' });
+
 /**
  * Whether `FromBody` reads the only `@Body()` argument from the field of its name rather than as the whole body: a
  * `DateTime`, or a type whose hydrator declares `ReadsValue`. Mirrors `FromBody.readsValue` of `@spinajs/http`.
  */
 function readsValue(param: IRouteParameter): boolean {
-  if (param.RuntimeType === DateTime) return true;
+  if (isDateTime(param.RuntimeType)) return true;
   if (!param.RuntimeType || isTypedArray(param.RuntimeType)) return false;
   const metadata: unknown = Reflect.getMetadata('custom:arg_hydrator', param.RuntimeType);
   const hydrator = typeof metadata === 'object' && metadata !== null && 'hydrator' in metadata ? metadata.hydrator : undefined;
@@ -1697,6 +1702,8 @@ ${line}` : line;
 
     // Case 2 — a named-model tag: replace the whole node with a $ref to its component.
     if (this.isNamedTypeTag(schema)) {
+      // The tag http's declaration parser gives a luxon date: no provider has a schema for it.
+      if (schema.description === 'DateTime') return dateTimeSchema();
       const ref = this.registerNamedComponent(schema.description as string, kind);
       if (ref) {
         return { $ref: ref };
@@ -1878,6 +1885,8 @@ ${line}` : line;
     if (runtimeType === Boolean) return { type: 'boolean' };
     if (runtimeType === Array) return { type: 'array', items: { type: 'string' } };
     if (runtimeType === Object) return { type: 'object' };
+    // Sent and answered as ISO text: `DateTimeHydrator` reads it, and luxon's toJSON() writes it.
+    if (isDateTime(runtimeType)) return dateTimeSchema();
 
     // Handle class types (DTO, Model classes) - reference by name
     if (typeof runtimeType === 'function' && runtimeType.name) {
@@ -1918,6 +1927,8 @@ ${line}` : line;
         return { type: 'object' };
       case 'array':
         return { type: 'array', items: { type: 'string' } };
+      case 'datetime':
+        return dateTimeSchema();
       default:
         // Could be a DTO/Model class name
         return { type: 'object', description: cleaned };
