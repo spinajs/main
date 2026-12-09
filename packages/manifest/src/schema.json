@@ -1890,6 +1890,9 @@
         "alterColumnRebuildsTable": {
           "type": "boolean"
         },
+        "uniqueNullsNotDistinct": {
+          "type": "boolean"
+        },
         "uniquePrimaryKey": {
           "type": "string",
           "enum": [

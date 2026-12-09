@@ -51,12 +51,24 @@ function mergeColumn(table: TargetTable, model: ModelEntry, column: ModelColumn,
   mergeTargetColumn(table, incoming, model.source, diagnostics, exactName);
 }
 
+/** Only a unique index has NULL handling to state. */
+export const nullsNotDistinctOf = (index: Pick<ModelIndex, 'unique' | 'nullsNotDistinct'>): boolean => index.unique && index.nullsNotDistinct === true;
+
 const sameIndex = (a: ModelIndex, b: ModelIndex, fold = exactName): boolean => a.unique === b.unique && a.columns.map(fold).join('\0') === b.columns.map(fold).join('\0');
 
-function addIndexes(table: TargetTable, model: ModelEntry): void {
-  for (const index of model.indexes ?? []) {
-    if (!table.indexes.some((i) => sameIndex(i, index))) table.indexes.push(index);
+function mergeIndex(table: TargetTable, index: ModelIndex, diagnostics: Diagnostic[], source: SourceRef | undefined, fold = exactName): void {
+  const existing = table.indexes.find((i) => sameIndex(i, index, fold));
+  if (!existing) {
+    table.indexes.push(index);
+    return;
   }
+  if (nullsNotDistinctOf(existing) === nullsNotDistinctOf(index)) return;
+  const message = `index on ${table.name} (${index.columns.join(', ')}) is declared NULLS NOT DISTINCT and NULLS DISTINCT by ${table.models.join(', ')}`;
+  diagnostics.push({ code: 'MIG001', severity: 'error', message, source });
+}
+
+function addIndexes(table: TargetTable, model: ModelEntry, diagnostics: Diagnostic[]): void {
+  for (const index of model.indexes ?? []) mergeIndex(table, index, diagnostics, model.source);
 }
 
 /**
@@ -72,7 +84,7 @@ export function foldTargetTables(tables: TargetTable[], fold: (name: string) => 
     into.models.push(...table.models);
     into.exhaustive = into.exhaustive || table.exhaustive;
     for (const column of table.columns) mergeTargetColumn(into, { ...column, sql: { ...column.sql } }, undefined, diagnostics, fold);
-    for (const index of table.indexes) if (!into.indexes.some((i) => sameIndex(i, index, fold))) into.indexes.push(index);
+    for (const index of table.indexes) mergeIndex(into, index, diagnostics, undefined, fold);
     for (const fk of table.foreignKeys) if (!into.foreignKeys.some((f) => fold(f.column) === fold(fk.column))) into.foreignKeys.push(fk);
   }
   return [...out.values()];
@@ -103,7 +115,7 @@ export function buildTargetSchema(manifest: Manifest, connections: string | read
     table.models.push(model.className);
     table.exhaustive = table.exhaustive || model.exhaustive === true;
     for (const column of model.columns) mergeColumn(table, model, column, diagnostics);
-    addIndexes(table, model);
+    addIndexes(table, model, diagnostics);
   }
   for (const model of models) {
     const table = tables.get(model.tableName);

@@ -836,8 +836,16 @@ export class SqlIndexQueryCompiler extends IndexQueryCompiler {
 
     return {
       bindings: [],
-      expression: `CREATE ${this._builder.Unique ? 'UNIQUE ' : ''}INDEX ${this.Quoter.quote(this._builder.Name)} ON ${this.Quoter.quote(this._builder.Table)} (${this._builder.Columns.map((c) => this.Quoter.quote(c)).join(',')});`,
+      expression: `CREATE ${this._builder.Unique ? 'UNIQUE ' : ''}INDEX ${this.Quoter.quote(this._builder.Name)} ON ${this.Quoter.quote(this._builder.Table)} (${this._builder.Columns.map((c) => this.Quoter.quote(c)).join(',')})${this._nullsNotDistinct()};`,
     };
+  }
+
+  /** A dialect whose profile declares `uniqueNullsNotDistinct` overrides this; elsewhere a plain index would let NULL members duplicate. */
+  protected _nullsNotDistinct(): string {
+    if (this._builder.NullsNotDistinct) {
+      throw new NotSupported(`index ${this._builder.Name}: this dialect cannot create a unique index with NULLS NOT DISTINCT`);
+    }
+    return '';
   }
 
   /** MySQL and MSSQL name the table; dialects with schema-wide index names override. */

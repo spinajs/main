@@ -305,9 +305,9 @@ describe('diffSchema: a NULLS NOT DISTINCT unique index', () => {
   const columns = [pk, live('TenantId', 'int4'), live('Code', 'varchar', { Nullable: true })];
   const liveIndex = (nullsNotDistinct: boolean) => ({ name: 'uq_items_TenantId_Code', columns: ['TenantId', 'Code'], unique: true, primary: false, nullsNotDistinct });
 
-  function diffItems(nullsNotDistinct: boolean, indexes: ReturnType<typeof liveIndex>[], dialect: SqlDialectProfile | undefined = NND_DIALECT): { changes: SchemaChange[]; diagnostics: Diagnostic[] } {
+  function diffItems(nullsNotDistinct: boolean, indexes: ReturnType<typeof liveIndex>[], dialect: SqlDialectProfile | null = NND_DIALECT): { changes: SchemaChange[]; diagnostics: Diagnostic[] } {
     const diagnostics: Diagnostic[] = [];
-    const changes = diffSchema(target(items(nullsNotDistinct)), new Map([['items', columns]]), new Map([['items', { hasRows: true, indexes }]]), { dialect, diagnostics });
+    const changes = diffSchema(target(items(nullsNotDistinct)), new Map([['items', columns]]), new Map([['items', { hasRows: true, indexes }]]), { dialect: dialect ?? undefined, diagnostics });
     return { changes, diagnostics };
   }
 
@@ -329,7 +329,7 @@ describe('diffSchema: a NULLS NOT DISTINCT unique index', () => {
   });
 
   it('is refused with MIG008 on a dialect without uniqueNullsNotDistinct, or an unknown one, whether or not the index exists', () => {
-    for (const dialect of [POSTGRES, undefined]) {
+    for (const dialect of [POSTGRES, null]) {
       for (const indexes of [[], [liveIndex(false)]]) {
         const { diagnostics } = diffItems(true, indexes, dialect);
         expect(diagnostics.filter((d) => d.code === 'MIG008').map((d) => d.severity)).to.deep.equal(['error']);

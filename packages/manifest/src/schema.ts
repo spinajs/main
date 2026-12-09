@@ -1891,6 +1891,9 @@ export const manifestSchema: Record<string, any> = {
         "alterColumnRebuildsTable": {
           "type": "boolean"
         },
+        "uniqueNullsNotDistinct": {
+          "type": "boolean"
+        },
         "uniquePrimaryKey": {
           "type": "string",
           "enum": [

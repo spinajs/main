@@ -327,6 +327,8 @@ export interface SqlDialectProfile {
   unboundedText?: boolean;
   /** Altering a column rebuilds the table, which fails while foreign keys are enforced and another table references it. */
   alterColumnRebuildsTable?: boolean;
+  /** `CREATE UNIQUE INDEX ... NULLS NOT DISTINCT` exists (PostgreSQL 15+), so `migrate-diff` may create an index `@Index` flags `nullsNotDistinct`. */
+  uniqueNullsNotDistinct?: boolean;
   /**
    * Which primary key columns the driver's `tableInfo()` reports `Unique` (what it reports, not whether the database enforces
    * uniqueness); an untargeted `onDuplicate()` conflicts on the `Unique` columns, or on the key when none is: `all` (default),

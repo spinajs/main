@@ -15,6 +15,7 @@ export class IndexQueryBuilder extends Builder {
 
   public Name: string;
   public Unique: boolean;
+  public NullsNotDistinct: boolean;
   public Table: string;
   public Columns: string[];
   public Drop: boolean;
@@ -33,6 +34,13 @@ export class IndexQueryBuilder extends Builder {
 
   public unique() {
     this.Unique = true;
+
+    return this;
+  }
+
+  /** A unique index that treats NULLs as equal; only a dialect whose profile declares `uniqueNullsNotDistinct` compiles it. */
+  public nullsNotDistinct() {
+    this.NullsNotDistinct = true;
 
     return this;
   }

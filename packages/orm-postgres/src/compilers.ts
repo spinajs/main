@@ -479,6 +479,10 @@ export class PostgresIndexQueryCompiler extends SqlIndexQueryCompiler {
   protected _drop(): string {
     return `DROP INDEX ${this.Quoter.quote(this._builder.Name)}`;
   }
+
+  protected _nullsNotDistinct(): string {
+    return this._builder.NullsNotDistinct ? ' NULLS NOT DISTINCT' : '';
+  }
 }
 
 /** `set_config(name, value, true)`: the value lasts until the transaction ends. */
