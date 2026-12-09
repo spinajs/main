@@ -89,8 +89,8 @@ carries a real cycle path found by breadth-first search: `Dependency cycle: A ->
 ### CFG001 details
 
 A config path is covered when it equals a declared module or starts with `<module>.`. Modules may be dotted
-(`authn.oidc`), so the match is by prefix on whole segments, not on the first segment alone. The `system` and
-`app` roots are filled by the configuration itself and are never reported. Each distinct path is reported once.
+(`authn.oidc`), so the match is by prefix on whole segments, not on the first segment alone. The `system`,
+`app`, `configuration` and `process` roots are filled by the configuration itself and are never reported. Each distinct path is reported once.
 
 ### CFG004 details
 
