@@ -137,6 +137,26 @@ export default { db: { WriteCapture: { Required: [/* the tables listed already, 
 
 What replays. The stored policies are rebuilt from the table as it was at the decision's instant, not from the set the deciding process held in memory: the ABAC model reloads its database policies when a change is announced to it, so a decision of a process that had not reloaded yet can replay as `divergent`. A policy's `when` is evaluated with what the decision record holds: `env.now` is the decision's own instant; other `env.*` values, `scope.*` and principal attributes only when `authz.decisionLog.captureInputs` logged them; `resource.*` and application condition functions never. A policy with an `expiresAt` or a scope other than `$global` is an unknown term. A decision whose outcome depends on one of these is `unreplayable`, never `faithful`: nothing is read again from a live source. List decisions (no resource id) are not replayed.
 
+## Relation columns of `@AccessResource` models
+
+When a process resolves its ORM, the package registers the relation columns of every `@AccessResource` model for row history: `@Parent`, `@Owner` and `@Relation` columns and their type columns, on the trail `authz-state`, in column mode, so no other column is copied and an update that writes none of them records nothing. No authz domain has to boot: a queue worker, a seed or a CLI command that imports the package records its writes like the web process. The coverage of each table starts at the first application boot (or authz domain boot) after the upgrade.
+
+```ts
+@AccessResource('doc')                          // recorded: the relation columns, from the process's ORM boot on
+@AccessResource('draft', { changelog: false })  // not recorded: its relations replay as a gap
+```
+
+- A model made a resource after the ORM was resolved (`registerAccessResource()` in a module imported later) is registered when its first write is built, and that write is recorded. Import the module that registers a model as a resource in every process that writes it: a process that never imports it neither records nor checks those writes, so they are missing from a trail that the coverage recorded by other processes calls complete.
+- A migration tool's boot (`npx spinajs migrate-up`) registers the models too, so a migration that writes resource rows through a model is recorded; such a migration fails while the trail table `authz_state_history` does not exist yet. It records no coverage.
+- An application that resolves its ORM in a child container is not seen (the package listens on, and reads the ORM from, the root container): its resource writes are not recorded. Resolve the ORM in the root container.
+- A model the application tracks itself (`@History()`, `registerHistory`, an `audit.data.rules` entry) stays on its trail and is read there as the trail `history`; a relation column that history excludes or masks replays as a gap. A model on another trail replays as a gap.
+- Not recorded, and replayed as a gap that names the cause: a key `@Uuid()` stores as bytes, a composite key, a model without a table. Two resource types on one table are refused by `@spinajs/authz-orm`. Two classes of one type on one table are not recorded, and replay reads them as a gap, because replay reads one model per table. `@History(false)` on a resource model does not stop the registration, but its coverage then restarts at every process boot: remove it, or use `changelog: false`.
+- Import the package in every process that writes `@AccessResource` rows. A worker that writes them without it leaves changes the trail never sees, and `db.WriteCapture.Required` cannot catch it for these tables.
+- Do not add resource tables to `db.WriteCapture.Required`. It is one list in one configuration source (a later source replaces the array), for tables recorded as whole rows; a resource table is recorded in column mode, so the check would refuse every update of it that writes no relation column. It refuses a builder without a model and a truncate of a listed table too. For a resource table, `authz.orm.requireHistory` (`@spinajs/authz-orm`) refuses both, along with a write of a process that does not record it. Raw SQL on a resource table is neither recorded nor refused, and a replay then reads the row's relations from a state that is not the one at the decision's instant.
+- An insert whose keys the connection does not report (a multi-row insert on MSSQL, an insert builder made without `ModelBase.insert`) records a `lost` marker and restarts the coverage of its table; with `audit.data.onUnknownKeys: 'throw'` it fails instead.
+- An update that writes the primary key of a recorded model fails (`HistoryWriteError`): delete and insert the row.
+- `Model.history().forget(id)` on a recorded model removes the images of that row's events; every decision older than those events then replays its column reads as gaps.
+- A relation list's `sync()` and `reparent()` write through the model, so their changes are recorded.
 ## RBAC assignments and rules: `@spinajs/authz-replay/rbac`
 
 ```ts
