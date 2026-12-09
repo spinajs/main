@@ -25,7 +25,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        case: ['api:none', 'api-orm:sqlite']
+        case: ['api:none', 'api-orm:sqlite', 'full:sqlite']
     concurrency:
       group: create-spinajs-${{ github.event_name }}-${{ github.ref }}-${{ matrix.case }}
       cancel-in-progress: true
@@ -69,7 +69,7 @@ jobs:
       - run: npm run build
       - run: npm run test:templates -w create-spinajs
         env:
-          CREATE_SPINAJS_CASES: 'api-orm:postgres'
+          CREATE_SPINAJS_CASES: 'api-orm:postgres,full:postgres'
           SPINAJS_USAGE_DISABLED: '1'
 
   mysql:
@@ -100,5 +100,5 @@ jobs:
       - run: npm run build
       - run: npm run test:templates -w create-spinajs
         env:
-          CREATE_SPINAJS_CASES: 'api-orm:mysql'
+          CREATE_SPINAJS_CASES: 'api-orm:mysql,full:mysql'
           SPINAJS_USAGE_DISABLED: '1'

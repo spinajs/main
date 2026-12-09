@@ -104,6 +104,8 @@ describe('generated templates', function () {
       // before the tests: their migrateTestDatabase() would already have migrated the .env database of postgres and mysql
       if (db !== 'none') sh(app, 'npm', 'run', 'migrate');
       sh(app, 'npm', 'test');
+      // PostgreSQL and MySQL suites run on the app's own database: a second run proves they create the rows they need.
+      if (db === 'postgres' || db === 'mysql') sh(app, 'npm', 'test');
       await bootsInRequireMode(app);
     });
   }
