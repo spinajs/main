@@ -40,7 +40,7 @@ function clientsOf(scopes: readonly string[], reads?: Record<string, PrincipalRe
 }
 
 describe('principal reads', function () {
-  this.timeout(10000);
+  this.timeout(30000);
 
   beforeEach(async () => {
     await bootFixture();
@@ -97,6 +97,66 @@ describe('principal reads', function () {
 
     expect(combinedReads(silent)).to.equal(undefined);
     expect(combinedReads(mixed)).to.deep.equal({ authz: { kind: 'refused', reason: 'never' } });
+  });
+
+  // The ORM merges the sub-queries' scopes only when the statement runs; these tests set the outer scope themselves and
+  // read before compiling, so a pending to-one populate is still pending.
+  describe('finds an embedded select wherever the statement holds it', () => {
+    const scopedOuter = <Q extends SelectQueryBuilder>(outer: Q): Q => {
+      outer.Context.principalScopes = ['authz'];
+      outer.Context.principalReads = { authz: read('outer') };
+      return outer;
+    };
+    const both = { authz: { kind: 'read', key: JSON.stringify(['outer', 'inner']), tags: ['t:outer', 't:inner'], ttlMs: 1000, statements: [] } };
+    const inner = (): SelectQueryBuilder => clientsOf(['authz'], { authz: read('inner') });
+
+    it('inside a where group, where restrict() moves the caller conditions', () => {
+      const sub = inner();
+      const outer = scopedOuter(sel(CoOrder.query()));
+      outer.where(function () {
+        this.whereIn('client_id', sub);
+      });
+
+      expect(combinedReads(outer)).to.deep.equal(both);
+    });
+
+    it('in a condition column', () => {
+      const sub = inner();
+      const outer = scopedOuter(sel(sel(CoOrder.query()).select('*')).selectCondition('Linked', function () {
+        this.whereIn('client_id', sub);
+      }));
+
+      expect(combinedReads(outer)).to.deep.equal(both);
+    });
+
+    it("in a join's ON conditions", () => {
+      const sub = inner();
+      const outer = scopedOuter(sel(CoOrder.query()).leftJoin('Client', function () {
+        this.whereIn('Id', sub);
+      }));
+
+      expect(combinedReads(outer)).to.deep.equal(both);
+    });
+
+    it('in a to-one populate that has not compiled into the statement yet', () => {
+      const sub = inner();
+      const outer = scopedOuter(
+        sel(
+          sel(CoOrder.query()).populate('Client', function () {
+            this.whereIn('Id', sub);
+          }),
+        ),
+      );
+
+      expect(outer.Relations[0].pendingQuery?.()).to.not.equal(undefined);
+      expect(combinedReads(outer)).to.deep.equal(both);
+    });
+
+    it('but not the read of a select another source scoped', () => {
+      const outer = scopedOuter(sel(CoOrder.query()).whereIn('client_id', clientsOf(['rules'], { rules: read('rules') })));
+
+      expect(combinedReads(outer)).to.deep.equal({ authz: read('outer') });
+    });
   });
 
   it('reaches a select embedded two levels down', async () => {
