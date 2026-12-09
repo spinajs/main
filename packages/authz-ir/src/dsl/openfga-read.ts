@@ -74,14 +74,14 @@ class Reader {
       return;
     }
     const parsed = parseExpression(expression, at);
-    const source = comment === undefined ? DEFAULT_SOURCE : sourceOf(comment, at);
+    const source = comment === undefined ? { source: DEFAULT_SOURCE } : sourceOf(comment, at);
     const typeOf = (t: string): string => (t === OPENFGA_GLOBAL && Object.prototype.hasOwnProperty.call(this.ir.types, GLOBAL_TYPE) ? GLOBAL_TYPE : t);
     this.pending.push(() => addDefine(def, name, parsed, source, typeOf));
   }
 }
 
-function addDefine(def: TypeDef, name: string, parsed: Parsed, source: RelationDef['source'], typeOf: (n: string) => string): void {
-  if (parsed.allowed !== undefined) def.relations[name] = { allowed: parsed.allowed.map((a) => mapType(a, typeOf)), source };
+function addDefine(def: TypeDef, name: string, parsed: Parsed, source: Pick<RelationDef, 'source' | 'companionsHold'>, typeOf: (n: string) => string): void {
+  if (parsed.allowed !== undefined) def.relations[name] = { allowed: parsed.allowed.map((a) => mapType(a, typeOf)), ...source };
   if (parsed.rewrite !== undefined) def.permissions[name] = parsed.rewrite;
 }
 
@@ -127,11 +127,11 @@ function json(text: string, at: string): unknown {
   }
 }
 
-function sourceOf(comment: string, at: string): RelationDef['source'] {
-  const m = /^spina:(tuples|column|ancestor|self)\s*(\{.*\})?$/.exec(comment);
-  if (!m) return DEFAULT_SOURCE;
+function sourceOf(comment: string, at: string): Pick<RelationDef, 'source' | 'companionsHold'> {
+  const m = /^spina:(tuples|column|ancestor|self)\s*(\{.*\})?(\s+\+companions)?$/.exec(comment);
+  if (!m) return { source: DEFAULT_SOURCE };
   try {
-    return { kind: m[1], ...(JSON.parse(m[2] ?? '{}') as object) } as RelationDef['source'];
+    return { source: { kind: m[1], ...(JSON.parse(m[2] ?? '{}') as object) } as RelationDef['source'], ...(m[3] === undefined ? {} : { companionsHold: true as const }) };
   } catch {
     throw new OpenFgaParseError(`${at}: # spina:${m[1]} carries malformed JSON`);
   }
