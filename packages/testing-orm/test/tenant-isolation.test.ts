@@ -8,7 +8,7 @@ import type { Orm, QueryMiddleware } from '@spinajs/orm';
 
 import { ISOLATION_READ_KINDS, ISOLATION_WRITE_KINDS, tenantIsolation } from '../src/tenancy/index.js';
 import type { IsolationOperationKind, TenantIsolationOptions } from '../src/tenancy/index.js';
-import { ISOLATED, ISO_ITEM, ISO_NOTE, ISO_TAG, IsoChild, RefuseCountsByTableForTest, RefuseCountsForTest, RefuseForeignParentForTest, confineDroppingConditionsFor, confineSelectsFor, confineWritesFor, isoItemRows, isoNoteRows, isoRows, isoTagRows, specialParentRows, withIsolationApp } from './support/isolation.js';
+import { ISOLATED, ISO_ITEM, ISO_NOTE, ISO_TAG, IsoChild, IsoParent, RefuseCountsByTableForTest, RefuseCountsForTest, RefuseForeignParentForTest, confineDroppingConditionsFor, confineSelectsFor, confineWritesFor, isoItemRows, isoNoteRows, isoRows, isoTagRows, specialParentRows, withIsolationApp } from './support/isolation.js';
 
 const expect = chai.expect;
 chai.use(chaiAsPromised);
@@ -117,6 +117,21 @@ describe('tenantIsolation()', function () {
         expect(await failureOf(fakes, { operations: [kind], numRuns: 10 })).to.match(new RegExp(`${kind} in t1 changed rows of t2: iso_(parent|child) #\\d+`));
       });
     }
+
+    it('finds an upsert that reaches the conflict with the belongs-to key of a model left out of the list taken from A', async () => {
+      // iso_parent is not reset between runs, so every parent gets a label of its own.
+      let unit = 0;
+      const rows = async (tenant: string, size: number): Promise<void> => {
+        for (let i = 0; i < size; i++) {
+          const label = `${tenant}-u${++unit}`;
+          await IsoParent.insert({ tenant_id: tenant, label });
+          const [parent] = await IsoParent.where('label', label);
+          await IsoChild.insert({ tenant_id: tenant, note: label, parent_id: parent.Id });
+        }
+      };
+      const message = await failureOf([confineSelectsFor(BOTH), RefuseForeignParentForTest], { models: [ISOLATED[1]], rows, operations: ['upsert'], numRuns: 20 });
+      expect(message).to.match(/upsert in t1 changed rows of t2: iso_child #\d+/);
+    });
 
     it('finds an update-or whose orWhere escapes a tenant condition put in front of it', async () => {
       const fakes = [confineSelectsFor(BOTH), confineWritesFor(BOTH, 'first')];

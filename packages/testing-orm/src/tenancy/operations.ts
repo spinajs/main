@@ -327,9 +327,8 @@ const WRITES: Readonly<Record<IsolationWriteKind, readonly Step[]>> = {
   upsert: [
     ({ m, bKeys }, o, ctx) => {
       const bRow = ctx.snap.get(m.table)?.get(String(bKeys[0]));
-      const foreign = referencesOf(m, ctx.models)
-        .map((r) => r.column)
-        .filter((key) => bRow !== undefined && key in bRow.values);
+      // Every belongs-to key, also one whose target model is not listed: B's key would be refused for itself.
+      const foreign = [...new Set([...belongsToKeys(m), ...referencesOf(m, ctx.models).map((r) => r.column)])].filter((key) => bRow !== undefined && key in bRow.values);
       const source = sourceOf(m, o, ctx);
       const column = valueColumn(m, ctx);
       const value = column === undefined ? undefined : valueFor(m, column, [bKeys[0]], o, ctx);

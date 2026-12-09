@@ -11,7 +11,9 @@ import { actingAs, bootPostgresRlsApp, bootRlsApp } from './support/rls-app.js';
 import type { RlsApp } from './support/rls-app.js';
 import { RlsInvoice, RlsMemo, declareRlsModels, forgetRlsModels } from './support/rls-models.js';
 
-const TO_ONE_POPULATE = /^NotSupported: tenancy-orm: select on tenant table /;
+const TO_ONE_POPULATE = /^NotSupported: tenancy-orm: select on tenant table \S+ of \w+ populates the to-one relation /;
+// Folder.Children is a @Recursive() has-many: the recursive part is not filtered by tenant until v4-td-03f-recursive-tenant.
+const RECURSIVE_POPULATE = /^NotSupported: tenancy-orm: select on tenant table folder of Folder is a recursive query/;
 const TENANT_COLUMN_WRITE = /^InvalidOperation: tenancy-orm: update of \w+ writes the tenant column tenant_id; a row never changes its tenant$/;
 const RECURSIVE_BELONGS_TO = /^NotSupported: @Recursive\(\) is supported on a has-many relation only/;
 
@@ -23,8 +25,8 @@ const ALLOWED_REFUSALS: ReadonlyMap<IsolationOperationKind, readonly RegExp[]> =
   ['upsert', [/^NotSupported: tenancy-orm: insert into /]],
   // A populated to-one relation, until v4-td-03a-to-one-join-tenant; by design, Invoice.Tags through a junction whose
   // tenant column Tag cannot show; and the test model Folder.Parent is a @Recursive() belongs-to, which the ORM refuses.
-  ['populate', [TO_ONE_POPULATE, /^NotSupported: tenancy-orm: select on invoice_tag goes through model Tag/, RECURSIVE_BELONGS_TO]],
-  ['populate-nested', [TO_ONE_POPULATE, RECURSIVE_BELONGS_TO]],
+  ['populate', [TO_ONE_POPULATE, RECURSIVE_POPULATE, /^NotSupported: tenancy-orm: select on invoice_tag goes through model Tag/, RECURSIVE_BELONGS_TO]],
+  ['populate-nested', [TO_ONE_POPULATE, RECURSIVE_POPULATE, RECURSIVE_BELONGS_TO]],
   // By design (keepTenantColumn): a row never changes its tenant.
   ['update-tenant', [TENANT_COLUMN_WRITE]],
   ['model-less-update-tenant', [TENANT_COLUMN_WRITE]],
