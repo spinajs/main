@@ -2,8 +2,8 @@ import { Node, SyntaxKind, type ClassDeclaration, type ClassExpression } from 't
 import type { Transform } from '../index.js';
 import { insertNotes } from './notes.js';
 
-const SERVER_DOC = 'docs/http/15-server-middlewares.md#migrating-from-before-and-after';
-const ROUTE_DOC = 'docs/http/14-route-middlewares.md#migrating-from-the-positional-hooks';
+const SERVER_DOC = 'docs/http/15-server-middlewares.md#how-it-works';
+const ROUTE_DOC = 'docs/http/14-route-middlewares.md#hooks';
 
 export const SERVER_HOOKS_NOTE = `// TODO(spinajs-4): before()/after() are removed, use onBefore(ctx), onAfter(ctx), onFinish(ctx) or handler(), see ${SERVER_DOC}`;
 export const TAIL_HOOKS_NOTE = `// TODO(spinajs-4): before()/after() are removed, override reply() and return the Response, see ${SERVER_DOC}`;
