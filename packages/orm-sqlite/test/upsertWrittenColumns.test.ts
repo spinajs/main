@@ -132,15 +132,21 @@ describe('sqlite upsert: the conflict clause updates only the columns the insert
   });
 
   describe('a column the insert leaves out keeps its stored value', () => {
-    it('S1: an instance whose foreign key is null with its relation unset keeps the stored key', async () => {
-      const sent = await writesOf(() => new UwcOwned({ Id: 1, Name: 'a', Note: 'z', owner_id: null }).insert(InsertBehaviour.InsertOrUpdate));
+    it('S1: an instance whose foreign key is undefined with its relation unset keeps the stored key', async () => {
+      const owned = new UwcOwned({ Id: 1, Name: 'a', Note: 'z' });
+      Reflect.set(owned, 'owner_id', undefined);
+
+      const sent = await writesOf(() => owned.insert(InsertBehaviour.InsertOrUpdate));
 
       expect(sent).to.deep.eq([['INSERT INTO `uwc_owned` (`Id`,`Name`,`Note`) VALUES (?,?,?) ON CONFLICT(`Id`) DO UPDATE SET `Name` = excluded.`Name`,`Note` = excluded.`Note` RETURNING *;', [1, 'a', 'z']]]);
       expect(await rows('uwc_owned')).to.deep.eq([{ Id: 1, Name: 'a', Note: 'z', owner_id: 3 }]);
     });
 
     it('S10: a static insert of such an instance keeps the stored key', async () => {
-      await UwcUnique.insert(new UwcUnique({ Email: 'e', Name: 'a', owner_id: null }), InsertBehaviour.InsertOrUpdate);
+      const unique = new UwcUnique({ Email: 'e', Name: 'a' });
+      Reflect.set(unique, 'owner_id', undefined);
+
+      await UwcUnique.insert(unique, InsertBehaviour.InsertOrUpdate);
 
       expect(await rows('uwc_uniq')).to.deep.eq([{ Id: 1, Email: 'e', Name: 'a', owner_id: 3 }]);
     });
@@ -153,7 +159,10 @@ describe('sqlite upsert: the conflict clause updates only the columns the insert
     });
 
     it('S9: an instance that writes no column but its key does nothing on conflict', async () => {
-      const sent = await writesOf(() => new UwcKeyFk({ Id: 1, owner_id: null }).insert(InsertBehaviour.InsertOrUpdate));
+      const keyed = new UwcKeyFk({ Id: 1 });
+      Reflect.set(keyed, 'owner_id', undefined);
+
+      const sent = await writesOf(() => keyed.insert(InsertBehaviour.InsertOrUpdate));
 
       expect(sent).to.deep.eq([['INSERT INTO `uwc_keyfk` (`Id`) VALUES (?) ON CONFLICT(`Id`) DO NOTHING RETURNING *;', [1]]]);
       expect(await rows('uwc_keyfk')).to.deep.eq([{ Id: 1, owner_id: 3 }]);
@@ -161,7 +170,8 @@ describe('sqlite upsert: the conflict clause updates only the columns the insert
   });
 
   it('an instance with no key that hits a unique conflict keeps the conflict column in the list and gets the key of the row', async () => {
-    const email = new UwcEmail({ Email: 'e', owner_id: null });
+    const email = new UwcEmail({ Email: 'e' });
+    Reflect.set(email, 'owner_id', undefined);
 
     const sent = await writesOf(() => email.insert(InsertBehaviour.InsertOrUpdate));
 
@@ -189,8 +199,13 @@ describe('sqlite upsert: the conflict clause updates only the columns the insert
     });
 
     it('insert(InsertOrIgnore) and a plain insert', async () => {
-      expect(await writesOf(() => new UwcOwned({ Id: 1, Name: 'a', Note: 'z', owner_id: null }).insert(InsertBehaviour.InsertOrIgnore))).to.deep.eq([['INSERT OR IGNORE INTO `uwc_owned` (`Id`,`Name`,`Note`) VALUES (?,?,?)  RETURNING `Id`', [1, 'a', 'z']]]);
-      expect(await writesOf(() => new UwcOwned({ Id: 2, Name: 'b', Note: 'z', owner_id: null }).insert())).to.deep.eq([['INSERT INTO `uwc_owned` (`Id`,`Name`,`Note`) VALUES (?,?,?)  RETURNING `Id`', [2, 'b', 'z']]]);
+      const ignored = new UwcOwned({ Id: 1, Name: 'a', Note: 'z' });
+      const plain = new UwcOwned({ Id: 2, Name: 'b', Note: 'z' });
+      Reflect.set(ignored, 'owner_id', undefined);
+      Reflect.set(plain, 'owner_id', undefined);
+
+      expect(await writesOf(() => ignored.insert(InsertBehaviour.InsertOrIgnore))).to.deep.eq([['INSERT OR IGNORE INTO `uwc_owned` (`Id`,`Name`,`Note`) VALUES (?,?,?)  RETURNING `Id`', [1, 'a', 'z']]]);
+      expect(await writesOf(() => plain.insert())).to.deep.eq([['INSERT INTO `uwc_owned` (`Id`,`Name`,`Note`) VALUES (?,?,?)  RETURNING `Id`', [2, 'b', 'z']]]);
     });
   });
 });
