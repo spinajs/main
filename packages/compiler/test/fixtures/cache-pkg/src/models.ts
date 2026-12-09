@@ -1,7 +1,7 @@
 import { BelongsTo, HasMany, Model, ModelBase, Primary, Relation, SingleRelation } from '@spinajs/orm';
 import { JobModel } from '@spinajs/queue';
 import { Product } from '../vendor/catalog-lib/index.js';
-import { Cacheable, registerCacheable } from '../vendor/cache-orm/index.js';
+import { Cacheable, registerCacheable, type CacheableOptions } from '../vendor/cache-orm/index.js';
 
 @Model('customers')
 @Cacheable()
@@ -43,3 +43,18 @@ export class LocalProduct extends Product<LocalProduct> {}
 
 registerCacheable(Audit, { ttl: 60000 });
 registerCacheable(JobModel);
+
+const shippingOptions = (): CacheableOptions => ({ ttl: '5m' });
+const regionColumn = (): string => 'region';
+
+@Model('shipments')
+@Cacheable(shippingOptions())
+export class Shipment extends ModelBase<Shipment> {
+  @Primary() public Id: number;
+}
+
+@Model('refunds')
+@Cacheable({ ttl: 30, partitionBy: ['customer_id', regionColumn()] })
+export class Refund extends ModelBase<Refund> {
+  @Primary() public Id: number;
+}
