@@ -14,7 +14,7 @@ interface RouteId {
 }
 
 const options = { title: 'app-basic', version: '1.0.0', errorSchema: PROBLEM_DETAILS_SCHEMA };
-// a body argument, so the builder gives it a generic 400 of its own
+// a body argument, so the builder implies a 400 for it
 const CREATE: RouteId = { method: 'post', path: '/users/create' };
 // no request arguments, no @Access, no error map: every 4xx it gets comes from @Idempotent
 const HEALTH: RouteId = { method: 'get', path: '/health/get' };
@@ -67,9 +67,9 @@ describe('manifestToOpenApi: @Idempotent routes', () => {
     expect(keyParameterOf(operationOf(withIdempotency(CREATE, true), CREATE))?.required).to.equal(true);
   });
 
-  it('keeps the generic 400 of a route with request arguments, and adds the 409 and the 422', () => {
+  it('documents its own 400 on a route with request arguments instead of the implied one, and adds the 409 and the 422', () => {
     const responses = responsesOf(operationOf(withIdempotency(CREATE, false), CREATE));
-    expect(responses['400'].description).to.equal('Bad request');
+    expect(responses['400'].description).to.equal(IDEMPOTENCY_DOC.answers['400']);
     expect(responses['409'].description).to.equal(IDEMPOTENCY_DOC.answers['409']);
     expect(responses['422'].description).to.equal(IDEMPOTENCY_DOC.answers['422']);
   });

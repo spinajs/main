@@ -129,10 +129,10 @@ A parameter without `wire` throws: the manifest was built by a compiler that doe
 | `file` routes | `200` with `application/octet-stream`, `type: string`, `format: binary` |
 | Any other return type | `200` with the derived schema as `application/json`; with no schema, a `200` that has a description only |
 | `@response` JSDoc tags | The status they name. With a type, `application/json`; without one, a problem response |
-| A route with request parameters | `400` |
-| A route with permissions that is not anonymous | `401` and `403` |
-| Status of each entry in the controller's `__http_error_map__` | That status |
-| `RouteEntry.idempotency` (`@Idempotent`) | `400`, `409` with a `Retry-After` header and `422`, each only when no row above gave that status; `Idempotent-Replayed` on the `2xx` responses |
+| `RouteEntry.idempotency` (`@Idempotent`) | `400`, `409` with a `Retry-After` header and `422`, each only when the JSDoc gave no such status; `Idempotent-Replayed` on the `2xx` responses |
+| A route with request parameters | `400`, unless a row above gave it |
+| A route with permissions that is not anonymous | `401` and `403`, unless a row above gave them |
+| Status of each entry in the controller's `__http_error_map__` | That status, unless a row above gave it |
 | `CacheControl` or `NoStore` on the route or its controller | `Cache-Control`, `Pragma`, `Vary` and `ETag` headers on the `2xx` responses and a `304`, as [Caching headers](#caching-headers) says |
 
 Every problem response uses `application/problem+json` and a `$ref` to `ProblemDetails`, the RFC 9457 body that `@spinajs/http` emits ([Error handling](../http/11-error-handling.md)). When the manifest holds a schema with `$id` `spinajs/http/ProblemDetails` it is used, else the `errorSchema` option, else the built-in RFC 9457 shape. Response codes are sorted. The default descriptions are `Bad request` (400), `Unauthorized` (401), `Forbidden` (403), `Not found` (404), `Conflict` (409), `Payload too large` (413), `Validation error` (422) and `Internal server error` (500).

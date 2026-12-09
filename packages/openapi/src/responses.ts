@@ -96,10 +96,11 @@ export function buildResponses(route: RouteEntry, controller: ControllerEntry, e
   else responses['200'] = success(route, controller, registry);
 
   documented(route, registry, errorSchemaId, responses);
+  // Before the implied statuses: the idempotency 400 says why, the implied one only that a value failed.
+  idempotent(route, registry, errorSchemaId, responses);
   for (const status of implied(route, controller, errorMap)) {
     if (!responses[String(status)]) responses[String(status)] = problem(status, undefined, registry, errorSchemaId);
   }
-  idempotent(route, registry, errorSchemaId, responses);
   applyCacheHeaders(responses, route, controller, etag);
 
   return Object.fromEntries(Object.entries(responses).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
