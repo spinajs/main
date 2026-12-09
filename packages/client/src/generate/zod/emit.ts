@@ -300,8 +300,8 @@ class ZodFile {
   /** The argument as `RouteArgs` reads it: a scalar is converted by its runtime type, then checked against its schema. */
   private argument(arg: RouteArgument): string {
     const runtime = scalarRuntime(arg.param);
-    // The server converts a bigint with BigInt() and checks nothing else.
-    if (runtime === 'BigInt') return this.pure(`z.custom(${this.builder.format('isBigIntArgument')})`);
+    // The server converts a bigint with BigInt() and checks nothing else; an absent one is not converted.
+    if (runtime === 'BigInt') return this.pure(this.printer.optional(`z.custom(${this.builder.format('isBigIntArgument')})`));
     const variant = arg.coerce && !(runtime && convertedFits(runtime, this.model.ctx.schemaOf(arg.id))) ? 'coerced' : 'request';
     const code = this.printer.print(this.argumentRoot(arg, variant), ROUTE_INDENT);
     // `RouteArgs` checks no absent argument; for a number an empty value is absent too.
