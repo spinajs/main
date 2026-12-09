@@ -28,7 +28,7 @@ File and form arguments (`@File`, `@Files`, `@CsvFile`, `@JsonFile`, `@Form`, `@
    Without 1, 2 and 4, in manifest mode, the schema derived from the TypeScript type is checked too; see [Validation from the manifest](#validation-from-the-manifest).
 4. **Primitive types** (`string`, `number`, `bigint`, `boolean`) are converted first, then validated:
    - `number`: `Number(value)`; `''` becomes `undefined`, `0` stays `0`;
-   - `bigint`: `BigInt(value)`; a bad value throws `InvalidArgument` (400);
+   - `bigint`: `BigInt(value)`; an absent value, `null` or `''` becomes `undefined`, as for `number`; a bad value throws `InvalidArgument` (400). Send a large one as a JSON string: a JSON number loses the digits beyond 2^53;
    - `boolean`: `true` for `true`, `1` or the string `'true'` in any case; otherwise `false`.
 5. **Other types**:
    - with a [hydrator](06-argument-hydrators.md) on the type, the raw value is validated, then the hydrator builds the result;

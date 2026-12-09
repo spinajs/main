@@ -243,6 +243,10 @@ export abstract class RouteArgs implements IRouteArgs {
     return ['String', 'Number', 'BigInt', 'Boolean', 'Undefined', 'Null'].indexOf(param.RuntimeType.name) !== -1;
   }
 
+  private isAbsent(arg: unknown): boolean {
+    return arg === undefined || arg === null || arg === '';
+  }
+
   protected fromRuntimeType(param: IRouteParameter, arg: any) {
     switch (param.RuntimeType.name) {
       // query params are always sent as strings, even numbers,
@@ -252,8 +256,10 @@ export abstract class RouteArgs implements IRouteArgs {
       case 'Number':
         // Only treat truly-absent values as undefined — `0` is a valid number
         // and must not be coerced away (JSON body can carry a literal 0).
-        return arg === undefined || arg === null || arg === '' ? undefined : Number(arg);
+        return this.isAbsent(arg) ? undefined : Number(arg);
       case 'BigInt':
+        // Absent as for Number: BigInt(null) throws and BigInt('') is 0n.
+        if (this.isAbsent(arg)) return undefined;
         try {
           return BigInt(arg);
         } catch {
