@@ -1,7 +1,7 @@
 import 'mocha';
 import { expect } from 'chai';
 import { DateTime } from 'luxon';
-import { ArgHydrator, Hydrator, ParameterType, RouteType } from '@spinajs/http';
+import { ArgHydrator, FromBody, Hydrator, ParameterType, RouteType } from '@spinajs/http';
 import type { SchemaProvider } from '@spinajs/validation';
 import type { IRoute, IRouteParameter } from '@spinajs/http';
 import { OpenApiBuilder } from '../src/openapi-builder.js';
@@ -9,9 +9,23 @@ import type { IOpenApiSchema } from '../src/interfaces.js';
 
 type AddedController = Parameters<OpenApiBuilder['addController']>[0];
 
-/** Built without the DI container, which injects the schema providers a named type is looked up in. */
+/** Built without the DI container, which injects the schema providers a named type is looked up in and the body handler. */
 class Builder extends OpenApiBuilder {
   protected override SchemaProviders: SchemaProvider[] = [];
+
+  constructor(
+    config: ConstructorParameters<typeof OpenApiBuilder>[0],
+    protected override BodyArg: FromBody = new FromBody(),
+  ) {
+    super(config);
+  }
+}
+
+/** An application's own body handler, registered `.as(FromBody)`, that reads every lone `@Body()` as one value. */
+class EveryValueFromBody extends FromBody {
+  public override readsValue(): boolean {
+    return true;
+  }
 }
 
 class CentsHydrator extends ArgHydrator {
@@ -35,7 +49,7 @@ class OrderHydrator extends ArgHydrator {
 class Order {}
 
 /** The JSON request body schema of a route whose only argument is `@Body(options) <name>: <type>`, or another body decorator. */
-function bodySchema(RuntimeType: unknown, Name: string, Options?: { required?: boolean }, Type: ParameterType = ParameterType.FromBody): IOpenApiSchema | undefined {
+function bodySchema(RuntimeType: unknown, Name: string, Options?: { required?: boolean }, Type: ParameterType = ParameterType.FromBody, bodyArg?: FromBody): IOpenApiSchema | undefined {
   const param: IRouteParameter = { Index: 0, Type, Name, RuntimeType, Options };
   const route: IRoute = {
     Path: 'orders',
@@ -50,7 +64,7 @@ function bodySchema(RuntimeType: unknown, Name: string, Options?: { required?: b
   };
   // A controller instance is built by the DI container; the builder reads only these fields.
   const controller = { name: 'OrdersController', instance: { Descriptor: { BasePath: 'orders', Routes: new Map([['create', route]]), Policies: [] } } } as unknown as AddedController;
-  const builder = new Builder({ enabled: true, title: 't', version: '1' });
+  const builder = new Builder({ enabled: true, title: 't', version: '1' }, bodyArg);
   builder.addController(controller, { className: 'OrdersController', methods: { create: { params: {} } } });
   return builder.build().paths['/orders/orders'].post.requestBody?.content['application/json'].schema;
 }
@@ -78,5 +92,9 @@ describe('Swagger: the only @Body() argument read as one value', function () {
 
   it('keeps documenting any other hydrated type as the whole body', () => {
     expect(bodySchema(Order, 'order')).to.not.have.nested.property('properties.order');
+  });
+
+  it("asks the application's FromBody handler, as the request does", () => {
+    expect(Object.keys(bodySchema(Order, 'order', undefined, ParameterType.FromBody, new EveryValueFromBody())?.properties ?? {})).to.deep.eq(['order']);
   });
 });

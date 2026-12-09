@@ -1,5 +1,5 @@
 import { Autoinject, ClassInfo, NewInstance, isTypedArray, type TypedArray } from '@spinajs/di';
-import { BaseController, IRoute, IRouteParameter, PROBLEM_DETAILS_SCHEMA, ParameterType, RouteType } from '@spinajs/http';
+import { BaseController, FromBody, IRoute, IRouteParameter, PROBLEM_DETAILS_SCHEMA, ParameterType, RouteType } from '@spinajs/http';
 import type { IDocumentedAnswer, IDocumentedHeader, IDocumentedRequestHeader, IRouteMiddlewareDoc, RouteMiddleware } from '@spinajs/http';
 import { Logger, Log } from '@spinajs/log';
 import { SCHEMA_SYMBOL, SchemaProvider } from '@spinajs/validation';
@@ -250,29 +250,6 @@ const isDateTime = (type: unknown): boolean => type === DateTime;
 /** A fresh node every call: `expandNamedSchemas` mutates the nodes it walks. */
 const dateTimeSchema = (): IOpenApiSchema => ({ type: 'string', format: 'date-time' });
 
-/**
- * Whether `FromBody` reads the only `@Body()` argument from the field of its name rather than as the whole body: a
- * `DateTime`, or a type whose hydrator declares `ReadsValue`. Mirrors `FromBody.readsValue` of `@spinajs/http`.
- */
-function readsValue(param: IRouteParameter): boolean {
-  if (isDateTime(param.RuntimeType)) return true;
-  if (!param.RuntimeType || isTypedArray(param.RuntimeType)) return false;
-  const metadata: unknown = Reflect.getMetadata('custom:arg_hydrator', param.RuntimeType);
-  const hydrator = typeof metadata === 'object' && metadata !== null && 'hydrator' in metadata ? metadata.hydrator : undefined;
-  return typeof hydrator === 'function' && 'ReadsValue' in hydrator && hydrator.ReadsValue === true;
-}
-
-/**
- * The body of a route whose only body argument is `param`: its own schema, or one field of its name, required only with
- * `@Body({ required: true })`, when `FromBody` reads it as one value. The other body decorators always pass the whole body.
- */
-function singleBodySchema(param: IRouteParameter, schema: IOpenApiSchema): IOpenApiSchema {
-  if (!FROM_BODY.has(param.Type) || !readsValue(param)) return schema;
-  const name = param.Name || `param_${param.Index}`;
-  const options: unknown = param.Options;
-  const required = typeof options === 'object' && options !== null && 'required' in options && options.required === true;
-  return { type: 'object', properties: { [name]: schema }, ...(required ? { required: [name] } : {}) };
-}
 
 // Each build documents the current controllers with the current config; a cached builder
 // would carry the previous build's paths, tags and components into the next one.
@@ -292,6 +269,10 @@ export class OpenApiBuilder {
 
   @Autoinject(SchemaProvider)
   protected SchemaProviders!: SchemaProvider[];
+
+  /** The handler that reads `@Body()` arguments, an application's own `.as(FromBody)` included. */
+  @Autoinject(FromBody)
+  protected BodyArg!: FromBody;
 
   @Logger('http-swagger')
   protected Log!: Log;
@@ -321,6 +302,19 @@ export class OpenApiBuilder {
     if (config.security) {
       this.document.security = config.security;
     }
+  }
+
+  /**
+   * The body of a route whose only body argument is `param`: its own schema, or one field of its name, required only with
+   * `@Body({ required: true })`, when the `FromBody` handler reads it as one value. The other body decorators always pass
+   * the whole body.
+   */
+  protected singleBodySchema(param: IRouteParameter, schema: IOpenApiSchema): IOpenApiSchema {
+    if (!FROM_BODY.has(param.Type) || !this.BodyArg.readsValue(param)) return schema;
+    const name = param.Name || `param_${param.Index}`;
+    const options: unknown = param.Options;
+    const required = typeof options === 'object' && options !== null && 'required' in options && options.required === true;
+    return { type: 'object', properties: { [name]: schema }, ...(required ? { required: [name] } : {}) };
   }
 
   /**
@@ -1507,7 +1501,7 @@ ${line}` : line;
         required: true,
         content: {
           [contentType]: {
-            schema: singleBodySchema(bp.param, this.expandNamedSchemas(this.schemaFromParam(bp.param, bp.doc?.type))),
+            schema: this.singleBodySchema(bp.param, this.expandNamedSchemas(this.schemaFromParam(bp.param, bp.doc?.type))),
           },
         },
       };
