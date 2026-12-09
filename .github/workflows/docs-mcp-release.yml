@@ -1,0 +1,93 @@
+name: docs-mcp-release
+
+# Publishes @spinajs/docs-mcp at the version of the fixed @spinajs/* group, with the docs of the
+# commit that version was released from. Called by release.yml after changesets published, or run
+# by hand (dry run by default). Outside changesets on purpose: docs-platform is not a root workspace.
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        type: string
+        required: true
+      dry_run:
+        type: boolean
+        default: false
+    secrets:
+      NPM_TOKEN:
+        required: true
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Commit, tag or branch the framework version was released from"
+        required: true
+        default: master
+      dry_run:
+        description: "Pack and check only; do not publish"
+        type: boolean
+        default: true
+      allow_workers_dev:
+        description: "Allow a *.workers.dev docs origin (its links break when the custom domain replaces it)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    concurrency:
+      group: docs-mcp-release
+      cancel-in-progress: false
+    defaults:
+      run:
+        working-directory: docs-platform
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+          cache: npm
+          cache-dependency-path: docs-platform/package-lock.json
+          registry-url: https://registry.npmjs.org
+      - name: install
+        run: npm ci
+      - name: build with the public docs origin
+        run: npm run build -w @docs-platform/docs-mcp -- --require-public-origin ${{ inputs.allow_workers_dev && '--allow-workers-dev' || '' }}
+        env:
+          DOCS_SITE_ORIGIN: ${{ vars.DOCS_SITE_ORIGIN }}
+      - name: pack and smoke
+        run: npm run smoke:pack -w @docs-platform/docs-mcp
+      - name: stage
+        id: stage
+        working-directory: docs-platform/docs-mcp
+        run: |
+          npm run stage --silent
+          echo "version=$(node -p "require('./.stage/package.json').version")" >> "$GITHUB_OUTPUT"
+      - name: skip a version already on npm
+        id: exists
+        working-directory: docs-platform/docs-mcp
+        run: |
+          if npm view "@spinajs/docs-mcp@${{ steps.stage.outputs.version }}" version > /dev/null 2>&1; then
+            echo "published=true" >> "$GITHUB_OUTPUT"
+            echo "@spinajs/docs-mcp@${{ steps.stage.outputs.version }} is already on npm; nothing to do." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "published=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: publish
+        if: steps.exists.outputs.published == 'false'
+        working-directory: docs-platform/docs-mcp
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          VERSION: ${{ steps.stage.outputs.version }}
+          DRY_RUN: ${{ inputs.dry_run && '--dry-run' || '' }}
+        run: |
+          tag=latest
+          case "$VERSION" in *-*) tag=next ;; esac
+          npm publish ./.stage --provenance --access public --tag "$tag" ${DRY_RUN:+"$DRY_RUN"}
+          echo "@spinajs/docs-mcp@$VERSION ($tag) ${DRY_RUN:-published}" >> "$GITHUB_STEP_SUMMARY"
