@@ -3,7 +3,7 @@ import 'mocha';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { GLOBAL, PermissionRegistryImpl } from '@spinajs/authz';
 import type { AuthzCommand, PendingCommands, PermissionInput } from '@spinajs/authz';
-import { GLOBAL_OBJECT, IREvaluator, MemoryTupleSource, canonicalize, mergeFragments, storedPolicyName, validateIR } from '@spinajs/authz-ir';
+import { GLOBAL_OBJECT, IREvaluator, MemoryTupleSource, boundTypes, canonicalize, mergeFragments, storedPolicyName, validateIR } from '@spinajs/authz-ir';
 import type { IRFragment, PolicyIR, Truth } from '@spinajs/authz-ir';
 import { FakeScopeResolver, fakeEvaluationContext, fakeModelInitContext, userPrincipal, voteTruth } from '@spinajs/authz-testing';
 
@@ -468,5 +468,28 @@ describe('authz-rbac: relation grants a RelationResolver answers', () => {
     const files: IRFragment = { model: 'app', types: { file: { relations: {}, permissions: {} } } };
     const ir = compileFiles([role('reader', ['fs:read'])], [files]);
     expect(Object.keys(ir.types.file.relations)).to.not.include('viewer');
+  });
+});
+
+describe('authz-rbac: a permission of several resource types', () => {
+  const reg = registry([{ name: 'fs:read', types: ['fs', 'dir', 'file'] }]);
+  const FILE = { type: 'file', id: 'uploads:a/b.txt' };
+
+  it('binds it on every type of its definition, relation grants and deny roles included', async () => {
+    const graph = compileRoles([role('reader', [{ permission: 'fs:read', relation: 'viewer' }]), role('blocked', ['fs:read'], { deny: true })]);
+    const { ir, conflicts } = mergeFragments([rbacToIR(graph, compileGrants(graph, reg), reg)]);
+    expect(conflicts).to.deep.equal([]);
+    expect(validateIR(ir)).to.deep.equal([]);
+    expect(boundTypes(ir.permissions['fs:read'])).to.deep.equal(['fs', 'dir', 'file']);
+    for (const t of ['fs', 'dir', 'file']) expect(ir.types[t].relations.viewer.source).to.deep.equal({ kind: 'resolver', type: t, relation: 'viewer' });
+    const source = new MemoryTupleSource(ir).add(GLOBAL_OBJECT, roleRelation('reader'), user('ann')).add(FILE, 'viewer', user('ann'));
+    const truthOn = async (resource: { type: string; id: string }): Promise<Truth> => (await new IREvaluator(ir, source).check({ principal: user('ann'), permission: 'fs:read', resource })).truth;
+    expect([await truthOn(FILE), await truthOn({ type: 'dir', id: 'uploads:a' })]).to.deep.equal(['allow', 'deny']);
+    source.add(GLOBAL_OBJECT, roleRelation('blocked'), user('ann'));
+    expect(await truthOn(FILE)).to.equal('deny');
+  });
+
+  it('binds a permission of one type as before: no also', () => {
+    expect(Object.keys(compile(ROLES).permissions['invoice:read'])).to.not.include('also');
   });
 });
