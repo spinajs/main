@@ -24,6 +24,10 @@
     "./cli": {
       "types": "./lib/cli/hook.d.ts",
       "import": "./lib/cli/hook.js"
+    },
+    "./workflow": {
+      "types": "./lib/workflow.d.ts",
+      "import": "./lib/workflow.js"
     }
   },
   "type": "module",
@@ -72,7 +76,8 @@
     "@spinajs/cli": "3.0.23",
     "@spinajs/fs": "3.0.23",
     "@spinajs/queue": "3.0.23",
-    "@spinajs/scheduler": "3.0.23"
+    "@spinajs/scheduler": "3.0.23",
+    "@spinajs/workflow": "3.0.23"
   },
   "peerDependenciesMeta": {
     "@spinajs/cli": {
@@ -86,6 +91,9 @@
     },
     "@spinajs/scheduler": {
       "optional": true
+    },
+    "@spinajs/workflow": {
+      "optional": true
     }
   },
   "devDependencies": {
@@ -97,7 +105,8 @@
     "@spinajs/orm-sqlite": "3.0.23",
     "@spinajs/queue": "3.0.23",
     "@spinajs/scheduler": "3.0.23",
-    "@spinajs/testing": "3.0.23"
+    "@spinajs/testing": "3.0.23",
+    "@spinajs/workflow": "3.0.23"
   },
   "spinajs": {
     "manifest": "lib/manifest.fragment.json"
