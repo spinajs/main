@@ -323,6 +323,34 @@ await runAcrossTenants('nightly billing', async () => {
 `@Tenant({ column: 'org' })` names another column. A subclass of a tenant model is a tenant model, also under an
 abstract `@Tenant()` base.
 
+## Proving isolation
+
+[`tenantIsolation()`](../testing-orm/03-tenant-isolation.md) of `@spinajs/testing-orm/tenancy` runs random reads and
+writes inside one tenant and fails when one returns or changes a row of another. `tenantModels()` returns the entries
+it takes; list belongs-to targets first. A subclass with a table of its own is listed under its base too, so keep each
+model's own table:
+
+```ts
+import { extractModelDescriptor } from '@spinajs/orm';
+
+const order: readonly object[] = [Customer, Invoice, InvoiceLine];
+const report = await tenantIsolation({
+  orm,
+  tenants: ['acme', 'globex'],
+  models: tenantModels()
+    .filter((e) => order.includes(e.model) && extractModelDescriptor(e.model)?.TableName === e.table)
+    .sort((x, y) => order.indexOf(x.model) - order.indexOf(y.model)),
+  rows: (tenant, size) => seedInvoices(size), // runs inside runInTenant(tenant): the middleware stamps the tenant
+});
+```
+
+A shape the middleware refuses (a right join of a tenant table, a row that names another tenant) shows in
+`report.refused`, not as a failure. This package's own suite (`test/isolation-kit.test.ts`) runs it on SQLite, PGlite,
+PostgreSQL and MySQL, and under row level security. It leaves out the two shapes [What is not checked](#what-is-not-checked)
+names for joins until `v4-td-03a-to-one-join-tenant` (#1940) confines them: the `join` kind (the joined table of a
+join), and `where-exist` over a many-to-many relation (its target table). A pinned seed shows the join leak, so that
+branch must flip it.
+
 ## Related
 
 - [Across tenants](03-across-tenants.md): widen one statement to every tenant.

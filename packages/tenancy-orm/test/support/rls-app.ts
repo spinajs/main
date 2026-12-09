@@ -100,7 +100,7 @@ export const bootRlsApp = (): Promise<RlsApp> => bootWith({ Driver: 'orm-driver-
 
 export const POSTGRES = { Host: 'localhost', Port: Number(process.env.ORM_TEST_POSTGRES_PORT ?? 15432), User: 'postgres', Password: 'postgres' };
 
-function postgresReachable(): Promise<boolean> {
+export function postgresReachable(): Promise<boolean> {
   return new Promise((resolve) => {
     const socket = createConnection({ host: POSTGRES.Host, port: POSTGRES.Port });
     const done = (ok: boolean): void => {
@@ -113,7 +113,7 @@ function postgresReachable(): Promise<boolean> {
   });
 }
 
-async function onAdmin(statements: readonly string[]): Promise<void> {
+export async function onAdmin(statements: readonly string[]): Promise<void> {
   const admin = await DI.child().resolve<PostgresOrmDriver>(PostgresOrmDriver, [{ Name: 'tenancy-orm-pg-admin', Driver: 'orm-driver-postgres', ...POSTGRES, Database: 'postgres', Pool: { Max: 1 } }]);
   await admin.connect();
   try {
@@ -129,14 +129,21 @@ async function onAdmin(statements: readonly string[]): Promise<void> {
  */
 export async function bootPostgresRlsApp(): Promise<RlsApp | undefined> {
   const where = `Postgres at ${POSTGRES.Host}:${POSTGRES.Port}`;
-  if (!(await postgresReachable())) {
-    if (process.env.ORM_TEST_POSTGRES_REQUIRED === '1') throw new Error(`${where} is unreachable and ORM_TEST_POSTGRES_REQUIRED=1`);
-    console.warn(`      ${where} is unreachable, suite skipped`);
+  const skip = (detail: string): undefined => {
+    if (process.env.ORM_TEST_POSTGRES_REQUIRED === '1') throw new Error(`${where} is unreachable (${detail}) and ORM_TEST_POSTGRES_REQUIRED=1`);
+    console.warn(`      ${where} is unreachable (${detail}), suite skipped`);
     return undefined;
-  }
+  };
+  if (!(await postgresReachable())) return skip('no connection');
   const database = `td_04b_tenant_rls_${randomBytes(4).toString('hex')}`;
   // The database first: the roles hold privileges in it.
   const drop = (): Promise<void> => onAdmin([`DROP DATABASE IF EXISTS "${database}" WITH (FORCE)`, `DROP ROLE IF EXISTS "${ROLES.app}"`, `DROP ROLE IF EXISTS "${ROLES.other}"`]);
+  // A port that accepts and then drops the connection answers the probe above; only connecting decides a skip.
+  const refused = await onAdmin([]).then(
+    () => undefined,
+    (err: unknown) => (err instanceof Error ? err.message : String(err)),
+  );
+  if (refused !== undefined) return skip(refused);
   await onAdmin([`CREATE DATABASE "${database}"`]);
   try {
     // A read replica on the same database: model selects run on a second driver, as in production.
