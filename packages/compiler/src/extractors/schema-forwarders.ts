@@ -15,10 +15,14 @@ interface Forward {
   index: number;
   steps: Step[];
   rest: boolean;
+  /** The length of the path a cycle started from: one read against results not final yet may grow MAX_STEPS past it. */
+  base: number;
 }
 
-// How far a path a cycle builds is followed past the longest path its function writes itself.
+// How many steps a cycle may add to a path past the longest path its function writes into the cycle.
 const MAX_STEPS = 4;
+// How many paths a cycle built a function keeps; a walker over many properties builds exponentially many.
+const MAX_CYCLIC = 256;
 
 type FunctionWithBody = (ts.FunctionDeclaration | ts.MethodDeclaration | ts.ConstructorDeclaration | ts.ArrowFunction | ts.FunctionExpression) & { body: ts.Node };
 
@@ -116,8 +120,8 @@ const settled = new WeakMap<ts.Node, Forward[]>();
 // Results read against a partial result, reused until a frame they read reads again or is done.
 const unsettled = new Map<ts.Node, Unsettled>();
 const open: Frame[] = [];
-/** The bound a function's forwards were cut at; its callers get a CMP001 note. */
-const truncated = new WeakMap<ts.Node, number>();
+/** Functions whose forwards miss paths a cycle cut, their own or a callee's; their callers get a CMP001 note. */
+const truncated = new WeakSet<ts.Node>();
 
 const dependOn = (index: number): void => {
   for (const f of open.slice(index + 1)) f.deps.add(index);
@@ -128,10 +132,11 @@ const forgetReadersOf = (index: number): void => {
 };
 
 // A done frame's result is what its readers read in its last round, but it is final only once the frames it read are:
-// its readers wait on those instead.
-const releaseReadersOf = (index: number, frameDeps: Set<number>): void => {
+// its readers wait on those instead. A cut in that last round reaches them too.
+const releaseReadersOf = (index: number, frameDeps: Set<number>, cut: boolean): void => {
   for (const [fn, entry] of unsettled) {
     if (!entry.deps.delete(index)) continue;
+    if (cut) truncated.add(fn);
     for (const dep of frameDeps) entry.deps.add(dep);
     if (entry.deps.size > 0) continue;
     unsettled.delete(fn);
@@ -171,7 +176,7 @@ function forwardsOf(fn: FunctionWithBody, ctx: ExtractorContext): Forward[] {
     forgetReadersOf(index);
   }
   open.pop();
-  releaseReadersOf(index, frame.deps);
+  releaseReadersOf(index, frame.deps, truncated.has(fn));
   if (frame.deps.size === 0) settled.set(fn, frame.partial);
   else unsettled.set(fn, { forwards: frame.partial, deps: frame.deps });
   return frame.partial;
@@ -180,35 +185,50 @@ function forwardsOf(fn: FunctionWithBody, ctx: ExtractorContext): Forward[] {
 /** How many times a function body was read for forwards; a test bounds it. */
 export const forwarderReads = { count: 0 };
 
+const keyOf = ({ index, steps, rest }: Forward): string => JSON.stringify([index, steps, rest]);
+
 /**
- * A forward built from the result of a function still being read (a cycle) may grow with each round (`f(o) { f(o.inner) }`):
- * it is dropped past MAX_STEPS steps beyond the longest path the function writes itself, and the function is marked.
+ * A forward read from a result that is not final yet (a cycle) may grow with each round (`f(o) { f(o.inner) }`). It is
+ * dropped once the steps the cycle added pass MAX_STEPS plus the longest path the function writes into such a call, and
+ * at most MAX_CYCLIC of them, the shortest, are kept. A function that drops one, or reads the result of one that did, is
+ * marked.
  */
 function readForwards(fn: FunctionWithBody, ctx: ExtractorContext): Forward[] {
   forwarderReads.count++;
-  const candidates: Array<{ forward: Forward; cyclic: boolean }> = [];
+  const kept = new Map<string, Forward>();
+  const cyclic = new Map<string, Forward>();
   let ownLongest = 0;
-  const add = ({ expr, steps: after }: Passed, cyclic: boolean): void => {
+  let cut = false;
+  const add = ({ expr, steps: after }: Passed, from: Forward | undefined): void => {
     const path = parameterPath(expr, ctx.checker);
     const index = path ? fn.parameters.indexOf(path.param) : -1;
     if (!path || index < 0) return;
+    const steps = [...path.steps, ...after];
+    const forward: Forward = { index, steps, rest: path.param.dotDotDotToken !== undefined, base: from ? from.base : steps.length };
+    if (!from) {
+      kept.set(keyOf(forward), forward);
+      return;
+    }
     ownLongest = Math.max(ownLongest, path.steps.length);
-    candidates.push({ forward: { index, steps: [...path.steps, ...after], rest: path.param.dotDotDotToken !== undefined }, cyclic });
+    const known = cyclic.get(keyOf(forward));
+    if (!known || forward.base > known.base) cyclic.set(keyOf(forward), forward);
   };
   const visit = (node: ts.Node): void => {
     const site = registeredSchema(node, ctx);
-    if (site?.schema) add({ expr: site.schema, steps: [] }, false);
-    for (const argument of forwardedArguments(node, ctx)) for (const passed of passedAt(argument.expr, argument.steps)) add(passed, argument.cyclic);
+    if (site?.schema) add({ expr: site.schema, steps: [] }, undefined);
+    const markCut = (): void => {
+      cut = true;
+    };
+    for (const argument of forwardedArguments(node, ctx, markCut)) for (const passed of passedAt(argument.expr, argument.steps)) add(passed, argument.from);
     ts.forEachChild(node, visit);
   };
   visit(fn.body);
   const bound = MAX_STEPS + ownLongest;
-  const out = new Map<string, Forward>();
-  for (const { forward, cyclic } of candidates) {
-    if (cyclic && forward.steps.length > bound) truncated.set(fn, bound);
-    else out.set(JSON.stringify(forward), forward);
-  }
-  return [...out.values()];
+  const fresh = [...cyclic].filter(([key]) => !kept.has(key)).map(([, forward]) => forward);
+  const within = fresh.filter((f) => f.steps.length <= Math.max(bound, MAX_STEPS + f.base)).sort((a, b) => a.steps.length - b.steps.length);
+  if (within.length < fresh.length || within.length > MAX_CYCLIC) cut = true;
+  if (cut) truncated.add(fn);
+  return [...kept.values(), ...within.slice(0, MAX_CYCLIC)];
 }
 
 /** An expression and the path left to follow in it. */
@@ -218,21 +238,24 @@ interface Passed {
 }
 
 /**
- * The arguments of a call that its callee forwards to a registration, each with the path left to follow in it; `cyclic`
- * when the callee's result is not final yet.
+ * The arguments of a call that its callee forwards to a registration, each with the path left to follow in it, and the
+ * callee's forward when its result is not final yet.
  */
-function forwardedArguments(node: ts.Node, ctx: ExtractorContext): Array<Passed & { cyclic: boolean }> {
+function forwardedArguments(node: ts.Node, ctx: ExtractorContext, onCut?: () => void): Array<Passed & { from: Forward | undefined }> {
   if (!(ts.isCallExpression(node) || ts.isNewExpression(node)) || isRegistrarCall(node)) return [];
   const callee = calleeOf(node, ctx.checker);
   if (!callee) return [];
   const args = argumentsOf(node);
   const forwards = forwardsOf(callee, ctx);
-  const cyclic = !settled.has(callee);
-  return forwards.flatMap(({ index, steps, rest }) => {
+  if (onCut && truncated.has(callee) && forwards.length > 0) onCut();
+  const final = settled.has(callee);
+  return forwards.flatMap((forward) => {
+    const { index, steps, rest } = forward;
+    const from = final ? undefined : forward;
     const arg = args.at(index);
-    if (!rest) return arg ? [{ expr: arg, steps, cyclic }] : [];
+    if (!rest) return arg ? [{ expr: arg, steps, from }] : [];
     const [first, ...after] = steps;
-    return first === 'each' ? args.slice(index).map((expr) => ({ expr, steps: after, cyclic })) : [];
+    return first === 'each' ? args.slice(index).map((expr) => ({ expr, steps: after, from })) : [];
   });
 }
 
@@ -267,10 +290,9 @@ export function schemasPassedBy(node: ts.Node, ctx: ExtractorContext): ts.Expres
   return schemasIn(forwardedArguments(node, ctx).flatMap(({ expr, steps }) => passedAt(expr, steps)));
 }
 
-/** The bound a call's callee cut the paths of its forwards at, for a CMP001 note at the call. */
-export function forwardingCutAt(node: ts.Node, ctx: ExtractorContext): { callee: string; bound: number } | undefined {
+/** A call of a function whose forwards miss paths a cycle cut, for a CMP001 note at the call. */
+export function forwardingCutAt(node: ts.Node, ctx: ExtractorContext): { callee: string } | undefined {
   if (!(ts.isCallExpression(node) || ts.isNewExpression(node))) return undefined;
   const callee = calleeOf(node, ctx.checker);
-  const bound = callee ? truncated.get(callee) : undefined;
-  return bound === undefined ? undefined : { callee: node.expression.getText(), bound };
+  return callee && truncated.has(callee) ? { callee: node.expression.getText() } : undefined;
 }

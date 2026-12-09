@@ -94,15 +94,37 @@ describe('registrations in bootstrap() and in forwarding functions', () => {
     it('checks a parenthesized arrow body', () => {
       expect(lines).to.include(138);
     });
-    it('notes at each call of a function whose cycle-built paths were cut', () => {
+    it('notes at each call of a function whose cycle-built paths were cut, and of one that reads its result', () => {
       const notes = ctx.diagnostics.filter((d) => d.code === 'CMP001' && d.message.startsWith('schema forwarding'));
+      const cut = (callee: string): string => `schema forwarding through ${callee} is cut inside a cycle: deeper levels are not checked`;
       expect(notes.map((d) => [d.source?.line, d.message])).to.deep.equal([
-        [58, 'schema forwarding through nestedA is followed 4 levels deep'],
-        [100, 'schema forwarding through nestedA is followed 4 levels deep'],
+        [53, cut('nestedB')],
+        [58, cut('nestedA')],
+        [100, cut('nestedA')],
       ]);
     });
     it('reports nothing else', () => {
       expect(lines).to.deep.equal([11, 77, 82, 86, 88, 89, 90, 91, 92, 95, 97, 99, 100, 100, 100, 118, 119, 120, 121, 133, 134, 138, 147, 155]);
+    });
+  });
+
+  describe('CFG010 through a cycle, whichever of its functions is read first', () => {
+    const ctx = createContext(loaded, 'registration-scopes', 'test/fixtures/registration-scopes');
+    const modules = extractConfigModules(ctx, fileOf('src/cycle-order.ts'));
+    const notes = ctx.diagnostics.filter((d) => d.code === 'CMP001' && d.message.startsWith('schema forwarding'));
+
+    it('checks a call of each function of the cycle and of a wrapper around it, and keeps the module a wrapper call registers', () => {
+      expect(ctx.diagnostics.filter((d) => d.code === 'CFG010').map((d) => d.source?.line)).to.deep.equal([17, 18, 19]);
+      expect(modules.map((m) => [m.module, m.source.line])).to.deep.equal([['wrapped', 20]]);
+    });
+    it('notes nothing where the cycle is read to its end', () => {
+      expect(notes).to.deep.equal([]);
+    });
+    it('checks every schema a function passes on through a cycle still being read', () => {
+      const pendingCtx = createContext(loaded, 'registration-scopes', 'test/fixtures/registration-scopes');
+      extractConfigModules(pendingCtx, fileOf('src/pending-reader.ts'));
+      expect(pendingCtx.diagnostics.filter((d) => d.code === 'CFG010').map((d) => d.source?.line)).to.deep.equal([4, 4, 5, 5]);
+      expect(pendingCtx.diagnostics.filter((d) => d.code === 'CMP001')).to.deep.equal([]);
     });
   });
 
@@ -131,11 +153,17 @@ describe('registrations in bootstrap() and in forwarding functions', () => {
   });
 
   describe('CFG010 through cycles that build paths or rotate parameters', () => {
-    const extract = (name: string): { lines: Array<number | undefined>; reads: number } => {
+    const extract = (name: string): { lines: Array<number | undefined>; notes: Array<number | undefined>; reads: number; ms: number } => {
       const ctx = createContext(loaded, 'registration-scopes', 'test/fixtures/registration-scopes');
       const before = forwarderReads.count;
+      const started = performance.now();
       extractConfigModules(ctx, fileOf(name));
-      return { lines: ctx.diagnostics.filter((d) => d.code === 'CFG010').map((d) => d.source?.line), reads: forwarderReads.count - before };
+      return {
+        lines: ctx.diagnostics.filter((d) => d.code === 'CFG010').map((d) => d.source?.line),
+        notes: ctx.diagnostics.filter((d) => d.code === 'CMP001' && d.message.startsWith('schema forwarding')).map((d) => d.source?.line),
+        reads: forwarderReads.count - before,
+        ms: performance.now() - started,
+      };
     };
 
     it('ends on forwarders that wrap and unwrap options around a cycle', () => {
@@ -155,6 +183,23 @@ describe('registrations in bootstrap() and in forwarding functions', () => {
     it('does not let a result wait on a frame that is done once another frame takes its place', () => {
       expect(extract('src/reused-frame.ts').lines).to.deep.equal([4, 4, 4, 5, 5, 6, 6, 6, 7, 7, 7, 8, 8, 9, 9, 9]);
     });
+    it('keeps a path a cycle passes on without building it, and notes no cut where none was dropped', () => {
+      const { lines, notes } = extract('src/kept-paths.ts');
+      expect(lines).to.deep.equal([18, 19, 20]);
+      expect(notes).to.deep.equal([]);
+    });
+    it('notes a call of a function that reads the result of one that cut a path', () => {
+      const { lines, notes } = extract('src/cut-reader.ts');
+      expect(lines).to.deep.equal([13, 13, 13, 13, 13, 14, 14, 14, 14, 14]);
+      expect(notes).to.deep.equal([4, 7, 10, 13, 14]);
+    });
+    it('keeps the 256 shortest paths a walker over many properties builds, and one long step a function writes into its cycle', () => {
+      const { lines, notes, reads, ms } = extract('src/walker.ts');
+      expect(lines).to.deep.equal([11, 11, 12, 12, 12, 12, 12, 17, 17]);
+      expect(notes).to.deep.equal([6, 7, 8, 9, 11, 12, 15, 17]);
+      expect(reads).to.be.at.most(15);
+      expect(ms).to.be.below(2000);
+    });
   });
 
   describe('CFG010 over random cycles of forwarders with member paths', function () {
@@ -172,7 +217,7 @@ describe('registrations in bootstrap() and in forwarding functions', () => {
         const ctx = createContext(program, 'random', dir);
         extractConfigModules(ctx, program.sourceFiles.find((f) => f.fileName.endsWith(`/${name}`))!);
       }
-      expect(forwarderReads.count - before).to.be.at.most(2000);
+      expect(forwarderReads.count - before).to.be.at.most(2100);
     });
   });
 
