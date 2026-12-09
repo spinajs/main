@@ -12,7 +12,7 @@ export function rehypeStatusBadges() {
       const { dataStatus, dataSince } = node.properties;
       if (!HEADING.test(node.tagName) || !isStatus(dataStatus)) return;
       const label = statusLabel(typeof dataSince === 'string' ? { status: dataStatus, since: dataSince } : { status: dataStatus });
-      node.children.push({ type: 'element', tagName: 'span', properties: { className: ['dp-badge', `dp-badge--${dataStatus}`] }, children: [{ type: 'text', value: label }] });
+      node.children.push({ type: 'element', tagName: 'span', properties: { className: ['dp-badge', `dp-badge--${dataStatus}`], dataPagefindIgnore: '' }, children: [{ type: 'text', value: label }] });
     });
   };
 }

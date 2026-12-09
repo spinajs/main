@@ -83,3 +83,11 @@
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
+
+/* The page status badge sits on the title line. */
+.dp-page-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+}

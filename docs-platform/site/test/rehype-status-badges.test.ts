@@ -17,4 +17,13 @@ describe('rehypeStatusBadges', () => {
       ],
     });
   });
+
+  it('names the version of a New badge', () => {
+    const tree: Root = {
+      type: 'root',
+      children: [{ type: 'element', tagName: 'h3', properties: { dataStatus: 'new', dataSince: '4.1' }, children: [{ type: 'text', value: 'retry()' }] }],
+    };
+    rehypeStatusBadges()(tree);
+    expect(JSON.stringify(tree)).toContain('"value":"New in 4.1"');
+  });
 });

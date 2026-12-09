@@ -122,6 +122,7 @@ export function packPage(page: IndexPage): PackedPage {
     sections,
     codeBlocks: page.codeBlocks,
     links: page.links,
+    ...(page.status === undefined ? {} : { status: page.status }),
   };
 }
 
