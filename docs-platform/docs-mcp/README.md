@@ -14,10 +14,10 @@ Pages are also MCP resources (`docs://di/01-registering-services`).
 
 ## Install
 
-Node 22.23.4 or later. Install the docs at the version of your `@spinajs/*` packages:
+Node 22.23.4 or later. Install the docs at the major.minor version of your `@spinajs/*` packages:
 
 ```bash
-npm install --save-dev @spinajs/docs-mcp@<your @spinajs version>
+npm install --save-dev @spinajs/docs-mcp@~<major.minor of your @spinajs packages>
 npx spinajs-docs-mcp --print-config
 ```
 
@@ -53,6 +53,8 @@ npx spinajs-docs-mcp --print-config
 }
 ```
 
+VS Code's MCP reference calls `.vscode/mcp.json` its deprecated editor-managed format. It still forwards these servers to Copilot. New Copilot setups read `.mcp.json` in the workspace root, the file from the Claude Code step; that form is not yet tested with this server.
+
 ### Cursor
 
 `.cursor/mcp.json`:
@@ -61,6 +63,7 @@ npx spinajs-docs-mcp --print-config
 {
   "mcpServers": {
     "spinajs-docs": {
+      "type": "stdio",
       "command": "node",
       "args": ["${workspaceFolder}/node_modules/@spinajs/docs-mcp/bin/spinajs-docs-mcp.mjs"]
     }

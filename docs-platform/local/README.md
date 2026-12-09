@@ -2,6 +2,8 @@
 
 A read-only [MCP](https://modelcontextprotocol.io) server over the SpinaJS documentation in this repository, for Claude Code, VS Code, Cursor and other MCP clients on your machine. It indexes the git-tracked `docs/**/*.md` of your working tree (uncommitted edits included, `docs/superpowers/` and `docs/plans/` never) and rebuilds the index when the docs change.
 
+> Building an app on SpinaJS rather than working on this repository? Use the npm package `@spinajs/docs-mcp` instead (no checkout needed, docs for your SpinaJS version): see `docs/ai-agents.md` or `docs-platform/docs-mcp/README.md`.
+
 | Tool | Arguments | Returns |
 | --- | --- | --- |
 | `search_docs` | `query`, `package?`, `limit?` (1-25, default 8) | Section hits: page id, section slug, file path, GitHub link, snippet |

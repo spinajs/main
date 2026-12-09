@@ -252,6 +252,7 @@ graphify-out/
 # Top-level docs pages
 !/docs/README.md
 !/docs/whats-new-4.0.md
+!/docs/ai-agents.md
 
 # Stryker mutation runs ( scripts/coverage/minimal-tests.mjs )
 .stryker-tmp/
