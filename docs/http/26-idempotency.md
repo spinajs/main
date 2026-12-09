@@ -237,8 +237,8 @@ Both OpenAPI builders document an `@Idempotent` route the same way:
 - the `Idempotent-Replayed` header on its success answers
 
 A status the route already answers stays as it is: one from a `@response` tag or `@Access`, and in the manifest
-builder also one from the controller's error map and the 400 of a route with request arguments. `Retry-After` is
-documented only on a 409 the builder added.
+builder also one from the controller's error map. The generic 400 of a route with request arguments yields to the
+idempotency 400. `Retry-After` is documented only on a 409 the builder added.
 
 The JSDoc builder of `@spinajs/http-swagger` reads them from the middleware `@Idempotent` mounts. The manifest
 builder of `@spinajs/openapi` reads them from the manifest's `RouteEntry.idempotency`. A route middleware of your own

@@ -65,14 +65,20 @@ function documented(route: RouteEntry, registry: ComponentRegistry, errorSchemaI
   }
 }
 
-function implied(route: RouteEntry, controller: ControllerEntry, errorMap: Record<string, number>): number[] {
+/** The statuses the route itself answers: its controller's error map, and 401/403 when it is guarded. */
+function owned(route: RouteEntry, controller: ControllerEntry, errorMap: Record<string, number>): number[] {
   const statuses = new Set(Object.values(errorMap));
   if (permissionsOf(route, controller).length > 0 && !isAnonymous(route, controller)) {
     statuses.add(401);
     statuses.add(403);
   }
-  if (route.params.some((p) => p.wire && p.wire.in !== 'none')) statuses.add(400);
   return [...statuses];
+}
+
+const readsArguments = (route: RouteEntry): boolean => route.params.some((p) => p.wire && p.wire.in !== 'none');
+
+function addProblem(responses: OpenAPIV3_1.ResponsesObject, status: number, registry: ComponentRegistry, errorSchemaId: string): void {
+  if (!responses[String(status)]) responses[String(status)] = problem(status, undefined, registry, errorSchemaId);
 }
 
 /** A status the route already answers stays, as in the JSDoc builder, so Retry-After goes only on a 409 added here. */
@@ -96,11 +102,10 @@ export function buildResponses(route: RouteEntry, controller: ControllerEntry, e
   else responses['200'] = success(route, controller, registry);
 
   documented(route, registry, errorSchemaId, responses);
-  // Before the implied statuses: the idempotency 400 says why, the implied one only that a value failed.
+  for (const status of owned(route, controller, errorMap)) addProblem(responses, status, registry, errorSchemaId);
+  // After the route's own statuses, before the argument 400: the idempotency 400 says why, the implied one only that a value failed.
   idempotent(route, registry, errorSchemaId, responses);
-  for (const status of implied(route, controller, errorMap)) {
-    if (!responses[String(status)]) responses[String(status)] = problem(status, undefined, registry, errorSchemaId);
-  }
+  if (readsArguments(route)) addProblem(responses, 400, registry, errorSchemaId);
   applyCacheHeaders(responses, route, controller, etag);
 
   return Object.fromEntries(Object.entries(responses).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
