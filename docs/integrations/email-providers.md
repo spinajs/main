@@ -24,7 +24,7 @@ Write one `EmailSender` per provider and name it in `email.connections`. The res
 
 ## Steps
 
-1. A base class that does what every API sender needs: the sender address, the HTML rendered from `template` and `model`, and the attachments as base64.
+1. A base class that does what every API sender needs: the sender address, the HTML rendered from `template` and `model` (over the connection's `templates.defaults`, as the SMTP transport renders it), and the attachments as base64.
 
    ```ts sample title="src/email/api-sender.ts"
    import { readFile } from 'node:fs/promises';
@@ -74,7 +74,7 @@ Write one `EmailSender` per provider and name it in `email.connections`. The res
          throw new IOFail(`No filesystem to load the template of ${email.subject} from`);
        }
        const file = await templateFs.download(typeof email.template === 'string' ? email.template : email.template.file);
-       const html = await this.Templates.render(file, email.model, email.lang, email.redact ? { redact: email.redact } : undefined);
+       const html = await this.Templates.render(file, { ...this.Options.templates?.defaults, ...email.model }, email.lang, email.redact ? { redact: email.redact } : undefined);
        return { html, text: email.text };
      }
 
@@ -90,7 +90,7 @@ Write one `EmailSender` per provider and name it in `email.connections`. The res
    }
    ```
 
-2. The sender of your provider. Each one maps the mail to the SDK's payload and throws on failure; the error is redacted with `redactError` before it leaves.
+2. The sender of your provider. Each one maps the mail to the SDK's payload and throws on failure. It keeps only the provider's message: the SDK's error object can carry the payload it sent.
 
    ```ts sample title="src/email/resend.ts"
    import { Injectable, NewInstance } from '@spinajs/di';
@@ -210,7 +210,7 @@ Write one `EmailSender` per provider and name it in `email.connections`. The res
 
 ## Pitfalls
 
-- **Errors can echo the mail.** Providers may return the payload in their error; always pass the error through `redactError(err, email.redact)`.
+- **Errors can echo the mail.** A provider's error object may hold the payload it was sent (recipients, the rendered body). Throw a new error with the provider's message only, never the SDK's error itself. `EmailService` also passes every sender error through `redactError(err, email.redact)`; the senders above do it once more, which is harmless.
 - **Postmark wants comma-separated recipients.** `To`, `Cc` and `Bcc` are strings, not arrays.
 - **Do not configure SendGrid's default export.** `setApiKey` on it changes the key for every user of the package in the process.
 
