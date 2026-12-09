@@ -75,12 +75,6 @@ export async function startTotpEnrolment(session: SessionHandle, ip: string): Pr
 
 With `@spinajs/authn-http` loaded, the same flow runs over `POST user/mfa` and `POST user/mfa/confirm`; see [Enrolment](02-enrolment.md#http-routes).
 
-## Migration from 2.x
-
-- The 2.x `rbac:user-enable-2fa` command and the `EnableUser2Fa` export are gone: they handed a TOTP secret to the operator. Use `authn:mfa-reset <login>` and let the user enrol again; see [CLI and QR codes](08-cli-and-qr.md).
-- The QR command is `authn:mfa-qr`; `rbac:2fa-qr` is an alias of it. `buildOtpAuthUrl` keeps its name.
-- 2.x `rbac.twoFactorAuth.*` settings become `authn.mfa.*`. The package ships no `rbac.twoFactorAuth.*` key. See [the migration guide](../authz/migration-guide.md).
-
 ## Related packages
 
 - [`@spinajs/authn`](../authn/README.md): the `MfaStep` and `MfaPolicy` contracts, `AuthnService.completeMfa`, fresh auth, the `mfa` throttle and the audit listeners this package publishes to.

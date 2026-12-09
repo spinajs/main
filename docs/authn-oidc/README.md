@@ -2,7 +2,7 @@
 
 Sign-in through an external identity provider with OpenID Connect, or plain OAuth2 for GitHub. Each configured provider becomes the authentication strategy `oidc:<name>`, with the authorization code flow, PKCE S256, full ID token checks, claims mapping, identity linking and presets for Google, Microsoft Entra ID, Keycloak, Auth0, Okta and GitHub.
 
-It does **not** issue sessions, store links or decide who may sign in: `@spinajs/authn` does, through `AuthnService`, with the stores of `@spinajs/authn-orm`. It does not change the authn core. 2.x had no OIDC, so there is nothing to migrate.
+It does **not** issue sessions, store links or decide who may sign in: `@spinajs/authn` does, through `AuthnService`, with the stores of `@spinajs/authn-orm`. It does not change the authn core.
 
 ## Install
 
@@ -30,7 +30,7 @@ It depends on `@spinajs/authn`, `@spinajs/authn-session` and `@spinajs/authn-htt
 | [Rate limits of the link and reauth routes](14-session-route-rate-limits.md) | The shipped `@RateLimit` of the link and reauth routes and their `authn.oidc.rateLimit.*` keys; back-channel logout is never limited |
 | [Login hooks](07-login-hooks.md) | `ActionHook` on `authn.login.identified`: run code with the mapped claims on every OIDC login, or refuse it; `authn.logout.backchannel` |
 | [Provider HTTP client, discovery and keys](08-http-client.md) | `OidcHttpClient` extension point; discovery and JWKS caching and validation |
-| [Security guarantees](09-security.md) | Every check of the flow, what is fixed, and the limits of 3.0 |
+| [Security guarantees](09-security.md) | Every check of the flow, what is fixed, and its limits |
 | [Rate limits](13-rate-limits.md) | Begin and callback limited per address by default (`authn.oidc.rateLimit.*`); back-channel logout never |
 | [Back-channel logout](11-backchannel-logout.md) | `POST /auth/oidc/:provider/backchannel-logout`: a logout at the IdP ends the sessions of its `sid` or `sub` |
 | [RP-initiated logout](12-rp-initiated-logout.md) | `POST /auth/logout` ends the IdP session too: a redirect to the provider's `end_session_endpoint`, with an optional stored `id_token_hint` |

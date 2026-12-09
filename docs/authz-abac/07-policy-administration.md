@@ -102,7 +102,7 @@ All four register in root DI when the package is imported.
 
 ### Product rule on policies: a before hook
 
-Add product rules on policies with an `ActionHook` on `authz.admin.command`, not by replacing the handler. `AuthzAdmin` runs the hooks after the handler's `validate` and the permission check, for each command of the batch. A refusal fails the batch with `hook:<code>`. Moving off `AuthzCommandValidator`: see [Migration](../authz/15-action-hooks.md#migration).
+Add product rules on policies with an `ActionHook` on `authz.admin.command`, not by replacing the handler. `AuthzAdmin` runs the hooks after the handler's `validate` and the permission check, for each command of the batch. A refusal fails the batch with `hook:<code>`.
 
 ```ts sample
 import { DI } from '@spinajs/di';

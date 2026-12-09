@@ -283,7 +283,7 @@ policy and show no rows).
 
 Apply them with [`npx spinajs migrate-up`](../orm/10-migrations.md#deploying-migrations); the app and the CLI commands refuse to boot while they are pending.
 
-The first two migrations create tables only. None reads, copies or alters a 2.x table: 3.0 starts from an empty database, and roles are granted as assignments (`AuthzAdmin.assign`, or `authz:assign` from the [CLI](13-cli-commands.md)). See [the migration guide, section 7](../authz/migration-guide.md#7-data-migration).
+The first two migrations create tables only; none reads, copies or alters another table. Roles are granted as assignments (`AuthzAdmin.assign`, or `authz:assign` from the [CLI](13-cli-commands.md)).
 
 ## Services and extension points
 
@@ -390,30 +390,6 @@ const orm = await DI.resolve(Orm);
 // ... run the authz-rbac migrations on the authz connection ...
 await orm.reloadTableInfo({ strict: true });   // binds the records to the new tables before a store reads
 ```
-
-## Migration
-
-`authz.rbac.connection`, `authz.admin.connection` and `DbAuthzAdminBackendOptions` are gone; the keys are no longer read. `authz.rbac.migration.roleColumn`, `authz.rbac.migration.idColumn`, the `users.Role` migrations (`AuthzRbacUserRoles_2026_10_01_00_01_00`, `AuthzRbacDropUserRole_2026_10_01_00_02_00`) and the `USER_ROLES_*` exports are gone too: grant roles as assignments.
-
-Before:
-
-```ts
-authz: {
-  rbac: { connection: 'authz-db' },
-  admin: { connection: 'authz-db', backend: 'DbAuthzAdminBackend' },
-}
-```
-
-After:
-
-```ts
-db: { Aliases: { authz: 'authz-db' } },
-authz: {
-  admin: { backend: 'DbAuthzAdminBackend' },
-}
-```
-
-Code that built the backend by hand drops its options: `new DbAuthzAdminBackend()`.
 
 ## Related
 

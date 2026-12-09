@@ -1,6 +1,6 @@
 # Action hooks
 
-The [user actions](03-user-actions.md) run through the [`@spinajs/hooks`](../hooks/README.md) runner. A hook can refuse an action, change the inputs the action declares mutable, or observe it after it ran, without wrapping or replacing the action. Coming from the `users.actions.create.*` config middleware: see [Migrating from the create middleware](#migrating-from-the-create-middleware).
+The [user actions](03-user-actions.md) run through the [`@spinajs/hooks`](../hooks/README.md) runner. A hook can refuse an action, change the inputs the action declares mutable, or observe it after it ran, without wrapping or replacing the action.
 
 ## How it works
 
@@ -174,50 +174,6 @@ To send no lifecycle mail at all, call only `DI.unregister(UserLifecycleMailHook
 - **Where `users.update` runs.** Only `updateUser()` runs it; among the admin routes that is `PATCH /users/:uuid` of [users-http](../users-http/06-user-administration.md) (its `Login` and `Email`) and `PATCH /users/:uuid/restore`. The lifecycle actions write their own state without it, so `activate()` or `deactivate()` runs no `users.update` hook either.
 - **After hooks cannot fail an action.** Their errors are logged on the `hooks` log by class.
 - **Copies.** A `users.create` hook that changes nothing leaves `create()` with its own values, Luxon dates and metadata objects included.
-
-## Migrating from the create middleware
-
-| 2.x and 3.0 | 3.x |
-| --- | --- |
-| `users.actions.create.beforeCreate: [(u) => { ...; return u; }]` | an `ActionHook` on `users.create` with a `before` that changes `ctx.input.user`, `data` or `roles`, or refuses |
-| `users.actions.create.afterCreate: [(u) => { ...; return u; }]` | an `ActionHook` on `users.create` with an `after` that reads `ctx.output.User` |
-| an `afterCreate` throw: `UserCreatedIncomplete` | an `after` throw: logged, `create()` resolves |
-| `CreateMiddleware` type | removed |
-
-Before:
-
-```ts
-// config/users.ts
-export default {
-  users: {
-    actions: {
-      create: {
-        beforeCreate: [(u: User) => { u.IsActive = true; return u; }],
-      },
-    },
-  },
-};
-```
-
-After:
-
-```ts
-import { Injectable } from '@spinajs/di';
-import { ActionHook } from '@spinajs/hooks';
-import type { ActionPattern, BeforeContext } from '@spinajs/hooks';
-import '@spinajs/users';
-
-@Injectable(ActionHook)
-export class ActivateOnCreate extends ActionHook<'users.create'> {
-  readonly actions: readonly ActionPattern[] = ['users.create'];
-
-  public before(ctx: BeforeContext<'users.create'>): void {
-    ctx.input.user.IsActive = true;
-  }
-}
-```
-
-A config that still declares `users.actions.create.*` changes nothing: no code reads it. [authz-convert](../authz-convert/05-findings-and-refusals.md) reports such lists as `create-middleware` findings. For 3.0's `UserAccountSink`, see [Migrating from `UserAccountSink`](07-identity-and-password-stores.md#migrating-from-useraccountsink).
 
 ## Related
 

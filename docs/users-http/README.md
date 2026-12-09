@@ -63,33 +63,6 @@ authz: {
 }
 ```
 
-## Migration to 3.0
-
-| 2.x | 3.0 |
-| --- | --- |
-| `AuthorizedPolicy` + `@Permission`, `readOwn` / `updateOwn` grants | `@Access('users:<action>')`; own-record access is a conditional grant (`relation: 'self'`) decided on the row |
-| `GET /user/refresh` | `GET /user` |
-| `GET /user/grants` | `GET /user/access` of `@spinajs/authz-http` |
-| `PATCH /user/password`, `changePassword`, `password-reset-request`, `expire-password`, `reset2fa`, `2fa/enable`, `2fa/disable`, `unlock` under `/users/security` | removed; credential routes are in [`@spinajs/authn-http`](../authn-http/12-password-routes.md) |
-| `DELETE /users/security/sessions/:uuid` (end every session) | `DELETE /authn/admin/users/:uuid/sessions` of `@spinajs/authn-http`, answering `{ revoked }` |
-| `GET /users/security/activate/:uuid`, `GET .../deactivate/:uuid` | `POST` |
-| Session list entry with `Expires` | `IAdminSessionEntry`: `{ Handle, Created, LastSeen, Ip?, UserAgent? }` |
-| `PATCH /users/:uuid` with `Metadata` | refused; use the [metadata routes](04-user-metadata-routes.md) |
-| Metadata list sorted by any column | `Id`, `Key` or `Type`; anything else `400` |
-| Exports `ChangePasswordDto`, `PasswordDto` | removed |
-
-Delete, deactivate, ban, the session revoke and an `Email` / `Login` change now need fresh authentication (`reauthPassword` in the body), and all but the own-account identity change need the credential admin rule (`users:credentials`). `users:*` covers `users:credentials`: a role manager holding single `users:<action>` grants without it can no longer hand out `admin.users`.
-
-```js
-// 2.x
-rbac: { grants: { support: { users: { 'read:any': ['*'], 'update:own': ['*'] } } } }
-
-// 3.0
-authz: { rbac: { roles: { support: { grants: ['users:read', { permission: 'users:update', relation: 'self' }] } } } }
-```
-
-The full mapping of 2.x grants and decorators is in the [authz migration guide](../authz/migration-guide.md).
-
 ## Related packages
 
 - [`@spinajs/users`](../users/README.md): the `User` model, its metadata, account actions, the shipped `user` and `admin.users` roles, `UserProfileProvider`, `AuthzCredentialAdminRule` and `UserAccountStatusSource`.

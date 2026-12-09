@@ -11,7 +11,7 @@ The engine, the combination of votes and the decision are core concepts: see [`@
 1. `AbacModel` is registered under `AuthorizationModel` with `@PerChildInstance()`, so a domain whose `models` list names `'AbacModel'` gets its own instance. To pass `AbacModelOptions`, the app builds an instance, registers it as a named factory under `AuthorizationModel` and lists that name, before the domain's `AuthzService` first resolves.
 2. The host calls `AbacModel.init(ctx)`:
    - it registers an `AbacContributor` over itself as `AuthzContributor` in the domain's container, whoever built the model;
-   - it fails with `AuthzConfigError` when `authz.<name>.connection` is set ([Database policy store](06-database-policy-store.md#migration));
+   - it fails with `AuthzConfigError` when `authz.<name>.connection` is set ([Database policy store](06-database-policy-store.md#configuration));
    - without the `functions` option it takes every `ConditionFunction` registered in root DI (the built-ins when none);
    - without the `stores` option it builds the stores `authz.<name>.stores` names (`storesFromConfig`, [Policy stores](05-policy-stores.md));
    - it loads every store and checks each policy with `loadPolicy`, its condition included. A bad policy fails init with `AuthzConfigError` naming `abac policy "<id>"`.

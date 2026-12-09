@@ -262,18 +262,6 @@ registerAccessResource(ExportJob, 'export', {
 });
 ```
 
-## Migration
-
-From 2.x query scoping and `3.0.0-rc.1`: `@ScopeColumn` becomes `@Parent`, `@OrmScope` relations become role assignments on the resource, and every multi-row select calls `.accessible()`. Step by step: [the migration guide, section 12](../authz/migration-guide.md#12-from-query-scoping-2x-and-300-rc1).
-
-```ts
-// Before
-@ScopeColumn('project_id', 'project') public project_id: number;
-
-// After
-@Parent('project') public project_id: number;
-```
-
 ## Related
 
 - [Single-object checks](05-single-object-checks.md): how the adapter uses the declaration on a check.

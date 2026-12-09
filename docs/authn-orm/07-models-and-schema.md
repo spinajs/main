@@ -133,8 +133,6 @@ Index `authn_recovery_code_owner`: `identity`.
 
 `@spinajs/authn-keys` ships no migration or model for `authn_nonce`: its strategies claim through `DbNonceStore` into the table this migration creates.
 
-No migration copies 2.x `users_metadata` rows (TOTP secrets, pending resets, invites) into the `authn_*` tables: 3.0 starts from an empty database.
-
 ## Identity keys and time helpers
 
 | Export | Meaning |

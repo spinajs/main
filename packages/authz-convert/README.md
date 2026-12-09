@@ -1,8 +1,7 @@
 # `@spinajs/authz-convert`
 
 Converts a SpinaJS 2.x app's `rbac.*` configuration to the 3.0 roots `authz.*`, `users.*` and
-`authn.*`. The steps around it (packages, code, data, secrets) are in
-[the migration guide](../../docs/authz/migration-guide.md).
+`authn.*`.
 
 ```sh
 npx spinajs-authz-convert lib/config --out src/config/converted \

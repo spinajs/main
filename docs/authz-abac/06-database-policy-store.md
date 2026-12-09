@@ -57,7 +57,7 @@ sequenceDiagram
 | `authz.abac.stores` | `string[]` | `['ConfigPolicyStore']` | `ConfigPolicyStore`, `DbPolicyStore` | Stores `new AbacModel()` builds when no `stores` option is passed. |
 | `authz.abac.policies` | `Policy[]` | `[]` | policy objects | Policies `ConfigPolicyStore` reads. |
 | `authz.abac.cache.policiesCheckSeconds` | `number` | `60` | 0 or more | How soon a policy changed past this process's change bus takes effect. Each check reads every row once (`version()`). |
-| `authz.abac.connection` | none | none | none | Removed. The schema accepts it only so `AbacModel.init` can fail with an `AuthzConfigError` naming `db.Aliases.authz`. |
+| `authz.abac.connection` | none | none | none | Not read. The schema accepts it only so `AbacModel.init` can fail with an `AuthzConfigError` naming `db.Aliases.authz`. |
 
 A model with another name reads `authz.<name>.*` (`stores`, `policies`, and fails on `connection`); the schema checks `authz.abac` only.
 
@@ -208,38 +208,6 @@ Then an admin writes a policy through `AuthzAdmin`:
 await authz().admin().execute(actor, [
   { kind: 'policy.put', policy: { id: 'freeze-invoices', effect: 'deny', permissions: ['invoice:update'], reason: 'frozen' } },
 ]);
-```
-
-## Migration
-
-`authz.abac.connection` and the store's `driver` argument are gone; two helpers were renamed.
-
-| Removed | Use instead |
-| --- | --- |
-| `authz.abac.connection` (`authz.<model>.connection`) | `db.Aliases.authz` |
-| `new DbPolicyStore(driver)` | `new DbPolicyStore()` |
-| `policyToRow` | `policyToRecord` |
-| `rowToPolicy` | `recordToPolicy` |
-
-Before:
-
-```ts
-// config
-authz: { abac: { connection: 'authz-db', stores: ['ConfigPolicyStore', 'DbPolicyStore'] } }
-
-// code
-const written = new DbPolicyStore(driver);
-```
-
-After:
-
-```ts
-// config
-db: { Aliases: { authz: 'authz-db' } },
-authz: { abac: { stores: ['ConfigPolicyStore', 'DbPolicyStore'] } }
-
-// code
-const written = new DbPolicyStore();
 ```
 
 ## Related
