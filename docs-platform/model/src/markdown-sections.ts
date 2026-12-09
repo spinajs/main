@@ -4,6 +4,7 @@ import { toString } from 'mdast-util-to-string';
 import { visit } from 'unist-util-visit';
 import { parseMarkdown, slugifyHeading } from './content-rules.ts';
 import type { IndexCodeBlock, IndexSection } from './index-types.ts';
+import { codeTitle, type DocStatus, readRootStatus } from './markdown-conventions.ts';
 
 export interface ParsedSections {
   /** A depth 0 section (text before the first heading) has an empty heading; the caller names it after the page. */
@@ -15,6 +16,7 @@ export interface ParsedSections {
    * by its own rule without parsing the whole page a second time (each parse of the corpus costs ~12 s).
    */
   titleSource: string;
+  pageStatus?: DocStatus;
 }
 
 interface HeadingStart {
@@ -35,9 +37,10 @@ export function parseSections(markdown: string): ParsedSections {
   const linkUrls: string[] = [];
   const titleHeadings: string[] = [];
 
+  const root = parseMarkdown(markdown);
   // Same walk as headingSlugs: every heading in document order, nested ones too, so the
   // duplicate suffixes (-1, -2) match the anchors the site generates.
-  visit(parseMarkdown(markdown), (node, _index, parent) => {
+  visit(root, (node, _index, parent) => {
     if (node.type === 'heading') {
       const heading = toString(node);
       const slug = slugifyHeading(heading, slugger);
@@ -51,7 +54,9 @@ export function parseSections(markdown: string): ParsedSections {
     }
   });
 
+  const pageStatus = readRootStatus(root)?.status;
   return {
+    ...(pageStatus ? { pageStatus } : {}),
     sections: toSections(markdown, starts),
     codeBlocks: codeNodes.map((node) => toCodeBlock(node, starts)),
     linkUrls,
@@ -92,5 +97,6 @@ function toCodeBlock(node: Code, starts: readonly HeadingStart[]): IndexCodeBloc
     if (start.offset > offset) break;
     sectionSlug = start.slug;
   }
-  return { lang: node.lang ?? '', code: node.value, ...(sectionSlug ? { sectionSlug } : {}) };
+  const title = codeTitle(node.meta);
+  return { lang: node.lang ?? '', code: node.value, ...(title !== undefined ? { title } : {}), ...(sectionSlug ? { sectionSlug } : {}) };
 }
