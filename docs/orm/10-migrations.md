@@ -271,7 +271,7 @@ The `Orm` never resolves `OrmMigrator`, and resolving it migrates nothing. It is
 3. When that `Orm` comes from a parent container that booted it as an application (an `Orm` cached there, or registered there and built there with the parent's guard), it throws `OrmException` naming the container to use instead.
 4. It resolves `OrmMigrator` with `[orm]` and returns it. When the cached `OrmMigrator` runs over another `Orm` (the `Orm` was uncached alone), it throws `OrmException`: `The cached OrmMigrator runs over an Orm that is no longer cached: uncache Orm and OrmMigrator together ( or DI.clearCache() ) before resolving the migration tool again`.
 
-Call it before anything else resolves the `Orm` in `container`, and in the container that registers the `Orm` when the application registers its own subclass. An application boot that failed (a pending migration, or a missing table under `db.StrictTableCheck`) caches neither the `Orm` nor its guard, so the tool can run right after it in the same process. A tool's boot does not read `Migration.OnStartup`, so `migrate-up` runs on a configuration still written for 3.0; the application's boot then names the key.
+Call it before anything else resolves the `Orm` in `container`, and in the container that registers the `Orm` when the application registers its own subclass. An application boot that failed (a pending migration, or a missing table under `db.StrictTableCheck`) caches neither the `Orm` nor its guard, so the tool can run right after it in the same process. A tool's boot does not read `Migration.OnStartup`, so `migrate-up` runs on a configuration that sets it; the application's boot then names the key.
 
 ### `MigrationRunner`
 
@@ -346,19 +346,14 @@ It resolves with `{ orm, migrator, executed }`. The database is then migrated an
 
 A harness that uncaches the `Orm` and `OrmMigrator` between tests uncaches `OrmMigrationGuard` with them: the guard is cached per container and keeps the options it was first resolved with.
 
-A harness that boots an application `Orm` and then creates its tables by hand (`Runner.up()`, `new X().up(driver)`, or a fake driver with no tracking table) would now be refused by the boot check, because the migrations registered in the process are pending. Set `db.MigrationCheck: 'off'` in its configuration, or migrate with `migrateTestDatabase()` instead.
+A harness that boots an application `Orm` and then creates its tables by hand (`Runner.up()`, `new X().up(driver)`, or a fake driver with no tracking table) is refused by the boot check, because the migrations registered in the process are pending. Set `db.MigrationCheck: 'off'` in its configuration, or migrate with `migrateTestDatabase()` instead.
 
 ```ts
-// Before (3.0)
-db: { Connections: [{ Name: 'default', Driver: 'orm-driver-sqlite', Filename: ':memory:', Migration: { OnStartup: true } }] }
-const orm = await DI.resolve(Orm);
-await orm.Migrator.ready();
-
-// After
+// Migrate with the helper
 db: { Connections: [{ Name: 'default', Driver: 'orm-driver-sqlite', Filename: ':memory:' }] }
 const { orm } = await migrateTestDatabase(DI.RootContainer);
 
-// After, for a harness that migrates by hand
+// Or, for a harness that migrates by hand
 db: { MigrationCheck: 'off', Connections: [{ Name: 'default', Driver: 'orm-driver-sqlite', Filename: ':memory:' }] }
 ```
 
@@ -422,7 +417,7 @@ this.Container.register(MyMigrationLock).as(MigrationLock);
 | `orm-driver-mssql` | `MsSqlMigrationLock`: `sp_getapplock` with `@LockOwner = 'Session'` | a pool of exactly one connection | `sys.dm_tran_locks` where `resource_type = 'APPLICATION'` |
 
 1. `acquire()` opens the session and polls a non-blocking attempt every `MIGRATION_LOCK_POLL_INTERVAL` until `Lock.Timeout`. Holding the lock takes no pooled connection, so `Pool.Max: 1` still serves the migrations, but the row refresh does: see the `Pool.Max: 1` caveat in [Best practices](#best-practices). The session is named `spinajs-migration-lock:<connection>`, and its idle limit is turned off where the server has one (mysql `wait_timeout`, postgres 14+ `idle_session_timeout`; SQL Server has none).
-2. It then takes the lock-table row with `TableMigrationLock.acquireUnderAdvisory()`, with its refresh, inside the same `Lock.Timeout`. A process of an earlier 3.x release takes only the row, so during a rolling deploy old and new processes still exclude each other. If the row cannot be taken, the session lock is given back. The row is planned to go in 4.x.
+2. It then takes the lock-table row with `TableMigrationLock.acquireUnderAdvisory()`, with its refresh, inside the same `Lock.Timeout`. A process that takes only the row is kept out too. If the row cannot be taken, the session lock is given back.
 3. `assertHeld()` asks the lock's own session whether it still holds the lock. A dead or killed session frees the lock, and the run stops with `MigrationLockLostException` before its next migration. It also checks the row. Between migrations the session is asked the same every `min(StaleAfter / 3, MIGRATION_LOCK_SESSION_KEEPALIVE)` (30 s), so a proxy or gateway does not drop it as idle; a failed answer marks the lock lost for good.
 4. `release()` deletes the row, then unlocks and closes the session.
 5. `isHeld()` is true when any session holds the lock or a fresh row exists.
@@ -462,7 +457,7 @@ Use `Lock.Mode: 'table'` where a session lock does not exclude: postgres behind 
 
 - `'warn'` boots over pending migrations, but a pending migration that creates a registered model's table still fails the boot through `db.StrictTableCheck`, with `Missing tables (db.StrictTableCheck): ...`. For local development over such migrations, run `migrate-up` after pulling, or set `db.StrictTableCheck: false` as well.
 - `db.Connections[].Migration.OnStartup` is removed. It is gone from `IDriverOptions`, so a TypeScript configuration typed with it no longer compiles, and a configuration that still sets it, `true` or `false`, fails the boot (step 3 of [Boot check](#boot-check-diresolveorm)) whatever the `MigrationCheck` mode. Remove the key and run `npx spinajs migrate-up` as a deploy step.
-- A custom `Migration.Service` written before 3.1 ignores the `readOnly` option of `status()`, which the boot check passes. It may then run its own DDL, such as creating its tracking table, at every application boot. Make its `status()` honour `readOnly`.
+- A custom `Migration.Service` must honour the `readOnly` option of `status()`, which the boot check passes. One that ignores it may run its own DDL, such as creating its tracking table, at every application boot. Make its `status()` honour `readOnly`.
 
 ```ts
 import { MigrationTransactionMode } from '@spinajs/orm';
@@ -562,6 +557,7 @@ DI.register(MaintenanceWindowMigrationService).as('maintenance-window-migrations
 - `migrate()` and `Runner.up()` re-read only the touched models, once per call: a model of a table `Runner.up()` created can write right after it. `Runner.down()` reads no table info; call `orm.reloadTableInfo()` after it.
 - A re-read model holds what its table holds after the run: a column a migration dropped or renamed leaves the model. See [Models](02-models.md#how-it-works).
 - A migration on a `db.Aliases` name whose target connection does not exist is skipped with a warning, like one on an unknown connection.
+- A database whose schema exists without tracking rows (tables created by SQL scripts) fails the boot with every migration pending. Check that the schema matches the migrations, then run `npx spinajs migrate-up --fake` once: it records every pending migration as applied without running `up()` or `data()`. Or set `Migration.Check: 'off'` for that connection.
 - `data()` runs in `OrmMigrator.migrate()` (`migrate-up`), for the migrations that call applied, never with `fake` or `skipSeed`, and in `OrmMigrator.seed()` (`migrate-seed`). `Runner.up()` never calls it.
 - When a run applies M1 and then fails on M2, M1 is recorded as applied but its `data()` never runs, on that run or any later one. Nothing reports it. `migrate-seed --name M1` (`OrmMigrator.seed({ name })`) runs it afterwards.
 - `up()` applies pending migrations in `(timestamp, name)` order across all connections, not connection by connection.
@@ -832,79 +828,6 @@ export async function rollbackLastDeploy(connection: string): Promise<string[]> 
 
   return rolledBack.map((m) => m.constructor.name);
 }
-```
-
-## Migration
-
-### 3.1.0: the application never migrates
-
-`Orm.resolve()` no longer applies migrations or runs `data()` seeds; it checks the tracking tables and fails with `PendingMigrationsException` while a migration is pending or failed. `Migration.OnStartup` is removed: a configuration that still sets it fails the boot naming the key. `Orm.Migrator`, `IOrmMigratorOptions`, `OrmMigrator.MigrateOnStartup`, `OrmMigrator.boot()`, `OrmMigrator.ready()` and `IMigrationUpOptions.force` are removed. `OrmMigrator` is constructed over its `Orm` (`new OrmMigrator(orm)`, `OrmMigrator.Orm`), and `resolveMigrationTool()` builds it.
-
-1. Run `npx spinajs migrate-up` (with `--env <env>` when the application runs with one) before the application starts: a release step, a Kubernetes `Job` or init container, or a `predeploy` script. Several replicas running it at once are safe: the run holds a database lock.
-2. Remove `Migration.OnStartup` from every `db.Connections` entry.
-3. Seeds run with `migrate-up`, for the migrations it applies; rerun them with `npx spinajs migrate-seed [--name X]`. They must be idempotent.
-4. Postgres behind PgBouncer in transaction pooling (or any pooler that does not pin a session) and mysql multi-primary clusters: set `Migration.Lock.Mode: 'table'` before upgrading the driver package (see [Session locks](#session-locks-postgres-mysql-and-mssql)).
-5. For local development, set `db.MigrationCheck: 'warn'` to boot over pending migrations with a warning, or keep `'fail'` and run `migrate-up` after pulling.
-6. Tests: replace `OnStartup: true` + `DI.resolve(Orm)` + `Migrator.ready()` with `await migrateTestDatabase(container)` from `@spinajs/orm/testing` ([Tests](#tests)).
-7. Desktop and Electron main processes that must migrate themselves call `await (await resolveMigrationTool()).migrate()` before resolving anything else, then `await migrator.Orm.reloadTableInfo({ strict: true })` for the table check the tool's boot skipped ([Deploying migrations](#deploying-migrations)).
-8. A custom `Migration.Service` must honour the `readOnly` option of `status()`; see [Configuration](#configuration).
-9. Replace `DI.resolve(OrmMigrator, [{ MigrateOnStartup: false }])` (and a bare `DI.resolve(OrmMigrator)`) with `await resolveMigrationTool()`, or `await resolveCliMigrator()` in an `@spinajs/orm-cli` host. The old call now fails with an `OrmException` naming `resolveMigrationTool()`.
-10. Two connections on one database that share `Migration.Table` now block each other for `Lock.Timeout` and fail: give each its own `Migration.Table`.
-11. A database whose schema exists without tracking rows (tables created by SQL scripts, or an application that never ran migrations) fails the boot with every migration pending. Check that the schema matches the migrations, then run `npx spinajs migrate-up --fake` once: it records every pending migration as applied without running `up()` or `data()`. Or set `Migration.Check: 'off'` for that connection.
-
-```ts
-// Before (3.0.x)
-db: { Connections: [{ Name: 'main', Driver: 'orm-driver-mysql', Migration: { OnStartup: true } }] }
-const orm = await DI.resolve(Orm); // applied the pending migrations
-await orm.Migrator.ready(); // waited for their seeds
-
-// After (3.1.0)
-// deploy step: npx spinajs migrate-up
-db: { Connections: [{ Name: 'main', Driver: 'orm-driver-mysql' }] }
-const orm = await DI.resolve(Orm); // PendingMigrationsException unless migrate-up ran
-
-// After, a tool
-const migrator = await resolveMigrationTool(); // 3.0.x: DI.resolve(OrmMigrator, [{ MigrateOnStartup: false }]), which now throws
-await migrator.migrate();
-```
-
-The two notes below describe earlier 3.0.x releases. They are kept for upgraders from those releases; their code that uses `Orm.Migrator`, `ready()` or `MigrateOnStartup` no longer works.
-
-### `Orm.resolve()` applies the startup migrations; `DI.resolve(OrmMigrator)` migrates nothing (3.0.x, history)
-
-Superseded by [3.1.0](#310-the-application-never-migrates).
-
-Resolve `Orm`; `DI.resolve(OrmMigrator)` migrates nothing. Move model statics and Orm-injecting services out of `up()` into `data()`. Await `orm.Migrator.ready()` where code needs seed rows. Tools call `resolveMigrationTool()` (or resolve `OrmMigrator` with `{ MigrateOnStartup: false }` before `Orm`).
-
-`OrmDriver.AwaitsStartupMigration` and the query gate are removed. A failed migration or strict check rejects `DI.resolve(Orm)` and closes its connections; no `DI.dispose()` is needed to close them.
-
-```ts
-// Before
-await DI.resolve(OrmMigrator);
-const tool = await DI.resolve(OrmMigrator, [{ MigrateOnStartup: false }]);
-
-// After
-const orm = await DI.resolve(Orm);
-await orm.Migrator.ready();
-const tool = await resolveMigrationTool();
-```
-
-### Migrations run on `OrmMigrator`, and `up()` returns `IMigrationUpResult` (3.0.x, history)
-
-`Orm.Migration` is removed; the runner is `OrmMigrator.Runner`. `MigrationRunner.up()` resolves with `{ executed, touched }` instead of the applied migrations, and runs no `data()`. Call `OrmMigrator.migrate()` to apply, re-read the touched models and seed in one step.
-
-```ts
-// Before
-const orm = await DI.resolve(Orm);
-const applied = await orm.Migration.up();
-
-// After: apply, re-read the touched models, run data()
-const migrator = await resolveMigrationTool();
-const applied = await migrator.migrate();
-
-// After, runner only: no data(), no table info read
-const { executed, touched } = await migrator.Runner.up();
-await orm.reloadTableInfo({ models: touched.models });
 ```
 
 ## Related

@@ -281,34 +281,6 @@ public get Name(): string {
 }
 ```
 
-## Migration
-
-Public overrides become protected `doX` hooks. `getFs()` returns the provider itself; cross-cutting rules go into an [`FsMiddleware`](07-middlewares.md).
-
-```ts
-// Before: the provider overrode the public method
-class MyFs extends fs {
-  public async read(path: string, encoding?: BufferEncoding) { /* ... */ }
-}
-
-// After: the provider implements the protected hook
-class MyFs extends fs {
-  protected async doRead(path: string, encoding?: BufferEncoding) { /* ... */ }
-}
-```
-
-A subclass that still overrides a public action makes the base constructor throw `InvalidOperation`. See [Middlewares](07-middlewares.md).
-
-`doWriteStream` receives normalised arguments:
-
-```ts
-// Before: the stream or an encoding, then an encoding
-protected async doWriteStream(path: string, rStream?: BufferEncoding | NodeJS.ReadableStream, encoding?: BufferEncoding) {}
-
-// After: the stream or undefined, then IWriteStreamOptions (encoding, exclusive, contentType, metadata)
-protected async doWriteStream(path: string, rStream: NodeJS.ReadableStream | undefined, options: IWriteStreamOptions) {}
-```
-
 ## Related
 
 - [File operations](02-file-operations.md): the API every provider implements.

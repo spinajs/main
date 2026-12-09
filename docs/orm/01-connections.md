@@ -418,55 +418,6 @@ export async function pendingMigrations(): Promise<IMigrationStatusEntry[]> {
 }
 ```
 
-## Migration
-
-### 3.1.0: `Orm.resolve()` checks the migrations and never applies them
-
-`Orm.resolve()` runs the boot check instead of migrating; `Migration.OnStartup`, `Orm.Migrator` and `orm.Migrator.ready()` are removed. Run `npx spinajs migrate-up` as a deploy step and remove `Migration.OnStartup` from `db.Connections`. The upgrade steps are in [Migrations: 3.1.0](10-migrations.md#310-the-application-never-migrates).
-
-```ts
-// Before (3.0.x)
-db: { Connections: [{ Name: 'main', Driver: 'orm-driver-mysql', Migration: { OnStartup: true } }] }
-const orm = await DI.resolve(Orm);
-await orm.Migrator.ready();
-
-// After: npx spinajs migrate-up ran in the deploy step
-db: { Connections: [{ Name: 'main', Driver: 'orm-driver-mysql' }] }
-const orm = await DI.resolve(Orm);
-```
-
-### `Orm.resolve()` no longer migrates (3.0.x, history)
-
-Superseded twice: an earlier 3.0.x release had `Orm.resolve()` apply the startup migrations again, and 3.1.0 removed them for good (above). The code below no longer works as written.
-
-The boot migration pass and its `data()` phase moved to `OrmMigrator`, and so did the `db.StrictTableCheck` check of the `Migration.OnStartup` connections; `Orm.resolve()` still checks the others. `IOrmOptions` and `Orm.Migration` are removed.
-
-```ts
-// Before
-await DI.resolve(Orm);
-const status = await (await DI.resolve(Orm, [{ MigrateOnStartup: false }])).Migration.status();
-
-// After: OrmMigrator resolves the Orm, then migrates
-await DI.resolve(OrmMigrator);
-const status = await (await DI.resolve(OrmMigrator, [{ MigrateOnStartup: false }])).Runner.status();
-```
-
-An app that only resolves `Orm` on a `Migration.OnStartup` connection fails at its first model query with `connection <Name> migrates on startup; resolve OrmMigrator before using it`.
-
-### `db.StrictTableCheck` defaults to `true`
-
-`Orm.resolve()` fails when a registered model has no table. Apply the migrations before the app starts, or turn the check off where tables are created after the boot.
-
-```ts
-// Keep the strict check and migrate first (`npx spinajs migrate-up`)
-db: { Connections: [{ Name: 'main', Driver: 'orm-driver-mysql' }] }
-
-// Or opt out, and check once the tables exist
-db: { StrictTableCheck: false, Connections: [{ Name: 'main', Driver: 'orm-driver-mysql' }] }
-await migrator.migrate();
-await orm.reloadTableInfo({ strict: true });
-```
-
 ## Related
 
 - [Models](02-models.md): `@Model` and column decorators on the classes `@Connection` binds.

@@ -13,7 +13,7 @@ A command declared `idempotent` runs once per idempotency key, however often the
    - free: the command runs under the claim;
    - completed: the stored reply is answered (a stored error is thrown again, with its `errorId`);
    - running on this instance: the call waits for that run's reply, or claims again if that run released the key;
-   - running elsewhere: `unavailable` with `retryAfterMs` set to the rest of the claim's lease (`1000` on a 3.x store, which has no lease).
+   - running elsewhere: `unavailable` with `retryAfterMs` set to the rest of the claim's lease (`1000` on a store of the deprecated contract below, which has no lease).
    On a claim the stage sets `ctx.drainGrace`, so the shutdown drain gives the handler its grace, and adds the claim as an outcome recorder (`ctx.addOutcomeRecorder`). A replay or a join does neither.
 4. When the handler settles, the claim records the outcome once. Inside an `ordered` queue place the ordering stage records it, through `ctx.recordOutcome`; otherwise the idempotency stage does:
    - a result is stored in its wire (JSON) form, and the reply is that form, so a live reply and every replay are the same payload;
@@ -89,7 +89,7 @@ A bad `idempotency` value makes `SocketServer.resolve()` throw `RangeError`.
 
 ### `IdempotencyStore`: a store shared by several instances
 
-This is the deprecated 3.x contract of this package. It still works, wrapped by `fromLegacySocketStore`, but its claims have no lease. A new store extends `IdempotencyStore` of `@spinajs/idempotency`, or names `OrmIdempotencyStore`.
+This is the deprecated store contract of this package. It still works, wrapped by `fromLegacySocketStore`, but its claims have no lease. A new store extends `IdempotencyStore` of `@spinajs/idempotency`, or names `OrmIdempotencyStore`.
 
 The contract:
 

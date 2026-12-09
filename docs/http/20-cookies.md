@@ -54,7 +54,7 @@ The `http.configuration` schema refuses an empty `secret`.
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | `FromCookie` | Route argument, DI name `'FromCookie'`, singleton; reads `http.cookie.secret` in its constructor | `FromCookie` | | Subclass and `DI.register(Mine).as(FromCookie)` before the first request. |
-| Cookie parser | `@Injectable(ServerMiddleware)`, singleton | `CookieParserMiddleware`, exported | `configuredCookieParser` or `cookieParser(secret)` in `http.middlewares` (3.x) | Subclass and override `parser(options)`, or set `http.bodyParsers.cookies.enabled: false` and mount your own. |
+| Cookie parser | `@Injectable(ServerMiddleware)`, singleton | `CookieParserMiddleware`, exported | `configuredCookieParser` or `cookieParser(secret)` in `http.middlewares` | Subclass and override `parser(options)`, or set `http.bodyParsers.cookies.enabled: false` and mount your own. |
 | Response cookies | `_setCoockies(res, options)`, exported, called by every response class | | | Call it from your own `Response.execute()` to keep the defaults and signing. |
 
 ### `FromCookie`: custom implementation
