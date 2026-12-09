@@ -28,11 +28,12 @@ The row is written in state `provisioning`, which `admitTenant` refuses. With sc
 `PerPlacement` migrations, with the tenant's schema alone on the search path) run first, so a tenant is never `active`
 without its tables; a provisioning killed after its schema was created completes on the retry. Then each
 `TenantSeeder` runs (step `seed:<name>`, by `order`, then by name, inside `runInTenant(id)`), and last the step
-`activate` makes the tenant `active`. Each finished step is written into the row's `lifecycle` column. A failed step leaves the tenant
-`provisioning`, and its error reaches the caller (a seeder's error is wrapped in an `InvalidOperation` that names the
-seeder). Calling `provision()` again **with the same input** continues with the next step; another slug, name,
-placement, domains or settings is refused (`InvalidArgument`), so is an active tenant (`ResourceDuplicated`), a suspended or
-deleted one (`InvalidOperation`), and a slug or domain of another tenant (`ResourceDuplicated`). Two seeders with one
+`activate` makes the tenant `active`. Each finished step is written into the row's `lifecycle` column. A failed
+step leaves the tenant `provisioning`, and its error reaches the caller (a seeder's error is wrapped in an
+`InvalidOperation` that names the seeder). Calling `provision()` again **with the same input** continues with the next
+step; another slug, name, placement, domains or settings is refused (`InvalidArgument`), so is an active tenant
+(`ResourceDuplicated`), a suspended or deleted one (`InvalidOperation`), and a slug or domain of another tenant
+(`ResourceDuplicated`). Two seeders with one
 `name` are refused before the row is written (`InvalidOperation`). A seeder runs with the tenant's own settings
 loaded (`loadTenantSettings(id)` before each seeder), so it reads the values its tenant sets at the paths
 `tenancy.config.overridable` lists, as an admitted request does; when they cannot be read the seeder does not run and

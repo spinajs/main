@@ -7,6 +7,7 @@ import type { OrmDriver } from '@spinajs/orm';
 import { runInTenant } from '@spinajs/tenancy';
 
 import { DefaultTenantLifecycle, SchemaTenantProvisioner, TenantLifecycle, TenantModel, TenantProvisioner } from '../../src/index.js';
+import type { ProvisionPlan } from '../../src/index.js';
 import type { LifecycleLease } from '../../src/lifecycle/lease.js';
 import { requireRow } from '../../src/lifecycle/record.js';
 import { clearTenants, seedTenant } from '../support/tenants.js';
@@ -20,7 +21,7 @@ const expect = chai.expect;
 
 const T1 = '0123456789abcdef0123456789abcdef';
 const T2 = 'fedcba9876543210fedcba9876543210';
-const SCHEMAS = ['t_acme', 't_beta', 'customer_gamma', 't_eps', 't_mu', 't_kappa', 't_nu', 't_xi', 't_zeta', 't_eta'];
+const SCHEMAS = ['t_acme', 't_beta', 'customer_gamma', 't_eps', 't_mu', 't_kappa', 't_nu', 't_xi', 't_zeta', 't_eta', 't_pi'];
 
 /** Creates the schema, then dies before the step is written down: what a process killed at that point leaves. */
 class Killed extends SchemaTenantProvisioner {
@@ -86,7 +87,18 @@ describe('provisioning a schema-mode tenant', function () {
     await expect(lifecycle.provision({ id: 'delta', slug: 'delta', name: 'Delta', placement: { kind: 'schema', schema: 'Customer Delta' } })).to.be.rejectedWith(InvalidArgument, 'is not a schema name a tenant can have');
   });
 
-  it('refuses a schema that exists before the tenant, and writes no row for it (BET7-H-F5)', async () => {
+  it('checks the schema again once its row is written: of two provisionings that chose one schema, the later stops', async () => {
+    class ChosenMeanwhile extends DefaultTenantLifecycle {
+      protected override async insertProvisioning(plan: ProvisionPlan): Promise<void> {
+        await super.insertProvisioning(plan);
+        await seedTenant({ id: 'omicron', placement: { kind: 'schema', schema: 't_pi' } });
+      }
+    }
+    await expect(new ChosenMeanwhile().provision({ id: 'pi', slug: 'pi', name: 'Pi' })).to.be.rejectedWith(ResourceDuplicated, 'the schema "t_pi" is the placement of tenant "omicron"');
+    expect(await new SchemaTenantProvisioner().owner(placed.base, 't_pi')).to.eq(undefined);
+  });
+
+  it('refuses a schema that exists before the tenant, and writes no row for it', async () => {
     await placed.base.executeOnDb('CREATE SCHEMA reporting', [], QueryContext.Schema);
     await expect(lifecycle.provision({ id: 'rho', slug: 'rho', name: 'Rho', placement: { kind: 'schema', schema: 'reporting' } })).to.be.rejectedWith(ResourceDuplicated, 'the schema "reporting" exists on connection lcp');
     expect(await TenantModel.where('id', 'rho').first()).to.eq(undefined);
@@ -103,7 +115,7 @@ describe('provisioning a schema-mode tenant', function () {
     expect((await requireRow('eps')).lifecycleRecord().migrated).to.deep.eq(['LcpDocuments_2026_12_01_00_00_01']);
   });
 
-  it('records the token before the schema exists, and marks the schema with it (READ-H-6)', async () => {
+  it('records the token before the schema exists, and marks the schema with it', async () => {
     await lifecycle.provision({ id: 'mu', slug: 'mu', name: 'Mu' });
     const token = (await requireRow('mu')).lifecycleRecord().schemaToken;
     expect(token).to.match(/^[0-9a-f]{32}$/);
@@ -127,7 +139,7 @@ describe('provisioning a schema-mode tenant', function () {
     expect(await tablesOf(placed.base, 't_kappa')).to.include('lcp_document');
   });
 
-  it('checks the state and the mark under the lease before it migrates (READ-H-8)', async () => {
+  it('checks the state and the mark under the lease before it migrates', async () => {
     await seedTenant({ id: 'nu', placement: { kind: 'schema', schema: 't_nu' } });
     await seedLifecycle('nu', { schemaToken: T1 });
     // another installation's schema with the same id: the right id, another row's token
@@ -149,7 +161,6 @@ describe('provisioning a schema-mode tenant', function () {
     expect(await tablesOf(placed.base, 't_xi')).to.deep.eq([]);
   });
 
-  // [Reconciled 2026-12-03, RC-10] a second tenant beside it: a release of every tenant's connections passed the old case
   it('closes the connections of a tenant it suspends, and only of that tenant', async () => {
     await lifecycle.provision({ id: 'zeta', slug: 'zeta', name: 'Zeta' });
     await lifecycle.provision({ id: 'eta', slug: 'eta', name: 'Eta' });
@@ -160,8 +171,9 @@ describe('provisioning a schema-mode tenant', function () {
     await lifecycle.suspend('zeta', 'test');
     expect(placed.orm.Connections.has('lcp@zeta')).to.eq(false);
     expect(placed.orm.Connections.has('lcp@eta')).to.eq(true);
-    // a refused suspension (already suspended) releases nothing either
-    await expect(lifecycle.suspend('zeta', 'again')).to.be.rejectedWith(InvalidOperation, 'is already suspended');
+    // A refused suspension releases nothing: eta's connection is open while its suspension is refused.
+    await TenantModel.update({ state: 'suspended' }).where('id', 'eta');
+    await expect(lifecycle.suspend('eta', 'again')).to.be.rejectedWith(InvalidOperation, 'is already suspended');
     expect(placed.orm.Connections.has('lcp@eta')).to.eq(true);
   });
 });

@@ -116,8 +116,10 @@ export async function migrateTenantSchema(orm: Orm, schema: string): Promise<Sch
   for (const base of placedBaseDrivers(orm)) {
     const name = migrationConnectionName(base.Options.Name, schema);
     orm.addConnection(name, migrationOptions(base, name, schema));
+    let ran: boolean;
     try {
       const result = await runner.up(undefined, { connection: base.Options.Name, placement: name });
+      ran = result.executed.length > 0;
       executed.push(...result.executed.map((migration) => migration.constructor.name));
       for (const entry of await runner.status({ connection: base.Options.Name, placement: name, readOnly: true })) {
         if (entry.applied) applied.add(entry.name);
@@ -125,12 +127,13 @@ export async function migrateTenantSchema(orm: Orm, schema: string): Promise<Sch
     } finally {
       await orm.removeConnection(name);
     }
+    // Before the copy check: a refused run has created its tables, and the run after it executes nothing.
+    if (ran) await refreshPlacedColumns(schema);
     const copies = await sharedCopiesIn(orm, base, schema);
     if (copies.length > 0) {
       throw new InvalidOperation(`tenancy-orm: the schema "${schema}" holds ${copies.join(', ')}, a table of the shared schema of connection ${base.Options.Name}; a PerPlacement migration created it, and the tenant's connection would read and write it instead of the shared one. Drop it there and keep that migration shared`);
     }
   }
-  if (executed.length > 0) await refreshPlacedColumns(schema);
   return { executed, applied: [...applied].sort() };
 }
 

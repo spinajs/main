@@ -4,7 +4,7 @@ import chaiAsPromised from 'chai-as-promised';
 import { InvalidArgument, InvalidOperation, ResourceDuplicated } from '@spinajs/exceptions';
 import { QueryContext } from '@spinajs/orm';
 
-import { SchemaTenantProvisioner, tenantSchemaOf } from '../../src/index.js';
+import { SchemaTenantProvisioner, tenantRouter, tenantSchemaOf } from '../../src/index.js';
 import { assertSchemaFree, checkTenantSchema, migrateTenantSchema, placedBaseDrivers, sharedCopiesIn } from '../../src/lifecycle/placement.js';
 import { clearTenants, seedTenant } from '../support/tenants.js';
 import { bootSchemaApp, tablesOf } from './support/schema-app.js';
@@ -77,7 +77,7 @@ describe('tenant schemas', function () {
     await placed.base.executeOnDb('DROP SCHEMA t_alpha CASCADE', [], QueryContext.Schema);
   });
 
-  it("never adopts a schema that is not this row's (BET7-H-F5, READ-H-6)", async () => {
+  it("never adopts a schema that is not this row's", async () => {
     const provisioner = new SchemaTenantProvisioner();
     await placed.base.executeOnDb('CREATE SCHEMA reporting', [], QueryContext.Schema);
     await placed.base.executeOnDb('CREATE TABLE reporting.kept (id int)', [], QueryContext.Schema);
@@ -105,7 +105,7 @@ describe('tenant schemas', function () {
     for (const schema of ['reporting', 't_beta']) await placed.base.executeOnDb(`DROP SCHEMA ${schema} CASCADE`, [], QueryContext.Schema);
   });
 
-  it('refuses a shared table copied into a tenant schema (READ-I-13)', async () => {
+  it('refuses a shared table copied into a tenant schema', async () => {
     const provisioner = new SchemaTenantProvisioner();
     await provisioner.create(placed.base, 't_kappa', 'kappa', T1);
     await migrateTenantSchema(placed.orm, 't_kappa');
@@ -114,5 +114,34 @@ describe('tenant schemas', function () {
     expect(await sharedCopiesIn(placed.orm, placed.base, 't_kappa')).to.deep.eq(['lcp_member']);
     await expect(migrateTenantSchema(placed.orm, 't_kappa')).to.be.rejectedWith(InvalidOperation, 'the schema "t_kappa" holds lcp_member');
     await placed.base.executeOnDb('DROP SCHEMA t_kappa CASCADE', [], QueryContext.Schema);
+  });
+
+  it('refreshes the columns of what a refused run created, so that a later run that executes nothing finds them known', async () => {
+    const router = tenantRouter();
+    if (router === undefined) throw new Error('no tenant router');
+    const provisioner = new SchemaTenantProvisioner();
+    await provisioner.create(placed.base, 't_lambda', 'lambda', T1);
+    await placed.base.executeOnDb('CREATE TABLE t_lambda.lcp_member (id int)', [], QueryContext.Schema);
+    const refreshed: string[] = [];
+    const readColumns = router.readColumns.bind(router);
+    router.readColumns = (orm, schema, force) => {
+      refreshed.push(schema);
+      return readColumns(orm, schema, force);
+    };
+    try {
+      await expect(migrateTenantSchema(placed.orm, 't_lambda')).to.be.rejectedWith(InvalidOperation, 'the schema "t_lambda" holds lcp_member');
+    } finally {
+      router.readColumns = readColumns;
+    }
+    expect(refreshed).to.include('t_lambda');
+    await placed.base.executeOnDb('DROP SCHEMA t_lambda CASCADE', [], QueryContext.Schema);
+  });
+
+  it("lets a deleted tenant's schema go to another tenant, and never creates the shared schema", async () => {
+    await seedTenant({ id: 'acme', state: 'deleted', placement: { kind: 'schema', schema: 't_acme' } });
+    await assertSchemaFree('globex', 't_acme');
+    await seedTenant({ id: 'initech', placement: { kind: 'schema', schema: 't_acme' } });
+    await expect(assertSchemaFree('globex', 't_acme')).to.be.rejectedWith(ResourceDuplicated, 'is the placement of tenant "initech"');
+    await expect(new SchemaTenantProvisioner().create(placed.base, 'public', 'acme', T1)).to.be.rejectedWith(InvalidArgument, '"public" is not a schema name a tenant can have');
   });
 });
