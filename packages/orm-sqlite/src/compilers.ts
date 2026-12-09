@@ -2,7 +2,7 @@
 /* eslint-disable prettier/prettier */
 
 import { SqlColumnQueryCompiler, SqlTableQueryCompiler, SqlOnDuplicateQueryCompiler, SqlInsertQueryCompiler, SqlAlterColumnQueryCompiler, SqlCreateViewQueryCompiler, SqlLimitQueryCompiler, escapeStringLiteral, SqlIndexQueryCompiler } from '@spinajs/orm-sql';
-import { ICompilerOutput, OrderByBuilder, OrderByQueryCompiler, RawQuery, OnDuplicateQueryBuilder, ColumnStatement, InsertQueryBuilder, TableExistsCompiler, TableExistsQueryBuilder, OrmException, TableQueryCompiler, TableQueryBuilder, TableAliasCompiler, ColumnAlterationType, CreateDatabaseCompiler, CreateDatabaseQueryBuilder, DropDatabaseCompiler, DropDatabaseQueryBuilder, CreateViewQueryBuilder, IdentifierQuoter } from '@spinajs/orm';
+import { ICompilerOutput, OrderByBuilder, OrderByQueryCompiler, RawQuery, OnDuplicateQueryBuilder, ColumnStatement, InsertQueryBuilder, TableExistsCompiler, TableExistsQueryBuilder, SchemaExistsCompiler, SchemaExistsQueryBuilder, TablesInCompiler, TablesInQueryBuilder, OrmException, TableQueryCompiler, TableQueryBuilder, TableAliasCompiler, ColumnAlterationType, CreateDatabaseCompiler, CreateDatabaseQueryBuilder, DropDatabaseCompiler, DropDatabaseQueryBuilder, CreateViewQueryBuilder, IdentifierQuoter } from '@spinajs/orm';
 import { InvalidArgument, NotSupported } from '@spinajs/exceptions';
 import { NewInstance, Inject, Container, IContainer, Autoinject } from '@spinajs/di';
 import { Logger, Log } from '@spinajs/log';
@@ -99,6 +99,35 @@ export class SqliteTableExistsCompiler implements TableExistsCompiler {
     return {
       bindings: [this.builder.Table],
       expression: `SELECT name FROM ${catalog} WHERE type='table' AND name=? LIMIT 1;`,
+    };
+  }
+}
+
+@NewInstance()
+export class SqliteSchemaExistsCompiler implements SchemaExistsCompiler {
+  constructor(protected builder: SchemaExistsQueryBuilder) {}
+
+  public compile(): ICompilerOutput {
+    return {
+      bindings: [this.builder.Schema],
+      // pragma_database_list does not list `temp` before its first table
+      expression: `SELECT 1 AS found FROM (SELECT name FROM pragma_database_list UNION SELECT 'temp') WHERE name = ? COLLATE NOCASE`,
+    };
+  }
+}
+
+const SQLITE_TABLE_TYPES = ['table', 'view', 'virtual'];
+
+@NewInstance()
+export class SqliteTablesInCompiler implements TablesInCompiler {
+  constructor(protected builder: TablesInQueryBuilder) {}
+
+  public compile(): ICompilerOutput {
+    return {
+      bindings: [this.builder.Schema ?? 'main', ...SQLITE_TABLE_TYPES],
+      // pragma_table_list spans every attached database, so a schema that is not attached reads no rows instead of
+      // failing as `<schema>.sqlite_master` would
+      expression: `SELECT name FROM pragma_table_list WHERE schema = ? COLLATE NOCASE AND type IN (${SQLITE_TABLE_TYPES.map(() => '?').join(', ')}) AND name NOT LIKE 'sqlite!_%' ESCAPE '!'`,
     };
   }
 }

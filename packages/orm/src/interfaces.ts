@@ -1887,6 +1887,18 @@ export abstract class TableExistsCompiler implements IQueryCompiler {
   public abstract compile(): ICompilerOutput;
 }
 
+/** Compiles a `SchemaExistsQueryBuilder`: any row means the schema exists. */
+@NewInstance()
+export abstract class SchemaExistsCompiler implements IQueryCompiler {
+  public abstract compile(): ICompilerOutput;
+}
+
+/** Compiles a `TablesInQueryBuilder`: one row per table or view, its name in the column `name`. */
+@NewInstance()
+export abstract class TablesInCompiler implements IQueryCompiler {
+  public abstract compile(): ICompilerOutput;
+}
+
 @NewInstance()
 export abstract class DropTableCompiler implements IQueryCompiler {
   public abstract compile(): ICompilerOutput;

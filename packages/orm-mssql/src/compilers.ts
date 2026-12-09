@@ -1,6 +1,6 @@
 import { Autoinject, Container, IContainer, Inject, NewInstance } from '@spinajs/di';
 import { MethodNotImplemented, NotSupported } from '@spinajs/exceptions';
-import { TableExistsCompiler, TableExistsQueryBuilder, ICompilerOutput, ColumnQueryCompiler, ForeignKeyQueryCompiler, ColumnQueryBuilder, TableAliasCompiler, IQueryBuilder, ColumnStatement, RawQuery, InsertQueryBuilder, OrmException, IdentifierQuoter, CreateDatabaseCompiler, CreateDatabaseQueryBuilder, DropDatabaseCompiler, DropDatabaseQueryBuilder, CreateViewQueryBuilder, IOrderByBuilder, IWithRecursiveBuilder, AlterColumnQueryBuilder, AlterColumnQueryCompiler, ColumnAlterationType } from '@spinajs/orm';
+import { TableExistsCompiler, TableExistsQueryBuilder, SchemaExistsCompiler, SchemaExistsQueryBuilder, TablesInCompiler, TablesInQueryBuilder, ICompilerOutput, ColumnQueryCompiler, ForeignKeyQueryCompiler, ColumnQueryBuilder, TableAliasCompiler, IQueryBuilder, ColumnStatement, RawQuery, InsertQueryBuilder, OrmException, IdentifierQuoter, CreateDatabaseCompiler, CreateDatabaseQueryBuilder, DropDatabaseCompiler, DropDatabaseQueryBuilder, CreateViewQueryBuilder, IOrderByBuilder, IWithRecursiveBuilder, AlterColumnQueryBuilder, AlterColumnQueryCompiler, ColumnAlterationType } from '@spinajs/orm';
 import type { IColumnDescriptor } from '@spinajs/orm';
 import { SqlColumnQueryCompiler, SqlDeleteQueryCompiler, SqlSelectQueryCompiler, SqlInsertQueryCompiler, SqlLimitQueryCompiler, SqlOrderByQueryCompiler, SqlTableQueryCompiler, SqlOnDuplicateQueryCompiler, assertCharsetName, SqlCreateViewQueryCompiler, SqlDefaultValueBuilder, SqlAlterTableQueryCompiler, SqlAlterColumnQueryCompiler } from '@spinajs/orm-sql';
 import _ from 'lodash';
@@ -192,6 +192,34 @@ export class MsSqlTableExistsCompiler implements TableExistsCompiler {
     return {
       bindings: [...bindings, ...schema.bindings],
       expression,
+    };
+  }
+}
+
+@NewInstance()
+export class MsSqlSchemaExistsCompiler implements SchemaExistsCompiler {
+  constructor(protected builder: SchemaExistsQueryBuilder) {}
+
+  public compile(): ICompilerOutput {
+    return {
+      bindings: [this.builder.Schema],
+      expression: `SELECT 1 AS found FROM sys.schemas WHERE name = ?`,
+    };
+  }
+}
+
+// sys.objects.type of a user table and a view
+const MSSQL_TABLE_TYPES = ['U', 'V'];
+
+@NewInstance()
+export class MsSqlTablesInCompiler implements TablesInCompiler {
+  constructor(protected builder: TablesInQueryBuilder) {}
+
+  public compile(): ICompilerOutput {
+    const schema = this.builder.Schema;
+    return {
+      bindings: schema === undefined ? MSSQL_TABLE_TYPES : [...MSSQL_TABLE_TYPES, schema],
+      expression: `SELECT o.name AS name FROM sys.objects o JOIN sys.schemas s ON s.schema_id = o.schema_id WHERE o.type IN (${MSSQL_TABLE_TYPES.map(() => '?').join(', ')}) AND o.is_ms_shipped = 0 AND s.name = ${schema === undefined ? 'SCHEMA_NAME()' : '?'}`,
     };
   }
 }

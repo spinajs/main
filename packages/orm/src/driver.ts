@@ -1,11 +1,11 @@
 import { Log } from '@spinajs/log-common';
 import { Configuration } from '@spinajs/configuration-common';
 /* eslint-disable prettier/prettier */
-import { ModelToSqlConverter, NowExpression, ObjectToSqlConverter } from './interfaces.js';
+import { ModelToSqlConverter, NowExpression, ObjectToSqlConverter, SchemaExistsCompiler, TablesInCompiler } from './interfaces.js';
 import type { IColumnDescriptor, IDriverOptions, IPoolOptions, ISupportedFeature, IsolationLevel, ITransactionContext, ITransactionLevel, ITransactionOptions } from './interfaces.js';
 import { SyncService, DI, Container, Autoinject } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
-import { UpdateQueryBuilder, SelectQueryBuilder, IndexQueryBuilder, DeleteQueryBuilder, InsertQueryBuilder, SchemaQueryBuilder, TruncateTableQueryBuilder, RawQuery, SessionSettingsQueryBuilder } from './builders.js';
+import { UpdateQueryBuilder, SelectQueryBuilder, IndexQueryBuilder, DeleteQueryBuilder, InsertQueryBuilder, SchemaQueryBuilder, TruncateTableQueryBuilder, RawQuery, SessionSettingsQueryBuilder, SchemaExistsQueryBuilder, TablesInQueryBuilder } from './builders.js';
 import type { Builder } from './builders.js';
 import { ConnectionSessionSettings } from './session-settings.js';
 import type { SessionSettings } from './session-settings.js';
@@ -367,6 +367,26 @@ export abstract class OrmDriver<T extends IDriverOptions = IDriverOptions> exten
 
   /** The table's indexes, primary key included, sorted by name. Absent on a driver that cannot read them. */
   public tableIndexes?(name: string, schema?: string): Promise<LiveIndex[]>;
+
+  /** Whether the schema exists on this connection; on MySQL a schema is a database, on SQLite an attached database. */
+  public async schemaExists(schema: string): Promise<boolean> {
+    if (!this.Container?.hasRegistered(SchemaExistsCompiler)) {
+      throw new NotSupported(`driver ${this.constructor.name} cannot tell whether a schema exists`);
+    }
+
+    const rows: unknown = await new SchemaExistsQueryBuilder(this.Container, this, schema);
+    return Array.isArray(rows) && rows.length > 0;
+  }
+
+  /** Names of the tables and views in the schema, read in one statement; the connection's default schema when none is given. Empty when the schema does not exist. */
+  public async tablesIn(schema?: string): Promise<ReadonlySet<string>> {
+    if (!this.Container?.hasRegistered(TablesInCompiler)) {
+      throw new NotSupported(`driver ${this.constructor.name} cannot list the tables of a schema`);
+    }
+
+    const rows: unknown = await new TablesInQueryBuilder(this.Container, this, schema);
+    return new Set(Array.isArray(rows) ? rows.flatMap((row: { name?: unknown } | null) => (typeof row?.name === 'string' ? [row.name] : [])) : []);
+  }
 
   /** The table's foreign keys, one entry per column. Absent on a driver that cannot read them. */
   public tableForeignKeys?(name: string, schema?: string): Promise<LiveForeignKey[]>;
