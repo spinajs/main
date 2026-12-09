@@ -8,6 +8,7 @@ import { isDeepStrictEqual } from 'node:util';
 
 import { TenantModel } from '../models/TenantModel.js';
 import { toTenantRecord } from '../records.js';
+import { storableSettings } from '../settings.js';
 import { canTransition } from '../state-machine.js';
 import { TenantStateService } from '../states.js';
 import { announce, inTenant, messageOf, reasonOf, refuseTenantScope } from './announce.js';
@@ -132,7 +133,7 @@ export class DefaultTenantLifecycle extends TenantLifecycle {
     if (name === '' || name.length > NAME_MAX) throw new InvalidArgument(`tenancy-orm: a tenant name is 1 to ${NAME_MAX} characters`, 'name');
     if (input.placement !== undefined) throw new NotSupported('tenancy-orm: a tenant with a schema placement is provisioned from v4-tl-02b-provision-schema on');
     if (input.settings !== undefined && !isRecord(input.settings)) throw new InvalidArgument('tenancy-orm: the settings of a tenant are an object', 'settings');
-    return { id, slug: input.slug, name, domains: normalizeDomains(input.domains ?? []), settings: { ...(input.settings ?? {}) }, placement: undefined };
+    return { id, slug: input.slug, name, domains: normalizeDomains(input.domains ?? []), settings: storableSettings(id, input.settings ?? {}), placement: undefined };
   }
 
   /** A retry repairs a provisioning that did not finish; it does not edit it. */
