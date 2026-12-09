@@ -4,11 +4,23 @@ import { expect } from 'chai';
 import type { ResourceRef } from '@spinajs/authz';
 
 import { grantAt, inTenantAs, uniq } from '../support/client.js';
+import type { Res } from '../support/client.js';
 
 const ACME: ResourceRef = { type: 'tenant', id: 'acme' };
 const GLOBEX: ResourceRef = { type: 'tenant', id: 'globex' };
 
 const field = (body: unknown, key: string): unknown => (typeof body === 'object' && body !== null ? Reflect.get(body, key) : undefined);
+
+// Headers whose value or presence changes from one request to the next.
+const PER_REQUEST = new Set(['date', 'x-request-id', 'traceparent', 'server-timing', 'x-response-time', 'etag', 'content-length']);
+const headerNames = (res: Res): string[] => Object.keys(res.headers).filter((name) => !PER_REQUEST.has(name)).sort();
+
+/** Two answers that differ in nothing but the team id each one names. */
+function expectSameAnswer(a: Res, aId: string, b: Res, bId: string, label: string): void {
+  expect(a.status, label).to.eq(b.status);
+  expect(JSON.stringify(a.body).split(aId).join('<id>'), label).to.eq(JSON.stringify(b.body).split(bId).join('<id>'));
+  expect(headerNames(a), label).to.deep.eq(headerNames(b));
+}
 
 describe('teams-http inside tenants', function () {
   this.timeout(60_000);
@@ -49,8 +61,8 @@ describe('teams-http inside tenants', function () {
     for (const path of ['', '/members']) {
       const elsewhere = await inTenantAs('globex', both).get(`/teams/${teamId}${path}`);
       const missing = await inTenantAs('globex', both).get(`/teams/${nobody}${path}`);
-      expect(elsewhere.status, path).to.eq(missing.status).and.not.eq(200);
-      expect(field(elsewhere.body, 'reason'), path).to.deep.eq(field(missing.body, 'reason'));
+      expect(elsewhere.status, path).to.not.eq(200);
+      expectSameAnswer(elsewhere, teamId, missing, nobody, path);
     }
   });
 
@@ -64,8 +76,9 @@ describe('teams-http inside tenants', function () {
   it('gives a stranger the same answer for a team of acme as for an id nobody has', async () => {
     const stranger = uniq('stranger');
     await grantAt(stranger, 'tenant.member', GLOBEX);
+    const nobody = uniq('nobody');
     const known = await inTenantAs('globex', stranger).get(`/teams/${teamId}`);
-    const unknown = await inTenantAs('globex', stranger).get(`/teams/${uniq('nobody')}`);
-    expect(known.status).to.eq(unknown.status);
+    const unknown = await inTenantAs('globex', stranger).get(`/teams/${nobody}`);
+    expectSameAnswer(known, teamId, unknown, nobody, 'stranger');
   });
 });

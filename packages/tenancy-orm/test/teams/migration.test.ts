@@ -97,6 +97,8 @@ describe('the teams tenancy migration (sqlite, foreign keys enforced)', function
       'column cost_center': 'ALTER TABLE teams ADD COLUMN cost_center TEXT',
       'index teams_by_name': 'CREATE INDEX teams_by_name ON teams (name)',
       'trigger teams_touch': 'CREATE TRIGGER teams_touch AFTER UPDATE ON teams BEGIN SELECT 1; END',
+      'view team_names': 'CREATE VIEW team_names AS SELECT id, name FROM teams',
+      'trigger groups_touch': 'CREATE TRIGGER groups_touch AFTER UPDATE ON groups BEGIN UPDATE teams SET updated_at = CURRENT_TIMESTAMP WHERE id = NEW.team_id; END',
     };
     for (const [what, sql] of Object.entries(added)) {
       const fk = await seeded();
