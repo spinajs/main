@@ -34,6 +34,9 @@ class EpKidTag extends ModelBase<EpKidTag> {
   @SoftDelete()
   public DeletedAt: DateTime;
 
+  @Archived()
+  public ArchivedAt: DateTime;
+
   @BelongsTo(EpTag, 'tag_id', 'Id')
   public Tag: SingleRelation<EpTag>;
 }
@@ -106,13 +109,13 @@ describe('sqlite eager populate of a soft-deleted or archived target', function 
     await run('CREATE TABLE ep_parent (Id INTEGER PRIMARY KEY, Name TEXT NOT NULL, DeletedAt TEXT NULL)', QueryContext.Schema);
     await run('CREATE TABLE ep_kid (Id INTEGER PRIMARY KEY, parent_id INTEGER NULL, Name TEXT NOT NULL, DeletedAt TEXT NULL)', QueryContext.Schema);
     await run('CREATE TABLE ep_tag (Id INTEGER PRIMARY KEY, Name TEXT NOT NULL, ArchivedAt TEXT NULL)', QueryContext.Schema);
-    await run('CREATE TABLE ep_kid_tag (Id INTEGER PRIMARY KEY, kid_id INTEGER NOT NULL, tag_id INTEGER NOT NULL, DeletedAt TEXT NULL)', QueryContext.Schema);
+    await run('CREATE TABLE ep_kid_tag (Id INTEGER PRIMARY KEY, kid_id INTEGER NOT NULL, tag_id INTEGER NOT NULL, DeletedAt TEXT NULL, ArchivedAt TEXT NULL)', QueryContext.Schema);
     await run('CREATE TABLE ep_node (Id INTEGER PRIMARY KEY, parent_id INTEGER NULL, Name TEXT NOT NULL, DeletedAt TEXT NULL)', QueryContext.Schema);
     await run(`INSERT INTO ep_parent VALUES (1, 'alive', NULL), (2, 'gone', '${STAMP}')`, QueryContext.Insert);
     await run(`INSERT INTO ep_kid VALUES (1, 1, 'k-alive', NULL), (2, 1, 'k-gone', '${STAMP}'), (3, 2, 'k-of-gone', NULL)`, QueryContext.Insert);
-    await run(`INSERT INTO ep_tag VALUES (1, 't-alive', NULL), (2, 't-archived', '${STAMP}'), (3, 't-unlinked', NULL)`, QueryContext.Insert);
-    // kid 3's link to t-unlinked is soft-deleted
-    await run(`INSERT INTO ep_kid_tag VALUES (1, 1, 1, NULL), (2, 1, 2, NULL), (3, 3, 1, NULL), (4, 3, 3, '${STAMP}')`, QueryContext.Insert);
+    await run(`INSERT INTO ep_tag VALUES (1, 't-alive', NULL), (2, 't-archived', '${STAMP}'), (3, 't-unlinked', NULL), (4, 't-shelved', NULL)`, QueryContext.Insert);
+    // kid 3's link to t-unlinked is soft-deleted, its link to t-shelved archived
+    await run(`INSERT INTO ep_kid_tag VALUES (1, 1, 1, NULL, NULL), (2, 1, 2, NULL, NULL), (3, 3, 1, NULL, NULL), (4, 3, 3, '${STAMP}', NULL), (5, 3, 4, NULL, '${STAMP}')`, QueryContext.Insert);
     // root -> a (deleted) -> a1 ; root -> b -> b1 (deleted), b2
     await run(`INSERT INTO ep_node VALUES (1, NULL, 'root', NULL), (2, 1, 'a', '${STAMP}'), (3, 1, 'b', NULL), (4, 2, 'a1', NULL), (5, 3, 'b1', '${STAMP}'), (6, 3, 'b2', NULL)`, QueryContext.Insert);
     await orm.reloadTableInfo({ models: [EpParent, EpKid, EpTag, EpKidTag, EpNode] });
@@ -176,14 +179,14 @@ describe('sqlite eager populate of a soft-deleted or archived target', function 
     expect(names(await EpKid.where('Parent.Name', 'alive'))).to.deep.eq(['k-alive']);
   });
 
-  it('an eager many-to-many skips a soft-deleted link', async () => {
+  it('an eager many-to-many skips a soft-deleted and an archived link', async () => {
     const kid = await EpKid.where('Id', 3).populate('Tags').first();
     if (!kid) throw new Error('kid 3 is missing');
 
     expect(names(kid.Tags)).to.deep.eq(['t-alive']);
   });
 
-  it('a lazy many-to-many skips a soft-deleted link, as the eager one does', async () => {
+  it('a lazy many-to-many skips a soft-deleted and an archived link, as the eager one does', async () => {
     const kid = await EpKid.where('Id', 3).first();
     if (!kid) throw new Error('kid 3 is missing');
     await kid.Tags.populate();
@@ -221,6 +224,17 @@ describe('sqlite eager populate of a soft-deleted or archived target', function 
     if (!kid) throw new Error('kid 1 is missing');
 
     expect(names(kid.Tags)).to.deep.eq(['t-alive', 't-archived']);
+  });
+
+  it('an orWhere() in a many-to-many populate callback does not reach a soft-deleted link', async () => {
+    const kid = await EpKid.where('Id', 3)
+      .populate('Tags', function () {
+        this.where('Name', 't-alive').orWhere('Name', 't-unlinked');
+      })
+      .first();
+    if (!kid) throw new Error('kid 3 is missing');
+
+    expect(names(kid.Tags)).to.deep.eq(['t-alive']);
   });
 
   it('withDeleted() in a many-to-many populate callback still skips a soft-deleted link', async () => {

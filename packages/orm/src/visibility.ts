@@ -36,7 +36,8 @@ export function whereVisible(query: ISelectQueryBuilder, descriptor: IModelDescr
 /**
  * The same filters for another table of the select, under `alias`: the junction of a many-to-many, whose columns the
  * select's model (the target) does not describe, so a typed `whereNull()` would be checked against the target model.
- * Raw text, so `withDeleted()` / `withArchived()` of the select do not remove them.
+ * Marked `Scope` so an `orWhere()` of the populate callback cannot capture them. `withDeleted()` / `withArchived()` of
+ * the populate callback act on the target query and do not reach them.
  */
 export function whereVisibleOn(query: ISelectQueryBuilder, descriptor: IModelDescriptor, alias: string): IQueryStatement[] {
   const q = quoterOf(query);
