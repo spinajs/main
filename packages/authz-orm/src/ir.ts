@@ -31,7 +31,8 @@ function typeOf(cls: ModelClass, entry: ResourceEntry, principalTypes: readonly 
   const relations: Record<string, RelationDef> = {};
   const model = nameOf(cls);
   const column = (c: string, typeColumn?: string, of = model): RelationDef['source'] => ({ kind: 'column', model: of, column: c, ...(typeColumn === undefined ? {} : { typeColumn }) });
-  const principal = (c: OwnerColumns): RelationDef => ({ allowed: c.typeColumn === undefined ? ['user'] : [...principalTypes], source: column(c.column, c.typeColumn) });
+  // The check-time resolver, list plans and row-level security match these columns against the principal's companions too.
+  const principal = (c: OwnerColumns): RelationDef => ({ allowed: c.typeColumn === undefined ? ['user'] : [...principalTypes], source: column(c.column, c.typeColumn), companionsHold: true });
   const { entry: table, sources } = tableParents(cls, entry);
   const parent = (c: string): RelationDef['source'] => column(c, undefined, nameOf(sources.get(c) ?? cls));
   const parents = table.parents;
@@ -41,7 +42,7 @@ function typeOf(cls: ModelClass, entry: ResourceEntry, principalTypes: readonly 
     relations.parent = { allowed: [...new Set(parents.map((p) => p.type))], source: { kind: 'ancestor', via: 'orm' } };
   }
   if (entry.owner !== undefined) relations.owner = principal(entry.owner);
-  if (entry.self !== undefined) relations.self = { allowed: ['user'], source: column(entry.self.column) };
+  if (entry.self !== undefined) relations.self = { allowed: ['user'], source: column(entry.self.column), companionsHold: true };
   for (const [name, c] of Object.entries(entry.relations ?? {})) relations[name] = principal(c);
   return { relations, permissions: {} };
 }
