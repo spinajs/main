@@ -9,6 +9,8 @@ npx spinajs authz:verify --ir authz.ir.json --assertions authz.assertions.js
 
 The assertions file's default export is `defineAssertions(({ implies, separated, isolated, onlyVia, never }) => [...])`. `never({ holder, permission })` takes a permission glob (`*:update`); the other kinds take exact permission names. Names are case-sensitive, as in the permission registry.
 
+At runtime, `AssertionWriteGuard` of `@spinajs/authz-orm` checks admin policy writes against the same assertions file: [The admin-write guard](05-admin-write-guard.md).
+
 ## Diagnostics
 
 | Code | Severity | Meaning |
