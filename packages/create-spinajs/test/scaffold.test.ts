@@ -35,6 +35,39 @@ const API_FILES = [
   'tsconfig.test.json',
 ];
 
+const ORM_SQLITE_FILES = [
+  '.env',
+  '.env.example',
+  '.gitignore',
+  '.mocharc.json',
+  'AGENTS.md',
+  'CLAUDE.md',
+  'README.md',
+  'package.json',
+  'src/app.ts',
+  'src/config/db.ts',
+  'src/config/fs.ts',
+  'src/config/http.ts',
+  'src/config/logger.ts',
+  'src/config/migrations.ts',
+  'src/config/system.ts',
+  'src/controllers/HealthController.ts',
+  'src/controllers/TodoController.ts',
+  'src/db.ts',
+  'src/dto/CreateTodoDto.ts',
+  'src/env.ts',
+  'src/index.ts',
+  'src/migrations/CreateTodos_2026_12_03_00_00_00.ts',
+  'src/models/Todo.ts',
+  'test/health.test.ts',
+  'test/support/app.ts',
+  'test/support/database.ts',
+  'test/support/env.ts',
+  'test/todos.test.ts',
+  'tsconfig.json',
+  'tsconfig.test.json',
+];
+
 describe('scaffold', () => {
   let tmp: string;
   const options = (over: Partial<CreateOptions> = {}): CreateOptions => ({ directory: join(tmp, 'my-app'), template: 'api', db: 'none', pm: 'npm', install: false, git: false, ...over });
@@ -103,5 +136,32 @@ describe('scaffold', () => {
     mkdirSync(join(tmp, 'my-app'));
     writeFileSync(join(tmp, 'my-app', 'keep.txt'), 'x');
     expect(() => scaffold(options(), '4.0.0')).to.throw(UsageError, 'is not empty');
+  });
+
+  it('writes the api-orm template with SQLite', () => {
+    expect(layersOf('api-orm', 'sqlite')).to.deep.equal(['base', 'orm', 'db-sqlite']);
+    expect(scaffold(options({ template: 'api-orm', db: 'sqlite' }), '4.0.0').files).to.deep.equal(ORM_SQLITE_FILES);
+  });
+
+  it('replaces the in-memory controller with the model-backed one', () => {
+    scaffold(options({ template: 'api-orm', db: 'sqlite' }), '4.0.0');
+    expect(readFileSync(join(tmp, 'my-app', 'src/controllers/TodoController.ts'), 'utf8')).to.contain("import { Todo } from '../models/Todo.js';");
+  });
+
+  it('adds the migrations folder in a config file of its own and keeps the base system config', () => {
+    scaffold(options({ template: 'api-orm', db: 'sqlite' }), '4.0.0');
+    const base = readFileSync(new URL('../templates/base/src/config/system.ts', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+    expect(readFileSync(join(tmp, 'my-app', 'src/config/system.ts'), 'utf8')).to.equal(base);
+    expect(readFileSync(join(tmp, 'my-app', 'src/config/migrations.ts'), 'utf8')).to.contain("migrations: [join(process.cwd(), 'lib', 'migrations')]");
+  });
+
+  it('writes commands with the package manager of the app, not npx', () => {
+    scaffold(options({ template: 'api-orm', db: 'sqlite', pm: 'pnpm' }), '4.0.0');
+    expect(readFileSync(join(tmp, 'my-app', 'README.md'), 'utf8')).to.not.contain('npx');
+  });
+
+  it('registers the driver from the database config, which spinajs migrate-up loads', () => {
+    scaffold(options({ template: 'api-orm', db: 'sqlite' }), '4.0.0');
+    expect(readFileSync(join(tmp, 'my-app', 'src/config/db.ts'), 'utf8')).to.contain("import '../db.js';");
   });
 });
