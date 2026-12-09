@@ -426,7 +426,7 @@ A crashed run leaves its row behind, marked with the key's advisory mark, and it
 
 A host that disappears without closing its connections (power loss, a network partition) leaves its session open on the server, and the lock with it, until the server's TCP keepalive gives up on the connection, often two hours with operating-system defaults. Until then the next run fails after `Lock.Timeout` naming the lock; end the session by hand (`pg_terminate_backend`, `KILL`) to go on sooner.
 
-Use `Lock.Mode: 'table'` where a session lock does not exclude: postgres behind PgBouncer in transaction pooling (or any pooler that does not pin a session), where the lock and its checks land on different server connections, and mysql multi-primary clusters (Galera / Percona XtraDB Cluster, Group Replication in multi-primary mode), where `GET_LOCK` is local to one node. Set it before upgrading to a release with these locks. `release()` after the session died only logs, at debug level, that the unlock failed: the lost lock was already reported by `assertHeld()`.
+Use `Lock.Mode: 'table'` where a session lock does not exclude: postgres behind PgBouncer in transaction pooling (or any pooler that does not pin a session), where the lock and its checks land on different server connections, and mysql multi-primary clusters (Galera / Percona XtraDB Cluster, Group Replication in multi-primary mode), where `GET_LOCK` is local to one node. `release()` after the session died only logs, at debug level, that the unlock failed: the lost lock was already reported by `assertHeld()`.
 
 ## Decorators
 
