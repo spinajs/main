@@ -154,13 +154,17 @@ For a new app, after installing the packages you use (`@spinajs/di`, `@spinajs/h
 
 1. **Compile.** `npm run build` (your `tsc`). Output goes where the tsconfig `outDir` says; the manifest records it.
 2. **Build the manifest**, from the folder the app runs from, with the `APP_ENV` and the `--app`, `--apppath` and `--config-path` of the deployment: `spinajs build`. Read its diagnostics. A class outside `system.dirs.*` is reported as `CMP006` and is not loaded from the manifest; see [The app's own classes](manifest/README.md#the-apps-own-classes).
-3. **Turn the manifest on** with the environment (`SPINAJS_MANIFEST_MODE=require`) or a config file of the app, for example `src/config/system.ts` (compiled to `lib/config/system.js`):
+3. **Turn the manifest on**: `prefer` in a config file of the app, for example `src/config/system.ts` (compiled to `lib/config/system.js`), and `require` from the environment when the app starts:
 
    ```ts
-   export default { system: { manifest: { mode: 'require' } } };
+   export default { system: { manifest: { mode: 'prefer' } } };
    ```
 
-   The environment wins over the config file. `system.manifest.path` defaults to `app.manifest.json` and is relative to the working directory.
+   ```sh
+   SPINAJS_MANIFEST_MODE=require node lib/index.js
+   ```
+
+   `spinajs build` loads the app's configuration too, and in `require` it stops with `ManifestMissing` while the manifest it is about to write does not exist yet. So keep `require` out of the config file and out of the environment of the build. The environment wins over the config file. `system.manifest.path` defaults to `app.manifest.json` and is relative to the working directory.
 4. **Run** the app. Ship `app.manifest.json` with `lib/`. Where the app's directory is not the one the manifest was built in, set `SPINAJS_MANIFEST_ROOT` ([Runtime modes](manifest/README.md#runtime-modes)).
 
 An app that ships without `node_modules` (a single-file bundle) is shown in [Bundle](manifest/README.md#bundle) and [the example app](http-socket-example/11-bundle.md).
