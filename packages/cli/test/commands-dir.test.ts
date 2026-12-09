@@ -1,0 +1,30 @@
+import 'mocha';
+import { expect } from 'chai';
+import { join } from 'node:path';
+import { createTestApp, disposeTestApps } from '@spinajs/testing';
+import '@spinajs/log';
+import { Cli } from '../src/index.js';
+import { CliCommand } from '../src/interfaces.js';
+
+const isCommandClass = (type: unknown) => typeof type === 'function' && type.prototype instanceof CliCommand;
+
+const logging = {
+  logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] },
+};
+
+// The compiler's manifest lists only command classes; a directory scan lists every exported function, so a helper
+// exported from the commands directory makes the two disagree.
+describe('Built-in commands directory', () => {
+  after(() => disposeTestApps());
+
+  it('a directory scan lists only command classes', async () => {
+    const app = await createTestApp({
+      config: { ...logging, system: { dirs: { cli: [join(process.cwd(), 'src', 'cli')] } } },
+      register: (c) => c.register(() => ['node', 'script.js', '--help']).as('__cli_argv_provider__', { replace: true }),
+    });
+    const commands = await (await app.resolve(Cli)).Commands;
+
+    expect(commands).to.not.be.empty;
+    expect(commands.filter((c) => !isCommandClass(c.type)).map((c) => c.name)).to.deep.equal([]);
+  });
+});

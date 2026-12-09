@@ -3,8 +3,8 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { InvalidArgumentError } from 'commander';
 import { CliCommand, Command, Option } from '../index.js';
-import { importVerifyModule } from './verify-module.js';
-import type { VerifyResult } from './verify-module.js';
+import { failsRun, importVerifyModule } from '../verify-module.js';
+import type { VerifyFailOn } from '../verify-module.js';
 
 interface AssertionSet {
   readonly assertions: readonly unknown[];
@@ -16,7 +16,7 @@ interface AuthzVerifyOptions {
   format: 'text' | 'json' | 'github';
   bound: number;
   requireSolver?: boolean;
-  failOn: 'warning' | 'error' | 'bounded';
+  failOn: VerifyFailOn;
 }
 
 const isAssertionSet = (v: unknown): v is AssertionSet => typeof v === 'object' && v !== null && Array.isArray((v as { assertions?: unknown }).assertions);
@@ -28,13 +28,6 @@ const MAX_BOUND = 64;
 function parseBound(value: string): number {
   if (!/^[1-9][0-9]*$/.test(value) || Number(value) > MAX_BOUND) throw new InvalidArgumentError(`The bound must be a whole number from 1 to ${MAX_BOUND}.`);
   return Number(value);
-}
-
-/** Whether the run sets exit code 1. Exported for the tests: the command cannot run without z3-solver here, so the AZV090 path is fed by hand. */
-export function failsRun(failOn: AuthzVerifyOptions['failOn'], results: readonly VerifyResult[], s: { readonly error: number; readonly warning: number }): boolean {
-  // Under --fail-on bounded only an exact proof passes: a bounded holds and an undecided verdict both fail.
-  const unproven = results.some((r) => r.verdict.result === 'unknown' || (r.verdict.result === 'holds' && r.verdict.engine === 'bounded'));
-  return s.error > 0 || (failOn === 'warning' && s.warning > 0) || (failOn === 'bounded' && unproven);
 }
 
 @Command('authz:verify', 'Checks the authorization assertions of an app against its policy IR')

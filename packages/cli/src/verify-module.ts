@@ -11,6 +11,9 @@ export interface VerifyModule {
   releaseSolver(): Promise<void>;
 }
 
+/** The `authz:verify --fail-on` choices. */
+export type VerifyFailOn = 'warning' | 'error' | 'bounded';
+
 /** What `authz:verify` reads of one assertion's result: the verdict decides `--fail-on bounded`. */
 export interface VerifyResult {
   readonly verdict: { readonly result: 'holds' | 'violated' | 'unknown'; readonly engine: 'exact' | 'bounded' };
@@ -42,4 +45,11 @@ export function loadVerifyModule(): Promise<VerifyModule | undefined> {
     if (err.code === 'ERR_MODULE_NOT_FOUND') return undefined;
     throw err;
   });
+}
+
+/** Whether the run sets exit code 1. Exported for the tests: the command cannot run without z3-solver here, so the AZV090 path is fed by hand. */
+export function failsRun(failOn: VerifyFailOn, results: readonly VerifyResult[], s: { readonly error: number; readonly warning: number }): boolean {
+  // Under --fail-on bounded only an exact proof passes: a bounded holds and an undecided verdict both fail.
+  const unproven = results.some((r) => r.verdict.result === 'unknown' || (r.verdict.result === 'holds' && r.verdict.engine === 'bounded'));
+  return s.error > 0 || (failOn === 'warning' && s.warning > 0) || (failOn === 'bounded' && unproven);
 }

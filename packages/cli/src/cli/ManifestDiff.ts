@@ -2,8 +2,8 @@ import { writeFile } from 'node:fs/promises';
 import { FAIL_LEVELS, diffManifest, failsOn, readManifest, renderMarkdown } from '@spinajs/manifest';
 import type { AuthzPermissionInput, FailLevel, Manifest, PermissionChangeRow } from '@spinajs/manifest';
 import { CliCommand, Command, Option } from '../index.js';
-import { loadVerifyModule } from './verify-module.js';
-import type { VerifyDiffRow, VerifyModule } from './verify-module.js';
+import { loadVerifyModule } from '../verify-module.js';
+import type { VerifyDiffRow, VerifyModule } from '../verify-module.js';
 
 interface ManifestDiffOptions {
   format?: 'markdown' | 'json';
