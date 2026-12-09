@@ -2,5 +2,9 @@
 
 One folder per package.
 
-- [Dependency injection](di/README.md)
-- [ORM](orm/README.md)
+## Packages
+
+| Package | What it covers | Kind |
+| --- | --- | --- |
+| [Dependency injection](di/README.md) | The container | Core |
+| [ORM](orm/README.md) | Models and queries | Core |

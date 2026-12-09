@@ -1,5 +1,5 @@
 import { GENERAL_PACKAGE, type DocFileInfo } from '@docs-platform/model/content-rules';
-import type { IndexGroup } from './index-groups.ts';
+import type { IndexGroup } from '@docs-platform/model/index-groups';
 
 export type SidebarItem = { label: string; link: string } | { label: string; collapsed?: boolean; items: SidebarItem[] };
 

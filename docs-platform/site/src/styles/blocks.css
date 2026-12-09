@@ -69,3 +69,17 @@
 :root[data-theme='light'] .dp-badge--deprecated {
   --dp-badge-text: #b0222a;
 }
+
+/* Package kind chip next to a package overview title. */
+.dp-kind {
+  display: inline-block;
+  margin-block: 0.5rem 0;
+  padding: 0.125rem 0.5rem;
+  border: 1px solid var(--sl-color-hairline-light);
+  border-radius: 4px;
+  color: var(--sl-color-gray-2);
+  font-family: var(--sl-font-mono);
+  font-size: var(--sl-text-xs);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}

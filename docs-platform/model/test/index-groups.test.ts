@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseIndexGroups } from '../src/navigation/index-groups.ts';
+import { parseIndexGroups, validateIndex } from '../src/index-groups.ts';
 
 const readme = [
   '# Docs',
@@ -46,6 +46,24 @@ describe('parseIndexGroups', () => {
           { kind: 'package', name: 'audit', description: 'Audit tables' },
         ],
       },
+    ]);
+  });
+
+  it('reads the Kind column for every package of a row', () => {
+    const groups = parseIndexGroups(['## Data', '', '| Package | What it covers | Kind |', '| --- | --- | --- |', '| [`orm-sqlite`](orm-sqlite/README.md), [`orm-mysql`](orm-mysql/README.md) | Drivers | Driver |', ''].join('\n'));
+    expect(groups[0]?.members).toEqual([
+      { kind: 'package', name: 'orm-sqlite', description: 'Drivers', packageKind: 'Driver' },
+      { kind: 'package', name: 'orm-mysql', description: 'Drivers', packageKind: 'Driver' },
+    ]);
+  });
+});
+
+describe('validateIndex', () => {
+  it('reports a package row without a valid kind and ignores page tables', () => {
+    const readme = ['## Start here', '', '| Page | What it covers |', '| --- | --- |', '| [Tour](whats-new-4.0.md) | News |', '', '## Core', '', '| Package | What it covers | Kind |', '| --- | --- | --- |', '| [`di`](di/README.md) | DI | Core |', '| [`x`](x/README.md) | X | Plugin |', '| [`y`](y/README.md) | Y | |', ''].join('\n');
+    expect(validateIndex(readme)).toEqual([
+      { line: 12, rule: 'kind', message: 'unknown kind "Plugin"; use Core, Driver, Integration, Tooling, Contracts or Example' },
+      { line: 13, rule: 'kind', message: 'package row has no Kind' },
     ]);
   });
 });

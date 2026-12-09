@@ -93,7 +93,7 @@ describe('list_packages', () => {
   it('lists packages with the index commit', async () => {
     const result = await client.callTool({ name: 'list_packages', arguments: {} });
     expect(structuredOf(result)['index']).toMatchObject({ commit: FIXTURE_COMMIT });
-    expect(textOf(result)).toContain('- di:');
+    expect(textOf(result)).toContain('- di [Core]:');
   });
 });
 
