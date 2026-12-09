@@ -6,7 +6,7 @@ import { ModelBase } from '@spinajs/orm';
 import type { TestApp } from '@spinajs/testing';
 
 import { TENANCY_ORM_DEFAULTS, Tenant, isolationOfModel, registerTenantModel, tenantModelOf } from '../src/index.js';
-import { registryVersion, unregisterTenantModel } from '../src/registry.js';
+import { registryVersion, unregisterTenantModel, withoutTenantModels } from '../src/registry.js';
 import { bootApp } from './support/app.js';
 import { TenantOwned } from './support/models.js';
 
@@ -62,6 +62,15 @@ describe('schema-mode tenant models in the registry', () => {
     registerTenantModel(PlacedDoc, { isolation: 'schema' });
     unregisterTenantModel(PlacedDoc);
 
+    expect(registryVersion()).to.equal(before + 2);
+  });
+
+  it('counts clearing the registry and restoring it', () => {
+    const before = registryVersion();
+    const restore = withoutTenantModels();
+    expect(registryVersion()).to.equal(before + 1);
+
+    restore();
     expect(registryVersion()).to.equal(before + 2);
   });
 

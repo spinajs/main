@@ -34,7 +34,7 @@ const IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const registrations = new Map<object, TenantModelOptions>();
 // tenantModelOf runs for every statement; any registry write clears it.
 let nearest = new WeakMap<object, object | null>();
-// Counts register() and unregisterTenantModel(): what is derived from the registry is rebuilt when it moves.
+// Counts every write of the registry: what is derived from it is rebuilt when it moves.
 let version = 0;
 
 export const registryVersion = (): number => version;
@@ -213,8 +213,10 @@ export function withoutTenantModels(): () => void {
   const saved = new Map(registrations);
   registrations.clear();
   nearest = new WeakMap();
+  version += 1;
   return () => {
     for (const [model, options] of saved) registrations.set(model, options);
     nearest = new WeakMap();
+    version += 1;
   };
 }
