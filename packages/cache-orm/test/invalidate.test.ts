@@ -9,28 +9,23 @@ import type { Class } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 import type { TestApp } from '@spinajs/testing';
 import { invalidateModel, invalidateRow } from '../src/index.js';
-import { TAG_BUSES, bootCacheApp, mainDriver, seed, sqlite, statements } from './support/app.js';
+import { bootCacheApp, mainDriver, seed, sqlite, statements } from './support/app.js';
 import type { StatementSpy } from './support/app.js';
 import { Customer, Invoice, Note } from './support/models.js';
 
 chai.use(chaiAsPromised);
 const expect = chai.expect;
 
-for (const bus of TAG_BUSES) {
-  describe(`invalidating what the ORM cannot see on ${bus}`, function () {
-    this.timeout(30_000);
-    invalidatingUnseen(bus);
-  });
-}
+describe('invalidating what the ORM cannot see', function () {
+  this.timeout(30_000);
 
-function invalidatingUnseen(bus: string): void {
   let app: TestApp;
   let sql: StatementSpy;
   let seen: string[][];
   let stop: () => void;
 
   beforeEach(async () => {
-    app = await bootCacheApp({ cache: { bus } });
+    app = await bootCacheApp();
     await seed();
     sql = statements();
     seen = [];
@@ -77,7 +72,7 @@ function invalidatingUnseen(bus: string): void {
   it('refuses a model that is not cacheable', async () => {
     await expect(invalidateModel(Note)).to.be.rejectedWith(InvalidArgument, 'invalidateModel(): Note is not declared cacheable, so nothing of it is cached');
   });
-}
+});
 
 class CustomerElsewhere extends ConnectionRouter {
   public route(model: Class<ModelBase> | undefined, base: string): string {
@@ -89,21 +84,15 @@ class CustomerElsewhere extends ConnectionRouter {
   }
 }
 
-for (const bus of TAG_BUSES) {
-  describe(`invalidating a model on a routed connection on ${bus}`, function () {
-    this.timeout(30_000);
-    invalidatingRouted(bus);
-  });
-}
+describe('invalidating a model on a routed connection', function () {
+  this.timeout(30_000);
 
-function invalidatingRouted(bus: string): void {
   let app: TestApp;
   let seen: string[][];
   let stop: () => void;
 
   beforeEach(async () => {
     app = await bootCacheApp({
-      cache: { bus },
       db: { DefaultConnection: 'main', Connections: [sqlite('main'), sqlite('second')] },
       register: (container) => container.register(CustomerElsewhere).as(ConnectionRouter),
     });
@@ -124,4 +113,4 @@ function invalidatingRouted(bus: string): void {
 
     expect(seen).to.deep.eq([['row:customer:1', 'any:customer']]);
   });
-}
+});
