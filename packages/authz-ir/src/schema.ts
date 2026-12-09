@@ -52,6 +52,7 @@ export const POLICY_IR_SCHEMA = {
       additionalProperties: false,
       properties: {
         allowed: { type: 'array', items: { $ref: '#/$defs/subjectTypeRef' } },
+        companionsHold: { const: true },
         setsWithin: { type: 'array', uniqueItems: true, items: { $ref: '#/$defs/name' } },
         source: {
           oneOf: [
@@ -98,6 +99,7 @@ export const POLICY_IR_SCHEMA = {
       properties: {
         params: { type: 'object', additionalProperties: { enum: ['string', 'int', 'double', 'bool', 'timestamp', 'ipaddress', 'list<string>'] } },
         expr: { type: 'object' },
+        principalTypes: { type: 'array', minItems: 1, items: { $ref: '#/$defs/name' } },
       },
     },
     permissionBinding: {
