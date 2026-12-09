@@ -1,7 +1,7 @@
 import { RouteArgs } from './RouteArgs.js';
 import { IRouteParameter, ParameterType, IRouteCall, IRoute } from '../interfaces.js';
 import * as express from 'express';
-import { Injectable } from '@spinajs/di';
+import { Injectable, isTypedArray } from '@spinajs/di';
 import { DateTime } from 'luxon';
 
 /**
@@ -67,6 +67,8 @@ export class FromBody extends RouteArgs {
    */
   protected readsValue(param: IRouteParameter): boolean {
     if (param.RuntimeType === DateTime) return true;
+    // `getHydrator` answers the element's hydrator for a list, which is never one value.
+    if (isTypedArray(param.RuntimeType)) return false;
     const metadata: unknown = param.RuntimeType ? this.getHydrator(param) : undefined;
     const hydrator = typeof metadata === 'object' && metadata !== null && 'hydrator' in metadata ? metadata.hydrator : undefined;
     return typeof hydrator === 'function' && 'ReadsValue' in hydrator && hydrator.ReadsValue === true;
