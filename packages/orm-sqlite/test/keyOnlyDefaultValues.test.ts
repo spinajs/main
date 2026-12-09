@@ -1,6 +1,6 @@
 import { DI } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
-import { Connection, Model, ModelBase, Primary, QueryContext } from '@spinajs/orm';
+import { Connection, InsertBehaviour, Model, ModelBase, Primary, QueryContext } from '@spinajs/orm';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import 'mocha';
@@ -91,7 +91,17 @@ describe('sqlite insert of a model whose only column is a key the database gener
   it('a static insert of two such models is refused before anything is sent', async () => {
     const capture = captureStatements();
     try {
-      await expect(DvCounter.insert([new DvCounter(), new DvCounter()])).to.be.rejectedWith(InvalidArgument, 'an insert of 2 rows of dv_counter without a column: insert them one by one');
+      await expect(DvCounter.insert([new DvCounter(), new DvCounter()])).to.be.rejectedWith(InvalidArgument, 'an insert of 2 rows of dv_counter, whose only column is a generated key, needs one statement per row: insert them one by one');
+      expect(writes(capture.statements)).to.deep.eq([]);
+    } finally {
+      capture.restore();
+    }
+  });
+
+  it('an upsert of such a model is refused before anything is sent', async () => {
+    const capture = captureStatements();
+    try {
+      await expect(new DvCounter().insert(InsertBehaviour.InsertOrUpdate)).to.be.rejectedWith(InvalidArgument, 'invalid column count');
       expect(writes(capture.statements)).to.deep.eq([]);
     } finally {
       capture.restore();
