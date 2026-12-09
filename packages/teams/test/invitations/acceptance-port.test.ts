@@ -2,10 +2,11 @@ import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import 'mocha';
 
+import { principalKey } from '@spinajs/authz';
 import { testHost } from '@spinajs/authz-testing';
 import { DI } from '@spinajs/di';
 
-import { AmbientInvitationAcceptance, InvitationAcceptance, InvitationService, TeamService } from '../../src/index.js';
+import { AmbientInvitationAcceptance, InvitationAcceptance, InvitationService, TeamInvitation, TeamInvitationUse, TeamService } from '../../src/index.js';
 import { person, teamCreator } from '../support/people.js';
 import { teamsStack } from '../support/stack.js';
 
@@ -47,17 +48,20 @@ describe('InvitationAcceptance', function () {
     const teams = DI.resolve(TeamService);
     const invitations = DI.resolve(InvitationService);
     const team = await teams.createTeam(creator, { slug: `acceptance-${Date.now()}`, name: 'Acceptance' });
-    const { token } = await invitations.create(creator, { teamId: team.id, role: 'team.member' });
+    const { invitation, token } = await invitations.create(creator, { teamId: team.id, role: 'team.member' });
 
     expect((await invitations.accept(person('guest'), token)).teamId).to.eq(team.id);
     expect(acceptance.hashes).to.have.length(1);
     expect(acceptance.hashes[0]).to.be.a('string').that.does.not.eq(token);
 
     acceptance.refuse = true;
+    const other = person('other');
     try {
-      await expect(invitations.accept(person('other'), token)).to.be.rejectedWith('accepted elsewhere');
+      await expect(invitations.accept(other, token)).to.be.rejectedWith('accepted elsewhere');
     } finally {
       acceptance.refuse = false;
     }
+    expect(await TeamInvitationUse.query().where({ invitation_id: invitation.id, principal: principalKey(other) })).to.have.length(0);
+    expect((await TeamInvitation.where('id', invitation.id).first())?.uses).to.eq(1);
   });
 });
