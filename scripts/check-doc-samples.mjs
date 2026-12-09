@@ -84,6 +84,12 @@ function folders() {
     process.exit(1);
   }
 
+  const unknown = only.filter((name) => !packages.includes(name) && !(name in GUIDE_FOLDERS));
+  if (unknown.length) {
+    console.error(`no package or guide folder named ${unknown.join(', ')}`);
+    process.exit(1);
+  }
+
   const selected = [];
   for (const name of [...packages, ...Object.keys(GUIDE_FOLDERS)]) {
     if (only.length && !only.includes(name)) continue;
