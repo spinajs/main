@@ -9,7 +9,7 @@ import { IsoDatetimeValueConverter, SqlDriver, SqlTruncateTableQueryCompiler, Un
 import mssql from 'mssql';
 import { IIndexInfo, ITableColumnInfo } from './types.js';
 import { MsSqlTableExistsCompiler, MsSqlLimitCompiler, MsSqlOrderByCompiler, MsSqlTableQueryCompiler, MsSqlColumnQueryCompiler, MsSqlDefaultValueBuilder, MsSqlInsertQueryCompiler, MsSqlDeleteQueryCompiler, MsSqlSelectQueryCompiler, MsSqlTableAliasCompiler, MsSqlOnDuplicateQueryCompiler, MsSqlCreateDatabaseQueryCompiler, MsSqlDropDatabaseQueryCompiler, MsSqlCreateViewCompiler, MsSqlAlterTableQueryCompiler, MsSqlAlterColumnQueryCompiler, MsSqlTableCloneQueryCompiler } from './compilers.js';
-import { BracketIdentifierQuoter, MsSqlInSetStatement, MsSqlInStatement, MsSqlJoinStatement, MsSqlLiteralQuoter, MsSqlNowExpression, MsSqlStartsWithStatement, MsSqlTextWrapper, MsSqlWhereStatement, msSqlEscapeIdentifier, otherCatalog, schemaPredicate } from './statements.js';
+import { BracketIdentifierQuoter, MsSqlInSetStatement, MsSqlInStatement, MsSqlJoinStatement, MsSqlLiteralQuoter, MsSqlNowExpression, MsSqlStartsWithStatement, MsSqlTextWrapper, MsSqlWhereStatement, msSqlEscapeIdentifier, otherCatalog, schemaPredicate, connectionSchema } from './statements.js';
 import { mapMsSqlError } from './errors.js';
 import { MsSqlMigrationLock } from './migration-lock.js';
 import { MsSqlMigrationService } from './migration-service.js';
@@ -453,7 +453,7 @@ export class MsSqlOrmDriver extends SqlDriver {
   }
 
   private tableSchema(): string {
-    return (this.Options.Options as { Schema?: string } | undefined)?.Schema || 'dbo';
+    return connectionSchema(this.Options) ?? 'dbo';
   }
 
   private msSqlCtx(ctx: ITransactionContext): IMsSqlTransactionContext {

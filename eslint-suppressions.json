@@ -5331,9 +5331,6 @@
     }
   },
   "packages/orm-mssql/src/compilers.ts": {
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 2
-    },
     "no-useless-assignment": {
       "count": 1
     }
