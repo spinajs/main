@@ -109,8 +109,8 @@ const authz: EngineStep = {
   analyze(ctx) {
     const { controllers: routes = [], socketControllers: handlers = [], schedules: tasks = [], commands: cli = [], models: written = [] } = ctx.sections;
     const { resources } = ctx.once(accessFacts);
-    // The entry points are read from the socket entries as the fragment has them; the flow pass starts from the ones that keep `handler`.
-    const facts = authzSectionOf(ctx, ctx.sourceFiles, { controllers: routes, socketControllers: handlers.map(withoutRetypingHints), schedules: tasks, commands: cli, resources });
+    // The fragment's socket entries drop each event's `handler`; the authz section and the flow pass read the handler's own decorators, so both start from the unstripped entries.
+    const facts = authzSectionOf(ctx, ctx.sourceFiles, { controllers: routes, socketControllers: handlers, schedules: tasks, commands: cli, resources });
     if (facts === undefined) return {};
     const inputs = { controllers: routes, socketControllers: handlers };
     const found = authzFlowOf(ctx, ctx.sourceFiles, facts, inputs, new Set(written.map((m) => m.className)), flowPassOf(ctx, ctx.sourceFiles, facts.entryPoints, inputs));
