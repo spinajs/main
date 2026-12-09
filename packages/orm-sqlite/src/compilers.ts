@@ -2,7 +2,7 @@
 /* eslint-disable prettier/prettier */
 
 import { SqlColumnQueryCompiler, SqlTableQueryCompiler, SqlOnDuplicateQueryCompiler, SqlInsertQueryCompiler, SqlAlterColumnQueryCompiler, SqlCreateViewQueryCompiler, SqlLimitQueryCompiler, escapeStringLiteral, SqlIndexQueryCompiler } from '@spinajs/orm-sql';
-import { ICompilerOutput, OrderByBuilder, OrderByQueryCompiler, RawQuery, OnDuplicateQueryBuilder, ColumnStatement, InsertQueryBuilder, TableExistsCompiler, TableExistsQueryBuilder, OrmException, TableQueryCompiler, TableQueryBuilder, TableAliasCompiler, ColumnAlterationType, CreateDatabaseCompiler, CreateDatabaseQueryBuilder, DropDatabaseCompiler, DropDatabaseQueryBuilder, CreateViewQueryBuilder, IdentifierQuoter } from '@spinajs/orm';
+import { ICompilerOutput, OrderByBuilder, OrderByQueryCompiler, RawQuery, OnDuplicateQueryBuilder, ColumnStatement, InsertQueryBuilder, TableExistsCompiler, TableExistsQueryBuilder, OrmException, TableQueryCompiler, TableQueryBuilder, TableAliasCompiler, ColumnAlterationType, CreateDatabaseCompiler, CreateDatabaseQueryBuilder, DropDatabaseCompiler, DropDatabaseQueryBuilder, CreateViewQueryBuilder, IdentifierQuoter, extractModelDescriptor, pkColumns, pkGeneration } from '@spinajs/orm';
 import { InvalidArgument, NotSupported } from '@spinajs/exceptions';
 import { NewInstance, Inject, Container, IContainer, Autoinject } from '@spinajs/di';
 import { Logger, Log } from '@spinajs/log';
@@ -176,6 +176,8 @@ export class SqliteInsertQueryCompiler extends SqlInsertQueryCompiler {
   }
 
   public compile() {
+    this.refuseKeysWithoutGenerator();
+
     const into = this.into();
     const columns = this.columns();
     const values = this.values();
@@ -186,6 +188,31 @@ export class SqliteInsertQueryCompiler extends SqlInsertQueryCompiler {
       bindings: values.bindings.concat(upsort.bindings),
       expression: `${into} ${columns} ${values.data} ${upsort.expression}${returning}`.trim(),
     };
+  }
+
+  /**
+   * A key the model leaves to the database (`generated: 'auto'`) gets a value on sqlite only when it is the single
+   * INTEGER PRIMARY KEY, and sqlite, unlike the other engines, stores NULL in any other key column. So a row without a
+   * value for such a key, which has no column default either, is refused instead of written with a NULL key.
+   */
+  protected refuseKeysWithoutGenerator(): void {
+    const descriptor = this._builder.Model ? extractModelDescriptor(this._builder.Model) : undefined;
+    if (!descriptor) {
+      return;
+    }
+
+    const columns = this._builder.getColumns();
+    for (const key of pkColumns(descriptor)) {
+      const column = descriptor.Columns.find((c) => c.Name === key);
+      if (!column || column.AutoIncrement || !_.isNil(column.DefaultValue) || pkGeneration(descriptor, key) !== 'auto') {
+        continue;
+      }
+
+      const index = columns.findIndex((c) => c instanceof ColumnStatement && c.Column === key);
+      if (index === -1 || this._builder.Values.some((row) => _.isNil(row[index]))) {
+        throw new InvalidArgument(`insert into ${this._builder.Table}: primary key ${key} is generated: 'auto', but sqlite generates only an INTEGER PRIMARY KEY, so the row would store NULL; give ${key} a value, or declare @Primary({ generated: 'uuid' }) or @Primary({ generated: 'assigned' })`);
+      }
+    }
   }
 
   /**

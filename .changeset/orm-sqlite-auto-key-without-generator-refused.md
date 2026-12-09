@@ -1,0 +1,5 @@
+---
+"@spinajs/orm-sqlite": patch
+---
+
+A model insert on SQLite whose `auto` primary key (plain `@Primary()`) SQLite does not generate is refused when a row has no value for it, instead of storing a `NULL` key. SQLite generates a key only for the rowid alias (a single `INTEGER PRIMARY KEY`) and, unlike the other engines, accepts `NULL` in any other key column, so such a row could not be read back by key. The insert now rejects with `InvalidArgument` naming the table and the key, before anything is sent: a `TEXT` key, every column of a composite key, `INTEGER PRIMARY KEY DESC` and the key of a `WITHOUT ROWID` table, for the instance `insert()`, the static `Model.insert()` and bulk inserts. A key with a column default, `uuid` and `assigned` keys and model-less `driver.insert()` are unchanged. Upgrading: an app that stored rows with `NULL` keys this way now gets an error at the insert; give the key a value or declare `@Primary({ generated: 'uuid' })` or `@Primary({ generated: 'assigned' })`.
