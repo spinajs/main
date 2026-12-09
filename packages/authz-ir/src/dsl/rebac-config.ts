@@ -1,4 +1,4 @@
-import { GLOBAL_TYPE, parseSubjectTypeRef } from '../ir.js';
+import { GLOBAL_TYPE, boundTypes, parseSubjectTypeRef } from '../ir.js';
 import type { CaveatDef, ParsedSubjectType, PolicyIR, Rewrite, SubjectTypeRef } from '../ir.js';
 import { validateCaveats } from '../validate.js';
 import { OPENFGA_GLOBAL } from './openfga-write.js';
@@ -56,7 +56,10 @@ export function irToRebacConfig(ir: PolicyIR): RebacConfig {
       }
     }
   }
-  for (const [p, b] of Object.entries(ir.permissions)) out.permissions[p] = `${name(b.type)}#${b.relation}`;
+  for (const [p, b] of Object.entries(ir.permissions)) {
+    out.permissions[p] = `${name(b.type)}#${b.relation}`;
+    if (b.also !== undefined) problems.push(`${p}: bound to ${boundTypes(b).join(', ')}; a ReBAC permission names one type, so only ${b.type} is kept`);
+  }
   return out;
 }
 
