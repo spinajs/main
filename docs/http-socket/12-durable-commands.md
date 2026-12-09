@@ -9,7 +9,7 @@ A command declared `idempotent` runs once per idempotency key, however often the
 1. A request without `idempotencyKey` continues; with `after` but no key it answers `invalid_argument`.
 2. A key on a command that is not `idempotent` answers `failed_precondition`: the client would believe it is deduplicated.
    A key held with another command name or payload answers `failed_precondition` too, `details.reason: 'idempotency_key_reuse'`.
-3. `SocketIdempotency.begin()` claims the scoped key in the store (see [Idempotency storage](04-command-pipeline.md#idempotency-storage)): `idempotencyKey({ namespace: 'socket', principal: JSON.stringify([principalKey, clientId]), parts }, key)`, or `principalKey:clientId:key[:part...]` (each part URI-encoded) on a 3.x store. `parts` are what every registered `IdempotencyScopePart` of `@spinajs/http` reads from the connection's context, sorted; `@spinajs/tenancy-http` registers the tenant, so one principal's key in two tenants is two keys. A connection with no part keeps the key it had before parts existed:
+3. `SocketIdempotency.begin()` claims the scoped key in the store (see [Idempotency storage](04-command-pipeline.md#idempotency-storage)): `idempotencyKey({ namespace: 'socket', principal: JSON.stringify([principalKey, clientId]), parts }, key)`, or `principalKey:clientId:key[:part...]` (each part URI-encoded) on a store of the deprecated contract. `parts` are what every registered `IdempotencyScopePart` of `@spinajs/http` reads from the connection's context, sorted; `@spinajs/tenancy-http` registers the tenant, so one principal's key in two tenants is two keys. A connection with no part keeps the key it had before parts existed:
    - free: the command runs under the claim;
    - completed: the stored reply is answered (a stored error is thrown again, with its `errorId`);
    - running on this instance: the call waits for that run's reply, or claims again if that run released the key;
@@ -193,7 +193,7 @@ export class RegionIdempotencyScope extends IdempotencyScopePart {
 
 ## Important behaviour
 
-- A key is bound to its first request: a reuse with another command name or payload answers `failed_precondition` with `details.reason: 'idempotency_key_reuse'`, also while the first run is still running. The fingerprint (SHA-256 of the name and the payload's JSON) is stored with the claim. A key stored before 4.0, or by a 3.x store (which keeps no fingerprint), replays whatever the new request is.
+- A key is bound to its first request: a reuse with another command name or payload answers `failed_precondition` with `details.reason: 'idempotency_key_reuse'`, also while the first run is still running. The fingerprint (SHA-256 of the name and the payload's JSON) is stored with the claim. A key stored without a fingerprint (the deprecated store contract keeps none) replays whatever the new request is.
 - A replay is answered before the policies run, unlike http, where the policy gate comes before `IdempotencyMiddleware`: a resend gets the outcome of the run it repeats, even when a policy would refuse the command now (its row deleted, its owner changed). See [Idempotency before policies](04-command-pipeline.md#idempotency-before-policies).
 - An `after` on an `idempotent` command that is not `ordered: 'client'` gets the fence check alone, without a queue place.
 - `idempotencyKey` and `after` are 1 to 256 printable ASCII characters; anything else is a malformed request (`invalid_argument`).

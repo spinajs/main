@@ -138,7 +138,7 @@ The access log line, the slow request warning, the perf rollup `route` label and
 
 Each entry's `Options` are the JSON-configurable `express.static` options, checked by the schema: `maxAge` (ms or an ms string such as `'1d'`), `immutable`, `dotfiles` (`'ignore'`, `'allow'`, `'deny'`), `etag`, `lastModified`, `index` (a file name, a list, or `false`), `extensions`, `fallthrough`, `redirect`, `acceptRanges`, `cacheControl`. `StaticFiles` is registered as `ServerMiddleware` like the others: register a subclass over it to change how a directory is served. The defaults are exported as `DEFAULT_STATIC_ORDER` (4.5) and `DEFAULT_STATIC_ROUTE` (`'/static'`).
 
-Static assets behind authentication need a higher order, for example `static: { order: 10.5 }` to serve them after the principal is known, with your own server middleware refusing unauthenticated requests. `Infinity` restores the 3.x placement after every server middleware.
+Static assets behind authentication need a higher order, for example `static: { order: 10.5 }` to serve them after the principal is known, with your own server middleware refusing unauthenticated requests. `Infinity` places the static handler after every server middleware.
 
 ### Configuration schema and file providers
 
