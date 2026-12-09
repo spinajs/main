@@ -68,7 +68,7 @@ Measured with `sqlite3` 5.x (SQLite 3.44.2) on a table `t (Id INTEGER PRIMARY KE
 
 Then per `belongsTo` relation it writes the foreign key: the related model's join column when the relation holds a value, else the raw foreign-key property when set, else `NULL` after a detach (`attach(null)`). A recursive relation always copies the raw foreign-key property. Both go through the foreign-key column's converter, as step 4 does; the base class `ModelToSqlConverter` does this in its protected `relationForeignKeys(model)`, so a subclass that overrides `toSql()` calls it for the relation keys.
 
-The only difference from `StandardModelToSqlConverter` in `@spinajs/orm` is step 3: the standard converter keeps `undefined` values.
+The only difference from `StandardModelToSqlConverter` in `@spinajs/orm` is step 3: the standard converter keeps `undefined` values. Step 3 shapes inserts only: an instance `update()` or `save()` writes a changed column that holds `undefined` as `NULL`, as MySQL, PostgreSQL and MSSQL do. A relation-managed foreign key set to `undefined` while its relation holds no target is the exception, left out on every dialect.
 
 ## Configuration
 
