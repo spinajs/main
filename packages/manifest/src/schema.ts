@@ -1474,6 +1474,9 @@ export const manifestSchema: Record<string, any> = {
         },
         "unique": {
           "type": "boolean"
+        },
+        "nullsNotDistinct": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -1886,6 +1889,9 @@ export const manifestSchema: Record<string, any> = {
           "type": "boolean"
         },
         "alterColumnRebuildsTable": {
+          "type": "boolean"
+        },
+        "nullsNotDistinct": {
           "type": "boolean"
         },
         "uniquePrimaryKey": {

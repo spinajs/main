@@ -68,7 +68,10 @@ export function manifestColumns(entry: ModelEntry, dialect?: SqlDialectProfile):
   return entry.columns.map((column) => {
     const sql = columnSpecOf(column);
     const native = sql.nativeType ?? FAMILY_TYPES[sql.family];
-    const constraints = unique.filter((i) => i.columns.includes(column.name)).map((i) => indexName(entry.tableName, i));
+    const holding = unique.filter((i) => i.columns.includes(column.name));
+    const constraints = holding.map((i) => indexName(entry.tableName, i));
+    // only a dialect whose profile states it can target such an index with a NULL member
+    const nullsNotDistinct = dialect?.nullsNotDistinct === true ? holding.filter((i) => i.nullsNotDistinct === true).map((i) => indexName(entry.tableName, i)) : [];
     return {
       Name: column.name,
       Type: native,
@@ -86,6 +89,7 @@ export function manifestColumns(entry: ModelEntry, dialect?: SqlDialectProfile):
       // no constraint on sqlite or mssql. UniqueConstraints still groups it.
       Unique: (column.primary && uniqueKey(entry, sql, dialect)) || sql.unique === true || unique.some((i) => i.columns.length === 1 && i.columns[0] === column.name),
       ...(constraints.length > 0 ? { UniqueConstraints: constraints } : {}),
+      ...(nullsNotDistinct.length > 0 ? { NullsNotDistinct: nullsNotDistinct } : {}),
       Uuid: false,
       Ignore: false,
       Aggregate: false,

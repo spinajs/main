@@ -1473,6 +1473,9 @@
         },
         "unique": {
           "type": "boolean"
+        },
+        "nullsNotDistinct": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -1885,6 +1888,9 @@
           "type": "boolean"
         },
         "alterColumnRebuildsTable": {
+          "type": "boolean"
+        },
+        "nullsNotDistinct": {
           "type": "boolean"
         },
         "uniquePrimaryKey": {
