@@ -69,9 +69,10 @@ unique constraint where `@spinajs/teams` puts it.
 
 ## Joining a team joins its tenant
 
-Membership of a tenant is explicit: `tenant.member` at `tenant:<id>`. Adding a principal to a team or a group of the
-tenant, directly or through an accepted invitation, also grants `tenant.member` when the principal does not hold it, in
-the same batch as the membership. Bringing someone new into the tenant this way needs `team:members.admit` at the team,
+Membership of a tenant is explicit: `tenant.member` at `tenant:<id>`. Giving a principal a role at a team or a group of
+the tenant through `@spinajs/teams` (`addTeamMember`, `addGroupMember`, `setTeamRole`, `grant`,
+`transferOwnership`, or an accepted invitation) also grants `tenant.member` when the principal holds no tenant role,
+in the same batch as the role. Bringing someone new into the tenant this way needs `team:members.admit` at the team,
 which `team.admin` and `tenant.admin` hold; for an invitation, its creator needs it when the invitation is accepted.
 
 ```ts
@@ -89,6 +90,9 @@ await runInTenant('acme', () => teams.addTeamMember(teamAdmin, teamId, { type: '
   needs no tenant (`import '@spinajs/teams-http/tenancy'`). Inside a tenant scope only that tenant's invitations are
   found. On PostgreSQL with row level security on the team tables, the lookup across tenants reads no row unless the
   process connects as `tenancy.orm.rlsBypassRole`: every acceptance outside a tenant then answers `invitation_unknown`.
+- A grant written straight through `AuthzAdmin` inside a tenant scope, at a team or a group, to a principal that holds no
+  tenant role is refused with `hook:not_a_tenant_member`, unless the same batch grants it a tenant role. Grant
+  `tenant.member` first, or go through `@spinajs/teams`.
 
 ## Leaving a tenant
 
@@ -101,10 +105,14 @@ const removed = await runInTenant('acme', () => removeTenantMember(tenantAdmin, 
 
 The actor needs `tenant:members.remove` at the tenant. Everything u7 holds at the tenant and at its teams and groups is
 revoked in one batch (at most `authz.admin.maxBatch` commands, 100 by default); what u7 holds in other tenants stays.
-The last `team.owner` of a team and the last `tenant.owner` of the tenant cannot be removed: the batch is refused as a
-whole, so transfer the ownership first.
+
+- The admin guard judges the revocation of u7's tenant roles as the actor first: a `tenant.admin` cannot remove a
+  `tenant.owner` (`escalation`), and the last `tenant.owner` stays (`last_holder`).
+- An owner of a team is refused with `conflict`: transfer the ownership of the team first.
+- Nothing is revoked when either refuses.
 
 ## Deleting a tenant
 
 `purgeTenantTeams()`, run inside the tenant's scope, purges every team of the tenant with its sub-teams, groups,
-invitations and authz scopes. The tenant lifecycle calls it when it deletes a tenant.
+invitations and authz scopes. It is for the deletion of the tenant and checks no permission and no tenant state: call it
+only for a tenant that is being deleted.

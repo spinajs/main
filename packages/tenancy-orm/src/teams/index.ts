@@ -15,6 +15,8 @@ export { TeamsTenancy_2026_12_01_00_00_00 } from './migration.js';
 export { TEAM_MEMBERS_ADMIT } from './names.js';
 // Registers TenantTeamMembershipHook as the TeamMembershipHook: joining a team makes a tenant member.
 export { TenantTeamMembershipHook, holdsDirectly } from './membership.js';
+// Registers TenantTeamGrantHook: inside a tenant, a team or group role goes only to a member of the tenant.
+export { TenantTeamGrantHook } from './grant-hook.js';
 export { tenancyAuthzContainer } from '../authz/host.js';
 export { removeTenantMember } from './removal.js';
 export type { RemovedFromTenant } from './removal.js';
