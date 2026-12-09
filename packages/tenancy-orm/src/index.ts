@@ -41,7 +41,7 @@ export { TenantDomainService } from './lifecycle/domains.js';
 export { tenantSchemaOf } from './lifecycle/placement.js';
 // Registers SchemaTenantProvisioner as the TenantProvisioner.
 export { DELETED_SCHEMA_MARK, SchemaTenantProvisioner, TENANT_SCHEMA_MARK, TenantProvisioner } from './lifecycle/provisioner.js';
-export type { TenantSchemaMark } from './lifecycle/provisioner.js';
+export type { TenantSchemaDrop, TenantSchemaMark } from './lifecycle/provisioner.js';
 export { canTransition, isTenantState, nextStates } from './state-machine.js';
 export { toTenantRecord } from './records.js';
 export { TenantStateService } from './states.js';
