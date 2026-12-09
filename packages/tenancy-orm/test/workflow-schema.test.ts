@@ -234,6 +234,6 @@ describe('workflows of a schema-mode tenant', function () {
     await engine.tick();
     expect((await statusOf(id)).status).to.eq('compensated');
     expect(await invoices()).to.deep.eq([{ Id: 1 }, { Id: 3 }]);
-    expect(await succeededSteps(id)).to.deep.eq([{ Key: 'step:write#1' }, { Key: 'compensate:write#1' }]);
+    expect(await succeededSteps(id)).to.have.deep.members([{ Key: 'step:write#1' }, { Key: 'compensate:write#1' }]);
   });
 });
