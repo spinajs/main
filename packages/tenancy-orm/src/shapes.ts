@@ -14,8 +14,9 @@ export function refuseRecursiveQuery(query: SelectQueryBuilder, name: string): v
   }
 }
 
-// What a database may still take for the same column name: MySQL ignores letter case, accents and trailing spaces.
-const folded = (name: string): string => name.toLowerCase().normalize('NFKD').replace(/\p{M}/gu, '').trim();
+// What a database may still take for the same name: letter case, accents, trailing spaces, and characters a collation
+// ignores (format and control characters, fillers). NFKD first: some compatibility letters have no lower case.
+const folded = (name: string): string => name.normalize('NFKD').toLowerCase().replace(/[\p{M}\p{Cf}\p{Cc}\p{Default_Ignorable_Code_Point}]/gu, '').trim();
 
 /**
  * A row never changes its tenant. Inside a tenant, writing that tenant's own id is what archive() does with the whole
@@ -43,7 +44,8 @@ export function requireCondition(query: UpdateQueryBuilder<unknown>, entry: Tena
 
 /**
  * A table name that is not a plain identifier is matched to no model, yet a database may still resolve it to a tenant
- * table: the schema-qualified and quoted spellings, an accent or a trailing space the collation ignores.
+ * table: the schema-qualified and quoted spellings, an accent, a format character or a trailing space the collation
+ * ignores.
  */
 export function tenantTableSpelledAs(table: string): TenantModelEntry | undefined {
   if (/^[A-Za-z0-9_]+$/.test(table)) return undefined;
