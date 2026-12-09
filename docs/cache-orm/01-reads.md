@@ -196,7 +196,9 @@ A select marked `onPrimary()` and its populate selects never use the cache; `.ca
 ## Replicas
 
 A miss within `cache.orm.replicaGuardMs` (default 5000) of an invalidation of one of its tags that this process saw
-reads the primary, so a lagging replica cannot refill the entry with old rows. `0` turns the guard off.
+reads the primary, so a lagging replica cannot refill the entry with old rows. `0` turns the guard off. The guard
+starts with the cache service. Writes a migration or a seed makes to a cacheable table count as well, so right after
+boot the tags they touched read the primary for `replicaGuardMs`.
 
 ## Staleness
 
