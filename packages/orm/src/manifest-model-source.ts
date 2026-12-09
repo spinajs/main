@@ -70,7 +70,7 @@ export function manifestColumns(entry: ModelEntry, dialect?: SqlDialectProfile):
     const native = sql.nativeType ?? FAMILY_TYPES[sql.family];
     const holding = unique.filter((i) => i.columns.includes(column.name));
     const constraints = holding.map((i) => indexName(entry.tableName, i));
-    // elsewhere the database keeps NULLs distinct, so a NULL member must not count as carrying the constraint
+    // only a dialect whose profile states it can target such an index with a NULL member
     const nullsNotDistinct = dialect?.nullsNotDistinct === true ? holding.filter((i) => i.nullsNotDistinct === true).map((i) => indexName(entry.tableName, i)) : [];
     return {
       Name: column.name,
