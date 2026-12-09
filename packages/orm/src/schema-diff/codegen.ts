@@ -4,7 +4,7 @@ import { DateTime } from 'luxon';
 import { RawQuery } from '../builders/raw.js';
 import type { IColumnDescriptor } from '../interfaces.js';
 import { indexName } from './diff.js';
-import { autoIncrementOf } from './target.js';
+import { autoIncrementOf, nullsNotDistinctOf } from './target.js';
 import type { SchemaChange, TargetColumn, TargetForeignKey, TargetTable } from './types.js';
 
 export type CallArg = string | number | string[] | { raw: string };
@@ -19,7 +19,7 @@ export interface ColumnCall {
 export type MigrationStep =
   | { kind: 'createTable'; table: string; columns: ColumnCall[]; foreignKeys: TargetForeignKey[] }
   | { kind: 'alterTable'; table: string; columns: ColumnCall[]; drops: string[] }
-  | { kind: 'createIndex'; table: string; name: string; columns: string[]; unique: boolean }
+  | { kind: 'createIndex'; table: string; name: string; columns: string[]; unique: boolean; nullsNotDistinct?: boolean }
   | { kind: 'dropIndex'; table: string; name: string }
   | { kind: 'dropTable'; table: string };
 
@@ -149,7 +149,7 @@ export function renderStep(step: MigrationStep): string[] {
     case 'alterTable':
       return [`await connection.schema().alterTable(${quote(step.table)}, (table) => {`, ...step.columns.map((c) => `  ${renderColumn(c)}`), ...step.drops.map((d) => `  table.dropColumn(${quote(d)});`), '});'];
     case 'createIndex':
-      return [`await connection.index()${step.unique ? '.unique()' : ''}.table(${quote(step.table)}).name(${quote(step.name)}).columns(${renderArg(step.columns)});`];
+      return [`await connection.index()${step.unique ? '.unique()' : ''}${step.nullsNotDistinct ? '.nullsNotDistinct()' : ''}.table(${quote(step.table)}).name(${quote(step.name)}).columns(${renderArg(step.columns)});`];
     case 'dropIndex':
       return [`await connection.index().table(${quote(step.table)}).name(${quote(step.name)}).drop();`];
     case 'dropTable':
@@ -157,7 +157,24 @@ export function renderStep(step: MigrationStep): string[] {
   }
 }
 
-const indexStep = (table: string, index: ModelIndex): MigrationStep => ({ kind: 'createIndex', table, name: indexName(table, index), columns: index.columns, unique: index.unique });
+const indexStep = (table: string, index: ModelIndex): MigrationStep => ({
+  kind: 'createIndex',
+  table,
+  name: indexName(table, index),
+  columns: index.columns,
+  unique: index.unique,
+  ...(nullsNotDistinctOf(index) ? { nullsNotDistinct: true } : {}),
+});
+
+/** The live index goes first, since both may carry one name; down() recreates it with the NULL handling it had. */
+function replaceSteps(change: Extract<ActionableChange, { kind: 'addIndex' }>, replaces: string, base: Omit<PlannedStep, 'step'>): PlannedStep[] {
+  const { detail, table } = change;
+  const previous: ModelIndex = { name: replaces, columns: detail.columns, unique: detail.unique, nullsNotDistinct: !nullsNotDistinctOf(detail) };
+  return [
+    { ...base, step: { kind: 'dropIndex', table, name: replaces }, undo: indexStep(table, previous) },
+    { ...base, step: indexStep(table, detail), undo: { kind: 'dropIndex', table, name: detail.name } },
+  ];
+}
 
 const createStep = (table: TargetTable): MigrationStep => ({ kind: 'createTable', table: table.name, columns: table.columns.map((c) => columnCall(c, 'create')), foreignKeys: table.foreignKeys });
 
@@ -176,6 +193,7 @@ function plannedSteps(change: ActionableChange): PlannedStep[] {
     case 'dropColumn':
       return [{ ...base, step: alterStep(change.table, [], [change.detail.column]) }];
     case 'addIndex':
+      if (change.detail.replaces) return replaceSteps(change, change.detail.replaces, base);
       return [{ ...base, step: indexStep(change.table, change.detail), undo: { kind: 'dropIndex', table: change.table, name: change.detail.name } }];
     case 'dropIndex':
       return [{ ...base, step: { kind: 'dropIndex', table: change.table, name: change.detail.name } }];

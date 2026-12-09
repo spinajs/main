@@ -34,7 +34,8 @@ export type SchemaChange =
   | { kind: 'addColumn'; table: string; detail: TargetColumn; destructive: boolean; reason?: string }
   | { kind: 'dropColumn'; table: string; detail: { column: string }; destructive: true; reason: string }
   | { kind: 'alterColumn'; table: string; detail: { column: TargetColumn; from: IColumnDescriptor }; destructive: boolean; reason?: string }
-  | { kind: 'addIndex'; table: string; detail: ModelIndex & { name: string }; destructive: false; reason?: string }
+  /** `replaces`: a live index on the same columns whose NULL handling differs, dropped before this one is created. */
+  | { kind: 'addIndex'; table: string; detail: ModelIndex & { name: string; replaces?: string }; destructive: boolean; reason?: string }
   | { kind: 'dropIndex'; table: string; detail: { name: string }; destructive: true; reason: string }
   /** A live column no model declares (D19 rule 2): listed, never written to the migration. */
   | { kind: 'unmanaged'; table: string; detail: { column: string; nullable: boolean; hasDefault: boolean }; destructive: false; reason?: string };
@@ -59,6 +60,6 @@ export interface DiffOptions {
   foreignKeysEnforced?: boolean;
   /** DESTRUCTIVE changes will run, so MIG006 checks them too. */
   allowDestructive?: boolean;
-  /** Receives MIG002–MIG007. */
+  /** Receives MIG002–MIG008. */
   diagnostics?: Diagnostic[];
 }

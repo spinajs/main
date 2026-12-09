@@ -727,7 +727,8 @@ export class PostgresOrmDriver extends SqlDriver {
   public async tableIndexes(name: string, schema?: string): Promise<LiveIndex[]> {
     // An expression column of an index has attnum 0 and no pg_attribute row: it comes back with a null column.
     const rows = (await this.executeOnDb(
-      `SELECT i.relname AS name, a.attname AS col, ix.indisunique AS is_unique, ix.indisprimary AS is_primary
+      `SELECT i.relname AS name, a.attname AS col, ix.indisunique AS is_unique, ix.indisprimary AS is_primary,
+         (to_jsonb(ix) ->> 'indnullsnotdistinct')::boolean IS TRUE AS nulls_not_distinct
        FROM pg_index ix
        JOIN pg_class t ON t.oid = ix.indrelid
        JOIN pg_namespace ns ON ns.oid = t.relnamespace
@@ -738,9 +739,9 @@ export class PostgresOrmDriver extends SqlDriver {
        ORDER BY i.relname, k.ord`,
       [name, this.schemaOf(schema)],
       QueryContext.Select,
-    )) as Array<{ name: string; col: string | null; is_unique: boolean; is_primary: boolean }>;
+    )) as Array<{ name: string; col: string | null; is_unique: boolean; is_primary: boolean; nulls_not_distinct: boolean }>;
 
-    return groupIndexColumns(rows.map((r) => ({ name: r.name, column: r.col, unique: r.is_unique, primary: r.is_primary })));
+    return groupIndexColumns(rows.map((r) => ({ name: r.name, column: r.col, unique: r.is_unique, primary: r.is_primary, nullsNotDistinct: r.nulls_not_distinct })));
   }
 
   public async tableForeignKeys(name: string, schema?: string): Promise<LiveForeignKey[]> {

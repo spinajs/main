@@ -327,7 +327,7 @@ export interface SqlDialectProfile {
   unboundedText?: boolean;
   /** Altering a column rebuilds the table, which fails while foreign keys are enforced and another table references it. */
   alterColumnRebuildsTable?: boolean;
-  /** A unique index can treat NULLs as equal (PostgreSQL 15+ `NULLS NOT DISTINCT`); only then does an `@Index` flagged `nullsNotDistinct` take part in the upsert target. */
+  /** A unique index can treat NULLs as equal (PostgreSQL 15+ `NULLS NOT DISTINCT`); only then does an `@Index` flagged `nullsNotDistinct` take part in the upsert target, and `migrate-diff` create such an index. */
   nullsNotDistinct?: boolean;
   /**
    * Which primary key columns the driver's `tableInfo()` reports `Unique` (what it reports, not whether the database enforces
