@@ -29,7 +29,10 @@ export interface PlanRow {
   readonly ancestorTable: string;
   /** The database's current instant: `where('expires_at', '>', row.now())`. */
   now(): RawQuery;
-  /** A query on `table` as `alias`, on the row's connection; `whereExist()` / `whereIn()` correlate it with the group they are called on. */
+  /**
+   * A query on `table` as `alias`, on the row's connection; `whereExist()` / `whereIn()` correlate it with the group they
+   * are called on. `ancestorTable` is named in the authz connection's database when the row's connection is another one of its server.
+   */
   from(table: string, alias: string): ISelectQueryBuilder<unknown>;
 }
 
