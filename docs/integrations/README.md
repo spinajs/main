@@ -25,6 +25,14 @@ SpinaJS works with the tools a team already runs. Some have a package of their o
 | Auth0, Okta, Keycloak, Entra ID, Google, GitHub | Package | OpenID Connect sign-in, with presets per provider | [`authn-oidc`](../authn-oidc/README.md), [presets](../authn-oidc/03-presets.md) |
 | Passkeys | Package | WebAuthn registration and sign-in | [`authn-webauthn`](../authn-webauthn/README.md) |
 | Authenticator apps | Package | TOTP codes as a second factor | [`authn-totp`](../authn-totp/README.md) |
+| Clerk | Recipe | Clerk session tokens accepted by an authentication strategy | [Clerk](clerk.md) |
+
+## Payments and billing
+
+| Tool | How | What it does | Where |
+| --- | --- | --- | --- |
+| Stripe | Recipe | Checkout, and signed webhooks handled once per event | [Stripe](stripe.md) |
+| Paddle, Lemon Squeezy | Recipe | Signed webhooks handled once per event | [Paddle and Lemon Squeezy](paddle-and-lemon-squeezy.md) |
 
 ## Email
 
