@@ -38,12 +38,12 @@ const INTERNAL_PARAMS = new Set<string>([
   'RequestTypeRouteArgs',
 ]);
 
-/**
- * ParameterType values that represent request body data
- */
 /** Header arguments read as sent: RouteArgs never refuses them, and the manifest records them as not sent. */
 const UNREFUSED_PARAMS = new Set<string>([ParameterType.UserAgent, ParameterType.Referer]);
 
+/**
+ * ParameterType values that represent request body data
+ */
 const BODY_PARAMS = new Set<string>([
   ParameterType.FromBody,
   ParameterType.BodyField,

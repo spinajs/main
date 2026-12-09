@@ -1,10 +1,10 @@
-import { BaseController, BasePath, Body, IDEMPOTENCY_DOC, Middleware, Ok, Post, RouteMiddleware } from '@spinajs/http';
+import { BaseController, BasePath, Body, Middleware, Ok, Post, RouteMiddleware, idempotencyDocumentation } from '@spinajs/http';
 import type { IRouteMiddlewareDoc } from '@spinajs/http';
 
-// `@Idempotent()` resolves its store when the route registers, which needs a database; this documents the same 400.
+// `@Idempotent()` resolves its store when the route registers, which needs a database; this documents what it documents.
 class IdempotencyDocMiddleware extends RouteMiddleware {
   public override documentation(): IRouteMiddlewareDoc {
-    return { responses: { '400': { description: IDEMPOTENCY_DOC.answers['400'] } } };
+    return idempotencyDocumentation(true);
   }
 }
 
