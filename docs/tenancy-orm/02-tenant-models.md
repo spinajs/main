@@ -162,10 +162,6 @@ grouped first, so an `orWhere` stays inside the tenant. This also holds with no 
 select embedded in another statement. Rows whose column holds no tenant or `'*'` (written with no scope or across all
 tenants) are read only with no scope or inside `runAcrossTenants(reason)`.
 
-The audit trail tables of `@spinajs/audit-orm` are confined this way: inside a tenant, the trail reads (`of`, `since`,
-`byActor`, `byTrace`, orm-history's `of`, `since`, `byActor`) answer the events written in that tenant, and `forget`
-blanks only those. A change made across all tenants or with no scope is not among them.
-
 ```ts
 const query = driver.select().from('shared_log');
 query.Context.scopedBy = 'tenant';
@@ -183,6 +179,10 @@ Inside a tenant these marked statements are refused:
 - any other statement (an insert, a truncate): `NotSupported`, because an insert stamps its own value and a truncate has
   no condition;
 - a statement also marked with `unconfined`: refused as in [What is refused](#what-is-refused).
+
+The audit trail tables of `@spinajs/audit-orm` are confined this way: inside a tenant, the trail reads (`of`, `since`,
+`byActor`, `byTrace`, orm-history's `of`, `since`, `byActor`) answer the events written in that tenant, and `forget`
+blanks only those. A change made across all tenants or with no scope is not among them.
 
 ## Statements without a model
 

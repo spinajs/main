@@ -111,7 +111,7 @@ describe('TableAuditReader', function () {
     const trail = trailOf('sqlite');
     const table = tableOf('sqlite');
     const seen: string[] = [];
-    const markOf = (query: QueryBuilder): string => (query.Context.scopedBy !== undefined ? `scoped by ${query.Context.scopedBy}` : (query.Context.unconfined ?? 'unmarked'));
+    const markOf = (query: QueryBuilder): string => `${query.Context.scopedBy ?? '-'}/${query.Context.unconfined ?? '-'}`;
     class MarkRecorder extends QueryMiddleware {
       afterQueryCreation(): void {}
       beforeQueryExecution(query: QueryBuilder): void {
@@ -128,9 +128,9 @@ describe('TableAuditReader', function () {
       await audit().trail(trail).since(0);
       await audit().trail(trail).since(0, { allScopes: true });
       await audit().trail(trail).forget({ type: 'patient', id: '99' });
-      const scoped = (builder: string): string => `${builder} scoped by tenant`;
+      const scoped = (builder: string): string => `${builder} tenant/-`;
       // record, since, since of every scope, then forget: redact here, record the erasure, redact on pglite, look for the subject there
-      expect(seen).to.deep.eq(['InsertQueryBuilder unmarked', scoped('SelectQueryBuilder'), `SelectQueryBuilder audit trail "${trail}"`, scoped('UpdateQueryBuilder'), 'InsertQueryBuilder unmarked', scoped('UpdateQueryBuilder'), scoped('SelectQueryBuilder')]);
+      expect(seen).to.deep.eq(['InsertQueryBuilder -/-', scoped('SelectQueryBuilder'), `SelectQueryBuilder -/audit trail "${trail}"`, scoped('UpdateQueryBuilder'), 'InsertQueryBuilder -/-', scoped('UpdateQueryBuilder'), scoped('SelectQueryBuilder')]);
     } finally {
       DI.unregister(MarkRecorder);
       DI.uncache(MarkRecorder);
