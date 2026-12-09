@@ -66,3 +66,59 @@ index or a trigger to `teams`, or a view or a trigger elsewhere that names `team
 `NotSupported` and names them, before it changes anything: drop them first and create them again after it, or rebuild
 the table by hand. On PostgreSQL and SQL Server it fails when `teams.slug` has no
 unique constraint where `@spinajs/teams` puts it.
+
+## Joining a team joins its tenant
+
+Membership of a tenant is explicit: `tenant.member` at `tenant:<id>`. Giving a principal a role at a team or a group of
+the tenant through `@spinajs/teams` (`addTeamMember`, `addGroupMember`, `setTeamRole`, `grant`,
+`transferOwnership`, the owner of `createTeam`, or an accepted invitation) also grants `tenant.member` when the
+principal holds no tenant role, in the same batch as the role. Bringing someone new into the tenant this way needs
+`team:members.admit` at the team, which `team.admin` and `tenant.admin` hold; for the owner of a new team, at the
+parent team or at the tenant for a root team; for an invitation, its creator needs it when the invitation is accepted.
+
+```ts
+await runInTenant('acme', () => teams.addTeamMember(teamAdmin, teamId, { type: 'user', id: 'newcomer' }));
+// newcomer now holds tenant.member at tenant:acme and team.member at the team
+```
+
+- To let only tenant admins bring people in, remove the grant from `team.admin` in your configuration:
+  `{ authz: { rbac: { roles: { 'team.admin': { revoke: ['team:members.admit'] } } } } }`.
+- Leaving a team never removes the tenant membership.
+- A group or a team added as a member (a set) brings nobody new into the tenant.
+- A grant written straight through `AuthzAdmin` inside a tenant scope, at a team or a group, to a principal that holds no
+  tenant role is refused with `hook:not_a_tenant_member`, unless the same batch grants it a tenant role. Grant
+  `tenant.member` first, or go through `@spinajs/teams`. A dry run is not judged (`@spinajs/teams` dry-runs a join
+  before the batch that adds `tenant.member`): the dry run of such a grant answers ok, and the real call is refused.
+- A tenant role is a role of the `tenant` ladder this package declares: `tenant.member`, `tenant.admin` and
+  `tenant.owner`. A role an app adds to that ladder does not count; its holder is treated as no member, which fails
+  closed (a team join asks `team:members.admit` and adds `tenant.member`, a raw grant is refused).
+
+## Leaving a tenant
+
+```ts
+import { removeTenantMember } from '@spinajs/tenancy-orm/teams';
+
+const removed = await runInTenant('acme', () => removeTenantMember(tenantAdmin, { type: 'user', id: 'u7' }));
+// removed.scopes: ['tenant:acme', 'team:…', 'group:…']; removed.sets: the group sets u7 was added to
+```
+
+The actor needs `tenant:members.remove` at the tenant. Everything u7 holds at the tenant and at its teams and groups is
+revoked; what u7 holds in other tenants stays.
+
+- An owner of a team is refused with `conflict`: transfer the ownership of the team first, or, for a team in its
+  deletion grace, restore or purge it first. Nothing is revoked then.
+- u7's tenant roles go first, in a batch run as the actor, so the admin guard judges it in AuthzAdmin's serialized
+  transaction: a `tenant.admin` cannot remove a `tenant.owner` (`escalation`), and the last `tenant.owner` stays
+  (`last_holder`), also when two owners remove each other at once. Nothing is revoked when it refuses.
+- The roles at the tenant's teams and groups follow as SYSTEM, in batches of `authz.admin.maxBatch` commands (100 by
+  default). If one fails, u7 holds no tenant role of its own any more; a tenant role it reaches through a group or a
+  team of the tenant stays until `removeTenantMember` is called again, which finishes the rest.
+- A `team.owner` u7 is given during the call is not revoked, so that team keeps its owner. Another team role given
+  during the call also stays; without a tenant role it grants nothing, and it counts again once u7 is admitted to the
+  tenant again.
+
+## Deleting a tenant
+
+`purgeTenantTeams()`, run inside the tenant's scope, purges every team of the tenant with its sub-teams, groups,
+invitations and authz scopes. It is for the deletion of the tenant and checks no permission and no tenant state: call it
+only for a tenant that is being deleted.

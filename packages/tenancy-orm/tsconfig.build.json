@@ -19,6 +19,8 @@
     { "path": "../util/tsconfig.build.json" },
     { "path": "../authz/tsconfig.build.json" },
     { "path": "../authz-orm/tsconfig.build.json" },
+    { "path": "../authz-rbac/tsconfig.build.json" },
+    { "path": "../hooks/tsconfig.build.json" },
     { "path": "../teams/tsconfig.build.json" }
   ]
 }

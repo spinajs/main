@@ -8,7 +8,7 @@ import { DateTime } from 'luxon';
 
 import { GROUP_MEMBER_ROLE, GroupService } from '../api.js';
 import type { CreateGroupInput, GroupView, MemberEntry, MoveGroupInput, Page, Paged, TeamSubject, UpdateGroupInput } from '../api.js';
-import { asSystem, assertAllowed, execute } from '../host.js';
+import { asSystem, assertAllowed, execute, executeJoin, membershipHook } from '../host.js';
 import { deleteInvitations } from '../invitations/rows.js';
 import { groupLineage, groupParent, liveGroup, liveTeam } from '../lookup.js';
 import { Group } from '../models/Group.js';
@@ -145,7 +145,8 @@ export class DefaultGroupService extends GroupService {
       await execute(SYSTEM, [{ kind: 'assignment.grant', subject: toAssignmentSubject(s), role: GROUP_MEMBER_ROLE, scope: set.scope }], reasonOf('add-group-member', actor));
       return;
     }
-    await execute(actor, [{ kind: 'set.addMember', set, member: s }], reasonOf('add-group-member', actor));
+    const join: AuthzCommand = { kind: 'set.addMember', set, member: s };
+    await executeJoin(actor, [join], await membershipHook().admit({ actor, subject: s, teamId: group.team_id }), reasonOf('add-group-member', actor));
   }
 
   async removeGroupMember(actor: Principal, groupId: string, subject: TeamSubject): Promise<void> {
