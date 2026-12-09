@@ -131,6 +131,8 @@ describe('.cache(): transactions, replicas, populate, row lookups, staleness', f
   });
 
   it('leaves a miss whose tags saw no bump to the router', async () => {
+    // past the guard of the bumps the migrations and the seed made
+    sinon.useFakeTimers({ now: Date.now() + 10_000, toFake: ['Date'] });
     await list();
     const primary = sinon.spy(SelectQueryBuilder.prototype, 'onPrimary');
     await cache().invalidate([partTag('invoice', 'customer_id', '1')]);

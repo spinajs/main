@@ -1,5 +1,5 @@
 import type { CacheService, TagBump } from '@spinajs/cache';
-import { TransactionalTagBus } from './publish.js';
+import { TransactionalTagBus } from './transactional-tag-bus.js';
 
 const LIMIT = 50_000;
 

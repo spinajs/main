@@ -26,7 +26,8 @@ queued before the write runs before the write's bumps and may get the old entry:
 `onPrimary()` on it.
 
 A bus that extends `TransactionalTagBus` carries the bumps inside the write's transaction instead (`publishIn`), and
-this process applies them after the commit.
+this process applies them after the commit. Such a bus calls `recentBumps.record(bumps)` for every bump it delivers
+to this process, its own and those of other processes: the replica guard does not subscribe to it.
 
 ## Writes the ORM cannot see
 
@@ -38,5 +39,6 @@ Raw SQL through `executeSql` or a driver's `executeOnDb`, another application an
 | `invalidateRow(Customer, 1)` | the row (a model without `partitionBy`) |
 | `invalidateRow(Invoice, 1, { customer_id: 5 })` | the row and its partition; without the partition values, the whole table |
 
-Both publish like a write: inside a transaction, after its commit. A model that is not declared cacheable throws
+Both publish like a write: inside a transaction, after its commit, and with `DbTagBus` a failed append to the tag log
+fails that transaction with `CacheTagLogWriteFailed`. A model that is not declared cacheable throws
 `InvalidArgument`. Every entry also has a TTL, capped by `cache.maxTtl`.

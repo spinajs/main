@@ -10,7 +10,7 @@ import { declaredLogDrivers, logDrivers, tagLogDriver } from './connections.js';
 import { LogCursor } from './cursor.js';
 import { CacheTagLogWriteFailed } from './errors.js';
 import { cacheFailed, cacheWarn } from './log.js';
-import { TransactionalTagBus } from './publish.js';
+import { TransactionalTagBus } from './transactional-tag-bus.js';
 import { recentBumps } from './recent.js';
 import { appendTags, hasTagLog, lastSeqBefore, readAfter, readSeqs } from './tag-log.js';
 import type { TagLogRow } from './tag-log.js';

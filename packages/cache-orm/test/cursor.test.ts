@@ -25,11 +25,12 @@ describe('LogCursor', () => {
 
   it('gives up the gaps missed for longer than the window', () => {
     const cursor = new LogCursor(0);
-    cursor.accept([row(3)], 0);
-    cursor.accept([row(6)], 100);
+    cursor.accept([row(1)], 0);
+    cursor.accept([row(4)], 0);
+    cursor.accept([row(7)], 100);
 
     expect(cursor.expire(1000, 950)).to.eq(2);
-    expect(cursor.gaps()).to.deep.eq([4, 5]);
+    expect(cursor.gaps()).to.deep.eq([5, 6]);
   });
 
   it(`keeps at most ${MAX_GAPS} gaps, the newest`, () => {
@@ -42,12 +43,13 @@ describe('LogCursor', () => {
 
   it('trims the oldest gaps past the cap, and gives the dropped ones up', () => {
     const cursor = new LogCursor(0);
+    cursor.accept([row(1)], 0);
     cursor.accept([row(6000)], 0);
     cursor.accept([row(12_000)], 1);
 
     expect(cursor.gaps()).to.have.length(MAX_GAPS);
     expect(cursor.gaps()[0]).to.eq(1999);
-    expect(cursor.expire(1, 1000)).to.eq(1998);
+    expect(cursor.expire(1, 1000)).to.eq(1997);
   });
 
   it('counts the sequences skipped past the cap only once the tail has taken a row', () => {
@@ -56,7 +58,18 @@ describe('LogCursor', () => {
 
     expect(cursor.expire(0, 1000)).to.eq(0);
     cursor.accept([row(70_000)], 0);
-    // 50001-59999 skipped past the cap, and the 10000 gaps of the first jump trimmed
-    expect(cursor.expire(0, 1000)).to.eq(19_999);
+    // 50001-59999 skipped past the cap; the 10000 gaps of the first jump trimmed are not counted
+    expect(cursor.expire(0, 1000)).to.eq(9_999);
+  });
+
+  it('reads the gaps of its first jump again for the window, and does not count them when it gives them up', () => {
+    const cursor = new LogCursor(0);
+    cursor.accept([row(50_000)], 0);
+
+    expect(cursor.gaps()).to.have.length(MAX_GAPS);
+    expect(cursor.expire(2000, 1000)).to.eq(0);
+    expect(cursor.gaps()).to.deep.eq([]);
+    cursor.accept([row(50_002)], 2000);
+    expect(cursor.expire(4000, 1000)).to.eq(1);
   });
 });
