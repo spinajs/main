@@ -6,7 +6,7 @@ import { PRIVATE_DOC_FOLDERS, type DocsIndex } from '@docs-platform/model/build-
 
 const MIB = 1024 * 1024;
 
-// About twice the December 2026 corpus (14 MiB pages, 6.3 MiB search), keeping the npm tarball near 5 MiB.
+// Leaves room for the docs to grow: 2026-12-09 packed 16.9 MiB of pages and 7.7 MiB of search.
 export const PACKAGE_PACK_BUDGET: PackBudget = { pagesBytes: 28 * MIB, searchBytes: 14 * MIB };
 
 export function packageIndexFiles(

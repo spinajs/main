@@ -19,8 +19,25 @@ export const CHECKOUT_ONLY_INPUTS = [
   'model/src/build-index.ts',
 ];
 
+const slashed = (input: string): string => input.replaceAll('\\', '/');
+
 export function forbiddenInputs(inputs: readonly string[]): string[] {
-  return inputs.filter((input) => CHECKOUT_ONLY_INPUTS.some((path) => input.replaceAll('\\', '/').endsWith(path)));
+  return inputs.filter((input) => CHECKOUT_ONLY_INPUTS.some((path) => slashed(input).endsWith(path)));
+}
+
+// The repository modules package mode may bundle; a new import of any other one (git, builder, cache) fails the build.
+const PACKAGE_INPUTS = [
+  /(^|\/)core\/src\//,
+  /(^|\/)model\/src\/site-origin\.ts$/,
+  /(^|\/)local\/src\/(packaged|execute)\//,
+  /(^|\/)local\/src\/(args|citations|context|features|instructions|log|packed-dir|serve|serve-http|serve-stdio)\.ts$/,
+];
+
+export function assertPackageInputs(inputs: readonly string[]): void {
+  const own = inputs.filter((input) => !slashed(input).includes('node_modules/'));
+  const refused = own.filter((input) => !PACKAGE_INPUTS.some((pattern) => pattern.test(slashed(input))));
+  for (const input of forbiddenInputs(own)) if (!refused.includes(input)) refused.push(input);
+  if (refused.length > 0) throw new Error(`the package bundle pulled in checkout-only modules: ${refused.join(', ')}`);
 }
 
 // Bundled CommonJS dependencies call require(); ESM output has none unless we create it.
@@ -41,7 +58,6 @@ export async function buildBundle(outDir: string): Promise<{ inputs: string[] }>
     logLevel: 'warning',
   });
   const inputs = Object.keys(result.metafile.inputs);
-  const forbidden = forbiddenInputs(inputs);
-  if (forbidden.length > 0) throw new Error(`the package bundle pulled in checkout-only modules: ${forbidden.join(', ')}`);
+  assertPackageInputs(inputs);
   return { inputs };
 }
