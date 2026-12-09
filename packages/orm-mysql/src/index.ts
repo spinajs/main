@@ -58,6 +58,8 @@ export interface IMySqlTransactionContext extends ITransactionContext {
  */
 const MYSQL_NUMERIC_DEFAULT_TYPES = new Set(['tinyint', 'smallint', 'mediumint', 'int', 'integer', 'bigint', 'float', 'double']);
 
+const SET_SESSION_CHARSET = 'SET NAMES utf8mb4';
+
 // InnoDB rolls the whole transaction back on a deadlock and on a full lock table (ha_innodb.cc marks both for rollback);
 // on a lock wait timeout only under innodb_rollback_on_timeout. Every other error undoes the failed statement only.
 const ER_LOCK_DEADLOCK = 1213;
@@ -479,6 +481,14 @@ export class MySqlOrmDriver extends SqlDriver {
     const promised = connection.promise();
     await promised.connect();
 
+    if (this.pinsSessionCharset) {
+      try {
+        await promised.query(SET_SESSION_CHARSET);
+      } catch (err) {
+        this.Log?.warn({ error: err, connection: this.Options.Name }, `could not set the session character set of connection ${this.Options.Name}`);
+      }
+    }
+
     const zone = this.SessionZone.Session;
     if (zone) {
       try {
@@ -512,6 +522,33 @@ export class MySqlOrmDriver extends SqlDriver {
         connection,
         new Promise((resolve) => connection.query(`SET time_zone = '${zone}'`, (err) => resolve(err ?? null))),
       );
+    });
+  }
+
+  /**
+   * Without `Encoding` mysql2 opens the session in utf8mb4_unicode_ci, while columns get the server's default collation
+   * (utf8mb4_0900_ai_ci on MySQL 8). A CAST(… AS CHAR) takes the session collation, and comparing it with such a column
+   * fails with "Illegal mix of collations". `SET NAMES utf8mb4` puts the session on the server's default instead.
+   */
+  protected get pinsSessionCharset(): boolean {
+    return !this.poolConfig().charset;
+  }
+
+  /**
+   * mysql2 runs a connection's commands in order, so the SET is through before the pool lends the connection out.
+   * If it fails the session keeps mysql2's collation, which only matters to mixed-collation compares.
+   */
+  protected pinSessionCharset(pool: mysql.Pool): void {
+    if (!this.pinsSessionCharset) {
+      return;
+    }
+
+    pool.on('connection', (connection) => {
+      connection.query(SET_SESSION_CHARSET, (err) => {
+        if (err) {
+          this.Log?.warn({ error: err, connection: this.Options.Name }, `could not set the session character set of connection ${this.Options.Name}`);
+        }
+      });
     });
   }
 
@@ -571,6 +608,7 @@ export class MySqlOrmDriver extends SqlDriver {
   protected openPool(config: PoolOptions): Promise<mysql.Pool> {
     return new Promise((resolve, reject) => {
       const pool = mysql.createPool(config);
+      this.pinSessionCharset(pool);
       this.pinSessionZone(pool);
       this.trackAutoIncrementStep(pool);
 
