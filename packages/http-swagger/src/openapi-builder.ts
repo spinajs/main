@@ -65,6 +65,9 @@ const BODY_PARAMS = new Set<string>([
   ParameterType.FromXml,
 ]);
 
+/** A set because `IRouteParameter.Type` is `ParameterType | string`, which no-unsafe-enum-comparison refuses to compare. */
+const FROM_BODY = new Set<string>([ParameterType.FromBody]);
+
 /**
  * Body params that are parsed from a multipart/form upload at runtime (see
  * @spinajs/http FromForm route-args). Any of these on a route means the
@@ -261,10 +264,10 @@ function readsValue(param: IRouteParameter): boolean {
 
 /**
  * The body of a route whose only body argument is `param`: its own schema, or one field of its name, required only with
- * `@Body({ required: true })`, when `FromBody` reads it as one value.
+ * `@Body({ required: true })`, when `FromBody` reads it as one value. The other body decorators always pass the whole body.
  */
 function singleBodySchema(param: IRouteParameter, schema: IOpenApiSchema): IOpenApiSchema {
-  if (!readsValue(param)) return schema;
+  if (!FROM_BODY.has(param.Type) || !readsValue(param)) return schema;
   const name = param.Name || `param_${param.Index}`;
   const options: unknown = param.Options;
   const required = typeof options === 'object' && options !== null && 'required' in options && options.required === true;
