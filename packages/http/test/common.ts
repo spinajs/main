@@ -34,7 +34,8 @@ export function appPort(): number {
   return address.port;
 }
 
-export const appOrigin = (): string => `http://localhost:${appPort()}`;
+// An IP literal: "localhost" costs a resolver lookup on every request.
+export const appOrigin = (): string => `http://127.0.0.1:${appPort()}`;
 
 export function req() {
   return chai.request(`${appOrigin()}/`);
