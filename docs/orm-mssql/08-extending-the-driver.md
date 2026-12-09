@@ -101,6 +101,7 @@ Methods a subclass overrides:
 | `ServerResponseMapper` | `MsSqlServerResponseMapper` | nothing | [Inserts and upserts](04-inserts-and-upserts.md#insert-response-mapper-custom-implementation) |
 | `DefaultValueBuilder` | `MsSqlDefaultValueBuilder` | nothing | [Schema dialect](06-schema-dialect.md#column-defaults-custom-implementation) |
 | `NowExpression` | `MsSqlNowExpression` (`SYSDATETIMEOFFSET()`) | nothing | [Query dialect](05-query-dialect.md) |
+| `DefaultMigrationService` | `MsSqlMigrationService` (exported; refuses a migration table outside `Options.Schema`). A connection's own `Migration.Service` is not replaced | `DefaultMigrationService` | [Connection and configuration](01-configuration.md) |
 
 Tokens the driver leaves **unregistered**, each a place to add your own:
 

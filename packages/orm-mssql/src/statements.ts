@@ -75,12 +75,14 @@ export function otherCatalog(catalog: string | undefined, database: string | und
   return msSqlEscapeIdentifier(catalog);
 }
 
-/**
- * The `INFORMATION_SCHEMA` filter on the connection's `Options.Schema`, the schema its queries name a table in; none
- * without one (an empty one counts as none).
- */
+/** The connection's `Options.Schema`, the schema its queries name a table in; undefined without one (also an empty one). */
+export function connectionSchema(options: IDriverOptions): string | undefined {
+  return (options.Options as { Schema?: string } | undefined)?.Schema || undefined;
+}
+
+/** The `INFORMATION_SCHEMA` filter on the connection's `Options.Schema`; none without one. */
 export function schemaPredicate(options: IDriverOptions): { sql: string; bindings: string[] } {
-  const schema = (options.Options as { Schema?: string } | undefined)?.Schema;
+  const schema = connectionSchema(options);
   return schema ? { sql: ' AND TABLE_SCHEMA=?', bindings: [schema] } : { sql: '', bindings: [] };
 }
 
