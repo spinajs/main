@@ -165,9 +165,6 @@ export class TrailStack implements ReplayAgreementFixture<Scenario> {
   }
 
   async before(): Promise<void> {
-    // The resource streams outlive an Orm: an earlier stack's models, whose tables this database lacks, would leave the
-    // coverage of their types uncovered here.
-    DI.uncache(ResourceStreams);
     await this.harness.beforeAll?.();
     this.started = true;
     const db = this.harness.db();
@@ -212,6 +209,9 @@ export class TrailStack implements ReplayAgreementFixture<Scenario> {
   async session(w: World, captureInputs = false): Promise<HarnessSession> {
     this.captureInputs = captureInputs;
     this.log = new KeptDecisionLog();
+    // The resource streams keep every model they planned, and each session drops its models' tables and defines new
+    // ones: the coverage of a type would span every earlier table, none of them in an earlier stack's database.
+    DI.uncache(ResourceStreams);
     const session = await this.harness.setup(w, CASE);
     // Raw deletes run past the capture, like the stack's own: the trail goes with them, so no event outlives its row.
     for (const table of ['authz_rebac_tuple', TRAIL.table]) await this.harness.db().raw(`DELETE FROM ${table}`, [], this.kind);
