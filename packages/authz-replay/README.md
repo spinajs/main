@@ -38,6 +38,49 @@ class TupleRowContributor extends RowContributors {
 
 The change reader of a replay comes from `AuthzChangeReaders` (`TrailChangeReaders`: the trails of the models registered with `registerReplayState`, through `@spinajs/replay-orm`).
 
+## Scope attributes
+
+The index import also tracks `authz_scope_attribute`, the table of `DbScopeAttributeStore`, on the `authz-state` trail
+in full mode, and registers `ScopeAttributeRowContributor`, which reads the attributes a decision captured
+(`authz.decisionLog.captureInputs`) back at the decision's instant. Every leaf row is keyed by its `id`
+(`scopeAttributeId(type, id, path)` of `@spinajs/authz-orm`; run migration `AuthzScopeAttributeKey_2026_11_25_00_00_00`
+first), and so is every event of it on the trail:
+
+```ts
+import { ScopeAttributeRecord, scopeAttributeId } from '@spinajs/authz-orm';
+import { historyOf } from '@spinajs/orm-history';
+
+await historyOf(ScopeAttributeRecord).of(scopeAttributeId('org', 'o1', 'level'));
+```
+
+A replaced leaf is a delete event and an insert event of one `id`, never an update. A replay report names an attribute
+read by that `id` (`reads[].key`), where lane L's `@spinajs/authz-orm/replay` names it by its changelog key; the
+divergence of a leaf keeps the name `<scope>#<path>`. Every leaf of a captured node is one key of the replay: a node with
+more leaves than `replay.domains.authz.maxKeys` (default 5,000) is `unreplayable` with the missing input
+`history-budget`.
+
+Import the package in every process that writes attributes. A leaf written by a process without it has no event, and
+a replay reads a leaf without events as unchanged since before the decision. To have such a write refused, add
+`authz_scope_attribute` to `db.WriteCapture.Required`:
+
+```ts
+export default { db: { WriteCapture: { Required: ['authz_scope_attribute' /* , your other tables */] } } };
+```
+
+`db.WriteCapture.Required` is one list for the whole application. Add the table to the list you already have, in one
+configuration source: a second source that sets the key replaces the list of the first, and its tables then leave the
+check without a word. A builder without a model and a truncate of a listed table are refused with
+`WriteCaptureRequired`; raw SQL is neither recorded nor refused.
+
+Write attribute rows through `DbScopeAttributeStore` only. A row whose `id` is not `scopeAttributeId(type, id, path)`
+has its events under that other id, where a replay does not look. Do not `mask`, `hash` or `omit` columns of this table
+in the `authz-state` trail entry: a masked `value_json` turns every read of the leaf into a gap, and a masked
+`scope_type`, `scope_id` or `path` hides the leaf's changes from the node they belong to. A divergence prints the
+captured and the stored value in clear (`recorded`, `replayed`), as the decision log's captured inputs hold them.
+
+If `db.WriteCapture.MaxRows` is set, a `forget` of a node and a write that sets or replaces many leaves count every
+row they reach: above the limit the call is refused with `WriteCaptureLimitExceeded`.
+
 ## Replaying a decision
 
 `AuthzReplayer` (registered for the domain `authz`) runs the replay of `@spinajs/authz-ir` over the row history of the registered parts; `ReplayService.replay('authz', id)` answers the generic report. `AuthzDecisionReplay` answers the `DecisionReplay` port of `@spinajs/authz` with its report, its `ReplayBusy` and its `ReplayInTransaction`:
@@ -114,3 +157,53 @@ When a process resolves its ORM, the package registers the relation columns of e
 - An update that writes the primary key of a recorded model fails (`HistoryWriteError`): delete and insert the row.
 - `Model.history().forget(id)` on a recorded model removes the images of that row's events; every decision older than those events then replays its column reads as gaps.
 - A relation list's `sync()` and `reparent()` write through the model, so their changes are recorded.
+## RBAC assignments and rules: `@spinajs/authz-replay/rbac`
+
+```ts
+import '@spinajs/authz-replay';
+import '@spinajs/authz-replay/rbac';
+```
+
+The subpath records `authz_assignment` and `authz_rule` (`AssignmentRecord` and `RuleRecord` of `@spinajs/authz-rbac`) on the `authz-state` trail in full mode and registers two row parts: `AssignmentRowContributor` rebuilds the role relations `role__<role>` at a decision's instant, `RuleRowSplicer` splices the stored rules of `DbRuleStore` that were in force then. Install `@spinajs/authz-rbac` with it; it is an optional peer of this package. `authz_rule_subject`, `authz_subject_membership`, `authz_link` and `authz_version` are not recorded: no replay verdict reads them.
+
+Every write of `DbAssignmentStore` and `DbRuleStore` to the two tables is a model write, so both can be added to the tables that must be observed. `db.WriteCapture.Required` is one list for the whole application. Add `authz_assignment` and `authz_rule` to the list you already have, in one configuration source: a second source that sets the key replaces the list of the first, and the tables of the first then leave the check without a word. With both on the list, a process that loads the configuration without this import fails on its first assignment or rule write instead of writing behind the trail's back. Your own code that writes either table through a builder without a model, `AssignmentRecord.truncate()` or `RuleRecord.truncate()` is refused too; raw SQL is neither recorded nor refused, and a replay then answers from a state that is not the one at the decision's instant.
+
+```ts
+export default { db: { WriteCapture: { Required: [/* the tables listed already, */ 'authz_assignment', 'authz_rule'] } } };
+```
+
+A stored rule cannot be expressed in the policy IR: a rule that can match the permission at the decision's instant stays an opaque term, so the decision is `unreplayable`, never `faithful`; a rule that cannot match it (another resource type, a threshold of other permissions) drops out. A decision logged under a policy compiled before role relations were named `role__<role>` replays as `unreplayable`: its relation `editor` is read as a gap, never as an empty set. An application's own in-place update that moves a grant (another role, scope or subject on the same assignment id) makes every assignment read of a replay that scans it a gap.
+
+A replay that reads one role relation holding more current assignments than `replay.maxKeys` (or `replay.domains.authz.maxKeys`), or a rule store holding more rules, is `unreplayable` with `history-budget`; the read of the current rows fetches at most one row past that budget.
+
+A stored rule saved again with the same values and the keys of a nested object in another order records no event, and replay compares the rule's JSON by value, so the rule reads as it was: nothing to do.
+
+Every write of `DbAssignmentStore` and `DbRuleStore` is a model statement, so each changed row is one event: a grant, a tag or expiry change, a revoke, a rule put that changes the rule, a rule delete. A put of an unchanged rule records nothing; neither does `forgetScope` narrowing another rule's `allow` list, which changes `authz_rule_subject` only. So the `definition` of a rule's history entry may list `allow` entries the store no longer honours: the store reads a rule through its subject rows, and replay never evaluates a rule (one that can match the permission makes the decision `unreplayable`).
+
+Each statement of the two stores is one capture of its rows, and the stores keep every delete within `db.WriteCapture.MaxRows` when you set it (500 rows a statement, or the limit when it is lower), so the limit never refuses an assignment or rule write.
+## File ACLs: `@spinajs/authz-replay/fs`
+
+```ts
+import '@spinajs/authz-replay';
+import '@spinajs/authz-replay/fs';
+```
+
+The subpath records `fs_acl`, the rows of `FsAclRecord` (`@spinajs/authz-fs`, an optional peer of this package), on the `authz-state` trail in full mode: every grant, revoke, owner stamp, delete and move is an event of the row's id, read with `historyOf(FsAclRecord)`. The table can then be listed among the tables that must be observed:
+
+```ts
+export default { db: { WriteCapture: { Required: ['fs_acl'] } } };
+```
+
+`db.WriteCapture.Required` is one list for the whole application. Add `fs_acl` to the list you already have, in one configuration source: a second source that sets the key replaces the list of the first, and the tables of the first then leave the check without a word. A builder without a model and `FsAclRecord.truncate()` on a listed table are refused too; raw SQL is neither recorded nor refused. A process that writes file ACLs without this import writes them unrecorded unless the list names `fs_acl`; with it, that process fails on its first ACL write.
+
+History events are written in the ACL write's transaction, on the connection of `fs_acl` (the alias `authz-fs-acl`). `FsAclStateTrail_2026_11_25_02_00_00` and `FsAclStateCoverage_2026_11_25_02_00_01` create the trail table and `history_coverage` there when that connection is not the authz one (or the default one, for the coverage) and does not hold the table yet. Do not add a migration of your own for these two tables on that connection.
+
+Upgrade order: run `npx spinajs migrate-up`, then start the release that has the import. With `db.MigrationCheck: 'fail'` (the default) a boot before that stops and names the pending migrations. With the check off, every ACL write fails with `AuditWriteFailed` (`... in authz_state_history on connection "<name>" failed; is the table migrated there`) and changes nothing; a file operation that updates ACL rows afterwards (an upload with owner stamping, a move, a delete) has then changed the file and fails. During a rolling deploy the nodes of the old release write `fs_acl` unrecorded: stop them first if the history must be complete from its first instant.
+
+Pointing `db.Aliases['authz-fs-acl']` at another connection later: `migrate-up` creates both tables there, and the history written so far stays on the old connection, where `historyOf(FsAclRecord)` no longer reads it. If the alias may ever point back, delete the `fs_acl` row of `history_coverage` on the old connection when you move: it would otherwise claim the time spent elsewhere. Rolling these migrations back drops both tables on that connection with every event in them.
+
+The trail must stay a table trail without payload masks: with another `store`, or with `omit`, `mask` or `hash` paths on `audit.trails['authz-state']`, the rows are still recorded but replay treats `fs_acl` as not covered.
+
+The subpath registers no row part: the policy IR has no term for a relation a `RelationResolver` answers and binds every `fs:*` permission to the type `fs` only, so file decisions are not replayed from this history yet. Until the policy and `@spinajs/authz-replay/fs` are updated, an allowed `fs:*` decision on a file or a directory replays as `divergent` whatever granted it (a role or an ACL row); that verdict is a known false one, not an authorization error. A denied one replays `faithful`.
+
+File ACL rows are not per tenant: one tenant's row answers for the same path in every tenant, and the events of every tenant are one entity of the trail, with the application's paths. A provider whose paths are per scope (`ScopedPaths`, such as a tenant provider of `@spinajs/tenancy/fs`) is refused for file ACLs, so `fs_acl` holds no row for it.
