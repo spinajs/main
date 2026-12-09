@@ -63,6 +63,7 @@
     "@spinajs/authz-testing": "3.0.23",
     "@spinajs/authz-verify": "3.0.23",
     "@spinajs/log": "3.0.23",
+    "@spinajs/orm-mysql": "3.0.23",
     "@spinajs/orm-postgres": "3.0.23",
     "@spinajs/orm-sqlite": "3.0.23",
     "@types/luxon": "^3.6.1"
