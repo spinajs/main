@@ -8,7 +8,7 @@ import { Intl } from '@spinajs/intl';
 import type { TestApp } from '@spinajs/testing';
 
 import { httpApp, req, TestConfiguration } from './common.js';
-import { ArgHydrator, BaseController, BasePath, Body, Controllers, DateTimeHydrator, FormField, Get, Header, HttpServer, Ok, Param, ParameterType, Post, Query } from '../src/index.js';
+import { ArgHydrator, BaseController, BasePath, Body, Hydrator, Type, Controllers, DateTimeHydrator, FormField, Get, Header, HttpServer, Ok, Param, ParameterType, Post, Query } from '../src/index.js';
 import type { IRouteParameter } from '../src/index.js';
 
 const AT: IRouteParameter = { Index: 0, Type: ParameterType.FromQuery, RuntimeType: DateTime, Name: 'at' };
@@ -106,6 +106,20 @@ describe('DateTimeHydrator', () => {
   });
 });
 
+class StampHydrator extends ArgHydrator {
+  public static override readonly ReadsValue = true;
+
+  // RouteArgs hands the hydrator of a list's element type the whole list.
+  public async hydrate(input: unknown): Promise<Stamp | Stamp[]> {
+    return Array.isArray(input) ? input.map((raw) => new Stamp(String(raw))) : new Stamp(String(input));
+  }
+}
+
+@Hydrator(StampHydrator)
+class Stamp {
+  constructor(public readonly raw: string) {}
+}
+
 @BasePath('datetime-hydrator')
 class DateTimeArgsController extends BaseController {
   @Get('query')
@@ -131,6 +145,11 @@ class DateTimeArgsController extends BaseController {
   @Post('only-body')
   public onlyBody(@Body() at: DateTime) {
     return new Ok({ millis: at.toMillis() });
+  }
+
+  @Post('only-body-list')
+  public onlyBodyList(@Body() @Type(Array.ofType(Stamp)) stamps: Stamp[] | null) {
+    return new Ok({ raws: stamps ? stamps.map((s) => s.raw) : null });
   }
 
   @Post('only-body-required')
@@ -241,6 +260,12 @@ describe('DateTimeHydrator through a route', function () {
     } finally {
       Reflect.defineMetadata('custom:arg_hydrator', attached, DateTime);
     }
+  });
+
+  it('hands the only @Body() list of a value-hydrated type the whole array: a list is never one value', async () => {
+    const res = await req().post('datetime-hydrator/only-body-list').send(['a', 'b']).set('Accept', 'application/json');
+    expect(res.status, res.text).to.eq(200);
+    expect(res.body).to.deep.eq({ raws: ['a', 'b'] });
   });
 
   it('refuses the only @Body({ required: true }) DateTime when the body lacks its key', async () => {
