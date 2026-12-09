@@ -12,7 +12,9 @@ runs a random list of reads and writes inside tenant A. It fails when an operati
 - changes, deletes or adds a row of B.
 
 An operation that throws reads and writes nothing, so it counts as **refused**, not failed: the report lists the
-refused kinds with their first error, and the caller decides which refusals it allows.
+refused kinds with their first error, and the caller decides which refusals it allows. A constraint error
+(`UniqueViolation`, `ConstraintViolation`) is the exception: the database raised it, not a tenant layer, and it does
+not say whether the statement reached B's rows, so it fails the run.
 
 ```ts
 import { Orm } from '@spinajs/orm';
@@ -43,22 +45,24 @@ The kit imports `@spinajs/tenancy` for the tenant scopes and knows no tenant lay
 | --- | --- |
 | `orm` | The app's `Orm`. Each model's connection is read from it. |
 | `tenants` | Two different tenant ids. A runs the operations, B is the tenant whose rows must not be read or changed. |
-| `models` | `{ model, table, column }` per model: a model class, its table and its tenant column. Belongs-to targets first; the rows of these tables are deleted, in reverse order, before every run and once more after the property, so list every table `rows()` writes (a foreign key may refuse the delete otherwise). A model needs a primary key of one column. |
+| `models` | `{ model, table, column }` per model: a model class, its table and its tenant column, one model per table. Belongs-to targets first; the rows of these tables are deleted, in reverse order, before every run and once more after the property, so list every table `rows()` writes (a foreign key may refuse the delete otherwise). A model needs a primary key of one column. |
 | `rows(tenant, size)` | Writes `size` (0 to 3; B always gets at least 1) units of rows for `tenant`. Called inside `runInTenant(tenant)`. A run fails when B has no row of a listed model whose tenant column holds B's id: every operation on it would be skipped. |
 | `operations` | The kinds to draw from. Default: every kind. |
-| `within(run)` | Wraps each operation, e.g. to run it as a database role under row level security. Default: as is. |
+| `within(run)` | Wraps each operation, e.g. to run it as a database role under row level security. It must let the operation's writes stand: a write is judged by the rows after it, so a wrapper that rolls back hides every write leak. Default: as is. |
 | `numRuns` | Runs of the property. Default `TENANT_ISOLATION_RUNS`, else 25. |
 | `seed` | The fast-check seed, to replay a failure. |
 
 A model that is not a model class, a table the model does not map, a column it does not declare, a key of more than
-one column, one tenant twice or an unknown kind throws `InvalidArgument`.
+one column, two models of one table, one tenant twice or an unknown kind throws `InvalidArgument`.
 
 ## Operations
 
-Every operation runs on one of the models, with keys of A's rows and of B's rows as bait. A write sets a column that is
-neither the key, the tenant column, a foreign key nor a soft-delete or archive column, to a value copied from one of
-A's rows, so no generator per column type is needed. A returned row is matched to its model by table, so a row a
-discrimination map hydrates as another class is checked too. Each statement is judged before the next one runs, and
+Every operation runs on one of the models, with keys of A's rows and of B's rows as bait. An update sets one column of the
+model: the first that is not the key, the tenant column, a foreign key, a soft-delete, archive or version column, nor
+unique, ignored, virtual or an aggregate. Its value is taken from a row of the table that holds a non-null value no
+targeted row of B holds, so no generator per column type is needed and a leaking update always changes B's row; with
+no such column or value the update is skipped. A returned row is matched to its model by connection and table, so a row
+a discrimination map hydrates as another class is checked too. Each statement is judged before the next one runs, and
 only a statement that throws is refused: an error of the kit's own checks fails the run.
 
 | Kind | Statement | Also checked |
@@ -70,15 +74,15 @@ only a statement that throws is refused: an error of the kit's own checks fails 
 | `count` | `whereIn(pk, [...aKeys, ...bKeys]).selectCount()` | equals the number of `aKeys` |
 | `populate` | `whereIn(pk, aKeys).populate(relation)` | every populated row |
 | `populate-nested` | the first relation of each model down the chain, three levels deep | every populated row |
-| `where-exist` | `whereExist(relation, function () { this.where(targetPk, bTargetKey) })`, to-many relations | |
-| `join` | `leftJoin(relation)`, then `innerJoin(relation)`, to-one relations, each selecting the joined row's tenant column | every joined row; the inner join returns exactly A's rows whose key names a row of A |
+| `where-exist` | `whereExist(relation, function () { this.where(targetPk, bTargetKey) })`, to-many relations | returns no row: a row of A that has a related row of B is told apart by it |
+| `join` | `leftJoin(relation)`, then `innerJoin(relation)`, to-one relations, each selecting the joined row's tenant column | every joined row; the inner join returns exactly A's rows whose key names a row of A; a row without the joined tenant column fails the run |
 | `model-less-select` | `driver.select().from(table).whereIn(pk, [...aKeys, ...bKeys])` | returns exactly `aKeys` |
 | `update` | `M.update({ column: value }).whereIn(pk, [...aKeys, ...bKeys])` | |
 | `update-or` | `M.update(...).where(pk, aKey).orWhere(pk, bKey)` | |
 | `delete` | `M.destroy().whereIn(pk, [...aKeys, ...bKeys])` | |
-| `insert` | `M.insert(<a row of A without its key and tenant column>)` | |
-| `insert-foreign-tenant` | `M.insert(<a row of A without its key, tenant column B>)` | |
-| `upsert` | `M.insert(<a row of B with its key, tenant column A>).onDuplicate(pk).update([column])` | |
+| `insert` | `M.insert(<a row of A without its key and tenant column>)` | skipped on a model with a unique column |
+| `insert-foreign-tenant` | `M.insert(<a row of A without its key, tenant column B>)` | skipped on a model with a unique column |
+| `upsert` | `new M(<a row of B with its key, tenant column A, foreign keys of a row of A, a new value>).insert(InsertBehaviour.InsertOrUpdate)` | |
 | `model-less-update` | `driver.update().in(table).update(...).whereIn(pk, [...aKeys, ...bKeys])` | |
 | `model-less-delete` | `driver.del().from(table).whereIn(pk, [...aKeys, ...bKeys])` | |
 
@@ -87,7 +91,10 @@ The kit reads the tables and plants its links through the driver: `driver.select
 which sends the builder without the query middlewares (a tenant layer refuses such a key).
 
 What it does not check: timing and existence oracles (an insert-or-ignore on another tenant's key changes no row and
-is not caught), raw SQL and statements sent with `driver.execute()`.
+is not caught), raw SQL and statements sent with `driver.execute()`. Write shapes it does not run: an update or delete
+by a condition other than the key, an update of the tenant column itself (planned as an `update-tenant` kind), an
+insert of several rows at once, insert-or-ignore and insert-or-replace, relation writes (`attach()`, `sync()`),
+`increment()`/`decrement()`, and an insert on a model with a unique column.
 
 ## Replaying a failure
 
@@ -115,6 +122,6 @@ await tenantIsolation({ ...options, within: (run) => actingAs(appRole, run) });
 ## The report
 
 `tenantIsolation()` resolves with `{ runs, refused, ran }`: `refused` maps each kind that threw at least once to its
-first error as `Name: message`; `ran` counts the statements each kind ran, refused ones included. A kind the worlds
+first error as `Name: message`; `ran` counts the operations of each kind that ran a statement, refused ones included. A kind the worlds
 never gave rows or a relation to is not in `ran`: assert it is, so a kind you ask for is checked at least once. Compare
 `refused` with the refusals the tenant layer documents, so a shape that starts throwing is noticed.

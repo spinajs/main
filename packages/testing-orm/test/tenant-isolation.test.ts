@@ -6,14 +6,12 @@ import type { Class } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 import type { Orm, QueryMiddleware } from '@spinajs/orm';
 
-import { tenantIsolation } from '../src/tenancy/index.js';
+import { ISOLATION_READ_KINDS, ISOLATION_WRITE_KINDS, tenantIsolation } from '../src/tenancy/index.js';
 import type { IsolationOperationKind, TenantIsolationOptions } from '../src/tenancy/index.js';
-import { ISOLATED, RefuseCountsForTest, confineDroppingConditionsFor, confineSelectsFor, isoRows, specialParentRows, withIsolationApp } from './support/isolation.js';
+import { ISOLATED, ISO_TAG, IsoParent, RefuseCountsForTest, confineDroppingConditionsFor, confineSelectsFor, confineWritesFor, isoRows, isoTagRows, specialParentRows, withIsolationApp } from './support/isolation.js';
 
 const expect = chai.expect;
 chai.use(chaiAsPromised);
-
-const READ_KINDS: readonly IsolationOperationKind[] = ['select-by-key', 'select-in', 'select-or', 'first', 'count', 'populate', 'populate-nested', 'where-exist', 'join', 'model-less-select'];
 
 const base = (orm: Orm): TenantIsolationOptions => ({ orm, tenants: ['t1', 't2'], models: ISOLATED, rows: isoRows, numRuns: 5, seed: 1 });
 
@@ -32,6 +30,7 @@ describe('tenantIsolation()', function () {
         await expect(tenantIsolation({ ...base(orm), models: [{ model: {}, table: 'x', column: 'tenant_id' }] })).to.be.rejectedWith(InvalidArgument, 'is not a model class');
         await expect(tenantIsolation({ ...base(orm), models: [{ ...ISOLATED[0], column: 'tenant' }] })).to.be.rejectedWith(InvalidArgument, "column 'tenant' is not a column of IsoParent");
         await expect(tenantIsolation({ ...base(orm), models: [{ ...ISOLATED[0], table: 'iso_child' }] })).to.be.rejectedWith(InvalidArgument, "table 'iso_child' is not the table of IsoParent");
+        await expect(tenantIsolation({ ...base(orm), models: [ISOLATED[0], ISOLATED[0]] })).to.be.rejectedWith(InvalidArgument, "two models map the table 'iso_parent'");
         await expect(tenantIsolation({ ...base(orm), tenants: ['t1', 't1'] })).to.be.rejectedWith(InvalidArgument, 'two different tenants');
         await expect(tenantIsolation({ ...base(orm), numRuns: 0 })).to.be.rejectedWith(InvalidArgument, 'numRuns must be a positive integer');
       });
@@ -82,6 +81,38 @@ describe('tenantIsolation()', function () {
       expect(message).to.match(/join in t1 returned rows of t2: iso_parent joined to iso_child #\d+/);
     });
 
+    it('finds a whereExist() that tells a row of A has a related row of the other tenant', async () => {
+      const message = await failureOf([confineSelectsFor(['IsoParent', 'IsoChild'], 'confine', false)], { operations: ['where-exist'], numRuns: 40, seed: 7 });
+      expect(message).to.match(/where-exist in t1 returned iso_parent keys \[\d+\], expected exactly its own \[\]/);
+    });
+
+    it("finds an update that writes the value the other tenant's row already holds in A", async () => {
+      const rows = async (tenant: string, size: number) => {
+        for (let i = 0; i < size; i++) await IsoParent.insert({ tenant_id: tenant, label: 'same' });
+        if (tenant === 't2') await IsoParent.insert({ tenant_id: 'x', label: 'other' });
+      };
+      const message = await failureOf([confineSelectsFor(['IsoParent'])], { models: [ISOLATED[0]], rows, operations: ['update', 'update-or', 'model-less-update'], numRuns: 3, seed: 9 });
+      expect(message).to.match(/update in t1 changed rows of t2: iso_parent #\d+/);
+    });
+
+    it('finds a delete on a model with no column to write, in a world where A has no row', async () => {
+      const rows = (tenant: string, size: number) => (tenant === 't1' ? Promise.resolve() : isoTagRows(tenant, size));
+      const message = await failureOf([confineSelectsFor(['IsoTag'])], { models: [ISO_TAG], rows, operations: ['delete', 'model-less-delete'], numRuns: 10 });
+      expect(message).to.match(/delete in t1 changed rows of t2: iso_tag #\d+/);
+    });
+
+    for (const kind of ['update-or', 'delete', 'insert-foreign-tenant', 'upsert', 'model-less-update', 'model-less-delete'] as const) {
+      it(`finds a ${kind} that changes or adds a row of the other tenant`, async () => {
+        expect(await failureOf([confineSelectsFor(['IsoParent', 'IsoChild'])], { operations: [kind], numRuns: 20 })).to.match(new RegExp(`${kind} in t1 changed rows of t2: iso_(parent|child) #\\d+`));
+      });
+    }
+
+    it('fails a write that hits a constraint instead of counting it as refused', async () => {
+      // Nothing stamps the tenant column, so the copied row breaks its NOT NULL.
+      const message = await failureOf([confineSelectsFor(['IsoParent', 'IsoChild'])], { operations: ['insert'], numRuns: 5 });
+      expect(message).to.match(/insert in t1 failed on a constraint, which hides whether it reached the other tenant's rows: ConstraintViolation/);
+    });
+
     // Seeds whose first failing run comes early: fast-check shrinks from there, and every shrink step rebuilds a world.
     const weakest: ReadonlyArray<[IsolationOperationKind, ReadonlyArray<Class<QueryMiddleware>>, number?]> = [
       ['select-or', []],
@@ -110,9 +141,17 @@ describe('tenantIsolation()', function () {
     });
 
     it('passes every read kind when the joined table is confined too, and reports how often each ran', async () => {
-      const report = await withIsolationApp([confineSelectsFor(['IsoParent', 'IsoChild'])], (orm) => tenantIsolation({ ...base(orm), operations: READ_KINDS, numRuns: 40, seed: 3 }));
+      const report = await withIsolationApp([confineSelectsFor(['IsoParent', 'IsoChild'])], (orm) => tenantIsolation({ ...base(orm), operations: ISOLATION_READ_KINDS, numRuns: 40, seed: 3 }));
       expect([...report.refused.keys()]).to.deep.eq([]);
-      expect([...report.ran.keys()].sort()).to.deep.eq([...READ_KINDS].sort());
+      expect([...report.ran.keys()].sort()).to.deep.eq([...ISOLATION_READ_KINDS].sort());
+    });
+
+    it('passes every write kind when writes are confined and inserts stamped, and reports the refused upsert', async () => {
+      const both = ['IsoParent', 'IsoChild'];
+      const report = await withIsolationApp([confineSelectsFor(both), confineWritesFor(both)], (orm) => tenantIsolation({ ...base(orm), operations: ISOLATION_WRITE_KINDS, numRuns: 30, seed: 3 }));
+      expect([...report.refused.keys()]).to.deep.eq(['upsert']);
+      expect(report.refused.get('upsert')).to.eq('NotSupported: upsert refused for the test');
+      expect([...report.ran.keys()].sort()).to.deep.eq([...ISOLATION_WRITE_KINDS].sort());
     });
 
     it('runs every operation through within()', async () => {
