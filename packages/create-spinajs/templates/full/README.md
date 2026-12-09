@@ -66,7 +66,7 @@ A browser or another client that sends the session cookie on `POST`, `PUT` or `D
 
 ## Production
 
-Run `{{run}} build`, then ship `lib/`, `app.manifest.json`, `package.json` and the lock file. Install production dependencies only and start with `SPINAJS_MANIFEST_MODE=require`: the app loads only what the manifest lists and stops at boot when the manifest is missing or stale. Run `npx spinajs migrate-up` as a deploy step before the new version starts. `.env` is not shipped: set `COOKIE_SECRET` in the production environment to a long random value, for example the output of `node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"`. Without it the app refuses to boot. See [Deploying a manifest-built app](https://github.com/spinajs/main/blob/master/docs/manifest/deploying.md).
+Run `{{run}} build`, then ship `lib/`, `app.manifest.json`, `package.json` and the lock file. Install production dependencies only and start with `SPINAJS_MANIFEST_MODE=require`: the app loads only what the manifest lists and stops at boot when the manifest is missing or stale. Run `{{exec}} spinajs migrate-up` as a deploy step before the new version starts. `.env` is not shipped: a PostgreSQL or MySQL app reads `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD` and `DB_NAME` from the production environment. Set `COOKIE_SECRET` in the production environment to a long random value, for example the output of `node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"`. Without it the app refuses to boot. See [Deploying a manifest-built app](https://github.com/spinajs/main/blob/master/docs/manifest/deploying.md).
 
 ## Telemetry
 

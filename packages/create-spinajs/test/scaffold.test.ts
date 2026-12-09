@@ -197,6 +197,52 @@ describe('scaffold', () => {
     expect(controller).to.not.contain('@Public');
   });
 
+  it('adds the schedules folder and the cookie secret in config files of their own and keeps the base ones', () => {
+    const { files } = scaffold(options({ template: 'full', db: 'sqlite' }), '4.0.0');
+    expect(files).to.include.members(['src/config/schedules.ts', 'src/config/cookie.ts', 'src/config/migrations.ts']);
+    for (const file of ['src/config/system.ts', 'src/config/http.ts']) {
+      const base = readFileSync(new URL(`../templates/base/${file}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+      expect(readFileSync(join(tmp, 'my-app', file), 'utf8'), file).to.equal(base);
+    }
+    expect(readFileSync(join(tmp, 'my-app', 'src/config/schedules.ts'), 'utf8')).to.contain("schedules: [join(process.cwd(), 'lib', 'schedules')]");
+    expect(readFileSync(join(tmp, 'my-app', 'src/config/cookie.ts'), 'utf8')).to.contain('process.env.COOKIE_SECRET');
+  });
+
+  it('writes the full README without npx and with the production environment', () => {
+    scaffold(options({ template: 'full', db: 'postgres', pm: 'pnpm' }), '4.0.0');
+    const readme = readFileSync(join(tmp, 'my-app', 'README.md'), 'utf8');
+    expect(readme).to.not.contain('npx');
+    expect(readme).to.contain('`DB_PASSWORD`');
+    expect(readme).to.contain('`COOKIE_SECRET`');
+  });
+
+  it('keeps the sections the templates share word for word in AGENTS.md and README.md', () => {
+    const apps = [options(), options({ template: 'api-orm', db: 'sqlite' }), options({ template: 'full', db: 'sqlite' })].map((o) => {
+      const directory = join(tmp, o.template);
+      scaffold({ ...o, directory }, '4.0.0');
+      return directory;
+    });
+    const section = (dir: string, file: string, heading: string): string => {
+      const text = readFileSync(join(dir, file), 'utf8');
+      const start = text.indexOf(`\n## ${heading}\n`);
+      expect(start, `${dir}/${file}: ## ${heading}`).to.be.greaterThan(-1);
+      const end = text.indexOf('\n## ', start + 1);
+      return text.slice(start, end < 0 ? undefined : end);
+    };
+    // The first rule names the access decorator each template uses; the rest must match.
+    const withoutAccessNote = (text: string): string => text.replace(/(HTTP002`\)\.)[^\n]*/, '$1');
+    const shared: Array<[string, string, (text: string) => string]> = [
+      ['AGENTS.md', 'The loop', (text) => text],
+      ['AGENTS.md', 'Rules the checks enforce', withoutAccessNote],
+      ['README.md', 'Telemetry', (text) => text],
+      ['README.md', 'Learn more', (text) => text],
+    ];
+    for (const [file, heading, normalize] of shared) {
+      const [first, ...rest] = apps.map((dir) => normalize(section(dir, file, heading)));
+      for (const other of rest) expect(other, `${file} ## ${heading}`).to.equal(first);
+    }
+  });
+
   it('disposes the container on shutdown, so the scheduler drains its runs', () => {
     scaffold(options({ template: 'full', db: 'sqlite' }), '4.0.0');
     const entry = readFileSync(join(tmp, 'my-app', 'src/index.ts'), 'utf8');

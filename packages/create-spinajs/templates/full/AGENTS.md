@@ -15,7 +15,7 @@ The manifest is a snapshot of the code: a controller, route or DTO added after t
 ## Rules the checks enforce
 
 - Every route has `@Public('<reason>')`, `@Policy(...)`, `@AllowAnonymous()` or `@Access('<permission>')` on the route or on its controller class (doctor rule `HTTP002`). Routes here use `@Access('<permission>')` from `@spinajs/authz-http`; `@Public` is for routes open on purpose, such as the health check.
-- Controllers live in `src/controllers/`. `src/config/system.ts` lists the folders the app loads classes from; a class elsewhere is not loaded.
+- Controllers live in `src/controllers/`. `system.dirs` in the `src/config/` files lists the folders the app loads classes from; a class elsewhere is not loaded.
 - Request bodies are validated against the TypeScript type of the route argument. Add limits with JSDoc tags on DTO properties (`@minLength`, `@maximum`, `@format email`).
 - Configuration lives in `src/config/*.ts`: one default-exported object per file, merged into one tree.
 - Local imports end in `.js` (ESM with `nodenext`).
