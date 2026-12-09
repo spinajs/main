@@ -10,7 +10,8 @@ With `@spinajs/cache-orm` installed the tag bus is `DbTagBus`, unless `cache.bus
   transaction when that matters.
 - The writing process applies the tags to its caches right after the commit, before the write returns.
 - Every process tails the log of every open connection, every `cache.orm.tagLog.pollMs` (default 1000), and applies
-  what other processes appended. Another replica is stale for at most one poll. The tail reads the primary.
+  what other processes appended. Another replica is stale for at most one poll. The tail reads the primary. A failed
+  poll is counted (`cache.error`, `op: 'poll'`) and retried on the next poll.
 - `cache().invalidate(tags)` outside a write is logged on `cache.orm.tagLog.connection` (default `default`). Inside a
   transaction on another connection it is not part of that transaction: it is logged and applied at once, and a
   rollback does not undo it.
@@ -18,8 +19,8 @@ With `@spinajs/cache-orm` installed the tag bus is `DbTagBus`, unless `cache.bus
 ## The migration
 
 `CacheTagLog_2026_11_17_00_00_00` creates the table on the default connection. For cacheable models on another
-connection, and for every connection a `ConnectionRouter` sends cacheable models to, declare an empty subclass there,
-with a name of its own:
+connection, for every connection a `ConnectionRouter` sends cacheable models to, and for
+`cache.orm.tagLog.connection` when it is not `default`, declare an empty subclass there, with a name of its own:
 
 ```ts
 @Migration('reports')

@@ -39,5 +39,6 @@ Raw SQL through `executeSql` or a driver's `executeOnDb`, another application an
 | `invalidateRow(Customer, 1)` | the row (a model without `partitionBy`) |
 | `invalidateRow(Invoice, 1, { customer_id: 5 })` | the row and its partition; without the partition values, the whole table |
 
-Both publish like a write: inside a transaction, after its commit. A model that is not declared cacheable throws
+Both publish like a write: inside a transaction, after its commit, and with `DbTagBus` a failed append to the tag log
+fails that transaction with `CacheTagLogWriteFailed`. A model that is not declared cacheable throws
 `InvalidArgument`. Every entry also has a TTL, capped by `cache.maxTtl`.
