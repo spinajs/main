@@ -157,10 +157,13 @@ export abstract class NativeOrmRelation extends OrmRelation {
 
   /**
    * `$Model$` for the owning query, unless one of its joins already uses that name in any letter case: a join of this
-   * same model (a self relation joined as well as populated) is aliased `$Model$` too.
+   * same model (a self relation joined as well as populated) is aliased `$Model$` too, and a belongs-to populate joins
+   * under its relation's name, which may be the model's.
    */
   protected ownerAlias(): string {
-    const taken = new Set(this._query.JoinStatements.flatMap((j) => (j instanceof JoinStatement && j.Joined.alias !== undefined ? [j.Joined.alias.toLowerCase()] : [])));
+    const joins = this._query.JoinStatements.flatMap((j) => (j instanceof JoinStatement && j.Joined.alias !== undefined ? [j.Joined.alias] : []));
+    const populates = this._query.Relations.flatMap((r) => (r instanceof BelongsToRelation && r.parentRelation === undefined ? [r.Alias] : []));
+    const taken = new Set([...joins, ...populates].map((a) => a.toLowerCase()));
     const name = this._description.SourceModel!.name;
     let alias = `${this._separator}${name}${this._separator}`;
     for (let n = 1; taken.has(alias.toLowerCase()); n++) {
