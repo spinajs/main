@@ -61,9 +61,16 @@ describe('TenantScopeMiddleware, statements on rows that record their scope', fu
     expect(tenantsOf(await inTenant('t1', either))).to.deep.eq(['t1']);
   });
 
-  it('reads every row outside any tenant scope and across all tenants', async () => {
+  it('reads every row outside any tenant scope, across all tenants, and for a statement of its own across all tenants', async () => {
     expect(await read()).to.have.length(4);
     expect(await everywhere(read)).to.have.length(4);
+    // What .acrossTenants() writes; the method itself refuses a builder on no @Tenant model.
+    const across = () => {
+      const query = read();
+      query.Context.tenancy = { across: 'export' };
+      return query;
+    };
+    expect(await inTenant('t1', across)).to.have.length(4);
   });
 
   it('confines them inside a tenant while no tenant model is registered', async () => {
