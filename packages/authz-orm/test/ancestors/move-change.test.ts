@@ -184,6 +184,31 @@ describe('a move under another parent', function () {
         expect(await canRead(1), 'task 1 is below project p1').to.equal(false);
       });
 
+      it('an insert of a parent that existing children already name publishes their scopes, dropping a decision cached before it', async () => {
+        await Task.insert({ id: 9, project_id: 'p9' });
+        expect(await canRead(9), 'project p9 does not exist yet').to.equal(false);
+        expect(await canRead(9)).to.equal(false);
+        published.length = 0;
+
+        await Project.insert({ id: 'p9', org_id: 'o1' });
+        await ticks();
+
+        expect(tagsPublished()).to.deep.equal([['scope:task:9']]);
+        expect(await canRead(9), 'task 9 > project p9 > org o1').to.equal(true);
+      });
+
+      it('an upsert that creates a parent publishes the children it adopted', async () => {
+        await Task.insert({ id: 9, project_id: 'p9' });
+        expect(await canRead(9)).to.equal(false);
+        published.length = 0;
+
+        await Project.insert({ id: 'p9', org_id: 'o1' }, InsertBehaviour.InsertOrUpdate);
+        await ticks();
+
+        expect(tagsPublished()).to.deep.equal([['scope:task:9']]);
+        expect(await canRead(9)).to.equal(true);
+      });
+
       it('a bulk update publishes one change naming only the rows whose parent changed, and nothing when it reaches none', async () => {
         await Task.insert([{ id: 3, project_id: 'p3' }, { id: 4, project_id: 'p3' }]);
         await Task.update({ project_id: 'p3' }).where('project_id', 'p9');
