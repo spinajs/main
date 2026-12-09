@@ -1,11 +1,11 @@
 import * as chai from 'chai';
 import 'mocha';
 import sinon from 'sinon';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { policyHash } from '@spinajs/authz-ir';
-import type { PolicyIR } from '@spinajs/authz-ir';
+import { IRFragmentSource, policyHash } from '@spinajs/authz-ir';
+import type { IRFragment, PolicyIR } from '@spinajs/authz-ir';
 import { StaticModel, testHost } from '@spinajs/authz-testing';
 import { DI } from '@spinajs/di';
 
@@ -123,5 +123,32 @@ describe('authz:compile', function () {
     await run({});
     const ir = JSON.parse(readFileSync(file(), 'utf8')) as Record<string, unknown>;
     expect(Object.keys(ir).sort()).to.deep.equal(['caveats', 'combine', 'opaque', 'permissions', 'principal', 'types', 'version']);
+  });
+
+  it('refuses a model that redefines a relation a registered IRFragmentSource declares, and writes nothing', async () => {
+    const shelf = (model: string, parent: IRFragment['types']): IRFragment => ({ model, types: parent });
+    /** The scope chain of an adapter's refs, as `@spinajs/authz-fs` declares the fs one. */
+    class ShelfChain extends IRFragmentSource {
+      fragment(): IRFragment {
+        return shelf('adapter:shelf', { shelf: { relations: { parent: { allowed: ['$global'], source: { kind: 'ancestor', via: 'shelf' } } }, permissions: {} } });
+      }
+    }
+    /** A model that types the adapter's refs itself: its `parent` would replace the chain the engine walks. */
+    class ShelfModel extends StaticModel {
+      toIR(): IRFragment {
+        return shelf('shelves', { shelf: { relations: { parent: { allowed: ['crate'], source: { kind: 'tuples', store: 'shelves' } } }, permissions: {} } });
+      }
+    }
+    testHost.activate(DI.RootContainer, 'root', new ShelfModel({ name: 'shelves', votes: {} }));
+    DI.register(ShelfChain).as(IRFragmentSource);
+    try {
+      await run({});
+      expect(process.exitCode).to.equal(1);
+      expect(failed('types.shelf.relations.parent')).to.equal(true);
+      expect(existsSync(file())).to.equal(false);
+    } finally {
+      DI.unregister(IRFragmentSource, ShelfChain);
+      DI.uncache(Array.ofType(IRFragmentSource));
+    }
   });
 });
