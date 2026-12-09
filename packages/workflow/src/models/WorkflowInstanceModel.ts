@@ -53,4 +53,7 @@ export class WorkflowInstanceModel extends ModelBase {
   public FinishedAt: number | null;
 
   public TraceParent: string | null;
+
+  /** The tenant the instance was started in; null for an instance of no tenant. */
+  public Tenant: string | null;
 }

@@ -17,7 +17,7 @@ import type { ActionName, InputOf, OutputOf, RunOptions } from '@spinajs/hooks';
 import { challengeId, challengeSecretPurpose, isChallengeNonce, newChallengeRid, parseChallengeId, verifyChallengeSignature } from '../challenge/challenge.js';
 import { checkPublicJwk, isValidKid, thumbprint } from '../jwk/keys.js';
 import { DEFAULT_KEY_CACHE, keysOptionsOf } from '../options/options.js';
-import type { KeysConfig, KeysOptions } from '../options/options.js';
+import type { KeyCacheOptions, KeysConfig, KeysOptions } from '../options/options.js';
 import '../hooks.js';
 import { CachedKeyStore } from './cache.js';
 import { decodeCeiling, encodeCeiling, encodePrincipalRef, KeyStore } from './store.js';
@@ -27,6 +27,7 @@ const MAX_OWNER_ID = 64;
 const MAX_NAME = 128;
 const TOUCH_INTERVAL_MS = 60_000;
 const MAX_CREATED_BY = 100;
+const MAX_KEY_CACHE_SECONDS = 300;
 const CEILING_KEYS = ['roles', 'permissions', 'resources', 'expiresAt', 'reason'];
 
 const nonEmpty = (v: unknown, max: number): v is string => typeof v === 'string' && v.length > 0 && v.length <= max;
@@ -140,10 +141,17 @@ export class DefaultKeyRegistry extends KeyRegistry {
   protected get store(): KeyStore {
     const inner = this.Deps?.store ?? this.Store;
     if (this.cached?.inner !== inner) {
-      const cache = this.options.cache ?? DEFAULT_KEY_CACHE;
+      const cache = this.boundedCacheOptions(this.options.cache ?? DEFAULT_KEY_CACHE);
       this.cached = { inner, store: cache.ttlSeconds > 0 ? new CachedKeyStore(inner, cache, this.bus) : inner };
     }
     return this.cached.store;
+  }
+
+  /** The cache lifetime bounds every revocation another process missed: at most MAX_KEY_CACHE_SECONDS. */
+  private boundedCacheOptions(cache: KeyCacheOptions): KeyCacheOptions {
+    if (!(Number.isInteger(cache.ttlSeconds) && cache.ttlSeconds > MAX_KEY_CACHE_SECONDS)) return cache;
+    this.Log.warn({ configured: cache.ttlSeconds, max: MAX_KEY_CACHE_SECONDS }, 'authn.keys.cache.ttlSeconds ${configured} is above ${max}; ${max} is used');
+    return { ...cache, ttlSeconds: MAX_KEY_CACHE_SECONDS };
   }
 
   protected get bus(): CredentialChangeBus | undefined {
@@ -285,13 +293,15 @@ export class DefaultKeyRegistry extends KeyRegistry {
     return true;
   }
 
-  /** The store already evicted its own cache; this tells the other caches of the process. */
-  protected async changed(kid: string): Promise<void> {
-    try {
-      await this.bus?.publish({ kind: 'key', id: kid });
-    } catch (err) {
-      this.Log.error({ error: err, kid }, 'Could not publish the revoke of key ${kid}');
-    }
+  /** Tells the other caches once the revoke is committed; a revoke that rolls back tells nobody. */
+  protected changed(kid: string): Promise<void> {
+    return this.store.afterCommit(async () => {
+      try {
+        await this.bus?.publish({ kind: 'key', id: kid });
+      } catch (err) {
+        this.Log.error({ error: err, kid }, 'Could not publish the revoke of key ${kid}');
+      }
+    });
   }
 
   async byId(kid: string): Promise<KeyRecord | null> {
