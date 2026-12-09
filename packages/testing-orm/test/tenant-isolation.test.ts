@@ -8,10 +8,12 @@ import type { Orm, QueryMiddleware } from '@spinajs/orm';
 
 import { ISOLATION_READ_KINDS, ISOLATION_WRITE_KINDS, tenantIsolation } from '../src/tenancy/index.js';
 import type { IsolationOperationKind, TenantIsolationOptions } from '../src/tenancy/index.js';
-import { ISOLATED, ISO_TAG, IsoParent, RefuseCountsForTest, confineDroppingConditionsFor, confineSelectsFor, confineWritesFor, isoRows, isoTagRows, specialParentRows, withIsolationApp } from './support/isolation.js';
+import { ISOLATED, ISO_NOTE, ISO_TAG, IsoChild, RefuseCountsForTest, RefuseForeignParentForTest, confineDroppingConditionsFor, confineSelectsFor, confineWritesFor, isoNoteRows, isoRows, isoTagRows, specialParentRows, withIsolationApp } from './support/isolation.js';
 
 const expect = chai.expect;
 chai.use(chaiAsPromised);
+
+const BOTH = ['IsoParent', 'IsoChild'];
 
 const base = (orm: Orm): TenantIsolationOptions => ({ orm, tenants: ['t1', 't2'], models: ISOLATED, rows: isoRows, numRuns: 5, seed: 1 });
 
@@ -87,12 +89,13 @@ describe('tenantIsolation()', function () {
     });
 
     it("finds an update that writes the value the other tenant's row already holds in A", async () => {
+      // parent_id names no row: iso_parent is not listed, and SQLite here enforces no foreign key.
       const rows = async (tenant: string, size: number) => {
-        for (let i = 0; i < size; i++) await IsoParent.insert({ tenant_id: tenant, label: 'same' });
-        if (tenant === 't2') await IsoParent.insert({ tenant_id: 'x', label: 'other' });
+        for (let i = 0; i < size; i++) await IsoChild.insert({ tenant_id: tenant, note: 'same', parent_id: 0 });
+        if (tenant === 't2') await IsoChild.insert({ tenant_id: 'x', note: 'other', parent_id: 0 });
       };
-      const message = await failureOf([confineSelectsFor(['IsoParent'])], { models: [ISOLATED[0]], rows, operations: ['update', 'update-or', 'model-less-update'], numRuns: 3, seed: 9 });
-      expect(message).to.match(/update in t1 changed rows of t2: iso_parent #\d+/);
+      const message = await failureOf([confineSelectsFor(['IsoChild'])], { models: [ISOLATED[1]], rows, operations: ['update', 'update-or', 'model-less-update'], numRuns: 3, seed: 9 });
+      expect(message).to.match(/update in t1 changed rows of t2: iso_child #\d+/);
     });
 
     it('finds a delete on a model with no column to write, in a world where A has no row', async () => {
@@ -103,14 +106,16 @@ describe('tenantIsolation()', function () {
 
     for (const kind of ['update-or', 'delete', 'insert-foreign-tenant', 'upsert', 'model-less-update', 'model-less-delete'] as const) {
       it(`finds a ${kind} that changes or adds a row of the other tenant`, async () => {
-        expect(await failureOf([confineSelectsFor(['IsoParent', 'IsoChild'])], { operations: [kind], numRuns: 20 })).to.match(new RegExp(`${kind} in t1 changed rows of t2: iso_(parent|child) #\\d+`));
+        // RefuseForeignParentForTest: an upsert of iso_child must carry a parent of A to reach its conflict.
+        expect(await failureOf([confineSelectsFor(BOTH), RefuseForeignParentForTest], { operations: [kind], numRuns: 20 })).to.match(new RegExp(`${kind} in t1 changed rows of t2: iso_(parent|child) #\\d+`));
       });
     }
 
-    it('fails a write that hits a constraint instead of counting it as refused', async () => {
-      // Nothing stamps the tenant column, so the copied row breaks its NOT NULL.
-      const message = await failureOf([confineSelectsFor(['IsoParent', 'IsoChild'])], { operations: ['insert'], numRuns: 5 });
-      expect(message).to.match(/insert in t1 failed on a constraint, which hides whether it reached the other tenant's rows: ConstraintViolation/);
+    it('finds an update-or whose orWhere escapes a tenant condition put in front of it', async () => {
+      const fakes = [confineSelectsFor(BOTH), confineWritesFor(BOTH, 'first')];
+      expect(await failureOf(fakes, { operations: ['update-or'], numRuns: 20 })).to.match(/update-or in t1 changed rows of t2: iso_child #\d+/);
+      const report = await withIsolationApp(fakes, (orm) => tenantIsolation({ ...base(orm), operations: ['update'], numRuns: 20 }));
+      expect([...report.ran.keys()]).to.deep.eq(['update']);
     });
 
     // Seeds whose first failing run comes early: fast-check shrinks from there, and every shrink step rebuilds a world.
@@ -146,12 +151,32 @@ describe('tenantIsolation()', function () {
       expect([...report.ran.keys()].sort()).to.deep.eq([...ISOLATION_READ_KINDS].sort());
     });
 
-    it('passes every write kind when writes are confined and inserts stamped, and reports the refused upsert', async () => {
-      const both = ['IsoParent', 'IsoChild'];
-      const report = await withIsolationApp([confineSelectsFor(both), confineWritesFor(both)], (orm) => tenantIsolation({ ...base(orm), operations: ISOLATION_WRITE_KINDS, numRuns: 30, seed: 3 }));
-      expect([...report.refused.keys()]).to.deep.eq(['upsert']);
-      expect(report.refused.get('upsert')).to.eq('NotSupported: upsert refused for the test');
-      expect([...report.ran.keys()].sort()).to.deep.eq([...ISOLATION_WRITE_KINDS].sort());
+    for (const dialect of ['sqlite', 'pglite'] as const) {
+      it(`passes every write kind when writes are confined and inserts stamped, and reports the refused upsert, on ${dialect}`, async () => {
+        const report = await withIsolationApp([confineSelectsFor(BOTH), confineWritesFor(BOTH)], (orm) => tenantIsolation({ ...base(orm), operations: ISOLATION_WRITE_KINDS, numRuns: 30, seed: 3 }), dialect);
+        expect(report.refused.get('upsert')).to.eq('NotSupported: upsert refused for the test');
+        // On PGlite the foreign key of iso_child refuses deleting a parent that still has children.
+        expect([...report.refused].filter(([kind, error]) => kind !== 'upsert' && !error.startsWith('ConstraintViolation'))).to.deep.eq([]);
+        expect([...report.ran.keys()].sort()).to.deep.eq([...ISOLATION_WRITE_KINDS].sort());
+      });
+    }
+
+    it('counts an insert that trips a constraint as refused, not as run', async () => {
+      // Nothing stamps the tenant column, so the copied row breaks its NOT NULL.
+      const report = await withIsolationApp([confineSelectsFor(BOTH)], (orm) => tenantIsolation({ ...base(orm), operations: ['insert'], numRuns: 5 }));
+      expect(report.refused.get('insert')).to.match(/^ConstraintViolation: /);
+      expect([...report.ran.keys()]).to.deep.eq([]);
+    });
+
+    it('runs no upsert on a model with no column to write a new value to', async () => {
+      const report = await withIsolationApp([], (orm) => tenantIsolation({ ...base(orm), models: [ISO_TAG], rows: isoTagRows, operations: ['upsert'], numRuns: 5 }));
+      expect([...report.ran.keys()]).to.deep.eq([]);
+    });
+
+    it('passes a join on a belongs-to keyed by another column than the key', async () => {
+      const report = await withIsolationApp([confineSelectsFor([...BOTH, 'IsoNote'])], (orm) => tenantIsolation({ ...base(orm), models: [...ISOLATED, ISO_NOTE], rows: isoNoteRows, operations: ['join'], numRuns: 30 }));
+      expect([...report.refused.keys()]).to.deep.eq([]);
+      expect([...report.ran.keys()]).to.deep.eq(['join']);
     });
 
     it('runs every operation through within()', async () => {

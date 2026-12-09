@@ -7,11 +7,11 @@ import type { Snapshot, SnapshotRow } from './snapshot.js';
 import type { Operation } from './world.js';
 
 export interface Outcome {
-  /** Whether a statement ran (or threw); false when the world gave the kind nothing to run on. */
+  /** Whether a statement ran (or threw other than on a constraint); false when the world gave the kind nothing to run on. */
   readonly ran: boolean;
   /** `table #key` of each returned row, at any depth, that is not tenant A's. */
   readonly leaked: readonly string[];
-  /** Set when a read returned a different set of A's own rows than its keys name, or a statement failed on a constraint. */
+  /** Set when a read returned a different set of A's own rows than its keys name. */
   readonly mismatch?: string;
   /** `Name: message` of the error the operation threw. */
   readonly refused?: string;
@@ -247,7 +247,7 @@ const keysNamedOn = (m: CheckedModel, models: readonly CheckedModel[]): string[]
 function valueColumn(m: CheckedModel, ctx: Context): string | undefined {
   const { descriptor } = m;
   const reserved = new Set([m.primaryKey, m.column, descriptor.SoftDelete?.DeletedAt, descriptor.Archived?.ArchivedAt, descriptor.VersionColumn, ...belongsToKeys(m), ...keysNamedOn(m, ctx.models)]);
-  return descriptor.Columns.find((c) => !reserved.has(c.Name) && !c.PrimaryKey && !c.Unique && !c.Ignore && !c.Virtual && !c.Aggregate && !c.IsForeignKey)?.Name;
+  return descriptor.Columns.find((c) => !reserved.has(c.Name) && !c.PrimaryKey && !m.unique.has(c.Name) && !c.Ignore && !c.Virtual && !c.Aggregate && !c.IsForeignKey)?.Name;
 }
 
 /** A non-null value of `column` that no targeted row of B holds: a write that leaves B's value as it was hides a leak. */
@@ -288,12 +288,12 @@ const sourceOf = (m: CheckedModel, o: Operation, ctx: Context): SnapshotRow | un
 
 const without = (values: Readonly<Record<string, unknown>>, ...names: string[]): Record<string, unknown> => Object.fromEntries(Object.entries(values).filter(([name]) => !names.includes(name)));
 
-/** Inserts a copy of a row of A; skipped on a model with a unique column, which the copy would hit. */
+/** Inserts a copy of a row of A; skipped on a table with a unique index besides the key, which the copy would hit. */
 const inserting =
   (row: (m: CheckedModel, source: SnapshotRow, ctx: Context) => Record<string, unknown>): Step =>
   ({ m }, o, ctx) => {
     const source = sourceOf(m, o, ctx);
-    return source === undefined || m.descriptor.Columns.some((c) => c.Unique && !c.PrimaryKey) ? undefined : written(() => m.model.insert(row(m, source, ctx)));
+    return source === undefined || m.unique.size > 0 ? undefined : written(() => m.model.insert(row(m, source, ctx)));
   };
 
 const WRITES: Readonly<Record<IsolationWriteKind, readonly Step[]>> = {
@@ -316,16 +316,12 @@ const WRITES: Readonly<Record<IsolationWriteKind, readonly Step[]>> = {
       const bRow = ctx.snap.get(m.table)?.get(String(bKeys[0]));
       const foreign = belongsToKeys(m).filter((key) => bRow !== undefined && key in bRow.values);
       const source = sourceOf(m, o, ctx);
-      if (bRow === undefined || (foreign.length > 0 && source === undefined)) return undefined;
       const column = valueColumn(m, ctx);
       const value = column === undefined ? undefined : valueFor(m, column, [bKeys[0]], o, ctx);
+      // Without a new value a conflict update that leaves the tenant column out would write B's row back unchanged.
+      if (bRow === undefined || column === undefined || value === undefined || (foreign.length > 0 && source === undefined)) return undefined;
       // B's row under its own key, as A's: its foreign keys from A's row, since B's name rows a tenant layer refuses first.
-      const row = {
-        ...bRow.values,
-        ...Object.fromEntries(foreign.map((key) => [key, source?.values[key]])),
-        [m.column]: ctx.a,
-        ...(column !== undefined && value !== undefined ? { [column]: value } : {}),
-      };
+      const row = { ...bRow.values, ...Object.fromEntries(foreign.map((key) => [key, source?.values[key]])), [m.column]: ctx.a, [column]: value };
       // A model instance: its upsert takes the key as the conflict target, the static one the unique columns only.
       return written(() => new m.model(row).insert(InsertBehaviour.InsertOrUpdate));
     },
@@ -372,9 +368,10 @@ export async function perform(operation: Operation, models: readonly CheckedMode
     try {
       rows = await prepared.query();
     } catch (err) {
-      // A constraint error says nothing about whether the statement reached B's rows, so it is no refusal.
-      if (err instanceof UniqueViolation || err instanceof ConstraintViolation) return { ran, leaked: [], mismatch: `failed on a constraint, which hides whether it reached the other tenant's rows: ${describeError(err)}` };
-      return { ran, leaked: [], refused: describeError(err) };
+      // A constraint error is a refusal too, but checks nothing: the operation does not count as run, so a kind that
+      // only ever trips a constraint drops out of `ran`.
+      const constrained = err instanceof UniqueViolation || err instanceof ConstraintViolation;
+      return { ran: ran && !constrained, leaked: [], refused: describeError(err) };
     }
     const verdict = prepared.check(rows);
     if (verdict.leaked.length > 0 || verdict.mismatch !== undefined) return { ran, ...verdict };

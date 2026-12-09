@@ -62,6 +62,23 @@ export class IsoChild extends ModelBase<IsoChild> {
   public Parent: SingleRelation<IsoParent>;
 }
 
+/** Belongs to a parent by its label, not by its key. */
+@Connection(ISO_CONNECTION)
+@Model('iso_note')
+export class IsoNote extends ModelBase<IsoNote> {
+  @Primary()
+  public Id: number;
+
+  public tenant_id: string;
+
+  public body: string;
+
+  public parent_label: string;
+
+  @BelongsTo('IsoParent', 'parent_label', 'label')
+  public Parent: SingleRelation<IsoParent>;
+}
+
 /** Nothing but a key and a tenant: no column a write could set. */
 @Connection(ISO_CONNECTION)
 @Model('iso_tag')
@@ -80,11 +97,20 @@ export class TestingOrmIsolation_2026_12_08_00_00_00 extends OrmMigration {
       t.string('tenant_id', 64).notNull();
       t.string('label', 32).notNull();
     });
+    // Per tenant, as multi-tenant schemas key their natural keys; no column flag shows an index of two columns.
+    await connection.index().table('iso_parent').name('iso_parent_tenant_label').unique().columns(['tenant_id', 'label']);
     await connection.schema().createTable('iso_child', (t) => {
       t.int('Id').primaryKey().autoIncrement();
       t.string('tenant_id', 64).notNull();
       t.string('note', 32).notNull();
       t.int('parent_id').notNull();
+      t.foreignKey('parent_id').references('iso_parent', 'Id');
+    });
+    await connection.schema().createTable('iso_note', (t) => {
+      t.int('Id').primaryKey().autoIncrement();
+      t.string('tenant_id', 64).notNull();
+      t.string('body', 32).notNull();
+      t.string('parent_label', 32).notNull();
     });
     await connection.schema().createTable('iso_tag', (t) => {
       t.int('Id').primaryKey().autoIncrement();
@@ -101,6 +127,8 @@ export const ISOLATED = [
   { model: IsoParent, table: 'iso_parent', column: 'tenant_id' },
   { model: IsoChild, table: 'iso_child', column: 'tenant_id' },
 ] as const;
+
+export const ISO_NOTE = { model: IsoNote, table: 'iso_note', column: 'tenant_id' } as const;
 
 /** One parent and two children per unit, written with the tenant column set: no tenant layer stamps it here. */
 export async function isoRows(tenant: string, size: number): Promise<void> {
@@ -120,14 +148,20 @@ export async function isoTagRows(tenant: string, size: number): Promise<void> {
   for (let i = 0; i < size; i++) await IsoTag.insert({ tenant_id: tenant });
 }
 
+/** isoRows() and a note on each parent. */
+export async function isoNoteRows(tenant: string, size: number): Promise<void> {
+  await isoRows(tenant, size);
+  for (let i = 0; i < size; i++) await IsoNote.insert({ tenant_id: tenant, body: `${tenant}-n${i}`, parent_label: `${tenant}-p${i}` });
+}
+
 /** Parents labelled 'special' only, so every parent row is hydrated as IsoSpecialParent. */
 export async function specialParentRows(tenant: string, size: number): Promise<void> {
-  for (let i = 0; i < size; i++) await IsoParent.insert({ tenant_id: tenant, label: 'special' });
+  if (size > 0) await IsoParent.insert({ tenant_id: tenant, label: 'special' });
 }
 
 const tableOf = (model: object | undefined): string | undefined => (model === undefined ? undefined : extractModelDescriptor(model)?.TableName);
 
-const tablesOf = (names: readonly string[]): readonly string[] => [...ISOLATED, ISO_TAG].filter((entry) => names.includes(entry.model.name)).map((entry) => entry.table);
+const tablesOf = (names: readonly string[]): readonly string[] => [...ISOLATED, ISO_TAG, ISO_NOTE].filter((entry) => names.includes(entry.model.name)).map((entry) => entry.table);
 
 const onTables = (query: QueryBuilder, tables: readonly string[]): boolean => {
   const table = tableOf(query.Model) ?? query.Table;
@@ -183,8 +217,11 @@ export function confineDroppingConditionsFor(names: readonly string[]): Class<Qu
   };
 }
 
-/** Confines updates and deletes of the named models' tables to the current tenant, stamps it on inserts and refuses an upsert. */
-export function confineWritesFor(names: readonly string[]): Class<QueryMiddleware> {
+/**
+ * Confines updates and deletes of the named models' tables to the current tenant, stamps it on inserts and refuses an
+ * upsert. With `condition` 'first' the tenant condition goes in front of the caller's, ungrouped, so an orWhere escapes it.
+ */
+export function confineWritesFor(names: readonly string[], condition: 'grouped' | 'first' = 'grouped'): Class<QueryMiddleware> {
   const tables = tablesOf(names);
   return class ConfineWritesForTest extends QueryMiddleware {
     public beforeQueryExecution(query: QueryBuilder): void {
@@ -193,11 +230,25 @@ export function confineWritesFor(names: readonly string[]): Class<QueryMiddlewar
       if (query instanceof InsertQueryBuilder) {
         if (query.Update) throw new NotSupported('upsert refused for the test');
         query.forceColumn('tenant_id', tenant.id);
-      } else if (query instanceof UpdateQueryBuilder || query instanceof DeleteQueryBuilder) {
+      } else if ((query instanceof UpdateQueryBuilder || query instanceof DeleteQueryBuilder) && condition === 'grouped') {
         scope(query, tenant.id);
+      } else if (query instanceof UpdateQueryBuilder || query instanceof DeleteQueryBuilder) {
+        query.where('tenant_id', tenant.id);
+        const statement = query.Statements.pop();
+        if (statement !== undefined) query.Statements.unshift(statement);
       }
     }
   };
+}
+
+/** Refuses an insert into iso_child whose parent_id names no parent the current tenant can read. */
+export class RefuseForeignParentForTest extends QueryMiddleware {
+  public async beforeQueryExecution(query: QueryBuilder): Promise<void> {
+    if (!(query instanceof InsertQueryBuilder) || !onTables(query, ['iso_child']) || currentTenant() === undefined) return;
+    const keys = query.getColumnValues('parent_id');
+    const own = await IsoParent.query().whereIn('Id', keys);
+    if (own.length < new Set(keys).size) throw new NotSupported('a parent of another tenant refused for the test');
+  }
 }
 
 export class RefuseCountsForTest extends QueryMiddleware {
@@ -210,9 +261,9 @@ export class RefuseCountsForTest extends QueryMiddleware {
 
 const SILENT = { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] };
 
-/** A fresh migrated sqlite :memory: app with `middlewares` registered, disposed after `fn`. */
-export async function withIsolationApp<T>(middlewares: ReadonlyArray<Class<QueryMiddleware>>, fn: (orm: Orm) => Promise<T>): Promise<T> {
-  const db = await createTestDatabase({ dialect: 'sqlite', connection: ISO_CONNECTION });
+/** A fresh migrated :memory: app with `middlewares` registered, disposed after `fn`. SQLite here enforces no foreign key. */
+export async function withIsolationApp<T>(middlewares: ReadonlyArray<Class<QueryMiddleware>>, fn: (orm: Orm) => Promise<T>, dialect: 'sqlite' | 'pglite' = 'sqlite'): Promise<T> {
+  const db = await createTestDatabase({ dialect, connection: ISO_CONNECTION });
   const app = await createTestApp({
     config: { logger: SILENT, db: { DefaultConnection: ISO_CONNECTION, StrictTableCheck: false, Connections: [db.config] } },
     register: (container) => {
