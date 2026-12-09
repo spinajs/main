@@ -5,7 +5,7 @@ import _ from 'lodash';
 import '@spinajs/log';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
-import { BelongsTo, Connection, CreatedAt, InsertBehaviour, Model, ModelBase, Orm, OrmDriver, Primary, QueryContext, UpdatedAt } from '@spinajs/orm';
+import { BelongsTo, Connection, CreatedAt, createQuery, InsertBehaviour, InsertQueryBuilder, Model, ModelBase, Orm, OrmDriver, Primary, QueryContext, UpdatedAt } from '@spinajs/orm';
 import type { SingleRelation } from '@spinajs/orm';
 import { DateTime } from 'luxon';
 
@@ -167,5 +167,11 @@ describe('mssql upsert of a model: the conflict clause updates only the columns 
 
     expect(SENT).to.have.length(1);
     expect(SENT[0], SENT[0]).to.contain('WHEN MATCHED THEN UPDATE SET [Name] = ?,[UpdatedAt] = ? WHEN NOT MATCHED THEN INSERT');
+  });
+
+  it('a model-bound onDuplicate() without columns on a model without a UNIQUE constraint matches on its key', async () => {
+    await createQuery(models.UwcOwned, InsertQueryBuilder).query.values({ Id: 1, Name: 'a' }).onDuplicate().update(['Name']);
+
+    expect(SENT[0], SENT[0]).to.contain('ON (target.[Id] = source.[Id]) WHEN MATCHED THEN UPDATE SET [Name] = ?');
   });
 });
