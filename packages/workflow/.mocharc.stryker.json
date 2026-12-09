@@ -1,0 +1,8 @@
+{
+  "extensions": ["ts"],
+  "timeout": 20000,
+  "spec": ["test/**/*.test.ts"],
+  "grep": "^(?!.*@timing)",
+  "ignore": ["test/integration/**"],
+  "require": ["../../scripts/mutation/mocha-setup.mjs"]
+}
