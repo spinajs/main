@@ -4,7 +4,8 @@ import type { DecisionRecord, ReplayMissing, ReplayOptions, ReplayRead, ReplayRe
 import { policyHash } from '../canonical.js';
 import { IREvaluator } from '../eval/evaluator.js';
 import type { ExplainNode, Truth } from '../eval/explain.js';
-import type { PolicyIR } from '../ir.js';
+import { relationOn } from '../ir.js';
+import type { PolicyIR, RelationName, TypeName } from '../ir.js';
 import { capturedNodes, checkCapturedState } from './attributes.js';
 import type { AttributeHistoryContributor, HistoryContributor, StoredPolicySplicer } from './contributor.js';
 import { conditionReads, instantOf, policyProblems, recordProblems, replayContext, replayWindow } from './context.js';
@@ -104,6 +105,13 @@ function reportOf(record: DecisionRecord, deps: ReplayDeps, outcome: Outcome, o:
   };
 }
 
+/** The relation the record's permission is bound to on the record's resource type. */
+function bindingOn(ir: PolicyIR, record: DecisionRecord): { type: TypeName; relation: RelationName } | undefined {
+  const bound = Object.entries(ir.permissions).find(([p]) => p === record.permission)?.[1];
+  const relation = bound === undefined ? undefined : relationOn(bound, record.resource.type);
+  return relation === undefined ? undefined : { type: record.resource.type, relation };
+}
+
 async function evaluate(record: DecisionRecord, deps: ReplayDeps, o: { maxChanges: number; signal: AbortSignal; truncated: readonly string[] }, run: Run): Promise<Outcome> {
   const problems = recordProblems(record, o.truncated);
   if (problems.length > 0) return blocked(problems);
@@ -120,8 +128,7 @@ async function evaluate(record: DecisionRecord, deps: ReplayDeps, o: { maxChange
   const kinds = [...new Set([...deps.contributors, ...deps.splicers, ...[attributes].filter((a) => a !== undefined)].map((c) => c.kind))];
   const historyLimits = { maxChanges: o.maxChanges, maxKeys: limits.maxKeys, window: replayWindow(record, limits), ...(limits.precisionMs === undefined ? {} : { precisionMs: limits.precisionMs }), ...(deps.now === undefined ? {} : { now: deps.now }) };
   const history = (run.history = await deps.history(t, kinds, historyLimits, o.signal));
-  const binding = Object.entries(ir.permissions).find(([p]) => p === record.permission)?.[1];
-  const spliced = await spliceStoredPolicy(ir, t, deps.splicers, history, deps.keyState, binding);
+  const spliced = await spliceStoredPolicy(ir, t, deps.splicers, history, deps.keyState, bindingOn(ir, record));
   run.reads.push(...spliced.reads);
   const ctx = replayContext(record);
   const source = new HistoricalTupleSource(spliced.ir, t, deps.contributors, history, deps.keyState, ctx.at);

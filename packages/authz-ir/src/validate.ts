@@ -1,7 +1,7 @@
 import { parseCondition } from '@spinajs/authz';
 import type { ConditionOp, ConditionOperand, ParsedCondition } from '@spinajs/authz';
 
-import { parseSubjectTypeRef } from './ir.js';
+import { boundTypes, parseSubjectTypeRef, relationOn } from './ir.js';
 import type { CaveatDef, CaveatName, CaveatParamType, IRCode, IRDiagnostic, PolicyIR, Rewrite, TypeDef, TypeName } from './ir.js';
 
 /**
@@ -18,7 +18,10 @@ export function validateIR(ir: PolicyIR): IRDiagnostic[] {
   v.cycles();
   for (const [name, caveat] of Object.entries(ir.caveats)) checkCaveat(name, caveat.params, caveat.expr, v.out);
   for (const [name, b] of Object.entries(ir.permissions)) {
-    if (!v.has(b.type, b.relation)) v.report('IR005', `permissions.${name}`, `${name} is bound to ${b.type}#${b.relation}, which does not exist`);
+    for (const type of boundTypes(b)) {
+      const relation = relationOn(b, type) ?? b.relation;
+      if (!v.has(type, relation)) v.report('IR005', `permissions.${name}`, `${name} is bound to ${type}#${relation}, which does not exist`);
+    }
   }
   return v.out;
 }

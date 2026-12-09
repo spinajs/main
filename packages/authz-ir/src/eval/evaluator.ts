@@ -1,7 +1,7 @@
 import { compilePermissionGlob, isPermissionGlob } from '@spinajs/authz';
 import type { ConditionFunction, Permission } from '@spinajs/authz';
 
-import { GLOBAL_OBJECT, GLOBAL_TYPE } from '../ir.js';
+import { GLOBAL_OBJECT, GLOBAL_TYPE, boundTypes, relationOn } from '../ir.js';
 import type { ObjectRef, PermissionBinding, PolicyIR, PrincipalFacts, RelationName, TupleSubjectRef, TypeName } from '../ir.js';
 import { CaveatEvaluator } from './caveats.js';
 import type { CaveatContext } from './caveats.js';
@@ -74,8 +74,9 @@ export class IREvaluator {
     const binding = own(this.ir.permissions, input.permission) ? this.ir.permissions[input.permission] : undefined;
     const resource = rootRef(input.resource);
     if (binding === undefined) return { truth: 'deny', tree: explainNode(`${input.permission} is bound to no relation`, 'deny', 'permissions') };
-    if (binding.type !== resource.type) return { truth: 'deny', tree: explainNode(`${input.permission} applies to ${binding.type}, not ${resource.type}`, 'deny', `permissions.${input.permission}`) };
-    return this.asPrincipal(input.principal, [], 0, { ...input, resource }, binding);
+    const relation = relationOn(binding, resource.type);
+    if (relation === undefined) return { truth: 'deny', tree: explainNode(`${input.permission} applies to ${boundTypes(binding).join(', ')}, not ${resource.type}`, 'deny', `permissions.${input.permission}`) };
+    return this.asPrincipal(input.principal, [], 0, { ...input, resource }, { ...binding, type: resource.type, relation });
   }
 
   /** One level of the userset rewrite of `object#relation` (Zanzibar Expand). @throws TypeError for an unknown relation */
@@ -86,7 +87,7 @@ export class IREvaluator {
   /** Objects of `type` the check allows, sorted; see `objectCandidates` for what is enumerable. @throws IRLimitExceeded */
   async *listObjects(input: Omit<EvalInput, 'resource'> & { type: TypeName }): AsyncIterable<ObjectRef> {
     const binding = own(this.ir.permissions, input.permission) ? this.ir.permissions[input.permission] : undefined;
-    if (binding === undefined || binding.type !== input.type) return;
+    if (binding === undefined || relationOn(binding, input.type) === undefined) return;
     for (const resource of await objectCandidates(this.ir, this.tuples, input.principal, input.type, this.maxCalls)) {
       if ((await this.check({ ...input, resource })).truth === 'allow') yield resource;
     }

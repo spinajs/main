@@ -10,6 +10,8 @@ import type { CaveatDef, CaveatName, CombineIR, FieldRules, OpaqueRef, PolicyIR,
 /** A permission as one model grants and denies it; `merge` combines the models into one binding. */
 export interface FragmentBinding {
   type: TypeName;
+  /** The other resource types it binds the permission on, with the same `permit` and `deny` names. */
+  also?: readonly TypeName[];
   /** The relation that permits; absent when the model only denies. */
   permit?: RelationName;
   /** The relation that denies, for models with deny effects. */
@@ -61,8 +63,8 @@ export const permissionRelation = (permission: Permission): RelationName => `per
 
 /**
  * Unions the fragments into one `PolicyIR`: adds the `$global` root type, gives every type without a `parent`
- * relation the constant `parent -> $global` link (G21), binds each permission through the `combine` route of its
- * type (G5; a lone permitting relation directly) and lists models without a fragment as opaque. The first
+ * relation the constant `parent -> $global` link (G21), binds each permission on each of its types through the
+ * `combine` route of that type (G5; a lone permitting relation directly) and lists models without a fragment as opaque. The first
  * definition of a relation, permission or caveat wins; a different later one is a conflict.
  */
 export function mergeFragments(fragments: readonly IRFragment[], options: MergeOptions = {}): { ir: PolicyIR; conflicts: MergeConflict[] } {
@@ -171,28 +173,44 @@ function closeAtGlobal(ir: PolicyIR): void {
   }
 }
 
+type Vote = FragmentBinding & { model: string };
+
 function bindPermissions(ir: PolicyIR, fragments: readonly IRFragment[], order: readonly string[], conflicts: MergeConflict[]): void {
   const rank = (model: string): number => (order.includes(model) ? order.indexOf(model) : order.length);
   const sorted = [...fragments].sort((a, b) => rank(a.model) - rank(b.model));
-  const byPermission = new Map<Permission, Array<FragmentBinding & { model: string }>>();
-  for (const f of sorted) for (const [p, b] of Object.entries(f.permissions ?? {})) byPermission.set(p, [...(byPermission.get(p) ?? []), { ...b, model: f.model }]);
-  for (const [permission, bindings] of byPermission) {
-    const [first] = bindings;
-    const same = bindings.filter((b) => b.type === first.type);
-    if (same.length < bindings.length) conflicts.push({ path: `permissions.${permission}`, message: `${permission} is bound to several types; only ${first.type} is kept` });
-    const fields = same.find((b) => b.fields !== undefined)?.fields;
-    const base = { type: first.type, list: same.some((b) => b.list === true), source: first.source, ...(fields === undefined ? {} : { fields }) };
-    const route = routeFor(ir.combine, first.type);
-    const rewrite = combineVotes(route, same);
-    if ('computed' in rewrite) {
-      ir.permissions[permission] = { ...base, relation: rewrite.computed };
-      continue;
+  const byPermission = new Map<Permission, Map<TypeName, Vote[]>>();
+  for (const f of sorted) {
+    for (const [p, b] of Object.entries(f.permissions ?? {})) {
+      const types = byPermission.get(p) ?? new Map<TypeName, Vote[]>();
+      for (const type of [b.type, ...(b.also ?? [])]) types.set(type, [...(types.get(type) ?? []), { ...b, type, model: f.model }]);
+      byPermission.set(p, types);
     }
-    const relation = permissionRelation(permission);
-    if (own(ir.types[first.type].relations, relation) || own(ir.types[first.type].permissions, relation)) conflicts.push({ path: `types.${first.type}.permissions.${relation}`, message: `${relation} is already defined; ${permission} overwrites it` });
-    ir.types[first.type].permissions[relation] = rewrite;
-    ir.permissions[permission] = { ...base, relation };
   }
+  for (const [permission, types] of byPermission) {
+    const [[primary, first], ...others] = [...types];
+    const all = [...types.values()].flat();
+    const fields = all.find((b) => b.fields !== undefined)?.fields;
+    const relation = bindOn(ir, permission, primary, first, conflicts);
+    const also = others.map(([type, votes]): [TypeName, RelationName] => [type, bindOn(ir, permission, type, votes, conflicts)]);
+    ir.permissions[permission] = {
+      type: primary,
+      relation,
+      ...(also.length === 0 ? {} : { also: Object.fromEntries(also) }),
+      list: all.some((b) => b.list === true),
+      source: first[0].source,
+      ...(fields === undefined ? {} : { fields }),
+    };
+  }
+}
+
+/** The relation that grants `permission` on `type`: a lone permitting model's own, else `perm_<P>` over the votes of that type. */
+function bindOn(ir: PolicyIR, permission: Permission, type: TypeName, votes: readonly Vote[], conflicts: MergeConflict[]): RelationName {
+  const rewrite = combineVotes(routeFor(ir.combine, type), votes);
+  if ('computed' in rewrite) return rewrite.computed;
+  const relation = permissionRelation(permission);
+  if (own(ir.types[type].relations, relation) || own(ir.types[type].permissions, relation)) conflicts.push({ path: `types.${type}.permissions.${relation}`, message: `${relation} is already defined; ${permission} overwrites it` });
+  ir.types[type].permissions[relation] = rewrite;
+  return relation;
 }
 
 /**
