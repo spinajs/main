@@ -17,24 +17,21 @@ interface Work {
   readonly model: ModelClass;
   readonly entry: ResourceEntry;
   readonly columns: readonly RelationColumn[];
-  /** The model name parent changes are logged under: the class the IR names the parent source after. */
-  readonly parentModel: string;
-  /** The parent columns of that class; a derived parent only the written class has is logged under it, which replay reads. */
-  readonly parentColumns: ReadonlySet<string>;
+  /** The class each parent column's changes are logged under, as the IR names its source (`tableParents`). */
+  readonly parentSources: ReadonlyMap<string, ModelClass>;
 }
 
 function workOf({ kind, model, query }: WriteStatement): Work | undefined {
   const own = entryOf(model);
   if (!own || own.changelog === false) return undefined;
-  const { entry, declaring } = tableParents(model, own);
+  const { entry, sources } = tableParents(model, own);
   const columns = changelogColumns(entry);
   if (columns.length === 0) return undefined;
   if (kind === 'update') {
     const written = Object.keys(query.Value ?? {});
     if (!columns.some((c) => written.includes(c.column) || (c.typeColumn !== undefined && written.includes(c.typeColumn)))) return undefined;
   }
-  const parentColumns = new Set((entryOf(declaring)?.parents ?? []).map((p) => p.column));
-  return { kind, model, entry, columns, parentModel: nameOf(declaring), parentColumns };
+  return { kind, model, entry, columns, parentSources: sources };
 }
 
 function refOf(c: RelationColumn, row: Readonly<Record<string, unknown>> | undefined): ResourceRef | null {
@@ -57,7 +54,7 @@ function changesOf(work: Work, rows: readonly RowChange[]): ChangeEntry[] {
         kind: 'column',
         op: before === undefined ? 'add' : after === undefined ? 'remove' : 'put',
         key: `${resourceKey({ type: work.entry.type, id })}#${c.relation}`,
-        payload: { model: c.relation === 'parent' && work.parentColumns.has(c.column) ? work.parentModel : nameOf(work.entry.registered), column: c.column, old: from, new: to },
+        payload: { model: nameOf((c.relation === 'parent' ? work.parentSources.get(c.column) : undefined) ?? work.entry.registered), column: c.column, old: from, new: to },
       });
     }
   }
