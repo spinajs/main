@@ -188,5 +188,6 @@ export async function everyChange(after: number) {
 | `HistoryConfigError` | The model is not tracked; a row has no primary key value; a query value is out of range. |
 | `AuditNotSupported` | The trail has no reader in this application: every method rejects with the trail's error, `audit: trail "logged" (store LogAuditStore) cannot be read from this application (of)`. A trail of `LogAuditStore` cannot be written by history either. |
 | `AuditConfigError` | The trail is not configured. |
+| `NotSupported` | Inside a tenant scope with `@spinajs/tenancy-orm` installed: every read of the trail (`of`, `since`, `byActor`, `asOf`, `latest`, `latestBefore`, the coverage) and `forget`, which would read or erase the history of every tenant. Call them with no tenant scope or inside `runAcrossTenants(reason)`. `current` and `currentWhere` read the model's table and are confined to the tenant. |
 
 On a shipping trail, reads see an event once it was shipped ([Shipping](../audit/06-shipping.md)). Reads apply no authorization: an application that exposes them decides who may call them.
