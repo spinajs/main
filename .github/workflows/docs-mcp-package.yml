@@ -1,0 +1,57 @@
+name: docs-mcp-package
+
+# Builds @spinajs/docs-mcp from this commit, packs it, installs the tarball into a scratch project
+# and talks MCP to it (installed bin and npx). Never publishes; docs-mcp-release.yml does that.
+
+on:
+  pull_request:
+    paths:
+      - "docs/**"
+      - "docs-platform/**"
+      - ".github/workflows/docs-mcp-*.yml"
+  push:
+    branches: [v4]
+    paths:
+      - "docs/**"
+      - "docs-platform/**"
+      - ".github/workflows/docs-mcp-*.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pack:
+    name: pack (${{ matrix.os }}, node ${{ matrix.node }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    concurrency:
+      group: docs-mcp-package-${{ github.ref }}-${{ matrix.os }}-${{ matrix.node }}
+      cancel-in-progress: true
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, node: 22.x }
+          - { os: ubuntu-latest, node: 24.x }
+          - { os: windows-latest, node: 22.x }
+    defaults:
+      run:
+        working-directory: docs-platform
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+          cache-dependency-path: docs-platform/package-lock.json
+      - name: install
+        run: npm ci
+      - name: test
+        run: npm test -w @docs-platform/docs-mcp
+      - name: build
+        run: npm run build -w @docs-platform/docs-mcp
+        env:
+          DOCS_SITE_ORIGIN: ${{ vars.DOCS_SITE_ORIGIN }}
+      - name: pack and smoke
+        run: npm run smoke:pack -w @docs-platform/docs-mcp
