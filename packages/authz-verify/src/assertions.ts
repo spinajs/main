@@ -151,7 +151,10 @@ export async function verifyAssertion(ir: PolicyIR, a: Assertion, options: Bound
   if (views.length === 1) return verifyIn(views[0], a, options);
   const verdicts: Verdict[] = [];
   for (const view of views) verdicts.push(await verifyIn(view, a, options));
-  return combine(verdicts, ir);
+  const verdict = combine(verdicts, ir);
+  // A view's holds can carry a note (nothing was searched on that type); combine keeps the verdict only.
+  const notes = [...new Set(verdicts.flatMap((v) => (v.result === 'holds' && v.message !== undefined ? [v.message] : [])))];
+  return verdict.result === 'holds' && notes.length > 0 ? { ...verdict, message: notes.join('; ') } : verdict;
 }
 
 /** `a` on a view whose permissions are bound to one type each, once the whole IR named everything `a` names. */

@@ -29,6 +29,15 @@ function filesIR(statOnFiles: boolean): PolicyIR {
   };
 }
 
+/** The violation sits on the alphabetically last view: `zip` sorts after `fs`, and its relation has another name. */
+function zipIR(): PolicyIR {
+  const ir = filesIR(false);
+  ir.types.zip = { relations: ir.types.file.relations, permissions: { open: ir.types.file.permissions.read } };
+  delete ir.types.file;
+  ir.permissions['fs:read'] = { ...ir.permissions['fs:read'], also: { zip: 'open' } };
+  return ir;
+}
+
 describe('authz-verify: a permission bound to several types', () => {
   it('splits the IR into one view per bound type, each permission bound where it applies', () => {
     const views = bindingViews(filesIR(false));
@@ -57,5 +66,21 @@ describe('authz-verify: a permission bound to several types', () => {
     base.types.file.permissions.read = { tupleToUserset: { tupleset: 'parent', computed: 'admin' } };
     const row = (await permissionDiff(base, filesIR(false))).rows.find((r) => r.holder === 'file#viewer' && r.permission === 'fs:read');
     expect([row?.before, row?.after, row?.engine, row?.counterexample?.resource.type]).to.deep.equal(['never', 'always', 'exact', 'file']);
+  });
+
+  it('analyses every view: a violation on the last one', async () => {
+    const [never, only] = defineAssertions(({ never: n, onlyVia }) => [n({ holder: 'public', permission: 'fs:read' }), onlyVia('fs:read', ['$global#admin'])]).assertions;
+    expect((await verifyAssertion(zipIR(), never)).result).to.equal('violated');
+    expect((await verifyAssertion(zipIR(), only)).result).to.equal('violated');
+    expect(accessOf(permissionMatrix(zipIR()), 'zip#viewer', 'fs:read')).to.equal('always');
+  });
+
+  it('diffs a widened cell on a second type from its own direct path', async () => {
+    const base = filesIR(false);
+    base.types.file.permissions.read = { tupleToUserset: { tupleset: 'parent', computed: 'admin' } };
+    const head = filesIR(false);
+    head.types.file.permissions.read = { union: [{ computed: 'viewer' }, { intersection: [] }] };
+    const row = (await permissionDiff(base, head)).rows.find((r) => r.holder === 'file#viewer' && r.permission === 'fs:read');
+    expect([row?.code, row?.counterexample?.tuples.map((t) => `${t.object.type}#${t.relation}`)]).to.deep.equal(['AZV010', ['file#viewer']]);
   });
 });
