@@ -83,3 +83,22 @@ await runInTenant('acme', () => teams.addTeamMember(teamAdmin, teamId, { type: '
   `{ authz: { rbac: { roles: { 'team.admin': { revoke: ['team:members.admit'] } } } } }`.
 - Leaving a team never removes the tenant membership.
 - A group or a team added as a member (a set) brings nobody new into the tenant.
+
+## Leaving a tenant
+
+```ts
+import { removeTenantMember } from '@spinajs/tenancy-orm/teams';
+
+const removed = await runInTenant('acme', () => removeTenantMember(tenantAdmin, { type: 'user', id: 'u7' }));
+// removed.scopes: ['tenant:acme', 'team:…', 'group:…']; removed.sets: the group sets u7 was added to
+```
+
+The actor needs `tenant:members.remove` at the tenant. Everything u7 holds at the tenant and at its teams and groups is
+revoked in one batch (at most `authz.admin.maxBatch` commands, 100 by default); what u7 holds in other tenants stays.
+The last `team.owner` of a team and the last `tenant.owner` of the tenant cannot be removed: the batch is refused as a
+whole, so transfer the ownership first.
+
+## Deleting a tenant
+
+`purgeTenantTeams()`, run inside the tenant's scope, purges every team of the tenant with its sub-teams, groups,
+invitations and authz scopes. The tenant lifecycle calls it when it deletes a tenant.

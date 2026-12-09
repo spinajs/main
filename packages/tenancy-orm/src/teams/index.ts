@@ -18,3 +18,4 @@ export { TenantTeamMembershipHook, holdsDirectly } from './membership.js';
 export { tenancyAuthzContainer } from '../authz/host.js';
 export { removeTenantMember } from './removal.js';
 export type { RemovedFromTenant } from './removal.js';
+export { purgeTenantTeams } from './purge.js';
