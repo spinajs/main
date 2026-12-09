@@ -19,7 +19,7 @@ A policy permits or denies a set of permissions, for the requests it targets, wh
 | `effect` | `'permit' \| 'deny'` | yes | What the policy votes. | One of the two. |
 | `permissions` | `string[]` | yes | Permissions or globs: `invoice:update`, `invoice:*`, `user.*:read`, `*`. | Non-empty; each a permission or a glob; an exact one must be registered. |
 | `resourceTypes` | `string[]` | no | Resource types it targets; omitted means every type. | Non-empty list of non-empty strings. |
-| `principalTypes` | `string[]` | no | Principal types it targets; a companion's type matches too (a share link's signed-in user). Under `authz.principals.companions: 'refuse'` a principal with companions is denied before any policy is read. | As above. |
+| `principalTypes` | `string[]` | no | Principal types it targets; a companion's type matches too (a share link's signed-in user). Under `authz.principals.companions: 'refuse'` a principal with companions is denied before any policy is read. In the policy IR they are the caveat's `principalTypes`, matched against the principal and its companions as here. | As above. |
 | `actorTypes` | `string[]` | no | Types of the acting principal: `req.actor`, else the principal. Under `inherit` delegation the agent is the actor. | As above. |
 | `scope` | `{ type, id? }` | no | Applies at this node and below. Without `id`: any node of the type. `{ type: '$global' }` is everywhere. | `$global` takes no id; an empty id is refused. |
 | `when` | `Condition` | no | The condition ([Conditions](03-conditions.md)). | Parsed, function names and args included. |

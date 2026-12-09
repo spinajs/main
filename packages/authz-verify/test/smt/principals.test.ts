@@ -20,9 +20,10 @@ function compiledRbac(): PolicyIR {
   return parsed;
 }
 
-/** `doc:update` reads only the doc's parent, which no principal holds: nothing to search with. */
+/** `doc:update` reads only the doc's parent, which no principal holds, and no caveat names a principal type: nothing to search with. */
 function closedIR(): PolicyIR {
   const ir = abacIR();
+  ir.caveats = {};
   ir.types.doc.permissions = { only_parent: { computed: 'parent' } };
   ir.permissions = { 'doc:update': { type: 'doc', relation: 'only_parent', list: false, source: { origin: 'test' } } };
   return ir;

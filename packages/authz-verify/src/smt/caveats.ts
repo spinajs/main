@@ -146,7 +146,6 @@ export class CaveatEncoder {
 
   private comparison(attr: string, type: CaveatParamType, op: string, operand: unknown, params: Readonly<Record<string, CaveatParamType>>): Formula {
     const ref = refOf(operand);
-    this.modelled(attr);
     if (ref !== undefined) this.referenced(attr, ref);
     // A missing attribute is null for the evaluator and the engine; a constant here proves `never` for a permission denied on archived rows only.
     if (op === 'null') throw new Unsupported(`a null test on ${attr} is not modelled: the encoding gives every attribute a value`);
@@ -164,7 +163,6 @@ export class CaveatEncoder {
   }
 
   private referenced(attr: string, ref: string): void {
-    this.modelled(ref);
     // The universes hold only the principal and actor types a caveat names as literals: a type matched through a reference would never be searched.
     for (const path of ['principal.type', 'actor.type']) {
       if (attr === path || ref === path) throw new Unsupported(`${path} compared with ${attr === path ? ref : attr} is not modelled: the search covers the ${path.split('.')[0]} types a caveat names as literals`);
@@ -189,11 +187,6 @@ export class CaveatEncoder {
   /** `actor.*` is the principal's own where no other principal acts, as the engine reads `req.actor ?? req.principal`. */
   private acting(path: string): string {
     return this.acts === undefined && path.startsWith('actor.') ? `principal.${path.slice('actor.'.length)}` : path;
-  }
-
-  /** Refuses what the reference evaluator cannot confirm against the engine: `principal.type` where a policy's principalTypes may match a companion. */
-  private modelled(path: string): void {
-    if (path === 'principal.type' && this.ir.principal.companions !== 'refuse') throw new Unsupported("principal.type is not modelled: the ABAC engine also matches a policy's principalTypes against the principal's companions, which the reference evaluator does not have");
   }
 
   private number(path: string, type: CaveatParamType): Term {

@@ -2,7 +2,7 @@ import * as chai from 'chai';
 import 'mocha';
 import { DefaultConditionCompiler, PermissionRegistryImpl } from '@spinajs/authz';
 import { IREvaluator, MemoryTupleSource, mergeFragments, storedPolicyName, validateIR } from '@spinajs/authz-ir';
-import type { CaveatContext, PolicyIR, Truth } from '@spinajs/authz-ir';
+import type { CaveatContext, PolicyIR, PrincipalFacts, Truth } from '@spinajs/authz-ir';
 import { fakeModelInitContext } from '@spinajs/authz-testing';
 
 import { AbacModel, ConfigPolicyStore, MemoryPolicyStore, abacToIR, loadPolicy } from '../src/index.js';
@@ -32,7 +32,7 @@ function compile(): PolicyIR {
   return ir;
 }
 
-async function truth(ir: PolicyIR, permission: string, principal: { type: string; id: string; attributes?: Record<string, unknown> }, context?: CaveatContext): Promise<Truth> {
+async function truth(ir: PolicyIR, permission: string, principal: PrincipalFacts, context?: CaveatContext): Promise<Truth> {
   return (await new IREvaluator(ir, new MemoryTupleSource(ir)).check({ principal, permission, resource: { type: 'invoice', id: 'i1' }, ...(context ? { context } : {}) })).truth;
 }
 
@@ -42,8 +42,9 @@ describe('authz-abac: abacToIR', () => {
     expect(validateIR(ir)).to.deep.equal([]);
     expect(ir.types.invoice.permissions.abac_deny_invoice_update).to.deep.equal({ caveat: 'abac_frozen_invoices', of: { intersection: [] } });
     expect(ir.caveats.abac_staff_read).to.deep.equal({
-      params: { 'principal.type': 'string', 'principal.attributes.dept': 'string' },
-      expr: { all: [{ attr: 'principal.type', in: ['user'] }, { attr: 'principal.attributes.dept', eq: 'finance' }] },
+      params: { 'principal.attributes.dept': 'string' },
+      expr: { attr: 'principal.attributes.dept', eq: 'finance' },
+      principalTypes: ['user'],
     });
     expect(ir.permissions['invoice:update']).to.deep.equal({ type: 'invoice', relation: 'perm_invoice_update', list: false, source: { origin: 'config:authz.abac.policies' } });
     expect(ir.opaque).to.deep.equal([{ kind: 'rewrite', name: 'abac scope of policy org-only' }]);
@@ -58,6 +59,16 @@ describe('authz-abac: abacToIR', () => {
     expect(await truth(ir, 'invoice:update', { type: 'service', id: 's1', attributes: { dept: 'finance' } }, { resource: { status: 'open' } })).to.equal('deny');
     expect(await truth(ir, 'invoice:read', finance)).to.equal('allow');
     expect(await truth(ir, 'invoice:read', { type: 'user', id: 'u2', attributes: { dept: 'sales' } })).to.equal('unknown');
+    const serviceWithUser = { type: 'service', id: 's1', attributes: { dept: 'finance' }, companions: [{ type: 'user', id: 'u9' }] };
+    expect(await truth(ir, 'invoice:read', serviceWithUser)).to.equal('allow');
+  });
+
+  it('compiles a policy with targets and no when to principalTypes over an empty condition, and actorTypes to actor.type', () => {
+    const { ir } = mergeFragments([abacToIR(load([{ id: 'bots', effect: 'permit', permissions: ['invoice:read'], principalTypes: ['service', 'agent'], actorTypes: ['agent'] }]), registry())]);
+    expect(ir.caveats.abac_bots).to.deep.equal({ params: { 'actor.type': 'string' }, expr: { attr: 'actor.type', in: ['agent'] }, principalTypes: ['agent', 'service'] });
+    const { ir: plain } = mergeFragments([abacToIR(load([{ id: 'services', effect: 'permit', permissions: ['invoice:read'], principalTypes: ['service'] }]), registry())]);
+    expect(plain.caveats.abac_services).to.deep.equal({ params: {}, expr: { all: [] }, principalTypes: ['service'] });
+    expect(validateIR(ir)).to.deep.equal([]);
   });
 
   it('stored stores: every registered permission gets a stored placeholder in its permit and deny relations', () => {
