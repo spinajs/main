@@ -34,6 +34,9 @@
     },
     {
       "path": "../validation/tsconfig.build.json"
+    },
+    {
+      "path": "../tenancy-http/tsconfig.build.json"
     }
   ]
 }

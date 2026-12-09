@@ -7,6 +7,10 @@
     ".": {
       "types": "./lib/index.d.ts",
       "import": "./lib/index.js"
+    },
+    "./tenancy": {
+      "types": "./lib/tenancy.d.ts",
+      "import": "./lib/tenancy.js"
     }
   },
   "type": "module",
@@ -73,6 +77,14 @@
     "@spinajs/tenancy-http": "3.0.23",
     "@spinajs/tenancy-orm": "3.0.23",
     "@spinajs/testing": "3.0.23"
+  },
+  "peerDependencies": {
+    "@spinajs/tenancy-http": "3.0.23"
+  },
+  "peerDependenciesMeta": {
+    "@spinajs/tenancy-http": {
+      "optional": true
+    }
   },
   "types": "./lib/index.d.ts",
   "spinajs": {

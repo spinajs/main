@@ -85,6 +85,12 @@ await runInTenant('acme', () => teams.addTeamMember(teamAdmin, teamId, { type: '
   `{ authz: { rbac: { roles: { 'team.admin': { revoke: ['team:members.admit'] } } } } }`.
 - Leaving a team never removes the tenant membership.
 - A group or a team added as a member (a set) brings nobody new into the tenant.
+- Someone who is in no tenant yet accepts an invitation with its token alone: the entry finds the invitation by the
+  token's hash across tenants, as `SYSTEM`, and runs the acceptance inside the invitation's tenant when that tenant is
+  active; the invitation of a suspended or deleting tenant answers `invitation_unknown`. Over HTTP the accept route
+  needs no tenant (`import '@spinajs/teams-http/tenancy'`). Inside a tenant scope only that tenant's invitations are
+  found. On PostgreSQL with row level security on the team tables, the lookup across tenants reads no row unless the
+  process connects as `tenancy.orm.rlsBypassRole`: every acceptance outside a tenant then answers `invitation_unknown`.
 - A grant written straight through `AuthzAdmin` inside a tenant scope, at a team or a group, to a principal that holds no
   tenant role is refused with `hook:not_a_tenant_member`, unless the same batch grants it a tenant role. Grant
   `tenant.member` first, or go through `@spinajs/teams`. A dry run is not judged (`@spinajs/teams` dry-runs a join

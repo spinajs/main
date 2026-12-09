@@ -4,7 +4,7 @@ import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 
-import { TeamMembershipHook, TeamRootScope } from './ports.js';
+import { InvitationAcceptance, TeamMembershipHook, TeamRootScope } from './ports.js';
 
 /** The domain authz-orm keeps the teams' ancestors in. */
 export async function teamsDomain(): Promise<string> {
@@ -59,3 +59,5 @@ export async function executeJoin(actor: Principal, commands: readonly AuthzComm
   await execute(actor, commands, reason, { dryRun: true });
   await execute(SYSTEM, [...extra, ...commands], reason);
 }
+
+export const invitationAcceptance = (): InvitationAcceptance => DI.resolve(InvitationAcceptance);
