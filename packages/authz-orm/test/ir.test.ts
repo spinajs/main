@@ -2,6 +2,7 @@ import * as chai from 'chai';
 import 'mocha';
 import { IREvaluator, MemoryTupleSource, mergeFragments, validateIR } from '@spinajs/authz-ir';
 import type { IRFragment } from '@spinajs/authz-ir';
+import { AuthzConfigError } from '@spinajs/authz';
 import type { ChangeRecord } from '@spinajs/authz';
 import { Model, ModelBase, Primary } from '@spinajs/orm';
 
@@ -76,15 +77,18 @@ describe('authz-orm: ormToIR', () => {
     expect(Object.keys(fragments[0].types!.job.relations)).to.deep.equal(['parent', 'owner']);
   });
 
-  /** A parentless JobView and Job `@Parent('project')` on one table, `first` registered first; the tenant column is derived for `derivedFor`. */
-  function withTenantJobs(derivedFor: 'JobView' | 'both', body: (Job: ModelClass, JobView: ModelClass) => void, first: 'Job' | 'JobView' = 'JobView'): void {
+  /**
+   * A parentless ArchivedJob and Job `@Parent('project')` on one table, `first` registered first; the tenant column is
+   * derived for `derivedFor`. ArchivedJob comes first in the name order `compileDomainPolicy` merges fragments in.
+   */
+  function withTenantJobs(derivedFor: 'ArchivedJob' | 'both' | 'none', body: (Job: ModelClass, ArchivedJob: ModelClass) => void, first: 'ArchivedJob' | 'Job' = 'ArchivedJob'): void {
     const derived = new Set<unknown>();
     // As @spinajs/tenancy-orm/authz derives the tenant column for the classes of a tenant model.
     const tenantColumn: ParentSource = (model) => (derived.has(model) ? [{ property: 'tenant_id', column: 'tenant_id', type: 'tenant', nullable: false }] : []);
     registerParentSource(tenantColumn);
     try {
       @Model('ir_jobs')
-      class JobView extends ModelBase {
+      class ArchivedJob extends ModelBase {
         @Primary() public id: number;
       }
       @Model('ir_jobs')
@@ -92,12 +96,12 @@ describe('authz-orm: ormToIR', () => {
         @Primary() public id: number;
         @Parent('project') public project_id: number;
       }
-      for (const cls of first === 'JobView' ? [JobView, Job] : [Job, JobView]) AccessResource('job')(cls);
-      derived.add(JobView);
+      for (const cls of first === 'ArchivedJob' ? [ArchivedJob, Job] : [Job, ArchivedJob]) AccessResource('job')(cls);
+      if (derivedFor !== 'none') derived.add(ArchivedJob);
       if (derivedFor === 'both') derived.add(Job);
       // Again: clears the entries built while the classes were decorated, before `derived` named them.
       registerParentSource(tenantColumn);
-      body(Job, JobView);
+      body(Job, ArchivedJob);
     } finally {
       derived.clear();
       registerParentSource(tenantColumn);
@@ -107,8 +111,8 @@ describe('authz-orm: ormToIR', () => {
   it('names the parents of a class with only derived parents after the class that declares them, so the classes of one table agree', () => {
     withTenantJobs('both', (Job) => {
       const fragments = ormToIR();
-      // The view first: its fragment is the one mergeFragments would keep.
-      expect(fragments.map((f) => f.model)).to.deep.equal(['orm:JobView', 'orm:Job']);
+      // Before the fix, the parentless class's fragment came first and mergeFragments kept its `parent`.
+      expect(fragments.map((f) => f.model)).to.deep.equal(['orm:ArchivedJob', 'orm:Job']);
       const { ir, conflicts } = mergeFragments(fragments);
       expect(conflicts).to.deep.equal([]);
       expect(ir.types.job.relations).to.deep.include({
@@ -119,16 +123,16 @@ describe('authz-orm: ormToIR', () => {
     });
   });
 
-  for (const first of ['JobView', 'Job'] as const) {
+  for (const first of ['ArchivedJob', 'Job'] as const) {
     it(`gives every class of one table the parents derived for any of them, ${first} registered first, so their fragments agree`, () => {
       withTenantJobs(
-        'JobView',
-        (Job, JobView) => {
+        'ArchivedJob',
+        (Job, ArchivedJob) => {
           const { ir, conflicts } = mergeFragments(ormToIR());
           expect(conflicts).to.deep.equal([]);
           expect(ir.types.job.relations).to.deep.include({
             parent_project_id: { allowed: ['project'], source: { kind: 'column', model: nameOf(Job), column: 'project_id' } },
-            parent_tenant_id: { allowed: ['tenant'], source: { kind: 'column', model: nameOf(JobView), column: 'tenant_id' } },
+            parent_tenant_id: { allowed: ['tenant'], source: { kind: 'column', model: nameOf(ArchivedJob), column: 'tenant_id' } },
             parent: { allowed: ['project', 'tenant'], source: { kind: 'ancestor', via: 'orm' } },
           });
         },
@@ -138,15 +142,41 @@ describe('authz-orm: ormToIR', () => {
   }
 
   it('names a derived parent only the class without @Parent has after that class, as the changelog logs it and replay reads it', () => {
-    withTenantJobs('JobView', (Job, JobView) => {
+    withTenantJobs('ArchivedJob', (Job, ArchivedJob) => {
       const { relations } = mergeFragments(ormToIR()).ir.types.job;
       expect(relations.parent_project_id?.source).to.deep.equal({ kind: 'column', model: Job.name, column: 'project_id' });
-      expect(relations.parent_tenant_id?.source).to.deep.equal({ kind: 'column', model: JobView.name, column: 'tenant_id' });
+      expect(relations.parent_tenant_id?.source).to.deep.equal({ kind: 'column', model: ArchivedJob.name, column: 'tenant_id' });
       const replay = new ColumnHistoryContributor();
-      const add: ChangeRecord = { seq: 1, at: new Date(0), kind: 'column', op: 'add', key: 'job:j1#parent', payload: { model: JobView.name, column: 'tenant_id', old: null, new: { type: 'tenant', id: 't1' } }, before: null, actor: null, traceId: null };
+      const add: ChangeRecord = { seq: 1, at: new Date(0), kind: 'column', op: 'add', key: 'job:j1#parent', payload: { model: ArchivedJob.name, column: 'tenant_id', old: null, new: { type: 'tenant', id: 't1' } }, before: null, actor: null, traceId: null };
       expect(replay.edges(add).map((e) => e.relation)).to.deep.equal(['parent_tenant_id']);
       expect(replay.parts('job', 'parent', { kind: 'ancestor', via: 'orm' })).to.have.members(['parent_project_id', 'parent_tenant_id']);
     });
+  });
+
+  it('gives a class without parents the declared parent of its table, as it writes by it', () => {
+    withTenantJobs('none', (Job) => {
+      const fragments = ormToIR();
+      const parent = { allowed: ['project'], source: { kind: 'column', model: Job.name, column: 'project_id' } };
+      expect(fragments.map((f) => f.types!.job.relations.parent)).to.deep.equal([parent, parent]);
+      expect(mergeFragments(fragments).conflicts).to.deep.equal([]);
+    });
+  });
+
+  it('refuses a derived parent of a class without @Parent on a column another class of the table declares as a parent of another type', () => {
+    const tenantColumn: ParentSource = (model) => (typeof model === 'function' && model.name === 'ArchivedClashJob' ? [{ property: 'tenant_id', column: 'tenant_id', type: 'tenant', nullable: false }] : []);
+    registerParentSource(tenantColumn);
+    @Model('ir_clash_jobs')
+    @AccessResource('clash_job')
+    class ArchivedClashJob extends ModelBase {
+      @Primary() public id: number;
+    }
+    @Model('ir_clash_jobs')
+    @AccessResource('clash_job')
+    class ClashJob extends ModelBase {
+      @Primary() public id: number;
+      @Parent('org') public tenant_id: string;
+    }
+    expect(() => ormToIR({ classes: [ArchivedClashJob, ClashJob] })).to.throw(AuthzConfigError, "parent column tenant_id is @Parent('org') on ClashJob and derived as 'tenant'");
   });
 
   it('merges with a permission fragment into an IR the evaluator reads from columns', async () => {
