@@ -36,8 +36,8 @@ export const abacCaveatName = (policyId: string): string => `abac_${safe(policyI
  * Policies become caveated union members of `abac_permit_<P>` (permit) or `abac_deny_<P>` (deny) on the permission's
  * resource type (G4). Actor types join the policy's `when` in its caveat (`actor.type in [...]`, read as the engine reads
  * it); principal types are the caveat's `principalTypes`, which the evaluator matches against the principal and its
- * companions. A non-global `scope` and an
- * `expiresAt` cannot be read from the IR's data and are `opaque` terms, as are the condition functions a `when` calls.
+ * companions. A non-global `scope` and an `expiresAt` cannot be read from the IR's data and are `opaque` terms, as are
+ * the condition functions a `when` calls.
  */
 export function abacToIR(policies: readonly LoadedPolicy[], registry: PermissionRegistry, options: AbacIROptions = {}): IRFragment {
   const model = options.model ?? 'abac';
