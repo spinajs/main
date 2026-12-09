@@ -58,13 +58,16 @@ export default {
   "type": "about:blank",
   "title": "Validation Failed",
   "status": 400,
-  "detail": "...",
+  "detail": "validation error",
   "instance": "/users",
-  "errors": [{ "instancePath": "/name", "schemaPath": "#/properties/name/minLength", "keyword": "minLength", "params": { "limit": 1 } }]
+  "errors": [
+    { "instancePath": "/name", "schemaPath": "#/properties/name/minLength", "keyword": "minLength", "params": { "limit": 1 }, "in": "body" },
+    { "instancePath": "/email", "schemaPath": "#/properties/email/format", "keyword": "format", "params": { "format": "email" }, "in": "body" }
+  ]
 }
 ```
 
-An item of `errors` names the failed rule (`keyword`) and the path inside the body (`instancePath`), never the value.
+Every failed rule is listed. An item names the rule (`keyword`), the path inside the argument (`instancePath`) and where the argument came from (`in`), never the value.
 
 ## What happens
 
