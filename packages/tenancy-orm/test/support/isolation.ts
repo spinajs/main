@@ -27,7 +27,10 @@ export function isolationModels(order: readonly object[]): IsolatedModel[] {
     .sort((x, y) => order.indexOf(x.model) - order.indexOf(y.model));
 }
 
-/** Belongs-to targets first. */
+/**
+ * Belongs-to targets first. Left out: Memo (its soft-delete and archive filters meet confine()'s grouping) and Note
+ * (tenant column `org`) until a follow-up; Badge, Ledger and ArchivedInvoice add no shape. No included relation reads them.
+ */
 export const ISOLATION_ORDER: readonly object[] = [Tag, Invoice, InvoiceLine, InvoiceTag, Folder];
 
 /** Per unit: an invoice with two lines and a tag linked to it, and a folder root with two children. The tenant layer stamps the tenant. */

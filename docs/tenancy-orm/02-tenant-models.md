@@ -327,23 +327,29 @@ abstract `@Tenant()` base.
 
 [`tenantIsolation()`](../testing-orm/03-tenant-isolation.md) of `@spinajs/testing-orm/tenancy` runs random reads and
 writes inside one tenant and fails when one returns or changes a row of another. `tenantModels()` returns the entries
-it takes; list belongs-to targets first:
+it takes; list belongs-to targets first. A subclass with a table of its own is listed under its base too, so keep each
+model's own table:
 
 ```ts
-const order = [Customer, Invoice, InvoiceLine];
+import { extractModelDescriptor } from '@spinajs/orm';
+
+const order: readonly object[] = [Customer, Invoice, InvoiceLine];
 const report = await tenantIsolation({
   orm,
   tenants: ['acme', 'globex'],
-  models: tenantModels().filter((e) => order.includes(e.model)).sort((x, y) => order.indexOf(x.model) - order.indexOf(y.model)),
+  models: tenantModels()
+    .filter((e) => order.includes(e.model) && extractModelDescriptor(e.model)?.TableName === e.table)
+    .sort((x, y) => order.indexOf(x.model) - order.indexOf(y.model)),
   rows: (tenant, size) => seedInvoices(size), // runs inside runInTenant(tenant): the middleware stamps the tenant
 });
 ```
 
 A shape the middleware refuses (a right join of a tenant table, a row that names another tenant) shows in
 `report.refused`, not as a failure. This package's own suite (`test/isolation-kit.test.ts`) runs it on SQLite, PGlite,
-PostgreSQL and MySQL, and under row level security. One gap it found is open: `whereExist()` over a many-to-many
-relation filters the junction table by tenant but not the target table, so a junction row of one tenant that names a
-row of another tells that row exists; the suite runs `where-exist` without such a relation until it is fixed.
+PostgreSQL and MySQL, and under row level security. It leaves out the two shapes [What is not checked](#what-is-not-checked)
+names for joins until `v4-td-03a-to-one-join-tenant` (#1940) confines them: the `join` kind (the joined table of a
+join), and `where-exist` over a many-to-many relation (its target table). A pinned seed shows the join leak, so that
+branch must flip it.
 
 ## Related
 

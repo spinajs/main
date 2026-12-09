@@ -129,15 +129,21 @@ export async function onAdmin(statements: readonly string[]): Promise<void> {
  */
 export async function bootPostgresRlsApp(): Promise<RlsApp | undefined> {
   const where = `Postgres at ${POSTGRES.Host}:${POSTGRES.Port}`;
-  if (!(await postgresReachable())) {
-    if (process.env.ORM_TEST_POSTGRES_REQUIRED === '1') throw new Error(`${where} is unreachable and ORM_TEST_POSTGRES_REQUIRED=1`);
-    console.warn(`      ${where} is unreachable, suite skipped`);
+  const skip = (detail: string): undefined => {
+    if (process.env.ORM_TEST_POSTGRES_REQUIRED === '1') throw new Error(`${where} is unreachable (${detail}) and ORM_TEST_POSTGRES_REQUIRED=1`);
+    console.warn(`      ${where} is unreachable (${detail}), suite skipped`);
     return undefined;
-  }
+  };
+  if (!(await postgresReachable())) return skip('no connection');
   const database = `td_04b_tenant_rls_${randomBytes(4).toString('hex')}`;
   // The database first: the roles hold privileges in it.
   const drop = (): Promise<void> => onAdmin([`DROP DATABASE IF EXISTS "${database}" WITH (FORCE)`, `DROP ROLE IF EXISTS "${ROLES.app}"`, `DROP ROLE IF EXISTS "${ROLES.other}"`]);
-  await onAdmin([`CREATE DATABASE "${database}"`]);
+  try {
+    await onAdmin([`CREATE DATABASE "${database}"`]);
+  } catch (err) {
+    // A port that accepts and then drops the connection answers the probe above.
+    return skip(err instanceof Error ? err.message : String(err));
+  }
   try {
     // A read replica on the same database: model selects run on a second driver, as in production.
     return await bootWith({ Driver: 'orm-driver-postgres', ...POSTGRES, Database: database, Pool: { Max: 6 }, Replicas: [{}] }, drop);

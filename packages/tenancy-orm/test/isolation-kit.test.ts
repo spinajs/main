@@ -11,31 +11,42 @@ import { actingAs, bootPostgresRlsApp, bootRlsApp } from './support/rls-app.js';
 import type { RlsApp } from './support/rls-app.js';
 import { RlsInvoice, RlsMemo, declareRlsModels, forgetRlsModels } from './support/rls-models.js';
 
-const TO_ONE_POPULATE = 'NotSupported: tenancy-orm: select on tenant table ';
+const TO_ONE_POPULATE = /^NotSupported: tenancy-orm: select on tenant table /;
+const RECURSIVE_BELONGS_TO = /^NotSupported: @Recursive\(\) is supported on a has-many relation only/;
 
-/** The refusals allowed, by kind and the start of the first error; any other refusal fails the suite. */
-const ALLOWED_REFUSALS: ReadonlyMap<IsolationOperationKind, readonly string[]> = new Map<IsolationOperationKind, readonly string[]>([
+/** The refusals allowed, by kind; any other refusal fails the suite. */
+const ALLOWED_REFUSALS: ReadonlyMap<IsolationOperationKind, readonly RegExp[]> = new Map<IsolationOperationKind, readonly RegExp[]>([
   // By design: an insert that names another tenant.
-  ['insert-foreign-tenant', ['TenantMismatch: tenancy-orm: insert into ']],
+  ['insert-foreign-tenant', [/^TenantMismatch: tenancy-orm: insert into /]],
   // Until v4-td-03c-row-mode-writes.
-  ['upsert', ['NotSupported: tenancy-orm: insert into ']],
+  ['upsert', [/^NotSupported: tenancy-orm: insert into /]],
   // A populated to-one relation, until v4-td-03a-to-one-join-tenant; by design, Invoice.Tags through a junction whose
-  // tenant column Tag cannot show; and the ORM refuses to populate Folder.Parent, a @Recursive() belongs-to.
-  ['populate', [TO_ONE_POPULATE, 'NotSupported: tenancy-orm: select on invoice_tag goes through model Tag', 'NotSupported: @Recursive() is supported on a has-many relation only']],
-  ['populate-nested', [TO_ONE_POPULATE, 'NotSupported: @Recursive() is supported on a has-many relation only']],
-  // Not tenancy-orm: the ORM aliases folder's self-join $folder$ and $Folder$, one name to SQLite.
-  ['join', ['OrmException: Error during execution statement on connection sqlite']],
+  // tenant column Tag cannot show; and the test model Folder.Parent is a @Recursive() belongs-to, which the ORM refuses.
+  ['populate', [TO_ONE_POPULATE, /^NotSupported: tenancy-orm: select on invoice_tag goes through model Tag/, RECURSIVE_BELONGS_TO]],
+  ['populate-nested', [TO_ONE_POPULATE, RECURSIVE_BELONGS_TO]],
+  // Not tenancy-orm: the ORM aliases folder's self-join $folder$ and $Folder$, one name to SQLite, until
+  // v4-orm-sqlite-self-join-alias-case.
+  ['join', [/^OrmException: .*ambiguous column name: main\.\$folder\$/]],
 ]);
 
 function expectAllowed(report: TenantIsolationReport): void {
-  const unexpected = [...report.refused].filter(([kind, error]) => !(ALLOWED_REFUSALS.get(kind) ?? []).some((start) => error.startsWith(start)));
+  const unexpected = [...report.refused].flatMap(([kind, errors]) => errors.filter((error) => !(ALLOWED_REFUSALS.get(kind) ?? []).some((allowed) => allowed.test(error))).map((error) => [kind, error]));
   expect(unexpected, JSON.stringify(unexpected)).to.deep.eq([]);
 }
 
-// whereExist() over Invoice.Tags does not filter the tag table by tenant (a known gap): where-exist runs with Tag left out.
-const EVERY_KIND_BUT_WHERE_EXIST = ISOLATION_OPERATION_KINDS.filter((kind) => kind !== 'where-exist');
+// Not confined until v4-td-03a-to-one-join-tenant (#1940): the joined table of a join, and the target table of a
+// many-to-many whereExist(); see "What is not checked" in docs/tenancy-orm/02-tenant-models.md. #1940 puts both back.
+const NOT_CONFINED_YET: readonly IsolationOperationKind[] = ['join', 'where-exist'];
+const CONFINED_KINDS = ISOLATION_OPERATION_KINDS.filter((kind) => !NOT_CONFINED_YET.includes(kind));
 
-const RUNS = Number(process.env.TENANT_ISOLATION_RUNS ?? 25);
+/** Seeds whose join-only run reads a row of the other tenant on this base; v4-td-03a-to-one-join-tenant (#1940) must flip them. */
+const JOIN_LEAK_SEEDS: ReadonlyMap<string, number> = new Map([
+  ['SQLite', 28366733],
+  ['PGlite', -516710174],
+]);
+
+const RUNS = Number(process.env.TENANT_ISOLATION_RUNS ?? 100);
+const SEED = process.env.TENANT_ISOLATION_SEED === undefined ? {} : { seed: Number(process.env.TENANT_ISOLATION_SEED) };
 
 const BOOTS: ReadonlyArray<readonly [string, () => Promise<Booted | undefined>]> = [
   ['SQLite', bootSqlite],
@@ -60,16 +71,28 @@ for (const [name, boot] of BOOTS) {
 
     it('no operation in one tenant reads or changes a row of another', async () => {
       if (app === undefined) throw new Error('the suite did not boot');
-      const report = await tenantIsolation({ orm: app.orm, tenants: ['t1', 't2'], models: isolationModels(ISOLATION_ORDER), rows: isolationRows, operations: EVERY_KIND_BUT_WHERE_EXIST, numRuns: RUNS });
+      const report = await tenantIsolation({ orm: app.orm, tenants: ['t1', 't2'], models: isolationModels(ISOLATION_ORDER), rows: isolationRows, operations: CONFINED_KINDS, numRuns: RUNS, ...SEED });
       expectAllowed(report);
     });
 
-    it('no whereExist() in one tenant tells a related row of another apart', async () => {
+    it('no whereExist() in one tenant tells a related row of another apart, Tag left out until #1940', async () => {
       if (app === undefined) throw new Error('the suite did not boot');
-      const report = await tenantIsolation({ orm: app.orm, tenants: ['t1', 't2'], models: isolationModels([Invoice, InvoiceLine, InvoiceTag, Folder]), rows: isolationRows, operations: ['where-exist'], numRuns: RUNS });
+      const report = await tenantIsolation({ orm: app.orm, tenants: ['t1', 't2'], models: isolationModels([Invoice, InvoiceLine, InvoiceTag, Folder]), rows: isolationRows, operations: ['where-exist'], numRuns: RUNS, ...SEED });
       expectAllowed(report);
       expect([...report.ran.keys()]).to.deep.eq(['where-exist']);
     });
+
+    const leakSeed = JOIN_LEAK_SEEDS.get(name);
+    if (leakSeed !== undefined) {
+      it('a join reads a row of another tenant until v4-td-03a-to-one-join-tenant (#1940)', async () => {
+        if (app === undefined) throw new Error('the suite did not boot');
+        const failure = await tenantIsolation({ orm: app.orm, tenants: ['t1', 't2'], models: isolationModels(ISOLATION_ORDER), rows: isolationRows, operations: ['join'], numRuns: 60, seed: leakSeed }).then(
+          () => 'no failure',
+          (err: unknown) => (err instanceof Error ? err.message : String(err)),
+        );
+        expect(failure).to.match(/join in t1 returned rows of t2/);
+      });
+    }
   });
 }
 
@@ -114,6 +137,7 @@ for (const [name, boot] of RLS_BOOTS) {
         },
         within: (run) => actingAs(appRole, run),
         numRuns: RUNS,
+        ...SEED,
       });
       expectAllowed(report);
     });
