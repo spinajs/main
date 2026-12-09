@@ -79,6 +79,23 @@ describe('manifest model source', () => {
     expect(unique(account, { ...POSTGRES, uniquePrimaryKey: 'none' })).to.deep.equal(['Ref']);
   });
 
+  it('names the unique constraints that hold each column, as migrate-diff creates them, and flags their columns Unique', () => {
+    const entry = model('Member', 'members', [id(), col('TenantId', { family: 'integer' }), col('Code', { family: 'text' }), col('Email', { family: 'text', unique: true }), col('Name', { family: 'text' })], {
+      indexes: [
+        { columns: ['TenantId', 'Code'], unique: true },
+        { name: 'members_tenant_email', columns: ['TenantId', 'Email'], unique: true },
+        { columns: ['Name'], unique: false },
+      ],
+    });
+    expect(manifestColumns(entry, POSTGRES).map((c) => [c.Name, c.Unique, c.UniqueConstraints])).to.deep.equal([
+      ['Id', true, undefined],
+      ['TenantId', true, ['uq_members_TenantId_Code', 'members_tenant_email']],
+      ['Code', true, ['uq_members_TenantId_Code']],
+      ['Email', true, ['members_tenant_email', 'uq_members_Email']],
+      ['Name', false, undefined],
+    ]);
+  });
+
   it('reports a declared column missing from the table and a family mismatch, never an undeclared column', () => {
     const drift = columnDrift(account, [live('Id', 'int4'), live('Name', 'varchar'), live('Active', 'int4'), live('Seen', 'timestamptz'), live('Ref', 'bytea'), live('Legacy', 'text')], POSTGRES, 'default');
     expect(drift.map((d) => [d.kind, d.message])).to.deep.equal([
