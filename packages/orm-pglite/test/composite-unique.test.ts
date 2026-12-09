@@ -1,11 +1,15 @@
 import 'mocha';
+import * as chai from 'chai';
 import { expect } from 'chai';
+import chaiAsPromised from 'chai-as-promised';
 import { FrameworkConfiguration } from '@spinajs/configuration';
 import '@spinajs/log';
 import { Connection, InsertBehaviour, Model, ModelBase, Orm, Primary, QueryContext } from '@spinajs/orm';
 import { createTestApp, type TestApp } from '@spinajs/testing';
 
 import { PgliteOrmDriver } from '../src/index.js';
+
+chai.use(chaiAsPromised);
 
 const CONNECTION = 'pglite-composite-unique';
 
@@ -45,6 +49,43 @@ class PglCuMember extends ModelBase {
   public Name: string;
 }
 
+@Connection(CONNECTION)
+@Model('pgl_cu_tenant')
+class PglCuTenant extends ModelBase {
+  @Primary()
+  public Id: number;
+
+  public TenantId: number;
+
+  public Code: string;
+
+  public Name: string;
+}
+
+@Connection(CONNECTION)
+@Model('pgl_cu_deferred')
+class PglCuDeferred extends ModelBase {
+  @Primary()
+  public Id: number;
+
+  public Email: string;
+
+  public Name: string;
+}
+
+@Connection(CONNECTION)
+@Model('pgl_cu_indexed')
+class PglCuIndexed extends ModelBase {
+  @Primary()
+  public Id: number;
+
+  public TenantId: number;
+
+  public Code: string;
+
+  public Name: string;
+}
+
 describe('a composite UNIQUE constraint on PGlite', function () {
   this.timeout(60000);
 
@@ -61,11 +102,20 @@ describe('a composite UNIQUE constraint on PGlite', function () {
     driver = orm.Connections.get(CONNECTION) as PgliteOrmDriver;
     await driver.executeOnDb('CREATE TABLE pgl_cu_code ("Id" serial PRIMARY KEY, "TenantId" int NOT NULL, "Code" text NOT NULL, "Name" text, UNIQUE ("TenantId", "Code"))', [], QueryContext.Schema);
     await driver.executeOnDb('CREATE TABLE pgl_cu_member ("Id" serial PRIMARY KEY, "TenantId" int, "Code" text, "Email" text UNIQUE, "Name" text, UNIQUE ("TenantId", "Code"))', [], QueryContext.Schema);
+    // UNIQUE ("TenantId", "Id") is what a composite foreign key from a tenant's rows needs
+    await driver.executeOnDb('CREATE TABLE pgl_cu_tenant ("Id" serial PRIMARY KEY, "TenantId" int NOT NULL, "Code" text NOT NULL, "Name" text, UNIQUE ("TenantId", "Id"), UNIQUE ("TenantId", "Code"))', [], QueryContext.Schema);
+    await driver.executeOnDb('CREATE TABLE pgl_cu_deferred ("Id" serial PRIMARY KEY, "Email" text UNIQUE DEFERRABLE, "Name" text)', [], QueryContext.Schema);
+    await driver.executeOnDb('CREATE TABLE pgl_cu_indexed ("Id" serial PRIMARY KEY, "TenantId" int NOT NULL, "Code" text NOT NULL, "Name" text)', [], QueryContext.Schema);
+    await driver.executeOnDb('CREATE UNIQUE INDEX pgl_cu_indexed_tc ON pgl_cu_indexed ("TenantId", "Code")', [], QueryContext.Schema);
+    await driver.executeOnDb('CREATE UNIQUE INDEX pgl_cu_indexed_name ON pgl_cu_indexed ("Name") WHERE "Name" IS NOT NULL', [], QueryContext.Schema);
+    // a foreign key of another table may carry the name of this table's UNIQUE constraint
+    await driver.executeOnDb('CREATE TABLE pgl_cu_named ("Id" serial PRIMARY KEY, "Code" text CONSTRAINT pgl_cu_shared UNIQUE, "Ref" int)', [], QueryContext.Schema);
+    await driver.executeOnDb('CREATE TABLE pgl_cu_named_ref ("Id" serial PRIMARY KEY, "Ref" int CONSTRAINT pgl_cu_shared REFERENCES pgl_cu_named ("Id"))', [], QueryContext.Schema);
     await orm.reloadTableInfo();
   });
 
   beforeEach(async () => {
-    await driver.executeOnDb('TRUNCATE pgl_cu_code, pgl_cu_member RESTART IDENTITY', [], QueryContext.Schema);
+    await driver.executeOnDb('TRUNCATE pgl_cu_code, pgl_cu_member, pgl_cu_tenant, pgl_cu_deferred, pgl_cu_indexed RESTART IDENTITY', [], QueryContext.Schema);
   });
 
   after(async () => {
@@ -112,6 +162,61 @@ describe('a composite UNIQUE constraint on PGlite', function () {
     await new PglCuMember({ TenantId: 2, Email: 'm@x.io', Name: 'second' }).insert(InsertBehaviour.InsertOrUpdate);
 
     expect(await rows('pgl_cu_member')).to.deep.eq([{ Id: 1, TenantId: 2, Code: null, Email: 'm@x.io', Name: 'second' }]);
+  });
+
+  it('a static upsert carrying its key and a composite UNIQUE conflicts on the composite', async () => {
+    await new PglCuCode({ TenantId: 1, Code: 'a', Name: 'first' }).insert();
+
+    await PglCuCode.insert({ Id: 7, TenantId: 1, Code: 'a', Name: 'second' }, InsertBehaviour.InsertOrUpdate);
+
+    expect(await rows('pgl_cu_code')).to.deep.eq([{ Id: 1, TenantId: 1, Code: 'a', Name: 'second' }]);
+  });
+
+  it('an upsert carrying two unique constraints keeps the untargeted form', async () => {
+    const upsert = new PglCuMember({ TenantId: 1, Code: 'a', Email: 'm@x.io', Name: 'first' }).insert(InsertBehaviour.InsertOrUpdate);
+
+    await expect(upsert).to.be.rejectedWith('there is no unique or exclusion constraint matching the ON CONFLICT specification');
+  });
+
+  it('a UNIQUE that holds the key does not count as a business key', async () => {
+    await new PglCuTenant({ TenantId: 1, Code: 'a', Name: 'first' }).insert();
+
+    await PglCuTenant.insert({ TenantId: 1, Code: 'a', Name: 'second' }, InsertBehaviour.InsertOrUpdate);
+
+    expect(await rows('pgl_cu_tenant')).to.deep.eq([{ Id: 1, TenantId: 1, Code: 'a', Name: 'second' }]);
+  });
+
+  it('a static upsert carrying its key passes over a UNIQUE that holds the key', async () => {
+    await new PglCuTenant({ TenantId: 1, Code: 'a', Name: 'first' }).insert();
+
+    await PglCuTenant.insert({ Id: 7, TenantId: 1, Code: 'a', Name: 'second' }, InsertBehaviour.InsertOrUpdate);
+
+    expect(await rows('pgl_cu_tenant')).to.deep.eq([{ Id: 1, TenantId: 1, Code: 'a', Name: 'second' }]);
+  });
+
+  it('a DEFERRABLE UNIQUE is no conflict target: an upsert of a new row inserts it', async () => {
+    await new PglCuDeferred({ Email: 'm@x.io', Name: 'first' }).insert(InsertBehaviour.InsertOrUpdate);
+
+    expect(await rows('pgl_cu_deferred')).to.deep.eq([{ Id: 1, Email: 'm@x.io', Name: 'first' }]);
+    expect((await driver.tableInfo('pgl_cu_deferred')).map((c) => [c.Name, c.Unique, c.UniqueConstraints])).to.deep.eq([
+      ['Id', true, undefined],
+      ['Email', true, []],
+      ['Name', false, undefined],
+    ]);
+  });
+
+  it('a plain unique index is a conflict target, a partial one is not', async () => {
+    await new PglCuIndexed({ TenantId: 1, Code: 'a', Name: 'first' }).insert();
+
+    await new PglCuIndexed({ TenantId: 1, Code: 'a', Name: 'second' }).insert(InsertBehaviour.InsertOrUpdate);
+
+    expect(await rows('pgl_cu_indexed')).to.deep.eq([{ Id: 1, TenantId: 1, Code: 'a', Name: 'second' }]);
+  });
+
+  it("tableInfo() does not take another table's constraint of the same name", async () => {
+    const ref = (await driver.tableInfo('pgl_cu_named')).find((c) => c.Name === 'Ref');
+
+    expect([ref?.Unique, ref?.UniqueConstraints]).to.deep.eq([false, undefined]);
   });
 
   it('getOrNew() finds the row of the composite UNIQUE it is given', async () => {

@@ -1235,7 +1235,7 @@ function storesKeyAsGiven(model: ModelBase): boolean {
 /**
  * ON CONFLICT needs one arbiter: the key when the row carries it, else the single unique
  * constraint the row carries. Naming every unique column at once matches no single constraint on
- * postgres or sqlite. With several unique columns there is nothing to choose, so the old
+ * postgres or sqlite. With several unique constraints there is nothing to choose, so the old
  * default stays: MySQL's ON DUPLICATE KEY ignores the target and keeps working there.
  */
 function _upsertTarget(row: any, description: IModelDescriptor): string[] | undefined {
@@ -1271,19 +1271,18 @@ function _uniqueConstraints(description: IModelDescriptor): string[][] {
   const named = new Map<string, string[]>();
   const single: string[][] = [];
   for (const column of description.Columns) {
-    if (!column.Unique || column.PrimaryKey) {
-      continue;
-    }
-    if (!column.UniqueConstraints?.length) {
+    if (column.UniqueConstraints) {
+      for (const name of column.UniqueConstraints) {
+        named.set(name, [...(named.get(name) ?? []), column.Name]);
+      }
+    } else if (column.Unique && !column.PrimaryKey) {
       single.push([column.Name]);
-      continue;
-    }
-    for (const name of column.UniqueConstraints) {
-      named.set(name, [...(named.get(name) ?? []), column.Name]);
     }
   }
 
-  return [...single, ...named.values()];
+  // A constraint holding a key column is implied by the key: UNIQUE (TenantId, Id) is no business key.
+  const keys = new Set(pkColumns(description));
+  return [...single, ...[...named.values()].filter((columns) => !columns.some((c) => keys.has(c)))];
 }
 
 /**

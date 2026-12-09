@@ -652,16 +652,30 @@ export class PostgresOrmDriver extends SqlDriver {
       `SELECT tc.constraint_name, kcu.column_name, tc.constraint_type
        FROM information_schema.table_constraints tc
        JOIN information_schema.key_column_usage kcu
-         ON kcu.constraint_name = tc.constraint_name AND kcu.table_schema = tc.table_schema
+         ON kcu.constraint_name = tc.constraint_name AND kcu.table_schema = tc.table_schema AND kcu.table_name = tc.table_name
        WHERE tc.table_name = ? AND tc.table_schema = ?`,
       [name, dbSchema],
       QueryContext.Select,
     )) as IConstraintInfo[];
 
+    // The unique indexes ON CONFLICT can infer, a UNIQUE constraint's included: not deferrable, no predicate, no expression.
+    const targets = (await this.executeOnDb(
+      `SELECT i.relname AS index_name, a.attname AS column_name
+       FROM pg_index ix
+       JOIN pg_class t ON t.oid = ix.indrelid
+       JOIN pg_namespace ns ON ns.oid = t.relnamespace
+       JOIN pg_class i ON i.oid = ix.indexrelid
+       JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = ANY (ix.indkey::int2[])
+       WHERE ix.indisunique AND NOT ix.indisprimary AND ix.indimmediate AND ix.indpred IS NULL AND ix.indexprs IS NULL
+         AND t.relname = ? AND ns.nspname = ?`,
+      [name, dbSchema],
+      QueryContext.Select,
+    )) as Array<{ index_name: string; column_name: string }>;
+
     return tblInfo.map((r: ITableColumnInfo) => {
       const isPrimary = constraints.find((c) => c.constraint_type === 'PRIMARY KEY' && c.column_name === r.column_name) !== undefined;
-      const uniqueConstraints = constraints.filter((c) => c.constraint_type === 'UNIQUE' && c.column_name === r.column_name).map((c) => c.constraint_name);
-      const isUnique = uniqueConstraints.length > 0;
+      const isUnique = constraints.some((c) => c.constraint_type === 'UNIQUE' && c.column_name === r.column_name);
+      const uniqueConstraints = targets.filter((t) => t.column_name === r.column_name).map((t) => t.index_name);
 
       return {
         // udt_name is the concrete type ( int4, varchar, numeric ); data_type spells the
@@ -690,7 +704,7 @@ export class PostgresOrmDriver extends SqlDriver {
         // `onDuplicate()` builds its conflict target from columns flagged Unique, and without
         // this a PK-only table upserts into "no unique or primary key columns defined".
         Unique: isUnique || isPrimary,
-        ...(isUnique ? { UniqueConstraints: uniqueConstraints } : {}),
+        ...(isUnique || uniqueConstraints.length > 0 ? { UniqueConstraints: uniqueConstraints } : {}),
       };
     });
   }
