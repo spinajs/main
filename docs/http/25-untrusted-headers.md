@@ -15,7 +15,7 @@ So no CR/LF reaches a log or a response (NEL, U+0085, and tab pass the parser), 
 
 ## Audit
 
-Status: **Fixed** names the change; **Safe** cites the code that makes it so; **Kept** points to a [decision](#decisions) to leave the behavior as it is. Lines are as of this page.
+In the Status column, **Fixed** names the change; **Safe** cites the code that makes it so; **Kept** points to a [decision](#decisions) to leave the behavior as it is. Lines are as of this page.
 
 ### `@spinajs/http`
 

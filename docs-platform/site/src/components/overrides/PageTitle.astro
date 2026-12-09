@@ -1,5 +1,6 @@
 ---
 import Default from '@astrojs/starlight/components/PageTitle.astro';
+import { statusLabel } from '@docs-platform/model/markdown-conventions';
 import { readDocMeta } from '../../content/doc-meta.ts';
 import MarkdownActions from '../MarkdownActions.astro';
 
@@ -7,4 +8,5 @@ const meta = readDocMeta(Astro.locals.starlightRoute.entry.data);
 ---
 
 <Default />
+{meta?.status && <span class={`dp-badge dp-badge--${meta.status.status}`}>{statusLabel(meta.status)}</span>}
 {meta && <MarkdownActions rawUrl={meta.rawUrl} pkg={meta.package} />}

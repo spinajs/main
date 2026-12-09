@@ -9,7 +9,10 @@ import { readSiteSettings } from './src/env.ts';
 import { LLMS_DETAILS, LLMS_SMALL_EXCLUDE, packageSets } from './src/llms/options.ts';
 import { rehypeDropTitle } from './src/markdown/drop-title.ts';
 import { mermaidCacheFor } from './src/markdown/mermaid.ts';
+import { rehypeStatusBadges } from './src/markdown/rehype-status-badges.ts';
+import { remarkAlerts } from './src/markdown/remark-alerts.ts';
 import { remarkMermaid } from './src/markdown/remark-mermaid.ts';
+import { remarkStatus } from './src/markdown/remark-status.ts';
 import { parseIndexGroups } from './src/navigation/index-groups.ts';
 import { buildSidebar } from './src/navigation/sidebar.ts';
 import { SITE_TITLE, themeComponents, themeCss, themeLogo } from './src/theme/index.ts';
@@ -20,7 +23,8 @@ const settings = readSiteSettings(process.env, siteDir);
 const processedDocsDir = `${relative(siteDir, settings.docsDir).split('\\').join('/')}/`;
 const pages = await loadDocsTree(settings.repoRoot);
 const indexGroups = parseIndexGroups(pages.find((page) => page.id === 'index')?.markdown ?? '');
-const remarkPlugins: RemarkPlugins = settings.mermaid === 'svg' ? [[remarkMermaid, { cache: await mermaidCacheFor(settings, siteDir) }]] : [];
+const remarkPlugins: RemarkPlugins = [remarkAlerts, remarkStatus];
+if (settings.mermaid === 'svg') remarkPlugins.push([remarkMermaid, { cache: await mermaidCacheFor(settings, siteDir) }]);
 
 export default defineConfig({
   site: settings.siteOrigin,
@@ -30,7 +34,7 @@ export default defineConfig({
   ...(settings.astroCacheDir === undefined ? {} : { cacheDir: settings.astroCacheDir }),
   markdown: {
     // GitHub renders the same files without smart punctuation; "a--b" must keep the anchor GitHub gives it.
-    processor: unified({ smartypants: false, remarkPlugins, rehypePlugins: [rehypeHeadingIds, rehypeDropTitle] }),
+    processor: unified({ smartypants: false, remarkPlugins, rehypePlugins: [rehypeHeadingIds, rehypeDropTitle, rehypeStatusBadges] }),
   },
   integrations: [
     starlight({

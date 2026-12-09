@@ -21,6 +21,21 @@ export const FIXTURE_TRACKED: Record<string, string> = {
   'docs/alpha/README.md': '# `@spinajs/alpha`\n\nStart with [the first page](01-first.md#configuration-1).\n\n```mermaid\nsequenceDiagram\n  Alice->>Bob: hello\n```\n',
   'docs/alpha/01-first.md':
     '# Configuration\n\nIntro.\n\n## Configuration\n\nSecond heading with the title text.\n\n## Details\n\nSee [beta](../beta/README.md), [source](../../packages/alpha/src/index.ts#L1) and [details](#details).\n',
+  'docs/alpha/02-conventions.md': [
+    '# Conventions',
+    '',
+    'Status: Experimental',
+    '',
+    '> [!CAUTION]',
+    '> `erase()` deletes the rows.',
+    '',
+    '## Old API',
+    '',
+    'Status: Deprecated. Use the new one.',
+    '',
+    'Text.',
+    '',
+  ].join('\n'),
   'docs/beta/README.md': '# `@spinajs/beta`\n\nNot listed in the index.\n',
   'packages/alpha/src/index.ts': 'export const alpha = 1;\n',
 };
