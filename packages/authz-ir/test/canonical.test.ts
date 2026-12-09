@@ -66,6 +66,15 @@ describe('canonicalize', () => {
     expect(canonicalize(a)).to.equal(canonicalize(b));
     expect(canonicalize(docsIR())).to.not.contain('setsWithin');
   });
+
+  it("sorts a caveat's principalTypes, and leaves a caveat without them as it was", () => {
+    const a = docsIR();
+    const b = docsIR();
+    a.caveats.not_frozen.principalTypes = ['user', 'service'];
+    b.caveats.not_frozen.principalTypes = ['service', 'user'];
+    expect(canonicalize(a)).to.equal(canonicalize(b));
+    expect(canonicalize(docsIR())).to.not.contain('principalTypes');
+  });
 });
 
 describe('policyHash', () => {
