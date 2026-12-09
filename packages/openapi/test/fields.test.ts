@@ -39,6 +39,14 @@ describe('manifestToOpenApi: field-filtered responses (G16)', () => {
     expect((doc.components!.schemas!.UserDto as Json).required).to.deep.equal(['id', 'email']);
   });
 
+  it("marks the response of a field-filtered route without a readable permission with x-spina-fields: ''", () => {
+    const m = structuredClone(manifest);
+    const users = m.controllers.find((c) => c.className === 'UsersController')!;
+    const route = users.routes.find((r) => r.fullPath === '/users/:id')!;
+    route.access = [];
+    expect(((ok(manifestToOpenApi(m, options), '/users/{id}').properties as Record<string, Json>).email)['x-spina-fields']).to.equal('');
+  });
+
   it('lints clean', async () => {
     const config = await createConfig({ extends: ['minimal'] });
     const problems = await lintFromString({ source: JSON.stringify(manifestToOpenApi(manifest, options)), absoluteRef: 'x.openapi.json', config });
