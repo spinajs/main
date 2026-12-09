@@ -22,6 +22,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: cache-redis-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   redis:
     runs-on: ubuntu-latest
@@ -40,6 +44,10 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+
+      - name: server suite absent
+        if: hashFiles('packages/cache-redis/test/redis-server.test.ts') == ''
+        run: echo "::notice title=cache-redis::packages/cache-redis/test/redis-server.test.ts is not on this ref; the Redis suite did not run"
 
       - uses: actions/setup-node@v4
         with:
