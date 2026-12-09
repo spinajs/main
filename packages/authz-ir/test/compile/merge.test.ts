@@ -3,7 +3,7 @@ import { expect } from 'chai';
 import type { AuthorizationModel } from '@spinajs/authz';
 
 import { GLOBAL_OBJECT, IREvaluator, MemoryTupleSource, compileModels, mergeFragments, policyHash, validateIR } from '../../src/index.js';
-import type { IRFragment } from '../../src/index.js';
+import type { IRFragment, RelationDef, Rewrite } from '../../src/index.js';
 
 const tuples = { kind: 'tuples', store: 't' } as const;
 const source = { origin: 'test' };
