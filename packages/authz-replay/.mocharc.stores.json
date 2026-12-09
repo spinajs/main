@@ -5,7 +5,8 @@
   "spec": [
     "test/rebac/*.test.ts",
     "test/abac/*.test.ts",
-    "test/rbac/*.test.ts"
+    "test/rbac/*.test.ts",
+    "test/attributes/*.test.ts"
   ],
   "node-option": [
     "experimental-specifier-resolution=node",
