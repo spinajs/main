@@ -266,7 +266,7 @@ const declaresParents = (entry: ResourceEntry | undefined): boolean => entry?.pa
 /**
  * The parents of a row's table, and for each parent column the class its changes are logged and named under: of the
  * classes of the table whose own entry has the column, the one whose name sorts first, so the policy hash does not depend
- * on registration order while the classes of the table that declare `@Parent` declare the same columns.
+ * on registration order.
  */
 export interface TableParents {
   readonly entry: ResourceEntry;
@@ -283,12 +283,23 @@ export function withTableParents(model: ModelClass, entry: ResourceEntry): Resou
   return tableParents(model, entry).entry;
 }
 
+const declaredColumns = (entry: ResourceEntry): string =>
+  entry.parents
+    .filter((p) => p.derived !== true)
+    .map((p) => `${p.column} ('${p.type}')`)
+    .sort()
+    .join(', ');
+
 const parentOrigin = (p: ParentEntry, from: ModelClass): string => (p.derived === true ? `derived as '${p.type}' on ${nameOf(from)}` : `@Parent('${p.type}') on ${nameOf(from)}`);
 
 /** As `withTableParents`, with the class each parent column is logged and named under. */
 export function tableParents(model: ModelClass, entry: ResourceEntry): TableParents {
   const table = tableKey(model);
   const classes = table === undefined ? [] : classesOf(entry.type).flatMap((c) => (tableKey(c) === table ? (entryOf(c) ?? []) : []));
+  // A rebuild reads the table by one declaring class, so another one's extra parent would be linked by its writes only.
+  const declaring = [...classes, entry].filter(declaresParents).sort((a, b) => (nameOf(a.registered) < nameOf(b.registered) ? -1 : 1));
+  const differing = declaring.find((e) => declaredColumns(e) !== declaredColumns(declaring[0]));
+  if (differing !== undefined) throw new AuthzConfigError(`${nameOf(model)} (resource '${entry.type}'): ${nameOf(declaring[0].registered)} declares @Parent ${declaredColumns(declaring[0])} and ${nameOf(differing.registered)} ${declaredColumns(differing)} on one table; declare the same @Parent columns on every class of the type that maps to it`);
   const base = declaresParents(entry) ? entry : (classes.find(declaresParents) ?? entry);
   const found = new Map<string, { readonly parent: ParentEntry; readonly from: ModelClass }>();
   const add = (parent: ParentEntry, from: ModelClass): void => {

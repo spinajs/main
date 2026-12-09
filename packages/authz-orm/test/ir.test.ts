@@ -6,9 +6,9 @@ import { AuthzConfigError } from '@spinajs/authz';
 import type { ChangeRecord } from '@spinajs/authz';
 import { Model, ModelBase, Primary } from '@spinajs/orm';
 
-import { AccessResource, Owner, Parent, Relation, Self, ormToIR, registerAccessResource, registerParentSource } from '../src/index.js';
+import { AccessResource, Owner, Parent, Relation, Self, entryOf, ormToIR, registerAccessResource, registerParentSource } from '../src/index.js';
 import type { ParentSource } from '../src/index.js';
-import { nameOf, resetRegistry } from '../src/registry.js';
+import { nameOf, resetRegistry, tableParents } from '../src/registry.js';
 import type { ModelClass } from '../src/registry.js';
 import { ColumnHistoryContributor } from '../src/replay/column-source.js';
 
@@ -203,6 +203,49 @@ describe('authz-orm: ormToIR', () => {
       @Parent('org') public tenant_id: string;
     }
     expect(() => ormToIR({ classes: [ArchivedClashJob, ClashJob] })).to.throw(AuthzConfigError, "parent column tenant_id is @Parent('org') on ClashJob and derived as 'tenant'");
+  });
+
+  it('refuses classes of one table that declare different @Parent columns, naming both, whichever registered first', () => {
+    const orders = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]] as const;
+    for (const order of orders) {
+      resetRegistry();
+      @Model('ir_z_jobs')
+      class ZArchived extends ModelBase {
+        @Primary() public id: number;
+      }
+      @Model('ir_z_jobs')
+      class ZJob extends ModelBase {
+        @Primary() public id: number;
+        @Parent('project') public project_id: number;
+      }
+      @Model('ir_z_jobs')
+      class ZJob2 extends ModelBase {
+        @Primary() public id: number;
+        @Parent('project') public project_id: number;
+        @Parent('team') public team_id: number;
+      }
+      const classes = [ZArchived, ZJob, ZJob2];
+      for (const i of order) AccessResource('z_job')(classes.at(i)!);
+      const clash = `${nameOf(ZJob)} declares @Parent project_id ('project') and ${nameOf(ZJob2)} project_id ('project'), team_id ('team')`;
+      for (const cls of classes) expect(() => tableParents(cls, entryOf(cls)!), `${order.join()}: ${cls.name}`).to.throw(AuthzConfigError, clash);
+      expect(() => ormToIR(), order.join()).to.throw(AuthzConfigError, clash);
+    }
+  });
+
+  it('refuses classes of one table that declare one @Parent column as different types', () => {
+    @Model('ir_y_jobs')
+    @AccessResource('y_job')
+    class YJob extends ModelBase {
+      @Primary() public id: number;
+      @Parent('project') public owner_id: number;
+    }
+    @Model('ir_y_jobs')
+    @AccessResource('y_job')
+    class YJob2 extends ModelBase {
+      @Primary() public id: number;
+      @Parent('team') public owner_id: number;
+    }
+    expect(() => tableParents(YJob, entryOf(YJob)!)).to.throw(AuthzConfigError, `${nameOf(YJob)} declares @Parent owner_id ('project') and ${nameOf(YJob2)} owner_id ('team')`);
   });
 
   it('merges with a permission fragment into an IR the evaluator reads from columns', async () => {
