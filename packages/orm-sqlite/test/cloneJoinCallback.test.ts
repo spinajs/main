@@ -261,7 +261,7 @@ describe('SelectQueryBuilder.clone() of a query with a join callback', function 
       );
     });
 
-    expect(compiled(query).expression).to.contain('`$Order.UowClient$`.`Name`');
+    expect(compiled(query).expression).to.contain('`$Order_UowClient$`.`Name`');
     expect(compiled(query).expression).to.not.contain('`$UowClient$`.`Name`');
   });
 
@@ -298,7 +298,7 @@ describe('SelectQueryBuilder.clone() of a query with a join callback', function 
       );
     });
 
-    expect(compiled(query).expression).to.match(/ ORDER BY `\$Order\$`\.`Total` ASC, `\$Order\.UowClient\$`\.`Name` ASC$/);
+    expect(compiled(query).expression).to.match(/ ORDER BY `\$Order\$`\.`Total` ASC, `\$Order_UowClient\$`\.`Name` ASC$/);
   });
 
   describe('with a query extension', () => {
