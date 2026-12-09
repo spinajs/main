@@ -1,0 +1,63 @@
+name: tenancy-orm-postgres
+
+# The PostgreSQL files of the tenancy-orm lifecycle suite: what depends on a tenant schema from outside it is read
+# from pg_depend, and a held connection is a backend of its own, which PGlite's single session cannot show.
+
+on:
+  push:
+    branches: [v4]
+    paths:
+      - 'packages/tenancy-orm/**'
+      - 'packages/orm-postgres/**'
+      - '.github/workflows/tenancy-orm-postgres.yml'
+  pull_request:
+    paths:
+      - 'packages/tenancy-orm/**'
+      - 'packages/orm-postgres/**'
+      - '.github/workflows/tenancy-orm-postgres.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      postgres:
+        image: postgres:16.6
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: test
+        ports:
+          - 15432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres -d test"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+          cache: npm
+
+      - name: install
+        run: npm ci
+
+      # ts-mocha resolves @spinajs/* to lib: the package, its drivers and its test support
+      - name: build tenancy-orm and what its tests import
+        run: node node_modules/typescript-7/lib/tsc.js -b packages/tenancy-orm/tsconfig.build.json packages/orm-postgres/tsconfig.build.json packages/orm-pglite/tsconfig.build.json packages/orm-sqlite/tsconfig.build.json packages/testing/tsconfig.build.json packages/testing-orm/tsconfig.build.json packages/log/tsconfig.build.json
+
+      - name: the PostgreSQL files of the lifecycle suite
+        working-directory: packages/tenancy-orm
+        env:
+          ORM_TEST_POSTGRES_REQUIRED: '1'
+          TS_NODE_PROJECT: tsconfig.json
+        run: npx mocha --no-config --extension ts --node-option experimental-specifier-resolution=node --node-option loader=ts-node/esm --exit "test/lifecycle/*-pg.test.ts"
