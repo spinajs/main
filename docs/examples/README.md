@@ -48,7 +48,7 @@ The build reads your code without running it and writes the manifest; the app re
 | [Validation from types](04-validation-from-types.md) | HTTP | `http`, `cli`, `compiler` |
 | [Model and query](05-model-and-query.md) | Data | `orm`, `orm-sqlite`, `orm-cli` |
 | [Protect a route](06-protect-a-route.md) | Security | `authn-http`, `authz-http`, `http` |
-| [Queue job](07-queue-job.md) | Background work | `queue`, `http` |
+| [Queue job](07-queue-job.md) | Background work | `queue`, `http`, `orm`, `configuration` |
 | [Scheduled task](08-scheduled-task.md) | Background work | `scheduler`, `orm` |
 | [Audit trail](09-audit-trail.md) | Security | `audit`, `audit-orm` |
 | [Socket contract](10-socket-contract.md) | Real time | `http-socket-common`, `http-socket`, `http-socket-client` |
