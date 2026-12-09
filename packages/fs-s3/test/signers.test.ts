@@ -5,6 +5,8 @@ import { DateTime } from 'luxon';
 import { DI } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
 import { fs, FsBootsrapper, fsService } from '@spinajs/fs';
+// The integration suite boots the providers, whose @Logger needs a Log implementation registered.
+import '@spinajs/log';
 import './../src/index.js';
 import { TestConfiguration, TEST_RSA_PRIVATE_KEY } from './common.js';
 import { S3BucketSigner } from './../src/s3BucketSigner.js';
