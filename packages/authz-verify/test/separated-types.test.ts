@@ -42,18 +42,26 @@ describe('exact separated and the principal types of every path', () => {
     expect([v.result, v.engine]).to.deep.equal(['holds', 'exact']);
   });
 
-  it('reads the types every accepting edge admits, through subject sets and anyone terms', () => {
+  it('reads the types every accepting edge admits, through subject sets, recursive arrows and anyone terms', () => {
     const ir = docsIR(['user', 'team#member', 'service:*']);
+    const tuples = { kind: 'tuples', store: 'authz_rebac_tuple' } as const;
+    ir.types.folder = {
+      relations: { parent: { allowed: ['folder'], source: tuples }, ops: { allowed: ['service'], source: tuples } },
+      permissions: { view: { union: [{ tupleToUserset: { tupleset: 'parent', computed: 'view' } }, { tupleToUserset: { tupleset: 'parent', computed: 'ops' } }] } },
+    };
+    ir.types.doc.relations.parent = { allowed: ['folder'], source: tuples };
+    ir.types.doc.permissions.deep = { tupleToUserset: { tupleset: 'parent', computed: 'view' } };
     ir.types.doc.permissions.open = { intersection: [] };
     const m = new RewriteAutomaton(ir);
     const of = (relation: string): [string[], boolean] => {
-      const got = m.principalTypes(`doc#${relation}`);
+      const got = m.acceptedTypes(`doc#${relation}`);
       return [[...got.types].sort(), got.anyone];
     };
-    expect([of('read'), of('op'), of('open')]).to.deep.equal([
+    expect([of('read'), of('op'), of('open'), of('deep')]).to.deep.equal([
       [['service', 'user'], false],
       [['service'], false],
       [[], true],
+      [['service'], false],
     ]);
   });
 });

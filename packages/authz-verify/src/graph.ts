@@ -44,6 +44,13 @@ export interface HolderRef {
 }
 
 /** A stored relation a path reads a tuple on; `wildcard` when that tuple is `X#R@U:*`. */
+/** The principal types the accepting edges reachable from a state admit. */
+export interface AcceptedTypes {
+  readonly types: Set<TypeName>;
+  /** An anyone term accepts every principal. */
+  readonly anyone: boolean;
+}
+
 export interface StoredRead {
   readonly type: TypeName;
   readonly relation: RelationName;
@@ -126,7 +133,7 @@ export class RewriteAutomaton {
   }
 
   /** The principal types a check entering `state` accepts, at any depth, and whether an anyone term accepts every principal. */
-  principalTypes(state: string): { readonly types: Set<TypeName>; readonly anyone: boolean } {
+  acceptedTypes(state: string): AcceptedTypes {
     const types = new Set<TypeName>();
     let anyone = false;
     const seen = new Set<string>();

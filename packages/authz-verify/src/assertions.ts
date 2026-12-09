@@ -3,7 +3,7 @@ import type { Permission } from '@spinajs/authz';
 import type { ObjectRef, OpaqueRef, PolicyIR, TupleSubjectRef, TypeName } from '@spinajs/authz-ir';
 
 import { ANYONE, RewriteAutomaton, stateKey } from './graph.js';
-import type { Edge, StoredRead } from './graph.js';
+import type { AcceptedTypes, Edge, StoredRead } from './graph.js';
 import { explore, implies as exactImplies, onlyVia as exactOnlyVia, reachers } from './monotone.js';
 import { namesRelation, selectedReachers } from './select.js';
 import type { Encoder } from './smt/encode.js';
@@ -242,8 +242,6 @@ function merged(type: TypeName, a: readonly Edge[], b: readonly Edge[]): Scenari
   return { principal: x.principal, resource: x.resource, tuples: [...x.tuples, ...y.tuples.map((t) => ({ ...t, subject: rename(t.subject) }))] };
 }
 
-type AcceptedTypes = ReturnType<RewriteAutomaton['principalTypes']>;
-
 /** One principal may be accepted by both: a type both admit, or an anyone term on one side while the other accepts someone. */
 function typesMeet(x: AcceptedTypes, y: AcceptedTypes): boolean {
   const someone = (t: AcceptedTypes): boolean => t.anyone || t.types.size > 0;
@@ -259,7 +257,7 @@ async function exactSeparated(ir: PolicyIR, a: Permission, b: Permission): Promi
   const opaque = opaqueOf(ir, ea, eb);
   if (!ea.monotone || !eb.monotone) return { result: 'unknown', engine: 'exact', opaque };
   // `explore` keeps one path per holder, so the kept paths may miss a principal type both permissions admit.
-  const meet = typesMeet(m.principalTypes(sa), m.principalTypes(sb));
+  const meet = typesMeet(m.acceptedTypes(sa), m.acceptedTypes(sb));
   let undecided = false;
   for (const x of ea.accepted) {
     for (const y of eb.accepted) {
