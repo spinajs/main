@@ -1,6 +1,5 @@
 import type { AddressInfo } from 'node:net';
 import { DI } from '@spinajs/di';
-import type { Class } from '@spinajs/di';
 import { FrameworkConfiguration } from '@spinajs/configuration';
 import { fsService } from '@spinajs/fs';
 import { createTestApp } from '@spinajs/testing';
@@ -213,7 +212,7 @@ export function ctr() {
 
 export function uncacheControllers() {
   for (const type of DI.getRegisteredTypes(BaseController) ?? []) {
-    DI.uncache(type as Class<BaseController>);
+    DI.uncache(type);
   }
   DI.uncache(BaseController);
 }
