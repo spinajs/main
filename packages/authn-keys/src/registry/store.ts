@@ -10,6 +10,11 @@ export abstract class KeyStore {
   /** Sets revokedAt unless already set ('already'); 'none' when the key does not exist or belongs to another owner (type and id). */
   abstract revoke(owner: IdentityRef, kid: string, at: Date): Promise<'revoked' | 'already' | 'none'>;
   abstract touch(kid: string, at: Date): Promise<void>;
+
+  /** Runs `cb` once what this store wrote in the current async context is committed; a store without transactions runs it at once. */
+  async afterCommit(cb: () => void | Promise<void>): Promise<void> {
+    await cb();
+  }
 }
 
 export function encodePrincipalRef(ref: PrincipalRef): string {

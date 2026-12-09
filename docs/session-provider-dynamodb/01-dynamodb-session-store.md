@@ -93,7 +93,7 @@ Key schema: `SessionId` (`HASH`, type `S`). No secondary indexes. TTL attribute:
 | `Expiration` | `N` | Absolute expiration in epoch **seconds** (fractional, so the millisecond is kept). Absent means the session never expires. |
 | `Data` | `S` | Session data as JSON, written by `encodeSessionData` (keeps `Map`, `Set` and luxon `DateTime`). |
 
-An item without a readable `Subject` (a principal key with a non-empty type and id) reads as absent.
+An item without a readable `Subject` (a principal key with a non-empty type and id) reads as absent. `Subject` and `ImpersonatorId` are read with `parsePrincipalKey`: a text `principalKey` never writes, such as a type with a bare `%` (`user%x:admin`), is unreadable, so such a `Subject` reads as absent and such an `ImpersonatorId` as expired.
 
 An unreadable `ImpersonatorId` or `ExternalKey` is fail-closed because the revocations match on them: `deleteBySubject(admin, { includeImpersonations: true })` and `deleteByExternalKey` filter on the exact `S` value, so they cannot find such an item. Every reader treats it as expired instead: `restore` answers `null`, listings leave it out, and `touch` does not extend it when the caller's session carries the attribute. A revocation that finds the item through another attribute deletes it without counting it: `deleteBySubject(subject)`, and the impersonator revocation or the IdP logout when the attribute it matches on is the readable one. So does `delete(id)` (logout). The revocation whose attribute is unreadable cannot find the item, so the item stays until one of those or its TTL. Each read logs a warning naming the subject and the attribute, never the session id. An unreadable `Tenant` is read the same way: `deleteByTenant` cannot find the item, and every reader treats it as expired.
 
@@ -143,7 +143,7 @@ export class AuditedDynamoSessionStore extends DynamoDbSessionProvider {
 
 - **Every read is strongly consistent.** `GetItem` and every `Scan` page use `ConsistentRead: true`, so a logout or revocation is seen at once by every instance.
 - **Expiry is judged in Node, not by DynamoDB.** TTL deletion is eventual, so `restore`, `listBySubject` and `touch` treat `Expiration <= now` as gone even while the item still exists.
-- **`Expiration` is stored in epoch seconds,** the unit DynamoDB TTL reads, so TTL eventually removes expired items.
+- **`Expiration` is stored in epoch seconds,** the unit DynamoDB TTL reads, so TTL eventually removes expired items. TTL ignores a value more than five years in the past, so `save` and `touch` write an `Expiration` that is not after now (such as the epoch `SessionProvider` gives an expiration it cannot compute, or an invalid `DateTime`) as the current time: the item still reads as expired, and TTL deletes it.
 - **An `Expiration` that is not a number counts as passed.** `instant()` maps it to epoch 0.
 - **`touch` never changes ownership or state.** It writes `Expiration` and `Data` only; `Subject`, `ImpersonatorId` and `State` stay as stored. A row that turned `pending`, was deleted, expired, was re-created with another `Creation`, or had the `ImpersonatorId` or `ExternalKey` the caller read rewritten between the read and the write is not extended and not re-created.
 - **`touch` never takes a lifetime from the caller.** The renewal is computed from the stored item; the caller's `Expiration` and `Creation` neither extend nor shorten the session.

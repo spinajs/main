@@ -27,10 +27,6 @@ export function srcDir(path: string) {
  */
 export const TEST_PORT = 34871;
 
-export function req() {
-  return chai.request(`http://localhost:${TEST_PORT}/`);
-}
-
 export const TEST_TOKEN = 'test-token-123';
 
 /**

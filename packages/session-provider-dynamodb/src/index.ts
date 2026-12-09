@@ -5,7 +5,7 @@ import { DateTime } from 'luxon';
 
 import { SessionProvider, UserSession, encodeSessionData, decodeSessionData } from '@spinajs/authn-session';
 import type { ISession } from '@spinajs/authn-session';
-import { principalKey } from '@spinajs/authn/contracts';
+import { parsePrincipalKey, principalKey } from '@spinajs/authn/contracts';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 import { Injectable } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
@@ -26,17 +26,8 @@ const sameRef = (a: IdentityRef | undefined, b: IdentityRef) => !!a && a.type ==
 
 const belongsTo = (s: ISession, subject: IdentityRef, includeImpersonations?: boolean) => sameRef(s.Subject, subject) || (includeImpersonations === true && sameRef(s.Impersonator, subject));
 
-/** Inverse of principalKey: the type ends at the first ':' and has ':' and '%' escaped. */
-function refOf(key: unknown): IdentityRef | undefined {
-  if (typeof key !== 'string') {
-    return undefined;
-  }
-  const at = key.indexOf(':');
-  if (at <= 0) {
-    return undefined;
-  }
-  return { type: key.slice(0, at).replace(/%(25|3A)/g, (_, code: string) => (code === '25' ? '%' : ':')), id: key.slice(at + 1) };
-}
+/** Inverse of principalKey; undefined for any text principalKey never writes, which a revocation's equality could not match. */
+const refOf = (key: unknown): IdentityRef | undefined => (typeof key === 'string' ? parsePrincipalKey(key) : undefined);
 
 function unreadableRevocationAttribute(item: AttributeMap): 'ImpersonatorId' | 'ExternalKey' | 'Tenant' | undefined {
   if (item.ImpersonatorId !== undefined && !refOf(item.ImpersonatorId.S)?.id) {
@@ -53,6 +44,15 @@ const textOf = (value: AttributeValue | undefined): string | undefined => value?
 
 /** Fractional seconds keep the millisecond precision the session round-trips. */
 const toTtl = (d: DateTime) => `${d.toMillis() / 1000}`;
+
+/**
+ * DynamoDB's TTL ignores a value more than five years in the past, so an item that ended at the epoch would never be
+ * deleted; an Expiration that is not after now (an invalid one included) is written as now, which still reads as passed.
+ */
+const expirationTtl = (d: DateTime) => {
+  const now = DateTime.now();
+  return toTtl(d > now ? d : now);
+};
 
 const isConditionFailure = (err: unknown) => (err as { name?: string } | null)?.name === 'ConditionalCheckFailedException';
 
@@ -198,7 +198,7 @@ export class DynamoDbSessionProvider extends SessionProvider {
     }
 
     if (session.Expiration !== undefined) {
-      item.Expiration = { N: toTtl(session.Expiration) };
+      item.Expiration = { N: expirationTtl(session.Expiration) };
     }
 
     await this.DynamoDb.send(
@@ -238,7 +238,7 @@ export class DynamoDbSessionProvider extends SessionProvider {
       // A pending session keeps the expiration it was issued with (A09).
       update = 'SET #data = :data';
     } else if (renewed.Expiration !== undefined) {
-      values[':exp'] = { N: toTtl(renewed.Expiration) };
+      values[':exp'] = { N: expirationTtl(renewed.Expiration) };
       update = 'SET #exp = :exp, #data = :data';
     }
 

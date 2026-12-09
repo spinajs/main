@@ -46,6 +46,17 @@ class NeverExpiration extends SessionExpirationProvider {
   }
 }
 
+@Injectable(SessionExpirationProvider)
+class EpochRenewal extends SessionExpirationProvider {
+  public initial(): DateTime | undefined {
+    return undefined;
+  }
+
+  public renew(): DateTime | undefined {
+    return DateTime.fromMillis(0, { zone: 'utc' });
+  }
+}
+
 const TOUCH_CONDITION = 'attribute_exists(#id) AND #state = :state AND (attribute_not_exists(#exp) OR #exp > :now) AND #cr = :cr';
 const TOUCH_NAMES = { '#id': 'SessionId', '#state': 'State', '#exp': 'Expiration', '#data': 'Data', '#cr': 'Creation' };
 
@@ -125,7 +136,7 @@ describe('dynamodb session provider', function () {
         'ImpersonatorId',
         { S: 'user:admin' },
         (store) => store.deleteBySubject(user('admin'), { includeImpersonations: true }),
-        [['empty text', { S: '' }], ['text without a type', { S: 'admin' }], ['an empty type', { S: ':admin' }], ['an empty id', { S: 'user:' }], ['a number', { N: '0' }], ['null', { NULL: true }], ['a boolean', { BOOL: false }], ['a map', { M: {} }], ['a list', { L: [] }]],
+        [['empty text', { S: '' }], ['text without a type', { S: 'admin' }], ['an empty type', { S: ':admin' }], ['an empty id', { S: 'user:' }], ['a type with a bare %', { S: 'user%x:admin' }], ['a number', { N: '0' }], ['null', { NULL: true }], ['a boolean', { BOOL: false }], ['a map', { M: {} }], ['a list', { L: [] }]],
       ],
       ['ExternalKey', { S: 'ek-1' }, (store) => store.deleteByExternalKey('ek-1'), [['a number', { N: '1' }], ['null', { NULL: true }], ['a boolean', { BOOL: true }], ['a map', { M: {} }], ['a list', { L: [] }]]],
       ['Tenant', { S: 'acme' }, (store) => store.deleteByTenant('acme'), [['a number', { N: '1' }], ['null', { NULL: true }], ['a boolean', { BOOL: true }], ['a map', { M: {} }], ['a list', { L: [] }]]],
@@ -172,6 +183,20 @@ describe('dynamodb session provider', function () {
 
       expect(await store.restore('r-subject-empty-id')).to.equal(null);
       expect(await store.listBySubject(user(''))).to.deep.equal([]);
+    });
+
+    it('a Subject whose type has a bare % (principalKey never writes one) is no owner; its escaped form still reads', async () => {
+      const store = await makeProvider(SLIDING);
+      await store.truncate();
+      const owner = { type: 'user%x', id: 'admin' };
+      await store.save(session({ SessionId: 'r-sx60-escaped', Subject: owner }));
+      await store.save(session({ SessionId: 'r-sx60-bare', Subject: owner }));
+      expect(item('r-sx60-bare').Subject, 'the form principalKey writes').to.deep.equal({ S: 'user%25x:admin' });
+      item('r-sx60-bare').Subject = { S: 'user%x:admin' };
+
+      expect(await store.restore('r-sx60-bare'), 'read as a live session its own revocation cannot match').to.equal(null);
+      expect((await store.restore('r-sx60-escaped'))?.Subject).to.deep.equal(owner);
+      expect(await store.deleteBySubject(owner)).to.equal(1);
     });
 
     it('an ExternalKey that is the empty string is a key like any other', async () => {
@@ -317,6 +342,51 @@ describe('dynamodb session provider', function () {
 
       expect(item('t-ttl').Expiration).to.deep.equal({ N: `${view.Expiration!.toMillis() / 1000}` });
       expect(Number(item('t-ttl').Expiration.N)).to.be.greaterThan(DateTime.now().plus({ minutes: 59 }).toSeconds());
+    });
+
+    // DynamoDB's TTL ignores a value more than five years in the past, so the epoch would keep the item for ever.
+    describe('an Expiration at or before now is written as now, inside the TTL window', () => {
+      const nearNow = (n: string | undefined) => Math.abs(Number(n) - DateTime.now().toSeconds());
+      const PASSED: [string, () => DateTime][] = [
+        ['the epoch', () => DateTime.fromMillis(0, { zone: 'utc' })],
+        ['ten years ago', () => DateTime.now().minus({ years: 10 })],
+        ['a minute ago', () => DateTime.now().minus({ minutes: 1 })],
+        ['an invalid DateTime', () => DateTime.invalid('test')],
+      ];
+
+      for (const [label, at] of PASSED) {
+        it(`save of ${label}`, async () => {
+          const store = await makeProvider(SLIDING);
+          await store.truncate();
+
+          await store.save(session({ SessionId: 't-passed', Expiration: at() }));
+
+          expect(nearNow(item('t-passed').Expiration.N), `N: ${item('t-passed').Expiration.N}`).to.be.lessThan(1);
+          expect(await store.restore('t-passed')).to.equal(null);
+        });
+      }
+
+      it('save of a future Expiration still writes it verbatim', async () => {
+        const store = await makeProvider(SLIDING);
+        await store.truncate();
+        const end = DateTime.now().plus({ minutes: 5 });
+
+        await store.save(session({ SessionId: 't-future', Expiration: end }));
+
+        expect(item('t-future').Expiration).to.deep.equal(ttlOf(end));
+      });
+
+      it('touch whose renewal has already passed', async () => {
+        const store = await bootStore({ expiration: { service: EpochRenewal.name } });
+        await store.truncate();
+        await store.save(session({ SessionId: 't-renewed-passed', Expiration: DateTime.now().plus({ minutes: 5 }) }));
+        const view = (await store.restore('t-renewed-passed'))!;
+
+        await store.touch(view);
+
+        expect(nearNow(item('t-renewed-passed').Expiration.N), `N: ${item('t-renewed-passed').Expiration.N}`).to.be.lessThan(1);
+        expect(await store.restore('t-renewed-passed')).to.equal(null);
+      });
     });
 
     it('touch keeps a never-expiring row never-expiring and still writes its Data', async () => {
