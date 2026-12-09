@@ -7,7 +7,7 @@ import { DateTime } from 'luxon';
 import 'mocha';
 import * as sinon from 'sinon';
 import '@spinajs/log';
-import { Connection, CreatedAt, DatetimeValueConverter, extractModelDescriptor, Ignore, InsertQueryBuilder, Model, ModelBase, Orm, ORM_DB_VALUE_CONVERTERS, Primary, SqlDialect, UpdatedAt, Uuid } from '../src/index.js';
+import { Connection, CreatedAt, DatetimeValueConverter, extractModelDescriptor, Ignore, InsertQueryBuilder, Model, ModelBase, Orm, ORM_DB_VALUE_CONVERTERS, Primary, RawQuery, SqlDialect, UpdatedAt, Uuid } from '../src/index.js';
 import type { IColumnDescriptor } from '../src/index.js';
 import { col, live } from './schema-diff/fixture.js';
 import { FakeSqliteDriver, logText } from './misc.js';
@@ -160,7 +160,7 @@ describe('db.Models.Source = manifest at boot', () => {
     TABLES.set('ghosts', [live('Id', 'INTEGER', { PrimaryKey: true }), live('Legacy', 'TEXT')]);
     TABLES.set('twins', [live('Id', 'INTEGER', { PrimaryKey: true }), live('Legacy', 'TEXT')]);
     TABLES.set('filled', [live('Id', 'INTEGER', { PrimaryKey: true }), ...['Created', 'Updated', 'Ref', 'Plain'].map((name) => live(name, 'TEXT'))]);
-    TABLES.set('keyed', [live('Id', 'TEXT', { PrimaryKey: true }), live('Ref', 'TEXT')]);
+    TABLES.set('keyed', [live('Id', 'TEXT', { PrimaryKey: true, DefaultValue: RawQuery.create('lower(hex(randomblob(16)))') }), live('Ref', 'TEXT')]);
     TABLES.set('client_keyed', [live('Id', 'TEXT', { PrimaryKey: true })]);
   });
 
@@ -263,6 +263,15 @@ describe('db.Models.Source = manifest at boot', () => {
     expect(orm.ColumnDrift.filter((d) => d.table === 'filled').map((d) => [d.kind, d.column])).to.deep.equal([
       ['nullability', 'Updated'],
       ['nullability', 'Plain'],
+    ]);
+  });
+
+  it('warns about a @Primary() @Uuid() key left to the database when its column has no default', async () => {
+    TABLES.set('keyed', [live('Id', 'TEXT', { PrimaryKey: true }), live('Ref', 'TEXT')]);
+    const orm = await boot();
+    // client_keyed has no default either, but its key is generated: 'uuid', filled by the ORM
+    expect(orm.ColumnDrift.filter((d) => d.kind === 'key').map((d) => d.message)).to.deep.equal([
+      'key column keyed.Id of model Keyed is left to the database (@Primary() @Uuid()) on connection manifest-source, but the table gives it no default: an insert without a key fails',
     ]);
   });
 });

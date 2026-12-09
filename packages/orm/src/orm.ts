@@ -77,6 +77,12 @@ function declaredColumns(model: Class<ModelBase>, descriptor: IModelDescriptor):
   return declared.map((c) => ({ ...c }));
 }
 
+/** The `@Primary() @Uuid()` keys of a model: the constructor leaves them empty for the database to generate. */
+function databaseGeneratedKeys(model: Class<ModelBase>, descriptor: IModelDescriptor): string[] {
+  const uuids = new Set(declaredColumns(model, descriptor).filter((c) => c.Uuid).map((c) => c.Name));
+  return descriptor.PrimaryKey.filter((key) => uuids.has(key) && (descriptor.PrimaryKeyGeneration.get(key) ?? 'auto') === 'auto');
+}
+
 /** What `setDefaults()` sets on every new instance. */
 function filledOnCreate(model: Class<ModelBase>, descriptor: IModelDescriptor): string[] {
   const uuids = declaredColumns(model, descriptor).filter((c) => c.Uuid).map((c) => c.Name);
@@ -308,7 +314,7 @@ export class Orm extends AsyncService {
             d.ResponseSchema = buildModelJsonSchema(d, 'response');
           });
 
-          const drift = entry ? columnDrift(entry, columns, dialect, descriptor.Connection!, filledOnCreate(m.type, descriptor)) : [];
+          const drift = entry ? columnDrift(entry, columns, dialect, descriptor.Connection!, filledOnCreate(m.type, descriptor), databaseGeneratedKeys(m.type, descriptor)) : [];
           if (drift.length > 0) this.Drift.set(m.type, drift);
         } else {
           updateModelDescriptor(m.type, (d) => {
