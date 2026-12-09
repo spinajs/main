@@ -1,5 +1,6 @@
 import type { Constructor } from '@spinajs/di';
 import type { ModelBase } from './model.js';
+import type { IQueryStatement } from './statements.js';
 import type { WriteHint } from './write-hints.js';
 
 /** The relation list whose `sync()` or `update()` built a statement: the relation's property name on the owner, and the owner's model class. */
@@ -7,6 +8,26 @@ export interface RelationSyncOrigin {
   readonly relation: string;
   readonly owner: Constructor<ModelBase>;
 }
+
+/** A principal-scoped filter described for a result cache: its rows stay right for `key` until a tag is bumped or `ttlMs` passes. */
+export interface DescribedRead {
+  readonly kind: 'read';
+  /** Who the rows were filtered for, and everything else the filter rests on that the SQL does not show. */
+  readonly key: string;
+  readonly tags: readonly string[];
+  /** Above 0. */
+  readonly ttlMs: number;
+  /** The filter's statements at the top level of the builder; a read set describes the statement without them. */
+  readonly statements: readonly IQueryStatement[];
+}
+
+/** `refused`: no run of the statement can be described, so caching it is a programming error; `uncached`: this run cannot be. */
+export interface UndescribedRead {
+  readonly kind: 'refused' | 'uncached';
+  readonly reason: string;
+}
+
+export type PrincipalRead = DescribedRead | UndescribedRead;
 
 /**
  * What a query builder carries besides its statements: `builder.Context`. A package adds its member with
@@ -29,6 +50,13 @@ export interface BuilderContext {
    * when none did. A result cache must not serve what such a statement returned for one principal to another.
    */
   principalScopes?: readonly string[];
+
+  /**
+   * What each source of `principalScopes` read when it filtered this builder, written by that source in its before hook;
+   * a source without an entry here did not describe its filter. The ORM does not copy it to a statement that embeds
+   * this builder: a result cache combines the reads of a statement and of its sub-queries itself.
+   */
+  principalReads?: Readonly<Record<string, PrincipalRead>>;
 
   /** Set by the ORM on the statement of an instance write, which runs row hooks instead of the bulk pair. */
   instanceWrite?: true;
