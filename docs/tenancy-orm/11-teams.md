@@ -46,6 +46,8 @@ UPDATE team_invitations SET tenant_id = 'acme' WHERE tenant_id IS NULL;
 UPDATE team_invitation_uses SET tenant_id = 'acme' WHERE tenant_id IS NULL;
 ```
 
+`groups` is a reserved word on MySQL 8: quote it there (`` UPDATE `groups` ... ``).
+
 With several tenants, name the teams of each (`WHERE id IN (...)`) and give a group, an invitation and a use the tenant
 of its team. The statements change no authz data: the members of such a team hold no `tenant.member` yet, so assign it
 to them, and the rows have no tenant ancestor until the ancestor table is rebuilt for `team`, `group` and every type
@@ -56,5 +58,10 @@ and no statement can change it afterwards.
 
 The migration runs outside the transaction the migration service may wrap it in (`transaction = false`) and opens
 its own: sqlite ignores `PRAGMA foreign_keys` inside a transaction, and the rebuild of `teams` drops a table that
-`groups` references. With `ForeignKeys: true` on a sqlite connection it turns the keys off around its transaction and
-back on after it.
+`groups` references. When the connection enforces foreign keys, the migration turns them off around its transaction
+and back on after it, also when it fails. If any statement fails, nothing changes.
+
+On sqlite the rebuild keeps only the columns and indexes `@spinajs/teams` creates. If `teams` has a column, an index or
+a trigger your app added, the migration refuses with `NotSupported` and names them, before it changes anything: move
+them off `teams` first, or rebuild the table by hand. On PostgreSQL and SQL Server it fails when `teams.slug` has no
+unique constraint where `@spinajs/teams` puts it.

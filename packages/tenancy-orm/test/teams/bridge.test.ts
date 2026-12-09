@@ -5,6 +5,7 @@ import { DI } from '@spinajs/di';
 import { TenantRequired } from '@spinajs/tenancy';
 import { Group, Team, TeamInvitation, TeamInvitationUse, TeamRootScope } from '@spinajs/teams';
 
+import tenancyTeams from '../../src/config/tenancy-teams.js';
 import { tenantModelOf } from '../../src/index.js';
 import { TEAMS_IN_TENANTS, TenantTeamRootScope } from '../../src/teams/index.js';
 import { inTenant } from '../support/scope.js';
@@ -28,5 +29,9 @@ describe('the teams bridge', () => {
   it('lets tenant.admin create root teams at its tenant', () => {
     expect(TEAMS_IN_TENANTS.authz.permissions['team:create'].types).to.deep.eq(['tenant']);
     expect(TEAMS_IN_TENANTS.authz.rbac.roles['tenant.admin'].grants).to.deep.eq(['team:create']);
+  });
+
+  it('loads those grants from its package config file when @spinajs/teams is installed', async () => {
+    expect(await tenancyTeams.onConfigLoad?.({})).to.deep.eq(TEAMS_IN_TENANTS);
   });
 });
