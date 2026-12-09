@@ -144,8 +144,8 @@ export class Walker {
     for (const s of read.subjects) {
       if (!admits(allowed, s)) continue;
       const label = `${objectLabel(object)}#${name}@${subjectLabel(s)}`;
-      if (s.relation !== undefined) branches.push(() => this.caveated(s.caveat?.name, s.caveat?.context, () => this.hop({ type: s.type, id: s.id }, s.relation!, depth), label));
-      else if (s.type === p.type && (s.id === p.id || s.id === '*')) branches.push(() => this.caveated(s.caveat?.name, s.caveat?.context, () => Promise.resolve(leaf(label, 'allow', rel.source.kind)), label));
+      if (s.relation !== undefined) branches.push(() => this.caveated(s.caveat?.name, s.caveat?.context ?? {}, () => this.hop({ type: s.type, id: s.id }, s.relation!, depth), label));
+      else if (s.type === p.type && (s.id === p.id || s.id === '*')) branches.push(() => this.caveated(s.caveat?.name, s.caveat?.context ?? {}, () => Promise.resolve(leaf(label, 'allow', rel.source.kind)), label));
     }
     return partial(await this.junction('union', branches), read.gap);
   }
@@ -167,7 +167,7 @@ export class Walker {
     const read = await readSubjects(this.o.tuples, object, tupleset, rel);
     const branches = read.subjects
       .filter((s) => s.relation === undefined && s.id !== '*' && own(this.o.ir.types, s.type) && admits(allowed, s))
-      .map((s) => () => this.caveated(s.caveat?.name, s.caveat?.context, () => this.hop({ type: s.type, id: s.id }, computed, depth), `${objectLabel(object)}#${tupleset}@${subjectLabel(s)}`));
+      .map((s) => () => this.caveated(s.caveat?.name, s.caveat?.context ?? {}, () => this.hop({ type: s.type, id: s.id }, computed, depth), `${objectLabel(object)}#${tupleset}@${subjectLabel(s)}`));
     const out = partial(await this.junction('union', branches), read.gap);
     return { ...out, node: explainNode(`${tupleset}->${computed}`, out.truth, 'tupleToUserset', out.node.children) };
   }
