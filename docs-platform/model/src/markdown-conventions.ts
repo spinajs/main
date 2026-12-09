@@ -45,7 +45,8 @@ export const ALERT_MARKERS: Readonly<Record<AlertMarker, { kind: CalloutKind; la
 const ALERT_MARKER = /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\][ \t]*(?:\n|$)/i;
 const ANY_ALERT_MARKER = /^\[!([A-Za-z]+)\]/;
 const TITLE_META = /(?:^|\s)title=(?:"([^"]*)"|'([^']*)')/;
-const STATUS_LINE = /^Status: (Experimental|Deprecated|New in (\d+\.\d+))(\. |$)/;
+// The status words end the line (a bare period allowed) or are followed by `. ` and a sentence.
+const STATUS_LINE = /^Status: (Experimental|Deprecated|New in (\d+\.\d+))(?:\. |\.?(?:\r?\n|$))/;
 const DRIVE_PREFIX = /^[A-Za-z]:/;
 // `tree` and some editors write a no-break space after the box-drawing characters.
 const TREE_GUIDE = /^(?:│[ \u00A0]{3}| {4})/;
@@ -160,6 +161,7 @@ export function parseFileTree(text: string): FileTreeEntry[] {
   const entries: FileTreeEntry[] = [];
   let previousDepth = -1;
   text.split('\n').forEach((raw, index) => {
+    if (/^ *\t/.test(raw)) throw new FileTreeError(index + 1, 'indent tree lines with spaces, not tabs');
     const { depth, rest } = treeDepth(raw.replace(/\r$/, ''));
     const commentMatch = TREE_COMMENT.exec(rest);
     const name = (commentMatch ? (commentMatch[1] ?? '') : rest).trim();
@@ -217,8 +219,16 @@ function checkAlert(node: Blockquote, line: number, problems: ConventionProblem[
 function checkStatus(node: Paragraph, line: number, problems: ConventionProblem[]): void {
   const text = toString(node);
   if (!text.startsWith('Status:') || readStatusLine(node)) return;
+  if (node.children[0]?.type !== 'text') {
+    problems.push({ line, rule: 'status', message: 'write "Status:" as plain text, without emphasis or code' });
+    return;
+  }
   const written = text.split('\n', 1)[0] ?? text;
-  problems.push({ line, rule: 'status', message: `unknown status "${written}"; use Experimental, Deprecated or New in <major>.<minor>` });
+  problems.push({
+    line,
+    rule: 'status',
+    message: `unknown status "${written}"; use Experimental, Deprecated or New in <major>.<minor>, alone on the line or followed by ". "`,
+  });
 }
 
 function checkCode(node: Code, line: number, problems: ConventionProblem[]): void {
