@@ -4,8 +4,7 @@ import chaiAsPromised from 'chai-as-promised';
 import { ormConnection } from '@spinajs/orm';
 import { TenantSwitchDenied, runAcrossTenants } from '@spinajs/tenancy';
 
-import { carriesTenantSettings, refreshPlacedColumns, registerTenantModel } from '../src/index.js';
-import { unregisterTenantModel } from '../src/registry.js';
+import { carriesTenantSettings, refreshPlacedColumns, registerTenantModel, unregisterTenantModel } from '@spinajs/tenancy-orm';
 import { bootPlacedApp } from './support/pglite.js';
 import type { PlacedApp } from './support/pglite.js';
 import { PlacedInvoice, SharedUser, declarePlaced, forgetPlaced, provisionSchema } from './support/placed-models.js';

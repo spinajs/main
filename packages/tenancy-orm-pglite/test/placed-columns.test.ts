@@ -4,7 +4,7 @@ import chaiAsPromised from 'chai-as-promised';
 import { InvalidOperation } from '@spinajs/exceptions';
 import { QueryContext, extractModelDescriptor } from '@spinajs/orm';
 
-import { placedModels, refreshPlacedColumns, tenantRouter, warmPlacedColumns } from '../src/index.js';
+import { placedModels, refreshPlacedColumns, tenantRouter, warmPlacedColumns } from '@spinajs/tenancy-orm';
 import { bootPlacedApp, rowsOn } from './support/pglite.js';
 import type { PlacedApp } from './support/pglite.js';
 import { PlacedInvoice, PlacedLine, declarePlaced, forgetPlaced, provisionSchema } from './support/placed-models.js';

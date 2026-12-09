@@ -2,8 +2,7 @@ import { BelongsTo, Connection, Migration, Model, ModelBase, OrmMigration, Prima
 import type { Orm, OrmDriver, SingleRelation } from '@spinajs/orm';
 import type { PostgresOrmDriver } from '@spinajs/orm-postgres';
 
-import { registerTenantModel } from '../../src/index.js';
-import { unregisterTenantModel } from '../../src/registry.js';
+import { registerTenantModel, unregisterTenantModel } from '@spinajs/tenancy-orm';
 
 /** A shared table: one for every tenant, in the schema of the base connection. */
 @Connection('td5')

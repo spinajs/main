@@ -7,5 +7,5 @@
     "moduleResolution": "node16"
   },
   "include": ["src/**/*", "test/**/*"],
-  "references": [{ "path": "../di/tsconfig.json" }, { "path": "../exceptions/tsconfig.json" }, { "path": "../orm/tsconfig.json" }, { "path": "../orm-pglite/tsconfig.json" }, { "path": "../orm-postgres/tsconfig.json" }, { "path": "../tenancy-orm/tsconfig.json" }, { "path": "../tenancy-orm-postgres/tsconfig.json" }]
+  "references": [{ "path": "../di/tsconfig.json" }, { "path": "../exceptions/tsconfig.json" }, { "path": "../log/tsconfig.json" }, { "path": "../orm/tsconfig.json" }, { "path": "../orm-pglite/tsconfig.json" }, { "path": "../orm-postgres/tsconfig.json" }, { "path": "../orm-sqlite/tsconfig.json" }, { "path": "../tenancy/tsconfig.json" }, { "path": "../tenancy-orm/tsconfig.json" }, { "path": "../tenancy-orm-postgres/tsconfig.json" }, { "path": "../testing/tsconfig.json" }, { "path": "../testing-orm/tsconfig.json" }]
 }
