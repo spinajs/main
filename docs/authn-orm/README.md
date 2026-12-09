@@ -76,7 +76,7 @@ export async function issueResetSecret(userUuid: string): Promise<string> {
 }
 ```
 
-Importing `@spinajs/authn-orm` registers the stores, the six models and the migration `AuthnInitial_2026_10_02_00_00_00`. `db.DefaultConnection` creates the `default` connection the models and the migration use. With `Migration.OnStartup`, resolving the `Orm` creates the tables, also when a store resolves it. With `authn.throttle.service` unset, the authn core picks `DbAuthnThrottle`, the only registered throttle besides `MemoryAuthnThrottle`.
+Importing `@spinajs/authn-orm` registers the stores, the six models and the migration `AuthnInitial_2026_10_02_00_00_00`. `db.DefaultConnection` creates the `default` connection the models and the migration use. `npx spinajs migrate-up` creates the tables; resolving the `Orm`, also through a store, runs no migration. With `authn.throttle.service` unset, the authn core picks `DbAuthnThrottle`, the only registered throttle besides `MemoryAuthnThrottle`.
 
 ## Supported databases
 
