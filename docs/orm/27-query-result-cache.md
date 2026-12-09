@@ -107,7 +107,9 @@ runs the statement; do not log it or keep it.
 ## The tables a transaction has written
 
 `OrmDriver.writtenTables()` answers, inside a transaction, the lower-cased tables its statements have written so far
-(`'all'` after a write that named no table, such as an `executeSql()` fragment), and `undefined` outside one. A
+(`'all'` after a write that named no table, such as an `executeSql()` fragment or an `index()` drop without
+`table()`), and `undefined` outside one. A schema statement lists the tables it names: an `alterTable()` its table, and
+with `rename()` the new name too. A
 savepoint that rolls back leaves its tables listed: the list may name a table nothing committed wrote, never miss
 one. A table is listed before its statement runs, so a statement that
 failed is listed too: a chunked insert inside your transaction runs its chunks without a savepoint, and a failing later

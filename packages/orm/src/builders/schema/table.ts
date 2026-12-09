@@ -135,7 +135,7 @@ export class AlterTableQueryBuilder extends QueryBuilder {
   }
 
   protected schemaTouches(): SchemaTouch {
-    return [this.Table, this.NewTableName];
+    return this.NewTableName === undefined ? [this.Table] : [this.Table, this.NewTableName];
   }
 
   public toDB(): ICompilerOutput[] {
