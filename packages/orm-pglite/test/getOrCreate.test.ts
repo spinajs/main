@@ -1,11 +1,15 @@
 import 'mocha';
-import { expect } from 'chai';
+import * as chai from 'chai';
+import chaiAsPromised from 'chai-as-promised';
 import { FrameworkConfiguration } from '@spinajs/configuration';
 import '@spinajs/log';
 import { Connection, Model, ModelBase, Orm, Primary, QueryContext } from '@spinajs/orm';
 import { createTestApp, type TestApp } from '@spinajs/testing';
 
 import { PgliteOrmDriver } from '../src/index.js';
+
+chai.use(chaiAsPromised);
+const expect = chai.expect;
 
 const CONNECTION = 'pglite-get-or-create';
 
@@ -28,14 +32,32 @@ class PglGocMember extends ModelBase {
   public Name: string;
 }
 
-describe('getOrCreate() of a model whose key the database generates on PGlite', function () {
+@Connection(CONNECTION)
+@Model('pgl_goc_country')
+class PglGocCountry extends ModelBase {
+  @Primary()
+  public Code: string;
+
+  public Name: string;
+}
+
+@Connection(CONNECTION)
+@Model('pgl_goc_note')
+class PglGocNote extends ModelBase {
+  @Primary()
+  public Id: number;
+
+  public Name: string;
+}
+
+describe('getOrCreate() on PGlite, where the primary key is flagged Unique', function () {
   this.timeout(60000);
 
   let app: TestApp | undefined;
   let driver: PgliteOrmDriver;
 
-  async function rows(): Promise<Array<{ Id: number; Email: string; Name: string }>> {
-    return (await driver.executeOnDb('SELECT * FROM pgl_goc_member ORDER BY 1', [], QueryContext.Select)) as Array<{ Id: number; Email: string; Name: string }>;
+  async function rows(table: string): Promise<Array<Record<string, unknown>>> {
+    return (await driver.executeOnDb(`SELECT * FROM ${table} ORDER BY 1`, [], QueryContext.Select)) as Array<Record<string, unknown>>;
   }
 
   before(async () => {
@@ -43,11 +65,13 @@ describe('getOrCreate() of a model whose key the database generates on PGlite', 
     const orm = await app.resolve(Orm);
     driver = orm.Connections.get(CONNECTION) as PgliteOrmDriver;
     await driver.executeOnDb('CREATE TABLE pgl_goc_member ("Id" serial PRIMARY KEY, "Email" text UNIQUE, "Name" text)', [], QueryContext.Schema);
+    await driver.executeOnDb('CREATE TABLE pgl_goc_country ("Code" text PRIMARY KEY, "Name" text)', [], QueryContext.Schema);
+    await driver.executeOnDb('CREATE TABLE pgl_goc_note ("Id" serial PRIMARY KEY, "Name" text)', [], QueryContext.Schema);
     await orm.reloadTableInfo();
   });
 
   beforeEach(async () => {
-    await driver.executeOnDb('TRUNCATE pgl_goc_member RESTART IDENTITY', [], QueryContext.Schema);
+    await driver.executeOnDb('TRUNCATE pgl_goc_member, pgl_goc_country, pgl_goc_note RESTART IDENTITY', [], QueryContext.Schema);
   });
 
   after(async () => {
@@ -58,7 +82,14 @@ describe('getOrCreate() of a model whose key the database generates on PGlite', 
     const member = await PglGocMember.getOrCreate(null, { Email: 'a@x.io', Name: 'first' });
 
     expect(member.Id).to.eq(1);
-    expect(await rows()).to.deep.eq([{ Id: 1, Email: 'a@x.io', Name: 'first' }]);
+    expect(await rows('pgl_goc_member')).to.deep.eq([{ Id: 1, Email: 'a@x.io', Name: 'first' }]);
+  });
+
+  it('inserts a row of a model without other unique columns when the data carries no key', async () => {
+    const note = await PglGocNote.getOrCreate(null, { Name: 'first' });
+
+    expect(note.Id).to.eq(1);
+    expect(await rows('pgl_goc_note')).to.deep.eq([{ Id: 1, Name: 'first' }]);
   });
 
   it('finds the row of the unique column the data carries', async () => {
@@ -68,7 +99,7 @@ describe('getOrCreate() of a model whose key the database generates on PGlite', 
     const member = await PglGocMember.getOrCreate(null, { Email: 'a@x.io', Name: 'changed' });
 
     expect(member.Name).to.eq('first');
-    expect((await rows()).map((r) => r.Email)).to.deep.eq(['a@x.io', 'b@x.io']);
+    expect((await rows('pgl_goc_member')).map((r) => r.Email)).to.deep.eq(['a@x.io', 'b@x.io']);
   });
 
   it('finds the row of the key it is given', async () => {
@@ -78,5 +109,29 @@ describe('getOrCreate() of a model whose key the database generates on PGlite', 
     const member = await PglGocMember.getOrCreate(1, { Email: 'a@x.io' });
 
     expect(member.Name).to.eq('first');
+  });
+
+  it('finds the row of the key the data carries when no pk is given', async () => {
+    await PglGocCountry.create({ Code: 'DE', Name: 'Germany' });
+    await PglGocCountry.create({ Code: 'PL', Name: 'Poland' });
+
+    const country = await PglGocCountry.getOrCreate(null, { Code: 'DE', Name: 'changed' });
+
+    expect(country.Name).to.eq('Germany');
+  });
+
+  it('looks up by the pk it is given, not by the key the data carries', async () => {
+    await PglGocCountry.create({ Code: 'DE', Name: 'Germany' });
+
+    const country = await PglGocCountry.getOrCreate('DE', { Code: 'AT', Name: 'Austria' });
+
+    expect(country.Name).to.eq('Germany');
+    expect((await rows('pgl_goc_country')).map((r) => r.Code)).to.deep.eq(['DE']);
+  });
+
+  it('rejects data without the value of a unique column', async () => {
+    await PglGocMember.create({ Email: 'a@x.io', Name: 'first' });
+
+    await expect(PglGocMember.getOrCreate(null, { Name: 'second' })).to.be.rejectedWith('value cannot be undefined');
   });
 });
