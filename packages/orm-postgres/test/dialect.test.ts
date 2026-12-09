@@ -58,14 +58,17 @@ describe('postgres dialect', function () {
     expect((err as Error).message).to.eq('lockTableShared must run inside a transaction');
   });
 
-  /**
-   * `CREATE TABLE ... LIKE` has no postgres implementation here. It must stay UNREGISTERED so
-   * the failure is a DI error naming the abstraction — not MySQL syntax reaching the server.
-   */
-  it('leaves unsupported dialect features unregistered', () => {
-    for (const abstraction of ['TableCloneQueryCompiler']) {
-      expect(driver.Container.hasRegistered(abstraction), `${abstraction} must NOT be registered - postgres has no implementation for it`).to.eq(false);
-    }
+  it('refuses a table clone with MethodNotImplemented instead of sending MySQL syntax', () => {
+    const schema = driver.Container.resolve(SchemaQueryBuilder, [driver]);
+
+    const compile = () =>
+      schema
+        .cloneTable((clone) => {
+          clone.shallowClone('users', 'users_copy');
+        })
+        .toDB();
+
+    expect(compile).to.throw(MethodNotImplemented, 'table clone is not supported on postgres');
   });
 
   it('refuses scheduled events, which postgres does not have natively', () => {
