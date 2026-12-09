@@ -65,7 +65,7 @@ export interface AuthzStack {
 let booted: Promise<AuthzStack> | undefined;
 
 /** Boots the root authz domain over one sqlite database with `authz` merged from `fragments` and the other `config` sections. */
-export function bootAuthzStack(fragments: readonly Record<string, unknown>[], config: Record<string, unknown> = {}): Promise<AuthzStack> {
+export function bootAuthzStack(fragments: readonly Record<string, unknown>[], config: Record<string, unknown> = {}, prepare: () => void = () => undefined): Promise<AuthzStack> {
   return (booted ??= (async () => {
     const cfg = await testHost.installHost();
     cfg.set('logger', SILENT);
@@ -75,6 +75,7 @@ export function bootAuthzStack(fragments: readonly Record<string, unknown>[], co
     const { orm } = await migrateTestDatabase();
     await orm.reloadTableInfo();
     cfg.set('authz', fragments.reduce<Record<string, unknown>>((merged, f) => deepMerge(merged, f), {}));
+    prepare();
     const authz = await DI.resolve<AuthzService>(AuthzService);
     return { orm, authz };
   })());
