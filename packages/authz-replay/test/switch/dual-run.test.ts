@@ -73,19 +73,33 @@ function objectOf(key: string): string | undefined {
 const nameOf = (column: boolean, key: string): string => readKeys.get(key) ?? (column ? objectOf(key) : undefined) ?? key;
 const masked = (text: string): string => text.replace(INSTANT, '<instant>').replace(SEQ, 'seq <n>');
 const renamed = (text: string, key: string, name: string): string => masked(text.split(key).join(name));
-/** A gap's label is its reason, with the instants and seqs each history gives it. */
-const gapLabels = (node: ReplayTreeNode): ReplayTreeNode => ({ ...node, ...(node.source === 'gap' ? { label: masked(node.label) } : {}), children: node.children.map(gapLabels) });
+/**
+ * A gap's label is the '; '-joined reasons of its gap reads (TupleSourceGap), normalised as those reads' reasons are.
+ * A label with a part that is no gap read's reason stays raw, so the comparison stays strict for it.
+ */
+function gapLabels(node: ReplayTreeNode, reasons: ReadonlyMap<string, string>): ReplayTreeNode {
+  const parts = node.source === 'gap' ? node.label.split('; ') : [];
+  const derived = parts.length > 0 && parts.every((p) => reasons.has(p));
+  return {
+    ...node,
+    ...(derived ? { label: parts.map((p) => reasons.get(p) ?? p).join('; ') } : {}),
+    children: node.children.map((c) => gapLabels(c, reasons)),
+  };
+}
 
 /**
  * A report as both stacks must give it. Left out by construction: a read's seq (two tables), the count of changes
  * scanned (a replaced leaf is one changelog put and two trail events) and the duration. Instants and seqs inside
- * reasons, and in the tree's gap labels that quote them, are masked: each history starts its coverage and numbers its changes itself. Attribute and column keys
+ * reasons are masked: each history starts its coverage and numbers its changes itself. Attribute and column keys
  * are named by what they key, since the two stacks hash or place them differently. A column read's origin is kept as
  * gap or known: row history answers `history` for any later change of the row, lane L only for one of that column.
  */
 function comparable(report: ReplayReport | undefined) {
   if (report === undefined) return undefined;
   const { changes: _changes, durationMs: _durationMs, ...limits } = report.limits;
+  const reasons = new Map(
+    report.reads.flatMap((r) => (r.origin === 'gap' && r.reason !== undefined ? [[r.reason, renamed(r.reason, r.key, nameOf(r.kind === 'column', r.key))] as const] : [])),
+  );
   const reads = report.reads.map(({ seq: _seq, ...read }) => {
     const key = nameOf(read.kind === 'column', read.key);
     const origin = read.kind === 'column' && read.origin !== 'gap' ? 'known' : read.origin;
@@ -96,7 +110,7 @@ function comparable(report: ReplayReport | undefined) {
     const key = nameOf(m.input.startsWith('column'), m.key);
     return { ...m, key, reason: renamed(m.reason, m.key, key) };
   });
-  return { ...report, limits, missing, tree: report.tree === null ? null : gapLabels(report.tree), reads: reads.sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))) };
+  return { ...report, limits, missing, tree: report.tree === null ? null : gapLabels(report.tree, reasons), reads: reads.sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))) };
 }
 
 async function bothStacks(id: string): Promise<ReplayReport | undefined> {
