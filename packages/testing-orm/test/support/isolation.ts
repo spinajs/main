@@ -2,13 +2,20 @@ import { NotSupported } from '@spinajs/exceptions';
 import type { Class } from '@spinajs/di';
 import '@spinajs/log';
 // Relation and SingleRelation are value imports: the relation decorators read the property type from the metadata.
-import { BelongsTo, ColumnMethodStatement, Connection, DiscriminationMap, HasMany, JoinMethod, Migration, Model, ModelBase, OrmMigration, Primary, QueryMiddleware, Relation, SelectQueryBuilder, SingleRelation, extractModelDescriptor } from '@spinajs/orm';
+import { BelongsTo, ColumnMethodStatement, Connection, DeleteQueryBuilder, DiscriminationMap, HasMany, InsertQueryBuilder, JoinMethod, Migration, Model, ModelBase, OrmMigration, Primary, QueryMiddleware, Relation, SelectQueryBuilder, SingleRelation, UpdateQueryBuilder, extractModelDescriptor } from '@spinajs/orm';
 import type { IQueryJoin, Orm, OrmDriver, QueryBuilder } from '@spinajs/orm';
 import '@spinajs/orm-sqlite';
 import { currentTenant } from '@spinajs/tenancy';
 import { createTestApp } from '@spinajs/testing';
 
 import { createTestDatabase } from '../../src/index.js';
+
+declare module '@spinajs/orm' {
+  interface BuilderContext {
+    /** Set by confineSelectsFor() on a sub-select it leaves alone. */
+    isoUnconfined?: true;
+  }
+}
 
 export const ISO_CONNECTION = 'iso';
 
@@ -55,6 +62,16 @@ export class IsoChild extends ModelBase<IsoChild> {
   public Parent: SingleRelation<IsoParent>;
 }
 
+/** Nothing but a key and a tenant: no column a write could set. */
+@Connection(ISO_CONNECTION)
+@Model('iso_tag')
+export class IsoTag extends ModelBase<IsoTag> {
+  @Primary()
+  public Id: number;
+
+  public tenant_id: string;
+}
+
 @Migration(ISO_CONNECTION)
 export class TestingOrmIsolation_2026_12_08_00_00_00 extends OrmMigration {
   public async up(connection: OrmDriver): Promise<void> {
@@ -68,6 +85,10 @@ export class TestingOrmIsolation_2026_12_08_00_00_00 extends OrmMigration {
       t.string('tenant_id', 64).notNull();
       t.string('note', 32).notNull();
       t.int('parent_id').notNull();
+    });
+    await connection.schema().createTable('iso_tag', (t) => {
+      t.int('Id').primaryKey().autoIncrement();
+      t.string('tenant_id', 64).notNull();
     });
   }
 
@@ -93,6 +114,12 @@ export async function isoRows(tenant: string, size: number): Promise<void> {
   }
 }
 
+export const ISO_TAG = { model: IsoTag, table: 'iso_tag', column: 'tenant_id' } as const;
+
+export async function isoTagRows(tenant: string, size: number): Promise<void> {
+  for (let i = 0; i < size; i++) await IsoTag.insert({ tenant_id: tenant });
+}
+
 /** Parents labelled 'special' only, so every parent row is hydrated as IsoSpecialParent. */
 export async function specialParentRows(tenant: string, size: number): Promise<void> {
   for (let i = 0; i < size; i++) await IsoParent.insert({ tenant_id: tenant, label: 'special' });
@@ -100,24 +127,39 @@ export async function specialParentRows(tenant: string, size: number): Promise<v
 
 const tableOf = (model: object | undefined): string | undefined => (model === undefined ? undefined : extractModelDescriptor(model)?.TableName);
 
+const tablesOf = (names: readonly string[]): readonly string[] => [...ISOLATED, ISO_TAG].filter((entry) => names.includes(entry.model.name)).map((entry) => entry.table);
+
+const onTables = (query: QueryBuilder, tables: readonly string[]): boolean => {
+  const table = tableOf(query.Model) ?? query.Table;
+  return typeof table === 'string' && tables.includes(table);
+};
+
+/** Adds the tenant condition as a Scope statement: it compiles ANDed with the caller's conditions as one group, so an orWhere cannot leave it. */
+function scope(query: SelectQueryBuilder | UpdateQueryBuilder<unknown> | DeleteQueryBuilder<unknown>, tenant: string): void {
+  query.where('tenant_id', tenant);
+  const condition = query.Statements.at(-1);
+  if (condition !== undefined) condition.Scope = true;
+}
+
 /** What confineSelectsFor() does with a join onto a confined table: confine its ON, leave it, or refuse an inner join and leave a left one. */
 export type JoinHandling = 'confine' | 'leave' | 'refuse-inner';
 
 /**
  * Confines a select of the named models, and a select without a model of their tables, to the current tenant; and a
- * join onto one of their tables as `joins` says. Writes are left alone.
+ * join onto one of their tables as `joins` says. The ORM runs the middlewares on a select it embeds in a condition
+ * (whereExist) as well: with `subQueries` false such a select is left alone. Writes are left alone.
  */
-export function confineSelectsFor(names: readonly string[], joins: JoinHandling = 'confine'): Class<QueryMiddleware> {
-  const tables: readonly string[] = ISOLATED.filter((entry) => names.includes(entry.model.name)).map((entry) => entry.table);
+export function confineSelectsFor(names: readonly string[], joins: JoinHandling = 'confine', subQueries = true): Class<QueryMiddleware> {
+  const tables = tablesOf(names);
   return class ConfineSelectsForTest extends QueryMiddleware {
     public beforeQueryExecution(query: QueryBuilder): void {
       const tenant = currentTenant();
-      const table = tableOf(query.Model) ?? query.Table;
-      if (tenant === undefined || !(query instanceof SelectQueryBuilder) || typeof table !== 'string' || !tables.includes(table)) return;
-      query.where('tenant_id', tenant.id);
-      const condition = query.Statements.at(-1);
-      // A Scope statement compiles ANDed with the caller's conditions as one group, so an orWhere cannot leave it.
-      if (condition !== undefined) condition.Scope = true;
+      if (tenant === undefined || !(query instanceof SelectQueryBuilder) || query.Context.isoUnconfined === true) return;
+      // The outer select's hooks run before those of the selects it embeds.
+      for (const { SubQuery } of subQueries ? [] : query.Statements) {
+        if (SubQuery !== undefined) SubQuery.Context.isoUnconfined = true;
+      }
+      if (onTables(query, tables)) scope(query, tenant.id);
     }
 
     public onJoin(join: IQueryJoin): void {
@@ -131,13 +173,29 @@ export function confineSelectsFor(names: readonly string[], joins: JoinHandling 
 
 /** Confines selects like confineSelectsFor(), but by the tenant alone: the caller's conditions are dropped. */
 export function confineDroppingConditionsFor(names: readonly string[]): Class<QueryMiddleware> {
-  const tables: readonly string[] = ISOLATED.filter((entry) => names.includes(entry.model.name)).map((entry) => entry.table);
+  const tables = tablesOf(names);
   return class ConfineDroppingConditionsForTest extends QueryMiddleware {
     public beforeQueryExecution(query: QueryBuilder): void {
       const tenant = currentTenant();
-      const table = tableOf(query.Model) ?? query.Table;
-      if (tenant === undefined || !(query instanceof SelectQueryBuilder) || typeof table !== 'string' || !tables.includes(table)) return;
+      if (tenant === undefined || !(query instanceof SelectQueryBuilder) || !onTables(query, tables)) return;
       query.clearWhere().where('tenant_id', tenant.id);
+    }
+  };
+}
+
+/** Confines updates and deletes of the named models' tables to the current tenant, stamps it on inserts and refuses an upsert. */
+export function confineWritesFor(names: readonly string[]): Class<QueryMiddleware> {
+  const tables = tablesOf(names);
+  return class ConfineWritesForTest extends QueryMiddleware {
+    public beforeQueryExecution(query: QueryBuilder): void {
+      const tenant = currentTenant();
+      if (tenant === undefined || !onTables(query, tables)) return;
+      if (query instanceof InsertQueryBuilder) {
+        if (query.Update) throw new NotSupported('upsert refused for the test');
+        query.forceColumn('tenant_id', tenant.id);
+      } else if (query instanceof UpdateQueryBuilder || query instanceof DeleteQueryBuilder) {
+        scope(query, tenant.id);
+      }
     }
   };
 }

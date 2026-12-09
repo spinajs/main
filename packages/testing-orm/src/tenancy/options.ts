@@ -2,9 +2,17 @@ import { InvalidArgument } from '@spinajs/exceptions';
 import { ModelBase, extractModelDescriptor } from '@spinajs/orm';
 import type { IModelDescriptor, Orm, OrmDriver } from '@spinajs/orm';
 
-export const ISOLATION_OPERATION_KINDS = ['select-by-key', 'select-in', 'select-or', 'first', 'count', 'populate', 'populate-nested', 'where-exist', 'join', 'model-less-select', 'update', 'update-or', 'delete', 'insert', 'insert-foreign-tenant', 'upsert', 'model-less-update', 'model-less-delete'] as const;
+export const ISOLATION_READ_KINDS = ['select-by-key', 'select-in', 'select-or', 'first', 'count', 'populate', 'populate-nested', 'where-exist', 'join', 'model-less-select'] as const;
 
-export type IsolationOperationKind = (typeof ISOLATION_OPERATION_KINDS)[number];
+export const ISOLATION_WRITE_KINDS = ['update', 'update-or', 'delete', 'insert', 'insert-foreign-tenant', 'upsert', 'model-less-update', 'model-less-delete'] as const;
+
+export const ISOLATION_OPERATION_KINDS = [...ISOLATION_READ_KINDS, ...ISOLATION_WRITE_KINDS] as const;
+
+export type IsolationReadKind = (typeof ISOLATION_READ_KINDS)[number];
+
+export type IsolationWriteKind = (typeof ISOLATION_WRITE_KINDS)[number];
+
+export type IsolationOperationKind = IsolationReadKind | IsolationWriteKind;
 
 export interface IsolatedModel {
   /** A model class (`ModelBase` subclass). `tenantModels()` of `@spinajs/tenancy-orm` returns entries of this shape. */
@@ -36,7 +44,7 @@ export interface TenantIsolationReport {
   readonly runs: number;
   /** Each kind that threw at least once, with its first error as `Name: message`. */
   readonly refused: ReadonlyMap<IsolationOperationKind, string>;
-  /** How many times each kind ran a statement (refused ones included); a kind the worlds never gave rows to is absent. */
+  /** How many operations of each kind ran a statement (refused ones included); a kind the worlds never gave rows to is absent. */
   readonly ran: ReadonlyMap<IsolationOperationKind, number>;
 }
 
@@ -46,6 +54,7 @@ export interface CheckedModel {
   readonly table: string;
   readonly column: string;
   readonly primaryKey: string;
+  readonly connection: string;
   readonly driver: OrmDriver;
 }
 
@@ -60,7 +69,9 @@ function isModelClass(value: unknown): value is typeof ModelBase {
   return typeof value === 'function' && value.prototype instanceof ModelBase;
 }
 
-const isKind = (kind: string): kind is IsolationOperationKind => (ISOLATION_OPERATION_KINDS as readonly string[]).includes(kind);
+const KNOWN_KINDS: readonly string[] = ISOLATION_OPERATION_KINDS;
+
+const isKind = (kind: string): kind is IsolationOperationKind => KNOWN_KINDS.includes(kind);
 
 function checkModel(entry: IsolatedModel, index: number, orm: Orm): CheckedModel {
   const { model, table, column } = entry;
@@ -73,7 +84,7 @@ function checkModel(entry: IsolatedModel, index: number, orm: Orm): CheckedModel
   const connection = descriptor.Connection ?? 'default';
   const driver = orm.Connections.get(connection);
   if (driver === undefined) throw new InvalidArgument(`tenantIsolation: the connection '${connection}' of ${model.name} is not open`);
-  return { model, descriptor, table, column, primaryKey: descriptor.PrimaryKey[0], driver };
+  return { model, descriptor, table, column, primaryKey: descriptor.PrimaryKey[0], connection, driver };
 }
 
 export function checkOptions(options: TenantIsolationOptions): CheckedOptions {
@@ -81,6 +92,9 @@ export function checkOptions(options: TenantIsolationOptions): CheckedOptions {
   if (tenants.length !== 2 || tenants[0] === tenants[1]) throw new InvalidArgument('tenantIsolation: tenants must be two different tenants');
   if (options.models.length === 0) throw new InvalidArgument('tenantIsolation: models is empty');
   const models = options.models.map((entry, index) => checkModel(entry, index, options.orm));
+  // The snapshot keys rows by table.
+  const twice = models.find((m, index) => models.findIndex((other) => other.table === m.table) !== index);
+  if (twice !== undefined) throw new InvalidArgument(`tenantIsolation: two models map the table '${twice.table}'`);
   const operations = options.operations ?? ISOLATION_OPERATION_KINDS;
   const kinds: readonly string[] = operations;
   const unknown = kinds.find((kind) => !isKind(kind));

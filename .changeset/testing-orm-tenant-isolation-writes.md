@@ -2,4 +2,4 @@
 "@spinajs/testing-orm": minor
 ---
 
-`tenantIsolation()` runs writes too: `update`, `update-or`, `delete`, `insert`, `insert-foreign-tenant`, `upsert`, `model-less-update` and `model-less-delete`, and fails when one changes, deletes or adds a row of the other tenant. A written value is copied from a row of the tenant, so no generator per column type is needed.
+`tenantIsolation()` runs writes too: `update`, `update-or`, `delete`, `insert`, `insert-foreign-tenant`, `upsert`, `model-less-update` and `model-less-delete`, and fails when one changes, deletes or adds a row of the other tenant. An update writes a value taken from the table that no targeted row of the other tenant holds, so no generator per column type is needed; a constraint error fails the run instead of counting as a refusal. `ISOLATION_READ_KINDS` and `ISOLATION_WRITE_KINDS` list the kinds, and two models of one table are refused.
