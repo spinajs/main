@@ -34,6 +34,13 @@ const registrations = new Map<object, TenantModelOptions>();
 // tenantModelOf runs for every statement; any registry write clears it.
 let nearest = new WeakMap<object, object | null>();
 
+const registrationListeners: (() => void)[] = [];
+
+/** Package-internal: `./authz` has authz-orm rebuild its entries when a tenant model is added. */
+export function onTenantModelRegistered(listener: () => void): void {
+  registrationListeners.push(listener);
+}
+
 export const nameOf = (model: unknown): string => (typeof model === 'function' && model.name !== '' ? model.name : '<anonymous class>');
 
 const optionsKey = (o: TenantModelOptions): string => JSON.stringify([o.isolation ?? null, o.column ?? null, o.rls ?? null]);
@@ -107,6 +114,7 @@ export function register(model: unknown, options: unknown, decorator: string): v
   }
   registrations.set(model, next);
   nearest = new WeakMap();
+  for (const listener of registrationListeners) listener();
 }
 
 export const hasTenantModels = (): boolean => registrations.size > 0;
