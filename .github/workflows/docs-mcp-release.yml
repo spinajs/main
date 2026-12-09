@@ -72,10 +72,12 @@ jobs:
       - name: skip a version already on npm
         id: exists
         working-directory: docs-platform/docs-mcp
+        env:
+          VERSION: ${{ steps.stage.outputs.version }}
         run: |
-          if npm view "@spinajs/docs-mcp@${{ steps.stage.outputs.version }}" version > /dev/null 2>&1; then
+          if npm view "@spinajs/docs-mcp@$VERSION" version > /dev/null 2>&1; then
             echo "published=true" >> "$GITHUB_OUTPUT"
-            echo "@spinajs/docs-mcp@${{ steps.stage.outputs.version }} is already on npm; nothing to do." >> "$GITHUB_STEP_SUMMARY"
+            echo "@spinajs/docs-mcp@$VERSION is already on npm; nothing to do." >> "$GITHUB_STEP_SUMMARY"
           else
             echo "published=false" >> "$GITHUB_OUTPUT"
           fi
