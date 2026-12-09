@@ -27,7 +27,7 @@ Let Clerk run sign-up and sign-in in the frontend, and accept its session tokens
 
 ## Steps
 
-1. The strategy. `accepts` takes only JWTs whose unverified `iss` is Clerk's, so another bearer strategy keeps its own tokens. `verify` lets `verifyToken` check the signature, the lifetime and the `azp` claim, and answers the Clerk user id as an external subject.
+1. The strategy. `accepts` takes only JWTs whose unverified `iss` is Clerk's, so another bearer strategy keeps its own tokens. `verify` lets `verifyToken` check the signature, the lifetime, the issuer and the `azp` claim, and answers the Clerk user id as an external subject.
 
    ```ts sample title="src/auth/clerk-strategy.ts"
    import { createHash } from 'node:crypto';
@@ -35,7 +35,7 @@ Let Clerk run sign-up and sign-in in the frontend, and accept its session tokens
    import { TokenVerificationError, TokenVerificationErrorReason } from '@clerk/backend/errors';
    import { AuthenticationStrategy } from '@spinajs/authn';
    import type { AuthnContext, CredentialSelector, Credentials, StrategyOutcome, ThrottleKey } from '@spinajs/authn';
-   import { Config } from '@spinajs/configuration';
+   import { Config, InvalidConfiguration } from '@spinajs/configuration';
    import { Injectable } from '@spinajs/di';
 
    function tokenOf(c: Credentials): string | null {
@@ -65,6 +65,14 @@ Let Clerk run sign-up and sign-in in the frontend, and accept its session tokens
      @Config('clerk.authorizedParties')
      protected AuthorizedParties: string[];
 
+     public override async resolve() {
+       const parties = this.AuthorizedParties;
+       if (!this.SecretKey || !this.Issuer || !Array.isArray(parties) || parties.length === 0) {
+         throw new InvalidConfiguration('clerk.secretKey, clerk.issuer and a non-empty clerk.authorizedParties are required');
+       }
+       await super.resolve();
+     }
+
      accepts(c: Credentials): boolean {
        const token = tokenOf(c);
        return token !== null && token.length <= 8192 && token.split('.').length === 3 && issuerOf(token) === this.Issuer;
@@ -79,7 +87,7 @@ Let Clerk run sign-up and sign-in in the frontend, and accept its session tokens
        const token = tokenOf(c);
        if (!token) return { ok: false, reason: 'unsupported_credentials' };
        try {
-         const claims = await verifyToken(token, { secretKey: this.SecretKey, authorizedParties: this.AuthorizedParties });
+         const claims = await verifyToken(token, { secretKey: this.SecretKey, issuer: this.Issuer, authorizedParties: this.AuthorizedParties });
          return { ok: true, method: 'clerk', external: { provider: 'clerk', subject: claims.sub, claims } };
        } catch (err) {
          const expired = err instanceof TokenVerificationError && err.reason === TokenVerificationErrorReason.TokenExpired;
@@ -100,7 +108,8 @@ Let Clerk run sign-up and sign-in in the frontend, and accept its session tokens
 ## How it works
 
 - `@spinajs/authn-http` turns `Authorization: Bearer a.b.c` into `{ kind: 'bearer', token }` and asks the listed strategies whose `accepts` is `true`.
-- `verifyToken` fetches Clerk's JSON Web Key Set with the secret key and caches it; it refuses an expired token, a bad signature and an `azp` outside `authorizedParties`.
+- `verifyToken` fetches Clerk's JSON Web Key Set with the secret key and caches it; it refuses an expired token, a bad signature, another `iss` and an `azp` outside `authorizedParties`.
+- `resolve()` runs when the strategy is resolved at start. Each of the three settings fails open when it is empty (`verifyToken` skips the `azp` check for an empty list and the issuer check without `issuer`), so a missing one stops the start instead.
 - The strategy is per request (`interactive: false`): no session is created; each request carries its token.
 - The throttle counts failures per token hash, never per raw token.
 
@@ -113,7 +122,7 @@ Let Clerk run sign-up and sign-in in the frontend, and accept its session tokens
 ## Pitfalls
 
 - **Why not `JwtBearerStrategy`?** It requires an `aud` claim, and Clerk session tokens carry none unless you add one in a JWT template; it also does not check `azp`.
-- **List `authorizedParties`.** Without it `verifyToken` does not check `azp`, so a token issued for another origin of the same Clerk instance passes.
+- **List `authorizedParties`.** Without it `verifyToken` does not check `azp`, so a token issued for another origin of the same Clerk instance passes. The `resolve()` above refuses an empty list; keep that check.
 - **Put `clerk` before `jwt`.** `JwtBearerStrategy` accepts every JWT while it has an issuer configured and fails an unknown issuer as `invalid_credentials`, a final answer. Listed first, it would refuse every Clerk token before `clerk` is asked.
 
 ## See also
