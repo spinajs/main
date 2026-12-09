@@ -27,7 +27,7 @@
     "rimraf": "./node_modules/rimraf/bin.js",
     "clean": "rimraf lib/ && rimraf tsconfig.tsbuildinfo",
     "pretest": "npm run compile",
-    "test": "ts-mocha -p tsconfig.json && ts-mocha -p tsconfig.json --config .mocharc.host.json && ts-mocha -p tsconfig.json --config .mocharc.admin.json",
+    "test": "node ../../scripts/run-each.mjs ts-mocha -p tsconfig.json --- ts-mocha -p tsconfig.json --config .mocharc.host.json --- ts-mocha -p tsconfig.json --config .mocharc.admin.json --",
     "coverage": "c8 npm run test",
     "mutation": "stryker run stryker.config.json",
     "build-docs": "rimraf docs && typedoc --options typedoc.json src/",

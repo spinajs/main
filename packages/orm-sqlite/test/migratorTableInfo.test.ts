@@ -1,6 +1,6 @@
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import { Class, DI } from '@spinajs/di';
-import { AlterTableQueryBuilder, Connection, extractModelDescriptor, Migration, Model, ModelBase, OrmDriver, OrmMigration, OrmMigrator, Primary, resolveMigrationTool } from '@spinajs/orm';
+import { AlterTableQueryBuilder, Connection, extractModelDescriptor, Migration, Model, ModelBase, OrmDriver, OrmMigration, OrmMigrator, Primary, QueryContext, resolveMigrationTool } from '@spinajs/orm';
 import { expect } from 'chai';
 import _ from 'lodash';
 import 'mocha';
@@ -201,5 +201,26 @@ describe('sqlite OrmMigrator table info re-read', function () {
     expect(reads).to.not.include('mti_notes');
     expect(names(schema.Post)).to.include('Extra');
     expect(names(schema.Note)).to.have.members(['Id', 'Body']);
+  });
+
+  it('stores every column of a model whose table Runner.up() created', async () => {
+    const migrator = await resolveMigrationTool();
+    await migrator.Runner.up(schema.create.name);
+
+    await schema.Post.insert({ Id: 1, Title: 'title', Flag: true });
+
+    const driver = migrator.Orm.Connections.get(CONNECTION) as SqliteOrmDriver;
+    expect(await driver.executeOnDb('SELECT Id, Title, Flag FROM mti_posts', [], QueryContext.Select)).to.deep.equal([{ Id: 1, Title: 'title', Flag: 1 }]);
+    expect(extractModelDescriptor(schema.Post)!.TableMissing).to.equal(false);
+  });
+
+  it('reads the table info once per migrate()', async () => {
+    const migrator = await resolveMigrationTool();
+    const reload = sinon.spy(migrator.Orm, 'reloadTableInfo');
+
+    await migrator.migrate({ name: schema.create.name });
+
+    expect(reload.callCount).to.equal(1);
+    expect(reload.firstCall.args[0]?.models).to.have.members([schema.Post, schema.Note]);
   });
 });
