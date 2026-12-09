@@ -44,6 +44,18 @@ function isBootstrapMethod(node: ts.Node, ctx: ExtractorContext): boolean {
   );
 }
 
+/** A `return` of the method itself before `node`; one inside a nested function returns from that function only. */
+function returnsBefore(method: ts.Node, node: ts.Node): boolean {
+  let found = false;
+  const visit = (current: ts.Node): void => {
+    if (found || current.pos >= node.pos || ts.isFunctionLike(current) || ts.isClassLike(current)) return;
+    if (ts.isReturnStatement(current)) found = true;
+    else ts.forEachChild(current, visit);
+  };
+  if (ts.isMethodDeclaration(method) && method.body) ts.forEachChild(method.body, visit);
+  return found;
+}
+
 function isLoopOrTry(node: ts.Node): boolean {
   return ts.isIterationStatement(node, false) || ts.isSwitchStatement(node) || ts.isTryStatement(node);
 }
@@ -81,21 +93,22 @@ function classify(current: ts.Node, child: ts.Node, ctx: ExtractorContext): Cond
 }
 
 export function conditionOf(node: ts.Node, ctx: ExtractorContext): Condition | undefined {
-  let inBootstrap = false;
+  let bootstrap: ts.Node | undefined;
   let found: Condition | undefined;
   let child = node;
   for (let current = node.parent; current && !ts.isSourceFile(current); child = current, current = current.parent) {
     const result = classify(current, child, ctx);
-    if (result === BOOTSTRAP) inBootstrap = true;
+    if (result === BOOTSTRAP) bootstrap = current;
     else if (result === SCOPE) {
-      // An arbitrary function or non-bootstrapper class cannot be predicted; bootstrap() members are handled below.
-      if (!found && !inBootstrap) found = { kind: 'dynamic', reason: `inside ${ts.SyntaxKind[current.kind]}` };
+      // An arbitrary function or non-bootstrapper class cannot be predicted; bootstrap() itself is handled below.
+      if (!found && current !== bootstrap?.parent) found = { kind: 'dynamic', reason: `inside ${ts.SyntaxKind[current.kind]}` };
     } else if (result && !found) {
       // Only the innermost guard is recorded: Condition models a single check and outer guards are not combined.
       found = result;
     }
   }
-  if (!found && inBootstrap) found = { kind: 'dynamic', reason: 'registered in bootstrap()' };
+  // Every boot runs every registered Bootstrapper, so only an early return makes a bootstrap() registration conditional.
+  if (!found && bootstrap && returnsBefore(bootstrap, node)) found = { kind: 'dynamic', reason: 'after a return in bootstrap()' };
   if (found?.kind === 'dynamic') ctx.info('CMP003', `registration cannot be decided statically: ${found.reason}`, node);
   return found;
 }

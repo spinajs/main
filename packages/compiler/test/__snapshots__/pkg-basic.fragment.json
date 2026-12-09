@@ -213,10 +213,6 @@
       "bootstrapper": false,
       "ctorInjects": [],
       "propertyInjects": [],
-      "condition": {
-        "kind": "dynamic",
-        "reason": "registered in bootstrap()"
-      },
       "source": {
         "file": "src/conditions.ts",
         "line": 13,
@@ -1955,17 +1951,6 @@
         "file": "src/conditions-extra.ts",
         "line": 23,
         "col": 21,
-        "package": "pkg-basic"
-      }
-    },
-    {
-      "code": "CMP003",
-      "severity": "info",
-      "message": "registration cannot be decided statically: registered in bootstrap()",
-      "source": {
-        "file": "src/conditions.ts",
-        "line": 13,
-        "col": 5,
         "package": "pkg-basic"
       }
     },

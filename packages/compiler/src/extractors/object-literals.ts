@@ -30,7 +30,7 @@ function memberRead(member: ts.ObjectLiteralElementLike, key: string, ctx: Liter
   const name = ts.isComputedPropertyName(member.name) ? literalValue(member.name.expression, ctx) : member.name.text;
   if (name !== key) return typeof name === 'string' || typeof name === 'number' ? MEMBER_UNSET : MEMBER_UNREAD;
   if (ts.isPropertyAssignment(member)) return { set: true, value: member.initializer };
-  // literalValue resolves a shorthand name to the property itself, not to the variable it copies
+  // a shorthand may read a `let`; only a `const` is held to its initializer
   if (ts.isShorthandPropertyAssignment(member)) {
     const initializer = initializerOf(ctx.checker.getShorthandAssignmentValueSymbol(member), ctx);
     return initializer ? { set: true, value: initializer } : MEMBER_UNREAD;

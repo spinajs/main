@@ -1,0 +1,1 @@
+{ "name": "registration-scopes", "type": "module", "private": true, "spinajs": { "manifest": "lib/manifest.fragment.json" } }
