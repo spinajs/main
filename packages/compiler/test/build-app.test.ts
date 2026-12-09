@@ -94,6 +94,11 @@ describe('buildAppManifest', () => {
     expect(manifest.tenancyDefaults).to.deep.equal({ isolation: 'schema', column: false });
   });
 
+  it('records no tenancy defaults when every value of tenancy.orm has the wrong type', async () => {
+    const { manifest } = await buildAppManifest({ ...APP, schemaDerivation: false, tenancyOrm: { isolation: 'tenant', column: true } });
+    expect(manifest).to.not.have.property('tenancyDefaults');
+  });
+
   it('merges the app and its dependency fragments without a schema $id collision', async () => {
     const { manifest } = await buildAppManifest(APP);
     expect(manifest.diagnostics.filter((d) => d.severity === 'error')).to.deep.equal([]);

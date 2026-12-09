@@ -156,7 +156,15 @@ describe('doctor: TEN006 and TEN007 schema mode', () => {
     ]);
   });
 
-  it('TEN007: .acrossTenants() on a schema-mode model, not on a row-mode one or on a builder of no known model', () => {
+  it('TEN006 without --config: a model in schema mode by the tenancy.orm.isolation the build recorded', () => {
+    const recorded = manifest(models, {}, { ...installed, tenancyDefaults: { isolation: 'schema' } });
+    expect(messages(schemaModeDialect.run(recorded, ctx({ sqlDialects: dialects })))).to.deep.equal([
+      'Vault: schema isolation needs PostgreSQL or PGlite, and connection default uses mysql',
+      'Invoice: schema isolation needs PostgreSQL or PGlite, and connection default uses mysql',
+    ]);
+  });
+
+  it('TEN007:.acrossTenants() on a schema-mode model, not on a row-mode one or on a builder of no known model', () => {
     const at = (line: number) => src('src/escapes.ts', line);
     const escapes = [
       { kind: 'acrossTenants' as const, reason: 'r', model: 'Vault', source: at(3) },
