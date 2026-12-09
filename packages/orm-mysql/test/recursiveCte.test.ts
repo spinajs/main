@@ -57,6 +57,28 @@ describe('mysql recursive CTE compile', function () {
     expect(() => query.toDB()).to.throw(NotSupported, 'joins (innerJoin / leftJoin / rightJoin / fullOuterJoin / crossJoin / join, or a belongs-to populate) are not supported on a recursive CTE query of categories: load the joined rows with a query of their own');
   });
 
+  it('refuses distinct(), which MySQL forbids in the recursive member', async () => {
+    const driver = await DI.child().resolve(MySqlOrmDriver, [{ Name: 'mysql-recursive-compile', Driver: 'orm-driver-mysql', Database: 'shop' }]);
+
+    const query = driver.Container.resolve(SelectQueryBuilder, [driver]).withRecursive('parent_id', 'Id').from('categories').columns(['Id', 'parent_id']).distinct();
+
+    expect(() => query.toDB()).to.throw(NotSupported, 'distinct() is not supported on a recursive CTE query of categories on MySQL, which forbids DISTINCT in the recursive member: remove duplicate rows in code');
+  });
+
+  it('refuses distinct() before anything is sent', async () => {
+    const driver = await DI.child().resolve(MySqlOrmDriver, [{ Name: 'mysql-recursive-compile', Driver: 'orm-driver-mysql', Database: 'shop' }]);
+    const sent: string[] = [];
+    driver.executeOnDb = (stmt: string) => (sent.push(stmt), Promise.resolve([]));
+
+    const err = await Promise.resolve(driver.Container.resolve(SelectQueryBuilder, [driver]).withRecursive('parent_id', 'Id').from('categories').columns(['Id', 'parent_id']).distinct()).then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+
+    expect(err).to.be.instanceOf(NotSupported);
+    expect(sent).to.deep.eq([]);
+  });
+
   it('writes no column list and selects the recursing table only when no column is selected', async () => {
     const driver = await DI.child().resolve(MySqlOrmDriver, [{ Name: 'mysql-recursive-compile', Driver: 'orm-driver-mysql', Database: 'shop' }]);
 
