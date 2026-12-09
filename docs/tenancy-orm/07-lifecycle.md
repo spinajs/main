@@ -12,8 +12,9 @@ const failed = row?.lifecycleRecord().operation?.failed; // { step, message, at 
 
 `TenantLifecycle` creates, suspends and resumes tenants; importing `@spinajs/tenancy-orm` registers
 `DefaultTenantLifecycle`. An operation names its tenant and runs outside a tenant scope (`TenantSwitchDenied` inside
-one). This version provisions row-mode tenants only: a `placement` is refused, and `export()` and `delete()` reject
-with `NotSupported`; `migrate(id)` answers `{ status: 'skipped' }` for a tenant without a schema.
+one). `export()` and `delete()` reject with `NotSupported` in this version. `migrate(id)` applies what a tenant's schema
+misses and answers `{ status: 'migrated' | 'current' | 'skipped', executed }` (`skipped`: a tenant without a schema of
+its own).
 
 ```ts
 const lifecycle = await DI.resolve(TenantLifecycle);
@@ -22,13 +23,17 @@ const acme = await lifecycle.provision({ id: 'acme', slug: 'acme', name: 'Acme L
 
 ## Provisioning
 
-The row is written in state `provisioning`, which `admitTenant` refuses. Then each `TenantSeeder` runs (step
-`seed:<name>`, by `order`, then by name, inside `runInTenant(id)`), and last the step `activate` makes the tenant
-`active`. Each finished step is written into the row's `lifecycle` column. A failed step leaves the tenant
-`provisioning`, and its error reaches the caller (a seeder's error is wrapped in an `InvalidOperation` that names the
-seeder). Calling `provision()` again **with the same input** continues with the next step; another slug, name,
-domains or settings is refused (`InvalidArgument`), so is an active tenant (`ResourceDuplicated`), a suspended or
-deleted one (`InvalidOperation`), and a slug or domain of another tenant (`ResourceDuplicated`). Two seeders with one
+The row is written in state `provisioning`, which `admitTenant` refuses. With schema-mode models, the steps
+`placement` (`CREATE SCHEMA` on every connection that holds one, marked for this row) and `migrate` (the
+`PerPlacement` migrations, with the tenant's schema alone on the search path) run first, so a tenant is never `active`
+without its tables; a provisioning killed after its schema was created completes on the retry. Then each
+`TenantSeeder` runs (step `seed:<name>`, by `order`, then by name, inside `runInTenant(id)`), and last the step
+`activate` makes the tenant `active`. Each finished step is written into the row's `lifecycle` column. A failed
+step leaves the tenant `provisioning`, and its error reaches the caller (a seeder's error is wrapped in an
+`InvalidOperation` that names the seeder). Calling `provision()` again **with the same input** continues with the next
+step; another slug, name, placement, domains or settings is refused (`InvalidArgument`), so is an active tenant
+(`ResourceDuplicated`), a suspended or deleted one (`InvalidOperation`), and a slug or domain of another tenant
+(`ResourceDuplicated`). Two seeders with one
 `name` are refused before the row is written (`InvalidOperation`). A seeder runs with the tenant's own settings
 loaded (`loadTenantSettings(id)` before each seeder), so it reads the values its tenant sets at the paths
 `tenancy.config.overridable` lists, as an admitted request does; when they cannot be read the seeder does not run and
@@ -42,6 +47,33 @@ over, after it finished and before the step was written down runs again. The wri
 models are not fenced by the lease: a seeder whose operation lost the lease runs to its end, and the operation that
 took over may run the same seeder meanwhile. Write every seeder to be safe to repeat and to run twice at once (an
 upsert on a key, not a plain insert).
+
+## The schema of a tenant
+
+When the application has a model declared `@Tenant({ isolation: 'schema' })`, every new tenant gets a schema:
+`t_<id>` for an id of `a-z`, `0-9` and `_`, otherwise `th_` and a name with a hash of the id (PostgreSQL names are at
+most 63 bytes). Pass `placement: { kind: 'schema', schema: 'customer_acme' }` to choose it; it must be an unquoted name
+no other tenant uses and no schema of the database has yet. The data of a migration marked `PerPlacement` is not
+seeded per tenant: write a `TenantSeeder`.
+
+The provisioning marks the schema it creates with the comment `spinajs:tenant:<id>:<token>`, where the token is a
+random value only this tenant's row holds (written on the row before the schema is created). A retry continues only
+with a schema that carries this row's mark, and `migrate()` runs only in such a schema: a schema that existed before,
+that another tenant's row names, or that another installation on the same database made for a tenant with the same id,
+is never adopted or migrated. A copy of this installation's own tenant table restored together with its schemas
+carries the same tokens, so it is the same tenant. A schema created by hand has no mark: `migrate(id)` writes a token on
+the row and stops with the `COMMENT ON SCHEMA` statement that marks it; a human runs it after checking the schema is
+the tenant's.
+
+A `PerPlacement` migration must not create a table that also exists in the shared schema (the outbox's `queue_outbox`,
+for example): the tenant's connection would use the copy, and the shared table would never see the tenant's rows.
+Provisioning and `migrate()` refuse such a schema and name the table.
+
+## Domains
+
+`provision({ domains })` and `TenantDomainService.set(id, domains)` lower-case the host names and refuse one that
+another tenant lists: the table cannot make a domain unique, so the write checks it. A `deleting` or `deleted`
+tenant's domains are not changed.
 
 ## Suspending and resuming
 
@@ -57,7 +89,9 @@ state and its reason are written together and of two calls at once only one chan
 writes it, `row.writeSuspension(to, suspension)`, makes only these two moves: for a tenant in any other state it changes
 nothing and answers `false`, whatever state the row was read in; a move to `active` of a row whose lifecycle record
 names a deletion, or cannot be read, throws `InvalidOperation` instead (also for a `deleting` row). Neither call takes the lease: a suspension does not
-wait for a running operation and never writes the `lifecycle` record that operation holds.
+wait for a running operation and never writes the `lifecycle` record that operation holds. A suspension also closes
+the tenant's database connections in this process (`suspend()` releases them after the statement); other processes
+keep theirs until a tenant change bus ships, and refuse new work of the tenant as below.
 
 Refused, with the row left as it was:
 
@@ -102,6 +136,11 @@ queue consumer. It does not stop:
   default states skips the tenant from its next iteration on; a visit already started runs to its end.
 - **A queue job already running.** It has no time limit: unbounded. A long job checks the state itself between its
   steps (`admitTenant(id)`) and stops when it is refused.
+- **A queue job that reaches a consumer while the tenant is suspended.** It is refused for good, not held:
+  `TenantQueueHook` fails it with `PermanentJobFailure` `tenant_unavailable`, so it is dropped or dead-lettered as its
+  route says and does not run after `resume()`. An outbox row of the tenant is still relayed during the suspension, and
+  its job is then refused the same way. Emit such work again after the resume, or keep the tenant active until its
+  queue is empty.
 - **An HTTP request already admitted**, a stream (server-sent events, a long download) included: it runs to its end,
   bounded only by the server's request timeouts.
 

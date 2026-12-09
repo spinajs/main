@@ -31,7 +31,7 @@ import '@spinajs/tenancy-orm';
 | [Across tenants](03-across-tenants.md) | `.acrossTenants(reason)` widens one select, update or delete to every tenant |
 | [Transactions](04-transactions.md) | One tenant scope per transaction on a connection with tenant settings |
 | [Schema mode](05-schema-mode.md) | `@Tenant({ isolation: 'schema' })`: a table per tenant schema on PostgreSQL and PGlite, reached through a connection per tenant |
-| [Tenant lifecycle](07-lifecycle.md) | `TenantLifecycle.provision()` in resumable steps with `TenantSeeder`s, one operation per tenant at a time under a lease; `suspend()` and `resume()` with a recorded reason |
+| [Tenant lifecycle](07-lifecycle.md) | `TenantLifecycle.provision()` in resumable steps with `TenantSeeder`s, a schema per tenant in schema mode, one operation per tenant at a time under a lease; `suspend()`, `resume()`, `migrate()`; `TenantDomainService` |
 | [Row level security](06-row-level-security.md) | `tenant:rls` and `TenantSessionSettings`: PostgreSQL enforces the tenant of a row-mode table |
 | [Tenants in authz](10-authz.md) | `@spinajs/tenancy-orm/authz`: tenant roles, `tenant:enter`, `tenantsOf()` |
 

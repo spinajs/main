@@ -1,5 +1,7 @@
 import { InvalidOperation } from '@spinajs/exceptions';
 
+export const isSchemaToken = (value: unknown): value is string => typeof value === 'string' && /^[0-9a-f]{32}$/.test(value);
+
 export type LifecycleOperationKind = 'provision' | 'delete';
 
 export interface LifecycleFailure {
@@ -32,6 +34,8 @@ export interface TenantLifecycleState {
   readonly exports?: readonly LifecycleExport[];
   /** The modules of the data parts and the event sink the tenant was served with; an export or a deletion needs them all. */
   readonly bridges?: readonly string[];
+  /** The token of this row in its schema's mark (`spinajs:tenant:<id>:<token>`); written under the lease before `CREATE SCHEMA`. */
+  readonly schemaToken?: string;
 }
 
 /** The `suspension` column of a tenant's row. */
@@ -79,6 +83,12 @@ function exportsOf(v: unknown): LifecycleExport[] | undefined {
   });
 }
 
+function schemaTokenOf(v: unknown): string | undefined {
+  if (v === undefined) return undefined;
+  if (!isSchemaToken(v)) throw new Unreadable();
+  return v;
+}
+
 /** The `lifecycle` column `value` of tenant `id`; `{}` when it holds none. */
 export function readLifecycle(id: string, value: unknown): TenantLifecycleState {
   if (value === null || value === undefined) return {};
@@ -88,11 +98,13 @@ export function readLifecycle(id: string, value: unknown): TenantLifecycleState 
     const migrated = value.migrated === undefined ? undefined : texts(value.migrated);
     const exports = exportsOf(value.exports);
     const bridges = value.bridges === undefined ? undefined : texts(value.bridges);
+    const schemaToken = schemaTokenOf(value.schemaToken);
     return {
       ...(operation === undefined ? {} : { operation }),
       ...(migrated === undefined ? {} : { migrated }),
       ...(exports === undefined ? {} : { exports }),
       ...(bridges === undefined ? {} : { bridges }),
+      ...(schemaToken === undefined ? {} : { schemaToken }),
     };
   } catch (err) {
     if (err instanceof Unreadable) throw new InvalidOperation(`tenancy-orm: tenant "${id}" has an unreadable lifecycle record`);
