@@ -24,6 +24,11 @@ class LonePrimitiveBodyController extends BaseController {
     return new Ok({ flag: flag ?? 'absent' });
   }
 
+  @Post('big')
+  public big(@Body() big: bigint) {
+    return new Ok({ big: big.toString() });
+  }
+
   @Post('required')
   public required(@Body({ required: true }) name: string) {
     return new Ok({ name });
@@ -91,6 +96,16 @@ describe('The only @Body() of a primitive type', function () {
       expect(res.status, `${path}: ${res.text}`).to.eq(200);
       expect(Object.values(res.body as Record<string, unknown>), path).to.deep.eq([expected]);
     }
+  });
+
+  it('reads a bigint sent as a JSON string from its key, and refuses a body without it as for the query', async () => {
+    const sent = await req().post('lone-primitive-body/big').send({ big: '12345678901234567890' }).set('Accept', 'application/json');
+    expect(sent.status, sent.text).to.eq(200);
+    expect(sent.body).to.deep.eq({ big: '12345678901234567890' });
+
+    const missing = await req().post('lone-primitive-body/big').send({ other: '1' }).set('Accept', 'application/json');
+    expect(missing.status, missing.text).to.eq(400);
+    expect(missing.text).to.contain("Argument 'big' is not a valid integer");
   });
 
   it('refuses a @Body({ required: true }) primitive when the body lacks its key', async () => {

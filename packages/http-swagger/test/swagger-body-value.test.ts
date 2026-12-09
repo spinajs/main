@@ -91,11 +91,11 @@ describe('Swagger: the only @Body() argument read as one value', function () {
   });
 
   it('documents a lone @Body() primitive as the field of its name, as FromBody reads it', () => {
-    for (const type of [String, Number, Boolean]) {
+    for (const type of [String, Number, Boolean, BigInt]) {
       const schema = bodySchema(type, 'value');
 
       expect(Object.keys(schema?.properties ?? {}), type.name).to.deep.eq(['value']);
-      expect(schema?.properties?.value?.type, type.name).to.eq(type.name.toLowerCase());
+      if (type !== BigInt) expect(schema?.properties?.value?.type, type.name).to.eq(type.name.toLowerCase());
     }
   });
 
