@@ -12,12 +12,13 @@ const MSSQL_DROP_SLUG_UNIQUE = `DECLARE @name sysname = (SELECT kc.name FROM sys
   JOIN sys.index_columns ic ON ic.object_id = kc.parent_object_id AND ic.index_id = kc.unique_index_id
   JOIN sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id
   WHERE kc.parent_object_id = OBJECT_ID('teams') AND kc.type = 'UQ' AND c.name = 'slug');
-IF @name IS NOT NULL EXEC('ALTER TABLE teams DROP CONSTRAINT ' + QUOTENAME(@name));`;
+IF @name IS NULL THROW 50000, 'TeamsTenancy migration: teams.slug has no unique constraint to drop', 1;
+EXEC('ALTER TABLE teams DROP CONSTRAINT ' + QUOTENAME(@name));`;
 
 function dropSlugUnique(grammar: string | undefined): string {
   switch (grammar) {
     case 'PostgresQL':
-      return 'ALTER TABLE "teams" DROP CONSTRAINT IF EXISTS "teams_slug_key"';
+      return 'ALTER TABLE "teams" DROP CONSTRAINT "teams_slug_key"';
     case 'MySQL':
       return 'ALTER TABLE `teams` DROP INDEX `slug`';
     case 'TransactSQL':
@@ -27,8 +28,21 @@ function dropSlugUnique(grammar: string | undefined): string {
   }
 }
 
+// The rebuild copies the columns and indexes @spinajs/teams creates; anything an app added to teams would be dropped
+// with the old table. orm-sqlite's modifyByRebuild keeps a column's UNIQUE, so it cannot drop the one of slug.
+async function refuseUnknownTeamsSchema(connection: OrmDriver): Promise<void> {
+  const columns = ((await connection.tableInfo('teams')) ?? []).map((c) => c.Name).filter((name) => !TEAM_COLUMNS.includes(name));
+  const indexes = ((await connection.tableIndexes?.('teams')) ?? []).map((i) => i.name).filter((name) => name !== 'teams_parent' && !name.startsWith('sqlite_autoindex_teams_'));
+  const triggers = (await connection.select<{ name: string; type: string; tbl_name: string }[]>().from('sqlite_master').where('type', 'trigger').where('tbl_name', 'teams')).map((t) => t.name);
+  const unknown = [...columns.map((c) => `column ${c}`), ...indexes.map((i) => `index ${i}`), ...triggers.map((t) => `trigger ${t}`)];
+  if (unknown.length > 0) {
+    throw new NotSupported(`TeamsTenancy migration rebuilds teams on sqlite with the columns and indexes of @spinajs/teams only, and would drop its ${unknown.join(', ')}: move them off teams, or rebuild teams by hand`);
+  }
+}
+
 // sqlite cannot drop the UNIQUE of a column: the table is created again without it, its documented way.
 async function rebuildTeamsOnSqlite(connection: OrmDriver): Promise<void> {
+  await refuseUnknownTeamsSchema(connection);
   await connection.schema().createTable('teams__tenancy', (table) => {
     table.string('id', 36).notNull().primaryKey();
     table.string('tenant_id', 64);
@@ -82,7 +96,7 @@ export class TeamsTenancy_2026_12_01_00_00_00 extends OrmMigration {
 
   public async up(connection: OrmDriver): Promise<void> {
     const grammar = grammarOf(connection);
-    const enforced = grammar === 'Sqlite' && Reflect.get(connection.Options, 'ForeignKeys') === true;
+    const enforced = grammar === 'Sqlite' && (await connection.foreignKeysEnforced?.()) === true;
     if (enforced) await connection.schema().raw('PRAGMA foreign_keys = OFF');
     try {
       await connection.transaction(() => addTenantColumns(connection, grammar));
