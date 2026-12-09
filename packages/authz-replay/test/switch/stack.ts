@@ -22,6 +22,7 @@ import { AUTHZ_STATE_TRAIL, AuthzChangeReaders, AuthzStateTrail_2026_11_25_01_00
 import '../../src/rebac/index.js';
 import '../../src/rbac/index.js';
 import '../../src/abac/index.js';
+import { ResourceStreams } from '../../src/resources/streams.js';
 import { e2eHarness } from '../../../authz-testing/test/e2e/support/stack.js';
 import type { E2eHarness } from '../../../authz-testing/test/e2e/support/stack.js';
 import type { Dialect } from '../../../authz-testing/test/e2e/support/db.js';
@@ -164,6 +165,9 @@ export class TrailStack implements ReplayAgreementFixture<Scenario> {
   }
 
   async before(): Promise<void> {
+    // The resource streams outlive an Orm: an earlier stack's models, whose tables this database lacks, would leave the
+    // coverage of their types uncovered here.
+    DI.uncache(ResourceStreams);
     await this.harness.beforeAll?.();
     this.started = true;
     const db = this.harness.db();
@@ -253,10 +257,17 @@ export class TrailStack implements ReplayAgreementFixture<Scenario> {
     await this.hooks.prune?.(now);
   }
 
-  /** A model insert without RETURNING, whose keys no driver reports: each history marks the entity lost. */
+  /**
+   * An insert whose rows the write capture cannot know, so each history marks the entity lost. A builder insert that
+   * supplies its keys is keyed on every dialect; an ignore that may conflict on a key over several columns is not.
+   */
   async insertUnreported(model: string, rows: readonly Readonly<Record<string, unknown>>[]): Promise<void> {
-    const builder = createQuery(this.harness.model(model), InsertQueryBuilder).query;
-    await runWithPrincipal(SYSTEM, async () => void (await builder.values([...rows])));
+    const m = this.harness.model(model);
+    const table = this.harness.db().table(m);
+    const columns = Object.keys(rows.at(0) ?? {}).map((c) => `"${c}"`);
+    await this.harness.db().raw(`CREATE UNIQUE INDEX "${table}_unreported" ON "${table}" (${columns.join(', ')})`, [], this.kind);
+    const builder = createQuery(m, InsertQueryBuilder).query.values([...rows]).orIgnore();
+    await runWithPrincipal(SYSTEM, async () => void (await builder));
   }
 
   async open(s: Scenario, options: { readonly captureInputs: boolean }): Promise<ReplayAgreementRun> {
