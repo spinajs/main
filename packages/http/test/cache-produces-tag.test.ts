@@ -3,8 +3,8 @@ import { expect } from 'chai';
 import { mkdtempSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import { DefaultControllerCache } from '../src/cache.js';
-import type { IControllerDocumentation } from '../src/cache.js';
+import { DefaultControllerCache, loadTypescript } from '../src/cache.js';
+import type { IControllerDocumentation } from '../src/controller-documentation.js';
 
 interface IPrivateExtractors {
   extractAll(file: string, className: string): { documentation: IControllerDocumentation };
@@ -37,7 +37,8 @@ describe('DefaultControllerCache @produces tag', () => {
   let dir: string;
   let methods: IControllerDocumentation['methods'];
 
-  before(() => {
+  before(async () => {
+    await loadTypescript();
     dir = mkdtempSync(join(tmpdir(), 'produces-tag-'));
     const file = join(dir, 'ExportController.ts');
     writeFileSync(file, SOURCE);

@@ -49,7 +49,7 @@ describe('ending the watch timer through dispose', function () {
    * `child`, so `child.dispose()` disposes the watcher as a container dispose does.
    */
   function containerOf(tableExists: boolean, configuration: unknown = { get: () => undefined, set: () => undefined }): { container: IContainer; orm: unknown } {
-    const orm = { Connections: new Map([['default', { schema: () => ({ tableExists: async () => tableExists }) }]]) };
+    const orm = { Connections: new Map([['default', { Options: {}, schema: () => ({ tableExists: async () => tableExists }) }]]) };
     const vars = [{ path: 'watcherDispose.swept', options: { expose: true, exposeOptions: { type: 'string', group: 'g' } } }];
     const container = {
       get: (key: unknown) => (key === Orm ? orm : key === Configuration ? configuration : vars),

@@ -12,7 +12,7 @@ import _ from 'lodash';
 import { releaseHttpServer, TestConfiguration } from './common.js';
 import { HttpServer } from '../src/index.js';
 import { HTTP_CONFIGURATION_SCHEMA } from '../src/schemas/http.configuration.js';
-import { boot, disposeBooted, violationsOf } from './support/config-boot.js';
+import { configurationViolations, createTestApp, disposeTestApps } from '@spinajs/testing';
 
 const PIPE_PATH = process.platform === 'win32' ? `\\\\.\\pipe\\spinajs-http-${process.pid}` : join(tmpdir(), `spinajs-http-${process.pid}.sock`);
 
@@ -95,9 +95,10 @@ describe('HttpServer listen address', function () {
 
 describe('http configuration schema: port and host', () => {
   const SCHEMAS = [HTTP_CONFIGURATION_SCHEMA];
-  const bad = (http: Record<string, unknown>) => violationsOf(SCHEMAS, { http });
+  const bad = (http: Record<string, unknown>) => configurationViolations({ schemas: SCHEMAS, config: { http } });
+  const boot = async (config: Record<string, unknown>) => (await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config })).config;
 
-  afterEach(disposeBooted);
+  afterEach(disposeTestApps);
 
   it('refuses a port that is not a number, a path or in range', async () => {
     for (const port of ['abc', 'eighty', 70000, '70000', -1, 80.5, '', ' ', true, false]) {
@@ -106,7 +107,7 @@ describe('http configuration schema: port and host', () => {
   });
 
   it('coerces a port given as text, as from an environment variable', async () => {
-    const { configuration } = await boot(SCHEMAS, { http: { port: '8080' } });
+    const configuration = await boot({ http: { port: '8080' } });
     expect(configuration.get('http.port')).to.eq(8080);
   });
 
@@ -116,7 +117,7 @@ describe('http configuration schema: port and host', () => {
 
   it('keeps a Windows pipe path and a Unix socket path as given', async () => {
     for (const port of ['\\\\.\\pipe\\app', '/run/app.sock', './app.sock']) {
-      const { configuration } = await boot(SCHEMAS, { http: { port } });
+      const configuration = await boot({ http: { port } });
       expect(configuration.get('http.port'), port).to.eq(port);
     }
   });

@@ -74,10 +74,11 @@ describe('http: a request the server refuses before routing', function () {
     const res = await req().get('malformed-path/item/%ZZ').set('Accept', 'application/json');
 
     expect(res.status).to.eq(400);
-    expect(res.type).to.eq('application/json');
-    expect(res.body).to.have.property('message', 'request path is not valid percent-encoding');
+    expect(res.type).to.eq('application/problem+json');
+    expect(res.body).to.have.property('detail', 'request path is not valid percent-encoding');
     expect(entriesAt(LogLevel.Error), 'ERROR entries').to.be.empty;
-    expect(entriesAt(LogLevel.Warn).map((e) => e.Variables.url)).to.include('/malformed-path/item/%ZZ');
+    // refused before routing, so v4 logs the path as <unmatched>
+    expect(entriesAt(LogLevel.Warn).map((e) => e.Variables.url)).to.include('<unmatched>');
   });
 
   it('renders the 400 page for an html client', async () => {
@@ -93,7 +94,7 @@ describe('http: a request the server refuses before routing', function () {
 
     expect(res.status).to.eq(400);
     expect(res.type).to.eq('application/json');
-    expect(JSON.parse(res.text)).to.have.property('message', 'request path is not valid percent-encoding');
+    expect(JSON.parse(res.text)).to.have.property('detail', 'request path is not valid percent-encoding');
   });
 
   it('answers a body-parser refusal with its own status, logging no error', async () => {
@@ -104,7 +105,7 @@ describe('http: a request the server refuses before routing', function () {
       .send('{}');
 
     expect(res.status).to.eq(415);
-    expect(res.body).to.have.property('message', 'unsupported charset "KLINGON"');
+    expect(res.body).to.have.property('detail', 'unsupported charset "KLINGON"');
     expect(entriesAt(LogLevel.Error), 'ERROR entries').to.be.empty;
   });
 

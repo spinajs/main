@@ -1,12 +1,13 @@
 import type { AddressInfo } from 'node:net';
 import { DI } from '@spinajs/di';
+import type { Class } from '@spinajs/di';
 import { FrameworkConfiguration } from '@spinajs/configuration';
 import { fsService } from '@spinajs/fs';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp, TestAppOptions } from '@spinajs/testing';
 import { Forbidden } from '@spinajs/exceptions';
 import chai from 'chai';
-import { Controllers, defaultMiddlewares, HttpServer } from '../src/index.js';
+import { BaseController, Controllers, defaultMiddlewares, HttpServer } from '../src/index.js';
 import { join, normalize, resolve } from 'path';
 import _ from 'lodash';
 import chaiHttp from 'chai-http';
@@ -208,6 +209,20 @@ export class TestConfiguration extends FrameworkConfiguration {
 
 export function ctr() {
   return DI.get(Controllers);
+}
+
+export function uncacheControllers() {
+  for (const type of DI.getRegisteredTypes(BaseController) ?? []) {
+    DI.uncache(type as Class<BaseController>);
+  }
+  DI.uncache(BaseController);
+}
+
+export async function releaseHttpServer() {
+  await DI.get(HttpServer)?.stop();
+  DI.uncache(HttpServer);
+  DI.uncache(Controllers);
+  uncacheControllers();
 }
 
 /**

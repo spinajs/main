@@ -16,7 +16,7 @@ import '../src/bootstrap.js';
 
 const JSON_HEADERS = { Accept: 'application/json' };
 
-const message = (res: ChaiHttp.Response) => (res.body as { message: string }).message;
+const message = (res: ChaiHttp.Response) => (res.body as { detail: string }).detail;
 
 const stored = (slug: string) => authz().runAs(SYSTEM, 'test', () => DbConfig.where('Slug', slug).first());
 

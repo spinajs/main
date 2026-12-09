@@ -1,7 +1,5 @@
 import 'mocha';
 import { expect } from 'chai';
-import sinon from 'sinon';
-import type * as express from 'express';
 import { DI } from '@spinajs/di';
 import type { Request } from '@spinajs/http';
 
@@ -42,18 +40,18 @@ describe('telemetry off switches', function () {
     expect(store.RequestStats.requests, 'nothing recorded into the JSON stats').to.eq(requestsBefore);
   });
 
-  it('keeps super.before() callable when telemetry.http.enabled is false, so a wrapping subclass serves requests', async () => {
+  it('keeps onBefore() callable when telemetry.http.enabled is false, so a wrapping subclass serves requests', async () => {
     app = await startApp({ config: { 'telemetry.http.enabled': false } });
     const store = await DI.resolve(TelemetryStore);
     const requestsBefore = store.RequestStats.requests;
 
-    const timed = new TelemetryMiddleware().before();
-    const res = { on: sinon.spy() } as unknown as express.Response;
-    const next = sinon.spy();
-    timed({ storage: {}, method: 'GET', path: '/x' } as unknown as Request, res, next);
+    const middleware = new TelemetryMiddleware();
+    const storage = {};
+    const req = { storage, method: 'GET', path: '/x' } as unknown as Request;
+    middleware.onBefore({ req, storage } as unknown as Parameters<TelemetryMiddleware['onBefore']>[0]);
+    middleware.onFinish({ req, storage, res: { statusCode: 200 }, aborted: false } as unknown as Parameters<TelemetryMiddleware['onFinish']>[0]);
 
-    expect(next.calledOnce, 'the request goes on').to.eq(true);
-    expect((res.on as sinon.SinonSpy).called, 'no finish listener, so nothing is recorded').to.eq(false);
+    expect(storage, 'no start, so onFinish records nothing').to.deep.eq({});
     expect(store.RequestStats.requests).to.eq(requestsBefore);
   });
 
@@ -70,7 +68,7 @@ describe('telemetry off switches', function () {
     for (const path of ['/telemetry/stats', '/telemetry/timeline', '/telemetry/routes']) {
       const withToken = await guarded(path);
       expect(withToken, `${path} with the token`).to.have.status(404);
-      expect(withToken.body, 'the answer of a path no route matches').to.deep.include({ message: `Route not found: GET ${path}` });
+      expect(withToken.body, 'the answer of a path no route matches').to.deep.include({ status: 404, detail: 'Route not found' });
       expect(await get(path), `${path} without credentials`).to.have.status(404);
     }
 

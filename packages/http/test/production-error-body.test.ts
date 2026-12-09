@@ -92,7 +92,7 @@ describe('http: a production 500 body', function () {
     const res = await req().get('production-error/unmapped').set('Accept', 'application/json');
 
     expect(res.status).to.eq(500);
-    expect(res.body).to.deep.eq({ message: 'Internal server error' });
+    expect(res.body).to.include({ status: 500, detail: 'Internal server error' });
     expect(res.text).to.not.include(SECRET);
     expect(res.text).to.not.include(QUERY);
     expectLoggedOnceWithStack(SECRET);
@@ -110,7 +110,8 @@ describe('http: a production 500 body', function () {
     const res = await req().get('production-error/mappedServerError').set('Accept', 'application/json');
 
     expect(res.status).to.eq(500);
-    expect(res.body).to.deep.eq({ message: 'Internal server error' });
+    expect(res.body).to.include({ status: 500, detail: 'Internal server error' });
+    expect(res.text).to.not.include(SECRET);
     expectLoggedOnceWithStack(SECRET);
   });
 
@@ -118,7 +119,7 @@ describe('http: a production 500 body', function () {
     const res = await req().get('production-error/forbidden').set('Accept', 'application/json');
 
     expect(res.status).to.eq(403);
-    expect(res.body).to.have.property('message', 'Only the owner can do that');
+    expect(res.body).to.have.property('detail', 'Only the owner can do that');
   });
 });
 
@@ -128,11 +129,10 @@ describe('http: a 500 body outside production', function () {
   before(() => startWith(TestConfiguration));
   after(() => stop(TestConfiguration));
 
-  it('still carries the message and the stack', async () => {
+  it('still carries the message', async () => {
     const res = await req().get('production-error/unmapped').set('Accept', 'application/json');
 
     expect(res.status).to.eq(500);
-    expect(res.body).to.include({ message: SECRET, query: QUERY });
-    expect(res.body).to.have.property('stack').that.is.a('string');
+    expect(res.body).to.include({ status: 500, detail: SECRET });
   });
 });

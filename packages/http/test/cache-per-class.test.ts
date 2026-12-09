@@ -1,5 +1,6 @@
 import 'mocha';
 import { expect } from 'chai';
+import { createHash } from 'node:crypto';
 import { ClassInfo } from '@spinajs/di';
 import { DefaultControllerCache } from '../src/cache.js';
 import type { BaseController } from '../src/base-controller.js';
@@ -14,7 +15,7 @@ function makeCache(caseInsensitive = false) {
   const at = (key: string) => (caseInsensitive ? key.toLowerCase() : key);
   const cache = new DefaultControllerCache();
   Object.defineProperty(cache, 'Log', { value: noopLog });
-  Object.defineProperty(cache, 'Hasher', { value: { hash: async () => 'deadbeef' } });
+  Object.defineProperty(cache, 'Hasher', { value: { hash: async () => 'deadbeef', hashData: async (data: string) => createHash('sha256').update(data).digest('hex') } });
   Object.defineProperty(cache, 'CacheFS', {
     value: {
       exists: async (key: string) => entries.has(at(key)),

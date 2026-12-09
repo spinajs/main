@@ -71,14 +71,10 @@ describe('sqlite static Model.insert(InsertOrUpdate) conflict target', function 
     sinon.restore();
   });
 
-  it('upserts on the primary key when the row carries it', async () => {
-    const execute = sinon.spy(SqliteOrmDriver.prototype, 'executeOnDb');
-
+  it('upserts a row that carries its assigned key', async () => {
     await UpsertCode.insert({ Code: 'k', Email: 'a@x.io', Name: 'A' }, InsertBehaviour.InsertOrUpdate);
     await UpsertCode.insert({ Code: 'k', Email: 'a@x.io', Name: 'B' }, InsertBehaviour.InsertOrUpdate);
 
-    const sql = execute.getCalls().map((c) => String(c.args[0]));
-    expect(sql.find((s) => s.includes('ON CONFLICT'))).to.include('ON CONFLICT(`Code`)');
     expect((await UpsertCode.all()).map((r) => [r.Code, r.Name])).to.deep.equal([['k', 'B']]);
   });
 

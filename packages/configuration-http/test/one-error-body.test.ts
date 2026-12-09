@@ -90,7 +90,8 @@ function describeRefusals(title: string, config: Record<string, unknown>) {
       it(`answers ${what} with { code, message } naming the broken constraint`, async () => {
         const res = await req('admin').patch(`configuration/${slug}`).set(JSON_HEADERS).send(body);
         expect(res).to.have.status(400);
-        expect(res.body).to.deep.equal({ code, message });
+        expect(res.body).to.include({ code, detail: message });
+        expect(res.body).to.not.have.property('errors');
       });
     }
   });

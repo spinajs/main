@@ -13,7 +13,8 @@ import { InvalidOption } from '@spinajs/exceptions';
 import { Log } from '@spinajs/log';
 
 import { releaseHttpServer, req, TestConfiguration } from './common.js';
-import { Controllers, HttpServer } from '../src/index.js';
+import { Controllers, HttpServer, ServerMiddleware } from '../src/index.js';
+import { StaticFiles } from '../src/middlewares/StaticFiles.js';
 
 const root = mkdtempSync(join(tmpdir(), 'static-enabled-'));
 const folder = (name: string) => {
@@ -136,6 +137,9 @@ describe('http.Static entries with an Enabled that is not a boolean', function (
   async function startWith(enabled: unknown, first: object[] = []): Promise<Error | undefined> {
     staticEntries = () => [...first, { Route: '/strict', Path: on, Enabled: enabled }];
     DI.uncache(HttpServer);
+    // v4 reads the entries when the StaticFiles middleware resolves; the server holds the resolved list
+    DI.uncache(StaticFiles);
+    DI.uncache(ServerMiddleware);
     DI.uncache(Configuration);
     DI.uncache(StaticConfiguration);
     await DI.resolve(Configuration);
@@ -146,6 +150,8 @@ describe('http.Static entries with an Enabled that is not a boolean', function (
       return err as Error;
     } finally {
       DI.uncache(HttpServer);
+      DI.uncache(StaticFiles);
+      DI.uncache(ServerMiddleware);
       DI.uncache(Configuration);
       DI.uncache(StaticConfiguration);
     }

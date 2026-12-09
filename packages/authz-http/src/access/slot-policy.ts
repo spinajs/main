@@ -134,8 +134,8 @@ export abstract class SlotAccessPolicy extends SyncService implements BasePolicy
       case 'skip':
         return;
       case 'off':
-        // The answer of a path no route matches, so a turned-off endpoint does not show it exists.
-        throw new ResourceNotFound(`Route not found: ${req.method} ${req.originalUrl.split('?')[0]}`);
+        // The answer of a path no route matches (http's NotFoundMiddleware), so a turned-off endpoint does not show it exists.
+        throw new ResourceNotFound('Route not found');
       case 'named':
         return guard.policy.execute(req, route, controller);
       case 'access':

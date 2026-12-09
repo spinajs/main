@@ -26,7 +26,7 @@ Two controllers serve the telemetry HTTP API: `MetricsController` at `/metrics` 
 - 403: a principal without the slot's permission. The body names the permission (`{ error: 'forbidden', permission: 'telemetry:read', ... }`).
 - 400: `buckets` is present and not a positive integer; message `buckets must be a positive integer`.
 - 503: the readiness report is failing; the body is still the report.
-- 404: `telemetry.endpoints.<slot>.enabled` is `false`. Every caller gets it, before any credential check, with the message of a path no route matches (`Route not found: GET /telemetry/stats`).
+- 404: `telemetry.endpoints.<slot>.enabled` is `false`. Every caller gets it, before any credential check, with the answer of a path no route matches (`detail: "Route not found"`).
 
 `/metrics` stays at the bare path, not under `/telemetry`, because existing `scrape_configs` point there.
 

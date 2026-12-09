@@ -116,7 +116,8 @@ describe('http: the log level of an error answer follows its status', function (
     const res = await req().get('wp-login.php').set('Accept', 'application/json');
 
     expect(res.status).to.eq(404);
-    const entries = (DI.get(MemoryTarget)?.getRecords() ?? []).filter((r) => r.Variables.url === '/wp-login.php');
+    // v4 logs a path no route matched as <unmatched>, so a scanner's probe never reaches the log
+    const entries = (DI.get(MemoryTarget)?.getRecords() ?? []).filter((r) => r.Variables.url === '<unmatched>');
     expect(entries.map((e) => e.Level)).to.deep.eq([LogLevel.Debug]);
   });
 

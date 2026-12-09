@@ -2041,6 +2041,69 @@
         }
       }
     },
+    "/sort-include/pets": {
+      "get": {
+        "operationId": "SortIncludeController_pets",
+        "tags": [
+          "SortIncludeTests"
+        ],
+        "summary": "Pets sorted by a",
+        "parameters": [
+          {
+            "name": "include",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "Owner",
+                  "Tags"
+                ]
+              }
+            },
+            "style": "form",
+            "explode": true
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "required": false,
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "column": {
+                      "type": "string",
+                      "enum": [
+                        "Name",
+                        "CreatedAt"
+                      ],
+                      "default": "CreatedAt"
+                    },
+                    "order": {
+                      "type": "string",
+                      "enum": [
+                        "ASC",
+                        "DESC"
+                      ],
+                      "default": "DESC"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          }
+        }
+      }
+    },
     "/status/health": {
       "get": {
         "operationId": "StatusController_health",
@@ -2526,26 +2589,46 @@
       }
     },
     "schemas": {
-      "Error": {
+      "ProblemDetails": {
+        "title": "ProblemDetails",
+        "description": "RFC 9457 problem details",
         "type": "object",
         "required": [
-          "message"
+          "type",
+          "title",
+          "status"
         ],
         "properties": {
-          "message": {
+          "type": {
             "type": "string",
-            "description": "Human-readable error message"
+            "description": "about:blank, or a URI identifying the problem type."
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer",
+            "minimum": 100,
+            "maximum": 599
+          },
+          "detail": {
+            "type": "string"
+          },
+          "instance": {
+            "type": "string"
           },
           "code": {
-            "type": "integer",
-            "description": "HTTP status code (when present)"
+            "type": "string"
+          },
+          "errors": {
+            "description": "Validation errors, present on validation failures only."
           },
           "stack": {
-            "type": "object",
-            "description": "Stack trace — dev environments only",
-            "nullable": true
+            "type": "string",
+            "description": "Present only when http.errors.includeStack is enabled outside production."
           }
-        }
+        },
+        "additionalProperties": true
       },
       "BodyTagPendingDto": {
         "type": "object",
@@ -2672,9 +2755,9 @@
       "Unauthorized": {
         "description": "Unauthorized — valid authentication required",
         "content": {
-          "application/json": {
+          "application/problem+json": {
             "schema": {
-              "$ref": "#/components/schemas/Error"
+              "$ref": "#/components/schemas/ProblemDetails"
             }
           }
         }
@@ -2682,9 +2765,9 @@
       "Forbidden": {
         "description": "Forbidden — caller lacks the required permission",
         "content": {
-          "application/json": {
+          "application/problem+json": {
             "schema": {
-              "$ref": "#/components/schemas/Error"
+              "$ref": "#/components/schemas/ProblemDetails"
             }
           }
         }
@@ -2692,9 +2775,9 @@
       "BadRequest": {
         "description": "Malformed request",
         "content": {
-          "application/json": {
+          "application/problem+json": {
             "schema": {
-              "$ref": "#/components/schemas/Error"
+              "$ref": "#/components/schemas/ProblemDetails"
             }
           }
         }
@@ -2702,9 +2785,9 @@
       "NotFound": {
         "description": "Resource not found",
         "content": {
-          "application/json": {
+          "application/problem+json": {
             "schema": {
-              "$ref": "#/components/schemas/Error"
+              "$ref": "#/components/schemas/ProblemDetails"
             }
           }
         }
@@ -2712,9 +2795,9 @@
       "Conflict": {
         "description": "Conflict with existing resource",
         "content": {
-          "application/json": {
+          "application/problem+json": {
             "schema": {
-              "$ref": "#/components/schemas/Error"
+              "$ref": "#/components/schemas/ProblemDetails"
             }
           }
         }
@@ -2722,9 +2805,9 @@
       "ValidationError": {
         "description": "Validation failed",
         "content": {
-          "application/json": {
+          "application/problem+json": {
             "schema": {
-              "$ref": "#/components/schemas/Error"
+              "$ref": "#/components/schemas/ProblemDetails"
             }
           }
         }
@@ -2732,9 +2815,9 @@
       "ServerError": {
         "description": "Unexpected server error",
         "content": {
-          "application/json": {
+          "application/problem+json": {
             "schema": {
-              "$ref": "#/components/schemas/Error"
+              "$ref": "#/components/schemas/ProblemDetails"
             }
           }
         }
@@ -2788,6 +2871,10 @@
     {
       "name": "ScopedUploads",
       "description": "Inherits its routes from an abstract base outside the controllers dirs, under a"
+    },
+    {
+      "name": "SortIncludeTests",
+      "description": "Sorted and populated list."
     },
     {
       "name": "Status",

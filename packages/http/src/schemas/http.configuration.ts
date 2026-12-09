@@ -116,7 +116,8 @@ export const HTTP_CONFIGURATION_SCHEMA = {
       items: {
         type: 'object',
         required: ['Path'],
-        propertyNames: { enum: ['Route', 'Path', 'Options'] },
+        // Enabled has no value schema: validating it would read a ConfigVar at load, which caches it; isMounted() checks it at mount
+        propertyNames: { enum: ['Route', 'Path', 'Options', 'Enabled'] },
         properties: {
           Route: { type: 'string', pattern: '^/', default: '/static' },
           Path: nonEmpty,

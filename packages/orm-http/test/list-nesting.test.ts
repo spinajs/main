@@ -128,9 +128,9 @@ describe('filter groups nested deeper than one level', function () {
     expect(idsOf(await Order.query().filter(nested(3, true).filters))).to.deep.equal([2, 5]);
   });
 
-  it('a relation or aggregate column inside a nested negated group is refused', () => {
+  it('an aggregate column inside a nested negated group is refused, a relation column becomes an EXISTS', () => {
     const inNegated = (leaf: IFilterEntry): IFilterEntry[] => [{ filters: [{ not: true, filters: [leaf] }] }];
-    expect(refusal(DeepOrder, inNegated({ Column: 'Customer.Name', Operator: 'eq', Value: 'acme' }))).to.throw(InvalidArgument, /whole query/);
+    expect(refusal(DeepOrder, inNegated({ Column: 'Customer.Name', Operator: 'eq', Value: 'acme' }))).to.not.throw();
     expect(refusal(DeepOrder, inNegated({ Column: 'Total', Operator: 'gt', Value: 1 }))).to.throw(InvalidArgument, /whole query/);
   });
 
