@@ -17,7 +17,7 @@ import { OrphanPolicy, RelationType, ServerResponseMapper } from './interfaces.j
 import type { ISaveOptions, ISaveResult } from './interfaces.js';
 import type { ModelBase } from './model.js';
 import { assertAssignedKeys, generateClientSideKeys, pkColumns, pkGeneration, setPkValue, whereAnyPk, wherePk } from './primary-keys.js';
-import { assertUpdateKey, updateValues } from './relation-keys.js';
+import { assertUpdateKey, insertValues, updateValues } from './relation-keys.js';
 import type { ISortedPlan } from './subject-sorter.js';
 import { settleVersion, startVersion, versionLock, whereVersion, withVersion } from './versioning.js';
 import type { IJunctionDelta, IOrphanDelta, IPendingForeignKey, Subject } from './subject.js';
@@ -235,7 +235,7 @@ export class SubjectExecutor {
       (subject.Model as any)[column] = value;
     }
 
-    const payload = subject.Model.toSql() as Record<string, unknown>;
+    const payload = insertValues(subject.Model);
 
     for (const fk of subject.DeferredForeignKeys) {
       // eslint-disable-next-line security/detect-object-injection

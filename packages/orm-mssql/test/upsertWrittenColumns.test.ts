@@ -144,15 +144,15 @@ describe('mssql upsert of a model: the conflict clause updates only the columns 
     DI.clearCache();
   });
 
-  it('leaves out a null foreign key whose relation is unset', async () => {
-    await new models.UwcOwned({ Id: 1, Name: 'a', owner_id: null }).insert(InsertBehaviour.InsertOrUpdate);
+  it('leaves out a foreign key the caller did not set while its relation is unset', async () => {
+    await new models.UwcOwned({ Id: 1, Name: 'a' }).insert(InsertBehaviour.InsertOrUpdate);
 
     expect(SENT).to.have.length(1);
     expect(SENT[0], SENT[0]).to.contain('WHEN MATCHED THEN UPDATE SET [Name] = ? WHEN NOT MATCHED THEN INSERT');
   });
 
   it('a model that writes no column but its key has a MERGE without WHEN MATCHED', async () => {
-    const owned = new models.UwcOwned({ Id: 1, owner_id: null });
+    const owned = new models.UwcOwned({ Id: 1 });
     Reflect.set(owned, 'Name', undefined);
 
     await owned.insert(InsertBehaviour.InsertOrUpdate);
