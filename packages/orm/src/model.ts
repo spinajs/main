@@ -1245,12 +1245,22 @@ function _upsertTarget(row: any, description: IModelDescriptor): string[] | unde
     return keys;
   }
 
+  return _businessKeyTarget(has, description);
+}
+
+/**
+ * The static upsert's arbiter: the single non-key unique column the row carries, also when it carries its key (an
+ * upsert by a business key), else the key. The untargeted form names the key too on postgres (which flags it
+ * `Unique`), and the key with a unique column matches no constraint on postgres or sqlite.
+ */
+function _businessKeyTarget(has: (column: string) => boolean, description: IModelDescriptor): string[] | undefined {
   const unique = description.Columns.filter((c) => c.Unique && !c.PrimaryKey && has(c.Name)).map((c) => c.Name);
   if (unique.length > 1) {
     return undefined;
   }
 
-  return unique.length === 1 ? unique : keys;
+  const keys = pkColumns(description);
+  return unique.length === 1 ? unique : keys.length > 0 ? keys : undefined;
 }
 
 /**
@@ -1292,9 +1302,11 @@ function _applyInsertBehaviour(query: InsertQueryBuilder, description: IModelDes
     case InsertBehaviour.InsertOrIgnore:
       query.orIgnore();
       break;
-    case InsertBehaviour.InsertOrUpdate:
-      query.onDuplicate().update(_upsertColumns(query, description, values, row instanceof ModelBase ? row : undefined));
+    case InsertBehaviour.InsertOrUpdate: {
+      const has = (c: string) => Reflect.get(values, c) !== undefined && Reflect.get(values, c) !== null;
+      query.onDuplicate(_businessKeyTarget(has, description)).update(_upsertColumns(query, description, values, row instanceof ModelBase ? row : undefined));
       break;
+    }
     case InsertBehaviour.InsertOrReplace:
       query.orReplace();
       break;
