@@ -10,11 +10,12 @@ Wrap one `PrismaClient` in a SpinaJS service and inject it where you query. The 
 ## What you need
 
 - Packages: `prisma`, `@prisma/client` and the driver adapter of the database, here `@prisma/adapter-pg` for PostgreSQL. Prisma 7 needs an adapter; `new PrismaClient()` without one fails.
-- A schema with the `prisma-client-js` generator, and `prisma generate` in the build (or a `postinstall` script), so `@prisma/client` holds the generated types:
+- A schema, and `prisma generate` in the build (or a `postinstall` script). Use the `prisma-client` generator, the default in Prisma 7; its `output` is required, and the app imports `PrismaClient` from `client` under that folder:
 
   ```prisma
   generator client {
-    provider = "prisma-client-js"
+    provider = "prisma-client"
+    output   = "../src/generated/prisma"
   }
 
   datasource db {
@@ -29,7 +30,9 @@ Wrap one `PrismaClient` in a SpinaJS service and inject it where you query. The 
   }
   ```
 
-- The connection string in the app's configuration, eg. `prisma: { url: process.env.DATABASE_URL }`.
+- The connection string in the app's configuration, eg. `prisma: { url: process.env.DATABASE_URL }`. The Prisma CLI (`prisma migrate`, `prisma db push`) does not read it: it takes the URL from `prisma.config.ts`.
+
+The samples below import `PrismaClient` from `@prisma/client`, which only the `prisma-client-js` generator fills. That generator is deprecated in Prisma 7 and will be removed; it is used here so the samples are type-checked against generated types. With `prisma-client`, change that one import to the output folder, eg. `import { PrismaClient } from '../generated/prisma/client.js';`; the rest stays the same.
 
 ## Steps
 
@@ -64,10 +67,11 @@ Wrap one `PrismaClient` in a SpinaJS service and inject it where you query. The 
 
    ```ts sample title="src/controllers/invoices.ts"
    import { Autoinject } from '@spinajs/di';
-   import { BaseController, BasePath, Get, NotFound, Ok, Param } from '@spinajs/http';
+   import { BaseController, BasePath, Get, NotFound, Ok, Param, Public } from '@spinajs/http';
    import { Prisma } from '../services/prisma.js';
 
    @BasePath('invoices')
+   @Public('example: no authentication configured')
    export class InvoicesController extends BaseController {
      @Autoinject()
      protected Db: Prisma;
@@ -88,7 +92,6 @@ Wrap one `PrismaClient` in a SpinaJS service and inject it where you query. The 
 
 ## Variations
 
-- **The `prisma-client` generator.** It writes the client to the `output` path of the generator block instead of `@prisma/client`. Import `PrismaClient` from that path, eg. `../generated/prisma/client.js`; the service stays the same.
 - **Another database.** Swap the adapter: `@prisma/adapter-mariadb`, `@prisma/adapter-better-sqlite3`, `@prisma/adapter-mssql`.
 - **Transactions.** Call `this.Db.Client.$transaction(async (tx) => { … })` inside the action or a service method.
 
