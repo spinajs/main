@@ -209,10 +209,11 @@ export class SqlWithRecursiveStatement extends WithRecursiveStatement {
     // `category.parent_id = cte.Id`; the other way round walks towards ancestors, the opposite of
     // what a `@Recursive() @HasMany` relation means.
     const q = (identifier: string) => this.Quoter.quote(identifier);
-    // The caller's where picks the anchor rows and must not stop the walk, so it is cleared; the soft-delete and
-    // archive filters createQuery added say which rows exist at all, so they confine every level of the walk.
+    // The caller's where picks the anchor rows and must not stop the walk, so it is cleared; a row filter a middleware
+    // marked and the soft-delete and archive filters createQuery added say which rows exist at all, so they confine
+    // every level of the walk.
     const recursiveMember = this._query.clone().clearRecursive();
-    const visibility = recursiveMember.Statements.filter((s) => isVisibilityFilter(s, this._query.Model));
+    const visibility = recursiveMember.Statements.filter((s) => confinesEveryLevel(s, this._query.Model));
     recursiveMember.clearWhere().Statements.push(...visibility);
     recursiveMember.setAlias('$recursive$');
     const joinStmt = this.container.resolve(JoinStatement, [
@@ -375,8 +376,12 @@ function primaryKeyOf(model: ModelBase): unknown {
   return pk;
 }
 
-/** The filter createQuery adds for a `@SoftDelete` or `@Archived` model, the one `withDeleted()` / `withArchived()` remove. */
-function isVisibilityFilter(statement: IQueryStatement, model: Constructor<ModelBase> | undefined): boolean {
+/**
+ * What the recursive member of a CTE keeps of the query's where: a condition marked as a row filter, and the filter
+ * createQuery adds for a `@SoftDelete` or `@Archived` model, the one `withDeleted()` / `withArchived()` remove.
+ */
+function confinesEveryLevel(statement: IQueryStatement, model: Constructor<ModelBase> | undefined): boolean {
+  if (statement.RowFilter === true) return true;
   if (statement.Scope !== true || !(statement instanceof WhereStatement) || model === undefined) {
     return false;
   }
