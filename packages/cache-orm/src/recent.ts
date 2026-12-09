@@ -1,4 +1,6 @@
-import type { CacheService, TagBump } from '@spinajs/cache';
+import { CacheService } from '@spinajs/cache';
+import type { TagBump } from '@spinajs/cache';
+import { DI } from '@spinajs/di';
 
 const LIMIT = 50_000;
 
@@ -40,3 +42,9 @@ export class RecentBumps {
 }
 
 export const recentBumps = new RecentBumps();
+
+// Armed as the service starts (after its resolve(), so its bus is set), before any bump reaches this process. The
+// watch() of a write or a cached read stays for a service resolved in a child container, whose events stop there.
+DI.on('di.resolved.CacheService', (_container: unknown, service: unknown) => {
+  if (service instanceof CacheService) recentBumps.watch(service);
+});
