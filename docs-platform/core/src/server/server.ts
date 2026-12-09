@@ -11,6 +11,8 @@ export const SERVER_INSTRUCTIONS =
 
 export interface DocsServerOptions {
   instructions?: string;
+  /** serverInfo.version; hosts that ship a release name it, the default only says which commit was indexed. */
+  version?: string;
 }
 
 export function createDocsMcpServer<C extends DocsFeatureContext>(
@@ -19,7 +21,7 @@ export function createDocsMcpServer<C extends DocsFeatureContext>(
   options: DocsServerOptions = {},
 ): McpServer {
   const server = new McpServer(
-    { name: SERVER_NAME, version: `1.0.0+${context.info.commit.slice(0, 12)}` },
+    { name: SERVER_NAME, version: options.version ?? `1.0.0+${context.info.commit.slice(0, 12)}` },
     { instructions: options.instructions ?? SERVER_INSTRUCTIONS },
   );
   for (const feature of features) feature.register(server, context);

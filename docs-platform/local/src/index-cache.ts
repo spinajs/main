@@ -1,9 +1,10 @@
-import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import type { PackedFileSource } from '@docs-platform/core/pack';
 
 import { KEY_PATTERN } from './content-key.ts';
+import { packedDirSource } from './packed-dir.ts';
 import { LOCAL_WORKSPACE_ROOT } from './repo.ts';
 
 // Ignored by the `.cache/` rule in docs-platform/.gitignore.
@@ -11,7 +12,6 @@ export const DEFAULT_CACHE_DIR = join(LOCAL_WORKSPACE_ROOT, '.cache', 'index');
 
 const TEMP_MARK = '.tmp-';
 const STALE_TEMP_MS = 60 * 60 * 1000;
-const FILE_NAME = /^[\w.-]+\.json$/;
 
 export class IndexCache {
   readonly dir: string;
@@ -29,11 +29,7 @@ export class IndexCache {
   }
 
   source(key: string): PackedFileSource {
-    const dir = this.keyDir(key);
-    return async (path) => {
-      if (!FILE_NAME.test(path) || path.startsWith('.')) throw new Error(`Invalid packed file name "${path}"`);
-      return readFile(join(dir, path), 'utf8');
-    };
+    return packedDirSource(this.keyDir(key));
   }
 
   async write(key: string, files: ReadonlyMap<string, string>): Promise<string> {
