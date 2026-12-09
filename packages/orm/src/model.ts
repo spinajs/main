@@ -1245,46 +1245,54 @@ function _upsertTarget(row: any, description: IModelDescriptor): string[] | unde
     return keys;
   }
 
-  return _businessKeyTarget(has, description);
+  return _businessKeyTarget((c) => Reflect.get(row, c), description);
 }
 
 /**
  * The static upsert's arbiter: the single non-key unique constraint the row carries in full, also when it carries its
  * key (an upsert by a business key), else the key. The untargeted form names the key too on postgres (which flags it
- * `Unique`), and the key with a unique column matches no constraint on postgres or sqlite.
+ * `Unique`), and the key with a unique column matches no constraint on postgres or sqlite. A NULL member is carried
+ * only by a NULLS NOT DISTINCT constraint: any other never conflicts on it.
  */
-function _businessKeyTarget(has: (column: string) => boolean, description: IModelDescriptor): string[] | undefined {
-  const carried = _uniqueConstraints(description).filter((columns) => columns.every(has));
+function _businessKeyTarget(valueOf: (column: string) => unknown, description: IModelDescriptor): string[] | undefined {
+  const carries = (constraint: IUniqueConstraint) => constraint.columns.every((c) => valueOf(c) !== undefined && (valueOf(c) !== null || constraint.nullsNotDistinct));
+  // A redundant unique index on the columns of a UNIQUE is the same target.
+  const carried = _.uniqBy(_uniqueConstraints(description).filter(carries), (constraint) => JSON.stringify([...constraint.columns].sort()));
   if (carried.length > 1) {
     return undefined;
   }
 
   const keys = pkColumns(description);
-  return carried.length === 1 ? carried[0] : keys.length > 0 ? keys : undefined;
+  return carried.length === 1 ? carried[0].columns : keys.length > 0 ? keys : undefined;
+}
+
+interface IUniqueConstraint {
+  columns: string[];
+  nullsNotDistinct: boolean;
 }
 
 /**
- * The column sets of the model's non-key unique constraints. A column of a composite UNIQUE is flagged `Unique` too,
- * but alone it matches no constraint: its constraint is the set of the columns that name it in `UniqueConstraints`.
+ * The model's non-key unique constraints. A column of a composite UNIQUE is flagged `Unique` too, but alone it matches
+ * no constraint: its constraint is the set of the columns that name it in `UniqueConstraints`.
  */
-function _uniqueConstraints(description: IModelDescriptor): string[][] {
-  const named = new Map<string, string[]>();
-  const single: string[][] = [];
+function _uniqueConstraints(description: IModelDescriptor): IUniqueConstraint[] {
+  const named = new Map<string, IUniqueConstraint>();
+  const single: IUniqueConstraint[] = [];
   for (const column of description.Columns) {
     if (column.UniqueConstraints) {
       for (const name of column.UniqueConstraints) {
-        named.set(name, [...(named.get(name) ?? []), column.Name]);
+        const constraint = named.get(name) ?? { columns: [], nullsNotDistinct: column.NullsNotDistinct?.includes(name) === true };
+        constraint.columns.push(column.Name);
+        named.set(name, constraint);
       }
     } else if (column.Unique && !column.PrimaryKey) {
-      single.push([column.Name]);
+      single.push({ columns: [column.Name], nullsNotDistinct: false });
     }
   }
 
   // A constraint holding the whole key is implied by it: UNIQUE (TenantId, Id) is no business key.
   const keys = pkColumns(description);
-  const sets = [...single, ...[...named.values()].filter((columns) => !(keys.length > 0 && keys.every((k) => columns.includes(k))))];
-  // A redundant unique index on the columns of a UNIQUE is the same target.
-  return _.uniqBy(sets, (columns) => JSON.stringify([...columns].sort()));
+  return [...single, ...[...named.values()].filter((constraint) => !(keys.length > 0 && keys.every((k) => constraint.columns.includes(k))))];
 }
 
 /**
@@ -1327,8 +1335,7 @@ function _applyInsertBehaviour(query: InsertQueryBuilder, description: IModelDes
       query.orIgnore();
       break;
     case InsertBehaviour.InsertOrUpdate: {
-      const has = (c: string) => Reflect.get(values, c) !== undefined && Reflect.get(values, c) !== null;
-      query.onDuplicate(_businessKeyTarget(has, description)).update(_upsertColumns(query, description, values, row instanceof ModelBase ? row : undefined));
+      query.onDuplicate(_businessKeyTarget((c) => Reflect.get(values, c), description)).update(_upsertColumns(query, description, values, row instanceof ModelBase ? row : undefined));
       break;
     }
     case InsertBehaviour.InsertOrReplace:
