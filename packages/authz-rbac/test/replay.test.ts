@@ -405,4 +405,11 @@ describe('RuleSplicer on a permission of several types', () => {
     expect(s.locate(placeholder, 'file', deny, ir)).to.deep.equal({ model: 'rbac', store: 'DbRuleStore', permission: 'fs:read', side: 'deny', type: 'file' });
     expect(s.locate(placeholder, 'dir', deny, ir)).to.equal(undefined);
   });
+
+  it('splices the rules that can match the type the placeholder sits on', () => {
+    const s = new RuleSplicer();
+    const items = [{ key: 'r1', state: { known: true as const, value: { kind: 'restrict', resourceTypes: ['file'] }, origin: 'current' as const } }];
+    expect(s.splice({ model: 'rbac', store: 'DbRuleStore', permission: 'fs:read', side: 'deny', type: 'file' }, items, ir).term).to.deep.equal({ opaque: 'rbac rule r1' });
+    expect(s.splice({ model: 'rbac', store: 'DbRuleStore', permission: 'fs:read', side: 'deny', type: 'fs' }, items, ir).term).to.deep.equal({ priority: [] });
+  });
 });

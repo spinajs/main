@@ -123,4 +123,11 @@ describe('@spinajs/authz-replay/abac: PolicyRowSplicer on a permission of severa
     expect(new PolicyRowSplicer().locate(placeholder, 'file', permit, ir)).to.deep.equal({ model: 'abac', store: 'db', permission: 'fs:read', side: 'permit', type: 'file' });
     expect(new PolicyRowSplicer().locate(placeholder, 'dir', permit, ir)).to.equal(undefined);
   });
+
+  it('splices the policies of the type the placeholder sits on', () => {
+    const s = new PolicyRowSplicer();
+    const items = [{ key: 'p1', state: { known: true as const, value: policyRow({ id: 'p1', permissions: '["fs:read"]', resource_types: '["file"]' }), origin: 'current' as const } }];
+    expect(s.splice({ model: 'abac', store: 'db', permission: 'fs:read', side: 'permit', type: 'file' }, items, ir).term).to.deep.equal({ intersection: [] });
+    expect(s.splice({ model: 'abac', store: 'db', permission: 'fs:read', side: 'permit', type: 'fs' }, items, ir).term).to.deep.equal({ priority: [] });
+  });
 });

@@ -16,7 +16,7 @@ export interface AbacIROptions {
 export interface AbacPolicyTerms {
   readonly permit: Map<Permission, Rewrite[]>;
   readonly deny: Map<Permission, Rewrite[]>;
-  /** Per permission and resource type of its definition, the permit terms there; `permit` holds those of its first type. */
+  /** Per permission and resource type of its definition, the permit terms there; `permit` holds those of the first type of the registry passed in. */
   readonly permitAt: Map<Permission, Map<ResourceType, Rewrite[]>>;
   readonly denyAt: Map<Permission, Map<ResourceType, Rewrite[]>>;
   readonly caveats: Record<string, CaveatDef>;
@@ -38,9 +38,10 @@ export const abacRelation = (side: 'permit' | 'deny', permission: Permission): s
 export const abacCaveatName = (policyId: string): string => `abac_${safe(policyId)}`;
 
 /**
- * Policies become caveated union members of `abac_permit_<P>` (permit) or `abac_deny_<P>` (deny) on each resource type
- * of the permission a policy applies to (G4). Principal and actor types join the policy's `when` in its caveat. A non-global `scope` and an
- * `expiresAt` cannot be read from the IR's data and are `opaque` terms, as are the condition functions a `when` calls.
+ * Policies become caveated union members of `abac_permit_<P>` (permit) or `abac_deny_<P>` (deny) on each resource
+ * type of the permission a policy applies to (G4). Principal and actor types join the policy's `when` in its caveat.
+ * A non-global `scope` and an `expiresAt` cannot be read from the IR's data and are `opaque` terms, as are the
+ * condition functions a `when` calls.
  */
 export function abacToIR(policies: readonly LoadedPolicy[], registry: PermissionRegistry, options: AbacIROptions = {}): IRFragment {
   const model = options.model ?? 'abac';
