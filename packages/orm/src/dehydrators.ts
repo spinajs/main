@@ -70,35 +70,37 @@ export class StandardModelDehydrator extends ModelDehydrator {
       (obj as any)[c.Name] = v;
     });
 
+    if (model.ModelDescriptor!.TableMissing) {
+      readColumns(model, obj, options);
+    }
+
     return obj;
   }
 }
 
-/** A populated relation member still to dehydrate, and where its object goes. */
-interface IPendingMember {
-  model: ModelBase;
-  options: IDehydrateOptions;
-  place: (data: unknown) => void;
-  owner: ModelBase;
-  relation: string;
-}
+/**
+ * The descriptor of a model whose table was missing at boot knows only the declared columns, so the row's other
+ * columns are found as the model's own keys; joined or aliased columns and fields the application set are among them.
+ */
+function readColumns(model: ModelBase, obj: object, options?: IDehydrateOptions): void {
+  const descriptor = model.ModelDescriptor!;
+  // the column loop decided every declared one, `@Ignore()` and virtual columns included; a junction row is no column
+  const declared = new Set([...descriptor.Columns.map((c) => c.Name), ...descriptor.JunctionModelProperties.map((j) => j.Name)]);
+  for (const key of Object.keys(model)) {
+    // ModelBase keeps its own state ( container, snapshot, defaults ) in `_`-prefixed fields.
+    if (key.startsWith('_') || declared.has(key) || descriptor.Relations.has(key) || options?.omit?.includes(key)) {
+      continue;
+    }
 
-/** Popped after a member's subtree: the member is no longer on the current path. */
-interface ILeaveStep {
-  leave: ModelBase;
-}
-
-type IPendingStep = IPendingMember | ILeaveStep;
-
-/** True when the class or the instance replaces `dehydrateWithRelations()`, as `UserBase` does to filter its metadata. */
-function overridesDehydrate(model: ModelBase): boolean {
-  let standard: unknown;
-  for (let proto: object | null = Object.getPrototypeOf(model); proto !== null; proto = Object.getPrototypeOf(proto)) {
-    if (Object.prototype.hasOwnProperty.call(proto, 'dehydrateWithRelations')) {
-      standard = Reflect.get(proto, 'dehydrateWithRelations');
+    const v: unknown = Reflect.get(model, key);
+    if (typeof v !== 'function' && !skipsValue(v, options)) {
+      Reflect.set(obj, key, v);
     }
   }
-  return model.dehydrateWithRelations !== standard;
+}
+
+function skipsValue(v: unknown, options?: IDehydrateOptions): boolean {
+  return (!!options?.skipNull && v === null) || (!!options?.skipUndefined && v === undefined) || (!!options?.skipEmptyArray && Array.isArray(v) && v.length === 0);
 }
 
 export class StandardModelWithRelationsDehydrator extends StandardModelDehydrator {
