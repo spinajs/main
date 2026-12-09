@@ -142,7 +142,7 @@ export class AuditedDynamoSessionStore extends DynamoDbSessionProvider {
 
 - **Every read is strongly consistent.** `GetItem` and every `Scan` page use `ConsistentRead: true`, so a logout or revocation is seen at once by every instance.
 - **Expiry is judged in Node, not by DynamoDB.** TTL deletion is eventual, so `restore`, `listBySubject` and `touch` treat `Expiration <= now` as gone even while the item still exists.
-- **`Expiration` is stored in epoch seconds,** the unit DynamoDB TTL reads, so TTL eventually removes expired items.
+- **`Expiration` is stored in epoch seconds,** the unit DynamoDB TTL reads, so TTL eventually removes expired items. TTL ignores a value more than five years in the past, so `save` and `touch` write an `Expiration` that is not after now (such as the epoch `SessionProvider` gives an expiration it cannot compute, or an invalid `DateTime`) as the current time: the item still reads as expired, and TTL deletes it.
 - **An `Expiration` that is not a number counts as passed.** `instant()` maps it to epoch 0.
 - **`touch` never changes ownership or state.** It writes `Expiration` and `Data` only; `Subject`, `ImpersonatorId` and `State` stay as stored. A row that turned `pending`, was deleted, expired, was re-created with another `Creation`, or had the `ImpersonatorId` or `ExternalKey` the caller read rewritten between the read and the write is not extended and not re-created.
 - **`touch` never takes a lifetime from the caller.** The renewal is computed from the stored item; the caller's `Expiration` and `Creation` neither extend nor shorten the session.
