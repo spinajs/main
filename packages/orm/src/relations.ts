@@ -15,7 +15,7 @@ import type _ from 'lodash';
 import { JoinMethod } from './enums.js';
 import { extractModelDescriptor } from './descriptor.js';
 import { registerRelation } from './relation-registry.js';
-import { whereVisible } from './visibility.js';
+import { whereVisible, whereVisibleOn } from './visibility.js';
 import { ORM_CONNECTION } from './tokens.js';
 import type { BuilderExecution } from './extensions.js';
 
@@ -477,7 +477,10 @@ export class ManyToManyRelation extends NativeOrmRelation {
       this._joinQuery.database(driver.Options.Database);
     }
 
-    this._joinQuery.from(this._joinModelDescriptor.TableName, `${this._separator}${this._joinModelDescriptor.TableName}${this._separator}`);
+    const junctionAlias = `${this._separator}${this._joinModelDescriptor.TableName}${this._separator}`;
+    this._joinQuery.from(this._joinModelDescriptor.TableName, junctionAlias);
+    // The junction's own filters, which the lazy and static populate get from createQuery().
+    whereVisibleOn(this._joinQuery, this._joinModelDescriptor, junctionAlias);
     this._joinQuery.columns(
       selectableColumns(this._joinModelDescriptor).map((c) => {
         return c.Name;

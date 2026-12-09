@@ -321,9 +321,9 @@ updateModelDescriptor(Invoice, (d) => {
   join's `ON`: an owner whose parent is deleted is still returned, with the relation empty; a dotted
   `where('Parent.Name', ...)` does not match such an owner and `orderBy('Parent.Name')` sorts it as
   `NULL`. `withDeleted()` / `withArchived()` in the populate callback remove the filters.
-- An eager many-to-many populate does not apply the junction model's own `@SoftDelete()` /
-  `@Archived()`: a deleted link still connects its target. A lazy `owner.Tags.populate()` and the static
-  `Model.populate()` apply it.
+- A many-to-many populate, eager, lazy or static, also applies the junction model's own `@SoftDelete()` /
+  `@Archived()`: a deleted link no longer connects its target. `withDeleted()` / `withArchived()` in the
+  populate callback do not remove the junction's filter.
 - Both filters apply only when the column is in `descriptor.Columns`. A model whose table info did
   not load is not filtered.
 - `@UpdatedAt()` is stamped only when at least one other column changed. A no-op `update()` writes
