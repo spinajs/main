@@ -7,7 +7,7 @@ import type { IHttpStaticFileConfiguration } from './interfaces.js';
  * accident: `'false'` from an environment variable, `0` or `null` stop the start instead of mounting the folder.
  */
 export function isMounted(entry: IHttpStaticFileConfiguration): boolean {
-  // Read once: a ConfigVar behind the property runs on every read.
+  // Read once: a ConfigVar behind the property caches only a truthy value, so a false switch is resolved again on every read.
   const enabled: unknown = entry.Enabled;
   if (enabled === undefined || enabled === true) return true;
   if (enabled === false) return false;

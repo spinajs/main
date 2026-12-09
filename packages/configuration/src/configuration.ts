@@ -147,7 +147,7 @@ const MAX_PARSED_PATHS = 10_000;
 
 const MAX_STACKED = 10_000;
 
-// The file sources tag every root section with the files it came from; a schema closed at the root drops the tag.
+// The file sources no longer tag root sections with their files, but a tree built by hand may still carry the tag; it is never a section.
 const FILE_TAG = '__file__';
 
 // A branch is never part of the shared tree: it is taken out before the tree is checked or wrapped.
