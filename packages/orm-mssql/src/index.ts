@@ -380,7 +380,9 @@ export class MsSqlOrmDriver extends SqlDriver {
     )) as IIndexInfo[];
 
     // A filtered or disabled index does not keep the whole table unique, so a MERGE on its columns could match several
-    // rows. Only the key columns: INCLUDE columns are not part of what the index keeps unique.
+    // rows. Only the key columns: INCLUDE columns are not part of what the index keeps unique. The schema is filtered
+    // as the columns above are (any schema without Options.Schema), not as tableIndexes() does (dbo): the indexes must
+    // belong to the table whose columns were read.
     const targets = (await this.executeOnDb(
       `SELECT i.name AS index_name, c.name AS column_name
        FROM ${prefix}sys.indexes i
@@ -388,8 +390,8 @@ export class MsSqlOrmDriver extends SqlDriver {
        JOIN ${prefix}sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id
        JOIN ${prefix}sys.tables t ON t.object_id = i.object_id
        JOIN ${prefix}sys.schemas s ON s.schema_id = t.schema_id
-       WHERE t.name = ? AND s.name = ? AND i.is_unique = 1 AND i.is_primary_key = 0 AND i.has_filter = 0 AND i.is_disabled = 0 AND i.is_hypothetical = 0 AND ic.is_included_column = 0`,
-      [name, this.tableSchema()],
+       WHERE t.name = ?${tableSchema.bindings.length > 0 ? ' AND s.name = ?' : ''} AND i.is_unique = 1 AND i.is_primary_key = 0 AND i.has_filter = 0 AND i.is_disabled = 0 AND i.is_hypothetical = 0 AND ic.is_included_column = 0`,
+      [name, ...tableSchema.bindings],
       QueryContext.Select,
     )) as Array<{ index_name: string; column_name: string }>;
 

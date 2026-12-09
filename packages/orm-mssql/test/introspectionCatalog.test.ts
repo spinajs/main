@@ -19,7 +19,14 @@ const OWN_INDEXES = `SELECT i.name AS name, c.name AS col, i.is_unique AS is_uni
        JOIN sys.schemas s ON s.schema_id = t.schema_id
        WHERE t.name = ? AND s.name = ? AND i.type > 0 AND ic.is_included_column = 0
        ORDER BY i.name, ic.key_ordinal`;
-const OWN_FOREIGN_KEYS = `SELECT fk.name AS name, pc.name AS col, rt.name AS ref_table, rc.name AS ref_col, fk.delete_referential_action_desc AS on_delete, fk.update_referential_action_desc AS on_update
+const OWN_UNIQUE_INDEXES = `SELECT i.name AS index_name, c.name AS column_name
+       FROM sys.indexes i
+       JOIN sys.index_columns ic ON ic.object_id = i.object_id AND ic.index_id = i.index_id
+       JOIN sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id
+       JOIN sys.tables t ON t.object_id = i.object_id
+       JOIN sys.schemas s ON s.schema_id = t.schema_id
+       WHERE t.name = ? AND s.name = ? AND i.is_unique = 1 AND i.is_primary_key = 0 AND i.has_filter = 0 AND i.is_disabled = 0 AND i.is_hypothetical = 0 AND ic.is_included_column = 0`;
+const OWN_FOREIGN_KEYS =`SELECT fk.name AS name, pc.name AS col, rt.name AS ref_table, rc.name AS ref_col, fk.delete_referential_action_desc AS on_delete, fk.update_referential_action_desc AS on_update
        FROM sys.foreign_keys fk
        JOIN sys.foreign_key_columns fkc ON fkc.constraint_object_id = fk.object_id
        JOIN sys.tables t ON t.object_id = fk.parent_object_id
@@ -82,6 +89,7 @@ describe('mssql introspection of a catalog (statements)', () => {
     expect((await readAll()).statements).to.deep.equal([
       [`${OWN_COLUMNS} AND TABLE_SCHEMA=?`, ['t', 'dbo']],
       [`${OWN_CONSTRAINTS} AND C.TABLE_SCHEMA=?`, ['t', 'dbo']],
+      [OWN_UNIQUE_INDEXES, ['t', 'dbo']],
       [OWN_INDEXES, ['t', 'dbo']],
       [OWN_FOREIGN_KEYS, ['t', 'dbo']],
     ]);
@@ -91,6 +99,7 @@ describe('mssql introspection of a catalog (statements)', () => {
     expect((await readAll('own')).statements).to.deep.equal([
       [`${OWN_COLUMNS} AND TABLE_CATALOG=? AND TABLE_SCHEMA=?`, ['t', 'own', 'dbo']],
       [`${OWN_CONSTRAINTS} AND C.TABLE_CATALOG=? AND C.TABLE_SCHEMA=?`, ['t', 'own', 'dbo']],
+      [OWN_UNIQUE_INDEXES, ['t', 'dbo']],
       [OWN_INDEXES, ['t', 'dbo']],
       [OWN_FOREIGN_KEYS, ['t', 'dbo']],
     ]);
@@ -104,6 +113,7 @@ describe('mssql introspection of a catalog (statements)', () => {
       ['SELECT DB_ID(?)', ['other']],
       ['SELECT *, (SELE', ['t', 'dbo']],
       ['SELECT C.COLUMN', ['t', 'dbo']],
+      ['SELECT i.name A', ['t', 'dbo']],
       ['SELECT DB_ID(?)', ['other']],
       ['SELECT i.name A', ['t', 'dbo']],
       ['SELECT DB_ID(?)', ['other']],
@@ -121,11 +131,12 @@ describe('mssql introspection of a catalog (statements)', () => {
     const { statements } = await readAll('v4_ox_35 q.x]?');
 
     expect(statements[1][0]).to.contain('FROM [v4_ox_35 q.x]]?].INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME=?');
-    expect(statements[4][0]).to.contain('FROM [v4_ox_35 q.x]]?].sys.indexes i');
-    expect(statements[6][0]).to.contain('FROM [v4_ox_35 q.x]]?].sys.foreign_keys fk');
+    expect(statements[3][0]).to.contain('FROM [v4_ox_35 q.x]]?].sys.indexes i');
+    expect(statements[5][0]).to.contain('FROM [v4_ox_35 q.x]]?].sys.indexes i');
+    expect(statements[7][0]).to.contain('FROM [v4_ox_35 q.x]]?].sys.foreign_keys fk');
     expect(statements.filter(([s]) => !s.startsWith('SELECT DB_ID(')).every(([s]) => catalogViews(s, '[v4_ox_35 q.x]]?].').qualified === catalogViews(s, '').all)).to.equal(true);
     // what executeOnDb sends: the ? of the name is not taken for a placeholder
-    expect(toNamedParameters(statements[4][0], 2)).to.contain('FROM [v4_ox_35 q.x]]?].sys.indexes i').and.contain('WHERE t.name = @p0 AND s.name = @p1');
+    expect(toNamedParameters(statements[5][0], 2)).to.contain('FROM [v4_ox_35 q.x]]?].sys.indexes i').and.contain('WHERE t.name = @p0 AND s.name = @p1');
   });
 
   it('reads a database that does not exist as no table, with one statement each', async () => {

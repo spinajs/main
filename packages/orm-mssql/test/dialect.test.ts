@@ -223,8 +223,10 @@ describe('mssql statements', function () {
 
   it('names the unique indexes of a column, empty for a UNIQUE column in none that can be a target', async () => {
     const column = (COLUMN_NAME: string) => ({ COLUMN_NAME, DATA_TYPE: 'int', IS_NULLABLE: 'NO', CHARACTER_MAXIMUM_LENGTH: null, IS_IDENTITY: 0 });
-    driver.executeOnDb = (stmt: string) =>
-      Promise.resolve(
+    const indexReads: unknown[][] = [];
+    driver.executeOnDb = (stmt: string, params: unknown[]) => {
+      if (stmt.includes('sys.indexes')) indexReads.push(params);
+      return Promise.resolve(
         stmt.includes('INFORMATION_SCHEMA.COLUMNS')
           ? ['Id', 'TenantId', 'Code', 'Slug', 'Email', 'Name'].map(column)
           : stmt.includes('INFORMATION_SCHEMA.TABLE_CONSTRAINTS')
@@ -242,6 +244,7 @@ describe('mssql statements', function () {
                 ]
               : [],
       );
+    };
 
     const columns = await driver.tableInfo('users');
 
@@ -253,6 +256,8 @@ describe('mssql statements', function () {
       Email: ['ix_email'],
       Name: undefined,
     });
+    // no Options.Schema: the indexes of the table in any schema, as its columns are read
+    expect(indexReads).to.deep.eq([['users']]);
   });
 
   it('upserts from the inserted values, on every unique column, without a model', () => {
