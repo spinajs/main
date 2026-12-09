@@ -256,22 +256,6 @@ await authz().assert(currentPrincipal(), 'project:read', project);
 
 The project select is a single primary-key load, so the guard leaves it alone and the `assert()` covers it. The `tasks` relation query gets its own filter; a caller with no `task:read` at all gets an empty `tasks` list.
 
-## Migration
-
-`renderPlan`, `Rendered`, `withinSql`, `rowContext`, `dialectOf`, `castText`, `quoterOf` and `SqlDialect` are removed. Lists build ORM conditions, so no dialect switch is left. `restrict()` takes a callback that adds conditions to a where group.
-
-```ts
-// Before
-const rendered = renderPlan(plan, rowContext(query, entry, new Date()));
-if (rendered.kind === 'sql') restrict(query, rendered);
-const team = withinSql([{ type: 'team', id: '42' }], rowContext(query, entry, new Date()));
-
-// After
-const filter = planFilter(plan, planRow(query, entry));
-if (filter.kind === 'where') restrict(query, filter.apply);
-restrict(query, (where) => applyWithin(where, [{ type: 'team', id: '42' }], planRow(query, entry)));
-```
-
 ## Related
 
 - [Plan term compilers](02-plan-term-compilers.md): how each plan term becomes a condition.

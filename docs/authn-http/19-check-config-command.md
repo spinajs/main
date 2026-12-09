@@ -28,5 +28,4 @@ The `spinajs` bin exits with the exit code the command set, so a CI step fails o
 ## Related
 
 - [`@spinajs/authn`](../authn/13-configuration-and-boot-checks.md): `checkAuthnConfig()` and the boot checks.
-- [Migration guide: keys that other config files own](../authz/migration-guide.md#34-keys-that-other-config-files-own): what the boot checks and the command look for.
 - [`@spinajs/cli`](../cli/README.md): how CLI commands are found and run.

@@ -31,7 +31,7 @@ An impersonation session gets the target's roles, which are the session's.
 
 ### Initial active role
 
-`OrderedActiveRoleHook` is the before hook on [`authn.session.start`](../authn/14-action-hooks.md#authnsessionstart) users registers. With `authz.principals.roleSwitch.initial` set, a login (the OIDC callback included) or an MFA completion asks `RbacRoleSource` for the user's roles and starts the session as if it had switched to the first role of `order` the user holds: `ActiveRole` is that role, and the login answer's `Access` shows only its grants. 2.x activated the user's first role at login; set `order` to your roles in that priority to keep it. The user can still switch to any held role with `POST /auth/active-role`.
+`OrderedActiveRoleHook` is the before hook on [`authn.session.start`](../authn/14-action-hooks.md#authnsessionstart) users registers. With `authz.principals.roleSwitch.initial` set, a login (the OIDC callback included) or an MFA completion asks `RbacRoleSource` for the user's roles and starts the session as if it had switched to the first role of `order` the user holds: `ActiveRole` is that role, and the login answer's `Access` shows only its grants. The user can still switch to any held role with `POST /auth/active-role`.
 
 The hook leaves the session start as it is when the key is unset or `null`, the user holds no listed role, no `RoleSource` is registered, or an earlier hook on the action already set a ceiling. To pick the start role in your own hook and keep this one as the fallback, give yours a lower `order`.
 

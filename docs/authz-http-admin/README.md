@@ -4,8 +4,6 @@ HTTP routes under `/authz` over the `AuthzAdmin` management API of `@spinajs/aut
 
 The routes check that the caller is signed in and that every input fits its schema (closed DTOs, the command schemas of the registered models, length caps); a malformed input answers `400` with `{ error: { code, field } }`. They do **not** check permissions or run the admin guard themselves: `AuthzAdmin` does, with the caller's principal as the actor. The package ships no `AdminGuard` and does not load `@spinajs/authz-rbac`.
 
-It takes over the role routes of the 2.x `@spinajs/rbac-http-admin`; see [the migration guide, C4](../authz/migration-guide.md#c4-authz-http-admin).
-
 ## Install
 
 ```sh

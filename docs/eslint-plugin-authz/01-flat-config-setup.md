@@ -78,35 +78,6 @@ export default defineConfig({
 });
 ```
 
-## Migration
-
-ESLint 8 and `.eslintrc` are not supported. `plugin:@spinajs/authz/recommended` and `plugins: ['@spinajs/authz']` no longer resolve. Move to `eslint.config.mjs` on ESLint 9 or 10 and typescript-eslint v8.
-
-```js
-// before: .eslintrc.cjs
-module.exports = {
-  parser: '@typescript-eslint/parser',
-  parserOptions: { project: './tsconfig.json', tsconfigRootDir: __dirname },
-  plugins: ['@spinajs/authz'],
-  extends: ['plugin:@spinajs/authz/recommended'],
-};
-```
-
-```js
-// after: eslint.config.mjs
-import { defineConfig } from 'eslint/config';
-import tseslint from 'typescript-eslint';
-import authz from '@spinajs/eslint-plugin-authz';
-
-export default defineConfig(
-  {
-    files: ['**/*.ts'],
-    languageOptions: { parser: tseslint.parser, parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname } },
-  },
-  authz.configs.recommended,
-);
-```
-
 ## Related
 
 - [The `require-accessible` rule](02-require-accessible.md): what the rule reports and its options.

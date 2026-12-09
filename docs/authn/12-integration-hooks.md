@@ -2,7 +2,7 @@
 
 Small contracts through which an app, `@spinajs/users` or `@spinajs/authn-http` plug into the authentication flow without authn importing them. Each is an abstract class you register with `@Injectable(<Hook>)`.
 
-To run code around a login, an MFA completion, the start of a session, a step-up, an impersonation or an account link (to refuse it, change its attributes or observe its result) register an `ActionHook` instead: see [Action hooks](14-action-hooks.md) and [`@spinajs/hooks`](../hooks/README.md). `authn.login.identified` replaces the `ExternalLoginHook` of 3.0, and `authn.session.start` the `SessionStartHook` of 3.0.2 ([migration](14-action-hooks.md#sessionstarthook-is-removed)).
+To run code around a login, an MFA completion, the start of a session, a step-up, an impersonation or an account link (to refuse it, change its attributes or observe its result) register an `ActionHook` instead: see [Action hooks](14-action-hooks.md) and [`@spinajs/hooks`](../hooks/README.md).
 
 | Hook | Called by | Resolved as | Shipped implementation |
 | --- | --- | --- | --- |

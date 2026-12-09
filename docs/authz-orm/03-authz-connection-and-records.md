@@ -117,7 +117,7 @@ Writes need `authz.admin.backend: 'DbAuthzAdminBackend'`, whose batch transactio
 ## Best practices
 
 - Map `db.Aliases.authz` once, in the app's config, to the connection that holds the `@AccessResource` tables.
-- Migrate `default` and the `authz` connection in the same run when the alias points elsewhere ([the migration guide](../authz/migration-guide.md#7-data-migration)).
+- Migrate `default` and the `authz` connection in the same run when the alias points elsewhere.
 - After a raw import of rows with `@Parent` columns, run `authz:ancestors-rebuild`; `authz:ancestors-verify` exits with code 1 on drift.
 
 ## Patterns and antipatterns
@@ -128,24 +128,6 @@ export default { authz: { admin: { connection: 'main' }, rbac: { connection: 'ma
 
 // Do
 export default { db: { Aliases: { authz: 'main' } } };
-```
-
-## Migration
-
-`DbScopeAttributeStoreOptions` (`connection`, `container`), `storesConnection`, `parseAttributeLeaf`, `chunks`, `ROW_CHUNK`, `ID_CHUNK` and `ANCESTOR_COLUMNS` are removed. `readAncestors` takes no driver, and `checkResourceConnections` takes no config.
-
-```ts
-// Before
-const store = new DbScopeAttributeStore({ connection: 'main' });
-const rows = await readAncestors(driver, refs);
-checkResourceConnections(orm, configuration);
-// config: authz: { admin: { connection: 'main' } }
-
-// After
-const store = new DbScopeAttributeStore();
-const rows = await readAncestors(refs);
-checkResourceConnections(orm);
-// config: db: { Aliases: { authz: 'main' } }
 ```
 
 ## Related

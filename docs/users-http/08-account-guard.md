@@ -23,7 +23,7 @@ The routes run these after fresh authentication and the `authn.admin.credentials
 1. It runs first among the before hooks of `users.deactivate`, `users.ban` and `users.delete`: its order is `ACCOUNT_DISABLE_HOOK_ORDER` (`-1000`).
 2. It does not judge an action run as SYSTEM (`actor.type === 'system'`). SYSTEM is the default actor of users' functions and of the CLI, and AuthzAdmin's guard does not judge SYSTEM either.
 3. Otherwise it asks `AccountStanding.disableRefusal(actor, user, action)`. On a refusal it calls `ctx.refuse(code, message)`, where `code` is `self_lockout` or `last_holder`.
-4. The users action then throws `ActionRefused` and writes nothing. users-http's routes answer such a refusal of their own action with `403 Forbidden`, the reason as the message, as the account guard answered before 3.x. Any other hook's refusal of the action answers `403 { error: 'action_refused', code }`.
+4. The users action then throws `ActionRefused` and writes nothing. users-http's routes answer such a refusal of their own action with `403 Forbidden`, the reason as the message. Any other hook's refusal of the action answers `403 { error: 'action_refused', code }`.
 
 It applies to every caller that hands the action an actor, not only to the routes.
 
@@ -108,7 +108,7 @@ authz: {
 | `UserPrincipalFactory` | `@spinajs/users`; `@Autoinject` into `AccountStanding` | users' | | Builds the principals the rules check. |
 | `AssignmentStore`, `RoleStore` | authz-rbac stores; resolved per call | authz-rbac's | | Where holders and role names come from. |
 
-`AccountGuard.assertCanDisable` is gone (D17): `AccountDisableHook` decides deactivate, ban and delete. `AccountGuard` declares `assertCanDisable?: never`, so a TypeScript subclass that still overrides it fails to compile instead of never being called.
+`AccountDisableHook` decides deactivate, ban and delete, not `AccountGuard`. `AccountGuard` declares `assertCanDisable?: never`, so a TypeScript subclass that overrides it fails to compile instead of never being called.
 
 Methods of `AccountStanding`:
 
@@ -213,7 +213,7 @@ The routes answer this refusal with `403 { error: 'action_refused', code: 'servi
 ## Patterns and antipatterns
 
 ```ts
-// Don't: override assertCanDisable. It is gone; AccountDisableHook decides deactivate, ban and delete.
+// Don't: override assertCanDisable. AccountDisableHook decides deactivate, ban and delete.
 @Injectable(AccountGuard)
 export class MyGuard extends DefaultAccountGuard {
   // A compile error: AccountGuard declares assertCanDisable?: never

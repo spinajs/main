@@ -1,6 +1,6 @@
 # Running the converter
 
-`spinajs-authz-convert` reads a 2.x app's compiled config dirs and writes 3.0 config files plus `authz-warnings.md`. Run it once per app, during the config step of the [migration guide](../authz/migration-guide.md#8-steps-for-an-app).
+`spinajs-authz-convert` reads a 2.x app's compiled config dirs and writes 3.0 config files plus `authz-warnings.md`. Run it once per app.
 
 ```sh
 npx spinajs-authz-convert <config-dir>... [--out <dir>] [--db <file.json>] [--src <dir>] [--self-resources <a,b>] [--force]
@@ -67,7 +67,14 @@ export default {
 
 ## Database rows (`--db`)
 
-The converter never connects to the database. It reads a JSON file exported from the 2.x database. 3.0 starts from an empty database and carries none of these rows, so export them before you leave 2.x. The export queries are in the [migration guide](../authz/migration-guide.md#42-export-the-database-rows-first---db).
+The converter never connects to the database. It reads a JSON file exported from the 2.x database. 3.0 starts from an empty database and carries none of these rows, so export them before you leave 2.x:
+
+```sql
+SELECT Id, Login, Role FROM users;
+SELECT Id, Roles, ExpiresAt FROM rbac_access_tokens;
+```
+
+Save the rows as one JSON file:
 
 ```json
 {
@@ -134,6 +141,5 @@ export async function convertInCi(): Promise<void> {
 
 ## Related
 
-- [Migration guide, section 4](../authz/migration-guide.md#4-running-spinajs-authz-convert): where the run sits in the upgrade.
 - [Findings and refusals](05-findings-and-refusals.md): how to read `authz-warnings.md`.
 - [Library API](06-library-api.md): `main()`, `convert()` and the parts behind them.

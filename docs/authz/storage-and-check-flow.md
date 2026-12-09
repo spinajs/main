@@ -66,7 +66,7 @@ config change changes cache keys.
   config, from adapters and from models. The ORM adapter registers
   `<type>:read|create|update|delete` per resource model; authz-fs registers
   `fs:read|stat|list|write|delete|share|manage`.
-- 3.0 has no `own`/`any` possession. "Own" is a grant with `relation: 'owner'` (or `'self'`), an
+- There is no `own`/`any` possession. "Own" is a grant with `relation: 'owner'` (or `'self'`), an
   `on` pattern, `fields`, `requiresTag` or `grantedAt`. `authz-convert` maps 2.x `verb:any` to a
   plain grant and `verb:own` to `relation:'owner'` (`'self'` for `selfResources`).
 
@@ -121,8 +121,8 @@ are `@Json` columns; `authz_version.version` is `@Int64('string')`, the same tex
 
 The other authz-rbac migration, `admin/db/AuthzAdminIdempotency_2026_10_02_00_01_00`, creates
 `authz_admin_idempotency`: PK `(domain, actor, idem_key)`, `results`, `rows`, `expires_at`,
-`created_at`. No authz-rbac migration reads or alters a 2.x table: 3.0 starts from an empty
-database, and roles are granted as assignments.
+`created_at`. No authz-rbac migration reads or alters another table; roles are granted as
+assignments.
 
 ### authz-abac
 
@@ -441,5 +441,5 @@ Other routes in authz-http: `GET /user/access` (summary), `POST /user/access/che
 - **Audit**: `DecisionAudit.record` takes kinds `deny`, `runAs`, `unscoped`, `explain`, `system`
   and `admin`. The default writes to the log (`host/audit.ts`); `authz-orm/src/audit/db-audit.ts`
   writes to `authz_audit`.
-- **authz-convert**: a one-shot CLI that turns 2.x accesscontrol config into 3.0 config files. It
+- **authz-convert**: a one-shot CLI that turns 2.x accesscontrol config into `authz.*` config files. It
   stores nothing at run time.
