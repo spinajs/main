@@ -341,9 +341,9 @@ const report = await tenantIsolation({
 
 A shape the middleware refuses (a right join of a tenant table, a row that names another tenant) shows in
 `report.refused`, not as a failure. This package's own suite (`test/isolation-kit.test.ts`) runs it on SQLite, PGlite,
-PostgreSQL and MySQL, and under row level security. One gap it found is open: `whereExist()` over a many-to-many relation filters the
-junction table by tenant but not the target table, so a junction row of one tenant that names a row of another tells
-that row exists; the suite runs `where-exist` without such a relation until it is fixed.
+PostgreSQL and MySQL, and under row level security. One gap it found is open: `whereExist()` over a many-to-many
+relation filters the junction table by tenant but not the target table, so a junction row of one tenant that names a
+row of another tells that row exists; the suite runs `where-exist` without such a relation until it is fixed.
 
 ## Related
 
