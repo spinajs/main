@@ -59,13 +59,15 @@ const TENANT_TYPE = 'tenant';
 const keepsSetsWithin = (ir: PolicyIR, type: TypeName): boolean => Object.values(ir.types).some((t) => Object.values(t.relations).some((r) => r.setsWithin?.includes(type) === true));
 
 /**
- * What `verifyAssertions` adds to an app's set: `isolated('tenant')` when the policy states the tenant rule
- * (`authz.rbac.setsWithin: ['tenant']`) and the set states no `isolated` assertion of that type.
+ * What `verifyAssertions` adds to an app's set: `isolated('tenant', { except: ['public'] })` when the policy states
+ * the tenant rule (`authz.rbac.setsWithin: ['tenant']`) and the set states no `isolated` assertion of that type.
+ * Public grants reach everyone by definition, and in an RBAC policy every role may be granted to `user:*`; the default
+ * cannot tell those apart from a crossing set.
  */
 export function defaultAssertions(ir: PolicyIR, set: AssertionSet): Assertion[] {
   if (!Object.prototype.hasOwnProperty.call(ir.types, TENANT_TYPE) || !keepsSetsWithin(ir, TENANT_TYPE)) return [];
   if (set.assertions.some((a) => a.kind === 'isolated' && a.type === TENANT_TYPE)) return [];
-  return [KIT.isolated(TENANT_TYPE)];
+  return [KIT.isolated(TENANT_TYPE, { except: ['public'] })];
 }
 
 /** The default export of an app's `authz.assertions.ts`. */

@@ -47,15 +47,35 @@ describe('BelongsToRelationResultTransformMiddleware.afterQuery', () => {
     expect(out).to.deep.equal([{ Id: 1, '$Owner$.Name': 'a' }]);
   });
 
-  // Today's results under the default separator, the column-name mangling included (`a$b` becomes `ab`, `$weird`
-  // becomes `weird`): a later fix of that changes these pins on purpose.
   it('keeps the $ results of a connection with the default separator', () => {
     const transform = new BelongsToRelationResultTransformMiddleware();
 
     expect(transform.afterQuery([{ Id: 1, '$Owner$.Id': 2, '$Owner$.Name': 'a' }])).to.deep.equal([{ Id: 1, Owner: { Id: 2, Name: 'a' } }]);
     expect(transform.afterQuery([{ Id: 1, '$Owner$.Name': 'a', '$Owner$.$Account$.Name': 'b' }])).to.deep.equal([{ Id: 1, Owner: { Name: 'a', Account: { Name: 'b' } } }]);
-    expect(transform.afterQuery([{ Id: 1, '$Owner$.a$b': 3 }])).to.deep.equal([{ Id: 1, Owner: { ab: 3 } }]);
-    expect(transform.afterQuery([{ Id: 1, $weird: 4 }])).to.deep.equal([{ Id: 1, weird: 4 }]);
     expect(transform.afterQuery([{ Id: 1, '#Owner#.Name': 'a' }])).to.deep.equal([{ Id: 1, '#Owner#.Name': 'a' }]);
   });
+
+  for (const sep of ['$', '#']) {
+    const wrap = (name: string) => `${sep}${name}${sep}`;
+
+    describe(`column names under the separator ${sep}`, () => {
+      const transform = new BelongsToRelationResultTransformMiddleware(sep);
+
+      it('keeps a separator inside a joined column name', () => {
+        expect(transform.afterQuery([{ Id: 1, [`${wrap('Owner')}.a${sep}b`]: 3 }])).to.deep.equal([{ Id: 1, Owner: { [`a${sep}b`]: 3 } }]);
+      });
+
+      it('leaves an own column that starts with the separator where it is', () => {
+        expect(transform.afterQuery([{ Id: 1, [`${sep}weird`]: 4 }])).to.deep.equal([{ Id: 1, [`${sep}weird`]: 4 }]);
+      });
+
+      it('keeps a separator at the start of a joined column name', () => {
+        expect(transform.afterQuery([{ Id: 1, [`${wrap('Owner')}.${sep}weird`]: 5 }])).to.deep.equal([{ Id: 1, Owner: { [`${sep}weird`]: 5 } }]);
+      });
+
+      it('nests a relation of a relation as before', () => {
+        expect(transform.afterQuery([{ Id: 1, [`${wrap('Owner')}.${wrap('Account')}.Name`]: 'b' }])).to.deep.equal([{ Id: 1, Owner: { Account: { Name: 'b' } } }]);
+      });
+    });
+  }
 });
