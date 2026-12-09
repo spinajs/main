@@ -24,7 +24,8 @@ const SILENT = { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [
 export const APP_AUTHZ = {
   models: ['RbacModel'],
   // contract:read declares tenant: the admin guard counts a permission granted at a scope of an undeclared type as not held.
-  permissions: { 'authz:assignments.manage': {}, 'contract:read': { types: ['contract', 'tenant'] } },
+  // authz:assignments.manage declares contract: SYSTEM grants a role at a contract row (set-links.test.ts).
+  permissions: { 'authz:assignments.manage': { types: ['authz', 'contract'] }, 'contract:read': { types: ['contract', 'tenant'] } },
   rbac: {
     stores: { roles: ['ConfigRoleStore'], assignments: ['DbAssignmentStore'] },
     roles: {

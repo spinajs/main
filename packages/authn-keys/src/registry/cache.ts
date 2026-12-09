@@ -51,11 +51,19 @@ export class CachedKeyStore extends KeyStore {
   }
 
   public async revoke(owner: IdentityRef, kid: string, at: Date): Promise<'revoked' | 'already' | 'none'> {
+    const tags = [credentialTag('key', kid)];
     try {
-      return await this.inner.revoke(owner, kid, at);
+      const done = await this.inner.revoke(owner, kid, at);
+      // In a caller's transaction a read before the commit stores the old row again.
+      await this.inner.afterCommit(() => this.evict(tags));
+      return done;
     } finally {
-      this.evict([credentialTag('key', kid)]);
+      this.evict(tags);
     }
+  }
+
+  public afterCommit(cb: () => void | Promise<void>): Promise<void> {
+    return this.inner.afterCommit(cb);
   }
 
   public async touch(kid: string, at: Date): Promise<void> {
