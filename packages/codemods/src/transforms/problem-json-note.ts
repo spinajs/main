@@ -2,7 +2,7 @@ import { Node, SyntaxKind } from 'ts-morph';
 import type { Transform } from '../index.js';
 import { insertNotes } from './notes.js';
 
-export const PROBLEM_JSON_NOTE = '// TODO(spinajs-4): error bodies are application/problem+json, see docs/upgrading/4.0.md';
+export const PROBLEM_JSON_NOTE = '// TODO(spinajs-4): error bodies are application/problem+json, see docs/http/11-error-handling.md';
 
 export const problemJsonNote: Transform = {
   name: 'problem-json-note',
