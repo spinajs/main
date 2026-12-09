@@ -64,8 +64,9 @@ export const permissionRelation = (permission: Permission): RelationName => `per
 /**
  * Unions the fragments into one `PolicyIR`: adds the `$global` root type, gives every type without a `parent`
  * relation the constant `parent -> $global` link (G21), binds each permission on each of its types through the
- * `combine` route of that type (G5; a lone permitting relation directly) and lists models without a fragment as opaque. The first
- * definition of a relation, permission or caveat wins; a different later one is a conflict.
+ * `combine` route of that type (G5; a lone permitting relation directly) and lists models without a fragment as
+ * opaque. The first definition of a relation, permission or caveat wins; a different later one is a conflict. A
+ * fragment's `fallbacks` land only where no fragment defines the name.
  */
 export function mergeFragments(fragments: readonly IRFragment[], options: MergeOptions = {}): { ir: PolicyIR; conflicts: MergeConflict[] } {
   const conflicts: MergeConflict[] = [];
@@ -80,7 +81,7 @@ export function mergeFragments(fragments: readonly IRFragment[], options: MergeO
   };
   const keep = keeper(conflicts);
   for (const f of fragments) addFragment(ir, f, keep);
-  addFallbacks(ir, fragments, keep);
+  addFallbacks(ir, fragments, keep, conflicts);
   closeAtGlobal(ir);
   for (const f of fragments) if (f.defaults !== undefined) addDefaults(ir, f.defaults, f.types ?? {}, conflicts);
   for (const f of fragments) spreadRoles(ir, f);
@@ -111,16 +112,21 @@ function addFragment(ir: PolicyIR, f: IRFragment, keep: Keep): void {
 }
 
 /** Every fragment is in already, so a name found here is either a fragment's (kept) or an earlier fallback's (compared). */
-function addFallbacks(ir: PolicyIR, fragments: readonly IRFragment[], keep: Keep): void {
+function addFallbacks(ir: PolicyIR, fragments: readonly IRFragment[], keep: Keep, conflicts: MergeConflict[]): void {
   const placed = new Set<string>();
-  for (const f of fragments) for (const [type, relations] of Object.entries(f.fallbacks ?? {})) addFallbacksOf(ir, type, relations, placed, keep);
+  for (const f of fragments) for (const [type, relations] of Object.entries(f.fallbacks ?? {})) addFallbacksOf(ir, type, relations, placed, keep, conflicts);
 }
 
-function addFallbacksOf(ir: PolicyIR, type: TypeName, relations: Record<RelationName, RelationDef>, placed: Set<string>, keep: Keep): void {
+function addFallbacksOf(ir: PolicyIR, type: TypeName, relations: Record<RelationName, RelationDef>, placed: Set<string>, keep: Keep, conflicts: MergeConflict[]): void {
   if (!own(ir.types, type)) keep(ir.types, type, { relations: {}, permissions: {} }, `types.${type}`);
   const def = ir.types[type];
   for (const [name, rel] of Object.entries(relations)) {
     const key = `${type}#${name}`;
+    // Fallbacks land before closeAtGlobal, which would then skip the type: a resolver `parent` would cut its ancestry.
+    if (name === 'parent') {
+      conflicts.push({ path: `types.${type}.relations.${name}`, message: `a fallback relation cannot be named parent; ${type}#parent is left to the ancestry` });
+      continue;
+    }
     if (!placed.has(key) && (own(def.relations, name) || own(def.permissions, name))) continue;
     keep(def.relations, name, rel, `types.${type}.relations.${name}`);
     placed.add(key);
