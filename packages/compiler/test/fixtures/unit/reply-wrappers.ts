@@ -206,3 +206,22 @@ export interface Exceptions {
   BadRequest: BadRequest;
   Forbidden: Forbidden;
 }
+
+export interface NullablePromises {
+  PromiseOrNull: Promise<Payload> | null;
+  AsyncOkOrUndefined: AsyncOk<Payload> | undefined;
+  AliasOrNullOrUndefined: PromisedPayload | null | undefined;
+  PromisedOkOrNull: Promise<Http.Ok<Payload>> | null;
+}
+export interface NullableUnions {
+  PromiseOrOk: Promise<Payload> | Http.Ok<Payload> | null;
+  PromiseOrVoid: Promise<Payload> | void;
+  PromiseVoidOrNull: Promise<void> | null;
+}
+
+type SelfOrNull = Promise<SelfOrNull> | null;
+type Looping = Promise<Looping | null>;
+export interface RecursivePromises {
+  SelfOrNull: SelfOrNull;
+  Looping: Looping;
+}

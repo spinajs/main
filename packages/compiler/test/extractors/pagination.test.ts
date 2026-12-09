@@ -86,6 +86,11 @@ describe('route pagination', function () {
       expect(shapes('optional').returnType.schema).to.equal('spinajs/paged-app/Page_UserDto');
     });
 
+    it('marks a promised page that may be undefined, as it marks a promise of an optional page', () => {
+      expect(shapes('eager').pagination).to.deep.equal({ kind: 'offset', item: USER, param: { arg: 'page', path: [] }, firstPage: 1 });
+      expect(shapes('eager').returnType.schema).to.equal('spinajs/paged-app/Page_UserDto');
+    });
+
     it('does not mark a union reply, and warns with HTTP007 at the route instead of staying silent', () => {
       expect(shapes('maybe')).to.not.have.property('pagination');
       const warnings = fragment.diagnostics.filter((d) => d.code === 'HTTP007' && d.message.startsWith('ShapesController'));

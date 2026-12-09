@@ -46,6 +46,11 @@ export class ShapesController {
   }
 
   @Get()
+  public eager(@Query() page?: number): Promise<Page<UserDto>> | undefined {
+    return page === 0 ? undefined : Promise.resolve({ items: [], total: 0 });
+  }
+
+  @Get()
   public maybe(@Query() page?: number): Promise<Ok<Page<UserDto>> | NotFound> {
     return Promise.resolve(page === 0 ? new NotFound({}) : new Ok({ items: [], total: 0 }));
   }
