@@ -79,6 +79,12 @@ function parse(version: string): Triple | undefined {
   return match ? [Number(match[1]), Number(match[2]), Number(match[3])] : undefined;
 }
 
+// Docs match on major.minor, and a framework release may have no docs-mcp release of the same patch.
+export function docsRange(installed: string): string {
+  const triple = parse(installed);
+  return triple === undefined ? installed : `~${String(triple[0])}.${String(triple[1])}`;
+}
+
 function compare(a: Triple, b: Triple): number {
   return a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
 }

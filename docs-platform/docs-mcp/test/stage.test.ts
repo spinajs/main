@@ -7,7 +7,8 @@ import { publishedManifest, stagePackage } from '../src/stage.ts';
 
 describe('publishedManifest', () => {
   it('is the public @spinajs package with the stamped version and only the runtime dependency', () => {
-    const manifest = publishedManifest('4.1.0', { '@jitl/quickjs-wasmfile-release-sync': '0.32.0' });
+    const manifest = publishedManifest('4.1.0', { '@jitl/quickjs-wasmfile-release-sync': '0.32.0', 'left-pad': '1.0.0' });
+    expect(manifest['dependencies']).toEqual({ '@jitl/quickjs-wasmfile-release-sync': '0.32.0' });
     expect(manifest).toMatchObject({
       name: '@spinajs/docs-mcp',
       version: '4.1.0',
