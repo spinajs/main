@@ -178,7 +178,7 @@ Details, including default key names and every relation object method: [Relation
 - Declare `@Primary()` above the relation properties. Relation decorators read the key when they run, in property order.
 - Type a list relation as `Relation<Target, Owner>`, not `Target[]`, or no relation list is created.
 - A relation whose target class is declared later in the file needs the class name as a string (`@HasMany('Order', ...)`).
-- An eager `populate()` does not apply the `@SoftDelete` filter of the related model; a lazy `order.Lines.populate()` does.
+- `populate()` hides soft-deleted and archived related rows; a belongs-to then leaves the relation empty and keeps the owner. Call `withDeleted()` / `withArchived()` in the populate callback to load them: `populate('Lines', function () { this.withDeleted(); })`.
 
 ## See also
 
