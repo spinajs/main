@@ -8,7 +8,7 @@ A route marked `@Public` that also has `@Access` or `@Policy` on it or on its cl
 
 ## Why it matters
 
-`@Public('why')` is metadata only: it adds no policy and removes none. The route still answers 401 or 403 to whom the guard refuses, while the manifest and the OpenAPI document call it open on purpose. Either the marker or the guard is a mistake. See [`@Public(reason)`](../../http/13-policies.md#publicreason-a-route-that-is-open-on-purpose).
+`@Public('why')` is metadata only: it adds no policy and removes none. The route still answers 401 or 403 to a caller the guard refuses, while the manifest and the OpenAPI document call it open on purpose. Either the marker or the guard is a mistake. See [`@Public(reason)`](../../http/13-policies.md#publicreason-a-route-that-is-open-on-purpose).
 
 A class-level `@Public` with a guard on one of its routes is not reported: the route's guard wins.
 

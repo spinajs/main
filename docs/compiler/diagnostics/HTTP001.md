@@ -67,7 +67,7 @@ export class AccountsController extends BaseController {
 ## Output
 
 ```text
-error  HTTP001  src/controllers/users.ts:6:3  Duplicate route GET /users/:userId: AccountsController.find and UsersController.get (as /users/:id)
+error  HTTP001  src/controllers/users.ts:15:3  Duplicate route GET /users/:id: UsersController.get and AccountsController.find (as /users/:userId)
 ```
 
 ## Related

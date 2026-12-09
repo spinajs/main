@@ -2,7 +2,9 @@
 
 Every code `spinajs doctor` and `spinajs build` can report, what it means and how to fix it.
 
-Each diagnostic has a severity: `error`, `warning` or `info`. `spinajs doctor` exits with `1` when a diagnostic reaches the `--fail-on` severity (`error` by default; `--fail-on warning` fails on warnings too), otherwise with `0`. `spinajs build` prints its diagnostics and a count per severity; it exits with `1` for `CMP007` and `CLI002`, which stop the build. See [`spinajs doctor`](../doctor.md) and [the compiler](../README.md#diagnostics).
+Each diagnostic has a severity: `error`, `warning` or `info`. `spinajs doctor` exits with `1` when a diagnostic reaches the `--fail-on` severity (`error` by default; `--fail-on warning` fails on warnings too), otherwise with `0`. `spinajs build` prints its diagnostics and a count per severity. It exits with `1` when a diagnostic is an `error`, or a `warning` with `--fail-on-warning`; `CMP007` and `CLI002` also stop it before the manifest is kept. See [`spinajs doctor`](../doctor.md) and [the compiler](../README.md#diagnostics).
+
+In the Output of each page, line numbers count from the first line after the sample's file-name comment.
 
 Pages for the other prefixes (`CFG`, `BLD`, `ORM`, `SCH`, `SOCK`, `AUTHZ`, `WF`, `SQL`, `TEN`, `CMP`, `CLI`, `TYP`) follow; until then their codes are listed in [doctor](../doctor.md#rules) and [the compiler](../README.md#diagnostics).
 

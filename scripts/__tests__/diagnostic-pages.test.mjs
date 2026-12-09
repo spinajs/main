@@ -50,10 +50,12 @@ test('every code the compiler emits is documented', () => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const path = join(dir, entry.name);
       if (entry.isDirectory()) walk(path);
-      // Codes are emitted through many helpers (diagnostic(), ctx.warn(), report(), sqlRule(), ...), so any call counts.
-      else if (entry.name.endsWith('.ts')) for (const match of readFileSync(path, 'utf8').matchAll(/(?:code:\s*|[\w.]+\(\s*)'([A-Z]{2,5}\d{3})'/g)) emitted.add(match[1]);
+      // Codes reach the output through many helpers and through the build's own text lines, so every
+      // code-shaped literal and every "<severity> CODE -" line counts; these trees hold no other such literal.
+      else if (entry.name.endsWith('.ts'))
+        for (const match of readFileSync(path, 'utf8').matchAll(/['"`]([A-Z]{2,5}\d{3})['"`]|\b(?:error|warning|info) ([A-Z]{2,5}\d{3}) -/g)) emitted.add(match[1] ?? match[2]);
     }
   };
-  walk(join(ROOT, 'packages', 'compiler', 'src'));
+  for (const tree of [['compiler', 'src'], ['manifest', 'src'], ['cli', 'src', 'cli']]) walk(join(ROOT, 'packages', ...tree));
   assert.deepEqual([...emitted].filter((code) => !codes.has(code)).sort(), []);
 });
