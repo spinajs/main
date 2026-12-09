@@ -11,6 +11,8 @@ import type { Orm, OrmDriver } from '@spinajs/orm';
 import { runAcrossTenants, runInTenant } from '@spinajs/tenancy';
 import { TenantCliHook } from '@spinajs/tenancy/cli';
 
+// The bridge: covenant and contract hang under their tenant, whichever file of the process loads it first.
+import '../../src/authz/index.js';
 import { AuthzRebuildTenantGuard } from '../../src/authz/cli/rebuild-guard.js';
 import { Tenant } from '../../src/index.js';
 import { authzStack } from './support/stack.js';
@@ -59,7 +61,7 @@ interface CliRun {
 }
 type CliRunClass = new () => CliRun;
 
-const BOTH = ['covenant:9110>contract:9101@1', 'covenant:9120>contract:9102@1'];
+const BOTH = ['covenant:9110>contract:9101@1', 'covenant:9110>tenant:acme@1', 'covenant:9120>contract:9102@1', 'covenant:9120>tenant:globex@1'];
 
 function capture() {
   const out: string[] = [];
@@ -164,7 +166,7 @@ describe('the authz bridge refuses a whole-table authz command inside a tenant',
     await driver.del().from('authz_resource_ancestor').where('resource_type', 'covenant');
     await spinajs(Rebuild, 'authz:ancestors-rebuild', { allTenants: 'upgrade' }, 'covenant');
     expect(io.err).to.deep.eq([]);
-    expect(io.out).to.include('covenant: 2 rows');
+    expect(io.out).to.include('covenant: 4 rows');
     expect(await links()).to.deep.eq(BOTH);
   });
 
