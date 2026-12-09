@@ -61,7 +61,10 @@ class Builder {
 
   constructor(private readonly manifest: Manifest) {}
 
-  /** `fields`: the permission whose field set redacts the payload; its properties become optional and marked (G16). */
+  /**
+   * `fields`: the permission whose field set redacts the payload; its properties become optional and marked (G16).
+   * `''` when the reply is filtered but the build could not read the permission.
+   */
   public message(name: string, type: TypeRef, fields?: string): { $ref: string } {
     const payload = type.schema ? { $ref: this.schemaRef(type.schema) } : {};
     this.messages[name] = { name, payload: fields === undefined ? payload : this.redactable(payload, fields, 0) };
@@ -121,7 +124,7 @@ function addCommand(b: Builder, controller: SocketControllerEntry, command: Sock
   const replies = ['reply'];
   const messages: Dict = {
     request: b.message(`${key}.request`, command.payload),
-    reply: b.message(`${key}.reply`, command.result, rule.fields && rule.access?.length ? rule.access[0] : undefined),
+    reply: b.message(`${key}.reply`, command.result, rule.fields ? (rule.access?.[0] ?? '') : undefined),
   };
   if (errorType) {
     messages.error = b.message(`${key}.error`, errorType);
