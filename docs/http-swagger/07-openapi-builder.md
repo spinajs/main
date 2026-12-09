@@ -21,9 +21,10 @@
 | --- | --- | --- | --- | --- |
 | `OpenApiBuilder` | class `OpenApiBuilder`, `@NewInstance()`; `SwaggerService.buildSpec()` resolves a new one with `DI.resolve(OpenApiBuilder, [config])` | `OpenApiBuilder` | none | Subclass, override `addController()` and `build()`, and `DI.register(Sub).as(OpenApiBuilder)` before the first build |
 | `SchemaProvider` list | `@Autoinject(SchemaProvider)` on `protected SchemaProviders: SchemaProvider[]`, read on use | every `@Injectable(SchemaProvider)` class | see [Named schemas and schema providers](04-named-schemas-and-schema-providers.md#shipped-providers) | Register another provider |
+| `FromBody` handler | `@Autoinject(FromBody)` on `protected BodyArg: FromBody`, read on use | `FromBody` of `@spinajs/http` | your handler | `DI.register(X).as(FromBody)`. Its `readsValue(param)` decides whether the only `@Body()` argument is documented as one field or as the whole body, the same decision the request makes. |
 | Route-arg type registry | not a DI service: a module-level map filled by `registerOpenApiParamType()` at import, read per argument on every build | `RequestStreamArg` and `ContentDigestArg` of `@spinajs/http` | your registrations | `registerOpenApiParamType(type, describe)`; a later call for a type replaces it. See [Custom route-arg types](03-parameters-and-request-bodies.md#custom-route-arg-types). |
 
-The constructor takes the config as its only argument. `addController()` and `build()` are the only public methods; everything else is private, so a subclass shapes the document through these two.
+The constructor takes the config as its only argument. `addController()` and `build()` are the only public methods. A subclass also sees the protected `SchemaProviders` and `BodyArg` fields and `singleBodySchema()`, the schema of the only `@Body()` argument; everything else is private, so a subclass shapes the document through these.
 
 ### `OpenApiBuilder`: custom implementation
 
@@ -71,7 +72,7 @@ DI.register(PublicApiBuilder).as(OpenApiBuilder);
 - A second route with the same documented path and method overwrites the first in `paths`.
 - `addController()` returns without doing anything for a controller with no runtime `Descriptor`.
 - The builder writes into schema objects it receives from schema providers while it expands them.
-- Named types resolve only through `SchemaProvider`s registered in DI, also when you create the builder with `new`.
+- Named types resolve only through `SchemaProvider`s registered in DI. `@Autoinject` fills `SchemaProviders` and `BodyArg` only when DI resolves the builder: create it with `await DI.resolve(OpenApiBuilder, [config])`, or set both fields yourself after `new`. A builder made with `new` and nothing set throws a `TypeError` on the first named type or the first route with one `@Body()` argument.
 - Middleware answers and request headers (the `429` of `@RateLimit`, `X-RateLimit-*`, `x-rate-limit`, the `Idempotency-Key` parameter and answers of `@Idempotent`) are read from `controller.instance.MountedMiddlewares(method)`: the middlewares mounted when the app registered the routes. A controller instance whose routes were never mounted, or that is no `BaseController`, documents none. Only the `x-` keys of a middleware's `extensions` reach the operation. A middleware whose `documentation()` throws is skipped with a warning naming it and the route; the other middlewares are still documented.
 - In manifest mode (`system.manifest.mode` `prefer` or `require`, with a valid manifest) `SwaggerService` serves `manifestToOpenApi()` of `@spinajs/openapi` instead of this builder. The manifest holds no runtime middleware, so that document has no middleware answers: no `429` of `@RateLimit`, no `X-RateLimit-*` headers, no `x-rate-limit`. Document such an answer with `@response` if the manifest document needs it. `@Idempotent` is the exception: the manifest records it, so that document carries its `Idempotency-Key` parameter and answers ([API documents](../http/26-idempotency.md#api-documents)).
 - A response may carry `headers` (`IOpenApiResponse.headers`: `{ description?, schema }` by name).
@@ -98,13 +99,15 @@ export async function exportPartnerSpec(file: string) {
   const controllers = await DI.resolve(Controllers);
   const docCache = await DI.resolve(SwaggerDocCache);
 
-  const builder = new OpenApiBuilder({
-    enabled: true,
-    title: 'Billing API for partners',
-    version: '2.3.0',
-    basePath: 'api',
-    servers: [{ url: 'https://partners.example.com' }],
-  });
+  const builder = await DI.resolve(OpenApiBuilder, [
+    {
+      enabled: true,
+      title: 'Billing API for partners',
+      version: '2.3.0',
+      basePath: 'api',
+      servers: [{ url: 'https://partners.example.com' }],
+    },
+  ]);
 
   for (const controller of await controllers.Controllers) {
     if (PARTNER_CONTROLLERS.has(controller.name)) {

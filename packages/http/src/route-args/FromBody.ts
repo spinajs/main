@@ -62,10 +62,12 @@ export class FromBody extends RouteArgs {
   }
 
   /**
-   * A value ( `ArgHydrator.ReadsValue` ) is never a whole body: a missing key is an absent value. A `DateTime` is one
-   * whatever hydrator an app attached to it, as the compiler's wire format records it.
+   * Whether the only `@Body()` argument is read from the field of its name rather than as the whole body; the OpenAPI
+   * builder documents the body by the same answer. A value ( `ArgHydrator.ReadsValue` ) is never a whole body: a missing
+   * key is an absent value. A `DateTime` is one whatever hydrator an app attached to it, as the compiler's wire format
+   * records it.
    */
-  protected readsValue(param: IRouteParameter): boolean {
+  public readsValue(param: IRouteParameter): boolean {
     if (param.RuntimeType === DateTime) return true;
     // `getHydrator` answers the element's hydrator for a list, which is never one value.
     if (isTypedArray(param.RuntimeType)) return false;
