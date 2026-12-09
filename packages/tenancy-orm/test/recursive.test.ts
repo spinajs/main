@@ -3,10 +3,11 @@ import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import { NotSupported } from '@spinajs/exceptions';
 import { Orm } from '@spinajs/orm';
-import type { OrmDriver } from '@spinajs/orm';
+import type { OrmDriver, QueryBuilder } from '@spinajs/orm';
 import type { TestApp } from '@spinajs/testing';
 import { TenantRequired } from '@spinajs/tenancy';
 import { confine } from '../src/confine.js';
+import { TenantScopeMiddleware } from '../src/middleware.js';
 import { bootApp } from './support/app.js';
 import { Folder, Memo } from './support/models.js';
 import { everywhere, inTenant } from './support/scope.js';
@@ -112,11 +113,34 @@ describe('TenantScopeMiddleware, recursive queries', function () {
 
   it('confines a recursive select compiled into another statement', async () => {
     const [r1] = await inTenant('t1', () => Folder.where('name', 'r1'));
-    // Without a model: a model's recursive select compiles `*` beside its columns, too many for IN (...).
-    const tree = driver.select().from('folder').select('Id').where('Id', r1.Id).withRecursive('parent_id', 'Id');
     // x2 (t2) and y1 under it are in r1's tree only when the walk is not confined.
-    const rows = await inTenant('t1', () => Folder.query().whereIn('Id', tree));
-    expect(names(rows)).to.deep.eq(['c1', 'g1', 'r1']);
+    const tree = Folder.query().select('Id').where('Id', r1.Id).withRecursive('parent_id', 'Id');
+    expect(names(await inTenant('t1', () => Folder.query().whereIn('Id', tree)))).to.deep.eq(['c1', 'g1', 'r1']);
+    const modelless = driver.select().from('folder').select('Id').where('Id', r1.Id).withRecursive('parent_id', 'Id');
+    expect(names(await inTenant('t1', () => Folder.query().whereIn('Id', modelless)))).to.deep.eq(['c1', 'g1', 'r1']);
+  });
+
+  it('confines a recursive select inside whereExist() and inside the whereIn() of an update', async () => {
+    const middleware = new TenantScopeMiddleware();
+    const tree = () => driver.select().from('folder').select('Id').where('name', 'r1').withRecursive('parent_id', 'Id');
+    const sqlOf = async (query: QueryBuilder): Promise<string> => {
+      await inTenant('t1', async () => await middleware.beforeQueryExecution(query));
+      const out = query.toDB();
+      return (Array.isArray(out) ? out[0] : out).expression ?? '';
+    };
+    const exists = await sqlOf(driver.select().from('folder').whereExist(tree()));
+    const update = await sqlOf(driver.update().in('folder').update({ name: 'n' }).whereIn('Id', tree()));
+    for (const expression of [exists, update]) expect(expression).to.contain('WHERE `$recursive$`.`tenant_id` = ?');
+  });
+
+  it('keeps a row filter joined by OR inside the caller group, where it cannot widen past the tenant', () => {
+    const query = Folder.where('name', 'r1').orWhere('name', 'x2');
+    const ored = query.Statements.at(-1);
+    if (ored === undefined) throw new Error('orWhere() added no statement');
+    ored.RowFilter = true;
+    confine(query, 'tenant_id', 't1', Folder);
+    const out = query.toDB();
+    expect((Array.isArray(out) ? out[0] : out).expression).to.contain('WHERE ( `name` = ? OR `name` = ? ) AND `tenant_id` = ?');
   });
 
   it('leaves a @Recursive() to-one relation to the ORM, which refuses it', async () => {
