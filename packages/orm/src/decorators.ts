@@ -410,6 +410,9 @@ export function Index(columns: string[], options: { name?: string; unique?: bool
   if (columns.length === 0) {
     throw new InvalidArgument('@Index needs at least one column');
   }
+  if (options.nullsNotDistinct && options.unique !== true) {
+    throw new InvalidArgument('@Index nullsNotDistinct needs unique: true');
+  }
 
   const decorator: ClassDecorator = extractDecoratorDescriptor((model: IModelDescriptor) => {
     const index: ModelIndex = { ...(options.name ? { name: options.name } : {}), columns: [...columns], unique: options.unique === true, ...(options.nullsNotDistinct ? { nullsNotDistinct: true } : {}) };

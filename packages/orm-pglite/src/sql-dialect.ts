@@ -10,7 +10,7 @@ export const PGLITE_SQL_DIALECT: SqlDialectProfile = {
   sum: { integer: 'string', bigint: 'string', decimal: 'string', float: 'number' },
   avg: { integer: 'string', bigint: 'string', decimal: 'string', float: 'number' },
   predicates: 'boolean',
-  uniqueNullsNotDistinct: true,
+  nullsNotDistinct: true,
   nativeTypes: {
     int2: ['integer'], int4: ['integer'], int8: ['bigint'], numeric: ['decimal'], float4: ['float'], float8: ['float'],
     varchar: ['text', 'enum', 'uuid'], text: ['text', 'enum'], bpchar: ['text', 'uuid'], bool: ['boolean'], date: ['date'],

@@ -1890,7 +1890,7 @@
         "alterColumnRebuildsTable": {
           "type": "boolean"
         },
-        "uniqueNullsNotDistinct": {
+        "nullsNotDistinct": {
           "type": "boolean"
         },
         "uniquePrimaryKey": {

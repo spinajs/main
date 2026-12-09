@@ -17,7 +17,7 @@ const dialect = (nativeTypes: SqlDialectProfile['nativeTypes'], extra: Partial<S
   ...extra,
 });
 
-const POSTGRES = dialect({ int4: ['integer'], varchar: ['text', 'enum'], text: ['text', 'enum'], timestamptz: ['datetime'], bytea: ['binary', 'uuid'] });
+const POSTGRES = dialect({ int4: ['integer'], varchar: ['text', 'enum'], text: ['text', 'enum'], timestamptz: ['datetime'], bytea: ['binary', 'uuid'] }, { nullsNotDistinct: true });
 
 describe('manifest model source', () => {
   const account = model('Account', 'accounts', [
@@ -98,19 +98,33 @@ describe('manifest model source', () => {
     ]);
   });
 
-  it('lists in NullsNotDistinct only the unique indexes flagged nullsNotDistinct', () => {
+  it('lists in NullsNotDistinct only the unique indexes flagged nullsNotDistinct, under their own name', () => {
     const entry = model('Item', 'items', [id(), col('TenantId', { family: 'integer' }), col('Code', { family: 'text' }), col('Sku', { family: 'text', unique: true })], {
       indexes: [
-        { columns: ['TenantId', 'Code'], unique: true, nullsNotDistinct: true },
+        { name: 'items_tenant_code', columns: ['TenantId', 'Code'], unique: true, nullsNotDistinct: true },
+        { columns: ['Code', 'Sku'], unique: true, nullsNotDistinct: true },
         { name: 'items_tenant_sku', columns: ['TenantId', 'Sku'], unique: true },
       ],
     });
     expect(manifestColumns(entry, POSTGRES).map((c) => [c.Name, c.UniqueConstraints, c.NullsNotDistinct])).to.deep.equal([
       ['Id', undefined, undefined],
-      ['TenantId', ['uq_items_TenantId_Code', 'items_tenant_sku'], ['uq_items_TenantId_Code']],
-      ['Code', ['uq_items_TenantId_Code'], ['uq_items_TenantId_Code']],
-      ['Sku', ['items_tenant_sku', 'uq_items_Sku'], undefined],
+      ['TenantId', ['items_tenant_code', 'items_tenant_sku'], ['items_tenant_code']],
+      ['Code', ['items_tenant_code', 'uq_items_Code_Sku'], ['items_tenant_code', 'uq_items_Code_Sku']],
+      ['Sku', ['uq_items_Code_Sku', 'items_tenant_sku', 'uq_items_Sku'], ['uq_items_Code_Sku']],
     ]);
+  });
+
+  it('fills no NullsNotDistinct on a dialect whose profile has no nullsNotDistinct, where NULLs stay distinct', () => {
+    const entry = model('Item', 'items', [id(), col('TenantId', { family: 'integer' }), col('Code', { family: 'text' })], {
+      indexes: [{ columns: ['TenantId', 'Code'], unique: true, nullsNotDistinct: true }],
+    });
+    for (const profile of [dialect({ integer: ['integer'], text: ['text'] }), undefined]) {
+      expect(manifestColumns(entry, profile).map((c) => [c.Name, c.UniqueConstraints, c.NullsNotDistinct])).to.deep.equal([
+        ['Id', undefined, undefined],
+        ['TenantId', ['uq_items_TenantId_Code'], undefined],
+        ['Code', ['uq_items_TenantId_Code'], undefined],
+      ]);
+    }
   });
 
   it('names no unique constraint for a key column that also states unique, as migrate-diff creates none', () => {
