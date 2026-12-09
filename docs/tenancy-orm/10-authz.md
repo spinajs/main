@@ -170,9 +170,9 @@ export class Contract extends ModelBase<Contract> {
   import '@spinajs/tenancy-orm/authz';
   ```
 
-## Rows without their tenant link: the upgrade
+## Rows without their tenant link
 
-A row of a tenant model written before this version, or inserted by a process without the entry, has no tenant link
+A row of a tenant model written before the entry was imported, or inserted by a process without it, has no tenant link
 in `authz_resource_ancestor`. Until it gets one, tenant roles do not reach it, and a role given to a set at that row
 (its parties, a team of it) or to a tenant's set at that row fails with `forbidden`: authz cannot tell the row's
 tenant, so `authz.rbac.setsWithin` refuses instead of guessing.
@@ -181,13 +181,13 @@ tenant, so `authz.rbac.setsWithin` refuses instead of guessing.
 authz.rbac.setsWithin: contract:31 has no tenant ancestor, though every contract lies under one; its ancestor link is missing, so the set rule cannot be judged. Rebuild the ancestors of contract (authz:ancestors-rebuild) and grant again
 ```
 
-Run once, after the upgrade and after any back-fill of a tenant column by SQL, for every tenant `@AccessResource`
+Run once after you add the entry, and after any back-fill of a tenant column by SQL, for every tenant `@AccessResource`
 type, from a CLI that imports the entry:
 
 ```bash
-npx spinajs authz:ancestors-verify contract --all-tenants "tenant ancestors after the upgrade"    # contract: missing contract:31>tenant:acme@1
-npx spinajs authz:ancestors-rebuild contract --all-tenants "tenant ancestors after the upgrade"   # contract: <n> rows
-npx spinajs authz:ancestors-verify contract --all-tenants "tenant ancestors after the upgrade"    # contract: ok
+npx spinajs authz:ancestors-verify contract --all-tenants "tenant ancestors after adding the entry"    # contract: missing contract:31>tenant:acme@1
+npx spinajs authz:ancestors-rebuild contract --all-tenants "tenant ancestors after adding the entry"   # contract: <n> rows
+npx spinajs authz:ancestors-verify contract --all-tenants "tenant ancestors after adding the entry"    # contract: ok
 ```
 
 In a CLI that does not load the entry the rebuild stops with `contract: rows link to tenant, which no @Parent of
@@ -196,7 +196,7 @@ link for `contract` at all, it is refused as well unless `--allow-empty` is adde
 security, run both commands as `tenancy.orm.rlsBypassRole` ([Rebuilding the ancestor table](#rebuilding-the-ancestor-table)):
 under another role the rebuild deletes every link of the type.
 
-The set rule can be trusted for every grant made after the upgrade by a process that imports the entry. The rule
+The set rule can be trusted for every grant made by a process that imports the entry. The rule
 learns that a row must lie under a tenant from the model's authz entry, and a process without the entry gives a
 `@Tenant()` model no tenant parent, so there a set at a row without its tenant link is still taken as lying under no
 tenant: make set grants only from processes that import the entry. A model whose tenant column is also declared

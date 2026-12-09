@@ -77,7 +77,7 @@ export async function finishJob(id: string, replicaId: string): Promise<boolean>
 
 ## The scheduler
 
-`@spinajs/scheduler` imports all of this from here and re-exports every symbol under its old name, so 3.x imports keep working: `SchedulerSystemClock` is `DurableSystemClock`, and `FakeClock` and `FakeDbTimeSource` are still exported from `@spinajs/scheduler`.
+`@spinajs/scheduler` imports all of this from here and re-exports every symbol under a name of its own: `SchedulerSystemClock` is `DurableSystemClock`, and `FakeClock` and `FakeDbTimeSource` are exported from `@spinajs/scheduler` too.
 
 ## Used by
 

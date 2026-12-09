@@ -1,6 +1,6 @@
 # Endpoint access
 
-Each telemetry endpoint has a slot in `telemetry.auth.policies`. The slot `'AccessPolicy'` checks a permission through the SpinaJS 3.0 authz layer; any other value names a registered `BasePolicy` that decides instead. By default the data endpoints need `telemetry:read` and the probes are public.
+Each telemetry endpoint has a slot in `telemetry.auth.policies`. The slot `'AccessPolicy'` checks a permission through [`@spinajs/authz`](../authz/README.md); any other value names a registered `BasePolicy` that decides instead. By default the data endpoints need `telemetry:read` and the probes are public.
 
 ## How it works
 

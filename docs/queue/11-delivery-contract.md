@@ -29,7 +29,7 @@ Every `retry` and `dead-letter` decision carries these headers. The transport ad
 | `x-retry-count` | the next attempt for a retry, the last attempt for a dead letter; absent for an unparseable body |
 | `x-forced-count` | on a forced retry, the received count plus one; `0` on any other decision of a copy that carried one; absent otherwise. `forcedCountOf(headers)` reads it, `0` without one |
 
-`retryCountOf(headers)` reads `x-retry-count` as a string or as a number, because the AMQP transport of 3.x writes a number and its retry copies may still be in a broker after an upgrade.
+`retryCountOf(headers)` reads `x-retry-count` as a string or as a number.
 
 ## Routing options
 

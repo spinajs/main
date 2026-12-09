@@ -765,36 +765,6 @@ export async function invoiceByNumber(invoiceNumber: string): Promise<Invoice> {
 }
 ```
 
-## Migration
-
-### An update needs a `where()`
-
-`UpdateQueryBuilder` refuses to compile without a condition and rejects with `InvalidArgument`, for `Model.update(data)` and `driver.update()` alike. `driver.del()` is not checked; `Model.destroy()` without keys is, through `requireWhere()`.
-
-```ts
-// Before: updated every row
-await Order.update({ Exported: true });
-
-// After: say so
-await Order.update({ Exported: true }).where(true);
-```
-
-### A correlated sub-query belongs to one query
-
-`whereIn()`, `whereNotIn()`, `whereExist()` and `whereNotExists()` correlate a sub-query with the query they are called on. Attaching one sub-query to a second query throws `InvalidArgument`. `clone()` copies the correlation, so clone the sub-query before it is attached anywhere. An attached query cannot be executed on its own either.
-
-```ts
-// Before: one builder shared by two queries
-const paid = Payment.query().select('InvoiceId').where('Status', 'paid');
-const open = Invoice.where('Status', 'open').whereIn('Id', paid);
-const late = Invoice.where('Status', 'late').whereIn('Id', paid);
-
-// After: each query gets its own uncorrelated copy
-const paid = Payment.query().select('InvoiceId').where('Status', 'paid');
-const open = Invoice.where('Status', 'open').whereIn('Id', paid.clone());
-const late = Invoice.where('Status', 'late').whereIn('Id', paid.clone());
-```
-
 ## Related
 
 - [Model API](03-model-api.md): model statics that create these builders.

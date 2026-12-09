@@ -170,7 +170,7 @@ Keep the subclass out of every `system.dirs.cli` directory: it inherits the `mig
 ## Important behaviour
 
 - **The command boots in tool mode.** An ordinary `DI.resolve(Orm)` would refuse the pending migrations this command is meant to apply; `resolveCliMigrator()` disables that check. See [The CLI migrator](06-cli-orm.md).
-- **It runs on a configuration still written for 3.0.** Tool mode does not read `Migration.OnStartup`, so the first `migrate-up` after the upgrade works; the application's boot then fails until the key is removed.
+- **It runs on a configuration that sets `Migration.OnStartup`.** Tool mode does not read the key, so `migrate-up` works; the application's boot fails until the key is removed.
 - **`migrate-up` seeds what it applied.** `data()` runs once every migration of the run is applied, under the run lock; it may resolve services that inject the `Orm`. A run that fails on a migration seeds none of the ones it applied before it, and a later run finds them applied: run [`migrate-seed`](09-seeding.md) for them. `--skip-seed` leaves every seed to `migrate-seed`.
 - **An unknown `--name` or `--connection` throws.** An empty, successful-looking run from a typo would read as "already current".
 - **A named migration on an unconfigured connection exits `1`.** The runner only warns and returns `[]` there; the command checks `status()` to tell that apart from "already applied".

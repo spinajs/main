@@ -142,8 +142,7 @@ A route behind `@Idempotent` of `@spinajs/http` also carries `idempotency: { req
 `IdempotencyMiddleware` entry. `required` is the decorator's literal `required` option. It is `false` when the option is
 absent or the argument is not a literal; the compiler then reports the argument as `CMP001`. An inherited route keeps
 its base's value unless the subclass redeclares the method with its own `@Idempotent`. Every other route has no such
-key, so a manifest of an app without `@Idempotent` routes is byte for byte what it was before the field existed, hash
-included. `manifestVersion` stays 2. Generators read this field; they do not search `middlewares`.
+key, so `@Idempotent` changes nothing in the manifest of an app that does not use it, hash included. Generators read this field; they do not search `middlewares`.
 
 A build with `--no-schemas` records `schemaDerivation: false`. Its socket contracts then have no payload schemas, so a boot in `require` fails naming them and `prefer` logs one warning; see [the contract table](../http-socket/02-controllers.md). `off` and a manifest without the field stay silent.
 

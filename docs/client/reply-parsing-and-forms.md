@@ -1,6 +1,6 @@
 # Reply parsing and form errors
 
-Two optional pieces of `@spinajs/client` that work with the generated zod schemas (`client.zod.ts`). Neither is on by default: a client built without them behaves as in 4.0.
+Two optional pieces of `@spinajs/client` that work with the generated zod schemas (`client.zod.ts`). Neither is on by default.
 
 ## Reply parsing
 

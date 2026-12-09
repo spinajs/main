@@ -20,7 +20,7 @@ Without tool mode, the application's boot check would stop every command:
 
 - A pending migration fails the boot with `PendingMigrationsException`, so `migrate-up` could never start, and `migrate-status` could not report what is pending.
 - A **failed** migration fails it too, which would block `migrate-resolve`, the one command that clears the row.
-- A configuration that still sets `Migration.OnStartup` fails it as well. In tool mode the key is not read, so `migrate-up` still runs on a configuration written for 3.0; the application's boot then names the key.
+- A configuration that sets `Migration.OnStartup` fails it as well. In tool mode the key is not read, so `migrate-up` still runs; the application's boot then names the key.
 
 ## Configuration
 
@@ -110,34 +110,6 @@ async function checkDrift(): Promise<void> {
 }
 
 void checkDrift();
-```
-
-## Migration
-
-### 3.1.0: tool mode is the disabled boot guard
-
-`IOrmMigratorOptions` and `MigrateOnStartup` are removed, and so is `OrmMigrator.boot()`: the `Orm` never migrates, and `resolveMigrationTool()` now boots it with the boot guard disabled. `resolveCliMigrator()` is unchanged for callers.
-
-```ts
-// Before (3.0.x); in 3.1.0 this throws an OrmException naming resolveMigrationTool()
-const tool = await DI.resolve(OrmMigrator, [{ MigrateOnStartup: false }]);
-
-// After
-const tool = await resolveCliMigrator(); // or resolveMigrationTool() from @spinajs/orm
-```
-
-### `resolveCliOrm()` is removed (3.0.x, history)
-
-`resolveCliOrm()` and `CLI_ORM_OPTIONS` are removed: the runner lives on `OrmMigrator`. `resolveCliMigrator()` calls `resolveMigrationTool()`.
-
-```ts
-// Before
-const orm = await resolveCliOrm();
-const entries = await orm.Migration.status();
-
-// After
-const migrator = await resolveCliMigrator();
-const entries = await migrator.Runner.status();
 ```
 
 ## Related

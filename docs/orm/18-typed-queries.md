@@ -69,7 +69,7 @@ user.Team.Value.Name; // Team, not Team | null | undefined
 user.Owner.Value?.Name; // User | undefined: the row may be missing
 ```
 
-The narrowing only adds to the type, so code that compiled before still compiles. A relation name held in an array, an object or a model class populates as before, without narrowing; so does a name held in a `string` in loose mode.
+The narrowing only adds to the type. A relation name held in an array, an object or a model class populates without narrowing; so does a name held in a `string` in loose mode.
 
 In strict mode every relation name is checked: a literal, each element of an array and each key of the object form must be a relation of the model. For `'Relation.nested'`, only the first segment is checked. A `string` or `string[]` is rejected: narrow a name computed at runtime to `RelationName<User>` first, the same way as a column above.
 
