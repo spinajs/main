@@ -158,6 +158,9 @@ A replay that reads one role relation holding more current assignments than `rep
 
 A stored rule saved again with the same values and the keys of a nested object in another order records no event, and replay compares the rule's JSON by value, so the rule reads as it was: nothing to do.
 
+Every write of `DbAssignmentStore` and `DbRuleStore` is a model statement, so each changed row is one event: a grant, a tag or expiry change, a revoke, a rule put that changes the rule, a rule delete. A put of an unchanged rule records nothing; neither does `forgetScope` narrowing another rule's `allow` list, which changes `authz_rule_subject` only. So the `definition` of a rule's history entry may list `allow` entries the store no longer honours: the store reads a rule through its subject rows, and replay never evaluates a rule (one that can match the permission makes the decision `unreplayable`).
+
+Each statement of the two stores is one capture of its rows, and the stores keep every delete within `db.WriteCapture.MaxRows` when you set it (500 rows a statement, or the limit when it is lower), so the limit never refuses an assignment or rule write.
 ## File ACLs: `@spinajs/authz-replay/fs`
 
 ```ts
