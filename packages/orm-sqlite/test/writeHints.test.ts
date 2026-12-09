@@ -125,6 +125,45 @@ describe('OrmDriver.writtenTables', function () {
 
     expect(tables).to.deep.equal(['uow_tag']);
   });
+
+  it('lists the table an alterTable() without a rename changes', async () => {
+    await sqlite().transaction(async (driver) => {
+      await driver.schema().alterTable('uow_tag', (table) => {
+        table.string('Color');
+      });
+
+      expect(driver.writtenTables()).to.deep.equal(['uow_tag']);
+    });
+  });
+
+  it('lists the old and the new name of a table an alterTable() renames', async () => {
+    await sqlite().transaction(async (driver) => {
+      await driver.schema().alterTable('uow_tag', (table) => {
+        table.rename('uow_label');
+      });
+
+      expect(driver.writtenTables()).to.deep.equal(['uow_tag', 'uow_label']);
+    });
+  });
+
+  // SQLite drops an index by its name alone: the statement names no table.
+  it('says all after an index drop that names no table', async () => {
+    await sqlite().index().name('ix_uow_tag_name').table('uow_tag').columns(['Name']);
+
+    await sqlite().transaction(async (driver) => {
+      await driver.index().name('ix_uow_tag_name').drop();
+
+      expect(driver.writtenTables()).to.eq('all');
+    });
+  });
+
+  it('lists the table of an index created on it', async () => {
+    await sqlite().transaction(async (driver) => {
+      await driver.index().name('ix_uow_tag_name').table('uow_tag').columns(['Name']);
+
+      expect(driver.writtenTables()).to.deep.equal(['uow_tag']);
+    });
+  });
 });
 
 describe('write hints', function () {
@@ -163,6 +202,31 @@ describe('write hints', function () {
     expect(hint.key).to.eq(1);
     expect(hint.before).to.include({ Id: 1, Name: 'ann' });
     expect(hint.after).to.deep.equal({ Name: 'amy' });
+  });
+
+  // writeBackRelationKeys() copies the relation's key onto the column only after the statement.
+  it('carries the owner key a belongs-to was re-pointed to through its relation', async () => {
+    await UowOrder.insert({ Total: 20, client_id: 1 });
+    const item: UowOrderItem = await UowOrderItem.getOrFail(1);
+    item.Order.Value = await UowOrder.getOrFail(2);
+    seen.length = 0;
+
+    await item.update();
+
+    const hint = onlyHint(seen[0]);
+    expect(hint.before).to.include({ order_id: 1 });
+    expect(hint.after).to.deep.equal({ order_id: 2 });
+  });
+
+  it('names only the written columns while a belongs-to holds its loaded owner', async () => {
+    const item: UowOrderItem = await UowOrderItem.getOrFail(1);
+    item.Order.Value = await UowOrder.getOrFail(1);
+    item.Qty = 5;
+    seen.length = 0;
+
+    await item.update();
+
+    expect(onlyHint(seen[0]).after).to.deep.equal({ Qty: 5 });
   });
 
   it('carries the key and the loaded row of an instance destroy', async () => {

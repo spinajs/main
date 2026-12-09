@@ -90,8 +90,8 @@ These cases reach [write-capture](../orm/25-write-capture.md) observers as an in
 
 ### Upsert
 
-1. `InsertBehaviour.InsertOrUpdate` or `insert().onDuplicate(columns).update([...])` sets `QueryContext.Upsert`. Without `columns`, a model query uses its `@Unique` columns.
-2. `MsSqlOnDuplicateQueryCompiler.compile()` throws `OrmException('no unique columns defined in table <table>')` when there are no columns.
+1. `InsertBehaviour.InsertOrUpdate` or `insert().onDuplicate(columns).update([...])` sets `QueryContext.Upsert`. Without `columns`, a model query uses its unique columns, or its primary key when none is unique (SQL Server's `tableInfo()` flags only UNIQUE constraints, so a model without one merges on its key).
+2. `MsSqlOnDuplicateQueryCompiler.compile()` throws `OrmException('no unique columns defined in table <table>')` when the target is empty (a model with neither a unique column nor a primary key).
 3. It builds the source from the inserted values of the unique columns and matches on all of them:
 
 ```sql

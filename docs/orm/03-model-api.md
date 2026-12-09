@@ -83,7 +83,7 @@ Every builder is lazy: awaiting it executes the query. See [Query builder](05-qu
 | `PrimaryKeyName` | Key column names (`string[]`). |
 | `PrimaryKeyValue` | A scalar for a one-column key, a tuple for a composite key. Setting it accepts a scalar, an array in key order or an object keyed by column. For a one-column key it also writes the new key into the foreign key of every loaded `@HasMany` child. |
 | `valueOf()` | Returns `PrimaryKeyValue`, so `+a === +b` compares two models by key. |
-| `fill(data)` | Fills the model from application or request data: its columns and relations only, any other key is dropped. The constructor, `create()`, `getOrCreate()`, `getOrNew()` and `update(data)` call it. |
+| `fill(data, options?)` | Fills the model from application or request data: its columns and relations only, any other key is dropped. Skips `@Guarded()` columns and relations, and a belongs-to whose foreign key is guarded, unless `options.withGuarded` is `true` (`IFillOptions`). `withGuarded` is shallow: the models of nested relation data skip their own guarded columns. The constructor, `create()`, `getOrCreate()`, `getOrNew()` and `update(data)` call it without options. |
 | `hydrate(row)` | Fills the model from a database row: columns, relations and every other key of the row ( join columns, aliases ). For database rows; never pass request data. |
 | `dehydrate(options?)` / `dehydrateWithRelations(options?)` / `toJSON()` / `toSql(onlyDirty?)` | Serialize the model. See [Converters and hydration](04-converters-and-hydration.md). |
 | `defaultedColumns()` | The columns that still hold the value the constructor filled in from the column default and that the caller did not set since (see [Insert](#insert)). An upsert leaves them out of its conflict clause. |
@@ -352,6 +352,10 @@ try {
 ### Static `update(data)` converts values
 
 `Model.update(data)` runs each value through its column converter, as `insert()` does. Pass the JS value, not the database form: a string you serialized for a `@Json` column is serialized again. See [Converters and hydration](04-converters-and-hydration.md#migration).
+
+### Static `update(data)` stamps `@UpdatedAt`
+
+`Model.update(data)` on a model with `@UpdatedAt()` sets that column to now (UTC) in every row it matches, as an instance `update()` and an upsert do; 3.x left it as it was. Pass the column in `data` to keep or set your own value (`{ Name: 'x', UpdatedAt: row.UpdatedAt }`), or write with `connection.update()` on the table to bypass the model.
 
 ### `deleteFrom()` is removed; `destroy()` without keys builds the delete
 
