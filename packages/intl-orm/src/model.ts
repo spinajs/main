@@ -1,5 +1,5 @@
 import { DI } from '@spinajs/di';
-import { InsertBehaviour, ModelBase, wherePk } from '@spinajs/orm';
+import { baselineValue, InsertBehaviour, ModelBase, snapshotValue } from '@spinajs/orm';
 import _ from 'lodash';
 import { IntlResource } from './models/IntlResource.js';
 import { Configuration } from '@spinajs/configuration-common';
@@ -7,6 +7,9 @@ import { guessLanguage } from '@spinajs/intl';
 import { DateTime } from 'luxon';
 export class Translatable extends ModelBase {
   protected Language: string;
+
+  /** Set while update() writes the row in a non-default language: the row keeps its default-language text. */
+  protected WritingTranslation?: boolean;
 
   /**
    * Reloads entity with proper translation
@@ -33,6 +36,16 @@ export class Translatable extends ModelBase {
     this.Language = lang;
   }
 
+  protected pendingColumns(): string[] {
+    const columns = super.pendingColumns();
+    if (!this.WritingTranslation) {
+      return columns;
+    }
+
+    const translated = (this.ModelDescriptor?.Columns ?? []).filter((c) => c.Translate).map((c) => c.Name);
+    return columns.filter((c) => !translated.includes(c));
+  }
+
   public async update(data?: Partial<this>) {
     const selectedLang = guessLanguage(this.Language);
     const defaultLanguage = DI.get(Configuration)!.get<string>('intl.defaultLocale');
@@ -41,64 +54,69 @@ export class Translatable extends ModelBase {
       return await super.update(data);
     }
 
-    let result = {
-      RowsAffected: 0,
-      LastInsertId: 0,
-    };
-
     if (data) {
       this.fill(data);
     }
 
     this.Language = selectedLang;
 
-    const keyColumns = this.ModelDescriptor!.PrimaryKey ?? [];
-    const changed = this.changeSet()
-      .map((c) => c.Column)
-      .filter((c) => !keyColumns.includes(c));
-
-    if (changed.length === 0) {
-      return result;
-    }
-
-    // TODO: temporaty use uniqyBy, pls FIX model descriptor proper handling in ORM module
-    const tColumns = _.uniqBy(
-      this.ModelDescriptor!.Columns.filter((c) => c.Translate && changed.includes(c.Name)),
+    const descriptor = this.ModelDescriptor!;
+    const changed = this.changeSet().map((c) => c.Column);
+    const translated = _.uniqBy(
+      descriptor.Columns.filter((c) => c.Translate && changed.includes(c.Name)),
       'Name',
     );
-    const tColumnNames = tColumns.map((c) => c.Name);
-    const columnsToUpdate = changed.filter((c) => !tColumnNames.includes(c));
+    const translations = new Map(translated.map((c): [string, unknown] => [c.Name, Reflect.get(this, c.Name)]));
 
-    const updatedAt = this.ModelDescriptor!.Timestamps.UpdatedAt;
-    if (updatedAt) {
-      (this as any)[updatedAt] = DateTime.now();
-      if (!columnsToUpdate.includes(updatedAt)) {
-        columnsToUpdate.push(updatedAt);
+    const snapshotBefore = this.Snapshot;
+    this.WritingTranslation = true;
+    let result;
+    try {
+      // Hooks see the translated columns as the snapshot holds them. A model never loaded has no snapshot: the row
+      // write leaves those columns out through pendingColumns() alone.
+      const baseline = snapshotBefore?.Columns;
+      if (baseline) {
+        for (const c of translated) {
+          Reflect.set(this, c.Name, snapshotValue(baselineValue(baseline.get(c.Name)), c.Converter));
+        }
+      }
+
+      const updatedAt = descriptor.Timestamps.UpdatedAt;
+      if (updatedAt && translated.length !== 0) {
+        // A translation edit still moves UpdatedAt: an ETag or cache that reads it has to see the change.
+        Reflect.set(this, updatedAt, DateTime.utc());
+      }
+
+      result = await super.update();
+    } finally {
+      this.WritingTranslation = false;
+      for (const [name, value] of translations) {
+        Reflect.set(this, name, value);
       }
     }
 
-    if (columnsToUpdate.length !== 0) {
-      const { query } = this.createUpdateQuery();
-      const q = query.update(_.pick(this.toSql() as Record<string, unknown>, columnsToUpdate));
-      wherePk(q, this.ModelDescriptor!, this.PrimaryKeyValue);
-      result = await q;
-    } else {
-      // only translations changed: the entity is still saved, in intl_resources
-      result = { RowsAffected: 1, LastInsertId: 0 };
-    }
-
-    for (const c of tColumns) {
+    // A model never loaded reports every column as changed: a translated column the caller never set ( undefined, or
+    // still the constructor's default ) has no translation to save, and writing it would put NULL over the stored one.
+    const unset = this.Snapshot ? [] : this.defaultedColumns();
+    const translations = this.Snapshot ? tColumns : tColumns.filter((c) => Reflect.get(this, c.Name) !== undefined && !unset.includes(c.Name));
+    for (const c of translations) {
       await new IntlResource({
         ResourceId: this.PrimaryKeyValue,
         Resource: this.constructor.name,
-        Column: c.Name,
-        Lang: this.Language,
-        Value: (this as any)[c.Name],
+        Column: name,
+        Lang: selectedLang,
+        Value: value,
       }).insert(InsertBehaviour.InsertOrUpdate);
     }
 
+    if (translations.size === 0) {
+      return result;
+    }
+
+    // updateRow() replaces the snapshot only after its statement ran: an unchanged one means no row was written.
+    const rowWritten = this.Snapshot !== snapshotBefore;
     this.takeSnapshot();
 
-    return result;
+    return rowWritten ? result : { RowsAffected: 1, LastInsertId: 0 };
   }
 }
