@@ -148,6 +148,9 @@
   `@Injectable(ErrorObserver)`. It is called once the answer is complete. It receives the error, the request, the
   status the server answered with, whether the answer reached the client and, for route errors, the route, controller
   and stage. It cannot change the answer.
+  - Not in 4.x: a server middleware's `onAfter(ctx)` and `onFinish(ctx)` see every error instead. See
+    [Observing every error](docs/http/11-error-handling.md#observing-every-error) and
+    [Upgrading to 4.0](docs/upgrading/4.0.md).
 - `@spinajs/http`: new `http.host` selects the address the server listens on (`127.0.0.1` for loopback only, or a LAN
   address). Not set, the server listens on every interface, as before. The configuration schema now checks
   `http.port`: an integer from 0 to 65535, digits as text (converted, as from an environment variable), or a named
@@ -188,6 +191,7 @@
   used to get the first one's route parameter names (its arguments bound to the wrong names) and its JSDoc in the
   OpenAPI document. Cache keys now end with a hash of the class name (`<version>_<hash>_<class name hash>`); old
   entries are cleaned up as before.
+  - In 4.x the entries are per class too, under another key: `<version>_<hash of the file hash and the class name>`.
 - `@spinajs/http`: a request accepting HTML no longer hangs when a response template is missing, for example when the
   package was built without the root `copy-static` step. When neither the page's template nor `serverError.pug` can be
   rendered, it answers 500 with `http.FatalTemplate` and a ticket (plain text for a non-HTML client), and logs one
@@ -354,6 +358,8 @@
   ESM application first to call `DI.setESMModuleSupport()` at the top of its entry file, before the configuration
   resolves. The module loader for bundled and browser builds is named second. Before, the message led with the bundle
   case.
+  - Not in 4.x, for this item and the ESM flag above: 4.x is ESM only and `DI.setESMModuleSupport()` is a no-op. See
+    [Upgrading to 4.0](docs/upgrading/4.0.md).
 
 # Release notes — queue-templates-pdf: PDF renders work again in an ESM application
 
@@ -525,11 +531,15 @@
 - `SortingDTO` and `readSorting` for several sort columns, the fallback column last; `@Sortable()` and
   `Model.sortableColumns()`, the filterable table columns by default. See
   [Pagination and ordering](docs/orm-http/05-pagination-and-order.md#multi-column-sorting).
+  - In 4.x `@Sortable()` comes from `@spinajs/orm`; `@spinajs/orm-http` has none. See
+    [Upgrading to 4.0](docs/upgrading/4.0.md).
 - `@Groupable()`, `@Aggregatable([...])`, `@Aggregate(Model)`, `SelectQueryBuilder.aggregate()` and
   `readAggregateRows`: grouped sums, averages, minimums, maximums and counts over the filtered rows. See
   [Aggregates](docs/orm-http/11-aggregates.md).
 - `@Includable()`, `@Include(Model)` and `readInclude`: an allow-list of the relations a request may load. See
   [Lists and includes](docs/orm-http/12-lists-and-includes.md).
+  - In 4.x `@Include` always takes the model: the 3.x `@Include(['A', 'B'])` form is `@Include(Model, ['A', 'B'])`.
+    See [Upgrading to 4.0](docs/upgrading/4.0.md).
 - `readList(model, request, options)`: one page, the total and the aggregates of a model in SQL; `ListResponseDTO` and
   `listResponseSchema` type the answer. See [Lists and includes](docs/orm-http/12-lists-and-includes.md).
 - `@spinajs/http-swagger` documents the `@Aggregate` and `@Include` arguments as query parameters naming the model's
