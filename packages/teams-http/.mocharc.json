@@ -3,7 +3,7 @@
     "ts"
   ],
   "spec": [
-    "test/**/*.test.ts"
+    "test/*.test.ts"
   ],
   "file": [
     "test/setup.ts",

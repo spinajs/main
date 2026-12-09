@@ -45,6 +45,14 @@ export default config;
 
 An entry is `{ limit?, windowSeconds?, by?, headers? }` merged over the default (`by` is `'ip'` or `'principal'`), or `false`. The schema (module `teams.http.rateLimit`, registered by this package) refuses an unknown name and a value the middleware cannot enforce at boot.
 
+## Teams inside tenants
+
+With `@spinajs/tenancy-orm/teams` and `teams.tenancy: true`, mount `TenantMiddleware` (`@spinajs/tenancy-http`) on the
+team routes, for example globally with `http.routes.middlewares: ['TenantMiddleware']`. Every route then runs inside the
+request's tenant. A team, group or invitation of another tenant gets the answer of one that does not exist, and
+`GET /teams` lists the tenant's teams only. `POST /teams` for a root team checks `team:create` at the tenant, which
+`tenant.admin` holds.
+
 ## Related packages
 
 - [`@spinajs/teams`](../teams/README.md): the services behind every route.
