@@ -1,14 +1,17 @@
 import 'mocha';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import * as chai from 'chai';
 import { expect } from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import sinon from 'sinon';
-import { MemoryCacheStore, anyTag, bulkTag, cache, partTag } from '@spinajs/cache';
+import { CacheService, MemoryCacheStore, anyTag, bulkTag, cache, partTag } from '@spinajs/cache';
 import { Perf } from '@spinajs/log-common';
 import { DefaultReplicaRouter, QueryContext, RawQuery, ReplicaRouter, SelectQueryBuilder } from '@spinajs/orm';
 import type { TestApp } from '@spinajs/testing';
 import { CacheUntrackedTable, OrmQueryResultCache } from '../src/index.js';
-import { bootCacheApp, mainDriver, seed, statements } from './support/app.js';
+import { bootCacheApp, mainDriver, seed, sqlite, statements } from './support/app.js';
 import type { StatementSpy } from './support/app.js';
 import { Customer, Invoice, Note } from './support/models.js';
 import { until } from './support/timing.js';
@@ -254,5 +257,34 @@ describe('.cache(): transactions, replicas, populate, row lookups, staleness', f
     expect(refreshed).to.eq(first);
     const again: Invoice[] = await stale();
     expect(again.map((invoice) => invoice.Id)).to.deep.eq([1, 2]);
+  });
+});
+
+describe('.cache(): the replica guard of a process that has not written yet', function () {
+  this.timeout(30_000);
+
+  let dir: string;
+  let app: TestApp;
+
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), 'cache-orm-guard-'));
+    const db = { DefaultConnection: 'main', Connections: [sqlite('main', join(dir, 'main.sqlite'))] };
+    // The first app migrates the file; the second finds nothing to migrate, so it writes nothing while it boots.
+    await (await bootCacheApp({ db })).dispose();
+    app = await bootCacheApp({ db });
+  });
+
+  afterEach(async () => {
+    sinon.restore();
+    await app.dispose();
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it('records a bump another process published before the first write or cached read', async () => {
+    await (await app.resolve(CacheService)).bus.publish([{ tag: partTag('invoice', 'customer_id', '1'), version: 'elsewhere' }]);
+    const primary = sinon.spy(SelectQueryBuilder.prototype, 'onPrimary');
+    await Invoice.where('customer_id', 1).orderBy('Id').cache({ ttl: '1m' });
+
+    expect(primary.callCount).to.eq(1);
   });
 });
