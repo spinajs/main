@@ -5,10 +5,11 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { audit, trailConfig } from '@spinajs/audit';
 import type { AuditEvent, AuditInput, TrailConfig } from '@spinajs/audit';
 import { DI } from '@spinajs/di';
-import { QueryMiddleware, SelectQueryBuilder, UpdateQueryBuilder } from '@spinajs/orm';
+import { QueryMiddleware } from '@spinajs/orm';
 import type { OrmDriver, QueryBuilder } from '@spinajs/orm';
 import { TableAuditReader, auditEventColumns, insertRows, rowsOf, storedColumns } from '../src/index.js';
 import { DIALECTS, TestDb } from './support/db.js';
+import { confinedToAcme, inTenant } from './support/scope.js';
 import { trailTableOn } from '../src/trail-tables.js';
 import type { Dialect } from './support/db.js';
 
@@ -143,32 +144,14 @@ describe('TableAuditReader', function () {
   it('reads and erases only the events of one scope under a package that confines scoped statements', async () => {
     const trail = trailOf('sqlite');
     const table = tableOf('sqlite');
-    const storage = DI.resolve(AsyncLocalStorage);
-    // The store shape @spinajs/tenancy keeps, which AmbientAuditContext.tenant() reads by name.
-    const inTenant = (id: string, fn: () => Promise<void>): Promise<void> => storage.run({ Tenant: { kind: 'tenant', tenant: { id } } }, fn);
-    // Stands in for tenancy-orm inside tenant acme.
-    class ConfineToAcme extends QueryMiddleware {
-      afterQueryCreation(): void {}
-      beforeQueryExecution(query: QueryBuilder): void {
-        const column = query.Context.scopedBy;
-        if (column !== undefined && (query instanceof SelectQueryBuilder || query instanceof UpdateQueryBuilder)) query.where(column, 'acme');
-      }
-      afterQueryExecution(): void {}
-    }
     await db.migrate('sqlite', table);
     try {
       await inTenant('acme', () => audit().record({ kind: 'data', action: 'update', subject: patient, data: { n: 1 }, at: day(1) }, { trail }));
       await inTenant('globex', () => audit().record({ kind: 'data', action: 'update', subject: patient, data: { n: 2 }, at: day(2) }, { trail }));
-      DI.register(ConfineToAcme).as(QueryMiddleware);
-      DI.uncache(Array.ofType(QueryMiddleware));
-      expect((await audit().trail(trail).of(patient)).map((e) => [e.tenant, e.data])).to.deep.eq([['acme', { n: 1 }]]);
-      expect(await audit().trail(trail).forget(patient)).to.eq(1);
-    } finally {
-      DI.unregister(ConfineToAcme);
-      DI.uncache(ConfineToAcme);
-      DI.uncache(Array.ofType(QueryMiddleware));
-    }
-    try {
+      await confinedToAcme(async () => {
+        expect((await audit().trail(trail).of(patient)).map((e) => [e.tenant, e.data])).to.deep.eq([['acme', { n: 1 }]]);
+        expect(await audit().trail(trail).forget(patient)).to.eq(1);
+      });
       const rows = (await db.rows('sqlite', table)).map((r) => [r.tenant, r.action, r.data === '' ? 'blank' : 'kept']);
       expect(rows).to.deep.eq([['acme', 'update', 'blank'], ['globex', 'update', 'kept'], [null, 'erasure', 'kept']]);
     } finally {

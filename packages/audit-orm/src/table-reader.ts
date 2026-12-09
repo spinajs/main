@@ -3,16 +3,13 @@ import type { AuditFilter, AuditPinnedHead, AuditRedaction, AuditSubject, AuditV
 import { Injectable } from '@spinajs/di';
 import type { BuilderContext, OrmDriver, SelectQueryBuilder } from '@spinajs/orm';
 
-import { REDACTED_DATA, exceptErasureRecords, auditConnection, findConnection, ofSubject, rowsOf, toStored } from './rows.js';
+import { REDACTED_DATA, SCOPE_COLUMN, exceptErasureRecords, auditConnection, findConnection, ofSubject, rowsOf, toStored } from './rows.js';
 import { pruneSealed } from './seal/prune.js';
 import { ARCHIVE_CLOCK_SKEW_MS, verifyTable } from './seal/verify.js';
 import { distinctConnections } from './ship/services.js';
 import { trailTableOn } from './trail-tables.js';
 
 const DELETE_CHUNK = 500;
-
-/** The column in which each trail event records the scope it was written in (`auditEventColumns`). */
-const SCOPE_COLUMN = 'tenant';
 
 /** A read that needs every scope's events: a package that confines statements refuses it inside a narrower scope. */
 const unconfined = (trail: TrailConfig): string => `audit trail ${JSON.stringify(trail.name)}`;

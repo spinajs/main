@@ -47,6 +47,7 @@ A shipping application usually has no reader for a queue-shipped trail, so `forg
 
 - An arriving event is blanked when its subject has an `erasure` event at or after the event's `at`, in the archive or still in the receiving service's own `audit_outbox` on the trail's connection. Newer events of the subject and erasure records keep their payload. The match ignores `source`: after `forget(subject, source)` an arriving event of that subject from another application, recorded before the erasure, is blanked too.
 - An arriving `erasure` event, which a shipping application with a reader records after redacting the archive, blanks the archived events of its subject with `at` at or before its own, in every source, erasure records excepted: events in flight when it ran reach the archive before it.
+- An `erasure` event recorded inside a tenant blanks on arrival only the events of that tenant, as its `forget` did; one recorded with no scope or across all tenants (`tenant` `'*'`) blanks those of every tenant.
 
 What this does not cover:
 
