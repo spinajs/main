@@ -22,6 +22,7 @@
     { "path": "../orm-pglite/tsconfig.json" },
     { "path": "../orm-postgres/tsconfig.json" },
     { "path": "../orm-sqlite/tsconfig.json" },
+    { "path": "../queue/tsconfig.json" },
     { "path": "../orm-pglite/tsconfig.json" },
     { "path": "../orm-postgres/tsconfig.json" },
     { "path": "../testing/tsconfig.json" },
