@@ -33,6 +33,22 @@ function modelChanges(base: TenancyModel[], head: TenancyModel[]): TenancyChange
   return out;
 }
 
+/** What `@spinajs/tenancy-orm` uses where neither the model nor the configuration states a value. */
+const effectiveIsolation = (tenant: ModelTenant): string => tenant.isolation ?? 'row';
+const effectiveColumn = (tenant: ModelTenant): string | false => tenant.column ?? 'tenant_id';
+
+/**
+ * A head model that states no isolation moves its tables with the default, one that states no column filters on another
+ * column: either is breaking. `rls` only adds a guard on top of the filter, so it is not.
+ */
+function defaultsChanges(base: ModelTenant, head: ModelTenant, models: TenancyModel[]): TenancyChange[] {
+  const moved = FACETS.filter(([, of]) => of(base) !== of(head)).map(([name, of]) => `${name} changed from ${of(base)} to ${of(head)}`);
+  if (moved.length === 0) return [];
+  const inherits = (key: 'isolation' | 'column'): boolean => models.some((m) => m.tenant[key] === undefined);
+  const breaking = (effectiveIsolation(base) !== effectiveIsolation(head) && inherits('isolation')) || (effectiveColumn(base) !== effectiveColumn(head) && inherits('column'));
+  return [{ kind: 'changed', id: 'tenancy defaults', breaking, detail: moved.join('; ') }];
+}
+
 const entryId = (entry: TenancyEntryPoint): string => `${entry.kind} ${entry.id}`;
 /** Two packages may each have a `job:<Class>` or a schedule of the same name. */
 const entryKey = (entry: TenancyEntryPoint): string => `${entry.source.package} ${entryId(entry)}`;
@@ -87,8 +103,8 @@ function escapeChanges(base: TenancyEscape[], head: TenancyEscape[]): TenancyCha
   return out;
 }
 
-/** The tenancy rows of a manifest diff: tenant models, entry points whose scope moved, and escapes with their reasons. */
+/** The tenancy rows of a manifest diff: the build's tenancy defaults, tenant models, entry points whose scope moved, and escapes with their reasons. */
 export function tenancyChanges(base: Manifest, head: Manifest): TenancyChange[] {
   const [b, h] = [base.tenancy, head.tenancy];
-  return [...modelChanges(b?.models ?? [], h?.models ?? []), ...entryChanges(entryTenancies(base), entryTenancies(head)), ...escapeChanges(b?.escapes ?? [], h?.escapes ?? [])];
+  return [...defaultsChanges(base.tenancyDefaults ?? {}, head.tenancyDefaults ?? {}, h?.models ?? []), ...modelChanges(b?.models ?? [], h?.models ?? []), ...entryChanges(entryTenancies(base), entryTenancies(head)), ...escapeChanges(b?.escapes ?? [], h?.escapes ?? [])];
 }
