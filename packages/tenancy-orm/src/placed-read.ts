@@ -1,8 +1,9 @@
 import type { Class } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
 import { ModelBase, extractModelDescriptor } from '@spinajs/orm';
-import type { Orm } from '@spinajs/orm';
+import type { Orm, OrmDriver } from '@spinajs/orm';
 
+import { placementDriverOf } from './placement-driver.js';
 import { isolationOfModel } from './registry.js';
 
 /** The schema-mode models of `orm`. */
@@ -13,18 +14,35 @@ export function placedModels(orm: Orm): Array<Class<ModelBase>> {
     .filter((type) => isolationOfModel(type) === 'schema');
 }
 
-/** A placed table in the shared schema means its migration ran there: every tenant would read and write that one table. */
-async function refuseSharedCopies(orm: Orm, models: Array<Class<ModelBase>>): Promise<void> {
+interface PlacedTable {
+  readonly model: Class<ModelBase>;
+  readonly table: string;
+}
+
+/** The tables of `models`, grouped by the driver of their connection. */
+function tablesByConnection(orm: Orm, models: Array<Class<ModelBase>>): Map<OrmDriver, PlacedTable[]> {
+  const grouped = new Map<OrmDriver, PlacedTable[]>();
   for (const model of models) {
     const descriptor = extractModelDescriptor(model);
     const driver = descriptor?.Connection ? orm.Connections.get(descriptor.Connection) : undefined;
     if (!descriptor || !driver) continue;
+    grouped.set(driver, [...(grouped.get(driver) ?? []), { model, table: descriptor.TableName }]);
+  }
+  return grouped;
+}
 
-    // null or no column: the table is not there
-    const found: unknown = await driver.tableInfo(descriptor.TableName, driver.Options.Database);
-    if (Array.isArray(found) && found.length > 0) {
+/** A placed table in the shared schema means its migration ran there: every tenant would read and write that one table. */
+async function refuseSharedCopies(orm: Orm, models: Array<Class<ModelBase>>): Promise<void> {
+  for (const [driver, placed] of tablesByConnection(orm, models)) {
+    const shared = new Set<string>();
+    for (const schema of placementDriverOf(driver).sharedSchemas(driver)) {
+      for (const table of await driver.tablesIn(schema)) shared.add(table);
+    }
+
+    const copy = placed.find(({ table }) => shared.has(table));
+    if (copy) {
       throw new InvalidOperation(
-        `tenancy-orm: table ${descriptor.TableName} of schema-mode model ${model.name} exists in the shared schema of connection ${driver.Options.Name}; it belongs in the tenant schemas only: mark its migration { PerPlacement: true } and drop the shared copy`,
+        `tenancy-orm: table ${copy.table} of schema-mode model ${copy.model.name} exists in the shared schema of connection ${driver.Options.Name}; it belongs in the tenant schemas only: mark its migration { PerPlacement: true } and drop the shared copy`,
       );
     }
   }
@@ -35,15 +53,8 @@ const missingTable = (table: string, model: Class<ModelBase>, schema: string): I
 
 /** A placed table missing from `schema` would leave its model with the declared columns only, for every tenant of the process. */
 async function requirePlacedTables(orm: Orm, models: Array<Class<ModelBase>>, schema: string): Promise<void> {
-  for (const model of models) {
-    const descriptor = extractModelDescriptor(model);
-    const driver = descriptor?.Connection ? orm.Connections.get(descriptor.Connection) : undefined;
-    if (!descriptor || !driver) continue;
-
-    const found: unknown = await driver.tableInfo(descriptor.TableName, schema);
-    if (!Array.isArray(found) || found.length === 0) {
-      throw missingTable(descriptor.TableName, model, schema);
-    }
+  for (const driver of tablesByConnection(orm, models).keys()) {
+    requirePlacedTablesOf(orm, driver.Options.Name, schema, await driver.tablesIn(schema));
   }
 }
 

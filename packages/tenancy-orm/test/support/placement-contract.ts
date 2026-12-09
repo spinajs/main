@@ -29,10 +29,6 @@ export class ContractDoc extends ModelBase<ContractDoc> {
 export class FakePlacement extends TenantPlacementDriver {
   public label = 'fake';
 
-  public schemas = new Set<string>(['t_acme']);
-
-  public tables = new Set<string>(['pc_docs']);
-
   public refusal: Error | undefined;
 
   public supports(base: OrmDriver): boolean {
@@ -47,13 +43,17 @@ export class FakePlacement extends TenantPlacementDriver {
   public withSchemas(options: IDriverOptions, schemas: readonly string[]): IDriverOptions {
     return { ...options, Options: { Fake: this.label, Schemas: [...schemas] } };
   }
+}
 
-  public schemaExists(_base: string, schema: string): Promise<boolean> {
-    return Promise.resolve(this.schemas.has(schema));
-  }
+/** The catalog the sqlite connection `pc` answers with once `install()`ed: `tables` in each of `schemas`, nothing elsewhere. */
+export class FakeCatalog {
+  public schemas = new Set<string>(['t_acme']);
 
-  public tablesIn(): Promise<ReadonlySet<string>> {
-    return Promise.resolve(this.tables);
+  public tables = new Set<string>(['pc_docs']);
+
+  public install(driver: OrmDriver): void {
+    driver.schemaExists = (schema) => Promise.resolve(this.schemas.has(schema));
+    driver.tablesIn = (schema) => Promise.resolve(schema !== undefined && this.schemas.has(schema) ? this.tables : new Set<string>());
   }
 }
 

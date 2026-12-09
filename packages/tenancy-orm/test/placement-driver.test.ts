@@ -9,7 +9,7 @@ import { TenantUnavailable } from '@spinajs/tenancy';
 
 import { TenantPlacementDriver, registerTenantModel, unregisterTenantModel } from '../src/index.js';
 import { tenantPool } from '../src/placements.js';
-import { ContractDoc, ContractNote, FakePlacement, LaterPlacement, bootContractApp } from './support/placement-contract.js';
+import { ContractDoc, ContractNote, FakeCatalog, FakePlacement, LaterPlacement, bootContractApp } from './support/placement-contract.js';
 import { inTenant } from './support/scope.js';
 import { seedTenant } from './support/tenants.js';
 
@@ -29,10 +29,12 @@ describe('TenantPlacementDriver', function () {
 
   describe('with an engine that places the connection', () => {
     let app: TestApp;
+    const catalog = new FakeCatalog();
 
     before(async () => {
       registerTenantModel(ContractDoc, { isolation: 'schema', column: false });
       app = await bootContractApp([FakePlacement, LaterPlacement]);
+      catalog.install(ormConnection('pc'));
       await seedTenant({ id: 'acme', placement: { kind: 'schema', schema: 't_acme' } });
       await seedTenant({ id: 'globex', placement: { kind: 'schema', schema: 't_globex' } });
       await seedTenant({ id: 'bare' });
@@ -77,18 +79,17 @@ describe('TenantPlacementDriver', function () {
       await expect(inTenant('flat', () => ContractNote.where('Id', 1).first())).to.be.rejectedWith(InvalidOperation, 'the schema "main" of tenant "flat" is a shared schema of connection pc');
     });
 
-    it('fails closed for a tenant whose schema the driver does not find', async () => {
+    it('fails closed for a tenant whose schema the base connection does not find', async () => {
       await expect(inTenant('lost', () => ContractNote.where('Id', 1).first())).to.be.rejectedWith(InvalidOperation, 'the schema "t_lost" of tenant "lost" does not exist');
     });
 
-    it('fails closed for a tenant whose schema lacks a schema-mode table, by the tables the driver lists', async () => {
-      const later = registered(LaterPlacement);
-      const tables = later.tables;
-      later.tables = new Set<string>();
+    it('fails closed for a tenant whose schema lacks a schema-mode table, by the tables the base connection lists', async () => {
+      const tables = catalog.tables;
+      catalog.tables = new Set<string>();
       try {
         await expect(inTenant('acme', () => ContractNote.where('Id', 1).first())).to.be.rejectedWith(InvalidOperation, 'pc_docs of schema-mode model ContractDoc is missing in schema t_acme');
       } finally {
-        later.tables = tables;
+        catalog.tables = tables;
       }
     });
   });

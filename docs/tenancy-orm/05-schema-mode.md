@@ -49,8 +49,10 @@ database knows. The engine package registers its driver on import; import it bef
 | `supports(base)` | whether the driver places connections like `base`; of the drivers that do, the last registered is used |
 | `sharedSchemas(base)` | the schemas the base connection reads, in order |
 | `withSchemas(options, schemas)` | the options of a connection that reads `schemas`, in that order |
-| `schemaExists(base, schema)` | whether the tenant's schema exists, before its connection opens |
-| `tablesIn(base, schema)` | the tables of the tenant's schema, to find a missing schema-mode table |
+
+Whether the tenant's schema exists, and which tables it holds, `tenancy-orm` asks the ORM driver of the base connection
+(`OrmDriver.schemaExists(schema)`, `OrmDriver.tablesIn(schema)`) before the tenant connection opens: a missing schema or
+a missing schema-mode table fails the open.
 
 A driver for another database is a class that extends `TenantPlacementDriver`, registered with
 `@Injectable(TenantPlacementDriver)`.
