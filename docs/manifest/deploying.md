@@ -1,8 +1,8 @@
 # Deploying a manifest-built app
 
-An app built with `spinajs build` boots from `app.manifest.json` instead of scanning directories. This page is the recipe for shipping it: what the image build does and in which order, which environment variables the runtime reads, how to bundle the app into one file, and what to do when a deploy fails.
+An app built with `spinajs build` boots from `app.manifest.json` instead of scanning directories. This page is the recipe for shipping it: what the image build does and in which order, which environment variables the runtime reads, how to bundle the app into one file, which probes an orchestrator calls, how the app shuts down, and what to do when a deploy fails.
 
-It assumes you know what the manifest is and what `off`, `prefer` and `require` mean; see [What is new in 4.x](../whats-new-4.0.md#from-build-to-a-running-app) and [Runtime modes](README.md#runtime-modes). It does **not** cover process management, readiness checks or the database, only the manifest.
+It assumes you know what the manifest is and what `off`, `prefer` and `require` mean; see [What is new in 4.x](../whats-new-4.0.md#from-build-to-a-running-app) and [Runtime modes](README.md#runtime-modes). It does **not** cover process management or the database. Before the first deploy, go through the [production checklist](production-checklist.md).
 
 ## Build the image
 
@@ -111,6 +111,43 @@ esbuild options the script sets, each for a reason:
 
 Run the result with `node main.mjs`, and deploy `main.mjs` together with `app.mjs`. The reference app takes `PORT`, default a free one, and answers `GET /health` with `{"status":"ok"}`.
 
+## Health and readiness
+
+`@spinajs/telemetry` serves the two probes an orchestrator calls. Both are public by default.
+
+| Probe | Route | Answers |
+| --- | --- | --- |
+| Liveness | `GET /telemetry/health` | Always 200 with `{ status: 'up', startedAt, uptimeMs, pid, node, manifest }`. It runs no check, so a slow dependency never makes it slow |
+| Readiness | `GET /telemetry/ready` | Runs every registered `HealthCheck` at once, each raced against `telemetry.health.timeoutMs` (default `2000`). 503 when the worst result is `down`, or `degraded` with `telemetry.health.failOnDegraded`; 200 otherwise. With no check registered it answers 200 |
+
+- Point the liveness probe at `/telemetry/health` and the readiness probe at `/telemetry/ready`. A failing dependency then takes the instance out of rotation instead of restarting it.
+- The package ships no checks: register one `HealthCheck` per dependency the app cannot serve without ([Health and readiness](../telemetry/08-health-and-readiness.md)).
+- Keep `telemetry.health.timeoutMs` below the probe's own timeout.
+- `manifest` in the liveness answer is `{ mode, hash }` of the manifest the app booted from; `hash: null` means it booted without one. [Check what runs](#check-what-runs) compares it with the build.
+
+## Graceful shutdown
+
+An orchestrator sends `SIGTERM` before it stops an instance, and kills the process when its grace period ends. Call `HttpServer.stop()` (or dispose the container) on `SIGTERM`, so requests in flight finish:
+
+```ts
+process.once('SIGTERM', async () => {
+  await server.stop(); // server: the started HttpServer
+  process.exit(0);
+});
+```
+
+A complete entry file: [Report readiness and stop on SIGTERM](../http/01-http-server.md#report-readiness-and-stop-on-sigterm).
+
+### Steps
+
+1. `stop()` emits `http.server.closing` and stops accepting connections.
+2. Idle keep-alive connections close at once. A request that still arrives on a kept-alive connection gets a 503 with `Connection: close` from [`MaintenanceMode`](../http/27-maintenance-mode.md).
+3. Requests in flight finish. After `http.shutdownTimeout` ms (default `10000`) the remaining sockets are destroyed.
+4. `http.server.closed` is emitted. Repeated or concurrent `stop()` calls return the same promise.
+
+> [!WARNING]
+> Keep `http.shutdownTimeout` below the orchestrator's kill timeout (in Kubernetes, `terminationGracePeriodSeconds`). Otherwise the process is killed while requests are still running, and their clients get no answer.
+
 ## Troubleshooting
 
 | Symptom | Cause | Fix |
@@ -131,6 +168,7 @@ Run the result with `node main.mjs`, and deploy `main.mjs` together with `app.mj
 
 ## Related
 
+- [Production checklist](production-checklist.md): ten checks before the first deploy.
 - [Manifest runtime and modes](README.md): the runtime exports, the one switch and package roots.
 - [Command reference](../cli/08-command-reference.md#build): every `build` option.
 - [spinajs doctor](../compiler/doctor.md): the checks to run before shipping.
