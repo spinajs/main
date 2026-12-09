@@ -10,7 +10,7 @@ import { abacIR } from '../fixtures/abac.js';
 const separated = { kind: 'separated', a: 'doc:read', b: 'doc:update', on: 'same-resource' } as const;
 const unsatisfiable: SatSolver = { solve: () => Promise.resolve(undefined) };
 
-/** Question 10's use case as `abacToIR` compiles it before AB-G: `doc:read` for users (`approvers`), `doc:update` for services (`abacIR`'s `abac_services`, the `payers`). */
+/** `doc:read` for users and `doc:update` for services as `principal.type` conditions (the form `abacToIR` emitted before AB-G, now read as a `when`). */
 function approversAndPayers(companions?: 'refuse'): PolicyIR {
   const ir = abacIR();
   ir.types.doc.permissions.abac_permit_doc_read = { caveat: 'abac_users', of: { intersection: [] } };
@@ -29,8 +29,8 @@ function refusal(ir: PolicyIR, principalType: string): string {
   return 'encoded';
 }
 
-describe("principal.type under authz.principals.companions: 'refuse'", () => {
-  it("is the universe's principal type, companions allowed or not, once principalTypes are a caveat list", () => {
+describe("principal.type in a condition, with or without authz.principals.companions: 'refuse'", () => {
+  it("reads principal.type in a condition as the principal's own type, companions allowed or not", () => {
     expect(refusal(approversAndPayers(), 'service')).to.equal('encoded');
   });
 
