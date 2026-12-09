@@ -9,12 +9,16 @@ on:
       - "docs/**"
       - "docs-platform/**"
       - ".github/workflows/docs-mcp-*.yml"
+      - "packages/*/package.json"
+      - ".changeset/config.json"
   push:
     branches: [v4]
     paths:
       - "docs/**"
       - "docs-platform/**"
       - ".github/workflows/docs-mcp-*.yml"
+      - "packages/*/package.json"
+      - ".changeset/config.json"
   workflow_dispatch:
 
 permissions:

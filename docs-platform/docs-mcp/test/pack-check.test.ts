@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { PACK_BUDGET, checkPackResult, parsePackJson } from '../src/pack-check.ts';
+import { PACKAGE_PACK_BUDGET } from '../src/package-index.ts';
 
 const MIB = 1024 * 1024;
 const good = {
@@ -19,6 +20,12 @@ describe('parsePackJson', () => {
 
   it('refuses anything else', () => {
     expect(() => parsePackJson('[]')).toThrow(/npm pack --json/);
+  });
+});
+
+describe('PACK_BUDGET', () => {
+  it('leaves room for an index as large as the index pack budget allows', () => {
+    expect(PACK_BUDGET.unpackedBytes).toBeGreaterThan(PACKAGE_PACK_BUDGET.pagesBytes + PACKAGE_PACK_BUDGET.searchBytes);
   });
 });
 
