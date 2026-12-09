@@ -114,7 +114,7 @@ const turn = () => new Promise((resolve) => setImmediate(resolve));
 
 /** Sends a request and resolves once the route holds it at the gate. */
 async function held(path: string, method = 'GET'): Promise<http.ClientRequest> {
-  const request = http.request({ host: 'localhost', port: appPort(), path: `/${path}`, method });
+  const request = http.request({ host: '127.0.0.1', port: appPort(), path: `/${path}`, method });
   request.on('error', () => undefined);
   request.end();
   await gate.entered;

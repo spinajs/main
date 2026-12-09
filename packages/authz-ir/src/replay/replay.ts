@@ -10,7 +10,7 @@ import type { AttributeHistoryContributor, HistoryContributor, StoredPolicySplic
 import { conditionReads, instantOf, policyProblems, recordProblems, replayContext, replayWindow } from './context.js';
 import type { ReplayContext } from './context.js';
 import { replayBudgetStop } from './ports.js';
-import type { KeyStateFunctions, ReplayHistoryPorts, ReplayHistoryView } from './ports.js';
+import type { KeyStateFunctions, ReplayHistoryLimits, ReplayHistoryPorts, ReplayHistoryView } from './ports.js';
 import { HistoricalTupleSource } from './source.js';
 import { spliceStoredPolicy } from './splice.js';
 import { replayVerdict } from './verdict.js';
@@ -118,16 +118,18 @@ async function evaluate(record: DecisionRecord, deps: ReplayDeps, o: { maxChange
   const limits = deps.limits;
   const attributes = attributeCheck(record, deps);
   const kinds = [...new Set([...deps.contributors, ...deps.splicers, ...[attributes].filter((a) => a !== undefined)].map((c) => c.kind))];
-  const historyLimits = { maxChanges: o.maxChanges, maxKeys: limits.maxKeys, window: replayWindow(record, limits), ...(limits.precisionMs === undefined ? {} : { precisionMs: limits.precisionMs }), ...(deps.now === undefined ? {} : { now: deps.now }) };
-  const history = (run.history = await deps.history(t, kinds, historyLimits, o.signal));
+  const history = (run.history = await deps.history(t, kinds, historyLimitsOf(record, deps, o.maxChanges), o.signal));
   const binding = Object.entries(ir.permissions).find(([p]) => p === record.permission)?.[1];
   const spliced = await spliceStoredPolicy(ir, t, deps.splicers, history, deps.keyState, binding);
   run.reads.push(...spliced.reads);
+  // Stored policies bring their own caveats, which may read companions or the actor the config IR never did.
+  const splicedProblems = policyProblems(record, spliced.ir);
+  if (splicedProblems.length > 0) return { ...blocked(splicedProblems), reads: run.reads, history };
   const ctx = replayContext(record);
   const source = new HistoricalTupleSource(spliced.ir, t, deps.contributors, history, deps.keyState, ctx.at);
   let result;
   try {
-    result = await new IREvaluator(spliced.ir, source, { maxDepth: limits.maxDepth, maxCalls: limits.maxCalls }).check({ principal: ctx.principal, permission: record.permission, resource: record.resource.id == null ? { type: record.resource.type } : { type: record.resource.type, id: record.resource.id }, context: ctx.context, at: ctx.at });
+    result = await new IREvaluator(spliced.ir, source, { maxDepth: limits.maxDepth, maxCalls: limits.maxCalls }).check({ principal: ctx.principal, actor: ctx.actor, permission: record.permission, resource: record.resource.id == null ? { type: record.resource.type } : { type: record.resource.type, id: record.resource.id }, context: ctx.context, at: ctx.at });
   } finally {
     run.reads.push(...source.reads);
   }
@@ -143,6 +145,11 @@ async function evaluate(record: DecisionRecord, deps: ReplayDeps, o: { maxChange
   const evidence = await capturedEvidence(record, truth === 'unknown' ? undefined : attributes, t, history, deps.keyState, run);
   return { blocked: [], truth, unknowns: unique(unknowns), tree: result.tree, reads: run.reads, history, ...evidence };
 }
+
+const historyLimitsOf = (record: DecisionRecord, deps: ReplayDeps, maxChanges: number): ReplayHistoryLimits => {
+  const limits = deps.limits;
+  return { maxChanges, maxKeys: limits.maxKeys, window: replayWindow(record, limits), ...(limits.precisionMs === undefined ? {} : { precisionMs: limits.precisionMs }), ...(deps.now === undefined ? {} : { now: deps.now }) };
+};
 
 /** The attribute contributor, when the record captured scope nodes for rule 6 to check. */
 const attributeCheck = (record: DecisionRecord, deps: ReplayDeps): AttributeHistoryContributor | undefined =>

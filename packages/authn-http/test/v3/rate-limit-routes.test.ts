@@ -89,7 +89,7 @@ function inject(mw: RateLimitMiddleware, get: (key: string) => unknown): void {
   // Own properties shadow the @Autoinject and @Config getters of the prototype.
   Object.defineProperty(mw, 'Store', { value: new MemoryThrottleStore() });
   Object.defineProperty(mw, 'Ipv6Prefix', { value: 64 });
-  Object.defineProperty(mw, 'Configuration', { value: { get } });
+  Object.defineProperty(mw, 'Configuration', { value: { get, isBranched: () => false } });
   Object.defineProperty(mw, 'Validator', { value: validator });
 }
 
