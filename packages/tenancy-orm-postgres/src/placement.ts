@@ -1,6 +1,6 @@
-import { Injectable } from '@spinajs/di';
-import { executeSql, sql, sqlDialectOf } from '@spinajs/orm';
-import type { IDriverOptions, OrmDriver } from '@spinajs/orm';
+import { DI, Injectable } from '@spinajs/di';
+import { ORM_CONNECTION, OrmException, sqlDialectOf } from '@spinajs/orm';
+import type { IDriverOptions, OrmDriver, SelectQueryBuilder } from '@spinajs/orm';
 import { POSTGRES_SQL_DIALECT, PostgresOrmDriver, searchPathOf } from '@spinajs/orm-postgres';
 import { TenantPlacementDriver } from '@spinajs/tenancy-orm';
 
@@ -23,12 +23,28 @@ export class PostgresTenantPlacement extends TenantPlacementDriver {
 
   public async schemaExists(base: string, schema: string): Promise<boolean> {
     // PostgreSQL skips a schema of the search path that does not exist, and the tenant would run on the shared ones alone
-    const found = await executeSql(sql`SELECT 1 AS found FROM pg_namespace WHERE nspname = ${schema}`, { connection: base });
-    return found.length > 0;
+    const found = await namespaceOf(connection(base), schema).take(1);
+    return rows(found).length > 0;
   }
 
   public async tablesIn(base: string, schema: string): Promise<ReadonlySet<string>> {
-    const rows = await executeSql(sql<{ name: string }>`SELECT c.relname AS name FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = ${schema}`, { connection: base });
-    return new Set(rows.map((row) => row.name));
+    const db = connection(base);
+    const found = await db.select().from('pg_class').columns(['relname']).whereIn('relnamespace', namespaceOf(db, schema));
+    return new Set(rows(found).flatMap((row) => (typeof row.relname === 'string' ? [row.relname] : [])));
   }
+}
+
+// Unqualified on purpose: the PostgreSQL driver refuses a schema qualifier, and pg_catalog is searched before every schema of the path.
+function namespaceOf(db: OrmDriver, schema: string): SelectQueryBuilder {
+  return db.select().from('pg_namespace').columns(['oid']).where('nspname', schema);
+}
+
+function connection(name: string): OrmDriver {
+  const driver = DI.resolve(ORM_CONNECTION, [name]);
+  if (!driver) throw new OrmException(`tenancy-orm-postgres: connection ${name} does not exist`);
+  return driver;
+}
+
+function rows(result: unknown): Array<Record<string, unknown>> {
+  return Array.isArray(result) ? result.filter((row): row is Record<string, unknown> => row !== null && typeof row === 'object') : [];
 }

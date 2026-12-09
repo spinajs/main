@@ -23,7 +23,7 @@ Import it before the Orm resolves. Without a placement driver for a connection, 
 | `sharedSchemas(base)` | `Options.Schema` of the base connection as a list; `['public']` when it names none |
 | `withSchemas(options, schemas)` | the options with `Options.Schema` set to the list, which the driver sends as `SET search_path TO ...` |
 | `schemaExists(base, schema)` | one row in `pg_namespace` |
-| `tablesIn(base, schema)` | `pg_class` joined to `pg_namespace` |
+| `tablesIn(base, schema)` | the `pg_class` rows of the schema, its `pg_namespace` row read in a sub-select of the same statement |
 
 ## Services
 
