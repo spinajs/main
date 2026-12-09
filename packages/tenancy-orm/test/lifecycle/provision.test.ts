@@ -134,6 +134,23 @@ describe('provisioning a row-mode tenant', function () {
     expect((await (await tenantRegistry()).find({ domain: 'acme.example' }))?.id).to.eq('acme');
   });
 
+  it('refuses settings without a JSON form or over 65,535 bytes of JSON, before it writes the tenant', async () => {
+    await expect(lifecycle.provision({ ...ACME, settings: { rate: Number.NaN } })).to.be.rejectedWith(InvalidArgument, 'NaN');
+    await expect(lifecycle.provision({ ...ACME, settings: { blob: 'x'.repeat(65_536) } })).to.be.rejectedWith(InvalidArgument, 'the limit is 65535');
+    expect(await TenantModel.where('id', 'acme').first()).to.eq(undefined);
+    expect(ran).to.deep.eq([]);
+  });
+
+  it('compares a retry by the JSON form of the settings, so a Date resumes the provisioning it started', async () => {
+    const input = { ...ACME, settings: { since: new Date('2026-12-09T10:00:00.000Z') } };
+    Flaky.failures = 1;
+    await expect(lifecycle.provision(input)).to.be.rejectedWith(InvalidOperation);
+
+    const acme = await lifecycle.provision(input);
+    expect(acme.state).to.eq('active');
+    expect(acme.settings).to.deep.eq({ since: '2026-12-09T10:00:00.000Z' });
+  });
+
   it('leaves a failed provisioning inactive and free, names the seeder, and does not run the finished seeders again', async () => {
     Flaky.failures = 1;
     await expect(lifecycle.provision(ACME))

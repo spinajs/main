@@ -50,6 +50,13 @@ function sized(id: string, settings: Record<string, unknown>): Record<string, un
   return settings;
 }
 
+/** `settings` as the settings column stores them. @throws InvalidArgument for a value without a JSON form or settings over 65,535 bytes of JSON */
+export function storableSettings(id: string, settings: Settings): Record<string, unknown> {
+  const json = jsonForm(settings);
+  if (!isPlainObject(json)) throw new InvalidArgument(`tenancy-orm: the settings of tenant "${id}" are an object`, 'settings');
+  return sized(id, json);
+}
+
 /**
  * Writes the overrides of a tenant at the paths `tenancy.config.overridable` lists, in the configuration's shape, after
  * `checkTenantSettings` accepted the whole resulting settings object. In one process the writes of one tenant take
