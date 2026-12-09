@@ -68,6 +68,11 @@ export function updateModelDescriptor(targetOrForward: any, callback: (descripto
   callback(descriptor);
 }
 
+// Orm.resolve() installs the static mixins only on the models registered by then, so a later one keeps these stubs.
+function notRegistered(model: { name: string }, method: string): OrmException {
+  return new OrmException(`${model.name}.${method}(): ${model.name} was not registered when the Orm resolved; import it before DI.resolve(Orm)`);
+}
+
 export class ModelBase<M = unknown> implements IModelBase {
   private _container: IContainer;
 
@@ -385,25 +390,25 @@ export class ModelBase<M = unknown> implements IModelBase {
   }
 
   public static getModelDescriptor(): IModelDescriptor {
-    throw new Error('Not implemented');
+    throw notRegistered(this, 'getModelDescriptor');
   }
 
   public static getRelationDescriptor(_relation: string): IRelationDescriptor {
-    throw new Error('Not implemented');
+    throw notRegistered(this, 'getRelationDescriptor');
   }
 
   /**
    * Clears all data in table
    */
   public static truncate() {
-    throw new Error('Not implemented');
+    throw notRegistered(this, 'truncate');
   }
 
   /**
    * Get all data from db
    */
   public static all<T extends typeof ModelBase>(this: T, _page?: number, _perPage?: number): SelectQueryBuilder<Array<InstanceType<T>>> {
-    throw new Error('Not implemented');
+    throw notRegistered(this, 'all');
   }
 
   /**
@@ -412,7 +417,7 @@ export class ModelBase<M = unknown> implements IModelBase {
    * @param _data - data to insert
    */
   public static insert<T extends typeof ModelBase>(this: T, _data: InstanceType<T> | Partial<InstanceType<T>> | PickRelations<T> | Array<InstanceType<T>> | Array<Partial<InstanceType<T>>>, _insertBehaviour: InsertBehaviour = InsertBehaviour.None): Promise<IUpdateResult> {
-    throw new Error('Not implemented');
+    throw notRegistered(this, 'insert');
   }
 
   /**
@@ -430,7 +435,7 @@ export class ModelBase<M = unknown> implements IModelBase {
   public static where<T extends typeof ModelBase>(this: T, statement: Wrap): ISelectQueryBuilder<Array<InstanceType<T>>> & T['_queryScopes'];
   public static where<T extends typeof ModelBase>(this: T, column: WhereCatchAllColumn<InstanceType<T>> | boolean | WhereFunction<InstanceType<T>> | RawQuery | PartialArray<InstanceType<T>> | Wrap | (OrmStrict extends true ? never : PickRelations<T>), operator?: WhereOperator<Op | SqlOperator>, value?: any): ISelectQueryBuilder<Array<InstanceType<T>>> & T['_queryScopes'];
   public static where<T extends typeof ModelBase>(this: T, _column: unknown, _operator?: unknown, _value?: unknown): ISelectQueryBuilder<Array<InstanceType<T>>> & T['_queryScopes'] {
-    throw new Error('Not implemented');
+    throw notRegistered(this, 'where');
   }
 
   /**
@@ -439,14 +444,14 @@ export class ModelBase<M = unknown> implements IModelBase {
    * @param _data - data to set
    */
   public static update<T extends typeof ModelBase>(this: T, _data: Partial<InstanceType<T>>): UpdateQueryBuilder<InstanceType<T>> & T['_queryScopes'] {
-    throw new Error('Not implemented');
+    throw notRegistered(this, 'update');
   }
 
   /**
    * Tries to find all models with given primary keys
    */
   public static find<T extends typeof ModelBase>(this: T, _pks: any[]): Promise<Array<InstanceType<T>>> {
-    throw new Error('Not implemented');
+    throw notRegistered(this, 'find');
   }
 
   /**
@@ -456,7 +461,7 @@ export class ModelBase<M = unknown> implements IModelBase {
    */
   public static first<T extends typeof ModelBase>(this: T, callback?: (builder: IWhereBuilder<InstanceType<T>> & T['_queryScopes']) => void): Promise<InstanceType<T>>;
   public static first<T extends typeof ModelBase>(this: T): Promise<InstanceType<T>> {
-    throw new Error('Not implemented');
+    throw notRegistered(this, 'first');
   }
 
   /**
@@ -466,7 +471,7 @@ export class ModelBase<M = unknown> implements IModelBase {
    */
   public static last<T extends typeof ModelBase>(this: T, callback?: (builder: IWhereBuilder<InstanceType<T>> & T['_queryScopes']) => void): Promise<InstanceType<T>>;
   public static last<T extends typeof ModelBase>(this: T): Promise<InstanceType<T>> {
-    throw new Error('Not implemented');
+    throw notRegistered(this, 'last');
   }
 
   /**
@@ -474,7 +479,7 @@ export class ModelBase<M = unknown> implements IModelBase {
    */
   public static newest<T extends typeof ModelBase>(this: T, callback?: (builder: IWhereBuilder<InstanceType<T>> & T['_queryScopes']) => void): Promise<InstanceType<T>>;
   public static newest<T extends typeof ModelBase>(this: T): Promise<InstanceType<T>> {
-    throw new Error('Not implemented');
+    throw notRegistered(this, 'newest');
   }
 
   /**
@@ -482,7 +487,7 @@ export class ModelBase<M = unknown> implements IModelBase {
    */
   public static oldest<T extends typeof ModelBase>(this: T, callback?: (builder: IWhereBuilder<InstanceType<T>> & T['_queryScopes']) => void): Promise<InstanceType<T>>;
   public static oldest<T extends typeof ModelBase>(this: T): Promise<InstanceType<T>> {
-    throw new Error('Not implemented');
+    throw notRegistered(this, 'oldest');
   }
 
   /**
@@ -490,14 +495,14 @@ export class ModelBase<M = unknown> implements IModelBase {
    */
   public static count<T extends typeof ModelBase>(this: T, callback?: (builder: IWhereBuilder<InstanceType<T>> & T['_queryScopes']) => void): Promise<number>;
   public static count<T extends typeof ModelBase>(this: T): Promise<number> {
-    throw new Error('Not implemented');
+    throw notRegistered(this, 'count');
   }
 
   /**
    * Tries to find all models in db. If not all exists, throws exception
    */
   public static findOrFail<T extends typeof ModelBase>(this: T, _pks: any[]): Promise<Array<InstanceType<T>>> {
-    throw new Error('Not implemented');
+    throw notRegistered(this, 'findOrFail');
   }
 
   /**
@@ -505,7 +510,7 @@ export class ModelBase<M = unknown> implements IModelBase {
    *
    */
   public static get<T extends typeof ModelBase>(this: T, _pk: any): Promise<InstanceType<T>> {
-    throw new Error('Not implemented');
+    throw notRegistered(this, 'get');
   }
 
   /**
@@ -513,7 +518,7 @@ export class ModelBase<M = unknown> implements IModelBase {
    *
    */
   public static getOrFail<T extends typeof ModelBase>(this: T, _pk: any): Promise<InstanceType<T>> {
-    throw new Error('Not implemented');
+    throw notRegistered(this, 'getOrFail');
   }
 
   /**
@@ -522,7 +527,7 @@ export class ModelBase<M = unknown> implements IModelBase {
    * NOTE: it checks for unique fields constraint
    */
   public static getOrNew<T extends typeof ModelBase>(this: T, _data?: Partial<InstanceType<T>>): Promise<InstanceType<T>> {
-    throw new Error('Not implemented');
+    throw notRegistered(this, 'getOrNew');
   }
 
   /**
@@ -530,7 +535,7 @@ export class ModelBase<M = unknown> implements IModelBase {
    * that dont need full ORM model to involve, or other non standard operations eg. joins or raw data queries based on this model
    */
   public static query<T extends typeof ModelBase>(this: T): ISelectQueryBuilder<Array<InstanceType<T>>> & T['_queryScopes'] {
-    throw new Error('Not implemented');
+    throw notRegistered(this, 'query');
   }
 
   /**
@@ -540,7 +545,7 @@ export class ModelBase<M = unknown> implements IModelBase {
    * @param _owner - owner model
    */
   public static populate<R extends typeof ModelBase>(_relation: string, _owner: ModelBase | number | string): ISelectQueryBuilder<Array<InstanceType<R>>> & R['_queryScopes'] {
-    throw new Error('Not implemented');
+    throw notRegistered(this, 'populate');
   }
 
   /**
@@ -548,7 +553,7 @@ export class ModelBase<M = unknown> implements IModelBase {
    *
    */
   public static select<T extends typeof ModelBase>(this: T): ISelectQueryBuilder<Array<InstanceType<T>>> & T['_queryScopes'] {
-    throw new Error('Method not implemented.');
+    throw notRegistered(this, 'select');
   }
 
   /**
@@ -559,7 +564,7 @@ export class ModelBase<M = unknown> implements IModelBase {
    * @param data - model width data to check
    */
   public static getOrCreate<T extends typeof ModelBase>(this: T, _pk: string | number | null, _data?: Partial<InstanceType<T>>): Promise<InstanceType<T>> {
-    throw new Error('Not implemented');
+    throw notRegistered(this, 'getOrCreate');
   }
 
   /**
@@ -568,7 +573,7 @@ export class ModelBase<M = unknown> implements IModelBase {
    * @param  data - initial model data
    */
   public static create<T extends typeof ModelBase>(this: T, _data: Partial<InstanceType<T>>): Promise<InstanceType<T>> {
-    throw new Error('Not implemented');
+    throw notRegistered(this, 'create');
   }
 
   /**
@@ -578,22 +583,22 @@ export class ModelBase<M = unknown> implements IModelBase {
    * @param pk - primary key or keys
    */
   public static destroy<T extends typeof ModelBase>(this: T, _pk?: any | any[]): DeleteQueryBuilder<InstanceType<T>> & T['_queryScopes'] {
-    throw new Error('Not implemented');
+    throw notRegistered(this, 'destroy');
   }
 
   /**
    * Checks if model exists in db
    */
   public static exists(): Promise<boolean> {
-    throw new Error('Not implemented');
+    throw notRegistered(this, 'exists');
   }
 
   public static whereExists<R extends typeof ModelBase, T extends typeof ModelBase>(this: T, _qOrR: string | ISelectQueryBuilder<T>, _func?: WhereFunction<InstanceType<R>>): ISelectQueryBuilder<Array<InstanceType<T>>> {
-    throw new Error('Not implemented');
+    throw notRegistered(this, 'whereExists');
   }
 
   public static whereNotExists<R extends typeof ModelBase, T extends typeof ModelBase>(this: T, _qOrR: string | ISelectQueryBuilder<T>, _func?: WhereFunction<InstanceType<R>>): ISelectQueryBuilder<Array<InstanceType<T>>> {
-    throw new Error('Not implemented');
+    throw notRegistered(this, 'whereNotExists');
   }
 
   /**
@@ -602,7 +607,7 @@ export class ModelBase<M = unknown> implements IModelBase {
    * Resolves with whatever the callback returned.
    */
   public static transaction<T extends typeof ModelBase, R>(this: T, _callback: (trx: OrmDriver) => Promise<R>, _options?: ITransactionOptions): Promise<R> {
-    throw new Error('Not implemented');
+    throw notRegistered(this, 'transaction');
   }
 
   constructor(data?: Partial<M>) {

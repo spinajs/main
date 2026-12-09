@@ -30,6 +30,7 @@ import { SqlOperator } from '../src/enums.js';
 import { DateTime } from 'luxon';
 import { UuidConverter } from '../src/converters.js';
 import { _update } from '../src/fp.js';
+import { OrmException } from '../src/exceptions.js';
 
 chai.use(chaiAsPromised);
 chai.use(chaiSubset);
@@ -90,7 +91,19 @@ describe('General model tests', () => {
 
     expect(() => {
       ModelNoDescription.where('1', 1);
-    }).to.throw('Not implemented');
+    }).to.throw(OrmException, 'ModelNoDescription.where(): ModelNoDescription was not registered when the Orm resolved; import it before DI.resolve(Orm)');
+  });
+
+  it('names a model registered after the Orm resolved', async () => {
+    await db();
+
+    @Model('late_registered_model')
+    class LateRegisteredModel extends ModelBase {}
+
+    const notRegistered = (method: string) => `LateRegisteredModel.${method}(): LateRegisteredModel was not registered when the Orm resolved; import it before DI.resolve(Orm)`;
+    expect(() => LateRegisteredModel.where('Id', 1)).to.throw(OrmException, notRegistered('where'));
+    expect(() => LateRegisteredModel.get(1)).to.throw(OrmException, notRegistered('get'));
+    expect(() => LateRegisteredModel.select()).to.throw(OrmException, notRegistered('select'));
   });
 
   it('Model should throw if invalid connection', async () => {
