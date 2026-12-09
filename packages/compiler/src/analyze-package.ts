@@ -149,7 +149,7 @@ export async function analyzePackage(options: AnalyzeOptions): Promise<ManifestF
   // The written socket entries drop each event's `handler` (`withoutRetypingHints`); the authz section and the flow pass
   // read the handler's own decorators, so both start from the unstripped entries.
   const socketHandlers = effectiveSockets.slice(0, ownSockets.length).filter((c) => isListed('socketControllers', c));
-  const { authz, flow } = authzOf(ctx, files, { controllers, socketControllers, schedules, commands, resources }, { controllers, socketControllers: socketHandlers }, models);
+  const { authz, flow } = authzOf(ctx, files, { controllers, socketControllers: socketHandlers, schedules, commands, resources }, { controllers, socketControllers: socketHandlers }, models);
 
   const sqlQueries = run(extractSqlQueries);
   const sqlDialects = run(extractSqlDialects);

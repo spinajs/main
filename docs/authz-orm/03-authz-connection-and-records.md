@@ -5,7 +5,7 @@ authz-orm keeps the ancestor table and the scope attribute tables on the ORM con
 ## How it works
 
 1. authz-orm's package config (`config/db.ts`) sets `db.Aliases.authz: 'default'`. Package config merges before the app's, so an app's `db.Aliases.authz` wins.
-2. `Orm.resolve()` stores the named connection under the extra name `authz` ([`@spinajs/orm` connections](../orm/01-connections.md)). The records `AncestorRecord`, `ScopeAttributeRecord` and `ScopeAttributeVersionRecord` carry `@Connection('authz')` (`AUTHZ_CONNECTION` from `@spinajs/authz`), and the migrations `AuthzResourceAncestor_2026_10_14_00_00_00`, `AuthzResourceLock_2026_11_30_00_00_00`, `AuthzScopeAttribute_2026_10_02_00_00_00` and `AuthzScopeAttributeKey_2026_11_25_00_00_00` run there.
+2. `Orm.resolve()` stores the named connection under the extra name `authz` ([`@spinajs/orm` connections](../orm/01-connections.md)). The records `AncestorRecord`, `ScopeAttributeRecord` and `ScopeAttributeVersionRecord` carry `@Connection('authz')` (`AUTHZ_CONNECTION` from `@spinajs/authz`), and the migrations `AuthzResourceAncestor_2026_10_14_00_00_00`, `AuthzResourceAncestorBinaryIds_2026_11_27_00_00_00`, `AuthzResourceLock_2026_11_30_00_00_00`, `AuthzScopeAttribute_2026_10_02_00_00_00` and `AuthzScopeAttributeKey_2026_11_25_00_00_00` run there.
 3. At every domain boot, `AuthzOrmContributor` runs `checkResourceConnections(orm)`. It fails with `AuthzConfigError` when no connection answers to `authz`, or when an `@AccessResource` model uses another connection. The list filter joins the resource table with `authz_assignment` and `authz_resource_ancestor`, so they must share one database.
 4. On a write of an `@AccessResource` model, `AncestorObserver` checks that the statement's connection is the one `AncestorRecord` lives on, before it touches a row. It then reads and writes `authz_resource_ancestor` through `AncestorRecord` in the statement's transaction.
 5. `authz:ancestors-verify` and `authz:ancestors-rebuild` take the connection of the type's first registered model, which must be the record's; a type without a model uses the record's connection.
@@ -32,7 +32,7 @@ export default {
 
 ### `authz_resource_ancestor`
 
-Migration `AuthzResourceAncestor_2026_10_14_00_00_00`, record `AncestorRecord`. One row per proper ancestor of a resource: no self row, no `$global` row. Index `authz_resource_ancestor_up` on `(ancestor_type, ancestor_id)`.
+Migration `AuthzResourceAncestor_2026_10_14_00_00_00` creates it, `AuthzResourceAncestorBinaryIds_2026_11_27_00_00_00` gives `resource_id` and `ancestor_id` a binary collation on MySQL ([details](06-ancestor-table.md#schema)); record `AncestorRecord`. One row per proper ancestor of a resource: no self row, no `$global` row. Index `authz_resource_ancestor_up` on `(ancestor_type, ancestor_id)`.
 
 | Column | Type | Meaning |
 | --- | --- | --- |
