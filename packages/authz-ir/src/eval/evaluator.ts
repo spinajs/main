@@ -72,6 +72,7 @@ export class IREvaluator {
 
   /** `allowed(p, perm, r) = perm(p, r) ∧ ceiling(p, perm, r) ∧ delegation(p, perm, r)` (G6). */
   async check(input: EvalInput): Promise<CheckResult> {
+    if (this.ir.principal.companions === 'refuse' && carriesCompanions(input.principal)) return { truth: 'deny', tree: explainNode(`${input.principal.type}:${input.principal.id} carries companions`, 'deny', 'principal.companions') };
     const binding = own(this.ir.permissions, input.permission) ? this.ir.permissions[input.permission] : undefined;
     const resource = rootRef(input.resource);
     if (binding === undefined) return { truth: 'deny', tree: explainNode(`${input.permission} is bound to no relation`, 'deny', 'permissions') };
@@ -202,4 +203,16 @@ function rootRef(r: EvalInput['resource']): ObjectRef {
   if (r.type === GLOBAL_TYPE && (r.id === undefined || r.id === GLOBAL_OBJECT.id)) return GLOBAL_OBJECT;
   if (typeof r.id !== 'string' || r.id === '') throw new TypeError(`IREvaluator checks one object; ${r.type} has no id`);
   return { type: r.type, id: r.id };
+}
+
+// The engine's gate stops at the same depth (principal-gate.ts).
+const MAX_CHAIN = 64;
+
+/** The engine's `authz.principals.companions: 'refuse'` gate: the principal or one of its onBehalfOf chain carries companions. */
+function carriesCompanions(p: PrincipalFacts): boolean {
+  let hops = 0;
+  for (let f: PrincipalFacts | undefined = p; f !== undefined; f = f.onBehalfOf) {
+    if (hops++ > MAX_CHAIN || (f.companions?.length ?? 0) > 0) return true;
+  }
+  return false;
 }

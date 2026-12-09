@@ -2,7 +2,7 @@ import { BUILTIN_CONDITION_FUNCTIONS, parseResourceKey, resourceKey } from '@spi
 import type { Condition, DecisionRecord, PrincipalFactsRecord, ReplayMissing } from '@spinajs/authz';
 
 import type { CaveatContext } from '../eval/caveats.js';
-import { GLOBAL_TYPE, parseSubjectTypeRef } from '../ir.js';
+import { GLOBAL_TYPE, parseSubjectTypeRef, readsCompanions } from '../ir.js';
 import type { PolicyIR, PrincipalFacts } from '../ir.js';
 import type { ReplayWindow } from './ports.js';
 
@@ -57,16 +57,23 @@ export function policyProblems(record: DecisionRecord, ir: PolicyIR): ReplayMiss
 
 const companionTypes = (f: PrincipalFactsRecord | undefined): string[] => (f === undefined ? [] : [...(f.companions ?? []).map((key) => parseResourceKey(key).type), ...companionTypes(f.onBehalfOf)]);
 
-/** Companions the IR reads only through `principalTypes`; RBAC also lets a companion's own assignments speak, which the IR does not model. */
-function companionProblem(record: DecisionRecord, ir: PolicyIR): string | undefined {
-  const types = new Set([...companionTypes(record.facts?.principal), ...companionTypes(record.facts?.actor)]);
-  if (types.size === 0) return undefined;
+/** The first stored relation that admits a companion's type as a plain subject. */
+function heldBy(ir: PolicyIR, types: ReadonlySet<string>): string | undefined {
   for (const [type, def] of Object.entries(ir.types)) {
     for (const [relation, rel] of Object.entries(def.relations)) {
       const held = rel.allowed.map(parseSubjectTypeRef).find((a) => a.relation === undefined && types.has(a.type));
-      if (held !== undefined) return `a companion of type ${held.type} may hold ${type}#${relation}, which the IR reads for the principal alone`;
+      if (held !== undefined) return `a companion of type ${held.type} may hold ${type}#${relation}`;
     }
   }
+  return undefined;
+}
+
+/** Companions the IR reads through `principalTypes` or on relations marked `companionsHold`; an IR that marks nothing may read a companion's assignments as the principal's own. */
+function companionProblem(record: DecisionRecord, ir: PolicyIR): string | undefined {
+  const types = new Set([...companionTypes(record.facts?.principal), ...companionTypes(record.facts?.actor)]);
+  if (types.size === 0) return undefined;
+  const held = readsCompanions(ir) ? undefined : heldBy(ir, types);
+  if (held !== undefined) return `${held}, and the policy was compiled before its relations said whether a companion's tuples count`;
   const caveats = Object.values(ir.caveats);
   if (!caveats.some((c) => c.principalTypes !== undefined) && caveats.some((c) => conditionReads(c.expr).includes('principal.type'))) return 'the policy was compiled before principalTypes read companions: it reads them as principal.type';
   return undefined;
