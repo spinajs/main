@@ -138,12 +138,13 @@ export async function bootPostgresRlsApp(): Promise<RlsApp | undefined> {
   const database = `td_04b_tenant_rls_${randomBytes(4).toString('hex')}`;
   // The database first: the roles hold privileges in it.
   const drop = (): Promise<void> => onAdmin([`DROP DATABASE IF EXISTS "${database}" WITH (FORCE)`, `DROP ROLE IF EXISTS "${ROLES.app}"`, `DROP ROLE IF EXISTS "${ROLES.other}"`]);
-  try {
-    await onAdmin([`CREATE DATABASE "${database}"`]);
-  } catch (err) {
-    // A port that accepts and then drops the connection answers the probe above.
-    return skip(err instanceof Error ? err.message : String(err));
-  }
+  // A port that accepts and then drops the connection answers the probe above; only connecting decides a skip.
+  const refused = await onAdmin([]).then(
+    () => undefined,
+    (err: unknown) => (err instanceof Error ? err.message : String(err)),
+  );
+  if (refused !== undefined) return skip(refused);
+  await onAdmin([`CREATE DATABASE "${database}"`]);
   try {
     // A read replica on the same database: model selects run on a second driver, as in production.
     return await bootWith({ Driver: 'orm-driver-postgres', ...POSTGRES, Database: database, Pool: { Max: 6 }, Replicas: [{}] }, drop);

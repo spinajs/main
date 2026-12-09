@@ -11,7 +11,9 @@ import { actingAs, bootPostgresRlsApp, bootRlsApp } from './support/rls-app.js';
 import type { RlsApp } from './support/rls-app.js';
 import { RlsInvoice, RlsMemo, declareRlsModels, forgetRlsModels } from './support/rls-models.js';
 
-const TO_ONE_POPULATE = /^NotSupported: tenancy-orm: select on tenant table /;
+const TO_ONE_POPULATE = /^NotSupported: tenancy-orm: select on tenant table \S+ of \w+ populates the to-one relation /;
+// Folder.Children is a @Recursive() has-many: the recursive part is not filtered by tenant until v4-td-03f-recursive-tenant.
+const RECURSIVE_POPULATE = /^NotSupported: tenancy-orm: select on tenant table folder of Folder is a recursive query/;
 const RECURSIVE_BELONGS_TO = /^NotSupported: @Recursive\(\) is supported on a has-many relation only/;
 
 /** The refusals allowed, by kind; any other refusal fails the suite. */
@@ -22,8 +24,8 @@ const ALLOWED_REFUSALS: ReadonlyMap<IsolationOperationKind, readonly RegExp[]> =
   ['upsert', [/^NotSupported: tenancy-orm: insert into /]],
   // A populated to-one relation, until v4-td-03a-to-one-join-tenant; by design, Invoice.Tags through a junction whose
   // tenant column Tag cannot show; and the test model Folder.Parent is a @Recursive() belongs-to, which the ORM refuses.
-  ['populate', [TO_ONE_POPULATE, /^NotSupported: tenancy-orm: select on invoice_tag goes through model Tag/, RECURSIVE_BELONGS_TO]],
-  ['populate-nested', [TO_ONE_POPULATE, RECURSIVE_BELONGS_TO]],
+  ['populate', [TO_ONE_POPULATE, RECURSIVE_POPULATE, /^NotSupported: tenancy-orm: select on invoice_tag goes through model Tag/, RECURSIVE_BELONGS_TO]],
+  ['populate-nested', [TO_ONE_POPULATE, RECURSIVE_POPULATE, RECURSIVE_BELONGS_TO]],
   // Not tenancy-orm: the ORM aliases folder's self-join $folder$ and $Folder$, one name to SQLite, until
   // v4-orm-sqlite-self-join-alias-case.
   ['join', [/^OrmException: .*ambiguous column name: main\.\$folder\$/]],
