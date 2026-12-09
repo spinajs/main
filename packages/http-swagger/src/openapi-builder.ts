@@ -5,6 +5,7 @@ import { Logger, Log } from '@spinajs/log';
 import { SCHEMA_SYMBOL, SchemaProvider } from '@spinajs/validation';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { safeParse } from '@spinajs/util';
+import { DateTime } from 'luxon';
 import {
   IOpenApiDocument,
   IOpenApiExample,
@@ -63,6 +64,9 @@ const BODY_PARAMS = new Set<string>([
   ParameterType.RawBody,
   ParameterType.FromXml,
 ]);
+
+/** A set because `IRouteParameter.Type` is `ParameterType | string`, which no-unsafe-enum-comparison refuses to compare. */
+const FROM_BODY = new Set<string>([ParameterType.FromBody]);
 
 /**
  * Body params that are parsed from a multipart/form upload at runtime (see
@@ -239,6 +243,30 @@ function argumentName(param: IRouteParameter): string {
 
 function availablePlaceholders(placeholders: string[]): string {
   return placeholders.length > 0 ? `Available placeholders: ${placeholders.join(', ')}.` : 'The route declares no path placeholders at all.';
+}
+
+/**
+ * Whether `FromBody` reads the only `@Body()` argument from the field of its name rather than as the whole body: a
+ * `DateTime`, or a type whose hydrator declares `ReadsValue`. Mirrors `FromBody.readsValue` of `@spinajs/http`.
+ */
+function readsValue(param: IRouteParameter): boolean {
+  if (param.RuntimeType === DateTime) return true;
+  if (!param.RuntimeType || isTypedArray(param.RuntimeType)) return false;
+  const metadata: unknown = Reflect.getMetadata('custom:arg_hydrator', param.RuntimeType);
+  const hydrator = typeof metadata === 'object' && metadata !== null && 'hydrator' in metadata ? metadata.hydrator : undefined;
+  return typeof hydrator === 'function' && 'ReadsValue' in hydrator && hydrator.ReadsValue === true;
+}
+
+/**
+ * The body of a route whose only body argument is `param`: its own schema, or one field of its name, required only with
+ * `@Body({ required: true })`, when `FromBody` reads it as one value. The other body decorators always pass the whole body.
+ */
+function singleBodySchema(param: IRouteParameter, schema: IOpenApiSchema): IOpenApiSchema {
+  if (!FROM_BODY.has(param.Type) || !readsValue(param)) return schema;
+  const name = param.Name || `param_${param.Index}`;
+  const options: unknown = param.Options;
+  const required = typeof options === 'object' && options !== null && 'required' in options && options.required === true;
+  return { type: 'object', properties: { [name]: schema }, ...(required ? { required: [name] } : {}) };
 }
 
 // Each build documents the current controllers with the current config; a cached builder
@@ -1474,7 +1502,7 @@ ${line}` : line;
         required: true,
         content: {
           [contentType]: {
-            schema: this.expandNamedSchemas(this.schemaFromParam(bp.param, bp.doc?.type)),
+            schema: singleBodySchema(bp.param, this.expandNamedSchemas(this.schemaFromParam(bp.param, bp.doc?.type))),
           },
         },
       };
