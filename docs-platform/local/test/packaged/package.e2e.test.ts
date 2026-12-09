@@ -1,15 +1,17 @@
-import { execFile } from 'node:child_process';
+import { execFile, spawn, type ChildProcess } from 'node:child_process';
+import { once } from 'node:events';
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 
-import { Client } from '@modelcontextprotocol/client';
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { FIXTURE_COMMIT } from '@docs-platform/core/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { PACKAGE_TEST_BIN, writePackedFixture } from '../support/packed-fixture.ts';
+import { waitForStderr } from '../support/process.ts';
 import { isErrorResult, textOf } from '../support/stdio-client.ts';
 
 function cleanEnv(extra: Record<string, string>): Record<string, string> {
@@ -69,6 +71,39 @@ describe('package mode over stdio', () => {
 
   it('warns on stderr that the project runs another version', () => {
     expect(stderr).toMatch(/warn .*4\.0\.3.*@spinajs 4\.1\.2/);
+    expect(stderr).toContain('install @spinajs/docs-mcp@~4.1');
+  });
+});
+
+describe('package mode over HTTP', () => {
+  let sandbox = '';
+  let child: ChildProcess;
+  let url: URL;
+
+  beforeAll(async () => {
+    sandbox = await realpath(await mkdtemp(join(tmpdir(), 'dp-package-http-')));
+    const indexDir = join(sandbox, 'index');
+    await writePackedFixture(indexDir);
+    child = spawn(process.execPath, [PACKAGE_TEST_BIN, '--http', '--port', '0', '--project', sandbox], {
+      env: cleanEnv({ TEST_INDEX_DIR: indexDir, TEST_PACKAGE_ROOT: join(sandbox, 'pkg'), TEST_PACKAGE_VERSION: '4.0.3' }),
+      stdio: ['ignore', 'ignore', 'pipe'],
+    });
+    const [, address = ''] = await waitForStderr(child, /listening on (http:\/\/127\.0\.0\.1:\d+\/mcp)/);
+    url = new URL(address);
+  }, 60_000);
+
+  afterAll(async () => {
+    child.kill();
+    await once(child, 'exit');
+    await rm(sandbox, { recursive: true, force: true });
+  });
+
+  it('reports the package identity over Streamable HTTP', async () => {
+    const client = new Client({ name: 'package-http-test', version: '1.0.0' });
+    await client.connect(new StreamableHTTPClientTransport(url));
+    expect(client.getServerVersion()?.version).toBe(`4.0.3+${FIXTURE_COMMIT.slice(0, 12)}`);
+    expect(client.getInstructions()).toContain('SpinaJS 4.0.3 documentation');
+    await client.close();
   });
 });
 
