@@ -227,3 +227,5 @@ The `@spinajs/orm-cli` commands are described in [`@spinajs/orm-cli`](../orm-cli
 | `authz:verify` | A diagnostic reaches `--fail-on` (default `error`); under `--fail-on bounded` an error, a bounded holds (`AZV007`) or an undecided assertion (`AZV003` "not decided", `AZV090`) |
 
 A command that throws (a missing optional package, an unreadable manifest in `manifest:diff` or a generator) makes the bin log the message and exit with code `-1` ([Running the CLI](01-running-the-cli.md#exit-codes)). The generators set no exit code of their own.
+
+Run outside an application (no command registered), any command name stops with `error: no application found in <dir>: '<name>' is not a command here. Run spinajs from the application directory.` and exit code 1.
