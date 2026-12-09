@@ -101,7 +101,7 @@ A failed publish is logged (`authz-orm: publishing the move after a committed wr
 | `authz.orm.domain` | `string` | `'root'` | a domain name | The domain whose stores a delete cleans, whose `ChangeBus` and audit it uses, and for which a move is published. |
 | `authz.admin.backend` | `string` | `'MemoryAuthzAdminBackend'` | the class name of a registered `AuthzAdminBackend` | Read to decide where the forget of a delete runs. Owned by `@spinajs/authz` ([AuthzAdmin](../authz/10-authz-admin.md)). |
 
-The CLI commands come from the package config `system.dirs.cli`, which points at `node_modules/@spinajs/authz-orm/lib/cli/commands` ([command discovery](../cli/05-command-discovery.md)). The CLI resolves only the command, so a command resolves the `Orm` before it reads. The boot fails while a migration is pending or failed: run [`npx spinajs migrate-up`](../orm/10-migrations.md#deploying-migrations) first.
+The CLI commands come from the package config `system.dirs.cli`, which points at `node_modules/@spinajs/authz-orm/lib/cli/commands` ([command discovery](../cli/05-command-discovery.md)). The CLI resolves only the command, so a command resolves the `Orm` before it reads. Listing the commands registers no model: a command imports the records it works on when it runs, before it resolves the `Orm`, so `migrate-up` checks the authz-orm tables only in an app that imports the package. The boot fails while a migration is pending or failed: run [`npx spinajs migrate-up`](../orm/10-migrations.md#deploying-migrations) first.
 
 ## Schema
 

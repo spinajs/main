@@ -4,7 +4,6 @@ import { DecisionReplay, ReplayBusy, ReplayInTransaction, resourceKey } from '@s
 import type { ReplayOptions, ReplayReport, ReplayTreeNode, ReplayVerdict } from '@spinajs/authz';
 import { Argument, Command, Option, SystemTask } from '@spinajs/cli';
 
-import '../../replay/index.js';
 import { AuthzOrmCliCommand } from '../base.js';
 
 interface ReplayCliOptions {
@@ -45,6 +44,8 @@ export class ReplayCommand extends AuthzOrmCliCommand {
   public RetryMs = 1000;
 
   public async execute(decisionId: string, options: ReplayCliOptions = {}): Promise<void> {
+    // registers DbDecisionReplay and the decision log and changelog models it reads
+    await import('../../replay/index.js');
     await this.command(
       () => ({ format: choice(options.format, 'text', FORMATS, '--format'), failOn: choice(options.failOn, 'divergent', FAIL_ON, '--fail-on'), replay: maxChangesOf(options.maxChanges) }),
       async ({ format, failOn, replay }) => {

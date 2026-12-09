@@ -1,6 +1,5 @@
 import { Argument, Command } from '@spinajs/cli';
 
-import { actualRows, ancestorTypesOf, diffRows, expectedRows, listedTypes, requireType, undeclaredAncestorTypes, undeclaredLinks } from '../../ancestors/full.js';
 import { registeredTypes } from '../../registry.js';
 import { AuthzOrmCliCommand } from '../base.js';
 
@@ -10,13 +9,14 @@ const MAX_LINES = 50;
 @Argument('type', false, 'resource type; default: every registered type and every type the table lists')
 export class AncestorsVerifyCommand extends AuthzOrmCliCommand {
   public async execute(type?: string): Promise<void> {
+    const { actualRows, ancestorTypesOf, diffRows, expectedRows, listedTypes, requireType, undeclaredAncestorTypes, undeclaredLinks } = await import('../ancestors.js');
     await this.command(
       () => (type === undefined ? undefined : [requireType(type)]),
       async (types) => {
         let failed = false;
         const all = types ?? [...new Set([...registeredTypes(), ...(await listedTypes())])];
         for (const t of all) {
-          const driver = this.driverFor(t);
+          const driver = await this.driverFor(t);
           const d = diffRows(await expectedRows(driver, t), await actualRows(t));
           const undeclared = d.extra.length === 0 ? [] : undeclaredAncestorTypes(t, await ancestorTypesOf(t));
           const lines = [...d.missing.map((x) => `missing ${x}`), ...d.extra.map((x) => `extra ${x}`), ...d.depth.map((x) => `depth ${x}`), ...(undeclared.length > 0 ? [undeclaredLinks(t, undeclared)] : [])];

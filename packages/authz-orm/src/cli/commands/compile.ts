@@ -5,7 +5,6 @@ import { AuthzDomains } from '@spinajs/authz';
 import type { PolicyIR } from '@spinajs/authz-ir';
 import { Command, Option } from '@spinajs/cli';
 
-import { recordPolicyVersion } from '../../changelog/policy-version.js';
 import { ormDomain } from '../../host.js';
 import { compileDomainPolicy } from '../../policy/compile.js';
 import { AuthzOrmCliCommand } from '../base.js';
@@ -30,6 +29,8 @@ const notFound = (e: unknown): boolean => e instanceof Error && 'code' in e && e
 @Option('--record', false, 'store the policy in authz_policy_version, as a booting app with a decision log does')
 export class CompileCommand extends AuthzOrmCliCommand {
   public async execute(options: CompileOptions): Promise<void> {
+    // registers PolicyVersionRecord, whose table only --record needs
+    const policyVersions = options.record === true ? await import('../../changelog/policy-version.js') : undefined;
     await this.command(
       () => {
         if (options.live === true && options.record === true) throw new Error('authz:compile: --record stores policy versions, which never include stored policy; drop --live');
@@ -56,7 +57,7 @@ export class CompileCommand extends AuthzOrmCliCommand {
         this.out(`policyHash ${policy.hash}${stored === 'include' ? ' (effective policy, not a policy version)' : ''}`);
         const opaque = policy.ir.opaque.map((o) => o.name);
         this.out(`opaque ${opaque.length}${opaque.length > 0 ? `: ${opaque.join(', ')}` : ''}`);
-        if (options.record === true) this.out((await recordPolicyVersion(policy.hash, policy.canonical)) ? `recorded ${policy.hash}` : `already recorded ${policy.hash}`);
+        if (policyVersions) this.out((await policyVersions.recordPolicyVersion(policy.hash, policy.canonical)) ? `recorded ${policy.hash}` : `already recorded ${policy.hash}`);
       },
     );
   }

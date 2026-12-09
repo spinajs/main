@@ -6,6 +6,8 @@ import type { ReplayOptions, ReplayReport } from '@spinajs/authz';
 import { DI } from '@spinajs/di';
 
 import { ReplayCommand } from '../../src/cli/commands/replay.js';
+// execute() imports it on its first run; loaded here, or the first test spends its timeout compiling it
+import '../../src/replay/index.js';
 
 const expect = chai.expect;
 

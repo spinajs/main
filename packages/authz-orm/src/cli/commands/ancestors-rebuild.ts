@@ -1,11 +1,7 @@
 import { AuthzConfigError } from '@spinajs/authz';
 import { Argument, Command, Option } from '@spinajs/cli';
+import type { OrmDriver } from '@spinajs/orm';
 
-import { ancestorTypesOf, changedResources, expectedRows, refuseEmptyRead, requireType, storedRows, undeclaredAncestorTypes, undeclaredLinks } from '../../ancestors/full.js';
-import { publishMoved } from '../../ancestors/moved.js';
-import { AncestorRecord } from '../../ancestors/record.js';
-import { lockForRebuild, rebuildLockError } from '../../ancestors/rebuild-lock.js';
-import { pruneLockRows } from '../../ancestors/store.js';
 import { registeredTypes } from '../../registry.js';
 import { AuthzOrmCliCommand } from '../base.js';
 
@@ -22,11 +18,13 @@ export class AncestorsRebuildCommand extends AuthzOrmCliCommand {
   public async execute(type?: string, options: RebuildOptions = {}): Promise<void> {
     const prune = options.prune === true;
     const allowEmpty = options.allowEmpty === true;
+    const { AncestorRecord, ancestorTypesOf, changedResources, expectedRows, lockForRebuild, publishMoved, pruneLockRows, rebuildLockError, refuseEmptyRead, requireType, storedRows, undeclaredAncestorTypes, undeclaredLinks } = await import('../ancestors.js');
     await this.command(
       () => (type === undefined ? registeredTypes() : [prune ? type : requireType(type)]),
       async (types) => {
         // Refuses a type on another connection than the table before the check below reads the table.
-        const drivers = new Map(types.map((t) => [t, this.driverFor(t)]));
+        const drivers = new Map<string, OrmDriver>();
+        for (const t of types) drivers.set(t, await this.driverFor(t));
         const refuseUndeclared = async (t: string): Promise<void> => {
           const undeclared = undeclaredAncestorTypes(t, await ancestorTypesOf(t));
           if (undeclared.length > 0) throw new AuthzConfigError(`${t}: ${undeclaredLinks(t, undeclared)}`);
