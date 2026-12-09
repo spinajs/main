@@ -87,14 +87,16 @@ depends only on objects of the schema goes with it. Remove the objects outside, 
 the schema, and drop again.
 
 In the transaction of the drop, the schema is replaced by an empty tombstone of the same name, marked
-`spinajs:tenant-deleted:<id>:<token>`, with a view for every table and view the schema held: a connection that
-another process still holds fails on each of them (`tenant acme was deleted`) instead of reaching a shared table of
-the same name. The tombstone holds no data. An operator may drop it (`DROP SCHEMA "t_acme" CASCADE`) once every
-process that was running at the time of the drop has restarted.
+`spinajs:tenant-deleted:<id>:<token>`, with a view for every table, view and sequence the schema held: a connection
+that another process still holds fails on each of them (`tenant acme was deleted`) instead of reaching a shared table
+or sequence of the same name. The tombstone holds no data. An operator may drop it (`DROP SCHEMA "t_acme" CASCADE`)
+once every process that was running at the time of the drop has restarted.
 
-The drop locks every table and view of the schema in one transaction, and waits at most 30 seconds for that lock: a
-unit of work that still holds one of them, or one of its sequences (a transaction of a request or job admitted before
-the tenant was closed, a session left idle in a transaction), makes it answer `busy`, and nothing is dropped. The
+The drop locks every table, materialized view and foreign table of the schema in one transaction, and waits at most
+30 seconds for that lock: a unit of work that still holds one of them, or one of its sequences (a transaction of a
+request or job admitted before the tenant was closed, a session left idle in a transaction), makes it answer `busy`,
+and nothing is dropped. It does not lock the schema's views: locking a view locks every table its query reads, so a
+tenant view over a shared table would lock that shared table for every tenant. The
 check is one catalog query, run in that transaction while the lock is held: 0.2 to 0.3 seconds for a schema of 500
 tables on PostgreSQL 16.6. A very large schema can exceed PostgreSQL's `max_locks_per_transaction` (the drop of a
 schema of 500 tables holds about 7,500 locks), and the drop then fails, nothing is dropped, and the setting must be
@@ -102,11 +104,13 @@ raised.
 Two things no catalog shows are not checked. A function whose body (PL/pgSQL, or SQL written as a string) uses the
 schema, and a default or expression that names the schema only inside a string (`nextval('t_acme.seq'::text)`), fail
 at their next call. A logical-replication subscription that includes a table of the schema fails on its next change
-for that table. The lock covers the schema's tables and views. A shared object that uses anything else of the schema
-(a type, function, sequence, collation, operator class or text search configuration), created by another session in
-the instant between the check and the drop, is dropped with it: do not create objects over the schema of a tenant
-that is being deleted. When the drop names a shared object that other shared objects depend on (a view over that
-view), remove those first.
+for that table. The lock covers the schema's tables, materialized views and foreign tables that existed when the drop
+started. A shared object that uses anything else of the schema (a view, type, function, sequence, collation, operator
+class or text search configuration, or a table created after the drop started), created by another session in the
+instant between the check and the drop, is dropped with it: do not create objects over the schema of a tenant that is
+being deleted. The drop names the schema again when it drops it, so do not rename that schema, or create one of its
+name, while the tenant is being deleted. When the drop names a shared object that other shared objects depend on (a
+view over that view), remove those first.
 
 ## Domains
 

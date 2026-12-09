@@ -95,6 +95,16 @@ function lockNotGranted(err: unknown): boolean {
   return false;
 }
 
+// No views: LOCK TABLE of a view also locks every relation its query reads, shared tables included.
+const LOCKED_KINDS = "'r', 'p', 'm', 'f'";
+// Sequences too: an unqualified nextval() of a held connection then fails instead of reaching a shared sequence.
+const TOMBSTONED_KINDS = "'r', 'p', 'v', 'm', 'f', 'S'";
+
+async function relationsOf(driver: OrmDriver, schema: string, kinds: typeof LOCKED_KINDS | typeof TOMBSTONED_KINDS): Promise<string[]> {
+  const rows: unknown = await driver.schema().raw(`SELECT c.relname AS name FROM pg_class c WHERE c.relnamespace = to_regnamespace(?) AND c.relkind IN (${kinds})`, [schema]);
+  return Array.isArray(rows) ? rows.flatMap((row: unknown) => (isRecord(row) && typeof row.name === 'string' ? [row.name] : [])).sort() : [];
+}
+
 async function dependentsOutside(driver: OrmDriver, schema: string): Promise<string[]> {
   const rows: unknown = await driver.schema().raw(DEPENDENTS_OUTSIDE, [schema]);
   // A row it cannot read is an object it cannot name: it blocks, it never reads as "nothing outside".
@@ -131,7 +141,8 @@ export abstract class TenantProvisioner {
    * Drops `schema` when it carries this row's mark and nothing outside it depends on it, and leaves a tombstone of
    * that name over every relation it held; `foreign` for another row's schema, `blocked` with the dependents, `busy`
    * when its relations stay held past the lock timeout (nothing is dropped then); refuses one without a mark. One
-   * transaction.
+   * transaction. Call it outside a transaction: inside one it runs as a savepoint, and its `SET LOCAL lock_timeout`
+   * stays for the rest of the caller's transaction.
    */
   public abstract drop(driver: OrmDriver, schema: string, tenant: string, token: string): Promise<TenantSchemaDrop>;
 
@@ -171,8 +182,8 @@ export class SchemaTenantProvisioner extends TenantProvisioner {
       return await driver.transaction(async (tx): Promise<TenantSchemaDrop> => {
         const mark = await this.owner(tx, schema);
         if (mark === undefined) return { status: 'absent' };
-        const relations = (await tableNames(tx, schema)).sort();
         if (mark === null) {
+          const relations = (await tableNames(tx, schema)).sort();
           throw new InvalidOperation(
             `tenancy-orm: the schema "${schema}" carries no tenant mark, so it is not dropped; it holds ${relations.length > 0 ? relations.join(', ') : 'no table'}, which a drop removes. If it is tenant "${tenant}"'s (created by hand or before the lifecycle), mark it: COMMENT ON SCHEMA ${name} IS '${live}'; then run the deletion again`,
           );
@@ -182,9 +193,11 @@ export class SchemaTenantProvisioner extends TenantProvisioner {
         // Until the commit no other session can create a view, a foreign key or a trigger on these relations; a unit of
         // work still holding one of them makes the drop answer busy after the timeout instead of waiting without end.
         await tx.schema().raw(`SET LOCAL lock_timeout = '${this.lockTimeoutMs}ms'`);
-        if (relations.length > 0) {
+        const locked = await relationsOf(tx, schema, LOCKED_KINDS);
+        if (locked.length > 0) {
           try {
-            await tx.schema().raw(`LOCK TABLE ${relations.map((relation) => `${name}.${quoteIdent(relation)}`).join(', ')} IN ACCESS EXCLUSIVE MODE`);
+            // ONLY: an inheritance child outside the schema is not locked; the dependents check names it.
+            await tx.schema().raw(`LOCK TABLE ${locked.map((relation) => `ONLY ${name}.${quoteIdent(relation)}`).join(', ')} IN ACCESS EXCLUSIVE MODE`);
           } catch (err) {
             if (lockNotGranted(err)) throw new RelationsHeld();
             throw err;
@@ -194,7 +207,7 @@ export class SchemaTenantProvisioner extends TenantProvisioner {
         const dependents = await dependentsOutside(tx, schema);
         if (dependents.length > 0) return { status: 'blocked', dependents };
         // A relation created after the lock goes with the schema too, so it gets its view.
-        const tombstoned = (await tableNames(tx, schema)).sort();
+        const tombstoned = await relationsOf(tx, schema, TOMBSTONED_KINDS);
         try {
           await tx.schema().raw(`DROP SCHEMA ${name} CASCADE`);
         } catch (err) {

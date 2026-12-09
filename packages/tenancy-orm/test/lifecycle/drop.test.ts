@@ -10,6 +10,7 @@ import { migrateTenantSchema } from '../../src/lifecycle/placement.js';
 import { clearTenants } from '../support/tenants.js';
 import { bootSchemaApp, tablesOf } from './support/schema-app.js';
 import type { SchemaApp } from './support/schema-app.js';
+import { DEPENDENTS, dropCases } from './support/drop-cases.js';
 
 chai.use(chaiAsPromised);
 const expect = chai.expect;
@@ -22,6 +23,17 @@ class FailsAfterTombstone extends SchemaTenantProvisioner {
   protected override async writeTombstone(tx: OrmDriver, name: string, tenant: string, token: string, relations: readonly string[]): Promise<void> {
     await super.writeTombstone(tx, name, tenant, token, relations);
     throw new Error('failed after the tombstone');
+  }
+}
+
+/** Reads the locks its own transaction holds on the table `shared_users` when the schema is gone. */
+class SeesItsLocks extends SchemaTenantProvisioner {
+  public modes: string[] = [];
+
+  protected override async writeTombstone(tx: OrmDriver, name: string, tenant: string, token: string, relations: readonly string[]): Promise<void> {
+    const rows: unknown = await tx.schema().raw(`SELECT mode FROM pg_locks WHERE relation = to_regclass('shared_users') AND pid = pg_backend_pid()`);
+    this.modes = Array.isArray(rows) ? rows.flatMap((row: unknown) => (row !== null && typeof row === 'object' && 'mode' in row ? [String(row.mode)] : [])) : [];
+    await super.writeTombstone(tx, name, tenant, token, relations);
   }
 }
 
@@ -43,12 +55,13 @@ describe('dropping a tenant schema', function () {
     await clearTenants();
   });
 
-  it('drops a schema marked for this row and leaves a tombstone over every relation it held (READ-H2-9)', async () => {
+  it('drops a schema marked for this row and leaves a tombstone over every relation it held', async () => {
     await provisioner.create(placed.base, 't_alpha', 'alpha', T1);
     await migrateTenantSchema(placed.orm, 't_alpha');
     await sql(`INSERT INTO t_alpha.lcp_document ("Id", title) VALUES (1, 'kept data')`, QueryContext.Insert);
     // a relation no model of this process knows: made by hand, or by a model only another process loads
     await sql('CREATE TABLE t_alpha.legacy_notes (id int)');
+    await sql('CREATE SEQUENCE t_alpha.counter');
 
     expect(await provisioner.drop(placed.base, 't_alpha', 'alpha', T1)).to.deep.eq({ status: 'dropped' });
     expect(await provisioner.drop(placed.base, 't_alpha', 'alpha', T1)).to.deep.eq({ status: 'dropped' });
@@ -57,6 +70,7 @@ describe('dropping a tenant schema', function () {
       await expect(sql(`SELECT * FROM t_alpha.${relation}`, QueryContext.Select)).to.be.rejectedWith(Error, 'tenant alpha was deleted');
     }
     await expect(sql('INSERT INTO t_alpha.lcp_document VALUES (2)', QueryContext.Insert)).to.be.rejected;
+    await expect(sql(`SELECT nextval('t_alpha.counter')`, QueryContext.Select)).to.be.rejectedWith(Error, 'relation "counter"');
     await expect(provisioner.create(placed.base, 't_alpha', 'alpha', T1)).to.be.rejectedWith(ResourceDuplicated, 'is not the schema of tenant "alpha"');
     expect(await provisioner.drop(placed.base, 't_nowhere', 'alpha', T1)).to.deep.eq({ status: 'absent' });
     await sql('DROP SCHEMA t_alpha CASCADE');
@@ -80,7 +94,7 @@ describe('dropping a tenant schema', function () {
     for (const schema of ['reporting', 't_beta']) await sql(`DROP SCHEMA ${schema} CASCADE`);
   });
 
-  it('reads the mark, drops and writes the tombstone in one transaction: a failure at the end keeps the schema, its data and its mark (READ-H-7)', async () => {
+  it('reads the mark, drops and writes the tombstone in one transaction: a failure at the end keeps the schema, its data and its mark', async () => {
     await provisioner.create(placed.base, 't_iota', 'iota', T1);
     await migrateTenantSchema(placed.orm, 't_iota');
     await sql(`INSERT INTO t_iota.lcp_document ("Id", title) VALUES (1, 'iota data')`, QueryContext.Insert);
@@ -90,7 +104,7 @@ describe('dropping a tenant schema', function () {
     await sql('DROP SCHEMA t_iota CASCADE');
   });
 
-  it('drops nothing while a shared view depends on the schema, and names the view (READ-H2-1)', async () => {
+  it('drops nothing while a shared view depends on the schema, and names the view', async () => {
     await provisioner.create(placed.base, 't_kappa', 'kappa', T1);
     await migrateTenantSchema(placed.orm, 't_kappa');
     await sql(`INSERT INTO t_kappa.lcp_document ("Id", title) VALUES (1, 'kappa data')`, QueryContext.Insert);
@@ -106,4 +120,30 @@ describe('dropping a tenant schema', function () {
     expect(await provisioner.drop(placed.base, 't_kappa', 'kappa', T1)).to.deep.eq({ status: 'dropped' });
     await sql('DROP SCHEMA t_kappa CASCADE');
   });
+
+  it('locks no shared table that a view of the schema reads', async () => {
+    await provisioner.create(placed.base, 't_mu', 'mu', T1);
+    await sql('CREATE TABLE shared_users (id int)');
+    await sql('CREATE VIEW t_mu.my_users AS SELECT id FROM shared_users');
+    const probe = new SeesItsLocks();
+    expect(await probe.drop(placed.base, 't_mu', 'mu', T1)).to.deep.eq({ status: 'dropped' });
+    expect(probe.modes).to.not.include('AccessExclusiveLock');
+    await sql('DROP SCHEMA t_mu CASCADE');
+    await sql('DROP TABLE shared_users');
+  });
+});
+
+describe('dropping a tenant schema on PGlite: what depends on it from outside', function () {
+  this.timeout(300_000);
+  let placed: SchemaApp;
+
+  before(async () => {
+    placed = await bootSchemaApp();
+  });
+
+  after(async () => {
+    await placed?.dispose();
+  });
+
+  dropCases(() => placed, DEPENDENTS);
 });
