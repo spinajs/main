@@ -230,19 +230,19 @@ describe('mssql statements', function () {
         stmt.includes('INFORMATION_SCHEMA.COLUMNS')
           ? ['Id', 'TenantId', 'Code', 'Slug', 'Email', 'Name'].map(column)
           : stmt.includes('INFORMATION_SCHEMA.TABLE_CONSTRAINTS')
-            ? [
-                { COLUMN_NAME: 'Id', CONSTRAINT_TYPE: 'PRIMARY KEY' },
-                { COLUMN_NAME: 'TenantId', CONSTRAINT_TYPE: 'UNIQUE' },
-                { COLUMN_NAME: 'Code', CONSTRAINT_TYPE: 'UNIQUE' },
-                { COLUMN_NAME: 'Slug', CONSTRAINT_TYPE: 'UNIQUE' },
-              ]
-            : stmt.includes('sys.indexes')
-              ? [
-                  { index_name: 'uq_tenant_code', column_name: 'TenantId' },
-                  { index_name: 'uq_tenant_code', column_name: 'Code' },
-                  { index_name: 'ix_email', column_name: 'Email' },
-                ]
-              : [],
+          ? [
+              { COLUMN_NAME: 'Id', CONSTRAINT_TYPE: 'PRIMARY KEY' },
+              { COLUMN_NAME: 'TenantId', CONSTRAINT_TYPE: 'UNIQUE' },
+              { COLUMN_NAME: 'Code', CONSTRAINT_TYPE: 'UNIQUE' },
+              { COLUMN_NAME: 'Slug', CONSTRAINT_TYPE: 'UNIQUE' },
+            ]
+          : stmt.includes('sys.indexes')
+          ? [
+              { index_name: 'uq_tenant_code', column_name: 'TenantId' },
+              { index_name: 'uq_tenant_code', column_name: 'Code' },
+              { index_name: 'ix_email', column_name: 'Email' },
+            ]
+          : [],
       );
     };
 
