@@ -143,7 +143,8 @@ describe('authz-orm: ormToIR', () => {
   }
 
   it('names a parent column after the same class whichever class of the table registered first, so the policy hash does not depend on it', () => {
-    const compiled = (order: readonly ('ArchivedTask' | 'Task' | 'Task2')[]): string => {
+    type Tasks = Record<'ArchivedTask' | 'Task' | 'Task2', ModelClass>;
+    const compiled = (order: (classes: Tasks) => readonly ModelClass[]): string => {
       resetRegistry();
       @Model('ir_tasks')
       class ArchivedTask extends ModelBase {
@@ -159,12 +160,11 @@ describe('authz-orm: ormToIR', () => {
         @Primary() public id: number;
         @Parent('project') public project_id: number;
       }
-      const classes = { ArchivedTask, Task, Task2 };
-      for (const name of order) AccessResource('task')(classes[name]);
+      for (const cls of order({ ArchivedTask, Task, Task2 })) AccessResource('task')(cls);
       return JSON.stringify(ormToIR().sort((a, b) => (a.model < b.model ? -1 : 1)));
     };
-    expect(compiled(['ArchivedTask', 'Task2', 'Task'])).to.equal(compiled(['ArchivedTask', 'Task', 'Task2']));
-    expect(compiled(['Task2', 'Task', 'ArchivedTask'])).to.include('"model":"Task","column":"project_id"').and.not.include('"model":"Task2"');
+    expect(compiled((c) => [c.ArchivedTask, c.Task2, c.Task])).to.equal(compiled((c) => [c.ArchivedTask, c.Task, c.Task2]));
+    expect(compiled((c) => [c.Task2, c.Task, c.ArchivedTask])).to.include('"model":"Task","column":"project_id"').and.not.include('"model":"Task2"');
   });
 
   it('names a derived parent only the class without @Parent has after that class, as the changelog logs it and replay reads it', () => {
