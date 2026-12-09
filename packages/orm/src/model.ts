@@ -70,7 +70,7 @@ export function updateModelDescriptor(targetOrForward: any, callback: (descripto
 
 // Orm.resolve() installs the static mixins only on the models registered by then, so a later one keeps these stubs.
 function notRegistered(model: { name: string }, method: string): OrmException {
-  return new OrmException(`${model.name}.${method}(): ${model.name} was not registered when the Orm resolved; import it before DI.resolve(Orm)`);
+  return new OrmException(`${model.name}.${method}(): the Orm has not installed the model methods of ${model.name}; decorate it with @Model(), import it before DI.resolve(Orm) and await that resolve before the call`);
 }
 
 export class ModelBase<M = unknown> implements IModelBase {

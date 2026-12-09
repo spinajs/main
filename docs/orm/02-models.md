@@ -325,7 +325,7 @@ updateModelDescriptor(Invoice, (d) => {
   make the model dirty, so `update()` and `save()` write nothing for it alone. A new instance gets no
   table default for it, and `refresh()` keeps its value when the row has no such column.
 - A model that never got `@Model()`, or got it after `DI.resolve(Orm)`, is not in `Orm.Models`. Its static methods (`get`, `where`,
-  `select`, ...) throw `OrmException` (`Invoice.where(): Invoice was not registered when the Orm resolved; import it before DI.resolve(Orm)`), and it receives no table columns. A late `@Model()` also logs a warning naming the model.
+  `select`, ...) throw `OrmException` (`Invoice.where(): the Orm has not installed the model methods of Invoice; decorate it with @Model(), import it before DI.resolve(Orm) and await that resolve before the call`), and it receives no table columns. A late `@Model()` also logs a warning naming the model.
 - Model class names are unique in a process. DI registers a model under its class name, so `@Model()` throws
   `OrmException` (`model Invoice on table shipping_invoice: another model class named Invoice is registered already,
   on table billing_invoice; ...`) when another class of the same name on another table is registered already; rename

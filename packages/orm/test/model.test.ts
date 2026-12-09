@@ -91,7 +91,7 @@ describe('General model tests', () => {
 
     expect(() => {
       ModelNoDescription.where('1', 1);
-    }).to.throw(OrmException, 'ModelNoDescription.where(): ModelNoDescription was not registered when the Orm resolved; import it before DI.resolve(Orm)');
+    }).to.throw(OrmException, 'ModelNoDescription.where(): the Orm has not installed the model methods of ModelNoDescription; decorate it with @Model(), import it before DI.resolve(Orm) and await that resolve before the call');
   });
 
   it('names a model registered after the Orm resolved', async () => {
@@ -100,7 +100,7 @@ describe('General model tests', () => {
     @Model('late_registered_model')
     class LateRegisteredModel extends ModelBase {}
 
-    const notRegistered = (method: string) => `LateRegisteredModel.${method}(): LateRegisteredModel was not registered when the Orm resolved; import it before DI.resolve(Orm)`;
+    const notRegistered = (method: string) => `LateRegisteredModel.${method}(): the Orm has not installed the model methods of LateRegisteredModel; decorate it with @Model(), import it before DI.resolve(Orm) and await that resolve before the call`;
     expect(() => LateRegisteredModel.where('Id', 1)).to.throw(OrmException, notRegistered('where'));
     expect(() => LateRegisteredModel.get(1)).to.throw(OrmException, notRegistered('get'));
     expect(() => LateRegisteredModel.select()).to.throw(OrmException, notRegistered('select'));

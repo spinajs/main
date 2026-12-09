@@ -830,6 +830,8 @@ export class Orm extends AsyncService {
   /**
    * Called by `@Model` for a model declared after this Orm resolved: the Orm does not adopt it, so its static methods
    * stay the `ModelBase` stubs.
+   *
+   * @internal
    */
   public lateModel(type: Class<ModelBase>): void {
     this.Log.warn({ model: type.name }, 'Model ${model} was registered after the Orm resolved; its static methods are not installed. Import it before DI.resolve(Orm)');
