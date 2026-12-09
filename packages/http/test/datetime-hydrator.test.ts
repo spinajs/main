@@ -8,7 +8,7 @@ import { Intl } from '@spinajs/intl';
 import type { TestApp } from '@spinajs/testing';
 
 import { httpApp, req, TestConfiguration } from './common.js';
-import { BaseController, BasePath, Body, Controllers, DateTimeHydrator, FormField, Get, Header, HttpServer, Ok, Param, ParameterType, Post, Query } from '../src/index.js';
+import { ArgHydrator, BaseController, BasePath, Body, Hydrator, Type, Controllers, DateTimeHydrator, FormField, Get, Header, HttpServer, Ok, Param, ParameterType, Post, Query } from '../src/index.js';
 import type { IRouteParameter } from '../src/index.js';
 
 const AT: IRouteParameter = { Index: 0, Type: ParameterType.FromQuery, RuntimeType: DateTime, Name: 'at' };
@@ -106,6 +106,20 @@ describe('DateTimeHydrator', () => {
   });
 });
 
+class StampHydrator extends ArgHydrator {
+  public static override readonly ReadsValue = true;
+
+  // RouteArgs hands the hydrator of a list's element type the whole list.
+  public async hydrate(input: unknown): Promise<Stamp | Stamp[]> {
+    return Array.isArray(input) ? input.map((raw) => new Stamp(String(raw))) : new Stamp(String(input));
+  }
+}
+
+@Hydrator(StampHydrator)
+class Stamp {
+  constructor(public readonly raw: string) {}
+}
+
 @BasePath('datetime-hydrator')
 class DateTimeArgsController extends BaseController {
   @Get('query')
@@ -130,6 +144,16 @@ class DateTimeArgsController extends BaseController {
 
   @Post('only-body')
   public onlyBody(@Body() at: DateTime) {
+    return new Ok({ millis: at.toMillis() });
+  }
+
+  @Post('only-body-list')
+  public onlyBodyList(@Body() @Type(Array.ofType(Stamp)) stamps: Stamp[] | null) {
+    return new Ok({ raws: stamps ? stamps.map((s) => s.raw) : null });
+  }
+
+  @Post('only-body-required')
+  public onlyBodyRequired(@Body({ required: true }) at: DateTime) {
     return new Ok({ millis: at.toMillis() });
   }
 
@@ -176,8 +200,7 @@ describe('DateTimeHydrator through a route', function () {
       req().get('datetime-hydrator/param/garbage'),
       req().get('datetime-hydrator/header').set('x-at', 'Date: garbage'),
       req().post('datetime-hydrator/body').send({ at: 1e20, note: 'n' }),
-      // The only @Body() argument receives the whole body when it has no field of that name.
-      req().post('datetime-hydrator/only-body').send({}),
+      req().post('datetime-hydrator/only-body').send({ at: 'garbage' }),
     ];
 
     for (const pending of refused) {
@@ -208,6 +231,51 @@ describe('DateTimeHydrator through a route', function () {
     const absent = await req().get('datetime-hydrator/query').set('Accept', 'application/json');
     expect(absent.status, absent.text).to.eq(200);
     expect(absent.body).to.deep.eq({ valid: false, millis: null });
+  });
+
+  it('reads the only @Body() DateTime from its key: a body without it is an absent date, not a whole body', async () => {
+    for (const sent of [{}, { other: 1656367511 }]) {
+      const res = await req().post('datetime-hydrator/only-body').send(sent).set('Accept', 'application/json');
+
+      // No manifest here, so an absent date is the invalid DateTime of a required argument.
+      expect(res.status, `${JSON.stringify(sent)}: ${res.text}`).to.eq(200);
+      expect(res.body).to.deep.eq({ millis: null });
+    }
+  });
+
+  it('reads the only @Body() DateTime from its key also under a replacement hydrator that does not declare ReadsValue', async () => {
+    class WholeBodyRefused extends ArgHydrator {
+      public async hydrate(input: unknown): Promise<DateTime> {
+        if (typeof input === 'object' && input !== null) throw new BadRequest('received the whole body');
+        return input === null || input === undefined ? DateTime.invalid('absent') : DateTime.fromSeconds(Number(input));
+      }
+    }
+    // What HttpBootstrapper does for the last hydrator registered as DateTimeHydrator.
+    const attached: unknown = Reflect.getMetadata('custom:arg_hydrator', DateTime);
+    Reflect.defineMetadata('custom:arg_hydrator', { hydrator: WholeBodyRefused, options: null }, DateTime);
+    try {
+      const res = await req().post('datetime-hydrator/only-body').send({ other: 1 }).set('Accept', 'application/json');
+      expect(res.status, res.text).to.eq(200);
+      expect(res.body).to.deep.eq({ millis: null });
+    } finally {
+      Reflect.defineMetadata('custom:arg_hydrator', attached, DateTime);
+    }
+  });
+
+  it('hands the only @Body() list of a value-hydrated type the whole array: a list is never one value', async () => {
+    const res = await req().post('datetime-hydrator/only-body-list').send(['a', 'b']).set('Accept', 'application/json');
+    expect(res.status, res.text).to.eq(200);
+    expect(res.body).to.deep.eq({ raws: ['a', 'b'] });
+  });
+
+  it('refuses the only @Body({ required: true }) DateTime when the body lacks its key', async () => {
+    const res = await req().post('datetime-hydrator/only-body-required').send({ other: 1656367511 }).set('Accept', 'application/json');
+    expect(res.status, res.text).to.eq(400);
+    expect(res.text).to.contain("Parameter 'at' is required");
+
+    const sent = await req().post('datetime-hydrator/only-body-required').send({ at: 1656367511 }).set('Accept', 'application/json');
+    expect(sent.status, sent.text).to.eq(200);
+    expect(sent.body).to.deep.eq({ millis: 1656367511000 });
   });
 
   it('answers 400 for a boolean, an array or an object, through the query, a body field and a form field', async () => {

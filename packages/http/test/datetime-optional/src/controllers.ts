@@ -59,6 +59,11 @@ export class OptionalDateTimeController extends BaseController {
   }
 
   @Post()
+  public onlyBody(@Body() at?: DateTime) {
+    return new Ok(received(at));
+  }
+
+  @Post()
   public form(@FormField() at?: DateTime) {
     return new Ok(received(at));
   }
