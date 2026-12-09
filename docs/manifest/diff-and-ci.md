@@ -180,10 +180,12 @@ The `tenancy` section compares the manifest `tenancy` sections (see [Tenancy fac
 | A model becomes a tenant model | `model <id>` | no | `now a tenant model (isolation default, column org_id, rls default)` |
 | A model stops being one | `model <id>` | no | `no longer a tenant model: its rows are not confined to a tenant` |
 | Its isolation, column or RLS changes | `model <id>` | no | `isolation changed from row to schema` |
-| A recorded `tenancy.orm` default changes | `tenancy defaults` | yes when the isolation a model that states none gets changes (an absent isolation counts as `row`), because the tables of every such model move; no otherwise | `isolation changed from default to schema; rls changed from default to on` |
+| A recorded `tenancy.orm` default changes | `tenancy defaults` | yes when the isolation or the column that applies to models stating none changes (absent counts as `row` and `tenant_id`) and the head has such a model, because its tables or its filter column move; no for `rls`, or when every tenant model states the value itself | `isolation changed from default to schema; rls changed from default to on` |
 | The tenancy of an entry point changes | `<kind> <id>` | yes when a route now requires a tenant (by its decorator or by the global `TenantMiddleware`), because a client that sends none is refused; no otherwise | `tenancy changed from none to required` |
 | An entry point that declares its tenancy appears | `<kind> <id>` | no | `declares tenancy all (operator console)` |
 | An escape is added or removed | `acrossTenants <package>:<file> on <Model>`, `runAcrossTenants <package>:<file>` | no | `reason: nightly dunning report`, or `no literal reason` |
+
+The first diff against a manifest built before `tenancyDefaults` existed lists the values the head recorded as one `tenancy defaults` row, from `default` to each value; it is breaking only when a recorded isolation or column differs from `row` or `tenant_id` and a tenant model of the head leaves that value unset.
 
 An escape is matched by its file, its model and its reason, not by its line: moving code inside a file is not a change, and a reworded reason is a removal plus an addition. Identical escapes in one file are counted: adding or removing more than one gives a single row with `(<n> call sites)` after the reason. `all` is always shown with its reason. An entry point that disappears is reported by its own section (`routes`, `socket`, `commands`). A change that weakens isolation (a model that stops being a tenant model, a new escape, a route that goes from `required` to `none` or `all`) is listed and never fails `--fail-on breaking`.
 

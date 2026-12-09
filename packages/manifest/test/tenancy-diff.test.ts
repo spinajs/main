@@ -28,17 +28,27 @@ describe('diffManifest tenancy', () => {
     ]);
   });
 
-  it('reports changed tenancy defaults of the build as one row; a change of the isolation a model gets is breaking', () => {
-    const built = (tenancyDefaults?: ModelTenant): Manifest => manifestWith({ ...(tenancyDefaults ? { tenancyDefaults } : {}) });
+  it('reports changed tenancy defaults of the build as one row; a change of the isolation or column a model gets is breaking', () => {
+    const inherits = [tenant('app:Invoice')];
+    const built = (tenancyDefaults?: ModelTenant, models: TenancyModel[] = inherits): Manifest =>
+      manifestWith({ tenancy: { models, entryPoints: [], escapes: [], ignores: [] }, ...(tenancyDefaults ? { tenancyDefaults } : {}) });
+    const row = (breaking: boolean, detail: string): Change => ({ section: 'tenancy', kind: 'changed', id: 'tenancy defaults', breaking, detail });
     expect(rows(built({ isolation: 'schema' }), built({ isolation: 'schema' }))).to.deep.equal([]);
-    expect(rows(built(), built({ isolation: 'schema', rls: true }))).to.deep.equal([
-      { section: 'tenancy', kind: 'changed', id: 'tenancy defaults', breaking: true, detail: 'isolation changed from default to schema; rls changed from default to on' },
-    ]);
-    expect(rows(built({ column: 'org_id', rls: true }), built({ column: false }))).to.deep.equal([
-      { section: 'tenancy', kind: 'changed', id: 'tenancy defaults', breaking: false, detail: 'column changed from org_id to none; rls changed from on to default' },
-    ]);
-    // row is what a model gets where nothing states an isolation, so recording it moves no model.
-    expect(rows(built(), built({ isolation: 'row' })).map((c) => c.breaking)).to.deep.equal([false]);
+    expect(rows(built(), built({ isolation: 'schema', rls: true }))).to.deep.equal([row(true, 'isolation changed from default to schema; rls changed from default to on')]);
+    expect(rows(built({ isolation: 'schema' }), built())).to.deep.equal([row(true, 'isolation changed from schema to default')]);
+    expect(rows(built({ column: 'org_id', rls: true }), built({ column: false }))).to.deep.equal([row(true, 'column changed from org_id to none; rls changed from on to default')]);
+    expect(rows(built({ rls: true }), built({ rls: false }))).to.deep.equal([row(false, 'rls changed from on to off')]);
+    // row and tenant_id are what a model gets where nothing states them, so recording them moves no model.
+    expect(rows(built(), built({ isolation: 'row', column: 'tenant_id' })).map((c) => c.breaking)).to.deep.equal([false]);
+  });
+
+  it('does not mark a changed default breaking when every tenant model of the head states that value itself', () => {
+    const stating = [tenant('app:Ledger', { isolation: 'row', column: 'org_id' })];
+    const built = (tenancyDefaults: ModelTenant, models: TenancyModel[]): Manifest => manifestWith({ tenancy: { models, entryPoints: [], escapes: [], ignores: [] }, tenancyDefaults });
+    expect(rows(built({ isolation: 'schema', column: 'a' }, stating), built({ column: 'b' }, stating)).map((c) => c.breaking)).to.deep.equal([false]);
+    expect(rows(built({ column: 'a' }, []), built({ column: 'b' }, [])).map((c) => c.breaking)).to.deep.equal([false]);
+    const withInheriting = rows(built({ column: 'a' }, stating), built({ column: 'b' }, [...stating, tenant('app:Note', { isolation: 'row' })]));
+    expect(withInheriting.filter((c) => c.id === 'tenancy defaults').map((c) => c.breaking)).to.deep.equal([true]);
   });
 
   it('reports an entry point whose tenancy changed; only a route that now requires a tenant is breaking', () => {
