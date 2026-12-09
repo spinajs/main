@@ -42,7 +42,7 @@ The manifest is a snapshot of the code: a controller, route or DTO added after t
 - Schema changes are migrations in `src/migrations/`. `{{run}} migrate:create -- AddDueDate` writes one with a timestamp in its class name; `{{run}} migrate` applies the pending ones. The app never migrates on its own and refuses to start while a migration is pending.
 - The tests migrate their database before every test (`test/support/app.ts`); `test/support/database.ts` picks the test database.
 - `src/config/db.ts` holds the connection, named `default`.
-- `spinajs` commands such as `migrate-up` import the built `lib/app.js` first (`system.cli.imports` in `src/config/cli.ts`), so they see the driver, the models and the packages `src/app.ts` imports. Build before you run them. Import a new model or package in `src/app.ts`, not in a config file.
+- `spinajs` commands such as `migrate-up` import the built `lib/app.js` first (`system.cli.imports` in `src/config/cli.ts`), so they see the driver, the models and the packages `src/app.ts` imports. Build before you run them. Import a new model or package in `src/app.ts`, not in a config file. Change the schema through `connection` in a migration's `up()`; model work belongs in `data()`.
 
 ## Access and sign-in
 
@@ -52,7 +52,7 @@ The manifest is a snapshot of the code: a controller, route or DTO added after t
 - `src/config/authz.ts` declares `authz:assignments.manage` because granting a role goes through `AuthzAdmin`, which checks it even for the CLI; keep it.
 - Production needs `COOKIE_SECRET` in the environment (`.env` is not shipped); without it the app refuses to boot.
 - Schedules live in `src/schedules/` and run while the app runs. A schedule runs as SYSTEM, so it says why with `@SystemTask('<reason>')` from `@spinajs/util` (doctor rule `AUTHZ009`).
-- Reset and invite mails go out from the app process (`authn.local.mail.delivery: 'inline'` in `src/config/authn.ts`): the app has no queue.
+- Reset and invite mails are sent from the app process (`authn.local.mail.delivery: 'inline'` in `src/config/authn.ts`; the app has no queue), through the `email` connection named by `email.defaultConnection`. The app ships none: until you add one, each reset or invite logs an error and no mail goes out.
 
 ## Documentation
 
