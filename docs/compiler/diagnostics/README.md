@@ -6,7 +6,7 @@ Each diagnostic has a severity: `error`, `warning` or `info`. `spinajs doctor` e
 
 In the Output of each page, line numbers count from the first line after the sample's file-name comment.
 
-Pages for the other prefixes (`TEN`, `CMP`, `CLI`, `TYP`) follow; until then their codes are listed in [doctor](../doctor.md#rules) and [the compiler](../README.md#diagnostics).
+Pages for the other prefix (`TEN`) follow; until then its codes are listed in [doctor](../doctor.md#rules) and [the compiler](../README.md#diagnostics).
 
 ## DI: dependency injection
 
@@ -116,3 +116,34 @@ Pages for the other prefixes (`TEN`, `CMP`, `CLI`, `TYP`) follow; until then the
 | [SQL006](SQL006.md) | error | `spinajs doctor` | An `INSERT` whose `VALUES` row does not match its column list. |
 | [SQL010](SQL010.md) | info | `spinajs doctor` | A dynamic template, which is not checked. |
 | [SQL011](SQL011.md) | warning | `spinajs doctor` | A connection with templates and no dialect. |
+
+## CMP: the compiler
+
+| Code | Severity | Reported by | What it finds |
+| --- | --- | --- | --- |
+| [CMP001](CMP001.md) | info | `spinajs build` | A decorator argument the build cannot evaluate; the manifest records `undefined`. |
+| [CMP002](CMP002.md) | info | `spinajs build` | A `@response` JSDoc tag that does not start with a status. |
+| [CMP003](CMP003.md) | info | `spinajs build` | A registration inside a function, loop or branch, which the build cannot decide. |
+| [CMP004](CMP004.md) | info | `spinajs build` | An exception response whose HTTP status the build cannot read. |
+| [CMP005](CMP005.md) | warning / info | `spinajs build` | A token key the build cannot read, or a route argument a custom `@Hydrator` converts. |
+| [CMP006](CMP006.md) | warning | `spinajs build` | An app class that no scan of its section's `system.dirs` loads. |
+| [CMP007](CMP007.md) | error | `spinajs build` | No `system.dirs` entry maps to a source folder of the app; no manifest is written. |
+| [CMP008](CMP008.md) | warning | `spinajs build` | A `system.dirs` entry with no source folder behind it. |
+| [CMP009](CMP009.md) | warning / info | `spinajs build` | A controller base from a package whose manifest fragment is unreadable or missing. |
+| [CMP010](CMP010.md) | warning | `spinajs build` | An `@SqlDialect` class the build cannot record. |
+| [CMP011](CMP011.md) | info | `spinajs build` | A class that extends a class with a framework base's name declared elsewhere. |
+
+## CLI: the command line
+
+| Code | Severity | Reported by | What it finds |
+| --- | --- | --- | --- |
+| [CLI001](CLI001.md) | warning | `spinajs build` | A build run from another folder than its `tsconfig`'s. |
+| [CLI002](CLI002.md) | error | `spinajs build` | A written manifest that fails its JSON Schema; the file is removed. |
+| DOCTOR | error | `spinajs doctor` | A manifest that cannot be read: missing, not JSON, another `manifestVersion` or failing its schema. Run `spinajs build` first. |
+
+## TYP: runtime types
+
+| Code | Severity | Reported by | What it finds |
+| --- | --- | --- | --- |
+| [TYP001](TYP001.md) | info | `spinajs build` | A route argument, socket payload or injected property whose class is not exported. |
+| [TYP002](TYP002.md) | info | `spinajs build` | Such a type declared in a package without a manifest fragment or in an ambient module. |

@@ -18,6 +18,7 @@ A linked code has its own page in [Diagnostic codes](diagnostics/README.md), wit
 
 | Code | Severity | What it checks |
 |---|---|---|
+| DOCTOR | error | the manifest cannot be read: missing, not JSON, another `manifestVersion`, or failing its schema. No rule runs; the message names the file and the reason, and says to run `spinajs build` first |
 | [DI001](diagnostics/DI001.md) | error | an injected token nothing registers |
 | [DI002](diagnostics/DI002.md) | error / warning | a dependency cycle between services (warning when an `optional` or `@LazyInject` edge breaks it) |
 | [DI003](diagnostics/DI003.md) | error / warning | an asynchronous service injected into a synchronous one, or `DI.resolve()` of an asynchronous service without `await` |
