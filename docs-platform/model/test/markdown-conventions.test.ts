@@ -44,6 +44,10 @@ describe('readAlert', () => {
     expect(readAlert(blockquote('> Just a quote.\n'))).toBeUndefined();
     expect(readAlert(blockquote('> [!NOTE] inline title\n> Body.\n'))).toBeUndefined();
   });
+
+  it('drops the hard break after a marker line', () => {
+    expect(readAlert(blockquote('> [!NOTE]  \n> Body.\n'))?.children[0]).toMatchObject({ children: [{ type: 'text', value: 'Body.' }] });
+  });
 });
 
 describe('codeTitle', () => {
@@ -68,6 +72,11 @@ describe('readStatusLine', () => {
     expect(readStatusLine(paragraph('Status: soon\n'))).toBeUndefined();
   });
 
+  it('accepts a bare period and a sentence wrapped to the next line', () => {
+    expect(readStatusLine(paragraph('Status: Deprecated.\n'))).toEqual({ status: 'deprecated', prefixLength: 19 });
+    expect(readStatusLine(paragraph('Status: Experimental\nThe API may change.\n'))).toEqual({ status: 'experimental', prefixLength: 21 });
+  });
+
   it('reads the page status below the title and labels it', () => {
     expect(readPageStatus('# Page\n\nStatus: New in 4.1\n\nText.\n')).toEqual({ status: 'new', since: '4.1' });
     expect(readPageStatus('# Page\n\nText.\n\n## A\n\nStatus: Experimental\n')).toBeUndefined();
@@ -85,6 +94,10 @@ describe('parseFileTree', () => {
     ];
     expect(parseFileTree('my-app/\n  src/\n    app.ts  # entry\n  package.json\n')).toEqual(expected);
     expect(parseFileTree('my-app/\n├── src/\n│   └── app.ts  # entry\n└── package.json\n')).toEqual(expected);
+  });
+
+  it('rejects tab indentation', () => {
+    expect(() => parseFileTree('a/\n\tb.ts\n')).toThrow('indent tree lines with spaces, not tabs');
   });
 });
 
@@ -119,7 +132,7 @@ describe('validateConventions', () => {
     ].join('\n');
     expect(validateConventions(markdown)).toEqual([
       { line: 3, rule: 'callout', message: 'unknown alert marker [!INFO]; use NOTE, TIP, IMPORTANT, WARNING or CAUTION' },
-      { line: 8, rule: 'status', message: 'unknown status "Status: Gone"; use Experimental, Deprecated or New in <major>.<minor>' },
+      { line: 8, rule: 'status', message: 'unknown status "Status: Gone"; use Experimental, Deprecated or New in <major>.<minor>, alone on the line or followed by ". "' },
       { line: 10, rule: 'code-title', message: 'title "../outside.ts" must be a relative path inside the project' },
       { line: 17, rule: 'tabs', message: 'tab title "a.ts" repeats in one group' },
       { line: 23, rule: 'tree', message: 'entry "deep.ts" is more than one level deeper than the line above' },
@@ -129,6 +142,11 @@ describe('validateConventions', () => {
   it('accepts a page that follows every convention', () => {
     const markdown = '# Page\n\nStatus: Experimental\n\n> [!NOTE]\n> Fine.\n\n```ts sample title="src/a.ts"\nexport {};\n```\n```ts sample title="src/b.ts"\nexport {};\n```\n\n```tree\nsrc/\n  a.ts\n```\n';
     expect(validateConventions(markdown)).toEqual([]);
+  });
+
+  it('checks a status line only right below a heading and asks for plain text', () => {
+    expect(validateConventions('# T\n\nText.\n\nStatus: Gone\n')).toEqual([]);
+    expect(validateConventions('# T\n\n**Status:** Experimental\n')).toEqual([{ line: 3, rule: 'status', message: 'write "Status:" as plain text, without emphasis or code' }]);
   });
 
   it('checks an already parsed page the same way', () => {

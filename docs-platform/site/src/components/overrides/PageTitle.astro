@@ -7,6 +7,8 @@ import MarkdownActions from '../MarkdownActions.astro';
 const meta = readDocMeta(Astro.locals.starlightRoute.entry.data);
 ---
 
-<Default />
-{meta?.status && <span class={`dp-badge dp-badge--${meta.status.status}`}>{statusLabel(meta.status)}</span>}
+<div class="dp-page-title">
+  <Default />
+  {meta?.status && <span class={`dp-badge dp-badge--${meta.status.status}`} data-pagefind-ignore>{statusLabel(meta.status)}</span>}
+</div>
 {meta && <MarkdownActions rawUrl={meta.rawUrl} pkg={meta.package} />}
