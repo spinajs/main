@@ -38,7 +38,7 @@ export class IndexQueryBuilder extends Builder {
     return this;
   }
 
-  /** A unique index that treats NULLs as equal; only a dialect whose profile declares `nullsNotDistinct` compiles it. */
+  /** With `unique()`: the index treats NULLs as equal; only a dialect whose profile declares `nullsNotDistinct` compiles it. */
   public nullsNotDistinct() {
     this.NullsNotDistinct = true;
 

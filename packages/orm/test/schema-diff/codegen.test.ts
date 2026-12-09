@@ -197,5 +197,24 @@ describe('generateMigration', () => {
       const commented = generateMigration([change], { name: 'Swap', connection: 'default', allowDestructive: false, now: NOW }).source;
       expect(commented).to.not.match(/^ {4}await connection\.index/m);
     });
+
+    it('that relaxes a live NULLS NOT DISTINCT index recreates it with nullsNotDistinct() in down()', () => {
+      const relaxed: SchemaChange = {
+        kind: 'addIndex',
+        table: 'items',
+        detail: { name: 'uq_items_TenantId_Code', columns: ['TenantId', 'Code'], unique: true, replaces: 'uq_items_TenantId_Code' },
+        destructive: true,
+        reason: 'index uq_items_TenantId_Code on items changes to NULLS DISTINCT',
+      };
+      const { source } = generateMigration([relaxed], { name: 'Relax', connection: 'default', allowDestructive: true, now: NOW });
+      expect(source).to.include(
+        [
+          '  public async down(connection: OrmDriver): Promise<void> {',
+          "    await connection.index().table('items').name('uq_items_TenantId_Code').drop();",
+          "    await connection.index().unique().nullsNotDistinct().table('items').name('uq_items_TenantId_Code').columns(['TenantId', 'Code']);",
+          '  }',
+        ].join('\n'),
+      );
+    });
   });
 });

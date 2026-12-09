@@ -481,7 +481,7 @@ export class PostgresIndexQueryCompiler extends SqlIndexQueryCompiler {
   }
 
   protected _nullsNotDistinct(): string {
-    return this._builder.NullsNotDistinct ? ' NULLS NOT DISTINCT' : '';
+    return this._builder.NullsNotDistinct && this._builder.Unique ? ' NULLS NOT DISTINCT' : '';
   }
 }
 

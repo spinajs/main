@@ -6,7 +6,7 @@
 
 A model declares the columns the app uses; the table may have more (a column another package's migration added, a legacy or shared table). The rules:
 
-1. **One target per table.** Every model mapped to the same table on the same connection contributes its columns; the target is their union. Two models declaring one column with different specs is `MIG001` (error). An inferred spec (a column whose `@Column` states no `family`, or that has no `@Column`: the family comes from the TypeScript type) yields to an explicit one of the same family; its flags (`unique`, `default`, …) are explicit and must agree.
+1. **One target per table.** Every model mapped to the same table on the same connection contributes its columns; the target is their union. Two models declaring one column with different specs, or one unique index with different NULL handling (`nullsNotDistinct`), is `MIG001` (error). An inferred spec (a column whose `@Column` states no `family`, or that has no `@Column`: the family comes from the TypeScript type) yields to an explicit one of the same family; its flags (`unique`, `default`, …) are explicit and must agree.
 2. **Unmanaged columns.** A live column no model declares is listed (`MIG002`, info) and never dropped.
 3. **Drops** are proposed only when the column was declared in the `--base` manifest and is gone now, when the model is `@Model('t', { columns: 'exhaustive' })`, or for `--prune t.column`. Every drop is `DESTRUCTIVE`. The same three triggers apply to a table no model maps: a table the `--base` manifest mapped and no current model maps is a `DESTRUCTIVE` `dropTable`; a live table no model maps is otherwise never touched.
 4. An unmanaged column that is `NOT NULL` without a default makes model inserts fail: `MIG004` (warning) names the models.
@@ -20,7 +20,7 @@ A model declares the columns the app uses; the table may have more (a column ano
 | Family (`integer`, `text`, `datetime`, …) | every declared column | integer → bigint is safe; any other change is `DESTRUCTIVE` |
 | Length | explicit `@Column({ length })` | only where the driver reports lengths (postgres, mssql); sqlite and mysql report none, so `MIG003` |
 | Nullability | explicit `@Column` | never for sqlite booleans, which sqlite always creates `NOT NULL` |
-| Indexes, unique columns | `@Index`, `@Column({ unique })` | needs the driver's `tableIndexes()`, otherwise `MIG003`; `@Index(..., { unique: true, nullsNotDistinct: true })` is created with `NULLS NOT DISTINCT` where the profile declares `nullsNotDistinct` and is an error (`MIG008`) elsewhere, since a plain unique index there lets an upsert with a `NULL` member insert a duplicate; a live index on the same columns whose NULL handling differs is replaced (dropped, then created) as one `DESTRUCTIVE` change, because creating it fails on rows equal but for a `NULL` member; an expression or prefix index (`lower(email)`, MySQL `email(10)`) is not compared: it is listed as `MIG007` (info), never counts as a declared index and is never dropped, and a declared index whose name it holds is not added |
+| Indexes, unique columns | `@Index`, `@Column({ unique })` | needs the driver's `tableIndexes()`, otherwise `MIG003`; `@Index(..., { unique: true, nullsNotDistinct: true })` is created with `NULLS NOT DISTINCT` where the profile declares `nullsNotDistinct` and is an error (`MIG008`) elsewhere, since a plain unique index there lets an upsert with a `NULL` member insert a duplicate; a live index on the same columns whose NULL handling differs is replaced (dropped, then created) as one `DESTRUCTIVE` change, because creating it fails on rows equal but for a `NULL` member (a live unique that is a PostgreSQL constraint cannot be dropped with `DROP INDEX`: replace it by hand with `ALTER TABLE ... DROP CONSTRAINT`); an expression or prefix index (`lower(email)`, MySQL `email(10)`) is not compared: it is listed as `MIG007` (info), never counts as a declared index and is never dropped, and a declared index whose name it holds is not added |
 | Foreign keys | `@BelongsTo` with a foreign key | created with a new table only; one missing on an existing table is `MIG005` |
 | Defaults, primary keys | not compared | emitted when a table or column is created |
 
@@ -50,19 +50,21 @@ import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
 
 const diagnostics: Diagnostic[] = [];
 const target = buildTargetSchema(manifest, ['default'], diagnostics);                     // MIG001
-const changes = diffSchema(target, columns, extras, { dialect: sqlDialectOf(SqliteOrmDriver), diagnostics });   // MIG002–MIG005
+const changes = diffSchema(target, columns, extras, { dialect: sqlDialectOf(SqliteOrmDriver), diagnostics });   // MIG001 (case-folded twins), MIG002–MIG008
 ```
 
 `columns` maps each table to its `tableInfo()` descriptors; `extras` maps it to its `tableIndexes()`, `tableForeignKeys()` and whether it has rows.
 
 | Code | Severity | Meaning |
 |---|---|---|
-| `MIG001` | error | Two models declare one column with different specs |
+| `MIG001` | error | Two models declare one column with different specs, or one unique index with different NULL handling |
 | `MIG002` | info | A live column no model declares; left as it is |
 | `MIG003` | info | An aspect was not compared (no lengths, no index or foreign-key introspection, unknown type or dialect) |
 | `MIG004` | warning | An unmanaged column is `NOT NULL` without a default |
 | `MIG005` | info | A declared foreign key is missing on an existing table |
 | `MIG006` | error | A column change that will run rebuilds a table that a live or a created table references, and the connection enforces foreign keys (`foreignKeysEnforced: true`), so the rebuild would fail. A `DESTRUCTIVE` change counts only with `allowDestructive`. Only tables a model or `--base` maps are checked; a referencing table no model maps is not, and the driver's own `NotSupported` stops that step when it runs |
+| `MIG007` | info | An expression or prefix index; not compared, never dropped |
+| `MIG008` | error | An `@Index` flagged `nullsNotDistinct` on a dialect whose profile lacks `nullsNotDistinct`, or on an unknown dialect |
 
 ## Generating the migration
 

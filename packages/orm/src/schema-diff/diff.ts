@@ -181,7 +181,8 @@ function diffIndexes(table: TargetTable, columns: IColumnDescriptor[], extras: L
   const added = wanted
     .filter((w) => !live.some((l) => sameIndex(l, w, ctx)) && !taken.has(ctx.fold(indexName(table.name, w))))
     .map((w) => {
-      const differs = live.find((l) => sameColumns(l, w, ctx));
+      // a live index another declaration matches exactly stays; replacing it would flip back on the next diff
+      const differs = live.find((l) => sameColumns(l, w, ctx) && !wanted.some((o) => sameIndex(o, l, ctx)));
       return differs ? replaceIndex(table, w, differs) : addIndex(table, w);
     });
   const base = ctx.base.get(ctx.fold(table.name));
