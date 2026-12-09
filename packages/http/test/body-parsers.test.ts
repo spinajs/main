@@ -63,7 +63,7 @@ const echo = (res: { body: unknown }) => res.body as IEcho;
 function chunked(path: string, type: string, body: string): Promise<number> {
   return new Promise((resolve, reject) => {
     const request = http.request(
-      { host: 'localhost', port: appPort(), path, method: 'POST', headers: { 'Content-Type': type, 'Transfer-Encoding': 'chunked', Accept: 'application/json' } },
+      { host: '127.0.0.1', port: appPort(), path, method: 'POST', headers: { 'Content-Type': type, 'Transfer-Encoding': 'chunked', Accept: 'application/json' } },
       (response) => {
         response.resume();
         response.on('end', () => resolve(response.statusCode ?? 0));
