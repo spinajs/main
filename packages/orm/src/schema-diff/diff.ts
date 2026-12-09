@@ -157,8 +157,8 @@ function replaceIndex(table: TargetTable, index: ModelIndex, live: LiveIndex): S
 
 /** MIG008: a model states what the dialect cannot create, and a plain unique index would let NULL members duplicate. */
 function refuseNullsNotDistinct(table: TargetTable, ctx: DiffContext): void {
-  if (ctx.dialect?.uniqueNullsNotDistinct) return;
-  const cannot = ctx.dialect ? `${ctx.dialect.name} cannot create (its profile has no uniqueNullsNotDistinct)` : 'the dialect of the driver is unknown, so it may not be created';
+  if (ctx.dialect?.nullsNotDistinct) return;
+  const cannot = ctx.dialect ? `${ctx.dialect.name} cannot create (its profile has no nullsNotDistinct)` : 'the dialect of the driver is unknown, so it may not be created';
   for (const index of table.indexes.filter(nullsNotDistinctOf)) {
     const message = `index ${indexName(table.name, index)} on ${table.name} is nullsNotDistinct, which ${cannot}; drop the option or move the table to a dialect that has it`;
     note(ctx, 'MIG008', message, 'error');

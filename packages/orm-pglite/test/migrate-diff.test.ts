@@ -293,7 +293,7 @@ for (const connection of ['pglite', 'sqlite'] as const) {
       if (connection === 'sqlite') {
         const refused = await diff(driver, items(true));
         expect(refused.diagnostics.filter((d) => d.code === 'MIG008').map((d) => `${d.severity} ${d.message}`)).to.deep.equal([
-          'error index uq_rt11_items_TenantId_Code on rt11_items is nullsNotDistinct, which sqlite cannot create (its profile has no uniqueNullsNotDistinct); drop the option or move the table to a dialect that has it',
+          'error index uq_rt11_items_TenantId_Code on rt11_items is nullsNotDistinct, which sqlite cannot create (its profile has no nullsNotDistinct); drop the option or move the table to a dialect that has it',
         ]);
         return;
       }

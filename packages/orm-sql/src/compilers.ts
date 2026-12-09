@@ -840,7 +840,7 @@ export class SqlIndexQueryCompiler extends IndexQueryCompiler {
     };
   }
 
-  /** A dialect whose profile declares `uniqueNullsNotDistinct` overrides this; elsewhere a plain index would let NULL members duplicate. */
+  /** A dialect whose profile declares `nullsNotDistinct` overrides this; elsewhere a plain index would let NULL members duplicate. */
   protected _nullsNotDistinct(): string {
     if (this._builder.NullsNotDistinct) {
       throw new NotSupported(`index ${this._builder.Name}: this dialect cannot create a unique index with NULLS NOT DISTINCT`);

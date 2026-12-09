@@ -299,7 +299,7 @@ describe('diffSchema', () => {
 });
 
 describe('diffSchema: a NULLS NOT DISTINCT unique index', () => {
-  const NND_DIALECT = profile('postgresql', { int4: ['integer'], varchar: ['text'] }, { uniqueNullsNotDistinct: true });
+  const NND_DIALECT = profile('postgresql', { int4: ['integer'], varchar: ['text'] }, { nullsNotDistinct: true });
   const items = (nullsNotDistinct: boolean): ModelEntry =>
     model('Item', 'items', [id(), col('TenantId', { family: 'integer' }), col('Code', { family: 'text' }, { nullable: true })], { indexes: [{ columns: ['TenantId', 'Code'], unique: true, ...(nullsNotDistinct ? { nullsNotDistinct } : {}) }] });
   const columns = [pk, live('TenantId', 'int4'), live('Code', 'varchar', { Nullable: true })];
@@ -311,7 +311,7 @@ describe('diffSchema: a NULLS NOT DISTINCT unique index', () => {
     return { changes, diagnostics };
   }
 
-  it('is added with the flag on a dialect that declares uniqueNullsNotDistinct', () => {
+  it('is added with the flag on a dialect that declares nullsNotDistinct', () => {
     const { changes, diagnostics } = diffItems(true, []);
     expect(changes).to.deep.equal([{ kind: 'addIndex', table: 'items', detail: { columns: ['TenantId', 'Code'], unique: true, nullsNotDistinct: true, name: 'uq_items_TenantId_Code' }, destructive: false }]);
     expect(diagnostics).to.deep.equal([]);
@@ -328,7 +328,7 @@ describe('diffSchema: a NULLS NOT DISTINCT unique index', () => {
     expect(summary(diffItems(false, [liveIndex(true)]).changes)).to.deep.equal(['!addIndex items (index uq_items_TenantId_Code on items changes to NULLS DISTINCT)']);
   });
 
-  it('is refused with MIG008 on a dialect without uniqueNullsNotDistinct, or an unknown one, whether or not the index exists', () => {
+  it('is refused with MIG008 on a dialect without nullsNotDistinct, or an unknown one, whether or not the index exists', () => {
     for (const dialect of [POSTGRES, null]) {
       for (const indexes of [[], [liveIndex(false)]]) {
         const { diagnostics } = diffItems(true, indexes, dialect);
