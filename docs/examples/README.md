@@ -27,7 +27,7 @@ flowchart LR
   bootstrappers --> entries
 ```
 
-The build reads your code without running it and writes the manifest; the app reads the manifest at boot instead of scanning folders. See [What is new in 4.0](../whats-new-4.0.md#manifest-and-compiler).
+The build reads your code without running it and writes the manifest; the app reads the manifest at boot instead of scanning folders. See [What is new in 4.x](../whats-new-4.0.md#manifest-and-compiler).
 
 ### A request, end to end
 
@@ -43,13 +43,13 @@ The build reads your code without running it and writes the manifest; the app re
 | --- | --- | --- |
 | [Dependency injection](01-dependency-injection.md) | Core | `di` |
 | [Configuration](02-configuration.md) | Core | `configuration`, `di` |
-| [REST controller](03-rest-controller.md) | HTTP | `http` |
-| [Validation from types](04-validation-from-types.md) | HTTP | `http`, `compiler` |
-| [Model and query](05-model-and-query.md) | Data | `orm`, `orm-sqlite` |
-| [Protect a route](06-protect-a-route.md) | Security | `authn-http`, `authz-http` |
-| [Queue job](07-queue-job.md) | Background work | `queue` |
-| [Scheduled task](08-scheduled-task.md) | Background work | `scheduler` |
+| [REST controller](03-rest-controller.md) | HTTP | `http`, `di`, `configuration`, `fs` |
+| [Validation from types](04-validation-from-types.md) | HTTP | `http`, `cli`, `compiler` |
+| [Model and query](05-model-and-query.md) | Data | `orm`, `orm-sqlite`, `orm-cli` |
+| [Protect a route](06-protect-a-route.md) | Security | `authn-http`, `authz-http`, `http` |
+| [Queue job](07-queue-job.md) | Background work | `queue`, `http` |
+| [Scheduled task](08-scheduled-task.md) | Background work | `scheduler`, `orm` |
 | [Audit trail](09-audit-trail.md) | Security | `audit`, `audit-orm` |
 | [Socket contract](10-socket-contract.md) | Real time | `http-socket-common`, `http-socket`, `http-socket-client` |
 | [CLI command](11-cli-command.md) | Tooling | `cli` |
-| [Testing an app](12-testing-an-app.md) | Tooling | `testing` |
+| [Testing an app](12-testing-an-app.md) | Tooling | `testing`, `http` |
