@@ -65,8 +65,9 @@ function eventOf(message: IQueueMessage, action: string, outcome: AuditOutcome, 
 }
 
 /**
- * Records publishes and executions of message classes that carry `@Audited`. Hooks nest in registration order: import this
- * module after `@spinajs/authz-queue` and the job's principal is the actor of its events.
+ * Records publishes and executions of message classes that carry `@Audited`. Hooks nest by `order`, the lowest outermost:
+ * `AuthzQueueHook` (-50) runs outside this hook (0) whatever the import order, so the job's principal is the actor of its
+ * execution events, and a job it refuses never reaches this hook.
  */
 @Injectable(QueueMessageHook, { when: (t: IQueueMessageTarget) => mayBeAudited(t.name) })
 export class QueueAuditHook extends QueueMessageHook {
