@@ -1022,7 +1022,7 @@ const PASSWORD_HARD_CAP = 1024;
 ## src/contracts/principal.ts
 
 ```ts
-export { SYSTEM, UNATTENDED, principalKey, sameRef, ceilingHash } from "@spinajs/principal";
+export { SYSTEM, UNATTENDED, principalKey, parsePrincipalKey, sameRef, ceilingHash } from "@spinajs/principal";
 export type { ResourceType, ResourceRef, PrincipalType, PrincipalRef, Principal, AuthnFacts, Ceiling } from "@spinajs/principal";
 ```
 
@@ -1668,6 +1668,10 @@ export declare function backoffDelayMs(p: BackoffParams, n: number): number;
 
 // ceilingHash (@spinajs/principal)
 export declare const ceilingHash: (c: Ceiling | undefined) => string;
+
+// parsePrincipalKey (@spinajs/principal)
+/** The inverse of `principalKey` for a non-empty type and id; undefined for any other string. */
+export declare function parsePrincipalKey(key: string): PrincipalRef | undefined;
 
 // principalKey (@spinajs/principal)
 export declare const principalKey: (p: PrincipalRef) => string;
