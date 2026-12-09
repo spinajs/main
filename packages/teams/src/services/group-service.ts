@@ -146,7 +146,7 @@ export class DefaultGroupService extends GroupService {
       return;
     }
     const join: AuthzCommand = { kind: 'set.addMember', set, member: s };
-    await executeJoin(actor, join, await membershipHook().admit({ actor, subject: s, teamId: group.team_id }), reasonOf('add-group-member', actor));
+    await executeJoin(actor, [join], await membershipHook().admit({ actor, subject: s, teamId: group.team_id }), reasonOf('add-group-member', actor));
   }
 
   async removeGroupMember(actor: Principal, groupId: string, subject: TeamSubject): Promise<void> {

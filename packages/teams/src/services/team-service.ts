@@ -155,7 +155,7 @@ export class DefaultTeamService extends TeamService {
     const r = readRole(role);
     await assertAllowed(actor, 'team:members.manage', teamRef(team.id));
     const join: AuthzCommand = { kind: 'assignment.grant', subject: toAssignmentSubject(s), role: r, scope: teamRef(team.id) };
-    await executeJoin(actor, join, await membershipHook().admit({ actor, subject: s, teamId: team.id }), reasonOf('add-member', actor));
+    await executeJoin(actor, [join], await membershipHook().admit({ actor, subject: s, teamId: team.id }), reasonOf('add-member', actor));
   }
 
   async removeTeamMember(actor: Principal, teamId: string, subject: TeamSubject): Promise<void> {
@@ -174,7 +174,8 @@ export class DefaultTeamService extends TeamService {
     await assertAllowed(actor, 'team:roles.manage', teamRef(team.id));
     const subjectRef = toAssignmentSubject(s);
     // Revoke first: the guard judges the removal (ranks, keepHolders) before the new role exists.
-    await execute(actor, [unlink(subjectRef, teamRef(team.id)), { kind: 'assignment.grant', subject: subjectRef, role: r, scope: teamRef(team.id) }], reasonOf('set-role', actor));
+    const commands: AuthzCommand[] = [unlink(subjectRef, teamRef(team.id)), { kind: 'assignment.grant', subject: subjectRef, role: r, scope: teamRef(team.id) }];
+    await executeJoin(actor, commands, await membershipHook().admit({ actor, subject: s, teamId: team.id }), reasonOf('set-role', actor));
   }
 
   async transferOwnership(actor: Principal, teamId: string, to: PrincipalRef, opts: { readonly keepAs?: string | null } = {}): Promise<void> {
@@ -192,7 +193,7 @@ export class DefaultTeamService extends TeamService {
     commands.push({ kind: 'assignment.revokeWhere', scope, subject: self, role: TEAM_OWNER_ROLE });
     // The guard runs per command: the new owner exists before the old one goes (keepHolders), and the actor's own
     // keepAs grant is judged while the actor is still owner (escalation).
-    await execute(actor, commands, reasonOf('transfer', actor));
+    await executeJoin(actor, commands, await membershipHook().admit({ actor, subject: target, teamId: team.id }), reasonOf('transfer', actor));
   }
 
   async grant(actor: Principal, subject: TeamSubject, role: string, scope: ResourceRef): Promise<void> {
@@ -200,8 +201,9 @@ export class DefaultTeamService extends TeamService {
     const r = readRole(role);
     const at = readScope(scope);
     await assertSubjectExists(s);
-    await this.assertRolesAt(actor, at);
-    await execute(actor, [{ kind: 'assignment.grant', subject: toAssignmentSubject(s), role: r, scope: at }], reasonOf('grant', actor));
+    const teamId = await this.assertRolesAt(actor, at);
+    const commands: AuthzCommand[] = [{ kind: 'assignment.grant', subject: toAssignmentSubject(s), role: r, scope: at }];
+    await executeJoin(actor, commands, teamId === undefined ? [] : await membershipHook().admit({ actor, subject: s, teamId }), reasonOf('grant', actor));
   }
 
   async revoke(actor: Principal, subject: TeamSubject, role: string, scope: ResourceRef): Promise<void> {
@@ -338,12 +340,14 @@ export class DefaultTeamService extends TeamService {
     return s;
   }
 
-  /** At teams and groups teams decide; at any other scope AuthzAdmin's permission for that scope type does. */
-  protected async assertRolesAt(actor: Principal, at: ResourceRef): Promise<void> {
-    if (at.type === TEAM_TYPE) await liveTeam(at.id, 'scope');
-    else if (at.type === GROUP_TYPE) await liveGroup(at.id, 'scope');
-    else return;
+  /** At teams and groups teams decide, and the team is answered; at any other scope AuthzAdmin's permission for that scope type does. */
+  protected async assertRolesAt(actor: Principal, at: ResourceRef): Promise<string | undefined> {
+    let teamId: string;
+    if (at.type === TEAM_TYPE) teamId = (await liveTeam(at.id, 'scope')).id;
+    else if (at.type === GROUP_TYPE) teamId = (await liveGroup(at.id, 'scope')).team_id;
+    else return undefined;
     await assertAllowed(actor, 'team:roles.manage', at);
+    return teamId;
   }
 
   protected async assertSlugFree(slug: string): Promise<void> {

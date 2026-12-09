@@ -34,8 +34,16 @@ function registerTeamsPorts(): void {
   DI.RootContainer.register(testHost.instance(attributes)).as(WritableScopeAttributeStore);
 }
 
-// Held next to team.member (the test grants both): it adds team:members.manage and nothing that admits a newcomer.
-const HELPER_ROLE = { rbac: { roles: { 'team.helper': { scopeTypes: ['team'], grants: ['team:read', 'group:read', 'team:members.manage'] } } } };
+// Held next to team.member (the tests grant both): they add team:members.manage, and team:invitations.manage for the
+// inviter, and nothing that admits a newcomer.
+const HELPER_ROLE = {
+  rbac: {
+    roles: {
+      'team.helper': { scopeTypes: ['team'], grants: ['team:read', 'group:read', 'team:members.manage'] },
+      'team.inviter': { scopeTypes: ['team'], grants: ['team:read', 'group:read', 'team:members.manage', 'team:invitations.manage'] },
+    },
+  },
+};
 
 /** The authz stack with teams inside tenants; once per mocha process. */
 export async function teamsStack(): Promise<AuthzStack> {

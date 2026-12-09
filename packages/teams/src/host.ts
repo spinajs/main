@@ -48,14 +48,14 @@ export const rootScope = (): TeamRootScope => DI.resolve(TeamRootScope);
 export const membershipHook = (): TeamMembershipHook => DI.resolve(TeamMembershipHook);
 
 /**
- * Runs `command` as `actor`. With commands a TeamMembershipHook added, the actor's command is judged in a dry run and
- * both run as one SYSTEM batch, so the join and what it implies commit together.
+ * Runs `commands` as `actor`. With commands a TeamMembershipHook added, the actor's commands are judged in a dry run and
+ * all run as one SYSTEM batch, so the join and what it implies commit together.
  */
-export async function executeJoin(actor: Principal, command: AuthzCommand, extra: readonly AuthzCommand[], reason: string): Promise<void> {
+export async function executeJoin(actor: Principal, commands: readonly AuthzCommand[], extra: readonly AuthzCommand[], reason: string): Promise<void> {
   if (extra.length === 0) {
-    await execute(actor, [command], reason);
+    await execute(actor, commands, reason);
     return;
   }
-  await execute(actor, [command], reason, { dryRun: true });
-  await execute(SYSTEM, [...extra, command], reason);
+  await execute(actor, commands, reason, { dryRun: true });
+  await execute(SYSTEM, [...extra, ...commands], reason);
 }

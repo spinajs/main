@@ -2,12 +2,12 @@ import 'mocha';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 
-import { AccessDenied } from '@spinajs/authz';
+import { AccessDenied, AuthzAdminFailure } from '@spinajs/authz';
 import type { Principal, PrincipalRef } from '@spinajs/authz';
 import { tenantRecord } from '@spinajs/tenancy';
 import type { GroupService, TeamService } from '@spinajs/teams';
 
-import { AuthzTenantAccess, TENANT_ADMIN_ROLE, tenantResource } from '../../src/authz/index.js';
+import { AuthzTenantAccess, TENANT_ADMIN_ROLE, TENANT_OWNER_ROLE, tenantResource } from '../../src/authz/index.js';
 import { removeTenantMember } from '../../src/teams/index.js';
 import { grant, person } from '../authz/support/stack.js';
 import { inTenant } from '../support/scope.js';
@@ -59,6 +59,33 @@ describe('removing a principal from a tenant', function () {
     const target = person('target');
     await expect(inTenant('acme', () => removeTenantMember(person('nobody'), refOf(target)))).to.be.rejectedWith(AccessDenied);
     await expect(inTenant('globex', () => removeTenantMember(acmeAdmin, refOf(target)))).to.be.rejectedWith(AccessDenied);
+  });
+
+  it('lets the admin guard judge the tenant roles: a tenant admin cannot remove the tenant owner', async () => {
+    const owner = person('acme-owner');
+    await grant(owner, TENANT_OWNER_ROLE, tenantResource('acme'));
+
+    const refused = await inTenant('acme', () => removeTenantMember(acmeAdmin, refOf(owner))).then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+
+    expect(refused).to.be.instanceOf(AuthzAdminFailure);
+    // escalation (the owner ranks above the admin) or last_holder (keepHolders), whichever the guard meets first.
+    expect(refused instanceof AuthzAdminFailure ? refused.code : undefined).to.be.oneOf(['escalation', 'last_holder']);
+    expect(await new AuthzTenantAccess().canEnter(owner, tenantRecord({ id: 'acme' }))).to.eq(true);
+  });
+
+  it('refuses to remove the owner of a team: the ownership is transferred first', async () => {
+    const creator = person('team-creator');
+    await grant(creator, TENANT_ADMIN_ROLE, tenantResource('acme'));
+    const team = await inTenant('acme', () => teams.createTeam(creator, { slug: 'owned', name: 'Owned' }));
+
+    await expect(inTenant('acme', () => removeTenantMember(acmeAdmin, refOf(creator)))).to.be.rejectedWith(AuthzAdminFailure, /transfer/);
+
+    const { authz } = await teamsStack();
+    expect(await inTenant('acme', () => authz.can(creator, 'team:read', { type: 'team', id: team.id }))).to.eq(true);
+    expect(await new AuthzTenantAccess().canEnter(creator, tenantRecord({ id: 'acme' }))).to.eq(true);
   });
 
   it('does nothing for a principal that holds nothing in the tenant', async () => {
