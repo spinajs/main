@@ -125,30 +125,76 @@ describe('authz:compile', function () {
     expect(Object.keys(ir).sort()).to.deep.equal(['caveats', 'combine', 'opaque', 'permissions', 'principal', 'types', 'version']);
   });
 
-  it('refuses a model that redefines a relation a registered IRFragmentSource declares, and writes nothing', async () => {
-    const shelf = (model: string, parent: IRFragment['types']): IRFragment => ({ model, types: parent });
+  describe('relations a registered IRFragmentSource declares', () => {
+    const relation = (store: string): IRFragment['types'] => ({ shelf: { relations: { parent: { allowed: ['crate'], source: { kind: 'tuples', store } } }, permissions: {} } });
     /** The scope chain of an adapter's refs, as `@spinajs/authz-fs` declares the fs one. */
     class ShelfChain extends IRFragmentSource {
       fragment(): IRFragment {
-        return shelf('adapter:shelf', { shelf: { relations: { parent: { allowed: ['$global'], source: { kind: 'ancestor', via: 'shelf' } } }, permissions: {} } });
+        return { model: 'adapter:shelf', types: { shelf: { relations: { parent: { allowed: ['$global'], source: { kind: 'ancestor', via: 'shelf' } } }, permissions: {} } } };
       }
     }
-    /** A model that types the adapter's refs itself: its `parent` would replace the chain the engine walks. */
-    class ShelfModel extends StaticModel {
+    /** A fragment merged after ShelfChain (its model sorts after it): the chain is kept and the other definition reported. */
+    class LaterShelves extends IRFragmentSource {
+      fragment(): IRFragment {
+        return { model: 'adapter:shelves', types: relation('later') };
+      }
+    }
+    /** A model whose IR types the adapter's refs itself: models merge before every source, so its `parent` replaces the chain. */
+    class FragmentModel extends StaticModel {
+      constructor(
+        name: string,
+        private readonly types: IRFragment['types'],
+      ) {
+        super({ name, votes: {} });
+      }
+
       toIR(): IRFragment {
-        return shelf('shelves', { shelf: { relations: { parent: { allowed: ['crate'], source: { kind: 'tuples', store: 'shelves' } } }, permissions: {} } });
+        return { model: this.name, types: this.types };
       }
     }
-    testHost.activate(DI.RootContainer, 'root', new ShelfModel({ name: 'shelves', votes: {} }));
-    DI.register(ShelfChain).as(IRFragmentSource);
-    try {
+
+    beforeEach(() => DI.register(ShelfChain).as(IRFragmentSource));
+    afterEach(() => {
+      DI.unregister(IRFragmentSource, ShelfChain);
+      DI.unregister(IRFragmentSource, LaterShelves);
+      DI.uncache(Array.ofType(IRFragmentSource));
+    });
+
+    it('refuses a model that redefines one, and writes nothing', async () => {
+      testHost.activate(DI.RootContainer, 'root', new FragmentModel('shelves', relation('shelves')));
       await run({});
       expect(process.exitCode).to.equal(1);
       expect(failed('types.shelf.relations.parent')).to.equal(true);
       expect(existsSync(file())).to.equal(false);
-    } finally {
-      DI.unregister(IRFragmentSource, ShelfChain);
+    });
+
+    it('refuses a fragment merged after the source that defines one otherwise', async () => {
+      DI.register(LaterShelves).as(IRFragmentSource);
+      await run({});
+      expect(process.exitCode).to.equal(1);
+      expect(failed('types.shelf.relations.parent')).to.equal(true);
+      expect(existsSync(file())).to.equal(false);
+    });
+
+    it('--check refuses it before comparing the file', async () => {
+      await run({});
+      expect(process.exitCode).to.equal(undefined);
+      DI.register(LaterShelves).as(IRFragmentSource);
       DI.uncache(Array.ofType(IRFragmentSource));
-    }
+      await run({ check: true });
+      expect(process.exitCode).to.equal(1);
+      expect(failed('types.shelf.relations.parent')).to.equal(true);
+      expect(failed('stale')).to.equal(false);
+    });
+
+    it('writes the policy when models conflict on a relation no source declares, and reports the conflict', async () => {
+      const crate = (store: string): IRFragment['types'] => ({ crate: { relations: { owner: { allowed: ['user'], source: { kind: 'tuples', store } } }, permissions: {} } });
+      testHost.activate(DI.RootContainer, 'root', new FragmentModel('crates-a', crate('a')));
+      testHost.activate(DI.RootContainer, 'root', new FragmentModel('crates-b', crate('b')));
+      await run({});
+      expect(process.exitCode).to.equal(undefined);
+      expect(out.some((l) => l.startsWith('conflict types.crate.relations.owner'))).to.equal(true);
+      expect(existsSync(file())).to.equal(true);
+    });
   });
 });
