@@ -169,7 +169,7 @@ class SettledController extends BaseController {
 
 /** Sends a GET and drops the connection after `ms`, before any answer. */
 function abandon(path: string, ms: number): void {
-  const request = http.request({ host: 'localhost', port: appPort(), path: `/${path}`, method: 'GET', headers: { Accept: 'application/json' } });
+  const request = http.request({ host: '127.0.0.1', port: appPort(), path: `/${path}`, method: 'GET', headers: { Accept: 'application/json' } });
   request.on('error', () => {});
   request.end();
   setTimeout(() => request.destroy(), ms);
