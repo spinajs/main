@@ -52,11 +52,14 @@ function workOf(statement: WriteStatement): Work | undefined {
   return { kind: 'insert', model, entry, upsert, transactional: upsert || locksRows(query.Driver), held: noLocksHeld() };
 }
 
-/** The `@Parent` values of the written rows as the capture's locking after-read saw them, by resource key. */
-function parentsOf(entry: ResourceEntry, rows: readonly RowChange[]): Map<string, ResourceRef[]> {
+/**
+ * The `@Parent` values of the written rows as the capture's locking after-read saw them, by resource key. A row whose
+ * after-image lacks a `@Parent` column is left out, for `readParents` to read: a missing key is not "no parent".
+ */
+export function parentsOf(entry: Pick<ResourceEntry, 'type' | 'parents'>, rows: readonly RowChange[]): Map<string, ResourceRef[]> {
   const out = new Map<string, ResourceRef[]>();
   for (const { id, after } of rows) {
-    if (after === undefined) continue;
+    if (after === undefined || !entry.parents.every((p) => p.column in after)) continue;
     out.set(resourceKey({ type: entry.type, id }), entry.parents.flatMap((p) => {
       const parentId = idText(after[p.column]);
       return parentId === undefined ? [] : [{ type: p.type, id: parentId }];
