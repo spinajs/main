@@ -649,7 +649,7 @@ export class PostgresOrmDriver extends SqlDriver {
     }
 
     const constraints = (await this.executeOnDb(
-      `SELECT kcu.column_name, tc.constraint_type
+      `SELECT tc.constraint_name, kcu.column_name, tc.constraint_type
        FROM information_schema.table_constraints tc
        JOIN information_schema.key_column_usage kcu
          ON kcu.constraint_name = tc.constraint_name AND kcu.table_schema = tc.table_schema
@@ -660,7 +660,8 @@ export class PostgresOrmDriver extends SqlDriver {
 
     return tblInfo.map((r: ITableColumnInfo) => {
       const isPrimary = constraints.find((c) => c.constraint_type === 'PRIMARY KEY' && c.column_name === r.column_name) !== undefined;
-      const isUnique = constraints.find((c) => c.constraint_type === 'UNIQUE' && c.column_name === r.column_name) !== undefined;
+      const uniqueConstraints = constraints.filter((c) => c.constraint_type === 'UNIQUE' && c.column_name === r.column_name).map((c) => c.constraint_name);
+      const isUnique = uniqueConstraints.length > 0;
 
       return {
         // udt_name is the concrete type ( int4, varchar, numeric ); data_type spells the
@@ -689,6 +690,7 @@ export class PostgresOrmDriver extends SqlDriver {
         // `onDuplicate()` builds its conflict target from columns flagged Unique, and without
         // this a PK-only table upserts into "no unique or primary key columns defined".
         Unique: isUnique || isPrimary,
+        ...(isUnique ? { UniqueConstraints: uniqueConstraints } : {}),
       };
     });
   }

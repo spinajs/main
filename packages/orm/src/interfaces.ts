@@ -1118,6 +1118,12 @@ export interface IColumnDescriptor {
   Unique: boolean;
 
   /**
+   * The names of the UNIQUE constraints that hold the column, from a driver that reads them (PostgreSQL). An upsert
+   * targets one of them as a whole. Unset: a `Unique` column is a constraint of its own.
+   */
+  UniqueConstraints?: string[];
+
+  /**
    * Is uuid generated column
    */
   Uuid: boolean | undefined;
