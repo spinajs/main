@@ -17,3 +17,4 @@ export { AuthzDecisionReplay } from './decision-replay.js';
 export { ResourceHistoryContributor } from './resources/streams.js';
 // Registers ResourceColumnContributor as the row part of the column kind.
 export { ResourceColumnContributor } from './resources/contributor.js';
+export * from './attributes/index.js';

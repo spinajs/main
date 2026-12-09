@@ -30,6 +30,7 @@ describe('the package index', () => {
       'RowAttributeContributors',
       'RowContributors',
       'RowSplicers',
+      'ScopeAttributeRowContributor',
       'TrailChangeReaders',
       'oneEntity',
       'rowKeyState',
