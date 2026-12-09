@@ -411,7 +411,7 @@ export class ModelBase<M = unknown> implements IModelBase {
    *
    * @param _data - data to insert
    */
-  public static insert<T extends typeof ModelBase>(this: T, _data: InstanceType<T> | Partial<InstanceType<T>> | PickRelations<T> | Array<InstanceType<T>> | Array<Partial<InstanceType<T>>>, _insertBehaviour: InsertBehaviour = InsertBehaviour.None): InsertQueryBuilder {
+  public static insert<T extends typeof ModelBase>(this: T, _data: InstanceType<T> | Partial<InstanceType<T>> | PickRelations<T> | Array<InstanceType<T>> | Array<Partial<InstanceType<T>>>, _insertBehaviour: InsertBehaviour = InsertBehaviour.None): Promise<IUpdateResult> {
     throw new Error('Not implemented');
   }
 
@@ -808,13 +808,12 @@ export class ModelBase<M = unknown> implements IModelBase {
    * deletes enitt from db. If model have SoftDelete decorator, model is marked as deleted
    */
   public async destroy() {
-    // A composite key is a tuple, and a tuple is ALWAYS truthy - so the old `!pk` guard
-    // would happily issue a DELETE for a model whose key columns are still unset.
-    const pk = this.PrimaryKeyValue;
-    const missing = Array.isArray(pk) ? pk.some((v) => v === null || v === undefined) : !pk;
-    if (missing) {
+    const keys = pkColumns(this.ModelDescriptor!);
+    if (keys.length === 0 || missingKeyColumns(this, keys).length !== 0) {
       return;
     }
+
+    const pk = this.PrimaryKeyValue;
 
     const query = (this.constructor as typeof ModelBase).destroy(pk) as unknown as DeleteQueryBuilder<ModelBase> | UpdateQueryBuilder<ModelBase>;
     query.Context.instanceWrite = true;
@@ -933,8 +932,8 @@ export class ModelBase<M = unknown> implements IModelBase {
     return await withRowHooks(rowHooks('update', 'instance', driver, [this]), driver, () => this.updateRow());
   }
 
-  /** The changed columns but the key and the version column. */
-  private pendingColumns(): string[] {
+  /** The changed columns but the key and the version column: what update() writes. */
+  protected pendingColumns(): string[] {
     const lock = versionLock(this);
     const keyColumns = this.ModelDescriptor!.PrimaryKey ?? [];
     return this.changeSet()
@@ -964,8 +963,7 @@ export class ModelBase<M = unknown> implements IModelBase {
       }
     }
 
-    // A change toSql() does not write ( an undefined property on sqlite, an undefined foreign key whose
-    // relation holds nothing ) leaves nothing to write either.
+    // A relation-managed key set to undefined is written by neither toSql() nor updateValues(): nothing to write.
     const values = withVersion(lock, updateValues(this, changed));
     if (Object.keys(values).length === 0) {
       return result;
@@ -1206,7 +1204,8 @@ export class ModelBase<M = unknown> implements IModelBase {
 registerModelBase(ModelBase);
 
 
-// A composite key is a tuple, and a tuple is always truthy: check every part. Same trap as destroy().
+// A composite key is an always-truthy tuple: check every part. A scalar 0 or '' counts as missing here, unlike in
+// destroy(): MySQL generates a key for an AUTO_INCREMENT 0, and the mappers report a key only when the database made one.
 function lacksKey(model: ModelBase): boolean {
   const current: unknown = model.PrimaryKeyValue;
   return Array.isArray(current) ? current.some((v) => v === null || v === undefined) : !current;
@@ -1243,12 +1242,22 @@ function _upsertTarget(row: any, description: IModelDescriptor): string[] | unde
     return keys;
   }
 
+  return _businessKeyTarget(has, description);
+}
+
+/**
+ * The static upsert's arbiter: the single non-key unique column the row carries, also when it carries its key (an
+ * upsert by a business key), else the key. The untargeted form names the key too on postgres (which flags it
+ * `Unique`), and the key with a unique column matches no constraint on postgres or sqlite.
+ */
+function _businessKeyTarget(has: (column: string) => boolean, description: IModelDescriptor): string[] | undefined {
   const unique = description.Columns.filter((c) => c.Unique && !c.PrimaryKey && has(c.Name)).map((c) => c.Name);
   if (unique.length > 1) {
     return undefined;
   }
 
-  return unique.length === 1 ? unique : keys;
+  const keys = pkColumns(description);
+  return unique.length === 1 ? unique : keys.length > 0 ? keys : undefined;
 }
 
 /**
@@ -1290,9 +1299,11 @@ function _applyInsertBehaviour(query: InsertQueryBuilder, description: IModelDes
     case InsertBehaviour.InsertOrIgnore:
       query.orIgnore();
       break;
-    case InsertBehaviour.InsertOrUpdate:
-      query.onDuplicate().update(_upsertColumns(query, description, values, row instanceof ModelBase ? row : undefined));
+    case InsertBehaviour.InsertOrUpdate: {
+      const has = (c: string) => Reflect.get(values, c) !== undefined && Reflect.get(values, c) !== null;
+      query.onDuplicate(_businessKeyTarget(has, description)).update(_upsertColumns(query, description, values, row instanceof ModelBase ? row : undefined));
       break;
+    }
     case InsertBehaviour.InsertOrReplace:
       query.orReplace();
       break;
@@ -1357,19 +1368,12 @@ function _prepareOrderBy(description: IModelDescriptor, query: IOrderByBuilder, 
 }
 
 
-/** `data` with every value whose column has a converter in its database form, as an insert converts it. */
-function _toColumnValues(data: Record<string, unknown>, descriptor: IModelDescriptor): Record<string, unknown> {
-  const values: Record<string, unknown> = {};
-
-  for (const [key, value] of Object.entries(data)) {
-    if (descriptor.Columns.find((c) => c.Name === key)?.Ignore) {
-      continue;
-    }
-
-    values[key] = columnToDb(descriptor, key, value);
-  }
-
-  return values;
+/**
+ * The keys of `data` that name neither a column nor a relation, bound as they are since no converter exists for them:
+ * a model whose table was missing when the Orm read it knows only its declared columns, and its static update writes the rest.
+ */
+function _undescribedValues(data: object, descriptor: IModelDescriptor): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(data).filter(([key, value]) => value !== undefined && !descriptor.Relations.has(key) && !descriptor.Columns.some((c) => c.Name === key)));
 }
 
 function _rowsOf(data: unknown): unknown[] {
@@ -1589,8 +1593,14 @@ export const MODEL_STATIC_MIXINS = staticMixins({
       throw new OrmException(`use model::update() function to update model`);
     }
 
-    const { query, description } = createQuery(this, UpdateQueryBuilder);
-    const values = _toColumnValues(data, description);
+    const { query, description, container } = createQuery(this, UpdateQueryBuilder);
+    const converter = container.resolve(ObjectToSqlConverter);
+    const values = { ..._undescribedValues(data, description), ...(converter.toSql(data, description) as Record<string, unknown>) };
+    // An empty update stays refused by the compiler rather than becoming a write of the stamp alone.
+    const updatedAt = description.Timestamps?.UpdatedAt;
+    if (updatedAt && Object.keys(values).length !== 0 && !Object.prototype.hasOwnProperty.call(values, updatedAt)) {
+      Object.assign(values, converter.toSql({ [updatedAt]: DateTime.utc() }, description));
+    }
     // a bulk update has no old version to match, but it must still invalidate every copy read before it
     const version = bulkVersionColumn(description, values);
     return version ? query.update(values).increment(version) : query.update(values);
@@ -1610,7 +1620,7 @@ export const MODEL_STATIC_MIXINS = staticMixins({
   /**
    * Try to insert new value
    */
-  async insert<T extends typeof ModelBase>(this: T, data: InstanceType<T> | Partial<InstanceType<T>> | Array<InstanceType<T>> | Array<Partial<InstanceType<T>>>, insertBehaviour: InsertBehaviour = InsertBehaviour.None) {
+  async insert<T extends typeof ModelBase>(this: T, data: InstanceType<T> | Partial<InstanceType<T>> | Array<InstanceType<T>> | Array<Partial<InstanceType<T>>>, insertBehaviour: InsertBehaviour = InsertBehaviour.None): Promise<IUpdateResult> {
 
 
     const { query, description, container } = createQuery(this, InsertQueryBuilder);
@@ -1630,8 +1640,8 @@ export const MODEL_STATIC_MIXINS = staticMixins({
     const restoreRows = columnRestore(_rowsOf(data).filter((row): row is object => typeof row === 'object' && row !== null), [...pkColumns(description), ...(description.VersionColumn ? [description.VersionColumn] : [])]);
 
     if (Array.isArray(data)) {
-      if(data.length === 0) {
-        return;
+      if (data.length === 0) {
+        return { RowsAffected: 0, LastInsertId: 0 };
       }
       
       if (insertBehaviour !== InsertBehaviour.None) {
@@ -1649,7 +1659,7 @@ export const MODEL_STATIC_MIXINS = staticMixins({
       query.values(
         (data as Array<InstanceType<T>>).map((d) => {
           if (d instanceof ModelBase) {
-            return d.toSql();
+            return insertValues(d);
           }
           return converter.toSql(d, description);
         }),
@@ -1659,7 +1669,7 @@ export const MODEL_STATIC_MIXINS = staticMixins({
       assertAssignedKeys(data, description);
       startVersionOf(description, data, data instanceof ModelBase);
 
-      const values = data instanceof ModelBase ? data.toSql() : (converter.toSql(data, description) as {} | {}[]);
+      const values = data instanceof ModelBase ? insertValues(data) : (converter.toSql(data, description) as {} | {}[]);
       _applyInsertBehaviour(query, description, values, data, insertBehaviour);
       query.values(values);
     }
