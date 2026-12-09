@@ -1,31 +1,23 @@
-import { DEFAULT_COMPILER_PLUGINS, createMarkerReader, packageList, ts, type MarkerReader, type PackageList } from '@spinajs/compiler-api';
-import { isAbsolute, relative, resolve, sep } from 'node:path';
-import type { Diagnostic, RuntimeTypeRef, SourceRef, TypeRef } from '@spinajs/manifest';
+import { DEFAULT_COMPILER_PLUGINS, createMarkerReader, packageList, readFragment, ts, type PackageList, type PluginContext, type PluginOutput } from '@spinajs/compiler-api';
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import type { Diagnostic, ManifestFragment, SourceRef, TypeRef } from '@spinajs/manifest';
 import type { DecoratorInfo } from './decorators.js';
 import { isAbstractClass } from './extractors/abstract.js';
+import { closurePackageJson } from './fragments.js';
 import type { LoadedProgram } from './program.js';
 import { runtimeRefOf, type RuntimeTypeFields } from './runtime-ref.js';
 import { deriveSchema, type DeriveOptions, type JsonSchema } from './schema/derive.js';
 import { baseClassOf, classNamedInChain, declaringPackage, extendsFrameworkClass, isQueueFrameworkMember } from './schema/framework-members.js';
 import { sanitizeName } from './schema/naming.js';
 import { unwrapTransparent, wrapperName } from './schema/wrappers.js';
+import { compareCodeUnits } from './sort.js';
 
-export interface ExtractorContext {
-  program: ts.Program;
-  checker: ts.TypeChecker;
-  packageName: string;
-  packageRoot: string;
-  /** Reads `@spinajs` markers, and only of packages the analysed package's plugin list matches. */
-  markers: MarkerReader;
-  sourceRef(node: ts.Node): SourceRef;
+/** The engine's context: what a plugin gets, and what the extractors that still live in the engine also use. */
+export interface ExtractorContext extends PluginContext {
   typeRef(type: ts.Type, node: ts.Node, nameHint?: string, derive?: Pick<DeriveOptions, 'excludeMembersOf'>): TypeRef;
-  /** Type text only, no schema derivation (binary payloads such as uploaded files). */
-  plainTypeRef(type: ts.Type): TypeRef;
-  /** What decorator metadata would record for `type`; reports TYP001/TYP002 at `node` for a class the runtime cannot import. */
-  runtimeRef(type: ts.Type, node: ts.Node): RuntimeTypeRef | undefined;
-  /** `runtimeRef`, or the reason there is none, as the fields of a `TypeRef`. */
-  runtimeTypeFields(type: ts.Type, node: ts.Node): RuntimeTypeFields;
   diagnostics: Diagnostic[];
+  /** Schemas read from source, by `$id`. Plugins write through `publishSchema`. */
   schemas: Record<string, unknown>;
   /** Schemas derived from TypeScript types, keyed by `$id`. */
   schemaRegistry: Map<string, JsonSchema>;
@@ -33,9 +25,7 @@ export interface ExtractorContext {
   lineComments: Map<ts.SourceFile, readonly ts.CommentRange[]>;
   /** A base class of `classNode` is `baseName` as `packageName` declares it; a class of that name declared elsewhere is none. */
   isSubclassOf(classNode: ts.ClassDeclaration, baseName: string, packageName: string): boolean;
-  info(code: string, message: string, node?: ts.Node): void;
-  warn(code: string, message: string, node?: ts.Node): void;
-  error(code: string, message: string, node?: ts.Node): void;
+  once<T>(compute: (ctx: ExtractorContext) => T): T;
 }
 
 /** Symbol-based so instantiated generics (`Base<string>`) pass while anonymous object types do not. */
@@ -80,6 +70,30 @@ export interface ContextOptions {
   schemaDerivation?: boolean;
   /** `spinajs.compilerPlugins` of the analysed package; `@spinajs/*` when not given. */
   trusted?: PackageList;
+}
+
+function closureFragment(root: string, name: string): ManifestFragment | undefined {
+  const packageJson = closurePackageJson(root, name);
+  if (packageJson === undefined || !existsSync(packageJson)) return undefined;
+  const manifest = (JSON.parse(readFileSync(packageJson, 'utf8')) as { spinajs?: { manifest?: string } }).spinajs?.manifest;
+  return manifest ? readFragment(join(dirname(packageJson), manifest)) : undefined;
+}
+
+const isSchema = (value: unknown): value is JsonSchema => typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** The context of one plugin or engine step: the shared one with its own `sections` and its own memo. */
+export function pluginContext(base: Omit<ExtractorContext, 'sections' | 'once'>, sections: Readonly<PluginOutput>): ExtractorContext {
+  const computed = new Map<unknown, unknown>();
+  const ctx: ExtractorContext = {
+    ...base,
+    sections,
+    once<T>(compute: (own: ExtractorContext) => T): T {
+      if (!computed.has(compute)) computed.set(compute, compute(ctx));
+      // Keyed by the function that produced the value, so the value has that function's return type.
+      return computed.get(compute) as T;
+    },
+  };
+  return ctx;
 }
 
 export function createContext(loaded: LoadedProgram, packageName: string, packageRoot: string, options: ContextOptions = {}): ExtractorContext {
@@ -158,36 +172,77 @@ export function createContext(loaded: LoadedProgram, packageName: string, packag
   const info = push('info');
   const runtimeTypeFields = (type: ts.Type, node: ts.Node): RuntimeTypeFields => runtimeRefOf(type, node, { checker, packageName, packageRoot: root, inPackage, info });
 
-  return {
-    program: loaded.program,
-    checker,
-    packageName,
-    packageRoot: root,
-    markers,
-    diagnostics,
-    schemas: {},
-    sourceRef,
-    schemaRegistry,
-    lineComments: new Map(),
-    typeRef,
-    plainTypeRef: (type) => ({ text: textOf(unwrapTransparent(checker, type)) }),
-    runtimeRef: (type, node) => runtimeTypeFields(type, node).ref,
-    runtimeTypeFields,
-    isSubclassOf: (classNode, baseName, basePackage) => {
-      const base = baseClassOf(checker, checker.getTypeAtLocation(classNode));
-      if (base === undefined) return false;
-      if (extendsFrameworkClass(checker, base, baseName, basePackage)) return true;
-      // A vendored copy without package.json, an ambient shim or a renamed fork is the framework's class to the runtime.
-      const lookalike = classNamedInChain(checker, base, baseName);
-      const key = `${classNode.getSourceFile().fileName}:${classNode.pos}:${baseName}`;
-      if (lookalike !== undefined && classNode.name !== undefined && inPackage(classNode) && !reportedLookalikes.has(key)) {
-        reportedLookalikes.add(key);
-        info('CMP011', `${classNode.name.text} extends a class named ${baseName} declared in ${declaringPackage(lookalike)}, not the one of ${basePackage}: it is not treated as one`, classNode);
-      }
-      return false;
-    },
-    info,
-    warn: push('warning'),
-    error: push('error'),
+  const sourceFiles = [...loaded.sourceFiles].sort((a, b) => compareCodeUnits(a.fileName, b.fileName));
+  const schemas: Record<string, unknown> = {};
+  const filesBySource = new Map<string, ts.SourceFile>();
+  const fragments = new Map<string, ManifestFragment | undefined>();
+
+  const nodeAt = <N extends ts.Node>(source: SourceRef, guard: (node: ts.Node) => node is N): N | undefined => {
+    if (source.package !== packageName) return undefined;
+    if (filesBySource.size === 0) for (const file of sourceFiles) filesBySource.set(sourceRef(file).file, file);
+    const file = filesBySource.get(source.file);
+    if (file === undefined || source.line > file.getLineStarts().length) return undefined;
+    const position = file.getPositionOfLineAndCharacter(source.line - 1, source.col - 1);
+    let found: N | undefined;
+    const visit = (node: ts.Node): void => {
+      if (found !== undefined || position < node.getFullStart() || position >= node.getEnd()) return;
+      if (node.getStart(file) === position && guard(node)) found = node;
+      else ts.forEachChild(node, visit);
+    };
+    ts.forEachChild(file, visit);
+    return found;
   };
+
+  const dependencyFragment = (name: string): ManifestFragment | undefined => {
+    if (!fragments.has(name)) fragments.set(name, closureFragment(root, name));
+    return fragments.get(name);
+  };
+
+  const schema = (id: string): JsonSchema | undefined => {
+    const published = schemas[id];
+    return schemaRegistry.get(id) ?? (isSchema(published) ? published : undefined);
+  };
+
+  return pluginContext(
+    {
+      program: loaded.program,
+      checker,
+      packageName,
+      packageRoot: root,
+      markers,
+      sourceFiles,
+      diagnostics,
+      schemas,
+      sourceRef,
+      nodeAt,
+      dependencyFragment,
+      schemaRegistry,
+      lineComments: new Map(),
+      typeRef,
+      plainTypeRef: (type) => ({ text: textOf(unwrapTransparent(checker, type)) }),
+      runtimeRef: (type, node) => runtimeTypeFields(type, node).ref,
+      runtimeTypeFields,
+      publishSchema: (id, published) => {
+        schemas[id] = published;
+      },
+      schema,
+      isSubclassOf: (classNode, baseName, basePackage) => {
+        const base = baseClassOf(checker, checker.getTypeAtLocation(classNode));
+        if (base === undefined) return false;
+        if (extendsFrameworkClass(checker, base, baseName, basePackage)) return true;
+        // A vendored copy without package.json, an ambient shim or a renamed fork is the framework's class to the runtime.
+        const lookalike = classNamedInChain(checker, base, baseName);
+        const key = `${classNode.getSourceFile().fileName}:${classNode.pos}:${baseName}`;
+        if (lookalike !== undefined && classNode.name !== undefined && inPackage(classNode) && !reportedLookalikes.has(key)) {
+          reportedLookalikes.add(key);
+          info('CMP011', `${classNode.name.text} extends a class named ${baseName} declared in ${declaringPackage(lookalike)}, not the one of ${basePackage}: it is not treated as one`, classNode);
+        }
+        return false;
+      },
+      info,
+      warn: push('warning'),
+      error: push('error'),
+    },
+    {},
+  );
 }

@@ -107,7 +107,7 @@ export async function analyzePackage(options: AnalyzeOptions): Promise<ManifestF
   const found = await loadCompilerPlugins(root);
   const ctx = createContext(loaded, pkg.name, root, { schemaDerivation: options.schemaDerivation, trusted: found.trusted });
   ctx.diagnostics.push(...found.diagnostics, ...orderPlugins(found.plugins).diagnostics);
-  const files = [...loaded.sourceFiles].sort((a, b) => compareCodeUnits(a.fileName, b.fileName));
+  const files = ctx.sourceFiles;
 
   const run = <T extends { source: SourceRef }>(extractor: Extractor<T>): T[] => sortBySource(files.flatMap((f) => extractor(ctx, f)));
   const outDir = outDirOf(root, loaded.program.getCompilerOptions().outDir);
