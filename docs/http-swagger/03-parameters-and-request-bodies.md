@@ -81,6 +81,7 @@ A placeholder without an argument is still documented, so a handler that never r
 | Body arguments | Content type | Schema |
 | --- | --- | --- |
 | One, not a form or file | `application/json` | That argument's schema; `description` from its `@param`; `required: true` |
+| One `@Body()` a `DateTime` or a type whose hydrator declares `ReadsValue` | `application/json` | `{ type: 'object', properties: { <name>: schema } }`, with `required: [<name>]` only for `@Body({ required: true })`, as `FromBody` reads `body[name]` |
 | Several, none a form or file | `application/json` | `{ type: 'object', properties }`, one property per argument name |
 | Any `@File()`, `@Files()`, `@Form()`, `@FormField()`, `@CsvFile()`, `@JsonFile()` | `multipart/form-data` | `{ type: 'object', properties }`, one property per argument name |
 | Any `@FromXml()`, none a form or file | `application/xml` | As for JSON |

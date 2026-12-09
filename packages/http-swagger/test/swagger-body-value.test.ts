@@ -34,9 +34,9 @@ class OrderHydrator extends ArgHydrator {
 @Hydrator(OrderHydrator)
 class Order {}
 
-/** The JSON request body schema of a route whose only argument is `@Body(options) <name>: <type>`. */
-function bodySchema(RuntimeType: unknown, Name: string, Options?: { required?: boolean }): IOpenApiSchema | undefined {
-  const param: IRouteParameter = { Index: 0, Type: ParameterType.FromBody, Name, RuntimeType, Options };
+/** The JSON request body schema of a route whose only argument is `@Body(options) <name>: <type>`, or another body decorator. */
+function bodySchema(RuntimeType: unknown, Name: string, Options?: { required?: boolean }, Type: ParameterType = ParameterType.FromBody): IOpenApiSchema | undefined {
+  const param: IRouteParameter = { Index: 0, Type, Name, RuntimeType, Options };
   const route: IRoute = {
     Path: 'orders',
     Type: RouteType.POST,
@@ -70,6 +70,10 @@ describe('Swagger: the only @Body() argument read as one value', function () {
 
   it('documents a type whose hydrator declares ReadsValue as the field of its name', () => {
     expect(Object.keys(bodySchema(Cents, 'price')?.properties ?? {})).to.deep.eq(['price']);
+  });
+
+  it('keeps documenting a lone @BodyField() date as the whole body, as BodyField passes it', () => {
+    expect(bodySchema(DateTime, 'at', undefined, ParameterType.BodyField)).to.not.have.nested.property('properties.at');
   });
 
   it('keeps documenting any other hydrated type as the whole body', () => {
