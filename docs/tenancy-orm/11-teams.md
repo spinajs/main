@@ -23,12 +23,14 @@ and `group` and stops.
 
 - `Team`, `Group`, `TeamInvitation` and `TeamInvitationUse` are tenant models on the column `tenant_id`: every team
   operation needs a tenant scope (`TenantRequired` otherwise) and sees that tenant's rows only. A team of another tenant
-  is "not found" (404 through `@spinajs/teams-http`).
+  is "not found": `@spinajs/teams-http` answers it as a team that does not exist, also to a member of both tenants
+  who sends the other tenant's header.
 - A slug is unique per tenant: two tenants can each have a team `sales`.
 - A root team hangs under its tenant in authz, so a role held at `tenant:<id>` reaches every team of the tenant, and
   `team:create` for a root team is checked at the tenant. `tenant.admin` holds it.
 - A team can move only under a team of the same tenant: a team of another tenant is not found.
 - `purgeDue()` purges the deleted teams of the current tenant: run it per tenant (`forEachTenant`).
+- `POST /teams` of `@spinajs/teams-http` checks `team:create` for a root team at the request's tenant.
 
 ## The migration
 
