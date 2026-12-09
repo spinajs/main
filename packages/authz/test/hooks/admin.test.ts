@@ -337,6 +337,32 @@ describe('authz admin hooks', function () {
       expect(d.store.rows.size).to.equal(1);
     });
 
+    it("sees the options AuthzAdmin read, not the caller's object", async () => {
+      const seen: unknown[] = [];
+      class Spy extends ActionHook {
+        readonly actions = ['authz.admin.batch'] as const;
+        before(ctx: BeforeContext<'authz.admin.batch'>): void {
+          seen.push(ctx.input.opts);
+        }
+      }
+      let reads = 0;
+      const shifty = {
+        get dryRun(): boolean {
+          reads++;
+          return reads > 1;
+        },
+      };
+      const d = await hookedAdminDomain([new Spy()]);
+      expect((await d.admin.execute(alice, [grant('bob')], shifty)).every((r) => r.ok)).to.equal(true);
+      await d.admin.execute(alice, [grant('dan')]);
+      expect(seen).to.deep.equal([
+        { dryRun: false, consistency: false },
+        { dryRun: false, consistency: false },
+      ]);
+      expect(seen.every((o) => Object.isFrozen(o))).to.equal(true);
+      expect(d.store.rows.size).to.equal(2);
+    });
+
     it('does not run for an empty batch', async () => {
       const rec = new RecordingActionHook(['authz.admin.*']);
       const d = await hookedAdminDomain([rec]);
