@@ -51,8 +51,8 @@ sequenceDiagram
 
 | Call | Builder | Model bound | `await` resolves with |
 | --- | --- | --- | --- |
-| `Model.select()` | `SelectQueryBuilder` with `select('*')` | yes | model instances |
-| `Model.where(...)` | `SelectQueryBuilder` with `select('*')` and the condition | yes | model instances |
+| `Model.select()` | `SelectQueryBuilder`, no column list: it compiles to `*` until a `select(column)` narrows it | yes | model instances |
+| `Model.where(...)` | `SelectQueryBuilder` with the condition and no column list, as `Model.query().where(...)`: `Order.where('Status', 'unpaid').select('Id')` compiles to ``SELECT `Id` ...`` and works as a `whereIn()` sub-select | yes | model instances |
 | `Model.query()` | `SelectQueryBuilder`, no column list: it compiles to all owner columns, with or without a populated belongsTo | yes | model instances |
 | `Model.all(page?, perPage?)` | `select('*')`, plus `take(perPage).skip(page * perPage)` when `page >= 0` and `perPage > 0` | yes | model instances |
 | `Model.update(data)` | `UpdateQueryBuilder` with `update(data)`; a model instance as `data` throws `OrmException` | yes | driver result |
