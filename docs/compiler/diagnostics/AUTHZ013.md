@@ -53,6 +53,8 @@ export class BoardsSocket extends BaseSocketController {
 }
 ```
 
+Declare the permission in `authz.permissions` (`'board:write': {}`), or the check throws `UnknownPermission` when the command runs.
+
 ## Output
 
 `spinajs build` prints the first line, `spinajs doctor` the second:

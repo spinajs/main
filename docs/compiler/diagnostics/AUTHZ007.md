@@ -8,7 +8,7 @@ An entry point whose resource extractor yields a type its permissions are not ch
 
 ## Why it matters
 
-The check runs the permission on the resource the extractor names. In the Example the engine is asked about a folder under a document permission, and `Folder` has no resource type at all, so the check is not about the object the route serves. See [Single-object checks](../../authz-orm/05-single-object-checks.md).
+The route never reaches a decision: `Folder` is no access resource, so no resource adapter gives it a ref and every request fails with `AuthzConfigError` (500). An extractor whose type is not among the permission's `types` fails the same way, since a check on another type throws. See [Single-object checks](../../authz-orm/05-single-object-checks.md).
 
 ## Example
 

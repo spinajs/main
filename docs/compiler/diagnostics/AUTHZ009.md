@@ -8,7 +8,7 @@ A schedule, CLI command or `runAs: 'system'` job of the app with no `@SystemTask
 
 ## Why it matters
 
-Such an entry point runs with every check allowed. `@SystemTask(reason)` records why on the entry point in the manifest, so a reviewer sees which code runs unchecked and for what. `@SystemTask` comes from `@spinajs/util` and is re-exported by `@spinajs/queue`, `@spinajs/cli` and `@spinajs/scheduler`. See [Job authorization](../../authz-queue/01-job-authorization.md).
+A `runAs: 'system'` job runs as `SYSTEM`, with every check allowed. A schedule or CLI command has no principal: it runs as `UNATTENDED`, every check denies it, and the work that needs every row runs inside `authz().runAs(SYSTEM, '<reason>', fn)`. `@SystemTask(reason)` changes neither; it records on the entry point why the class runs as `SYSTEM` (or calls `runAs(SYSTEM)`), so a reviewer sees which code runs unchecked and for what. `@SystemTask` comes from `@spinajs/util` and is re-exported by `@spinajs/queue`, `@spinajs/cli` and `@spinajs/scheduler`. See [Job authorization](../../authz-queue/01-job-authorization.md).
 
 ## Example
 
@@ -34,6 +34,8 @@ export class NightlyCleanup extends ScheduledTask {
   public async execute(): Promise<void> {}
 }
 ```
+
+`@SystemTask` records the reason only. Wrap the body's work in `authz().runAs(SYSTEM, '<reason>', async () => ...)` when it reads or writes scoped models.
 
 ## Output
 

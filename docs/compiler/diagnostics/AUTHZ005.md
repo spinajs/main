@@ -8,7 +8,7 @@ A permission an entry point of the app checks that is neither in `authz.permissi
 
 ## Why it matters
 
-A permission nobody declares is usually a typo, or a permission that was never added to the catalogue. See [Permissions](../../authz/02-permissions.md).
+A permission nobody declares is usually a typo, or a permission that was never added to the catalogue. At run time the check throws `UnknownPermission`, so the route answers 500 on every request. See [Permissions](../../authz/02-permissions.md).
 
 ## Example
 

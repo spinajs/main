@@ -1,6 +1,6 @@
 # AUTHZ002
 
-**Unscoped update or delete of an access resource.** Severity: warning. Reported by: `spinajs doctor`, from the findings `spinajs build` records.
+**Unscoped update or delete of an access resource.** Severity: warning, an error from 5.0. Reported by: `spinajs doctor`, from the findings `spinajs build` records.
 
 ## What it finds
 
@@ -24,7 +24,6 @@ import { Model, ModelBase, Primary } from '@spinajs/orm';
 export class Order extends ModelBase<Order> {
   @Primary()
   public Id: number;
-
   public Status: string;
 }
 
@@ -55,7 +54,6 @@ import { Model, ModelBase, Primary } from '@spinajs/orm';
 export class Order extends ModelBase<Order> {
   @Primary()
   public Id: number;
-
   public Status: string;
 }
 
@@ -70,12 +68,19 @@ export class OrdersController extends BaseController {
 }
 ```
 
+`.accessible()` needs the permission declared with `list: true`; without it the query throws `AuthzConfigError`. `@AccessResource` registers `order:update` without it, and the declaration is merged onto that one:
+
+```ts sample
+// src/config/orders.ts
+export default { authz: { permissions: { 'order:update': { list: true } } } };
+```
+
 A statement meant for every row takes `.unscoped('<reason>')` or runs inside `authz().runAs(SYSTEM, '<reason>', ...)`. An ignore comment (`// spinajs-authz-ignore AUTHZ002: <reason>`) only hides the finding; the statement still changes every matching row.
 
 ## Output
 
 ```text
-warning AUTHZ002 src/controllers/orders.ts:20:11  route POST /orders/archive reaches an unscoped update of access resource 'order' (Order); path: OrdersController.archive
+warning AUTHZ002 src/controllers/orders.ts:19:11  route POST /orders/archive reaches an unscoped update of access resource 'order' (Order); path: OrdersController.archive
 ```
 
 ## Related

@@ -1,10 +1,10 @@
 # AUTHZ006
 
-**`runAs(SYSTEM)` without a literal reason.** Severity: warning. Reported by: `spinajs doctor`, from the findings `spinajs build` records.
+**`runAs(SYSTEM)` without a literal reason.** Severity: warning, an error from 5.0. Reported by: `spinajs doctor`, from the findings `spinajs build` records.
 
 ## What it finds
 
-An entry point that reaches `runAs(SYSTEM, reason, fn)` whose reason is not a string literal.
+An entry point that reaches `runAs(SYSTEM, reason, fn)` whose reason is not a non-blank string literal (a template without `${}` counts as one).
 
 ## Why it matters
 
@@ -25,9 +25,7 @@ import { Model, ModelBase, Primary } from '@spinajs/orm';
 export class LedgerEntry extends ModelBase<LedgerEntry> {
   @Primary()
   public Id: number;
-
   public Month: string;
-
   public Closed: boolean;
 }
 
@@ -59,9 +57,7 @@ import { Model, ModelBase, Primary } from '@spinajs/orm';
 export class LedgerEntry extends ModelBase<LedgerEntry> {
   @Primary()
   public Id: number;
-
   public Month: string;
-
   public Closed: boolean;
 }
 
@@ -76,10 +72,12 @@ export class LedgerController extends BaseController {
 }
 ```
 
+Run as `SYSTEM` only when the work must reach rows the caller has no rights on. When the caller's own rights should limit the rows, drop `runAs` and scope the statement with `.accessible('ledger:update')` (declared `list: true`), see [AUTHZ002](AUTHZ002.md).
+
 ## Output
 
 ```text
-warning AUTHZ006 src/controllers/ledger.ts:23:11  route POST /ledger/close/:month runs as SYSTEM with no literal reason; path: LedgerController.close
+warning AUTHZ006 src/controllers/ledger.ts:21:11  route POST /ledger/close/:month runs as SYSTEM with no literal reason; path: LedgerController.close
 ```
 
 ## Related

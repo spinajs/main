@@ -51,6 +51,8 @@ export class ChatSocket extends BaseSocketController {
 }
 ```
 
+Declare the permission in `authz.permissions` (`'chat:send': {}`), or the check throws `UnknownPermission` when the command runs.
+
 ## Output
 
 ```text

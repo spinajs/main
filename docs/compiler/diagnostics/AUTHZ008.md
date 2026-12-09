@@ -25,9 +25,7 @@ import { FromModel } from '@spinajs/orm-http';
 export class Customer extends ModelBase<Customer> {
   @Primary()
   public Id: number;
-
   public Name: string;
-
   public CreditLimit: number;
 }
 
@@ -71,9 +69,7 @@ import { FromModel } from '@spinajs/orm-http';
 export class Customer extends ModelBase<Customer> {
   @Primary()
   public Id: number;
-
   public Name: string;
-
   public CreditLimit: number;
 }
 
@@ -90,7 +86,7 @@ export class CustomersController extends BaseController {
 ## Output
 
 ```text
-warning AUTHZ008 src/controllers/customers.ts:20:3  CustomersController.get checks customer:read, declared with fields: true, but returns every field: add { fields: 'filter' } to its @Access.
+warning AUTHZ008 src/controllers/customers.ts:18:3  CustomersController.get checks customer:read, declared with fields: true, but returns every field: add { fields: 'filter' } to its @Access.
 ```
 
 ## Related

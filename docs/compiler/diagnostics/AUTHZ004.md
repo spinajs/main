@@ -4,7 +4,7 @@
 
 ## What it finds
 
-A queue handler of the app that declares neither `@Job({ access })` nor `@SystemTask(reason)`. `runAs: 'system'` alone does not count.
+A queue handler of the app that declares neither `@Job({ access })` nor `@SystemTask(reason)`. `runAs: 'system'` alone does not count. An event handler is reported too: put `@SystemTask(reason)` on the event class, and wrap the handler's work in `authz().runAs(SYSTEM, '<reason>', fn)`, since an event handler always runs as `UNATTENDED`.
 
 ## Why it matters
 
@@ -37,9 +37,13 @@ export class SendReminders extends QueueJob {
 }
 ```
 
+`@SystemTask` alone clears this warning but changes nothing at run time: without `runAs: 'system'` the job still runs as `UNATTENDED`, and every check denies it.
+
 A job that acts for the user who queued it takes `@Job({ runAs: 'initiator', access: '<permission>' })` instead: the permission is checked as that user before the job runs.
 
 ## Output
+
+A `runAs: 'system'` job's message adds `It runs as SYSTEM: runAs: 'system' needs @SystemTask(reason) as well.`; an event handler's says `... is a queue handler with no @SystemTask(reason) on its event class.`
 
 ```text
 warning AUTHZ004 src/jobs/reminders.ts:3:1  job:SendReminders is a queue handler with no @Job({ access }) and no @SystemTask(reason).

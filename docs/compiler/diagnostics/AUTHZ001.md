@@ -1,6 +1,6 @@
 # AUTHZ001
 
-**Unscoped multi-row read of an access resource.** Severity: warning. Reported by: `spinajs doctor`, from the findings `spinajs build` records.
+**Unscoped multi-row read of an access resource.** Severity: warning, an error from 5.0. Reported by: `spinajs doctor`, from the findings `spinajs build` records.
 
 ## What it finds
 
@@ -27,7 +27,6 @@ import { Model, ModelBase, Primary } from '@spinajs/orm';
 export class Invoice extends ModelBase<Invoice> {
   @Primary()
   public Id: number;
-
   public Status: string;
 }
 
@@ -53,14 +52,12 @@ export class InvoicesController extends BaseController {
 
 ## Fix
 
-Scope the query to the rows the caller may read:
+Scope the query in the service to the rows the caller may read; the controller stays as it is:
 
 ```ts sample
 // src/controllers/invoices.ts
-import { Access } from '@spinajs/authz-http';
 import { AccessResource } from '@spinajs/authz-orm';
-import { Autoinject, Injectable } from '@spinajs/di';
-import { BaseController, BasePath, Get, Ok } from '@spinajs/http';
+import { Injectable } from '@spinajs/di';
 import { Model, ModelBase, Primary } from '@spinajs/orm';
 
 @Model('invoices')
@@ -68,7 +65,6 @@ import { Model, ModelBase, Primary } from '@spinajs/orm';
 export class Invoice extends ModelBase<Invoice> {
   @Primary()
   public Id: number;
-
   public Status: string;
 }
 
@@ -78,18 +74,13 @@ export class InvoiceService {
     return Invoice.where('Status', 'open').accessible('invoice:read');
   }
 }
+```
 
-@BasePath('invoices')
-export class InvoicesController extends BaseController {
-  @Autoinject()
-  protected Invoices: InvoiceService;
+`.accessible()` needs the permission declared with `list: true`; without it the query throws `AuthzConfigError`. `@AccessResource` registers `invoice:read` without it, and the declaration is merged onto that one:
 
-  @Get('overdue')
-  @Access('invoice:read')
-  public async overdue() {
-    return new Ok(await this.Invoices.overdue());
-  }
-}
+```ts sample
+// src/config/invoices.ts
+export default { authz: { permissions: { 'invoice:read': { list: true } } } };
 ```
 
 When every row is meant, say so where the query is:
@@ -103,7 +94,7 @@ When every row is meant, say so where the query is:
 ## Output
 
 ```text
-warning AUTHZ001 src/controllers/invoices.ts:19:12  route GET /invoices/overdue reaches an unscoped multi-row read of access resource 'invoice' (Invoice); path: InvoicesController.overdue -> InvoiceService.overdue (injected)
+warning AUTHZ001 src/controllers/invoices.ts:18:12  route GET /invoices/overdue reaches an unscoped multi-row read of access resource 'invoice' (Invoice); path: InvoicesController.overdue -> InvoiceService.overdue (injected)
 ```
 
 ## Related
