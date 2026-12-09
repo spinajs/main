@@ -30,7 +30,7 @@ export interface IColumnDrift {
   /**
    * `missing`: the table has no such column; `family`: its live type is of another family; `nullability`: the model
    * requires a value and states no default, while the table allows NULL or fills a default (D9: writes check the model);
-   * `key`: a key the database generates (`@Primary() @Uuid()`) has neither a default nor auto-increment in the table.
+   * `key`: a key the database generates (`@Primary() @Uuid()`) has no default in the table.
    */
   kind: 'missing' | 'family' | 'nullability' | 'key';
   message: string;
@@ -112,7 +112,7 @@ export function columnDrift(entry: ModelEntry, live: IColumnDescriptor[], dialec
     if (looser) {
       out.push({ ...base, kind: 'nullability', message: `column ${entry.tableName}.${column.name} ${looser} on connection ${connection}, model ${entry.className} requires a value and states no default: writes without one fail` });
     }
-    if (databaseKeys.includes(column.name) && (found.DefaultValue === null || found.DefaultValue === undefined) && !found.AutoIncrement) {
+    if (databaseKeys.includes(column.name) && (found.DefaultValue === null || found.DefaultValue === undefined)) {
       out.push({ ...base, kind: 'key', message: `key column ${entry.tableName}.${column.name} of model ${entry.className} is left to the database (@Primary() @Uuid()) on connection ${connection}, but the table gives it no default: an insert without a key fails` });
     }
   }

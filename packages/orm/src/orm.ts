@@ -77,13 +77,13 @@ function declaredColumns(model: Class<ModelBase>, descriptor: IModelDescriptor):
   return declared.map((c) => ({ ...c }));
 }
 
-/** What `setDefaults()` sets on every new instance. */
 /** The `@Primary() @Uuid()` keys of a model: the constructor leaves them empty for the database to generate. */
 function databaseGeneratedKeys(model: Class<ModelBase>, descriptor: IModelDescriptor): string[] {
   const uuids = new Set(declaredColumns(model, descriptor).filter((c) => c.Uuid).map((c) => c.Name));
   return descriptor.PrimaryKey.filter((key) => uuids.has(key) && (descriptor.PrimaryKeyGeneration.get(key) ?? 'auto') === 'auto');
 }
 
+/** What `setDefaults()` sets on every new instance. */
 function filledOnCreate(model: Class<ModelBase>, descriptor: IModelDescriptor): string[] {
   const uuids = declaredColumns(model, descriptor).filter((c) => c.Uuid).map((c) => c.Name);
   return descriptor.Timestamps.CreatedAt ? [...uuids, descriptor.Timestamps.CreatedAt] : uuids;
