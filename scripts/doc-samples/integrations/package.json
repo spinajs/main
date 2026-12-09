@@ -6,12 +6,15 @@
     "postinstall": "prisma generate --schema prisma/schema.prisma"
   },
   "devDependencies": {
+    "@clerk/backend": "3.37.0",
+    "@paddle/paddle-node-sdk": "3.13.0",
     "@prisma/adapter-pg": "7.10.1",
     "@prisma/client": "7.10.1",
     "@types/pg": "8.23.1",
     "drizzle-orm": "0.45.4",
     "pg": "8.23.1",
     "prisma": "7.10.1",
+    "stripe": "23.3.0",
     "typeorm": "1.1.4"
   }
 }
