@@ -42,10 +42,13 @@ export default {
 
 ```ts sample title="src/index.ts"
 import { Configuration } from '@spinajs/configuration';
-import { DI } from '@spinajs/di';
+import { Bootstrapper, DI } from '@spinajs/di';
 import { Orm } from '@spinajs/orm';
 import { Scheduler } from '@spinajs/scheduler';
 
+for (const bootstrapper of DI.resolve(Array.ofType(Bootstrapper))) {
+  await bootstrapper.bootstrap();
+}
 await DI.resolve(Configuration);
 await DI.resolve(Orm);
 await DI.resolve(Scheduler);

@@ -1,6 +1,6 @@
 # Queue job
 
-A job emitted from a route and run once by a worker, with its progress and result stored. Packages: `@spinajs/queue`, `@spinajs/http`.
+A job emitted from a route and run once by a worker, with its progress and result stored. Packages: `@spinajs/queue`, `@spinajs/http`, `@spinajs/orm`, `@spinajs/configuration`.
 
 ## The code
 
@@ -37,11 +37,14 @@ The worker process consumes the job:
 
 ```ts sample title="src/worker.ts"
 import { Configuration } from '@spinajs/configuration';
-import { DI } from '@spinajs/di';
+import { Bootstrapper, DI } from '@spinajs/di';
 import { Orm } from '@spinajs/orm';
 import { QueueService } from '@spinajs/queue';
 import { GenerateInvoicePdf } from './jobs/generate-invoice-pdf.js';
 
+for (const bootstrapper of DI.resolve(Array.ofType(Bootstrapper))) {
+  await bootstrapper.bootstrap();
+}
 await DI.resolve(Configuration);
 await DI.resolve(Orm);
 const queue = await DI.resolve(QueueService);
