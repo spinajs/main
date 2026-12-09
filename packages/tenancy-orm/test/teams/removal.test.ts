@@ -8,7 +8,7 @@ import { tenantRecord } from '@spinajs/tenancy';
 import type { GroupService, TeamService } from '@spinajs/teams';
 
 import { AuthzTenantAccess, TENANT_ADMIN_ROLE, TENANT_OWNER_ROLE, tenantResource } from '../../src/authz/index.js';
-import { removeTenantMember } from '../../src/teams/index.js';
+import { holdsDirectly, removeTenantMember } from '../../src/teams/index.js';
 import { grant, person } from '../authz/support/stack.js';
 import { inTenant } from '../support/scope.js';
 import { groupService, teamService, teamsStack } from './support/stack.js';
@@ -86,6 +86,31 @@ describe('removing a principal from a tenant', function () {
     const { authz } = await teamsStack();
     expect(await inTenant('acme', () => authz.can(creator, 'team:read', { type: 'team', id: team.id }))).to.eq(true);
     expect(await new AuthzTenantAccess().canEnter(creator, tenantRecord({ id: 'acme' }))).to.eq(true);
+  });
+
+  it('keeps a tenant owner when two owners remove each other at once', async () => {
+    const one = person('owner-one');
+    const two = person('owner-two');
+    await grant(one, TENANT_OWNER_ROLE, tenantResource('globex'));
+    await grant(two, TENANT_OWNER_ROLE, tenantResource('globex'));
+
+    const settled = await Promise.allSettled([inTenant('globex', () => removeTenantMember(one, refOf(two))), inTenant('globex', () => removeTenantMember(two, refOf(one)))]);
+
+    const reasons = settled.flatMap((r): unknown[] => (r.status === 'rejected' ? [r.reason as unknown] : []));
+    expect(reasons).to.have.length(1);
+    // The batch that runs second sees its actor already removed (escalation) or the other owner as the last (last_holder).
+    expect(reasons[0] instanceof AuthzAdminFailure ? reasons[0].code : reasons[0]).to.be.oneOf(['escalation', 'last_holder']);
+    const owners = await Promise.all([one, two].map((p) => holdsDirectly(refOf(p), TENANT_OWNER_ROLE, tenantResource('globex'))));
+    expect(owners.filter(Boolean)).to.have.length(1);
+  });
+
+  it('names the way out for the owner of a team in its deletion grace', async () => {
+    const creator = person('deleted-team-creator');
+    await grant(creator, TENANT_ADMIN_ROLE, tenantResource('acme'));
+    const team = await inTenant('acme', () => teams.createTeam(creator, { slug: 'going', name: 'Going' }));
+    await inTenant('acme', () => teams.deleteTeam(creator, team.id));
+
+    await expect(inTenant('acme', () => removeTenantMember(acmeAdmin, refOf(creator)))).to.be.rejectedWith(AuthzAdminFailure, /restore or purge/);
   });
 
   it('does nothing for a principal that holds nothing in the tenant', async () => {

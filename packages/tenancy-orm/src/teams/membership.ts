@@ -32,9 +32,24 @@ export async function holdsTenantRole(subject: PrincipalRef, tenant: ResourceRef
   return (await directRoles(subject, tenant)).some((role) => TENANT_LADDER.has(role));
 }
 
-/** Whether `command` grants `subject` a role of the tenant ladder at `tenant`. */
-export const grantsTenantRole = (command: AuthzCommand, tenant: ResourceRef): command is Extract<AuthzCommand, { kind: 'assignment.grant' }> =>
-  command.kind === 'assignment.grant' && command.scope.type === tenant.type && command.scope.id === tenant.id && TENANT_LADDER.has(command.role);
+/** A field of a value not validated yet, or undefined when it is no object. */
+export const fieldOf = (value: unknown, key: string): unknown => (typeof value === 'object' && value !== null ? Reflect.get(value, key) : undefined);
+
+/** The principal `command` grants a role of the tenant ladder at `tenant`; read defensively, before AuthzAdmin validates it. */
+export function tenantGrantee(command: AuthzCommand, tenant: ResourceRef): PrincipalRef | undefined {
+  if (command.kind !== 'assignment.grant') return undefined;
+  const scope = fieldOf(command, 'scope');
+  const role = fieldOf(command, 'role');
+  if (fieldOf(scope, 'type') !== tenant.type || fieldOf(scope, 'id') !== tenant.id || typeof role !== 'string' || !TENANT_LADDER.has(role)) return undefined;
+  return principalOf(fieldOf(command, 'subject'));
+}
+
+/** `value` as a principal, or undefined when it is none (a set, or not readable). */
+export function principalOf(value: unknown): PrincipalRef | undefined {
+  const type = fieldOf(value, 'type');
+  const id = fieldOf(value, 'id');
+  return typeof type === 'string' && typeof id === 'string' ? { type, id } : undefined;
+}
 
 /**
  * Joining a team of a tenant makes a principal a member of the tenant. When it holds no tenant role yet, the actor needs
@@ -42,11 +57,11 @@ export const grantsTenantRole = (command: AuthzCommand, tenant: ResourceRef): co
  */
 @Injectable(TeamMembershipHook)
 export class TenantTeamMembershipHook extends TeamMembershipHook {
-  public async admit({ actor, subject, teamId }: TeamAdmission): Promise<readonly AuthzCommand[]> {
+  public async admit({ actor, subject, teamId, parent }: TeamAdmission): Promise<readonly AuthzCommand[]> {
     if (!isPrincipal(subject)) return [];
     const tenant = tenantResource(requireTenant().id);
     if (await holdsTenantRole(subject, tenant)) return [];
-    if (actor !== SYSTEM) await (await tenancyAuthz()).assert(actor, TEAM_MEMBERS_ADMIT, { type: TEAM_TYPE, id: teamId });
+    if (actor !== SYSTEM) await (await tenancyAuthz()).assert(actor, TEAM_MEMBERS_ADMIT, parent ?? { type: TEAM_TYPE, id: teamId });
     return [{ kind: 'assignment.grant', subject: { type: subject.type, id: subject.id }, role: TENANT_MEMBER_ROLE, scope: tenant }];
   }
 }

@@ -26,6 +26,8 @@ export interface TeamAdmission {
   readonly actor: Principal;
   readonly subject: TeamSubject;
   readonly teamId: string;
+  /** For the owner of a team being created: the scope its creation was judged at, since the team has no row yet. */
+  readonly parent?: ResourceRef;
 }
 
 /** Asked when someone joins a team or a group, directly or by invitation, after the caller's own checks. */
