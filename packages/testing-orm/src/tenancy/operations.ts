@@ -233,10 +233,20 @@ const written = (query: () => PromiseLike<unknown>): Prepared => ({ query, check
 
 const belongsToKeys = (m: CheckedModel): string[] => relationsOf(m).filter((r) => r.Type === RelationType.One).map((r) => r.ForeignKey);
 
+/** The keys on `m` that a relation of another isolated model names: a has-many's foreign key, a junction's two keys. */
+const keysNamedOn = (m: CheckedModel, models: readonly CheckedModel[]): string[] =>
+  models.flatMap((other) =>
+    relationsOf(other).flatMap((r) => {
+      if (r.Type === RelationType.Many && targetOf(r, models) === m) return [r.ForeignKey];
+      if (r.Type === RelationType.ManyToMany && r.JunctionModel === m.model) return [r.JunctionModelSourceModelFKey_Name, r.JunctionModelTargetModelFKey_Name].filter((key) => key !== undefined);
+      return [];
+    }),
+  );
+
 /** The column a write sets: one no key, tenant, relation, soft-delete, archive, version or unique index depends on. */
-function valueColumn(m: CheckedModel): string | undefined {
+function valueColumn(m: CheckedModel, ctx: Context): string | undefined {
   const { descriptor } = m;
-  const reserved = new Set([m.primaryKey, m.column, descriptor.SoftDelete?.DeletedAt, descriptor.Archived?.ArchivedAt, descriptor.VersionColumn, ...belongsToKeys(m)]);
+  const reserved = new Set([m.primaryKey, m.column, descriptor.SoftDelete?.DeletedAt, descriptor.Archived?.ArchivedAt, descriptor.VersionColumn, ...belongsToKeys(m), ...keysNamedOn(m, ctx.models)]);
   return descriptor.Columns.find((c) => !reserved.has(c.Name) && !c.PrimaryKey && !c.Unique && !c.Ignore && !c.Virtual && !c.Aggregate && !c.IsForeignKey)?.Name;
 }
 
@@ -252,7 +262,7 @@ function valueFor(m: CheckedModel, column: string, bKeys: readonly unknown[], o:
 const updating =
   (targets: (t: Target) => readonly unknown[], run: (t: Target, values: Record<string, unknown>) => PromiseLike<unknown>): Step =>
   (t, o, ctx) => {
-    const column = valueColumn(t.m);
+    const column = valueColumn(t.m, ctx);
     if (column === undefined) return undefined;
     const value = valueFor(t.m, column, targets(t), o, ctx);
     return value === undefined ? undefined : written(() => run(t, { [column]: value }));
@@ -291,7 +301,7 @@ const WRITES: Readonly<Record<IsolationWriteKind, readonly Step[]>> = {
       const foreign = belongsToKeys(m).filter((key) => bRow !== undefined && key in bRow.values);
       const source = sourceOf(m, o, ctx);
       if (bRow === undefined || (foreign.length > 0 && source === undefined)) return undefined;
-      const column = valueColumn(m);
+      const column = valueColumn(m, ctx);
       const value = column === undefined ? undefined : valueFor(m, column, [bKeys[0]], o, ctx);
       // B's row under its own key, as A's: its foreign keys from A's row, since B's name rows a tenant layer refuses first.
       const row = {
