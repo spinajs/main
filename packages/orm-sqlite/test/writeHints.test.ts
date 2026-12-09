@@ -204,6 +204,31 @@ describe('write hints', function () {
     expect(hint.after).to.deep.equal({ Name: 'amy' });
   });
 
+  // writeBackRelationKeys() copies the relation's key onto the column only after the statement.
+  it('carries the owner key a belongs-to was re-pointed to through its relation', async () => {
+    await UowOrder.insert({ Total: 20, client_id: 1 });
+    const item: UowOrderItem = await UowOrderItem.getOrFail(1);
+    item.Order.Value = await UowOrder.getOrFail(2);
+    seen.length = 0;
+
+    await item.update();
+
+    const hint = onlyHint(seen[0]);
+    expect(hint.before).to.include({ order_id: 1 });
+    expect(hint.after).to.deep.equal({ order_id: 2 });
+  });
+
+  it('names only the written columns while a belongs-to holds its loaded owner', async () => {
+    const item: UowOrderItem = await UowOrderItem.getOrFail(1);
+    item.Order.Value = await UowOrder.getOrFail(1);
+    item.Qty = 5;
+    seen.length = 0;
+
+    await item.update();
+
+    expect(onlyHint(seen[0]).after).to.deep.equal({ Qty: 5 });
+  });
+
   it('carries the key and the loaded row of an instance destroy', async () => {
     const client: UowClient = await UowClient.getOrFail(1);
     await client.destroy();
