@@ -25,6 +25,7 @@ describe('the package index', () => {
       'DecisionRecording',
       'DecisionRecordingSource',
       'PolicyArtifactSource',
+      'ResourceColumnContributor',
       'ResourceHistoryContributor',
       'RowAttributeContributors',
       'RowContributors',
