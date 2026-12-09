@@ -273,7 +273,7 @@ describe('authz-orm: ormToIR', () => {
       @Parent('project') public project_id: number;
     }
     const refused = (): unknown => tableParents(PTaskSub, entryOf(PTaskSub)!);
-    expect(refused).to.throw(AuthzConfigError, `${nameOf(PTaskSub)} (resource 'p_task'): ${nameOf(PTaskSub)} declares @Parent project_id ('project') and ${nameOf(PTask)}, which the rebuild reads the table by, has no such parent`);
+    expect(refused).to.throw(AuthzConfigError, `${nameOf(PTaskSub)} (resource 'p_task'): ${nameOf(PTaskSub)} has @Parent project_id ('project') and ${nameOf(PTask)}, which the rebuild reads the table by, has no such parent`);
     expect(refused).to.throw(AuthzConfigError, 'or register a ParentSource that derives the column (is its module imported?)');
     expect(tableParents(PTask, entryOf(PTask)!).entry.parents).to.deep.equal([]);
   });

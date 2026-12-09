@@ -138,6 +138,28 @@ describe('authz-orm: one resource type per table', function () {
     }
   });
 
+  it('boots a keyed class of one type beside a keyless one on its table, whose entry the parents check would read', async () => {
+    @Model('keyed_rows')
+    class Keyed extends ModelBase {
+      @Primary() public Id: number;
+      @Parent('project') public project_id: string;
+    }
+    @Model('keyed_rows')
+    class KeylessSibling extends ModelBase {
+      public project_id: string;
+    }
+    AccessResource('keyed')(Keyed);
+    AccessResource('keyed')(KeylessSibling);
+    try {
+      expect(await boot()).to.equal(undefined);
+    } finally {
+      // The registry outlives this file: a keyless resource model would fail every later boot check of the run.
+      (Primary() as PropertyDecorator)(KeylessSibling.prototype, 'Id');
+      unregisterResource(KeylessSibling);
+      unregisterResource(Keyed);
+    }
+  });
+
   it('boots resource types whose classes map to no table yet', async () => {
     class Draft extends ModelBase {
       @Primary() public id: string;

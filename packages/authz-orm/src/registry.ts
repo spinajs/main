@@ -319,8 +319,9 @@ function requireReadByRebuild(model: ModelClass, entry: ResourceEntry, registere
   const read = registered.length > 0 ? tableParents(registered[0].cls, registered[0].entry).entry.parents : [];
   const lost = entry.parents.find((p) => p.derived !== true && !read.some((r) => r.column === p.column && r.type === p.type));
   if (lost === undefined) return;
-  const by = registered.length > 0 ? `${nameOf(registered[0].cls)}, which the rebuild reads the table by, has no such parent` : 'no registered class of the type maps to its table';
-  throw new AuthzConfigError(`${nameOf(model)} (resource '${entry.type}'): ${nameOf(model)} declares @Parent ${lost.column} ('${lost.type}') and ${by}${declareAlike}`);
+  const has = `${nameOf(model)} (resource '${entry.type}'): ${nameOf(model)} has @Parent ${lost.column} ('${lost.type}')`;
+  if (registered.length === 0) throw new AuthzConfigError(`${has} and no registered class of the type maps to its table; register ${nameOf(model)} with @AccessResource('${entry.type}') so the rebuild reads its table`);
+  throw new AuthzConfigError(`${has} and ${nameOf(registered[0].cls)}, which the rebuild reads the table by, has no such parent${declareAlike}`);
 }
 
 /** As `withTableParents`, with the class each parent column is logged and named under. */
