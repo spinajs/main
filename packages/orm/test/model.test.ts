@@ -114,7 +114,7 @@ describe('General model tests', () => {
     class LateWarnedModel extends ModelBase {}
 
     expect(warn.calledOnceWith(sinon.match({ model: 'LateWarnedModel' }), sinon.match('was registered after the Orm resolved'))).to.be.true;
-    expect(orm.Models.map((m) => m.type)).to.not.include(LateWarnedModel);
+    expect(orm.Models.map((m) => m.name)).to.not.include(LateWarnedModel.name);
   });
 
   it('does not warn for a model declared before the Orm resolves', async () => {
@@ -125,7 +125,7 @@ describe('General model tests', () => {
 
     const orm = await db();
     expect(late.called).to.be.false;
-    expect(orm.Models.map((m) => m.type)).to.include(EarlyModel);
+    expect(orm.Models.map((m) => m.name)).to.include(EarlyModel.name);
   });
 
   it('Model should throw if invalid connection', async () => {
