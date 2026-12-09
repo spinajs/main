@@ -82,7 +82,7 @@ describe('site build over a fixture repository', () => {
   });
 
   it('shows the package kind on the package overview only and in the llms.txt set description', async () => {
-    expect(await readDist(fixture, 'alpha/index.html')).toContain('<span class="dp-kind">Core</span>');
+    expect(await readDist(fixture, 'alpha/index.html')).toMatch(/<span class="dp-kind"[^>]*>Core<\/span>/);
     expect(await readDist(fixture, 'alpha/01-first/index.html')).not.toContain('dp-kind');
     expect(await readDist(fixture, 'llms.txt')).toContain('Core. The alpha package');
   });
