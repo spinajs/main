@@ -303,7 +303,7 @@ See the dialect pages for the details: [MySQL](../orm-mysql/06-schema-views-and-
 - Call `connection.schema()` on the `OrmDriver` your migration's `up()` receives, so the statement runs on that connection and inside its migration transaction.
 - Write one migration for every driver: alter columns with `alterTable()` and `modify()`, drop indexes with `index().drop()`, and branch on `connection.supportedFeatures()` (`events`, `nativeJson`) rather than on `connection.Options.Driver`. A driver subclass registered under its own name reports the same features.
 - Use `increments('Id')` for a single auto-increment key; on SQLite an auto-increment column cannot be part of a composite key.
-- Add `unique()` to a column you upsert on. `InsertQueryBuilder.onDuplicate()` derives its conflict columns from unique columns, not from the primary key.
+- `InsertQueryBuilder.onDuplicate()` without columns derives its conflict columns from unique columns, and from the primary key only when no column is unique. Add `unique()` to a column you upsert on when it is not the key.
 - Use `schema().tableExists()` before creating objects a peer process might have created; the migration service does exactly this for its own tracking tables.
 
 ## Patterns and antipatterns
