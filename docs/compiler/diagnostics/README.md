@@ -6,7 +6,7 @@ Each diagnostic has a severity: `error`, `warning` or `info`. `spinajs doctor` e
 
 In the Output of each page, line numbers count from the first line after the sample's file-name comment.
 
-Pages for the other prefixes (`AUTHZ`, `WF`, `SQL`, `TEN`, `CMP`, `CLI`, `TYP`) follow; until then their codes are listed in [doctor](../doctor.md#rules) and [the compiler](../README.md#diagnostics).
+Pages for the other prefixes (`WF`, `SQL`, `TEN`, `CMP`, `CLI`, `TYP`) follow; until then their codes are listed in [doctor](../doctor.md#rules) and [the compiler](../README.md#diagnostics).
 
 ## DI: dependency injection
 
@@ -73,3 +73,21 @@ Pages for the other prefixes (`AUTHZ`, `WF`, `SQL`, `TEN`, `CMP`, `CLI`, `TYP`) 
 | [SOCK004](SOCK004.md) | warning | `spinajs build` | A bound contract the build cannot resolve; the controller stays unbound. |
 | [SOCK005](SOCK005.md) | error | `spinajs doctor` | Two `defineContract` declarations with one id. |
 | [SOCK006](SOCK006.md) | warning | `spinajs doctor` | A `$data` pointer that names no property, or an optional one. |
+
+## AUTHZ: authorization
+
+| Code | Severity | Reported by | What it finds |
+| --- | --- | --- | --- |
+| [AUTHZ001](AUTHZ001.md) | warning | `spinajs doctor` | An entry point that reaches a multi-row read of an access resource with no scope. |
+| [AUTHZ002](AUTHZ002.md) | warning | `spinajs doctor` | An entry point that reaches an update or delete of an access resource with no scope. |
+| [AUTHZ003](AUTHZ003.md) | error / warning | `spinajs doctor` | A socket command or event with no `@SocketAccess`, `@SocketPolicy` or `@SocketPolicyGroup`. |
+| [AUTHZ004](AUTHZ004.md) | warning | `spinajs doctor` | A queue handler with neither `@Job({ access })` nor `@SystemTask(reason)`. |
+| [AUTHZ005](AUTHZ005.md) | warning | `spinajs doctor --config` | A checked permission that is not in the catalogue. |
+| [AUTHZ006](AUTHZ006.md) | warning | `spinajs doctor` | A `runAs(SYSTEM, reason)` whose reason is not a string literal. |
+| [AUTHZ007](AUTHZ007.md) | warning | `spinajs doctor` | A resource extractor whose type the permission is not checked on, or a `fromModel` of a model that is no access resource. |
+| [AUTHZ008](AUTHZ008.md) | warning | `spinajs doctor --config` | A route checking a `fields: true` permission without `{ fields: 'filter' }`. |
+| [AUTHZ009](AUTHZ009.md) | warning | `spinajs doctor` | A schedule, CLI command or system job with no `@SystemTask(reason)`. |
+| [AUTHZ010](AUTHZ010.md) | info | `spinajs build` | An `authz` section with no policy IR file. |
+| [AUTHZ011](AUTHZ011.md) | warning | `spinajs build` | A policy IR file that cannot be read or is not valid. |
+| [AUTHZ012](AUTHZ012.md) | error | `spinajs build` | A class registered twice as an access resource with different options. |
+| [AUTHZ013](AUTHZ013.md) | warning | `spinajs build` | `@Access` or `@Policy` on a socket controller or handler. |
