@@ -1,5 +1,5 @@
 import { AuthzAdminFailure, SYSTEM, runWithPrincipal } from '@spinajs/authz';
-import type { AuthzCommand, Principal, PrincipalRef, ResourceRef } from '@spinajs/authz';
+import type { AuthzCommand, AuthzService, Principal, PrincipalRef, ResourceRef } from '@spinajs/authz';
 import { AssignmentStore, subjectKeyOf } from '@spinajs/authz-rbac';
 import { InvalidOperation } from '@spinajs/exceptions';
 import { requireTenant } from '@spinajs/tenancy';
@@ -18,6 +18,12 @@ export interface RemovedFromTenant {
 
 const keyOf = (r: ResourceRef): string => `${r.type}:${String(r.id)}`;
 
+async function executeAll(authz: AuthzService, actor: Principal, commands: readonly AuthzCommand[], reason: string): Promise<void> {
+  for (const r of await authz.admin().execute(actor, commands, { reason })) {
+    if (!r.ok) throw new AuthzAdminFailure(r.error.code, r.error.message, r.error.field);
+  }
+}
+
 async function assignmentStore(): Promise<AssignmentStore> {
   const container = await tenancyAuthzContainer();
   if (!container.hasRegistered(AssignmentStore)) throw new InvalidOperation('tenancy-orm: removeTenantMember needs the RBAC AssignmentStore (authz.rbac.stores)');
@@ -35,13 +41,24 @@ async function inThisTenant(refs: readonly ResourceRef[]): Promise<Set<string>> 
   });
 }
 
+/** Why the owner of `team` cannot be taken out, and what to do first. */
+async function ownerRefusal(member: PrincipalRef, team: ResourceRef): Promise<AuthzAdminFailure> {
+  const row = await runWithPrincipal(SYSTEM, () => Team.query().where('id', String(team.id)).first());
+  const way = row?.deleted_at ? 'restore or purge the team first' : 'transfer the ownership first';
+  return new AuthzAdminFailure('conflict', `${member.type}:${member.id} owns ${keyOf(team)}: ${way}`, 'member');
+}
+
 /**
  * Takes `member` out of the current tenant: every assignment it holds at the tenant and at the tenant's teams and
- * groups, in one SYSTEM batch after `tenant:members.remove` was checked. A group membership is an assignment of
- * `group.member` at the group (`set.addMember` is sugar for it), so the revocation at the group scope takes it; a
- * `set.removeMember` after it would find no row and fail the batch.
- * The tenant part is judged by the admin guard as `actor` first (ranks, the last `tenant.owner`), and the owner of a
- * team is refused outright: transfer the ownership first.
+ * groups, after `tenant:members.remove` was checked. A group membership is an assignment of `group.member` at the
+ * group (`set.addMember` is sugar for it), so the revocation at the group scope takes it; a `set.removeMember` after it
+ * would find no row and fail the batch.
+ *
+ * The owner of a team is refused. The tenant roles are revoked first, as `actor`: the admin guard judges ranks and the
+ * last `tenant.owner` inside AuthzAdmin's serialized transaction, which a dry run before a SYSTEM batch could not.
+ * The teams and groups follow as SYSTEM. Without its tenant roles the member enters nothing, so a failure in between
+ * fails closed; calling it again finishes the rest. At a team only the roles read here are revoked, never
+ * `team.owner`: an ownership handed to the member meanwhile stays, and the team keeps its owner.
  */
 export async function removeTenantMember(actor: Principal, member: PrincipalRef): Promise<RemovedFromTenant> {
   const tenantId = requireTenant().id;
@@ -58,19 +75,15 @@ export async function removeTenantMember(actor: Principal, member: PrincipalRef)
   const scopes = [...new Map(mine.map((a) => [keyOf(a.scope), a.scope])).values()];
   const sets = [...new Set(mine.filter((a) => a.scope.type === GROUP_TYPE && a.role === GROUP_MEMBER_ROLE).map((a) => subjectKeyOf({ set: { role: a.role, scope: a.scope } })))];
   const owned = mine.find((a) => a.scope.type === TEAM_TYPE && a.role === TEAM_OWNER_ROLE);
-  if (owned) throw new AuthzAdminFailure('conflict', `${member.type}:${member.id} owns ${keyOf(owned.scope)}: transfer the ownership first`, 'member');
+  if (owned) throw await ownerRefusal(member, owned.scope);
 
-  const commands = scopes.map((scope): AuthzCommand => ({ kind: 'assignment.revokeWhere', scope, subject }));
-  if (commands.length > 0) {
-    // The SYSTEM batch below skips the admin guard, which judges the tenant roles here as the actor.
-    if (scopes.some((s) => keyOf(s) === keyOf(tenant))) {
-      for (const r of await authz.admin().execute(actor, [{ kind: 'assignment.revokeWhere', scope: tenant, subject }], { dryRun: true })) {
-        if (!r.ok) throw new AuthzAdminFailure(r.error.code, r.error.message, r.error.field);
-      }
-    }
-    for (const r of await authz.admin().execute(SYSTEM, commands, { reason: `tenancy:remove-member by ${actor.type}:${actor.id}` })) {
-      if (!r.ok) throw new AuthzAdminFailure(r.error.code, r.error.message, r.error.field);
-    }
-  }
+  const reason = `tenancy:remove-member by ${actor.type}:${actor.id}`;
+  if (scopes.some((s) => keyOf(s) === keyOf(tenant))) await executeAll(authz, actor, [{ kind: 'assignment.revokeWhere', scope: tenant, subject }], reason);
+  const teamRoles = [...new Map(mine.filter((a) => a.scope.type === TEAM_TYPE).map((a) => [`${keyOf(a.scope)} ${a.role}`, a])).values()];
+  const rest: AuthzCommand[] = [
+    ...teamRoles.map((a): AuthzCommand => ({ kind: 'assignment.revokeWhere', scope: a.scope, subject, role: a.role })),
+    ...scopes.filter((s) => s.type === GROUP_TYPE).map((scope): AuthzCommand => ({ kind: 'assignment.revokeWhere', scope, subject })),
+  ];
+  if (rest.length > 0) await executeAll(authz, SYSTEM, rest, reason);
   return Object.freeze({ tenant: tenantId, scopes: Object.freeze(scopes.map(keyOf)), sets: Object.freeze(sets) });
 }

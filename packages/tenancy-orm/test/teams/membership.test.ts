@@ -3,7 +3,7 @@ import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 
 import { AccessDenied, AuthzAdminFailure, SYSTEM } from '@spinajs/authz';
-import type { Principal, PrincipalRef } from '@spinajs/authz';
+import type { AuthzCommand, Principal, PrincipalRef } from '@spinajs/authz';
 import { tenantRecord } from '@spinajs/tenancy';
 import { InvitationRefused } from '@spinajs/teams';
 import type { GroupService, InvitationService, TeamService } from '@spinajs/teams';
@@ -162,5 +162,35 @@ describe('joining a team of a tenant', function () {
     await inTenant('acme', () => teams.addTeamMember(helper, teamId, refOf(admin)));
 
     expect(await holdsDirectly(refOf(admin), TENANT_MEMBER_ROLE, tenantResource('acme'))).to.eq(false);
+  });
+  it('makes a member of the tenant out of the owner a team is created for', async () => {
+    const founder = person('founder');
+
+    const team = await inTenant('acme', () => teams.createTeam(tenantAdmin, { slug: 'founded', name: 'Founded', owner: refOf(founder) }));
+
+    expect(await entersAcme(founder)).to.eq(true);
+    const { authz } = await teamsStack();
+    expect(await inTenant('acme', () => authz.can(founder, 'team:delete', { type: 'team', id: team.id }))).to.eq(true);
+  });
+
+  it('needs team:members.admit where a team is created to make a newcomer its owner', async () => {
+    const creator = person('sub-team-creator');
+    await grant(creator, 'team.member', { type: 'team', id: teamId });
+    await grant(creator, 'team.founder', { type: 'team', id: teamId });
+    const stranger = person('owner-stranger');
+
+    await expect(inTenant('acme', () => teams.createTeam(creator, { slug: 'sub-founded', name: 'Sub', parentId: teamId, owner: refOf(stranger) }))).to.be.rejectedWith(AccessDenied);
+
+    expect(await entersAcme(stranger)).to.eq(false);
+  });
+
+  it('leaves a command it cannot read to the validation of AuthzAdmin', async () => {
+    const { authz } = await teamsStack();
+    // Malformed on purpose: no scope. The precedent is the authz-rbac admin tests of invalid commands.
+    const malformed = { kind: 'assignment.grant', subject: refOf(person('shapeless')), role: 'team.member' } as unknown as AuthzCommand;
+
+    const [result] = await inTenant('acme', () => authz.admin().execute(SYSTEM, [malformed]));
+
+    expect(result.ok ? undefined : result.error.code).to.eq('invalid_command');
   });
 });

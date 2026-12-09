@@ -42,7 +42,8 @@ export class DefaultTeamService extends TeamService {
     const description = readDescription(input?.description);
     const owner = ownerOf(actor, input?.owner);
     const parent = input?.parentId == null ? null : await liveTeam(input.parentId, 'parentId');
-    await assertAllowed(actor, 'team:create', parent ? teamRef(parent.id) : rootScope().root());
+    const at = parent ? teamRef(parent.id) : rootScope().root();
+    await assertAllowed(actor, 'team:create', at);
     await this.assertSlugFree(slug);
 
     const now = DateTime.now();
@@ -51,9 +52,11 @@ export class DefaultTeamService extends TeamService {
     const linkTo = parent && this.SubTeamsInParent ? parent.id : null;
     // The owner before the row: a crash after it leaves an inert assignment, never a team without an owner.
     // SYSTEM: the actor holds nothing on the new team yet; it passed team:create above.
-    const commands: AuthzCommand[] = [{ kind: 'assignment.grant', subject: owner, role: TEAM_OWNER_ROLE, scope }, archivedAttribute(team.id, false)];
+    const admitted = await membershipHook().admit({ actor, subject: owner, teamId: team.id, parent: at });
+    const commands: AuthzCommand[] = [...admitted, { kind: 'assignment.grant', subject: owner, role: TEAM_OWNER_ROLE, scope }, archivedAttribute(team.id, false)];
     await execute(SYSTEM, commands, reasonOf('create', actor));
-    const undoOwner = () => execute(SYSTEM, [{ kind: 'assignment.revokeWhere', scope, subject: owner, role: TEAM_OWNER_ROLE }, { kind: 'scope.setAttributes', scope, patch: { archived: null } }], reasonOf('create-undo', actor));
+    const undoAdmitted = admitted.flatMap((c): AuthzCommand[] => (c.kind === 'assignment.grant' ? [{ kind: 'assignment.revokeWhere', scope: c.scope, subject: c.subject, role: c.role }] : []));
+    const undoOwner = () => execute(SYSTEM, [{ kind: 'assignment.revokeWhere', scope, subject: owner, role: TEAM_OWNER_ROLE }, { kind: 'scope.setAttributes', scope, patch: { archived: null } }, ...undoAdmitted], reasonOf('create-undo', actor));
     await undoOnFailure(() => asSystem(() => team.insert()), undoOwner);
     // The sub-team link after the row, as for a group: a crash before it leaves a sub-team whose members do not reach the parent.
     if (linkTo) {

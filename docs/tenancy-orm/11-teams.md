@@ -71,9 +71,10 @@ unique constraint where `@spinajs/teams` puts it.
 
 Membership of a tenant is explicit: `tenant.member` at `tenant:<id>`. Giving a principal a role at a team or a group of
 the tenant through `@spinajs/teams` (`addTeamMember`, `addGroupMember`, `setTeamRole`, `grant`,
-`transferOwnership`, or an accepted invitation) also grants `tenant.member` when the principal holds no tenant role,
-in the same batch as the role. Bringing someone new into the tenant this way needs `team:members.admit` at the team,
-which `team.admin` and `tenant.admin` hold; for an invitation, its creator needs it when the invitation is accepted.
+`transferOwnership`, the owner of `createTeam`, or an accepted invitation) also grants `tenant.member` when the
+principal holds no tenant role, in the same batch as the role. Bringing someone new into the tenant this way needs
+`team:members.admit` at the team, which `team.admin` and `tenant.admin` hold; for the owner of a new team, at the
+parent team or at the tenant for a root team; for an invitation, its creator needs it when the invitation is accepted.
 
 ```ts
 await runInTenant('acme', () => teams.addTeamMember(teamAdmin, teamId, { type: 'user', id: 'newcomer' }));
@@ -86,7 +87,11 @@ await runInTenant('acme', () => teams.addTeamMember(teamAdmin, teamId, { type: '
 - A group or a team added as a member (a set) brings nobody new into the tenant.
 - A grant written straight through `AuthzAdmin` inside a tenant scope, at a team or a group, to a principal that holds no
   tenant role is refused with `hook:not_a_tenant_member`, unless the same batch grants it a tenant role. Grant
-  `tenant.member` first, or go through `@spinajs/teams`.
+  `tenant.member` first, or go through `@spinajs/teams`. A dry run is not judged (`@spinajs/teams` dry-runs a join
+  before the batch that adds `tenant.member`): the dry run of such a grant answers ok, and the real call is refused.
+- A tenant role is a role of the `tenant` ladder this package declares: `tenant.member`, `tenant.admin` and
+  `tenant.owner`. A role an app adds to that ladder does not count; its holder is treated as no member, which fails
+  closed (a team join asks `team:members.admit` and adds `tenant.member`, a raw grant is refused).
 
 ## Leaving a tenant
 
@@ -98,12 +103,16 @@ const removed = await runInTenant('acme', () => removeTenantMember(tenantAdmin, 
 ```
 
 The actor needs `tenant:members.remove` at the tenant. Everything u7 holds at the tenant and at its teams and groups is
-revoked in one batch (at most `authz.admin.maxBatch` commands, 100 by default); what u7 holds in other tenants stays.
+revoked (at most `authz.admin.maxBatch` commands a batch, 100 by default); what u7 holds in other tenants stays.
 
-- The admin guard judges the revocation of u7's tenant roles as the actor first: a `tenant.admin` cannot remove a
-  `tenant.owner` (`escalation`), and the last `tenant.owner` stays (`last_holder`).
-- An owner of a team is refused with `conflict`: transfer the ownership of the team first.
-- Nothing is revoked when either refuses.
+- An owner of a team is refused with `conflict`: transfer the ownership of the team first, or, for a team in its
+  deletion grace, restore or purge it first. Nothing is revoked then.
+- u7's tenant roles go first, in a batch run as the actor, so the admin guard judges it in AuthzAdmin's serialized
+  transaction: a `tenant.admin` cannot remove a `tenant.owner` (`escalation`), and the last `tenant.owner` stays
+  (`last_holder`), also when two owners remove each other at once. Nothing is revoked when it refuses.
+- The roles at the tenant's teams and groups follow in a second batch, as SYSTEM. If that one fails, u7 already enters
+  nothing; call `removeTenantMember` again to finish. A `team.owner` u7 is given between the two is not revoked, so
+  that team keeps its owner.
 
 ## Deleting a tenant
 
