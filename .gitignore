@@ -130,6 +130,7 @@ graphify-out/
 !/docs/authz-queue/
 !/docs/authz-rbac/
 !/docs/authz-rebac/
+!/docs/authz-replay/
 !/docs/authz-testing/
 !/docs/authz-verify/
 !/docs/authz-workflow/
@@ -205,6 +206,7 @@ graphify-out/
 !/docs/queue-templates-pdf/
 !/docs/reflection/
 !/docs/replay/
+!/docs/replay-orm/
 !/docs/scheduler/
 !/docs/scheduler-http/
 !/docs/session-provider-db/
@@ -234,6 +236,7 @@ graphify-out/
 !/docs/testing-orm/
 !/docs/threading/
 !/docs/tracing/
+!/docs/tracing-e2e/
 !/docs/upload/
 !/docs/usage/
 !/docs/users/
