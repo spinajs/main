@@ -168,6 +168,89 @@ describe('Session provider tests', () => {
     });
   });
 
+  describe('the memory store shares no session object and no Data map with its callers', () => {
+    const TENANT_KEY = 'authn:tenant';
+
+    class TaggedSession extends UserSession {
+      public Tag = 'untagged';
+    }
+
+    async function saved(SessionId: string) {
+      const store = await DI.resolve(MemorySessionStore);
+      await store.truncate();
+      const session = new UserSession({ SessionId, Subject: alice, State: 'active' });
+      session.Data.set(TENANT_KEY, 'acme');
+      session.Data.set('Ip', '203.0.113.7');
+      await store.save(session);
+      return { store, session };
+    }
+
+    const rowOf = async (store: MemorySessionStore, SessionId: string) => {
+      const row = (await store.restore(SessionId))!;
+      return { State: row.State, tenant: row.Data.get(TENANT_KEY), keys: [...row.Data.keys()] };
+    };
+
+    it('a change to the restored session does not reach the row', async () => {
+      const { store } = await saved('k-restored');
+
+      const restored = (await store.restore('k-restored'))!;
+      restored.Data.set(TENANT_KEY, 'globex');
+      restored.Data.set('Elevated', true);
+      restored.State = 'pending';
+
+      expect(await rowOf(store, 'k-restored')).to.deep.equal({ State: 'active', tenant: 'acme', keys: [TENANT_KEY, 'Ip'] });
+    });
+
+    it('a change to the saved session after save does not reach the row', async () => {
+      const { store, session } = await saved('k-saved');
+
+      session.Data.set(TENANT_KEY, 'globex');
+      session.Data.delete('Ip');
+      session.State = 'pending';
+
+      expect(await rowOf(store, 'k-saved')).to.deep.equal({ State: 'active', tenant: 'acme', keys: [TENANT_KEY, 'Ip'] });
+    });
+
+    it("a change to the touched view's Data after touch does not reach the row", async () => {
+      const { store } = await saved('k-touched');
+      const view = new UserSession({ SessionId: 'k-touched', Subject: alice, State: 'active' });
+      view.Data.set(TENANT_KEY, 'acme');
+
+      await store.touch(view);
+      view.Data.set(TENANT_KEY, 'globex');
+
+      expect(await rowOf(store, 'k-touched')).to.deep.equal({ State: 'active', tenant: 'acme', keys: [TENANT_KEY] });
+    });
+
+    it('a change to a session listBySubject returned does not reach the row', async () => {
+      const { store } = await saved('k-listed');
+
+      const [listed] = await store.listBySubject(alice);
+      listed.Data.set(TENANT_KEY, 'globex');
+      listed.State = 'pending';
+
+      expect(await rowOf(store, 'k-listed')).to.deep.equal({ State: 'active', tenant: 'acme', keys: [TENANT_KEY, 'Ip'] });
+    });
+
+    it('a Data value object keeps its identity, and a session keeps its class and fields, through save and restore', async () => {
+      const store = await DI.resolve(MemorySessionStore);
+      await store.truncate();
+      const cart = { items: ['book'] };
+      const session = new TaggedSession({ SessionId: 'k-identity-value', Subject: alice, State: 'active' });
+      session.Tag = 'kiosk';
+      session.Data.set('Cart', cart);
+
+      await store.save(session);
+      const restored = (await store.restore('k-identity-value'))!;
+
+      expect(restored).to.not.equal(session);
+      expect(restored.Data).to.not.equal(session.Data);
+      expect(restored.Data.get('Cart')).to.equal(cart);
+      expect(restored).to.be.instanceOf(TaggedSession);
+      expect((restored as TaggedSession).Tag).to.equal('kiosk');
+    });
+  });
+
   describe('touch of a pending session keeps the stored expiration', () => {
     const realNow = Settings.now;
     let now: number;
@@ -380,8 +463,8 @@ describe('Session provider tests', () => {
     it('absolute: a row stored without an expiration is renewed to Creation + ttl', async () => {
       const store = await storeWith({ service: 'AbsoluteExpiration', ttl: 60 });
       const row = await savedRow(store, 'k-abs-none');
-      // The memory store's restore returns the live row, so this removes the stored expiration.
-      row.Expiration = undefined;
+      // save gives a row without one its initial expiration, so only the stored row itself can lack it.
+      (store as unknown as { Sessions: Map<string, ISession> }).Sessions.get('k-abs-none')!.Expiration = undefined;
 
       expect(await store.touch(viewOf(row, {}))).to.equal(true);
 

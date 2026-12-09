@@ -351,7 +351,7 @@ export class CloneTableQueryBuilder extends QueryBuilder {
    * @param newTable - target table name
    * @param filter - data filter, set null if all data is to be cloned
    */
-  public async deepClone(srcTable: string, newTable: string, filter?: (query: SelectQueryBuilder) => void) {
+  public deepClone(srcTable: string, newTable: string, filter?: (query: SelectQueryBuilder) => void) {
     this.setTable(newTable);
     this._cloneSrc = srcTable;
     this._shallow = false;
