@@ -2,6 +2,7 @@ import { relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { rehypeHeadingIds, unified, type RemarkPlugins } from '@astrojs/markdown-remark';
 import starlight from '@astrojs/starlight';
+import { parseIndexGroups } from '@docs-platform/model/index-groups';
 import { defineConfig } from 'astro/config';
 import starlightLlmsTxt from 'starlight-llms-txt';
 import { loadDocsTree } from './src/content/tree.ts';
@@ -13,7 +14,6 @@ import { rehypeStatusBadges } from './src/markdown/rehype-status-badges.ts';
 import { remarkAlerts } from './src/markdown/remark-alerts.ts';
 import { remarkMermaid } from './src/markdown/remark-mermaid.ts';
 import { remarkStatus } from './src/markdown/remark-status.ts';
-import { parseIndexGroups } from './src/navigation/index-groups.ts';
 import { buildSidebar } from './src/navigation/sidebar.ts';
 import { SITE_TITLE, themeComponents, themeCss, themeLogo } from './src/theme/index.ts';
 

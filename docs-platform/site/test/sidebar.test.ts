@@ -1,6 +1,6 @@
 import { describeDocFile } from '@docs-platform/model/content-rules';
+import type { IndexGroup } from '@docs-platform/model/index-groups';
 import { describe, expect, it } from 'vitest';
-import type { IndexGroup } from '../src/navigation/index-groups.ts';
 import { buildSidebar } from '../src/navigation/sidebar.ts';
 
 const page = (sourcePath: string, title: string) => describeDocFile(sourcePath, `# ${title}\n`);
@@ -20,8 +20,8 @@ const pages = [
 ];
 
 const groups: IndexGroup[] = [
-  { label: 'Start here', members: [{ kind: 'page', sourcePath: 'whats-new-4.0.md' }, { kind: 'package', name: 'upgrading', description: undefined }] },
-  { label: 'Core', members: [{ kind: 'package', name: 'di', description: 'Container' }, { kind: 'package', name: 'gone', description: undefined }] },
+  { label: 'Start here', members: [{ kind: 'page', sourcePath: 'whats-new-4.0.md' }, { kind: 'package', name: 'upgrading', description: undefined, packageKind: undefined }] },
+  { label: 'Core', members: [{ kind: 'package', name: 'di', description: 'Container', packageKind: 'Core' }, { kind: 'package', name: 'gone', description: undefined, packageKind: undefined }] },
 ];
 
 describe('buildSidebar', () => {

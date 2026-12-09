@@ -4,11 +4,13 @@ import { statusLabel } from '@docs-platform/model/markdown-conventions';
 import { readDocMeta } from '../../content/doc-meta.ts';
 import MarkdownActions from '../MarkdownActions.astro';
 
-const meta = readDocMeta(Astro.locals.starlightRoute.entry.data);
+const { entry } = Astro.locals.starlightRoute;
+const meta = readDocMeta(entry.data);
 ---
 
 <div class="dp-page-title">
   <Default />
+  {meta?.kind && entry.id === meta.package && <span class="dp-kind" data-pagefind-ignore>{meta.kind}</span>}
   {meta?.status && <span class={`dp-badge dp-badge--${meta.status.status}`} data-pagefind-ignore>{statusLabel(meta.status)}</span>}
 </div>
 {meta && <MarkdownActions rawUrl={meta.rawUrl} pkg={meta.package} />}

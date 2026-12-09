@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { describeDocFile, GENERAL_PACKAGE, resolveDocLink, routeOf } from './content-rules.ts';
 import { listDocFiles, PRIVATE_DOC_DIRS } from './files.ts';
+import { packageKinds, type PackageKind } from './index-groups.ts';
 import type { DocsIndex, IndexLink, IndexPackage, IndexPage, SourceFile } from './index-types.ts';
 import { normalizeNewlines, parseSections } from './markdown-sections.ts';
 
@@ -52,7 +53,7 @@ export function buildDocsIndex(input: BuildIndexInput): DocsIndex {
     commit: input.commit,
     generatedAt: input.generatedAt,
     siteOrigin: input.siteOrigin.replace(/\/+$/, ''),
-    packages: summarizePackages(pages),
+    packages: summarizePackages(pages, packageKinds(input.files.find((file) => file.sourcePath === 'README.md')?.markdown ?? '')),
     pages,
   };
 }
@@ -94,7 +95,7 @@ function resolveLinks(from: string, urls: readonly string[], idBySourcePath: Rea
   return [...links.values()];
 }
 
-function summarizePackages(pages: readonly IndexPage[]): IndexPackage[] {
+function summarizePackages(pages: readonly IndexPage[], kinds: ReadonlyMap<string, PackageKind>): IndexPackage[] {
   const byPackage = new Map<string, IndexPage[]>();
   for (const page of pages) {
     const members = byPackage.get(page.package);
@@ -106,11 +107,13 @@ function summarizePackages(pages: readonly IndexPage[]): IndexPackage[] {
     .map(([name, members]) => {
       const landingId = name === GENERAL_PACKAGE ? 'index' : name;
       const landing = members.find((page) => page.id === landingId);
+      const kind = kinds.get(name);
       return {
         package: name,
         title: landing?.title ?? name,
         url: landing?.url ?? (name === GENERAL_PACKAGE ? '/' : `/${name}/`),
         pageCount: members.length,
+        ...(kind === undefined ? {} : { kind }),
       };
     });
 }

@@ -70,7 +70,20 @@
   --dp-badge-text: #b0222a;
 }
 
-/* The page status badge sits on the title line. */
+/* Package kind chip next to a package overview title. */
+.dp-kind {
+  display: inline-block;
+  padding: 0.125rem 0.5rem;
+  border: 1px solid var(--sl-color-hairline-light);
+  border-radius: 4px;
+  color: var(--sl-color-gray-2);
+  font-family: var(--sl-font-mono);
+  font-size: var(--sl-text-xs);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+/* The kind chip and the page status badge sit on the title line. */
 .dp-page-title {
   display: flex;
   flex-wrap: wrap;

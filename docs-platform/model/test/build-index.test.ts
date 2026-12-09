@@ -103,4 +103,17 @@ describe('buildDocsIndex', () => {
     expect(page?.codeBlocks).toEqual([{ lang: 'ts', code: 'export {};', title: 'src/app.ts', sectionSlug: 'alpha' }]);
     expect(page?.markdown).toContain('Status: Experimental');
   });
+
+  it('gives each package the kind docs/README.md names', () => {
+    const index = buildDocsIndex({
+      files: [
+        { sourcePath: 'README.md', markdown: '# Docs\n\n## Core\n\n| Package | What it covers | Kind |\n| --- | --- | --- |\n| [`alpha`](alpha/README.md) | A | Core |\n' },
+        { sourcePath: 'alpha/README.md', markdown: '# `alpha`\n' },
+      ],
+      commit: 'c',
+      siteOrigin: 'https://docs.example.com',
+      generatedAt: '2026-12-04T00:00:00.000Z',
+    });
+    expect(index.packages.find((pkg) => pkg.package === 'alpha')?.kind).toBe('Core');
+  });
 });

@@ -20,6 +20,20 @@ describe('checkDocs', () => {
     ]);
   });
 
+  it('checks the Kind column of the package tables in docs/README.md only', async () => {
+    const table = '| Package | Kind | What it does |\n| --- | --- | --- |\n| [alpha](alpha/README.md) |  | A. |\n| [beta](beta/README.md) | Plugin | B. |\n';
+    const fixture = await createFixture({
+      'docs/README.md': `# Docs\n\n${table}`,
+      'docs/alpha/README.md': '# `alpha`\n',
+      'docs/beta/README.md': `# \`beta\`\n\n${table.replaceAll('(alpha/', '(../alpha/').replaceAll('(beta/', '(')}`,
+    });
+    fixtures.push(fixture);
+    expect(await checkDocs(fixture.repoRoot)).toEqual([
+      'docs/README.md:5 kind: package row has no Kind',
+      'docs/README.md:6 kind: unknown kind "Plugin"; use Core, Driver, Integration, Tooling, Contracts or Example',
+    ]);
+  });
+
   it('prints nothing for a clean tree', async () => {
     const fixture = await createFixture({ 'docs/README.md': '# Docs\n\n> [!NOTE]\n> Fine.\n' });
     fixtures.push(fixture);

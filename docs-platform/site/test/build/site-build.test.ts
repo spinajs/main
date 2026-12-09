@@ -81,6 +81,12 @@ describe('site build over a fixture repository', () => {
     expect(html).not.toContain('[!CAUTION]');
   });
 
+  it('shows the package kind on the package overview only and in the llms.txt set description', async () => {
+    expect(await readDist(fixture, 'alpha/index.html')).toMatch(/<span class="dp-kind"[^>]*>Core<\/span>/);
+    expect(await readDist(fixture, 'alpha/01-first/index.html')).not.toContain('dp-kind');
+    expect(await readDist(fixture, 'llms.txt')).toContain('Core. The alpha package');
+  });
+
   it('keeps the conventions as plain Markdown in .md pages and llms-full.txt', async () => {
     expect(await readDist(fixture, 'alpha/02-conventions.md')).toContain('> [!CAUTION]');
     const full = await readDist(fixture, 'llms-full.txt');

@@ -55,6 +55,7 @@ export interface PackageInfo {
   url: string;
   siteUrl: string;
   pageCount: number;
+  kind?: string;
 }
 
 export interface IndexInfo {
