@@ -47,6 +47,6 @@ describe('appPackageJson', () => {
 
   it('adds the sign-in, access and scheduler packages for full', () => {
     const deps = Object.keys(appPackageJson(options({ template: 'full', db: 'sqlite' }), '4.0.0', 'x').dependencies);
-    expect(deps).to.include.members(['@spinajs/authn-http', '@spinajs/authz-rbac', '@spinajs/session-provider-db', '@spinajs/users', '@spinajs/scheduler']);
+    expect(deps).to.include.members(['@spinajs/authn-http', '@spinajs/authz-rbac', '@spinajs/session-provider-db', '@spinajs/users', '@spinajs/scheduler', '@spinajs/util']);
   });
 });
