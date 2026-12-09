@@ -90,6 +90,8 @@ only a statement that throws is refused: an error of the kit's own checks fails 
 | `upsert` | `new M(<a row of B with its key, tenant column A, foreign keys of a row of A, a new value>).insert(InsertBehaviour.InsertOrUpdate)` | skipped without a column and a new value, as an update is |
 | `model-less-update` | `driver.update().in(table).update(...).whereIn(pk, [...aKeys, ...bKeys])` | |
 | `model-less-delete` | `driver.del().from(table).whereIn(pk, [...aKeys, ...bKeys])` | |
+| `update-tenant` | `M.update({ [tenantColumn]: B }).whereIn(pk, aKeys)` | a moved row is a new row of B; skipped when A has no row |
+| `model-less-update-tenant` | `driver.update().in(table).update({ [tenantColumn]: B }).whereIn(pk, aKeys)` | as `update-tenant` |
 
 The kit reads the tables and plants its links through the driver: `driver.select().from(table)` and
 `driver.del().from(table)` inside `runAcrossTenants()`, and `driver.execute(builder)` for a cross-tenant foreign key,
@@ -97,7 +99,7 @@ which sends the builder without the query middlewares (a tenant layer refuses su
 
 What it does not check: timing and existence oracles (an insert-or-ignore on another tenant's key changes no row and
 is not caught), raw SQL and statements sent with `driver.execute()`. Write shapes it does not run: an update or delete
-by a condition other than the key, an update of the tenant column itself (planned as an `update-tenant` kind), an
+by a condition other than the key, an update that sets the tenant column of B's rows to A, an
 insert of several rows at once, insert-or-ignore and insert-or-replace, relation writes (`attach()`, `sync()`),
 `increment()`/`decrement()`, and an insert into a table with a unique index besides the key.
 
