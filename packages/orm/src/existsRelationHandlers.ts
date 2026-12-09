@@ -278,6 +278,7 @@ export class ManyToManyExistsRelationHandler extends ExistsRelationHandler {
         joinTableForeignKey: rel.PrimaryKey,
         sourceTablePrimaryKey: rel.JunctionModelTargetModelFKey_Name,
         callback: joinTableAlias === undefined ? callback : aliasedJoinCallback(joinTableAlias, callback),
+        relation: rel,
         ...(joinTableAlias === undefined ? {} : { joinTableAlias }),
       });
     }

@@ -102,6 +102,19 @@ describe('manifestToOpenApi fix round 1', () => {
     expect(op).to.not.have.property('x-authz-anonymous');
   });
 
+  it('documents a route whose rule names no readable permission as guarded: 401, 403 and x-authz-permission []', () => {
+    const m = structuredClone(manifest);
+    const route = routeOf(m, '/users/:id');
+    route.access = [];
+    delete route.allowAnonymous;
+    route.public = 'contradiction';
+    const op = manifestToOpenApi(m, { ...options, securitySchemes: { bearer: { type: 'http', scheme: 'bearer' } } }).paths!['/users/{id}']!.get! as unknown as Json;
+    expect(op['x-authz-permission']).to.deep.equal([]);
+    expect(op).to.not.have.property('x-authz-resource');
+    expect(op).to.not.have.property('security');
+    expect(Object.keys(op.responses as Json)).to.include.members(['401', '403']);
+  });
+
   it('still applies an anonymous controller to routes without access', () => {
     const m = structuredClone(manifest);
     const route = routeOf(m, '/users/:id');
@@ -149,6 +162,18 @@ describe('manifestToOpenApi fix round 1', () => {
       });
       expect(op).to.not.have.property('security');
       expect(op['x-authz-permission']).to.deep.equal(['user:read']);
+    });
+
+    it('keeps the guard of a controller rule whose permissions the build could not read', () => {
+      const op = publicUsers((route, owner) => {
+        delete route.access;
+        delete route.allowAnonymous;
+        owner.access = [];
+        route.public = 'contradiction';
+      });
+      expect(op).to.not.have.property('security');
+      expect(op['x-authz-permission']).to.deep.equal([]);
+      expect(Object.keys(op.responses as Json)).to.include.members(['401', '403']);
     });
 
     it('leaves a route without the marker under the document security', () => {

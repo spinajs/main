@@ -13,7 +13,7 @@ table itself when it starts.
    the parent's (see [Descriptor inheritance](#descriptor-inheritance)).
 3. `@Model(tableName)` sets `TableName` and registers the class in DI under `__models__`.
 4. `Orm.resolve()` calls `registerModel()` for every `__models__` class, then reads the table info of
-   every model as below, once the [boot check](10-migrations.md#boot-check-diresolveorm) passed. `OrmMigrator.migrate()` calls `Orm.reloadTableInfo()` again, for the models its migrations touched only.
+   every model as below, once the [boot check](10-migrations.md#boot-check-diresolveorm) passed. `MigrationRunner.up()`, and so `OrmMigrator.migrate()`, calls `Orm.reloadTableInfo()` again, for the models its migrations touched only.
 5. Each read handles every registered model, or only those in `options.models`:
    - looks up the connection named by `descriptor.Connection`; when none exists it logs a warning
      and skips the model, which then has no `Driver` and no table columns;
@@ -78,7 +78,7 @@ sequenceDiagram
 | `SoftDelete` | `IModelSoftDeleteDescriptor` | `@SoftDelete()` | `DeletedAt` property name, `''` when unset. |
 | `Archived` | `IModelArchivedDescriptor` | `@Archived()` | `ArchivedAt` property name, `''` when unset. |
 | `Columns` | `IColumnDescriptor[]` | `Orm.reloadTableInfo()`, `@Ignore()`, `@Uuid()` | Table columns. |
-| `TableMissing` | `boolean` (optional) | `Orm.reloadTableInfo()` | `true` when the last read found no table and `Columns` holds the declared columns only: `insert`, `update()`, `insertOrUpdate()`, `save()` and `archive()` of the model, and the junction writes of a junction model, throw until a read finds the table. |
+| `TableMissing` | `boolean` (optional) | `Orm.reloadTableInfo()` | `true` when the last read found no table and `Columns` holds the declared columns only: `insert`, `update()`, `insertOrUpdate()`, `save()` and `archive()` of the model, and the junction writes of a junction model, throw until a read finds the table. `dehydrate()` and `toJSON()` also hand back the model's other own properties, unconverted: the read row's columns, joined or aliased columns and fields the application set; `@Hidden()` keeps one out. |
 | `Converters` | `Map<string, IValueConverterDescriptor>` | converter decorators | Converter class and options per property. See [Converters and hydration](04-converters-and-hydration.md). |
 | `Relations` | `Map<string, IRelationDescriptor>` | relation decorators | See [Relations](06-relations.md). |
 | `JunctionModelProperties` | `IJunctionProperty[]` | `@JunctionTable()` | Properties that receive the junction row of a many-to-many relation. |
@@ -317,8 +317,9 @@ updateModelDescriptor(Invoice, (d) => {
 - An eager `populate()` does not add the filters: it returns soft-deleted and archived related rows. A lazy `populate()` on a loaded model (`owner.Notes.populate()`, `note.Owner.populate()`) adds them, and `withDeleted()` / `withArchived()` in its callback removes them.
 - Both filters apply only when the column is in `descriptor.Columns`. A model whose table info did
   not load is not filtered.
-- `@UpdatedAt()` is stamped only when at least one other column changed. A no-op `update()` writes
-  nothing.
+- An instance `update()` stamps `@UpdatedAt()` only when at least one other column changed; a no-op
+  `update()` writes nothing. The static `Model.update(data)` stamps it whenever `data` sets a column;
+  `Model.update({})` is refused.
 - `@Ignore()` stops writes, not reads: a query that returns a column with the property's name
   (`select *` on a table that has one) still hydrates it. Changing an `@Ignore()` property does not
   make the model dirty, so `update()` and `save()` write nothing for it alone. A new instance gets no
