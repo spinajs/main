@@ -19,6 +19,8 @@ const pages = [
   page('beta/01-only.md', 'Only'),
 ];
 
+const packageFolders = new Set(['di', 'beta', 'zeta']);
+
 const groups: IndexGroup[] = [
   { label: 'Start here', members: [{ kind: 'page', sourcePath: 'whats-new-4.0.md' }, { kind: 'package', name: 'upgrading', description: undefined }] },
   { label: 'Core', members: [{ kind: 'package', name: 'di', description: 'Container' }, { kind: 'package', name: 'gone', description: undefined }] },
@@ -26,7 +28,7 @@ const groups: IndexGroup[] = [
 
 describe('buildSidebar', () => {
   it('mirrors the index groups and orders pages by number prefix', () => {
-    expect(buildSidebar(pages, groups).slice(0, 3)).toEqual([
+    expect(buildSidebar(pages, groups, packageFolders).slice(0, 3)).toEqual([
       { label: 'Home', link: '/' },
       { label: 'Start here', items: [{ label: 'What is new', link: '/whats-new-4.0/' }, { label: 'upgrading', collapsed: true, items: [{ label: 'Upgrading', link: '/upgrading/4.0/' }] }] },
       {
@@ -49,7 +51,7 @@ describe('buildSidebar', () => {
   });
 
   it('puts a package folder missing from the index into Other instead of failing', () => {
-    expect(buildSidebar(pages, groups).at(-1)).toEqual({
+    expect(buildSidebar(pages, groups, packageFolders).at(-1)).toEqual({
       label: 'Other',
       items: [
         { label: 'beta', collapsed: true, items: [{ label: 'Only', link: '/beta/01-only/' }] },
@@ -59,7 +61,12 @@ describe('buildSidebar', () => {
   });
 
   it('builds without any index groups', () => {
-    const sidebar = buildSidebar(pages, []);
+    const sidebar = buildSidebar(pages, [], packageFolders);
     expect(sidebar.map((item) => item.label)).toEqual(['Home', 'Other']);
+  });
+
+  it('labels a guide folder with its overview title and a package folder with its name', () => {
+    const guidePages = [page('examples/README.md', 'Examples'), page('examples/01-di.md', 'Dependency injection'), page('alpha/README.md', '`@spinajs/alpha`')];
+    expect(buildSidebar(guidePages, [], new Set(['alpha']))).toMatchObject([{ label: 'Other', items: [{ label: 'alpha' }, { label: 'Examples' }] }]);
   });
 });

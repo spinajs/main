@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { afterEach, describe, expect, it } from 'vitest';
-import { listDocFiles } from '../src/files.ts';
+import { listDocFiles, listPackageFolders } from '../src/files.ts';
 
 const run = promisify(execFile);
 const sandboxes: string[] = [];
@@ -59,5 +59,15 @@ describe('listDocFiles', () => {
     expect(files).toContain('README.md');
     expect(files).toContain('upgrading/4.0.md');
     expect(files.filter((file) => file.startsWith('superpowers/') || file.startsWith('plans/'))).toEqual([]);
+  });
+});
+
+describe('listPackageFolders', () => {
+  it('lists the package folders that track a package.json', async () => {
+    const root = await sandboxRepo({ 'packages/alpha/package.json': '{}\n', 'packages/beta/README.md': '# beta\n', 'packages/gamma/package.json': '{}\n' }, [
+      'packages/alpha',
+      'packages/beta',
+    ]);
+    expect(await listPackageFolders(root)).toEqual(new Set(['alpha']));
   });
 });
