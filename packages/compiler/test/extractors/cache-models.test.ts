@@ -19,7 +19,15 @@ describe('cacheable models', () => {
       ['cache-pkg:LocalProduct', '1h', undefined, undefined],
       ['cache-pkg:Audit', 60000, undefined, undefined],
       ['@spinajs/queue:JobModel', undefined, undefined, undefined],
+      ['cache-pkg:Shipment', undefined, undefined, undefined],
+      ['cache-pkg:Refund', 30, undefined, undefined],
     ]);
+  });
+
+  it('keeps only the options stated as literals', () => {
+    const row = (model: string): unknown => fragment.cacheModels?.find((r) => r.model === model);
+    expect(row('cache-pkg:Shipment')).to.not.have.any.keys('ttl', 'partitionBy', 'cache');
+    expect(row('cache-pkg:Refund')).to.not.have.property('partitionBy');
   });
 
   it('points a row at the registration that made the model cacheable', () => {

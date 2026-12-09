@@ -27,7 +27,7 @@ describe('CACHE003 raw writes on the table of a cached model', () => {
         query('UPDATE customers SET name = ?', 11),
         query('UPDATE customers SET name = ?', 13, { connection: 'reports' }),
         query('UPDATE invoices SET status = ? -- spinajs-cache-invalidated', 15),
-        query('UPDATE invoices SET ?', 17, { dynamic: true }),
+        query('UPDATE invoices SET status = ?', 17, { dynamic: true }),
         query('DELETE FROM invoices WHERE id = ?', 19),
       ],
     });
