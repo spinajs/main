@@ -5,7 +5,7 @@ import { Intl } from '@spinajs/intl';
 import type { TestApp } from '@spinajs/testing';
 
 import { httpApp, req, TestConfiguration } from './common.js';
-import { BaseController, BasePath, Body, Controllers, Get, Header, HttpServer, Ok, Post, Query } from '../src/index.js';
+import { BaseController, BasePath, Body, Controllers, Cookie, Get, Header, HttpServer, Ok, Post, Query } from '../src/index.js';
 
 const shown = (n: bigint | null | undefined) => (n === null || n === undefined ? 'absent' : n.toString());
 
@@ -18,6 +18,11 @@ class AbsentBigIntController extends BaseController {
 
   @Get('header')
   public header(@Header('x-n') n?: bigint) {
+    return new Ok({ n: shown(n) });
+  }
+
+  @Get('cookie')
+  public cookie(@Cookie() n?: bigint) {
     return new Ok({ n: shown(n) });
   }
 
@@ -60,8 +65,15 @@ describe('An absent bigint argument', function () {
     await app.dispose();
   });
 
-  it('is absent, as an absent number is, in the query, a header and a body field', async () => {
-    const absent = [req().get('absent-bigint/query'), req().get('absent-bigint/query?n='), req().get('absent-bigint/header'), req().post('absent-bigint/body').send({ note: 'x' })];
+  it('is absent, as an absent number is, in the query, a header, a cookie and a body field', async () => {
+    const absent = [
+      req().get('absent-bigint/query'),
+      req().get('absent-bigint/query?n='),
+      req().get('absent-bigint/header'),
+      req().get('absent-bigint/cookie').set('Cookie', 'n='),
+      req().post('absent-bigint/body').send({ note: 'x' }),
+      req().post('absent-bigint/body').send({ n: null, note: 'x' }),
+    ];
 
     for (const pending of absent) {
       const res = await pending.set('Accept', 'application/json');
