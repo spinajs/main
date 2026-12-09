@@ -33,7 +33,7 @@ const LOCK_WAITERS = new Map<Dialect, string>([
   ['mysql', `SELECT COUNT(DISTINCT t.PROCESSLIST_ID) AS n FROM performance_schema.data_lock_waits w JOIN performance_schema.threads t ON t.THREAD_ID = w.REQUESTING_THREAD_ID WHERE t.PROCESSLIST_DB = DATABASE()`],
 ]);
 
-const EXPECTED_COUNTS: Record<number, { insert: number; move: number }> = { 1: { insert: 12, move: 21 }, 3: { insert: 16, move: 23 }, 6: { insert: 19, move: 26 } };
+const EXPECTED_COUNTS: Record<number, { insert: number; move: number }> = { 1: { insert: 12, move: 20 }, 3: { insert: 16, move: 22 }, 6: { insert: 19, move: 25 } };
 
 const report = (line: string): void => void process.stdout.write(`      measured ${line}\n`);
 

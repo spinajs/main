@@ -2,7 +2,7 @@ import { AuthzConfigError, resourceKey } from '@spinajs/authz';
 import type { ResourceRef } from '@spinajs/authz';
 import { Injectable } from '@spinajs/di';
 import { WriteObserver, upsertKeys } from '@spinajs/orm';
-import type { CaptureInterest, CapturedWrite, InsertQueryBuilder, OrmDriver, WriteStatement } from '@spinajs/orm';
+import type { CaptureInterest, CapturedWrite, InsertQueryBuilder, OrmDriver, RowChange, WriteStatement } from '@spinajs/orm';
 
 import { idText } from '../ids.js';
 
@@ -50,6 +50,19 @@ function workOf(statement: WriteStatement): Work | undefined {
   const upsert = query.Ignore === true || query.Replace || query.Update;
   // Row locks end with their statement outside a transaction: an insert that takes them must hold them until it commits.
   return { kind: 'insert', model, entry, upsert, transactional: upsert || locksRows(query.Driver), held: noLocksHeld() };
+}
+
+/** The `@Parent` values of the written rows as the capture's locking after-read saw them, by resource key. */
+function parentsOf(entry: ResourceEntry, rows: readonly RowChange[]): Map<string, ResourceRef[]> {
+  const out = new Map<string, ResourceRef[]>();
+  for (const { id, after } of rows) {
+    if (after === undefined) continue;
+    out.set(resourceKey({ type: entry.type, id }), entry.parents.flatMap((p) => {
+      const parentId = idText(after[p.column]);
+      return parentId === undefined ? [] : [{ type: p.type, id: parentId }];
+    }));
+  }
+  return out;
 }
 
 /** An upsert that may set or clear a visibility column of a row that exists: a replace rewrites the whole row, a raw update column anything. */
@@ -137,7 +150,7 @@ export class AncestorObserver extends WriteObserver {
       if (write.kind !== 'insert') return;
     }
     if (work.kind === 'update') {
-      await rebuildFrom(write.driver, refsOf(write.rows.map((r) => r.id)), new Set(), work.held);
+      await rebuildFrom(write.driver, refsOf(write.rows.map((r) => r.id)), new Set(), work.held, parentsOf(work.entry, write.rows));
       await publishMoved(write.driver, refsOf([...new Set([...movedRows(work.entry, write.rows), ...visibilityChangedRows(work.entry, write.rows)])]));
       return;
     }
