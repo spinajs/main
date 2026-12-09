@@ -58,7 +58,8 @@ export interface IMySqlTransactionContext extends ITransactionContext {
  */
 const MYSQL_NUMERIC_DEFAULT_TYPES = new Set(['tinyint', 'smallint', 'mediumint', 'int', 'integer', 'bigint', 'float', 'double']);
 
-const SET_SESSION_CHARSET = 'SET NAMES utf8mb4';
+// A non-utf8mb4 database keeps the session as it is: a latin1 collation_connection would make the literals latin1.
+const SET_SESSION_COLLATION = "SET collation_connection = IF(@@character_set_database = 'utf8mb4', @@collation_database, @@collation_connection)";
 
 // InnoDB rolls the whole transaction back on a deadlock and on a full lock table (ha_innodb.cc marks both for rollback);
 // on a lock wait timeout only under innodb_rollback_on_timeout. Every other error undoes the failed statement only.
@@ -481,11 +482,11 @@ export class MySqlOrmDriver extends SqlDriver {
     const promised = connection.promise();
     await promised.connect();
 
-    if (this.pinsSessionCharset) {
+    if (!options.charset) {
       try {
-        await promised.query(SET_SESSION_CHARSET);
+        await promised.query(SET_SESSION_COLLATION);
       } catch (err) {
-        this.Log?.warn({ error: err, connection: this.Options.Name }, `could not set the session character set of connection ${this.Options.Name}`);
+        this.warnSessionCollation(err);
       }
     }
 
@@ -526,30 +527,31 @@ export class MySqlOrmDriver extends SqlDriver {
   }
 
   /**
-   * Without `Encoding` mysql2 opens the session in utf8mb4_unicode_ci, while columns get the server's default collation
-   * (utf8mb4_0900_ai_ci on MySQL 8). A CAST(… AS CHAR) takes the session collation, and comparing it with such a column
-   * fails with "Illegal mix of collations". `SET NAMES utf8mb4` puts the session on the server's default instead.
+   * Without a `charset` mysql2 opens the session in utf8mb4_unicode_ci, while columns created without COLLATE get the
+   * database's default collation (utf8mb4_0900_ai_ci on a default MySQL 8). A CAST(… AS CHAR) takes the session
+   * collation, and comparing it with such a column fails with "Illegal mix of collations", so the session follows the
+   * database's default collation instead.
+   *
+   * The SET is queued from the pool's synchronous 'connection' event, ahead of the borrower's statements. A failed SET
+   * leaves the connection as mysql2 opened it rather than destroying it: that is the session every connection had
+   * before, and only its mixed-collation compares can fail.
    */
-  protected get pinsSessionCharset(): boolean {
-    return !this.poolConfig().charset;
-  }
-
-  /**
-   * mysql2 runs a connection's commands in order, so the SET is through before the pool lends the connection out.
-   * If it fails the session keeps mysql2's collation, which only matters to mixed-collation compares.
-   */
-  protected pinSessionCharset(pool: mysql.Pool): void {
-    if (!this.pinsSessionCharset) {
+  protected pinSessionCollation(pool: mysql.Pool, config: PoolOptions): void {
+    if (config.charset) {
       return;
     }
 
     pool.on('connection', (connection) => {
-      connection.query(SET_SESSION_CHARSET, (err) => {
+      connection.query(SET_SESSION_COLLATION, (err) => {
         if (err) {
-          this.Log?.warn({ error: err, connection: this.Options.Name }, `could not set the session character set of connection ${this.Options.Name}`);
+          this.warnSessionCollation(err);
         }
       });
     });
+  }
+
+  private warnSessionCollation(err: unknown): void {
+    this.Log?.warn({ error: err, connection: this.Options.Name }, `could not set the session collation of connection ${this.Options.Name}; a compare of a cast to text with a column may fail on this connection`);
   }
 
   /**
@@ -608,7 +610,7 @@ export class MySqlOrmDriver extends SqlDriver {
   protected openPool(config: PoolOptions): Promise<mysql.Pool> {
     return new Promise((resolve, reject) => {
       const pool = mysql.createPool(config);
-      this.pinSessionCharset(pool);
+      this.pinSessionCollation(pool, config);
       this.pinSessionZone(pool);
       this.trackAutoIncrementStep(pool);
 

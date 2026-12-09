@@ -1,6 +1,6 @@
 /**
- * The session collation of a pooled connection against a live MySQL: without `Encoding`, the server's default
- * collation for utf8mb4, so a CAST(… AS CHAR) compares with a column created with the server's defaults.
+ * The session collation of a connection against a live MySQL: without `Encoding`, the default collation of a utf8mb4
+ * database, so a CAST(… AS CHAR) compares with a column created without COLLATE.
  *
  * Connection settings come from ORM_TEST_MYSQL_* (see README).
  */
@@ -28,56 +28,120 @@ async function driverOn(database: string, extra: Record<string, unknown> = {}): 
 
 const one = async <T>(driver: MySqlOrmDriver, sql: string): Promise<T> => ((await driver.executeOnDb(sql, [], QueryContext.Select)) as T[])[0];
 
+const sessionCollation = async (driver: MySqlOrmDriver) => one<{ session: string; database: string }>(driver, 'SELECT @@collation_connection AS session, @@collation_database AS `database`');
+
+const dedicatedCollation = async (driver: MySqlOrmDriver): Promise<string> => {
+  const dedicated = await driver.openDedicatedConnection();
+  try {
+    const [rows] = await dedicated.query('SELECT @@collation_connection AS c');
+    return (rows as { c: string }[])[0].c;
+  } finally {
+    await dedicated.end();
+  }
+};
+
+const textCompare = async (driver: MySqlOrmDriver): Promise<string[]> =>
+  (await driver.select().select('id').from('coll_t').whereColumn('rid', '=', Wrapper.Text('n')).asRaw<{ id: string }[]>()).map((r) => r.id);
+
 describe('mysql session collation (integration)', function () {
   this.timeout(60000);
 
-  const database = `orm_collation_${randomUUID().slice(0, 8)}`;
   let admin: MySqlOrmDriver;
-  let driver: MySqlOrmDriver;
-  let serverDefault: string;
+  const databases: string[] = [];
+  const drivers: MySqlOrmDriver[] = [];
+
+  /** A scratch database created with `spec` and a driver on it, holding a table whose columns take the database's collation. */
+  async function scratch(spec: string, extra: Record<string, unknown> = {}): Promise<MySqlOrmDriver> {
+    const database = `orm_collation_${randomUUID().slice(0, 8)}`;
+    await admin.executeOnDb(`CREATE DATABASE \`${database}\` ${spec}`, [], QueryContext.Schema);
+    databases.push(database);
+    const driver = await driverOn(database, extra);
+    drivers.push(driver);
+    await driver.executeOnDb('CREATE TABLE coll_t (id VARCHAR(16) PRIMARY KEY, n INT, rid VARCHAR(16))', [], QueryContext.Schema);
+    await driver.insert().into('coll_t').values([{ id: 'a', n: 1, rid: '1' }, { id: 'b', n: 2, rid: '9' }]);
+    return driver;
+  }
 
   before(async () => {
     admin = await driverOn('mysql');
-    await admin.schema().createDatabase(database);
-    driver = await driverOn(database);
-    ({ c: serverDefault } = await one<{ c: string }>(driver, "SELECT DEFAULT_COLLATE_NAME AS c FROM information_schema.CHARACTER_SETS WHERE CHARACTER_SET_NAME = 'utf8mb4'"));
-    // Columns as a CREATE TABLE without COLLATE makes them: the database's, here the server's default.
-    await driver.executeOnDb('CREATE TABLE coll_t (id VARCHAR(16) PRIMARY KEY, n INT, rid VARCHAR(16))', [], QueryContext.Schema);
-    await driver.insert().into('coll_t').values([{ id: 'a', n: 1, rid: '1' }, { id: 'b', n: 2, rid: '9' }]);
   });
 
   after(async () => {
-    await driver?.disconnect();
-    await admin?.executeOnDb(`DROP DATABASE IF EXISTS \`${database}\``, [], QueryContext.Schema);
+    for (const driver of drivers) {
+      await driver.disconnect();
+    }
+    for (const database of databases) {
+      await admin?.executeOnDb(`DROP DATABASE IF EXISTS \`${database}\``, [], QueryContext.Schema);
+    }
     await admin?.disconnect();
   });
 
-  it("uses the server's default utf8mb4 collation on a pooled connection", async () => {
-    expect((await one<{ c: string }>(driver, 'SELECT @@collation_connection AS c')).c).to.equal(serverDefault);
+  describe('on a database with the server defaults', () => {
+    let driver: MySqlOrmDriver;
+
+    before(async () => {
+      driver = await scratch('');
+    });
+
+    it("uses the database's collation on a pooled connection", async () => {
+      const { session, database } = await sessionCollation(driver);
+      expect(session).to.equal(database);
+    });
+
+    it('compares a column cast to text with a text column', async () => {
+      expect(await textCompare(driver)).to.deep.equal(['a']);
+    });
+
+    it("uses the database's collation on a dedicated connection", async () => {
+      expect(await dedicatedCollation(driver)).to.equal((await sessionCollation(driver)).database);
+    });
   });
 
-  it('compares a column cast to text with a text column', async () => {
-    const rows = await driver.select().select('id').from('coll_t').whereColumn('rid', '=', Wrapper.Text('n')).asRaw<{ id: string }[]>();
+  describe('on a utf8mb4_unicode_ci database', () => {
+    let driver: MySqlOrmDriver;
 
-    expect(rows.map((r) => r.id)).to.deep.equal(['a']);
+    before(async () => {
+      driver = await scratch('CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci');
+    });
+
+    it("uses the database's collation on a pooled connection", async () => {
+      expect((await sessionCollation(driver)).session).to.equal('utf8mb4_unicode_ci');
+    });
+
+    it('compares a column cast to text with a text column', async () => {
+      expect(await textCompare(driver)).to.deep.equal(['a']);
+    });
   });
 
-  it("uses the server's default utf8mb4 collation on a dedicated connection", async () => {
-    const dedicated = await driver.openDedicatedConnection();
-    try {
-      const [rows] = await dedicated.query('SELECT @@collation_connection AS c');
-      expect((rows as { c: string }[])[0].c).to.equal(serverDefault);
-    } finally {
-      await dedicated.end();
-    }
+  describe('on a latin1 database', () => {
+    let driver: MySqlOrmDriver;
+
+    before(async () => {
+      driver = await scratch('CHARACTER SET latin1');
+    });
+
+    it('keeps the utf8mb4 session collation', async () => {
+      expect((await sessionCollation(driver)).session).to.match(/^utf8mb4_/);
+    });
+
+    it('compares a column cast to text with a text column', async () => {
+      expect(await textCompare(driver)).to.deep.equal(['a']);
+    });
   });
 
-  it('keeps the collation an explicit Encoding names', async () => {
-    const explicit = await driverOn(database, { Encoding: 'UTF8MB4_UNICODE_CI' });
-    try {
-      expect((await one<{ c: string }>(explicit, 'SELECT @@collation_connection AS c')).c).to.equal('utf8mb4_unicode_ci');
-    } finally {
-      await explicit.disconnect();
-    }
+  describe('with a charset chosen in the options', () => {
+    it('keeps the collation an explicit Encoding names', async () => {
+      const driver = await scratch('', { Encoding: 'UTF8MB4_UNICODE_CI' });
+
+      expect((await sessionCollation(driver)).session).to.equal('utf8mb4_unicode_ci');
+      expect(await dedicatedCollation(driver)).to.equal('utf8mb4_unicode_ci');
+    });
+
+    it('keeps the collation a charset in Options names', async () => {
+      const driver = await scratch('', { Options: { charset: 'UTF8MB4_UNICODE_CI' } });
+
+      expect((await sessionCollation(driver)).session).to.equal('utf8mb4_unicode_ci');
+      expect(await dedicatedCollation(driver)).to.equal('utf8mb4_unicode_ci');
+    });
   });
 });
