@@ -31,12 +31,15 @@ function registry(): PermissionRegistryImpl {
   return r;
 }
 
+const USER: PrincipalFacts = { type: 'user', id: 'u1', attributes: { dept: 'ops' } };
+const SERVICE: PrincipalFacts = { type: 'service', id: 's1', attributes: { dept: 'fin' } };
+const USER_WITH_SERVICE: PrincipalFacts = { type: 'user', id: 'u2', attributes: { dept: 'fin' }, companions: [{ type: 'service', id: 's9' }] };
 /** Every principal carries `dept`, so no condition of the generator is unknown on either side. */
 const PRINCIPALS: readonly PrincipalFacts[] = [
-  { type: 'user', id: 'u1', attributes: { dept: 'ops' } },
-  { type: 'service', id: 's1', attributes: { dept: 'fin' } },
+  USER,
+  SERVICE,
   { type: 'agent', id: 'a2', attributes: { dept: 'ops' } },
-  { type: 'user', id: 'u2', attributes: { dept: 'fin' }, companions: [{ type: 'service', id: 's9' }] },
+  USER_WITH_SERVICE,
   { type: 'service', id: 's2', attributes: { dept: 'ops' }, companions: [{ type: 'user', id: 'u9' }] },
 ];
 const ACTORS: ReadonlyArray<PrincipalFacts | undefined> = [undefined, { type: 'agent', id: 'a1', attributes: { dept: 'fin' } }, { type: 'user', id: 'u3', attributes: { dept: 'ops' } }];
@@ -113,15 +116,20 @@ describe('authz-abac: IR agreement (Z6)', function () {
 
   it('question 10: a user with a service companion gets what users get and what services get, in the engine and in the evaluator', async () => {
     const policies = [permit('approvers', 'doc:read', { principalTypes: ['user'] }), permit('payers', 'doc:update', { principalTypes: ['service'] })];
-    const principal = PRINCIPALS[3];
-    expect(await both(policies, { principal, permission: 'doc:read' })).to.deep.equal(['allow', 'allow']);
-    expect(await both(policies, { principal, permission: 'doc:update' })).to.deep.equal(['allow', 'allow']);
+    expect(await both(policies, { principal: USER_WITH_SERVICE, permission: 'doc:read' })).to.deep.equal(['allow', 'allow']);
+    expect(await both(policies, { principal: USER_WITH_SERVICE, permission: 'doc:update' })).to.deep.equal(['allow', 'allow']);
+  });
+
+  it('a deny for services is met through a service companion, in the engine and in the evaluator', async () => {
+    const policies = [permit('everyone', 'doc:read'), { id: 'no-services', effect: 'deny' as const, permissions: ['doc:read'], principalTypes: ['service'] }];
+    expect(await both(policies, { principal: USER_WITH_SERVICE, permission: 'doc:read' })).to.deep.equal(['deny', 'deny']);
+    expect(await both(policies, { principal: USER, permission: 'doc:read' })).to.deep.equal(['allow', 'allow']);
   });
 
   it("principal.type in a condition is the principal's own type: a companion lends it nothing", async () => {
     const policies = [permit('services', 'doc:read', { when: { attr: 'principal.type', in: ['service'] } })];
-    expect(await both(policies, { principal: PRINCIPALS[3], permission: 'doc:read' })).to.deep.equal(['deny', 'deny']);
-    expect(await both(policies, { principal: PRINCIPALS[1], permission: 'doc:read' })).to.deep.equal(['allow', 'allow']);
+    expect(await both(policies, { principal: USER_WITH_SERVICE, permission: 'doc:read' })).to.deep.equal(['deny', 'deny']);
+    expect(await both(policies, { principal: SERVICE, permission: 'doc:read' })).to.deep.equal(['allow', 'allow']);
   });
 
   it('an agent under inherit meets actorTypes, through the Authorizer and through the evaluator', async () => {
