@@ -155,6 +155,23 @@ export abstract class NativeOrmRelation extends OrmRelation {
     return this.parentRelation ? `${this.parentRelation.Alias}.${this._separator}${this._description.Name}${this._separator}` : `${this._separator}${this._description.Name}${this._separator}`;
   }
 
+  /**
+   * `$Model$` for the owning query, unless one of its joins already uses that name in any letter case: a join of this
+   * same model (a self relation joined as well as populated) is aliased `$Model$` too, and a belongs-to populate joins
+   * under its relation's name, which may be the model's.
+   */
+  protected ownerAlias(): string {
+    const joins = this._query.JoinStatements.flatMap((j) => (j instanceof JoinStatement && j.Joined.alias !== undefined ? [j.Joined.alias] : []));
+    const populates = this._query.Relations.flatMap((r) => (r instanceof BelongsToRelation && r.parentRelation === undefined ? [r.Alias] : []));
+    const taken = new Set([...joins, ...populates].map((a) => a.toLowerCase()));
+    const name = this._description.SourceModel!.name;
+    let alias = `${this._separator}${name}${this._separator}`;
+    for (let n = 1; taken.has(alias.toLowerCase()); n++) {
+      alias = `${this._separator}${name}_${n}${this._separator}`;
+    }
+    return alias;
+  }
+
   constructor(protected _container: Container, protected _query: ISelectQueryBuilder, protected _description: IRelationDescriptor, public parentRelation?: NativeOrmRelation) {
     super(_container, _query, _description, parentRelation);
     this._targetModel = this._description.TargetModel;
@@ -224,7 +241,7 @@ export class BelongsToRelation extends NativeOrmRelation {
     }
 
     if (!this.parentRelation && !this._query.TableAlias) {
-      this._query.setAlias(`${this._separator}${this._description.SourceModel!.name}${this._separator}`);
+      this._query.setAlias(this.ownerAlias());
     }
 
     // No columns compiles to `SELECT *`, but the merge below adds the joined ones, and the queried model's would be lost.
@@ -390,7 +407,7 @@ export class OneToManyRelation extends NativeOrmRelation {
     }
 
     if (!this.parentRelation && !this._query.TableAlias) {
-      this._query.setAlias(`${this._separator}${this._description.SourceModel!.name}${this._separator}`);
+      this._query.setAlias(this.ownerAlias());
     }
 
     this._relationQuery.Relations.forEach((r) => r.compile());
