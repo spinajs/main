@@ -324,8 +324,8 @@ updateModelDescriptor(Invoice, (d) => {
   (`select *` on a table that has one) still hydrates it. Changing an `@Ignore()` property does not
   make the model dirty, so `update()` and `save()` write nothing for it alone. A new instance gets no
   table default for it, and `refresh()` keeps its value when the row has no such column.
-- A model that never got `@Model()` is not in `Orm.Models`. Its static methods (`get`, `where`,
-  `select`, ...) throw `Not implemented`, and it receives no table columns.
+- A model that never got `@Model()`, or got it after `DI.resolve(Orm)`, is not in `Orm.Models`. Its static methods (`get`, `where`,
+  `select`, ...) throw `OrmException` (`Invoice.where(): Invoice was not registered when the Orm resolved; import it before DI.resolve(Orm)`), and it receives no table columns. A late `@Model()` also logs a warning naming the model.
 - Model class names are unique in a process. DI registers a model under its class name, so `@Model()` throws
   `OrmException` (`model Invoice on table shipping_invoice: another model class named Invoice is registered already,
   on table billing_invoice; ...`) when another class of the same name on another table is registered already; rename
