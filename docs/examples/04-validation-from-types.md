@@ -38,26 +38,38 @@ export class UsersController extends BaseController {
 ```
 
 ```ts sample title="src/config/system.ts"
+import { join } from 'node:path';
+
 export default {
-  system: { manifest: { mode: 'require' } },
+  system: {
+    dirs: { controllers: [join(process.cwd(), 'lib', 'controllers')] },
+    manifest: { mode: 'prefer' },
+  },
 };
 ```
 
 > [!NOTE]
-> Validation from types runs only with a manifest, in `prefer` or `require` mode. Run `spinajs build` after you change a DTO: the schema is derived at build time, and a stale manifest checks the old type.
+> Validation from types runs only with a manifest, in `prefer` or `require` mode. Run `spinajs build` after you change a DTO: the schema is derived at build time, and a stale manifest checks the old type. In production start the app with `SPINAJS_MANIFEST_MODE=require`, so a missing manifest stops the boot instead of turning validation off.
 
 `POST /users` with `{ "name": "Ada", "email": "ada@example.com" }` answers 201. With `{ "name": "", "email": "ada" }` it answers 400 `application/problem+json`:
 
 ```json
-{ "type": "about:blank", "title": "Validation Failed", "status": 400, "detail": "...", "instance": "/users", "errors": [] }
+{
+  "type": "about:blank",
+  "title": "Validation Failed",
+  "status": 400,
+  "detail": "...",
+  "instance": "/users",
+  "errors": [{ "instancePath": "/name", "schemaPath": "#/properties/name/minLength", "keyword": "minLength", "params": { "limit": 1 } }]
+}
 ```
 
-Each item of `errors` names the failed rule (`keyword` `minLength` or `format`) and the path inside the body (`instancePath` `/name`), never the value.
+An item of `errors` names the failed rule (`keyword`) and the path inside the body (`instancePath`), never the value.
 
 ## What happens
 
 1. `spinajs build` (`@spinajs/compiler`) reads `CreateUser` and writes its JSON Schema into `app.manifest.json`: `name` and `email` required, `newsletter` optional, the tags as `minLength`, `maxLength` and `format`.
-2. At boot, `system.manifest.mode: 'require'` loads the manifest; each derived schema in use is compiled once, when the controller registers its routes.
+2. At boot, `system.manifest.mode: 'prefer'` loads the manifest when the file exists; each derived schema in use is compiled once, when the controller registers its routes.
 3. On a request, the JSON body is checked as sent, before `new CreateUser(value)` builds the argument. A JSON body is never coerced: `"newsletter": "yes"` fails the `boolean` field.
 4. A failure throws `ValidationFailed`, which the error handler answers as 400 `application/problem+json`. The action does not run.
 5. An explicit `@Schema` on the class, when present, wins and the tags are not used.

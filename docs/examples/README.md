@@ -27,7 +27,7 @@ flowchart LR
   bootstrappers --> entries
 ```
 
-The build reads your code without running it and writes the manifest; the app reads the manifest at boot instead of scanning folders. See [What is new in 4.0](../whats-new-4.0.md#manifest-and-compiler).
+The build reads your code without running it and writes the manifest; the app reads the manifest at boot instead of scanning folders. See [What is new in 4.x](../whats-new-4.0.md#manifest-and-compiler).
 
 ### A request, end to end
 
@@ -43,7 +43,7 @@ The build reads your code without running it and writes the manifest; the app re
 | --- | --- | --- |
 | [Dependency injection](01-dependency-injection.md) | Core | `di` |
 | [Configuration](02-configuration.md) | Core | `configuration`, `di` |
-| [REST controller](03-rest-controller.md) | HTTP | `http` |
-| [Validation from types](04-validation-from-types.md) | HTTP | `http`, `compiler` |
-| [Model and query](05-model-and-query.md) | Data | `orm`, `orm-sqlite` |
-| [Protect a route](06-protect-a-route.md) | Security | `authn-http`, `authz-http` |
+| [REST controller](03-rest-controller.md) | HTTP | `http`, `di`, `configuration`, `fs` |
+| [Validation from types](04-validation-from-types.md) | HTTP | `http`, `cli`, `compiler` |
+| [Model and query](05-model-and-query.md) | Data | `orm`, `orm-sqlite`, `orm-cli` |
+| [Protect a route](06-protect-a-route.md) | Security | `authn-http`, `authz-http`, `http` |
