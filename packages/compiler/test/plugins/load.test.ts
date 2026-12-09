@@ -7,6 +7,8 @@ import { APP_PACKAGES, FIXTURES, install } from './support.js';
 describe('compiler plugin discovery and load', () => {
   const app = install('app', APP_PACKAGES);
   const withCode = (diagnostics: Diagnostic[], code: string): Diagnostic[] => diagnostics.filter((d) => d.code === code);
+  // The fixtures that must never be imported set it before they throw: a load whose result is discarded shows here.
+  afterEach(() => delete process.env.SPINAJS_FIXTURE_IMPORTED);
 
   it('finds spinajs.compiler in the dependency closure, by package name', () => {
     expect(locatePlugins(app).map((l) => l.name)).to.deep.equal(['@fixture/broken', '@fixture/foreign', '@fixture/misnamed', '@fixture/odd-field', '@fixture/one', '@fixture/outside', '@fixture/two', '@fixture/unbuilt', 'impostor-dep', 'odd-field-dep', 'outside-dep', 'unlisted-plugin']);
@@ -27,12 +29,21 @@ describe('compiler plugin discovery and load', () => {
     expect(found).to.have.length(1);
     expect(found[0].severity).to.equal('info');
     expect(found[0].message).to.contain('spinajs.compilerPlugins').and.to.contain('["@fixture/*"]');
+    expect(process.env.SPINAJS_FIXTURE_IMPORTED).to.equal(undefined);
   });
 
   it('judges a package by the name it is installed under, not the name its package.json claims', async () => {
     const { diagnostics } = await loadCompilerPlugins(app);
     expect(diagnostics.filter((d) => d.message.includes('@fixture/impostor'))).to.deep.equal([]);
     expect(withCode(diagnostics, 'PLG001').map((d) => d.message.split(' ')[0])).to.deep.equal(['impostor-dep', 'unlisted-plugin']);
+    expect(process.env.SPINAJS_FIXTURE_IMPORTED).to.equal(undefined);
+  });
+
+  it('does not trust a dependency key that leaves its folder with ..', async () => {
+    const loaded = await loadCompilerPlugins(join(FIXTURES, 'dotdot'));
+    expect(loaded.plugins).to.deep.equal([]);
+    expect(loaded.diagnostics.filter((d) => d.code !== 'PLG001')).to.deep.equal([]);
+    expect(process.env.SPINAJS_FIXTURE_IMPORTED).to.equal(undefined);
   });
 
   it('refuses a listed spinajs.compiler that is no path inside the package, and leaves an unlisted one out', async () => {
