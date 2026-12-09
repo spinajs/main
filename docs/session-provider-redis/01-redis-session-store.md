@@ -135,7 +135,7 @@ Every key is written under `authn.session.redis.keyPrefix`; ioredis adds the pre
 | `session:impersonator:<principalKey>` | set | `SessionId`s whose `Impersonator` is the principal | None; stale members are removed when met |
 | `session:external:<ExternalKey>` | set | `SessionId`s of one IdP session, read by `deleteByExternalKey` (back-channel logout) | None; stale members are removed when met |
 
-`<principalKey>` is `principalKey(ref)` from `@spinajs/authn/contracts`: the type with `%` escaped as `%25` and `:` as `%3A`, a `:`, then the id. `{ type: 'user', id: '42' }` is `user:42`.
+`<principalKey>` is `principalKey(ref)` from `@spinajs/authn/contracts`: the type with `%` escaped as `%25` and `:` as `%3A`, a `:`, then the id. `{ type: 'user', id: '42' }` is `user:42`. The store reads `Subject` and `Impersonator` back with `parsePrincipalKey`: a text `principalKey` never writes, such as a type with a bare `%` (`user%x:admin`), is unreadable. Such a `Subject` reads as absent and such an `Impersonator` as expired, since a revocation's equality could never match it.
 
 ### Session key
 
