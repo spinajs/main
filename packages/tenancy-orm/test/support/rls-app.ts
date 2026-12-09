@@ -15,6 +15,7 @@ import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 // registers the configuration schema, the query middleware and TenantSessionSettings before the Orm resolves
 import '../../src/index.js';
+import { SRC_MIGRATION_DIRS } from './migrations.js';
 import './rls-models.js';
 
 const SILENT = { targets: [{ name: 'Empty', type: 'BlackHoleTarget', layout: '{message}' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] };
@@ -55,7 +56,7 @@ export interface RlsApp {
 /** sqlite `default` beside `rls` on the given server, migrated, with the two roles created and granted. */
 export async function bootWith(rls: Record<string, unknown>, cleanup: (app: RlsApp) => Promise<void> = () => Promise.resolve()): Promise<RlsApp> {
   const app = await createTestApp({
-    config: { logger: SILENT, db: { DefaultConnection: 'sqlite', Connections: [SQLITE, { ...rls, Name: 'rls' }], Aliases: { tenancy: 'default' } } },
+    config: { logger: SILENT, system: { dirs: SRC_MIGRATION_DIRS }, db: { DefaultConnection: 'sqlite', Connections: [SQLITE, { ...rls, Name: 'rls' }], Aliases: { tenancy: 'default' } } },
     register: (container) => container.register(ActingRole).as(ConnectionSessionSettings),
   });
 
