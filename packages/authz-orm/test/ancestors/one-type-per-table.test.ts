@@ -56,6 +56,21 @@ describe('authz-orm: one resource type per table', function () {
     }
   });
 
+  it('refuses at domain boot classes of one type on one table that declare different @Parent columns, naming both', async () => {
+    const Task = await db.define({ name: 'Task', columns: { project_id: 'TEXT', title: 'TEXT' }, decorate: (c, p) => { AccessResource('task')(c); Parent('project')(p, 'project_id'); } });
+    const TaskByTitle = await db.define({ name: 'TaskByTitle', columns: {}, table: db.table(Task), decorate: (c, p) => { AccessResource('task')(c); Parent('project')(p, 'title'); } });
+    // Defined names carry a '_<pid>_<n>' suffix, so TaskByTitle sorts before Task.
+    const clash = `${TaskByTitle.name} declares @Parent title ('project') and ${Task.name} has no parent on that column`;
+
+    expect(await boot()).to.be.instanceOf(AuthzConfigError).with.property('message').that.contains(clash);
+    const domainBoot = await (await testHost.domains()).service('root').then(() => undefined, (e: unknown) => e);
+    try {
+      expect(domainBoot).to.be.instanceOf(AuthzConfigError).with.property('message').that.contains(clash);
+    } finally {
+      await testHost.resetRoot();
+    }
+  });
+
   it('refuses a type without @Parent on the table of a type with one: a move through it would leave the other type behind', async () => {
     const Task = await db.define({ name: 'Task', columns: { project_id: 'TEXT' }, decorate: (c, p) => { AccessResource('task')(c); Parent('project')(p, 'project_id'); } });
     await db.define({ name: 'Note', columns: {}, table: db.table(Task), decorate: (c) => AccessResource('note')(c) });

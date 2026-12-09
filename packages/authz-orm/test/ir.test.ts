@@ -226,7 +226,7 @@ describe('authz-orm: ormToIR', () => {
       }
       const classes = [ZArchived, ZJob, ZJob2];
       for (const i of order) AccessResource('z_job')(classes.at(i)!);
-      const clash = `${nameOf(ZJob)} declares @Parent project_id ('project') and ${nameOf(ZJob2)} project_id ('project'), team_id ('team')`;
+      const clash = `${nameOf(ZJob2)} declares @Parent team_id ('team') and ${nameOf(ZJob)} has no parent on that column`;
       for (const cls of classes) expect(() => tableParents(cls, entryOf(cls)!), `${order.join()}: ${cls.name}`).to.throw(AuthzConfigError, clash);
       expect(() => ormToIR(), order.join()).to.throw(AuthzConfigError, clash);
     }
@@ -245,7 +245,59 @@ describe('authz-orm: ormToIR', () => {
       @Primary() public id: number;
       @Parent('team') public owner_id: number;
     }
-    expect(() => tableParents(YJob, entryOf(YJob)!)).to.throw(AuthzConfigError, `${nameOf(YJob)} declares @Parent owner_id ('project') and ${nameOf(YJob2)} owner_id ('team')`);
+    expect(() => tableParents(YJob, entryOf(YJob)!)).to.throw(AuthzConfigError, `${nameOf(YJob)} declares @Parent owner_id ('project') and ${nameOf(YJob2)} has it as 'team'`);
+  });
+
+  it('names an unregistered subclass that adds a @Parent, not its registered ancestor twice', () => {
+    @Model('ir_rv')
+    @AccessResource('rv')
+    class RvA extends ModelBase {
+      @Primary() public id: number;
+      @Parent('project') public project_id: number;
+    }
+    @Model('ir_rv')
+    class RvASub extends RvA {
+      @Parent('team') public team_id: number;
+    }
+    expect(() => tableParents(RvASub, entryOf(RvASub)!)).to.throw(AuthzConfigError, `${nameOf(RvASub)} (resource 'rv'): ${nameOf(RvASub)} declares @Parent team_id ('team') and ${nameOf(RvA)} has no parent on that column`);
+  });
+
+  it('accepts classes of one table that declare the same @Parent columns while only one of them has a derived parent', () => {
+    registerParentSource((model) => (typeof model === 'function' && model.name === 'XJob2' ? [{ property: 'tenant_id', column: 'tenant_id', type: 'tenant', nullable: true }] : []));
+    @Model('ir_x_jobs')
+    @AccessResource('x_job')
+    class XJob extends ModelBase {
+      @Primary() public id: number;
+      @Parent('project') public project_id: number;
+    }
+    @Model('ir_x_jobs')
+    @AccessResource('x_job')
+    class XJob2 extends ModelBase {
+      @Primary() public id: number;
+      @Parent('project') public project_id: number;
+      public tenant_id: string;
+    }
+    for (const cls of [XJob, XJob2]) expect(tableParents(cls, entryOf(cls)!).entry.parents.map((p) => p.column), cls.name).to.have.members(['project_id', 'tenant_id']);
+  });
+
+  it('accepts a parent one class of the table declares and another derives as the same type', () => {
+    registerParentSource((model) => (typeof model === 'function' && model.name === 'DJob2' ? [{ property: 'tenant_id', column: 'tenant_id', type: 'org', nullable: false }] : []));
+    @Model('ir_d_jobs')
+    @AccessResource('d_job')
+    class DJob extends ModelBase {
+      @Primary() public id: number;
+      @Parent('project') public project_id: number;
+      @Parent('org') public tenant_id: string;
+    }
+    @Model('ir_d_jobs')
+    @AccessResource('d_job')
+    class DJob2 extends ModelBase {
+      @Primary() public id: number;
+      @Parent('project') public project_id: number;
+      public tenant_id: string;
+    }
+    for (const cls of [DJob, DJob2]) expect(tableParents(cls, entryOf(cls)!).entry.parents.map((p) => p.column), cls.name).to.have.members(['project_id', 'tenant_id']);
+    expect(mergeFragments(ormToIR()).conflicts).to.deep.equal([]);
   });
 
   it('merges with a permission fragment into an IR the evaluator reads from columns', async () => {

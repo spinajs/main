@@ -283,23 +283,46 @@ export function withTableParents(model: ModelClass, entry: ResourceEntry): Resou
   return tableParents(model, entry).entry;
 }
 
-const declaredColumns = (entry: ResourceEntry): string =>
-  entry.parents
-    .filter((p) => p.derived !== true)
-    .map((p) => `${p.column} ('${p.type}')`)
-    .sort()
-    .join(', ');
+interface TableClass {
+  readonly cls: ModelClass;
+  readonly entry: ResourceEntry;
+}
+
+const byName = (a: TableClass, b: TableClass): number => {
+  const x = nameOf(a.cls);
+  const y = nameOf(b.cls);
+  return x < y ? -1 : x > y ? 1 : 0;
+};
+
+/** A parent one declaring class of the table declares and another one neither declares nor derives as the same type. */
+function missingParent(declaring: readonly TableClass[]): string | undefined {
+  for (const a of declaring) {
+    for (const b of declaring) {
+      if (a === b) continue;
+      for (const p of a.entry.parents) {
+        if (p.derived === true) continue;
+        const other = b.entry.parents.find((x) => x.column === p.column);
+        if (other?.type !== p.type) return `${nameOf(a.cls)} declares @Parent ${p.column} ('${p.type}') and ${nameOf(b.cls)} ${other === undefined ? 'has no parent on that column' : `has it as '${other.type}'`}`;
+      }
+    }
+  }
+  return undefined;
+}
 
 const parentOrigin = (p: ParentEntry, from: ModelClass): string => (p.derived === true ? `derived as '${p.type}' on ${nameOf(from)}` : `@Parent('${p.type}') on ${nameOf(from)}`);
 
 /** As `withTableParents`, with the class each parent column is logged and named under. */
 export function tableParents(model: ModelClass, entry: ResourceEntry): TableParents {
   const table = tableKey(model);
-  const classes = table === undefined ? [] : classesOf(entry.type).flatMap((c) => (tableKey(c) === table ? (entryOf(c) ?? []) : []));
-  // A rebuild reads the table by one declaring class, so another one's extra parent would be linked by its writes only.
-  const declaring = [...classes, entry].filter(declaresParents).sort((a, b) => (nameOf(a.registered) < nameOf(b.registered) ? -1 : 1));
-  const differing = declaring.find((e) => declaredColumns(e) !== declaredColumns(declaring[0]));
-  if (differing !== undefined) throw new AuthzConfigError(`${nameOf(model)} (resource '${entry.type}'): ${nameOf(declaring[0].registered)} declares @Parent ${declaredColumns(declaring[0])} and ${nameOf(differing.registered)} ${declaredColumns(differing)} on one table; declare the same @Parent columns on every class of the type that maps to it`);
+  const onTable = table === undefined ? [] : classesOf(entry.type).filter((c) => tableKey(c) === table);
+  const classes = onTable.flatMap((c) => entryOf(c) ?? []);
+  // A rebuild reads the table by one declaring class, so a parent another one lacks would be linked by its writes only.
+  const others = onTable.flatMap((cls): TableClass[] => {
+    const own = cls === model ? undefined : entryOf(cls);
+    return own === undefined ? [] : [{ cls, entry: own }];
+  });
+  const missing = missingParent([...others, { cls: model, entry }].filter((c) => declaresParents(c.entry)).sort(byName));
+  if (missing !== undefined) throw new AuthzConfigError(`${nameOf(model)} (resource '${entry.type}'): ${missing} on one table; declare the same @Parent columns on every class of the type that maps to it`);
   const base = declaresParents(entry) ? entry : (classes.find(declaresParents) ?? entry);
   const found = new Map<string, { readonly parent: ParentEntry; readonly from: ModelClass }>();
   const add = (parent: ParentEntry, from: ModelClass): void => {
@@ -316,6 +339,16 @@ export function tableParents(model: ModelClass, entry: ResourceEntry): TablePare
   );
   const same = parents.length === entry.parents.length && parents.every((p) => entry.parents.includes(p));
   return { entry: same ? entry : { ...entry, parents }, sources };
+}
+
+/** Fails the boot on a table whose classes disagree on their parents, which a write or a read would refuse later. */
+export function checkTableParents(): void {
+  for (const cls of registeredClasses()) {
+    // A class with no table yet must not fail the boot, nor has it classes to agree with.
+    if (tableKey(cls) === undefined) continue;
+    const entry = entryOf(cls);
+    if (entry !== undefined) tableParents(cls, entry);
+  }
 }
 
 /** Compared without case: SQLite, MSSQL and MySQL on Windows read `Tasks` and `tasks` as one table. */
