@@ -4,7 +4,7 @@ import type { CompiledPolicy, MergeConflict, PolicyIR } from '@spinajs/authz-ir'
 import { Injectable, Singleton } from '@spinajs/di';
 
 import { ormLog } from '../host.js';
-import { compileDomainPolicy } from '../policy/compile.js';
+import { compileDomainPolicy, sourceConflicts } from '../policy/compile.js';
 import { readPolicyVersion, recordPolicyVersion } from './policy-version.js';
 import { policyVersionMode } from './schema.js';
 
@@ -59,6 +59,15 @@ export class IRPolicyHashSource extends PolicyHashSource {
       return;
     }
     const { hash, ir, canonical, conflicts } = compiled;
+    const redefined = await sourceConflicts(conflicts);
+    if (redefined.length > 0) {
+      // Not a boot failure: the engine walks the adapter's refs, not the IR. A replay on this IR would judge by another chain.
+      ormLog().error(
+        { domain, paths: redefined.map((c) => c.path).join(', ') },
+        "authz-orm: domain ${domain} redefines ${paths}, which a registered IRFragmentSource declares; its policy is not recorded and its decision records carry policyHash 'unknown' (authz:compile refuses it)",
+      );
+      return;
+    }
     if (conflicts.length > 0) this.warnOnce(`conflicts:${hash}`, { domain, paths: conflicts.map((c) => c.path).join(', ') }, 'authz-orm: domain ${domain}, policy IR conflicts at ${paths}; the first definition is kept');
     const recorded = mode === 'record' && !this.degraded ? this.record(hash, canonical) : NOT_RECORDED;
     this.snapshots.set(domain, Object.freeze({ domain, hash, ir, canonical, conflicts, compiledAt: new Date(), recorded }));

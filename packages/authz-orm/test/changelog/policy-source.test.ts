@@ -3,6 +3,8 @@ import 'mocha';
 import sinon from 'sinon';
 import { DecisionLog, PolicyHashSource } from '@spinajs/authz';
 import type { DecisionRecord } from '@spinajs/authz';
+import { IRFragmentSource } from '@spinajs/authz-ir';
+import type { IRFragment } from '@spinajs/authz-ir';
 import { StaticModel, testHost, userPrincipal } from '@spinajs/authz-testing';
 import { DI } from '@spinajs/di';
 import { Log } from '@spinajs/log-common';
@@ -85,6 +87,38 @@ describe('IRPolicyHashSource (sqlite)', function () {
     await service.check({ principal: alice, permission: 'doc:read', resource: { type: 'doc', id: 'd1' } });
     await tick();
     expect(sink.records.map((r) => r.policyHash)).to.deep.equal([snap.hash]);
+  });
+
+  it('a model that redefines a relation a registered IRFragmentSource declares: an error, nothing stored, records cite unknown', async () => {
+    /** The scope chain of an adapter's refs, as `@spinajs/authz-fs` declares the fs one. */
+    class ShelfChain extends IRFragmentSource {
+      fragment(): IRFragment {
+        return { model: 'adapter:shelf', types: { shelf: { relations: { parent: { allowed: ['$global'], source: { kind: 'ancestor', via: 'shelf' } } }, permissions: {} } } };
+      }
+    }
+    /** Models merge before every source, so this `parent` replaces the chain the engine walks. */
+    class ShelfModel extends StaticModel {
+      toIR(): IRFragment {
+        return { model: this.name, types: { shelf: { relations: { parent: { allowed: ['crate'], source: { kind: 'tuples', store: 'shelves' } } }, permissions: {} } } };
+      }
+    }
+    const error = sinon.stub(DI.resolve<Log>(Log, ['authz-orm']), 'error');
+    const write = sinon.spy(seam(), 'write');
+    DI.register(ShelfChain).as(IRFragmentSource);
+    try {
+      testHost.registerInRoot(DecisionLog, testHost.instance(sink));
+      testHost.activate(DI.RootContainer, 'root', new ShelfModel({ name: 'shelves', votes: {} }));
+      const { service, source } = await boot();
+      expect(source.policyHash('root')).to.equal(undefined);
+      expect(write.callCount).to.equal(0);
+      expect(error.getCalls().some((c) => (c.args[0] as { paths?: string } | undefined)?.paths === 'types.shelf.relations.parent')).to.equal(true);
+      await service.check({ principal: alice, permission: 'doc:read', resource: { type: 'doc', id: 'd1' } });
+      await tick();
+      expect(sink.records.map((r) => r.policyHash)).to.deep.equal(['unknown']);
+    } finally {
+      DI.unregister(IRFragmentSource, ShelfChain);
+      DI.uncache(Array.ofType(IRFragmentSource));
+    }
   });
 
   it('a second domain with the same policy does not write again', async () => {
