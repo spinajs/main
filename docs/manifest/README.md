@@ -199,7 +199,7 @@ A tool that reads the section uses the same rules the merge does: `entryTenancie
 
 ### Cache facts
 
-`cacheModels` lists every model whose writes `@spinajs/cache-orm` tracks: each `@Cacheable(options)` class, also through a base class, and each `registerCacheable(Model, options)` call, by `ModelEntry.id`, with what the options state as literals (`ttl`, `partitionBy`, `cache`). A fragment has the section only when its package declares such a model; an application without `@spinajs/cache-orm` has none. `spinajs doctor` reads it for `CACHE003`.
+`cacheModels` lists every model whose writes `@spinajs/cache-orm` tracks: each `@Cacheable(options)` class, also through a base class, and each `registerCacheable(Model, options)` call, by `ModelEntry.id`, with what the options state as literals (`ttl`, `partitionBy`, `cache`). A fragment has the section only when its package declares such a model; an application without `@spinajs/cache-orm` has none. `spinajs doctor` reads it for `CACHE003`, and `manifest:diff` compares it (see [Cache](diff-and-ci.md#cache)).
 
 ### Route pagination
 

@@ -230,7 +230,7 @@ The `cache` section compares the `cacheModels` of the two manifests (see [Cache 
 | A route's cache declarations change | `<METHOD> <path>` | no | `cache declaration changed from CacheControl(300) to CacheControl(300,{"public":true})`, `now declares …`, `no longer declares …` |
 | A new route declares caching | `<METHOD> <path>` | no | `declares ResponseCache({"scope":"shared","ttl":"1m"})` |
 
-A route that becomes `public` or `shared` deserves the reviewer's look: `spinajs doctor` reports it when the reply depends on who asks (`CACHE002`, `CACHE004`, `CACHE010`).
+A route that becomes `public` or `shared` deserves the reviewer's look: `spinajs doctor` reports it when the reply depends on who asks (`CACHE002`, `CACHE004`).
 
 ## Exit codes
 
