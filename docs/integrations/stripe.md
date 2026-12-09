@@ -91,11 +91,12 @@ Keep one Stripe client in a SpinaJS service, start Checkout from a route, and re
    }
    ```
 
-3. A route that starts Checkout. It is an ordinary route: protect it like the rest of the app.
+3. A route that starts Checkout. It is an ordinary route with an ordinary guard: here only a signed-in user may start a payment.
 
    ```ts sample title="src/controllers/checkout.ts"
+   import { IsAuthenticated } from '@spinajs/authz-http';
    import { Autoinject } from '@spinajs/di';
-   import { BaseController, BasePath, Body, Ok, Post } from '@spinajs/http';
+   import { BaseController, BasePath, Body, Ok, Policy, Post } from '@spinajs/http';
    import { Payments } from '../services/stripe.js';
 
    export class StartCheckout {
@@ -108,6 +109,7 @@ Keep one Stripe client in a SpinaJS service, start Checkout from a route, and re
    }
 
    @BasePath('checkout')
+   @Policy(IsAuthenticated)
    export class CheckoutController extends BaseController {
      @Autoinject()
      protected Payments: Payments;
