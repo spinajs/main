@@ -30,6 +30,17 @@ function refuseUnconfined(query: QueryBuilder): void {
   throw new NotSupported(`tenancy-orm: ${builtBy} reads or changes the rows of every tenant, which a tenant scope cannot confine; run it outside the tenant scope, or inside runAcrossTenants(reason)`);
 }
 
+function confineScoped(query: QueryBuilder): void {
+  const column = query.Context.scopedBy;
+  if (column === undefined) return;
+  const scope = statementScope(query);
+  if (scope?.kind !== 'tenant') return;
+  if (!(query instanceof SelectQueryBuilder || query instanceof UpdateQueryBuilder || query instanceof DeleteQueryBuilder)) {
+    throw new NotSupported(`tenancy-orm: ${verbOf(query)} on ${String(query.Table)} is marked with Context.scopedBy, which confines a select, an update or a delete only`);
+  }
+  confine(query, column, scope.tenant.id);
+}
+
 /**
  * Row mode (T9): confines every statement built from a tenant model to the tenant scope it runs in. No model or table
  * filter: it also refuses tenant tables reached without their model and through joins.
@@ -40,8 +51,9 @@ export class TenantScopeMiddleware extends QueryMiddleware {
   public order = 80;
 
   async beforeQueryExecution(query: QueryBuilder): Promise<void> {
-    // Ahead of the gate: rows of every tenant (the decision log) exist while no tenant model is registered.
+    // Ahead of the gate: rows of every tenant (the decision log, an audit trail) exist while no tenant model is registered.
     refuseUnconfined(query);
+    confineScoped(query);
     // hasTenantModels() is read here, not in `when`: a builder may hold a list resolved before the first registerTenantModel().
     // isStatement() covers a registration without the `when`.
     if (!hasTenantModels() || !isStatement(query)) return;

@@ -154,6 +154,24 @@ Introspection functions, for tooling and other packages:
 
 `archive()` writes `@Archived` and the instance's pending changes (every column for an instance never loaded or saved); call it inside the row's tenant.
 
+## What is confined
+
+A select, update or delete marked with `query.Context.scopedBy` names a column in which each row of its table records
+the scope it was written in. Inside a tenant it is confined to `<column> = <tenant id>`: the caller's conditions are
+grouped first, so an `orWhere` stays inside the tenant. This also holds with no tenant model registered and for such a
+select embedded in another statement. Rows whose column holds no tenant or `'*'` (written with no scope or across all
+tenants) are read only with no scope or inside `runAcrossTenants(reason)`.
+
+```ts
+const query = driver.select().from('shared_log');
+query.Context.scopedBy = 'tenant';
+await runInTenant('acme', () => query); // WHERE tenant = 'acme'
+```
+
+Any other statement marked with `scopedBy` (an insert, a truncate) throws `NotSupported` inside a tenant: an insert
+stamps its own value and a truncate has no condition. A statement marked with both `scopedBy` and `unconfined` is
+refused, as in [What is refused](#what-is-refused).
+
 ## Statements without a model
 
 Inside a tenant scope, a builder made without a model is confined like the model's own query when the table it names
