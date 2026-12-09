@@ -1,7 +1,7 @@
 import * as chai from 'chai';
 import 'mocha';
 import { DefaultConditionCompiler, PermissionRegistryImpl } from '@spinajs/authz';
-import { IREvaluator, MemoryTupleSource, mergeFragments, storedPolicyName, validateIR } from '@spinajs/authz-ir';
+import { IREvaluator, MemoryTupleSource, boundTypes, mergeFragments, storedPolicyName, validateIR } from '@spinajs/authz-ir';
 import type { CaveatContext, PolicyIR, Truth } from '@spinajs/authz-ir';
 import { fakeModelInitContext } from '@spinajs/authz-testing';
 
@@ -87,5 +87,31 @@ describe('authz-abac: abacToIR', () => {
     expect(opaque).to.contain(storedPolicyName('abac', 'memory'));
     expect(include).to.contain(`abac_${P2.id}`);
     expect(include).to.not.contain(storedPolicyName('abac', 'memory'));
+  });
+});
+
+describe('authz-abac: a permission of several resource types', () => {
+  function files(): PermissionRegistryImpl {
+    const r = new PermissionRegistryImpl();
+    r.register([{ name: 'fs:read', types: ['fs', 'dir', 'file'] }], 'test');
+    r.freeze();
+    return r;
+  }
+  const FILES = [
+    { id: 'files-open', effect: 'permit', permissions: ['fs:read'], resourceTypes: ['file'] },
+    { id: 'no-dirs', effect: 'deny', permissions: ['fs:read'], resourceTypes: ['dir'] },
+  ];
+
+  it('binds each type its policies apply to, each with its own terms', async () => {
+    const { ir, conflicts } = mergeFragments([abacToIR(load(FILES), files())]);
+    expect(conflicts).to.deep.equal([]);
+    expect(validateIR(ir)).to.deep.equal([]);
+    expect(boundTypes(ir.permissions['fs:read'])).to.deep.equal(['dir', 'file']);
+    const truthOn = async (type: string): Promise<Truth> => (await new IREvaluator(ir, new MemoryTupleSource(ir)).check({ principal: { type: 'user', id: 'u1' }, permission: 'fs:read', resource: { type, id: 'x:a' } })).truth;
+    expect([await truthOn('file'), await truthOn('dir')]).to.deep.equal(['allow', 'deny']);
+  });
+
+  it('compiles a permission of one type to the same IR as before', () => {
+    expect(compile().permissions['invoice:read']).to.not.have.property('also');
   });
 });
