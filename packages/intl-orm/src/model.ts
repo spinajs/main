@@ -13,6 +13,16 @@ export class Translatable extends ModelBase {
   /** Set while update() writes the row in a non-default language: the row keeps its default-language text. */
   protected WritingTranslation?: boolean;
 
+  public hydrate(data: Partial<this>) {
+    const language = this.Language;
+    super.hydrate(data);
+
+    // @Ignore() still reads a column the row has, and a table's Language column is not the language loaded
+    if ('Language' in data) {
+      this.Language = language;
+    }
+  }
+
   /**
    * Reloads entity with proper translation
    *
