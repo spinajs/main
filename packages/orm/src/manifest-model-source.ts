@@ -43,13 +43,25 @@ export function manifestModelEntry(manifest: Manifest, className: string, tableN
   return entries[0];
 }
 
+/** A single-column key of the dialect's `rowidType`: the table's row id, which the database fills (SQLite's INTEGER PRIMARY KEY). */
+function rowidKey(entry: ModelEntry, sql: ColumnSqlSpec, rowid: string, dialect: SqlDialectProfile | undefined): boolean {
+  if (entry.columns.filter((c) => c.primary).length !== 1) return false;
+  return sql.nativeType !== undefined ? sql.nativeType.toLowerCase() === rowid : familiesOf(rowid, dialect)?.includes(sql.family) === true;
+}
+
 function uniqueKey(entry: ModelEntry, sql: ColumnSqlSpec, dialect: SqlDialectProfile | undefined): boolean {
   const rule = dialect?.uniquePrimaryKey ?? 'all';
   if (rule !== 'indexed') return rule === 'all';
   if (entry.columns.filter((c) => c.primary).length !== 1) return false;
   const rowid = dialect?.rowidType;
-  if (rowid === undefined) return true;
-  return sql.nativeType !== undefined ? sql.nativeType.toLowerCase() !== rowid : !familiesOf(rowid, dialect)?.includes(sql.family);
+  return rowid === undefined || !rowidKey(entry, sql, rowid, dialect);
+}
+
+/** Where the dialect has a row id, `tableInfo()` flags exactly that key, whatever the model states. */
+function autoIncrementKey(entry: ModelEntry, column: ModelColumn, sql: ColumnSqlSpec, dialect: SqlDialectProfile | undefined): boolean {
+  const rowid = dialect?.rowidType;
+  if (rowid === undefined) return autoIncrementOf({ sql, primary: column.primary });
+  return column.primary && rowidKey(entry, sql, rowid, dialect);
 }
 
 /** The model's column descriptors from the manifest alone, shaped as `dialect`'s driver's `tableInfo()` shapes them. */
@@ -67,7 +79,7 @@ export function manifestColumns(entry: ModelEntry, dialect?: SqlDialectProfile):
       Unsigned: sql.unsigned ?? false,
       Nullable: column.nullable,
       PrimaryKey: column.primary,
-      AutoIncrement: autoIncrementOf({ sql, primary: column.primary }),
+      AutoIncrement: autoIncrementKey(entry, column, sql, dialect),
       Converter: null,
       Schema: undefined,
       Unique: (column.primary && uniqueKey(entry, sql, dialect)) || sql.unique === true,

@@ -193,7 +193,8 @@ export class SqliteInsertQueryCompiler extends SqlInsertQueryCompiler {
   /**
    * A key the model leaves to the database (`generated: 'auto'`) gets a value on sqlite only when it is the single
    * INTEGER PRIMARY KEY, and sqlite, unlike the other engines, stores NULL in any other key column. So a row without a
-   * value for such a key, which has no column default either, is refused instead of written with a NULL key.
+   * value for such a key (left out with no column default, or an explicit null) is refused instead of written with a
+   * NULL key. A composite key is never the rowid, whatever its descriptor's `AutoIncrement` says.
    */
   protected refuseKeysWithoutGenerator(): void {
     const descriptor = this._builder.Model ? extractModelDescriptor(this._builder.Model) : undefined;
@@ -202,15 +203,18 @@ export class SqliteInsertQueryCompiler extends SqlInsertQueryCompiler {
     }
 
     const columns = this._builder.getColumns();
-    for (const key of pkColumns(descriptor)) {
+    const keys = pkColumns(descriptor);
+    for (const key of keys) {
       const column = descriptor.Columns.find((c) => c.Name === key);
-      if (!column || column.AutoIncrement || !_.isNil(column.DefaultValue) || pkGeneration(descriptor, key) !== 'auto') {
+      if (!column || (keys.length === 1 && column.AutoIncrement) || pkGeneration(descriptor, key) !== 'auto') {
         continue;
       }
 
+      const defaulted = !_.isNil(column.DefaultValue);
       const index = columns.findIndex((c) => c instanceof ColumnStatement && c.Column === key);
-      if (index === -1 || this._builder.Values.some((row) => _.isNil(row[index]))) {
-        throw new InvalidArgument(`insert into ${this._builder.Table}: primary key ${key} is generated: 'auto', but sqlite generates only an INTEGER PRIMARY KEY, so the row would store NULL; give ${key} a value, or declare @Primary({ generated: 'uuid' }) or @Primary({ generated: 'assigned' })`);
+      const missing = index === -1 ? !defaulted : this._builder.Values.some((row) => row[index] === null || (row[index] === undefined && !defaulted));
+      if (missing) {
+        throw new InvalidArgument(`model ${descriptor.Name}, insert into ${this._builder.Table}: primary key ${key} is generated: 'auto', but sqlite generates only an INTEGER PRIMARY KEY, so the row would store NULL; give ${key} a value, or declare @Primary({ generated: 'uuid' }) or @Primary({ generated: 'assigned' })`);
       }
     }
   }

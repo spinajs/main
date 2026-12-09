@@ -894,7 +894,7 @@ describe('write capture on sqlite', function () {
       });
 
       it('refuses an INTEGER PRIMARY KEY DESC key without a value, which SQLite would store as NULL, and captures nothing', async () => {
-        await expect(insert(CapDesc, { Name: 'a' })).to.be.rejectedWith(InvalidArgument, /^insert into cap_desc: primary key Id is generated: 'auto'/);
+        await expect(insert(CapDesc, { Name: 'a' })).to.be.rejectedWith(InvalidArgument, /^model CapDesc, insert into cap_desc: primary key Id is generated: 'auto'/);
 
         expect(fixture.writes).to.deep.eq([]);
         expect(await rows('cap_desc')).to.deep.eq([]);

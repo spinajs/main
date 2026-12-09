@@ -1,7 +1,7 @@
 import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
-import { Connection, Model, ModelBase, Orm, Primary, QueryContext } from '@spinajs/orm';
+import { Connection, createQuery, extractModelDescriptor, InsertQueryBuilder, Model, ModelBase, Orm, Primary, QueryContext } from '@spinajs/orm';
 import { expect } from 'chai';
 import 'mocha';
 import '@spinajs/log';
@@ -98,7 +98,7 @@ describe('sqlite insert of an auto primary key with no generator', function () {
 
     expect(err).to.be.instanceOf(InvalidArgument);
     expect((err as Error).message).to.eq(
-      "insert into ak_coded: primary key Code is generated: 'auto', but sqlite generates only an INTEGER PRIMARY KEY, so the row would store NULL; give Code a value, or declare @Primary({ generated: 'uuid' }) or @Primary({ generated: 'assigned' })",
+      "model AkCoded, insert into ak_coded: primary key Code is generated: 'auto', but sqlite generates only an INTEGER PRIMARY KEY, so the row would store NULL; give Code a value, or declare @Primary({ generated: 'uuid' }) or @Primary({ generated: 'assigned' })",
     );
     expect(await rowsOf('ak_coded')).to.deep.eq([]);
   });
@@ -118,8 +118,29 @@ describe('sqlite insert of an auto primary key with no generator', function () {
     const err = await refusal(() => new AkPair().insert());
 
     expect(err).to.be.instanceOf(InvalidArgument);
-    expect((err as Error).message).to.contain('insert into ak_pair: primary key A');
+    expect((err as Error).message).to.contain('model AkPair, insert into ak_pair: primary key A');
     expect(await rowsOf('ak_pair')).to.deep.eq([]);
+  });
+
+  it('no generator: refuses a composite key part also when the descriptor flags it AutoIncrement, as a manifest can', async () => {
+    const parts = extractModelDescriptor(AkPair)?.Columns.filter((c) => c.PrimaryKey) ?? [];
+    expect(parts.map((c) => c.Name)).to.deep.eq(['A', 'B']);
+    parts.forEach((c) => (c.AutoIncrement = true));
+    try {
+      const err = await refusal(() => new AkPair({ A: 'a' }).insert());
+
+      expect((err as Error).message).to.contain('primary key B');
+      expect(await rowsOf('ak_pair')).to.deep.eq([]);
+    } finally {
+      parts.forEach((c) => (c.AutoIncrement = false));
+    }
+  });
+
+  it('no generator: refuses an explicit null key also when the column has a default', async () => {
+    const err = await refusal(() => createQuery(AkDefaulted, InsertQueryBuilder).query.values({ Code: null, Name: 'n' }));
+
+    expect((err as Error).message).to.contain('model AkDefaulted, insert into ak_defaulted: primary key Code');
+    expect(await rowsOf('ak_defaulted')).to.deep.eq([]);
   });
 
   it('no generator needed: an INTEGER PRIMARY KEY without a value still inserts and reports the key', async () => {

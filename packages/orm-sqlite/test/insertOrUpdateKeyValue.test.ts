@@ -174,7 +174,7 @@ describe('sqlite: insertOrUpdate() takes 0 as a key where insert() would store i
 
         expect(out.writes).to.deep.eq([]);
         expect(out.error).to.be.instanceOf(InvalidArgument);
-        expect((out.error as Error).message).to.match(/^insert into iou_pair: primary key B is generated: 'auto', but sqlite generates only an INTEGER PRIMARY KEY/);
+        expect((out.error as Error).message).to.match(/^model IouPair, insert into iou_pair: primary key B is generated: 'auto', but sqlite generates only an INTEGER PRIMARY KEY/);
       }
     });
 
