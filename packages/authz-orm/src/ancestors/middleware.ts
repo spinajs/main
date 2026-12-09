@@ -72,12 +72,13 @@ function refuseUnreadReplace(write: CapturedWrite, model: ModelClass): void {
 }
 
 /**
- * The children that got new ancestors because the statement created the row they name; a row an upsert kept kept its
- * children's ancestors, so its children are not named again.
+ * The children that got new ancestors because the statement created the row they name; the children of a row an upsert
+ * kept have the ancestors they had, so they are not named again.
  */
 async function adopted(driver: OrmDriver, work: Work, written: readonly RowChange[], children: readonly ResourceRef[]): Promise<readonly ResourceRef[]> {
-  if (!work.upsert) return children;
+  if (!work.upsert || children.length === 0) return children;
   const created = written.filter((r) => r.before === undefined).map((r) => ({ type: work.entry.type, id: r.id }));
+  if (created.length === written.length) return children;
   return created.length === 0 ? [] : readChildrenNaming(driver, created);
 }
 
