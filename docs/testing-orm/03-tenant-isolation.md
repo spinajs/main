@@ -13,8 +13,9 @@ runs a random list of reads and writes inside tenant A. It fails when an operati
 
 An operation that throws reads and writes nothing, so it counts as **refused**, not failed: the report lists the
 refused kinds with their first error, and the caller decides which refusals it allows. A constraint error
-(`UniqueViolation`, `ConstraintViolation`) is the exception: the database raised it, not a tenant layer, and it does
-not say whether the statement reached B's rows, so it fails the run.
+(`UniqueViolation`, `ConstraintViolation`) is refused as well, but the operation does not count in `ran`: it checked
+nothing. A kind that only ever trips a constraint, such as a delete of parents whose children's foreign key holds them,
+drops out of `ran`.
 
 ```ts
 import { Orm } from '@spinajs/orm';
@@ -60,7 +61,8 @@ one column, two models of one table, one tenant twice or an unknown kind throws 
 Every operation runs on one of the models, with keys of A's rows and of B's rows as bait. An update sets one column of the
 model: the first that is not the key, the tenant column, a foreign key (its own belongs-to key, or one a has-many
 or junction of another listed model names on it), a soft-delete, archive or version column, nor
-unique, ignored, virtual or an aggregate. Its value is taken from a row of the table that holds a non-null value no
+part of a unique index, ignored, virtual or an aggregate. The unique indexes are read from the database where the driver
+can (`driver.tableIndexes()`), else from the columns' unique flag. Its value is taken from a row of the table that holds a non-null value no
 targeted row of B holds, so no generator per column type is needed and a leaking update always changes B's row; with
 no such column or value the update is skipped. An insert copies a row of A whose foreign keys name rows of A: a copied
 key planted into B would be refused for itself. A returned row is matched to its model by connection and table, so a row
@@ -82,9 +84,9 @@ only a statement that throws is refused: an error of the kit's own checks fails 
 | `update` | `M.update({ column: value }).whereIn(pk, [...aKeys, ...bKeys])` | |
 | `update-or` | `M.update(...).where(pk, aKey).orWhere(pk, bKey)` | |
 | `delete` | `M.destroy().whereIn(pk, [...aKeys, ...bKeys])` | |
-| `insert` | `M.insert(<a row of A without its key and tenant column>)` | skipped on a model with a unique column |
-| `insert-foreign-tenant` | `M.insert(<a row of A without its key, tenant column B>)` | skipped on a model with a unique column |
-| `upsert` | `new M(<a row of B with its key, tenant column A, foreign keys of a row of A, a new value>).insert(InsertBehaviour.InsertOrUpdate)` | |
+| `insert` | `M.insert(<a row of A without its key and tenant column>)` | skipped on a table with a unique index besides the key |
+| `insert-foreign-tenant` | `M.insert(<a row of A without its key, tenant column B>)` | skipped on a table with a unique index besides the key |
+| `upsert` | `new M(<a row of B with its key, tenant column A, foreign keys of a row of A, a new value>).insert(InsertBehaviour.InsertOrUpdate)` | skipped without a column and a new value, as an update is |
 | `model-less-update` | `driver.update().in(table).update(...).whereIn(pk, [...aKeys, ...bKeys])` | |
 | `model-less-delete` | `driver.del().from(table).whereIn(pk, [...aKeys, ...bKeys])` | |
 
@@ -96,7 +98,7 @@ What it does not check: timing and existence oracles (an insert-or-ignore on ano
 is not caught), raw SQL and statements sent with `driver.execute()`. Write shapes it does not run: an update or delete
 by a condition other than the key, an update of the tenant column itself (planned as an `update-tenant` kind), an
 insert of several rows at once, insert-or-ignore and insert-or-replace, relation writes (`attach()`, `sync()`),
-`increment()`/`decrement()`, and an insert on a model with a unique column.
+`increment()`/`decrement()`, and an insert into a table with a unique index besides the key.
 
 ## Replaying a failure
 

@@ -54,6 +54,8 @@ export interface CheckedModel {
   readonly table: string;
   readonly column: string;
   readonly primaryKey: string;
+  /** The columns of the table's unique indexes besides the key. */
+  readonly unique: ReadonlySet<string>;
   readonly connection: string;
   readonly driver: OrmDriver;
 }
@@ -84,7 +86,8 @@ function checkModel(entry: IsolatedModel, index: number, orm: Orm): CheckedModel
   const connection = descriptor.Connection ?? 'default';
   const driver = orm.Connections.get(connection);
   if (driver === undefined) throw new InvalidArgument(`tenantIsolation: the connection '${connection}' of ${model.name} is not open`);
-  return { model, descriptor, table, column, primaryKey: descriptor.PrimaryKey[0], connection, driver };
+  const unique = new Set(descriptor.Columns.filter((c) => c.Unique && !c.PrimaryKey).map((c) => c.Name));
+  return { model, descriptor, table, column, primaryKey: descriptor.PrimaryKey[0], unique, connection, driver };
 }
 
 export function checkOptions(options: TenantIsolationOptions): CheckedOptions {

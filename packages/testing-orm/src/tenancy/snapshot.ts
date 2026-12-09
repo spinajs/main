@@ -62,6 +62,17 @@ export async function reset(models: readonly CheckedModel[]): Promise<void> {
   }
 }
 
+/** Adds each table's unique index columns: a column's Unique flag misses an index of several columns. */
+export function withUniqueIndexes(models: readonly CheckedModel[]): Promise<CheckedModel[]> {
+  return Promise.all(
+    models.map(async (m) => {
+      const indexes = (await m.driver.tableIndexes?.(m.table)) ?? [];
+      const columns = indexes.filter((index) => index.unique && !index.primary).flatMap((index) => index.columns);
+      return { ...m, unique: new Set([...m.unique, ...columns]) };
+    }),
+  );
+}
+
 /** The isolated model a relation points at, if any. */
 export function targetOf(relation: IRelationDescriptor, models: readonly CheckedModel[]): CheckedModel | undefined {
   const target: unknown = relation.TargetModel;
