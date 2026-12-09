@@ -278,7 +278,7 @@ describe('GET /authz/decisions/:id/explain', function () {
 
   it('answers a replay refused inside a tenant scope with 500 replay_refused and its message, in production too', async () => {
     running = await boot({ ...ENABLED, 'configuration.isProduction': true });
-    const refused = 'tenancy-orm: readDecisionRecord reads or changes the rows of every tenant, which a tenant scope cannot confine; run it outside the tenant scope, or inside runAcrossTenants(reason)';
+    const refused = 'tenancy-orm: audit trail "history" reads or changes the rows of every tenant, which a tenant scope cannot confine; run it outside the tenant scope, or inside runAcrossTenants(reason)';
     answer = async () => Promise.reject(new NotSupported(refused));
     const res = await get(URL, 'bob');
     expect(res.status).to.eq(500);

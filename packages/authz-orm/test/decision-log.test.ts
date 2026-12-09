@@ -6,7 +6,7 @@ import type { DecisionRecord, HostLog, Principal } from '@spinajs/authz';
 import { StaticModel, testHost } from '@spinajs/authz-testing';
 import { renderTemplate } from '@spinajs/log-common';
 import { DI } from '@spinajs/di';
-import { DefaultMigrationService, MIGRATION_DESCRIPTION_SYMBOL, QueryMiddleware } from '@spinajs/orm';
+import { DefaultMigrationService, MIGRATION_DESCRIPTION_SYMBOL, QueryMiddleware, SelectQueryBuilder } from '@spinajs/orm';
 import { DateTime } from 'luxon';
 import type { OrmDriver, QueryBuilder } from '@spinajs/orm';
 import type { IContainer } from '@spinajs/di';
@@ -193,26 +193,32 @@ describe('authz-orm DbDecisionLog', function () {
         expect(await readDecisionRecord('0192f0c4-7a10-7c3e-9b2a-000000000000')).to.equal(undefined);
       });
 
-      it('marks its read as one no scope confines, which tenancy-orm refuses inside a tenant', async () => {
+      it('marks its read as one on rows that record their tenant, which a confining package filters', async () => {
         await reset();
+        const other = '0192f0c4-7a10-7c3e-9b2a-1f2e3d4c5b70';
+        await new DbDecisionLog().write([record({ tenant: 't1' }), record({ id: other, tenant: 't2' })]);
         const seen: string[] = [];
-        class MarkRecorder extends QueryMiddleware {
+        // Stands in for tenancy-orm inside tenant t1.
+        class ConfineToT1 extends QueryMiddleware {
           afterQueryCreation(): void {}
           beforeQueryExecution(query: QueryBuilder): void {
-            seen.push(query.Context.unconfined ?? 'unmarked');
+            seen.push(`${query.Context.scopedBy ?? '-'}/${query.Context.unconfined ?? '-'}`);
+            const column = query.Context.scopedBy;
+            if (column !== undefined && query instanceof SelectQueryBuilder) query.where(column, 't1');
           }
           afterQueryExecution(): void {}
         }
-        DI.register(MarkRecorder).as(QueryMiddleware);
+        DI.register(ConfineToT1).as(QueryMiddleware);
         DI.uncache(Array.ofType(QueryMiddleware));
         try {
-          await readDecisionRecord(record().id);
+          expect((await readDecisionRecord(record().id))?.record.tenant).to.equal('t1');
+          expect(await readDecisionRecord(other)).to.equal(undefined);
         } finally {
-          DI.unregister(MarkRecorder);
-          DI.uncache(MarkRecorder);
+          DI.unregister(ConfineToT1);
+          DI.uncache(ConfineToT1);
           DI.uncache(Array.ofType(QueryMiddleware));
         }
-        expect(seen).to.deep.equal(['readDecisionRecord']);
+        expect(seen).to.deep.equal(['tenant/-', 'tenant/-']);
       });
 
       it('a captured record read back re-hashes to its inputsHash, with undefined, NaN and a bigint in env', async () => {
