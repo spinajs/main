@@ -1,0 +1,63 @@
+name: cache-redis
+
+# Live Redis suite of @spinajs/cache-redis (test/redis-server.test.ts), path-filtered like orm-postgres.yml.
+# The suite skips itself without CACHE_REDIS_URL; --forbid-pending turns such a run into a failure.
+
+on:
+  push:
+    branches: [master, v4]
+    paths:
+      - 'packages/cache/**'
+      - 'packages/cache-redis/**'
+      - 'packages/testing/**'
+      - '.github/workflows/cache-redis.yml'
+  pull_request:
+    paths:
+      - 'packages/cache/**'
+      - 'packages/cache-redis/**'
+      - 'packages/testing/**'
+      - '.github/workflows/cache-redis.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  redis:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      redis:
+        image: redis:7.4-alpine
+        ports:
+          - 16379:6379
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=2s
+          --health-timeout=3s
+          --health-retries=30
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+          cache: npm
+
+      - name: install
+        run: npm ci
+
+      # Until v4-ca-03b is merged the package or its server suite is absent: nothing to build or run.
+      # The suite imports @spinajs/testing, which cache-redis's reference graph does not build.
+      - name: build cache-redis + testing + deps
+        if: hashFiles('packages/cache-redis/test/redis-server.test.ts') != ''
+        run: node node_modules/typescript-7/lib/tsc.js -b packages/cache-redis/tsconfig.build.json packages/testing/tsconfig.build.json
+
+      - name: cache-redis server suite
+        if: hashFiles('packages/cache-redis/test/redis-server.test.ts') != ''
+        working-directory: packages/cache-redis
+        env:
+          CACHE_REDIS_URL: redis://127.0.0.1:16379/15
+        run: npx ts-mocha -p tsconfig.json --exit --forbid-pending test/redis-server.test.ts
