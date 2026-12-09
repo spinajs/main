@@ -157,8 +157,8 @@ const tenancy: EngineStep = {
   analyze(ctx) {
     const { controllers: routes = [], socketControllers: handlers = [], schedules: tasks = [], queueMessages = [], authz: access, tenancy: written } = ctx.sections;
     const entryPoints = access?.entryPoints;
-    // A step's `once` is its own, so the flow pass of `engine:authz` cannot be handed over: this step runs it again.
-    const flow = entryPoints === undefined ? undefined : flowPassOf(ctx, ctx.sourceFiles, entryPoints, { controllers: routes, socketControllers: handlers });
+    // A step's `once` is its own, so the flow pass of `engine:authz` cannot be handed over: this step runs it again, only when the package declares tenancy.
+    const flow = entryPoints === undefined ? undefined : () => flowPassOf(ctx, ctx.sourceFiles, entryPoints, { controllers: routes, socketControllers: handlers });
     const section = tenancySectionOf(ctx, ctx.sourceFiles, { controllers: routes, schedules: tasks, queueMessages, authz: entryPoints ? { entryPoints } : undefined, models: written?.models ?? [], flow });
     return section === undefined ? {} : { tenancy: { entryPoints: section.entryPoints, escapes: section.escapes, ignores: section.ignores, reaches: section.reaches } };
   },

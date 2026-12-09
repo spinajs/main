@@ -1,6 +1,6 @@
 import { ts } from '@spinajs/compiler-api';
 import { DECLARED_ENTRY_TENANCY, TENANT_MIDDLEWARE, undeclaredTenancy } from '@spinajs/manifest';
-import type { AuthzSection, ControllerEntry, ManifestFragment, QueueMessageEntry, ScheduleEntry, TenancyDeclaration, TenancyEntryPoint, TenancyModel, TenancySection } from '@spinajs/manifest';
+import type { AuthzSection, ControllerEntry, QueueMessageEntry, ScheduleEntry, TenancyDeclaration, TenancyEntryPoint, TenancyModel, TenancySection } from '@spinajs/manifest';
 import type { ExtractorContext } from '../context.js';
 import { decoratorsOf, type DecoratorInfo } from '../decorators.js';
 import { classChain, ownMethodOf } from '../symbols.js';
@@ -31,8 +31,8 @@ export interface TenancyInputs {
   queueMessages: QueueMessageEntry[];
   authz: Pick<AuthzSection, 'entryPoints'> | undefined;
   models: TenancyModel[];
-  /** The flow pass of the `authz` section; without it the section lists no reaches. */
-  flow?: FlowPass;
+  /** The flow pass of the `authz` section, asked only when the package declares tenancy; without it the section lists no reaches. */
+  flow?: () => FlowPass;
 }
 
 /** A hand-written `@Middleware(TenantMiddleware, ...)`: it decides the route at run time, but the build reads no declaration from it (M21). */
@@ -130,12 +130,7 @@ export function tenancySectionOf(ctx: ExtractorContext, files: readonly ts.Sourc
   const section: TenancySection = { models: inputs.models, entryPoints: entryPointsOf(inputs, files, ctx), escapes: escapesIn(files, ctx), ignores: ignoreCommentsIn(files, ctx, IGNORE) };
   const declares = section.models.length > 0 || section.entryPoints.some((e) => e.declared !== undefined) || section.escapes.length > 0 || section.ignores.length > 0;
   if (!declares) return undefined;
-  const reaches = inputs.flow === undefined ? [] : tenancyReachesOf(inputs.flow, ctx, inputs.models);
+  const pass = inputs.flow?.();
+  const reaches = pass === undefined ? [] : tenancyReachesOf(pass, ctx, inputs.models);
   return reaches.length > 0 ? { ...section, reaches } : section;
-}
-
-/** The `tenancy` member of a fragment, to spread into it: `analyzePackage` has no room for another branch. */
-export function tenancyOf(ctx: ExtractorContext, files: readonly ts.SourceFile[], inputs: TenancyInputs): Pick<ManifestFragment, 'tenancy'> {
-  const tenancy = tenancySectionOf(ctx, files, inputs);
-  return tenancy ? { tenancy } : {};
 }

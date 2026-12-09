@@ -24,11 +24,6 @@ export interface AnalyzeOptions extends Partial<AppDirs> {
    */
   declaredDirsOnly?: boolean;
   /**
-   * For an app: with `effectiveDirs`, mark a controller, socket controller, schedule, command, migration or workflow
-   * `mountedBy` unless a scan of those dirs brings it in. The dirs map back to the sources through the tsconfig `outDir`
-   * and `rootDir`. Without them nothing is marked.
-   */
-  /**
    * Run exactly these compiler plugins after the engine's own steps, instead of the ones found in the dependency closure.
    * For a package's tests of its own plugin.
    */
