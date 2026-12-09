@@ -18,6 +18,7 @@ import { hydratedKey, hydratedValue } from './column-values.js';
 import { assertAssignedKeys, generateClientSideKeys, isCompositePk, pkColumns, pkKeyStringFor, pkValueOf, setPkValue, whereNotAnyPk } from './primary-keys.js';
 import { refuseWriteOfMissingTable, startVersion, startVersionOf } from './versioning.js';
 import { OrmException } from './exceptions.js';
+import { missingKeyColumns } from './relation-keys.js';
 import { ORM_CONNECTION } from './tokens.js';
 import type { IQueryStatement } from './statements.js';
 
@@ -233,9 +234,11 @@ export abstract class Relation<R extends ModelBase<R>, O extends ModelBase<O>, Q
 
   /** Refuses a write keyed by the owner when the owner has no join value: `<fk> IS NULL` would reach every orphan row. */
   protected assertOwnerKey(write: string): void {
-    const column = this.Relation?.PrimaryKey ?? pkColumns(this.Owner.ModelDescriptor!)[0];
-    const value: unknown = this.OwnerJoinValue;
-    if (value === null || value === undefined) {
+    const key = this.Relation?.PrimaryKey;
+    const keys = key ? [key] : pkColumns(this.Owner.ModelDescriptor!);
+    const column = keys[0];
+    // Only a single-column join value is checked; a composite owner key binds no single column and is left alone.
+    if (keys.length === 0 || (keys.length === 1 && missingKeyColumns(this.Owner, keys).length !== 0)) {
       throw new OrmException(`${write} of relation ${this.Relation.Name} of ${this.Owner.constructor.name} needs the owner's key value (${column})`);
     }
   }
