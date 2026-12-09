@@ -4,7 +4,8 @@ import { Translate } from './../../src/decorators.js';
 import { Primary, Connection, Model, HasMany, ModelBase, Relation } from '@spinajs/orm';
 import { use } from 'typescript-mix';
 
-export interface Test extends Translatable {}
+// Translatable's protected pendingColumns() makes the whole class clash with ModelBase in a merged interface.
+export interface Test extends Pick<Translatable, 'translate' | 'setLanguage'> {}
 
 /**
  * Base modele for users used by ACL

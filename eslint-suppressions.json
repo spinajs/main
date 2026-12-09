@@ -4620,7 +4620,7 @@
   },
   "packages/intl-orm/src/model.ts": {
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 6
+      "count": 4
     }
   },
   "packages/intl-orm/test/intl-orm.test.ts": {
