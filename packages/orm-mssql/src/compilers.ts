@@ -1,6 +1,6 @@
 import { Autoinject, Container, IContainer, Inject, NewInstance } from '@spinajs/di';
 import { MethodNotImplemented, NotSupported } from '@spinajs/exceptions';
-import { TableExistsCompiler, TableExistsQueryBuilder, ICompilerOutput, ColumnQueryCompiler, ForeignKeyQueryCompiler, ColumnQueryBuilder, TableAliasCompiler, IQueryBuilder, ColumnStatement, RawQuery, InsertQueryBuilder, OrmException, IdentifierQuoter, CreateDatabaseCompiler, CreateDatabaseQueryBuilder, DropDatabaseCompiler, DropDatabaseQueryBuilder, CreateViewQueryBuilder, IOrderByBuilder, IWithRecursiveBuilder, AlterColumnQueryBuilder, AlterColumnQueryCompiler, ColumnAlterationType } from '@spinajs/orm';
+import { TableExistsCompiler, TableExistsQueryBuilder, ICompilerOutput, ColumnQueryCompiler, ForeignKeyQueryCompiler, ColumnQueryBuilder, TableAliasCompiler, IQueryBuilder, ColumnStatement, RawQuery, InsertQueryBuilder, OrmException, IdentifierQuoter, CreateDatabaseCompiler, CreateDatabaseQueryBuilder, DropDatabaseCompiler, DropDatabaseQueryBuilder, CreateViewQueryBuilder, IOrderByBuilder, IWithRecursiveBuilder, AlterColumnQueryBuilder, AlterColumnQueryCompiler, ColumnAlterationType, SelectQueryBuilder } from '@spinajs/orm';
 import type { IColumnDescriptor } from '@spinajs/orm';
 import { SqlColumnQueryCompiler, SqlDeleteQueryCompiler, SqlSelectQueryCompiler, SqlInsertQueryCompiler, SqlLimitQueryCompiler, SqlOrderByQueryCompiler, SqlTableQueryCompiler, SqlOnDuplicateQueryCompiler, assertCharsetName, SqlCreateViewQueryCompiler, SqlDefaultValueBuilder, SqlAlterTableQueryCompiler, SqlAlterColumnQueryCompiler } from '@spinajs/orm-sql';
 import _ from 'lodash';
@@ -421,6 +421,13 @@ export class MsSqlSelectQueryCompiler extends SqlSelectQueryCompiler {
    * 1000 is MySQL's limit: a cycle in the data fails at the server instead of running until a timeout.
    */
   public recursive(builder: IWithRecursiveBuilder): ICompilerOutput {
+    // whereIn() and whereExist() are the only ways a select becomes a sub-select, and both correlate it.
+    if (this._builder.CorrelationSource !== undefined) {
+      throw new NotSupported(
+        `a recursive CTE query of ${this._builder.Table} cannot be a sub-select (whereIn / whereExist) on SQL Server, which allows WITH only at the start of a statement: run the recursive query first and pass its keys`,
+      );
+    }
+
     if (this._builder.IsDistinct) {
       throw new NotSupported(`distinct() is not supported on a recursive CTE query of ${this._builder.Table} on SQL Server, which forbids DISTINCT in the recursive member: remove duplicate rows in code`);
     }
@@ -494,6 +501,18 @@ export class MsSqlCreateViewCompiler extends SqlCreateViewQueryCompiler {
     }
 
     return super._name();
+  }
+
+  protected _body(): string {
+    const body = this.builder.Body;
+
+    if (body instanceof SelectQueryBuilder && body.CteRecursive) {
+      throw new NotSupported(
+        `a recursive CTE query of ${body.Table} cannot be the body of view ${this.builder.Table} on SQL Server: a view cannot carry OPTION (MAXRECURSION 1000), so the server would stop the walk after 100 levels; run the recursive query itself`,
+      );
+    }
+
+    return super._body();
   }
 
   protected _checkOption(): string {

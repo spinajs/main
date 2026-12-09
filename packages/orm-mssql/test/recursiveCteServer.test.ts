@@ -155,4 +155,41 @@ describe('mssql recursive CTE (live server)', function () {
     expect(error, 'a 1002-row chain must fail').to.be.instanceOf(OrmException);
     expect(String(error) + String((error as Error & { cause?: unknown }).cause)).to.match(/maximum recursion 1000 has been exhausted before statement completion/);
   });
+
+  const failure = (statement: string) =>
+    run(DATABASE, statement).then(
+      () => 'accepted',
+      (err: Error) => err.message,
+    );
+
+  it('refuses a recursive whereIn() sub-select before the server sees it, and walking first then filtering works', async () => {
+    const walk = () => driver.select().from('rc_category').columns(['Id']).withRecursive('parent_id', 'Id').where('Id', 2);
+    const embedded = await driver.select().from('rc_category').whereIn('Id', walk()).then(
+      () => undefined,
+      (err: Error) => err,
+    );
+
+    expect(String(embedded)).to.match(/cannot be a sub-select \(whereIn \/ whereExist\) on SQL Server/);
+
+    const ids = (await walk().asRaw<Array<{ Id: number }>>()).map((r) => r.Id);
+    const rows = await driver.select().from('rc_category').whereIn('Id', ids).asRaw<Array<{ Name: string }>>();
+
+    expect(rows.map((r) => r.Name).sort()).to.deep.eq(['a', 'a1']);
+  });
+
+  // The two probes below pin the server behaviour the refusals rest on.
+  it('the server rejects WITH inside IN ( ... ), with or without the recursion option', async () => {
+    const cte = 'WITH recursive_cte(Id) AS ( SELECT Id FROM rc_category WHERE Id = 2 UNION ALL SELECT c.Id FROM rc_category c INNER JOIN recursive_cte r ON c.parent_id = r.Id ) SELECT * FROM recursive_cte';
+
+    expect(await failure(`SELECT * FROM rc_category WHERE Id IN ( ${cte} OPTION (MAXRECURSION 1000) )`)).to.match(/Incorrect syntax near the keyword 'WITH'/i);
+    expect(await failure(`SELECT * FROM rc_category WHERE Id IN ( ${cte} )`)).to.match(/Incorrect syntax near the keyword 'WITH'/i);
+  });
+
+  it('the server rejects the recursion option in a view, and a view without it stops after 100 levels', async () => {
+    const cte = `WITH recursive_cte(Id) AS ( SELECT Id FROM rc_chain WHERE Id = ${CHAIN - 149} UNION ALL SELECT c.Id FROM rc_chain c INNER JOIN recursive_cte r ON c.parent_id = r.Id ) SELECT * FROM recursive_cte`;
+
+    expect(await failure(`CREATE VIEW rc_chain_tree_option AS ${cte} OPTION (MAXRECURSION 1000)`)).to.match(/Incorrect syntax near the keyword 'OPTION'/i);
+    expect(await failure(`CREATE VIEW rc_chain_tree AS ${cte}`)).to.eq('accepted');
+    expect(await failure('SELECT * FROM rc_chain_tree')).to.match(/maximum recursion 100 has been exhausted/);
+  });
 });
