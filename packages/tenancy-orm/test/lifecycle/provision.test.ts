@@ -134,9 +134,18 @@ describe('provisioning a row-mode tenant', function () {
     expect((await (await tenantRegistry()).find({ domain: 'acme.example' }))?.id).to.eq('acme');
   });
 
-  it('refuses settings without a JSON form or over 65,535 bytes of JSON, before it writes the tenant', async () => {
-    await expect(lifecycle.provision({ ...ACME, settings: { rate: Number.NaN } })).to.be.rejectedWith(InvalidArgument, 'NaN');
-    await expect(lifecycle.provision({ ...ACME, settings: { blob: 'x'.repeat(65_536) } })).to.be.rejectedWith(InvalidArgument, 'the limit is 65535');
+  it('refuses settings without a JSON form, before it writes the tenant', async () => {
+    const refused = await lifecycle.provision({ ...ACME, settings: { rate: Number.NaN } }).catch((e: unknown) => e);
+    expect(refused).to.be.instanceOf(InvalidArgument).with.property('fieldName', 'settings');
+    expect(refused instanceof Error ? refused.message : '').to.include('NaN');
+    expect(await TenantModel.where('id', 'acme').first()).to.eq(undefined);
+    expect(ran).to.deep.eq([]);
+  });
+
+  it('refuses settings over 65,535 bytes of JSON, before it writes the tenant', async () => {
+    const refused = await lifecycle.provision({ ...ACME, settings: { blob: 'x'.repeat(65_536) } }).catch((e: unknown) => e);
+    expect(refused).to.be.instanceOf(InvalidArgument).with.property('fieldName', 'settings');
+    expect(refused instanceof Error ? refused.message : '').to.include('the limit is 65535');
     expect(await TenantModel.where('id', 'acme').first()).to.eq(undefined);
     expect(ran).to.deep.eq([]);
   });

@@ -25,36 +25,36 @@ type Settings = Readonly<Record<string, unknown>>;
 const SETTING_PATH = new RegExp(OVERRIDABLE_PATH_PATTERN);
 
 // The check must judge what the JSON column will hold: a Date, a toJSON() or an undefined key is stored otherwise.
-function jsonForm(value: unknown): unknown {
+function jsonForm(value: unknown, argument: string): unknown {
   try {
     return jsonValue(value);
   } catch (error) {
     if (!(error instanceof TypeError)) throw error;
     const nonFinite = /^jsonValue: (?:the value, )?(NaN|-?Infinity)\b/.exec(error.message);
-    if (nonFinite) throw new InvalidArgument(`a setting value holds ${nonFinite[1]}, which is not a JSON number`, 'value', undefined, error);
+    if (nonFinite) throw new InvalidArgument(`a setting value holds ${nonFinite[1]}, which is not a JSON number`, argument, undefined, error);
     if (error.message.startsWith('jsonValue: the value has no JSON form')) {
-      throw new InvalidArgument('a setting value is JSON (null, a boolean, a number, a string, an array or an object); remove a setting with unset()', 'value', undefined, error);
+      throw new InvalidArgument('a setting value is JSON (null, a boolean, a number, a string, an array or an object); remove a setting with unset()', argument, undefined, error);
     }
-    throw new InvalidArgument('a setting value must be serializable as JSON', 'value', undefined, error);
+    throw new InvalidArgument('a setting value must be serializable as JSON', argument, undefined, error);
   }
 }
 
 // What MySQL's TEXT column holds; the settings column is TEXT there.
 const MAX_SETTINGS_BYTES = 65_535;
 
-function sized(id: string, settings: Record<string, unknown>): Record<string, unknown> {
+function sized(id: string, settings: Record<string, unknown>, argument: string): Record<string, unknown> {
   const bytes = Buffer.byteLength(JSON.stringify(settings));
   if (bytes > MAX_SETTINGS_BYTES) {
-    throw new InvalidArgument(`tenancy-orm: the settings of tenant "${id}" would take ${bytes} bytes of JSON; the limit is ${MAX_SETTINGS_BYTES}`, 'value');
+    throw new InvalidArgument(`tenancy-orm: the settings of tenant "${id}" would take ${bytes} bytes of JSON; the limit is ${MAX_SETTINGS_BYTES}`, argument);
   }
   return settings;
 }
 
 /** `settings` as the settings column stores them. @throws InvalidArgument for a value without a JSON form or settings over 65,535 bytes of JSON */
 export function storableSettings(id: string, settings: Settings): Record<string, unknown> {
-  const json = jsonForm(settings);
+  const json = jsonForm(settings, 'settings');
   if (!isPlainObject(json)) throw new InvalidArgument(`tenancy-orm: the settings of tenant "${id}" are an object`, 'settings');
-  return sized(id, json);
+  return sized(id, json, 'settings');
 }
 
 /**
@@ -72,8 +72,8 @@ export class TenantSettingsService {
   /** @throws InvalidArgument for a path that is not listed, a non-finite number or settings over 65,535 bytes of JSON, TenantMismatch inside another tenant's scope, InvalidOperation for a deleting or deleted tenant, InvalidConfiguration for a refused value */
   public async set(id: string, path: string, value: unknown): Promise<TenantRecord> {
     const segments = this.listedPath(path);
-    const json = jsonForm(value);
-    return this.write(id, (settings) => sized(id, withOwnPath(withoutOwnPath(settings, [path]), segments, json)));
+    const json = jsonForm(value, 'value');
+    return this.write(id, (settings) => sized(id, withOwnPath(withoutOwnPath(settings, [path]), segments, json), 'value'));
   }
 
   public async unset(id: string, path: string): Promise<TenantRecord> {
