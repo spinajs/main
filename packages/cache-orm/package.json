@@ -1,7 +1,7 @@
 {
   "name": "@spinajs/cache-orm",
   "version": "3.0.23",
-  "description": "Query cache for the SpinaJS ORM: what a select reads, its cache tags and its cache key, as select builder methods",
+  "description": "Query cache for the SpinaJS ORM: cached selects, write invalidation and a transactional tag log",
   "main": "./lib/index.js",
   "types": "./lib/index.d.ts",
   "exports": {
