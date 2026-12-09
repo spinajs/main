@@ -239,6 +239,8 @@ driver
   .leftJoin({ joinTable: 'customers', joinTableAlias: 'c', sourceTablePrimaryKey: 'CustomerId', joinTableForeignKey: 'Id', joinTableDriver: driver });
 ```
 
+A query that has no alias of its own when a join compiles is aliased `<AliasSeparator><table><AliasSeparator>`. When a join of the same query already uses that name in any letter case, the query becomes `<AliasSeparator><table>_1<AliasSeparator>` (then `_2`, ...). This happens in a self join of a model whose table is its class name in another case: `Folder` on table `folder` joined to its `Parent` would declare `$folder$` and `$Folder$`, which SQLite (and SQL Server or MySQL with case-insensitive names) reads as one alias. Give the query an alias with `setAlias()` to choose the name yourself.
+
 Joined columns are not selected unless a `queryCallback` or a `select(RawQuery)` adds them. Source and joined model must use the same driver class; otherwise the compiler throws `InvalidArgument`.
 
 ### Insert, update and delete
