@@ -36,7 +36,7 @@ const MiB = 1024 * KiB;
 function postOctets(agent: Agent, path: string, payload: Buffer): Promise<{ status: number; reusedSocket: boolean }> {
   return new Promise((resolve, reject) => {
     const outgoing = request(
-      { host: 'localhost', port: appPort(), path, method: 'POST', agent, headers: { 'content-type': 'application/octet-stream', 'content-length': payload.length } },
+      { host: '127.0.0.1', port: appPort(), path, method: 'POST', agent, headers: { 'content-type': 'application/octet-stream', 'content-length': payload.length } },
       (res) => {
         res.resume();
         res.on('end', () => resolve({ status: res.statusCode ?? 0, reusedSocket: outgoing.reusedSocket }));
@@ -178,7 +178,7 @@ describe('@RequestStream', function () {
 
   it('fails the stream with the request error when the client aborts', async () => {
     const outcome = new Promise<unknown>((resolve) => (reportAbort = resolve));
-    const socket = connect(appPort(), 'localhost', () => {
+    const socket = connect(appPort(), '127.0.0.1', () => {
       socket.write('POST /request-stream/aborted HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/octet-stream\r\nContent-Length: 1000\r\n\r\n');
       socket.write(Buffer.alloc(10));
       setTimeout(() => socket.destroy(), 100);
@@ -199,7 +199,7 @@ describe('@RequestStream', function () {
     const entered = new Promise<void>((resolve) => (reportEntered = resolve));
     const outcome = new Promise<unknown>((resolve) => (reportAbort = resolve));
     try {
-      const socket = connect(appPort(), 'localhost', () => {
+      const socket = connect(appPort(), '127.0.0.1', () => {
         socket.write('POST /request-stream/abortedBeforeRead HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/octet-stream\r\nContent-Length: 1000\r\n\r\n');
         socket.write(Buffer.alloc(10));
       });
