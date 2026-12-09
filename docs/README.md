@@ -97,7 +97,7 @@ One folder per package under `docs/`. Each package page lists its features and l
 | [`@spinajs/authz`](authz/README.md) | Authorization core | Core |
 | [`authz-rbac`](authz-rbac/README.md), [`authz-abac`](authz-abac/README.md), [`authz-rebac`](authz-rebac/README.md) | Access models | Core |
 | [`authz-http`](authz-http/README.md), [`authz-http-admin`](authz-http-admin/README.md), [`authz-orm`](authz-orm/README.md), [`authz-fs`](authz-fs/README.md), [`authz-queue`](authz-queue/README.md), [`authz-cache`](authz-cache/README.md) | Integrations | Integration |
-| [`authz-ir`](authz-ir/README.md) | The policy IR: one JSON form of an app's whole authorization policy | Contracts |
+| [`authz-ir`](authz-ir/README.md) | The policy IR: one JSON form of an app's whole authorization policy | Core |
 | [`authz-testing`](authz-testing/README.md), [`authz-convert`](authz-convert/README.md), [`authz-verify`](authz-verify/README.md), [`eslint-plugin-authz`](eslint-plugin-authz/README.md) | Test kit, `rbac.*` config converter, policy assertions, lint rules | Tooling |
 | [`users`](users/README.md), [`teams`](teams/README.md) | User accounts, teams and groups | Core |
 | [`users-http`](users-http/README.md), [`teams-http`](teams-http/README.md) | HTTP APIs of user accounts, teams and groups | Integration |

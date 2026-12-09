@@ -1,13 +1,13 @@
 import { relative } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseMarkdown } from '@docs-platform/model/content-rules';
-import { packageKinds, type PackageKind } from '@docs-platform/model/index-groups';
+import { INDEX_SOURCE, packageKinds, type PackageKind } from '@docs-platform/model/index-groups';
 import { readRootStatus, type StatusLine } from '@docs-platform/model/markdown-conventions';
 import type { Loader, LoaderContext } from 'astro/loaders';
 import { readSiteSettings, resolveRepoRef, type SiteSettings } from '../env.ts';
 import { mermaidAsCode, mermaidBlocks, mermaidCacheFor, prerenderDiagrams, readDiagram } from '../markdown/mermaid.ts';
 import { playwrightRenderBatch } from '../markdown/mermaid-render.ts';
-import { formatConventionProblem, INDEX_SOURCE, pageConventionProblems } from './check-docs.ts';
+import { formatConventionProblem, pageConventionProblems } from './check-docs.ts';
 import { buildLinkIndex, formatLinkProblems, rewriteLinks, type LinkProblem, type LinkTargets } from './links.ts';
 import { listTrackedPaths } from './repo-paths.ts';
 import { removeTitle } from './title.ts';

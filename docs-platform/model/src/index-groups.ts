@@ -18,7 +18,8 @@ export interface IndexGroup {
   members: IndexMember[];
 }
 
-const INDEX_SOURCE = 'README.md';
+/** The docs index, relative to `docs/`. */
+export const INDEX_SOURCE = 'README.md';
 
 export function parseIndexGroups(readme: string): IndexGroup[] {
   const groups: IndexGroup[] = [];
@@ -81,17 +82,23 @@ function collectMembers(node: RootContent, group: IndexGroup, claimed: Set<strin
   });
 }
 
-function rowDescription(ancestors: readonly Parents[]): string | undefined {
+/** The table row whose first cell holds the link; a link in another cell does not describe its target. */
+function packageRow(ancestors: readonly Parents[]): TableRow | undefined {
   const row = ancestors.findLast((ancestor): ancestor is TableRow => ancestor.type === 'tableRow');
-  const [first, second] = row?.children ?? [];
-  if (first === undefined || second === undefined || !ancestors.includes(first)) return undefined;
+  const first = row?.children[0];
+  return first !== undefined && ancestors.includes(first) ? row : undefined;
+}
+
+function rowDescription(ancestors: readonly Parents[]): string | undefined {
+  const second = packageRow(ancestors)?.children[1];
+  if (second === undefined) return undefined;
   const text = toString(second).trim();
   return text === '' ? undefined : text;
 }
 
 function rowKind(ancestors: readonly Parents[]): PackageKind | undefined {
   const table = ancestors.findLast((ancestor): ancestor is Table => ancestor.type === 'table');
-  const row = ancestors.findLast((ancestor): ancestor is TableRow => ancestor.type === 'tableRow');
+  const row = packageRow(ancestors);
   if (table === undefined || row === undefined || !isPackageTable(table)) return undefined;
   const kindColumn = columnIndex(table, 'Kind');
   const written = kindColumn === undefined ? '' : cellText(row, kindColumn);

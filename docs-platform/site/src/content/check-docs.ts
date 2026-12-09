@@ -1,4 +1,4 @@
-import { validateIndex } from '@docs-platform/model/index-groups';
+import { INDEX_SOURCE, validateIndex } from '@docs-platform/model/index-groups';
 import { validateConventions, type ConventionProblem } from '@docs-platform/model/markdown-conventions';
 import type { Root } from 'mdast';
 import { buildLinkIndex, rewriteLinks, type LinkTargets } from './links.ts';
@@ -34,8 +34,6 @@ export async function checkDocs(repoRoot: string): Promise<string[]> {
   findings.sort((a, b) => (a.sourcePath === b.sourcePath ? a.line - b.line : a.sourcePath < b.sourcePath ? -1 : 1));
   return findings.map((finding) => finding.text);
 }
-
-export const INDEX_SOURCE = 'README.md';
 
 /** The docs index (`docs/README.md`) also gets the Kind check on its package tables. */
 export function pageConventionProblems(page: { sourcePath: string; markdown: string }, tree?: Root): ConventionProblem[] {

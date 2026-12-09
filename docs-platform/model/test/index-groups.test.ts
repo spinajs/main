@@ -56,6 +56,16 @@ describe('parseIndexGroups', () => {
       { kind: 'package', name: 'orm-mysql', description: 'Drivers', packageKind: 'Driver' },
     ]);
   });
+
+  it('does not give a package the kind or description of a row that only mentions it', () => {
+    const groups = parseIndexGroups(
+      ['## Data', '', '| Package | What it covers | Kind |', '| --- | --- | --- |', '| [`orm-sql`](orm-sql/README.md) | Base for [`orm-mysql`](orm-mysql/README.md) | Core |', '| [`orm-mysql`](orm-mysql/README.md) | MySQL | Driver |', ''].join('\n'),
+    );
+    expect(groups[0]?.members).toEqual([
+      { kind: 'package', name: 'orm-sql', description: 'Base for orm-mysql', packageKind: 'Core' },
+      { kind: 'package', name: 'orm-mysql', description: undefined, packageKind: undefined },
+    ]);
+  });
 });
 
 describe('validateIndex', () => {
