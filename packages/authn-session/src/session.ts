@@ -2,7 +2,7 @@ import { DateTime } from 'luxon';
 import { Injectable, NewInstance } from '@spinajs/di';
 import type { IdentityRef, SessionHandle } from '@spinajs/authn/contracts';
 import { authnAppEnv, isLenientAuthnEnv } from '@spinajs/authn/env';
-import { InvalidOption } from '@spinajs/exceptions';
+import { InvalidArgument, InvalidOption } from '@spinajs/exceptions';
 import { SessionProvider } from './contracts.js';
 import type { ISession } from './contracts.js';
 import { belongsTo, expirationEquals } from './match.js';
@@ -145,6 +145,9 @@ export class MemorySessionStore extends SessionProvider<ISession> {
   }
 
   public override async deleteByTenant(tenant: string): Promise<number> {
+    if (typeof tenant !== 'string') {
+      throw new InvalidArgument(`MemorySessionStore: the tenant of deleteByTenant must be text, got ${String(tenant)}`);
+    }
     let count = 0;
     for (const [key, session] of [...this.Sessions.entries()]) {
       if (session.Tenant === tenant) {

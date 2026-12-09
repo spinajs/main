@@ -308,6 +308,18 @@ describe('db session provider', function () {
       expect(await DbSession.all()).to.deep.equal([]);
     });
 
+    it('deleteByTenant deletes the expired rows of the tenant too, and no row of another tenant', async () => {
+      const store = await makeProvider({ service: 'SlidingExpiration', ttl: 60 });
+      await store.truncate();
+      const row = (SessionId: string, Tenant: string, minutes: number) => new Session({ SessionId, Subject: user('u-31'), Tenant, State: 'active', Expiration: DateTime.now().plus({ minutes }), Data: new Map() });
+      await store.save(row('tn-expired', 'acme', -1));
+      await store.save(row('tn-live', 'acme', 5));
+      await store.save(row('tn-other', 'acme2', -1));
+
+      expect(await store.deleteByTenant('acme')).to.equal(1);
+      expect((await DbSession.all()).map((r) => r.SessionId)).to.deep.equal(['tn-other']);
+    });
+
     it('still reads a past, a future, a pre-1970 and a zone-less Expiration as datetimes', async () => {
       const store = await makeProvider({ service: 'SlidingExpiration', ttl: 60 });
       await store.truncate();

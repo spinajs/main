@@ -1,6 +1,7 @@
 import { expect } from 'chai';
 import { randomBytes } from 'node:crypto';
 import { DateTime, Settings } from 'luxon';
+import { InvalidArgument } from '@spinajs/exceptions';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 import type { ISession, SessionProvider } from '../../src/contracts.js';
 
@@ -304,17 +305,35 @@ export function runSessionProviderConformance(makeProvider: SessionProviderFacto
         const a1 = makeSession({ Tenant: 'acme' });
         const a2 = makeSession({ Subject: userRef('u-2'), Tenant: 'acme' });
         const other = makeSession({ Tenant: 'globex' });
+        const siblings = [makeSession({ Tenant: 'acme2' }), makeSession({ Tenant: 'acme_' })];
         const none = makeSession();
         const expired = makeSession({ Tenant: 'acme', Expiration: DateTime.now().minus({ minutes: 1 }) });
-        for (const s of [a1, a2, other, none, expired]) await provider.save(s);
+        for (const s of [a1, a2, other, ...siblings, none, expired]) await provider.save(s);
 
         expect(await provider.deleteByTenant('acme'), 'live rows only are counted').to.equal(2);
 
         expect(await provider.restore(a1.SessionId)).to.be.null;
         expect(await provider.restore(a2.SessionId)).to.be.null;
         expect(await provider.restore(other.SessionId)).to.not.be.null;
+        for (const s of siblings) expect(await provider.restore(s.SessionId), s.Tenant).to.not.be.null;
         expect(await provider.restore(none.SessionId)).to.not.be.null;
         expect(await provider.deleteByTenant('acme')).to.equal(0);
+      });
+
+      it('deleteByTenant refuses a tenant that is not text, and deletes nothing', async () => {
+        const provider = await makeProvider(SLIDING);
+        await provider.truncate();
+        const none = makeSession();
+        await provider.save(none);
+
+        for (const value of [null, undefined] as unknown as string[]) {
+          const refused: unknown = await provider.deleteByTenant(value).then(
+            () => undefined,
+            (err: unknown) => err,
+          );
+          expect(refused, String(value)).to.be.instanceOf(InvalidArgument);
+        }
+        expect(await provider.restore(none.SessionId)).to.not.be.null;
       });
 
       it('round-trips the tenant of a session', async () => {

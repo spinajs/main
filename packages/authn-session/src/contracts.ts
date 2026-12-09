@@ -96,7 +96,10 @@ export abstract class SessionProvider<T extends ISession = ISession> extends Asy
   /** `externalKey` is sha256(provider + '\0' + sid), written by save when facts.external.sid is set. Counts live rows only. */
   public abstract deleteByExternalKey(externalKey: string): Promise<number>;
 
-  /** Deletes the sessions bound to `tenant` and returns how many live ones it removed. Concrete so a store of another package keeps compiling; it rejects. */
+  /**
+   * Deletes the sessions bound to `tenant` and returns how many live ones it removed; a store rejects a `tenant` that is not
+   * text with InvalidArgument. Concrete so a store of another package keeps compiling; it rejects.
+   */
   public deleteByTenant(_tenant: string): Promise<number> {
     return Promise.reject(new NotSupported(`${this.constructor.name} cannot delete the sessions of a tenant; the deletion of a tenant stops until its store can`));
   }

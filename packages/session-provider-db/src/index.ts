@@ -2,6 +2,7 @@ import { SessionProvider, UserSession, encodeSessionData, decodeSessionData } fr
 import type { ISession } from '@spinajs/authn-session';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 import { Injectable } from '@spinajs/di';
+import { InvalidArgument } from '@spinajs/exceptions';
 import { Logger, Log } from '@spinajs/log';
 import { DbSession } from './models/DbSession.js';
 import { InsertBehaviour } from '@spinajs/orm';
@@ -263,6 +264,10 @@ export class DbSessionStore extends SessionProvider {
 
   /** As deleteByExternalKey, by the Tenant column. */
   public override async deleteByTenant(tenant: string): Promise<number> {
+    // where('Tenant', null) would select every row bound to no tenant.
+    if (typeof tenant !== 'string') {
+      throw new InvalidArgument(`DbSessionStore: the tenant of deleteByTenant must be text, got ${String(tenant)}`);
+    }
     const rows = (await withExpirationSet(DbSession.query().where('Tenant', tenant))).map((r) => this.toSession(r, true)).filter((s): s is ISession => !!s);
     const live = rows.filter((s) => !this.isExpired(s)).map((s) => s.SessionId);
     const count = live.length > 0 ? rowsAffected(await DbSession.destroy(live)) : 0;

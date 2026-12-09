@@ -46,15 +46,26 @@ describe('revoking the sessions of a tenant', () => {
     expect(await issuer.restore(late.id)).to.equal(null);
   });
 
-  it("refuses '*' and a value that is no tenant id", async () => {
+  it("refuses '*' and a value that is no tenant id before the store sees it", async () => {
     await withSessionConfig(SESSION_CONFIG, [DefaultSessionIssuer, SessionIssuer]);
     const issuer = await DI.resolve(DefaultSessionIssuer);
-    for (const value of ['*', '', 'Not A Tenant']) {
-      const refused: unknown = await issuer.revokeTenant(value).then(
-        () => undefined,
-        (err: unknown) => err,
-      );
-      expect(refused, value).to.be.instanceOf(InvalidArgument);
+    const store = await DI.resolve(MemorySessionStore);
+    const reached: unknown[] = [];
+    store.deleteByTenant = (tenant: string) => {
+      reached.push(tenant);
+      return Promise.resolve(0);
+    };
+    try {
+      for (const value of ['*', '', 'Not A Tenant', null, undefined] as unknown as string[]) {
+        const refused: unknown = await issuer.revokeTenant(value).then(
+          () => undefined,
+          (err: unknown) => err,
+        );
+        expect(refused, String(value)).to.be.instanceOf(InvalidArgument);
+      }
+      expect(reached).to.deep.equal([]);
+    } finally {
+      Reflect.deleteProperty(store, 'deleteByTenant');
     }
   });
 });
