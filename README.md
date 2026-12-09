@@ -11,6 +11,8 @@ npm create spinajs@latest my-app
 
 [Getting started](docs/getting-started.md) walks through the templates and the build, doctor and test loop.
 
+## Work on the framework
+
 ```bash
 npm install      # install once, at the repo root (npm workspaces)
 npm run build    # build every package

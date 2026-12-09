@@ -58,8 +58,7 @@ A template is a stack of layers. Each layer is a directory under `TEMPLATES_ROOT
 | `full` | `['base', 'orm', 'db-<db>', 'full']` |
 
 - `layersOf('api', db)` ignores `db`.
-- The package ships the `base` and `api` layers. [The `api` template](05-api-template.md) describes the application they produce.
-- The `orm`, `db-sqlite`, `db-postgres`, `db-mysql` and `full` layers are **not** shipped. `scaffold()` with `api-orm` or `full` throws the Node.js `ENOENT` error and writes nothing.
+- The package ships every layer: `base`, `api`, `orm`, `db-sqlite`, `db-postgres`, `db-mysql` and `full`. [The `api` template](05-api-template.md) describes the smallest app; the [README](README.md#templates) lists what the others add.
 
 ### File conventions of a layer
 
@@ -83,6 +82,7 @@ npm leaves `.gitignore`, `.npmrc` and other dot files out of a published package
 | `{{install}}` | `PM_COMMANDS[options.pm].install` |
 | `{{run}}` | `PM_COMMANDS[options.pm].run` |
 | `{{exec}}` | `PM_COMMANDS[options.pm].exec` |
+| `{{dbStart}}` | `docker compose up -d` and a newline for `postgres` and `mysql`, empty otherwise. |
 
 `fillTokens()` matches `{{word}}`, where `word` is letters, digits and `_`. A token with no value in `tokens` stays in the text as it is.
 
@@ -121,7 +121,7 @@ The SpinaJS configuration reads `node_modules/@spinajs/*`. The isolated layout o
 | --- | --- |
 | `root` exists and is not empty | `UsageError`: `<options.directory> exists and is not empty. Pick a new directory.` |
 | `root` exists and is a file | The Node.js `ENOTDIR` error. |
-| A layer directory is missing (`api-orm`, `full`) | The Node.js `ENOENT` error. |
+| A layer directory is missing (`db-none` from `api-orm` or `full` with `db: 'none'`, a pair `checkCombination()` refuses) | The Node.js `ENOENT` error. |
 
 An existing empty directory is accepted.
 
@@ -132,7 +132,7 @@ An existing empty directory is accepted.
 - `scaffold()` does **not** read `options.install` and `options.git`.
 - It reads layers only from `TEMPLATES_ROOT`. It takes no custom template directory.
 - It never overwrites: a directory with a single file, hidden files included, is refused.
-- Template files are read and written as UTF-8 text.
+- Template files are read as UTF-8 text with `\r\n` turned into `\n`, and written as UTF-8, so a Windows checkout that holds CRLF copies still writes LF apps.
 - Tokens are filled in `.md` files only. A `{{name}}` in a `.ts` or `.json` template file is copied as it is.
 - Every segment that starts with `_` is renamed. A template cannot ship a file whose name starts with `_`.
 - `.env` holds generated secrets. The `base` layer lists it in `.gitignore`.
