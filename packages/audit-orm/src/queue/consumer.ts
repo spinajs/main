@@ -7,7 +7,7 @@ import type { OrmDriver, SelectQueryBuilder } from '@spinajs/orm';
 import { QueueService } from '@spinajs/queue';
 
 import { isTableTrail } from '../own-tables.js';
-import { REDACTED_DATA, auditConnection, erasureRecords, exceptErasureRecords, ofSubject, rowsOf } from '../rows.js';
+import { REDACTED_DATA, SCOPE_COLUMN, auditConnection, blankIds, erasureRecords, exceptErasureRecords, ofSubject, rowsOf } from '../rows.js';
 import { archiveDriver } from '../ship/archive.js';
 import { ArchiveAuditSink } from '../ship/archive-sink.js';
 import { OutboxAuditStore } from '../ship/outbox-store.js';
@@ -19,7 +19,6 @@ import { checkBatchSignature } from './signing.js';
 // A publisher's clock may run ahead of ours, but an event far in the future would escape retention and skew reads by time.
 const MAX_AHEAD_MS = 5 * 60 * 1000;
 const MALFORMED = 'audit: malformed AuditBatchRecorded message';
-const ID_CHUNK = 500;
 const W = AUDIT_WIDTHS;
 
 type Wire = Readonly<Record<string, unknown>>;
@@ -91,13 +90,16 @@ function fromWire(e: unknown, index: number): AuditEvent {
   }
 }
 
-const keyOf = (type: unknown, id: unknown): string => JSON.stringify([type, id]);
+/** The tenant whose events an erasure record covers; none (every tenant's) when `forget` ran with no scope or across tenants (`'*'`, as AmbientAuditContext stamps it). */
+const erasedTenant = (tenant: unknown): string | undefined => (typeof tenant === 'string' && tenant !== '' && tenant !== '*' ? tenant : undefined);
+
+const keyOf = (type: unknown, id: unknown, tenant: string | undefined): string => JSON.stringify([type, id, tenant ?? null]);
 
 function erasuresOf(driver: OrmDriver, table: string, subjects: readonly AuditSubject[]): SelectQueryBuilder<unknown> {
   return driver
     .select()
     .from(table)
-    .columns(['subject_type', 'subject_id', 'at'])
+    .columns(['subject_type', 'subject_id', SCOPE_COLUMN, 'at'])
     .whereIn('subject_type', [...new Set(subjects.map((s) => s.type))])
     .whereIn('subject_id', [...new Set(subjects.map((s) => s.id))])
     .where(erasureRecords);
@@ -115,35 +117,23 @@ async function bufferedErasures(trail: TrailConfig, subjects: readonly AuditSubj
   }
 }
 
-/** The latest erasure `at` of each subject, in the archive or still in this service's buffer. */
+/** The latest erasure `at` of each subject and tenant it covers, in the archive or still in this service's buffer. */
 async function erasedAt(trail: TrailConfig, subjects: readonly AuditSubject[]): Promise<Map<string, number>> {
   const latest = new Map<string, number>();
   const archived: unknown = await erasuresOf(archiveDriver(trail), trail.table, subjects);
   for (const row of [...rowsOf(archived), ...rowsOf(await bufferedErasures(trail, subjects))]) {
     const at = instantFromDb(row.at)?.toMillis() ?? Number.NaN;
-    const key = keyOf(row.subject_type, row.subject_id);
+    const key = keyOf(row.subject_type, row.subject_id, erasedTenant(row.tenant));
     if (at > (latest.get(key) ?? Number.NEGATIVE_INFINITY)) latest.set(key, at);
   }
   return latest;
 }
 
-// `data_hash` is kept, as `redact` keeps it, so a seal over these rows still verifies.
-async function blankIds(driver: OrmDriver, table: string, ids: readonly string[]): Promise<void> {
-  // spinajs-orm-ignore ORM102: deliberate batching, one UPDATE per ID_CHUNK ids
-  for (let i = 0; i < ids.length; i += ID_CHUNK) {
-    await driver
-      .update()
-      .in(table)
-      .update({ data: REDACTED_DATA })
-      .whereIn('id', ids.slice(i, i + ID_CHUNK))
-      .where('data', '<>', REDACTED_DATA);
-  }
-}
-
 /**
  * Blanks what an erasure covers that `forget` could not reach: arriving events of a subject erased at or after their `at`
  * (they were buffered or in flight when `forget` ran), and, for an arriving erasure, the archived events of its subject
- * up to its `at` in every source. Erasure records keep their payload.
+ * up to its `at` in every source. An erasure recorded inside a tenant covers that tenant's events only, as its `forget`
+ * did. Erasure records keep their payload.
  */
 async function blankErased(trailName: string, events: readonly AuditEvent[]): Promise<void> {
   const trail = trailConfig(trailName);
@@ -154,17 +144,20 @@ async function blankErased(trailName: string, events: readonly AuditEvent[]): Pr
       trail,
       arriving.flatMap((e) => (e.subject === undefined ? [] : [e.subject])),
     );
-    const covered = arriving.filter((e) => e.at.getTime() <= (latest.get(keyOf(e.subject?.type, e.subject?.id)) ?? Number.NEGATIVE_INFINITY));
+    const erased = (e: AuditEvent, tenant: string | undefined): number => latest.get(keyOf(e.subject?.type, e.subject?.id, tenant)) ?? Number.NEGATIVE_INFINITY;
+    const covered = arriving.filter((e) => e.at.getTime() <= Math.max(erased(e, undefined), erased(e, erasedTenant(e.tenant))));
     await blankIds(
       driver,
       trail.table,
       covered.map((e) => e.id),
     );
   }
-  const erasures = events.flatMap((e) => (isErasureRecord(e) && e.subject !== undefined ? [{ subject: e.subject, at: e.at }] : []));
+  const erasures = events.flatMap((e) => (isErasureRecord(e) && e.subject !== undefined ? [{ subject: e.subject, at: e.at, tenant: erasedTenant(e.tenant) }] : []));
   // spinajs-orm-ignore ORM102: one UPDATE per erasure in the batch, which are rare
-  for (const { subject, at } of erasures) {
-    await driver.update().in(trail.table).update({ data: REDACTED_DATA }).where(ofSubject(subject)).where('at', '<=', at).where(exceptErasureRecords).where('data', '<>', REDACTED_DATA);
+  for (const { subject, at, tenant } of erasures) {
+    const update = driver.update().in(trail.table).update({ data: REDACTED_DATA });
+    if (tenant !== undefined) update.where(SCOPE_COLUMN, tenant);
+    await update.where(ofSubject(subject)).where('at', '<=', at).where(exceptErasureRecords).where('data', '<>', REDACTED_DATA);
   }
 }
 

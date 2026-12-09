@@ -113,7 +113,7 @@ export class TableHistoryCoverage extends HistoryCoverage {
     const start = await readCoverage(driver, key);
     if (start === undefined) return undefined;
     // By `at`, not by `seq`: a transaction that commits late inserts a marker stamped before one inserted earlier.
-    const lost = await events.of({ type: entity, id: LOST_SUBJECT_ID }, { source: key.connection, kinds: ['data'], actions: ['lost'], from: start.since, order: 'desc', limit: 1000 });
+    const lost = await events.of({ type: entity, id: LOST_SUBJECT_ID }, { source: key.connection, kinds: ['data'], actions: ['lost'], from: start.since, order: 'desc', limit: 1000, allScopes: true });
     // Read again after the markers: a retention run in between moves the row past the markers it deletes.
     const row = await readCoverage(driver, key);
     if (row === undefined) return undefined;

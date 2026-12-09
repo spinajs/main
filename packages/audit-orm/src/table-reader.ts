@@ -1,9 +1,9 @@
 import { AuditReader, AuditWriteFailed } from '@spinajs/audit';
 import type { AuditFilter, AuditPinnedHead, AuditRedaction, AuditSubject, AuditVerifyReport, StoredAuditEvent, TrailConfig } from '@spinajs/audit';
 import { Injectable } from '@spinajs/di';
-import type { OrmDriver, SelectQueryBuilder } from '@spinajs/orm';
+import type { BuilderContext, OrmDriver, SelectQueryBuilder } from '@spinajs/orm';
 
-import { REDACTED_DATA, exceptErasureRecords, auditConnection, findConnection, ofSubject, rowsOf, toStored } from './rows.js';
+import { REDACTED_DATA, SCOPE_COLUMN, blankIds, exceptErasureRecords, auditConnection, findConnection, ofSubject, rowsOf, toStored } from './rows.js';
 import { pruneSealed } from './seal/prune.js';
 import { ARCHIVE_CLOCK_SKEW_MS, verifyTable } from './seal/verify.js';
 import { distinctConnections } from './ship/services.js';
@@ -11,8 +11,13 @@ import { trailTableOn } from './trail-tables.js';
 
 const DELETE_CHUNK = 500;
 
-/** A trail table holds the events of every scope (every tenant's): a package that scopes statements refuses these inside a narrower scope. */
+/** A read that needs every scope's events: a package that confines statements refuses it inside a narrower scope. */
 const unconfined = (trail: TrailConfig): string => `audit trail ${JSON.stringify(trail.name)}`;
+
+function markScope(query: { readonly Context: BuilderContext }, trail: TrailConfig, allScopes: true | undefined): void {
+  if (allScopes) query.Context.unconfined = unconfined(trail);
+  else query.Context.scopedBy = SCOPE_COLUMN;
+}
 
 type Select = SelectQueryBuilder<unknown>;
 
@@ -52,7 +57,7 @@ export class TableAuditReader extends AuditReader {
   async list(trail: TrailConfig, filter: AuditFilter, by: 'seq' | 'at' = 'seq'): Promise<readonly StoredAuditEvent[]> {
     if (filter.kinds?.length === 0 || filter.actions?.length === 0) return [];
     const select: Select = this.driver(trail, filter.source).select().from(this.table(trail));
-    select.Context.unconfined = unconfined(trail);
+    markScope(select, trail, filter.allScopes);
     if (this.hasSourceColumn()) select.where('source', filter.source ?? trail.connection);
     scope(select, filter);
     span(select, filter);
@@ -61,6 +66,11 @@ export class TableAuditReader extends AuditReader {
       else select.orderBy(column);
     }
     return rowsOf(await select.take(filter.limit)).map(toStored);
+  }
+
+  /** Blanks exactly these events, for a shipper whose delivery of them was under way when they were erased. */
+  redactEvents(trail: TrailConfig, ids: readonly string[], source?: string): Promise<void> {
+    return blankIds(this.driver(trail, source), this.table(trail), ids);
   }
 
   /** Without a `source`, a table with a source column is redacted for every source. */
@@ -107,13 +117,13 @@ export class TableAuditReader extends AuditReader {
 
   private async holds(driver: OrmDriver, trail: TrailConfig, subject: AuditSubject): Promise<boolean> {
     const select: Select = driver.select().from(this.table(trail)).columns(['seq']).where(ofSubject(subject));
-    select.Context.unconfined = unconfined(trail);
+    select.Context.scopedBy = SCOPE_COLUMN;
     return rowsOf(await select.take(1)).length > 0;
   }
 
   private async redactOn(driver: OrmDriver, trail: TrailConfig, subject: AuditSubject, source?: string): Promise<number> {
     const update = driver.update().in(this.table(trail)).update({ data: REDACTED_DATA });
-    update.Context.unconfined = unconfined(trail);
+    update.Context.scopedBy = SCOPE_COLUMN;
     if (source !== undefined && this.hasSourceColumn()) update.where('source', source);
     const { RowsAffected } = await update.where(ofSubject(subject)).where(exceptErasureRecords).where('data', '<>', REDACTED_DATA);
     return RowsAffected;

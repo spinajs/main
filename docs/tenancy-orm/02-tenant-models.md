@@ -150,7 +150,7 @@ Introspection functions, for tooling and other packages:
 | an update with no condition | `InvalidOperation` inside a tenant; write `.where(true)` to update every row of the tenant |
 | an insert or update of a tenant table that sets a foreign key to a tenant model (declared by a `@BelongsTo` on the written model or a `@HasMany` on the target) to a value that names no row of the written row's tenant: a row of another tenant, or no row at all (`InvoiceTag.insert({ tag_id: <a tag of t2> })` inside `t1`) | `TenantMismatch`, in every scope, with or without a model, through `update(data)` too. In the all-tenants scope the tenant is the inserted row's, or for an update that of each row it changes. `NULL` is not checked. A raw SQL value for such a key, and an `increment()` of it, are refused with `InvalidOperation` |
 | `@Tenant({ isolation: 'schema' })` | `NotSupported`: schema placements are not available yet |
-| a statement marked with `query.Context.unconfined`: the reads and erasures of an audit trail (orm-history's `of`, `since`, `byActor`, `asOf`, `latest`, `latestBefore`, `forget` and its coverage), `readDecisionRecord` of `@spinajs/authz-orm` (`GET /authz/decisions/:id/explain` too) | `NotSupported` inside a tenant, also with no tenant model registered and for such a select embedded in another statement: those tables hold the rows of every tenant, and no tenant filter applies to them yet; allowed with no scope and inside `runAcrossTenants(reason)` |
+| a statement marked with `query.Context.unconfined`: the reads of an audit trail that answer a state from every scope's events (orm-history's `asOf`, `latest`, `latestBefore` and its coverage, replay-orm's history reads, a trail read with `allScopes: true`), `readDecisionRecord` of `@spinajs/authz-orm` (`GET /authz/decisions/:id/explain` too) | `NotSupported` inside a tenant, also with no tenant model registered and for such a select embedded in another statement: those reads need the rows of every tenant; allowed with no scope and inside `runAcrossTenants(reason)` |
 
 `archive()` writes `@Archived` and the instance's pending changes (every column for an instance never loaded or saved); call it inside the row's tenant.
 
@@ -179,6 +179,10 @@ Inside a tenant these marked statements are refused:
 - any other statement (an insert, a truncate): `NotSupported`, because an insert stamps its own value and a truncate has
   no condition;
 - a statement also marked with `unconfined`: refused as in [What is refused](#what-is-refused).
+
+The audit trail tables of `@spinajs/audit-orm` are confined this way: inside a tenant, the trail reads (`of`, `since`,
+`byActor`, `byTrace`, orm-history's `of`, `since`, `byActor`) answer the events written in that tenant, and `forget`
+blanks only those. A change made across all tenants or with no scope is not among them.
 
 ## Statements without a model
 

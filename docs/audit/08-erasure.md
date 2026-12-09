@@ -39,7 +39,7 @@ A table trail written transactionally keeps events on the connection of each aud
 
 Call `forget` on a shipping trail outside a transaction. Inside one, the buffer of the transaction's connection is blanked in that transaction while the destination is redacted at once: a rollback restores the buffered payloads, which are then shipped, and on sqlite and PGlite also drops the `erasure` event. The destination then stays blanked without its record, which `verify` reads as SUSPECT, until `forget` runs again. Without a `source`, `forget` reads every connection that buffers, so it waits for a connection that shares one PGlite instance with an open transaction, as on a table trail.
 
-An event erased while it is still buffered is shipped with an empty payload. An event whose delivery was under way when `forget` ran may reach the destination with its payload after the destination was redacted. The shipper catches both: rows it delivered that were blanked meanwhile stay buffered until it has redacted their subjects at the destination again, and a failed redaction is retried on the next run. The window is one delivery: from a late landing to the shipping run that handles those rows again.
+An event erased while it is still buffered is shipped with an empty payload. An event whose delivery was under way when `forget` ran may reach the destination with its payload after the destination was redacted. The shipper catches both: rows it delivered that were blanked meanwhile stay buffered until it has redacted them at the destination again, and a failed redaction is retried on the next run. The window is one delivery: from a late landing to the shipping run that handles those rows again.
 
 ## A trail shipped through a queue
 
@@ -47,6 +47,7 @@ A shipping application usually has no reader for a queue-shipped trail, so `forg
 
 - An arriving event is blanked when its subject has an `erasure` event at or after the event's `at`, in the archive or still in the receiving service's own `audit_outbox` on the trail's connection. Newer events of the subject and erasure records keep their payload. The match ignores `source`: after `forget(subject, source)` an arriving event of that subject from another application, recorded before the erasure, is blanked too.
 - An arriving `erasure` event, which a shipping application with a reader records after redacting the archive, blanks the archived events of its subject with `at` at or before its own, in every source, erasure records excepted: events in flight when it ran reach the archive before it.
+- An `erasure` event recorded inside a tenant blanks on arrival only the events of that tenant, as its `forget` did; one recorded with no scope or across all tenants (`tenant` `'*'`) blanks those of every tenant.
 
 What this does not cover:
 
@@ -61,7 +62,7 @@ Applications that share an archive share subject keys: `forget(subject)` in the 
 
 A read returns an erased event with `redacted: true` and `data: {}`. `verify` counts it as `redacted`; it lists the event in `unexplainedRedactions` (and `spinajs audit:verify` reports SUSPECT) when no `erasure` event of its subject at or after it is in the table where verification can vouch for it: inside a seal that verified, or in the unsealed tail while the record is younger than the sealing window ([Erasure records](07-integrity-and-verification.md#erasure-records)). In a receiving service an event blanked on arrival because of an erasure still in its own buffer is reported that way until the erasure is shipped into the archive, about one shipping interval.
 
-With `@spinajs/tenancy-orm` installed, `forget` of a table trail throws `NotSupported` inside a tenant scope and blanks nothing: the trail holds every tenant's events. Call it with no scope, or inside `runAcrossTenants(reason)`.
+With `@spinajs/tenancy-orm` installed, `forget` inside a tenant scope blanks only the subject's events written in that tenant and records the erasure there. Events of the subject written across all tenants or with no scope stay; erase them with no scope or inside `runAcrossTenants(reason)`.
 
 ## Limits
 

@@ -54,7 +54,7 @@ function changeOf(entity: string, e: HistoryEntry): ReplayChange {
 export class HistoryChangeReader implements ChangeReader {
   async afterInstant(entity: string, at: Date, page: ChangePage): Promise<readonly ReplayChange[]> {
     // `from` is inclusive and an entry's instant has millisecond precision, so one millisecond on makes the read strict.
-    const entries = await this.open(entity).history.since(page.after ?? 0, { from: new Date(at.getTime() + 1), limit: Math.min(page.limit, MAX_PAGE), ops: ROW_OPS });
+    const entries = await this.open(entity).history.since(page.after ?? 0, { from: new Date(at.getTime() + 1), limit: Math.min(page.limit, MAX_PAGE), ops: ROW_OPS, allScopes: true });
     return entries.map((e) => changeOf(entity, e));
   }
 
