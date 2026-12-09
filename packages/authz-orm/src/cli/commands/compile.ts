@@ -7,7 +7,7 @@ import { Command, Option } from '@spinajs/cli';
 
 import { recordPolicyVersion } from '../../changelog/policy-version.js';
 import { ormDomain } from '../../host.js';
-import { compileDomainPolicy } from '../../policy/compile.js';
+import { compileDomainPolicy, sourceConflicts } from '../../policy/compile.js';
 import { AuthzOrmCliCommand } from '../base.js';
 
 interface CompileOptions {
@@ -41,6 +41,8 @@ export class CompileCommand extends AuthzOrmCliCommand {
         const service = await (await this.Container.resolve(AuthzDomains)).service(domain);
         const policy = await compileDomainPolicy(domain, service, { stored });
         for (const c of policy.conflicts) this.out(`conflict ${c.path}: ${c.message}`);
+        const redefined = await sourceConflicts(policy.conflicts);
+        if (redefined.length > 0) throw new Error(`authz:compile: ${redefined.map((c) => c.path).join(', ')} redefine what a registered IRFragmentSource declares; nothing written`);
         const invalid = ir.validateIR(policy.ir);
         for (const d of invalid) this.out(`invalid ${d.code} ${d.path}: ${d.message}`);
         if (invalid.length > 0) throw new Error(`authz:compile: the policy IR of domain ${domain} is invalid; nothing written`);

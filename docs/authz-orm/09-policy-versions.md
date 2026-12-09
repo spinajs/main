@@ -101,7 +101,7 @@ $ npx spinajs authz:compile --check
 authz:compile: /app/authz.ir.json is stale (hash 9b0e… differs from the compiled 3f1a…); run spinajs authz:compile
 ```
 
-The reason in parentheses is `missing`, `not readable: <error>`, `not valid JSON`, `invalid IR: <codes>` or `hash <old> differs from the compiled <new>`. A merge conflict prints `conflict <path>: <message>`; a compiled IR that fails validation prints `invalid <code> <path>: <message>` per diagnostic and writes nothing.
+The reason in parentheses is `missing`, `not readable: <error>`, `not valid JSON`, `invalid IR: <codes>` or `hash <old> differs from the compiled <new>`. A merge conflict prints `conflict <path>: <message>`. A conflict at a relation a registered `IRFragmentSource` declares, such as the `parent` of `file`, `dir` or `fs` that `@spinajs/authz-fs` declares, also fails the command and writes nothing: a model that defines it otherwise would make `authz:verify` read another scope chain than the engine walks. At boot such a conflict is logged like any other. A compiled IR that fails validation prints `invalid <code> <path>: <message>` per diagnostic and writes nothing.
 
 To verify the policy as it runs, stored policies included:
 
