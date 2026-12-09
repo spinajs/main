@@ -53,13 +53,18 @@ function installedPackageJson(fromDir: string, name: string): string | undefined
   return hoistedPackageJson(fromDir, name) ?? resolvedPackageJson(name, createRequire(join(fromDir, 'package.json')));
 }
 
+/** `package.json` of a member of the closure, as the package at `root` resolves it. */
+export function closurePackageJson(root: string, name: string): string | undefined {
+  return installedPackageJson(root, name);
+}
+
 /**
  * Names of every installed package reachable from the app through `dependencies`, `optionalDependencies`,
  * `peerDependencies` and, for the app itself, `devDependencies`. Each dependency resolves from its dependent's real directory, as node resolves it, so a
  * copy nested under its dependent is followed too. Packages without a fragment are walked through: they can still
- * depend on one that has a fragment.
+ * depend on one that has a fragment. The root may be an application or a package; its own devDependencies count either way.
  */
-function dependencyClosure(root: string, appName: string): string[] {
+export function dependencyClosure(root: string, ownName: string): string[] {
   const names = new Set<string>();
   const visited = new Set<string>([realpathSync(root)]);
   const queue = [root];
@@ -67,7 +72,7 @@ function dependencyClosure(root: string, appName: string): string[] {
   for (let dir = queue.shift(); dir !== undefined; dir = queue.shift()) {
     for (const name of dependencyNames(readPackageJson(join(dir, 'package.json')), dir === root)) {
       const pkgPath = installedPackageJson(dir, name);
-      if (!pkgPath || name === appName) continue;
+      if (!pkgPath || name === ownName) continue;
       names.add(name);
       const real = realpathSync(dirname(pkgPath));
       if (!visited.has(real)) {

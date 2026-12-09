@@ -1,0 +1,1 @@
+{ "name": "@fixture/foreign", "version": "1.0.0", "type": "module", "spinajs": { "compiler": "compiler.mjs" } }

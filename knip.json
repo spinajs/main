@@ -33,7 +33,7 @@
     },
     "packages/*": {
       "entry": [
-        "src/index.ts",
+        "src/{index,compiler/index}.ts",
         "test/**/*.ts"
       ],
       "project": [
