@@ -114,12 +114,14 @@ schema and cannot tell apart two tenants' rows with the same id: do not combine 
 ## What stays on the shared connection
 
 - Code that holds a driver from `Orm.Connections.get(name)` is not routed. The framework's own control-plane tables
-  are read that way (audit rows, authz stores, configuration, durable steps, workflow claims and heartbeats): they stay in the shared
+  are read that way (audit rows, authz stores, configuration, durable steps, workflow claims, heartbeats and releases): they stay in the shared
   schema, and their statements run outside a tenant's transaction.
 - `queue.emit()` inside a tenant's transaction writes its outbox row in that transaction, so the message commits or
   rolls back with the tenant's rows (the outbox looks its connections up through the router on every emit).
-- A workflow of a tenant runs on the tenant connection: its transactional steps, its journal rows and its status writes
-  commit in one transaction there; claims and heartbeats stay on the base connection.
+- When `db.Aliases.workflow` names the connection of the tenant's models, a workflow of a tenant runs on the tenant
+  connection: a transactional step's writes, its journal row and its fence commit in one transaction there, and the
+  instance's status writes run there as separate statements. Claims, heartbeats and releases stay on the base
+  connection. With `workflow` on another connection, a step's model writes commit apart from its journal row.
 - In your own code resolve the connection inside the scope (`ormConnection('default')`, `Model.driver()`,
   `Model.transaction()`): a driver you looked up at boot and kept in a field is the base connection.
 - Schema mode separates tenants by the search path, not by database permissions: a tenant connection uses the
@@ -167,6 +169,10 @@ for example `maxOpenPlacements: 40` with `pool.Max: 2` and a base `Pool.Max` of 
 connection gives its idle sockets back after `pool.IdleTimeout`; when the cap is reached the least recently used idle
 tenant connection is removed, and with none idle the request fails with `RuntimeConnectionLimit` instead of taking
 the server down for every tenant.
+
+Every transactional step and journal write of a tenant's workflow takes a socket from that tenant's pool. Size
+`pool.Max` for the activations one tenant runs at once (up to `workflow.concurrency`): past the base `AcquireTimeout`
+an activation ends without its journal write and runs again once its lease expires.
 
 ## Measured
 
