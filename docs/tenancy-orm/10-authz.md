@@ -144,7 +144,6 @@ assertions file to list the holders that may cross (support staff at `$global`);
 The default runs only for an app that has an assertions file (`authz:verify` needs one to run), and the output lists
 it as `isolated(tenant, except public)`.
 
-
 ## Rows under their tenant
 
 A row-mode `@Tenant()` model that is also an `@AccessResource` has the parent `tenant` on its tenant column, so a role
