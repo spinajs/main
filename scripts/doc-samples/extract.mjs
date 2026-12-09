@@ -1,7 +1,8 @@
 import { join } from 'node:path';
 
 const FENCE = /^([ \t]*)```([^\n`]*)\n([\s\S]*?)\n?\1```[ \t]*$/gm;
-export const SAMPLE_INFO = /^ts\s+sample(?:\s+title=(?:"([^"]+)"|'([^']+)'))?\s*$/;
+/** The title rule of the docs site (`docs-platform/model/src/markdown-conventions.ts`), so both read the same name. */
+export const TITLE_META = /(?:^|\s)title=(?:"([^"]*)"|'([^']*)')/;
 
 /** Docs folders that belong to no package; `root` names the install folder their samples compile in. */
 export const GUIDE_FOLDERS = {
@@ -10,14 +11,40 @@ export const GUIDE_FOLDERS = {
   integrations: { root: 'scripts/doc-samples/integrations' },
 };
 
-function isSafeTitle(title) {
-  if (title.includes('\\') || title.startsWith('/') || /^[A-Za-z]:/.test(title)) return false;
-  return title.split('/').every((segment) => segment !== '' && segment !== '.' && segment !== '..');
+function titleProblem(title) {
+  if (title === '') return 'title is empty';
+  if (/\s/.test(title)) return `title "${title}" must not contain whitespace`;
+  const segments = title.split('/');
+  if (title.includes('\\') || /^[A-Za-z]:/.test(title) || segments.some((s) => s === '' || s === '.' || s === '..')) {
+    return `title "${title}" must be a relative path inside the project`;
+  }
+  // tsc skips node_modules and compiles only .ts here, so such a sample would never be checked.
+  if (segments.includes('node_modules')) return `title "${title}" must not be inside node_modules`;
+  if (!title.endsWith('.ts') || title.endsWith('.d.ts')) return `title "${title}" must name a .ts file`;
+  return undefined;
+}
+
+/** `undefined` for a fence that is no sample, else its title (`undefined` when untitled). Throws the reason for bad meta. */
+function readSampleMeta(info) {
+  const [lang, ...rest] = info.trim().split(/\s+/);
+  if (lang !== 'ts') return { sample: false };
+  const meta = rest.join(' ');
+  const titled = TITLE_META.exec(meta);
+  const others = (titled ? meta.replace(titled[0], ' ') : meta).split(/\s+/).filter(Boolean);
+  if (!others.includes('sample')) return { sample: false };
+  for (const token of others) {
+    if (token === 'sample') continue;
+    if (token.startsWith('title=')) throw new Error(`title must be quoted: ${token}`);
+    throw new Error(`unknown option "${token}" on a ts sample fence`);
+  }
+  if (others.filter((t) => t === 'sample').length > 1) throw new Error('"sample" is given twice');
+  return { sample: true, title: titled ? (titled[1] ?? titled[2]) : undefined };
 }
 
 /**
- * Every `ts sample` block of a page with the 1-based line its body starts on and its `title`, if any.
- * Throws `<fence line>: <reason>` for a title that leaves the sample project or repeats on the page.
+ * Every `ts` fence whose meta holds `sample`, with the 1-based line its body starts on and its `title`, if any.
+ * Throws `<fence line>: <reason>` for meta it cannot read and for a title that leaves the sample project,
+ * names no `.ts` file or repeats on the page.
  */
 export function extractSamples(source) {
   const blocks = [];
@@ -26,16 +53,22 @@ export function extractSamples(source) {
   let match;
   while ((match = FENCE.exec(source)) !== null) {
     const [, indent, info, body] = match;
-    const sample = SAMPLE_INFO.exec(info.trim());
-    if (!sample) continue;
     const fenceLine = source.slice(0, match.index).split('\n').length;
+    let meta;
+    try {
+      meta = readSampleMeta(info);
+    } catch (error) {
+      throw new Error(`${fenceLine}: ${error.message}`);
+    }
+    if (!meta.sample) continue;
     const dedented = indent ? body.replace(new RegExp(`^${indent}`, 'gm'), '') : body;
-    const title = sample[1] ?? sample[2];
+    const { title } = meta;
     if (title === undefined) {
       blocks.push({ line: fenceLine + 1, body: dedented });
       continue;
     }
-    if (!isSafeTitle(title)) throw new Error(`${fenceLine}: title "${title}" must be a relative path inside the project`);
+    const problem = titleProblem(title);
+    if (problem) throw new Error(`${fenceLine}: ${problem}`);
     if (titles.has(title)) throw new Error(`${fenceLine}: title "${title}" repeats on this page`);
     titles.add(title);
     blocks.push({ line: fenceLine + 1, body: dedented, title });
