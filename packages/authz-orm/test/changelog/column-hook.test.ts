@@ -10,6 +10,7 @@ import { InsertQueryBuilder, QueryMiddleware, SelectQueryBuilder, WriteObserver,
 import type { ModelBase, OrmDriver, QueryBuilder } from '@spinajs/orm';
 
 import { ColumnChangeObserver } from '../../src/changelog/column-hook.js';
+import { ColumnHistoryContributor } from '../../src/replay/column-source.js';
 import { ormLog } from '../../src/host.js';
 import { AccessResource, Owner, Parent, Relation, recordCoverage, registerAccessResource } from '../../src/index.js';
 import { createAncestorTable, dropAncestorTable } from '../support/ancestors.js';
@@ -105,6 +106,27 @@ describe('ColumnChangeObserver', function () {
           ['add', 'doc:d1#editor', null, { type: 'group', id: 'g1' }],
         ]);
         expect((await logged())[0].payload).to.deep.include({ column: 'folder_id' });
+      });
+
+      it('a write through a class of the type without @Parent on the same table logs the parent column of the class that declares it', async () => {
+        const DocView = (await db.define({ name: 'DocView', columns: {}, table: db.table(Doc), decorate: (c) => AccessResource('doc')(c) }, dialect)) as M;
+        await DocView.insert(D1);
+        await DocView.update({ folder_id: 'f2' }).where('id', 'd1');
+        const log = await logged();
+        // Only the parents are borrowed: the owner and relation columns DocView does not declare stay out.
+        expect(summary(log)).to.deep.equal([
+          ['add', 'doc:d1#parent', null, { type: 'folder', id: 'f1' }],
+          ['put', 'doc:d1#parent', { type: 'folder', id: 'f1' }, { type: 'folder', id: 'f2' }],
+        ]);
+        // Logged as a write through Doc, the class the IR names the parent source after, so replay reads them.
+        expect(log.map((r) => r.payload)).to.deep.include.members([
+          { model: Doc.name, column: 'folder_id', old: null, new: { type: 'folder', id: 'f1' } },
+          { model: Doc.name, column: 'folder_id', old: { type: 'folder', id: 'f1' }, new: { type: 'folder', id: 'f2' } },
+        ]);
+        const replay = new ColumnHistoryContributor();
+        const put = log.find((r) => r.op === 'put')!;
+        expect(replay.edges(put).map((e) => e.subject)).to.deep.equal([{ type: 'folder', id: 'f1' }, { type: 'folder', id: 'f2' }]);
+        expect(replay.project(put, { kind: 'column', model: Doc.name, column: 'folder_id' })?.before).to.deep.include({ new: { type: 'folder', id: 'f1' } });
       });
 
       it('an update logs the old and new value of each relation column it changed, and nothing for other columns', async () => {

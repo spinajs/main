@@ -8,7 +8,7 @@ import { idText } from '../ids.js';
 
 import { ormLog } from '../host.js';
 import { requireConnection } from '../records.js';
-import { classesOf, entryOf, hasChildTypes, isResourceModel, nameOf, tableKey } from '../registry.js';
+import { entryOf, hasChildTypes, isResourceModel, nameOf, withTableParents } from '../registry.js';
 import type { ModelClass, ResourceEntry } from '../registry.js';
 import { cleanupDeleted } from './cleanup.js';
 import { ensureLockRows, lockRows, locksRows } from './lock.js';
@@ -27,18 +27,6 @@ interface Work {
   readonly upsert: boolean;
   /** The lock rows this statement holds. */
   readonly held: HeldLocks;
-}
-
-/**
- * The links of a row belong to its table, which a rebuild reads through the class of the type that declares the
- * parents: a class of that type without `@Parent` on the same table keeps them by that class's parents.
- */
-function withTableParents(model: ModelClass, entry: ResourceEntry): ResourceEntry {
-  const table = tableKey(model);
-  if (entry.parents.length > 0 || table === undefined) return entry;
-  const declaring = classesOf(entry.type).find((cls) => tableKey(cls) === table && (entryOf(cls)?.parents.length ?? 0) > 0);
-  const parents = declaring === undefined ? undefined : entryOf(declaring)?.parents;
-  return parents === undefined ? entry : { ...entry, parents };
 }
 
 function workOf(statement: WriteStatement): Work | undefined {
