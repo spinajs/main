@@ -121,7 +121,7 @@ export class HistoricalTupleSource implements TupleSource {
       label,
       source,
       () => c.current(object, relation, source),
-      (e) => (e.relation === relation && e.object.type === object.type && e.object.id === object.id ? e.subject : undefined),
+      (e) => (e.relation === relation && (c.covers?.(e, object) ?? (e.object.type === object.type && e.object.id === object.id)) ? e.subject : undefined),
       c.coverageType(object),
     );
     const known = r.present.map((p) => p.subject);
