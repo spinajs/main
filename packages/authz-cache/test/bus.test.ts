@@ -79,6 +79,7 @@ describe('TagBusChangeBus', () => {
   });
 
   after(() => {
+    DI.uncache(TestLog);
     DI.unregister(TestLog);
     TestLog.clear();
   });

@@ -53,6 +53,8 @@ describe('TagBusChangeBus over DbTagBus', function () {
     await there.ready();
     // The local re-sync of a late first connection; each case starts after it.
     await new Promise((resolve) => setImmediate(resolve));
+    expect(heardHere.map((c) => [c.tags, c.local])).to.deep.eq([[['*'], true]]);
+    expect(there.heard.map((c) => [c.tags, c.local])).to.deep.eq([[['*'], true]]);
     heardHere.splice(0);
     there.heard.splice(0);
   });
