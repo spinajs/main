@@ -33,8 +33,12 @@ function dropSlugUnique(grammar: string | undefined): string {
 async function refuseUnknownTeamsSchema(connection: OrmDriver): Promise<void> {
   const columns = ((await connection.tableInfo('teams')) ?? []).map((c) => c.Name).filter((name) => !TEAM_COLUMNS.includes(name));
   const indexes = ((await connection.tableIndexes?.('teams')) ?? []).map((i) => i.name).filter((name) => name !== 'teams_parent' && !name.startsWith('sqlite_autoindex_teams_'));
-  const triggers = (await connection.select<{ name: string; type: string; tbl_name: string }[]>().from('sqlite_master').where('type', 'trigger').where('tbl_name', 'teams')).map((t) => t.name);
-  const unknown = [...columns.map((c) => `column ${c}`), ...indexes.map((i) => `index ${i}`), ...triggers.map((t) => `trigger ${t}`)];
+  // The rename of the new table re-parses every view and trigger of the schema: one that names teams fails it, since
+  // teams is dropped by then.
+  const dependents = (await connection.select<{ name: string; type: string; tbl_name: string; sql: string | null }[]>().from('sqlite_master').whereIn('type', ['view', 'trigger']))
+    .filter((d) => d.tbl_name === 'teams' || /\bteams\b/i.test(d.sql ?? ''))
+    .map((d) => `${d.type} ${d.name}`);
+  const unknown = [...columns.map((c) => `column ${c}`), ...indexes.map((i) => `index ${i}`), ...dependents];
   if (unknown.length > 0) {
     throw new NotSupported(`TeamsTenancy migration rebuilds teams on sqlite with the columns and indexes of @spinajs/teams only, and would drop its ${unknown.join(', ')}: move them off teams, or rebuild teams by hand`);
   }

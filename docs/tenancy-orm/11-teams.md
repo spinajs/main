@@ -59,7 +59,8 @@ its own: sqlite ignores `PRAGMA foreign_keys` inside a transaction, and the rebu
 `groups` references. When the connection enforces foreign keys, the migration turns them off around its transaction
 and back on after it, also when it fails. If any statement fails, nothing changes.
 
-On sqlite the rebuild keeps only the columns and indexes `@spinajs/teams` creates. If `teams` has a column, an index or
-a trigger your app added, the migration refuses with `NotSupported` and names them, before it changes anything: move
-them off `teams` first, or rebuild the table by hand. On PostgreSQL and SQL Server it fails when `teams.slug` has no
+On sqlite the rebuild keeps only the columns and indexes `@spinajs/teams` creates. Your app may have added a column, an
+index or a trigger to `teams`, or a view or a trigger elsewhere that names `teams`. Then the migration refuses with
+`NotSupported` and names them, before it changes anything: drop them first and create them again after it, or rebuild
+the table by hand. On PostgreSQL and SQL Server it fails when `teams.slug` has no
 unique constraint where `@spinajs/teams` puts it.
