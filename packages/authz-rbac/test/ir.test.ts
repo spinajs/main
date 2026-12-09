@@ -431,3 +431,42 @@ describe('authz-rbac: rbacToIR', () => {
     expect(fragment({}).types?.org.relations[roleRelation('accountant')]).to.not.have.property('setsWithin');
   });
 });
+
+describe('authz-rbac: relation grants a RelationResolver answers', () => {
+  const FILE = { type: 'file', id: 'uploads:a.txt' };
+  const reg = registry([{ name: 'fs:read', types: ['file'] }]);
+  const compileFiles = (roles: readonly RoleDef[], extra: readonly IRFragment[] = []): PolicyIR => {
+    const graph = compileRoles(roles);
+    const { ir, conflicts } = mergeFragments([rbacToIR(graph, compileGrants(graph, reg), reg), ...extra]);
+    expect(conflicts).to.deep.equal([]);
+    expect(validateIR(ir)).to.deep.equal([]);
+    return ir;
+  };
+
+  it('defines the relation a grant names, answered by a resolver, where no fragment defines it', async () => {
+    const ir = compileFiles([role('reader', [{ permission: 'fs:read', relation: 'viewer' }])]);
+    expect(ir.types.file.relations.viewer).to.deep.equal({ allowed: ['user', 'user:*'], source: { kind: 'resolver', type: 'file', relation: 'viewer' } });
+    const source = new MemoryTupleSource(ir).add(GLOBAL_OBJECT, roleRelation('reader'), user('ann')).add(GLOBAL_OBJECT, roleRelation('reader'), user('bo')).add(FILE, 'viewer', user('ann'));
+    const truthOf = async (who: string): Promise<Truth> => (await new IREvaluator(ir, source).check({ principal: user(who), permission: 'fs:read', resource: FILE })).truth;
+    expect([await truthOf('ann'), await truthOf('bo')]).to.deep.equal(['allow', 'deny']);
+    source.add(FILE, 'viewer', { type: 'user', id: '*' });
+    expect(await truthOf('bo')).to.equal('allow');
+  });
+
+  it('admits the subject sets of the roles beside the principals and their wildcards', () => {
+    const ir = compileFiles([role('reader', [{ permission: 'fs:read', relation: 'viewer' }]), role('member', [], { scopeTypes: ['team'], subjectSet: true })]);
+    expect(ir.types.file.relations.viewer.allowed).to.deep.equal(['user', 'user:*', `team#${roleRelation('member')}`]);
+  });
+
+  it('keeps a relation another fragment defines, such as an ORM column', () => {
+    const orm: IRFragment = { model: 'orm', types: { file: { relations: { viewer: { allowed: ['user'], source: { kind: 'column', model: 'File', column: 'viewer_id' } } }, permissions: {} } } };
+    expect(compileFiles([role('reader', [{ permission: 'fs:read', relation: 'viewer' }])], [orm]).types.file.relations.viewer.source.kind).to.equal('column');
+  });
+
+  it('declares nothing for a grant without a relation', () => {
+    // The permission's binding needs the type `file`, which another fragment declares here.
+    const files: IRFragment = { model: 'app', types: { file: { relations: {}, permissions: {} } } };
+    const ir = compileFiles([role('reader', ['fs:read'])], [files]);
+    expect(Object.keys(ir.types.file.relations)).to.not.include('viewer');
+  });
+});
