@@ -14,18 +14,20 @@ spinajs doctor --manifest dist/app.manifest.json
 
 ## Rules
 
+A linked code has its own page in [Diagnostic codes](diagnostics/README.md), with an example, the fix and the printed line.
+
 | Code | Severity | What it checks |
 |---|---|---|
-| DI001 | error | an injected token nothing registers |
-| DI002 | error / warning | a dependency cycle between services (warning when an `optional` or `@LazyInject` edge breaks it) |
-| DI003 | error / warning | an asynchronous service injected into a synchronous one, or `DI.resolve()` of an asynchronous service without `await` |
-| HTTP001 | error | two routes with the same method and path, compared as Express does: case-insensitive, parameter names and trailing slashes ignored (`/users/:id` and `/Users/:userId` clash) |
-| HTTP002 | error | a route with no `@Access`, `@Policy`, `@AllowAnonymous` or `@Public` on it or on its class |
-| HTTP006 | warning | a route marked `@Public` that also has `@Access` or `@Policy` on it or on its class, or a controller marked `@Public` with a class-level one: the guard still runs, so the marker is wrong |
-| HTTP003 | warning | a route answering at a path with `//`: a leading slash in the route path (`@Get('/x')` under `users` is `/users//x`) or an outer slash in `@BasePath` is kept as written. `@BasePath('/')` + `@Get('/')` is not reported: it answers at `/` |
-| HTTP004 | warning | a route that an earlier parameterised route of the same controller and method shadows: `@Get(':id')` declared before `@Get('slash')` takes `/users/slash`. An earlier GET route also takes a later HEAD route it matches, the same path included, since Express answers HEAD with GET. Only routes of one controller are compared: across controllers the order is the DI registration order, which the manifest does not record |
-| HTTP005 | warning | a whole-body `@Body() x: T` or `@AsModel() x: T` where `T` has a property `x`: a body carrying `x` binds `body.x` instead of the whole body |
-| HTTP007 | warning | a route that returns the `@spinajs/http` `Page<T>` or `CursorPage<T>` but has no page parameter (`page`, or `cursor` / `after`) among its query arguments: the generated client cannot page through it. The build reports the same code for a page inside a union reply (`Ok<Page<T>> | NotFound`), which it does not mark, and doctor repeats it. See [Paginated replies](../http/10-responses.md#paginated-replies) |
+| [DI001](diagnostics/DI001.md) | error | an injected token nothing registers |
+| [DI002](diagnostics/DI002.md) | error / warning | a dependency cycle between services (warning when an `optional` or `@LazyInject` edge breaks it) |
+| [DI003](diagnostics/DI003.md) | error / warning | an asynchronous service injected into a synchronous one, or `DI.resolve()` of an asynchronous service without `await` |
+| [HTTP001](diagnostics/HTTP001.md) | error | two routes with the same method and path, compared as Express does: case-insensitive, parameter names and trailing slashes ignored (`/users/:id` and `/Users/:userId` clash) |
+| [HTTP002](diagnostics/HTTP002.md) | error | a route with no `@Access`, `@Policy`, `@AllowAnonymous` or `@Public` on it or on its class |
+| [HTTP006](diagnostics/HTTP006.md) | warning | a route marked `@Public` that also has `@Access` or `@Policy` on it or on its class, or a controller marked `@Public` with a class-level one: the guard still runs, so the marker is wrong |
+| [HTTP003](diagnostics/HTTP003.md) | warning | a route answering at a path with `//`: a leading slash in the route path (`@Get('/x')` under `users` is `/users//x`) or an outer slash in `@BasePath` is kept as written. `@BasePath('/')` + `@Get('/')` is not reported: it answers at `/` |
+| [HTTP004](diagnostics/HTTP004.md) | warning | a route that an earlier parameterised route of the same controller and method shadows: `@Get(':id')` declared before `@Get('slash')` takes `/users/slash`. An earlier GET route also takes a later HEAD route it matches, the same path included, since Express answers HEAD with GET. Only routes of one controller are compared: across controllers the order is the DI registration order, which the manifest does not record |
+| [HTTP005](diagnostics/HTTP005.md) | warning | a whole-body `@Body() x: T` or `@AsModel() x: T` where `T` has a property `x`: a body carrying `x` binds `body.x` instead of the whole body |
+| [HTTP007](diagnostics/HTTP007.md) | warning | a route that returns the `@spinajs/http` `Page<T>` or `CursorPage<T>` but has no page parameter (`page`, or `cursor` / `after`) among its query arguments: the generated client cannot page through it. The build reports the same code for a page inside a union reply (`Ok<Page<T>> | NotFound`), which it does not mark, and doctor repeats it. See [Paginated replies](../http/10-responses.md#paginated-replies) |
 | CFG001 | warning | a configuration path read in code whose module has no schema |
 | CFG002 | error | a `system.dirs.*` entry that does not exist (`--config`) |
 | CFG003 | info / warning | a registration whose config condition is unmet (`--config`), or one the compiler could not decide |
