@@ -4,7 +4,7 @@ import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 
-import { TeamRootScope } from './ports.js';
+import { TeamMembershipHook, TeamRootScope } from './ports.js';
 
 /** The domain authz-orm keeps the teams' ancestors in. */
 export async function teamsDomain(): Promise<string> {
@@ -44,3 +44,18 @@ export async function execute(actor: Principal, commands: readonly AuthzCommand[
 
 /** Resolved on every call: a bridge imported after teams registers its own. */
 export const rootScope = (): TeamRootScope => DI.resolve(TeamRootScope);
+
+export const membershipHook = (): TeamMembershipHook => DI.resolve(TeamMembershipHook);
+
+/**
+ * Runs `command` as `actor`. With commands a TeamMembershipHook added, the actor's command is judged in a dry run and
+ * both run as one SYSTEM batch, so the join and what it implies commit together.
+ */
+export async function executeJoin(actor: Principal, command: AuthzCommand, extra: readonly AuthzCommand[], reason: string): Promise<void> {
+  if (extra.length === 0) {
+    await execute(actor, [command], reason);
+    return;
+  }
+  await execute(actor, [command], reason, { dryRun: true });
+  await execute(SYSTEM, [...extra, command], reason);
+}

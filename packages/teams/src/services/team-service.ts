@@ -10,7 +10,7 @@ import { DateTime } from 'luxon';
 
 import { GROUP_TYPE, TEAM_ADMIN_ROLE, TEAM_MEMBER_ROLE, TEAM_OWNER_ROLE, TEAM_PURGED_EVENT, TEAM_TYPE, TeamService } from '../api.js';
 import type { CreateTeamInput, MemberEntry, Page, Paged, PrincipalTeams, PurgeReport, Teammates, TeamSubject, TeamView, UpdateTeamInput } from '../api.js';
-import { asSystem, assertAllowed, domainContainer, execute, rootScope, teamsDomain } from '../host.js';
+import { asSystem, assertAllowed, domainContainer, execute, executeJoin, membershipHook, rootScope, teamsDomain } from '../host.js';
 import { deleteInvitations } from '../invitations/rows.js';
 import { anyTeam, liveGroup, liveTeam, teamLineage } from '../lookup.js';
 import { principalTeammates, principalTeams } from '../membership.js';
@@ -154,7 +154,8 @@ export class DefaultTeamService extends TeamService {
     const s = await this.memberSubject(team.id, subject);
     const r = readRole(role);
     await assertAllowed(actor, 'team:members.manage', teamRef(team.id));
-    await execute(actor, [{ kind: 'assignment.grant', subject: toAssignmentSubject(s), role: r, scope: teamRef(team.id) }], reasonOf('add-member', actor));
+    const join: AuthzCommand = { kind: 'assignment.grant', subject: toAssignmentSubject(s), role: r, scope: teamRef(team.id) };
+    await executeJoin(actor, join, await membershipHook().admit({ actor, subject: s, teamId: team.id }), reasonOf('add-member', actor));
   }
 
   async removeTeamMember(actor: Principal, teamId: string, subject: TeamSubject): Promise<void> {
