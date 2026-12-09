@@ -2,7 +2,7 @@ import 'mocha';
 import { expect } from 'chai';
 import { stub } from 'sinon';
 import { join } from 'node:path';
-import { createTestApp, disposeTestApps } from '@spinajs/testing';
+import { createTestApp, disposeTestApps, testManifest, withManifest } from '@spinajs/testing';
 import '@spinajs/log';
 import { Cli } from '../src/index.js';
 
@@ -10,10 +10,16 @@ const logging = {
   logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] },
 };
 
+// A listing is cached per manifest, not per directory: an own manifest in 'off' mode keeps an earlier suite's listing out.
+const manifest = testManifest({ root: process.cwd() });
+
 const bootCli = async (argv: string[]) => {
   const app = await createTestApp({
     config: { ...logging, system: { dirs: { cli: [join(process.cwd(), 'test', 'commands-scan')] } } },
-    register: (c) => c.register(() => ['node', 'script.js', ...argv]).as('__cli_argv_provider__', { replace: true }),
+    register: (c) => {
+      withManifest(manifest, 'off')(c);
+      c.register(() => ['node', 'script.js', ...argv]).as('__cli_argv_provider__', { replace: true });
+    },
   });
   return app.resolve(Cli);
 };
