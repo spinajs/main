@@ -1,7 +1,7 @@
 import { DI, Injectable } from '@spinajs/di';
 import { DbClock } from '@spinajs/durable';
 import { ConcurrencyConflict, InvalidArgument, InvalidOperation, NotSupported, ResourceDuplicated } from '@spinajs/exceptions';
-import { isTenantId, tenantRef } from '@spinajs/tenancy';
+import { checkTenantSettings, isTenantId, tenantRef } from '@spinajs/tenancy';
 import type { TenantPlacement, TenantRecord } from '@spinajs/tenancy';
 import { DateTime } from 'luxon';
 import { isDeepStrictEqual } from 'node:util';
@@ -75,6 +75,7 @@ export class DefaultTenantLifecycle extends TenantLifecycle {
   public async provision(input: TenantProvisionInput): Promise<TenantRecord> {
     refuseTenantScope('provision');
     const plan = this.planProvision(input);
+    await checkTenantSettings(plan.settings);
     const seeders = await tenantSeeders();
     const row = await TenantModel.where('id', plan.id).first();
     if (row) this.assertResumable(row, plan);
