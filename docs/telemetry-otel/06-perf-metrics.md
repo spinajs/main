@@ -65,7 +65,8 @@ that interval's export and never reaches the code that measured. The first faile
 `warn` on the `otel` logger (`otel metrics export to <endpoint> failed (<reason>)`, where `<reason>` is the error's
 class and message, redacted as described below); the next failures are not logged until an export succeeds. The
 OpenTelemetry diagnostic logger also gets one error per failed interval, but it is silent unless
-the application installs one (`diag.setLogger`). An `otel.metrics.endpoint` that is not a URL, or a `%` sequence that does not decode in the headers variables, logs
+the application installs one (`diag.setLogger`). That error comes from the OpenTelemetry SDK and is not redacted: it
+carries the collector's status text as the collector sent it. An `otel.metrics.endpoint` that is not a URL, or a `%` sequence that does not decode in the headers variables, logs
 `otel metrics export not started: no OTLP exporter for <endpoint> (<reason>)` once at `error`, with the endpoint
 redacted in both places, and leaves the sink inactive. In both `<reason>`s, besides the endpoint, userinfo is masked in any
 `scheme://user:password@host` the message quotes; a `user:password@host` without a scheme, or a password with an
