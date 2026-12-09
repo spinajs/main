@@ -80,7 +80,8 @@ async function load(location: PluginLocation): Promise<DefinedCompilerPlugin | D
   return plugin;
 }
 
-function listOf(root: string, diagnostics: Diagnostic[]): PackageList {
+/** `spinajs.compilerPlugins` of the package at `root`. An invalid setting is reported as `PLG006` and trusts nothing. */
+export function trustedPackages(root: string, diagnostics: Diagnostic[]): PackageList {
   try {
     return readPluginList(root);
   } catch (err) {
@@ -93,7 +94,7 @@ function listOf(root: string, diagnostics: Diagnostic[]): PackageList {
 export async function loadCompilerPlugins(packageRoot: string): Promise<LoadedPlugins> {
   const root = resolve(packageRoot);
   const diagnostics: Diagnostic[] = [];
-  const trusted = listOf(root, diagnostics);
+  const trusted = trustedPackages(root, diagnostics);
   const plugins: DefinedCompilerPlugin[] = [];
   for (const location of locatePlugins(root)) {
     if (!trusted.matches(location.name)) {

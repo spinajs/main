@@ -1,0 +1,1 @@
+{ "name": "run-app", "version": "1.0.0", "type": "module", "private": true, "dependencies": { "@fixture/usage": "1.0.0" }, "spinajs": { "compilerPlugins": ["@fixture/*"] } }
