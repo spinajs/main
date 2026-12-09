@@ -749,7 +749,8 @@ loosely: a change of an inferred family is never breaking on its own.
 
 `@Index(columns, { unique: true, nullsNotDistinct: true })` states that a unique index treats NULLs as equal (PostgreSQL 15+
 `UNIQUE NULLS NOT DISTINCT`). With the manifest model source (`db.Models.Source = 'manifest'`) this is how a model upsert
-learns it: a row with `NULL` in a member of such an index still targets it, as with the PostgreSQL `tableInfo()`. `migrate-diff`
+learns it: a row with `NULL` in a member of such an index still targets it, as with the PostgreSQL `tableInfo()`. The option
+needs `unique: true`, and it counts only on a dialect whose profile states `nullsNotDistinct` (postgres, PGlite). `migrate-diff`
 does not emit `NULLS NOT DISTINCT` yet; create the index in a migration of your own.
 
 Models are partial by default: a table may have columns no model declares (D19). `@Model(table, { columns: 'exhaustive' })`

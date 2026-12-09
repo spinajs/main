@@ -58,16 +58,20 @@ class PglCumPlain extends ModelBase {
   public Code: string | null;
 
   public Name: string;
+
+  public Email: string | null;
 }
 
 const column = (name: string, family: 'integer' | 'text', primary = false): ModelColumn => ({ name, type: { text: family === 'integer' ? 'number' : 'string' }, primary, nullable: !primary, sql: { family, inferred: true } });
 
-const entry = (className: string, tableName: string, index: ModelIndex): ModelEntry => ({
+const uniqueEmail: ModelColumn = { name: 'Email', type: { text: 'string' }, primary: false, nullable: true, sql: { family: 'text', unique: true } };
+
+const entry = (className: string, tableName: string, index: ModelIndex, extra: ModelColumn[] = []): ModelEntry => ({
   id: `test-app:${className}`,
   className,
   tableName,
   connection: CONNECTION,
-  columns: [column('Id', 'integer', true), column('TenantId', 'integer'), column('Code', 'text'), column('Name', 'text')],
+  columns: [column('Id', 'integer', true), column('TenantId', 'integer'), column('Code', 'text'), column('Name', 'text'), ...extra],
   relations: [],
   indexes: [index],
   source: { file: 'test/composite-unique-manifest.test.ts', line: 1, col: 1, package: 'test-app' },
@@ -77,7 +81,7 @@ const MANIFEST = testManifest({
   models: [
     entry('PglCumCode', 'pgl_cum_code', { columns: ['TenantId', 'Code'], unique: true }),
     entry('PglCumNulls', 'pgl_cum_nulls', { columns: ['TenantId', 'Code'], unique: true, nullsNotDistinct: true }),
-    entry('PglCumPlain', 'pgl_cum_plain', { columns: ['TenantId', 'Code'], unique: true }),
+    entry('PglCumPlain', 'pgl_cum_plain', { columns: ['TenantId', 'Code'], unique: true }, [uniqueEmail]),
   ],
 });
 
@@ -103,7 +107,7 @@ describe('a composite UNIQUE index with db.Models.Source = manifest on PGlite', 
     driver = orm.Connections.get(CONNECTION) as PgliteOrmDriver;
     await driver.executeOnDb('CREATE TABLE pgl_cum_code ("Id" serial PRIMARY KEY, "TenantId" int NOT NULL, "Code" text NOT NULL, "Name" text, CONSTRAINT "uq_pgl_cum_code_TenantId_Code" UNIQUE ("TenantId", "Code"))', [], QueryContext.Schema);
     await driver.executeOnDb('CREATE TABLE pgl_cum_nulls ("Id" serial PRIMARY KEY, "TenantId" int NOT NULL, "Code" text, "Name" text, CONSTRAINT "uq_pgl_cum_nulls_TenantId_Code" UNIQUE NULLS NOT DISTINCT ("TenantId", "Code"))', [], QueryContext.Schema);
-    await driver.executeOnDb('CREATE TABLE pgl_cum_plain ("Id" serial PRIMARY KEY, "TenantId" int NOT NULL, "Code" text, "Name" text, CONSTRAINT "uq_pgl_cum_plain_TenantId_Code" UNIQUE ("TenantId", "Code"))', [], QueryContext.Schema);
+    await driver.executeOnDb('CREATE TABLE pgl_cum_plain ("Id" serial PRIMARY KEY, "TenantId" int NOT NULL, "Code" text, "Name" text, "Email" text, CONSTRAINT "uq_pgl_cum_plain_TenantId_Code" UNIQUE ("TenantId", "Code"), CONSTRAINT "uq_pgl_cum_plain_Email" UNIQUE ("Email"))', [], QueryContext.Schema);
     await orm.reloadTableInfo();
   });
 
@@ -162,8 +166,17 @@ describe('a composite UNIQUE index with db.Models.Source = manifest on PGlite', 
     await PglCumPlain.insert({ TenantId: 1, Code: null, Name: 'second' }, InsertBehaviour.InsertOrUpdate);
 
     expect(await rows('pgl_cum_plain')).to.deep.eq([
-      { Id: 1, TenantId: 1, Code: null, Name: 'first' },
-      { Id: 2, TenantId: 1, Code: null, Name: 'second' },
+      { Id: 1, TenantId: 1, Code: null, Name: 'first', Email: null },
+      { Id: 2, TenantId: 1, Code: null, Name: 'second', Email: null },
     ]);
+  });
+
+  // Were the plain composite flagged too, the row would carry two constraints and the untargeted form fails with 42P10.
+  it('without NULLS NOT DISTINCT, a NULL member leaves the composite out of the target, so the unique column it carries is the target', async () => {
+    await new PglCumPlain({ TenantId: 1, Code: null, Name: 'first', Email: 'a@x' }).insert();
+
+    await PglCumPlain.insert({ TenantId: 1, Code: null, Name: 'second', Email: 'a@x' }, InsertBehaviour.InsertOrUpdate);
+
+    expect(await rows('pgl_cum_plain')).to.deep.eq([{ Id: 1, TenantId: 1, Code: null, Name: 'second', Email: 'a@x' }]);
   });
 });

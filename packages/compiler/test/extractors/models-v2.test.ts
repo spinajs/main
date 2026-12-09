@@ -77,8 +77,11 @@ describe('extractModels v2: SQL specs, relation keys, indexes', () => {
     expect(byName('Post')).to.not.have.any.keys('indexes', 'version', 'exhaustive');
   });
 
-  it('records the nullsNotDistinct option of @Index', () => {
-    expect(byName('Tag').indexes).to.deep.equal([{ columns: ['Name'], unique: true, nullsNotDistinct: true }]);
+  it('records the nullsNotDistinct option of a unique @Index only', () => {
+    expect(byName('Tag').indexes).to.deep.equal([
+      { columns: ['Name'], unique: true, nullsNotDistinct: true },
+      { columns: ['Id', 'Name'], unique: false },
+    ]);
   });
 
   it('records relation keys as the runtime defaults them', () => {

@@ -102,6 +102,7 @@ export function modelIndexes(node: ts.ClassDeclaration, ctx: ExtractorContext): 
       const name = stringValue(propertyInitializer(d.args[1], 'name'), ctx);
       const unique = literalValue(propertyInitializer(d.args[1], 'unique'), ctx) === true;
       const nullsNotDistinct = literalValue(propertyInitializer(d.args[1], 'nullsNotDistinct'), ctx) === true;
-      return [{ ...(name ? { name } : {}), columns, unique, ...(nullsNotDistinct ? { nullsNotDistinct } : {}) }];
+      // @Index refuses the flag without unique at run time; a non-unique index has no NULL handling to record
+      return [{ ...(name ? { name } : {}), columns, unique, ...(unique && nullsNotDistinct ? { nullsNotDistinct } : {}) }];
     });
 }
