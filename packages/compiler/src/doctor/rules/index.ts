@@ -32,6 +32,7 @@ import { acrossTenantsOnSchemaModel, globalTenantMountOptions, rlsWithoutPostgre
 import { tenancyRawSql } from './tenancy-sql.js';
 import { flowTenantEscape, flowUnscopedTenantQuery } from './tenancy-reaches.js';
 import { misplacedCacheDeclaration, publicWithoutVary, sharedRedactedReply } from './cache-rules.js';
+import { rawWriteOnCachedTable } from './cache-raw-writes.js';
 
 export const DEFAULT_RULES: DoctorRule[] = [
   unresolvedInjection,
@@ -87,6 +88,7 @@ export const DEFAULT_RULES: DoctorRule[] = [
   misplacedCacheDeclaration,
   publicWithoutVary,
   sharedRedactedReply,
+  rawWriteOnCachedTable,
 ];
 
 export {

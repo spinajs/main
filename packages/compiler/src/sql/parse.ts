@@ -85,3 +85,25 @@ export function parseSql(text: string, profile: SqlDialectProfile): ParseResult 
     return { ok: false, message: syntaxMessage(err) };
   }
 }
+
+const WRITES: ReadonlySet<unknown> = new Set(['insert', 'replace', 'update', 'delete']);
+
+const tableOf = (target: unknown): string | undefined => {
+  if (target === null || typeof target !== 'object') return undefined;
+  const table: unknown = Reflect.get(target, 'table');
+  return typeof table === 'string' ? table.toLowerCase() : undefined;
+};
+
+/** The tables the statements insert into, update or delete from, lower-cased, each once. */
+export function writtenTables(statements: readonly SqlNode[]): string[] {
+  const out = new Set<string>();
+  for (const statement of statements) {
+    if (!WRITES.has(statement.type)) continue;
+    const targets: unknown[] = Array.isArray(statement.table) ? statement.table : [];
+    for (const target of targets) {
+      const table = tableOf(target);
+      if (table !== undefined) out.add(table);
+    }
+  }
+  return [...out];
+}
