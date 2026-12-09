@@ -287,7 +287,8 @@ describe('General model tests', () => {
     expect(data.Id).to.eq(1);
     expect(data.Owner).to.be.not.null;
     expect(data.Owner.Id).to.eq(10);
-    expect(dehydrate.calledTwice).to.be.true;
+    // one walk for the whole tree: the nested Owner goes through dehydrateNode(), not through dehydrate()
+    expect(dehydrate.calledOnce).to.be.true;
   });
 
   /**
