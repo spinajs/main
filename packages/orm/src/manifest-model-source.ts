@@ -1,7 +1,8 @@
-import { ManifestMissing, type ColumnFamily, type ColumnSqlSpec, type Manifest, type ModelColumn, type ModelEntry, type SqlDialectProfile } from '@spinajs/manifest';
+import { ManifestMissing, type ColumnFamily, type ColumnSqlSpec, type Manifest, type ModelColumn, type ModelEntry, type ModelIndex, type SqlDialectProfile } from '@spinajs/manifest';
 import { RawQuery } from './builders/raw.js';
 import { ColumnType } from './enums.js';
 import type { IColumnDescriptor } from './interfaces.js';
+import { indexName } from './schema-diff/diff.js';
 import { familiesOf, reportsNullability } from './schema-diff/families.js';
 import { autoIncrementOf, columnSpecOf } from './schema-diff/target.js';
 
@@ -52,11 +53,22 @@ function uniqueKey(entry: ModelEntry, sql: ColumnSqlSpec, dialect: SqlDialectPro
   return sql.nativeType !== undefined ? sql.nativeType.toLowerCase() !== rowid : !familiesOf(rowid, dialect)?.includes(sql.family);
 }
 
+/**
+ * The model's unique constraints: its unique `@Index`es and each non-key `@Column({ unique })`. Each is named as
+ * migrate-diff names the indexes it creates; the name only groups the columns of one constraint.
+ */
+function uniqueIndexes(entry: ModelEntry): ModelIndex[] {
+  const single = entry.columns.filter((c) => !c.primary && columnSpecOf(c).unique === true).map((c): ModelIndex => ({ columns: [c.name], unique: true }));
+  return [...(entry.indexes ?? []).filter((i) => i.unique), ...single];
+}
+
 /** The model's column descriptors from the manifest alone, shaped as `dialect`'s driver's `tableInfo()` shapes them. */
 export function manifestColumns(entry: ModelEntry, dialect?: SqlDialectProfile): IColumnDescriptor[] {
+  const unique = uniqueIndexes(entry);
   return entry.columns.map((column) => {
     const sql = columnSpecOf(column);
     const native = sql.nativeType ?? FAMILY_TYPES[sql.family];
+    const constraints = unique.filter((i) => i.columns.includes(column.name)).map((i) => indexName(entry.tableName, i));
     return {
       Name: column.name,
       Type: native,
@@ -70,7 +82,10 @@ export function manifestColumns(entry: ModelEntry, dialect?: SqlDialectProfile):
       AutoIncrement: autoIncrementOf({ sql, primary: column.primary }),
       Converter: null,
       Schema: undefined,
-      Unique: (column.primary && uniqueKey(entry, sql, dialect)) || sql.unique === true,
+      // A composite's member is not Unique: the untargeted onDuplicate() names every Unique column, which then matches
+      // no constraint on sqlite or mssql. UniqueConstraints still groups it.
+      Unique: (column.primary && uniqueKey(entry, sql, dialect)) || sql.unique === true || unique.some((i) => i.columns.length === 1 && i.columns[0] === column.name),
+      ...(constraints.length > 0 ? { UniqueConstraints: constraints } : {}),
       Uuid: false,
       Ignore: false,
       Aggregate: false,
