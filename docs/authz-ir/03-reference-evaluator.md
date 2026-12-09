@@ -1,0 +1,57 @@
+# The reference evaluator
+
+`IREvaluator` answers a check from a `PolicyIR` and a `TupleSource`. It is small and direct on purpose: it is the reference the real engine, decision replay and the verifier are compared with, never the engine an app runs.
+
+```ts
+import { IREvaluator, MemoryTupleSource } from '@spinajs/authz-ir';
+
+const tuples = new MemoryTupleSource(ir)
+  .add({ type: 'org', id: 'o1' }, 'role__accountant', { type: 'user', id: 'u1' })
+  .setColumn('Invoice', 'project_id', { type: 'invoice', id: 'i1' }, { type: 'project', id: 'p1' });
+
+const evaluator = new IREvaluator(ir, tuples, { maxDepth: 8 });
+const { truth, tree } = await evaluator.check({ principal: { type: 'user', id: 'u1' }, permission: 'invoice:read', resource: { type: 'invoice', id: 'i1' }, context: { resource: { status: 'open' } } });
+```
+
+## Methods
+
+| Method | Answers |
+| --- | --- |
+| `check(input)` | `{ truth, tree }` for `allowed(p, perm, r) = perm(p, r) ∧ ceiling(p, perm, r) ∧ delegation(p, perm, r)`. `input` holds the `principal` (type, id, attributes, ceiling, `onBehalfOf`, delegation), the `permission`, the `resource` (the id may be left out on `$global`), the caveat `context` and the instant `at` (default now). |
+| `expand(object, relation)` | One level of the userset rewrite of `object#relation` (Zanzibar Expand), as a `UsersetTree`. Throws `TypeError` for an unknown relation. |
+| `listObjects({ principal, permission, type, ... })` | The objects of `type` the check allows, sorted, as an async iterable. |
+| `listSubjects(object, permission, subjectType)` | The subjects of `subjectType` the check allows on `object`, the wildcard included, sorted. |
+
+`listObjects` and `listSubjects` throw `IRLimitExceeded` when the candidates outgrow `maxCalls`.
+
+## Three-valued answers
+
+`truth` is `'allow'`, `'deny'` or `'unknown'`, combined in Kleene logic (`and3`, `or3`, `not3`): the same three values as ReBAC's `member`, `not` and `unknown` and a residual's TRUE, FALSE and UNKNOWN. `unknown` is the answer through an opaque rewrite, an unknown caveat, a caveat whose context lacks an attribute it reads, a condition that throws, and a check that needs more than `maxCalls` node evaluations.
+
+`tree` is an `ExplainNode`: `{ label, truth, children, source }`, one node per step, with `source` locating the step in the IR or the data. On a caveat node `tupleContext` lists the paths a conditional tuple's context set.
+
+## Caveats
+
+A caveat compiles its `Condition` with the core condition compiler and evaluates it against the request. A conditional tuple's own context, keyed by parameter path, wins over the request context; the instant is always the evaluation's. `IREvaluatorOptions.functions` gives the condition functions caveats may call (default the core built-ins).
+
+## Limits
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `maxDepth` | `8` | Tuple hops from the requested object, as ReBAC. |
+| `maxCalls` | `10000` | Node evaluations per check, as ReBAC; past it the answer is `unknown`. |
+
+## `MemoryTupleSource`
+
+A `TupleSource` in memory, for tests and verifier witnesses. `add(object, relation, subject)` and `remove(...)` hold tuples of `tuples` and `ancestor` relations; `setColumn(model, column, object, target)` holds column relations (`undefined` clears the column, a NULL foreign key). Given the IR, it also answers reverse lookups on column relations. A `TupleSource` of your own implements `read`, `reverse` and `column`.
+
+## Where it is the oracle
+
+- `irAgreement` of `@spinajs/authz-testing` checks that the engine and the evaluator agree on generated policies and data.
+- Decision replay evaluates a logged decision again with the evaluator, on the policy and data as they were ([Policy versions](../authz-orm/09-policy-versions.md)).
+- The verifier re-runs every counterexample through the evaluator before it reports it ([Engines and verdicts](../authz-verify/02-engines-and-verdicts.md)).
+
+## Related
+
+- [The IR](01-the-ir.md).
+- [`@spinajs/authz-testing`](../authz-testing/README.md).

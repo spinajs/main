@@ -4620,7 +4620,7 @@
   },
   "packages/intl-orm/src/model.ts": {
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 6
+      "count": 4
     }
   },
   "packages/intl-orm/test/intl-orm.test.ts": {
@@ -6379,11 +6379,8 @@
     }
   },
   "packages/orm/src/dehydrators.ts": {
-    "@typescript-eslint/no-unsafe-call": {
-      "count": 1
-    },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 12
+      "count": 4
     },
     "complexity": {
       "count": 1
@@ -6513,7 +6510,7 @@
       "count": 2
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 49
+      "count": 39
     },
     "@typescript-eslint/no-unsafe-return": {
       "count": 14
