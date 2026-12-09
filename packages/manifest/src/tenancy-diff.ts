@@ -33,6 +33,16 @@ function modelChanges(base: TenancyModel[], head: TenancyModel[]): TenancyChange
   return out;
 }
 
+/** `row` is what `@spinajs/tenancy-orm` uses where neither the model nor the configuration states an isolation. */
+const effectiveIsolation = (tenant: ModelTenant): string => tenant.isolation ?? 'row';
+
+/** Every tenant model that states no isolation moves its tables with the default, so that change is breaking. */
+function defaultsChanges(base: ModelTenant, head: ModelTenant): TenancyChange[] {
+  const moved = FACETS.filter(([, of]) => of(base) !== of(head)).map(([name, of]) => `${name} changed from ${of(base)} to ${of(head)}`);
+  if (moved.length === 0) return [];
+  return [{ kind: 'changed', id: 'tenancy defaults', breaking: effectiveIsolation(base) !== effectiveIsolation(head), detail: moved.join('; ') }];
+}
+
 const entryId = (entry: TenancyEntryPoint): string => `${entry.kind} ${entry.id}`;
 /** Two packages may each have a `job:<Class>` or a schedule of the same name. */
 const entryKey = (entry: TenancyEntryPoint): string => `${entry.source.package} ${entryId(entry)}`;
@@ -87,8 +97,8 @@ function escapeChanges(base: TenancyEscape[], head: TenancyEscape[]): TenancyCha
   return out;
 }
 
-/** The tenancy rows of a manifest diff: tenant models, entry points whose scope moved, and escapes with their reasons. */
+/** The tenancy rows of a manifest diff: the build's tenancy defaults, tenant models, entry points whose scope moved, and escapes with their reasons. */
 export function tenancyChanges(base: Manifest, head: Manifest): TenancyChange[] {
   const [b, h] = [base.tenancy, head.tenancy];
-  return [...modelChanges(b?.models ?? [], h?.models ?? []), ...entryChanges(entryTenancies(base), entryTenancies(head)), ...escapeChanges(b?.escapes ?? [], h?.escapes ?? [])];
+  return [...defaultsChanges(base.tenancyDefaults ?? {}, head.tenancyDefaults ?? {}), ...modelChanges(b?.models ?? [], h?.models ?? []),...entryChanges(entryTenancies(base), entryTenancies(head)), ...escapeChanges(b?.escapes ?? [], h?.escapes ?? [])];
 }

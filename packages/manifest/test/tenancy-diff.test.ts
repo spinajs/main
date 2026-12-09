@@ -28,6 +28,19 @@ describe('diffManifest tenancy', () => {
     ]);
   });
 
+  it('reports changed tenancy defaults of the build as one row; a change of the isolation a model gets is breaking', () => {
+    const built = (tenancyDefaults?: ModelTenant): Manifest => manifestWith({ ...(tenancyDefaults ? { tenancyDefaults } : {}) });
+    expect(rows(built({ isolation: 'schema' }), built({ isolation: 'schema' }))).to.deep.equal([]);
+    expect(rows(built(), built({ isolation: 'schema', rls: true }))).to.deep.equal([
+      { section: 'tenancy', kind: 'changed', id: 'tenancy defaults', breaking: true, detail: 'isolation changed from default to schema; rls changed from default to on' },
+    ]);
+    expect(rows(built({ column: 'org_id', rls: true }), built({ column: false }))).to.deep.equal([
+      { section: 'tenancy', kind: 'changed', id: 'tenancy defaults', breaking: false, detail: 'column changed from org_id to none; rls changed from on to default' },
+    ]);
+    // row is what a model gets where nothing states an isolation, so recording it moves no model.
+    expect(rows(built(), built({ isolation: 'row' })).map((c) => c.breaking)).to.deep.equal([false]);
+  });
+
   it('reports an entry point whose tenancy changed; only a route that now requires a tenant is breaking', () => {
     const base = withTenancy({
       entryPoints: [

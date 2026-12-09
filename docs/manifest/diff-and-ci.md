@@ -173,13 +173,14 @@ Socket changes are reported, not classified. Review them by hand.
 
 ### Tenancy
 
-The `tenancy` section compares the manifest `tenancy` sections (see [Tenancy facts](README.md#tenancy-facts)). Its rows are for a reviewer; one of them is breaking. A manifest without the section is compared as one whose entry points all have no scope, so turning tenancy on for every route shows each route as `tenancy changed from none to required`, and turning it off shows the reverse.
+The `tenancy` section compares the manifest `tenancy` sections (see [Tenancy facts](README.md#tenancy-facts)). It also compares `tenancyDefaults`, the `tenancy.orm` values the build recorded. Its rows are for a reviewer; two of them can be breaking. A manifest without the section is compared as one whose entry points all have no scope, so turning tenancy on for every route shows each route as `tenancy changed from none to required`, and turning it off shows the reverse.
 
 | Row | Id | Breaking | Detail |
 | --- | --- | --- | --- |
 | A model becomes a tenant model | `model <id>` | no | `now a tenant model (isolation default, column org_id, rls default)` |
 | A model stops being one | `model <id>` | no | `no longer a tenant model: its rows are not confined to a tenant` |
 | Its isolation, column or RLS changes | `model <id>` | no | `isolation changed from row to schema` |
+| A recorded `tenancy.orm` default changes | `tenancy defaults` | yes when the isolation a model that states none gets changes (an absent isolation counts as `row`), because the tables of every such model move; no otherwise | `isolation changed from default to schema; rls changed from default to on` |
 | The tenancy of an entry point changes | `<kind> <id>` | yes when a route now requires a tenant (by its decorator or by the global `TenantMiddleware`), because a client that sends none is refused; no otherwise | `tenancy changed from none to required` |
 | An entry point that declares its tenancy appears | `<kind> <id>` | no | `declares tenancy all (operator console)` |
 | An escape is added or removed | `acrossTenants <package>:<file> on <Model>`, `runAcrossTenants <package>:<file>` | no | `reason: nightly dunning report`, or `no literal reason` |
