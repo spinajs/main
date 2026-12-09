@@ -32,7 +32,10 @@ function readAsTheRunDoes(input: object, mutable: Set<PropertyKey>): void {
   for (const key of mutable) if (Object.hasOwn(input, key)) Reflect.get(input, key);
 }
 
-/** deepFreeze freezes in place; its Readonly<T> result would not fit the context's output type. */
+/**
+ * Not util's frozenCopy: it cuts values nested deeper than 16 levels and does not keep cycles. deepFreeze freezes in
+ * place; its Readonly<T> result would not fit the context's output type.
+ */
 function frozenCopyOf<T>(value: T): T {
   const copy = structuredClone(value);
   deepFreeze(copy);
