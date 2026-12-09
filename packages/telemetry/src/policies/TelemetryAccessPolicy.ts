@@ -52,9 +52,6 @@ export class TelemetryAccessPolicy extends SlotAccessPolicy {
   @Config('configuration.isProduction')
   protected IsProduction: unknown;
 
-  @Config('telemetry.endpoints', { defaultValue: {} })
-  protected Endpoints: Record<string, { enabled?: boolean } | undefined>;
-
   protected admitsUnauthenticated(req: Request): boolean {
     return isTelemetryService(req.storage.Principal);
   }

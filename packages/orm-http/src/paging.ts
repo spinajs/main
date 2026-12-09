@@ -122,7 +122,7 @@ export function readSorting(input: { by?: unknown } | undefined | null, sortable
 
   const sorts: Sort[] = [];
   for (const entry of [...(by as unknown[]), fallback]) {
-    const sort = readSort(entry as { column?: unknown; order?: unknown }, sortable, fallback, options);
+    const sort = readSort<unknown>(entry as { column?: unknown; order?: unknown }, sortable, fallback, options);
     if (!sorts.some((known) => known.column === sort.column)) {
       sorts.push(sort);
     }
