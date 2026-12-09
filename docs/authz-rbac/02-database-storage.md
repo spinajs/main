@@ -225,7 +225,7 @@ HTTP listing serialise such an expiry as `null`
 rows with SQL instead. The change log stores such an expiry as `null` too, so `authz:replay` of a decision taken while
 the row was unreadable reads the assignment as never expiring.
 
-Before upgrading, find the rows in `authz_assignment`, `authz_rule` and `authz_link` (key `id`) and
+Find such rows in `authz_assignment`, `authz_rule` and `authz_link` (key `id`) and
 `authz_subject_membership` (key `member_key, set_key`, no `id`) with the queries below (the same `WHERE` for each
 table) and repair them with a real instant, or with `NULL` where the row must never expire:
 
@@ -254,9 +254,7 @@ fraction, a zone name, a blob, `T24:00`). Leave such a row as it is when that in
 SQL was run read-only as valid T-SQL in review).
 
 Repair an assignment first: `authz:membership-rebuild` then rewrites the membership rows (it does not read the old
-ones). After upgrading, run `authz:membership-verify`: a membership recomputed before this release from such an
-assignment is stored as never expiring; the command refuses, naming the assignment, until it is repaired, and then
-lists the membership as changed when the repaired assignment has an expiry; `authz:membership-rebuild` rewrites it.
+ones). `authz:membership-verify` refuses, naming the assignment, until it is repaired.
 The stores' SQL filter keeps such a value whatever the database's order makes of it (a PostgreSQL `-infinity`, a
 MySQL `0000-00-00` or zero month, SQLite text such as `''`), so the model refuses the row as above instead of a deny
 assignment, a rule or a membership holding it being dropped, on SQLite, PostgreSQL, PGlite and MySQL alike (checks; on
@@ -267,7 +265,7 @@ grants nothing, and a deny role it assigns stays in force. The SQLite values the
 the converter but not by SQL: the stores' filter keeps them for the converter to judge, and those two SQL forms count
 no grant and keep every deny that holds one. The admin user listing's role filter (`users-http`) still compares
 `expires_at` in SQL and lists such a holder until the row is repaired. Row level security policies are SQL that
-`authz:rls --out <dir>` wrote into a migration, so they keep comparing `expires_at` as before until they are replaced.
+`authz:rls --out <dir>` wrote into a migration, so they keep comparing `expires_at` in SQL until they are replaced.
 A regenerated migration creates the policies again and fails on a database that holds them (`policy … already
 exists`): run the `DROP POLICY IF EXISTS …` statements of the old `AuthzRls_*` migration's `DOWN` list, then
 `migrate-up` with the new one, in one deployment step (in between the tables keep `FORCE ROW LEVEL SECURITY` with no
