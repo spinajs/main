@@ -18,6 +18,11 @@ describe('the plugin list', () => {
     expect(list.patterns).to.deep.equal(['@acme/*', 'my-app', '@other/one']);
   });
 
+  it('matches only package names: a key that leaves its folder is none', () => {
+    expect(['@acme/../evil', '@acme/..\\evil', '@acme/a/b'].some((name) => packageList(['@acme/*']).matches(name))).to.equal(false);
+    expect(packageList(['x']).matches('x/../x')).to.equal(false);
+  });
+
   it('is @spinajs/* when the package sets nothing', () => {
     expect(DEFAULT_COMPILER_PLUGINS).to.deep.equal(['@spinajs/*']);
     const list = readPluginList(packageAt({ name: 'app' }));
