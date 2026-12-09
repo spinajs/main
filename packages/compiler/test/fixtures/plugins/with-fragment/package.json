@@ -1,0 +1,1 @@
+{ "name": "@fixture/with-fragment", "version": "1.0.0", "type": "module", "spinajs": { "manifest": "manifest.fragment.json" } }

@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
 import type { ts } from '@spinajs/compiler-api';
 import { MANIFEST_VERSION, type AuthzSection, type Diagnostic, type ManifestFragment, type ModelEntry, type SourceRef } from '@spinajs/manifest';
-import { compareCodeUnits } from './sort.js';
+import { compareCodeUnits, compareSource, sortBySource } from './sort.js';
 import { createProgramFromTsconfig } from './program.js';
 import { createContext, type Extractor, type ExtractorContext } from './context.js';
 import { extractClassProperties } from './extractors/injections.js';
@@ -49,12 +49,6 @@ export interface AnalyzeOptions extends Partial<AppDirs> {
    * `mountedBy` unless a scan of those dirs brings it in. The dirs map back to the sources through the tsconfig `outDir`
    * and `rootDir`. Without them nothing is marked.
    */
-}
-
-const compareSource = (a: SourceRef, b: SourceRef): number => compareCodeUnits(a.file, b.file) || a.line - b.line || a.col - b.col;
-
-function sortBySource<T extends { source: SourceRef }>(entries: T[]): T[] {
-  return [...entries].sort((a, b) => compareSource(a.source, b.source));
 }
 
 function sortDiagnostics(diagnostics: Diagnostic[]): Diagnostic[] {
@@ -107,7 +101,7 @@ export async function analyzePackage(options: AnalyzeOptions): Promise<ManifestF
   const found = await loadCompilerPlugins(root);
   const ctx = createContext(loaded, pkg.name, root, { schemaDerivation: options.schemaDerivation, trusted: found.trusted });
   ctx.diagnostics.push(...found.diagnostics, ...orderPlugins(found.plugins).diagnostics);
-  const files = [...loaded.sourceFiles].sort((a, b) => compareCodeUnits(a.fileName, b.fileName));
+  const files = ctx.sourceFiles;
 
   const run = <T extends { source: SourceRef }>(extractor: Extractor<T>): T[] => sortBySource(files.flatMap((f) => extractor(ctx, f)));
   const outDir = outDirOf(root, loaded.program.getCompilerOptions().outDir);

@@ -52,7 +52,7 @@ export const isSectionName = (value: string): value is SectionName => Object.has
 
 export const isArraySectionName = (value: string): value is ArraySectionName => isSectionName(value) && SECTIONS[value] === 'list';
 
-const isObjectSectionName = (value: string): value is ObjectSectionName => isSectionName(value) && SECTIONS[value] === 'object';
+export const isObjectSectionName = (value: string): value is ObjectSectionName => isSectionName(value) && SECTIONS[value] === 'object';
 
 export function isSectionRef(value: string): value is SectionRef {
   if (isSectionName(value)) return true;

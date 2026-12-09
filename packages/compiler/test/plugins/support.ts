@@ -13,6 +13,7 @@ export const APP_PACKAGES: Record<string, string> = {
   '@fixture/outside': 'outside',
   '@fixture/two': 'two',
   '@fixture/unbuilt': 'unbuilt',
+  '@fixture/with-fragment': 'with-fragment',
   'impostor-dep': 'impostor',
   'odd-field-dep': 'odd-field',
   'outside-dep': 'outside',
