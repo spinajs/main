@@ -108,6 +108,11 @@ const ROUTES = [
     scalar(2, 'name', 'FromQuery', 'String', 'test/get_name'),
     scalar(3, 'big', 'FromQuery', 'BigInt', 'test/get_big'),
   ]),
+  route('need', 'get', [
+    { ...scalar(0, 'id', 'FromQuery', 'Number', 'test/get_id'), options: { required: true } },
+    { ...scalar(1, 'name', 'FromQuery', 'String', 'test/get_name'), options: { required: true } },
+    { ...scalar(2, 'big', 'FromQuery', 'BigInt', 'test/get_big'), options: { required: true } },
+  ]),
   route('fields', 'get', Object.keys(FIELDS).map((name, i) => json(i, name, 'FromQuery', `test/Field${cap(name)}`, 'json'))),
 ];
 
@@ -218,6 +223,16 @@ describe('emitZod: coerced variants, scalar arguments and defaults', function ()
         expect(name.safeParse('a').success).to.equal(false);
         expect(['12', '0x10', true].map((v) => big.safeParse(v).success)).to.deep.equal([true, true, true]);
         expect(['1.5', undefined].map((v) => big.safeParse(v).success)).to.deep.equal([false, false]);
+      });
+
+      // RouteArgs refuses a missing, null or empty value of a { required: true } argument (400) before converting it.
+      it('refuses an absent { required: true } scalar argument, as RouteArgs does', () => {
+        const { id, name, big } = routes().items.need;
+        for (const [schema, present] of [[id, '5'], [name, 'ab'], [big, '12']] as const) {
+          expect(schema.safeParse(present).success, String(present)).to.equal(true);
+          expect(['', null, undefined].map((v) => schema.safeParse(v).success), String(present)).to.deep.equal([false, false, false]);
+        }
+        expect(big.safeParse('1.5').success).to.equal(false);
       });
 
       it('exports the defaults of an object schema for a form, and none for other schemas', () => {

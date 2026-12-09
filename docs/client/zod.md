@@ -25,7 +25,7 @@ export async function writeZod(): Promise<string> {
 | `routeSchemas.<controller>.<handler>.<argument>` | what the server checks for each argument of each route (below) |
 | `replySchemas`, `zodReplies()` | with `--zod-replies`: lenient reply schemas, see [Reply parsing and form errors](reply-parsing-and-forms.md) |
 
-`routeSchemas` follows how the server checks each argument: a whole-body root accepts undeclared keys and drops them (`z.object(X.shape)`), a whole query, path, header or cookie root is closed and coerced (`<Name>Coerced`), a single number or boolean argument is converted first (`z.preprocess(numberArgument, ...)`). A JSON query argument (`?query=<json>`) is parsed, then coerced like any other query value.
+`routeSchemas` follows how the server checks each argument: a whole-body root accepts undeclared keys and drops them (`z.object(X.shape)`), a whole query, path, header or cookie root is closed and coerced (`<Name>Coerced`), a single number or boolean argument is converted first (`z.preprocess(numberArgument, ...)`). A JSON query argument (`?query=<json>`) is parsed, then coerced like any other query value. An absent (`undefined`, `null` or `''`) number, string or bigint argument passes, as the server accepts it; one whose decorator declares `{ required: true }` (`@Query({ required: true })`) is refused, as the server answers 400. A TypeScript parameter that is not optional is not required: the server only checks the decorator option. An absent `{ required: true }` boolean argument still passes (it reads as `false`), although the server answers 400.
 
 ## Mapping
 
@@ -78,7 +78,7 @@ An explicit `@Schema` the server validates with `DataValidator` and the app's `v
 - A JSON body is never coerced; query, path, header and cookie values are, with Ajv's table (`coerceNumber`, `coerceInteger`, `coerceBoolean`, `coerceNull`, `coerceArray` in `@spinajs/client/formats`). Ids under the strict prefixes `authn.` and `authz.` are never coerced.
 - A value that would become `Infinity` or `NaN` is refused, as the server refuses non-finite numbers.
 - Comparisons (`const`, `enum`, `uniqueItems`) treat an own `valueOf`, `toString` or `__proto__` key as data, as the server does.
-- The client test suite runs every generated schema of the app-basic and schema-corpus manifests against the server's own `ManifestValidator` on seeded random inputs, for `<Name>Schema`, `<Name>Coerced` and the reply variants. A schema stricter than the server fails it; a looser one fails it unless a diagnostic above names the keyword. A second suite boots the app-basic fixture and sends each route argument values on both sides of its schema: every value `routeSchemas` accepts reaches the handler, every value it rejects is answered 400.
+- The client test suite runs every generated schema of the app-basic and schema-corpus manifests against the server's own `ManifestValidator` on seeded random inputs, for `<Name>Schema`, `<Name>Coerced` and the reply variants. A schema stricter than the server fails it; a looser one fails it unless a diagnostic above names the keyword. A second suite boots the app-basic fixture and sends each route argument values on both sides of its schema: every value `routeSchemas` accepts reaches the handler, every value it rejects is answered 400. The fixture declares no `{ required: true }` argument, so the absent boolean case above is not covered.
 
 ## Forms with react-hook-form
 
