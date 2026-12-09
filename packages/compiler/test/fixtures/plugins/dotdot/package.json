@@ -1,0 +1,15 @@
+{
+  "name": "plugins-dotdot",
+  "version": "1.0.0",
+  "type": "module",
+  "private": true,
+  "dependencies": {
+    "@fixture/../../escape": "1.0.0",
+    "@fixture/..\\..\\escape": "1.0.0"
+  },
+  "spinajs": {
+    "compilerPlugins": [
+      "@fixture/*"
+    ]
+  }
+}
