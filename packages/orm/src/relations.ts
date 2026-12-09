@@ -15,7 +15,7 @@ import type _ from 'lodash';
 import { JoinMethod } from './enums.js';
 import { extractModelDescriptor } from './descriptor.js';
 import { registerRelation } from './relation-registry.js';
-import { whereVisible } from './builders/create-query.js';
+import { whereVisible } from './visibility.js';
 import { ORM_CONNECTION } from './tokens.js';
 import type { BuilderExecution } from './extensions.js';
 

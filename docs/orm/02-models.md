@@ -312,9 +312,18 @@ updateModelDescriptor(Invoice, (d) => {
   backslash or an unbalanced quote or parenthesis in it adds the group too. A query whose conditions
   have no `OR` compiles as before. Call `withDeleted()` / `withArchived()` to read deleted or archived rows.
 - Update and delete builders carry neither filter: a bulk `update(...).where(...).orWhere(...)` or
-  `destroy()` also changes soft-deleted and archived rows.- `withDeleted()` and `withArchived()` remove only the filter the model added. A
+  `destroy()` also changes soft-deleted and archived rows.
+- `withDeleted()` and `withArchived()` remove only the filter the model added. A
   `whereNull('DeletedAt')` the query writes itself is a condition of its own and stays.
-- `populate()` adds the related model's filters too, eager (`Owner.where(...).populate('Notes')`) or lazy on a loaded model (`owner.Notes.populate()`, `note.Owner.populate()`), for every relation kind, `@Recursive()` included. A belongs-to populate filters in its join's `ON`: an owner whose parent is deleted is still returned, with the relation empty. `withDeleted()` / `withArchived()` in the populate callback remove them.
+- `populate()` adds the related model's filters too, eager (`Owner.where(...).populate('Notes')`) or lazy
+  on a loaded model (`owner.Notes.populate()`, `note.Owner.populate()`, `owner.Tags.populate()`), for
+  has-many, belongs-to, many-to-many and `@Recursive()` relations. A belongs-to populate filters in its
+  join's `ON`: an owner whose parent is deleted is still returned, with the relation empty; a dotted
+  `where('Parent.Name', ...)` does not match such an owner and `orderBy('Parent.Name')` sorts it as
+  `NULL`. `withDeleted()` / `withArchived()` in the populate callback remove the filters.
+- An eager many-to-many populate does not apply the junction model's own `@SoftDelete()` /
+  `@Archived()`: a deleted link still connects its target. A lazy `owner.Tags.populate()` and the static
+  `Model.populate()` apply it.
 - Both filters apply only when the column is in `descriptor.Columns`. A model whose table info did
   not load is not filtered.
 - `@UpdatedAt()` is stamped only when at least one other column changed. A no-op `update()` writes

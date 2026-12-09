@@ -30,6 +30,9 @@ class EpKidTag extends ModelBase<EpKidTag> {
   public kid_id: number;
 
   public tag_id: number;
+
+  @BelongsTo(EpTag, 'tag_id', 'Id')
+  public Tag: SingleRelation<EpTag>;
 }
 
 @Connection('sqlite')
@@ -143,6 +146,30 @@ describe('sqlite eager populate of a soft-deleted or archived target', function 
 
     expect(names(root.Children)).to.deep.eq(['b']);
     expect(names(root.Children[0].Children)).to.deep.eq(['b2']);
+  });
+
+  it('a belongs-to nested under a has-many keeps a live parent', async () => {
+    const parent = await EpParent.where('Id', 1)
+      .populate('Kids', function () {
+        this.populate('Parent');
+      })
+      .first();
+    if (!parent) throw new Error('parent 1 is missing');
+
+    expect([...parent.Kids].map((k) => k.Parent.Value?.Name)).to.deep.eq(['alive']);
+  });
+
+  it('a lazy many-to-many populate returns no archived target', async () => {
+    const kid = await EpKid.where('Id', 1).first();
+    if (!kid) throw new Error('kid 1 is missing');
+    await kid.Tags.populate();
+
+    expect(names(kid.Tags)).to.deep.eq(['t-alive']);
+  });
+
+  it('a dotted where() on a belongs-to matches no soft-deleted parent', async () => {
+    expect(await EpKid.where('Parent.Name', 'gone')).to.deep.eq([]);
+    expect(names(await EpKid.where('Parent.Name', 'alive'))).to.deep.eq(['k-alive']);
   });
 
   it('withDeleted() in a has-many populate callback returns soft-deleted members too', async () => {

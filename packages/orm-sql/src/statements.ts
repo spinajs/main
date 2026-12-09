@@ -375,7 +375,7 @@ function primaryKeyOf(model: ModelBase): unknown {
   return pk;
 }
 
-/** The filter createQuery adds for a `@SoftDelete` or `@Archived` model, the one `withDeleted()` / `withArchived()` remove. */
+/** The filter createQuery or a relation query adds for a `@SoftDelete` or `@Archived` model, the one `withDeleted()` / `withArchived()` remove. */
 function isVisibilityFilter(statement: IQueryStatement, model: Constructor<ModelBase> | undefined): boolean {
   if (statement.Scope !== true || !(statement instanceof WhereStatement) || model === undefined) {
     return false;
