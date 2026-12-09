@@ -553,7 +553,7 @@ export class ModelBase<M = unknown> implements IModelBase {
   /**
    *
    * Checks if model with pk key / unique fields exists and if not creates one and saves to db
-   * NOTE: it checks for unique fields too.
+   * NOTE: it checks for the unique fields `data` carries too.
    *
    * @param data - model width data to check
    */
@@ -1810,9 +1810,13 @@ export const MODEL_STATIC_MIXINS = staticMixins({
       wherePk(query, description, pk);
     }
 
-    // check for all unique columns ( unique constrain )
-    description.Columns.filter((c) => c.Unique).forEach((c) => {
-      query.andWhere(c.Name, (data as any)[c.Name]);
+    // The key is matched through `pk` only: PostgreSQL reports a primary key column as Unique too,
+    // and a row about to be inserted has no generated key in `data`.
+    description.Columns.filter((c) => c.Unique && !c.PrimaryKey).forEach((c) => {
+      const value: unknown = Reflect.get(data ?? {}, c.Name);
+      if (value !== undefined) {
+        query.andWhere(c.Name, value);
+      }
     });
 
     _prepareOrderBy(description, query);
