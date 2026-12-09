@@ -1788,6 +1788,10 @@ export interface IJoinCompiler {
  *  Definitions of query compiler are needed for DI resolving
  * ==========================================================
  */
+/**
+ * @deprecated Registered and resolved by nothing: a recursive query is compiled by the select compiler's `recursive()`
+ * (extend the dialect's select compiler and register it as `SelectQueryCompiler`). Removed in 5.0.
+ */
 @NewInstance()
 export abstract class RecursiveQueryCompiler implements IQueryCompiler {
   public abstract compile(): ICompilerOutput;
@@ -1919,6 +1923,10 @@ export abstract class OrderByQueryCompiler implements IQueryCompiler {
   public abstract compile(): ICompilerOutput;
 }
 
+/**
+ * @deprecated Registered and resolved by nothing: `GROUP BY` is compiled by the select compiler's `group()`
+ * (extend the dialect's select compiler and register it as `SelectQueryCompiler`). Removed in 5.0.
+ */
 @NewInstance()
 export abstract class GroupByQueryCompiler implements IQueryCompiler {
   public abstract compile(): ICompilerOutput;

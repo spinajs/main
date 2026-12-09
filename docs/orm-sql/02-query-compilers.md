@@ -68,8 +68,8 @@ Every token below is an abstract class from `@spinajs/orm`. "SqlDriver" means `S
 | `OnDuplicateQueryCompiler` | the insert compiler, for `onDuplicate()` | `SqlOnDuplicateQueryCompiler` | driver | one |
 | `LimitQueryCompiler` | the select and delete compilers | `SqlLimitQueryCompiler` | driver | one |
 | `OrderByQueryCompiler` | the select compiler | `SqlOrderByQueryCompiler` | SqlDriver; SQLite, MSSQL override | one |
-| `GroupByQueryCompiler` | nothing in the shipped compilers (the select compiler mixes in `SqlGroupByCompiler`) | `SqlGroupByCompiler` | SqlDriver | one |
-| `RecursiveQueryCompiler` | nothing in the shipped compilers (the select compiler mixes in `SqlWithRecursiveCompiler`) | `SqlWithRecursiveCompiler` | SQLite, MySQL, PostgreSQL | one |
+| `GroupByQueryCompiler` | nothing in the shipped compilers (the select compiler mixes in `SqlGroupByCompiler`) | `SqlGroupByCompiler` | nothing; deprecated, removed in 5.0 | one |
+| `RecursiveQueryCompiler` | nothing in the shipped compilers (the select compiler mixes in `SqlWithRecursiveCompiler`) | `SqlWithRecursiveCompiler` | nothing; deprecated, removed in 5.0 | one |
 | `TableAliasCompiler` | every compiler that names a table | `SqlTableAliasCompiler` | SqlDriver; MSSQL, PostgreSQL override | string |
 | `TableQueryCompiler` | `TableQueryBuilder.toDB()` (`createTable`) | `SqlTableQueryCompiler` | SqlDriver; SQLite, MSSQL override | array |
 | `ColumnQueryCompiler` | the table and alter-column compilers | `SqlColumnQueryCompiler` | driver | one |
