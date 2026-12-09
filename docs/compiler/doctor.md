@@ -36,7 +36,7 @@ spinajs doctor --manifest dist/app.manifest.json
 | SOCK001 | error | a socket controller bound to a contract (`@SocketController(prefix, { contract })`) has no `@Command` or `@OnEvent` for a name the contract declares, or the bound contract is not in the manifest |
 | SOCK002 | warning | a handler payload that accepts less than the contract lets a client send |
 | SOCK003 | warning | a handler result that returns more than the contract promises |
-| SOCK004 | warning | the contract named in `@SocketController(prefix, { contract })` cannot be resolved: it is not a `defineContract()` variable of this package and no dependency with a manifest fragment exports it, so the controller is left unbound |
+| SOCK004 | warning | the contract named in `@SocketController(prefix, { contract })` cannot be resolved: it is not a `defineContract()` `const` of this package (a `let` or `var` may be reassigned, so it is not read) and no dependency with a manifest fragment exports it, so the controller is left unbound |
 | SOCK005 | error | two `defineContract` declarations share one contract id |
 | SOCK006 | warning | a `$data` pointer in a contract payload schema names no property, or an optional one: Ajv then skips the rule without an error |
 | AUTHZ003 | error / warning | a socket command or event with no `@SocketAccess`, `@SocketPolicy` or `@SocketPolicyGroup` on it or on its class: the server denies it (a warning while `http.socket.access.default` is `'allow'`) |

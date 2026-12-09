@@ -66,6 +66,10 @@ describe('token<T>() keys that cannot be read', () => {
     expect(injects('LetToken')).to.deep.equal(['token:unresolved:src/consumer.ts#LET_TOKEN']);
   });
 
+  it('does not read a let in the original source of a dependency, in a key or as the token', () => {
+    expect(injects('LetInDependency')).to.deep.equal(['token:unresolved:dep/mapped.d.ts#LET_PREFIXED', 'token:unresolved:dep/mapped.d.ts#LET_DEP']);
+  });
+
   it('never turns an unreadable key into the constant name', () => {
     expect(injects('Unreadable')).to.deep.equal(['dep/nomap.d.ts', 'dep/malformed.d.ts', 'dep/missing.d.ts', 'dep/nonliteral.d.ts'].map((f) => `token:unresolved:${f}#Cache`));
   });

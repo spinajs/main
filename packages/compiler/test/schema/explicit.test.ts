@@ -96,6 +96,12 @@ describe('Standard Schema as @Schema argument', () => {
       expect(derive(name).schema, name).to.deep.include({ 'x-explicit': 'partial' });
     }
   });
+  it('does not publish a JSON Schema exported as a let, which may be reassigned', () => {
+    const result = derive('StdZodLetDto');
+    expect(codes('StdZodLetDto')).to.deep.equal([['SCH004', 'warning']]);
+    expect(result.diagnostics[0].message).to.include('export `const StdZodLetDtoJsonSchema`');
+    expect(result.schema).to.deep.include({ 'x-explicit': 'partial' });
+  });
   it('reports SCH006 when the exported JSON Schema is not a literal (a call is never executed)', () => {
     const result = derive('StdZodCallDto');
     expect(codes('StdZodCallDto')).to.deep.equal([['SCH006', 'warning']]);

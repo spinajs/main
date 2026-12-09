@@ -119,7 +119,8 @@ function standardSchema(checker: ts.TypeChecker, declaration: ts.ClassDeclaratio
 
 function exportedConstInitializer(file: ts.SourceFile, name: string): ts.Expression | undefined {
   for (const statement of file.statements) {
-    if (!ts.isVariableStatement(statement) || !statement.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword)) continue;
+    if (!ts.isVariableStatement(statement) || !(statement.declarationList.flags & ts.NodeFlags.Const)) continue;
+    if (!statement.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword)) continue;
     const found = statement.declarationList.declarations.find((d) => ts.isIdentifier(d.name) && d.name.text === name);
     if (found?.initializer) return found.initializer;
   }
