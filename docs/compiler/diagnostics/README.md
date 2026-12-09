@@ -6,7 +6,7 @@ Each diagnostic has a severity: `error`, `warning` or `info`. `spinajs doctor` e
 
 In the Output of each page, line numbers count from the first line after the sample's file-name comment.
 
-Pages for the other prefixes (`AUTHZ`, `WF`, `SQL`, `TEN`, `CMP`, `CLI`, `TYP`) follow; until then their codes are listed in [doctor](../doctor.md#rules) and [the compiler](../README.md#diagnostics).
+Pages for the other prefixes (`AUTHZ`, `WF`, `SQL`, `CMP`, `CLI`, `TYP`) follow; until then their codes are listed in [doctor](../doctor.md#rules) and [the compiler](../README.md#diagnostics).
 
 ## DI: dependency injection
 
@@ -73,3 +73,21 @@ Pages for the other prefixes (`AUTHZ`, `WF`, `SQL`, `TEN`, `CMP`, `CLI`, `TYP`) 
 | [SOCK004](SOCK004.md) | warning | `spinajs build` | A bound contract the build cannot resolve; the controller stays unbound. |
 | [SOCK005](SOCK005.md) | error | `spinajs doctor` | Two `defineContract` declarations with one id. |
 | [SOCK006](SOCK006.md) | warning | `spinajs doctor` | A `$data` pointer that names no property, or an optional one. |
+
+## TEN: tenancy
+
+| Code | Severity | Reported by | What it finds |
+| --- | --- | --- | --- |
+| [TEN002](TEN002.md) | warning | `spinajs doctor` | An `sql` template on a row-mode tenant table with no predicate on its tenant column. |
+| [TEN003](TEN003.md) | warning | `spinajs doctor` | A unique index of a row-mode tenant model without the tenant column. |
+| [TEN004](TEN004.md) | warning | `spinajs doctor` | A route, schedule or job that declares no tenancy in an app with tenant models. |
+| [TEN005](TEN005.md) | warning | `spinajs doctor` | An across-tenants call whose reason is not a string literal. |
+| [TEN006](TEN006.md) | error | `spinajs doctor` | A schema-mode tenant model on a connection that is neither PostgreSQL nor PGlite. |
+| [TEN007](TEN007.md) | error | `spinajs doctor` | `.acrossTenants()` on a schema-mode tenant model. |
+| [TEN008](TEN008.md) | warning | `spinajs doctor` | The across-tenants mark of `@spinajs/tenancy-orm` used by hand. |
+| [TEN009](TEN009.md) | warning | `spinajs doctor` | `TenantMiddleware` in `http.routes.middlewares` with options. |
+| [TEN010](TEN010.md) | warning | `spinajs doctor` | An entry point with no tenant scope that reaches a query on a tenant model. |
+| [TEN011](TEN011.md) | warning | `spinajs doctor` | A one-tenant entry point that reaches an across-tenants call. |
+| [TEN013](TEN013.md) | error | `spinajs doctor` | A schema-mode tenant model that is an `@AccessResource`. |
+| [TEN014](TEN014.md) | warning | `spinajs doctor` | A tenant model with `rls` on a connection that is neither PostgreSQL nor PGlite. |
+| [TEN016](TEN016.md) | warning | `spinajs build` | A `registerTenantModel()` call whose first argument names no class. |
