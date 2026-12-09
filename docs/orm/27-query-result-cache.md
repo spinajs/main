@@ -84,7 +84,7 @@ A cache describes what a select reads from the compiled builder. These read-only
 The member `writeHints` of a write builder's `Context` lists the rows the statement changes when the code that built it
 held them, as `WriteHint { key, before?, after? }`: `key` is the row's primary key as the model holds it (a scalar, or
 a tuple or object for a composite key), `before` every column of the row as it was loaded, `after` the columns the
-statement writes. A cache renders `key` into its own tag text. A column missing from `before` has an unknown old value.
+statement writes, with the values the model writes for them (a foreign key re-pointed through its relation carries the new owner's key). A cache renders `key` into its own tag text. A column missing from `before` has an unknown old value.
 A query middleware reads `query.Context.writeHints`; code that builds a write by hand may set it; nothing in the ORM reads it.
 
 | Statement | Hints |
@@ -107,7 +107,9 @@ runs the statement; do not log it or keep it.
 ## The tables a transaction has written
 
 `OrmDriver.writtenTables()` answers, inside a transaction, the lower-cased tables its statements have written so far
-(`'all'` after a write that named no table, such as an `executeSql()` fragment), and `undefined` outside one. A
+(`'all'` after a write that named no table, such as an `executeSql()` fragment or an `index()` drop without
+`table()`), and `undefined` outside one. A schema statement lists the tables it names: an `alterTable()` its table, and
+with `rename()` the new name too. A
 savepoint that rolls back leaves its tables listed: the list may name a table nothing committed wrote, never miss
 one. A table is listed before its statement runs, so a statement that
 failed is listed too: a chunked insert inside your transaction runs its chunks without a savepoint, and a failing later
