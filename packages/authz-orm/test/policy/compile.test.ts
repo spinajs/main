@@ -46,6 +46,23 @@ describe('compileDomainPolicy', function () {
     expect(b.hash).to.equal(c.hash);
   });
 
+  it('keeps the definition of a registered source over an @AccessResource class on the same relation, as adapter models sort first', async () => {
+    class MemoOwner extends IRFragmentSource {
+      fragment(): IRFragment {
+        return { model: 'adapter:memo', types: { memo: { relations: { owner: { allowed: ['user'], source: { kind: 'tuples', store: 'memo-owners' } } }, permissions: {} } } };
+      }
+    }
+    DI.register(MemoOwner).as(IRFragmentSource);
+    try {
+      const p = await compileDomainPolicy('root', { models: () => [] });
+      expect(p.ir.types.memo.relations.owner.source).to.deep.equal({ kind: 'tuples', store: 'memo-owners' });
+      expect(p.conflicts.map((c) => c.path)).to.deep.equal(['types.memo.relations.owner']);
+    } finally {
+      DI.unregister(IRFragmentSource, MemoOwner);
+      DI.uncache(Array.ofType(IRFragmentSource));
+    }
+  });
+
   it('compiles the fixture domain within a loose time bound', async () => {
     const service: PolicyService = { models: () => [new StaticModel({ name: 'sm', votes: {} })] };
     const t = performance.now();
@@ -74,12 +91,20 @@ describe('compileDomainPolicy: fragments of the registered IRFragmentSources', f
     }
   }
 
-  const register = (...sources: ReadonlyArray<typeof ShelfChain | typeof RivalChain>): void => {
+  /** Another source under ShelfChain's model name, defining the relation otherwise. */
+  class TwinChain extends IRFragmentSource {
+    fragment(): IRFragment {
+      return chain('adapter:shelf', 'twin');
+    }
+  }
+
+  const register = (...sources: ReadonlyArray<typeof ShelfChain | typeof RivalChain | typeof TwinChain>): void => {
     for (const s of sources) DI.register(s).as(IRFragmentSource);
   };
   const forget = (): void => {
     DI.unregister(IRFragmentSource, ShelfChain);
     DI.unregister(IRFragmentSource, RivalChain);
+    DI.unregister(IRFragmentSource, TwinChain);
     DI.uncache(Array.ofType(IRFragmentSource));
   };
 
@@ -103,6 +128,16 @@ describe('compileDomainPolicy: fragments of the registered IRFragmentSources', f
     const b = await compileDomainPolicy('root', service);
     expect(a.conflicts.map((c) => c.path)).to.deep.equal(['types.shelf.relations.parent']);
     expect(a.ir.types.shelf.relations.parent.source).to.deep.equal({ kind: 'ancestor', via: 'rival' });
+    expect(b.hash).to.equal(a.hash);
+  });
+
+  it('orders two sources of one model by their content, so registration order does not change the hash', async () => {
+    register(TwinChain, ShelfChain);
+    const a = await compileDomainPolicy('root', service);
+    forget();
+    register(ShelfChain, TwinChain);
+    const b = await compileDomainPolicy('root', service);
+    expect(b.ir.types.shelf.relations.parent.source).to.deep.equal(a.ir.types.shelf.relations.parent.source);
     expect(b.hash).to.equal(a.hash);
   });
 });
