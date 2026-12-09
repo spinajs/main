@@ -63,7 +63,8 @@ The controller declares its input; the checks come from the types:
 
 ```ts sample
 // src/controllers/users.ts (SpinaJS)
-import { BaseController, BasePath, Body, Created, Get, NotFound, Ok, Param, Post, Public } from '@spinajs/http';
+import { ResourceNotFound } from '@spinajs/exceptions';
+import { BaseController, BasePath, Body, Created, Get, Ok, Param, Post, Public } from '@spinajs/http';
 
 interface User {
   id: number;
@@ -89,22 +90,23 @@ export class CreateUser {
 @Public('open, as the Express routes were')
 export class UsersController extends BaseController {
   @Get(':id')
-  public async get(@Param() id: number) {
+  public async get(@Param({ type: 'integer', minimum: 1 }) id: number) {
     const user = await findUser(id);
-    return user ? new Ok(user) : new NotFound({ message: `user ${id} not found` });
+    if (!user) throw new ResourceNotFound(`user ${id} not found`);
+    return new Ok(user);
   }
 
-  @Post('/')
+  @Post()
   public async create(@Body() input: CreateUser) {
     return new Created(await createUser(input.name, input.email));
   }
 }
 ```
 
-A non-integer `id` or a body that breaks `CreateUser` is answered with a 400 `application/problem+json` before the method runs. `@Public` states that the routes are open on purpose; `spinajs doctor` reports a route that has no access decorator.
+An `id` that is no positive integer, or a body that breaks `CreateUser`, is answered with a 400 `application/problem+json` before the method runs. A plain `@Param() id: number` checks only that the value is numeric (`7.5` passes); the schema `{ type: 'integer', minimum: 1 }` is the `Number.isInteger` of the Express code. The thrown `ResourceNotFound` becomes a 404 problem document too; a returned `new NotFound(...)` would be plain JSON. `@Public` states that the routes are open on purpose; `spinajs doctor` reports a route that has no access decorator.
 
 > [!WARNING]
-> Validation from types needs a manifest. Run `spinajs build`, and start the app with `system.manifest.mode` `prefer` or `require`. Without a manifest the arguments are still converted, but not validated against the types; use `@Schema` on the DTO there. See [Validation from the manifest](../http/04-route-arguments.md#validation-from-the-manifest).
+> Validation from types needs a manifest. Run `spinajs build`, and start the app with `system.manifest.mode` `prefer` or `require`. Without a manifest scalar arguments keep their default checks, but a DTO class is built without validation; use `@Schema` on the DTO there. See [Validation from the manifest](../http/04-route-arguments.md#validation-from-the-manifest).
 
 ## Keep your Express middleware
 
@@ -129,7 +131,7 @@ Existing middleware has three places to go:
   };
   ```
 
-- **A third-party handler at a chosen place** among the server middlewares: return it from `handler()` of a `ServerMiddleware`, and pick its `Order`.
+- **A third-party handler at a chosen place** among the server middlewares: return it from `handler()` of a `ServerMiddleware`, and pick its `Order`. 4.8 runs it after the CSRF guard (4) and static files (4.5), before authentication (5); see the [request timeline](../http/15-server-middlewares.md#request-timeline).
 
   ```ts sample
   // src/http/legacy-session.ts
