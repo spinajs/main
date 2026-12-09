@@ -1,6 +1,6 @@
 import { AuthzConfigError, GLOBAL } from '@spinajs/authz';
 import type { ChangeRecord, Permission, ResourceRef } from '@spinajs/authz';
-import { GLOBAL_TYPE, HistoryContributors, StoreUnreadable, StoredPolicySplicers, parseStoredPolicyName, storedPolicyName } from '@spinajs/authz-ir';
+import { GLOBAL_TYPE, HistoryContributors, StoreUnreadable, StoredPolicySplicers, parseStoredPolicyName, relationOn, storedPolicyName } from '@spinajs/authz-ir';
 import type { CurrentItem, HistoryEdge, KeyState, ObjectRef, OpaqueRef, PolicyIR, RelationDef, RelationName, Rewrite, StoredEdge, StoredPlaceholder, TupleSubjectRef, TypeName } from '@spinajs/authz-ir';
 import { Injectable, Singleton } from '@spinajs/di';
 
@@ -155,9 +155,9 @@ export class RuleSplicer extends StoredPolicySplicers {
 
   locate(opaqueName: string, type: TypeName, relation: RelationName, ir: PolicyIR): StoredPlaceholder | undefined {
     const stored = parseStoredPolicyName(opaqueName);
-    const permissions = Object.entries(ir.permissions).filter(([p, b]) => b.type === type && rbacDenyRelation(p) === relation);
+    const permissions = Object.entries(ir.permissions).filter(([p, b]) => relationOn(b, type) !== undefined && rbacDenyRelation(p) === relation);
     // Two permissions whose names differ only in the characters a relation name cannot hold share the relation.
-    return stored === undefined || permissions.length !== 1 ? undefined : { ...stored, permission: permissions[0][0], side: 'deny' };
+    return stored === undefined || permissions.length !== 1 ? undefined : { ...stored, permission: permissions[0][0], side: 'deny', type };
   }
 
   /** Every rule, expired ones included: the splicer does not know the `now` an expiry was judged at, so it never drops one. */
@@ -179,7 +179,7 @@ export class RuleSplicer extends StoredPolicySplicers {
 
   splice(at: StoredPlaceholder, items: ReadonlyArray<{ key: string; state: KeyState }>, ir: PolicyIR): { term: Rewrite; opaque?: OpaqueRef[] } {
     if (at.store !== DB_RULE_STORE_NAME) return { term: { opaque: storedPolicyName(at.model, at.store) } };
-    const type = Object.entries(ir.permissions).find(([p]) => p === at.permission)?.[1].type;
+    const type = at.type ?? Object.entries(ir.permissions).find(([p]) => p === at.permission)?.[1].type;
     const names = items.flatMap(({ key, state }) => {
       if (state.known && state.value === undefined) return [];
       const rule = state.known ? matchable(state.value) : undefined;

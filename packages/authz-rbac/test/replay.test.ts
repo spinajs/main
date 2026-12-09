@@ -298,7 +298,7 @@ describe('RuleSplicer', function () {
     const name = storedPolicyName('rbac', 'DbRuleStore');
     for (const permission of ['project:edit', 'project:view']) {
       expect(ir.types.project.permissions[rbacDenyRelation(permission)]).to.deep.equal({ opaque: name });
-      expect(new RuleSplicer().locate(name, 'project', rbacDenyRelation(permission), ir)).to.deep.equal({ model: 'rbac', store: 'DbRuleStore', permission, side: 'deny' });
+      expect(new RuleSplicer().locate(name, 'project', rbacDenyRelation(permission), ir)).to.deep.equal({ model: 'rbac', store: 'DbRuleStore', permission, side: 'deny', type: 'project' });
     }
     expect(new RuleSplicer().locate(name, 'project', 'can_project_edit', ir)).to.equal(undefined);
     expect(new RuleSplicer().locate('rbac rule r1', 'project', rbacDenyRelation('project:edit'), ir)).to.equal(undefined);
@@ -385,4 +385,24 @@ describe('RuleSplicer', function () {
       });
     });
   }
+});
+
+describe('RuleSplicer on a permission of several types', () => {
+  const placeholder = storedPolicyName('rbac', 'DbRuleStore');
+  const deny = rbacDenyRelation('fs:read');
+  const ir: PolicyIR = {
+    version: 1,
+    types: { fs: { relations: {}, permissions: { [deny]: { opaque: placeholder } } }, file: { relations: {}, permissions: { [deny]: { opaque: placeholder } } } },
+    permissions: { 'fs:read': { type: 'fs', relation: deny, also: { file: deny }, list: false, source: { origin: 'test' } } },
+    caveats: {},
+    combine: { default: { algorithm: 'deny-overrides' } },
+    principal: { ceiling: false, delegation: false, ancestry: 'parent', roles: {} },
+    opaque: [],
+  };
+
+  it('locates the placeholder on every bound type and names that type', () => {
+    const s = new RuleSplicer();
+    expect(s.locate(placeholder, 'file', deny, ir)).to.deep.equal({ model: 'rbac', store: 'DbRuleStore', permission: 'fs:read', side: 'deny', type: 'file' });
+    expect(s.locate(placeholder, 'dir', deny, ir)).to.equal(undefined);
+  });
 });

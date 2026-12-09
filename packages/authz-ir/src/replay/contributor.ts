@@ -72,6 +72,8 @@ export interface StoredPlaceholder {
   store: string;
   permission: Permission;
   side: 'permit' | 'deny';
+  /** The type whose rewrite holds the placeholder; a splicer that leaves it out reads the permission's first type. */
+  type?: TypeName;
 }
 
 /** A stored item a change touches: the store that holds it, and its changelog key. */

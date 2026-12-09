@@ -10,7 +10,7 @@ import { DI } from '@spinajs/di';
 import { QueryContext } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
 
-import { AUTHZ_POLICY_TABLE, DbPolicyStore, PolicySplicer, abacRelation, abacToIR } from '../src/index.js';
+import { AUTHZ_POLICY_TABLE, DB_POLICY_STORE_NAME, DbPolicyStore, PolicySplicer, abacRelation, abacToIR } from '../src/index.js';
 import { DB_KINDS, bootDb, rawQuery, unreadableExpiry } from './support/db.js';
 import type { TestDb } from './support/db.js';
 
@@ -58,7 +58,7 @@ describe('PolicySplicer', function () {
     for (const permission of ['doc:read', 'doc:write']) {
       for (const side of ['permit', 'deny'] as const) {
         expect(ir.types.doc.permissions[abacRelation(side, permission)]).to.deep.equal({ opaque: name });
-        expect(new PolicySplicer().locate(name, 'doc', abacRelation(side, permission), ir)).to.deep.equal({ model: 'abac', store: 'db', permission, side });
+        expect(new PolicySplicer().locate(name, 'doc', abacRelation(side, permission), ir)).to.deep.equal({ model: 'abac', store: 'db', permission, side, type: 'doc' });
       }
     }
     expect(new PolicySplicer().locate(name, 'doc', 'perm_doc_read', ir)).to.equal(undefined);
@@ -234,4 +234,26 @@ describe('PolicySplicer', function () {
       });
     });
   }
+});
+
+describe('PolicySplicer on a permission of several types', () => {
+  const placeholder = storedPolicyName('abac', DB_POLICY_STORE_NAME);
+  const permit = abacRelation('permit', 'fs:read');
+  const ir: PolicyIR = {
+    version: 1,
+    types: { fs: { relations: {}, permissions: { [permit]: { opaque: placeholder } } }, file: { relations: {}, permissions: { [permit]: { opaque: placeholder } } } },
+    permissions: { 'fs:read': { type: 'fs', relation: permit, also: { file: permit }, list: false, source: { origin: 'test' } } },
+    caveats: {},
+    combine: { default: { algorithm: 'deny-overrides' } },
+    principal: { ceiling: false, delegation: false, ancestry: 'parent', roles: {} },
+    opaque: [],
+  };
+
+  it('locates the placeholder on every bound type, and splices the policies of that type', () => {
+    const s = new PolicySplicer();
+    expect(s.locate(placeholder, 'file', permit, ir)).to.deep.equal({ model: 'abac', store: DB_POLICY_STORE_NAME, permission: 'fs:read', side: 'permit', type: 'file' });
+    const items = [{ key: 'p1', state: { known: true as const, value: { id: 'p1', effect: 'permit', permissions: ['fs:read'], resourceTypes: ['file'] }, origin: 'current' as const } }];
+    expect(s.splice({ model: 'abac', store: DB_POLICY_STORE_NAME, permission: 'fs:read', side: 'permit', type: 'file' }, items, ir).term).to.deep.equal({ intersection: [] });
+    expect(s.splice({ model: 'abac', store: DB_POLICY_STORE_NAME, permission: 'fs:read', side: 'permit', type: 'fs' }, items, ir).term).to.deep.equal({ priority: [] });
+  });
 });
