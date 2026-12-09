@@ -3,7 +3,8 @@ import type { ObjectRef, ParsedSubjectType, PolicyIR, RelationDef, RelationName,
 import type { Permission } from '@spinajs/authz';
 
 import type { WitnessTuple } from '../witness.js';
-import { CaveatEncoder } from './caveats.js';
+import { COMPANION, CaveatEncoder } from './caveats.js';
+import type { ContextModel } from './caveats.js';
 import { Unsupported, and, not, or } from './formula.js';
 import type { Formula } from './formula.js';
 import type { Universe } from './universe.js';
@@ -35,6 +36,8 @@ export class Encoder {
   /** The caveats the checks read, over one request context. */
   readonly caveats: CaveatEncoder;
   private readonly building = new Set<string>();
+  /** The companion types whose variable a marked relation reads. */
+  private readonly holding = new Set<TypeName>();
 
   constructor(
     readonly ir: PolicyIR,
@@ -42,6 +45,19 @@ export class Encoder {
     private readonly options: EncodeOptions,
   ) {
     this.caveats = new CaveatEncoder(ir, universe.principal.type, universe.actor?.type);
+  }
+
+  /** The companions a model gives the principal: one per type whose variable holds, as the universe names it. */
+  companionsOf(model: ContextModel): ObjectRef[] {
+    return this.companionVariables()
+      .filter((name) => model.holds.has(name))
+      .map((name) => name.slice(COMPANION.length))
+      .map((type) => this.universe.companions?.find((c) => c.type === type) ?? { type, id: `${type}~companion` });
+  }
+
+  /** The companion variables the formulas read, for the clause that blocks a rejected model. */
+  companionVariables(): string[] {
+    return [...new Set([...this.caveats.companionVariables(), ...[...this.holding].map((type) => `${COMPANION}${type}`)])].sort();
   }
 
   /** The principal is allowed `permission` on the resource. */
@@ -154,16 +170,23 @@ export class Encoder {
    * subject set. A caveated subject type is a conditional tuple whose caveat reads the request context.
    */
   private subject(object: ObjectRef, name: RelationName, rel: RelationDef, a: ParsedSubjectType, depth: number): Formula {
-    const p = this.universe.principal;
     const { caveat, when } = this.conditional(a);
-    if (rel.source.kind === 'self') return a.caveat === undefined && a.relation === undefined && !a.wildcard && a.type === object.type && label(object) === label(p);
+    const holders = this.holders(rel).filter((h) => h.ref.type === a.type);
+    if (rel.source.kind === 'self') return a.caveat === undefined && a.relation === undefined && !a.wildcard && a.type === object.type && or(...holders.filter((h) => label(h.ref) === label(object)).map((h) => h.present));
     if (rel.source.kind === 'column' && (a.caveat !== undefined || a.relation !== undefined || a.wildcard)) return false;
     if (a.relation !== undefined) {
       if (!own(this.ir.types, a.type)) throw notDefined(a.type, a.relation);
       return or(...this.universe.objects[a.type].map((y) => and(this.tuple(object, name, { ...y, relation: a.relation, ...caveat }), when, this.node(y, a.relation!, depth + 1))));
     }
-    if (a.type !== p.type) return false;
-    return and(this.tuple(object, name, { ...(a.wildcard ? { type: a.type, id: '*' } : p), ...caveat }), when);
+    if (a.wildcard) return and(this.tuple(object, name, { type: a.type, id: '*', ...caveat }), when, or(...holders.map((h) => h.present)));
+    return or(...holders.map((h) => and(this.tuple(object, name, { ...h.ref, ...caveat }), when, h.present)));
+  }
+
+  /** Who a stored subject of the relation stands for: the principal, and on a relation marked `companionsHold` each companion while the model gives it. */
+  private holders(rel: RelationDef): Array<{ ref: ObjectRef; present: Formula }> {
+    const companions = rel.companionsHold === true ? (this.universe.companions ?? []) : [];
+    for (const c of companions) this.holding.add(c.type);
+    return [{ ref: this.universe.principal, present: true }, ...companions.map((c) => ({ ref: c, present: { var: `${COMPANION}${c.type}` } }))];
   }
 
   /** The caveat a conditional subject type puts on its tuples, and the formula it adds. */
