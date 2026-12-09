@@ -72,4 +72,11 @@ describe('LogCursor', () => {
     cursor.accept([row(50_002)], 2000);
     expect(cursor.expire(4000, 1000)).to.eq(1);
   });
+
+  it('counts the gaps below the first row of a tail that started inside a log, as sequences in flight at its start', () => {
+    const cursor = new LogCursor(10);
+    cursor.accept([row(13)], 0);
+
+    expect(cursor.expire(2000, 1000)).to.eq(2);
+  });
 });
