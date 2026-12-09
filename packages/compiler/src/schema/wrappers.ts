@@ -1,4 +1,4 @@
-import { ts } from '@spinajs/compiler-api';
+import { ts, type SchemaHooks, type TransparentWrapper } from '@spinajs/compiler-api';
 import { baseClassOf, extendsFrameworkClass, isDeclaredIn } from './framework-members.js';
 import { resolveAlias } from '../symbols.js';
 import { isReference } from '../type-shapes.js';
@@ -55,7 +55,17 @@ export function ormModelDataArgument(checker: ts.TypeChecker, type: ts.Type, nam
   return undefined;
 }
 
-function singleWrapperName(checker: ts.TypeChecker, type: ts.Type): string | undefined {
+function fromPlugin(checker: ts.TypeChecker, type: ts.Type, hooks: readonly SchemaHooks[]): TransparentWrapper | undefined {
+  for (const hook of hooks) {
+    const found = hook.wrapper?.(type, checker);
+    if (found !== undefined) return found;
+  }
+  return undefined;
+}
+
+function singleWrapperName(checker: ts.TypeChecker, type: ts.Type, hooks: readonly SchemaHooks[]): string | undefined {
+  const plugged = fromPlugin(checker, type, hooks);
+  if (plugged !== undefined) return plugged.name;
   // An alias of a wrapper (`type AsyncOk<T> = Promise<Ok<T>>`) is named by the alias; the wrapper is the type's own symbol.
   const wrapper = [type.aliasSymbol, type.getSymbol()].find((symbol) => isTransparentWrapper(checker, symbol));
   if (wrapper) return wrapper.name;
@@ -64,12 +74,12 @@ function singleWrapperName(checker: ts.TypeChecker, type: ts.Type): string | und
 }
 
 /** A union is a wrapper when every member is one (`Ok | Unauthorized`): one schema cannot describe several responses. */
-export function wrapperName(checker: ts.TypeChecker, type: ts.Type): string | undefined {
-  if (!type.isUnion()) return singleWrapperName(checker, type);
+export function wrapperName(checker: ts.TypeChecker, type: ts.Type, hooks: readonly SchemaHooks[] = []): string | undefined {
+  if (!type.isUnion()) return singleWrapperName(checker, type, hooks);
   const members = type.types.filter((member) => !isNullish(member));
   // `ModelData<M> | null` is nullable data, not a choice between responses: it derives member by member.
   if (members.length && members.every((member) => ormModelDataArgument(checker, member))) return undefined;
-  const names = members.map((member) => singleWrapperName(checker, member));
+  const names = members.map((member) => singleWrapperName(checker, member, hooks));
   if (!names.length || names.some((name) => name === undefined)) return undefined;
   return [...new Set(names)].join(' | ');
 }
@@ -81,7 +91,9 @@ function typeArgumentsOf(checker: ts.TypeChecker, type: ts.Type): readonly ts.Ty
   return type.aliasTypeArguments ?? [];
 }
 
-function payloadOf(checker: ts.TypeChecker, type: ts.Type): ts.Type | undefined {
+function payloadOf(checker: ts.TypeChecker, type: ts.Type, hooks: readonly SchemaHooks[]): ts.Type | undefined {
+  const plugged = fromPlugin(checker, type, hooks);
+  if (plugged !== undefined) return plugged.payload;
   const args = typeArgumentsOf(checker, type);
   if (!isHttpResponse(checker, type)) return ormModelDataArgument(checker, type) ?? args[0];
   // A non-generic response (`BufferResponse extends Response<Buffer>`) names its payload on the base class.
@@ -91,12 +103,12 @@ function payloadOf(checker: ts.TypeChecker, type: ts.Type): ts.Type | undefined 
 }
 
 /** Follows the payload while the type is a wrapper; a wrapper without one, or a union of wrappers, is returned as is. */
-export function unwrapTransparent(checker: ts.TypeChecker, type: ts.Type): ts.Type {
+export function unwrapTransparent(checker: ts.TypeChecker, type: ts.Type, hooks: readonly SchemaHooks[] = []): ts.Type {
   let current = type;
-  for (let hops = 0; hops < 16 && !current.isUnion() && wrapperName(checker, current); hops++) {
-    const payload = payloadOf(checker, current);
+  for (let hops = 0; hops < 16 && !current.isUnion() && wrapperName(checker, current, hooks); hops++) {
+    const payload = payloadOf(checker, current, hooks);
     // `Ok` without an argument resolves to `Ok<any>` through the class default; that is a bare wrapper too.
-    if (!payload || (payload.flags & ts.TypeFlags.Any && wrapperName(checker, current) !== 'Promise')) return current;
+    if (!payload || (payload.flags & ts.TypeFlags.Any && wrapperName(checker, current, hooks) !== 'Promise')) return current;
     current = payload;
   }
   return current;
