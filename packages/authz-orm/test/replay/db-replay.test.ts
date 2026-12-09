@@ -341,7 +341,7 @@ describe('DbDecisionReplay', function () {
         expect(await new DbDecisionReplay().replay('0190c5f0-0000-7000-8000-00000000ffff')).to.equal(undefined);
       });
 
-      it('marks every read of the decision log, the record and the row of one it cannot read back', async () => {
+      it('marks every read of the decision log as one on rows that record their tenant, the record and the row of one it cannot read back', async () => {
         await world();
         const id = await decide(true);
         await db.raw(`UPDATE authz_decision_log SET facts = '{not json' WHERE id = '${id}'`, [], dialect);
@@ -349,7 +349,7 @@ describe('DbDecisionReplay', function () {
         class MarkRecorder extends QueryMiddleware {
           afterQueryCreation(): void {}
           beforeQueryExecution(query: QueryBuilder): void {
-            if (query.Table === DECISION_LOG_TABLE) seen.push(query.Context.unconfined ?? 'unmarked');
+            if (query.Table === DECISION_LOG_TABLE) seen.push(query.Context.scopedBy ?? query.Context.unconfined ?? 'unmarked');
           }
           afterQueryExecution(): void {}
         }
@@ -368,7 +368,7 @@ describe('DbDecisionReplay', function () {
           DI.uncache(MarkRecorder);
           DI.uncache(Array.ofType(QueryMiddleware));
         }
-        expect(seen).to.deep.equal(['readDecisionRecord', 'readDecisionRecord', 'readDecisionRecord']);
+        expect(seen).to.deep.equal(['tenant', 'tenant', 'tenant']);
       });
     });
   }

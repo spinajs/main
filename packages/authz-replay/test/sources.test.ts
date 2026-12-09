@@ -73,14 +73,14 @@ describe('the recordings and artifacts of authz', function () {
     expect(err).to.be.instanceOf(RecordingUnreadable).with.property('message', `authz_decision_log row ${id}: facts is not JSON`);
   });
 
-  it('marks every read of the decision log, the record and the row of one it cannot read back', async () => {
+  it('marks every read of the decision log as one on rows that record their tenant, the record and the row of one it cannot read back', async () => {
     const id = await write(decisionOf());
     await AuthzDecisionLogEntry.update({ facts: '{not json' }).where('id', id);
     const seen: string[] = [];
     class MarkRecorder extends QueryMiddleware {
       afterQueryCreation(): void {}
       beforeQueryExecution(query: QueryBuilder): void {
-        if (query.Table === DECISION_LOG_TABLE) seen.push(query.Context.unconfined ?? 'unmarked');
+        if (query.Table === DECISION_LOG_TABLE) seen.push(query.Context.scopedBy ?? query.Context.unconfined ?? 'unmarked');
       }
       afterQueryExecution(): void {}
     }
@@ -96,7 +96,7 @@ describe('the recordings and artifacts of authz', function () {
       container.uncache(MarkRecorder);
       container.uncache(Array.ofType(QueryMiddleware));
     }
-    expect(seen).to.deep.equal(['readDecisionRecord', 'readDecisionRecord', 'readDecisionRecord']);
+    expect(seen).to.deep.equal(['tenant', 'tenant', 'tenant']);
   });
 
   it('loads the policy IR stored under its hash, and nothing for any other hash', async () => {
