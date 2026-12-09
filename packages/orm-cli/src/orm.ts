@@ -1,3 +1,5 @@
+// The commands and the ORM log through @Logger, which has no implementation to resolve in an app the bin imports nothing of.
+import '@spinajs/log';
 import { OrmMigrator, resolveMigrationTool } from '@spinajs/orm';
 
 /**

@@ -1,5 +1,6 @@
 import { CliCommand, Command, Option } from '@spinajs/cli';
 import { InvalidArgument, IOFail } from '@spinajs/exceptions';
+import '@spinajs/log';
 import { Log, Logger } from '@spinajs/log-common';
 import { DateTime } from 'luxon';
 import * as fs from 'node:fs';
