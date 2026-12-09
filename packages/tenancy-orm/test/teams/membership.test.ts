@@ -5,7 +5,7 @@ import chaiAsPromised from 'chai-as-promised';
 import { AccessDenied, AuthzAdminFailure, SYSTEM } from '@spinajs/authz';
 import type { AuthzCommand, Principal, PrincipalRef } from '@spinajs/authz';
 import { tenantRecord } from '@spinajs/tenancy';
-import { InvitationRefused } from '@spinajs/teams';
+import { InvitationRefused, Team } from '@spinajs/teams';
 import type { GroupService, InvitationService, TeamService } from '@spinajs/teams';
 
 import { AuthzTenantAccess, TENANT_ADMIN_ROLE, TENANT_MEMBER_ROLE, tenantResource, tenantsOf } from '../../src/authz/index.js';
@@ -182,6 +182,20 @@ describe('joining a team of a tenant', function () {
     await expect(inTenant('acme', () => teams.createTeam(creator, { slug: 'sub-founded', name: 'Sub', parentId: teamId, owner: refOf(stranger) }))).to.be.rejectedWith(AccessDenied);
 
     expect(await entersAcme(stranger)).to.eq(false);
+  });
+
+  it('takes back the tenant membership it gave when the team row cannot be written', async () => {
+    const unlucky = person('unlucky-owner');
+    const insert = Object.getOwnPropertyDescriptor(Team.prototype, 'insert');
+    Object.defineProperty(Team.prototype, 'insert', { configurable: true, value: () => Promise.reject(new Error('insert failed')) });
+    try {
+      await expect(inTenant('acme', () => teams.createTeam(tenantAdmin, { slug: 'unlucky', name: 'Unlucky', owner: refOf(unlucky) }))).to.be.rejectedWith('insert failed');
+    } finally {
+      if (insert) Object.defineProperty(Team.prototype, 'insert', insert);
+      else Reflect.deleteProperty(Team.prototype, 'insert');
+    }
+
+    expect(await entersAcme(unlucky)).to.eq(false);
   });
 
   it('leaves a command it cannot read to the validation of AuthzAdmin', async () => {

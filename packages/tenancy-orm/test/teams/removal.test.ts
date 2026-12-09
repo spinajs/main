@@ -64,6 +64,8 @@ describe('removing a principal from a tenant', function () {
   it('lets the admin guard judge the tenant roles: a tenant admin cannot remove the tenant owner', async () => {
     const owner = person('acme-owner');
     await grant(owner, TENANT_OWNER_ROLE, tenantResource('acme'));
+    const team = await inTenant('acme', () => teams.createTeam(acmeAdmin, { slug: 'kept-by-owner', name: 'Kept' }));
+    await inTenant('acme', () => teams.addTeamMember(acmeAdmin, team.id, refOf(owner)));
 
     const refused = await inTenant('acme', () => removeTenantMember(acmeAdmin, refOf(owner))).then(
       () => undefined,
@@ -74,6 +76,28 @@ describe('removing a principal from a tenant', function () {
     // escalation (the owner ranks above the admin) or last_holder (keepHolders), whichever the guard meets first.
     expect(refused instanceof AuthzAdminFailure ? refused.code : undefined).to.be.oneOf(['escalation', 'last_holder']);
     expect(await new AuthzTenantAccess().canEnter(owner, tenantRecord({ id: 'acme' }))).to.eq(true);
+    // Nothing is revoked when the guard refuses: the team role, revoked after the tenant roles, is still there.
+    const { authz } = await teamsStack();
+    expect(await inTenant('acme', () => authz.can(owner, 'team:read', { type: 'team', id: team.id }))).to.eq(true);
+  });
+
+  it('revokes more team and group roles than one batch holds, in several batches', async () => {
+    // The teams stack sets authz.admin.maxBatch to 8; five teams and five groups make ten revocations.
+    const busy = person('busy');
+    const teamIds: string[] = [];
+    for (let i = 0; i < 5; i++) {
+      const team = await inTenant('acme', () => teams.createTeam(acmeAdmin, { slug: `busy-${i}`, name: `Busy ${i}` }));
+      const group = await inTenant('acme', () => groups.createGroup(acmeAdmin, team.id, { slug: `busy-crew-${i}`, name: 'Crew' }));
+      await inTenant('acme', () => teams.addTeamMember(acmeAdmin, team.id, refOf(busy)));
+      await inTenant('acme', () => groups.addGroupMember(acmeAdmin, group.id, refOf(busy)));
+      teamIds.push(team.id);
+    }
+
+    const report = await inTenant('acme', () => removeTenantMember(acmeAdmin, refOf(busy)));
+
+    expect(report.scopes).to.have.length(11);
+    const { authz } = await teamsStack();
+    for (const id of teamIds) expect(await inTenant('acme', () => authz.can(busy, 'team:read', { type: 'team', id }))).to.eq(false);
   });
 
   it('refuses to remove the owner of a team: the ownership is transferred first', async () => {

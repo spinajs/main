@@ -109,16 +109,19 @@ const removed = await runInTenant('acme', () => removeTenantMember(tenantAdmin, 
 ```
 
 The actor needs `tenant:members.remove` at the tenant. Everything u7 holds at the tenant and at its teams and groups is
-revoked (at most `authz.admin.maxBatch` commands a batch, 100 by default); what u7 holds in other tenants stays.
+revoked; what u7 holds in other tenants stays.
 
 - An owner of a team is refused with `conflict`: transfer the ownership of the team first, or, for a team in its
   deletion grace, restore or purge it first. Nothing is revoked then.
 - u7's tenant roles go first, in a batch run as the actor, so the admin guard judges it in AuthzAdmin's serialized
   transaction: a `tenant.admin` cannot remove a `tenant.owner` (`escalation`), and the last `tenant.owner` stays
   (`last_holder`), also when two owners remove each other at once. Nothing is revoked when it refuses.
-- The roles at the tenant's teams and groups follow in a second batch, as SYSTEM. If that one fails, u7 already enters
-  nothing; call `removeTenantMember` again to finish. A `team.owner` u7 is given between the two is not revoked, so
-  that team keeps its owner.
+- The roles at the tenant's teams and groups follow as SYSTEM, in batches of `authz.admin.maxBatch` commands (100 by
+  default). If one fails, u7 holds no tenant role of its own any more; a tenant role it reaches through a group or a
+  team of the tenant stays until `removeTenantMember` is called again, which finishes the rest.
+- A `team.owner` u7 is given during the call is not revoked, so that team keeps its owner. Another team role given
+  during the call also stays; without a tenant role it grants nothing, and it counts again once u7 is admitted to the
+  tenant again.
 
 ## Deleting a tenant
 
