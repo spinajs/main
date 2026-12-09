@@ -1,13 +1,20 @@
 import { useTestApp } from '@spinajs/testing';
 import { expect } from 'chai';
+import { DateTime } from 'luxon';
 import 'mocha';
 import { makeDriver, ormApp, registerRelationHydrators } from './misc.js';
-import { Orm, confinesEveryLevel } from '../src/index.js';
+import { ModelBase, Orm, SoftDelete, confinesEveryLevel } from '../src/index.js';
 import type { IQueryStatement, IWhereBuilder, OrmDriver } from '../src/index.js';
 import { Model1 } from './mocks/models/Model1.js';
 import { ModelArchived } from './mocks/models/ModelArchived.js';
 import '../src/bootstrap.js';
 import '@spinajs/log';
+
+// No @Model(): the predicate reads only the descriptor, and the class stays out of the registered models.
+class Renamed extends ModelBase {
+  @SoftDelete()
+  public RemovedAt: DateTime;
+}
 
 function lastStatement(query: IWhereBuilder<unknown>): IQueryStatement {
   const statement = query.Statements.at(-1);
@@ -37,6 +44,16 @@ describe('confinesEveryLevel', () => {
     statement.Scope = true;
 
     expect(confinesEveryLevel(statement, Model1)).to.equal(true);
+  });
+
+  it('reads the soft-delete column from the model, whatever its property is named', () => {
+    const removed = lastStatement(modelless().whereNull('RemovedAt'));
+    removed.Scope = true;
+    const deleted = lastStatement(modelless().whereNull('DeletedAt'));
+    deleted.Scope = true;
+
+    expect(confinesEveryLevel(removed, Renamed)).to.equal(true);
+    expect(confinesEveryLevel(deleted, Renamed)).to.equal(false);
   });
 
   it('keeps the archive filter createQuery adds', () => {

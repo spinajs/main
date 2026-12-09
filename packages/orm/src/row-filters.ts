@@ -5,10 +5,10 @@ import { WhereStatement } from './statements.js';
 import type { IQueryStatement } from './statements.js';
 
 /**
- * Whether a where statement says which rows exist at all, so it confines every level of a recursive walk and every
- * sub-query that stands beside the query: a condition a middleware marked as a row filter, and the filter createQuery
- * adds for a `@SoftDelete` or `@Archived` model, the one `withDeleted()` / `withArchived()` remove. A caller's where
- * picks rows and gives false.
+ * Whether a where statement says which rows exist at all, so the recursive member of a CTE keeps it (orm-sql) and
+ * tenancy-orm's `confine()` leaves it beside the caller group: a condition a middleware marked as a row filter, and
+ * the filter createQuery adds for a `@SoftDelete` or `@Archived` model, the one `withDeleted()` / `withArchived()`
+ * remove. A caller's where picks rows and gives false.
  */
 export function confinesEveryLevel(statement: IQueryStatement, model: Constructor<ModelBase> | undefined): boolean {
   if (statement.RowFilter === true) return true;
