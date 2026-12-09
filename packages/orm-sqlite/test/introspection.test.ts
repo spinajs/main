@@ -117,4 +117,21 @@ describe('sqlite index and foreign-key introspection', function () {
     }
     expect(unique(await driver().tableInfo('in_tags'))).to.deep.equal(['Code']);
   });
+
+  it('flags AutoIncrement under db.Models.Source = manifest the columns tableInfo() flags: the rowid alias only', async () => {
+    await driver().schema().raw('CREATE TABLE in_pairs (A INTEGER, B INTEGER, PRIMARY KEY (A, B))');
+    const explicit = (name: string, family: 'integer' | 'text', primary: boolean): ModelColumn => ({ name, type: { text: 'unknown' }, primary, nullable: false, sql: { family } });
+    const inferred = (name: string): ModelColumn => ({ name, type: { text: 'number' }, primary: true, nullable: false });
+    const entry = (tableName: string, columns: ModelColumn[]): ModelEntry => ({ id: `app:${tableName}`, className: tableName, tableName, columns, relations: [], source: { file: 'src/models.ts', line: 1, col: 1, package: 'app' } });
+    const autoIncrement = (columns: IColumnDescriptor[]) => columns.filter((c) => c.AutoIncrement).map((c) => c.Name);
+    const entries = [
+      entry('in_users', [explicit('Id', 'integer', true), explicit('Email', 'text', false), explicit('Name', 'text', false)]),
+      entry('in_codes', [explicit('TenantId', 'integer', true), explicit('Code', 'text', true)]),
+      entry('in_pairs', [inferred('A'), inferred('B')]),
+    ];
+    for (const e of entries) {
+      expect(autoIncrement(manifestColumns(e, SQLITE_SQL_DIALECT)), e.tableName).to.deep.equal(autoIncrement(await driver().tableInfo(e.tableName)));
+    }
+    expect(autoIncrement(await driver().tableInfo('in_users'))).to.deep.equal(['Id']);
+  });
 });
