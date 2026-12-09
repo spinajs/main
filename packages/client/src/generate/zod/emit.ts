@@ -312,9 +312,9 @@ class ZodFile {
     if (runtime === 'BigInt') return this.pure(`z.custom(${this.builder.format(required ? 'isRequiredBigIntArgument' : 'isBigIntArgument')})`);
     const variant = arg.coerce && !(runtime && convertedFits(runtime, this.model.ctx.schemaOf(arg.id))) ? 'coerced' : 'request';
     const code = this.printer.print(this.argumentRoot(arg, variant), ROUTE_INDENT);
-    // `RouteArgs` checks no absent argument; for a number an empty value is absent too.
+    // An absent argument without `{ required: true }` is not checked; for a number an empty value is absent too.
     if (runtime === 'Number') return this.pure(this.printer.before(this.builder.format('numberArgument'), required ? code : this.printer.optional(code)));
-    if (runtime === 'Boolean') return this.pure(this.printer.before(this.builder.format('booleanArgument'), code));
+    if (runtime === 'Boolean') return this.pure(this.printer.before(this.builder.format(required ? 'requiredBooleanArgument' : 'booleanArgument'), code));
     if (runtime === 'String') return this.pure(required ? this.printer.before(this.builder.format('requiredArgument'), code) : this.printer.optional(this.printer.nullable(code)));
     return this.pure(code);
   }
