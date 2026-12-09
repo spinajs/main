@@ -266,7 +266,7 @@ const declaresParents = (entry: ResourceEntry | undefined): boolean => entry?.pa
 /**
  * The parents of a row's table, and for each parent column the class its changes are logged and named under: of the
  * classes of the table whose own entry has the column, the one whose name sorts first, so the policy hash does not depend
- * on registration order.
+ * on registration order while the classes of the table that declare `@Parent` declare the same columns.
  */
 export interface TableParents {
   readonly entry: ResourceEntry;
