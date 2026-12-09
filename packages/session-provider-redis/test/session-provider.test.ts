@@ -376,7 +376,8 @@ describe('redis session provider', function () {
       expect(await rawClient().exists('session:k-rotated')).to.equal(0);
     });
 
-    it('a stale set member pointing at another subject is neither listed nor deleted, and is pruned', async () => {
+    // SX-REDIS-FOREIGN-MEMBER-Q1 = delete: the store cannot tell a rewritten row from a membership added outside it.
+    it("a set member pointing at another subject's session is neither listed nor counted, the session is deleted, and the member is pruned", async () => {
       const store = await makeProvider(SLIDING);
       await store.truncate();
 
@@ -384,9 +385,14 @@ describe('redis session provider', function () {
       await rawClient().sadd('session:subject:user:me', 'k-other', 'k-gone');
 
       expect(await store.listBySubject(user('me'))).to.deep.equal([]);
+      expect(await store.restore('k-other'), 'deleted by the listing').to.equal(null);
+
+      await store.save(session({ SessionId: 'k-other', Subject: user('other') }));
+      await rawClient().sadd('session:subject:user:me', 'k-other');
       expect(await store.deleteBySubject(user('me'))).to.equal(0);
-      expect(await store.restore('k-other')).to.not.be.null;
+      expect(await store.restore('k-other'), 'deleted by the revocation').to.equal(null);
       expect(await members('session:subject:user:me')).to.deep.equal([]);
+      expect(await members('session:subject:user:other')).to.deep.equal([]);
     });
 
     it('honours the connection keyPrefix in every command and in the sets', async () => {
