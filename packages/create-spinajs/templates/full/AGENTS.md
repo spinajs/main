@@ -51,7 +51,8 @@ The manifest is a snapshot of the code: a controller, route or DTO added after t
 - An unsafe request (`POST`, `PUT`, `DELETE`) that carries the session cookie needs an `Origin` header of the app itself, or the CSRF guard answers 403.
 - `src/config/authz.ts` declares `authz:assignments.manage` because granting a role goes through `AuthzAdmin`, which checks it even for the CLI; keep it.
 - Production needs `COOKIE_SECRET` in the environment (`.env` is not shipped); without it the app refuses to boot.
-- Schedules live in `src/schedules/` and run while the app runs.
+- Schedules live in `src/schedules/` and run while the app runs. A schedule runs as SYSTEM, so it says why with `@SystemTask('<reason>')` from `@spinajs/util` (doctor rule `AUTHZ009`).
+- Reset and invite mails go out from the app process (`authn.local.mail.delivery: 'inline'` in `src/config/authn.ts`): the app has no queue.
 
 ## Documentation
 

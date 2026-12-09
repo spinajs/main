@@ -33,6 +33,7 @@ const FULL = [
   '@spinajs/scheduler',
   '@spinajs/session-provider-db',
   '@spinajs/users',
+  '@spinajs/util',
 ];
 const TOOLS = ['@spinajs/cli', '@spinajs/compiler', '@spinajs/testing'];
 const THIRD_PARTY_DEV: Record<string, string> = {
