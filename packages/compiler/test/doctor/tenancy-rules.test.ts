@@ -30,6 +30,11 @@ describe('doctor: TEN003 unique index without the tenant column', () => {
     expect(messages(tenantUniqueIndex.run(manifest([invoice({})]), configured))).to.deep.equal([leaves('Number', 'Code'), leaves('tenant_id, Number', 'Code')]);
   });
 
+  it('takes tenancy.orm.column the build recorded when there is no --config', () => {
+    const recorded = manifest([invoice({})], {}, { tenancyDefaults: { column: 'Code' } });
+    expect(messages(tenantUniqueIndex.run(recorded, ctx()))).to.deep.equal([leaves('Number', 'Code'), leaves('tenant_id, Number', 'Code')]);
+  });
+
   it('skips a schema-mode model, stated or by tenancy.orm.isolation, and a model with no tenant column', () => {
     expect(tenantUniqueIndex.run(manifest([invoice({ isolation: 'schema' })]), ctx())).to.deep.equal([]);
     expect(tenantUniqueIndex.run(manifest([invoice({})]), ctx({ config: { tenancy: { orm: { isolation: 'schema' } } } }))).to.deep.equal([]);
@@ -282,6 +287,12 @@ describe('doctor: TEN013 a schema-mode tenant model that is an access resource',
     const configured = ctx({ config: { tenancy: { orm: { isolation: 'schema' } } } });
     expect(messages(schemaModeAccessResource.run(manifest(models), configured))).to.deep.equal([refusal('Vault', 'vault'), refusal('Invoice', 'invoice'), refusal('Lib', 'lib')]);
   });
+
+  it('takes tenancy.orm.isolation the build recorded when there is no --config; the configuration of --config wins', () => {
+    const recorded = manifest(models, {}, { tenancyDefaults: { isolation: 'schema' } });
+    expect(messages(schemaModeAccessResource.run(recorded, ctx()))).to.deep.equal([refusal('Vault', 'vault'), refusal('Invoice', 'invoice'), refusal('Lib', 'lib')]);
+    expect(messages(schemaModeAccessResource.run(recorded, ctx({ config: { tenancy: { orm: {} } } })))).to.deep.equal([refusal('Vault', 'vault'), refusal('Lib', 'lib')]);
+  });
 });
 
 describe('doctor: TEN014 rls on a connection that is not PostgreSQL', () => {
@@ -327,6 +338,16 @@ describe('doctor: TEN014 rls on a connection that is not PostgreSQL', () => {
   it('takes rls from tenancy.orm.rls where the model states none (--config), for the models of the app only', () => {
     const configured = ctx({ sqlDialects: dialects, config: { tenancy: { orm: { rls: true } } } });
     expect(messages(rlsWithoutPostgres.run(manifest(models, {}, installed), configured))).to.deep.equal([
+      refused('invoices', 'default', 'mysql'),
+      refused('notes', 'local', 'sqlite'),
+      refused('drafts', 'default', 'mysql'),
+      refused('ledgers', 'default', 'mysql'),
+    ]);
+  });
+
+  it('takes tenancy.orm.rls the build recorded when there is no --config', () => {
+    const recorded = manifest(models, {}, { ...installed, tenancyDefaults: { rls: true } });
+    expect(messages(rlsWithoutPostgres.run(recorded, ctx({ sqlDialects: dialects })))).to.deep.equal([
       refused('invoices', 'default', 'mysql'),
       refused('notes', 'local', 'sqlite'),
       refused('drafts', 'default', 'mysql'),
