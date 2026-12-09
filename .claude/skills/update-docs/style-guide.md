@@ -59,6 +59,8 @@ Pick the marker by what the reader risks:
 | `[!TIP]` | Tip | At most one per page, in a README Quick start, when it saves real work. |
 | `[!IMPORTANT]` | Note, titled "Important" | Valid, but the criteria above decide; prefer `[!NOTE]`. |
 
+The box title is always the GitHub word (Warning, Caution); the Site box column names only the box colour.
+
 - At most two callouts per page. Zero is a good result.
 - A callout sits directly after the paragraph, table or code it qualifies.
 - `## Important behaviour` stays the default home for ordering, atomicity, caching and failure-mode facts. Move a bullet into a callout only when it meets the criteria above, then delete it from the list: never both.
@@ -74,6 +76,7 @@ Pick the marker by what the reader risks:
 ````
 
 - The title is a relative path: `/` separators, no `..`, no leading `/` or drive letter. Double or single quotes.
+- On a ` ```ts sample ` the title also names a `.ts` file, has no spaces and no `./` segment, and is unique on the page.
 - GitHub hides it; the site shows it as the frame title. The sample checker writes titled samples of one page into one project folder, so they import each other (`../models/invoice.js`).
 - A page that shows two versions of one file uses untitled fences with a first-line comment (`// src/index.ts`): two equal titles clash.
 

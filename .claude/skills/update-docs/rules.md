@@ -15,7 +15,7 @@ Docs describe what a package user can see, configure, extend and rely on, in its
 - Important behaviour: ordering, atomicity, caching, concurrency, security guarantees, failure modes, surprising defaults (use a callout only by the criteria in the [style guide](style-guide.md#callouts)).
 - Best practices, tips, patterns to follow, and antipatterns seen in this monorepo, each tied to the feature's real API.
 - Relations: packages, features and services this one depends on or feeds, and why.
-- A new package: a row with a Kind in `docs/README.md` ([Package kind](style-guide.md#package-kind)).
+- A new package: a row in `docs/README.md`, with its Kind once the tables have a `Kind` column ([Package kind](style-guide.md#package-kind)).
 - Removed public API: delete its docs.
 - Breaking change: a "Migration" note with before and after code.
 
