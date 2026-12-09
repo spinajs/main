@@ -26,7 +26,8 @@ queued before the write runs before the write's bumps and may get the old entry:
 `onPrimary()` on it.
 
 A bus that extends `TransactionalTagBus` carries the bumps inside the write's transaction instead (`publishIn`), and
-this process applies them after the commit.
+this process applies them after the commit. Such a bus calls `recentBumps.record(bumps)` for every bump it delivers
+to this process, its own and those of other processes: the replica guard does not subscribe to it.
 
 ## Writes the ORM cannot see
 
