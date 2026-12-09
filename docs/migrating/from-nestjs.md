@@ -10,7 +10,7 @@ Most NestJS building blocks have a SpinaJS counterpart with a similar shape: dec
 | `@Injectable()` | `@Injectable()`; lifetimes `@Singleton()` (the default), `@NewInstance()`, `@PerChildInstance()` |
 | Constructor injection | `@Autoinject()` on a property, or `@Inject(...types)` on the class for constructor arguments |
 | `@Controller('users')` | A class extending `BaseController` with `@BasePath('users')`, and `@Get`, `@Post`, … on its methods |
-| `@Param()`, `@Query()`, `@Body()` | The same names, keyed by the parameter name |
+| `@Param()`, `@Query()`, `@Body()` | The same names. `@Param()` and `@Query()` read the field named like the parameter; a single `@Body()` gets the whole body |
 | Guards, `@UseGuards()` | `@Policy` with a `BasePolicy` class; `@Access` from `@spinajs/authz-http`; `Authenticated` from `@spinajs/authn-http` |
 | Pipes, `ParseIntPipe`, `ValidationPipe` | Arguments converted to their declared types and validated from the types and JSDoc tags; hydrators for custom formats |
 | Interceptors | A `RouteMiddleware` with `onBefore`, `onAfter` or `onAround` |
@@ -18,7 +18,7 @@ Most NestJS building blocks have a SpinaJS counterpart with a similar shape: dec
 | Exception filters | `@OnError` on a controller or route, `@HandleException` to map an error class to a response |
 | `ConfigService.get()` | `@Config('key')` on a property, `cfg('key')` in code |
 | `@nestjs/schedule` | `@spinajs/scheduler`: `@Schedule(name, { cron })` on a `ScheduledTask` |
-| `@nestjs/bull` | `@spinajs/queue`: `@Job()` classes, `emit()`, `QueueService.consume()` |
+| `@nestjs/bull`, `@nestjs/bullmq` | `@spinajs/queue`: `@Job()` classes, `emit()`, `QueueService.consume()` |
 | `@nestjs/swagger` | `@spinajs/http-swagger`: an OpenAPI document and Swagger UI built from the loaded controllers |
 
 ## Before and after
@@ -41,13 +41,14 @@ export class UsersController {
 }
 ```
 
-The SpinaJS controller. The service is injected into a property, the policy replaces the guard, and the parameter type replaces the pipe:
+The SpinaJS controller. The service is injected into a property, the policy replaces the guard, and the parameter's schema replaces the pipe:
 
 ```ts sample
 // src/controllers/users.ts (SpinaJS)
 import { Authenticated } from '@spinajs/authn-http';
 import { Autoinject, Injectable } from '@spinajs/di';
-import { BaseController, BasePath, Get, NotFound, Ok, Param, Policy } from '@spinajs/http';
+import { ResourceNotFound } from '@spinajs/exceptions';
+import { BaseController, BasePath, Get, Ok, Param, Policy } from '@spinajs/http';
 
 interface User {
   id: number;
@@ -68,14 +69,15 @@ export class UsersController extends BaseController {
   protected Users: UsersService;
 
   @Get(':id')
-  public async get(@Param() id: number) {
+  public async get(@Param({ type: 'integer', minimum: 1 }) id: number) {
     const user = await this.Users.find(id);
-    return user ? new Ok(user) : new NotFound({ message: `user ${id} not found` });
+    if (!user) throw new ResourceNotFound(`user ${id} not found`);
+    return new Ok(user);
   }
 }
 ```
 
-A non-integer `id` answers 400 before the method runs, and the 404 is an `application/problem+json` body. Nothing lists `UsersService` in a module: importing the file registers it.
+An `id` that is no positive integer answers 400 before the method runs, as `ParseIntPipe` does. A plain `@Param() id: number` checks only that the value is numeric (`7.5` passes). The thrown `ResourceNotFound` is the `NotFoundException` of NestJS: the 404 is an `application/problem+json` body. Nothing lists `UsersService` in a module: importing the file registers it.
 
 ## Background work
 
@@ -109,8 +111,8 @@ export class BuildReport extends QueueJob {
 ```
 
 - A scheduled run is tracked: its steps, progress and result are stored in the app's database.
-- One replica runs each occurrence. The claim happens in the app's database, so the scheduler needs no Redis and no broker.
-- A job goes through the transport named in `queue.connections`: in-process, AMQP, SQS or STOMP. Emit it with `await BuildReport.emit({ ReportId: 7 })`, run it in a worker with `QueueService.consume(BuildReport)`; its status, progress and result are stored.
+- By default one replica runs each occurrence (`runOn: 'all'` runs it on every replica). The claim happens in the app's database, so the scheduler needs no Redis and no broker.
+- A job goes through the transport named in `queue.connections`: AMQP, SQS or STOMP. The default transport drops every message; an in-process one is [a short class of your own](../queue/04-transports.md#transport-custom-implementation). Emit it with `await BuildReport.emit({ ReportId: 7 })`, run it in a worker with `QueueService.consume(BuildReport)`; its status, progress and result are stored.
 
 ## What has no direct equivalent
 
