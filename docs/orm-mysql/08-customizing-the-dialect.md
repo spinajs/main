@@ -54,7 +54,8 @@ On top of [`SqlDriver.resolve()`](../orm-sql/01-sql-driver.md#what-sqldriverreso
 | `NowExpression` | `MySqlNowExpression`: `UTC_TIMESTAMP(3)`, by default and with `TimeZone: 'UTC'`; with `SYSTEM` or an offset, `MySqlSessionNowExpression`: `NOW(3)`. Returned by `driver.now()` | yes | [MySQL driver](01-mysql-driver.md#dates-and-time-zone) |
 | `DatetimeValueConverter` | `MySqlDatetimeValueConverter`, a factory registration bound to the connection's `TimeZone` | yes | [MySQL driver](01-mysql-driver.md#dates-and-time-zone) |
 | `TextWrapper` | `MySqlTextWrapper`: extends `SqlTextWrapper` and casts to `CHAR`, because `TEXT` is no `CAST` target in MySQL | yes | [Statements](../orm-sql/03-statements.md) |
-| `LimitQueryCompiler`, `RecursiveQueryCompiler` | `SqlLimitQueryCompiler`, `SqlWithRecursiveCompiler` | | [Query compilers](../orm-sql/02-query-compilers.md) |
+| `LimitQueryCompiler` | `SqlLimitQueryCompiler` | | [Query compilers](../orm-sql/02-query-compilers.md) |
+| `RecursiveQueryCompiler` | `SqlWithRecursiveCompiler`: registered, resolved by nothing; a recursive query is compiled by `MySqlSelectQueryCompiler.recursive()` | | [Query compilers](../orm-sql/02-query-compilers.md) |
 | `SelectQueryCompiler` | `MySqlSelectQueryCompiler`: `SqlSelectQueryCompiler` that refuses `distinct()` on a recursive query | yes | [Query compilers](../orm-sql/02-query-compilers.md) |
 
 `Sql*` classes are exported from `@spinajs/orm-sql`, the `MySql*` classes from `@spinajs/orm-mysql`: to change one, extend it and override only the part that differs.

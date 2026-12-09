@@ -20,7 +20,8 @@
 | `TableCloneQueryCompiler` | `SqlTableCloneQueryCompiler` | `CREATE [TEMPORARY] TABLE t LIKE src`, then for a deep clone `INSERT INTO t SELECT ...` |
 | `CreateViewCompiler` | `MySqlCreateViewCompiler` | `CREATE [OR REPLACE] [ALGORITHM=...] [SQL SECURITY ...] VIEW ... AS ... [WITH [CASCADED\|LOCAL] CHECK OPTION]` |
 | `EventQueryCompiler`, `DropEventQueryCompiler` | `SqlEventQueryCompiler`, `SqlDropEventQueryCompiler` | `CREATE EVENT ... ON SCHEDULE ...`, `DROP EVENT [IF EXISTS]` |
-| `LimitQueryCompiler`, `RecursiveQueryCompiler` | `SqlLimitQueryCompiler`, `SqlWithRecursiveCompiler` | `LIMIT ? [OFFSET ?]` (an offset alone writes `LIMIT 18446744073709551615 OFFSET ?`), `WITH RECURSIVE`; `MySqlSelectQueryCompiler` refuses `distinct()` on a recursive query with `NotSupported` before anything is sent, because MySQL forbids `DISTINCT` in the recursive member |
+| `LimitQueryCompiler`, `RecursiveQueryCompiler` | `SqlLimitQueryCompiler`, `SqlWithRecursiveCompiler` | `LIMIT ? [OFFSET ?]` (an offset alone writes `LIMIT 18446744073709551615 OFFSET ?`); `RecursiveQueryCompiler` is registered and resolved by nothing |
+| `SelectQueryCompiler` | `MySqlSelectQueryCompiler` | `WITH RECURSIVE`; refuses `distinct()` on a recursive query with `NotSupported` before anything is sent, because MySQL forbids `DISTINCT` in the recursive member |
 
 `exact()` on a column without `collation()` writes `CHARACTER SET '<charset>' COLLATE '<charset>_bin'`, where `<charset>` is the column's `charset()` or `utf8mb4`. With `collation()` the given collation is written instead. The `_bin` collations are PAD SPACE: `'a'` and `'a '` compare equal.
 
