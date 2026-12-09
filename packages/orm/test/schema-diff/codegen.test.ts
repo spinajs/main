@@ -165,4 +165,37 @@ describe('generateMigration', () => {
   it('treats every change but an unmanaged column as actionable', () => {
     expect(changes.filter(isActionable).map((c) => c.kind)).to.deep.equal(['dropColumn', 'addColumn', 'createTable']);
   });
+
+  describe('a NULLS NOT DISTINCT unique index', () => {
+    const index = { name: 'uq_items_TenantId_Code', columns: ['TenantId', 'Code'], unique: true, nullsNotDistinct: true };
+
+    it('is created with nullsNotDistinct(), and down() drops it', () => {
+      const { source } = generateMigration([{ kind: 'addIndex', table: 'items', detail: index, destructive: false }], { name: 'Nnd', connection: 'default', allowDestructive: false, now: NOW });
+      expect(source).to.include("    await connection.index().unique().nullsNotDistinct().table('items').name('uq_items_TenantId_Code').columns(['TenantId', 'Code']);");
+      expect(source).to.include("    await connection.index().table('items').name('uq_items_TenantId_Code').drop();");
+    });
+
+    it('that replaces a live index drops it first, and down() restores the old one', () => {
+      const change: SchemaChange = { kind: 'addIndex', table: 'items', detail: { ...index, replaces: 'uq_items_TenantId_Code' }, destructive: true, reason: 'index uq_items_TenantId_Code on items changes to NULLS NOT DISTINCT' };
+      const { source } = generateMigration([change], { name: 'Swap', connection: 'default', allowDestructive: true, now: NOW });
+      expect(source).to.include(
+        [
+          '    // DESTRUCTIVE: index uq_items_TenantId_Code on items changes to NULLS NOT DISTINCT',
+          "    await connection.index().table('items').name('uq_items_TenantId_Code').drop();",
+          '    // DESTRUCTIVE: index uq_items_TenantId_Code on items changes to NULLS NOT DISTINCT',
+          "    await connection.index().unique().nullsNotDistinct().table('items').name('uq_items_TenantId_Code').columns(['TenantId', 'Code']);",
+        ].join('\n'),
+      );
+      expect(source).to.include(
+        [
+          '  public async down(connection: OrmDriver): Promise<void> {',
+          "    await connection.index().table('items').name('uq_items_TenantId_Code').drop();",
+          "    await connection.index().unique().table('items').name('uq_items_TenantId_Code').columns(['TenantId', 'Code']);",
+          '  }',
+        ].join('\n'),
+      );
+      const commented = generateMigration([change], { name: 'Swap', connection: 'default', allowDestructive: false, now: NOW }).source;
+      expect(commented).to.not.match(/^    await connection\.index/m);
+    });
+  });
 });

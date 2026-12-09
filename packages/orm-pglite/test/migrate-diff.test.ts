@@ -7,7 +7,7 @@ import ts from 'typescript';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import { Bootstrapper, DI } from '@spinajs/di';
 import type { Diagnostic, ModelEntry } from '@spinajs/manifest';
-import { buildTargetSchema, diffSchema, generateMigration, introspectSchema, isActionable, Orm, RawQuery, type OrmDriver, type OrmMigration, type SchemaChange } from '@spinajs/orm';
+import { buildTargetSchema, diffSchema, generateMigration, introspectSchema, isActionable, Orm, QueryContext, RawQuery, type OrmDriver, type OrmMigration, type SchemaChange } from '@spinajs/orm';
 import '@spinajs/log';
 import '@spinajs/orm-sqlite';
 import '../src/index.js';
@@ -282,6 +282,34 @@ for (const connection of ['pglite', 'sqlite'] as const) {
       } finally {
         await driver.schema().raw('PRAGMA foreign_keys = OFF');
       }
+    });
+
+    it('creates a NULLS NOT DISTINCT unique index on postgres, replaces one whose flag changed; sqlite refuses it (MIG008)', async () => {
+      const items = (nullsNotDistinct: boolean): ModelEntry[] => [
+        model('Item', 'rt11_items', [id(), col('TenantId', { family: 'integer' }), col('Code', { family: 'text', length: 20 }, { nullable: true })], {
+          indexes: [{ columns: ['TenantId', 'Code'], unique: true, ...(nullsNotDistinct ? { nullsNotDistinct } : {}) }],
+        }),
+      ];
+      if (connection === 'sqlite') {
+        const refused = await diff(driver, items(true));
+        expect(refused.diagnostics.filter((d) => d.code === 'MIG008').map((d) => `${d.severity} ${d.message}`)).to.deep.equal([
+          'error index uq_rt11_items_TenantId_Code on rt11_items is nullsNotDistinct, which sqlite cannot create (its profile has no uniqueNullsNotDistinct); drop the option or move the table to a dialect that has it',
+        ]);
+        return;
+      }
+      const flagOf = async (): Promise<boolean[]> => {
+        const sql = `SELECT (to_jsonb(ix) ->> 'indnullsnotdistinct')::boolean AS nnd FROM pg_index ix JOIN pg_class i ON i.oid = ix.indexrelid WHERE i.relname = 'uq_rt11_items_TenantId_Code'`;
+        return ((await driver.executeOnDb(sql, [], QueryContext.Select)) as Array<{ nnd: boolean }>).map((r) => r.nnd);
+      };
+      await apply(driver, (await diff(driver, items(true))).changes, 'NndCreate');
+      expect(await flagOf()).to.deep.equal([true]);
+      expect(kinds(await diff(driver, items(true)))).to.deep.equal([]);
+
+      const relaxed = await diff(driver, items(false));
+      expect(kinds(relaxed)).to.deep.equal(['!addIndex rt11_items']);
+      await apply(driver, relaxed.changes, 'NndRelax', true);
+      expect(await flagOf()).to.deep.equal([false]);
+      expect(kinds(await diff(driver, items(false)))).to.deep.equal([]);
     });
   });
 }
