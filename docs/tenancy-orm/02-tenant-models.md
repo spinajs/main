@@ -162,10 +162,6 @@ grouped first, so an `orWhere` stays inside the tenant. This also holds with no 
 select embedded in another statement. Rows whose column holds no tenant or `'*'` (written with no scope or across all
 tenants) are read only with no scope or inside `runAcrossTenants(reason)`.
 
-The decision log of `@spinajs/authz-orm` is confined this way: inside a tenant, `readDecisionRecord`, every replay read
-of a log row and `GET /authz/decisions/:id/explain` see that tenant's records only; any other id answers as an unknown
-one.
-
 ```ts
 const query = driver.select().from('shared_log');
 query.Context.scopedBy = 'tenant';
@@ -183,6 +179,10 @@ Inside a tenant these marked statements are refused:
 - any other statement (an insert, a truncate): `NotSupported`, because an insert stamps its own value and a truncate has
   no condition;
 - a statement also marked with `unconfined`: refused as in [What is refused](#what-is-refused).
+
+The decision log of `@spinajs/authz-orm` is confined this way: inside a tenant, `readDecisionRecord`, every replay read
+of a log row and `GET /authz/decisions/:id/explain` see that tenant's records only; any other id answers as an unknown
+one.
 
 ## Statements without a model
 

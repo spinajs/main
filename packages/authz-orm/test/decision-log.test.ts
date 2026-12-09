@@ -202,7 +202,7 @@ describe('authz-orm DbDecisionLog', function () {
         class ConfineToT1 extends QueryMiddleware {
           afterQueryCreation(): void {}
           beforeQueryExecution(query: QueryBuilder): void {
-            seen.push(query.Context.scopedBy ?? query.Context.unconfined ?? 'unmarked');
+            seen.push(`${query.Context.scopedBy ?? '-'}/${query.Context.unconfined ?? '-'}`);
             const column = query.Context.scopedBy;
             if (column !== undefined && query instanceof SelectQueryBuilder) query.where(column, 't1');
           }
@@ -218,7 +218,7 @@ describe('authz-orm DbDecisionLog', function () {
           DI.uncache(ConfineToT1);
           DI.uncache(Array.ofType(QueryMiddleware));
         }
-        expect(seen).to.deep.equal(['tenant', 'tenant']);
+        expect(seen).to.deep.equal(['tenant/-', 'tenant/-']);
       });
 
       it('a captured record read back re-hashes to its inputsHash, with undefined, NaN and a bigint in env', async () => {

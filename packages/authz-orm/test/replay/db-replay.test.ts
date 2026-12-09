@@ -349,7 +349,7 @@ describe('DbDecisionReplay', function () {
         class MarkRecorder extends QueryMiddleware {
           afterQueryCreation(): void {}
           beforeQueryExecution(query: QueryBuilder): void {
-            if (query.Table === DECISION_LOG_TABLE) seen.push(query.Context.scopedBy ?? query.Context.unconfined ?? 'unmarked');
+            if (query.Table === DECISION_LOG_TABLE) seen.push(`${query.Context.scopedBy ?? '-'}/${query.Context.unconfined ?? '-'}`);
           }
           afterQueryExecution(): void {}
         }
@@ -368,7 +368,7 @@ describe('DbDecisionReplay', function () {
           DI.uncache(MarkRecorder);
           DI.uncache(Array.ofType(QueryMiddleware));
         }
-        expect(seen).to.deep.equal(['tenant', 'tenant', 'tenant']);
+        expect(seen).to.deep.equal(['tenant/-', 'tenant/-', 'tenant/-']);
       });
     });
   }

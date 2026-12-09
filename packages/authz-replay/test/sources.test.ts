@@ -80,7 +80,7 @@ describe('the recordings and artifacts of authz', function () {
     class MarkRecorder extends QueryMiddleware {
       afterQueryCreation(): void {}
       beforeQueryExecution(query: QueryBuilder): void {
-        if (query.Table === DECISION_LOG_TABLE) seen.push(query.Context.scopedBy ?? query.Context.unconfined ?? 'unmarked');
+        if (query.Table === DECISION_LOG_TABLE) seen.push(`${query.Context.scopedBy ?? '-'}/${query.Context.unconfined ?? '-'}`);
       }
       afterQueryExecution(): void {}
     }
@@ -96,7 +96,7 @@ describe('the recordings and artifacts of authz', function () {
       container.uncache(MarkRecorder);
       container.uncache(Array.ofType(QueryMiddleware));
     }
-    expect(seen).to.deep.equal(['tenant', 'tenant', 'tenant']);
+    expect(seen).to.deep.equal(['tenant/-', 'tenant/-', 'tenant/-']);
   });
 
   it('loads the policy IR stored under its hash, and nothing for any other hash', async () => {
