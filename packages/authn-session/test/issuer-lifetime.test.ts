@@ -59,8 +59,7 @@ describe('DefaultSessionIssuer lifetime', () => {
       const store = await DI.resolve(MemorySessionStore);
       const h = await issuer.issue(alice, facts(), pending ? { pending: { steps: ['totp'] } } : undefined);
       const key = createHash('sha256').update(h.id).digest('hex');
-      // MemorySessionStore hands out its live row, so this rewrites the stored Creation.
-      (await store.restore(key))!.Creation = DateTime.invalid('test');
+      (store as unknown as { Sessions: Map<string, ISession> }).Sessions.get(key)!.Creation = DateTime.invalid('test');
       return { issuer, store, h, key };
     }
 

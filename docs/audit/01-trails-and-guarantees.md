@@ -88,6 +88,8 @@ export class AuditBilling_2026_11_17_00_00_00 extends AuditTrailTableMigration {
 
 **One table per trail, on every connection.** A trail table has no trail column, and transactional events sit on the connection of each audited write, so two table trails that name the same table would read, erase and prune each other's events whatever their connections. The later of the two (built-in trails first, then configuration order) is refused with `AuditConfigError` on write, read and retention; the first keeps working. The tables `audit_outbox` and `audit_seal` are reserved: a trail that names one is refused. The check reads the trails of the root container's configuration and the store classes registered there: trails a child container configures on its own, and a store registered through a factory, are not checked.
 
+"Every connection" is every connection of `db.Connections`, each driver once, its aliases and `default` included. A connection added at run time with `Orm.addConnection()` (a tenant's connection in schema mode, a tenant's migration connection) is left out by retention, sealing, shipping, erasure and `audit-verify`: it reaches the trail tables of the connection it was made from, which they already walk, and walking it would open its pool.
+
 ## Write modes
 
 | Mode | Default when | Where the event goes | When `record` returns |

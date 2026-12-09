@@ -1,8 +1,8 @@
 /* eslint-disable security/detect-object-injection */
 import { NewInstance, Inject, Container, IContainer, Autoinject } from '@spinajs/di';
-import { NotSupported } from '@spinajs/exceptions';
+import { MethodNotImplemented, NotSupported } from '@spinajs/exceptions';
 import { Logger, Log } from '@spinajs/log';
-import { ICompilerOutput, SessionSettingsQueryBuilder, SessionSettingsQueryCompiler, RawQuery, OnDuplicateQueryBuilder, InsertQueryBuilder, TableExistsCompiler, TableExistsQueryBuilder, OrmException, LimitQueryCompiler, LimitBuilder, CreateDatabaseCompiler, CreateDatabaseQueryBuilder, IdentifierQuoter, ColumnQueryCompiler, TableAliasCompiler, CreateViewQueryBuilder } from '@spinajs/orm';
+import { ICompilerOutput, SessionSettingsQueryBuilder, SessionSettingsQueryCompiler, RawQuery, OnDuplicateQueryBuilder, InsertQueryBuilder, TableExistsCompiler, TableExistsQueryBuilder, OrmException, LimitQueryCompiler, LimitBuilder, CreateDatabaseCompiler, CreateDatabaseQueryBuilder, IdentifierQuoter, ColumnQueryCompiler, TableAliasCompiler, CreateViewQueryBuilder, TableCloneQueryCompiler, CloneTableQueryBuilder } from '@spinajs/orm';
 import { SqlInsertQueryCompiler, SqlColumnQueryCompiler, SqlAlterColumnQueryCompiler, SqlOnDuplicateQueryCompiler, SqlDefaultValueBuilder, escapeStringLiteral, assertCharsetName, SqlCreateViewQueryCompiler, SqlIndexQueryCompiler } from '@spinajs/orm-sql';
 import _ from 'lodash';
 import { PostgresNowExpression } from './statements.js';
@@ -494,5 +494,17 @@ export class PostgresSessionSettingsCompiler extends SessionSettingsQueryCompile
       expression: `SELECT ${settings.map(() => 'set_config(?, ?, true)').join(', ')}`,
       bindings: settings.flat(),
     };
+  }
+}
+
+/** The shared compiler writes MySQL `CREATE TABLE ... LIKE`; postgres spells it `LIKE ... INCLUDING ALL` inside the column list, which no compiler here writes yet. */
+@NewInstance()
+export class PostgresTableCloneQueryCompiler extends TableCloneQueryCompiler {
+  constructor(protected builder: CloneTableQueryBuilder) {
+    super();
+  }
+
+  public compile(): ICompilerOutput[] {
+    throw new MethodNotImplemented('table clone is not supported on postgres');
   }
 }
