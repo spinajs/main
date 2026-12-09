@@ -542,8 +542,9 @@ export function DiscriminationMap(fieldName: string, discriminationMap: IDiscrim
 }
 
 /**
- * Marks relation as recursive. When relation is populated it loads all to the top
- *
+ * Marks a `@HasMany` relation as recursive: populate loads every descendant level with one recursive CTE.
+ * Any other relation kind is refused at populate. To load a node's parent chain, query it on its own:
+ * `Model.query().where('Id', node.parent_id).withRecursive('Id', 'parent_id')`.
  */
 export function Recursive() {
   return extractDecoratorPropertyDescriptor((model: IModelDescriptor, _target: any, propertyKey: string) => {
