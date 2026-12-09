@@ -185,11 +185,12 @@ describe('mssql recursive CTE (live server)', function () {
     expect(await failure(`SELECT * FROM rc_category WHERE Id IN ( ${cte} )`)).to.match(/Incorrect syntax near the keyword 'WITH'/i);
   });
 
-  it('the server rejects the recursion option in a view, and a view without it stops after 100 levels', async () => {
+  it('the server rejects the recursion option in a view, and a query over a view without it fails past 100 levels unless it sets its own option', async () => {
     const cte = `WITH recursive_cte(Id) AS ( SELECT Id FROM rc_chain WHERE Id = ${CHAIN - 149} UNION ALL SELECT c.Id FROM rc_chain c INNER JOIN recursive_cte r ON c.parent_id = r.Id ) SELECT * FROM recursive_cte`;
 
     expect(await failure(`CREATE VIEW rc_chain_tree_option AS ${cte} OPTION (MAXRECURSION 1000)`)).to.match(/Incorrect syntax near the keyword 'OPTION'/i);
     expect(await failure(`CREATE VIEW rc_chain_tree AS ${cte}`)).to.eq('accepted');
     expect(await failure('SELECT * FROM rc_chain_tree')).to.match(/maximum recursion 100 has been exhausted/);
+    expect(await failure('SELECT * FROM rc_chain_tree OPTION (MAXRECURSION 1000)')).to.eq('accepted');
   });
 });

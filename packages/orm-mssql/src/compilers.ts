@@ -508,7 +508,7 @@ export class MsSqlCreateViewCompiler extends SqlCreateViewQueryCompiler {
 
     if (body instanceof SelectQueryBuilder && body.CteRecursive) {
       throw new NotSupported(
-        `a recursive CTE query of ${body.Table} cannot be the body of view ${this.builder.Table} on SQL Server: a view cannot carry OPTION (MAXRECURSION 1000), so the server would stop the walk after 100 levels; run the recursive query itself`,
+        `a recursive CTE query of ${body.Table} cannot be the body of view ${this.builder.Table} on SQL Server: a view cannot carry OPTION (MAXRECURSION 1000), so a query over the view would fail on a tree deeper than 100 levels; run the recursive query itself`,
       );
     }
 

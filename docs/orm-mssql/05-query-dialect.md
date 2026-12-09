@@ -160,7 +160,7 @@ export class OdbcDatesMsSqlDriver extends MsSqlOrmDriver {
 - **Paging, ordering and aggregates are refused on every dialect** (see [the query builder](../orm/05-query-builder.md)). T-SQL also forbids `TOP`, outer joins, `GROUP BY`, `HAVING` and aggregates in the recursive member.
 - **A where condition filters the anchor only.** `where('Id', 1)` picks the root rows; the recursive member has no condition, so a sub-query in a where never reaches it.
 - **A recursive query runs only as a statement of its own.** T-SQL allows a CTE only at the start of a statement and `OPTION` only at its end. A recursive builder used as a sub-select (`whereIn('Id', recursive)`, `whereExist(recursive)`) or as a view body (`createView(...).as(recursive)`) is refused with `NotSupported` before anything is sent. Run the recursive query first and pass its keys: `whereIn('Id', rows.map((r) => r.Id))`.
-- **A view cannot hold a recursive query.** A view cannot carry `OPTION (MAXRECURSION 1000)`, and without it the server stops the walk after 100 levels, so the view compiler refuses the body instead of returning a view that fails on deep trees. A view over a hand-written `RawQuery` body is sent as written.
+- **A view cannot hold a recursive query.** A view cannot carry `OPTION (MAXRECURSION 1000)`, and without it a query over the view would fail on a tree deeper than 100 levels, so the view compiler refuses the body. A view over a hand-written `RawQuery` body is sent as written.
 
 ## Best practices
 
