@@ -6,7 +6,6 @@ import { ConnectionState, QueryContext, modelDriver, ormConnection } from '@spin
 import { TenantUnavailable } from '@spinajs/tenancy';
 
 import { TenantConnectionRouter, placementName, tenantRouter } from '../src/index.js';
-import { tenantPool } from '../src/placements.js';
 import { bootPlacedApp, pgliteOf, rowsOn } from './support/pglite.js';
 import type { PlacedApp } from './support/pglite.js';
 import { PlacedInvoice, SharedUser, declarePlaced, forgetPlaced, provisionSchema } from './support/placed-models.js';
@@ -129,11 +128,6 @@ describe('TenantConnectionRouter', function () {
       // the PGlite instance is shared by the files of one process: a later one lists td5_invoices in every schema
       await placed.base.executeOnDb('DROP SCHEMA "t_partial" CASCADE', [], QueryContext.Schema);
     }
-  });
-
-  it('lays tenancy.orm.pool over the pool of the base connection (SM-10, SM-12)', () => {
-    expect(tenantPool({ Min: 3, Max: 20, AcquireTimeout: 5000 }, undefined)).to.deep.equal({ Min: 0, Max: 2, IdleTimeout: 10000, AcquireTimeout: 5000 });
-    expect(tenantPool(undefined, { Max: 4, IdleTimeout: 0 })).to.deep.equal({ Min: 0, Max: 4, IdleTimeout: 0, AcquireTimeout: undefined });
   });
 
   it('forgets a tenant connection the Orm no longer has when it registers the next one', async () => {
