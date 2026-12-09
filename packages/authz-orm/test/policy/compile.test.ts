@@ -45,6 +45,36 @@ describe('compileDomainPolicy', function () {
     expect(b.hash).to.equal(c.hash);
   });
 
+  it("records authz.principals.companions: 'refuse' in the principal section, and nothing while companions are allowed", async () => {
+    const service: PolicyService = { models: () => [] };
+    const allowed = await compileDomainPolicy('root', service);
+    expect(allowed.ir.principal).to.not.have.property('companions');
+    testHost.config().set(['authz', 'principals', 'companions'], 'refuse');
+    try {
+      const refused = await compileDomainPolicy('root', service);
+      expect(refused.ir.principal.companions).to.equal('refuse');
+      expect(refused.hash).to.not.equal(allowed.hash);
+    } finally {
+      testHost.config().unset(['authz', 'principals', 'companions']);
+    }
+  });
+
+  it('records the companions setting a booted root enforces, which a later configuration change does not reach', async () => {
+    const service: PolicyService = { models: () => [] };
+    testHost.config().set(['authz', 'principals', 'companions'], 'refuse');
+    try {
+      await (await testHost.domains()).service('root');
+    } finally {
+      testHost.config().unset(['authz', 'principals', 'companions']);
+    }
+    try {
+      expect((await compileDomainPolicy('root', service)).ir.principal.companions).to.equal('refuse');
+    } finally {
+      await testHost.resetRoot();
+    }
+    expect((await compileDomainPolicy('root', service)).ir.principal).to.not.have.property('companions');
+  });
+
   it('compiles the fixture domain within a loose time bound', async () => {
     const service: PolicyService = { models: () => [new StaticModel({ name: 'sm', votes: {} })] };
     const t = performance.now();
