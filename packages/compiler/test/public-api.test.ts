@@ -27,6 +27,6 @@ describe('the public API of @spinajs/compiler', () => {
       .filter((s) => !isValue(s))
       .map((s) => s.name)
       .sort();
-    expect(types).to.deep.equal(['AnalyzeOptions', 'AppDirs', 'BuildAppOptions', 'ConfigDeclarationsOptions', 'ConfigDeclarationsResult', 'DoctorContext', 'DoctorFormat', 'DoctorRule', 'EffectiveDirs', 'ManifestPolicy']);
+    expect(types).to.deep.equal(['AnalyzeOptions', 'AppDirs', 'BuildAppOptions', 'ConfigDeclarationsOptions', 'ConfigDeclarationsResult', 'DiagnosticSummary', 'DoctorContext', 'DoctorFormat', 'DoctorRule', 'EffectiveDirs', 'ManifestPolicy']);
   });
 });
