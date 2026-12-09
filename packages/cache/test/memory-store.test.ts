@@ -152,4 +152,21 @@ describe('MemoryCacheStore', () => {
     store.versionsNow(['b']);
     expect((await store.get('k'))?.valid).to.eq(false);
   });
+
+  // Fails for a clear that keeps the version map (the old entry is valid again when written back) or leaves the epoch.
+  it('drops every entry on clearLocal, and an entry built on versions read before stays invalid', async () => {
+    const { store, entry } = setup();
+    await store.bump(bump('a'));
+    const before = entry(['a', 'never']);
+    await store.set('k', before);
+    const epoch = store.epoch;
+    await store.clearLocal();
+    expect(await store.get('k')).to.eq(undefined);
+    expect(store.epoch).to.not.eq(epoch);
+    expect(store.versionsNow(['never'])).to.not.deep.eq([before.versions[1]]);
+    await store.set('j', before);
+    expect((await store.get('j'))?.valid).to.eq(false);
+    await store.set('i', entry(['a', 'never']));
+    expect((await store.get('i'))?.valid).to.eq(true);
+  });
 });

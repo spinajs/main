@@ -7,7 +7,7 @@ import type { ValidatedToken } from '@spinajs/authn-token';
 import { InProcessTagBus } from '@spinajs/cache';
 import type { TagBump, TagBus } from '@spinajs/cache';
 import type { TagTransport } from '../src/index.js';
-import { Node, pair } from './support/node.js';
+import { GapBus, Node, pair } from './support/node.js';
 
 const DAY = 24 * 3600 * 1000;
 const CACHE = { ttlSeconds: 10, maxEntries: 100 };
@@ -194,6 +194,27 @@ describe("authn's credential caches on two processes", () => {
     await until(() => late.heard.length > 0);
 
     expect(late.heard).to.deep.eq([{ kind: 'all' }]);
+    expect(cached(tokens)).to.eq(undefined);
+    expect((await keys.get(KEY.kid))?.revokedAt).to.deep.eq(new Date(1000));
+    tokens.dispose();
+    await keys.dispose();
+  });
+
+  it('a gap of the tag bus empties both credential caches of the process', async () => {
+    const shared = new GapBus();
+    const both = await pair(shared);
+    nodes.push(...both);
+    const [, b] = both;
+    const tokens = new TokenValidationCache(CACHE, b);
+    const inner = new MemoryKeyStore();
+    await inner.insert(KEY);
+    const keys = new CachedKeyStore(inner, CACHE, b);
+    fill(tokens);
+    await keys.get(KEY.kid);
+    await inner.revoke(KEY.owner, KEY.kid, new Date(1000));
+
+    shared.gap();
+
     expect(cached(tokens)).to.eq(undefined);
     expect((await keys.get(KEY.kid))?.revokedAt).to.deep.eq(new Date(1000));
     tokens.dispose();
