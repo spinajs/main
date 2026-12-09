@@ -6,7 +6,7 @@
 
 `DI.resolve(Cli)` calls `Cli.resolve()`:
 
-1. `await super.resolve()`, then `await this.Commands` ([Command discovery](05-command-discovery.md)).
+1. `await super.resolve()`, then `await this.Listed`, keeps its `@Command` classes as `Commands` does, and warns about the dropped entries ([Command discovery](05-command-discovery.md)).
 2. Creates the program: name `spinajs`, description `SpinaJS command line interface`, version from `@spinajs/cli/package.json` (`0.0.0` when not found).
 3. Routes commander's error output to `this.Log.error()` with `configureOutput({ writeErr })` on the program and every command; help and version still go to stdout. Enables `showSuggestionAfterError` everywhere and `showHelpAfterError` on the program.
 4. Builds one commander command per discovered class ([Commands](02-commands.md), [Arguments and options](03-arguments-and-options.md)), passing every description, summary and help text through `translate()`. Calls `exitOverride()` on each, so commander throws instead of calling `process.exit()`.
@@ -27,7 +27,8 @@
 | Member | Visibility | Use |
 | --- | --- | --- |
 | `resolve(): Promise<void>` | public | Builds and runs the CLI. Override and call `super.resolve()` to run code before or after the command |
-| `Commands: Promise<ClassInfo<CliCommand>[]>` | public | The discovered command files, not instantiated. Read it to list commands without running one |
+| `Commands: Promise<ClassInfo<CliCommand>[]>` | public, read-only | The discovered `@Command` classes, each once, not instantiated. Read it to list commands without running one |
+| `Listed: Promise<ClassInfo<CliCommand>[]>` | protected | Every class and plain function the scan of `system.dirs.cli` (or the manifest) lists, helpers and re-exports included |
 | `translate(text?: string): string` | protected | Translates one help string; returns `''` for an empty input |
 | `Log: Log` | protected | Logger named `CLI` |
 | `Configuration: Configuration` | protected | Injected configuration |

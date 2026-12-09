@@ -44,6 +44,16 @@ function parseWithChoices(choices: string[], parser: (value: string, previous: a
   };
 }
 
+/** The `@Command` classes of a listing, each once: a scan also lists helpers, undecorated bases and barrel re-exports. */
+function commandClasses(listed: Array<ClassInfo<CliCommand>>): Array<ClassInfo<CliCommand>> {
+  const seen = new Set<unknown>();
+  return listed.filter(({ type }: { type: unknown }) => {
+    const keep = typeof type === 'function' && Reflect.getMetadata(META_COMMAND, type) !== undefined && !seen.has(type);
+    if (keep) seen.add(type);
+    return keep;
+  });
+}
+
 export class Cli extends AsyncService {
   private log?: Log;
 
@@ -64,7 +74,12 @@ export class Cli extends AsyncService {
    * image build — fail when a dependency is unavailable.
    */
   @ListFromFiles(SCAN_GLOB, 'system.dirs.cli')
-  public Commands!: Promise<Array<ClassInfo<CliCommand>>>;
+  protected Listed!: Promise<Array<ClassInfo<CliCommand>>>;
+
+  /** The `@Command` classes of `Listed`, each once, in the order they were listed. */
+  public get Commands(): Promise<Array<ClassInfo<CliCommand>>> {
+    return this.Listed.then(commandClasses);
+  }
 
   /**
    * Soft, optional i18n of help text. `@spinajs/intl` installs a global `__`
@@ -92,7 +107,8 @@ export class Cli extends AsyncService {
 
     await super.resolve();
 
-    const commands = await this.Commands;
+    const listed = await this.Listed;
+    const commands = commandClasses(listed);
     const hooks = await this.commandHooks();
     if (!commands || commands.length === 0) {
       // still build the program so --version / --help keep working.
@@ -129,22 +145,16 @@ export class Cli extends AsyncService {
     // the command ( or a parent on its dispatch path ) is actually invoked.
     const lazyInstances = new Map<Command, () => Promise<CliCommand>>();
 
-    for (const cmd of commands ?? []) {
-
-      if (typeof cmd.type !== 'function') {
-        this.Log.warn({ command: cmd.name }, 'Command ${command} has no exported class. Make sure the file exports a CliCommand subclass');
-        continue;
+    for (const { name, type } of listed) {
+      if (typeof type !== 'function') {
+        this.Log.warn({ command: name }, 'Command ${command} has no exported class. Make sure the file exports a CliCommand subclass');
+      } else if (type.prototype instanceof CliCommand && !commands.some((c) => c.type === type)) {
+        this.Log.warn({ command: name }, 'Command ${command} is not marked as command. Use decorators to add description to command');
       }
+    }
 
+    for (const cmd of commands) {
       const cMeta = Reflect.getMetadata(META_COMMAND, cmd.type) as ICommand;
-
-      if (!cMeta) {
-        // every export of a command file is listed, helpers next to the command included
-        if (cmd.type.prototype instanceof CliCommand) {
-          this.Log.warn({ command: cmd.name }, 'Command ${command} is not marked as command. Use decorators to add description to command');
-        }
-        continue;
-      }
 
       this.Log.info({ command: cmd.name }, 'Found command ${command}');
 
