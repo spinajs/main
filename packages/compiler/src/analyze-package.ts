@@ -79,7 +79,10 @@ export async function analyzePackage(options: AnalyzeOptions): Promise<ManifestF
   const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { name: string; version: string; main?: string };
   const loaded = createProgramFromTsconfig(options.tsconfig);
   const found = await pluginsFor(options, root);
-  const ctx = createContext(loaded, pkg.name, root, { schemaDerivation: options.schemaDerivation, trusted: found.trusted });
+  const ordered = orderPlugins<Runnable<ExtractorContext>>([...ENGINE_STEPS, ...found.plugins]);
+  const schemaHooks = ordered.order.flatMap((plugin) => (plugin.schema ? [plugin.schema] : []));
+  const ctx = createContext(loaded, pkg.name, root, { schemaDerivation: options.schemaDerivation, trusted: found.trusted, schemaHooks });
+  ctx.diagnostics.push(...found.diagnostics, ...ordered.diagnostics);
   const files = ctx.sourceFiles;
 
   const outDir = outDirOf(root, loaded.program.getCompilerOptions().outDir);
@@ -94,8 +97,6 @@ export async function analyzePackage(options: AnalyzeOptions): Promise<ManifestF
       )
     : undefined;
 
-  const ordered = orderPlugins<Runnable<ExtractorContext>>([...ENGINE_STEPS, ...found.plugins]);
-  ctx.diagnostics.push(...found.diagnostics, ...ordered.diagnostics);
   const result = new PluginRun(ordered.order, {
     contextFor: (_plugin, sections) => pluginContext(ctx, sections),
     // A package's class outside its declared dirs is only a base; an app's class outside its dirs is flagged by `marked`.

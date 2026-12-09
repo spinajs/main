@@ -15,6 +15,7 @@ import {
   type ObjectSectionName,
   type PluginContext,
   type PluginOutput,
+  type SchemaHooks,
   type SectionRef,
 } from '@spinajs/compiler-api';
 import { DIR_SECTIONS, type DirSection } from '../extractors/declared-dirs.js';
@@ -27,6 +28,7 @@ export interface Runnable<C extends PluginContext = PluginContext> {
   readonly reads?: readonly SectionRef[];
   readonly amend?: EntryHooks<C>;
   readonly publish?: EntryHooks<C>;
+  readonly schema?: SchemaHooks;
   analyze?(ctx: C): PluginOutput | void;
   /** Present on a discovered plugin. An engine step has none, and what it throws fails the compile as it always did. */
   readonly api?: CompilerApiStamp;
