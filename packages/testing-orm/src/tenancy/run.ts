@@ -21,7 +21,7 @@ export async function tenantIsolation(options: TenantIsolationOptions): Promise<
   const checked = checkOptions(options);
   const models = await withUniqueIndexes(checked.models);
   const [a, b] = checked.tenants;
-  const refused = new Map<IsolationOperationKind, string>();
+  const refused = new Map<IsolationOperationKind, string[]>();
   const ran = new Map<IsolationOperationKind, number>();
   const within = <T>(run: () => Promise<T>): Promise<T> => (options.within === undefined ? run() : options.within(run));
   let runs = 0;
@@ -41,7 +41,8 @@ export async function tenantIsolation(options: TenantIsolationOptions): Promise<
     for (const operation of world.operations) {
       const outcome = await runInTenant(a, () => within(() => perform(operation, models, before, a, b)));
       if (outcome.ran) ran.set(operation.kind, (ran.get(operation.kind) ?? 0) + 1);
-      if (outcome.refused !== undefined && !refused.has(operation.kind)) refused.set(operation.kind, outcome.refused);
+      const errors = refused.get(operation.kind) ?? [];
+      if (outcome.refused !== undefined && !errors.includes(outcome.refused)) refused.set(operation.kind, [...errors, outcome.refused]);
       const what = () => `\noperation: ${JSON.stringify(operation)}`;
       check(outcome.leaked.length === 0, () => `${operation.kind} in ${a} returned rows of ${b}: ${outcome.leaked.join(', ')}${what()}`);
       check(outcome.mismatch === undefined, () => `${operation.kind} in ${a} ${outcome.mismatch}${what()}`);

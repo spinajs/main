@@ -12,7 +12,7 @@ runs a random list of reads and writes inside tenant A. It fails when an operati
 - changes, deletes or adds a row of B.
 
 An operation that throws reads and writes nothing, so it counts as **refused**, not failed: the report lists the
-refused kinds with their first error, and the caller decides which refusals it allows. A constraint error
+refused kinds with every distinct error, and the caller decides which refusals it allows. A constraint error
 (`UniqueViolation`, `ConstraintViolation`) is refused as well, but the operation does not count in `ran`: it checked
 nothing. A kind that only ever trips a constraint, such as a delete of parents whose children's foreign key holds them,
 drops out of `ran`.
@@ -64,8 +64,9 @@ or junction of another listed model names on it), a soft-delete, archive or vers
 part of a unique index, ignored, virtual or an aggregate. The unique indexes are read from the database where the driver
 can (`driver.tableIndexes()`), else from the columns' unique flag. Its value is taken from a row of the table that holds a non-null value no
 targeted row of B holds, so no generator per column type is needed and a leaking update always changes B's row; with
-no such column or value the update is skipped. An insert copies a row of A whose foreign keys name rows of A: a copied
-key planted into B would be refused for itself. A returned row is matched to its model by connection and table, so a row
+no such column or value the update is skipped. An insert copies a row of A whose foreign keys (its belongs-to keys and
+the keys a has-many of another listed model names on it) are empty or name rows of A that still exist: a copied key
+planted into B, or left behind by a delete, would be refused for itself. A returned row is matched to its model by connection and table, so a row
 a discrimination map hydrates as another class is checked too. Each statement is judged before the next one runs, and
 only a statement that throws is refused: an error of the kit's own checks fails the run.
 
@@ -125,7 +126,7 @@ await tenantIsolation({ ...options, within: (run) => actingAs(appRole, run) });
 
 ## The report
 
-`tenantIsolation()` resolves with `{ runs, refused, ran }`: `refused` maps each kind that threw at least once to its
-first error as `Name: message`; `ran` counts the operations of each kind that ran a statement, refused ones included. A kind the worlds
+`tenantIsolation()` resolves with `{ runs, refused, ran }`: `refused` maps each kind that threw at least once to
+every distinct error as `Name: message`, in the order first seen; `ran` counts the operations of each kind that ran a statement, refused ones included. A kind the worlds
 never gave rows or a relation to is not in `ran`: assert it is, so a kind you ask for is checked at least once. Compare
 `refused` with the refusals the tenant layer documents, so a shape that starts throwing is noticed.

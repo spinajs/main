@@ -268,14 +268,27 @@ const updating =
     return value === undefined ? undefined : written(() => run(t, { [column]: value }));
   };
 
-/** Whether each belongs-to key of the row is empty or names a row of A: a key planted into B would be refused for itself. */
+interface Reference {
+  readonly column: string;
+  readonly table: string;
+  readonly key: string;
+}
+
+/** The columns of `m` that name a row of another isolated model: its belongs-to keys and the keys a has-many names on it. */
+function referencesOf(m: CheckedModel, models: readonly CheckedModel[]): Reference[] {
+  const own = relationsOf(m).flatMap((r) => {
+    const target = r.Type === RelationType.One ? targetOf(r, models) : undefined;
+    return target === undefined ? [] : [{ column: r.ForeignKey, table: target.table, key: r.PrimaryKey || target.primaryKey }];
+  });
+  const named = models.flatMap((other) => relationsOf(other).flatMap((r) => (r.Type === RelationType.Many && targetOf(r, models) === m ? [{ column: r.ForeignKey, table: other.table, key: r.PrimaryKey || other.primaryKey }] : [])));
+  return [...own, ...named];
+}
+
+/** Whether each reference of the row is empty or names a row of A: a key that names no row of A would be refused for itself. */
 function ownKeys(m: CheckedModel, row: SnapshotRow, ctx: Context): boolean {
-  return relationsOf(m).every((relation) => {
-    const target = relation.Type === RelationType.One ? targetOf(relation, ctx.models) : undefined;
-    const value = row.values[relation.ForeignKey];
-    if (target === undefined || value === null || value === undefined) return true;
-    const key = relation.PrimaryKey || target.primaryKey;
-    return rowsOf(ctx.snap, target.table, ctx.a).some((own) => sameValue(own.values[key], value));
+  return referencesOf(m, ctx.models).every(({ column, table, key }) => {
+    const value = row.values[column];
+    return value === null || value === undefined || rowsOf(ctx.snap, table, ctx.a).some((own) => sameValue(own.values[key], value));
   });
 }
 
@@ -314,7 +327,9 @@ const WRITES: Readonly<Record<IsolationWriteKind, readonly Step[]>> = {
   upsert: [
     ({ m, bKeys }, o, ctx) => {
       const bRow = ctx.snap.get(m.table)?.get(String(bKeys[0]));
-      const foreign = belongsToKeys(m).filter((key) => bRow !== undefined && key in bRow.values);
+      const foreign = referencesOf(m, ctx.models)
+        .map((r) => r.column)
+        .filter((key) => bRow !== undefined && key in bRow.values);
       const source = sourceOf(m, o, ctx);
       const column = valueColumn(m, ctx);
       const value = column === undefined ? undefined : valueFor(m, column, [bKeys[0]], o, ctx);
