@@ -171,6 +171,7 @@ export async function startTeamsApp(options: { readonly tenancy?: boolean } = {}
     await import('@spinajs/tenancy-orm');
     await import('@spinajs/tenancy-orm/teams');
     await import('@spinajs/tenancy-http');
+    await import('../../src/tenancy.js');
   }
 
   DI.register(TeamsHttpTestConfiguration).as(Configuration);

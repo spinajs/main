@@ -19,3 +19,5 @@ export { tenancyAuthzContainer } from '../authz/host.js';
 export { removeTenantMember } from './removal.js';
 export type { RemovedFromTenant } from './removal.js';
 export { purgeTenantTeams } from './purge.js';
+// Registers TenantInvitationAcceptance: an invitation is accepted inside its own tenant, found by its token hash.
+export { TenantInvitationAcceptance } from './acceptance.js';

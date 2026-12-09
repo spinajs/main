@@ -237,6 +237,12 @@ import { TeamInvitationUse } from '@spinajs/teams';
 const rows = await TeamInvitationUse.query().where({ invitation_id: id });
 ```
 
+## Where an acceptance runs
+
+`InvitationService.accept` hashes the token, then runs the rest of the acceptance through the port
+`InvitationAcceptance.within(hash, accept)`. The default (`AmbientInvitationAcceptance`) runs it where the caller is.
+`@spinajs/tenancy-orm/teams` registers one that finds the invitation's tenant by the hash and accepts inside it.
+
 ## Related
 
 - [`@spinajs/authz` admin](../authz/README.md): `AuthzAdmin` runs the dry run and the grant, and its guard decides `escalation`.

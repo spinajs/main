@@ -53,6 +53,9 @@ request's tenant. A team, group or invitation of another tenant gets the answer 
 `GET /teams` lists the tenant's teams only. `POST /teams` for a root team checks `team:create` at the tenant, which
 `tenant.admin` holds.
 
+Import `@spinajs/teams-http/tenancy` as well: it marks `POST /invitations/accept` `@NoTenant()`, since a newcomer is in
+no tenant yet and the token is the authorisation; the acceptance then runs inside the invitation's tenant.
+
 ## Related packages
 
 - [`@spinajs/teams`](../teams/README.md): the services behind every route.
