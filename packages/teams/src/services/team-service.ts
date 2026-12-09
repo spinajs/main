@@ -50,8 +50,9 @@ export class DefaultTeamService extends TeamService {
     const team = new Team({ id: randomUUID(), parent_id: parent?.id ?? null, slug, name, description, archived_at: null, deleted_at: null, created_by: createdBy(actor), created_at: now, updated_at: now });
     const scope = teamRef(team.id);
     const linkTo = parent && this.SubTeamsInParent ? parent.id : null;
-    // The owner before the row: a crash after it leaves an inert assignment, never a team without an owner.
-    // SYSTEM: the actor holds nothing on the new team yet; it passed team:create above.
+    // The owner before the row: a crash after it leaves an inert team.owner (and, for a newcomer, the tenant.member
+    // the actor was allowed to give), never a team without an owner.
+    // SYSTEM: the actor holds nothing on the new team yet; it passed team:create above, and the hook judged the owner.
     const admitted = await membershipHook().admit({ actor, subject: owner, teamId: team.id, parent: at });
     const commands: AuthzCommand[] = [...admitted, { kind: 'assignment.grant', subject: owner, role: TEAM_OWNER_ROLE, scope }, archivedAttribute(team.id, false)];
     await execute(SYSTEM, commands, reasonOf('create', actor));

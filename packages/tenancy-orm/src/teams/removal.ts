@@ -1,6 +1,8 @@
 import { AuthzAdminFailure, SYSTEM, runWithPrincipal } from '@spinajs/authz';
 import type { AuthzCommand, AuthzService, Principal, PrincipalRef, ResourceRef } from '@spinajs/authz';
 import { AssignmentStore, subjectKeyOf } from '@spinajs/authz-rbac';
+import { Configuration } from '@spinajs/configuration';
+import { DI } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
 import { requireTenant } from '@spinajs/tenancy';
 import { GROUP_MEMBER_ROLE, GROUP_TYPE, Group, TEAM_OWNER_ROLE, TEAM_TYPE, Team } from '@spinajs/teams';
@@ -41,6 +43,12 @@ async function inThisTenant(refs: readonly ResourceRef[]): Promise<Set<string>> 
   });
 }
 
+/** `authz.admin.maxBatch`; 100 is AuthzAdmin's own default. */
+function maxBatch(): number {
+  const value = DI.get(Configuration)?.get<unknown>(['authz', 'admin', 'maxBatch']);
+  return typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : 100;
+}
+
 /** Why the owner of `team` cannot be taken out, and what to do first. */
 async function ownerRefusal(member: PrincipalRef, team: ResourceRef): Promise<AuthzAdminFailure> {
   const row = await runWithPrincipal(SYSTEM, () => Team.query().where('id', String(team.id)).first());
@@ -56,9 +64,11 @@ async function ownerRefusal(member: PrincipalRef, team: ResourceRef): Promise<Au
  *
  * The owner of a team is refused. The tenant roles are revoked first, as `actor`: the admin guard judges ranks and the
  * last `tenant.owner` inside AuthzAdmin's serialized transaction, which a dry run before a SYSTEM batch could not.
- * The teams and groups follow as SYSTEM. Without its tenant roles the member enters nothing, so a failure in between
- * fails closed; calling it again finishes the rest. At a team only the roles read here are revoked, never
- * `team.owner`: an ownership handed to the member meanwhile stays, and the team keeps its owner.
+ * The teams and groups follow as SYSTEM, in batches of `authz.admin.maxBatch`. If one fails, the member holds no
+ * tenant role of its own any more; a tenant role it reaches through a group or a team of the tenant stays until this is
+ * called again, which finishes the rest. At a team only the roles read here are revoked, never `team.owner`: an
+ * ownership handed to the member meanwhile stays, and the team keeps its owner. A team role given to the member during
+ * the call also stays; without a tenant role it grants nothing until the member is admitted again.
  */
 export async function removeTenantMember(actor: Principal, member: PrincipalRef): Promise<RemovedFromTenant> {
   const tenantId = requireTenant().id;
@@ -84,6 +94,8 @@ export async function removeTenantMember(actor: Principal, member: PrincipalRef)
     ...teamRoles.map((a): AuthzCommand => ({ kind: 'assignment.revokeWhere', scope: a.scope, subject, role: a.role })),
     ...scopes.filter((s) => s.type === GROUP_TYPE).map((scope): AuthzCommand => ({ kind: 'assignment.revokeWhere', scope, subject })),
   ];
-  if (rest.length > 0) await executeAll(authz, SYSTEM, rest, reason);
+  // Each batch is idempotent (revokeWhere), so a call after a failed one finishes the rest.
+  const size = maxBatch();
+  for (let at = 0; at < rest.length; at += size) await executeAll(authz, SYSTEM, rest.slice(at, at + size), reason);
   return Object.freeze({ tenant: tenantId, scopes: Object.freeze(scopes.map(keyOf)), sets: Object.freeze(sets) });
 }

@@ -46,9 +46,12 @@ const HELPER_ROLE = {
   },
 };
 
+// Small enough that removal.test.ts reaches it with a handful of teams.
+const SMALL_BATCHES = { admin: { maxBatch: 8 } };
+
 /** The authz stack with teams inside tenants; once per mocha process. */
 export async function teamsStack(): Promise<AuthzStack> {
-  return bootAuthzStack([tenancyAuthz.authz, await teamsFragment(), TEAMS_IN_TENANTS.authz, APP_AUTHZ, HELPER_ROLE], { teams: TEAMS_CONFIG }, registerTeamsPorts);
+  return bootAuthzStack([tenancyAuthz.authz, await teamsFragment(), TEAMS_IN_TENANTS.authz, APP_AUTHZ, HELPER_ROLE, SMALL_BATCHES], { teams: TEAMS_CONFIG }, registerTeamsPorts);
 }
 
 // The three services are no AsyncService, so DI.resolve answers them synchronously.
