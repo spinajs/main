@@ -4,7 +4,7 @@ import { resourceKey } from '@spinajs/authz';
 import type { DecisionRecord, Principal, ResourceRef } from '@spinajs/authz';
 
 import { MemoryChangeLog, canonicalize, changeLogReplay, policyHash, replayDecision } from '../../src/index.js';
-import type { AttributeHistoryContributor, AttributeLeafImage, PolicyIR, ReplayDeps } from '../../src/index.js';
+import type { AttributeHistoryContributor, AttributeLeafImage, PolicyIR, ReplayChange, ReplayDeps } from '../../src/index.js';
 import { TupleStore } from '../fixtures/history-store.js';
 import { tapped } from '../fixtures/tap.js';
 
@@ -184,5 +184,80 @@ describe('replayDecision: captured scope attributes (rule 6)', function () {
     const report = await replayDecision(uncaptured.record, uncaptured.deps);
     expect(report.replay).to.equal('unreplayable');
     expect(attributeReads(report)).to.deep.equal([]);
+  });
+});
+
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/** The leaf a stored row holds, as a store's contributor would read it. */
+function rowLeaf(row: unknown): AttributeLeafImage | undefined {
+  if (!isRecord(row) || typeof row.scope_type !== 'string' || typeof row.scope_id !== 'string' || typeof row.path !== 'string' || typeof row.value_json !== 'string') return undefined;
+  const value: unknown = JSON.parse(row.value_json);
+  return { scope: resourceKey({ type: row.scope_type, id: row.scope_id }), path: row.path, value };
+}
+
+/** A store whose history logs whole rows, as the trail does: `project` turns each row into its leaf. */
+class RowAttributes implements AttributeHistoryContributor {
+  readonly kind = 'attribute' as const;
+  readonly rows = new Map<string, Record<string, unknown>>();
+
+  constructor(private readonly log: MemoryChangeLog) {}
+
+  key(scope: ResourceRef, path: string): string {
+    return `row:${resourceKey(scope)}#${path}`;
+  }
+
+  current(scope: ResourceRef): Promise<AttributeLeafImage[]> {
+    return Promise.resolve([...this.rows.values()].flatMap((r) => rowLeaf(r) ?? []).filter((l) => l.scope === resourceKey(scope)));
+  }
+
+  project(change: ReplayChange): ReplayChange {
+    return { ...change, payload: rowLeaf(change.payload) ?? null, before: rowLeaf(change.before) ?? null };
+  }
+
+  async set(path: string, value: unknown, at: Date): Promise<void> {
+    const key = this.key(ORG, path);
+    const old = this.rows.get(key);
+    const row = { scope_type: ORG.type, scope_id: ORG.id ?? '', path, value_json: JSON.stringify(value) };
+    this.rows.set(key, row);
+    await this.log.append([{ kind: 'attribute', op: old === undefined ? 'add' : 'put', key, payload: row, ...(old === undefined ? {} : { before: old }), at }]);
+  }
+}
+
+describe('replayDecision: an attribute contributor whose history logs rows', function () {
+  this.timeout(30_000);
+
+  it('reads changes through project: a leaf changed since replays from history', async () => {
+    const w = await world({ level: 2 });
+    const rows = new RowAttributes(w.log);
+    await rows.set('level', 2, at(w, -HOUR));
+    await rows.set('level', 3, at(w, HOUR / 2));
+    const report = await replayDecision(w.record, { ...w.deps, attributes: rows });
+    expect(report).to.deep.include({ replay: 'faithful', evidence: 'inputs-hash', divergence: [] });
+    expect(attributeReads(report)).to.deep.equal([{ kind: 'attribute', key: 'row:org:o1#level', origin: 'history', seq: 3 }]);
+  });
+
+  it('projects the change before T as well: a current leaf that matches it is known and compared', async () => {
+    const w = await world({ level: 3 });
+    const rows = new RowAttributes(w.log);
+    await rows.set('level', 2, at(w, -HOUR));
+    const report = await replayDecision(w.record, { ...w.deps, attributes: rows });
+    expect(report.divergence).to.deep.equal([{ part: 'captured-state', key: 'org:o1#level', recorded: '3', replayed: '2' }]);
+    expect(attributeReads(report)).to.deep.equal([{ kind: 'attribute', key: 'row:org:o1#level', origin: 'current' }]);
+  });
+
+  it('without project a row names no leaf: the reads are gaps, never a finding', async () => {
+    const w = await world({ level: 3 });
+    const rows = new RowAttributes(w.log);
+    await rows.set('level', 2, at(w, -HOUR));
+    await rows.set('level', 4, at(w, HOUR / 2));
+    const unprojected: AttributeHistoryContributor = { kind: 'attribute', key: (s, p) => rows.key(s, p), current: (s) => rows.current(s) };
+    const report = await replayDecision(w.record, { ...w.deps, attributes: unprojected });
+    expect(report).to.deep.include({ replay: 'faithful', divergence: [] });
+    expect(attributeReads(report).map((r) => [r.key, r.origin])).to.deep.equal([
+      ['row:org:o1#level', 'gap'],
+      ['row:org:o1#level', 'gap'],
+    ]);
+    expect(attributeReads(report)[0].reason).to.equal('change seq 3 names no scope attribute leaf');
   });
 });
