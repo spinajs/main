@@ -125,6 +125,25 @@ export class RewriteAutomaton {
     return [...out.values()];
   }
 
+  /** The principal types a check entering `state` accepts, at any depth, and whether an anyone term accepts every principal. */
+  principalTypes(state: string): { readonly types: Set<TypeName>; readonly anyone: boolean } {
+    const types = new Set<TypeName>();
+    let anyone = false;
+    const seen = new Set<string>();
+    const walk = (at: string): void => {
+      if (seen.has(at)) return;
+      seen.add(at);
+      for (const e of this.edges(at)) {
+        if (e.to === ANYONE) anyone = true;
+        // A self relation's edge reads no tuple: the principal is the object, of the edge's type.
+        else if (e.to === ACCEPT) types.add(e.letter?.subject ?? e.type);
+        else walk(e.to);
+      }
+    };
+    walk(state);
+    return { types, anyone };
+  }
+
   private collectReads(state: string, seen: Set<string>, out: Map<string, StoredRead>): void {
     if (seen.has(state)) return;
     seen.add(state);

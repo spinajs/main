@@ -242,6 +242,14 @@ function merged(type: TypeName, a: readonly Edge[], b: readonly Edge[]): Scenari
   return { principal: x.principal, resource: x.resource, tuples: [...x.tuples, ...y.tuples.map((t) => ({ ...t, subject: rename(t.subject) }))] };
 }
 
+type AcceptedTypes = ReturnType<RewriteAutomaton['principalTypes']>;
+
+/** One principal may be accepted by both: a type both admit, or an anyone term on one side while the other accepts someone. */
+function typesMeet(x: AcceptedTypes, y: AcceptedTypes): boolean {
+  const someone = (t: AcceptedTypes): boolean => t.anyone || t.types.size > 0;
+  return [...x.types].some((t) => y.types.has(t)) || (x.anyone && someone(y)) || (y.anyone && someone(x));
+}
+
 /** Exact `separated` on the monotone fragment: two paths with one principal type give one principal both permissions. */
 async function exactSeparated(ir: PolicyIR, a: Permission, b: Permission): Promise<Verdict> {
   const m = new RewriteAutomaton(ir);
@@ -250,20 +258,19 @@ async function exactSeparated(ir: PolicyIR, a: Permission, b: Permission): Promi
   const [ea, eb] = [explore(m, sa), explore(m, sb)];
   const opaque = opaqueOf(ir, ea, eb);
   if (!ea.monotone || !eb.monotone) return { result: 'unknown', engine: 'exact', opaque };
+  // `explore` keeps one path per holder, so the kept paths may miss a principal type both permissions admit.
+  const meet = typesMeet(m.principalTypes(sa), m.principalTypes(sb));
   let undecided = false;
   for (const x of ea.accepted) {
     for (const y of eb.accepted) {
       const s = merged(ir.permissions[a].type, x.edges, y.edges);
-      if (s === undefined) {
-        undecided ||= instantiate(ir.permissions[a].type, x.edges).principal.type === instantiate(ir.permissions[a].type, y.edges).principal.type;
-        continue;
-      }
+      if (s === undefined) continue;
       const got = await outcome(ir, s, [a, b]);
       if (got[a] === 'allow' && got[b] === 'allow') return { result: 'violated', engine: 'exact', counterexample: { ...s, outcome: got }, opaque };
       undecided = true;
     }
   }
-  return { result: undecided ? 'unknown' : 'holds', engine: 'exact', opaque };
+  return { result: undecided || meet ? 'unknown' : 'holds', engine: 'exact', opaque };
 }
 
 /** The relations whose members are members, through subject sets at any depth, of a relation the selector names. */
