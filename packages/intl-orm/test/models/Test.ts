@@ -21,7 +21,7 @@ export class Test extends ModelBase {
   public Id: number;
 
   @Translate()
-  public Text: string;
+  public Text: string | null;
 
   @HasMany(TestRelOneToMany)
   public Data: Relation<TestRelOneToMany, Test>;
