@@ -2,5 +2,16 @@
   "name": "spinajs-doc-samples-integrations",
   "private": true,
   "type": "module",
-  "devDependencies": {}
+  "scripts": {
+    "postinstall": "prisma generate --schema prisma/schema.prisma"
+  },
+  "devDependencies": {
+    "@prisma/adapter-pg": "7.10.1",
+    "@prisma/client": "7.10.1",
+    "@types/pg": "8.23.1",
+    "drizzle-orm": "0.45.4",
+    "pg": "8.23.1",
+    "prisma": "7.10.1",
+    "typeorm": "1.1.4"
+  }
 }
