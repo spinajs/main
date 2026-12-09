@@ -44,6 +44,8 @@ viewer: { ladder: 'project', grants: ['project:read', { permission: 'code:view',
 - Missing tag: reason `tag_missing` with the tag.
 - Tags change with `assignment.setTags`, `addTags` and `removeTags`. A `cap` rule with `stripTags: true` empties them.
 
+A row level security policy (`spinajs authz:rls`) reads a tag where a check reads it: on the granting assignment, or on any live assignment of the principal at the row, its bare type, one of its ancestors or `$global`, when that assignment names a permit role at a scope type the role may be held at. A tag on a deny role's assignment is not a tag. A tag that `implies` gives to an implied role is in no assignment row, so a policy does not see it.
+
 ## Provenance (`grantedAt`)
 
 ```ts
