@@ -125,6 +125,45 @@ describe('OrmDriver.writtenTables', function () {
 
     expect(tables).to.deep.equal(['uow_tag']);
   });
+
+  it('lists the table an alterTable() without a rename changes', async () => {
+    await sqlite().transaction(async (driver) => {
+      await driver.schema().alterTable('uow_tag', (table) => {
+        table.string('Color');
+      });
+
+      expect(driver.writtenTables()).to.deep.equal(['uow_tag']);
+    });
+  });
+
+  it('lists the old and the new name of a table an alterTable() renames', async () => {
+    await sqlite().transaction(async (driver) => {
+      await driver.schema().alterTable('uow_tag', (table) => {
+        table.rename('uow_label');
+      });
+
+      expect(driver.writtenTables()).to.deep.equal(['uow_tag', 'uow_label']);
+    });
+  });
+
+  // SQLite drops an index by its name alone: the statement names no table.
+  it('says all after an index drop that names no table', async () => {
+    await sqlite().index().name('ix_uow_tag_name').table('uow_tag').columns(['Name']);
+
+    await sqlite().transaction(async (driver) => {
+      await driver.index().name('ix_uow_tag_name').drop();
+
+      expect(driver.writtenTables()).to.eq('all');
+    });
+  });
+
+  it('lists the table of an index created on it', async () => {
+    await sqlite().transaction(async (driver) => {
+      await driver.index().name('ix_uow_tag_name').table('uow_tag').columns(['Name']);
+
+      expect(driver.writtenTables()).to.deep.equal(['uow_tag']);
+    });
+  });
 });
 
 describe('write hints', function () {
