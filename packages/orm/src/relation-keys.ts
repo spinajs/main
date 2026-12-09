@@ -55,13 +55,17 @@ export function refuseTargetWithoutKey(model: ModelBase, write: 'insert' | 'upda
 }
 
 /**
- * The values an UPDATE writes for `changed`. `toSql()` leaves out a relation-managed foreign key that is null while its
- * relation holds nothing, so that an INSERT lets the column default apply; an UPDATE of that change has to write NULL.
+ * The values an UPDATE writes for `changed`. `toSql()` leaves out a relation-managed foreign key that is null or
+ * undefined while its relation holds nothing, and SQLite's converter any undefined property, so that an INSERT lets the
+ * column default apply. An UPDATE writes NULL for such a change, as the other dialects do for an undefined column; only a
+ * relation-managed key set to undefined stays unwritten, on every dialect.
  */
 export function updateValues(model: ModelBase, changed: readonly string[]): Record<string, unknown> {
   const values = _.pick(model.toSql() as Record<string, unknown>, changed);
+  const managedKeys = new Set([...(model.ModelDescriptor?.Relations.values() ?? [])].map((relation) => relation.ForeignKey));
   for (const column of changed) {
-    if (!(column in values) && Reflect.get(model, column) === null) {
+    const value: unknown = Reflect.get(model, column);
+    if (!(column in values) && (value === null || (value === undefined && !managedKeys.has(column)))) {
       values[column] = null;
     }
   }
@@ -70,16 +74,38 @@ export function updateValues(model: ModelBase, changed: readonly string[]): Reco
 }
 
 /**
+ * The values an INSERT writes for `model`. `toSql()` leaves out a @BelongsTo foreign key that is null while its relation
+ * holds nothing; a null the caller set is written as NULL, as for a plain column. A null the constructor filled in from
+ * the column default stays out, so the database default applies.
+ */
+export function insertValues(model: ModelBase): Record<string, unknown> {
+  const values = model.toSql() as Record<string, unknown>;
+  const defaulted = new Set(model.defaultedColumns());
+  for (const relation of model.ModelDescriptor?.Relations.values() ?? []) {
+    const column = relation.ForeignKey;
+    if (relation.Type === RelationType.One && column && !(column in values) && Reflect.get(model, column) === null && !defaulted.has(column)) {
+      values[column] = null;
+    }
+  }
+
+  return values;
+}
+
+/** The key columns `source` holds no value for. Only `null` and `undefined` are missing; `0` and `''` are keys. */
+export function missingKeyColumns(source: object, columns: readonly string[]): string[] {
+  return columns.filter((column) => {
+    const value: unknown = Reflect.get(source, column);
+    return value === null || value === undefined;
+  });
+}
+
+/**
  * Refuses an UPDATE of a row whose key value is missing: `wherePk()` would compile `<pk> IS NULL`, which matches no row,
  * and the statement would resolve as a success. Only `null` and `undefined` are missing; `0` and `''` are keys. A model
  * without a primary key column is left to `wherePk()`'s own refusal.
  */
 export function assertUpdateKey(descriptor: IModelDescriptor, source: object): void {
-  const missing = pkColumns(descriptor).filter((column) => {
-    const value: unknown = Reflect.get(source, column);
-    return value === null || value === undefined;
-  });
-
+  const missing = missingKeyColumns(source, pkColumns(descriptor));
   if (missing.length !== 0) {
     throw new OrmException(`update of ${descriptor.Name} needs its primary key value (${missing.join(', ')})`);
   }

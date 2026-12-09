@@ -354,7 +354,7 @@ describe('model, adapter, host and condition contracts', () => {
       yes<Equal<CheckInput, Omit<DecisionRequest, 'resource'> & { readonly resource?: ResourceRef | object }>>();
       yes<Equal<Pick<ScopeResolver, 'attributes'>, { attributes?: (ref: ResourceRef) => Promise<Readonly<Record<string, unknown>> | null> }>>();
       yes<Equal<Pick<ResourceAdapter, 'compiles'>, { readonly compiles?: readonly FilterOp[] }>>();
-      yes<Equal<AuthzChange, { readonly domain?: string; readonly tags: readonly string[]; readonly actor?: PrincipalRef; readonly at: Date }>>();
+      yes<Equal<AuthzChange, { readonly domain?: string; readonly tags: readonly string[]; readonly actor?: PrincipalRef; readonly at: Date; readonly local?: true }>>();
       yes<
         Equal<
           ModelCapabilities,
