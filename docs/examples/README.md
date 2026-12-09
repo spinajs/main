@@ -41,6 +41,7 @@ The build reads your code without running it and writes the manifest; the app re
 
 | Example | Part | Packages |
 | --- | --- | --- |
+| [A REST API with validation and the ORM](00-rest-api-with-the-orm.md) | End to end | `http`, `validation`, `orm`, `orm-sqlite`, `orm-http` |
 | [Dependency injection](01-dependency-injection.md) | Core | `di` |
 | [Configuration](02-configuration.md) | Core | `configuration`, `di` |
 | [REST controller](03-rest-controller.md) | HTTP | `http`, `di`, `configuration`, `fs` |
