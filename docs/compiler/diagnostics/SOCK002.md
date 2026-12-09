@@ -8,7 +8,7 @@ A handler payload that accepts less than the contract lets a client send, for ex
 
 ## Why it matters
 
-The server validates each incoming payload against the contract schema. A payload the contract allows passes that check, and the handler can then run without a field its type says is always there. The rules compare payloads as requests and results as responses, by derived schema structure; a side whose schema is missing or `x-explicit: 'partial'` is skipped. See [SOCK001-SOCK006 details](../doctor.md#sock001-sock006-details).
+With `system.manifest.mode: require` the server refuses to boot with such a handler. With `prefer` it logs a warning and still validates each incoming payload against the contract schema: a payload the contract allows passes that check, and the handler can then run without a field its type says is always there. The rules compare payloads as requests and results as responses, by derived schema structure; a side whose schema is missing or `x-explicit: 'partial'` is skipped. See [SOCK001-SOCK006 details](../doctor.md#sock001-sock006-details).
 
 ## Example
 
@@ -89,6 +89,6 @@ warning SOCK002  src/sockets/comments.ts:20:1  CommentsSocket: payload-mismatch:
 
 ## Related
 
-- [SOCK003](SOCK003.md): a handler result that returns more than the contract promises.
+- [SOCK003](SOCK003.md): a handler result that breaks what the contract promises.
 - [Server-enforced contracts](../../http-socket/02-controllers.md#server-enforced-contracts).
 - [All diagnostic codes](README.md).

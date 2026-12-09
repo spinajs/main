@@ -69,7 +69,7 @@ Pages for the other prefixes (`AUTHZ`, `WF`, `SQL`, `TEN`, `CMP`, `CLI`, `TYP`) 
 | --- | --- | --- | --- |
 | [SOCK001](SOCK001.md) | error | `spinajs doctor` | A command or event of the bound contract with no handler, or a bound contract missing from the manifest. |
 | [SOCK002](SOCK002.md) | warning | `spinajs doctor` | A handler payload that accepts less than the contract lets a client send. |
-| [SOCK003](SOCK003.md) | warning | `spinajs doctor` | A handler result that returns more than the contract promises. |
+| [SOCK003](SOCK003.md) | warning | `spinajs doctor` | A handler result that breaks what the contract promises: a wider type, an unlisted enum value or union member, `null`, or a promised field dropped or made optional. |
 | [SOCK004](SOCK004.md) | warning | `spinajs build` | A bound contract the build cannot resolve; the controller stays unbound. |
 | [SOCK005](SOCK005.md) | error | `spinajs doctor` | Two `defineContract` declarations with one id. |
 | [SOCK006](SOCK006.md) | warning | `spinajs doctor` | A `$data` pointer that names no property, or an optional one. |

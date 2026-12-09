@@ -41,7 +41,7 @@ export class DraftsSocket extends BaseSocketController {
 
 ## Fix
 
-Declare the contract with `defineContract('<id>')` in a variable the build can see, or export it from a package that ships a manifest fragment:
+Initialise the exported variable with a direct `defineContract()` call (an explicit id, `defineContract('<id>')`, keeps it stable across renames), or export it from a package that ships a manifest fragment:
 
 ```ts sample
 // src/sockets/drafts.ts

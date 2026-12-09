@@ -37,7 +37,7 @@ A linked code has its own page in [Diagnostic codes](diagnostics/README.md), wit
 | [SCH003](diagnostics/SCH003.md) | warning | an explicit `@Schema` that differs structurally from the schema derived from its class |
 | [SOCK001](diagnostics/SOCK001.md) | error | a socket controller bound to a contract (`@SocketController(prefix, { contract })`) has no `@Command` or `@OnEvent` for a name the contract declares, or the bound contract is not in the manifest |
 | [SOCK002](diagnostics/SOCK002.md) | warning | a handler payload that accepts less than the contract lets a client send |
-| [SOCK003](diagnostics/SOCK003.md) | warning | a handler result that returns more than the contract promises |
+| [SOCK003](diagnostics/SOCK003.md) | warning | a handler result that breaks what the contract promises: a wider type, an enum value or union member the contract does not list, `null` added, or a promised field dropped or made optional (an extra field is not reported) |
 | [SOCK004](diagnostics/SOCK004.md) | warning | the contract named in `@SocketController(prefix, { contract })` cannot be resolved: it is not a `defineContract()` variable of this package and no dependency with a manifest fragment exports it, so the controller is left unbound |
 | [SOCK005](diagnostics/SOCK005.md) | error | two `defineContract` declarations share one contract id |
 | [SOCK006](diagnostics/SOCK006.md) | warning | a `$data` pointer in a contract payload schema names no property, or an optional one: Ajv then skips the rule without an error |

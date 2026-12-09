@@ -1,14 +1,14 @@
 # SOCK003
 
-**Handler result returns more than the contract promises.** Severity: warning. Reported by: `spinajs doctor`.
+**Handler result breaks what the contract promises.** Severity: warning. Reported by: `spinajs doctor`.
 
 ## What it finds
 
-A handler result that returns more than the contract promises: a field the contract does not declare, or a type the contract does not allow.
+A handler result that a client typed from the contract cannot rely on: a wider type than the contract's (the Example returns a `number` where the contract promises a `string`), an enum value or union member the contract does not list, `null` where the contract has none, or a field the contract promises that the result drops or makes optional. A field the contract does not declare is not reported.
 
 ## Why it matters
 
-A client typed from the contract reads the result with the contract's types. In the Example it expects a string `id` and receives a number. See [SOCK001-SOCK006 details](../doctor.md#sock001-sock006-details).
+A client typed from the contract reads the result with the contract's types. In the Example it expects a string `id` and receives a number. With `system.manifest.mode: require` the server refuses to boot with such a handler; with `prefer` it logs a warning. See [SOCK001-SOCK006 details](../doctor.md#sock001-sock006-details).
 
 ## Example
 
