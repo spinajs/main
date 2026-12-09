@@ -29,9 +29,10 @@ export interface IColumnDrift {
   column: string;
   /**
    * `missing`: the table has no such column; `family`: its live type is of another family; `nullability`: the model
-   * requires a value and states no default, while the table allows NULL or fills a default (D9: writes check the model).
+   * requires a value and states no default, while the table allows NULL or fills a default (D9: writes check the model);
+   * `key`: a key the database generates (`@Primary() @Uuid()`) has neither a default nor auto-increment in the table.
    */
-  kind: 'missing' | 'family' | 'nullability';
+  kind: 'missing' | 'family' | 'nullability' | 'key';
   message: string;
 }
 
@@ -92,7 +93,7 @@ function looserInTable(column: ModelColumn, sql: ColumnSqlSpec, found: IColumnDe
  * D9: only declared columns are checked; a table column no model declares is a partial model (D19), never drift. `filled`: columns
  * the ORM sets on every new instance (`@Uuid`, `@CreatedAt`), whose nullability in the table never fails a write.
  */
-export function columnDrift(entry: ModelEntry, live: IColumnDescriptor[], dialect: SqlDialectProfile | undefined, connection: string, filled: readonly string[] = []): IColumnDrift[] {
+export function columnDrift(entry: ModelEntry, live: IColumnDescriptor[], dialect: SqlDialectProfile | undefined, connection: string, filled: readonly string[] = [], databaseKeys: readonly string[] = []): IColumnDrift[] {
   const fold = dialect?.caseInsensitiveIdentifiers ? (name: string) => name.toLowerCase() : (name: string) => name;
   const out: IColumnDrift[] = [];
   for (const column of entry.columns) {
@@ -110,6 +111,9 @@ export function columnDrift(entry: ModelEntry, live: IColumnDescriptor[], dialec
     const looser = looserInTable(column, sql, found, dialect, filled);
     if (looser) {
       out.push({ ...base, kind: 'nullability', message: `column ${entry.tableName}.${column.name} ${looser} on connection ${connection}, model ${entry.className} requires a value and states no default: writes without one fail` });
+    }
+    if (databaseKeys.includes(column.name) && (found.DefaultValue === null || found.DefaultValue === undefined) && !found.AutoIncrement) {
+      out.push({ ...base, kind: 'key', message: `key column ${entry.tableName}.${column.name} of model ${entry.className} is left to the database (@Primary() @Uuid()) on connection ${connection}, but the table gives it no default: an insert without a key fails` });
     }
   }
   return out;
