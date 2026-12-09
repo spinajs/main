@@ -176,6 +176,28 @@ export async function invoicesOfReadableCustomers(): Promise<Invoice[]> {
 Both filters end up in one statement: the plan of `invoice:read` on the invoices, the plan of `customer:read` inside the
 `IN ( SELECT ... )`.
 
+## What a filtered statement records
+
+After it filters a builder, the list middleware writes `query.Context.principalReads.authz` on that builder: what a
+result cache needs to keep its rows per principal.
+
+```ts
+const query = Task.query().accessible('task:read');
+await query;
+query.Context.principalReads?.authz;
+// { kind: 'read', key: <the plan's key>, tags: <decision tags of the domain lineage>, ttlMs: 60000, statements: [<the filter>] }
+```
+
+| The statement | `principalReads.authz` |
+|---|---|
+| `.accessible(p)` whose plan may be kept, every term with `cacheTags`, `@spinajs/authz-cache` installed and every domain of the lineage on `TagBusChangeBus` | `kind: 'read'`: the plan's key, its tags and its terms' tags rendered by `AuthzCacheTags`, the plan's TTL cut at `validUntil` |
+| a plan no model lets be kept (ABAC, a caveat, `fresh`, `SYSTEM`, a failed model), an expired plan, a route with `fields: 'filter-rows'` | `kind: 'uncached'` |
+| no `@spinajs/authz-cache`, or a domain of the lineage on another `ChangeBus` | `kind: 'uncached'`, one warning in the log |
+| `.withAccess()`, `.withFields()`, `{ env }`, `.within()` alone, a term without `cacheTags` | `kind: 'refused'`, naming the reason |
+
+A sub-query keeps its own record; a statement that embeds it is scoped to the principal by the ORM
+(`principalScopes`), and a result cache combines the two records itself.
+
 ## Best practices
 
 - Pass `{ onNone: 'empty' }` only where "no access" is a normal answer, such as a child list inside `populate()`.

@@ -1,5 +1,5 @@
 import { AccessDenied, AuthzConfigError, FALSE, authz, authzStorage, currentPrincipal } from '@spinajs/authz';
-import type { AuthzService, Decision, DenyReason, Permission, Principal, ResourceType } from '@spinajs/authz';
+import type { AccessPlan, AuthzService, Decision, DenyReason, Permission, Principal, ResourceType } from '@spinajs/authz';
 import { Injectable } from '@spinajs/di';
 import { DeleteQueryBuilder, QueryMiddleware, SelectQueryBuilder, UpdateQueryBuilder, WhereBuilder, captureReadScope, createQuery, extractModelDescriptor, forQueries, queryOf, supportsRowLocks } from '@spinajs/orm';
 import type { IQueryStatement, IWhereBuilder, QueryBuilder, RelationSyncOrigin } from '@spinajs/orm';
@@ -11,6 +11,7 @@ import type { PlanRow } from '../plan/index.js';
 import { entryOf, isResourceModel, nameOf, requireSingleKey } from '../registry.js';
 import type { ResourceEntry } from '../registry.js';
 import { AccessFieldMiddleware, accessColumn, accessField } from './access-field.js';
+import { AUTHZ_SOURCE, accessRead } from './cache-read.js';
 import { applyWithin, planFilter } from './render.js';
 import { RowFieldsMiddleware, fieldConditions, fieldsColumn } from './row-fields.js';
 import { planRow } from './row.js';
@@ -25,6 +26,8 @@ interface ListFilters {
   readonly filters: Filter[];
   /** The plan of `.accessible()` added a filter, as opposed to `.within()` alone. */
   readonly byPlan: boolean;
+  /** The plan of `.accessible()`, when it was asked. */
+  readonly plan?: AccessPlan;
 }
 
 /** A filtered sync() statement, checked after it ran. */
@@ -44,9 +47,10 @@ function denied(domain: string, principal: Principal, permission: Permission, ty
 /**
  * The ORM joins where statements without grouping them, so `(caller) AND (filters)` needs the caller's
  * statements moved into one group first; HAVING statements stay where they are. `apply` runs before the
- * query changes, so a filter that throws leaves the query as the caller wrote it.
+ * query changes, so a filter that throws leaves the query as the caller wrote it. Answers the statements it added: one
+ * group per filter.
  */
-export function restrict(query: QueryBuilder, apply: (where: Where) => void): void {
+export function restrict(query: QueryBuilder, apply: (where: Where) => void): readonly IQueryStatement[] {
   const filters = detached(query, apply);
   const statements = (query as unknown as Statements)._statements;
   const isAggregate = (s: IQueryStatement) => (s as { IsAggregate?: boolean }).IsAggregate === true;
@@ -60,6 +64,7 @@ export function restrict(query: QueryBuilder, apply: (where: Where) => void): vo
     } as never);
   }
   statements.push(...filters.Statements, ...aggregates);
+  return filters.Statements;
 }
 
 /** Conditions built in a group of `query` that is not attached to it yet. */
@@ -69,9 +74,9 @@ function detached(query: QueryBuilder, apply: (where: Where) => void): Where {
   return where;
 }
 
-/** One restrict: the caller's where becomes one group, ANDed with every filter. */
-function restrictAll(query: QueryBuilder, filters: readonly Filter[]): void {
-  restrict(query, (where) => {
+/** One restrict: the caller's where becomes one group, ANDed with every filter; the statements it added. */
+function restrictAll(query: QueryBuilder, filters: readonly Filter[]): readonly IQueryStatement[] {
+  return restrict(query, (where) => {
     for (const apply of filters) {
       where.where(function () {
         apply(this);
@@ -176,15 +181,22 @@ export class AccessListMiddleware extends QueryMiddleware {
     const run: ListRun = { domain, principal, service: authz(domain), entry, marks };
     const row = planRow(query, entry);
     const sync = syncOf(query);
-    const { filters, byPlan } = await this.filters(run, row, sync !== undefined);
+    const { filters, byPlan, plan } = await this.filters(run, row, sync !== undefined);
     // Every condition is compiled before the first change to the query.
     const access = rows !== undefined && marks.withAccess !== undefined ? await this.accessConditions(rows, run, row) : undefined;
     const fields = rows !== undefined ? await this.fieldConditions(rows, run, row) : undefined;
     if (sync !== undefined && filters.length > 0) this.syncChecks.set(query, { ...sync, run, byPlan, conditions: sync.statement.Statements.map((s) => cloneInto(query, s)) });
     // One restrict: the caller's where becomes one group, ANDed with the plan and every .within().
-    if (filters.length > 0) restrictAll(query, filters);
+    const added = filters.length > 0 ? restrictAll(query, filters) : [];
     if (rows !== undefined && access !== undefined) this.withAccess(rows, run, access);
     if (rows !== undefined && fields !== undefined) this.withFields(rows, fields);
+    this.describeRead(query, run, plan, added);
+  }
+
+  /** What this filtering run read, for a result cache; the mark methods also add the scope, but every filter passes here. */
+  protected describeRead(query: QueryBuilder, run: ListRun, plan: AccessPlan | undefined, added: readonly IQueryStatement[]): void {
+    if (!query.Context.principalScopes?.includes(AUTHZ_SOURCE)) query.Context.principalScopes = [...(query.Context.principalScopes ?? []), AUTHZ_SOURCE];
+    query.Context.principalReads = { ...query.Context.principalReads, [AUTHZ_SOURCE]: accessRead(run.marks, run.domain, plan, added) };
   }
 
   /**
@@ -205,8 +217,10 @@ export class AccessListMiddleware extends QueryMiddleware {
   protected async filters(run: ListRun, row: PlanRow, inSync: boolean): Promise<ListFilters> {
     const { marks } = run;
     const filters: Filter[] = [];
+    let plan: AccessPlan | undefined;
     if (marks.accessible !== undefined) {
-      const filter = planFilter(await run.service.accessPlan(run.principal, marks.accessible, run.entry.type, marks.env), row);
+      plan = await run.service.accessPlan(run.principal, marks.accessible, run.entry.type, marks.env);
+      const filter = planFilter(plan, row);
       if (filter.kind === 'none') {
         if (marks.onNone !== 'empty' || inSync) throw new AccessDenied(denied(run.domain, run.principal, marks.accessible, run.entry.type, filter.reason));
         filters.push((where) => where.where(false));
@@ -214,7 +228,7 @@ export class AccessListMiddleware extends QueryMiddleware {
     }
     const byPlan = filters.length > 0;
     for (const refs of marks.within ?? []) filters.push((where) => applyWithin(where, refs, row));
-    return { filters, byPlan };
+    return { filters, byPlan, plan };
   }
 
   /**
