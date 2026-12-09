@@ -134,6 +134,8 @@ Password resets call it when `authn.local.reset.revokeTokens` is on (the default
 
 The default bus, `InProcessCredentialChangeBus`, only reaches this process (decision D9). Another process sees a revocation, a ban or a profile change within `ttlSeconds`. With [`@spinajs/authn-cache`](../authn-cache/README.md) imported by both processes, a published change (a revocation, a ban through `@spinajs/users`) usually arrives within the cache tag bus delay; `ttlSeconds` stays the bound for one that does not arrive and for a change nothing publishes. `ttlSeconds: 0` turns the cache off.
 
+A revocation made inside your own transaction (on the connection of the token tables) is published, and evicted from this process's cache again, after that transaction commits, the outermost one when transactions nest; a rolled-back one publishes nothing. When the publish fails after the commit, the revocation stays committed and `revoke` answers as usual: the error is logged with the token id (or the identity, for an identity change), this process refuses the token at once, and another process keeps its cached result for at most `ttlSeconds`.
+
 ### Sweep, `deleteExpired(now)`
 
 Housekeeping behind `authn:token-delete-expired`. It is not part of the `TokenService` contract.
@@ -151,7 +153,7 @@ Housekeeping behind `authn:token-delete-expired`. It is not part of the `TokenSe
 | `authn.token.prefix` | `string` | `'spt_'` | non-empty | Prefix every minted token must carry; checked after generation. See [Token generation](07-token-generation.md). |
 | `authn.token.length` | `integer` | `32` | `>= 32` | Random bytes per token; checked against the minted plaintext. |
 | `authn.token.defaultTtlDays` | `integer` | `30` | `>= 1` | Not read by `DbTokenService`, which never fills in an expiry. The CLI uses it; see [CLI commands](06-cli-commands.md). |
-| `authn.token.cache.ttlSeconds` | `integer` | `10` | `>= 0` | Seconds a successful validation is served from memory. `0` turns the [validation cache](#validation-cache) off. Read when the service first validates. |
+| `authn.token.cache.ttlSeconds` | `integer` | `10` | `>= 0`; above `300` 300 is used (a warning at first use) | Seconds a successful validation is served from memory. `0` turns the [validation cache](#validation-cache) off. Read when the service first validates. |
 | `authn.token.cache.maxEntries` | `integer` | `10000` | `>= 1` | Cached validations held at most; the least recently used goes first. |
 
 The `authn.token` section comes from the `@spinajs/authn` schema and is filled in whole with its defaults; this package also ships the same values in its config file.
