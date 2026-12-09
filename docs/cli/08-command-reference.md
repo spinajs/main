@@ -73,7 +73,7 @@ spinajs upgrade --to 4 [--dry-run]
 | `--to <major>` | Required. The only supported value is `4`; any other value throws `Unsupported target major` |
 | `--dry-run` | List the files that would change, write nothing |
 
-Run it from the package root: it visits the files `tsconfig.json` matches. It logs each changed file, each warning to check by hand (`file:line message`) and each file left untouched because a transform failed; a failed file sets exit code 1. It warns when it found no source files. Steps the codemod cannot do are in [Upgrading to 4.0](../upgrading/4.0.md).
+Run it from the package root: it visits the files `tsconfig.json` matches. It logs each changed file, each warning to check by hand (`file:line message`) and each file left untouched because a transform failed; a failed file sets exit code 1. It warns when it found no source files.
 
 ### `manifest:diff`
 

@@ -245,8 +245,6 @@ import '@spinajs/authn-http';
 await DI.resolve(SocketServer);
 ```
 
-See [Upgrading to 4.0](../upgrading/4.0.md).
-
 ## Related
 
 - [Principal revalidation](09-revalidation.md): how `revalidate()` answers are used.

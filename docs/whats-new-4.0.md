@@ -1,10 +1,10 @@
-# What is new in 4.x
+# What is new in 4.0
 
-SpinaJS 4 adds a build step. `spinajs build` reads your TypeScript once, writes what the framework would otherwise discover at boot into `app.manifest.json`, and everything else in this page hangs off that file: validation derived from your types, a typed client, OpenAPI, a linter for the wiring, server-enforced socket contracts and contract tests.
+SpinaJS 4.0 has a build step. `spinajs build` reads your TypeScript once, writes what the framework would otherwise discover at boot into `app.manifest.json`, and everything else in this page hangs off that file: validation derived from your types, a typed client, OpenAPI, a linter for the wiring, server-enforced socket contracts and contract tests.
 
-This page is a tour for a 3.x user and a path for a new app. For the list of breaking changes and the codemod, read [Upgrading to 4.0](upgrading/4.0.md). The index of all package docs is [docs/README.md](README.md).
+This page is a tour of SpinaJS 4.0 and the path from a new app to production. The index of all package docs is [docs/README.md](README.md).
 
-Nothing here is mandatory. With `system.manifest.mode` left at `off` (the default), an app boots as in 3.x apart from the breaking changes in the upgrade guide.
+Nothing here is mandatory: with `system.manifest.mode` at `off` (the default) an app boots without a manifest.
 
 ## The tour
 
@@ -93,7 +93,7 @@ The client is plain `fetch`, browser-safe, and throws `ProblemError` for every n
 
 ### Testing
 
-`@spinajs/testing` replaces the per-package test boot copies. `createTestApp` boots an app and puts the DI container back on `dispose()`. With `contractTesting`, every JSON response is checked against the schema derived from the handler's return type, and `dispose()` fails the test on a violation:
+`createTestApp` of `@spinajs/testing` boots an app and puts the DI container back on `dispose()`. With `contractTesting`, every JSON response is checked against the schema derived from the handler's return type, and `dispose()` fails the test on a violation:
 
 ```ts
 const app = await createTestApp({
@@ -107,24 +107,24 @@ See [`@spinajs/testing`](testing/README.md), [createTestApp](testing/01-create-t
 
 ### Errors are `application/problem+json`
 
-HTTP errors follow RFC 9457: `type`, `title`, `status`, `detail`, `instance` and, when present, `code` or `errors`. Other fields of an exception are not copied into the body; declare the ones a client needs in a static `problemFields`. In production an unmapped 500 answers `detail: "Internal server error"`. See [Error handling](http/11-error-handling.md) and the [upgrade note](upgrading/4.0.md#error-bodies-are-applicationproblemjson).
+HTTP errors follow RFC 9457: `type`, `title`, `status`, `detail`, `instance` and, when present, `code` or `errors`. Other fields of an exception are not copied into the body; declare the ones a client needs in a static `problemFields`. In production an unmapped 500 answers `detail: "Internal server error"`. See [Error handling](http/11-error-handling.md).
 
 ### One middleware contract for routes and the server
 
-Route and server middlewares implement the same optional hooks with one context object: `onBefore(ctx)` (may answer with a `Response`), `onAfter(ctx)` on every framework reply, error replies included, `onFinish(ctx)` once the response finished or the client left, and `onAround(ctx, proceed)`. `http.routes.middlewares` mounts route middlewares on every route of the app. See [Route middlewares](http/14-route-middlewares.md), [Server middlewares](http/15-server-middlewares.md) and the [upgrade note](upgrading/4.0.md#http-middlewares).
+Route and server middlewares implement the same optional hooks with one context object: `onBefore(ctx)` (may answer with a `Response`), `onAfter(ctx)` on every framework reply, error replies included, `onFinish(ctx)` once the response finished or the client left, and `onAround(ctx, proceed)`. `http.routes.middlewares` mounts route middlewares on every route of the app. See [Route middlewares](http/14-route-middlewares.md) and [Server middlewares](http/15-server-middlewares.md).
 
 ### Config arrays replace
 
-An array your app configures replaces the array a package sets, as a scalar does. 3.x concatenated them.
+An array your app configures replaces the array a package sets, as a scalar does.
 
 ```js
 // @spinajs/http-socket ships  http: { socket: { transports: ['websocket', 'polling'] } }
 // config/http.js in your app:
 export default { http: { socket: { transports: ['websocket'] } } };
-// 4.0: ['websocket']   (3.x: ['websocket', 'polling', 'websocket'])
+// result: ['websocket']
 ```
 
-Some lists keep concatenating (`system.dirs.*`, `COMPOSED_CONFIG_ARRAYS`). `http.middlewares` is the one to check: a list of your own drops the shipped `helmet` unless you start from `defaultMiddlewares()`. The body and cookie parsers are server middlewares configured in `http.bodyParsers`. The full rules are in the [upgrade guide](upgrading/4.0.md#config-arrays-replace-the-default) and [Configuration](configuration/01-configuration-service.md).
+Some lists keep concatenating (`system.dirs.*`, `COMPOSED_CONFIG_ARRAYS`). `http.middlewares` is the one to check: a list of your own drops the shipped `helmet` unless you start from `defaultMiddlewares()`. The body and cookie parsers are server middlewares configured in `http.bodyParsers`. The full rules are in [Arrays](configuration/01-configuration-service.md#arrays).
 
 ### Decorator metadata is optional
 
@@ -132,12 +132,12 @@ With a manifest, `emitDecoratorMetadata` can be `false`: argument types and `@Au
 
 ### ESM and Node 22
 
-Every package is ESM only with `engines.node >=22.0.0`, and builds into a flat `lib/`. Your app needs `"type": "module"`, `module` and `moduleResolution` set to `node16` or `nodenext`, and `.js` extensions on relative imports. A codemod does the mechanical part:
+Every package is ESM only with `engines.node >=22.0.0`, and builds into a flat `lib/`. Your app needs:
 
-```sh
-npm i -D @spinajs/codemods
-npx spinajs upgrade --to 4 --dry-run
-```
+- `"type": "module"` in its `package.json`;
+- `module` and `moduleResolution` set to `node16` or `nodenext` in its `tsconfig.json`;
+- `.js` extensions on relative imports;
+- Node 22 or later.
 
 ### Durable workflows
 
@@ -222,7 +222,6 @@ A pipeline that builds, checks the wiring and fails when committed generated fil
 
 | Topic | Page |
 | --- | --- |
-| Breaking changes, codemod | [Upgrading to 4.0](upgrading/4.0.md) |
 | Manifest, modes, runtime | [`@spinajs/manifest`](manifest/README.md) |
 | Analyzer, diagnostics | [`@spinajs/compiler`](compiler/README.md), [spinajs doctor](compiler/doctor.md) |
 | CLI commands | [`@spinajs/cli`](cli/README.md), [command reference](cli/08-command-reference.md) |
