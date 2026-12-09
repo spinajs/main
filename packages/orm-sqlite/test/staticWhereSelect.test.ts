@@ -1,6 +1,6 @@
 import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
-import { BelongsTo, Connection, Model, ModelBase, Orm, Primary, QueryContext, SingleRelation } from '@spinajs/orm';
+import { BelongsTo, Connection, Model, ModelBase, Orm, Primary, QueryContext, RawQuery, SingleRelation } from '@spinajs/orm';
 import type { ICompilerOutput } from '@spinajs/orm';
 import { expect } from 'chai';
 import 'mocha';
@@ -40,13 +40,14 @@ const sql = (output: ICompilerOutput | ICompilerOutput[]): string => [output].fl
 
 describe('sqlite static where() narrowed with select()', function () {
   this.timeout(25000);
+  let connection: SqliteOrmDriver;
 
   beforeEach(async () => {
     DI.register(ConnectionConf).as(Configuration);
     DI.register(SqliteOrmDriver).as('orm-driver-sqlite');
 
     const orm = await DI.resolve(Orm);
-    const connection = orm.Connections.get('sqlite') as SqliteOrmDriver;
+    connection = orm.Connections.get('sqlite') as SqliteOrmDriver;
     await connection.executeOnDb('CREATE TABLE sw_owner (Id INTEGER PRIMARY KEY, Name TEXT NOT NULL, Email TEXT NOT NULL)', [], QueryContext.Schema);
     await connection.executeOnDb('CREATE TABLE sw_folder (Id INTEGER PRIMARY KEY, ParentId INTEGER NULL, Name TEXT NOT NULL, owner_id INTEGER NOT NULL)', [], QueryContext.Schema);
     await connection.executeOnDb(`INSERT INTO sw_owner VALUES (1, 'ann', 'ann@example.test')`, [], QueryContext.Insert);
@@ -84,5 +85,16 @@ describe('sqlite static where() narrowed with select()', function () {
     const owner = folder.Owner.Value;
     expect(folder.Name).to.eq('a');
     expect({ Id: owner?.Id, Name: owner?.Name, Email: owner?.Email }).to.deep.eq({ Id: 1, Name: 'ann', Email: 'ann@example.test' });
+  });
+
+  it('static where() then select(*) and a raw column beside a join keeps the full row', async () => {
+    const folder = await SwFolder.where('Id', 2)
+      .select('*')
+      .select(new RawQuery('`o`.`Email` AS `owner_email`'))
+      .leftJoin({ joinTable: 'sw_owner', joinTableAlias: 'o', joinTableForeignKey: 'Id', sourceTablePrimaryKey: 'owner_id', joinTableDriver: connection })
+      .first();
+
+    expect({ Id: folder?.Id, ParentId: folder?.ParentId, Name: folder?.Name, owner_id: folder?.owner_id }).to.deep.eq({ Id: 2, ParentId: 1, Name: 'a', owner_id: 1 });
+    expect(Object.getOwnPropertyDescriptor(folder, 'owner_email')?.value).to.eq('ann@example.test');
   });
 });

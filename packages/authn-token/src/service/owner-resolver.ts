@@ -71,9 +71,11 @@ export class UsersTableTokenOwnerResolver extends TokenOwnerResolver {
   public async tokenByHash(hash: string): Promise<TokenWithOwner | null> {
     const connection = this.connection();
     const quoter = connection.Container.resolve(IdentifierQuoter);
-    // The model builder selects only its own columns; the owner's Uuid comes in as a raw, dialect-quoted column.
+    // The '*' is explicit because any select() narrows the list to its columns. The owner's Uuid is not a model column,
+    // so it comes in as a raw, dialect-quoted column.
     const ownerUuid = new RawQuery(`${quoter.quote(OWNER_ALIAS)}.${quoter.quote(USER_UUID)} AS ${quoter.quote(OWNER_UUID)}`);
     const token = await AccessToken.where(byHash(hash))
+      .select('*')
       .select(ownerUuid)
       .leftJoin({ joinTable: USERS_TABLE, joinTableAlias: OWNER_ALIAS, joinTableForeignKey: USER_ID, sourceTablePrimaryKey: 'user_id', joinTableDriver: connection })
       .first();

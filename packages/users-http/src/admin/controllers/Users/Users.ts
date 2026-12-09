@@ -302,8 +302,10 @@ export class Users extends BaseController {
     // condition could otherwise only ever match nothing.
     const withDeleted = filtersOn(filter?.filters ?? [], 'DeletedAt');
 
+    // The '*' is explicit: the join callback's select() below joins the user's column list and would narrow it.
     const query = userModel()
-      .select()
+      .query()
+      .select('*')
       .leftJoin(
         'Metadata',
         function () {
