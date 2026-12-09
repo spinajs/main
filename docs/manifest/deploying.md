@@ -117,7 +117,7 @@ Run the result with `node main.mjs`, and deploy `main.mjs` together with `app.mj
 
 | Probe | Route | Answers |
 | --- | --- | --- |
-| Liveness | `GET /telemetry/health` | Always 200 with `{ status: 'up', startedAt, uptimeMs, pid, node, manifest }`. It runs no check, so a slow dependency never makes it slow |
+| Liveness | `GET /telemetry/health` | Always 200 with `{ status: 'up', startedAt, uptimeMs, pid, node, manifest }`, plus `version` when `telemetry.health.version` is set. It runs no check, so a slow dependency never makes it slow |
 | Readiness | `GET /telemetry/ready` | Runs every registered `HealthCheck` at once, each raced against `telemetry.health.timeoutMs` (default `2000`). 503 when the worst result is `down`, or `degraded` with `telemetry.health.failOnDegraded`; 200 otherwise. With no check registered it answers 200 |
 
 - Point the liveness probe at `/telemetry/health` and the readiness probe at `/telemetry/ready`. A failing dependency then takes the instance out of rotation instead of restarting it.
