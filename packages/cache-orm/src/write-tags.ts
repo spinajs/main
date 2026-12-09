@@ -9,7 +9,10 @@ import { blindTags } from './tags.js';
 const isText = (value: string | undefined): value is string => value !== undefined;
 const unique = (tags: readonly string[]): string[] => [...new Set(tags)];
 
-/** The cacheable table a statement writes, when it is a write the ORM can describe. */
+/**
+ * The cacheable table a statement writes, when it is a write the ORM can describe.
+ * @internal
+ */
 export function writtenEntry(query: unknown): CacheableEntry | undefined {
   if (!(query instanceof QueryBuilder) || query instanceof SelectQueryBuilder) return undefined;
   const table: unknown = query.Table;

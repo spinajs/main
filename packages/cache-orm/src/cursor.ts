@@ -1,8 +1,12 @@
 import type { TagLogRow } from './tag-log.js';
 
+/** @internal */
 export const MAX_GAPS = 10_000;
 
-/** What one connection's tail has delivered: the highest sequence and the sequences below it not read yet. */
+/**
+ * What one connection's tail has delivered: the highest sequence and the sequences below it not read yet.
+ * @internal
+ */
 export class LogCursor {
   private readonly open = new Map<number, number>();
 

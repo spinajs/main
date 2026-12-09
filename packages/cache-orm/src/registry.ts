@@ -113,6 +113,7 @@ export function unregisterCacheable(model: object): void {
   byTable = undefined;
 }
 
+/** @internal */
 export function hasCacheables(): boolean {
   return declared.size > 0;
 }
