@@ -2,11 +2,9 @@
 
 The SpinaJS application creator. It exports the option model, the command-line flag parser, and `scaffold()`, which writes a new application from template layers with a generated `package.json`.
 
-It does **not** install dependencies, create a git repository or ask questions. `package.json` declares no `bin` entry, so the package does **not** run as a command.
+Its `create-spinajs` bin is what `npm create spinajs@latest my-app` runs. In a terminal it asks for every value no flag gave (directory, template, database, package manager, install, git); with `--yes`, without a terminal, or with `CI` set (not `0` or `false`) it asks nothing and takes the defaults. It then writes the app, installs the dependencies with the chosen package manager, creates a git repository with an initial commit and prints the next steps. Exit codes: `0` created, `1` failure (the files stay in place when the install fails), `2` usage error (the message and the help text), `130` cancelled at a question.
 
 It ships the `api` template only. The `api-orm` and `full` templates are accepted as options, but their template layers are **not** in the package.
-
-<!-- TODO(docs-hook): verify that `npm create spinajs@latest` runs; `HELP_TEXT` describes the command, the source has no entry point for it -->
 
 ## Install
 

@@ -12,7 +12,7 @@ export interface RbacIROptions {
   readonly model?: string;
   /** The assignment store the role relations read; default 'authz_assignment'. */
   readonly store?: string;
-  /** Principal types an assignment may name; default `['user']`. */
+  /** `authz.rbac.principalTypes`: the principal and companion types an assignment may name; default `['user']`. */
   readonly principalTypes?: readonly string[];
   /** Rules (config and stored) the IR cannot express: each one that can match a permission makes it `unknown` where it would allow. */
   readonly rules?: readonly RuleDef[];
@@ -100,6 +100,11 @@ class Compiler {
     return [...types, ...types.map((t) => `${t}:*`), ...sets];
   }
 
+  /** A role's stored relation. RbacSubjectResolver reads the assignments of the principal's companions too (model/sets/resolver.ts). */
+  private stored(): RelationDef {
+    return { allowed: this.subjects(), source: this.source, companionsHold: true, ...this.setsWithin() };
+  }
+
   private setsWithin(): Pick<RelationDef, 'setsWithin'> {
     const types = this.options.setsWithin ?? [];
     return types.length > 0 && this.subjects().some((s) => s.includes('#')) ? { setsWithin: [...types] } : {};
@@ -122,11 +127,11 @@ class Compiler {
     const rel = roleRelation(name);
     const exact = this.exact.has(name);
     for (const t of at) {
-      this.type(t).relations[rel] = { allowed: this.subjects(), source: this.source, ...this.setsWithin() };
+      this.type(t).relations[rel] = this.stored();
       if (t !== GLOBAL_TYPE && !exact) this.type(t).permissions[rel] = { union: [{ this: true }, reach(rel)] };
     }
     if (this.anywhere(name)) {
-      this.defaults.relations[rel] = { allowed: this.subjects(), source: this.source, ...this.setsWithin() };
+      this.defaults.relations[rel] = this.stored();
       if (!exact) this.defaults.permissions[rel] = { union: [{ this: true }, reach(rel)] };
       // Its sets at a node would need `<type>#<role>` in every `allowed` list, for types this fragment does not know.
       if (this.graph.get(name)!.def.subjectSet === true) this.opaqueTerm(`rbac subject set ${name} without scopeTypes`);
