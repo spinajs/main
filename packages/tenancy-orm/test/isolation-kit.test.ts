@@ -79,6 +79,12 @@ for (const [name, boot] of BOOTS) {
       if (app === undefined) throw new Error('the suite did not boot');
       const report = await tenantIsolation({ orm: app.orm, tenants: ['t1', 't2'], models: isolationModels(ISOLATION_ORDER), rows: isolationRows, operations: CONFINED_KINDS, numRuns: RUNS, ...SEED });
       expectAllowed(report);
+    });
+
+    it('refuses every update of the tenant column, through a model and without one', async () => {
+      if (app === undefined) throw new Error('the suite did not boot');
+      const report = await tenantIsolation({ orm: app.orm, tenants: ['t1', 't2'], models: isolationModels(ISOLATION_ORDER), rows: isolationRows, operations: ['update-tenant', 'model-less-update-tenant'], numRuns: 10, seed: 1 });
+      expectAllowed(report);
       expect([...report.refused.keys()]).to.include.members(['update-tenant', 'model-less-update-tenant']);
     });
 

@@ -289,6 +289,13 @@ export class RefuseForeignParentForTest extends QueryMiddleware {
   }
 }
 
+/** Refuses an update built through a model; one built on the driver runs. */
+export class RefuseModelUpdatesForTest extends QueryMiddleware {
+  public beforeQueryExecution(query: QueryBuilder): void {
+    if (query instanceof UpdateQueryBuilder && query.Model !== undefined) throw new NotSupported('model update refused for the test');
+  }
+}
+
 export class RefuseCountsForTest extends QueryMiddleware {
   public beforeQueryExecution(query: QueryBuilder): void {
     if (query instanceof SelectQueryBuilder && query.getColumns().some((column) => column instanceof ColumnMethodStatement)) {
