@@ -4,7 +4,7 @@ import { TableExistsCompiler, TableExistsQueryBuilder, ICompilerOutput, ColumnQu
 import type { IColumnDescriptor } from '@spinajs/orm';
 import { SqlColumnQueryCompiler, SqlDeleteQueryCompiler, SqlSelectQueryCompiler, SqlInsertQueryCompiler, SqlLimitQueryCompiler, SqlOrderByQueryCompiler, SqlTableQueryCompiler, SqlOnDuplicateQueryCompiler, assertCharsetName, SqlCreateViewQueryCompiler, SqlDefaultValueBuilder, SqlAlterTableQueryCompiler, SqlAlterColumnQueryCompiler } from '@spinajs/orm-sql';
 import _ from 'lodash';
-import { MsSqlNowExpression, msSqlTableName, otherCatalog, schemaPredicate } from './statements.js';
+import { connectionSchema, MsSqlNowExpression, msSqlTableName, otherCatalog, schemaPredicate } from './statements.js';
 import { outputKeys } from './inserted-keys.js';
 import { toNamedParameters } from './named-parameters.js';
 
@@ -465,7 +465,7 @@ export class MsSqlTableAliasCompiler implements TableAliasCompiler {
   public Quoter: IdentifierQuoter;
 
   public compile(builder: IQueryBuilder, tbl?: string) {
-    let table = msSqlTableName(this.Quoter, tbl ? tbl : builder.Table, builder.Database, builder.Driver.Options.Options?.Schema as string | undefined);
+    let table = msSqlTableName(this.Quoter, tbl ? tbl : builder.Table, builder.Database, connectionSchema(builder.Driver.Options));
 
     if (builder.TableAlias) {
       table += ` as ${this.Quoter.quote(builder.TableAlias)}`;
@@ -543,7 +543,7 @@ export class MsSqlAlterTableQueryCompiler extends SqlAlterTableQueryCompiler {
 
   /** sp_rename takes `schema.table`; a database prefix goes on the procedure instead. */
   protected _objectName(): string {
-    const schema = this.builder.Driver.Options.Options?.Schema;
+    const schema = connectionSchema(this.builder.Driver.Options);
     return `${schema ? `${this.Quoter.quote(schema)}.` : ''}${this.Quoter.quote(this.builder.Table)}`;
   }
 
