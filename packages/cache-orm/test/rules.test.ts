@@ -124,46 +124,6 @@ describe('.cache(): transactions, replicas, populate, row lookups, staleness', f
     expect(sql.selects('invoice')).to.have.length(2);
   });
 
-  for (const bus of TAG_BUSES) {
-    describe(`the replica guard on ${bus}`, () => {
-      beforeEach(async () => {
-        await app.dispose();
-        await boot({ cache: { bus } });
-      });
-
-      it('reads the primary on a miss right after a bump of one of its tags', async () => {
-        await list();
-        const primary = sinon.spy(SelectQueryBuilder.prototype, 'onPrimary');
-        await cache().invalidate([partTag('invoice', 'customer_id', '1')]);
-        await list();
-
-        expect(primary.callCount).to.eq(1);
-      });
-
-      it('leaves a miss whose tags saw no bump to the router', async () => {
-        // past the guard of the bumps the migrations and the seed made
-        sinon.useFakeTimers({ now: Date.now() + 10_000, toFake: ['Date'] });
-        await list();
-        const primary = sinon.spy(SelectQueryBuilder.prototype, 'onPrimary');
-        await cache().invalidate([partTag('invoice', 'customer_id', '1')]);
-        await Invoice.where('customer_id', 2).orderBy('Id').cache({ ttl: '1m' });
-
-        expect(primary.callCount).to.eq(0);
-      });
-
-      it('leaves the connection to the router when cache.orm.replicaGuardMs is 0', async () => {
-        await app.dispose();
-        await boot({ cache: { bus, orm: { replicaGuardMs: 0 } } });
-        await list();
-        const primary = sinon.spy(SelectQueryBuilder.prototype, 'onPrimary');
-        await cache().invalidate([partTag('invoice', 'customer_id', '1')]);
-        await list();
-
-        expect(primary.callCount).to.eq(0);
-      });
-    });
-  }
-
   it('caches a populate under its own key with the .cache() of its parent', async () => {
     const withInvoices = () => Customer.where('Id', 1).populate('Invoices').cache({ ttl: '1m' });
     await withInvoices();
@@ -268,6 +228,58 @@ describe('.cache(): transactions, replicas, populate, row lookups, staleness', f
     expect(again.map((invoice) => invoice.Id)).to.deep.eq([1, 2]);
   });
 });
+
+for (const bus of TAG_BUSES) {
+  describe(`.cache(): the replica guard on ${bus}`, function () {
+    this.timeout(30_000);
+
+    let app: TestApp;
+
+    const boot = async (orm: Record<string, unknown> = {}): Promise<void> => {
+      app = await bootCacheApp({ cache: { bus, orm } });
+      await seed();
+    };
+
+    afterEach(async () => {
+      sinon.restore();
+      await app.dispose();
+    });
+
+    const list = () => Invoice.where('customer_id', 1).orderBy('Id').cache({ ttl: '1m' });
+
+    it('reads the primary on a miss right after a bump of one of its tags', async () => {
+      await boot();
+      await list();
+      const primary = sinon.spy(SelectQueryBuilder.prototype, 'onPrimary');
+      await cache().invalidate([partTag('invoice', 'customer_id', '1')]);
+      await list();
+
+      expect(primary.callCount).to.eq(1);
+    });
+
+    it('leaves a miss whose tags saw no bump to the router', async () => {
+      await boot();
+      // past the guard of the bumps the migrations and the seed made
+      sinon.useFakeTimers({ now: Date.now() + 10_000, toFake: ['Date'] });
+      await list();
+      const primary = sinon.spy(SelectQueryBuilder.prototype, 'onPrimary');
+      await cache().invalidate([partTag('invoice', 'customer_id', '1')]);
+      await Invoice.where('customer_id', 2).orderBy('Id').cache({ ttl: '1m' });
+
+      expect(primary.callCount).to.eq(0);
+    });
+
+    it('leaves the connection to the router when cache.orm.replicaGuardMs is 0', async () => {
+      await boot({ replicaGuardMs: 0 });
+      await list();
+      const primary = sinon.spy(SelectQueryBuilder.prototype, 'onPrimary');
+      await cache().invalidate([partTag('invoice', 'customer_id', '1')]);
+      await list();
+
+      expect(primary.callCount).to.eq(0);
+    });
+  });
+}
 
 describe('.cache(): the replica guard of a process that has not written yet', function () {
   this.timeout(30_000);
