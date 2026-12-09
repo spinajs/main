@@ -3,21 +3,11 @@ import type { AccessPlan, PlanTerm } from '@spinajs/authz';
 import { DI } from '@spinajs/di';
 import type { IQueryStatement, PrincipalRead } from '@spinajs/orm';
 
-import { ormLog } from '../host.js';
 import type { AccessMarks } from '../marker.js';
 import { planTermCompilers } from './terms.js';
 
 /** The source authz-orm names in `principalScopes` and describes in `principalReads`. */
 export const AUTHZ_SOURCE = 'authz';
-
-/**
- * A reason of the deployment (which packages a process loads, which bus its domains ride), which no build or boot check
- * sees: the statement runs uncached and the log says so once per key.
- */
-function unreachable(key: string, reason: string): PrincipalRead {
-  ormLog().warnOnce(`cache-read:${key}`, { reason }, 'authz-orm: .cache() on .accessible() statements runs uncached: ${reason}');
-  return { kind: 'uncached', reason };
-}
 
 const refused = (reason: string): PrincipalRead => ({ kind: 'refused', reason });
 const uncached = (reason: string): PrincipalRead => ({ kind: 'uncached', reason });
@@ -47,7 +37,8 @@ function ttlLeft(plan: AccessPlan, ttlMs: number): number {
 
 /**
  * What the filter of `.accessible()` read, for a result cache (`BuilderContext.principalReads`): permanent reasons are
- * `refused` (caching such a statement is a programming error), reasons of this run `uncached`.
+ * `refused` (caching such a statement is a programming error), reasons of this run `uncached`. Nothing is logged here:
+ * every filtered run is described, and only a cache that was asked for one should report why it cannot keep it.
  */
 export function accessRead(marks: AccessMarks, domain: string, plan: AccessPlan | undefined, statements: readonly IQueryStatement[]): PrincipalRead {
   if (marks.withAccess !== undefined || marks.withFields !== undefined) return refused('.withAccess() and .withFields() add a column decided per row and principal');
@@ -59,8 +50,8 @@ export function accessRead(marks: AccessMarks, domain: string, plan: AccessPlan 
   if ('read' in terms) return terms.read;
   const ttlMs = ttlLeft(plan, plan.cache.ttlMs);
   if (ttlMs <= 0) return uncached('the access plan has expired');
-  if (!DI.hasImplementation(AuthzCacheTags)) return unreachable('renderer', 'no package carries authz changes to the cache: install @spinajs/authz-cache and set authz.bus.service to TagBusChangeBus');
+  if (!DI.hasImplementation(AuthzCacheTags)) return uncached('no package carries authz changes to the cache: install @spinajs/authz-cache and set authz.bus.service to TagBusChangeBus');
   const tags = DI.resolve(AuthzCacheTags).render(domain, [...plan.cache.tags, ...terms.tags]);
-  if (tags === undefined) return unreachable(`bus:${domain}`, `the changes of authz domain ${domain} do not reach the cache: its ChangeBus is not TagBusChangeBus`);
+  if (tags === undefined) return uncached(`the changes of authz domain ${domain} do not reach the cache: its ChangeBus is not TagBusChangeBus`);
   return { kind: 'read', key: plan.cache.key, tags, ttlMs, statements };
 }

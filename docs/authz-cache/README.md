@@ -76,7 +76,7 @@ query.Context.principalReads?.authz;   // { kind: 'read', tags: ['authz:root:*',
 ```
 
 It renders nothing unless the list's domain and every ancestor of it booted with `TagBusChangeBus` (`authz.bus.service`);
-the record is then `uncached` and authz-orm logs one warning.
+the record is then `uncached`, naming the reason, which a result cache asked to keep the rows reports.
 
 ## Configuration
 

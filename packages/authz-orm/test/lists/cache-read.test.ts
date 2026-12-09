@@ -2,7 +2,7 @@ import * as chai from 'chai';
 import 'mocha';
 import sinon from 'sinon';
 
-import { AuthzCacheTags, runWithPrincipal } from '@spinajs/authz';
+import { AuthzCacheTags, authzStorage, runWithPrincipal } from '@spinajs/authz';
 import type { AccessPlan, AuthzService, Principal } from '@spinajs/authz';
 import { testHost } from '@spinajs/authz-testing';
 import { SelectQueryBuilder } from '@spinajs/orm';
@@ -161,8 +161,8 @@ describe('.accessible() describes what its filter read', function () {
     expect([readOf(withEnv)?.kind, readOf(within)?.kind]).to.deep.equal(['refused', 'refused']);
   });
 
-  it('leaves a run uncached, with a warning, when the changes do not reach the cache or there is no renderer', async () => {
-    // warnOnce is the log's own once-per-key mechanism (guard/middleware.ts uses it the same way); the stub sees every call.
+  it('leaves a run uncached, logging nothing, when the changes do not reach the cache or there is no renderer', async () => {
+    // Every filtered run is described, so a warning here would reach every app that lists without a result cache.
     const warned = sinon.stub(ormLog(), 'warnOnce');
     tags.on = false;
     const run = async (): Promise<PrincipalRead | undefined> => {
@@ -171,14 +171,43 @@ describe('.accessible() describes what its filter read', function () {
       return readOf(query);
     };
     expect(await run()).to.deep.equal({ kind: 'uncached', reason: 'the changes of authz domain root do not reach the cache: its ChangeBus is not TagBusChangeBus' });
-    expect(warned.firstCall.args[0]).to.equal('cache-read:bus:root');
 
     dropTags();
     dropTags = () => undefined;
     const none = await run();
     expect(none).to.deep.include({ kind: 'uncached' });
     expect(JSON.stringify(none)).to.match(/install @spinajs\/authz-cache/);
-    expect(warned.lastCall.args[0]).to.equal('cache-read:renderer');
+    expect(warned.called).to.equal(false);
+  });
+
+  it("names the tags of the plan's deny terms too", async () => {
+    planFor = (who) => ({ ...keptPlan(who), deny: [{ op: 'test.tagged', args: { flag: 'red' } }] });
+    const query = sel(Task.query().accessible('task:read'));
+    await as(alice, () => query);
+    const read = readOf(query);
+
+    if (read?.kind !== 'read') throw new Error(`not described: ${JSON.stringify(read)}`);
+    expect(read.tags).to.include('root|flag:red');
+  });
+
+  it('refuses .withAccess() and .withFields(), whose columns are decided per row', async () => {
+    const withAccess = sel(Task.query().accessible('task:read').withAccess(['task:update']));
+    const withFields = sel(Task.query().accessible('task:read')).withFields('task:read');
+    await as(alice, () => withAccess);
+    await as(alice, () => withFields);
+
+    const reason = '.withAccess() and .withFields() add a column decided per row and principal';
+    expect([readOf(withAccess), readOf(withFields)]).to.deep.equal([
+      { kind: 'refused', reason },
+      { kind: 'refused', reason },
+    ]);
+  });
+
+  it("leaves a run uncached under a fields: 'filter-rows' route (AuthzRowFields)", async () => {
+    const query = sel(Task.query().accessible('task:read'));
+    await as(alice, () => authzStorage().run({ ...authzStorage().getStore(), AuthzRowFields: true }, async () => query));
+
+    expect(readOf(query)).to.deep.equal({ kind: 'uncached', reason: 'the route filters fields per row (AuthzRowFields)' });
   });
 
   it('cuts the ttl at validUntil as it is now, and leaves a plan that has expired uncached', async () => {
