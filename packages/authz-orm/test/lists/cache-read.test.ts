@@ -205,7 +205,11 @@ describe('.accessible() describes what its filter read', function () {
 
   it("leaves a run uncached under a fields: 'filter-rows' route (AuthzRowFields)", async () => {
     const query = sel(Task.query().accessible('task:read'));
-    await as(alice, () => authzStorage().run({ ...authzStorage().getStore(), AuthzRowFields: true }, async () => query));
+    await as(alice, () =>
+      authzStorage().run({ ...authzStorage().getStore(), AuthzRowFields: true }, async () => {
+        await query;
+      }),
+    );
 
     expect(readOf(query)).to.deep.equal({ kind: 'uncached', reason: 'the route filters fields per row (AuthzRowFields)' });
   });
