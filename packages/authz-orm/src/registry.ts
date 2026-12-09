@@ -266,7 +266,7 @@ const declaresParents = (entry: ResourceEntry | undefined): boolean => entry?.pa
 /**
  * The parents of a row's table, and for each parent column the class its changes are logged and named under: of the
  * classes of the table whose own entry has the column, the one whose name sorts first, so the policy hash does not depend
- * on registration order while the classes of the table that declare `@Parent` declare the same columns.
+ * on registration order.
  */
 export interface TableParents {
   readonly entry: ResourceEntry;
@@ -283,12 +283,60 @@ export function withTableParents(model: ModelClass, entry: ResourceEntry): Resou
   return tableParents(model, entry).entry;
 }
 
+interface TableClass {
+  readonly cls: ModelClass;
+  readonly entry: ResourceEntry;
+}
+
+const byName = (a: TableClass, b: TableClass): number => {
+  const x = nameOf(a.cls);
+  const y = nameOf(b.cls);
+  return x < y ? -1 : x > y ? 1 : 0;
+};
+
+/** A parent one declaring class of the table declares and another one neither declares nor derives as the same type. */
+function missingParent(declaring: readonly TableClass[]): string | undefined {
+  for (const a of declaring) {
+    for (const b of declaring) {
+      if (a === b) continue;
+      for (const p of a.entry.parents) {
+        if (p.derived === true) continue;
+        const other = b.entry.parents.find((x) => x.column === p.column);
+        if (other?.type !== p.type) return `${nameOf(a.cls)} declares @Parent ${p.column} ('${p.type}') and ${nameOf(b.cls)} ${other === undefined ? 'has no parent on that column' : `has it as '${other.type}'`}`;
+      }
+    }
+  }
+  return undefined;
+}
+
+const declareAlike = '; declare the same @Parent columns on every class of the type that maps to it, or register a ParentSource that derives the column (is its module imported?)';
+
 const parentOrigin = (p: ParentEntry, from: ModelClass): string => (p.derived === true ? `derived as '${p.type}' on ${nameOf(from)}` : `@Parent('${p.type}') on ${nameOf(from)}`);
+
+/** The rebuild reads registered classes only, so a parent only an unregistered model declares would be linked by its writes only. */
+function requireReadByRebuild(model: ModelClass, entry: ResourceEntry, registered: readonly TableClass[]): void {
+  if (!declaresParents(entry)) return;
+  const read = registered.length > 0 ? tableParents(registered[0].cls, registered[0].entry).entry.parents : [];
+  const lost = entry.parents.find((p) => p.derived !== true && !read.some((r) => r.column === p.column && r.type === p.type));
+  if (lost === undefined) return;
+  const has = `${nameOf(model)} (resource '${entry.type}'): ${nameOf(model)} has @Parent ${lost.column} ('${lost.type}')`;
+  if (registered.length === 0) throw new AuthzConfigError(`${has} and no registered class of the type maps to its table; register ${nameOf(model)} with @AccessResource('${entry.type}') so the rebuild reads its table`);
+  throw new AuthzConfigError(`${has} and ${nameOf(registered[0].cls)}, which the rebuild reads the table by, has no such parent${declareAlike}`);
+}
 
 /** As `withTableParents`, with the class each parent column is logged and named under. */
 export function tableParents(model: ModelClass, entry: ResourceEntry): TableParents {
   const table = tableKey(model);
-  const classes = table === undefined ? [] : classesOf(entry.type).flatMap((c) => (tableKey(c) === table ? (entryOf(c) ?? []) : []));
+  const onTable = table === undefined ? [] : classesOf(entry.type).filter((c) => tableKey(c) === table);
+  const classes = onTable.flatMap((c) => entryOf(c) ?? []);
+  // A rebuild reads the table by one declaring class, so a parent another one lacks would be linked by its writes only.
+  const others = onTable.flatMap((cls): TableClass[] => {
+    const own = cls === model ? undefined : entryOf(cls);
+    return own === undefined ? [] : [{ cls, entry: own }];
+  });
+  const missing = missingParent([...others, { cls: model, entry }].filter((c) => declaresParents(c.entry)).sort(byName));
+  if (missing !== undefined) throw new AuthzConfigError(`${nameOf(model)} (resource '${entry.type}'): ${missing} on one table${declareAlike}`);
+  if (table !== undefined && !onTable.includes(model)) requireReadByRebuild(model, entry, others);
   const base = declaresParents(entry) ? entry : (classes.find(declaresParents) ?? entry);
   const found = new Map<string, { readonly parent: ParentEntry; readonly from: ModelClass }>();
   const add = (parent: ParentEntry, from: ModelClass): void => {
@@ -305,6 +353,19 @@ export function tableParents(model: ModelClass, entry: ResourceEntry): TablePare
   );
   const same = parents.length === entry.parents.length && parents.every((p) => entry.parents.includes(p));
   return { entry: same ? entry : { ...entry, parents }, sources };
+}
+
+const keyed = (c: ModelClass): boolean => (extractModelDescriptor(c)?.PrimaryKey ?? []).length > 0;
+
+/** Fails the boot on a table whose classes disagree on their parents, which a write or a read would refuse later. */
+export function checkTableParents(): void {
+  for (const cls of registeredClasses()) {
+    const table = tableKey(cls);
+    // Key first, as checkResourceKeys: entryOf throws for a model without a primary key, which must not fail the boot.
+    if (table === undefined || !keyed(cls)) continue;
+    const entry = entryOf(cls);
+    if (entry !== undefined && classesOf(entry.type).every((c) => tableKey(c) !== table || keyed(c))) tableParents(cls, entry);
+  }
 }
 
 /** Compared without case: SQLite, MSSQL and MySQL on Windows read `Tasks` and `tasks` as one table. */

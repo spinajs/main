@@ -516,7 +516,8 @@ describe('ResourceHistoryGuard', function () {
       testHost.config().set(FLAG, true);
       const SubDoc = await db.define({ name: 'SubDoc', columns: DOC_COLUMNS, base: DocClass });
       const table = db.table(SubDoc);
-      expect(await rejection((SubDoc as M).insert(D1))).to.be.instanceOf(UnrecordedResourceWrite).with.property('message', refusal('insert', SubDoc, 'doc'));
+      // No registered class of the type maps the subclass's table, so the rebuild would drop the links of its model writes.
+      expect(await rejection((SubDoc as M).insert(D1))).to.be.instanceOf(AuthzConfigError).with.property('message').that.contains(`${SubDoc.name} has @Parent folder_id ('folder') and no registered class of the type maps to its table; register ${SubDoc.name} with @AccessResource('doc') so the rebuild reads its table`);
       expect(await rejection(driver.insert().into(table).values(D1))).to.be.instanceOf(UnrecordedResourceWrite).with.property('message', past('an insert', table, SubDoc, 'doc', RELATION_COLUMNS));
       expect(await db.rows(SubDoc)).to.deep.equal([]);
     });

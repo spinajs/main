@@ -132,14 +132,24 @@ describe('AncestorObserver', function () {
         expect((await ancestorLinks(driver)).filter((l) => l.startsWith('task:'))).to.deep.equal([]);
       });
 
-      it('a write through a class without @Parent takes the parents of the first class on the table that declares them, as the rebuild reads it', async () => {
-        // Registered after Task, on its table, with another parent column: Task's parents stay the ones the table is read by.
-        await db.define({ name: 'TaskByTitle', columns: {}, table: db.table(Task), decorate: (c, p) => { AccessResource('task')(c); Parent('project')(p, 'title'); } }, dialect);
+      it('refuses a write through any class of a table whose classes declare different @Parent columns, naming two of them', async () => {
+        // Registered after Task, on its table, with another parent column: a rebuild reads the table by one of them only.
+        const TaskByTitle = (await db.define({ name: 'TaskByTitle', columns: {}, table: db.table(Task), decorate: (c, p) => { AccessResource('task')(c); Parent('project')(p, 'title'); } }, dialect)) as M;
         const TaskView = (await db.define({ name: 'TaskView', columns: {}, table: db.table(Task), decorate: (c) => AccessResource('task')(c) }, dialect)) as M;
-        await TaskView.insert({ id: 1, title: 'p2', project_id: 'p1' });
-        expect((await ancestorLinks(driver)).filter((l) => l.startsWith('task:1>'))).to.deep.equal(['task:1>org:o1@2', 'task:1>project:p1@1']);
-        await TaskView.update({ project_id: 'p2' }).where('id', 1);
-        expect((await ancestorLinks(driver)).filter((l) => l.startsWith('task:1>'))).to.deep.equal(['task:1>org:o2@2', 'task:1>project:p2@1']);
+        // Defined names carry a '_<pid>_<n>' suffix, so TaskByTitle sorts before Task.
+        const clash = `${TaskByTitle.name} declares @Parent title ('project') and ${Task.name} has no parent on that column`;
+        for (const [id, writer] of [[1, Task], [2, TaskByTitle], [3, TaskView]] as const) {
+          let err: unknown;
+          try {
+            await writer.insert({ id, title: 'p2', project_id: 'p1' });
+          } catch (e) {
+            err = e;
+          }
+          expect(err, writer.name).to.be.instanceOf(AuthzConfigError);
+          expect(String((err as Error | undefined)?.message), writer.name).to.contain(clash);
+        }
+        expect((await ancestorLinks(driver)).filter((l) => l.startsWith('task:'))).to.deep.equal([]);
+        expect(await driver.select().from(db.table(Task)).whereIn('id', [1, 2, 3]), 'refused before the statement').to.deep.equal([]);
       });
 
       const rebuildLinks = (rows: readonly AncestorRow[]): string[] => rows.map((r) => `${r.resource_id}>${r.ancestor_type}:${r.ancestor_id}@${r.depth}`).sort();
