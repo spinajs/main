@@ -68,7 +68,7 @@ Measured with `sqlite3` 5.x (SQLite 3.44.2) on a table `t (Id INTEGER PRIMARY KE
 
 Then per `belongsTo` relation it writes the foreign key: the related model's join column when the relation holds a value, else the raw foreign-key property when set, else `NULL` after a detach (`attach(null)`). A recursive relation always copies the raw foreign-key property. Both go through the foreign-key column's converter, as step 4 does; the base class `ModelToSqlConverter` does this in its protected `relationForeignKeys(model)`, so a subclass that overrides `toSql()` calls it for the relation keys.
 
-The only difference from `StandardModelToSqlConverter` in `@spinajs/orm` is step 3: the standard converter keeps `undefined` values.
+The only difference from `StandardModelToSqlConverter` in `@spinajs/orm` is step 3: the standard converter keeps `undefined` values. Step 3 shapes inserts only: an instance `update()` or `save()` writes a changed column that holds `undefined` as `NULL`, as MySQL, PostgreSQL and MSSQL do. A relation-managed foreign key set to `undefined` while its relation holds no target is the exception, left out on every dialect.
 
 ## Configuration
 
@@ -229,7 +229,7 @@ export class TrimmingSqliteDriver extends SqliteOrmDriver {
 - For `uuid` and `assigned` keys `LastInsertId` means nothing: SQLite's internal row id on a plain insert, `0` from `RETURNING` rows. The model keeps the key it generated; check `RowsAffected` for success.
 - A multi-row upsert updates each conflicting row with its own values (`excluded.col`).
 - `onDuplicate()` without `update()` emits `DO NOTHING`: a conflicting row is kept as it is and returns no `RETURNING` row.
-- `onDuplicate()` without a target and with no `Unique` model column throws `OrmException('no unique or primary key columns defined in table <t>')`.
+- `onDuplicate()` without a target conflicts on the model's `Unique` columns, or on its primary key when none is unique. An `INTEGER PRIMARY KEY` (the rowid alias) is never reported `Unique`, since SQLite gives it no index, so a model keyed by one conflicts on its key. With neither, it throws `OrmException('no unique or primary key columns defined in table <t>')`.
 - Conflict-target and `SET` column names are quoted with the `IdentifierQuoter`.
 - `orReplace()` deletes the conflicting row and inserts a new one: its other columns take defaults, and `ON DELETE` actions fire if foreign keys are enforced.
 - `orIgnore()` with `returning()` returns no row for a skipped insert.

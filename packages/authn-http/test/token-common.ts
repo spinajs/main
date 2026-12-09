@@ -32,7 +32,7 @@ export function appPort(): number {
 }
 
 /** The app's origin as a browser on it sends it; cookie requests with an unsafe method need it (A22). */
-export const appOrigin = (): string => `http://localhost:${appPort()}`;
+export const appOrigin = (): string => `http://127.0.0.1:${appPort()}`;
 
 export function req() {
   return chai.request(`${appOrigin()}/`);

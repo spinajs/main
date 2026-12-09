@@ -131,6 +131,7 @@ An entry is a package name; `*` stands for any run of characters other than `/`,
 the scope. The list must be an array of package names; anything else is ignored. `*` alone or `@*/*` takes every
 unscoped or every scoped package, the framework's included. A library is reported only when it ships a manifest fragment (`spinajs build` of the library), since the
 findings come from the fragments merged into the app manifest.
+The `TEN` rules that report the app's code (TEN002 to TEN005, TEN010, TEN011, TEN014) take the same list.
 
 ### SQL001-SQL011 details
 
