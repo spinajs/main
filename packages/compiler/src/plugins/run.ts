@@ -68,6 +68,33 @@ function frozen<T extends object>(value: T): T {
 
 const isObject = (value: unknown): value is object => typeof value === 'object' && value !== null;
 
+/**
+ * The schema hooks of a discovered plugin, each reporting its first throw against the plugin (PLG011) and then answering as
+ * if it had no answer. They run inside whatever step derives a schema, which would otherwise take the blame. An engine
+ * step's hooks are returned as they are: what they throw fails the compile.
+ */
+export function guardedSchemaHooks<C extends PluginContext>(plugin: Runnable<C>, report: (diagnostic: Diagnostic) => void): SchemaHooks | undefined {
+  const hooks = plugin.schema;
+  if (hooks === undefined || plugin.api === undefined) return hooks;
+  const reported = new Set<string>();
+  const guard =
+    <A extends unknown[], R>(hook: string, call: (...args: A) => R, fallback: R) =>
+    (...args: A): R => {
+      try {
+        return call(...args);
+      } catch (err) {
+        if (!reported.has(hook)) report(error('PLG011', `compiler plugin ${plugin.name} threw in schema.${hook}: ${err instanceof Error ? err.message : String(err)}`));
+        reported.add(hook);
+        return fallback;
+      }
+    };
+  return {
+    excludeMember: guard('excludeMember', (...args: Parameters<NonNullable<SchemaHooks['excludeMember']>>) => hooks.excludeMember?.(...args) ?? false, false),
+    ...(hooks.handlers && { handlers: hooks.handlers.map((handler) => guard('handlers', handler, undefined)) }),
+    wrapper: guard('wrapper', (...args: Parameters<NonNullable<SchemaHooks['wrapper']>>) => hooks.wrapper?.(...args), undefined),
+  };
+}
+
 /** Every field of `before` is still in `after` with the same value. */
 function keepsFields(before: object, after: object): boolean {
   return Object.entries(before).every(([key, value]) => JSON.stringify(Reflect.get(after, key)) === JSON.stringify(value));

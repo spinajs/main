@@ -10,7 +10,7 @@ import { discoveredBy, type AppDirs, type ScannedEntry } from './extractors/effe
 import { ENGINE_STEPS } from './plugins/builtin.js';
 import { loadCompilerPlugins, trustedPackages, type LoadedPlugins } from './plugins/load.js';
 import { orderPlugins } from './plugins/order.js';
-import { PluginRun, type Runnable } from './plugins/run.js';
+import { PluginRun, guardedSchemaHooks, type Runnable } from './plugins/run.js';
 
 export interface AnalyzeOptions extends Partial<AppDirs> {
   tsconfig: string;
@@ -75,7 +75,9 @@ export async function analyzePackage(options: AnalyzeOptions): Promise<ManifestF
   const loaded = createProgramFromTsconfig(options.tsconfig);
   const found = await pluginsFor(options, root);
   const ordered = orderPlugins<Runnable<ExtractorContext>>([...ENGINE_STEPS, ...found.plugins]);
-  const schemaHooks = ordered.order.flatMap((plugin) => (plugin.schema ? [plugin.schema] : []));
+  // Reported after the pass: a hook runs while a step derives a schema, and the context does not exist yet here.
+  const hookProblems: Diagnostic[] = [];
+  const schemaHooks = ordered.order.flatMap((plugin) => guardedSchemaHooks(plugin, (diagnostic) => hookProblems.push(diagnostic)) ?? []);
   const ctx = createContext(loaded, pkg.name, root, { schemaDerivation: options.schemaDerivation, trusted: found.trusted, schemaHooks });
   ctx.diagnostics.push(...found.diagnostics, ...ordered.diagnostics);
   const files = ctx.sourceFiles;
@@ -146,6 +148,6 @@ export async function analyzePackage(options: AnalyzeOptions): Promise<ManifestF
     ...(authz ? { authz } : {}),
     ...(tenancy ? { tenancy } : {}),
     schemas: Object.fromEntries([...Object.entries(ctx.schemas), ...ctx.schemaRegistry].sort(([a], [b]) => compareCodeUnits(a, b))),
-    diagnostics: sortDiagnostics(ctx.diagnostics),
+    diagnostics: sortDiagnostics([...ctx.diagnostics, ...hookProblems]),
   };
 }
