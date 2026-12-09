@@ -23,6 +23,7 @@ interface CapturedStateCheck {
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const own = (o: object, k: string): boolean => Object.prototype.hasOwnProperty.call(o, k);
 const gapRead = (key: string, reason: string): ReplayRead => ({ kind: KIND, key, origin: 'gap', reason });
+const asLeaves = (c: AttributeHistoryContributor, change: ReplayChange): ReplayChange => (c.project === undefined ? change : c.project(change));
 
 /** The scope nodes the decision loaded, as captured. A node the engine could not load was captured as null. */
 export function capturedNodes(inputs: CapturedInputs): CapturedNode[] {
@@ -57,7 +58,7 @@ async function checkNode(at: Date, node: CapturedNode, c: AttributeHistoryContri
   for (let attempt = 0; ; attempt++) {
     const now = new Map((await c.current(node.ref)).map((leaf): [string, AttributeLeafImage] => [leaf.path, leaf]));
     await history.catchUp();
-    const keys = new Map([...candidatePaths(scope, now, history, out)].sort().map((p): [string, string] => [c.key(node.ref, p), p]));
+    const keys = new Map([...candidatePaths(scope, now, c, history, out)].sort().map((p): [string, string] => [c.key(node.ref, p), p]));
     const heads = await history.headOf(KIND, [...keys.keys()]);
     const befores = await history.beforeOf(KIND, [...keys.keys()]);
     const since = await history.since(KIND);
@@ -74,9 +75,10 @@ async function checkNode(at: Date, node: CapturedNode, c: AttributeHistoryContri
     );
     if (moved.size > 0 && attempt === 0) continue;
     for (const [key, path] of keys) {
+      const before = befores.get(key);
       const state: KeyState = moved.has(key)
         ? { known: false, reason: `${KIND} ${key} changed during the replay` }
-        : keyState.stateAt(at, { kind: KIND, current: now.get(path), after: history.afterFor(KIND, key), before: befores.get(key), since, window: history.window, precisionMs: LEAF_PRECISION_MS });
+        : keyState.stateAt(at, { kind: KIND, current: now.get(path), after: history.afterFor(KIND, key).map((ch) => asLeaves(c, ch)), before: before === undefined ? undefined : asLeaves(c, before), since, window: history.window, precisionMs: LEAF_PRECISION_MS });
       compare(state, key, `${scope}#${path}`, leafIn(node.value, path), keyState, out);
     }
     return;
@@ -84,10 +86,10 @@ async function checkNode(at: Date, node: CapturedNode, c: AttributeHistoryContri
 }
 
 /** The node's leaves now and those its scanned changes name. A change that names no leaf may hide one: a gap. */
-function candidatePaths(scope: string, now: ReadonlyMap<string, AttributeLeafImage>, history: ReplayHistoryView, out: CapturedStateCheck): Set<string> {
+function candidatePaths(scope: string, now: ReadonlyMap<string, AttributeLeafImage>, c: AttributeHistoryContributor, history: ReplayHistoryView, out: CapturedStateCheck): Set<string> {
   const paths = new Set(now.keys());
   for (const change of history.changesOf(KIND)) {
-    const leaf = leafOf(change);
+    const leaf = leafOf(asLeaves(c, change));
     if (leaf === undefined) out.reads.push(gapRead(change.key, `change seq ${change.seq} names no scope attribute leaf`));
     else if (leaf.scope === scope) paths.add(leaf.path);
   }
