@@ -16,6 +16,10 @@
     "./abac": {
       "types": "./lib/abac/index.d.ts",
       "import": "./lib/abac/index.js"
+    },
+    "./fs": {
+      "types": "./lib/fs/index.d.ts",
+      "import": "./lib/fs/index.js"
     }
   },
   "typesVersions": {
@@ -25,6 +29,9 @@
       ],
       "abac": [
         "lib/abac/index.d.ts"
+      ],
+      "fs": [
+        "lib/fs/index.d.ts"
       ]
     }
   },
@@ -78,6 +85,7 @@
   },
   "devDependencies": {
     "@spinajs/authz-abac": "3.0.23",
+    "@spinajs/authz-fs": "3.0.23",
     "@spinajs/authz-rebac": "3.0.23",
     "@spinajs/log": "3.0.23",
     "@spinajs/orm-sqlite": "3.0.23",
@@ -86,10 +94,14 @@
   },
   "peerDependencies": {
     "@spinajs/authz-abac": "3.0.23",
+    "@spinajs/authz-fs": "3.0.23",
     "@spinajs/authz-rebac": "3.0.23"
   },
   "peerDependenciesMeta": {
     "@spinajs/authz-abac": {
+      "optional": true
+    },
+    "@spinajs/authz-fs": {
       "optional": true
     },
     "@spinajs/authz-rebac": {
