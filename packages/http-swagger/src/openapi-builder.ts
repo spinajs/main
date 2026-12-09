@@ -1702,7 +1702,7 @@ ${line}` : line;
 
     // Case 2 — a named-model tag: replace the whole node with a $ref to its component.
     if (this.isNamedTypeTag(schema)) {
-      // The tag a declaration-file parser or a relation gives a luxon date: no provider has a schema for it.
+      // The tag http's declaration parser gives a luxon date: no provider has a schema for it.
       if (schema.description === 'DateTime') return dateTimeSchema();
       const ref = this.registerNamedComponent(schema.description as string, kind);
       if (ref) {
