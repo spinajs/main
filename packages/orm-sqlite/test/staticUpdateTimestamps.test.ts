@@ -147,6 +147,11 @@ describe('sqlite Model.update(data): @UpdatedAt', function () {
     expect((await rows<IStored>('su_item'))[0].UpdatedAt).to.eq(UPDATED);
   });
 
+  it('data with only undefined values is refused, not turned into a stamp', async () => {
+    await expect(SuItem.update({ Name: undefined }).where('Id', 1)).to.be.rejectedWith('sets no column');
+    expect((await rows<IStored>('su_item'))[0].UpdatedAt).to.eq(UPDATED);
+  });
+
   it('a model without @UpdatedAt sets only the columns of data', async () => {
     const sent = await sqlOf(() => SuPlain.update({ Name: 'x' }).where('Id', 1));
 
