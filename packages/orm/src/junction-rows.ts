@@ -3,7 +3,7 @@ import { columnToDb } from './column-values.js';
 import type { IModelDescriptor } from './interfaces.js';
 import type { ModelBase } from './model.js';
 import { pkColumns, pkGeneration } from './primary-keys.js';
-import { writeBackRelationKeys } from './relation-keys.js';
+import { insertValues, writeBackRelationKeys } from './relation-keys.js';
 import { refuseWriteOfMissingTable } from './versioning.js';
 
 /** The two key columns of a many-to-many junction table. */
@@ -22,14 +22,14 @@ export interface IJunctionLink {
 export const autoKeyColumns = (descriptor: IModelDescriptor): string[] => pkColumns(descriptor).filter((c) => pkGeneration(descriptor, c) === 'auto');
 
 /**
- * The row of a plain insert for one link: the junction model's own columns through its `toSql()`, then the two key
+ * The row of a plain insert for one link: the junction model's own columns through `insertValues()`, then the two key
  * columns through their converters. A generated junction key is never carried over: the row is new even when its model
  * came from another link.
  */
 export function junctionRow(descriptor: IModelDescriptor, columns: IJunctionColumns, link: IJunctionLink): Record<string, unknown> {
   // the link's own columns come from the junction model's toSql(), which knows only its declared columns
   if (link.junction) refuseWriteOfMissingTable(descriptor);
-  const own = link.junction ? _.omit(link.junction.toSql() as Record<string, unknown>, autoKeyColumns(descriptor)) : {};
+  const own = link.junction ? _.omit(insertValues(link.junction), autoKeyColumns(descriptor)) : {};
 
   return {
     ...own,

@@ -41,6 +41,11 @@ function* walk(dir: string, prefix = ''): Generator<string> {
   }
 }
 
+export const occupied = (directory: string): boolean => {
+  const root = resolve(directory);
+  return existsSync(root) && readdirSync(root).length > 0;
+};
+
 export interface ScaffoldResult {
   root: string;
   files: string[];
@@ -48,7 +53,7 @@ export interface ScaffoldResult {
 
 export function scaffold(options: CreateOptions, version = ownVersion()): ScaffoldResult {
   const root = resolve(options.directory);
-  if (existsSync(root) && readdirSync(root).length > 0) {
+  if (occupied(root)) {
     throw new UsageError(`${options.directory} exists and is not empty. Pick a new directory.`);
   }
   // The resolved path, not the argument: `npm create spinajs .` names the app after the current directory.
