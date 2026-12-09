@@ -1,7 +1,7 @@
 import { expect } from 'chai';
 import 'mocha';
 import { DI } from '@spinajs/di';
-import { Hidden, WriteObserver } from '@spinajs/orm';
+import { createQuery, Hidden, InsertQueryBuilder, WriteObserver } from '@spinajs/orm';
 import type { CaptureInterest, WriteStatement } from '@spinajs/orm';
 
 import { registerHistory } from '../src/index.js';
@@ -67,7 +67,7 @@ describe('HistoryObserver', () => {
     it('states unrecorded for an insert, an update and a delete in full mode, also of a model registered after its first write', async () => {
       const User = await db.define({ name: 'User', table: 'users', columns: { name: 'TEXT', secret: 'TEXT' }, decorate: () => undefined }, 'sqlite');
       const writes: WriteStatement[] = [
-        { kind: 'insert', model: User, query: User.insert({ id: 'u1', name: 'a' }) },
+        { kind: 'insert', model: User, query: createQuery(User, InsertQueryBuilder).query.values({ id: 'u1', name: 'a' }) },
         { kind: 'update', model: User, query: User.update({ name: 'b' }) },
         { kind: 'delete', model: User, query: User.destroy('u1') },
       ];

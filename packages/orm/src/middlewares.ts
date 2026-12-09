@@ -11,6 +11,11 @@ import { DiscriminationMapMiddleware } from './discrimination-middleware.js';
 
 export { DiscriminationMapMiddleware } from './discrimination-middleware.js';
 
+/** A key may hydrate as 1 on one side of a relation and '1' on the other (a TEXT column against an INTEGER one, an Int64 key), so keys match by text form. */
+function relationKey(value: unknown): unknown {
+  return typeof value === 'number' || typeof value === 'bigint' ? String(value) : value;
+}
+
 export class HasManyRelationMiddleware implements IQueryMiddleware {
   constructor(protected _relationQuery: ISelectQueryBuilder, protected _description: IRelationDescriptor, protected _path: string) { }
 
@@ -24,9 +29,8 @@ export class HasManyRelationMiddleware implements IQueryMiddleware {
       async afterHydration(relationData: ModelBase[]) {
         relationData.forEach((d) => ((d as any).__relationKey__ = self._description.Name));
         data.forEach((d: any) => {
-          const relData = relationData.filter((rd) => {
-            return d[self._description.PrimaryKey] === (rd as any)[self._description.ForeignKey];
-          });
+          const ownerKey = relationKey(d[self._description.PrimaryKey]);
+          const relData = relationData.filter((rd) => ownerKey === relationKey((rd as any)[self._description.ForeignKey]));
 
           if (self._description.Factory) {
             d[self._description.Name] = self._description.Factory(d, self._description, d.Container, relData);
@@ -79,7 +83,7 @@ export class BelongsToRelationRecursiveMiddleware implements IQueryMiddleware {
 
         // TODO: implement a RecursiveRelation list to allow for manipulation of the recursive data
         const children = (node: ModelBase, rows: ModelBase[]) => new OneToManyRelationList(node, { ...self._description, Recursive: false }, rows);
-        const valueOf = (model: ModelBase, column: string): unknown => Reflect.get(model, column);
+        const valueOf = (model: ModelBase, column: string): unknown => relationKey(Reflect.get(model, column));
 
         // The walk starts at every owner and the CTE is a UNION ALL, so a node under two owners comes back once per owner.
         const nodes = new Map<unknown, ModelBase>();
@@ -169,7 +173,8 @@ export class HasManyToManyRelationMiddleware implements IQueryMiddleware {
         relationData.forEach((d) => ((d as any).__relationKey__ = self._description.Name));
 
         data.forEach((d) => {
-          const relData = relationData.filter((rd) => (rd as any).JunctionModel[self._description.ForeignKey] === (d as any)[self._description.PrimaryKey]);
+          const ownerKey = relationKey((d as any)[self._description.PrimaryKey]);
+          const relData = relationData.filter((rd) => relationKey((rd as any).JunctionModel[self._description.ForeignKey]) === ownerKey);
           // The real @HasManyToMany descriptor, not the synthetic join one — see the
           // constructor doc. Falls back to the synthetic descriptor so a caller that does
           // not supply it keeps the previous ( broken but unchanged ) behaviour.
@@ -254,8 +259,9 @@ export class BelongsToRelationResultTransformMiddleware implements IQueryMiddlew
       // fresh objects is transparent to everything downstream.
       const transformedData = { ...d };
       for (const key in transformedData) {
-        if (key.startsWith(this.separator)) {
-          this.setDeep(transformedData, this.keyTransform(key), d[key]);
+        const path = this.keyTransform(key);
+        if (path.length > 1) {
+          this.setDeep(transformedData, path, d[key]);
           delete transformedData[key];
         }
       }
@@ -288,7 +294,23 @@ export class BelongsToRelationResultTransformMiddleware implements IQueryMiddlew
     }, obj);
   }
 
-  protected keyTransform(key: string) {
-    return key.split(this.separator).join('').split('.');
+  /**
+   * `<sep>A<sep>.<sep>B<sep>.column` as `['A', 'B', 'column']`; any other key as `[key]`. Only the wrapped relation
+   * segments lose the separator: the column name is kept as the database returned it.
+   */
+  protected keyTransform(key: string): string[] {
+    const sep = this.separator;
+    const path: string[] = [];
+    let rest = key;
+    while (rest.startsWith(sep)) {
+      const end = rest.indexOf(`${sep}.`, sep.length);
+      if (end <= sep.length) {
+        break;
+      }
+      path.push(rest.slice(sep.length, end));
+      rest = rest.slice(end + sep.length + 1);
+    }
+
+    return [...path, rest];
   }
 }
