@@ -106,6 +106,28 @@ describe('General model tests', () => {
     expect(() => LateRegisteredModel.select()).to.throw(OrmException, notRegistered('select'));
   });
 
+  it('warns when a model is declared after the Orm resolved', async () => {
+    const orm = await db();
+    const warn = sinon.spy(orm['Log'], 'warn');
+
+    @Model('late_warned_model')
+    class LateWarnedModel extends ModelBase {}
+
+    expect(warn.calledOnceWith(sinon.match({ model: 'LateWarnedModel' }), sinon.match('was registered after the Orm resolved'))).to.be.true;
+    expect(orm.Models.map((m) => m.type)).to.not.include(LateWarnedModel);
+  });
+
+  it('does not warn for a model declared before the Orm resolves', async () => {
+    const late = sinon.spy(Orm.prototype, 'lateModel');
+
+    @Model('early_model')
+    class EarlyModel extends ModelBase {}
+
+    const orm = await db();
+    expect(late.called).to.be.false;
+    expect(orm.Models.map((m) => m.type)).to.include(EarlyModel);
+  });
+
   it('Model should throw if invalid connection', async () => {
     // @ts-ignore
     const orm = await db();

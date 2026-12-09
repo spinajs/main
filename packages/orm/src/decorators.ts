@@ -254,6 +254,8 @@ export function Model(tableName: string, options?: ModelOptions) {
     if (options?.columns) {
       model.ColumnsMode = options.columns;
     }
+
+    if (DI.has(Orm)) DI.get(Orm)?.lateModel(target);
   });
 }
 
