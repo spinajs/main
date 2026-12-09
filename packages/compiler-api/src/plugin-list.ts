@@ -13,7 +13,8 @@ export function packageList(patterns: readonly string[]): PackageList {
   }
   const names = new Set(patterns.filter((pattern) => !pattern.endsWith('/*')));
   const scopes = patterns.filter((pattern) => pattern.endsWith('/*')).map((pattern) => pattern.slice(0, -1));
-  return { patterns: [...patterns], matches: (packageName) => names.has(packageName) || scopes.some((scope) => packageName.startsWith(scope)) };
+  // A dependency key comes from a package.json as untrusted as its code: `@acme/../evil` starts with the scope and reaches another folder.
+  return { patterns: [...patterns], matches: (packageName) => PACKAGE_NAME.test(packageName) && (names.has(packageName) || scopes.some((scope) => packageName.startsWith(scope))) };
 }
 
 export const NO_PACKAGES: PackageList = packageList([]);

@@ -1,5 +1,6 @@
 import { expect } from 'chai';
 import { readFileSync } from 'node:fs';
+import { readPluginList } from '@spinajs/compiler-api';
 import { createContext } from '../../src/context.js';
 import { checkNPlusOne } from '../../src/extractors/n-plus-one.js';
 import { createProgramFromTsconfig } from '../../src/program.js';
@@ -7,7 +8,7 @@ import { createProgramFromTsconfig } from '../../src/program.js';
 describe('N+1: a member the relation classes declare needs no populate', () => {
   const GUARDS = 'test/fixtures/pkg-n-plus-one/src/guards.ts';
   const loaded = createProgramFromTsconfig('test/fixtures/pkg-n-plus-one/tsconfig.json');
-  const ctx = createContext(loaded, 'pkg-n-plus-one', 'test/fixtures/pkg-n-plus-one');
+  const ctx = createContext(loaded, 'pkg-n-plus-one', 'test/fixtures/pkg-n-plus-one', { trusted: readPluginList('test/fixtures/pkg-n-plus-one') });
   checkNPlusOne(ctx, loaded.sourceFiles.find((f) => f.fileName.endsWith('guards.ts'))!);
   const found = ctx.diagnostics.filter((d) => d.code === 'ORM101').map((d) => d.source?.line ?? 0).sort((a, b) => a - b);
 
@@ -21,7 +22,7 @@ describe('N+1: a member the relation classes declare needs no populate', () => {
 describe('N+1: the guards are read from the orm classes of the relation', () => {
   const CLASSES = 'test/fixtures/pkg-n-plus-one/src/guard-classes.ts';
   const loaded = createProgramFromTsconfig('test/fixtures/pkg-n-plus-one/tsconfig.json');
-  const ctx = createContext(loaded, 'pkg-n-plus-one', 'test/fixtures/pkg-n-plus-one');
+  const ctx = createContext(loaded, 'pkg-n-plus-one', 'test/fixtures/pkg-n-plus-one', { trusted: readPluginList('test/fixtures/pkg-n-plus-one') });
   checkNPlusOne(ctx, loaded.sourceFiles.find((f) => f.fileName.endsWith('guard-classes.ts'))!);
   const found = ctx.diagnostics.filter((d) => d.code === 'ORM101').map((d) => d.source?.line ?? 0).sort((a, b) => a - b);
 
