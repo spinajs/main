@@ -42,8 +42,8 @@ export interface TenantIsolationOptions {
 
 export interface TenantIsolationReport {
   readonly runs: number;
-  /** Each kind that threw at least once, with its first error as `Name: message`. */
-  readonly refused: ReadonlyMap<IsolationOperationKind, string>;
+  /** Each kind that threw at least once, with every distinct error as `Name: message`, in the order first seen. */
+  readonly refused: ReadonlyMap<IsolationOperationKind, readonly string[]>;
   /** How many operations of each kind ran a statement (refused ones included); a kind the worlds never gave rows to is absent. */
   readonly ran: ReadonlyMap<IsolationOperationKind, number>;
 }

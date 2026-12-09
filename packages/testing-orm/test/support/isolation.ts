@@ -44,6 +44,9 @@ export class IsoParent extends ModelBase<IsoParent> {
 
   @HasMany('IsoChild', { foreignKey: 'parent_id' })
   public Children: Relation<IsoChild, IsoParent>;
+
+  @HasMany('IsoItem', { foreignKey: 'parent_id' })
+  public Items: Relation<IsoItem, IsoParent>;
 }
 
 @Connection(ISO_CONNECTION)
@@ -60,6 +63,18 @@ export class IsoChild extends ModelBase<IsoChild> {
 
   @BelongsTo('IsoParent', 'parent_id')
   public Parent: SingleRelation<IsoParent>;
+}
+
+/** Its parent_id is named only by IsoParent.Items: no belongs-to of its own. */
+@Connection(ISO_CONNECTION)
+@Model('iso_item')
+export class IsoItem extends ModelBase<IsoItem> {
+  @Primary()
+  public Id: number;
+
+  public tenant_id: string;
+
+  public parent_id: number;
 }
 
 /** Belongs to a parent by its label, not by its key. */
@@ -112,6 +127,11 @@ export class TestingOrmIsolation_2026_12_08_00_00_00 extends OrmMigration {
       t.string('body', 32).notNull();
       t.string('parent_label', 32).notNull();
     });
+    await connection.schema().createTable('iso_item', (t) => {
+      t.int('Id').primaryKey().autoIncrement();
+      t.string('tenant_id', 64).notNull();
+      t.int('parent_id').notNull();
+    });
     await connection.schema().createTable('iso_tag', (t) => {
       t.int('Id').primaryKey().autoIncrement();
       t.string('tenant_id', 64).notNull();
@@ -129,6 +149,8 @@ export const ISOLATED = [
 ] as const;
 
 export const ISO_NOTE = { model: IsoNote, table: 'iso_note', column: 'tenant_id' } as const;
+
+export const ISO_ITEM = { model: IsoItem, table: 'iso_item', column: 'tenant_id' } as const;
 
 /** One parent and two children per unit, written with the tenant column set: no tenant layer stamps it here. */
 export async function isoRows(tenant: string, size: number): Promise<void> {
@@ -154,6 +176,18 @@ export async function isoNoteRows(tenant: string, size: number): Promise<void> {
   for (let i = 0; i < size; i++) await IsoNote.insert({ tenant_id: tenant, body: `${tenant}-n${i}`, parent_label: `${tenant}-p${i}` });
 }
 
+/** One parent and two items per unit. */
+export async function isoItemRows(tenant: string, size: number): Promise<void> {
+  for (let i = 0; i < size; i++) {
+    await IsoParent.insert({ tenant_id: tenant, label: `${tenant}-p${i}` });
+    const [parent] = await IsoParent.where('label', `${tenant}-p${i}`);
+    await IsoItem.insert([
+      { tenant_id: tenant, parent_id: parent.Id },
+      { tenant_id: tenant, parent_id: parent.Id },
+    ]);
+  }
+}
+
 /** Parents labelled 'special' only, so every parent row is hydrated as IsoSpecialParent. */
 export async function specialParentRows(tenant: string, size: number): Promise<void> {
   if (size > 0) await IsoParent.insert({ tenant_id: tenant, label: 'special' });
@@ -161,7 +195,7 @@ export async function specialParentRows(tenant: string, size: number): Promise<v
 
 const tableOf = (model: object | undefined): string | undefined => (model === undefined ? undefined : extractModelDescriptor(model)?.TableName);
 
-const tablesOf = (names: readonly string[]): readonly string[] => [...ISOLATED, ISO_TAG, ISO_NOTE].filter((entry) => names.includes(entry.model.name)).map((entry) => entry.table);
+const tablesOf = (names: readonly string[]): readonly string[] => [...ISOLATED, ISO_TAG, ISO_NOTE, ISO_ITEM].filter((entry) => names.includes(entry.model.name)).map((entry) => entry.table);
 
 const onTables = (query: QueryBuilder, tables: readonly string[]): boolean => {
   const table = tableOf(query.Model) ?? query.Table;
@@ -241,10 +275,10 @@ export function confineWritesFor(names: readonly string[], condition: 'grouped' 
   };
 }
 
-/** Refuses an insert into iso_child whose parent_id names no parent the current tenant can read. */
+/** Refuses an insert into iso_child or iso_item whose parent_id names no parent the current tenant can read. */
 export class RefuseForeignParentForTest extends QueryMiddleware {
   public async beforeQueryExecution(query: QueryBuilder): Promise<void> {
-    if (!(query instanceof InsertQueryBuilder) || !onTables(query, ['iso_child']) || currentTenant() === undefined) return;
+    if (!(query instanceof InsertQueryBuilder) || !onTables(query, ['iso_child', 'iso_item']) || currentTenant() === undefined) return;
     const keys = query.getColumnValues('parent_id');
     const own = await IsoParent.query().whereIn('Id', keys);
     if (own.length < new Set(keys).size) throw new NotSupported('a parent of another tenant refused for the test');
@@ -255,6 +289,15 @@ export class RefuseCountsForTest extends QueryMiddleware {
   public beforeQueryExecution(query: QueryBuilder): void {
     if (query instanceof SelectQueryBuilder && query.getColumns().some((column) => column instanceof ColumnMethodStatement)) {
       throw new NotSupported('count refused for the test');
+    }
+  }
+}
+
+/** Refuses a count with a message that names its table: one kind, a refusal per table. */
+export class RefuseCountsByTableForTest extends QueryMiddleware {
+  public beforeQueryExecution(query: QueryBuilder): void {
+    if (query instanceof SelectQueryBuilder && query.getColumns().some((column) => column instanceof ColumnMethodStatement)) {
+      throw new NotSupported(`count on ${tableOf(query.Model) ?? String(query.Table)} refused for the test`);
     }
   }
 }
