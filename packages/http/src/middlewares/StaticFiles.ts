@@ -9,6 +9,7 @@ import { Logger, Log } from '@spinajs/log';
 import { ServerMiddleware } from '../interfaces.js';
 import type { HttpEtag, IHttpStaticFileConfiguration, IHttpStaticFileOptions } from '../interfaces.js';
 import { serveStaticAt } from '../reply-pipeline.js';
+import { isMounted } from '../static-entry.js';
 
 export const DEFAULT_STATIC_ORDER = 4.5;
 export const DEFAULT_STATIC_ROUTE = '/static';
@@ -47,7 +48,8 @@ export class StaticFiles extends ServerMiddleware {
     // Read here, not in the constructor: @Config reads the container's configuration only once injected.
     this.Order = this.ConfiguredOrder ?? DEFAULT_STATIC_ORDER;
 
-    const entries = _.uniqBy(this.Entries ?? [], (s) => `${s.Route ?? DEFAULT_STATIC_ROUTE}\0${s.Path}`);
+    // Disabled entries are dropped before the dedupe, so one cannot hide an enabled entry for the same path.
+    const entries = _.uniqBy((this.Entries ?? []).filter(isMounted), (s) => `${s.Route ?? DEFAULT_STATIC_ROUTE}\0${s.Path}`);
     this.Served = entries.filter((s) => {
       if (existsSync(s.Path)) return true;
       this.Log.warn({ path: s.Path }, 'static file path ${path} not exists');

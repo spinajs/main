@@ -153,4 +153,18 @@ describe('model upsert conflict target', () => {
 
     expect(executeOnDb.firstCall.args[0]).to.equal('INSERT INTO `upsert_owned` (`Id`,`Name`) VALUES (?,DEFAULT) ON DUPLICATE KEY UPDATE `Id` = `Id`');
   });
+
+  describe('static Model.insert', () => {
+    it('targets the one unique column the row carries when the key is generated', async () => {
+      await UpsertAccount.insert(new UpsertAccount({ Email: 'a@x.io', Name: 'A' }), InsertBehaviour.InsertOrUpdate);
+
+      expect(onDuplicate.firstCall.args[0]).to.deep.equal(['Email']);
+    });
+
+    it('keeps the previous default when the row carries several unique columns', async () => {
+      await UpsertAccount.insert({ Email: 'a@x.io', Login: 'a', Name: 'A' }, InsertBehaviour.InsertOrUpdate);
+
+      expect(onDuplicate.firstCall.args[0]).to.equal(undefined);
+    });
+  });
 });

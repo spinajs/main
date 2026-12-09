@@ -104,7 +104,7 @@ export function errorReplyFactory(): (err: any, req: Express.Request, quiet?: bo
         isProduction: isProductionEnv,
     };
 
-    const silent = { warn: () => undefined, error: () => undefined };
+    const silent = { debug: () => undefined, warn: () => undefined, error: () => undefined };
 
     return (err: any, req: Express.Request, quiet = false) => {
         const log = quiet ? silent : logger;
@@ -122,19 +122,27 @@ export function errorReplyFactory(): (err: any, req: Express.Request, quiet?: bo
             return { response, problem };
         }
 
-        log.error({ error: err, method: req.method, url: loggableUrl(req) }, 'Error in controller ${method} at path ${url}');
-
         const httpResponse = errorMap ? __resolve_error_response__(errorMap, err) : null;
         const ResponseClass: Constructor<HttpResponse> = httpResponse ?? ServerError;
-        if (!httpResponse) {
-            log.warn({ errorType: err.constructor?.name }, 'Error type ${errorType} dont have assigned http response. Map error to response via _http_error_map__ in DI container');
-        }
-
         const redact = isProductionEnv && (ResponseClass === ServerError || ResponseClass.prototype instanceof ServerError);
         const fields = err instanceof CodedHttpException ? [...problemOptions.includeFields, 'details'] : problemOptions.includeFields;
         const problem = toProblem(err, HTTP_STATUS_CODE.INTERNAL_ERROR, { ...problemOptions, includeFields: fields, redact });
         const response = new ResponseClass(problem);
         problem.status = err instanceof CodedHttpException && isErrorStatus(err.status) ? err.status : response.statusCode;
+
+        const logged = { error: err, status: problem.status, method: req.method, url: loggableUrl(req) };
+        if (problem.status === HTTP_STATUS_CODE.UNAUTHORIZED || problem.status === HTTP_STATUS_CODE.NOT_FOUND) {
+            // what scanners and clients polling without credentials produce on every request
+            log.debug(logged, 'Request refused at ${method} ${url}');
+        } else if (problem.status >= 400 && problem.status <= 499) {
+            log.warn(logged, 'Request refused at ${method} ${url}');
+        } else {
+            log.error(logged, 'Error in controller ${method} at path ${url}');
+        }
+
+        if (!httpResponse) {
+            log.warn({ errorType: err.constructor?.name }, 'Error type ${errorType} dont have assigned http response. Map error to response via _http_error_map__ in DI container');
+        }
         return { response, problem };
     };
 }

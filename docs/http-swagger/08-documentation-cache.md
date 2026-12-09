@@ -1,6 +1,6 @@
 # Documentation cache
 
-`SwaggerDocCache` collects what the builder needs to know about one controller beyond its decorators: the JSDoc of the class and its methods, and the policies applied to it. It asks the first [`ControllerMetadataProvider`](../http/21-controller-cache-and-cli.md#metadata-providers) that supports the controller: `ManifestControllerMetadata` for a controller the effective manifest lists, else `CacheControllerMetadata`, whose `DefaultControllerCache` (`@spinajs/http/cache`) parses the JSDoc once per controller file and keeps it on disk. Replace either class, or add a JSDoc tag, to change what the document says.
+`SwaggerDocCache` collects what the builder needs to know about one controller beyond its decorators: the JSDoc of the class and its methods, and the policies applied to it. It asks the first [`ControllerMetadataProvider`](../http/21-controller-cache-and-cli.md#metadata-providers) that supports the controller: `ManifestControllerMetadata` for a controller the effective manifest lists, else `CacheControllerMetadata`, whose `DefaultControllerCache` (`@spinajs/http/cache`) parses the JSDoc once per controller class and keeps it on disk. Replace either class, or add a JSDoc tag, to change what the document says.
 
 ## How it works
 

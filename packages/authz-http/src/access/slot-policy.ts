@@ -3,6 +3,7 @@ import type { AuthzContribution, Permission, PermissionRefDecl } from '@spinajs/
 import { CONFIGURATION_CONTAINER_KEY, Configuration, normalizeEnvironment } from '@spinajs/configuration';
 import { Container, DI, SyncService, isFactory } from '@spinajs/di';
 import type { Class, IContainer } from '@spinajs/di';
+import { ResourceNotFound } from '@spinajs/exceptions';
 import { BasePolicy, RouteRegistrationException } from '@spinajs/http';
 import type { IController, IRoute, Request } from '@spinajs/http';
 import type { Log } from '@spinajs/log';
@@ -59,18 +60,25 @@ export interface SlotSettings {
   readonly skipInDevelopment: unknown;
   /** `configuration.isProduction` */
   readonly isProduction: unknown;
+  /** `<module>.endpoints`: an endpoint whose `enabled` is false answers 404 to everyone and needs no slot. */
+  readonly endpoints?: Readonly<Record<string, { readonly enabled?: boolean } | undefined>>;
 }
 
-type Guard = { kind: 'access'; policy: AccessPolicy; permissions: readonly Permission[]; domain: string } | { kind: 'named'; policy: BasePolicy } | { kind: 'skip' };
+type Guard = { kind: 'access'; policy: AccessPolicy; permissions: readonly Permission[]; domain: string } | { kind: 'named'; policy: BasePolicy } | { kind: 'skip' } | { kind: 'off' };
 
 type Refusal = (why: string) => RouteRegistrationException;
 
 // AccessPolicy reads its rule from the controller's ACCESS_DESCRIPTOR. This rule comes from configuration, so a
 // stand-in for the controller carries it.
 function ruleHolder(controller: IController, rule: string, permissions: readonly Permission[], domain: string): IController {
+  const access = { permissions, options: { domain } };
   const descriptor: IAccessDescriptor = {
-    Access: new Map([[rule, { permissions, options: { domain } }]]),
-    Anonymous: new Map(),
+    Access: new Map([
+      [rule, access],
+      [unauthenticatedRule(rule), access],
+    ]),
+    // Only a principal admitsUnauthenticated() accepts is checked against this rule; an anonymous caller keeps its 401.
+    Anonymous: new Map([[unauthenticatedRule(rule), true]]),
     Unscoped: new Map(),
     UnfilteredInput: new Map(),
   };
@@ -78,6 +86,8 @@ function ruleHolder(controller: IController, rule: string, permissions: readonly
   Reflect.defineMetadata(ACCESS_DESCRIPTOR, descriptor, holder);
   return holder;
 }
+
+const unauthenticatedRule = (rule: string) => `${rule}:unauthenticated`;
 
 /**
  * Guards one endpoint by its slot `<module>.auth.policies.<endpoint>`, read when http registers the route:
@@ -123,12 +133,20 @@ export abstract class SlotAccessPolicy extends SyncService implements BasePolicy
     switch (guard.kind) {
       case 'skip':
         return;
+      case 'off':
+        // The answer of a path no route matches, so a turned-off endpoint does not show it exists.
+        throw new ResourceNotFound(`Route not found: ${req.method} ${req.originalUrl.split('?')[0]}`);
       case 'named':
         return guard.policy.execute(req, route, controller);
       case 'access':
         this.holder ??= ruleHolder(controller, this.module, guard.permissions, guard.domain);
-        return guard.policy.execute(req, { ...route, Method: this.module }, this.holder);
+        return guard.policy.execute(req, { ...route, Method: this.admitsUnauthenticated(req) ? unauthenticatedRule(this.module) : this.module }, this.holder);
     }
+  }
+
+  /** Whether the request's principal reaches the permission check of an `'AccessPolicy'` slot without being authenticated. */
+  protected admitsUnauthenticated(_req: Request): boolean {
+    return false;
   }
 
   protected read(): Guard {
@@ -138,6 +156,7 @@ export abstract class SlotAccessPolicy extends SyncService implements BasePolicy
     const fail: Refusal = (why) => new RouteRegistrationException(`${this.module} endpoint ${String(endpoint)}: ${why}`);
 
     if (typeof endpoint !== 'string' || endpoint.length === 0) throw fail('the endpoint name must be a non-empty string');
+    if (settings.endpoints?.[endpoint]?.enabled === false) return { kind: 'off' };
     const slot = settings.policies[endpoint];
     if (slot === undefined) throw fail(`${slotKey} must name a policy, but it is not set`);
     return slot === ACCESS_SLOT ? this.accessGuard(settings, fail) : { kind: 'named', policy: this.namedPolicy(slot, slotKey, fail) };

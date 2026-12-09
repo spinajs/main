@@ -54,6 +54,11 @@ let CONFIG_DEDUP: boolean | undefined = undefined;
 let CONFIG_MEMORY_BROKER: string | undefined = undefined;
 
 class TrackingConnectionConf extends FrameworkConfiguration {
+  // The tests are written against no package config; the file sources would load every installed @spinajs package's.
+  protected loadSources(): void {
+    this.Sources = [];
+  }
+
   protected onLoad(): unknown {
     return {
       db: {

@@ -3069,9 +3069,6 @@
   "packages/configuration-db-source/src/system.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1
-    },
-    "promise/catch-or-return": {
-      "count": 1
     }
   },
   "packages/configuration-db-source/test/authz-poll.test.ts": {
@@ -3996,14 +3993,11 @@
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 14
     },
-    "@typescript-eslint/no-unsafe-call": {
-      "count": 3
-    },
     "@typescript-eslint/no-unsafe-enum-comparison": {
       "count": 7
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 53
+      "count": 10
     },
     "complexity": {
       "count": 7
@@ -4296,17 +4290,11 @@
     }
   },
   "packages/http/src/responses.ts": {
-    "@typescript-eslint/no-floating-promises": {
-      "count": 3
-    },
     "@typescript-eslint/no-unsafe-enum-comparison": {
       "count": 4
     },
     "promise/always-return": {
       "count": 5
-    },
-    "promise/catch-or-return": {
-      "count": 3
     }
   },
   "packages/http/src/route-args/FromBody.ts": {
@@ -7726,7 +7714,7 @@
   },
   "packages/telemetry/src/middleware.ts": {
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 5
+      "count": 4
     }
   },
   "packages/telemetry/src/requestStats.ts": {

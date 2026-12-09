@@ -374,6 +374,7 @@ export class DefaultControllerCache extends AsyncService {
     { tags: ['returns', 'return'], extract: (tag, ctx) => this.extractReturnTag(tag as TS.JSDocReturnTag, ctx) },
     { tags: ['response'], extract: (tag, ctx) => this.extractResponseTag(tag, ctx) },
     { tags: ['body'], extract: (tag, ctx) => this.extractBodyTag(tag, ctx) },
+    { tags: ['produces'], extract: (tag, ctx) => { (ctx.doc.produces ??= []).push(this.getTagComment(tag)?.trim() ?? ''); } },
     { tags: ['example'], extract: (tag, ctx) => this.extractExampleTag(tag, ctx) },
     { tags: ['tags', 'tag', 'category'], extract: (tag, ctx) => this.extractTagsTag(tag, ctx) },
     { tags: ['deprecated'], extract: (_tag, ctx) => { ctx.doc.deprecated = true; } },

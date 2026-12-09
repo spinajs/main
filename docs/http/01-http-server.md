@@ -10,9 +10,9 @@
 4. It logs where response templates live (`__fs_http_response_templates__` file provider), or that HTML error pages are off when the provider is missing.
 5. It adds its own first handler, which creates `req.storage = {}`, then the raw Express handlers from `http.middlewares` (helmet by default), in array order.
 6. It mounts each enabled server middleware (`handler()`, or its `onAround` and `onBefore` handlers), lowest `Order` first. The cookie parser (Order 0.5), the per-path body limits (3.4, see [Body size limits](04-route-arguments.md#body-size-limits)) and the body parsers (3.5) are server middlewares too: see [Body and cookie parsers](#body-and-cookie-parsers).
-7. Among them, the `StaticFiles` server middleware (`Order` from `http.static.order`, default 4.5: after `CsrfGuard`, before authentication) serves every `http.Static` entry with `express.static`, each at its own `Route` with its own `Options`, deduplicated by `Route` and `Path`. A missing directory is skipped with a warning when the middleware resolves. See [Static files](#static-files).
+7. Among them, the `StaticFiles` server middleware (`Order` from `http.static.order`, default 4.5: after `CsrfGuard`, before authentication) serves every `http.Static` entry with `express.static`, each at its own `Route` with its own `Options`, deduplicated by `Route` and `Path`. An entry with `Enabled: false` is skipped without a warning, before the dedupe, so it never hides an enabled entry for the same folder; `Enabled` acts only here, when the middleware resolves (see [Static entries switched by configuration](#static-entries-switched-by-configuration)). A missing directory is skipped with a warning when the middleware resolves. See [Static files](#static-files).
 8. **`Controllers.resolve()`** (see [Controllers and routing](02-controllers-and-routing.md)) mounts one router holding every controller with `HttpServer.use()`.
-9. **`start()`** adds, once per instance, the `NotFoundMiddleware` and `ErrorHandlerMiddleware` tail. Then it listens on `http.port` and emits `http.server.listening`.
+9. **`start()`** adds, once per instance, the `NotFoundMiddleware` and `ErrorHandlerMiddleware` tail. Then it listens on `http.port` at `http.host` (every interface when not set), or on the pipe or socket path given in `http.port`, and emits `http.server.listening`.
 10. **`stop()`** or **`dispose()`** emits `http.server.closing`, stops accepting connections, closes idle keep-alive sockets at once, and waits for in-flight requests. A request that still arrives on a kept-alive connection meanwhile gets a 503 with `Connection: close` from [`MaintenanceMode`](27-maintenance-mode.md). After `http.shutdownTimeout` ms it destroys the remaining sockets. It then emits `http.server.closed`.
 
 ```mermaid
@@ -49,14 +49,15 @@ Read the state from `server.State` and the Node server from `server.Server`.
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `http.port` | `number` | `1337` | a TCP port | Port `start()` listens on. |
+| `http.port` | `number \| string` | `1337` | integer `0` to `65535`; digits as text (`'8080'`) are converted; a named pipe or Unix socket path holding `/` or `\` | Port `start()` listens on. `0` and `null` pick a free port. Any value holding `/` or `\` is a path: a path (eg. `\\.\pipe\<name>` from iisnode, or `/run/app.sock`) listens on that pipe or socket. An empty or blank string, other text and `true`/`false` fail the configuration check. An unset environment variable (`port: process.env.PORT` without `PORT`) keeps the default `1337`, because an `undefined` value does not replace the package default. |
+| `http.host` | `string` | not set | an IP address or host name | Address `start()` listens on, eg. `127.0.0.1` for loopback only or a LAN address. A host name binds the first address its lookup returns. Not set: every interface. Not allowed with a path in `http.port`: `HttpServer` throws `InvalidConfiguration` when it resolves. |
 | `https` | `boolean` | `false` | `true`, `false` | Top-level key, not under `http`. `true` creates an HTTPS server. `HTTPS_CONFIGURATION_SCHEMA` refuses anything else, `null` included. |
 | `http.ssl.key` | `string` | `''` | file path | Private key file, read with `fs.readFileSync` when `https` is `true`. |
 | `http.ssl.cert` | `string` | `''` | file path | Certificate file, read when `https` is `true`. |
 | `http.middlewares` | `express.RequestHandler[]` | `defaultMiddlewares()`: `helmet(...)` | any Express handlers | Raw handlers added first, before every server middleware. Your list replaces the defaults; spread `defaultMiddlewares()` to keep them. |
 | `http.bodyParsers.{json,urlencoded,text,cookies}` | object | see [Body and cookie parsers](#body-and-cookie-parsers) | `enabled` plus the options of the express or cookie-parser function | The built-in parser server middlewares. |
 | `http.bodyLimits` | `{ path: string; limit: string }[]` | `[]` | `limit` as `16kb`, `1mb` | Per-path body limits, applied by `BodyLimits` (Order 3.4) just before the body parsers; see [Body size limits](04-route-arguments.md#body-size-limits). |
-| `http.Static` | `{ Route?: string; Path: string; Options?: IHttpStaticFileOptions }[]` | `[{ Route: '/_static', Path: <package>/lib/static }]` | `Route` starts with `/` | Static directories, each served at its own `Route` (default `/static`). Packages and the app add entries: the lists concatenate. `Options` are the `express.static` options listed in [Static files](#static-files). |
+| `http.Static` | `{ Route?: string; Path: string; Options?: IHttpStaticFileOptions; Enabled?: boolean }[]` | `[{ Route: '/_static', Path: <package>/lib/static }]` | `Route` starts with `/` | Static directories, each served at its own `Route` (default `/static`). Packages and the app add entries: the lists concatenate. `Options` are the `express.static` options listed in [Static files](#static-files). `Enabled: false` leaves the entry unmounted; `true`, `false` or absent only, read once at start; see [Static entries switched by configuration](#static-entries-switched-by-configuration). |
 | `http.static.enabled` | `boolean` | `true` | | `false`: `StaticFiles` serves nothing. |
 | `http.static.order` | `number` | `4.5` | any number, `Infinity` | The `Order` of the `StaticFiles` server middleware; see [Static files](#static-files). |
 | `http.shutdownTimeout` | `number` | `10000` | milliseconds | Grace period for in-flight requests on `stop()`. |
@@ -140,9 +141,48 @@ Each entry's `Options` are the JSON-configurable `express.static` options, check
 
 Static assets behind authentication need a higher order, for example `static: { order: 10.5 }` to serve them after the principal is known, with your own server middleware refusing unauthenticated requests. `Infinity` restores the 3.x placement after every server middleware.
 
+### Static entries switched by configuration
+
+`Enabled` keeps an entry in the list but leaves it unmounted. It is read once, when the `StaticFiles` middleware resolves; changing the value later neither mounts nor unmounts the folder until the next start.
+
+`Enabled` must be `true`, `false` or absent. Any other value, such as the string `'false'` from an environment variable, `0` or `null`, stops the start with an `InvalidOption` that names the entry's `Route` and the value's type, so a switch meant to keep a folder closed never opens it by accident. Compare an environment variable instead of passing it through: `Enabled: process.env.DEBUG_STATIC === 'true'`.
+
+A plain value is decided where the config file is written:
+
+```ts sample
+// config/http.ts
+const isProduction = process.env.APP_ENV === 'production';
+
+export default {
+  http: {
+    Static: [{ Route: '/debug', Path: '/app/debug-ui', Enabled: !isProduction }],
+  },
+};
+```
+
+To follow a key that another config file may set, give `Enabled` as a `ConfigVar` that returns a boolean. It is read when `StaticFiles` resolves, after every config file is merged. Arrays from all files are concatenated, so the entry stays in the list either way:
+
+```ts sample
+// config/http.ts
+import { ConfigVar, Configuration } from '@spinajs/configuration';
+import { DI } from '@spinajs/di';
+
+export default {
+  http: {
+    Static: [
+      {
+        Route: '/debug',
+        Path: '/app/debug-ui',
+        Enabled: new ConfigVar(() => DI.get<Configuration>(Configuration)?.get<boolean>('app.debugUi', false) === true),
+      },
+    ],
+  },
+};
+```
+
 ### Configuration schema and file providers
 
-The package registers the `http.configuration` JSON schema twice: at import (`registerConfigurationSchemaAtImport`) and from `HttpConfigBootstrapper`. The configuration validates the merged tree against it and fills its defaults. It checks `http.cookie.secret`, `http.trustProxy`, `http.cors`, `http.bodyLimits`, `http.bodyParsers` (`enabled` and `limit`), `http.static` (`enabled`, `order`), the `http.Static` entries, `http.errors`, `http.csrf`, `http.throttle` and `http.bot`.
+The package registers the `http.configuration` JSON schema twice: at import (`registerConfigurationSchemaAtImport`) and from `HttpConfigBootstrapper`. The configuration validates the merged tree against it and fills its defaults. It checks `http.port`, `http.host`, `http.cookie.secret`, `http.trustProxy`, `http.cors`, `http.bodyLimits`, `http.bodyParsers` (`enabled` and `limit`), `http.static` (`enabled`, `order`), the `http.Static` entries, `http.errors`, `http.csrf`, `http.throttle` and `http.bot`.
 
 The package configuration also adds three `fs.providers` entries and two `system.dirs` entries:
 
@@ -210,7 +250,7 @@ void main();
 ## Important behaviour
 
 - `start()` is idempotent and restartable. A second call while listening does nothing; `stop()` then `start()` listens again on the same port without stacking the 404 and error tail twice.
-- `start()` rejects when `listen` fails. `EADDRINUSE` also logs `Port <port> is busy`.
+- `start()` rejects when `listen` fails. `EADDRINUSE` also logs the address and `is busy`.
 - `stop()` and `dispose()` share one shutdown. Concurrent or repeated calls get the same promise and never reject.
 - The shutdown watchdog is `unref`'d: it never keeps the process alive.
 - Server middlewares are collected when `HttpServer` resolves. A `ServerMiddleware` module imported later is ignored.
@@ -224,6 +264,7 @@ void main();
 - Await `server.start()` so a busy port fails the boot instead of an unhandled rejection.
 - Call `server.stop()` (or dispose the container) on `SIGTERM`; set `http.shutdownTimeout` below your orchestrator's kill timeout.
 - Subscribe to `http.server.listening` to report readiness instead of polling the port.
+- Behind a reverse proxy on the same machine, set `http.host: '127.0.0.1'` so the app is reachable only through the proxy, not from the LAN.
 
 ## Patterns and antipatterns
 

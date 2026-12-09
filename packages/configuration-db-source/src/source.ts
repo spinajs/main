@@ -6,6 +6,7 @@
 import { InternalLogger } from '@spinajs/internal-logger';
 /* eslint-disable prettier/prettier */
 import { BRANCHES_KEY, CONFIGURATION_PROPERTY, Configuration, ConfigurationSource, IConfigEntryOptions, IConfigLike } from '@spinajs/configuration-common';
+import { FrameworkConfiguration } from '@spinajs/configuration';
 import { Autoinject, DI, Injectable, Singleton } from '@spinajs/di';
 import { extractModelDescriptor, IDriverOptions, Orm, OrmDriver } from '@spinajs/orm';
 import { IConfiguratioDbSourceConfig, IConfigurationEntry } from './types.js';
@@ -109,9 +110,18 @@ export class ConfiguratioDbSource extends ConfigurationSource {
     });
 
     const final: IConfigLike = {} as IConfigLike;
-    dbOptions.forEach((entry) => {
+    // A refused shared row would fail the boot after all sources ran, so it is dropped here; the order decides which of
+    // two rows valid only together is dropped. A branch row is checked with its branch.
+    _.sortBy(dbOptions, (entry) => entry.Id).forEach((entry) => {
+      const branch = isBranchRow(entry);
+      const violations = !branch && this.Configuration instanceof FrameworkConfiguration ? this.Configuration.violationsAdded(entry.Slug, entry.Value, final) : [];
+      if (violations.length !== 0) {
+        InternalLogger.error({ slug: entry.Slug, violation: violations.map((v) => `${v.path} ${v.message}`).join('; ') }, 'configuration row ${slug} refused: ${violation}', 'configuration-db-source');
+        return;
+      }
+
       InternalLogger.trace({ slug: entry.Slug, scope: entry.Scope ?? SHARED_SCOPE }, 'Loaded config ${slug} (${scope}) from db source', 'Configuration-db-source');
-      _.set(final, isBranchRow(entry) ? [BRANCHES_KEY, entry.Scope, ..._.toPath(entry.Slug)] : entry.Slug, entry.Value);
+      _.set(final, branch ? [BRANCHES_KEY, entry.Scope, ..._.toPath(entry.Slug)] : entry.Slug, entry.Value);
     });
 
     InternalLogger.success(`DB configuration loaded`, 'Configuration-db-source');

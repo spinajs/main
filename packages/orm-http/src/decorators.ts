@@ -1,5 +1,5 @@
-import { ColumnName, IModelDescriptor, ModelBase, RelationName, SortOrder, WhereFunction, _prepareColumnDesc, extractDecoratorPropertyDescriptor, extractModelDescriptor, extractModelDescriptorInherited } from '@spinajs/orm';
-import { FilterableOperators, IColumnFilter, IFilterableOptions, IncludeRouteArgOptions, SortRouteArgOptions } from './interfaces.js';
+import { ColumnName, IModelDescriptor, ModelBase, RelationName, SortOrder, WhereFunction, _prepareColumnDesc, extractDecoratorDescriptor, extractDecoratorPropertyDescriptor, extractModelDescriptor, extractModelDescriptorInherited } from '@spinajs/orm';
+import { AggregateFunction, FilterableOperators, IAggregateColumns, IColumnFilter, IFilterableOptions, IncludeRouteArgOptions, MAX_FILTER_GROUP_DEPTH, SortRouteArgOptions } from './interfaces.js';
 import { Constructor, isConstructor } from '@spinajs/di';
 import { Parameter, Route } from '@spinajs/http';
 import { InvalidArgument } from '@spinajs/exceptions';
@@ -152,9 +152,15 @@ export interface IncludeDecoratorOptions {
 
 /**
  * Reads the relations a request asks to populate: `?include=Metadata`, repeated `?include=A&include=B` or a
- * JSON array `?include=["A","B"]`. A name outside `relations` answers 400; no include is an empty array.
+ * JSON array `?include=["A","B"]`. A name outside `relations` answers 400; no include is an empty array. Without
+ * `relations`, the model's `@Includable()` relations are the list (`options` is not read then).
  */
-export function Include<C extends Constructor<ModelBase>>(model: C, relations: readonly RelationName<InstanceType<C>>[], options: IncludeDecoratorOptions = {}) {
+export function Include<C extends Constructor<ModelBase>>(model: C, relations?: readonly RelationName<InstanceType<C>>[], options: IncludeDecoratorOptions = {}) {
+  if (relations === undefined) {
+    // The model's @Includable() relations are the list; the argument also takes `A,B` text, the body and `_include`.
+    return Route(Parameter('IncludeModelRouteArg', null, model));
+  }
+
   const routeOptions: IncludeRouteArgOptions = {
     model,
     relations: [...relations],
@@ -162,4 +168,50 @@ export function Include<C extends Constructor<ModelBase>>(model: C, relations: r
   };
 
   return Route(Parameter('IncludeRouteArg', null, routeOptions));
+}
+
+function propertyDecorator(record: (model: IModelDescriptor, propertyKey: string) => void): PropertyDecorator {
+  return extractDecoratorPropertyDescriptor((model: IModelDescriptor, _target: unknown, propertyKey: string) => record(model, propertyKey)) as PropertyDecorator;
+}
+
+/**
+ * Lets a filter request over this model nest groups `depth` levels deep instead of one. The builder walks any
+ * depth, so the schema is the only bound.
+ */
+export function FilterGroupDepth(depth: number): ClassDecorator {
+  if (!Number.isSafeInteger(depth) || depth < 1 || depth > MAX_FILTER_GROUP_DEPTH) {
+    throw new Error(`FilterGroupDepth takes an integer from 1 to ${MAX_FILTER_GROUP_DEPTH}, got ${depth}`);
+  }
+  return extractDecoratorDescriptor((model: IModelDescriptor) => {
+    model.FilterGroupDepth = depth;
+  }) as ClassDecorator;
+}
+
+/** Lets an aggregate request group by this column. Grouping lists a column's distinct values, so it is opt-in. */
+export function Groupable(): PropertyDecorator {
+  return propertyDecorator((model, propertyKey) => {
+    (model.GroupableColumns ??= new Set<string>()).add(propertyKey);
+  });
+}
+
+/** Lets an aggregate request apply these functions to this column. */
+export function Aggregatable(functions: AggregateFunction[]): PropertyDecorator {
+  return propertyDecorator((model, propertyKey) => {
+    if (!functions || functions.length === 0) {
+      throw new Error(`Aggregatable decorator on ${model.Name} model, property ${propertyKey} must name at least one function`);
+    }
+    (model.AggregatableColumns ??= new Map<string, AggregateFunction[]>()).set(propertyKey, [...functions]);
+  });
+}
+
+/** Lets a request load this relation through `include`. */
+export function Includable(): PropertyDecorator {
+  return propertyDecorator((model, propertyKey) => {
+    (model.IncludableRelations ??= new Set<string>()).add(propertyKey);
+  });
+}
+
+/** The request's `aggregate` value (query string or body), validated against what the model lets a request group and measure. */
+export function Aggregate(model: Constructor<ModelBase> | IAggregateColumns) {
+  return Route(Parameter('AggregateModelRouteArg', null, model));
 }
