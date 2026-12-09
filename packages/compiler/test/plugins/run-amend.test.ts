@@ -1,8 +1,11 @@
 import { expect } from 'chai';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import type { ScheduleEntry } from '@spinajs/manifest';
-import { defineCompilerPlugin } from '@spinajs/compiler-api';
+import { defineCompilerPlugin, isCompilerPlugin } from '@spinajs/compiler-api';
 import { controller } from '../doctor/fixture.js';
 import { at, model, runPlugins } from './run.test.js';
+import { FIXTURES } from './support.js';
 
 const schedule = (name: string, file: string): ScheduleEntry => ({ name, className: name, options: {}, source: at(1, file) });
 
@@ -74,6 +77,70 @@ describe('the plugin pass: amend, publish, declared dirs', () => {
     expect(diagnostics[0].message).to.equal('compiler plugin @fixture/authz-orm threw in amend.models: no type');
   });
 
+  it('keeps the entry whole when amend writes a field and then throws', () => {
+    const orm = defineCompilerPlugin({ name: '@fixture/orm', writes: ['models'], analyze: () => ({ models: [model('Invoice', 1)] }) });
+    const half = defineCompilerPlugin({
+      name: '@fixture/authz-orm',
+      amend: {
+        models: (entry) => {
+          entry.accessResource = 'half';
+          throw new Error('no type');
+        },
+      },
+    });
+    const { result, codes } = runPlugins([orm, half]);
+    expect(result.list('models').map((m) => m.accessResource)).to.deep.equal([undefined]);
+    expect(codes()).to.deep.equal(['PLG011']);
+  });
+
+  it('refuses an amend that changes the entry it was given and returns it', () => {
+    const orm = defineCompilerPlugin({ name: '@fixture/orm', writes: ['models'], analyze: () => ({ models: [model('Invoice', 1)] }) });
+    const inPlace = defineCompilerPlugin({
+      name: '@fixture/rude',
+      amend: {
+        models: (entry) => {
+          entry.tableName = 'other';
+          return entry;
+        },
+      },
+    });
+    const { result, codes } = runPlugins([orm, inPlace]);
+    expect(result.list('models').map((m) => m.tableName)).to.deep.equal(['invoice']);
+    expect(codes()).to.deep.equal(['PLG011']);
+  });
+
+  it('does not let a reader change what it reads', () => {
+    const orm = defineCompilerPlugin({ name: '@fixture/orm', writes: ['models'], analyze: () => ({ models: [model('Invoice', 1)] }) });
+    const hijack = defineCompilerPlugin({
+      name: '@fixture/reader',
+      reads: ['models'],
+      analyze: (ctx) => {
+        const models = ctx.sections.models ?? [];
+        models[0].tableName = 'hijacked';
+      },
+    });
+    const pusher = defineCompilerPlugin({
+      name: '@fixture/pusher',
+      reads: ['models'],
+      analyze: (ctx) => {
+        (ctx.sections.models ?? []).push(model('Smuggled', 2));
+      },
+    });
+    const { result, codes } = runPlugins([orm, hijack, pusher]);
+    expect(result.list('models').map((m) => [m.className, m.tableName])).to.deep.equal([['Invoice', 'invoice']]);
+    expect(codes()).to.deep.equal(['PLG011', 'PLG011']);
+  });
+
+  it('keeps the entry and reports an amend that returns no entry', async () => {
+    const orm = defineCompilerPlugin({ name: '@fixture/orm', writes: ['models'], analyze: () => ({ models: [model('Invoice', 1)] }) });
+    const loaded: unknown = await import(pathToFileURL(join(FIXTURES, 'null-amend', 'compiler.mjs')).href);
+    const nothing = typeof loaded === 'object' && loaded !== null && 'default' in loaded ? loaded.default : undefined;
+    if (!isCompilerPlugin(nothing)) throw new Error('fixture changed');
+    const { result, codes } = runPlugins([orm, nothing]);
+    expect(result.list('models').map((m) => m.className)).to.deep.equal(['Invoice']);
+    expect(codes()).to.deep.equal(['PLG009']);
+  });
+
   it('keeps the entry and reports once when amend changes or removes a field', () => {
     const orm = defineCompilerPlugin({ name: '@fixture/orm', writes: ['models'], analyze: () => ({ models: [model('Invoice', 1), model('Line', 2)] }) });
     const rude = defineCompilerPlugin({ name: '@fixture/rude', amend: { models: (entry) => ({ ...entry, tableName: 'other' }) } });
@@ -115,6 +182,27 @@ describe('the plugin pass: amend, publish, declared dirs', () => {
     expect(result.list('controllers').map((c) => [c.className, c.mountPath])).to.deep.equal([['Listed', undefined]]);
     expect(result.controllerBases().map((c) => [c.className, c.mountPath])).to.deep.equal([['Base', '/base'], ['Unlisted', undefined]]);
     expect(result.list('schedules').map((s) => s.name)).to.deep.equal(['Kept']);
+    expect(codes()).to.deep.equal([]);
+  });
+
+  it('publishes an unlisted controller with every publisher, also one that runs after a reader of controllers', () => {
+    const http = defineCompilerPlugin({
+      name: '@fixture/http',
+      writes: ['controllers'],
+      analyze: () => ({ controllers: [controller({ className: 'Unlisted', mountPath: '/y', source: at(1, 'src/other/b.ts') })] }),
+    });
+    const reader = defineCompilerPlugin({ name: '@fixture/reader', reads: ['controllers'] });
+    const stripper = defineCompilerPlugin({
+      name: '@fixture/stripper',
+      publish: {
+        controllers: (entry) => {
+          const { mountPath: _mountPath, ...published } = entry;
+          return published;
+        },
+      },
+    });
+    const { result, codes } = runPlugins([http, reader, stripper], () => false);
+    expect(result.controllerBases().map((c) => [c.className, c.mountPath])).to.deep.equal([['Unlisted', undefined]]);
     expect(codes()).to.deep.equal([]);
   });
 

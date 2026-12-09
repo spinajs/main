@@ -52,6 +52,15 @@ function put<S extends ArraySectionName>(store: { [P in S]?: Array<EntryOf<P>> }
   store[name] = entries;
 }
 
+/** Every hook sees the same entries; frozen, a hook that writes into one throws (PLG011) instead of changing it for every plugin. */
+function frozen<T extends object>(value: T): T {
+  for (const field of Object.values(value)) if (typeof field === 'object' && field !== null && !Object.isFrozen(field)) frozen(field);
+  Object.freeze(value);
+  return value;
+}
+
+const isObject = (value: unknown): value is object => typeof value === 'object' && value !== null;
+
 /** Every field of `before` is still in `after` with the same value. */
 function keepsFields(before: object, after: object): boolean {
   return Object.entries(before).every(([key, value]) => JSON.stringify(Reflect.get(after, key)) === JSON.stringify(value));
@@ -63,7 +72,7 @@ export class PluginRun<C extends PluginContext> {
   private readonly keys: KeyedSections = {};
   private readonly settledLists: ListSections = {};
   private readonly finalLists: ListSections = {};
-  /** By dir section: the entries its declared dirs do not list, in published form. */
+  /** By dir section: the entries its declared dirs do not list, as their writers left them. */
   private readonly unlisted: ListSections = {};
   private readonly contexts = new Map<Runnable<C>, C>();
   private readonly reported = new Set<string>();
@@ -90,12 +99,12 @@ export class PluginRun<C extends PluginContext> {
   /** The bases plugins wrote, and the controllers the declared dirs do not list: a subclass elsewhere inherits their routes. */
   controllerBases(): ControllerEntry[] {
     this.settled('controllers');
-    return sortBySource([...this.list('controllerBases'), ...(this.unlisted.controllers ?? [])]);
+    return sortBySource([...this.list('controllerBases'), ...(this.unlisted.controllers ?? []).map((entry) => this.published('controllers', entry))]);
   }
 
   socketControllerBases(): SocketControllerEntry[] {
     this.settled('socketControllers');
-    return sortBySource([...this.list('socketControllerBases'), ...(this.unlisted.socketControllers ?? [])]);
+    return sortBySource([...this.list('socketControllerBases'), ...(this.unlisted.socketControllers ?? []).map((entry) => this.published('socketControllers', entry))]);
   }
 
   /** An object section with every key in fragment order; `undefined` when no plugin wrote a key or the section's rule says it does not exist. */
@@ -145,7 +154,7 @@ export class PluginRun<C extends PluginContext> {
       this.refuse(plugin, outside.map((key) => `${name}.${key}`).join(', '));
       return;
     }
-    this.keys[name] = { ...this.keys[name], ...part };
+    this.keys[name] = frozen({ ...this.keys[name], ...part });
   }
 
   private refuse(plugin: Runnable<C>, what: string): void {
@@ -163,7 +172,7 @@ export class PluginRun<C extends PluginContext> {
       if (!isArraySectionName(section)) this.showKeys(keyed, section);
       else if (!amends.includes(section)) put(lists, section, this.final(section));
     }
-    return { ...lists, ...keyed };
+    return frozen({ ...lists, ...keyed });
   }
 
   private showKeys<S extends ObjectSectionName>(into: KeyedSections, name: S): void {
@@ -175,10 +184,10 @@ export class PluginRun<C extends PluginContext> {
   private settled<S extends ArraySectionName>(name: S): Array<EntryOf<S>> {
     const known = this.settledLists[name];
     if (known !== undefined) return known;
-    const all = sortBySource(this.written[name] ?? []);
-    const kept = isDirSection(name) ? all.filter((entry) => this.host.listed(name, entry)) : all;
+    const all = frozen(sortBySource(this.written[name] ?? []));
+    const kept = isDirSection(name) ? frozen(all.filter((entry) => this.host.listed(name, entry))) : all;
     put(this.settledLists, name, kept);
-    put(this.unlisted, name, all.filter((entry) => !kept.includes(entry)).map((entry) => this.published(name, entry)));
+    put(this.unlisted, name, all.filter((entry) => !kept.includes(entry)));
     return kept;
   }
 
@@ -191,7 +200,7 @@ export class PluginRun<C extends PluginContext> {
       const amend = plugin.amend?.[name];
       if (amend !== undefined) list = list.map((entry) => this.amended(plugin, name, entry, amend));
     }
-    put(this.finalLists, name, list);
+    put(this.finalLists, name, frozen(list));
     return list;
   }
 
@@ -200,7 +209,7 @@ export class PluginRun<C extends PluginContext> {
     if (ctx === undefined) return entry;
     const result = this.guarded(plugin, `amend.${name}`, () => amend(entry, ctx));
     if (result === undefined) return entry;
-    if (keepsFields(entry, result)) return result;
+    if (isObject(result) && keepsFields(entry, result)) return frozen(result);
     this.reportOnce(`PLG009:${plugin.name}:${name}`, error('PLG009', `compiler plugin ${plugin.name} changed or removed a field of a ${name} entry in amend; amend may only add fields, so the entry is kept as it was`));
     return entry;
   }
