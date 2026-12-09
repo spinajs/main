@@ -32,6 +32,11 @@ export interface IRFragment {
   defaults?: TypeDef;
   roles?: PrincipalNarrowing['roles'];
   opaque?: OpaqueRef[];
+  /**
+   * Relations the fragment's rewrites read that another fragment may define, such as one a `RelationResolver` answers:
+   * each lands only where no fragment defines its name on the type, as a relation or a permission.
+   */
+  fallbacks?: Record<TypeName, Record<RelationName, RelationDef>>;
 }
 
 export interface MergeOptions {
@@ -73,6 +78,7 @@ export function mergeFragments(fragments: readonly IRFragment[], options: MergeO
   };
   const keep = keeper(conflicts);
   for (const f of fragments) addFragment(ir, f, keep);
+  addFallbacks(ir, fragments, keep);
   closeAtGlobal(ir);
   for (const f of fragments) if (f.defaults !== undefined) addDefaults(ir, f.defaults, f.types ?? {}, conflicts);
   for (const f of fragments) spreadRoles(ir, f);
@@ -100,6 +106,23 @@ function addFragment(ir: PolicyIR, f: IRFragment, keep: Keep): void {
   for (const [name, c] of Object.entries(f.caveats ?? {})) keep(ir.caveats, name, c, `caveats.${name}`);
   for (const [role, relations] of Object.entries(f.roles ?? {})) ir.principal.roles[role] = [...(ir.principal.roles[role] ?? []), ...relations];
   ir.opaque.push(...(f.opaque ?? []));
+}
+
+/** Every fragment is in already, so a name found here is either a fragment's (kept) or an earlier fallback's (compared). */
+function addFallbacks(ir: PolicyIR, fragments: readonly IRFragment[], keep: Keep): void {
+  const placed = new Set<string>();
+  for (const f of fragments) for (const [type, relations] of Object.entries(f.fallbacks ?? {})) addFallbacksOf(ir, type, relations, placed, keep);
+}
+
+function addFallbacksOf(ir: PolicyIR, type: TypeName, relations: Record<RelationName, RelationDef>, placed: Set<string>, keep: Keep): void {
+  if (!own(ir.types, type)) keep(ir.types, type, { relations: {}, permissions: {} }, `types.${type}`);
+  const def = ir.types[type];
+  for (const [name, rel] of Object.entries(relations)) {
+    const key = `${type}#${name}`;
+    if (!placed.has(key) && (own(def.relations, name) || own(def.permissions, name))) continue;
+    keep(def.relations, name, rel, `types.${type}.relations.${name}`);
+    placed.add(key);
+  }
 }
 
 function addDefaults(ir: PolicyIR, defaults: TypeDef, mine: Record<TypeName, TypeDef>, conflicts: MergeConflict[]): void {

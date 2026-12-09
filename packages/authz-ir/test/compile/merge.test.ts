@@ -164,3 +164,41 @@ describe('principal narrowing: companions', () => {
     expect(validateIR(refused)).to.deep.equal([]);
   });
 });
+
+describe('mergeFragments: fallbacks', () => {
+  const resolver = (type: string, relation: string): RelationDef => ({ allowed: ['user'], source: { kind: 'resolver', type, relation } });
+  const grants: IRFragment = {
+    model: 'rbac',
+    types: { file: { relations: {}, permissions: { read: { union: [{ computed: 'viewer' }, { computed: 'owner' }] } } } },
+    permissions: { 'fs:read': { type: 'file', permit: 'read', source } },
+    fallbacks: { file: { viewer: resolver('file', 'viewer'), owner: resolver('file', 'owner') } },
+  };
+  const columns: IRFragment = { model: 'orm', types: { file: { relations: { owner: { allowed: ['user'], source: { kind: 'column', model: 'File', column: 'owner_id' } } }, permissions: {} } } };
+
+  it('adds a fallback where no fragment defines the name, and keeps the definition of a fragment that does', () => {
+    const { ir, conflicts } = mergeFragments([grants, columns]);
+    expect(conflicts).to.deep.equal([]);
+    expect(ir.types.file.relations.viewer).to.deep.equal(resolver('file', 'viewer'));
+    expect(ir.types.file.relations.owner.source.kind).to.equal('column');
+    expect(validateIR(ir)).to.deep.equal([]);
+  });
+
+  it('creates the type a fallback names and closes it at $global', () => {
+    const { ir } = mergeFragments([{ model: 'rbac', fallbacks: { dir: { viewer: resolver('dir', 'viewer') } } }]);
+    expect(ir.types.dir.relations).to.deep.equal({ viewer: resolver('dir', 'viewer'), parent: { allowed: ['$global'], source: { kind: 'ancestor', via: '$global' } } });
+  });
+
+  it('reports two fallbacks of one name that differ and keeps the first', () => {
+    const other: IRFragment = { model: 'abac', fallbacks: { file: { viewer: { allowed: ['user', 'user:*'], source: { kind: 'resolver', type: 'file', relation: 'viewer' } } } } };
+    const { ir, conflicts } = mergeFragments([grants, other]);
+    expect(conflicts.map((c) => c.path)).to.deep.equal(['types.file.relations.viewer']);
+    expect(ir.types.file.relations.viewer).to.deep.equal(resolver('file', 'viewer'));
+  });
+
+  it('adds no fallback over a permission of that name', () => {
+    const rebac: IRFragment = { model: 'rebac', types: { file: { relations: {}, permissions: { viewer: { intersection: [] } } } } };
+    const { ir } = mergeFragments([rebac, grants]);
+    expect(Object.keys(ir.types.file.relations)).to.not.include('viewer');
+    expect(ir.types.file.relations.owner).to.deep.equal(resolver('file', 'owner'));
+  });
+});
