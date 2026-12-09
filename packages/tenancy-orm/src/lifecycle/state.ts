@@ -1,5 +1,7 @@
 import { InvalidOperation } from '@spinajs/exceptions';
 
+export const isSchemaToken = (value: unknown): value is string => typeof value === 'string' && /^[0-9a-f]{32}$/.test(value);
+
 export type LifecycleOperationKind = 'provision' | 'delete';
 
 export interface LifecycleFailure {
@@ -83,7 +85,7 @@ function exportsOf(v: unknown): LifecycleExport[] | undefined {
 
 function schemaTokenOf(v: unknown): string | undefined {
   if (v === undefined) return undefined;
-  if (typeof v !== 'string' || !/^[0-9a-f]{32}$/.test(v)) throw new Unreadable();
+  if (!isSchemaToken(v)) throw new Unreadable();
   return v;
 }
 

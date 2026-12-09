@@ -6,6 +6,7 @@ import type { OrmDriver } from '@spinajs/orm';
 import { isTenantId } from '@spinajs/tenancy';
 
 import { checkTenantSchema, tableNames } from './placement.js';
+import { isSchemaToken } from './state.js';
 
 /** The comment of a tenant's schema: this, the tenant id, ':' and the token of the tenant's row. Nothing else writes it. */
 export const TENANT_SCHEMA_MARK = 'spinajs:tenant:';
@@ -101,13 +102,10 @@ async function dependentsOutside(driver: OrmDriver, schema: string): Promise<str
 }
 
 const MARK = /^spinajs:tenant(-deleted)?:([a-z0-9_-]{1,64}):([0-9a-f]{32})$/;
-const TOKEN = /^[0-9a-f]{32}$/;
 
 const isRecord = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
 
 export const newSchemaToken = (): string => randomBytes(16).toString('hex');
-
-export const isSchemaToken = (value: unknown): value is string => typeof value === 'string' && TOKEN.test(value);
 
 /** A comment that is not a whole mark of this form (one without a token included) is no mark. */
 export function schemaMarkOf(comment: unknown): TenantSchemaMark | null {
