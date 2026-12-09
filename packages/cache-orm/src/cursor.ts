@@ -14,7 +14,7 @@ export class LogCursor {
 
   private readonly start: number;
 
-  /** Gaps below it were opened by the first jump, which may be the autoincrement of an idle or emptied log. */
+  /** Gaps below it were opened by the first jump of a tail that started on an empty log. */
   private uncountedBelow = 0;
 
   constructor(private last: number) {
@@ -59,9 +59,10 @@ export class LogCursor {
 
   private openGaps(next: number, now: number): void {
     const first = Math.max(this.last + 1, next - MAX_GAPS);
-    // Before its first row a tail waited for nothing: an idle log's autoincrement may be millions past the start, and a
-    // log emptied by retention restarts it at 0. Those gaps are read again for the window, as a late commit may be among them.
-    if (this.last === this.start) this.uncountedBelow = next;
+    // A tail that started on an empty log waited for nothing before its first row: the autoincrement of a log retention
+    // emptied may be millions past 0. Those gaps are read again for the window, as a late commit may be among them, but
+    // not counted. A tail that started inside a log counts them, as sequences in flight at its start.
+    if (this.last === this.start && this.start === 0) this.uncountedBelow = next;
     else this.dropped += first - (this.last + 1);
     for (let seq = first; seq < next; seq += 1) this.open.set(seq, now);
     // Gaps open in sequence order, so the first keys are the oldest.
