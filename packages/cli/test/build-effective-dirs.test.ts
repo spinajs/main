@@ -243,7 +243,11 @@ describe('spinajs build reads the dirs the app runs with', function () {
   });
 
   it('reads the same dirs in a process that booted from the previous manifest', () => {
-    built();
+    const previous = built().manifest;
+    // In require mode the bin has only the commands the manifest lists, and `build` reaches it through the @spinajs/cli
+    // fragment, which `npm run build` writes; a bare `tsc -b` does not.
+    const commands = previous.commands.filter((c) => c.source.package === '@spinajs/cli').map((c) => c.className);
+    expect(commands, 'packages/cli/lib/manifest.fragment.json is missing: run npm run build:fragments').to.include('Build');
     const reused = join(TMP, 'previous.manifest.json');
     writeFileSync(reused, readFileSync(MANIFEST, 'utf8'));
     mkdirSync(join(TMP, 'lib', 'commands'), { recursive: true });
