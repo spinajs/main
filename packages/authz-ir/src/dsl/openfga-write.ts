@@ -97,8 +97,9 @@ function direct(allowed: readonly SubjectTypeRef[]): string {
 
 function sourceComment(rel: RelationDef): string {
   const { kind, ...rest } = rel.source;
-  if (kind === 'tuples' && rel.source.store === DEFAULT_STORE) return '';
-  return ` # spina:${kind} ${stableStringify(rest)}`;
+  const hold = rel.companionsHold === true ? ' +companions' : '';
+  if (kind === 'tuples' && rel.source.store === DEFAULT_STORE && hold === '') return '';
+  return ` # spina:${kind} ${stableStringify(rest)}${hold}`;
 }
 
 function expression(r: Rewrite, rel: RelationDef | undefined, nested: boolean): string {

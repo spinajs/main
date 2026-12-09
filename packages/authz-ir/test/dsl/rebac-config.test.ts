@@ -128,4 +128,22 @@ type doc
     expect(config.caveats.office_ip).to.deep.equal({ params: {}, expr: { fn: 'office_network' } });
     expect(config.problems).to.deep.equal([]);
   });
+
+  it('leaves out a permission that subtracts a companionsHold relation and names the relation', () => {
+    const marked = readOpenFga(`model
+  schema 1.1
+
+type user
+type doc
+  relations
+    define viewer: [user]
+    define banned: [user] # spina:tuples {"store":"authz_rebac_tuple"} +companions
+    define open: viewer but not banned
+`);
+    const config = irToRebacConfig(marked);
+    expect(config.namespaces.doc.permissions ?? {}).to.not.have.property('open');
+    expect(config.problems).to.include('doc#banned: ReBAC reads the principal alone, not its companions (companionsHold)');
+    delete marked.types.doc.relations.banned.companionsHold;
+    expect(irToRebacConfig(marked).namespaces.doc.permissions).to.have.property('open');
+  });
 });

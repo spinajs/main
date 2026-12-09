@@ -35,6 +35,10 @@ export function irToRebacConfig(ir: PolicyIR): RebacConfig {
   for (const [type, def] of Object.entries(ir.types)) {
     const ns: RebacConfig['namespaces'][string] = {};
     for (const [rel, r] of Object.entries(def.relations)) {
+      if (r.companionsHold === true) {
+        problems.push(`${type}#${rel}: ReBAC reads the principal alone, not its companions (companionsHold)`);
+        narrowed.add(`${type}#${rel}`);
+      }
       if (!own(def.permissions, rel)) (ns.relations ??= {})[rel] = allowedOf(`${type}#${rel}`, r.allowed, ir, out, narrowed);
     }
     out.namespaces[name(type)] = ns;
