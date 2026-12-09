@@ -159,7 +159,8 @@ describe('mssql recursive CTE (live server)', function () {
   const failure = (statement: string) =>
     run(DATABASE, statement).then(
       () => 'accepted',
-      (err: Error) => err.message,
+      // mssql keeps the earlier errors of a failed batch in precedingErrors; message holds only the last one.
+      (err: Error & { precedingErrors?: Error[] }) => [...(err.precedingErrors ?? []), err].map((e) => e.message).join('\n'),
     );
 
   it('refuses a recursive whereIn() sub-select before the server sees it, and walking first then filtering works', async () => {
