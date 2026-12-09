@@ -26,6 +26,7 @@ import { SetsExtension } from './sets/extension.js';
 import type { AssignmentProblem, CompileRolesOptions, RoleGraph } from './roles.js';
 import { isTokenRoleExtension, tokenRoleExtension } from '../token/extension.js';
 import { rbacToIR, reportRuleWrites } from '../ir.js';
+import { principalTypesIn } from './principal-types.js';
 import { setsWithinIn } from './sets-within.js';
 
 export interface RbacModelOptions {
@@ -175,7 +176,8 @@ export class RbacModel extends AuthorizationModel {
   toIR(ctx: IRCompileContext): IRFragment {
     reportRuleWrites(ctx.pending);
     const { config, db } = ruleStoreParts(this.opts.rules);
-    return rbacToIR(this.roleGraph(), this.grantIndex(), this.permissions(), { model: this.name, rules: config?.all() ?? [], storedRules: db?.name, setsWithin: setsWithinIn(ctx) });
+    const principalTypes = principalTypesIn(ctx);
+    return rbacToIR(this.roleGraph(), this.grantIndex(), this.permissions(), { model: this.name, rules: config?.all() ?? [], storedRules: db?.name, setsWithin: setsWithinIn(ctx), ...(principalTypes === undefined ? {} : { principalTypes }) });
   }
 
   applies(permission: PermissionDef, _type: ResourceType): boolean {
