@@ -39,7 +39,7 @@ A table trail written transactionally keeps events on the connection of each aud
 
 Call `forget` on a shipping trail outside a transaction. Inside one, the buffer of the transaction's connection is blanked in that transaction while the destination is redacted at once: a rollback restores the buffered payloads, which are then shipped, and on sqlite and PGlite also drops the `erasure` event. The destination then stays blanked without its record, which `verify` reads as SUSPECT, until `forget` runs again. Without a `source`, `forget` reads every connection that buffers, so it waits for a connection that shares one PGlite instance with an open transaction, as on a table trail.
 
-An event erased while it is still buffered is shipped with an empty payload. An event whose delivery was under way when `forget` ran may reach the destination with its payload after the destination was redacted. The shipper catches both: rows it delivered that were blanked meanwhile stay buffered until it has redacted their subjects at the destination again, and a failed redaction is retried on the next run. The window is one delivery: from a late landing to the shipping run that handles those rows again.
+An event erased while it is still buffered is shipped with an empty payload. An event whose delivery was under way when `forget` ran may reach the destination with its payload after the destination was redacted. The shipper catches both: rows it delivered that were blanked meanwhile stay buffered until it has redacted them at the destination again, and a failed redaction is retried on the next run. The window is one delivery: from a late landing to the shipping run that handles those rows again.
 
 ## A trail shipped through a queue
 

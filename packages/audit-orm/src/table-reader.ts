@@ -3,7 +3,7 @@ import type { AuditFilter, AuditPinnedHead, AuditRedaction, AuditSubject, AuditV
 import { Injectable } from '@spinajs/di';
 import type { BuilderContext, OrmDriver, SelectQueryBuilder } from '@spinajs/orm';
 
-import { REDACTED_DATA, SCOPE_COLUMN, exceptErasureRecords, auditConnection, findConnection, ofSubject, rowsOf, toStored } from './rows.js';
+import { REDACTED_DATA, SCOPE_COLUMN, blankIds, exceptErasureRecords, auditConnection, findConnection, ofSubject, rowsOf, toStored } from './rows.js';
 import { pruneSealed } from './seal/prune.js';
 import { ARCHIVE_CLOCK_SKEW_MS, verifyTable } from './seal/verify.js';
 import { distinctConnections } from './ship/services.js';
@@ -66,6 +66,11 @@ export class TableAuditReader extends AuditReader {
       else select.orderBy(column);
     }
     return rowsOf(await select.take(filter.limit)).map(toStored);
+  }
+
+  /** Blanks exactly these events, for a shipper whose delivery of them was under way when they were erased. */
+  redactEvents(trail: TrailConfig, ids: readonly string[], source?: string): Promise<void> {
+    return blankIds(this.driver(trail, source), this.table(trail), ids);
   }
 
   /** Without a `source`, a table with a source column is redacted for every source. */
