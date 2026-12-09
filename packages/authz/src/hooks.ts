@@ -13,7 +13,7 @@ declare module '@spinajs/hooks' {
      * Before the commands of a batch are validated; `commands` is mutable (every command is checked again). `opts` are the
      * options as AuthzAdmin read them: defaults filled in, frozen. The output says whether the batch was a replay or a dry run.
      */
-    'authz.admin.batch': { input: { actor: Principal; commands: readonly AuthzCommand[]; opts: AuthzAdminOptions }; output: { results: readonly AuthzCommandResult[]; replayed: boolean; dryRun: boolean } };
+    'authz.admin.batch': { input: { actor: Principal; commands: readonly AuthzCommand[]; opts: AuthzAdminOptions & { readonly dryRun: boolean; readonly consistency: boolean } }; output: { results: readonly AuthzCommandResult[]; replayed: boolean; dryRun: boolean } };
     /**
      * Per command, after validate() and the permission check, before AdminGuard.check(); a changed `command` is validated
      * and permission-checked again. Product rules on commands live here; the built-in ListSupportHook runs last.
