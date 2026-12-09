@@ -123,9 +123,11 @@ const cameBackTo = (at: number): void => {
 
 /**
  * A call that comes back to a function still being read forwards nothing there, so a cycle is followed once from the
- * function a call enters it at. A result that read such a partial result is not kept past that function, so it does not
- * depend on which function of the cycle is read first. When the function forwards something, the functions that read its
- * partial result are marked: what goes around the cycle again is not checked. One that forwards nothing lost nothing.
+ * function a call enters it at. A result that read such a partial result is not kept past that function, so whichever
+ * function of the cycle is read first, a call gets at least the cycle followed once from the function it enters; it may
+ * get more when another function of its cycle was read before. When the function forwards something, the functions that
+ * read its partial result are marked: what goes around the cycle again is not checked. One that forwards nothing lost
+ * nothing.
  */
 function forwardsOf(fn: FunctionWithBody, ctx: ExtractorContext): Forward[] {
   const known = forwardsRead.get(fn);
