@@ -5,7 +5,7 @@ import sinon from 'sinon';
 import { AuthorizationModel, ChangeBus, SYSTEM } from '@spinajs/authz';
 import type { AuthzChange, AuthzService, DecisionRequest, EvaluationContext, Principal, Vote } from '@spinajs/authz';
 import { FakeRbacModel, RecordingChangeBus, testHost, userPrincipal } from '@spinajs/authz-testing';
-import { InsertBehaviour } from '@spinajs/orm';
+import { createQuery, InsertBehaviour, InsertQueryBuilder } from '@spinajs/orm';
 import type { ModelBase, OrmDriver } from '@spinajs/orm';
 
 import { publishMoved } from '../../src/ancestors/moved.js';
@@ -187,7 +187,9 @@ describe('a move under another parent', function () {
       it('an insert of a parent that existing children already name publishes their scopes, dropping a decision cached before it', async () => {
         await Task.insert({ id: 9, project_id: 'p9' });
         expect(await canRead(9), 'project p9 does not exist yet').to.equal(false);
+        const evaluated = model.evaluations;
         expect(await canRead(9)).to.equal(false);
+        expect(model.evaluations, 'answered from the decision cache').to.equal(evaluated);
         published.length = 0;
 
         await Project.insert({ id: 'p9', org_id: 'o1' });
@@ -206,6 +208,25 @@ describe('a move under another parent', function () {
         await ticks();
 
         expect(tagsPublished()).to.deep.equal([['scope:task:9']]);
+        expect(await canRead(9)).to.equal(true);
+      });
+
+      // Model.insert() refuses an array with an InsertBehaviour, so the statement is built directly.
+      it('an upsert that creates one parent and keeps another publishes only the children of the one it created', async () => {
+        await Task.insert({ id: 9, project_id: 'p9' });
+        expect(await canRead(9)).to.equal(false);
+        published.length = 0;
+
+        await createQuery(Project, InsertQueryBuilder)
+          .query.values([
+            { id: 'p9', org_id: 'o1' },
+            { id: 'p2', org_id: 'o1' },
+          ])
+          .onDuplicate('id')
+          .update(['org_id']);
+        await ticks();
+
+        expect(tagsPublished(), 'task 2 is below the kept project p2').to.deep.equal([['scope:task:9']]);
         expect(await canRead(9)).to.equal(true);
       });
 
