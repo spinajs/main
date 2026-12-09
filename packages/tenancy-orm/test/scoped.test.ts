@@ -1,7 +1,7 @@
 import 'mocha';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
-import { NotSupported } from '@spinajs/exceptions';
+import { InvalidOperation, NotSupported } from '@spinajs/exceptions';
 import { Orm } from '@spinajs/orm';
 import type { OrmDriver, QueryBuilder } from '@spinajs/orm';
 import type { TestApp } from '@spinajs/testing';
@@ -96,6 +96,26 @@ describe('TenantScopeMiddleware, statements on rows that record their scope', fu
       return query;
     };
     await expect(inTenant('t1', insertBoth)).to.be.rejectedWith(NotSupported, 'audit trail "history" reads or changes the rows of every tenant');
+    await expect(inTenant('t1', () => scoped(driver.truncate('shared_log')))).to.be.rejectedWith(NotSupported, 'tenancy-orm: truncate on shared_log is marked with Context.scopedBy');
     expect(await stored()).to.have.length(4);
+  });
+
+  it('refuses inside a tenant a marked recursive select, whose recursive part the condition would not reach', async () => {
+    // A key pair that links no row: if the refusal regresses the walk ends at once instead of cycling.
+    const recursive = () => scoped(driver.select<Row[]>().from('shared_log').where('line', 'kept').withRecursive('tenant_id', 'line'));
+    await expect(inTenant('t1', recursive)).to.be.rejectedWith(NotSupported, 'tenancy-orm: select on shared_log is a recursive query');
+  });
+
+  it('refuses inside a tenant a marked update that writes the scope column, or has no condition', async () => {
+    const move = () => scoped(driver.update().in('shared_log').update({ tenant_id: 't2' }).where(true));
+    await expect(inTenant('t1', move)).to.be.rejectedWith(InvalidOperation, 'tenancy-orm: update of shared_log writes the tenant column tenant_id');
+    const unconditioned = () => scoped(driver.update().in('shared_log').update({ line: 'erased' }));
+    await expect(inTenant('t1', unconditioned)).to.be.rejectedWith(InvalidOperation, 'tenancy-orm: update of shared_log has no where clause');
+    expect(await stored()).to.deep.eq([['t1', 'kept'], ['t2', 'kept'], [null, 'kept'], ['*', 'kept']]);
+  });
+
+  it('confines such a select embedded in an unmarked update', async () => {
+    await inTenant('t1', () => driver.update().in('shared_log').update({ line: 'erased' }).whereIn('Id', scoped(driver.select<Row[]>().select('Id').from('shared_log'))));
+    expect(await stored()).to.deep.eq([['t1', 'erased'], ['t2', 'kept'], [null, 'kept'], ['*', 'kept']]);
   });
 });

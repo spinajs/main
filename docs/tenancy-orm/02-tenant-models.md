@@ -168,9 +168,17 @@ query.Context.scopedBy = 'tenant';
 await runInTenant('acme', () => query); // WHERE tenant = 'acme'
 ```
 
-Any other statement marked with `scopedBy` (an insert, a truncate) throws `NotSupported` inside a tenant: an insert
-stamps its own value and a truncate has no condition. A statement marked with both `scopedBy` and `unconfined` is
-refused, as in [What is refused](#what-is-refused).
+Only the statement's own table is confined: a table joined to a marked select is not filtered.
+
+Inside a tenant these marked statements are refused:
+
+- a select that is recursive (`withRecursive()`) or populates a to-one relation: `NotSupported`, because the condition
+  would not reach the recursive part or the relation's conditions;
+- an update that writes the marked column (to another tenant or to `'*'`), or that has no condition: `InvalidOperation`,
+  as for a tenant model; write `.where(true)` to update every row of the tenant;
+- any other statement (an insert, a truncate): `NotSupported`, because an insert stamps its own value and a truncate has
+  no condition;
+- a statement also marked with `unconfined`: refused as in [What is refused](#what-is-refused).
 
 ## Statements without a model
 

@@ -35,8 +35,14 @@ function confineScoped(query: QueryBuilder): void {
   if (column === undefined) return;
   const scope = statementScope(query);
   if (scope?.kind !== 'tenant') return;
-  if (!(query instanceof SelectQueryBuilder || query instanceof UpdateQueryBuilder || query instanceof DeleteQueryBuilder)) {
-    throw new NotSupported(`tenancy-orm: ${verbOf(query)} on ${String(query.Table)} is marked with Context.scopedBy, which confines a select, an update or a delete only`);
+  const table = String(query.Table);
+  if (query instanceof SelectQueryBuilder) {
+    refusePartlyFiltered(query, `select on ${table}`);
+  } else if (query instanceof UpdateQueryBuilder) {
+    keepTenantColumn(query, { table, column }, scope);
+    requireCondition(query, { table });
+  } else if (!(query instanceof DeleteQueryBuilder)) {
+    throw new NotSupported(`tenancy-orm: ${verbOf(query)} on ${table} is marked with Context.scopedBy, which confines a select, an update or a delete only`);
   }
   confine(query, column, scope.tenant.id);
 }

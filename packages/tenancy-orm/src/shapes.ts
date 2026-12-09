@@ -58,7 +58,7 @@ const folded = (name: string): string => name.normalize('NFKD').toLowerCase().re
  * row. A key the database may resolve to the tenant column counts as it; on a model every key must be a declared column,
  * because no rule of ours knows every database's collation.
  */
-export function keepTenantColumn(query: UpdateQueryBuilder<unknown>, entry: TenantModelEntry, scope: TenantScope): void {
+export function keepTenantColumn(query: UpdateQueryBuilder<unknown>, entry: Pick<TenantModelEntry, 'table' | 'column'>, scope: TenantScope): void {
   const keys = [...Object.keys(query.Value), ...query.Increments.keys()];
   const written = keys.filter((key) => folded(key) === folded(entry.column));
   const own = scope.kind === 'tenant' && written.every((key) => !query.Increments.has(key) && Reflect.get(query.Value, key) === scope.tenant.id);
@@ -73,7 +73,7 @@ export function keepTenantColumn(query: UpdateQueryBuilder<unknown>, entry: Tena
 }
 
 /** The compiler refuses an update with no where clause; the tenant predicate must not stand in for one. */
-export function requireCondition(query: UpdateQueryBuilder<unknown>, entry: TenantModelEntry): void {
+export function requireCondition(query: UpdateQueryBuilder<unknown>, entry: Pick<TenantModelEntry, 'table'>): void {
   if (!query.hasCondition()) throw new InvalidOperation(`tenancy-orm: update of ${entry.table} has no where clause; add .where(true) to update every row of the tenant`);
 }
 
