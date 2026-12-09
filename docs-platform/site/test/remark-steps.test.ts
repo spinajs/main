@@ -1,0 +1,21 @@
+import { parseMarkdown } from '@docs-platform/model/content-rules';
+import { describe, expect, it } from 'vitest';
+import { remarkSteps } from '../src/markdown/remark-steps.ts';
+
+describe('remarkSteps', () => {
+  it('turns a Steps section into one numbered list and keeps code inside the step above it', () => {
+    const tree = parseMarkdown('## Steps\n\n1. Install.\n\n```sh\nnpm i @spinajs/http\n```\n\n2. Add a controller.\n\n## Next\n');
+    remarkSteps()(tree);
+    expect(tree.children.map((node) => node.type)).toEqual(['heading', 'list', 'heading']);
+    const steps = tree.children[1];
+    expect(steps?.data).toMatchObject({ hProperties: { className: ['dp-steps'] } });
+    expect(steps?.type === 'list' ? steps.children.map((item) => item.children.map((node) => node.type)) : []).toEqual([['paragraph', 'code'], ['paragraph']]);
+  });
+
+  it('leaves a Steps section that does not start with a numbered list alone', () => {
+    const tree = parseMarkdown('## Steps\n\nFirst read this.\n\n1. Then this.\n');
+    remarkSteps()(tree);
+    expect(tree.children.map((node) => node.type)).toEqual(['heading', 'paragraph', 'list']);
+    expect(tree.children[2]?.data).toBeUndefined();
+  });
+});
