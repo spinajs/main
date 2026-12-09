@@ -85,6 +85,9 @@ function autoinjectSymbol(first: ts.Expression | undefined, explicit: string | u
 
 const declaresList = (prop: ts.PropertyDeclaration, ctx: ExtractorContext): boolean => isListType(ctx.checker.getTypeAtLocation(prop), ctx.checker);
 
+/** A list injection: the property declares an array or map, or the token argument is `Array.ofType(X)` (the lazy form is typed `Promise<X[]>`). */
+const listInjected = (token: ts.Expression | undefined, prop: ts.PropertyDeclaration, ctx: ExtractorContext): boolean => declaresList(prop, ctx) || isArrayOfType(token);
+
 /** The class the container injects when the decorator names none: what `design:type` would hold. */
 function declaredTypeRef(prop: ts.PropertyDeclaration, ctx: ExtractorContext): PropertyInject['tokenRef'] {
   return ctx.runtimeRef(ctx.checker.getTypeAtLocation(prop), prop);
@@ -103,7 +106,7 @@ const PROPERTY_DECORATORS: Record<string, PropertyHandler> = {
     const first = d.args[0];
     const explicit = first && (ts.isIdentifier(first) || isArrayOfType(first)) ? injectedName(first, ctx) : undefined;
     const options = optionsOf(first && ts.isObjectLiteralExpression(first) ? first : d.args[1], ctx);
-    const array = declaresList(prop, ctx) || isArrayOfType(first);
+    const array = listInjected(first, prop, ctx);
     const concrete = !array && isConcreteClass(autoinjectSymbol(first, explicit, prop, ctx), ctx);
     const tokenRef = explicit || array ? undefined : declaredTypeRef(prop, ctx);
     return {
@@ -119,7 +122,7 @@ const PROPERTY_DECORATORS: Record<string, PropertyHandler> = {
   LazyInject: (d, prop, ctx) => {
     const declared = tokenOfTypeNode(prop.type, ctx);
     const explicit = injectedName(d.args[0], ctx);
-    const array = declaresList(prop, ctx);
+    const array = listInjected(d.args[0], prop, ctx);
     const concrete = !array && isConcreteClass(autoinjectSymbol(d.args[0], explicit, prop, ctx), ctx);
     const tokenRef = explicit || array ? undefined : declaredTypeRef(prop, ctx);
     return { property: propertyNameText(prop.name), token: explicit ?? declared.token, optional: false, array, lazy: true, ...(concrete ? { concrete: true } : {}), ...(tokenRef ? { tokenRef } : {}) };
@@ -128,7 +131,7 @@ const PROPERTY_DECORATORS: Record<string, PropertyHandler> = {
   AutoinjectService: (d, prop, ctx) => {
     const declared = tokenOfTypeNode(prop.type, ctx);
     const explicit = injectedName(d.args[1], ctx);
-    const array = declaresList(prop, ctx);
+    const array = listInjected(d.args[1], prop, ctx);
     const tokenRef = explicit || array ? undefined : declaredTypeRef(prop, ctx);
     return {
       property: propertyNameText(prop.name),
