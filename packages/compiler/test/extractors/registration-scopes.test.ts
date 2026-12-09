@@ -1,10 +1,15 @@
 import { expect } from 'chai';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createContext } from '../../src/context.js';
 import { extractConfigModules } from '../../src/extractors/config.js';
 import { extractServices } from '../../src/extractors/services.js';
 import { createProgramFromTsconfig } from '../../src/program.js';
 import { analyzePackage } from '../../src/analyze-package.js';
 import { mergeFragments, publishedManifest } from '@spinajs/manifest';
+import { forwarderReads } from '../../src/extractors/schema-forwarders.js';
+import { forwarderPrograms } from '../helpers/forwarder-programs.js';
 
 describe('registrations in bootstrap() and in forwarding functions', () => {
   const loaded = createProgramFromTsconfig('test/fixtures/registration-scopes/tsconfig.json');
@@ -61,28 +66,12 @@ describe('registrations in bootstrap() and in forwarding functions', () => {
     it('reads nothing from an omitted argument, nor from arguments after a spread', () => {
       for (const silent of [83, 84, 85, 87]) expect(lines).to.not.include(silent);
     });
-    it('follows rest parameters, overloads, recursion, a cycle, this-calls, shorthand properties and constructors', () => {
-      expect(lines).to.include.members([77, 82, 86, 88, 89, 90, 92, 95]);
+    it('follows rest parameters, overloads, recursion, a cycle entered at either function, this-calls, shorthand properties and constructors', () => {
+      expect(lines).to.include.members([77, 82, 86, 88, 89, 90, 91, 92, 95]);
       expect(modules.map((m) => [m.module, m.source.line])).to.deep.equal([['forwarded', 88], ['forwarded', 94], ['deep', 118]]);
     });
-    it('follows a cycle once: a function read first inside it forwards nothing, and each call of a function on it is noted', () => {
-      expect(lines).to.not.include(91);
-      expect(lines.filter((l) => l === 100)).to.have.length(1);
-      const notes = ctx.diagnostics.filter((d) => d.code === 'CMP001' && d.message.startsWith('schema forwarding'));
-      const once = (callee: string): string => `schema forwarding through ${callee} is followed once around its cycle`;
-      expect(notes.map((d) => [d.source?.line, d.message])).to.deep.equal([
-        [35, once('recursive')],
-        [40, once('cycleB')],
-        [44, once('cycleA')],
-        [53, once('nestedB')],
-        [58, once('nestedA')],
-        [90, once('recursive')],
-        [91, once('cycleA')],
-        [92, once('cycleB')],
-        [100, once('nestedA')],
-        [143, once('deepCycle')],
-        [147, once('deepCycle')],
-      ]);
+    it('reads a cycle until its result stops growing: each level of the nested options is checked', () => {
+      expect(lines.filter((l) => l === 100)).to.have.length(3);
     });
     it('skips a spread element of a list literal and still checks the other elements', () => {
       expect(lines).to.include(99);
@@ -105,8 +94,15 @@ describe('registrations in bootstrap() and in forwarding functions', () => {
     it('checks a parenthesized arrow body', () => {
       expect(lines).to.include(138);
     });
+    it('notes at each call of a function whose cycle-built paths were cut', () => {
+      const notes = ctx.diagnostics.filter((d) => d.code === 'CMP001' && d.message.startsWith('schema forwarding'));
+      expect(notes.map((d) => [d.source?.line, d.message])).to.deep.equal([
+        [58, 'schema forwarding through nestedA is followed 4 levels deep'],
+        [100, 'schema forwarding through nestedA is followed 4 levels deep'],
+      ]);
+    });
     it('reports nothing else', () => {
-      expect(lines).to.deep.equal([11, 77, 82, 86, 88, 89, 90, 92, 95, 97, 99, 100, 118, 119, 120, 121, 133, 134, 138, 147, 155]);
+      expect(lines).to.deep.equal([11, 77, 82, 86, 88, 89, 90, 91, 92, 95, 97, 99, 100, 100, 100, 118, 119, 120, 121, 133, 134, 138, 147, 155]);
     });
   });
 
@@ -117,6 +113,66 @@ describe('registrations in bootstrap() and in forwarding functions', () => {
     it('records the module of the imported schema at the call', () => {
       expect(ctx.diagnostics.filter((d) => d.code === 'CFG010')).to.deep.equal([]);
       expect(modules.map((m) => [m.module, m.source.line])).to.deep.equal([['imported', 5]]);
+    });
+  });
+
+  describe('CFG010 through a cycle whose functions call each other twice', () => {
+    const ctx = createContext(loaded, 'registration-scopes', 'test/fixtures/registration-scopes');
+    const before = forwarderReads.count;
+    extractConfigModules(ctx, fileOf('src/diamond.ts'));
+    const reads = forwarderReads.count - before;
+
+    it('checks the call at the end of the chain', () => {
+      expect(ctx.diagnostics.filter((d) => d.code === 'CFG010').map((d) => d.source?.line)).to.deep.equal([78]);
+    });
+    it('reads each of the 15 functions a bounded number of times, not once per path through the cycle', () => {
+      expect(reads).to.be.at.most(15 * 2);
+    });
+  });
+
+  describe('CFG010 through cycles that build paths or rotate parameters', () => {
+    const extract = (name: string): { lines: Array<number | undefined>; reads: number } => {
+      const ctx = createContext(loaded, 'registration-scopes', 'test/fixtures/registration-scopes');
+      const before = forwarderReads.count;
+      extractConfigModules(ctx, fileOf(name));
+      return { lines: ctx.diagnostics.filter((d) => d.code === 'CFG010').map((d) => d.source?.line), reads: forwarderReads.count - before };
+    };
+
+    it('ends on forwarders that wrap and unwrap options around a cycle', () => {
+      expect(extract('src/hang.ts').reads).to.be.at.most(300);
+    });
+    it('reads a cycle to its fixpoint: each of five rotated arguments is checked', () => {
+      expect(extract('src/rotation.ts').lines).to.deep.equal([9, 9, 9, 9, 9]);
+    });
+    it('keeps the results of functions that do not read a restarting cycle head', () => {
+      const { lines, reads } = extract('src/self-diamond.ts');
+      expect(lines).to.deep.equal([68, 68]);
+      expect(reads).to.be.at.most(50);
+    });
+    it('does not settle a result read from a cycle head that still waits on an outer one', () => {
+      expect(extract('src/nested-cycles.ts').lines).to.deep.equal([4, 4, 4, 5, 5, 6, 6, 6, 7, 7, 7, 8, 8, 8]);
+    });
+    it('does not let a result wait on a frame that is done once another frame takes its place', () => {
+      expect(extract('src/reused-frame.ts').lines).to.deep.equal([4, 4, 4, 5, 5, 6, 6, 6, 7, 7, 7, 8, 8, 9, 9, 9]);
+    });
+  });
+
+  describe('CFG010 over random cycles of forwarders with member paths', function () {
+    this.timeout(120_000);
+    const dir = mkdtempSync(join(tmpdir(), 'spinajs-forwarders-'));
+    after(() => rmSync(dir, { recursive: true, force: true }));
+
+    it('runs through the first 50 programs of seed 7 within a read budget', () => {
+      const programs = forwarderPrograms(50, 7, true);
+      for (const { name, text } of programs) writeFileSync(join(dir, name), text);
+      writeFileSync(join(dir, 'tsconfig.json'), JSON.stringify({ compilerOptions: { target: 'ES2021', module: 'node16', moduleResolution: 'node16', strict: true, noEmit: true, skipLibCheck: true, types: [] }, include: ['*.ts'] }));
+      const program = createProgramFromTsconfig(join(dir, 'tsconfig.json'));
+      const before = forwarderReads.count;
+      for (const { name } of programs) {
+        const ctx = createContext(program, 'random', dir);
+        extractConfigModules(ctx, program.sourceFiles.find((f) => f.fileName.endsWith(`/${name}`))!);
+      }
+      expect(forwarderReads.count - before).to.be.at.most(2000);
     });
   });
 
