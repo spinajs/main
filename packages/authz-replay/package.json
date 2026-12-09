@@ -17,6 +17,10 @@
       "types": "./lib/abac/index.d.ts",
       "import": "./lib/abac/index.js"
     },
+    "./rbac": {
+      "types": "./lib/rbac/index.d.ts",
+      "import": "./lib/rbac/index.js"
+    },
     "./fs": {
       "types": "./lib/fs/index.d.ts",
       "import": "./lib/fs/index.js"
@@ -29,6 +33,9 @@
       ],
       "abac": [
         "lib/abac/index.d.ts"
+      ],
+      "rbac": [
+        "lib/rbac/index.d.ts"
       ],
       "fs": [
         "lib/fs/index.d.ts"
@@ -86,8 +93,10 @@
   "devDependencies": {
     "@spinajs/authz-abac": "3.0.23",
     "@spinajs/authz-fs": "3.0.23",
+    "@spinajs/authz-rbac": "3.0.23",
     "@spinajs/authz-rebac": "3.0.23",
     "@spinajs/log": "3.0.23",
+    "@spinajs/orm-pglite": "3.0.23",
     "@spinajs/orm-sqlite": "3.0.23",
     "@spinajs/testing": "3.0.23",
     "fast-check": "^4.10.2"
@@ -95,6 +104,7 @@
   "peerDependencies": {
     "@spinajs/authz-abac": "3.0.23",
     "@spinajs/authz-fs": "3.0.23",
+    "@spinajs/authz-rbac": "3.0.23",
     "@spinajs/authz-rebac": "3.0.23"
   },
   "peerDependenciesMeta": {
@@ -102,6 +112,9 @@
       "optional": true
     },
     "@spinajs/authz-fs": {
+      "optional": true
+    },
+    "@spinajs/authz-rbac": {
       "optional": true
     },
     "@spinajs/authz-rebac": {
