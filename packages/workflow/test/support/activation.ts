@@ -25,7 +25,7 @@ export interface Harness {
 /** Claims `instanceId` as replica `owner` and builds the context an engine would. */
 export async function activation(instanceId: string, over: Partial<ActivationInit> = {}, owner = 'r1'): Promise<Harness> {
   const driver = await workflowDriver();
-  const store = new InstanceStore(driver, new RowLease(driver), owner);
+  const store = new InstanceStore(new RowLease(driver), owner);
   const clock = await DI.resolve(DbClock);
   const claim = await store.lease.claim(store.target(instanceId), owner, 60_000, await clock.sync());
   if (!claim) throw new Error(`could not claim ${instanceId}`);

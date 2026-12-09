@@ -145,7 +145,7 @@ export class WorkflowEngine extends AsyncService implements IInstanceCheck {
   public async resolve(): Promise<void> {
     const driver = await workflowDriver();
     this.config = this.clampConcurrency(resolveWorkflowConfig(this.RawConfig), driver);
-    this.store = new InstanceStore(driver, new RowLease(driver), this.replicaId);
+    this.store = new InstanceStore(new RowLease(driver), this.replicaId);
     this.outboxReady = await this.outboxCovers(driver);
     if (!this.outboxReady && this.config.outbox === 'required') throw new WorkflowOutboxNotConfigured();
     await this.Clock.sync();

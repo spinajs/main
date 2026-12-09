@@ -103,8 +103,8 @@ for (const target of REAL_DB_TARGETS) {
     it('a fenced step write commits for the owner and is refused for a stale epoch', async () => {
       await seedInstance('f1');
       const driver = await workflowDriver();
-      const a = new InstanceStore(driver, new RowLease(driver), 'a');
-      const b = new InstanceStore(driver, new RowLease(driver), 'b');
+      const a = new InstanceStore(new RowLease(driver), 'a');
+      const b = new InstanceStore(new RowLease(driver), 'b');
       const first = (await a.lease.claim(a.target('f1'), 'a', 1000, T0))!;
       const row = { instanceId: 'f1', seq: 1, kind: 'step' as const, status: 'succeeded' as const, attempt: 1, startedAt: T0, finishedAt: T0 };
       await a.fenced('f1', first.epoch, T0, () => a.saveStep(undefined, { ...row, key: 'step:a#1', result: { value: 1 } }));
