@@ -52,12 +52,14 @@ export class InvoicesController extends BaseController {
 
 ## Fix
 
-Scope the query in the service to the rows the caller may read; the controller stays as it is:
+Scope the query to the rows the caller may read:
 
 ```ts sample
 // src/controllers/invoices.ts
+import { Access } from '@spinajs/authz-http';
 import { AccessResource } from '@spinajs/authz-orm';
-import { Injectable } from '@spinajs/di';
+import { Autoinject, Injectable } from '@spinajs/di';
+import { BaseController, BasePath, Get, Ok } from '@spinajs/http';
 import { Model, ModelBase, Primary } from '@spinajs/orm';
 
 @Model('invoices')
@@ -72,6 +74,18 @@ export class Invoice extends ModelBase<Invoice> {
 export class InvoiceService {
   public async overdue() {
     return Invoice.where('Status', 'open').accessible('invoice:read');
+  }
+}
+
+@BasePath('invoices')
+export class InvoicesController extends BaseController {
+  @Autoinject()
+  protected Invoices: InvoiceService;
+
+  @Get('overdue')
+  @Access('invoice:read')
+  public async overdue() {
+    return new Ok(await this.Invoices.overdue());
   }
 }
 ```
