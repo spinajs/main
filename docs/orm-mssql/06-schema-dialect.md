@@ -68,7 +68,7 @@ What each `TableQueryBuilder` method writes, and whether SQL Server accepts it:
 | ... `.ifNotExists()`, `.temporary()`, `.algorithm()`, `.security()`, `.checkOption('CASCADED' \| 'LOCAL')`, a `database()` prefix | | throw `MethodNotImplemented` |
 | `schema().dropView(name).ifExists()` | shared `SqlDropViewQueryCompiler` | `DROP VIEW IF EXISTS [name]` |
 | `schema().createEvent()`, `dropEvent()` | `UnsupportedEventQueryCompiler`, `UnsupportedDropEventQueryCompiler` | throw `MethodNotImplemented('<Driver> has no native scheduled events')`, `<Driver>` being the connection's driver string |
-| `schema().cloneTable()` | none registered | throws `TypeError` |
+| `schema().cloneTable()` | `MsSqlTableCloneQueryCompiler` | throws `MethodNotImplemented('table clone is not supported on mssql')`, shallow or deep: T-SQL has no `CREATE TABLE ... LIKE`, and `SELECT ... INTO` would drop keys, constraints and defaults |
 
 `tableIndexes()` reads `sys.indexes` (heaps and included columns left out) and `tableForeignKeys()` reads `sys.foreign_keys`, both in `Options.Schema` (default `dbo`). The `schema` argument is the database, as `tableInfo()` reads it: without it, or with the connection's own `Database`, they read the connection's database; with another database of the server they read its views (`[<database>].sys.indexes`, ...); a database that does not exist gives `[]`.
 
@@ -100,7 +100,7 @@ All in the driver's child container, registered by `MsSqlOrmDriver.resolve()`. T
 | Scheduled events | `EventQueryCompiler`, `DropEventQueryCompiler` | `UnsupportedEventQueryCompiler`, `UnsupportedDropEventQueryCompiler` | | Implement with SQL Server Agent jobs, and override `supportedFeatures()` to return `events: true`. |
 | Table changes | `AlterTableQueryCompiler`, new instance | `MsSqlAlterTableQueryCompiler` | `SqlAlterTableQueryCompiler` (`RENAME TO`) | Extend `SqlAlterTableQueryCompiler`; override `compile()`. The MSSQL class writes `DROP COLUMN`, both `sp_rename` calls and the `ALTER TABLE` prefix for each column change. |
 | Column changes | `AlterColumnQueryCompiler`, new instance | `MsSqlAlterColumnQueryCompiler` | `SqlAlterColumnQueryCompiler` (`MODIFY`, `RENAME COLUMN`, `AFTER`) | Extend `SqlAlterColumnQueryCompiler`; override `_add()` or `_modify()`. Its `_rename()` throws: the table compiler writes column renames. |
-| Table cloning | `TableCloneQueryCompiler` | **none** | the shared `Sql*` class writes MySQL syntax | Implement the token in T-SQL and register it. |
+| Table cloning | `TableCloneQueryCompiler` | `MsSqlTableCloneQueryCompiler` (throws `MethodNotImplemented`) | the shared `Sql*` class writes MySQL syntax | Implement the token in T-SQL and register it in its place. |
 
 ### Column definition: custom implementation
 
@@ -182,7 +182,7 @@ Then `table.date('Day').default().date()` writes `[Day] DATE DEFAULT CAST(GETDAT
 
 ## Important behaviour
 
-- **An unregistered schema token fails on first use** with a `TypeError`, not at connect: `cloneTable()` reaches an abstract compiler with no `compile()`. The driver leaves it out so MySQL syntax is never sent to SQL Server. `withRecursive()` is not one of these: it compiles to the T-SQL form ([Query dialect](05-query-dialect.md#recursive-queries)).
+- **`cloneTable()` is refused** with `MethodNotImplemented` when it compiles, so MySQL syntax is never sent to SQL Server. `withRecursive()` compiles to the T-SQL form ([Query dialect](05-query-dialect.md#recursive-queries)).
 - **`ALTER COLUMN` changes only type, collation and nullability.** Restate `notNull()`, or the column becomes nullable. SQL Server keeps defaults, identity and keys as constraints, and refuses to alter a column a `PRIMARY KEY` depends on; drop and re-create the constraint with raw statements. Dropping a column that has a default needs its default constraint dropped first.
 - **The `sp_rename` arguments are literals.** The new name is not bracketed, because brackets in it would become part of the name; a `database()` prefix calls `[database].sys.sp_rename`.
 - **`temporary()` on `createTable` throws** `NotSupported`. Create the table with a `#` name through a `RawQuery` instead.

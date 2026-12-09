@@ -4,8 +4,10 @@ import { audit, auditStore, trailConfig } from '@spinajs/audit';
 import type { AuditInput } from '@spinajs/audit';
 import { AuditPruneFailed, AuditRetentionListener, pruneAudit } from '@spinajs/audit-orm';
 import { DI } from '@spinajs/di';
+import { ConnectionState, Orm } from '@spinajs/orm';
 
 import { CLOCK_SKEW_MARGIN_MS, TableHistoryCoverage } from '../src/coverage.js';
+import { CoverageRetentionListener } from '../src/coverage-retention.js';
 import { HISTORY_COVERAGE_TABLE, insertCoverage, readCoverage } from '../src/coverage-table.js';
 import type { CoverageKey } from '../src/coverage-table.js';
 import { LOST_SUBJECT_ID } from '../src/encode.js';
@@ -231,6 +233,21 @@ describe('history coverage under retention', function () {
 
       expect(pruned).to.eq(1);
       expect(since?.getTime()).to.be.at.least(markerAt.getTime());
+    });
+  });
+
+  describe('a connection added at run time', () => {
+    afterEach(async () => {
+      await DI.get(Orm)?.removeConnection('late');
+    });
+
+    it('is left out of the walk of a trail without a connection, and never opened by it', async () => {
+      const orm = DI.get(Orm);
+      if (!orm) throw new Error('the Orm is not resolved');
+      orm.addConnection('late', { Driver: 'orm-driver-sqlite', Name: 'late', Filename: ':memory:' });
+
+      await new CoverageRetentionListener().beforePrune('history', undefined, ago(30));
+      expect(orm.Connections.get('late')?.State).to.not.eq(ConnectionState.Connected);
     });
   });
 });
