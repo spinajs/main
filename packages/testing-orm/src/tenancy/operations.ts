@@ -268,7 +268,23 @@ const updating =
     return value === undefined ? undefined : written(() => run(t, { [column]: value }));
   };
 
-const sourceOf = (m: CheckedModel, o: Operation, ctx: Context): SnapshotRow | undefined => pick(rowsOf(ctx.snap, m.table, ctx.a), [o.source])[0];
+/** Whether each belongs-to key of the row is empty or names a row of A: a key planted into B would be refused for itself. */
+function ownKeys(m: CheckedModel, row: SnapshotRow, ctx: Context): boolean {
+  return relationsOf(m).every((relation) => {
+    const target = relation.Type === RelationType.One ? targetOf(relation, ctx.models) : undefined;
+    const value = row.values[relation.ForeignKey];
+    if (target === undefined || value === null || value === undefined) return true;
+    const key = relation.PrimaryKey || target.primaryKey;
+    return rowsOf(ctx.snap, target.table, ctx.a).some((own) => sameValue(own.values[key], value));
+  });
+}
+
+/** A row of A to copy, among those whose foreign keys stay inside A. */
+const sourceOf = (m: CheckedModel, o: Operation, ctx: Context): SnapshotRow | undefined =>
+  pick(
+    rowsOf(ctx.snap, m.table, ctx.a).filter((row) => ownKeys(m, row, ctx)),
+    [o.source],
+  )[0];
 
 const without = (values: Readonly<Record<string, unknown>>, ...names: string[]): Record<string, unknown> => Object.fromEntries(Object.entries(values).filter(([name]) => !names.includes(name)));
 

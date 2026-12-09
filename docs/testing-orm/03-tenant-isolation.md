@@ -62,7 +62,8 @@ model: the first that is not the key, the tenant column, a foreign key (its own 
 or junction of another listed model names on it), a soft-delete, archive or version column, nor
 unique, ignored, virtual or an aggregate. Its value is taken from a row of the table that holds a non-null value no
 targeted row of B holds, so no generator per column type is needed and a leaking update always changes B's row; with
-no such column or value the update is skipped. A returned row is matched to its model by connection and table, so a row
+no such column or value the update is skipped. An insert copies a row of A whose foreign keys name rows of A: a copied
+key planted into B would be refused for itself. A returned row is matched to its model by connection and table, so a row
 a discrimination map hydrates as another class is checked too. Each statement is judged before the next one runs, and
 only a statement that throws is refused: an error of the kit's own checks fails the run.
 
