@@ -3,7 +3,7 @@ import 'mocha';
 
 import { AuthzConfigError } from '@spinajs/authz';
 import { testHost } from '@spinajs/authz-testing';
-import { ModelBase, Primary } from '@spinajs/orm';
+import { Model, ModelBase, Primary } from '@spinajs/orm';
 
 import { AuthzOrmContributor } from '../../src/contributor.js';
 import { AccessResource, Parent } from '../../src/index.js';
@@ -121,6 +121,21 @@ describe('authz-orm: one resource type per table', function () {
     await db.define({ name: 'ArchivedTask', columns: { project_id: 'TEXT' }, decorate: (c, p) => { AccessResource('task')(c); Parent('project')(p, 'project_id'); } });
 
     expect(await boot()).to.equal(undefined);
+  });
+
+  it('boots a registered model on a table without a primary key, as the key checks do', async () => {
+    @Model('keyless_rows')
+    class Keyless extends ModelBase {
+      public project_id: string;
+    }
+    AccessResource('keyless')(Keyless);
+    try {
+      expect(await boot()).to.equal(undefined);
+    } finally {
+      // The registry outlives this file: a keyless resource model would fail every later boot check of the run.
+      (Primary() as PropertyDecorator)(Keyless.prototype, 'Id');
+      unregisterResource(Keyless);
+    }
   });
 
   it('boots resource types whose classes map to no table yet', async () => {

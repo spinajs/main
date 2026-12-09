@@ -262,6 +262,36 @@ describe('authz-orm: ormToIR', () => {
     expect(() => tableParents(RvASub, entryOf(RvASub)!)).to.throw(AuthzConfigError, `${nameOf(RvASub)} (resource 'rv'): ${nameOf(RvASub)} declares @Parent team_id ('team') and ${nameOf(RvA)} has no parent on that column`);
   });
 
+  it('refuses an unregistered subclass that declares a @Parent the registered classes of its table do not have, as the rebuild would drop its links', () => {
+    @Model('ir_p_tasks')
+    @AccessResource('p_task')
+    class PTask extends ModelBase {
+      @Primary() public id: number;
+    }
+    @Model('ir_p_tasks')
+    class PTaskSub extends PTask {
+      @Parent('project') public project_id: number;
+    }
+    const refused = (): unknown => tableParents(PTaskSub, entryOf(PTaskSub)!);
+    expect(refused).to.throw(AuthzConfigError, `${nameOf(PTaskSub)} (resource 'p_task'): ${nameOf(PTaskSub)} declares @Parent project_id ('project') and ${nameOf(PTask)}, which the rebuild reads the table by, has no such parent`);
+    expect(refused).to.throw(AuthzConfigError, 'or register a ParentSource that derives the column (is its module imported?)');
+    expect(tableParents(PTask, entryOf(PTask)!).entry.parents).to.deep.equal([]);
+  });
+
+  it('accepts an unregistered subclass that declares only the parents of its table', () => {
+    @Model('ir_q_tasks')
+    @AccessResource('q_task')
+    class QTask extends ModelBase {
+      @Primary() public id: number;
+      @Parent('project') public project_id: number;
+    }
+    @Model('ir_q_tasks')
+    class QTaskSub extends QTask {
+      public note: string;
+    }
+    expect(tableParents(QTaskSub, entryOf(QTaskSub)!).entry.parents.map((p) => p.column)).to.deep.equal(['project_id']);
+  });
+
   it('accepts classes of one table that declare the same @Parent columns while only one of them has a derived parent', () => {
     registerParentSource((model) => (typeof model === 'function' && model.name === 'XJob2' ? [{ property: 'tenant_id', column: 'tenant_id', type: 'tenant', nullable: true }] : []));
     @Model('ir_x_jobs')
