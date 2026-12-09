@@ -10,6 +10,8 @@ import type { ObjectRef, PolicyIR, Truth } from '@spinajs/authz-ir';
 import { MemoryAssignmentStore, MemoryRoleStore, RbacModel, compileGrants, compileRoles, rbacToIR, roleRelation } from '@spinajs/authz-rbac';
 import type { Assignment, RoleDef } from '@spinajs/authz-rbac';
 import { fakeEvaluationContext, fakeModelInitContext, userPrincipal, voteTruth } from '@spinajs/authz-testing';
+import { bindingViews, bounded, defineAssertions, releaseSolver, verifyAssertion } from '@spinajs/authz-verify';
+import type { BoundedQuery } from '@spinajs/authz-verify';
 import { DI } from '@spinajs/di';
 
 import { FS_ANCESTRY, FS_PERMISSIONS, FsIRFragmentSource, FsResourceAdapter, fsAncestors, fsToIR } from '../src/index.js';
@@ -118,5 +120,44 @@ describe('authz-fs: the scope chain of fs refs in the policy IR', function () {
     expect(await irTruths(true)).to.deep.equal(engine);
     // Before this branch a file's only parent was $global: ann's permit and bo's deny were not read.
     expect(await irTruths(false)).to.deep.equal({ ...engine, ann: 'deny', bo: 'allow' });
+  });
+});
+
+/** writer writes at a directory, sharer shares at a filesystem: one principal holding both may write and share what is under both. */
+const SPLIT: readonly RoleDef[] = [role('writer', 'fs:write', { scopeTypes: ['dir'] }), role('sharer', 'fs:share', { scopeTypes: ['fs'] })];
+
+const verifiable = (chain: boolean): PolicyIR => compile(SPLIT, chain);
+
+/** The single-binding engines read the first type of a permission bound to several, so they get the file view (FSACL-F5). */
+function onFiles(ir: PolicyIR): PolicyIR {
+  const view = bindingViews(ir).find((v) => Object.entries(v.permissions).some(([p, b]) => p === 'fs:write' && b.type === 'file'));
+  if (view === undefined) throw new Error('no view binds fs:write on files');
+  return view;
+}
+
+describe('authz-fs: authz:verify over the scope chain of fs refs', function () {
+  this.timeout(180_000);
+  const [separated] = defineAssertions((kit) => [kit.separated('fs:write', 'fs:share')]).assertions;
+  const both: BoundedQuery = { checks: [{ permission: 'fs:write', allowed: true }, { permission: 'fs:share', allowed: true }] };
+
+  before(async function () {
+    if ((await bounded(onFiles(verifiable(false)), both, { k: 1 })).code === 'AZV090') {
+      console.log('    z3-solver is not installed: the verifier tests of the fs scope chain are skipped');
+      this.skip();
+    }
+  });
+
+  after(() => releaseSolver());
+
+  it('finds, with the real solver, the principal who writes at a directory and shares at its filesystem', async () => {
+    const v = await bounded(onFiles(verifiable(true)), both, { k: 2 });
+    expect([v.result, v.engine]).to.deep.equal(['violated', 'bounded']);
+    expect(v.counterexample?.tuples.some((t) => t.relation === 'parent' && t.subject.type === 'dir')).to.equal(true);
+    expect((await bounded(onFiles(verifiable(false)), both, { k: 2 })).result).to.equal('holds');
+  });
+
+  it('reports separated(fs:write, fs:share) violated, where it reported holds before the chain', async () => {
+    expect((await verifyAssertion(verifiable(true), separated, { k: 2 })).result).to.equal('violated');
+    expect((await verifyAssertion(verifiable(false), separated, { k: 2 })).result).to.equal('holds');
   });
 });
