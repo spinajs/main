@@ -94,7 +94,7 @@ try {
   try {
     const server = await app.resolve(HttpServer);
     await server.start();
-    const response = await fetch(`http://localhost:${server.Server.address().port}/probe/ping?value=ok`);
+    const response = await fetch(`http://127.0.0.1:${server.Server.address().port}/probe/ping?value=ok`);
     result.body = await response.json();
   } finally {
     await app.dispose();
