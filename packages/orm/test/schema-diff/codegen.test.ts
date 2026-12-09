@@ -195,7 +195,7 @@ describe('generateMigration', () => {
         ].join('\n'),
       );
       const commented = generateMigration([change], { name: 'Swap', connection: 'default', allowDestructive: false, now: NOW }).source;
-      expect(commented).to.not.match(/^    await connection\.index/m);
+      expect(commented).to.not.match(/^ {4}await connection\.index/m);
     });
   });
 });
