@@ -32,4 +32,11 @@ export interface BuilderContext {
 
   /** Set by the ORM on the statement of an instance write, which runs row hooks instead of the bulk pair. */
   instanceWrite?: true;
+
+  /**
+   * Set by the code that built a statement on rows no scope can confine, such as an audit trail's table, which holds the
+   * events of every tenant: its name, for the refusal. A package that confines statements to a scope refuses such a
+   * statement inside a narrower one instead of letting it read or change every scope's rows.
+   */
+  unconfined?: string;
 }
