@@ -22,9 +22,9 @@ export const tenantUniqueIndex: DoctorRule = {
     const out: Diagnostic[] = [];
     for (const facts of tenantModels(manifest, ctx)) {
       const column = rowColumn(facts);
-      if (column === undefined || !isOwn(manifest, facts.registered)) continue;
+      if (column === undefined || !isOwn(manifest, ctx, facts.registered)) continue;
       // A dependency's model the app registered is reported at the registration: an ignore comment has to be in the app.
-      const at = isOwn(manifest, facts.model.source) ? facts.model.source : facts.registered;
+      const at = isOwn(manifest, ctx, facts.model.source) ? facts.model.source : facts.registered;
       for (const set of uniqueSets(facts.model)) {
         if (set.some((c) => sameName(c, column))) continue;
         out.push(diagnostic('TEN003', 'warning', `Unique index (${set.join(', ')}) of tenant model ${facts.model.className} does not include its tenant column ${column}: two tenants cannot hold the same value. Add ${column} to the index`, at));
@@ -46,11 +46,11 @@ const declarationOf = (entry: TenancyEntryPoint): string | undefined => (entry.k
 export const tenancyUndeclared: DoctorRule = {
   code: 'TEN004',
   describe: 'Every route, schedule and job of an app with tenant models declares the tenant scope it runs in',
-  run(manifest) {
+  run(manifest, ctx) {
     if ((manifest.tenancy?.models.length ?? 0) === 0) return [];
     const optioned = mountsTenantMiddlewareWithOptions(manifest.globalRouteMiddlewares);
     const out: Diagnostic[] = [];
-    for (const entry of ownTenancyEntries(manifest)) {
+    for (const entry of ownTenancyEntries(manifest, ctx)) {
       const how = declarationOf(entry);
       // An undeclared route that is `required` is covered by TenantMiddleware mounted without options in http.routes.middlewares.
       if (how === undefined || entry.declared !== undefined || entry.tenancy !== 'none') continue;
@@ -68,13 +68,13 @@ const ESCAPE_CALLS: Readonly<Record<Exclude<TenancyEscape['kind'], 'mark'>, stri
 export const tenancyEscapeWithoutReason: DoctorRule = {
   code: 'TEN005',
   describe: 'Every way the app leaves the tenant scope states a literal reason: .acrossTenants(reason), runAcrossTenants(reason, fn), @AllTenants(reason)',
-  run(manifest) {
+  run(manifest, ctx) {
     const out: Diagnostic[] = [];
     for (const escape of manifest.tenancy?.escapes ?? []) {
-      if (escape.kind === 'mark' || escape.reason !== undefined || !isOwn(manifest, escape.source)) continue;
+      if (escape.kind === 'mark' || escape.reason !== undefined || !isOwn(manifest, ctx, escape.source)) continue;
       out.push(diagnostic('TEN005', 'warning', `${ESCAPE_CALLS[escape.kind]} has no literal reason: the manifest cannot show why it leaves the tenant scope. Pass a string literal`, escape.source));
     }
-    for (const entry of ownTenancyEntries(manifest)) {
+    for (const entry of ownTenancyEntries(manifest, ctx)) {
       if (entry.declared !== 'AllTenants' || entry.reason !== undefined) continue;
       out.push(diagnostic('TEN005', 'warning', `${entryName(entry)}: @AllTenants(reason) has no literal reason: the manifest cannot show why it runs across tenants. Pass a string literal`, entry.source));
     }
@@ -209,12 +209,12 @@ export const rlsWithoutPostgres: DoctorRule = {
     for (const facts of tenantModels(manifest, ctx)) {
       if (!facts.rls || rowColumn(facts) === undefined) continue;
       // tenancy.orm.rls is the app's switch; a dependency's model is judged only by the rls its maintainers state on it.
-      if (!isOwn(manifest, facts.registered) && facts.stated.rls !== true) continue;
+      if (!isOwn(manifest, ctx, facts.registered) && facts.stated.rls !== true) continue;
       const connection = facts.model.connection ?? 'default';
       const dialect = dialectFor(connection, manifest, ctx);
       if (dialect === undefined || POSTGRES_DIALECTS.has(dialect.name)) continue;
       // A dependency's model the app registered is reported at the registration: an ignore comment has to be in the app.
-      const at = isOwn(manifest, facts.model.source) ? facts.model.source : facts.registered;
+      const at = isOwn(manifest, ctx, facts.model.source) ? facts.model.source : facts.registered;
       out.push(diagnostic('TEN014', 'warning', `${facts.model.tableName} is on connection ${connection}, which is not PostgreSQL; row level security needs PostgreSQL or PGlite, set rls: false on its model (tenant:rls refuses it; on ${dialect.name} the flag only keeps a transaction in the scope of its first statement)`, at));
     }
     return withoutTenancyIgnored(manifest, out);
