@@ -28,7 +28,6 @@ const ALLOWED_REFUSALS: ReadonlyMap<IsolationOperationKind, readonly string[]> =
 ]);
 
 function expectAllowed(report: TenantIsolationReport): void {
-  console.log('REPORT', JSON.stringify([...report.refused].map(([k, e]) => [k, e.slice(0, 70)])), JSON.stringify([...report.ran]));
   const unexpected = [...report.refused].filter(([kind, error]) => !(ALLOWED_REFUSALS.get(kind) ?? []).some((start) => error.startsWith(start)));
   expect(unexpected, JSON.stringify(unexpected)).to.deep.eq([]);
 }
