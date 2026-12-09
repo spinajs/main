@@ -5,6 +5,7 @@ import { DI, NewInstance } from '@spinajs/di';
 import type { Class, Constructor, ResolveResult } from '@spinajs/di';
 import { DateTime } from 'luxon';
 import { isThenable } from '@spinajs/util';
+import { InvalidOperation } from '@spinajs/exceptions';
 import { createQuery, DeleteQueryBuilder, InsertQueryBuilder, QueryBuilder, SelectQueryBuilder, UpdateQueryBuilder } from './builders.js';
 import { autoKeyColumns, constructedJunctionColumns, junctionRow, settleJunction } from './junction-rows.js';
 import type { IJunctionColumns, IJunctionLink } from './junction-rows.js';
@@ -17,6 +18,7 @@ import { hydratedKey, hydratedValue } from './column-values.js';
 import { assertAssignedKeys, generateClientSideKeys, isCompositePk, pkColumns, pkKeyStringFor, pkValueOf, setPkValue, whereNotAnyPk } from './primary-keys.js';
 import { refuseWriteOfMissingTable, startVersion, startVersionOf } from './versioning.js';
 import { OrmException } from './exceptions.js';
+import { missingKeyColumns } from './relation-keys.js';
 import { ORM_CONNECTION } from './tokens.js';
 import type { IQueryStatement } from './statements.js';
 
@@ -232,9 +234,11 @@ export abstract class Relation<R extends ModelBase<R>, O extends ModelBase<O>, Q
 
   /** Refuses a write keyed by the owner when the owner has no join value: `<fk> IS NULL` would reach every orphan row. */
   protected assertOwnerKey(write: string): void {
-    const column = this.Relation?.PrimaryKey ?? pkColumns(this.Owner.ModelDescriptor!)[0];
-    const value: unknown = this.OwnerJoinValue;
-    if (value === null || value === undefined) {
+    const key = this.Relation?.PrimaryKey;
+    const keys = key ? [key] : pkColumns(this.Owner.ModelDescriptor!);
+    const column = keys[0];
+    // Only a single-column join value is checked; a composite owner key binds no single column and is left alone.
+    if (keys.length === 0 || (keys.length === 1 && missingKeyColumns(this.Owner, keys).length !== 0)) {
       throw new OrmException(`${write} of relation ${this.Relation.Name} of ${this.Owner.constructor.name} needs the owner's key value (${column})`);
     }
   }
@@ -464,19 +468,33 @@ export class SingleRelation<R extends ModelBase, O extends ModelBase = ModelBase
    * @param callback - optional callback applied to the target query
    */
   public async populate(callback?: (this: SelectQueryBuilder<this>) => void): Promise<void> {
+    const key: unknown = Reflect.get(this._owner, this.Relation!.ForeignKey);
+    const relColumn = this._owner.ModelDescriptor?.Columns.find((c) => c.Name === this.Relation!.ForeignKey);
+    // Without a key the query has no condition and would load the target table's first row.
+    if (key === undefined || key === null) {
+      if (!relColumn?.Nullable) {
+        throw new InvalidOperation(`cannot populate ${this.Relation!.Name} of ${this._owner.constructor.name}: its ${this.Relation!.ForeignKey} is not set`);
+      }
+      // A null Value reads as a detach when the row is written, so only a stored NULL gives null: an undefined key is
+      // not known (a select that left the column out), and save() must not clear the stored link.
+      this.Value = key === null ? null : undefined;
+      this.Populated = true;
+      this._owner.snapshotRelation(this.Relation!.Name);
+      return;
+    }
+
     const query = createQuery(this.Relation!.TargetModel, SelectQueryBuilder<ModelBase>).query;
     const targetDescriptor = extractModelDescriptor(this.Relation!.TargetModel);
     const joinColumn = this.Relation!.PrimaryKey || targetDescriptor!.PrimaryKey[0];
 
     whereOwnerKey(query, (q) => {
-      q.where({ [joinColumn]: (this._owner as any)[this.Relation!.ForeignKey] });
+      q.where({ [joinColumn]: key });
     });
 
     if (callback) {
       callback.apply(query);
     }
 
-    const relColumn = this._owner.ModelDescriptor?.Columns.find((c) => c.Name === this.Relation!.ForeignKey);
     if (relColumn?.Nullable) {
       this.Value = await query.first();
     } else {
