@@ -10,6 +10,7 @@ import { reachers } from './monotone.js';
 import type { BoundedOptions } from './smt/solve.js';
 import { confirm } from './verdict.js';
 import type { Counterexample, Verdict } from './verdict.js';
+import { bindingViews } from './views.js';
 import { outcome } from './witness.js';
 
 export interface PermissionDiffRow {
@@ -88,7 +89,9 @@ function newlyOpaque(b: PermissionMatrix, h: PermissionMatrix, permissions: read
 
 /** The row's holder reaching the permission on the head policy: its own unconditional path, else what `never` finds. */
 async function reached(head: PolicyIR, row: PermissionDiffRow, options: BoundedOptions): Promise<Verdict> {
-  const direct = reachers(head, row.permission).find((r) => !r.conditional && holderKey(r.holder) === row.holder);
+  const direct = bindingViews(head)
+    .flatMap((v) => reachers(v, row.permission))
+    .find((r) => !r.conditional && holderKey(r.holder) === row.holder);
   if (direct === undefined) return verifyAssertion(head, { kind: 'never', holder: row.holder, permission: row.permission }, options);
   return { result: 'violated', engine: 'exact', counterexample: await confirm(head, direct.witness, { [row.permission]: 'allow' }, direct.paths[0]), opaque: [] };
 }

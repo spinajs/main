@@ -14,6 +14,7 @@ import { bounded } from './smt/solve.js';
 import type { BoundedOptions, BoundedQuery } from './smt/solve.js';
 import type { Universe } from './smt/universe.js';
 import { confirm, matchesHolder, opaqueOf } from './verdict.js';
+import { bindingViews } from './views.js';
 import type { Counterexample, Verdict } from './verdict.js';
 import { Objects, instantiate, outcome } from './witness.js';
 import type { Scenario, WitnessTuple } from './witness.js';
@@ -134,7 +135,7 @@ function unknownHolders(ir: PolicyIR, a: Assertion): Verdict | undefined {
   return { result: 'unknown', engine: 'exact', opaque: [], code: 'AZV005', message: `${unknown.map(shown).join(', ')} ${unknown.length === 1 ? 'names' : 'name'} no role or relation of the policy` };
 }
 
-/** The exact engine first; what it leaves `unknown` goes to the bounded engine. */
+/** The exact engine first; what it leaves `unknown` goes to the bounded engine. A permission of several types is verified on each. */
 export async function verifyAssertion(ir: PolicyIR, a: Assertion, options: BoundedOptions = {}): Promise<Verdict> {
   const unknown = unknownPermissions(ir, a);
   if (unknown.length > 0) {
@@ -146,6 +147,15 @@ export async function verifyAssertion(ir: PolicyIR, a: Assertion, options: Bound
   }
   const holders = unknownHolders(ir, a);
   if (holders !== undefined) return holders;
+  const views = bindingViews(ir);
+  if (views.length === 1) return verifyIn(views[0], a, options);
+  const verdicts: Verdict[] = [];
+  for (const view of views) verdicts.push(await verifyIn(view, a, options));
+  return combine(verdicts, ir);
+}
+
+/** `a` on a view whose permissions are bound to one type each, once the whole IR named everything `a` names. */
+async function verifyIn(ir: PolicyIR, a: Assertion, options: BoundedOptions): Promise<Verdict> {
   switch (a.kind) {
     case 'implies': {
       const plain = await orBounded(await exactImplies(ir, a.a, a.b), ir, { checks: [{ permission: a.a, allowed: true }, { permission: a.b, allowed: false }] }, options);

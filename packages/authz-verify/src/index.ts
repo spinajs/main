@@ -3,6 +3,7 @@ export * from './witness.js';
 export * from './verdict.js';
 export * from './monotone.js';
 export * from './matrix.js';
+export * from './views.js';
 export * from './smt/formula.js';
 export * from './smt/universe.js';
 export * from './smt/caveats.js';
