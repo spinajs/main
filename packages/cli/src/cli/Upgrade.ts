@@ -38,7 +38,7 @@ export class Upgrade extends CliCommand {
     if (scannedFiles === 0) {
       this.Log.warn('no source files found: only files matched by tsconfig.json (include/files) are visited, JS and CJS files included');
     }
-    this.Log.info(`${changedFiles.length} file(s) ${options.dryRun ? 'would change' : 'changed'}, ${failedFiles.length} failed, ${warnings.length} to check by hand; see docs/upgrading/4.0.md for the manual steps`);
+    this.Log.info(`${changedFiles.length} file(s) ${options.dryRun ? 'would change' : 'changed'}, ${failedFiles.length} failed, ${warnings.length} to check by hand`);
   }
 
   protected importCodemods(): Promise<Codemods> {
