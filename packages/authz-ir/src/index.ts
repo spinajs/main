@@ -16,6 +16,7 @@ export * from './compile/combine.js';
 export * from './compile/principal.js';
 export * from './compile/stored.js';
 export * from './compile/policy.js';
+export * from './compile/sources.js';
 export * from './dsl/define.js';
 export * from './dsl/openfga-write.js';
 export * from './dsl/openfga-read.js';
