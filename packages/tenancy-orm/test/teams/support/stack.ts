@@ -34,9 +34,12 @@ function registerTeamsPorts(): void {
   DI.RootContainer.register(testHost.instance(attributes)).as(WritableScopeAttributeStore);
 }
 
+// Held next to team.member (the test grants both): it adds team:members.manage and nothing that admits a newcomer.
+const HELPER_ROLE = { rbac: { roles: { 'team.helper': { scopeTypes: ['team'], grants: ['team:read', 'group:read', 'team:members.manage'] } } } };
+
 /** The authz stack with teams inside tenants; once per mocha process. */
 export async function teamsStack(): Promise<AuthzStack> {
-  return bootAuthzStack([tenancyAuthz.authz, await teamsFragment(), TEAMS_IN_TENANTS.authz, APP_AUTHZ], { teams: TEAMS_CONFIG }, registerTeamsPorts);
+  return bootAuthzStack([tenancyAuthz.authz, await teamsFragment(), TEAMS_IN_TENANTS.authz, APP_AUTHZ, HELPER_ROLE], { teams: TEAMS_CONFIG }, registerTeamsPorts);
 }
 
 // The three services are no AsyncService, so DI.resolve answers them synchronously.

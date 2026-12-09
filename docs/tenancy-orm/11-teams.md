@@ -65,3 +65,20 @@ On sqlite the rebuild keeps only the columns and indexes `@spinajs/teams` create
 a trigger your app added, the migration refuses with `NotSupported` and names them, before it changes anything: move
 them off `teams` first, or rebuild the table by hand. On PostgreSQL and SQL Server it fails when `teams.slug` has no
 unique constraint where `@spinajs/teams` puts it.
+
+## Joining a team joins its tenant
+
+Membership of a tenant is explicit: `tenant.member` at `tenant:<id>`. Adding a principal to a team or a group of the
+tenant, directly or through an accepted invitation, also grants `tenant.member` when the principal does not hold it, in
+the same batch as the membership. Bringing someone new into the tenant this way needs `team:members.admit` at the team,
+which `team.admin` and `tenant.admin` hold; for an invitation, its creator needs it when the invitation is accepted.
+
+```ts
+await runInTenant('acme', () => teams.addTeamMember(teamAdmin, teamId, { type: 'user', id: 'newcomer' }));
+// newcomer now holds tenant.member at tenant:acme and team.member at the team
+```
+
+- To let only tenant admins bring people in, remove the grant from `team.admin` in your configuration:
+  `{ authz: { rbac: { roles: { 'team.admin': { revoke: ['team:members.admit'] } } } } }`.
+- Leaving a team never removes the tenant membership.
+- A group or a team added as a member (a set) brings nobody new into the tenant.
