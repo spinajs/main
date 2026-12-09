@@ -150,6 +150,8 @@ signals. See [the workflow docs](workflow/README.md).
 
 ## From build to a running app
 
+`npm create spinajs@latest my-app` writes a new app with all of the steps below already wired; see [Getting started](getting-started.md).
+
 For a new app, after installing the packages you use (`@spinajs/di`, `@spinajs/http` and so on) and `@spinajs/cli` and `@spinajs/compiler` as dev dependencies:
 
 1. **Compile.** `npm run build` (your `tsc`). Output goes where the tsconfig `outDir` says; the manifest records it.
