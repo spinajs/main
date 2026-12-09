@@ -3,6 +3,8 @@
 The Zanzibar-style policy IR that RBAC, ReBAC, ABAC and ORM relations compile into (Bet 6 lane Z):
 
 - `PolicyIR` types: types with stored or column-derived relations, permission rewrites (computed, tuple-to-userset, union, intersection, exclusion, caveat, priority, opaque), caveats over the core `Condition` AST, permission bindings, combine routes, principal narrowing, and the `$global` root type.
+- Relations of kind `resolver` (`{ kind: 'resolver', type, relation }`) are answered by a `RelationResolver` of a resource adapter (the file ACL of `@spinajs/authz-fs`). The evaluator reads them through `TupleSource.read`; a source that cannot read one throws `TupleSourceGap`, so the answer is `unknown`. RBAC declares them for the relations its grants name, as `fallbacks` the merge keeps only where no other fragment defines the name.
+- A replay `HistoryContributor` may define `covers(edge, object)` when a row of its store holds on the objects under it.
 - `canonicalize(ir)` and `policyHash(ir)`: stable JSON and its SHA-256.
 - `POLICY_IR_SCHEMA`: JSON Schema (draft 2020-12) of the structure.
 - `validateIR(ir)`: reference checks `IR001`-`IR005`.
